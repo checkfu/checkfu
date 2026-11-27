@@ -1,4 +1,4 @@
-import { MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
+import { MAX_ARTIFACT_PATH_LENGTH, MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
 import { Schema } from "effect"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
@@ -1644,6 +1644,41 @@ describe("PiSession real Durable Object under workerd", () => {
 			}
 		},
 	)
+
+	it("returns a saved file and an omitted directory at the Unicode output path boundary", async () => {
+		const directory = ["a".repeat(200), "b".repeat(200), "c".repeat(107)].join("/")
+		const allowedFile = `${directory}/📄x`
+		const omittedDirectory = `${directory}/📄zz`
+		expect(Array.from(allowedFile)).toHaveLength(MAX_ARTIFACT_PATH_LENGTH)
+		expect(Array.from(omittedDirectory)).toHaveLength(MAX_ARTIFACT_PATH_LENGTH + 1)
+		const paths = [allowedFile, `${omittedDirectory}/inside.txt`]
+
+		fakeOpenAI.setHandler(({ toolOutputs }) => {
+			const path = paths[toolOutputs.length]
+			return path === undefined
+				? { kind: "reply", text: "Files written." }
+				: {
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: `/mnt/session/outputs/${path}`, content: "report" },
+					}
+		})
+		const session = await createSession()
+		expect(await replyAfterTurn(session.id, "Write both files.", 1)).toBe("Files written.")
+		const events = await listAllEvents(session.id)
+		expect(events.filter((event) => event.type === "agent.tool_result")).toEqual([
+			expect.objectContaining({ is_error: false }),
+			expect.objectContaining({ is_error: false }),
+		])
+
+		expect(await outputsAt(session.id, 1)).toMatchObject({
+			status: "saved",
+			files: [{ filename: "📄x", origin: { path: allowedFile } }],
+			skipped: [
+				{ path: "a".repeat(128), reason: "Directory path too long. Its contents were skipped." },
+			],
+		})
+	}, 60_000)
 
 	it("keeps a file a workspace tool wrote for the turns that follow", async () => {
 		fakeOpenAI.setHandler((req) => {
