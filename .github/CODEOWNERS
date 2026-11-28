@@ -1,0 +1,9 @@
+# Contract changes and changes to their enforcement require the contract owner.
+/contracts/ @andyrewlee
+/AGENTS.md @andyrewlee
+/.github/CODEOWNERS @andyrewlee
+/.github/workflows/ @andyrewlee
+/.github/actions/setup/ @andyrewlee
+/tools/release/Contract*.ts @andyrewlee
+/tools/release/Build.ts @andyrewlee
+/tools/release/package.json @andyrewlee

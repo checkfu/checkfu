@@ -1,0 +1,279 @@
+import * as Schema from "effect/Schema"
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join, resolve } from "node:path"
+import { parseSync, Visitor } from "oxc-parser"
+import { GENERATED_TOOLS } from "../../apps/mcp/src/generated/Tools.ts"
+import { buildSdkPackage, repoRoot } from "./Build.ts"
+
+const json = Schema.fromJsonString(Schema.Json)
+type Json = Schema.Json
+type JsonObject = Schema.JsonObject
+const parse = Schema.decodeUnknownSync(json)
+const parseObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+const hash = (value: string) => createHash("sha256").update(value).digest("hex")
+const baselinePath = "contracts/baseline.json"
+const decisionDirectory = "contracts/decisions/"
+
+const Digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/u))
+const Baseline = Schema.Struct({
+	format: Schema.Literal(1),
+	entries: Schema.Record(Schema.String, Digest),
+})
+type Baseline = typeof Baseline.Type
+const parseBaseline = Schema.decodeUnknownSync(Schema.fromJsonString(Baseline))
+
+const Decision = Schema.Struct({
+	before: Digest,
+	after: Digest,
+	change: Schema.String.check(Schema.isMinLength(1)),
+	compatibility: Schema.String.check(Schema.isMinLength(1)),
+	evidence: Schema.String.check(Schema.isMinLength(1)),
+})
+const parseDecision = Schema.decodeUnknownSync(Schema.fromJsonString(Decision))
+
+const compareText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0)
+const byKey = ([left]: readonly [string, unknown], [right]: readonly [string, unknown]) =>
+	compareText(left, right)
+const isArray = (value: Json): value is ReadonlyArray<Json> => Array.isArray(value)
+
+const record = (value: Json | undefined): JsonObject =>
+	value !== undefined && Schema.is(Schema.JsonObject)(value) ? value : {}
+
+const annotations = new Set(["title", "description", "summary", "example", "examples", "$comment"])
+const propertyMaps = new Set(["properties", "patternProperties", "$defs", "definitions", "schemas"])
+const verbNames = new Set(["delete", "get", "head", "options", "patch", "post", "put", "trace"])
+
+// Only omit documentation in schema positions. The same keys may be names of
+// accepted properties, defaults, or literal data inside a schema.
+const normalize = (value: Json, schemaPosition: boolean): Json => {
+	if (isArray(value)) {
+		return value.map((item) => normalize(item, schemaPosition))
+	}
+	if (value === null || typeof value !== "object") {
+		return value
+	}
+	return Object.fromEntries(
+		Object.entries(value)
+			.filter(([key]) => !schemaPosition || !annotations.has(key))
+			.sort(byKey)
+			.map(([key, child]): [string, Json] => {
+				if (schemaPosition && propertyMaps.has(key)) {
+					return [
+						key,
+						Object.fromEntries(
+							Object.entries(record(child))
+								.sort(byKey)
+								.map(([name, schema]) => [name, normalize(schema, true)] as const),
+						),
+					]
+				}
+				if (
+					schemaPosition &&
+					key === "required" &&
+					isArray(child) &&
+					child.every((item) => typeof item === "string")
+				) {
+					return [key, child.toSorted(compareText)]
+				}
+				return [
+					key,
+					normalize(child, schemaPosition && !["const", "default", "enum"].includes(key)),
+				]
+			}),
+	)
+}
+
+const withoutPositions = (key: string, value: unknown) =>
+	key === "start" || key === "end" ? undefined : value
+
+const declarationShape = (file: string, source: string) => {
+	const parsed = parseSync(file, source)
+	if (parsed.errors.length > 0) {
+		throw new Error(
+			`Cannot parse SDK declaration ${file}: ${parsed.errors.map((error) => error.message).join("; ")}`,
+		)
+	}
+	// The declaration compiler can reorder inferred union members across builds.
+	// Keep tuple, intersection, and overload order, which can affect callers.
+	new Visitor({
+		"TSUnionType:exit": (union) => {
+			const members = union.types.map((type) => ({
+				key: JSON.stringify(type, withoutPositions),
+				type,
+			}))
+			members.sort((left, right) => compareText(left.key, right.key))
+			union.types = members.map(({ type }) => type)
+		},
+	}).visit(parsed.program)
+	return JSON.stringify(parsed.program, withoutPositions)
+}
+
+const read = (root: string, file: string) => readFile(join(root, file), "utf8")
+const encode = (baseline: Baseline) =>
+	JSON.stringify(
+		{
+			format: baseline.format,
+			entries: Object.fromEntries(Object.entries(baseline.entries).sort(byKey)),
+		},
+		null,
+		"\t",
+	) + "\n"
+const digest = (baseline: Baseline) => hash(encode(baseline))
+
+export const collectContract = async (root: string, packedSdk: string): Promise<Baseline> => {
+	const entries: Record<string, string> = {}
+	const add = (key: string, value: Json, schemaPosition = false) => {
+		entries[key] = hash(JSON.stringify(normalize(value, schemaPosition)))
+	}
+	const api = parseObject(await read(root, "openapi.json"))
+	for (const [path, operations] of Object.entries(record(api["paths"]))) {
+		for (const [method, operation] of Object.entries(record(operations))) {
+			if (verbNames.has(method)) {
+				add(`HTTP ${method.toUpperCase()} ${path}`, operation, true)
+			} else {
+				add(`HTTP ${path} ${method}`, operation, true)
+			}
+		}
+	}
+	for (const [category, definitions] of Object.entries(record(api["components"]))) {
+		for (const [name, definition] of Object.entries(record(definitions))) {
+			add(`HTTP component ${category}/${name}`, definition, true)
+		}
+	}
+	for (const key of ["openapi", "security", "servers"]) {
+		if (api[key] !== undefined) {
+			add(`HTTP ${key}`, api[key])
+		}
+	}
+
+	const apply = "apps/api/public/schemas/apply"
+	for (const file of (await readdir(join(root, apply))).filter((name) => name.endsWith(".json"))) {
+		add(`Apply ${file}`, parse(await read(root, join(apply, file))), true)
+	}
+
+	// The generated tool descriptors carry the request shape and protocol annotations.
+	for (const tool of GENERATED_TOOLS) {
+		const { title: _title, description: _description, ...shape } = tool
+		add(`MCP ${tool.name}`, Schema.decodeUnknownSync(Schema.JsonObject)(shape), true)
+	}
+	const toolServer = await read(root, "apps/mcp/src/Server.ts")
+	const protocol = toolServer.match(/protocols: \[([^\]]+)\]/u)?.[1]
+	if (protocol === undefined) {
+		throw new Error("Missing management MCP protocol declaration.")
+	}
+	add("MCP protocol", protocol)
+	const sdk = parseObject(await read(packedSdk, "package.json"))
+	for (const key of ["type", "main", "types", "exports", "engines"]) {
+		if (sdk[key] !== undefined) {
+			add(`SDK ${key}`, sdk[key])
+		}
+	}
+	const sdkDist = join(packedSdk, "dist")
+	for (const file of await readdir(sdkDist, { recursive: true })) {
+		if (file.endsWith(".d.ts")) {
+			entries[`SDK declaration ${file.replaceAll("\\", "/")}`] = hash(
+				declarationShape(file, await read(sdkDist, file)),
+			)
+		}
+	}
+	const cli = await read(root, "apps/cli/src/generated/Commands.ts")
+	entries["CLI generated commands"] = hash(cli)
+	return { format: 1, entries }
+}
+
+export const diffContract = (before: Baseline, after: Baseline) =>
+	[...new Set([...Object.keys(before.entries), ...Object.keys(after.entries)])]
+		.sort()
+		.flatMap((key) => {
+			const oldHash = before.entries[key]
+			const newHash = after.entries[key]
+			if (oldHash === newHash) {
+				return []
+			}
+			return [`${oldHash === undefined ? "+" : newHash === undefined ? "-" : "~"} ${key}`]
+		})
+
+const git = (...arguments_: ReadonlyArray<string>) =>
+	execFileSync("git", arguments_, {
+		cwd: repoRoot,
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "pipe"],
+	})
+
+const requireDecision = async (base: string, previous: Baseline, candidate: Baseline) => {
+	const diff = diffContract(previous, candidate)
+	if (diff.length === 0) {
+		return
+	}
+	process.stdout.write(`Public contract changes:\n${diff.join("\n")}\n`)
+	const files = git(
+		"diff",
+		"--no-renames",
+		"--name-only",
+		"-z",
+		"--diff-filter=A",
+		base,
+		"HEAD",
+		"--",
+		decisionDirectory,
+	)
+		.split("\0")
+		.filter((file) => file.endsWith(".json"))
+	const before = digest(previous)
+	const after = digest(candidate)
+	for (const file of files) {
+		const decision = parseDecision(await read(repoRoot, file))
+		if (decision.before === before && decision.after === after) {
+			process.stdout.write(`Decision ${file} covers this contract delta.\n`)
+			return
+		}
+	}
+	throw new Error(
+		`Add a reviewed decision under ${decisionDirectory} for this contract delta.\n` +
+			`Previous digest: ${before}\nCandidate digest: ${after}`,
+	)
+}
+
+const main = async () => {
+	const [command, base, extra] = process.argv.slice(2)
+	if (
+		(command !== "check" && command !== "write") ||
+		extra !== undefined ||
+		(command === "write" && base !== undefined)
+	) {
+		throw new Error("Usage: bun tools/release/Contract.ts check [base-sha] | write")
+	}
+	const root = await mkdtemp(join(tmpdir(), "checkfu-contract-"))
+	try {
+		const actual = await collectContract(repoRoot, await buildSdkPackage(resolve(root)))
+		if (command === "write") {
+			await writeFile(join(repoRoot, baselinePath), encode(actual))
+			return
+		}
+		const expected = parseBaseline(await read(repoRoot, baselinePath))
+		const diff = diffContract(expected, actual)
+		if (diff.length > 0) {
+			throw new Error(
+				`Contract baseline differs from the candidate:\n${diff.join("\n")}\nRun bun run contract:write to inspect the proposed baseline.`,
+			)
+		}
+		if (base !== undefined) {
+			if (!/^[0-9a-f]{40}$/u.test(base)) {
+				throw new Error("The base must be a full commit SHA.")
+			}
+			await requireDecision(base, parseBaseline(git("show", `${base}:${baselinePath}`)), actual)
+		}
+		process.stdout.write(
+			`Contract matches ${Object.keys(actual.entries).length} baseline entries.\n`,
+		)
+	} finally {
+		await rm(root, { recursive: true, force: true })
+	}
+}
+
+if (import.meta.main) {
+	await main()
+}
