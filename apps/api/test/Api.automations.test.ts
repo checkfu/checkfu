@@ -11,6 +11,7 @@ import {
 } from "@checkfu/domain/Automation/GuardedArchives"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import * as InMemory from "@alchemy.run/domain/InMemory"
+import { Platform } from "@alchemy.run/domain/Platform"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "@effect/vitest"
 import * as Clock from "effect/Clock"
@@ -36,7 +37,8 @@ import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import * as Domain from "@alchemy.run/domain"
 import * as Option from "effect/Option"
-import type * as Layer from "effect/Layer"
+import * as Layer from "effect/Layer"
+import * as Predicate from "effect/Predicate"
 import type * as Scope from "effect/Scope"
 import {
 	AUTH_HEADERS,
@@ -281,6 +283,142 @@ const settledRuns = (apiFetch: ApiFetch, automationId: string, count: number) =>
 			until: (page) => page.body.data.length >= count,
 		}),
 	)
+
+it("recovers committed opening when the same automation firing is redelivered", () => {
+	const runtime = InMemory.make({ now: () => Date.parse(NOW) })
+	const interrupted = Deferred.makeUnsafe<void>()
+	const redelivery = Deferred.makeUnsafe<Effect.Effect<void>>()
+	let stopFirstReport = true
+	const layer = Layer.effect(
+		Platform,
+		Effect.map(Platform, (platform) => ({
+			...platform,
+			model: (model) =>
+				Effect.map(platform.model(model), (host) => ({
+					...host,
+					aggregate: (aggregate, kit) =>
+						Effect.map(host.aggregate(aggregate, kit), (store) =>
+							kit.name !== "Automation"
+								? store
+								: {
+										...store,
+										send: (id, command, meta) =>
+											Effect.suspend(() => {
+												if (
+													stopFirstReport &&
+													Predicate.hasProperty(command, "_tag") &&
+													command._tag === "RecordAutomationRunStarted"
+												) {
+													stopFirstReport = false
+													return Deferred.succeed(interrupted, undefined).pipe(
+														Effect.andThen(
+															Effect.die(
+																new Error("Stopped after committing the automation session"),
+															),
+														),
+													)
+												}
+												return store.send(id, command, meta)
+											}),
+									},
+						),
+					policy: (policy, kit) =>
+						Effect.map(host.policy(policy, kit), (store) =>
+							kit.name !== "StartAutomationRun"
+								? store
+								: {
+										receive: (delivery) => {
+											const receive = store.receive(delivery)
+											return Deferred.succeed(redelivery, receive).pipe(Effect.andThen(receive))
+										},
+									},
+						),
+				})),
+		})),
+	).pipe(Layer.provideMerge(runtime.layer))
+
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const text = "Write the recovery report."
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Recovery report",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message(text),
+					schedule: weekdayMornings,
+				})
+				expect(created.status).toBe(201)
+				const id = created.body.id
+				const automation = yield* Automation
+				const readAutomation = automation.get(AutomationId.make(id))
+				const first = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
+				const firstSession = `sess_${id}_1`
+				expect(first.body).toMatchObject({ status: "queued", session_id: firstSession })
+				yield* Deferred.await(interrupted).pipe(Effect.timeout("3 seconds"), Effect.orDie)
+				expect(yield* readAutomation).toMatchObject({ runs: 1, reported: 0 })
+				expect(
+					runtime.control.commits
+						.filter((commit) => commit.aggregate === "Session" && commit.id === firstSession)
+						.slice(0, 3)
+						.map((commit) => commit.index),
+				).toEqual([0, 1, 2])
+				expect((yield* call(apiFetch, "GET", `/v1/sessions/${firstSession}`)).status).toBe(200)
+
+				yield* Effect.flatten(Deferred.await(redelivery))
+				const recovered = yield* settledRuns(apiFetch, id, 1)
+				expect(recovered.body.data).toEqual([
+					expect.objectContaining({
+						run: 1,
+						status: "started",
+						session_id: firstSession,
+						error: null,
+					}),
+				])
+				expect(yield* readAutomation).toMatchObject({ runs: 1, reported: 1 })
+
+				const second = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
+				const secondSession = `sess_${id}_2`
+				expect(second.body).toMatchObject({ status: "queued", session_id: secondSession })
+				const settled = yield* settledRuns(apiFetch, id, 2)
+				expect(
+					settled.body.data.map((entry) => [
+						entry.run,
+						entry.status,
+						entry.session_id,
+						entry.error,
+					]),
+				).toEqual([
+					[1, "started", firstSession, null],
+					[2, "started", secondSession, null],
+				])
+				expect(yield* readAutomation).toMatchObject({ runs: 2, reported: 2 })
+				expect(
+					runtime.control.commits.filter(
+						(commit) => commit.aggregate === "Automation" && commit.id === id,
+					),
+				).toHaveLength(5)
+				expect(runtime.control.failures).toHaveLength(1)
+				for (const session of [firstSession, secondSession]) {
+					yield* waitForSession(
+						apiFetch,
+						session,
+						(state) => state.status === "idle" && state.turn === 1,
+					)
+					const events = yield* call<{
+						data: ReadonlyArray<{ type: string; content?: ReadonlyArray<{ text: string }> }>
+					}>(apiFetch, "GET", `/v1/sessions/${session}/events`)
+					expect(
+						events.body.data
+							.filter((event) => event.type === "user.message")
+							.map((event) => event.content?.[0]?.text),
+					).toEqual([text])
+				}
+			}),
+		{ ...runtime, layer },
+	)
+})
 
 describe("Automations API", () => {
 	it("guards dependency archives against a missed create or an automation repoint", () =>
