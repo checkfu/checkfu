@@ -461,6 +461,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 				[
 					"abortTurn",
 					"answerCall",
+					"closeUnsubmittedTurn",
 					"customToolFaults",
 					"discardWorkspace",
 					"eraseSecret",
