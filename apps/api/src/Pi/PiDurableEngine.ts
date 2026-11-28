@@ -48,7 +48,7 @@ export interface PiDurableBackend {
 	readonly hasApiKey: (provider: string) => boolean
 	readonly missingCredentialsMessage?: (provider: string) => string
 	readonly isCancelled: (operationId: string) => boolean
-	readonly enterWorkspace: (turn: number) => Promise<boolean>
+	readonly enterWorkspace: (turn: number, operationId: string) => Promise<boolean>
 	readonly pi: () => Promise<Harness>
 	readonly ensureRoot: (agent: AgentChange) => Promise<void>
 	readonly submit: (text: string, operationId: string) => Promise<void>
@@ -569,7 +569,7 @@ const admitPiTurnUnderWay = (
 						await settleTurnUsage(pi, operationId)
 						return false
 					}
-					if (!(await backend.enterWorkspace(request.turn))) {
+					if (!(await backend.enterWorkspace(request.turn, request.operationId))) {
 						await settleTurnUsage(pi, operationId)
 						return false
 					}
@@ -708,6 +708,25 @@ const settledOutcome = (
 			? { ...outcome, reply: { ...outcome.reply, response_started_at: assistantMessage.timestamp } }
 			: outcome
 	})
+
+/** Seal an operation before it has any durable submission, without aborting accepted work. */
+export const closeUnsubmittedPiDurableTurn = Effect.fn("PiDurableEngine.closeUnsubmitted")(
+	function* (
+		backend: PiDurableBackend,
+		operationId: string,
+		cancel: (operationId: string) => void,
+	): Effect.fn.Return<boolean> {
+		return yield* backend.withLock(
+			Effect.promise(async () => {
+				if ((await submissionOf(await backend.pi(), operationId)) !== undefined) {
+					return false
+				}
+				cancel(operationId)
+				return true
+			}),
+		)
+	},
+)
 
 export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(function* (
 	backend: PiDurableBackend,

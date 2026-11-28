@@ -47,6 +47,7 @@ import {
 	AbortGrace,
 	RestoredHistoryLimit,
 	abortPiDurableTurn,
+	closeUnsubmittedPiDurableTurn,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "../src/Pi/PiDurableEngine.ts"
@@ -2720,6 +2721,56 @@ describe("turn engine", () => {
 		}
 	})
 
+	it("closes only a turn without a durable Pi submission", async () => {
+		const raw = await createInMemoryPiDurableBackend(
+			makeScriptedPiModels(async (model) => makeAssistantReply(model, null, "Accepted", 1, 1)),
+		)
+		const cancelled = new Set<string>()
+		const entered: Array<{ turn: number; operationId: string }> = []
+		const backend = {
+			...raw,
+			enterWorkspace: (turn: number, operationId: string) => {
+				entered.push({ turn, operationId })
+				return raw.enterWorkspace(turn, operationId)
+			},
+			isCancelled: (operationId: string) =>
+				cancelled.has(operationId) || raw.isCancelled(operationId),
+		}
+		const close = (operationId: string) =>
+			Effect.runPromise(
+				closeUnsubmittedPiDurableTurn(backend, operationId, (id) => {
+					cancelled.add(id)
+				}),
+			)
+		const run = (turn: number, operationId: string) =>
+			Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId,
+					unpublishedOperationIds: [],
+					turn,
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					system: null,
+					text: "hello",
+				}),
+			)
+		try {
+			expect(await close("turn:1")).toBe(true)
+			expect(await run(1, "turn:1")).toMatchObject({
+				ok: false,
+				error: { _tag: "TurnInterrupted" },
+			})
+			const acceptedId = "retry:scheduled-operation"
+			expect(await run(2, acceptedId)).toMatchObject({ ok: true })
+			expect(await close(acceptedId)).toBe(false)
+			expect(await run(2, acceptedId)).toMatchObject({ ok: true })
+			expect(entered).toEqual([{ turn: 2, operationId: acceptedId }])
+			expect(cancelled).toEqual(new Set(["turn:1"]))
+		} finally {
+			await raw.close()
+		}
+	})
+
 	it("synchronizes recoverPiDurableTurn with an in-progress admission before submit", async () => {
 		let markEnteredEnsureRoot!: () => void
 		const enteredEnsureRoot = new Promise<void>((resolve) => {
@@ -2957,11 +3008,11 @@ describe("turn engine", () => {
 								return result
 							}),
 						),
-					enterWorkspace: (turn) => {
+					enterWorkspace: (turn, operationId) => {
 						if (admission !== undefined) {
 							admission.enterAt = performance.now()
 						}
-						return backend.enterWorkspace(turn)
+						return backend.enterWorkspace(turn, operationId)
 					},
 					submit: (text, operationId) => {
 						if (admission !== undefined) {
