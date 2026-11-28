@@ -184,10 +184,23 @@ assert.equal(
 )
 const link = await run(["artifacts:versions", "link", ...artifactId, "--at-version", "2"], {})
 assert.equal(link.artifact_id, artifact.id)
+assert.equal(link.version, 2)
 assert.match(link.url, /^https?:\/\//)
-const published = await run(["artifacts", "publish", ...artifactId], { version: "latest" })
+const published = await run(["artifacts", "publish", ...artifactId])
 assert.notEqual(published.publication, null)
-assert.equal((await run(["artifacts", "unpublish", ...artifactId])).publication, null)
+assert.equal(published.publication.version, null)
+assert.equal(
+	(
+		await run([
+			"artifacts",
+			"unpublish",
+			...artifactId,
+			"--if-current",
+			published.publication.address,
+		])
+	).publication,
+	null,
+)
 
 const notes = [...artifactId, "--collection", "notes"]
 const note = await run([
