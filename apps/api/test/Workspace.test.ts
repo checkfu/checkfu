@@ -2,7 +2,10 @@ import { describe, expect, it } from "@effect/vitest"
 import { RESERVED_TOOL_NAMES } from "@checkfu/sdk/Api"
 import { allowedHostsOf } from "../src/Pi/PiDurableHarness.ts"
 import { mcpHostAllowed } from "@checkfu/domain/Mcp/McpServers"
-import { readArtifactDataResult } from "../src/Workspace/ArtifactDataTool.ts"
+import { artifactData, readArtifactDataResult } from "../src/Workspace/ArtifactDataTool.ts"
+import { callSignal } from "../src/Workspace/CallSignal.ts"
+import { ARTIFACT_DATA_RESULTS_PATH } from "../src/Workspace/SessionArtifactTool.ts"
+import { artifactDataResultWriter } from "../src/Workspace/SessionWorkspace.do.ts"
 import { createMachineEgress } from "../src/Workspace/MachineEgress.ts"
 import { makeTurnFence } from "../src/Workspace/WorkspaceFence.ts"
 import type { FencedTurn, TurnToken } from "../src/Workspace/WorkspaceFence.ts"
@@ -13,7 +16,7 @@ import {
 	workspaceExtension,
 	workspaceToolDeclarations,
 } from "../src/Workspace/WorkspaceTools.ts"
-import type { WorkspaceTool } from "../src/Workspace/WorkspaceTools.ts"
+import type { WorkspaceTool, WorkspaceToolResult } from "../src/Workspace/WorkspaceTools.ts"
 
 const store = () => {
 	let newest: FencedTurn | undefined
@@ -33,6 +36,75 @@ const untilAborted = (signal: AbortSignal): Promise<string> =>
 const turn = (number: number): TurnToken => ({ turn: number })
 
 describe("session workspace", () => {
+	it("keeps artifact data result writes scoped to the invocation that started them", async () => {
+		const fence = makeTurnFence<WorkspaceToolResult>(store())
+		const token = turn(1)
+		const caller = new AbortController()
+		await fence.enter(token)
+		const files = new Map<string, string>()
+		const start = (task: number) => {
+			const entered = Promise.withResolvers<void>()
+			const release = Promise.withResolvers<void>()
+			const text = JSON.stringify({ content: String(task).repeat(20 * 1024) })
+			let mountedSignal: AbortSignal | undefined
+			const answer = fence.runTask(token, task, caller.signal, (signal) =>
+				artifactData(
+					{ name: "Report", collection: "notes", operation: "list" },
+					{
+						defaultKey: `task-${task}`,
+						ask: async () => ({ ok: true, text, id: null, next_page: "more" }),
+						writeResult: artifactDataResultWriter(signal, (write) => {
+							mountedSignal = callSignal()
+							return write({
+								mkdir: async () => {
+									entered.resolve()
+									await release.promise
+								},
+								writeFile: async (path, bytes) => {
+									if (typeof bytes !== "string") {
+										throw new Error("Expected the serialized result as text")
+									}
+									files.set(path, bytes)
+								},
+							})
+						}),
+					},
+				),
+			)
+			return {
+				entered: entered.promise,
+				release: release.resolve,
+				answer,
+				text,
+				signal: () => mountedSignal,
+			}
+		}
+		const cancelled = start(1)
+		const sibling = start(2)
+		await Promise.all([cancelled.entered, sibling.entered])
+		const stopping = fence.stopTask(token, 1)
+		cancelled.release()
+		await stopping
+		const stopped = await cancelled.answer
+		expect(stopped?.isError).toBe(true)
+		const refused = stopped?.content[0]
+		expect(refused?.type === "text" && JSON.parse(refused.text)).toEqual({
+			id: null,
+			next_page: "more",
+			message: "The operation finished but its full result could not be saved in the workspace.",
+		})
+		expect(files.size).toBe(0)
+		expect(cancelled.signal()?.aborted).toBe(true)
+		expect(sibling.signal()?.aborted).toBe(false)
+		sibling.release()
+		const saved = await sibling.answer
+		expect(saved?.isError).toBe(false)
+		const content = saved?.content[0]
+		const path = content?.type === "text" ? JSON.parse(content.text).path : undefined
+		expect(path).toMatch(`${ARTIFACT_DATA_RESULTS_PATH}/`)
+		expect([...files]).toEqual([[path, sibling.text]])
+	})
+
 	it("reads a large artifact data result without clipping a line or splitting UTF-8", async () => {
 		const text = JSON.stringify({ data: "x".repeat(4086) + "🔒".repeat(4000) })
 		const bytes = new TextEncoder().encode(text)

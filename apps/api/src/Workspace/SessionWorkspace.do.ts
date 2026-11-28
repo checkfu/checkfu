@@ -88,8 +88,10 @@ interface Files {
 	readonly capture: (root: string, signal: AbortSignal) => OutputFiles
 }
 
+type WritableFiles = Pick<Workspace["fs"], "mkdir" | "writeFile">
+
 export const writeFileIn = async (
-	fs: Pick<Workspace["fs"], "mkdir" | "writeFile">,
+	fs: WritableFiles,
 	path: string,
 	content: string | Uint8Array,
 ): Promise<void> => {
@@ -98,6 +100,20 @@ export const writeFileIn = async (
 	throwIfCallStopped()
 	await fs.writeFile(path, content)
 }
+
+export const artifactDataResultWriter =
+	(
+		signal: AbortSignal,
+		withFiles: (write: (fs: WritableFiles) => Promise<string>) => Promise<string>,
+	) =>
+	(text: string): Promise<string> =>
+		withCallSignal(signal, () =>
+			withFiles(async (fs) => {
+				const path = `${ARTIFACT_DATA_RESULTS_PATH}/${crypto.randomUUID()}.json`
+				await writeFileIn(fs, path, text)
+				return path
+			}),
+		)
 
 const messageOf = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error)
@@ -451,13 +467,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							ask: (name, request) =>
 								askApi(api.sessionArtifactData(sessionId, turn, name, request), { signal }),
 							defaultKey: `pi:${sessionId}:${taskId}`,
-							writeResult: (text) =>
-								onActive(async (on) => {
-									signal.throwIfAborted()
-									const path = `${ARTIFACT_DATA_RESULTS_PATH}/${crypto.randomUUID()}.json`
-									await writeFileIn(on.fs, path, text)
-									return path
-								}),
+							writeResult: artifactDataResultWriter(signal, (write) =>
+								onActive((on) => write(on.fs)),
+							),
 						})
 					}
 					if (call.name === ARTIFACT_TOOL.name) {
