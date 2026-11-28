@@ -61,6 +61,7 @@ const fakeAlchemy = (
 		readonly account?: string | null
 		readonly accountAfterSignIn?: string
 		readonly accountError?: string
+		readonly imageError?: string
 		readonly output?: "missing" | "error" | "silent"
 		readonly url?: string
 		readonly mcp?: string
@@ -90,6 +91,9 @@ const fakeAlchemy = (
 			)
 		}
 		if (command[0] === "query" && command[1] === "image") {
+			if (options.imageError !== undefined) {
+				return answer({ status: "error", message: options.imageError })
+			}
 			return answer({
 				status: "found",
 				image: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
@@ -175,6 +179,47 @@ describe("what the CLI calls itself in messages", () => {
 
 describe("checkfu deploy", () => {
 	const checkout = { "/checkout/alchemy.run.ts": "" }
+
+	it.live("stops before managed apply when sandbox image preparation fails", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const calls: Array<ReadonlyArray<string>> = []
+			const stage = "live"
+			const existing = record(stage)
+			const files = virtualFiles({ ...checkout, [recordFile(stage)]: existing })
+			const result = yield* cli.run(["deploy", "--stage", stage, "--yes"], {
+				checkout: { managed: true },
+				env: deployEnv,
+				files,
+				spawn: fakeAlchemy(calls, { imageError: "image build failed" }),
+			})
+			expect(result.errorMessage).toContain("Could not prepare the sandbox: image build failed")
+			expect(calls.map((args) => args.slice(0, 2))).toEqual([
+				["query", "account"],
+				["query", "image"],
+			])
+			expect(files[recordFile(stage)]).toBe(existing)
+		}),
+	)
+
+	it.live("skips image preparation for a managed apply with a recorded image", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const calls: Array<ReadonlyArray<string>> = []
+			const result = yield* cli.run(["deploy", "--yes"], {
+				checkout: {
+					managed: true,
+					sandboxImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+				},
+				env: deployEnv,
+				files: virtualFiles(checkout),
+				spawn: fakeAlchemy(calls, { imageError: "registry unavailable" }),
+			})
+			expect(result.exitCode).toBe(0)
+			expect(calls.some((args) => args[0] === "deploy")).toBe(true)
+			expect(calls.some((args) => args[0] === "query" && args[1] === "image")).toBe(false)
+		}),
+	)
 
 	it.live("preserves the managed deployment helper's configuration exit code", () =>
 		Effect.gen(function* () {

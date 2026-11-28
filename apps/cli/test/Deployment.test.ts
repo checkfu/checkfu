@@ -36,9 +36,18 @@ import {
 	prepareManaged,
 	makeManagedResolver,
 } from "../src/Deployment/Managed.ts"
+import { beginApply, confirmApply, readRevisions } from "../src/Deployment/Revision.ts"
 
 const first = "a".repeat(40)
 const second = "b".repeat(40)
+const image = (revision: string) =>
+	`registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${revision.slice(0, 1).repeat(64)}`
+const source = (revision: string) => ({ revision, image: image(revision) })
+const applyRevision = async (installed: Awaited<ReturnType<typeof prepareManaged>>) => {
+	await installed.select()
+	await beginApply(installed.dataRoot, source(installed.revision))
+	await confirmApply(installed.dataRoot, source(installed.revision))
+}
 const signal = () => new AbortController().signal
 const directories: Array<string> = []
 const temporary = async () => {
@@ -221,7 +230,7 @@ describe("managed deployment lifecycle", () => {
 			f.options,
 			signal(),
 		)
-		await installed.record()
+		await applyRevision(installed)
 		await writeFile(
 			join(installed.dataRoot, ".env"),
 			"CHECKFU_API_KEY=stable\nOPENAI_API_KEY=private",
@@ -236,7 +245,15 @@ describe("managed deployment lifecycle", () => {
 		const updated = await prepareManaged(directory, { operation: "deploy" }, f.options, signal())
 		expect(updated.root).not.toBe(installed.root)
 		expect(updated.dataRoot).toBe(installed.dataRoot)
-		await updated.record() // This must be done before the cloud mutation, even if that mutation fails.
+		await updated.select()
+		const refused = await prepareManaged(
+			directory,
+			{ operation: "destroy", stage: "staging" },
+			f.options,
+			signal(),
+		)
+		expect(refused).toMatchObject(source(first))
+		await applyRevision(updated)
 		await expect(readFile(join(updated.dataRoot, ".env"), "utf8")).resolves.toContain(
 			"CHECKFU_API_KEY=stable",
 		)
@@ -250,7 +267,7 @@ describe("managed deployment lifecycle", () => {
 			f.options,
 			signal(),
 		)
-		expect(destroy.revision).toBe(second)
+		expect(destroy).toMatchObject(source(second))
 		expect(f.calls).toEqual(lastCalls) // Destroy uses recorded source; no main/GitHub dependency.
 		expect((await stat(join(directory, "deploy", "active.json"))).mode & 0o777).toBe(0o600)
 		await writeFile(join(updated.root, "alchemy.run.ts"), "tampered")
@@ -304,11 +321,11 @@ describe("managed deployment lifecycle", () => {
 			const prepare = (stage: string, operation: "deploy" | "destroy") =>
 				prepareManaged(directory, { operation, stage }, f.options, signal())
 			const firstDeployment = await prepare(firstStage, "deploy")
-			await firstDeployment.record()
+			await applyRevision(firstDeployment)
 			await writeFile(join(firstDeployment.dataRoot, ".env"), `STAGE=${firstStage}\n`)
 			f.next()
 			const secondDeployment = await prepare(secondStage, "deploy")
-			await secondDeployment.record()
+			await applyRevision(secondDeployment)
 			await writeFile(join(secondDeployment.dataRoot, ".env"), `STAGE=${secondStage}\n`)
 			expect(firstDeployment.dataRoot.toLowerCase()).not.toBe(
 				secondDeployment.dataRoot.toLowerCase(),
@@ -366,17 +383,15 @@ describe("managed deployment lifecycle", () => {
 					) {
 						return []
 					}
-					const record: unknown = JSON.parse(await readFile(path, "utf8"))
-					if (
-						record === null ||
-						typeof record !== "object" ||
-						!("revision" in record) ||
-						typeof record.revision !== "string" ||
-						!REVISION.test(record.revision)
-					) {
+					const record = await readRevisions(join(stages, entry.name))
+					if (record.applied === null && record.candidate === null) {
 						return []
 					}
-					pins.add(record.revision)
+					for (const source of [record.applied, record.candidate]) {
+						if (source !== null) {
+							pins.add(source.revision)
+						}
+					}
 				} catch {
 					return []
 				}
@@ -390,9 +405,9 @@ describe("managed deployment lifecycle", () => {
 		}
 		try {
 			const live = await deploy("live")
-			await live.record()
+			await applyRevision(live)
 			const staging = await deploy("staging")
-			await staging.record()
+			await applyRevision(staging)
 			expect(live.root).toBe(staging.root)
 
 			f.next()
@@ -407,15 +422,22 @@ describe("managed deployment lifecycle", () => {
 			expect(await candidates(second)).toEqual([])
 			expect(await candidates()).toEqual([second])
 			expect(await readFile(stageFile("staging"), "utf8")).toContain(first)
-			await (await deploy("staging")).record()
+			await applyRevision(await deploy("staging"))
 			expect(await candidates()).toEqual([])
 
 			f.next(third)
-			const interrupted = async () => {
-				await (await deploy("live")).record()
-				throw new Error("deployment failed after recording")
-			}
-			await expect(interrupted()).rejects.toThrow("deployment failed after recording")
+			const pending = await deploy("live")
+			await beginApply(pending.dataRoot, source(third))
+			expect(await candidates()).toEqual([])
+			await expect(
+				prepareManaged(directory, { operation: "destroy", stage: "live" }, f.options, signal()),
+			).rejects.toThrow(`An apply from source ${third} may have changed this stage`)
+			f.next(second)
+			await expect(deploy("live")).rejects.toThrow(
+				`Retry deploy with the CLI built for that revision`,
+			)
+			f.next(third)
+			await applyRevision(await deploy("live"))
 			expect(await candidates()).toEqual([first])
 			await symlink(join(sources, first), join(sources, "d".repeat(40)))
 			expect(await candidates()).toEqual([first])
@@ -463,12 +485,33 @@ describe("managed deployment lifecycle", () => {
 		}
 	})
 
+	it("recovers a first partial deployment from its candidate source and image", async () => {
+		const directory = await temporary()
+		const f = await fixture()
+		const deploying = await prepareManaged(directory, { operation: "deploy" }, f.options, signal())
+		await beginApply(deploying.dataRoot, source(first))
+		const retry = await prepareManaged(directory, { operation: "deploy" }, f.options, signal())
+		expect(retry).toMatchObject(source(first))
+		await expect(
+			beginApply(retry.dataRoot, { revision: first, image: image(second) }),
+		).rejects.toThrow("Retry the pending apply with its recorded sandbox image")
+		f.next()
+		const recovered = await prepareManaged(
+			directory,
+			{ operation: "destroy", stage: deploying.stage },
+			f.options,
+			signal(),
+		)
+		expect(recovered).toMatchObject(source(first))
+		expect(f.calls).toEqual([`source:${first}`, "runtime", "install"])
+	})
+
 	it("repairs missing dependencies without fetching recorded source or disturbing stage data", async () => {
 		const directory = await temporary()
 		const f = await fixture()
 		const deploy = { operation: "deploy" as const, stage: "staging" }
 		const ready = await prepareManaged(directory, deploy, f.options, signal())
-		await ready.record()
+		await applyRevision(ready)
 		const marker = join(ready.root, ".checkfu", "installed")
 		const modules = join(ready.root, "node_modules")
 		const entry = join(modules, "alchemy", "bin", "cli.js")

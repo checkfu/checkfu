@@ -1,19 +1,52 @@
+import { dirname } from "node:path"
 import * as Alchemist from "alchemy/Alchemist"
 import { runMain } from "alchemy/Util/PlatformServices"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Prompt from "effect/cli/Prompt"
+import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Stdio from "effect/Stdio"
+import {
+	DEPLOY_SANDBOX_IMAGE,
+	DEPLOY_SOURCE_REVISION,
+	MANAGED_DEPLOYMENT,
+	beginApply,
+	clearRevisions,
+	confirmApply,
+} from "../src/Deployment/Revision.ts"
 import { CliFailure, configError, isCliFailure } from "../src/Errors.ts"
 import { writeStderrLine } from "../src/TerminalOutput.ts"
+
+interface ApplyJournal {
+	readonly before: Effect.Effect<void, CliFailure>
+	readonly after: Effect.Effect<void, CliFailure>
+}
+
+const journalWrite = (write: () => Promise<void>) =>
+	Effect.tryPromise({
+		try: write,
+		catch: (error) => configError(`Could not record the deployment source: ${String(error)}`),
+	})
+
+export const deploymentJournal = (
+	operation: "deploy" | "destroy",
+	dataRoot: string,
+	source: Parameters<typeof beginApply>[1],
+): ApplyJournal => ({
+	before: operation === "deploy" ? journalWrite(() => beginApply(dataRoot, source)) : Effect.void,
+	after: journalWrite(() =>
+		operation === "deploy" ? confirmApply(dataRoot, source) : clearRevisions(dataRoot),
+	),
+})
 
 /** Plan and apply share one Alchemy lease; a later re-plan cannot slip past the guard. */
 export const applyManagedPlan = <A>(
 	plan: Alchemist.StackPlan<A>,
 	operation: "deploy" | "destroy",
 	yes: boolean,
+	journal: ApplyJournal,
 	approval = Prompt.run(
 		Prompt.Confirm({
 			message:
@@ -47,7 +80,13 @@ export const applyManagedPlan = <A>(
 				exitCode: 1,
 			})
 		}
-		return yield* Alchemist.apply(plan)
+		const apply = Alchemist.apply(plan)
+		return yield* Effect.uninterruptibleMask((restore) =>
+			journal.before.pipe(
+				Effect.andThen(restore(apply)),
+				Effect.tap(() => journal.after),
+			),
+		)
 	})
 
 const flags = {
@@ -56,6 +95,17 @@ const flags = {
 	envFile: Flag.String("env-file").pipe(Flag.optional),
 	yes: Flag.Boolean("yes").pipe(Flag.withDefault(false)),
 }
+
+export const requirePlannedSandbox = (plan: Alchemist.StackPlan, image: string) =>
+	Effect.gen(function* () {
+		const managed = yield* Config.Boolean(MANAGED_DEPLOYMENT).pipe(Config.withDefault(false))
+		const plannedImage = yield* Config.option(Config.String(DEPLOY_SANDBOX_IMAGE))
+		if (!managed || !Option.contains(plannedImage, image)) {
+			return yield* configError(
+				`The deployment plan changed the managed sandbox settings. Remove ${MANAGED_DEPLOYMENT} and ${DEPLOY_SANDBOX_IMAGE} from the stage .env and retry.`,
+			)
+		}
+	}).pipe(Effect.provide(plan.context))
 
 const operation = (name: "deploy" | "destroy") =>
 	Command.make(name, flags, (input) =>
@@ -66,6 +116,18 @@ const operation = (name: "deploy" | "destroy") =>
 					`Run checkfu ${name} --stage ${input.stage} --yes to approve a non-interactive deployment operation.`,
 				)
 			}
+			const revision = yield* Config.option(Config.String(DEPLOY_SOURCE_REVISION))
+			const image = yield* Config.option(Config.String(DEPLOY_SANDBOX_IMAGE))
+			if (Option.isNone(revision) || Option.isNone(image) || Option.isNone(input.envFile)) {
+				return yield* configError(
+					"The managed deployment is missing its source revision, sandbox image, or stage settings.",
+				)
+			}
+			const envFile = input.envFile.value
+			const journal = deploymentJournal(name, dirname(envFile), {
+				revision: revision.value,
+				image: image.value,
+			})
 			yield* writeStderrLine(`Planning ${name} for "${input.stage}"…`)
 			const stack = yield* Alchemist.importStack("alchemy.run.ts")
 			const plan = yield* Alchemist.plan({
@@ -73,10 +135,11 @@ const operation = (name: "deploy" | "destroy") =>
 				operation: name,
 				stage: input.stage,
 				profile: input.profile,
-				...Option.match(input.envFile, { onNone: () => ({}), onSome: (envFile) => ({ envFile }) }),
+				envFile,
 				updateStateStore: true,
 			})
-			return yield* applyManagedPlan(plan, name, input.yes)
+			yield* requirePlannedSandbox(plan, image.value)
+			return yield* applyManagedPlan(plan, name, input.yes, journal)
 		}).pipe(
 			Alchemist.onEvent((event) =>
 				event.type === "apply.resource.status"

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process"
-import { createHash, randomBytes } from "node:crypto"
+import { createHash } from "node:crypto"
 import { mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises"
 import { delimiter, dirname, join } from "node:path"
 import * as Effect from "effect/Effect"
@@ -10,11 +10,18 @@ import type { CheckoutRequest, ResolveCheckout } from "../Commands/Deploy.ts"
 import { configError } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import { configDirectory } from "../SavedConnection.ts"
-import { extract, installRuntime, REVISION } from "./Distribution.ts"
+import { extract, installRuntime } from "./Distribution.ts"
 import type { Distribution } from "./Distribution.ts"
+import {
+	DEPLOY_SOURCE_REVISION,
+	MANAGED_DEPLOYMENT,
+	checkDeploymentRevision,
+	destroySource,
+	readRevisions,
+	writeJson,
+} from "./Revision.ts"
 import { STAGE_PATTERN, stagePathComponent } from "./Stage.ts"
 
-const decodeRevision = Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))
 const decodeActive = Schema.decodeUnknownSync(Schema.Struct({ stage: Schema.String }))
 const decodeManifest = Schema.decodeUnknownSync(
 	Schema.Struct({
@@ -47,20 +54,6 @@ const readManifest = async (file: string) => {
 			)
 		}
 		throw error
-	}
-}
-
-export const writeJson = async (file: string, value: unknown): Promise<void> => {
-	await mkdir(dirname(file), { recursive: true, mode: 0o700 })
-	const temporary = `${file}.${randomBytes(8).toString("hex")}.tmp`
-	try {
-		await writeFile(temporary, `${JSON.stringify(value, null, "\t")}\n`, {
-			mode: 0o600,
-			flag: "wx",
-		})
-		await rename(temporary, file)
-	} finally {
-		await rm(temporary, { force: true })
 	}
 }
 
@@ -217,25 +210,10 @@ export const prepareManaged = async (
 		throw new Error("Invalid deployment stage. Nothing was changed.")
 	}
 	const dataRoot = join(base, "stages", stagePathComponent(stage))
-	const revisionFile = join(dataRoot, ".checkfu", "revision.json")
-	let revision: string
-	if (request.operation === "destroy") {
-		try {
-			revision = (await readJson(revisionFile, decodeRevision)).revision
-		} catch (error) {
-			if (missing(error)) {
-				throw new Error(`This CLI has no record of deploying "${stage}". Nothing was deleted.`, {
-					cause: error,
-				})
-			}
-			throw error
-		}
-	} else {
-		revision = options.distribution.revision
-	}
-	if (!REVISION.test(revision)) {
-		throw new Error("Invalid deployment revision. Nothing was changed.")
-	}
+	const recorded = await readRevisions(dataRoot)
+	const destroying = request.operation === "destroy" ? destroySource(recorded, stage) : undefined
+	const revision =
+		destroying?.revision ?? checkDeploymentRevision(recorded, options.distribution.revision)
 	const root = join(base, "sources", revision)
 	await mkdir(dirname(root), { recursive: true, mode: 0o700 })
 	if (!(await sourceIsValid(root))) {
@@ -304,10 +282,8 @@ export const prepareManaged = async (
 		},
 		stage,
 		revision,
-		record: async () => {
-			await writeJson(revisionFile, { revision })
-			await writeJson(join(base, "active.json"), { stage })
-		},
+		image: destroying?.image ?? recorded.candidate?.image,
+		select: () => writeJson(join(base, "active.json"), { stage }),
 	}
 }
 
@@ -361,11 +337,15 @@ export const makeManagedResolver =
 				dataRoot: installed.dataRoot,
 				stage: installed.stage,
 				runtime: installed.runtime,
-				runtimeEnv: { CHECKFU_MANAGED_DEPLOYMENT: "1" },
+				runtimeEnv: {
+					[MANAGED_DEPLOYMENT]: "1",
+					[DEPLOY_SOURCE_REVISION]: installed.revision,
+				},
+				...(installed.image === undefined ? {} : { sandboxImage: installed.image }),
 				environment: installed.environment,
 				readyWithin: "3 minutes",
 				managed: true,
-				recordStage: () => attempt(() => installed.record()),
+				selectStage: () => attempt(() => installed.select()),
 			}
 		})
 

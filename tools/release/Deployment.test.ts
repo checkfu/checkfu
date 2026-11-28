@@ -97,7 +97,8 @@ it.skipIf(process.platform === "win32")(
 				stderr: expect.stringContaining("uncommitted changes"),
 			})
 			// An update repairs the immutable source cache while retaining the user's deployment directory.
-			await installed.record()
+			await mkdir(installed.dataRoot, { recursive: true, mode: 0o700 })
+			await installed.select()
 			await writeFile(join(installed.dataRoot, ".env"), "CHECKFU_API_KEY=stable", { mode: 0o600 })
 			expect(await readFile(join(installed.root, ".checkfu/source.json"), "utf8")).toContain(
 				"baseline_sha256",
