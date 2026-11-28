@@ -29,7 +29,7 @@ You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabl
 
   </Step>
   <Step title="Create an Agent and an Environment">
-    An [Agent](/concepts/agents) is the model and instructions. An [Environment](/concepts/environments) is where its Sessions run. Set `CHECKFU_MODEL_ID` to a model your deployment can call.
+    An [Agent](/concepts/agents) is the model and instructions. An [Environment](/concepts/environments) is where its Sessions run. Export `CHECKFU_MODEL_ID` to make the model your deployment can call available to both the CLI and TypeScript examples.
 
     ```sh
     AGENT_ID=$(checkfu agents create --name Assistant --model "$CHECKFU_MODEL_ID" --transform id -r)
@@ -51,7 +51,7 @@ You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabl
 
   </Step>
   <Step title="Do the same from TypeScript">
-    Install the SDK and export the saved URL and key:
+    Install the SDK and export the saved URL and key.
 
     ```sh
     npm install @checkfu/sdk@0.0.1
@@ -59,9 +59,9 @@ You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabl
     export CHECKFU_API_KEY=$(jq -r .api_key ~/.config/checkfu/config.json)
     ```
 
-    Create a Session, send a message, and stream the reply:
+    Save this as `quickstart.mts` and run `npx tsx quickstart.mts` to create a Session, send a message, and stream the reply.
 
-    ```ts quickstart.ts
+    ```ts quickstart.mts
     import Checkfu from "@checkfu/sdk"
 
     // Reads CHECKFU_API_KEY and CHECKFU_BASE_URL from the environment.
