@@ -16,6 +16,8 @@ import { MAX_AGENT_SYSTEM_LENGTH } from "@checkfu/domain/Agent/AgentTypes"
 import { describe, expect, it } from "@effect/vitest"
 import type * as McpClient from "effect/ai/McpClient"
 import * as McpProtocol from "effect/ai/McpProtocol"
+import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as HttpClient from "effect/http/HttpClient"
@@ -24,13 +26,15 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Option from "effect/Option"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import * as TestClock from "effect/testing/TestClock"
 import { GENERATED_TOOLS } from "../src/generated/Tools.ts"
 import {
+	ApiBinding,
 	PATH_SEGMENT_PATTERN,
 	importInputSchema,
 	makeToolHandler,
 } from "../src/GeneratedRuntime.ts"
-import { CREDENTIAL_CHECK_PATH, MAX_MCP_BODY_BYTES } from "../src/Server.ts"
+import { CREDENTIAL_CHECK_PATH, MAX_MCP_BODY_BYTES, makeMcpWebHandler } from "../src/Server.ts"
 import {
 	MCP_ORIGIN,
 	MCP_URL,
@@ -1319,6 +1323,100 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 			}
 		}).pipe(Effect.scoped),
 	)
+
+	it.effect("uses one deadline for API headers and body after MCP admission", () => {
+		const requests = (["headers", "accepted write", "read", "caller abort"] as const).map(
+			(phase) => ({ phase, caller: new AbortController() }),
+		)
+		return Effect.gen(function* () {
+			const clock = yield* Clock.Clock
+			const server = yield* Effect.acquireRelease(Effect.sync(makeMcpWebHandler), (handler) =>
+				Effect.promise(handler.dispose),
+			)
+			for (const { phase, caller } of requests) {
+				const started = Promise.withResolvers<AbortSignal>()
+				const reading = Promise.withResolvers<void>()
+				const headers = Promise.withResolvers<Response>()
+				yield* Effect.addFinalizer(() => Effect.sync(() => caller.abort()))
+				let sent = 0
+				let pulled = 0
+				let cancelled = 0
+				const body = new ReadableStream<Uint8Array>(
+					{
+						pull(controller) {
+							pulled += 1
+							if (pulled === 1) {
+								controller.enqueue(new TextEncoder().encode('{"type":"environment",'))
+								return
+							}
+							reading.resolve()
+							return new Promise<void>(() => {})
+						},
+						cancel() {
+							cancelled += 1
+							return new Promise<void>(() => {})
+						},
+					},
+					{ highWaterMark: 0 },
+				)
+				const request = new Request(
+					callToolRequest(
+						phase === "read" ? "environments_getEnvironment" : "environments_createEnvironment",
+						phase === "read"
+							? { path: { environment_id: "env_1" } }
+							: { body: { name: "default" } },
+						{ authorization: `Bearer ${TEST_API_KEY}` },
+					),
+					{ signal: caller.signal },
+				)
+				const binding = Context.make(ApiBinding, {
+					fetch: (input, init) => {
+						if (isCredentialCheck(input)) {
+							return Promise.resolve(Response.json({ type: "authentication_verified" }))
+						}
+						sent += 1
+						started.resolve(new Request(input, init).signal)
+						return headers.promise
+					},
+				}).pipe(Context.add(Clock.Clock, clock))
+				const pending = yield* Effect.forkChild(
+					Effect.promise(() => server.handler(request, binding)),
+				)
+				const signal = yield* Effect.promise(() => started.promise)
+				yield* TestClock.adjust("40 seconds")
+				expect(signal.aborted).toBe(false)
+				if (phase !== "headers") {
+					headers.resolve(new Response(body, { status: phase === "read" ? 200 : 201 }))
+					yield* Effect.promise(() => reading.promise)
+				}
+				if (phase === "caller abort") {
+					caller.abort()
+				} else {
+					yield* TestClock.adjust("20 seconds")
+				}
+				const response = yield* TestClock.withLive(
+					Fiber.join(pending).pipe(Effect.timeout("1 second")),
+				).pipe(Effect.orDie)
+				const text = yield* Effect.promise(() => response.text())
+				if (phase === "caller abort") {
+					expect(response.status).toBe(499)
+				} else {
+					expect(text).toContain('"isError":true')
+					expect(text).toContain(
+						{
+							headers: "whether this call took effect is unknown",
+							"accepted write": "accepted this call",
+							read: "Retrying is safe",
+						}[phase],
+					)
+				}
+				expect(signal.aborted).toBe(true)
+				expect(cancelled).toBe(phase === "headers" ? 0 : 1)
+				expect(body.locked).toBe(false)
+				expect(sent).toBe(1)
+			}
+		}).pipe(Effect.scoped)
+	})
 
 	it.live("traverses a full store through bounded memory tool pages", () =>
 		Effect.gen(function* () {

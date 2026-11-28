@@ -1,6 +1,6 @@
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
-import type * as HttpClient from "effect/http/HttpClient"
+import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import type * as HttpMethod from "effect/http/HttpMethod"
@@ -72,6 +72,7 @@ const Envelope = Schema.Struct({
 
 const MAX_TOOL_RESULT_CHARACTERS = 200_000
 const DECODE_SLICE_BYTES = 16_384
+const TOOL_RESPONSE_TIMEOUT = "60 seconds"
 const oversizedToolResult = Symbol("oversized tool result")
 const unreadableToolResult = Symbol("unreadable tool result")
 
@@ -102,7 +103,10 @@ const readToolBody = Effect.fn(function* (response: HttpClientResponse.HttpClien
 		text += decoded
 		return true
 	}
-	for (;;) {
+	for (let chunks = 0; ; chunks++) {
+		if (chunks > 0 && chunks % 512 === 0) {
+			yield* Effect.sleep("1 milli")
+		}
 		const next = yield* read
 		if (next.done) {
 			break
@@ -161,6 +165,7 @@ const callerCredentials = Effect.map(
 
 export const makeToolHandler = (client: HttpClient.HttpClient, tool: GeneratedToolDescriptor) => {
 	const decodePublished = Schema.decodeUnknownEffect(importInputSchema(tool.inputSchema))
+	const scopedClient = HttpClient.withScope(client)
 	const sizeHint = !tool.readOnly
 		? "The API accepted the request. Read the resource to confirm the result before retrying."
 		: hasLimitQuery(tool.inputSchema)
@@ -189,26 +194,47 @@ export const makeToolHandler = (client: HttpClient.HttpClient, tool: GeneratedTo
 					: HttpClientRequest.setHeader("idempotency-key", args.idempotency_key),
 				args.body === undefined ? (self) => self : HttpClientRequest.bodyJsonUnsafe(args.body),
 			)
-			const response = yield* Effect.mapError(client.execute(request), () => noUsableReply(tool))
-			const text = yield* readToolBody(response).pipe(
-				Effect.scoped,
-				Effect.catch((error) => Effect.succeed(error === oversizedToolResult ? error : undefined)),
-			)
-			const successful = response.status >= 200 && response.status < 300
-			if (text === oversizedToolResult) {
-				return yield* Effect.fail(
-					successful
-						? toolError(
-								tool.readOnly ? "invalid_request_error" : "response_too_large",
-								`The result exceeds the ${MAX_TOOL_RESULT_CHARACTERS}-character limit for tool results. ${sizeHint}`,
-							)
-						: noUsableReply(tool),
+			let successful = false
+			return yield* Effect.gen(function* () {
+				const response = yield* Effect.mapError(scopedClient.execute(request), () =>
+					noUsableReply(tool),
 				)
-			}
-			const body = text === undefined ? undefined : Option.getOrUndefined(decodeJsonObject(text))
-			if (successful && body !== undefined) {
-				return body
-			}
-			return yield* Effect.fail(isApiError(body) ? body : noUsableReply(tool))
+				successful = response.status >= 200 && response.status < 300
+				const text = yield* readToolBody(response).pipe(
+					Effect.catch((error) =>
+						Effect.succeed(error === oversizedToolResult ? error : undefined),
+					),
+				)
+				if (text === oversizedToolResult) {
+					return yield* Effect.fail(
+						successful
+							? toolError(
+									tool.readOnly ? "invalid_request_error" : "response_too_large",
+									`The result exceeds the ${MAX_TOOL_RESULT_CHARACTERS}-character limit for tool results. ${sizeHint}`,
+								)
+							: noUsableReply(tool),
+					)
+				}
+				const body = text === undefined ? undefined : Option.getOrUndefined(decodeJsonObject(text))
+				if (successful && body !== undefined) {
+					return body
+				}
+				return yield* Effect.fail(isApiError(body) ? body : noUsableReply(tool))
+			}).pipe(
+				Effect.scoped,
+				Effect.timeoutOrElse({
+					duration: TOOL_RESPONSE_TIMEOUT,
+					orElse: () =>
+						Effect.fail(
+							successful && !tool.readOnly
+								? toolError(
+										"service_unavailable",
+										"The Checkfu API accepted this call, but the response data did not arrive before the deadline. Read the resource to confirm the result before retrying.",
+									)
+								: noUsableReply(tool),
+						),
+				}),
+				Effect.interruptible,
+			)
 		})
 }
