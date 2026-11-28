@@ -11,6 +11,7 @@ import {
 } from "@checkfu/domain/Automation/GuardedArchives"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import * as InMemory from "@alchemy.run/domain/InMemory"
+import { Internals } from "@alchemy.run/domain/Model"
 import { Platform } from "@alchemy.run/domain/Platform"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "@effect/vitest"
@@ -21,6 +22,7 @@ import * as Effect from "effect/Effect"
 import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
 import * as TestClock from "effect/testing/TestClock"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { AutomationCapacityScope } from "../src/Http/AutomationCapacityScope.ts"
@@ -35,6 +37,7 @@ import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAu
 import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import { AutomationSlotReleased } from "@checkfu/domain/Automation/ReleaseAutomationSlot.command"
 import * as Domain from "@alchemy.run/domain"
 import * as Option from "effect/Option"
 import * as Layer from "effect/Layer"
@@ -199,11 +202,13 @@ it("keeps capacity assignment through an idempotent create, guarded archive, and
 
 			const first = yield* create("scoped-one", "partition:one")
 			const second = yield* create("scoped-two", "partition:two")
+			const cotenant = yield* create("scoped-peer", "partition:one")
 			expect(first.status).toBe(201)
 			expect(second.status).toBe(201)
+			expect(cotenant.status).toBe(201)
 			const capacity = yield* AutomationCapacity
 			expect((yield* capacity.get(AUTOMATION_CAPACITY)).reserved).toBe(1)
-			expect((yield* capacity.get("partition:one")).reserved).toBe(1)
+			expect((yield* capacity.get("partition:one")).reserved).toBe(2)
 			expect((yield* capacity.get("partition:two")).reserved).toBe(1)
 			const archiveScope = {
 				capacityId: "partition:one",
@@ -211,6 +216,7 @@ it("keeps capacity assignment through an idempotent create, guarded archive, and
 				archiveInventory: Effect.succeed([
 					AutomationId.make(original.body.id),
 					AutomationId.make(first.body.id),
+					AutomationId.make(cotenant.body.id),
 				]),
 			} as const
 			for (const path of [
@@ -249,11 +255,32 @@ it("keeps capacity assignment through an idempotent create, guarded archive, and
 			yield* Effect.gen(function* () {
 				const legacy = yield* capacity.get(AUTOMATION_CAPACITY)
 				const one = yield* capacity.get("partition:one")
-				if (legacy.reserved + one.reserved !== 0) {
+				if (legacy.reserved !== 0 || one.reserved !== 1) {
 					return yield* Effect.fail("slot release still queued")
 				}
 			}).pipe(Effect.retry({ times: 50, schedule: Schedule.spaced("20 millis") }), Effect.orDie)
 			expect((yield* capacity.get("partition:two")).reserved).toBe(1)
+
+			const hosted = yield* Internals
+			const readEvents = hosted.aggregates.get(AutomationCapacity.aggregateName)?.events
+			if (readEvents === undefined) {
+				throw new Error("The fixture did not expose the capacity journal.")
+			}
+			const releases = (owner: string) =>
+				Effect.gen(function* () {
+					const history = yield* readEvents(owner)
+					const decoded = yield* Effect.forEach(history, ({ event }) =>
+						hosted.kernel.decodeEvent(event),
+					)
+					return decoded.filter(Schema.is(AutomationSlotReleased))
+				})
+			expect(yield* releases(AUTOMATION_CAPACITY)).toEqual([
+				{ _tag: "automation_slot.released", automation_id: original.body.id },
+			])
+			expect(yield* releases("partition:one")).toEqual([
+				{ _tag: "automation_slot.released", automation_id: first.body.id },
+			])
+			expect(yield* releases("partition:two")).toEqual([])
 		}),
 	))
 
