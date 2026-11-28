@@ -3,6 +3,7 @@ import * as Domain from "@alchemy.run/domain"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
+import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { makeArtifactStoreMemory } from "@checkfu/api/Artifacts/ArtifactStoreMemory"
 import { makeArtifactDatabaseMemory } from "@checkfu/api/ArtifactData/ArtifactDatabaseMemory"
@@ -249,6 +250,7 @@ export const makeTestServer = (handler?: ModelHandler) =>
 				Layer.provide(ArtifactBytesKept),
 				Layer.provide(FileBytesKept),
 				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(listingStore),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(HarnessLive),

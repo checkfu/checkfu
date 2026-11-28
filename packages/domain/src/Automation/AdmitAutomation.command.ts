@@ -17,6 +17,7 @@ import {
 	AutomationDescription,
 	AutomationName,
 	AutomationSchedule,
+	AutomationSessionInputsText,
 	CronExpression,
 	PositiveInt,
 	Timezone,
@@ -53,6 +54,7 @@ export class AdmitAutomation extends Domain.Command("AdmitAutomation", {
 		environment_id: BoundedEnvironmentId,
 		text: MessageText,
 		schedule: AutomationSchedule,
+		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	},
 	events: [AutomationCreated, AutomationSlotReserved],
 	rejects: [

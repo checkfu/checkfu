@@ -7,6 +7,7 @@ import {
 	AutomationDescription,
 	AutomationName,
 	AutomationSchedule,
+	AutomationSessionInputsText,
 	PositiveInt,
 } from "./AutomationTypes.ts"
 
@@ -19,6 +20,7 @@ export class AutomationCreated extends Domain.Event("automation.created", {
 	environment_id: ResourceId,
 	text: MessageText,
 	schedule: AutomationSchedule,
+	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 }) {}
 
 export class AutomationAlreadyExists extends Domain.Rejection(
@@ -37,6 +39,7 @@ export class CreateAutomation extends Domain.Command("CreateAutomation", {
 		environment_id: ResourceId,
 		text: MessageText,
 		schedule: AutomationSchedule,
+		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	},
 	events: [AutomationCreated],
 	rejects: [AutomationAlreadyExists],

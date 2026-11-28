@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 
 export const MAX_AGENT_NAME_LENGTH = 256
 export const MAX_AGENT_DESCRIPTION_LENGTH = 2048
@@ -29,6 +30,7 @@ import {
 	ARTIFACT_FILE_NAME,
 	ARTIFACT_PATH,
 	FILE_MOUNT_ROOT,
+	MAX_FILE_MOUNT_RELATIVE_LENGTH,
 	MAX_MOUNT_PATH_LENGTH,
 	SINGLE_PATH_SEGMENT_MESSAGE,
 } from "./PathSegment.ts"
@@ -867,6 +869,7 @@ import {
 	MAX_ARTIFACT_PATH_LENGTH,
 	MAX_FILE_NAME_LENGTH,
 	MAX_INLINE_TOTAL_BYTES,
+	MAX_SESSION_VAULTS,
 } from "./Limits.ts"
 
 export {
@@ -1361,3 +1364,123 @@ export const MemoryIndexEntry = Schema.Struct({
 	updated_at: Schema.DateTimeUtc,
 })
 export type MemoryIndexEntry = typeof MemoryIndexEntry.Type
+
+export const GitHubRepositoryParams = Schema.Struct({
+	type: Schema.Literal("github_repository"),
+	url: RepositoryUrl.annotate({
+		description: "Repository URL, https://github.com/<owner>/<repository>",
+	}),
+	authorization_token: Schema.optionalKey(
+		RepositoryTokenText.annotate({
+			description:
+				"GitHub token used to clone and fetch, and to push when access is read_write. Never returned.",
+		}),
+	),
+	access: Schema.optionalKey(
+		RepositoryAccess.annotate({
+			description:
+				"read_write (default) lets the session push with the token. read_only allows clone and fetch.",
+		}),
+	),
+	checkout: Schema.optionalKey(
+		Schema.NullOr(RepositoryCheckout).annotate({
+			description: "Branch or commit to check out. Defaults to the default branch.",
+		}),
+	),
+	mount_path: Schema.optionalKey(
+		RepositoryMountPath.annotate({
+			description: "Where the repository is cloned. Defaults to /workspace/<repository>.",
+		}),
+	),
+})
+
+export const MemoryStoreParams = Schema.Struct({
+	type: Schema.Literal("memory_store"),
+	memory_store_id: ResourceId.annotate({ description: "Memory store to mount" }),
+	access: Schema.optionalKey(
+		MemoryAccess.annotate({
+			description: "read_write (default) saves the session's changes; read_only does not",
+		}),
+	),
+	instructions: Schema.optionalKey(
+		Schema.NullOr(MemoryInstructions).annotate({
+			description: "How this session should use the store. Shown to the agent.",
+		}),
+	),
+})
+
+export const ArtifactMountParams = Schema.Struct({
+	type: Schema.Literal("artifact"),
+	artifact_id: ResourceId.annotate({ description: "Artifact whose files to mount, read-only" }),
+	version: Schema.optionalKey(
+		PositiveInt.annotate({ description: "Version to mount (default: the current version)" }),
+	),
+	mount_path: Schema.optionalKey(
+		ArtifactPath.check(
+			Schema.isMaxCodePoints(
+				Math.floor((MAX_MOUNT_PATH_LENGTH - ARTIFACT_MOUNT_ROOT.length - 1) / 2),
+			),
+			Schema.isPattern(/^[^/]+$/u),
+		).annotate({
+			description: `Directory name under ${ARTIFACT_MOUNT_ROOT}. Defaults to a name derived from the artifact's name.`,
+		}),
+	),
+})
+
+export const SkillMountParams = Schema.Struct({
+	type: Schema.Literal("skill"),
+	artifact_id: ResourceId.annotate({
+		description:
+			"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
+	}),
+	version: Schema.optionalKey(
+		PositiveInt.annotate({ description: "Version to use (default: the current version)" }),
+	),
+})
+
+export const FileMountParams = Schema.Struct({
+	type: Schema.Literal("file"),
+	file_id: FileId.annotate({
+		description: "File to place in the session's uploads directory, read-only",
+	}),
+	mount_path: Schema.optionalKey(
+		ArtifactPath.check(Schema.isMaxLength(MAX_FILE_MOUNT_RELATIVE_LENGTH)).annotate({
+			description: `Path relative to ${FILE_MOUNT_ROOT}, up to ${MAX_FILE_MOUNT_RELATIVE_LENGTH} UTF-16 code units. Defaults to the file's name.`,
+		}),
+	),
+})
+
+export const McpServerCredentialBindings = Schema.Array(
+	Schema.Struct({
+		mcp_server_name: McpServerName,
+		credential_id: CredentialId,
+	}),
+).check(Schema.isMaxLength(MAX_MCP_SERVERS))
+
+export const SessionVaultIds = Schema.Array(VaultId).check(Schema.isMaxLength(MAX_SESSION_VAULTS))
+
+export const AutomationRepositoryParams = Schema.Struct(
+	Struct.omit(GitHubRepositoryParams.fields, ["authorization_token"]),
+)
+
+export const AutomationSessionResource = Schema.Union([
+	AutomationRepositoryParams,
+	MemoryStoreParams,
+	ArtifactMountParams,
+	SkillMountParams,
+	FileMountParams,
+])
+export type AutomationSessionResource = typeof AutomationSessionResource.Type
+
+export const AutomationCustomTools = Schema.Literals(["refuse", "wait"])
+export type AutomationCustomTools = typeof AutomationCustomTools.Type
+
+export const AutomationSessionInputs = Schema.Struct({
+	resources: Schema.Array(AutomationSessionResource).check(
+		Schema.isMaxLength(MAX_SESSION_RESOURCES),
+	),
+	vault_ids: SessionVaultIds,
+	mcp_server_credentials: McpServerCredentialBindings,
+	custom_tools: AutomationCustomTools,
+})
+export type AutomationSessionInputs = typeof AutomationSessionInputs.Type

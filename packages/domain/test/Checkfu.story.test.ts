@@ -3,6 +3,7 @@ import * as Domain from "@alchemy.run/domain"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
 import { FileBytesKept } from "../src/File/FileBytes.external.ts"
 import { OutputsSaver, OutputsUnsaved } from "../src/Session/OutputsSaver.external.ts"
+import { SessionInputsUnresolved } from "../src/Automation/SessionInputs.external.ts"
 import { Story } from "@alchemy.run/domain/Story"
 import { Agent } from "../src/Agent/Agent.aggregate.ts"
 import { AgentId } from "../src/Agent/Agent.id.ts"
@@ -69,7 +70,13 @@ import {
 
 const story = Story.make(Checkfu, {
 	layer: CheckfuHandlersLive.pipe(
-		Layer.provide([ArtifactBytesKept, FileBytesKept, OutputsUnsaved, WebhookEventsNoop]),
+		Layer.provide([
+			ArtifactBytesKept,
+			FileBytesKept,
+			OutputsUnsaved,
+			SessionInputsUnresolved,
+			WebhookEventsNoop,
+		]),
 		Layer.provide(ListingStore.memory),
 	),
 	stub: [Harness],
@@ -99,7 +106,13 @@ describe("Checkfu unified hosted model stories", () => {
 			Layer.build(
 				Checkfu.layer(
 					CheckfuHandlersLive.pipe(
-						Layer.provide([ArtifactBytesKept, FileBytesKept, OutputsUnsaved, WebhookEventsNoop]),
+						Layer.provide([
+							ArtifactBytesKept,
+							FileBytesKept,
+							OutputsUnsaved,
+							SessionInputsUnresolved,
+							WebhookEventsNoop,
+						]),
 						Layer.provide([HarnessStubLayer, ListingStore.memory]),
 					),
 				),

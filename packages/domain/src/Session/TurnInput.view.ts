@@ -8,7 +8,7 @@ import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { UserInterrupt } from "./SendUserInterrupt.command.ts"
 import { Session } from "./Session.aggregate.ts"
 import { SessionResources } from "./SessionResource.ts"
-import { MessageText, NonNegativeInt, PositiveInt, ResourceId } from "./SessionTypes.ts"
+import { MessageText, NonNegativeInt, PositiveInt, ResourceId, Unattended } from "./SessionTypes.ts"
 
 export const TurnInputState = Schema.Struct({
 	agent_id: ResourceId,
@@ -18,7 +18,7 @@ export const TurnInputState = Schema.Struct({
 	turn: NonNegativeInt,
 	input: Schema.Array(MessageText),
 	system_context: Schema.optionalKey(Schema.String),
-	unattended: Schema.optionalKey(Schema.Literal(true)),
+	unattended: Schema.optionalKey(Unattended),
 	unsent: Schema.Array(MessageText),
 	last_reply_turn: NonNegativeInt,
 	segment: PositiveInt,
@@ -47,7 +47,11 @@ export class TurnInput extends Domain.View("TurnInput", {
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
-						...(e.automation_id === undefined ? {} : { unattended: true as const }),
+						...(e.unattended !== undefined
+							? { unattended: e.unattended }
+							: e.automation_id === undefined
+								? {}
+								: { unattended: { custom_tools: "refuse" as const } }),
 						resources: e.resources,
 						turn: 0,
 						input: [],

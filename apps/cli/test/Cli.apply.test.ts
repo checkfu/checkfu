@@ -285,6 +285,76 @@ describe("YAML projects", () => {
 			),
 		))
 
+	it("applies an automation's session inputs, and a field taken out of the file returns to its default", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lockFile = path.join(root, "checkfu-lock.json")
+					const agentFile = path.join(root, "agents", "support.md")
+					const envFile = path.join(root, "environments", "cloud.yaml")
+					const automationFile = path.join(root, "automations", "report.md")
+					for (const file of [agentFile, envFile, automationFile]) {
+						yield* fs.makeDirectory(path.dirname(file))
+					}
+					yield* fs.writeFileString(
+						agentFile,
+						"---\nname: Support\nmodel: fixture-model\n---\n\nAnswer directly.\n",
+					)
+					yield* fs.writeFileString(envFile, "name: Cloud\n")
+					const header = [
+						"---",
+						"name: Report",
+						"agent: {path: ../agents/support.md}",
+						"environment_id: ../environments/cloud.yaml",
+						"schedule: {type: cron, expression: '0 9 * * 1-5', timezone: UTC}",
+					]
+					const write = (...extra: Array<string>) =>
+						fs.writeFileString(
+							automationFile,
+							[...header, ...extra, "---", "", "Write the report.", ""].join("\n"),
+						)
+					const fileSystem = NodeFileSystem.layer
+					const apply = (...args: Array<string>) =>
+						cli.run(["apply", "--lock-file", lockFile, ...args], { fileSystem })
+					const retrieve = (id: string) =>
+						Effect.map(
+							cli.run(["automations", "retrieve", "--automation-id", id]),
+							(result) => JSON.parse(result.stdout) as { custom_tools: string },
+						)
+
+					yield* write("custom_tools: wait")
+					const created = plan(yield* apply("--yes", root))
+					const automationId = created.at(-1)?.id ?? ""
+					expect(yield* retrieve(automationId)).toMatchObject({
+						custom_tools: "wait",
+						resources: [],
+						vault_ids: [],
+					})
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
+						action: "unchanged",
+					})
+
+					yield* write()
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
+						changes: { custom_tools: { from: "wait", to: "refuse" } },
+					})
+					expect(plan(yield* apply("--yes", automationFile)).at(-1)).toMatchObject({
+						action: "update",
+						fields: ["custom_tools"],
+					})
+					expect(yield* retrieve(automationId)).toMatchObject({ custom_tools: "refuse" })
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
+						action: "unchanged",
+					})
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
 	it("validates locally, creates dependencies first, and reconciles the same resource IDs", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

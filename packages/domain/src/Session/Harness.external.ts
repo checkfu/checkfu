@@ -19,6 +19,7 @@ import {
 	PositiveInt,
 	ResourceId,
 	ThinkingText,
+	Unattended,
 } from "./SessionTypes.ts"
 import { truncateText } from "./TextBounds.ts"
 
@@ -65,7 +66,7 @@ export class Harness extends Domain.ExternalSystem("Harness", {
 			turn: PositiveInt,
 			input: Schema.Array(MessageText),
 			system_context: Schema.optionalKey(Schema.String),
-			unattended: Schema.optionalKey(Schema.Literal(true)),
+			unattended: Schema.optionalKey(Unattended),
 			last_reply_turn: NonNegativeInt,
 			segment: PositiveInt,
 		},
@@ -174,7 +175,7 @@ export const boundedHarness = <R = never>(
 				readonly turn: number
 				readonly input: ReadonlyArray<string>
 				readonly system_context?: string
-				readonly unattended?: true
+				readonly unattended?: Unattended
 				readonly last_reply_turn: number
 				readonly segment: number
 			}) => Effect.Effect<

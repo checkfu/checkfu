@@ -672,48 +672,123 @@ describe("Automations API", () => {
 			}),
 		))
 
-	it("gives a run's session no resources even when a memory store exists", () =>
+	it("gives each run's session the automation's resources and vault credentials, and stores no repository token", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {
-				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const docs = "https://docs.mcp.example/mcp"
+				const agent = yield* call<{ id: string }>(apiFetch, "POST", "/v1/agents", {
+					name: "Reporter",
+					model: "gpt-4o-mini",
+					mcp_servers: [{ type: "url", name: "docs", url: docs }],
+				})
+				const environment = yield* call<{ id: string }>(apiFetch, "POST", "/v1/environments", {
+					name: "Open",
+				})
 				const store = yield* call<{ id: string }>(apiFetch, "POST", "/v1/memory_stores", {
 					name: "Report history",
 				})
 				expect(store.status).toBe(201)
-				const rejected = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
-					name: "Daily report",
-					agent: agentId,
-					environment_id: environmentId,
-					initial_events: message("Write the next report."),
-					schedule: weekdayMornings,
-					resources: [{ type: "memory_store", memory_store_id: store.body.id }],
+				const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+					display_name: "Reports",
 				})
-				expect(rejected.status).toBe(400)
-				expect((yield* call<ListBody>(apiFetch, "GET", "/v1/automations")).body.data).toEqual([])
-				const { body: automation } = yield* call<AutomationBody>(
+				expect(vault.status).toBe(201)
+				const credential = yield* call<{ id: string }>(
 					apiFetch,
 					"POST",
-					"/v1/automations",
-					{
-						name: "Daily report",
-						agent: agentId,
-						environment_id: environmentId,
-						initial_events: message("Write the next report."),
-						schedule: weekdayMornings,
-					},
+					`/v1/vaults/${vault.body.id}/credentials`,
+					{ auth: { type: "static_bearer", token: "docs-token", mcp_server_url: docs } },
 				)
-				const queued = yield* call(apiFetch, "POST", `/v1/automations/${automation.id}/run`)
-				expect(queued.status).toBe(201)
-				const started = yield* settledRuns(apiFetch, automation.id, 1)
-				const sessionId = started.body.data[0]?.session_id
-				expect(sessionId).toEqual(expect.any(String))
-				const session = yield* call<{
-					readonly resources: ReadonlyArray<unknown>
+				expect(credential.status).toBe(201)
+				const fields = {
+					name: "Daily report",
+					agent: agent.body.id,
+					environment_id: environment.body.id,
+					initial_events: message("Write the next report."),
+					schedule: weekdayMornings,
+				}
+				const withToken = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+					...fields,
+					resources: [
+						{
+							type: "github_repository",
+							url: "https://github.com/acme/reports",
+							authorization_token: "ghp_secret",
+						},
+					],
+				})
+				expect(withToken.status).toBe(400)
+				expect(withToken.body.error.message).toContain("cannot carry authorization_token")
+				const missingStore = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+					...fields,
+					resources: [{ type: "memory_store", memory_store_id: "memstore_missing" }],
+				})
+				expect(missingStore.status).toBe(404)
+				expect((yield* call<ListBody>(apiFetch, "GET", "/v1/automations")).body.data).toEqual([])
+
+				const memory = { type: "memory_store", memory_store_id: store.body.id }
+				const repository = { type: "github_repository", url: "https://github.com/acme/reports" }
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					...fields,
+					resources: [memory, repository],
+					vault_ids: [vault.body.id],
+					custom_tools: "wait",
+				})
+				expect(created.status).toBe(201)
+				expect(created.body).toMatchObject({
+					resources: [memory, repository],
+					vault_ids: [vault.body.id],
+					mcp_server_credentials: [],
+					custom_tools: "wait",
+				})
+				const automation = created.body.id
+				yield* call(apiFetch, "POST", `/v1/automations/${automation}/run`)
+				const first = yield* settledRuns(apiFetch, automation, 1)
+				expect(first.body.data[0]).toMatchObject({ status: "started", error: null })
+				type SessionBody = {
+					readonly resources: ReadonlyArray<{ readonly type: string }>
 					readonly mcp_server_credentials: ReadonlyArray<unknown>
-				}>(apiFetch, "GET", `/v1/sessions/${sessionId}`)
+				}
+				const session = yield* call<SessionBody>(
+					apiFetch,
+					"GET",
+					`/v1/sessions/${first.body.data[0]?.session_id}`,
+				)
 				expect(session.status).toBe(200)
-				expect(session.body.resources).toEqual([])
-				expect(session.body.mcp_server_credentials).toEqual([])
+				expect(session.body.resources).toMatchObject([
+					{ type: "memory_store", memory_store_id: store.body.id, name: "Report history" },
+					{ type: "github_repository", url: repository.url, mount_path: "/workspace/reports" },
+				])
+				expect(session.body.mcp_server_credentials).toEqual([
+					{ mcp_server_name: "docs", credential_id: credential.body.id, vault_id: vault.body.id },
+				])
+
+				const updated = yield* call<AutomationBody>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${automation}`,
+					{ resources: [repository], vault_ids: [] },
+				)
+				expect(updated.status).toBe(200)
+				expect(updated.body).toMatchObject({
+					resources: [repository],
+					vault_ids: [],
+					custom_tools: "wait",
+				})
+				yield* call(apiFetch, "POST", `/v1/automations/${automation}/run`)
+				const second = yield* settledRuns(apiFetch, automation, 2)
+				const later = yield* call<SessionBody>(
+					apiFetch,
+					"GET",
+					`/v1/sessions/${second.body.data[1]?.session_id}`,
+				)
+				expect(later.body.resources).toMatchObject([{ type: "github_repository" }])
+				expect(later.body.mcp_server_credentials).toEqual([])
+				const earlier = yield* call<SessionBody>(
+					apiFetch,
+					"GET",
+					`/v1/sessions/${first.body.data[0]?.session_id}`,
+				)
+				expect(earlier.body.resources).toHaveLength(2)
 			}),
 		))
 

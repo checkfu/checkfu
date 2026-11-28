@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
+import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
 import { AgentVersionByNumberView } from "@checkfu/domain/Agent/AgentVersionByNumberView.view"
 import { Harness } from "@checkfu/domain/Session/Harness.external"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
@@ -216,6 +217,7 @@ describe("interrupted turns and turn recovery", () => {
 				Layer.provide(ArtifactBytesKept),
 				Layer.provide(FileBytesKept),
 				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(PiDurableHarnessLive),
@@ -373,6 +375,7 @@ describe("interrupted turns and turn recovery", () => {
 				Layer.provide(ArtifactBytesKept),
 				Layer.provide(FileBytesKept),
 				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(PiDurableHarnessLive),
@@ -579,6 +582,7 @@ describe("interrupted turns and turn recovery", () => {
 				Layer.provide(ArtifactBytesKept),
 				Layer.provide(FileBytesKept),
 				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(PiDurableHarnessLive),
@@ -691,6 +695,7 @@ describe("interrupted turns and turn recovery", () => {
 				Layer.provide(ArtifactBytesKept),
 				Layer.provide(FileBytesKept),
 				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(PiDurableHarnessLive),

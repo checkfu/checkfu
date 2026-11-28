@@ -115,3 +115,6 @@ export const ToolCall = Schema.Struct({
 	rejected: Schema.optionalKey(ToolRejection),
 })
 export type ToolCall = typeof ToolCall.Type
+
+export const Unattended = Schema.Struct({ custom_tools: Schema.Literals(["refuse", "wait"]) })
+export type Unattended = typeof Unattended.Type

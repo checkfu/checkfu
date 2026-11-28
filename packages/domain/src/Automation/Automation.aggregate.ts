@@ -215,6 +215,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 					environment_id: cmd.environment_id,
 					text: cmd.text,
 					schedule: cmd.schedule,
+					...(cmd.session_inputs === undefined ? {} : { session_inputs: cmd.session_inputs }),
 				}),
 			]
 		},

@@ -1,7 +1,9 @@
 import * as Domain from "@alchemy.run/domain"
-import { AutomationSnapshot } from "@checkfu/sdk/Schemas"
+import { AutomationSnapshot as PublicAutomationSnapshot } from "@checkfu/sdk/Schemas"
+import { AutomationSessionInputsText } from "./AutomationTypes.ts"
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
+import * as Struct from "effect/Struct"
 import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationCreated } from "./CreateAutomation.command.ts"
@@ -11,13 +13,17 @@ import { UPCOMING_FIRINGS, upcomingOccurrences } from "./Schedule.ts"
 import { AutomationUnpaused } from "./ResumeAutomation.command.ts"
 import { AutomationUpdated } from "./UpdateAutomation.command.ts"
 
-export { AutomationSnapshot }
+export const AutomationViewState = Schema.Struct({
+	...PublicAutomationSnapshot.fields,
+	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
+})
+export type AutomationSnapshot = typeof AutomationViewState.Type
 
 export class AutomationView extends Domain.View("AutomationView", {
 	version: 5,
 	from: [Automation],
 	key: Automation,
-	state: Schema.NullOr(AutomationSnapshot),
+	state: Schema.NullOr(AutomationViewState),
 	initial: null,
 	events: [
 		AutomationCreated,
@@ -41,6 +47,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						environment_id: e.environment_id,
 						text: e.text,
 						schedule: e.schedule,
+						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
 						status: "active" as const,
 						pause_reason: null,
 						runs: 0,
@@ -81,7 +88,8 @@ export class AutomationView extends Domain.View("AutomationView", {
 			state === null || state.status === "archived"
 				? state
 				: {
-						...state,
+						...Struct.omit(state, ["session_inputs"]),
+						...(e.session_inputs === undefined ? {} : { session_inputs: e.session_inputs }),
 						name: e.name,
 						description: e.description,
 						agent_id: e.agent_id,

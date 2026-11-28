@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { AutomationId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Artifact } from "../Artifact/Artifact.aggregate.ts"
@@ -23,6 +24,8 @@ import { MessageText } from "./SessionTypes.ts"
 export class AdmitMountedSession extends Domain.Command("AdmitMountedSession", {
 	input: {
 		...admissionFields,
+		automation_id: Schema.optionalKey(AutomationId),
+		custom_tools: Schema.optionalKey(Schema.Literal("wait")),
 		resources: SessionResources,
 		initial: Schema.Union([
 			Schema.Struct({ type: Schema.Literal("idle") }),
@@ -74,6 +77,12 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 				agent_id: agent.id,
 				agent_version: pinned,
 				environment_id: environment.id,
+				...(cmd.automation_id === undefined
+					? {}
+					: {
+							automation_id: cmd.automation_id,
+							unattended: { custom_tools: cmd.custom_tools ?? ("refuse" as const) },
+						}),
 				title: cmd.title,
 				mcp_server_credentials: cmd.mcp_server_credentials,
 				resources: cmd.resources,

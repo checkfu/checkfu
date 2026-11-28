@@ -25,6 +25,7 @@ import { BoundedAgentId, BoundedEnvironmentId } from "../src/Session/AdmitSessio
 import { Harness } from "../src/Session/Harness.external.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 import { OutputsUnsaved } from "../src/Session/OutputsSaver.external.ts"
+import { SessionInputsUnresolved } from "../src/Automation/SessionInputs.external.ts"
 import { CredentialSecrets } from "../src/Vault/CredentialSecrets.external.ts"
 import { CredentialId } from "../src/Vault/Credential.id.ts"
 import { VaultId } from "../src/Vault/Vault.id.ts"
@@ -89,7 +90,13 @@ describe("PublishWebhookEvents policy", () => {
 			})
 			const layer = Checkfu.layer(
 				CheckfuHandlersLive.pipe(
-					Layer.provide([ArtifactBytesKept, FileBytesKept, OutputsUnsaved, eventsLayer]),
+					Layer.provide([
+						ArtifactBytesKept,
+						FileBytesKept,
+						OutputsUnsaved,
+						SessionInputsUnresolved,
+						eventsLayer,
+					]),
 					Layer.provide([HarnessStubLayer, ListingStore.memory]),
 				),
 			).pipe(Layer.provide(Domain.InMemory))

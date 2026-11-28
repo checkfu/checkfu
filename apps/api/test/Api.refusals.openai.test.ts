@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
+import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
 import { Harness } from "@checkfu/domain/Session/Harness.external"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { createRegistry } from "@earendil-works/pi-durable"
@@ -362,6 +363,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 				Layer.provide(ArtifactBytesKept),
 				Layer.provide(FileBytesKept),
 				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(PiDurableHarnessLive),
