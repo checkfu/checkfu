@@ -1,4 +1,8 @@
-import { isRelativeFileMountPath } from "@checkfu/sdk/PathSegment"
+import {
+	ARTIFACT_MOUNT_ROOT,
+	isArtifactMountName,
+	isRelativeFileMountPath,
+} from "@checkfu/sdk/PathSegment"
 import type { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { JsonSession } from "@checkfu/sdk/client"
 
@@ -20,7 +24,13 @@ export type ResourceDraft =
 			readonly access: "read_write" | "read_only"
 			readonly instructions: string
 	  }
-	| { readonly type: "artifact" | "skill"; readonly artifactId: string; readonly version: string }
+	| {
+			readonly type: "artifact"
+			readonly artifactId: string
+			readonly version: string
+			readonly mountPath: string
+	  }
+	| { readonly type: "skill"; readonly artifactId: string; readonly version: string }
 	| { readonly type: "file"; readonly fileId: string; readonly mountPath: string }
 
 export type ResourceType = ResourceDraft["type"]
@@ -85,7 +95,9 @@ export const emptyDraft = (type: Exclude<ResourceType, "file">): ResourceDraft =
 			}
 		: type === "memory_store"
 			? { type, memoryStoreId: "", access: "read_write", instructions: "" }
-			: { type, artifactId: "", version: "" }
+			: type === "artifact"
+				? { type, artifactId: "", version: "", mountPath: "" }
+				: { type, artifactId: "", version: "" }
 
 export const namesResource = (draft: ResourceDraft): boolean =>
 	(draft.type === "github_repository"
@@ -107,6 +119,11 @@ export const fileMountError = (draft: ResourceDraft): string | undefined =>
 	draft.mountPath.trim() !== "" &&
 	!isRelativeFileMountPath(draft.mountPath.trim())
 		? "Enter a relative path inside the session's uploads directory."
+		: undefined
+
+export const artifactMountError = (name: string): string | undefined =>
+	name !== "" && !isArtifactMountName(name)
+		? `Enter a single directory name under ${ARTIFACT_MOUNT_ROOT}.`
 		: undefined
 
 const versionOf = (version: string): { readonly version?: number } => {
@@ -140,6 +157,12 @@ export const resourceBody = (draft: ResourceDraft): ResourceBody => {
 					: { instructions: draft.instructions.trim() }),
 			}
 		case "artifact":
+			return {
+				type: draft.type,
+				artifact_id: draft.artifactId.trim(),
+				...versionOf(draft.version),
+				...(draft.mountPath === "" ? {} : { mount_path: draft.mountPath }),
+			}
 		case "skill":
 			return { type: draft.type, artifact_id: draft.artifactId.trim(), ...versionOf(draft.version) }
 		case "file": {

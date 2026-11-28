@@ -1,3 +1,4 @@
+import { ARTIFACT_MOUNT_ROOT } from "@checkfu/sdk/PathSegment"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -31,6 +32,7 @@ import type { Lookup } from "../queries.ts"
 import { selection } from "../selection.ts"
 import {
 	RESOURCE_LABELS,
+	artifactMountError,
 	checkoutError,
 	emptyDraft,
 	fileMountError,
@@ -59,6 +61,33 @@ const NO_CREDENTIALS: ExplicitCredentials = {}
 type ResourceDraftRow = ResourceDraft & { readonly key: string }
 
 type MountCheck = Lookup<string> & { readonly retry: () => void; readonly signedOut?: boolean }
+
+const artifactMountErrors = (drafts: ReadonlyArray<ResourceDraftRow>) => {
+	const errors = new Map<string, string>()
+	const owners = new Map<string, string>()
+	for (const draft of drafts) {
+		if (draft.type !== "artifact" || draft.mountPath === "") {
+			continue
+		}
+		const error = artifactMountError(draft.mountPath)
+		if (error !== undefined) {
+			errors.set(draft.key, error)
+			continue
+		}
+		if (draft.artifactId === "") {
+			continue
+		}
+		const owner = owners.get(draft.mountPath)
+		if (owner === undefined) {
+			owners.set(draft.mountPath, draft.key)
+		} else {
+			const duplicate = "Choose a different directory for each Artifact."
+			errors.set(owner, duplicate)
+			errors.set(draft.key, duplicate)
+		}
+	}
+	return errors
+}
 
 const mountCheck = <T,>(
 	query: {
@@ -181,9 +210,11 @@ export function NewSessionPage({
 		}
 	}
 	const mountChecks = useMountChecks(resources)
+	const mountErrors = artifactMountErrors(resources)
 	const ready =
 		agentId !== "" &&
 		environmentId !== "" &&
+		mountErrors.size === 0 &&
 		resources.every(
 			(resource) =>
 				namesResource(resource) &&
@@ -320,7 +351,12 @@ export function NewSessionPage({
 						<Field label="Title">
 							<Input value={title} onChange={(event) => setTitle(event.target.value)} />
 						</Field>
-						<ResourcesEditor drafts={resources} checks={mountChecks} onChange={setResources} />
+						<ResourcesEditor
+							drafts={resources}
+							checks={mountChecks}
+							mountErrors={mountErrors}
+							onChange={setResources}
+						/>
 						<SessionCredentialFields
 							agent={agents.find((option) => option.id === agentId)}
 							vaultList={vaultList}
@@ -361,10 +397,12 @@ export function NewSessionPage({
 function ResourcesEditor({
 	drafts,
 	checks,
+	mountErrors,
 	onChange,
 }: {
 	readonly drafts: ReadonlyArray<ResourceDraftRow>
 	readonly checks: ReadonlyMap<string, MountCheck>
+	readonly mountErrors: ReadonlyMap<string, string>
 	readonly onChange: (drafts: ReadonlyArray<ResourceDraftRow>) => void
 }): React.JSX.Element {
 	const types: ReadonlyArray<Exclude<ResourceType, "file">> = [
@@ -398,6 +436,7 @@ function ResourcesEditor({
 					<ResourceFields
 						draft={draft}
 						check={checks.get(draft.key)}
+						mountError={mountErrors.get(draft.key)}
 						onChange={(next) => onChange(drafts.with(index, { ...next, key: draft.key }))}
 					/>
 				</div>
@@ -421,10 +460,12 @@ function ResourcesEditor({
 function ResourceFields({
 	draft,
 	check,
+	mountError,
 	onChange,
 }: {
 	readonly draft: ResourceDraft
 	readonly check: MountCheck | undefined
+	readonly mountError: string | undefined
 	readonly onChange: (draft: ResourceDraft) => void
 }): React.JSX.Element {
 	switch (draft.type) {
@@ -556,6 +597,20 @@ function ResourceFields({
 							onChange={(event) => onChange({ ...draft, version: event.target.value })}
 						/>
 					</Field>
+					{draft.type === "artifact" ? (
+						<Field
+							label="Mount directory"
+							description={`Under ${ARTIFACT_MOUNT_ROOT}. Leave empty to use the Artifact name.`}
+							error={mountError}
+						>
+							<Input
+								className="font-mono"
+								aria-invalid={mountError !== undefined}
+								value={draft.mountPath}
+								onChange={(event) => onChange({ ...draft, mountPath: event.target.value })}
+							/>
+						</Field>
+					) : null}
 				</>
 			)
 	}
@@ -579,6 +634,7 @@ function LazyPicker<T extends { readonly id: string }>({
 	check,
 	onChange,
 	describe,
+	includeId = false,
 }: {
 	readonly query: LazyChoices<T>
 	readonly label: string
@@ -589,6 +645,7 @@ function LazyPicker<T extends { readonly id: string }>({
 	readonly check: MountCheck | undefined
 	readonly onChange: (id: string) => void
 	readonly describe: (option: T) => string
+	readonly includeId?: boolean
 }): React.JSX.Element {
 	const { data, error, isFetchingNextPage, hasNextPage, fetchNextPage } = query
 	const options = choicesOf({
@@ -624,7 +681,9 @@ function LazyPicker<T extends { readonly id: string }>({
 				options={{ ...options, items }}
 				value={{ id: chosen, gone: check?.state === "gone" }}
 				onChange={onChange}
-				describe={(item) => item.label}
+				describe={(item) =>
+					includeId && item.label !== item.id ? `${item.label} · ${item.id}` : item.label
+				}
 			/>
 			{check?.state === "pending" ? (
 				<p className="text-control text-muted-foreground">
@@ -697,6 +756,7 @@ function ArtifactPicker({
 			check={check}
 			onChange={onChange}
 			describe={(artifact) => `${artifact.name} (v${artifact.version})`}
+			includeId={!skill}
 		/>
 	)
 }
