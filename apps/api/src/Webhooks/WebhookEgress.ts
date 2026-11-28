@@ -58,18 +58,6 @@ const EgressEnvelopeSchema = Schema.Union([
 const decodeEgressEnvelope = Schema.decodeUnknownEffect(Schema.fromJsonString(EgressEnvelopeSchema))
 
 const cancelResponseBody = (response: HttpClientResponse.HttpClientResponse): Effect.Effect<void> =>
-	Effect.ignore(
-		Effect.promise(async () => {
-			const web = HttpClientResponse.toWeb(response)
-			if (Option.isSome(web) && web.value.body !== null) {
-				await web.value.body.cancel()
-			}
-		}),
-	)
-
-const abandonProxyResponse = (
-	response: HttpClientResponse.HttpClientResponse,
-): Effect.Effect<void> =>
 	Effect.sync(() => {
 		const web = HttpClientResponse.toWeb(response)
 		if (Option.isSome(web) && web.value.body !== null) {
@@ -87,7 +75,7 @@ const proxyReport = (
 			/^\d+$/u.test(declared) &&
 			Number(declared) > MAX_EGRESS_REPORT_BYTES
 		) {
-			yield* abandonProxyResponse(response)
+			yield* cancelResponseBody(response)
 			return malformedReport
 		}
 		const web = HttpClientResponse.toWeb(response)
@@ -201,7 +189,7 @@ const sendViaPublicEgress = (
 			Effect.flatMap((response) =>
 				Effect.gen(function* () {
 					if (response.status !== 200) {
-						yield* abandonProxyResponse(response)
+						yield* cancelResponseBody(response)
 						return {
 							kind: "egress_error" as const,
 							message: truncateError(`Webhook egress proxy returned HTTP ${response.status}.`),
