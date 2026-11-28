@@ -1,5 +1,6 @@
 import { Checkfu, accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
+import { MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest"
 import type { FakeGitHubServer } from "./FakeGitHubServer.ts"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -1158,6 +1159,60 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(logged).not.toContain(token)
 		expect(logged).not.toContain(replacement)
 	}, 30_000)
+
+	it("binds the current owner of a maximum-length server URL independently in each vault", async () => {
+		const prefix = "https://mcp.example.com/"
+		const url = `${prefix}${"a".repeat(MAX_MCP_SERVER_URL_LENGTH - prefix.length)}`
+		const alternate = url.replace("mcp.example.com", "MCP.EXAMPLE.COM")
+		const { body: source, status } = await apiJson<{ readonly model: { readonly id: string } }>(
+			`/v1/agents/${agentId}`,
+		)
+		expect(status).toBe(200)
+		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Vault ownership",
+			model: source.model,
+			mcp_servers: [{ type: "url", name: "docs", url: alternate }],
+		})
+		const vault = () =>
+			createResource<{ readonly id: string }>("/v1/vaults", { display_name: "Workerd claims" })
+		const first = await vault()
+		const second = await vault()
+		const collection = `/v1/vaults/${first.id}/credentials`
+		const token = `synthetic-${first.id}`
+		const payload = (mcp_server_url: string) => ({
+			auth: { type: "static_bearer", mcp_server_url, token },
+		})
+		const credential = await createResource<{ readonly id: string }>(collection, payload(alternate))
+		const other = await createResource<{ readonly id: string }>(
+			`/v1/vaults/${second.id}/credentials`,
+			payload(url),
+		)
+		const duplicate = await apiJson(collection, { method: "POST", body: payload(url) })
+		expect(duplicate.status).toBe(409)
+		const binding = async (vault_id: string, credential_id?: string) => {
+			const session = await createResource<{
+				readonly id: string
+				readonly mcp_server_credentials: unknown
+			}>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+				vault_ids: [vault_id],
+			})
+			expect(session.mcp_server_credentials).toEqual(
+				credential_id === undefined ? [] : [{ vault_id, credential_id, mcp_server_name: "docs" }],
+			)
+		}
+		await binding(first.id, credential.id)
+		await binding(second.id, other.id)
+		const archive = () => apiJson(`${collection}/${credential.id}/archive`, { method: "POST" })
+		expect((await archive()).status).toBe(200)
+		await binding(first.id)
+		const replacement = await createResource<{ readonly id: string }>(collection, payload(url))
+		expect(replacement.id).not.toBe(credential.id)
+		expect((await archive()).status).toBe(200)
+		await binding(first.id, replacement.id)
+		await binding(second.id, other.id)
+	}, 60_000)
 
 	it("interrupts a running turn and answers the message queued behind it", async () => {
 		const holdPrompt = "hold-for-interrupt"
