@@ -4,11 +4,14 @@ import * as Context from "effect/Context"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as HttpApiClient from "effect/http-api/HttpApiClient"
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
+import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as Layer from "effect/Layer"
 import type * as Redacted from "effect/Redacted"
-import { isPendingResource, makeCheckfuHttpApiClientWith } from "./Api.ts"
+import { CheckfuApi, isPendingResource } from "./Api.ts"
 import { EffectFiles } from "./FileTransfer.ts"
 import type {
 	Agent,
@@ -41,6 +44,7 @@ import type {
 	WithResponseRequestOptions,
 } from "./Runtime.ts"
 import {
+	CurrentRequestTransportMeta,
 	DEFAULT_MAX_RETRIES,
 	DEFAULT_TIMEOUT_MS,
 	generateIdempotencyKey,
@@ -255,6 +259,31 @@ export class CheckfuSdkClient extends EffectResources {
 
 export type CheckfuClientService = CheckfuSdkClient
 
+class CaptureWriteRequest extends HttpApiMiddleware.Service<CaptureWriteRequest>()(
+	"@checkfu/sdk/CaptureWriteRequest",
+) {}
+
+const ReplayableApi = CheckfuApi.middleware(CaptureWriteRequest)
+const CaptureWriteRequestLive = HttpApiMiddleware.layerClient(
+	CaptureWriteRequest,
+	({ request, next }) =>
+		Effect.flatMap(CurrentRequestTransportMeta, (meta) => {
+			// This client middleware sees the encoded request before the other middleware runs.
+			if (meta?.onReplay !== undefined) {
+				const { body } = request
+				if (body._tag === "Uint8Array") {
+					const bytes = new Uint8Array(body.body)
+					meta.onReplay(() =>
+						next(HttpClientRequest.bodyUint8Array(request, bytes.slice(), body.contentType)),
+					)
+				} else {
+					meta.onReplay(() => next(request))
+				}
+			}
+			return next(request)
+		}),
+)
+
 const buildCheckfuClient = (params: {
 	readonly apiKey: Redacted.Redacted<string>
 	readonly baseUrl: string
@@ -274,10 +303,10 @@ const buildCheckfuClient = (params: {
 			existingRequestInit: params.existingRequestInit,
 		})
 
-		const raw = yield* makeCheckfuHttpApiClientWith({
+		const raw = yield* HttpApiClient.makeWith(ReplayableApi, {
 			baseUrl: params.baseUrl,
 			httpClient: authedHttpClient,
-		})
+		}).pipe(Effect.provide(CaptureWriteRequestLive))
 
 		const genIdempotencyKey = generateIdempotencyKey(params.random, "sdk")
 

@@ -144,6 +144,8 @@ const generateResourcesFile = (
 	const executePaginatedPagesEffect = runtimeMod.ident("executePaginatedPagesEffect")
 	const executePaginatedStreamEffect = runtimeMod.ident("executePaginatedStreamEffect")
 	const executeWithRetries = runtimeMod.ident("executeWithRetries")
+	const decodeResponse = module("effect/http-api/HttpApiClient").ident("decodeResponse")
+	const CheckfuApi = module("../Api.ts").ident("CheckfuApi")
 	const forbidIdempotencyKey = runtimeMod.ident("forbidIdempotencyKey")
 	const snapshotRequestOptions = runtimeMod.ident("snapshotRequestOptions")
 	const pendingUpdateReadiness = runtimeMod.ident("pendingUpdateReadiness")
@@ -555,6 +557,21 @@ const generateResourcesFile = (
 					})
 					out("}),")
 				})
+				if (op.supportsIdempotencyKey && (op.hasBody || op.queryParams.length > 0)) {
+					out.indent(() =>
+						out(
+							"key === undefined ? undefined : ",
+							decodeResponse,
+							"(",
+							CheckfuApi,
+							", { group: ",
+							g,
+							", endpoint: ",
+							e,
+							" }),",
+						),
+					)
+				}
 				out(")")
 			}
 

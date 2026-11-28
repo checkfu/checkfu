@@ -55,7 +55,7 @@ import {
 	shouldRetryError,
 	validatePathSegment,
 } from "./Transport.ts"
-import type { HeaderMap, RetrySafety } from "./Transport.ts"
+import type { HeaderMap, ReplayRequest, RetrySafety } from "./Transport.ts"
 
 export { dropUndefinedKeys, forbidIdempotencyKey }
 
@@ -377,27 +377,47 @@ const unreadErrorResponse = (error: unknown): HttpClientResponse.HttpClientRespo
 		? error.reason.response
 		: undefined
 
-export const executeWithRetries = <A, E>(
+export const executeWithRetries = <A, E, ReplayError = never>(
 	runtime: EffectSdkRuntime,
 	spanName: string,
 	safety: RetrySafety,
 	options: AnyRequestOptions | undefined,
 	invoke: () => Effect.Effect<readonly [A, HttpClientResponse.HttpClientResponse], E>,
+	decodeReplay?: (
+		response: HttpClientResponse.HttpClientResponse,
+	) => Effect.Effect<NoInfer<A>, ReplayError>,
 ): Effect.Effect<WithResponse<A>, CheckfuSdkError> =>
 	Effect.gen(function* () {
 		const maxRetries = yield* normalizeMaxRetries(options?.maxRetries, runtime.maxRetries)
 		const effectiveTimeout = yield* resolveTimeout(options?.timeout, runtime.timeout)
+		let replay: ReplayRequest | undefined
 
 		const runAttempt = (): Effect.Effect<WithResponse<A>, CheckfuSdkError> =>
 			Effect.suspend(() => {
 				let lastResponse: HttpClientResponse.HttpClientResponse | undefined
 				const meta = {
 					headers: options?.headers,
+					...(decodeReplay === undefined
+						? {}
+						: {
+								onReplay: (transport: ReplayRequest) => {
+									replay ??= transport
+								},
+							}),
 					onResponse: (res: HttpClientResponse.HttpClientResponse) => {
 						lastResponse = res
 					},
 				}
-				const attempt = Effect.provideService(invoke(), CurrentRequestTransportMeta, meta).pipe(
+				const dispatched: Effect.Effect<
+					readonly [A, HttpClientResponse.HttpClientResponse],
+					E | ReplayError | HttpClientError.HttpClientError
+				> =
+					replay === undefined || decodeReplay === undefined
+						? invoke()
+						: Effect.flatMap(Effect.suspend(replay), (response) =>
+								Effect.map(decodeReplay(response), (value) => [value, response] as const),
+							)
+				const attempt = Effect.provideService(dispatched, CurrentRequestTransportMeta, meta).pipe(
 					Effect.map(([data, response]): WithResponse<A> => ({
 						data,
 						response,

@@ -1,0 +1,7 @@
+{
+	"before": "bacc2dbc31461993578db5d4f13a5cffe0450e514ef529a8f8bbdeb669e2ba1c",
+	"after": "2cba0020eafec3a365bccd85d5260f040c3a1e7af5ccc4fb208c3dc4607d0fdc",
+	"change": "Keyed SDK writes replay the first encoded request on retry, including when a configured fetch mutates the dispatched bytes.",
+	"compatibility": "The current API accepts the same request payload and idempotency headers. SDK callers use the same resource methods and options.",
+	"evidence": "Sdk.test.ts exercises Promise and Effect retries, nested input edits, edits to dispatched bytes, validation, and retries after a fresh execution. NodeEsm.smoke.mjs exercises the SDK entrypoint in Node."
+}

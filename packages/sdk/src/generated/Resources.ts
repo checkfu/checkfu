@@ -3,7 +3,9 @@
 import { flatMap as EffectFlatMap } from "effect/Effect"
 import type { Effect } from "effect/Effect"
 import type { Stream } from "effect/Stream"
+import { decodeResponse } from "effect/http-api/HttpApiClient"
 
+import { CheckfuApi } from "../Api.ts"
 import type { SessionEvent } from "../Api.ts"
 import type { CheckfuSdkError } from "../Errors.ts"
 import {
@@ -973,6 +975,9 @@ export class EffectAgentsResource {
 								payload: dropUndefinedKeys<EndpointBody<"agents", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
+						key === undefined
+							? undefined
+							: decodeResponse(CheckfuApi, { group: "agents", endpoint: "create" }),
 					),
 					{ kind: "create" },
 				),
@@ -1195,6 +1200,9 @@ export class EffectArtifactsDataResource {
 									payload: dropUndefinedKeys<EndpointBody<"artifact_data", "addDocument">>(params),
 									responseMode: "decoded-and-response",
 								}),
+							key === undefined
+								? undefined
+								: decodeResponse(CheckfuApi, { group: "artifact_data", endpoint: "addDocument" }),
 						),
 					),
 			),
@@ -1740,6 +1748,9 @@ export class EffectArtifactsResource {
 								payload: dropUndefinedKeys<EndpointBody<"artifacts", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
+						key === undefined
+							? undefined
+							: decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "create" }),
 					),
 					{ kind: "create" },
 				),
@@ -1900,6 +1911,9 @@ export class EffectArtifactsResource {
 									payload: dropUndefinedKeys<EndpointBody<"artifacts", "publish">>(params),
 									responseMode: "decoded-and-response",
 								}),
+							key === undefined
+								? undefined
+								: decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "publish" }),
 						),
 					),
 			),
@@ -1994,6 +2008,9 @@ export class EffectArtifactsResource {
 									headers: key === undefined ? {} : { "idempotency-key": key },
 									responseMode: "decoded-and-response",
 								}),
+							key === undefined
+								? undefined
+								: decodeResponse(CheckfuApi, { group: "artifacts", endpoint: "unpublish" }),
 						),
 					),
 			),
@@ -2294,6 +2311,9 @@ export class EffectAutomationsResource {
 								payload: dropUndefinedKeys<EndpointBody<"automations", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
+						key === undefined
+							? undefined
+							: decodeResponse(CheckfuApi, { group: "automations", endpoint: "create" }),
 					),
 					{ kind: "create" },
 				),
@@ -2686,6 +2706,9 @@ export class EffectEnvironmentsResource {
 								payload: dropUndefinedKeys<EndpointBody<"environments", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
+						key === undefined
+							? undefined
+							: decodeResponse(CheckfuApi, { group: "environments", endpoint: "create" }),
 					),
 					{ kind: "create" },
 				),
@@ -3455,6 +3478,9 @@ export class EffectMemoryStoresResource {
 								payload: dropUndefinedKeys<EndpointBody<"memory_stores", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
+						key === undefined
+							? undefined
+							: decodeResponse(CheckfuApi, { group: "memory_stores", endpoint: "create" }),
 					),
 					{ kind: "create" },
 				),
@@ -3896,6 +3922,9 @@ export class EffectSessionsEventsResource {
 									payload: dropUndefinedKeys<EndpointBody<"sessions", "sendEvents">>(params),
 									responseMode: "decoded-and-response",
 								}),
+							key === undefined
+								? undefined
+								: decodeResponse(CheckfuApi, { group: "sessions", endpoint: "sendEvents" }),
 						),
 					),
 			),
@@ -4207,6 +4236,9 @@ export class EffectSessionsResource {
 								payload: dropUndefinedKeys<EndpointBody<"sessions", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
+						key === undefined
+							? undefined
+							: decodeResponse(CheckfuApi, { group: "sessions", endpoint: "create" }),
 					),
 					{ kind: "create" },
 				),
@@ -4430,6 +4462,9 @@ export class EffectVaultsCredentialsResource {
 										payload: dropUndefinedKeys<EndpointBody<"vaults", "createCredential">>(params),
 										responseMode: "decoded-and-response",
 									}),
+								key === undefined
+									? undefined
+									: decodeResponse(CheckfuApi, { group: "vaults", endpoint: "createCredential" }),
 							),
 							{ kind: "create" },
 						),
@@ -4769,6 +4804,9 @@ export class EffectVaultsResource {
 								payload: dropUndefinedKeys<EndpointBody<"vaults", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
+						key === undefined
+							? undefined
+							: decodeResponse(CheckfuApi, { group: "vaults", endpoint: "create" }),
 					),
 					{ kind: "create" },
 				),
@@ -5204,6 +5242,9 @@ export class EffectWebhooksResource {
 								payload: dropUndefinedKeys<EndpointBody<"webhooks", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
+						key === undefined
+							? undefined
+							: decodeResponse(CheckfuApi, { group: "webhooks", endpoint: "create" }),
 					),
 					{ kind: "create" },
 				),
