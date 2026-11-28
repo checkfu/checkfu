@@ -15,8 +15,15 @@ npm init -y && npm install @checkfu/sdk && npm install --save-dev tsx
 ```ts receiver.ts
 import { createHmac, timingSafeEqual } from "node:crypto"
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http"
+import type { JsonSessionEvent } from "@checkfu/sdk"
 
 export type Notification = { data: { type: string; id: string } }
+
+export function normallyCompletedTurn(event: JsonSessionEvent): number | undefined {
+	if (event.type === "session.status_idle" && event.stop_reason.type === "end_turn") {
+		return event.turn
+	}
+}
 
 export function decodeSigningKey(secret: string): Buffer {
 	const encoded = secret.startsWith("whsec_") ? secret.slice("whsec_".length) : ""
@@ -170,15 +177,31 @@ export function webhookHandler(
 ```ts server.ts
 import { createServer } from "node:http"
 import Checkfu from "@checkfu/sdk"
-import { createReceiver, decodeSigningKey, webhookHandler } from "./receiver"
+import { createReceiver, decodeSigningKey, normallyCompletedTurn, webhookHandler } from "./receiver"
 
 const key = decodeSigningKey(process.env.CHECKFU_WEBHOOK_SECRET ?? "")
 const client = new Checkfu()
 const receive = createReceiver(key, async (event, signal) => {
 	const options = { signal, timeout: 6_000, maxRetries: 0 }
 	if (event.data.type === "session.status_idled") {
-		const session = await client.sessions.retrieve(event.data.id, options)
-		console.log("Session", session.id, session.status)
+		const history = await client.sessions.events.list(
+			event.data.id,
+			{
+				types: ["session.status_idle"],
+				order: "desc",
+				limit: 1,
+			},
+			options,
+		)
+		const latest = history.data[0]
+		if (latest?.type === "session.status_idle") {
+			const completed = normallyCompletedTurn(latest)
+			if (completed !== undefined) {
+				console.log("Latest completed turn", event.data.id, completed)
+			} else {
+				console.log("Latest idle stop", event.data.id, latest.turn, latest.stop_reason.type)
+			}
+		}
 	} else if (event.data.type === "automation_run.failed") {
 		const run = await client.automationRuns.retrieve(event.data.id, options)
 		console.log("Automation run failed", run.id)
@@ -189,12 +212,14 @@ createServer(webhookHandler(receive)).listen(3000, "127.0.0.1", () =>
 )
 ```
 
-Use the [private registration example](/concepts/webhooks), then load its receipt before starting the receiver.
+The example logs the latest recorded idle event. A delayed notification can arrive after the Session has moved to another turn. For completion work, track the relevant turn in the Session history and use the Session ID and turn to deduplicate it.
+
+Use the [private registration example](/concepts/webhooks), then load its receipt before starting the receiver. Use an API key for the deployment saved in that receipt.
 
 ```sh
 export CHECKFU_WEBHOOK_RECEIPT=".checkfu/webhook-receipt.json"
 export CHECKFU_WEBHOOK_SECRET="$(jq -er .signing_secret "$CHECKFU_WEBHOOK_RECEIPT")"
-export CHECKFU_BASE_URL="https://<api-worker>.workers.dev"
+export CHECKFU_BASE_URL="$(jq -er .base_url "$CHECKFU_WEBHOOK_RECEIPT")"
 export CHECKFU_API_KEY="<key>"
 npx tsx server.ts
 ```
