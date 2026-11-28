@@ -3258,7 +3258,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const stubbed: typeof real = {
 						...real,
 						get: () => Effect.succeedSome(snapshot),
-						snapshot: () => Effect.succeed({ state: snapshot, cursor: entries.length }),
+						snapshot: () =>
+							Effect.succeed({ state: snapshot, cursor: entries.length, position: null }),
 						list: () => Effect.succeed({ entries, cursor: null }),
 					}
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
