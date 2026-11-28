@@ -29,7 +29,7 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
 
 ```ts tools.ts
 import { createHash } from "node:crypto"
-import type Checkfu from "@checkfu/sdk"
+import Checkfu from "@checkfu/sdk"
 import type { JsonSessionEvent } from "@checkfu/sdk"
 
 export async function relaySession(
@@ -50,6 +50,10 @@ export async function relaySession(
 
 type CustomCall = Extract<JsonSessionEvent, { type: "agent.custom_tool_use" }>
 type Pause = Extract<JsonSessionEvent, { type: "session.status_idle" }>
+const MAX_TOOL_RESULT_LENGTH = 16_384
+export const isRejectedToolRequest = (error: unknown) =>
+	error instanceof Checkfu.BadRequestError || error instanceof Checkfu.PayloadTooLargeError
+
 export type ToolResult = {
 	id: string
 	type: "user.custom_tool_result"
@@ -97,13 +101,16 @@ export function createToolProcessor(
 			.digest("hex")
 		let result = await results.read(key)
 		if (result === undefined) {
-			const evaluate = async () => {
+			const evaluate = async (): Promise<readonly [string, boolean]> => {
 				const run = Object.hasOwn(tools, call.name) ? tools[call.name] : undefined
 				if (run === undefined) throw new Error("Unknown application tool")
-				return JSON.stringify(await run(call.input)) ?? "null"
+				const text = JSON.stringify(await run(call.input)) ?? "null"
+				if (text.length > MAX_TOOL_RESULT_LENGTH) {
+					return ["Application tool result exceeds the text limit.", true]
+				}
+				return [text, false]
 			}
-			const [text, isError] = await evaluate().then(
-				(out) => [out, false] as const,
+			const [text, isError] = await evaluate().catch(
 				() => ["Application tool failed.", true] as const,
 			)
 			result = {
@@ -118,7 +125,8 @@ export function createToolProcessor(
 		try {
 			await client.sessions.events.send(sessionId, { events: [result] })
 		} catch (error) {
-			if (await stillWaiting(sessionId, pause, call.id)) throw error
+			if (isRejectedToolRequest(error) || (await stillWaiting(sessionId, pause, call.id)))
+				throw error
 		}
 	}
 	return async (sessionId: string, event: JsonSessionEvent) => {
@@ -138,7 +146,12 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { setTimeout as delay } from "node:timers/promises"
 import Checkfu from "@checkfu/sdk"
-import { createToolProcessor, relaySession, type ToolResult } from "./tools.ts"
+import {
+	createToolProcessor,
+	isRejectedToolRequest,
+	relaySession,
+	type ToolResult,
+} from "./tools.ts"
 
 const client = new Checkfu()
 const resultDirectory = ".checkfu-tool-results"
@@ -185,6 +198,10 @@ function ownSession(sessionId: string) {
 			} catch (error) {
 				if (error instanceof Checkfu.NotFoundError || error instanceof Checkfu.AuthenticationError)
 					throw error
+				if (isRejectedToolRequest(error)) {
+					console.error("Checkfu rejected the tool processor request", sessionId, error.requestID)
+					return
+				}
 				console.error("Session tool processor will retry", sessionId)
 			}
 			await delay(1_000)
@@ -298,5 +315,7 @@ A pause arrives as `session.status_idle` with stop reason `requires_action`. Ans
 
 - Answer `agent.custom_tool_use` with `user.custom_tool_result`.
 - Answer `agent.mcp_tool_use` that has `evaluated_permission: "ask"` with `user.tool_confirmation` (`result: "allow"` or `"deny"`).
+
+Tool result text can contain up to 16,384 UTF-16 code units after JSON serialization, including escape characters. Have tools return a bounded summary when their output can be large. If a serialized result exceeds the limit, the processor saves a short `is_error` result and submits it with the same stable ID on each retry. If the API rejects a tool processor request as invalid or too large, the processor logs the request ID and stops so you can investigate.
 
 The server owns one tool processor per Session, even with zero browsers connected. Browser streams only observe events. The processor checks that a replayed pause is still current and saves each result and its stable event ID before submitting it. A retry reuses the saved result. After a restart, supply the active Session IDs from your application and reuse the same private results directory. This example uses one server and a read-only lookup. For several servers, claim each call in a shared durable store. For a side-effecting tool, use the same call key with a downstream idempotency check or commit the application effect and result together. Reusing a Checkfu event ID only deduplicates the submitted answer. While paused, the Session waits without making any model requests. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
