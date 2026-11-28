@@ -613,10 +613,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const holders = yield* Effect.forEach(
 						urls,
 						(mcp_server_url) =>
-							Effect.map(urlClaims.get(credentialUrlClaimId(vaultId, mcp_server_url)), (claim) => ({
-								credential_id: claim.holder,
-								mcp_server_url,
-							})),
+							credentialUrlClaimId(vaultId, mcp_server_url).pipe(
+								Effect.flatMap((claim) => urlClaims.get(claim)),
+								Effect.map((claim) => ({ credential_id: claim.holder, mcp_server_url })),
+							),
 						{ concurrency: 8 },
 					)
 					claimed.push({

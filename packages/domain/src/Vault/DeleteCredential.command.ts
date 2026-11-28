@@ -2,7 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import { CredentialDetached } from "./ArchiveCredential.command.ts"
 import { CredentialId } from "./Credential.id.ts"
 import { CredentialNotFound } from "./CredentialNotFound.rejection.ts"
-import { CredentialUrlFreed } from "./CredentialUrlClaim.aggregate.ts"
+import { CredentialUrlClaimId, CredentialUrlFreed } from "./CredentialUrlClaim.aggregate.ts"
 import { VaultId } from "./Vault.id.ts"
 import { McpServerUrl } from "./VaultTypes.ts"
 
@@ -15,6 +15,7 @@ export class DeleteCredential extends Domain.Command("DeleteCredential", {
 		vault_id: VaultId,
 		credential_id: CredentialId,
 		mcp_server_url: McpServerUrl,
+		url_claim: CredentialUrlClaimId,
 	},
 	events: [CredentialDetached, CredentialDeleted, CredentialUrlFreed],
 	rejects: [CredentialNotFound],

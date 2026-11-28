@@ -1,13 +1,18 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
+import * as Effect from "effect/Effect"
+import * as Hex from "effect/encoding/Hex"
 import * as Schema from "effect/Schema"
 import { NonEmptyString } from "./VaultTypes.ts"
 
 export const CredentialUrlClaimId = NonEmptyString.pipe(Schema.brand("CredentialUrlClaimId"))
 export type CredentialUrlClaimId = typeof CredentialUrlClaimId.Type
 
-export const credentialUrlClaimId = (vaultId: string, mcpServerUrl: string): CredentialUrlClaimId =>
-	CredentialUrlClaimId.make(`${vaultId}/${mcpServerUrl}`)
+export const credentialUrlClaimId = (vaultId: string, mcpServerUrl: string) =>
+	Effect.map(
+		Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(mcpServerUrl))),
+		(digest) => CredentialUrlClaimId.make(`${vaultId}/${Hex.encode(new Uint8Array(digest))}`),
+	)
 
 export class CredentialUrlClaimed extends Domain.Event("vault_credential_url.claimed", {
 	credential_id: NonEmptyString,
