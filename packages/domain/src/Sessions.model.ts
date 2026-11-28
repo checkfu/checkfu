@@ -8,7 +8,7 @@ import { SaveSessionOutputs, SaveSessionOutputsLive } from "./Session/SaveSessio
 import { RequestToolActionDecision } from "./Session/RequestToolAction.decision.ts"
 import { ReturnCustomToolResultDecision } from "./Session/ReturnCustomToolResult.decision.ts"
 import { RunTurn, RunTurnLive } from "./Session/RunTurn.saga.ts"
-import { Session } from "./Session/Session.aggregate.ts"
+import { Session, sessionWasAdmitted } from "./Session/Session.aggregate.ts"
 import { MAX_SESSION_INITIAL_EVENTS } from "./Session/SessionTypes.ts"
 import { SessionTurnCompletion } from "./Session/SessionTurnCompletion.view.ts"
 import { SessionView } from "./Session/SessionView.view.ts"
@@ -32,7 +32,7 @@ export class Sessions extends Domain.Model("Sessions", {
 			[
 				m.Session.every((s) => {
 					const view = m.SessionView.find((v) => v.id === s.id)
-					if (s.state._tag === "Uninitialized") {
+					if (!sessionWasAdmitted(s.state)) {
 						return view === undefined
 					}
 					if (view === undefined) {
@@ -61,9 +61,7 @@ export class Sessions extends Domain.Model("Sessions", {
 					].every((ok) => ok)
 				}),
 				m.SessionView.every((v) =>
-					m.Session.some((s) =>
-						[s.id === v.id, s.state._tag !== "Uninitialized"].every((ok) => ok),
-					),
+					m.Session.some((s) => [s.id === v.id, sessionWasAdmitted(s.state)].every((ok) => ok)),
 				),
 			].every((ok) => ok),
 		TurnInputMatchesSession: (m) =>
@@ -71,7 +69,7 @@ export class Sessions extends Domain.Model("Sessions", {
 				m.Session.every((s) => {
 					const view = m.TurnInput.find((v) => v.id === s.id)
 					const sessionView = m.SessionView.find((v) => v.id === s.id)
-					if (s.state._tag === "Uninitialized") {
+					if (!sessionWasAdmitted(s.state)) {
 						return view === undefined
 					}
 					if (view === undefined || sessionView === undefined) {
@@ -107,9 +105,7 @@ export class Sessions extends Domain.Model("Sessions", {
 					)
 				}),
 				m.TurnInput.every((v) =>
-					m.Session.some((s) =>
-						[s.id === v.id, s.state._tag !== "Uninitialized"].every((ok) => ok),
-					),
+					m.Session.some((s) => [s.id === v.id, sessionWasAdmitted(s.state)].every((ok) => ok)),
 				),
 			].every((ok) => ok),
 	},

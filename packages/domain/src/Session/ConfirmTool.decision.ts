@@ -2,7 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import { ConfirmTool, UserToolConfirmation } from "./ConfirmTool.command.ts"
 import { TurnContinued } from "./PauseTurn.command.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
-import { Session } from "./Session.aggregate.ts"
+import { Session, sessionWasAdmitted } from "./Session.aggregate.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionTerminated } from "./SessionTerminated.rejection.ts"
 import { ToolConfirmation, ToolConfirmationAnswered } from "./ToolConfirmation.aggregate.ts"
@@ -13,7 +13,7 @@ export class ConfirmToolDecision extends Domain.Decision(ConfirmTool, {
 	keyOf: (cmd) => ({ call: cmd.confirmation_id, session: cmd.session_id }),
 	decide: ({ call, session }, cmd, { now }) => {
 		const state = session.state
-		if (state._tag === "Uninitialized") {
+		if (!sessionWasAdmitted(state)) {
 			return new SessionNotFound({ session_id: session.id })
 		}
 		if (state._tag === "Terminated") {

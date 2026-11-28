@@ -142,7 +142,7 @@ export const SessionArtifactSaves = Effect.gen(function* () {
 
 	const stopped = (sessionId: string, turn: number) =>
 		Effect.map(sessions.get(SessionId.make(sessionId)), (state) => {
-			if (state._tag === "Uninitialized" || state._tag === "Terminated") {
+			if (state._tag !== "Idle" && state._tag !== "Running") {
 				return refused("The session has ended.")
 			}
 			if (state._tag !== "Running" || state.turn !== turn || state.interrupted) {

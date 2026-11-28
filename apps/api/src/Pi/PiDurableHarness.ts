@@ -21,7 +21,7 @@ import { recordToolEvents } from "@checkfu/domain/Session/RecordToolEvents"
 import { RequestToolAction } from "@checkfu/domain/Session/RequestToolAction.command"
 import { RequestToolActionDecision } from "@checkfu/domain/Session/RequestToolAction.decision"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import type { ModelUsage, ToolEvent } from "@checkfu/domain/Session/SessionTypes"
 import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggregate"
 import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
@@ -542,7 +542,7 @@ export const PiDurableHarnessLive = boundedHarness(
 
 					const mcp =
 						version.mcp_servers.length === 0 ||
-						(yield* sessions.get(args.session_id))._tag === "Uninitialized"
+						!sessionWasAdmitted(yield* sessions.get(args.session_id))
 							? undefined
 							: {
 									servers: bindMcpServers(

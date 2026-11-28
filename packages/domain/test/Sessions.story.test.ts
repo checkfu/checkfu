@@ -166,6 +166,7 @@ describe("Sessions", () => {
 		return story(
 			Story.when(new FenceSessionAdmission({ session_id: session.id })),
 			Story.then(session, new SessionAdmissionFenced()),
+			Story.state(session, { _tag: "AdmissionFenced" }),
 			Story.when(new FenceSessionAdmission({ session_id: session.id })),
 			Story.then(session),
 			Story.when(
@@ -178,6 +179,9 @@ describe("Sessions", () => {
 				}),
 			),
 			Story.rejected(new SessionAlreadyExists({ session_id: session.id })),
+			Story.when(new ArchiveSession({ session_id: session.id })),
+			Story.rejected(new SessionNotFound({ session_id: session.id })),
+			Story.state(session, { _tag: "AdmissionFenced" }),
 		)
 	})
 

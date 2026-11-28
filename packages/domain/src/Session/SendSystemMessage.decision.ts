@@ -6,7 +6,7 @@ import {
 	SystemContextFull,
 	SystemMessage,
 } from "./SendSystemMessage.command.ts"
-import { Session } from "./Session.aggregate.ts"
+import { Session, sessionWasAdmitted } from "./Session.aggregate.ts"
 import { SessionAwaitingAction } from "./SessionAwaitingAction.rejection.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionTerminated } from "./SessionTerminated.rejection.ts"
@@ -18,7 +18,7 @@ export class SendSystemMessageDecision extends Domain.Decision(SendSystemMessage
 	keyOf: (cmd) => ({ session: cmd.session_id, system: cmd.session_id }),
 	decide: ({ session, system }, cmd, { now }) => {
 		const state = session.state
-		if (state._tag === "Uninitialized") {
+		if (!sessionWasAdmitted(state)) {
 			return new SessionNotFound({ session_id: session.id })
 		}
 		if (state._tag === "Terminated") {
