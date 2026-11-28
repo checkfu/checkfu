@@ -8,7 +8,7 @@ const fixture = String.raw`import assert from "node:assert/strict"
 import { createHmac } from "node:crypto"
 import { createServer, request as httpRequest } from "node:http"
 import { setTimeout as sleep } from "node:timers/promises"
-import { createReceiver, decodeSigningKey, webhookHandler } from "./receiver.ts"
+import { createReceiver, decodeSigningKey, normallyCompletedTurn, webhookHandler } from "./receiver.ts"
 
 const bytes = Buffer.alloc(32, 97)
 const key = decodeSigningKey("whsec_" + bytes.toString("base64"))
@@ -55,6 +55,14 @@ assert.equal(attempts, 2)
 const [body, headers] = sign("evt_bad", "session.status_idled")
 assert.equal(await receive(Buffer.concat([body, Buffer.from(" ")]), headers), 401)
 assert.equal(attempts, 2)
+
+const stop = { type: "session.status_idle", turn: 4, created_at: new Date(now).toISOString(), processed_at: new Date(now).toISOString() }
+const history = [
+	{ ...stop, id: "evt_18", seq: 18, stop_reason: { type: "requires_action", event_ids: ["evt_17"] } },
+	{ ...stop, id: "evt_25", seq: 25, stop_reason: { type: "end_turn" } },
+	{ ...stop, turn: 5, id: "evt_30", seq: 30, stop_reason: { type: "interrupted" } },
+]
+assert.deepEqual(history.map(normallyCompletedTurn), [undefined, 4, undefined])
 
 now += 14 * 24 * 60 * 60 * 1000 + 1_000
 assert.equal(await receive(...sign("evt_1", "session.status_idled")), 204)
