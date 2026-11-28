@@ -266,6 +266,10 @@ it(
 	"drives installed CLI login and CRUD, and installed Promise/Effect SDK retry, history, errors and event streams against the domain backend",
 	{ timeout: 120_000, tags: ["acceptance", "installed-journeys"] },
 	async ({ task }) => {
+		const guide = await readFile(join(repoRoot, "apps/docs/guides/publish-an-artifact.mdx"), "utf8")
+		expect(guide).toContain(
+			'checkfu artifacts:versions link --artifact-id "$ARTIFACT_ID" --at-version 2',
+		)
 		Object.assign(task.meta, {
 			candidateRecord: JSON.parse(await readFile(recordPath, "utf8")),
 			candidateIntegrity: recordIntegrity,

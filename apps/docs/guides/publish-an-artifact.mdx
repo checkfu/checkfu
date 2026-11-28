@@ -111,4 +111,12 @@ console.log(published.publication?.url)
 
 To update a number, `put` its document again under the same ID; the live page refreshes within 30 seconds.
 
-The CLI provides the same operations: `checkfu artifacts:versions link --artifact-id "$ARTIFACT_ID" --version 2`, `checkfu artifacts publish --artifact-id "$ARTIFACT_ID"`, and `checkfu artifacts unpublish --artifact-id "$ARTIFACT_ID" --if-current "$ADDRESS"`.
+The CLI uses `--at-version` to create a viewing link for a specific version.
+
+```sh
+checkfu artifacts:versions link --artifact-id "$ARTIFACT_ID" --at-version 2
+checkfu artifacts publish --artifact-id "$ARTIFACT_ID"
+checkfu artifacts unpublish --artifact-id "$ARTIFACT_ID" --if-current "$ADDRESS"
+```
+
+Set `ADDRESS` to the `publication.address` returned by publish before taking it down.
