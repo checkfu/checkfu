@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import { Checkfu } from "../src/Checkfu.ts"
 import { CheckfuClient } from "../src/Client.ts"
 import type { CheckfuSdkError } from "../src/Errors.ts"
+import { MAX_FILE_BYTES } from "../src/Limits.ts"
 
 const id = "file_0123456789abcdef0123456789abcdef"
 const etag = '"version"'
@@ -124,6 +125,54 @@ describe("conditional file downloads", () => {
 			),
 		).rejects.toMatchObject({ _tag: tag, status })
 		expect(calls).toBe(2)
+	})
+
+	it.each([
+		[200, {}],
+		[206, { "content-length": "4", "content-range": "bytes 0-3/4" }],
+	] as const)("stops at the actual byte limit on a %i response", async (status, headers) => {
+		const chunk = new Uint8Array(MAX_FILE_BYTES / 8)
+		const releaseCancel = Promise.withResolvers<void>()
+		let pulls = 0
+		let cancelled = 0
+		let requests = 0
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					pulls += 1
+					controller.enqueue(chunk)
+					if (pulls === 10) {
+						controller.close()
+					}
+				},
+				cancel() {
+					cancelled += 1
+					return releaseCancel.promise
+				},
+			},
+			{ highWaterMark: 0 },
+		)
+		const client = new Checkfu({
+			...common,
+			fetch: async () => {
+				requests += 1
+				return new Response(body, { status, headers })
+			},
+		})
+		try {
+			await expect(client.files.content(id).asResponse()).rejects.toMatchObject({
+				_tag: "APIConnectionError",
+				retryable: false,
+				message: `File content exceeds ${MAX_FILE_BYTES} bytes.`,
+			})
+			expect(requests).toBe(1)
+			expect(pulls).toBe(9)
+			expect(cancelled).toBe(1)
+			expect(body.locked).toBe(false)
+		} finally {
+			releaseCancel.resolve()
+			await client.close()
+		}
 	})
 
 	it("aborts a stalled partial response while releasing its reader", async () => {

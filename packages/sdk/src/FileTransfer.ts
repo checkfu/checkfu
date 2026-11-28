@@ -3,8 +3,8 @@
 // idempotency and error behavior. They are installed on `client.files` for both clients.
 import * as Effect from "effect/Effect"
 import * as HttpApiClient from "effect/http-api/HttpApiClient"
-import * as Stream from "effect/Stream"
 import { CheckfuApi } from "./Api.ts"
+import { collectBinaryContent } from "./BinaryContent.ts"
 import type { IsoDateTimes } from "./Boundary.ts"
 import { CheckfuConfigError } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
@@ -69,17 +69,6 @@ const snapshotUploadBytes = (body: FileBytes) =>
 				? cause
 				: new CheckfuConfigError({ message: "Could not read the file upload body.", cause }),
 	})
-
-export const joinBinaryChunks = (chunks: Iterable<Uint8Array>): Uint8Array => {
-	const parts = [...chunks]
-	const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0))
-	let offset = 0
-	for (const p of parts) {
-		out.set(p, offset)
-		offset += p.byteLength
-	}
-	return out
-}
 
 /** Effect client: `files` with `upload` and `content`. */
 export class EffectFiles extends EffectFilesResource {
@@ -165,8 +154,10 @@ export class EffectFiles extends EffectFilesResource {
 								return [new Uint8Array(0), response] as const
 							}
 							if (response.status === 200 || response.status === 206) {
-								const bytes = joinBinaryChunks(
-									yield* Stream.runCollect(streamResponseBody(response)),
+								const bytes = yield* collectBinaryContent(
+									streamResponseBody(response),
+									MAX_FILE_BYTES,
+									"File content",
 								)
 								return [bytes, response] as const
 							}

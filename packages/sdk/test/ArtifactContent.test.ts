@@ -145,7 +145,7 @@ describe("version-pinned artifact bytes", () => {
 		}
 	}, 2000)
 
-	it("stops collection when a response exceeds the maximum File size", async () => {
+	it("stops collection when a response exceeds the Artifact file size limit", async () => {
 		const chunk = new Uint8Array(MAX_ARTIFACT_FILE_BYTES / 8)
 		let pulls = 0
 		let requests = 0
@@ -172,6 +172,7 @@ describe("version-pinned artifact bytes", () => {
 			).rejects.toMatchObject({
 				_tag: "APIConnectionError",
 				retryable: false,
+				message: `Artifact file content exceeds ${MAX_ARTIFACT_FILE_BYTES} bytes.`,
 			})
 			expect(requests).toBe(1)
 			expect(pulls).toBeLessThan(12)

@@ -1,8 +1,6 @@
 import * as Effect from "effect/Effect"
-import * as Stream from "effect/Stream"
-import { APIConnectionError } from "./Errors.ts"
+import { collectBinaryContent } from "./BinaryContent.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
-import { joinBinaryChunks } from "./FileTransfer.ts"
 import {
 	ArtifactsResource,
 	ArtifactsVersionsResource,
@@ -34,33 +32,6 @@ import { streamResponseBody } from "./Transport.ts"
 type ArtifactId = PathParam<"artifacts", "getFileContent", "artifact_id">
 type ArtifactVersion = PathParam<"artifacts", "getFileContent", "version">
 type ArtifactContentQuery = EndpointQuery<"artifacts", "getFileContent">
-
-const collectContent = <E>(stream: Stream.Stream<Uint8Array, E>) =>
-	Effect.suspend(() => {
-		let size = 0
-		let reads = 0
-		return stream.pipe(
-			Stream.mapEffect(
-				Effect.fn(function* (chunk) {
-					reads += 1
-					if (reads % 512 === 0) {
-						yield* Effect.sleep("1 milli")
-					}
-					size += chunk.byteLength
-					if (size > MAX_ARTIFACT_FILE_BYTES) {
-						return yield* new APIConnectionError({
-							message: "Artifact file content exceeds " + MAX_ARTIFACT_FILE_BYTES + " bytes.",
-							transient: false,
-						})
-					}
-					return chunk
-				}),
-			),
-			Stream.filter((chunk) => chunk.byteLength > 0),
-			Stream.runCollect,
-			Effect.map(joinBinaryChunks),
-		)
-	})
 
 class EffectArtifactFileVersions extends EffectArtifactsVersionsResource {
 	readonly #runtime: EffectSdkRuntime
@@ -111,7 +82,12 @@ class EffectArtifactFileVersions extends EffectArtifactsVersionsResource {
 								query: { file },
 								responseMode: "decoded-and-response",
 							})
-							return [yield* collectContent(streamResponseBody(response)), response] as const
+							const bytes = yield* collectBinaryContent(
+								streamResponseBody(response),
+								MAX_ARTIFACT_FILE_BYTES,
+								"Artifact file content",
+							)
+							return [bytes, response] as const
 						}),
 				)
 			}),
