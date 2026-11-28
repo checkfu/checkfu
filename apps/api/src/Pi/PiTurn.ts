@@ -12,14 +12,6 @@ const TURN_OPERATION_PREFIX = "turn:"
 
 export const turnOperationId = (turn: number): string => `${TURN_OPERATION_PREFIX}${turn}`
 
-export const turnOfOperation = (operationId: string): number | undefined => {
-	const text = operationId.startsWith(TURN_OPERATION_PREFIX)
-		? operationId.slice(TURN_OPERATION_PREFIX.length)
-		: ""
-	const turn = Number(text)
-	return Number.isSafeInteger(turn) && turn >= 0 && String(turn) === text ? turn : undefined
-}
-
 export const McpTurn = Schema.Struct({
 	servers: Schema.Array(McpServerBinding),
 	networking: Schema.NullOr(EnvironmentNetworking),

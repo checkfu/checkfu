@@ -9,6 +9,7 @@ import {
 import {
 	abortOperation,
 	answerPiDurableCall,
+	closeUnsubmittedPiDurableTurn,
 	pausePiDurableTurn,
 	recoverPiDurableTurn,
 	runPiDurableTurn,
@@ -115,6 +116,16 @@ describe("an operation that waits on a custom tool", () => {
 				const text = last.content.map((part) => (part.type === "text" ? part.text : "")).join("")
 				return makeAssistantReply(model, null, `saw ${text}`, 1, 1)
 			}
+			if (
+				last?.role === "user" &&
+				(typeof last.content === "string"
+					? last.content === "advance without tools"
+					: last.content.some(
+							(part) => part.type === "text" && part.text === "advance without tools",
+						))
+			) {
+				return makeAssistantReply(model, null, "advanced", 1, 1)
+			}
 			if (ready !== undefined) {
 				await ready
 			}
@@ -124,11 +135,14 @@ describe("an operation that waits on a custom tool", () => {
 				stopReason: "toolUse",
 			}
 		})
-	const open = (ready?: Promise<void>) => {
+	const open = (
+		ready?: Promise<void>,
+		object: Parameters<typeof createInMemoryPiDurableBackend>[4] = {},
+	) => {
 		const registry = createCheckfuRegistry()
 		registry.install(customToolsExtension([lookup]))
 		registry.install(actionsExtension(() => undefined))
-		return createInMemoryPiDurableBackend(models(ready), undefined, registry)
+		return createInMemoryPiDurableBackend(models(ready), undefined, registry, undefined, object)
 	}
 	const request = {
 		operationId: "turn:1",
@@ -506,6 +520,181 @@ describe("an operation that waits on a custom tool", () => {
 					answerPiDurableCall(backend, id, { type: "result", text: "again", is_error: false }),
 				),
 			).toBe("gone")
+		} finally {
+			await backend.close()
+		}
+	})
+
+	it("does not reassign an operation when a conflicting retry arrives during admission", async () => {
+		const entered = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		const backend = await open(undefined, { publishMcp: () => Promise.resolve(true) })
+		const discovering = {
+			...backend,
+			discoverMcp: () => {
+				entered.resolve()
+				return release.promise
+			},
+		}
+		const admitted = { ...request, operationId: "admitting-operation" }
+		const initial = Effect.runPromise(
+			runPiDurableTurn(discovering, admitted).pipe(Effect.timeout("3 seconds")),
+		)
+		try {
+			const conflicting = await Effect.runPromise(
+				Effect.andThen(
+					Effect.promise(() => entered.promise),
+					runPiDurableTurn(discovering, { ...admitted, turn: admitted.turn + 1 }),
+				).pipe(Effect.timeout("3 seconds")),
+			)
+			expect(conflicting).toEqual({ ok: false, error: { _tag: "TurnInterrupted" } })
+			release.resolve()
+			const paused = await initial
+			expect(paused.ok).toBe("paused")
+			if (paused.ok === "paused") {
+				expect(toolUseOf(paused.calls[0]!.tool_use_id)).toMatchObject({ turn: admitted.turn })
+			}
+		} finally {
+			release.resolve()
+			await initial.catch(() => undefined)
+			await backend.close()
+		}
+	})
+
+	it.each(["turn:1", "retry:scheduled-operation", "turn:91"])(
+		"recovers the original turn for admitted operation %s after reopening and advancing",
+		async (operationId) => {
+			const wait = <A>(effect: Effect.Effect<A>) =>
+				Effect.runPromise(Effect.timeout(effect, "3 seconds"))
+			const admitted = { ...request, operationId }
+			const backend = await open()
+			const parking = await recordPark(backend, Date.now)
+			let id: string
+			try {
+				const [fresh, recovered] = await Promise.all([
+					wait(runPiDurableTurn(backend, admitted)),
+					wait(
+						Effect.andThen(
+							Effect.promise(() => parking.parked),
+							recoverPiDurableTurn(backend, operationId),
+						),
+					),
+				])
+				expect(fresh).toMatchObject({
+					ok: "paused",
+					calls: [{ awaits: "result", name: "lookup_order", input: { order: 7 } }],
+				})
+				if (fresh.ok !== "paused") {
+					throw new Error("Expected a parked custom tool.")
+				}
+				id = fresh.calls[0]!.tool_use_id
+				expect(toolUseOf(id)).toMatchObject({ turn: 1 })
+				expect(recovered).toEqual(fresh)
+			} catch (error) {
+				await backend.close()
+				throw error
+			} finally {
+				parking.detach()
+			}
+			backend.retire()
+
+			const reopened = await open(undefined, { storage: backend.storage })
+			try {
+				expect(await wait(recoverPiDurableTurn(reopened, operationId))).toMatchObject({
+					ok: "paused",
+					calls: [{ tool_use_id: id }],
+				})
+				expect(await wait(runPiDurableTurn(reopened, { ...admitted, turn: 91 }))).toMatchObject({
+					ok: "paused",
+					calls: [{ tool_use_id: id }],
+				})
+				const answer = { type: "result", text: "shipped", is_error: false } as const
+				expect(await wait(answerPiDurableCall(reopened, id, answer))).toBe("delivered")
+				const first = await wait(recoverPiDurableTurn(reopened, operationId))
+				expect(first).toMatchObject({
+					ok: true,
+					reply: { text: "saw shipped" },
+					tool_events: [{ tool_use_id: id }],
+				})
+				expect(
+					await wait(
+						runPiDurableTurn(reopened, {
+							...admitted,
+							operationId: "next-operation",
+							turn: 2,
+							text: "advance without tools",
+						}),
+					),
+				).toMatchObject({ ok: true, reply: { text: "advanced" } })
+				expect(await wait(recoverPiDurableTurn(reopened, operationId))).toEqual(first)
+				expect(await wait(answerPiDurableCall(reopened, id, answer))).toBe("gone")
+				expect(await wait(recoverPiDurableTurn(reopened, "unknown-operation"))).toBeNull()
+				expect(
+					await wait(
+						closeUnsubmittedPiDurableTurn(reopened, "closed-operation", (closed) => {
+							reopened.storage.cancelledOps.add(closed)
+						}),
+					),
+				).toBe(true)
+				expect(await wait(recoverPiDurableTurn(reopened, "closed-operation"))).toEqual({
+					ok: false,
+					error: { _tag: "TurnInterrupted" },
+				})
+			} finally {
+				await reopened.close()
+			}
+		},
+	)
+
+	it("does not attach a successor's parked call to a settling operation", async () => {
+		const backend = await open()
+		const entered = Promise.withResolvers<void>()
+		const release = Promise.withResolvers<void>()
+		const wait = <A>(effect: Effect.Effect<A>) =>
+			Effect.runPromise(Effect.timeout(effect, "3 seconds"))
+		try {
+			const operationId = "settling-operation"
+			const first = await wait(runPiDurableTurn(backend, { ...request, operationId }))
+			if (first.ok !== "paused") {
+				throw new Error("Expected the first operation to park.")
+			}
+			const firstId = first.calls[0]!.tool_use_id
+			const pi = await backend.pi()
+			const inspect = pi.inspect.bind(pi)
+			const observed = vi.spyOn(pi, "inspect").mockImplementationOnce(async (context) => {
+				entered.resolve()
+				await release.promise
+				return inspect(context)
+			})
+			const recovering = wait(recoverPiDurableTurn(backend, operationId))
+			try {
+				await wait(Effect.promise(() => entered.promise))
+				expect(
+					await wait(
+						answerPiDurableCall(backend, firstId, {
+							type: "result",
+							text: "done",
+							is_error: false,
+						}),
+					),
+				).toBe("delivered")
+				const settled = await wait(recoverPiDurableTurn(backend, operationId))
+				expect(settled).toMatchObject({ ok: true, reply: { text: "saw done" } })
+				const next = await wait(
+					runPiDurableTurn(backend, { ...request, operationId: "successor-operation", turn: 2 }),
+				)
+				if (next.ok !== "paused") {
+					throw new Error("Expected the successor operation to park.")
+				}
+				expect(toolUseOf(next.calls[0]!.tool_use_id)).toMatchObject({ turn: 2 })
+				release.resolve()
+				expect(await recovering).toEqual(settled)
+				expect(await wait(recoverPiDurableTurn(backend, "successor-operation"))).toEqual(next)
+			} finally {
+				release.resolve()
+				await recovering.catch(() => undefined)
+				observed.mockRestore()
+			}
 		} finally {
 			await backend.close()
 		}
