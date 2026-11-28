@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { realpath } from "node:fs/promises"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
@@ -26,16 +27,18 @@ export const downloadTo = <R>(
 		if (yield* Effect.mapError(fs.exists(target), unwritable)) {
 			return yield* targetExists()
 		}
-		const body = yield* read.pipe(Effect.mapError(formatClientError))
 		const random = yield* SecureRandom.SecureRandom
 		const suffix = Hex.encode(yield* random.randomBytes(12))
-		const parent = path.dirname(target)
-		const separator = parent.endsWith(path.sep) ? "" : path.sep
-		// Preserve the destination's parent through symlinks and `..` segments.
-		const temporary = `${parent}${separator}checkfu-download-${suffix}`
+		// Pin staging to the physical parent so cleanup survives changes to a symlink.
+		const parent = yield* Effect.tryPromise({
+			try: () => realpath(path.dirname(target)),
+			catch: (error) => usageError(`${target}: ${String(error)}`),
+		})
+		const temporary = path.join(parent, `checkfu-download-${suffix}`)
 		yield* Effect.acquireRelease(fs.makeDirectory(temporary, { mode: 0o700 }), () =>
 			Effect.orDie(fs.remove(temporary, { recursive: true, force: true })),
 		).pipe(Effect.mapError(unwritable))
+		const body = yield* read.pipe(Effect.mapError(formatClientError))
 		const partial = `${temporary}${path.sep}content`
 		const mismatch = (reason: string) =>
 			usageError(`${target}: downloaded file failed integrity verification. ${reason}`)

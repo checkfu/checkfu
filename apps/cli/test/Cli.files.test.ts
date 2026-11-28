@@ -1,5 +1,5 @@
 import { USAGE_EXIT_CODE } from "../src/Errors.ts"
-import { writeFile } from "node:fs/promises"
+import { readdir, symlink, unlink, writeFile } from "node:fs/promises"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -70,6 +70,113 @@ describe("CLI files", () => {
 					expect(posts).toEqual([])
 				}
 				expect(reachedTail).toBe(false)
+			}),
+		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+	)
+
+	it.live("owns download staging before requesting File or Artifact bytes", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const path = yield* Path.Path
+				const root = yield* fs.makeTempDirectoryScoped()
+				const cli = yield* makeTestServer()
+				const source = path.join(root, "source.bin")
+				const options = { fileSystem: NodeFileSystem.layer }
+				yield* fs.writeFile(source, Uint8Array.of(0, 1, 255))
+				const uploaded = yield* cli.run(["files", "upload", source], options)
+				expect(uploaded.exitCode).toBe(0)
+				const file = JSON.parse(uploaded.stdout) as Uploaded
+				const created = yield* cli.run(["artifacts", "create"], {
+					stdin: JSON.stringify({
+						name: "Report",
+						files: [{ path: "docs/report.txt", content: "ready" }],
+					}),
+				})
+				expect(created.exitCode).toBe(0)
+				const artifact = JSON.parse(created.stdout) as { id: string }
+				for (const [args, metadata] of [
+					[["files", "download", "--file-id", file.id], `/v1/files/${file.id}`],
+					[
+						[
+							"artifacts",
+							"download",
+							"--artifact-id",
+							artifact.id,
+							"--file",
+							"docs/report.txt",
+							"--at-version",
+							"1",
+						],
+						`/v1/artifacts/${artifact.id}/versions/1`,
+					],
+				] as const) {
+					const requests: Array<string> = []
+					const missingParent = yield* cli.run(
+						[...args, "--output", path.join(root, "missing", "copy.bin")],
+						{
+							...options,
+							interceptFetch: (next, request) => {
+								requests.push(new URL(request.url).pathname)
+								return next(request)
+							},
+						},
+					)
+					expect(missingParent.exitCode).toBe(USAGE_EXIT_CODE)
+					expect(missingParent.errorMessage).toContain("missing")
+					expect(requests).toEqual([metadata])
+					requests.length = 0
+					let stages: Array<string> = []
+					const refused = yield* cli.run([...args, "--output", path.join(root, "copy.bin")], {
+						...options,
+						interceptFetch: async (next, request) => {
+							const pathname = new URL(request.url).pathname
+							requests.push(pathname)
+							if (!pathname.endsWith("/content")) {
+								return next(request)
+							}
+							stages = (await readdir(root)).filter((name) => name.startsWith("checkfu-download-"))
+							return Response.json(
+								{
+									type: "error",
+									error: { type: "not_found_error", message: "Content unavailable." },
+								},
+								{ status: 404 },
+							)
+						},
+					})
+					expect(refused.errorMessage).toContain("404")
+					expect(requests).toEqual([metadata, `${metadata}/content`])
+					expect(stages).toHaveLength(1)
+					expect(yield* fs.readDirectory(root)).toEqual(["source.bin"])
+				}
+
+				const original = path.join(root, "original")
+				const replacement = path.join(root, "replacement")
+				const alias = path.join(root, "alias")
+				yield* fs.makeDirectory(original)
+				yield* fs.makeDirectory(replacement)
+				yield* fs.symlink(original, alias)
+				let stagesBeforeMove: Array<string> = []
+				const moved = yield* cli.run(
+					["files", "download", "--file-id", file.id, "--output", path.join(alias, "copy.bin")],
+					{
+						...options,
+						interceptFetch: async (next, request) => {
+							if (!request.url.endsWith("/content")) {
+								return next(request)
+							}
+							stagesBeforeMove = await readdir(original)
+							await unlink(alias)
+							await symlink(replacement, alias)
+							return new Response(null, { status: 404 })
+						},
+					},
+				)
+				expect(moved.errorMessage).toContain("404")
+				expect(stagesBeforeMove).toEqual([expect.stringMatching(/^checkfu-download-/)])
+				expect(yield* fs.readDirectory(original)).toEqual([])
+				expect(yield* fs.readDirectory(replacement)).toEqual([])
 			}),
 		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 	)
