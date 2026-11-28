@@ -52,6 +52,6 @@ checkfu deploy
 
 Destroy asks for confirmation. Pass `--yes` to approve it in a script. Deploying afterwards creates the selected stage again. Destroy uses the last applied source revision and sandbox image, or the attempted pair if the first apply was interrupted. If an interrupted upgrade may have changed the stage, retry deploy with the CLI built for the attempted revision before running destroy. An upgrade refused before apply leaves the last applied source in place. Use `deploy` for updates.
 
-For unattended initial deployment, export a model provider key (for example `OPENAI_API_KEY`), `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID`, then run `checkfu deploy --yes`. The CLI generates and saves a stable Checkfu API key. Export `CHECKFU_API_KEY` as well if you need to supply your own. Deployment on macOS and Linux arm64/x64 is supported; Windows deployment is not yet qualified.
+Non-interactive deployments require `--yes` before preparation begins. For unattended initial deployment, export a model provider key (for example `OPENAI_API_KEY`), `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID`, then run `checkfu deploy --yes`. The CLI generates and saves a stable Checkfu API key. Export `CHECKFU_API_KEY` as well if you need to supply your own. Deployment on macOS and Linux arm64/x64 is supported; Windows deployment is not yet qualified.
 
 Update the CLI itself with `npm install -g checkfu@latest`. See the [project documentation](https://github.com/checkfu/checkfu#readme) for provider configuration and project examples.
