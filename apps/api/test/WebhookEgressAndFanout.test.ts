@@ -185,6 +185,49 @@ describe("Webhook egress", () => {
 		}
 	})
 
+	it("preserves direct response headers when unused body cancellation stalls or rejects", async () => {
+		const send = (client: HttpClient.HttpClient) =>
+			Effect.runPromise(
+				makeConfiguredWebhookHttpSender(client, {
+					egressUrl: null,
+					egressToken: null,
+					localRuntime: false,
+				}).send({ url: "https://hooks.example.com/hook", headers: {}, body: "{}", timeoutMs: 50 }),
+			)
+		const cleanup = Promise.withResolvers<void>()
+		try {
+			for (const status of [202, 302, 503]) {
+				let pulls = 0
+				let cancelled = 0
+				const body = new ReadableStream<Uint8Array>(
+					{
+						pull: () => {
+							pulls += 1
+						},
+						cancel: () => {
+							cancelled += 1
+							return status === 202
+								? cleanup.promise
+								: Promise.reject(new Error("Cancellation failed"))
+						},
+					},
+					{ highWaterMark: 0 },
+				)
+				const response = new Response(body, { status })
+				const client = HttpClient.make((request) =>
+					Effect.succeed(HttpClientResponse.fromWeb(request, response)),
+				)
+				expect(await send(client)).toEqual({ kind: "response", status })
+				expect(pulls).toBe(0)
+				expect(cancelled).toBe(1)
+				expect(body.locked).toBe(false)
+			}
+			expect(await send(HttpClient.make(() => Effect.never))).toEqual({ kind: "timeout" })
+		} finally {
+			cleanup.resolve()
+		}
+	})
+
 	it("fails closed without local egress and keeps the relay request and failure contract", async () => {
 		const target = "https://hooks.example.com/hook"
 		const seen: Array<{
