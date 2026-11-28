@@ -2,7 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import { CredentialId } from "./Credential.id.ts"
 import { CredentialNotFound } from "./CredentialNotFound.rejection.ts"
-import { CredentialUrlFreed } from "./CredentialUrlClaim.aggregate.ts"
+import { CredentialUrlClaimId, CredentialUrlFreed } from "./CredentialUrlClaim.aggregate.ts"
 import { VaultId } from "./Vault.id.ts"
 import { VaultNotFound } from "./VaultNotFound.rejection.ts"
 import { McpServerUrl } from "./VaultTypes.ts"
@@ -21,6 +21,7 @@ export class ArchiveCredential extends Domain.Command("ArchiveCredential", {
 		vault_id: VaultId,
 		credential_id: CredentialId,
 		mcp_server_url: McpServerUrl,
+		url_claim: CredentialUrlClaimId,
 	},
 	events: [CredentialDetached, CredentialArchived, CredentialUrlFreed],
 	rejects: [VaultNotFound, CredentialNotFound],

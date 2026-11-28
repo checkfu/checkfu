@@ -2,11 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import { CredentialDetached } from "./ArchiveCredential.command.ts"
 import { Credential } from "./Credential.aggregate.ts"
 import { CredentialNotFound } from "./CredentialNotFound.rejection.ts"
-import {
-	CredentialUrlClaim,
-	CredentialUrlFreed,
-	credentialUrlClaimId,
-} from "./CredentialUrlClaim.aggregate.ts"
+import { CredentialUrlClaim, CredentialUrlFreed } from "./CredentialUrlClaim.aggregate.ts"
 import { CredentialDeleted, DeleteCredential } from "./DeleteCredential.command.ts"
 import { Vault } from "./Vault.aggregate.ts"
 
@@ -15,7 +11,7 @@ export class DeleteCredentialDecision extends Domain.Decision(DeleteCredential, 
 	keyOf: (cmd) => ({
 		vault: cmd.vault_id,
 		credential: cmd.credential_id,
-		url: credentialUrlClaimId(cmd.vault_id, cmd.mcp_server_url),
+		url: cmd.url_claim,
 	}),
 	decide: ({ vault, credential, url }, cmd) => {
 		if (

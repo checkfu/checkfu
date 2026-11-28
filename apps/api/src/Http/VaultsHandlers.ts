@@ -12,6 +12,7 @@ import { CreateCredentialDecision } from "@checkfu/domain/Vault/CreateCredential
 import { CreateVault } from "@checkfu/domain/Vault/CreateVault.command"
 import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
 import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
+import { credentialUrlClaimId } from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
 import { CredentialArchivedError } from "@checkfu/domain/Vault/CredentialArchived.rejection"
 import { CredentialSecrets } from "@checkfu/domain/Vault/CredentialSecrets.external"
 import { CredentialView } from "@checkfu/domain/Vault/CredentialView.view"
@@ -361,6 +362,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 								credential_id: id,
 								auth,
 								display_name,
+								url_claim: yield* credentialUrlClaimId(params.vault_id, auth.mcp_server_url),
 							}),
 							identity.options,
 						)
@@ -498,11 +500,18 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const id = params.credential_id
 					const receipt = yield* deleteCredential.send(
-						new DeleteCredential({
-							vault_id: params.vault_id,
-							credential_id: id,
-							mcp_server_url: yield* urlOf(params.vault_id, id),
-						}),
+						yield* Effect.flatMap(urlOf(params.vault_id, id), (mcp_server_url) =>
+							Effect.map(
+								credentialUrlClaimId(params.vault_id, mcp_server_url),
+								(url_claim) =>
+									new DeleteCredential({
+										vault_id: params.vault_id,
+										credential_id: id,
+										mcp_server_url,
+										url_claim,
+									}),
+							),
+						),
 					)
 					yield* revoked(params.vault_id, id)
 					yield* credentialAfter(params.vault_id, id, receipt.commits).pipe(
@@ -521,11 +530,18 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const id = params.credential_id
 					yield* archiveCredential.send(
-						new ArchiveCredential({
-							vault_id: params.vault_id,
-							credential_id: id,
-							mcp_server_url: yield* urlOf(params.vault_id, id),
-						}),
+						yield* Effect.flatMap(urlOf(params.vault_id, id), (mcp_server_url) =>
+							Effect.map(
+								credentialUrlClaimId(params.vault_id, mcp_server_url),
+								(url_claim) =>
+									new ArchiveCredential({
+										vault_id: params.vault_id,
+										credential_id: id,
+										mcp_server_url,
+										url_claim,
+									}),
+							),
+						),
 					)
 					const confirmed = yield* revoked(params.vault_id, id)
 					return yield* erasedCredential(params.vault_id, id, confirmed)

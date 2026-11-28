@@ -1358,7 +1358,7 @@ describe("Vaults", () => {
 				const vaultLog = yield* vaults.storedEvents("Vault", vault.id)
 				const urlLog = yield* vaults.storedEvents(
 					"CredentialUrlClaim",
-					credentialUrlClaimId(vault.id, GITHUB),
+					yield* credentialUrlClaimId(vault.id, GITHUB),
 				)
 				expect(tags(vaultLog)).toEqual([
 					"vault.created",

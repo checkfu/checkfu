@@ -29,6 +29,7 @@ import { Vaults, VaultsApi, VaultsHandlersLive } from "../src/Vaults.model.ts"
 import { PublishWebhookEvents, notificationOf } from "../src/Webhook/PublishWebhookEvents.policy.ts"
 import { WebhookEvents } from "../src/Webhook/WebhookEvents.external.ts"
 import type { WebhookEventPublication } from "../src/Webhook/WebhookEvents.external.ts"
+import { urlClaimOf } from "./UrlClaim.ts"
 
 const HarnessStubLayer = Harness.toLayer(
 	Effect.succeed({
@@ -290,12 +291,14 @@ describe("PublishWebhookEvents policy", () => {
 					credential_id: credA,
 					auth: { type: "static_bearer", mcp_server_url: "https://mcp.example.com/a" },
 					display_name: "Cred A",
+					url_claim: urlClaimOf(vaultId, "https://mcp.example.com/a"),
 				})
 				yield* domain.CreateCredential({
 					vault_id: vaultId,
 					credential_id: credB,
 					auth: { type: "static_bearer", mcp_server_url: "https://mcp.example.com/b" },
 					display_name: "Cred B",
+					url_claim: urlClaimOf(vaultId, "https://mcp.example.com/b"),
 				})
 				yield* domain.UpdateCredential({
 					vault_id: vaultId,
@@ -307,11 +310,13 @@ describe("PublishWebhookEvents policy", () => {
 					vault_id: vaultId,
 					credential_id: credA,
 					mcp_server_url: "https://mcp.example.com/a",
+					url_claim: urlClaimOf(vaultId, "https://mcp.example.com/a"),
 				})
 				yield* domain.DeleteCredential({
 					vault_id: vaultId,
 					credential_id: credA,
 					mcp_server_url: "https://mcp.example.com/a",
+					url_claim: urlClaimOf(vaultId, "https://mcp.example.com/a"),
 				})
 				yield* domain.ArchiveVault({ vault_id: vaultId })
 				// Allow ArchiveVault cascade (RetireReleasedCredentials -> CredentialArchived) to settle before DeleteVault.

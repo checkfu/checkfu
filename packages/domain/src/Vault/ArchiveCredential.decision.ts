@@ -6,11 +6,7 @@ import {
 } from "./ArchiveCredential.command.ts"
 import { Credential } from "./Credential.aggregate.ts"
 import { CredentialNotFound } from "./CredentialNotFound.rejection.ts"
-import {
-	CredentialUrlClaim,
-	CredentialUrlFreed,
-	credentialUrlClaimId,
-} from "./CredentialUrlClaim.aggregate.ts"
+import { CredentialUrlClaim, CredentialUrlFreed } from "./CredentialUrlClaim.aggregate.ts"
 import { Vault } from "./Vault.aggregate.ts"
 import { VaultNotFound } from "./VaultNotFound.rejection.ts"
 
@@ -19,7 +15,7 @@ export class ArchiveCredentialDecision extends Domain.Decision(ArchiveCredential
 	keyOf: (cmd) => ({
 		vault: cmd.vault_id,
 		credential: cmd.credential_id,
-		url: credentialUrlClaimId(cmd.vault_id, cmd.mcp_server_url),
+		url: cmd.url_claim,
 	}),
 	decide: ({ vault, credential, url }, cmd) => {
 		if ([vault.state.status === "", vault.state.status === "deleted"].some((gone) => gone)) {

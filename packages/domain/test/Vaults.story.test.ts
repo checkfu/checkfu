@@ -1,6 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import { Story } from "@alchemy.run/domain/Story"
-import { describe, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -61,7 +61,7 @@ import {
 	SettleCredentialSecret,
 	SettleCredentialSecretLive,
 } from "../src/Vault/SettleCredentialSecret.policy.ts"
-import { MAX_VAULT_CREDENTIALS } from "../src/Vault/VaultTypes.ts"
+import { MAX_MCP_SERVER_URL_LENGTH, MAX_VAULT_CREDENTIALS } from "../src/Vault/VaultTypes.ts"
 import { VaultView } from "../src/Vault/VaultView.view.ts"
 import { ListVaultsLive } from "../src/Vault/ListVaults.query.ts"
 import { ListCredentialsLive } from "../src/Vault/ListCredentials.query.ts"
@@ -70,6 +70,7 @@ import { VaultListingLive } from "../src/Vault/VaultListing.projection.ts"
 import { Vaults, VaultsHandlersLive } from "../src/Vaults.model.ts"
 import { PublishVaultWebhookEventsLive } from "../src/Vault/PublishVaultWebhookEvents.policy.ts"
 import { WebhookEventsNoop } from "../src/Webhook/WebhookEvents.external.ts"
+import { urlClaimOf } from "./UrlClaim.ts"
 
 const story = Story.make(Vaults, {
 	layer: VaultsHandlersLive.pipe(Layer.provide([ListingStore.memory, WebhookEventsNoop])),
@@ -106,7 +107,7 @@ const credential = Credential.ref("vcrd_001")
 const created = Story.given(vault, new VaultCreated({ display_name: "Alice" }))
 
 const urlOf = (auth: typeof GITHUB) =>
-	CredentialUrlClaim.ref(credentialUrlClaimId(vault.id, auth.mcp_server_url))
+	CredentialUrlClaim.ref(urlClaimOf(vault.id, auth.mcp_server_url))
 
 const holding = (ref: typeof credential, auth: typeof GITHUB, previous = "") => [
 	Story.given(vault, new CredentialAttached({ credential_id: ref.id })),
@@ -124,6 +125,7 @@ const archive = (ref: typeof credential, auth: typeof GITHUB, vault_id = vault.i
 		vault_id,
 		credential_id: ref.id,
 		mcp_server_url: auth.mcp_server_url,
+		url_claim: urlClaimOf(vault_id, auth.mcp_server_url),
 	})
 
 const remove = (ref: typeof credential, auth: typeof GITHUB, vault_id = vault.id) =>
@@ -131,6 +133,7 @@ const remove = (ref: typeof credential, auth: typeof GITHUB, vault_id = vault.id
 		vault_id,
 		credential_id: ref.id,
 		mcp_server_url: auth.mcp_server_url,
+		url_claim: urlClaimOf(vault_id, auth.mcp_server_url),
 	})
 
 const sealed = [
@@ -165,6 +168,16 @@ describe("Vaults", () => {
 				),
 			),
 		).pipe(Effect.provide(Domain.InMemory)),
+	)
+
+	it.effect("keys a URL's claim by the URL's SHA-256, so the longest URL fits an object name", () =>
+		Effect.gen(function* () {
+			const longest = `https://mcp.example.com/${"a".repeat(MAX_MCP_SERVER_URL_LENGTH - 24)}`
+			const claim = yield* credentialUrlClaimId(vault.id, longest)
+			expect(claim).toBe(urlClaimOf(vault.id, longest))
+			expect(longest).toHaveLength(MAX_MCP_SERVER_URL_LENGTH)
+			expect(claim).toMatch(new RegExp(`^${vault.id}/[0-9a-f]{64}$`, "u"))
+		}),
 	)
 
 	it.effect("creates, renames, archives and deletes a vault", () =>
@@ -222,6 +235,7 @@ describe("Vaults", () => {
 					credential_id: credential.id,
 					auth: GITHUB,
 					display_name: "GitHub (work)",
+					url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
 				}),
 			),
 			Story.then(vault, new CredentialAttached({ credential_id: credential.id })),
@@ -308,6 +322,7 @@ describe("Vaults", () => {
 			credential_id: credential.id,
 			auth: GITHUB,
 			display_name: null,
+			url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
 		})
 		return story(
 			Story.when(attempt),
@@ -334,6 +349,7 @@ describe("Vaults", () => {
 					credential_id: second.id,
 					auth: GITHUB,
 					display_name: null,
+					url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
 				}),
 			),
 			Story.rejected(
@@ -349,6 +365,7 @@ describe("Vaults", () => {
 					credential_id: credential.id,
 					auth: LINEAR,
 					display_name: null,
+					url_claim: urlClaimOf(vault.id, LINEAR.mcp_server_url),
 				}),
 			),
 			Story.rejected(new CredentialAlreadyExists({ credential_id: credential.id })),
@@ -358,6 +375,7 @@ describe("Vaults", () => {
 					credential_id: second.id,
 					auth: LINEAR,
 					display_name: null,
+					url_claim: urlClaimOf(vault.id, LINEAR.mcp_server_url),
 				}),
 			),
 			Story.then(vault, new CredentialAttached({ credential_id: second.id })),
@@ -387,6 +405,7 @@ describe("Vaults", () => {
 				credential_id: extra.id,
 				auth: GITHUB,
 				display_name: null,
+				url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
 			})
 			const first = held[0]
 			if (first === undefined) {
@@ -508,6 +527,7 @@ describe("Vaults", () => {
 						credential_id: replacement.id,
 						auth: GITHUB,
 						display_name: null,
+						url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
 					}),
 				),
 				Story.then(vault, new CredentialAttached({ credential_id: replacement.id })),
@@ -598,6 +618,7 @@ describe("Vaults", () => {
 						credential_id: credential.id,
 						auth: GITHUB,
 						display_name: null,
+						url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
 					}),
 				),
 				Story.rejected(new CredentialAlreadyExists({ credential_id: credential.id })),

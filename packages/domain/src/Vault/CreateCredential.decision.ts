@@ -9,11 +9,7 @@ import {
 } from "./CreateCredential.command.ts"
 import { Credential } from "./Credential.aggregate.ts"
 import { CredentialId } from "./Credential.id.ts"
-import {
-	CredentialUrlClaim,
-	CredentialUrlClaimed,
-	credentialUrlClaimId,
-} from "./CredentialUrlClaim.aggregate.ts"
+import { CredentialUrlClaim, CredentialUrlClaimed } from "./CredentialUrlClaim.aggregate.ts"
 import { Vault } from "./Vault.aggregate.ts"
 import { VaultArchivedError } from "./VaultArchived.rejection.ts"
 import { VaultNotFound } from "./VaultNotFound.rejection.ts"
@@ -24,7 +20,7 @@ export class CreateCredentialDecision extends Domain.Decision(CreateCredential, 
 	keyOf: (cmd) => ({
 		vault: cmd.vault_id,
 		credential: cmd.credential_id,
-		url: credentialUrlClaimId(cmd.vault_id, cmd.auth.mcp_server_url),
+		url: cmd.url_claim,
 	}),
 	decide: ({ vault, credential, url }, cmd) => {
 		if ([vault.state.status === "", vault.state.status === "deleted"].some((gone) => gone)) {

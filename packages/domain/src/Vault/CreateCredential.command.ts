@@ -1,7 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import { CredentialId } from "./Credential.id.ts"
-import { CredentialUrlClaimed } from "./CredentialUrlClaim.aggregate.ts"
+import { CredentialUrlClaimed, CredentialUrlClaimId } from "./CredentialUrlClaim.aggregate.ts"
 import { VaultId } from "./Vault.id.ts"
 import { VaultArchivedError } from "./VaultArchived.rejection.ts"
 import { VaultNotFound } from "./VaultNotFound.rejection.ts"
@@ -45,6 +45,7 @@ export class CreateCredential extends Domain.Command("CreateCredential", {
 		credential_id: CredentialId,
 		auth: CredentialAuth,
 		display_name: Schema.NullOr(CredentialDisplayName),
+		url_claim: CredentialUrlClaimId,
 	},
 	events: [CredentialAttached, CredentialCreated, CredentialUrlClaimed],
 	rejects: [
