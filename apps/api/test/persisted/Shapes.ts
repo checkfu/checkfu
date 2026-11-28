@@ -1,3 +1,4 @@
+import { UpdateAutomation } from "@checkfu/domain/Automation/UpdateAutomation.command"
 import { RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session/RunTurn.saga"
 import { copyJson } from "@earendil-works/chord/json"
 import * as Effect from "effect/Effect"
@@ -93,6 +94,7 @@ export interface PersistedShape {
 	readonly id: string
 	readonly kind: PersistedKind
 	readonly schema: PersistedSchema
+	readonly legacyReplyMayBeAbsent?: true
 }
 
 interface TaggedSchema extends PersistedSchema {
@@ -147,6 +149,10 @@ const commandReply = (model: string, command: CommandClass): PersistedShape => (
 	id: `command-reply:${model}/${command.tag}`,
 	kind: "command-reply",
 	schema: command.reply ?? Schema.Null,
+	// Only this writer handles Alchemy replaying a receipt from before it declared a reply.
+	...(model === Checkfu.modelName && command.tag === UpdateAutomation.tag
+		? { legacyReplyMayBeAbsent: true as const }
+		: {}),
 })
 
 export const shapesOfModel = (model: PersistedModelClass): ReadonlyArray<PersistedShape> => {

@@ -125,6 +125,18 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 			}),
 	)
 
+	it.effect("accepts an absent legacy command reply and still validates recorded replies", () =>
+		Effect.gen(function* () {
+			const id = "command-reply:Checkfu/UpdateAutomation"
+			expect(yield* lockProblems(lockWith({ [id]: [null, { revision: 2 }] }))).toEqual([])
+			const malformed = yield* lockProblems(lockWith({ [id]: [{ revision: 0 }] }))
+			expect(malformed).toHaveLength(1)
+			expect(malformed[0]).toContain(`${id} can no longer read a value`)
+			const malformedState = yield* lockProblems(lockWith({ "state:Checkfu.Automation": [null] }))
+			expect(malformedState).toHaveLength(1)
+		}),
+	)
+
 	it.effect("writes every shape in a JSON form the same code reads back", () =>
 		Effect.gen(function* () {
 			const unreadable: Array<string> = []

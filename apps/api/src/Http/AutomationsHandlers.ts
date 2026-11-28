@@ -32,6 +32,7 @@ import {
 	AutomationRevisionConflict,
 	UpdateAutomation,
 } from "@checkfu/domain/Automation/UpdateAutomation.command"
+import type { AutomationUpdated } from "@checkfu/domain/Automation/UpdateAutomation.command"
 import { UpdateAutomationDecision } from "@checkfu/domain/Automation/UpdateAutomation.decision"
 import {
 	AgentVersionNotFound,
@@ -169,6 +170,13 @@ const rejectUnusableSchedule = () =>
 	reject(400, AutomationScheduleUnusable.annotations.description ?? "Invalid schedule.", {
 		code: ERROR_CODES.automationScheduleUnusable,
 	})
+
+// Alchemy replays receipts from before UpdateAutomation declared a reply with no payload.
+const updateReceiptRevision = (
+	reply: typeof UpdateAutomation.reply.Type | undefined,
+	events: ReadonlyArray<AutomationUpdated>,
+	expectedRevision: number,
+): number => reply?.revision ?? events[0]?.revision ?? expectedRevision
 
 const UPDATE_RETRIES = 3
 
@@ -400,7 +408,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						)
 						return {
 							commit: commitForStream(receipt.commits, `Automation/${id}`),
-							revision: receipt.reply.revision,
+							revision: updateReceiptRevision(receipt.reply, receipt.events, current.revision),
 						}
 					})
 					const committed = yield* Effect.retry(send, {
