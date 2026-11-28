@@ -70,6 +70,7 @@ import { RequestToolActionDecision } from "./Session/RequestToolAction.decision.
 import { ReturnCustomToolResultDecision } from "./Session/ReturnCustomToolResult.decision.ts"
 import { RunTurn, RunTurnLive } from "./Session/RunTurn.saga.ts"
 import { Session, sessionWasAdmitted } from "./Session/Session.aggregate.ts"
+import { MAX_SESSION_INITIAL_EVENTS } from "./Session/SessionTypes.ts"
 import { SessionTurnCompletion } from "./Session/SessionTurnCompletion.view.ts"
 import { SessionView } from "./Session/SessionView.view.ts"
 import { EnsureTurnStarted, EnsureTurnStartedLive } from "./Session/EnsureTurnStarted.policy.ts"
@@ -296,7 +297,10 @@ export class Checkfu extends Domain.Model("Checkfu", {
 							!view.state.archived_at,
 							input.state.turn === s.state.turn,
 							input.state.input.length === 0,
-							input.state.unsent.length <= 8,
+							s.state.initial_messages_remaining === undefined
+								? input.state.unsent.length <= 8
+								: input.state.unsent.length + s.state.initial_messages_remaining <=
+									MAX_SESSION_INITIAL_EVENTS,
 						].every((ok) => ok)
 					}
 					if (s.state._tag === "Running") {
