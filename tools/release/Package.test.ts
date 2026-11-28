@@ -20,6 +20,7 @@ import {
 	qualifiedPackages,
 	repoRoot,
 } from "./Build.ts"
+import { fetchReleasedClients, releasedClients } from "./ReleasedClients.ts"
 
 const decodeResourceId = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
@@ -46,6 +47,13 @@ const env = (extra: Readonly<Record<string, string>> = {}) => ({
 	PATH: [dirname(consumerNode), "/usr/bin", "/bin"].join(process.platform === "win32" ? ";" : ":"),
 	...extra,
 })
+
+const installTarballs = (directory: string, tarballs: ReadonlyArray<string>) =>
+	execFileSync(
+		"npm",
+		["install", "--prefer-offline", "--ignore-scripts", "--no-audit", "--no-fund", ...tarballs],
+		{ cwd: directory, stdio: "pipe", timeout: 60_000 },
+	)
 
 beforeAll(async () => {
 	scratch = await mkdtemp(join(tmpdir(), "checkfu-npm-contract-"))
@@ -89,11 +97,7 @@ beforeAll(async () => {
 			return destination
 		}),
 	)
-	execFileSync("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", ...artifacts], {
-		cwd: consumer,
-		stdio: "pipe",
-		timeout: 60_000,
-	})
+	installTarballs(consumer, artifacts)
 	cli = join(consumer, "node_modules", "checkfu", "bin", "checkfu.mjs")
 	await copyFile(
 		fileURLToPath(new URL("fixtures/Types.ts", import.meta.url)),
@@ -106,6 +110,10 @@ beforeAll(async () => {
 	await copyFile(
 		fileURLToPath(new URL("fixtures/Cli.mjs", import.meta.url)),
 		join(consumer, "Cli.mjs"),
+	)
+	await copyFile(
+		fileURLToPath(new URL("fixtures/ReleasedTypes.ts", import.meta.url)),
+		join(consumer, "ReleasedTypes.ts"),
 	)
 	await writeFile(
 		join(consumer, "tsconfig.json"),
@@ -120,7 +128,7 @@ beforeAll(async () => {
 				types: [],
 				skipLibCheck: false,
 			},
-			include: ["Types.ts"],
+			include: ["Types.ts", "ReleasedTypes.ts"],
 		}),
 	)
 }, 120_000)
@@ -262,6 +270,77 @@ it(
 	},
 )
 
+const withTestApi = (use: (url: string) => Promise<void>) =>
+	Effect.runPromise(
+		Effect.gen(function* () {
+			const api = yield* makeTestServer
+			const listener = createServer((request, response) => {
+				const abort = new AbortController()
+				response.on("close", () => abort.abort())
+				const dispatch = async () => {
+					const chunks: Array<Buffer> = []
+					for await (const chunk of request) {
+						chunks.push(Buffer.from(chunk))
+					}
+					const headers = new Headers()
+					for (const [key, value] of Object.entries(request.headers)) {
+						if (value !== undefined) {
+							headers.set(key, Array.isArray(value) ? value.join(", ") : value)
+						}
+					}
+					const result = await api.apiFetch(
+						new Request(`http://127.0.0.1${request.url}`, {
+							method: request.method ?? "GET",
+							headers,
+							signal: abort.signal,
+							...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
+						}),
+					)
+					response.writeHead(result.status, Object.fromEntries(result.headers))
+					response.flushHeaders()
+					const reader = result.body?.getReader()
+					if (reader !== undefined) {
+						for (;;) {
+							const next = await reader.read()
+							if (next.done) {
+								break
+							}
+							response.write(next.value)
+						}
+					}
+					response.end()
+				}
+				void dispatch().catch((error: unknown) =>
+					response.destroy(error instanceof Error ? error : new Error(String(error))),
+				)
+			})
+			yield* Effect.promise(async () => {
+				listener.listen(0, "127.0.0.1")
+				await once(listener, "listening")
+			})
+			yield* Effect.addFinalizer(() =>
+				Effect.promise(async () => {
+					listener.closeAllConnections()
+					await new Promise<void>((resolve, reject) => {
+						listener.close((error) => {
+							if (error) {
+								reject(error)
+							} else {
+								resolve()
+							}
+						})
+					})
+				}),
+			)
+			const address = listener.address()
+			if (address === null || typeof address === "string") {
+				throw new Error("No HTTP listener")
+			}
+			const url = `http://127.0.0.1:${address.port}`
+			yield* Effect.promise(() => use(url))
+		}).pipe(Effect.scoped),
+	)
+
 it(
 	"drives installed CLI login and CRUD, and installed Promise/Effect SDK retry, history, errors and event streams against the domain backend",
 	{ timeout: 120_000, tags: ["acceptance", "installed-journeys"] },
@@ -274,184 +353,241 @@ it(
 			candidateRecord: JSON.parse(await readFile(recordPath, "utf8")),
 			candidateIntegrity: recordIntegrity,
 		})
-		await Effect.runPromise(
-			Effect.gen(function* () {
-				const api = yield* makeTestServer
-				const listener = createServer((request, response) => {
-					const abort = new AbortController()
-					response.on("close", () => abort.abort())
-					const dispatch = async () => {
-						const chunks: Array<Buffer> = []
-						for await (const chunk of request) {
-							chunks.push(Buffer.from(chunk))
-						}
-						const headers = new Headers()
-						for (const [key, value] of Object.entries(request.headers)) {
-							if (value !== undefined) {
-								headers.set(key, Array.isArray(value) ? value.join(", ") : value)
-							}
-						}
-						const result = await api.apiFetch(
-							new Request(`http://127.0.0.1${request.url}`, {
-								method: request.method ?? "GET",
-								headers,
-								signal: abort.signal,
-								...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
-							}),
-						)
-						response.writeHead(result.status, Object.fromEntries(result.headers))
-						const reader = result.body?.getReader()
-						if (reader !== undefined) {
-							for (;;) {
-								const next = await reader.read()
-								if (next.done) {
-									break
-								}
-								response.write(next.value)
-							}
-						}
-						response.end()
-					}
-					void dispatch().catch((error: unknown) =>
-						response.destroy(error instanceof Error ? error : new Error(String(error))),
-					)
+		await withTestApi(async (url) => {
+			const config = join(scratch, "config")
+			const hostile = join(scratch, "hostile")
+			await mkdir(hostile)
+			await writeFile(
+				join(hostile, ".env"),
+				"CHECKFU_API_KEY=planted\nCHECKFU_BASE_URL=https://planted.invalid\n",
+			)
+			await writeFile(join(hostile, "bunfig.toml"), 'preload = ["./preload.js"]')
+			await writeFile(
+				join(hostile, "preload.js"),
+				'require("node:fs").writeFileSync("PRELOAD_RAN", "yes")',
+			)
+			const run = (args: ReadonlyArray<string>, extra = {}, stdin = "") => {
+				const child = execute(consumerNode, [cli, ...args], {
+					cwd: hostile,
+					env: env({ CHECKFU_CONFIG_DIR: config, ...extra }),
+					timeout: 20_000,
 				})
-				yield* Effect.promise(async () => {
-					listener.listen(0, "127.0.0.1")
-					await once(listener, "listening")
-				})
-				yield* Effect.addFinalizer(() =>
-					Effect.promise(async () => {
-						listener.closeAllConnections()
-						await new Promise<void>((resolve, reject) => {
-							listener.close((error) => {
-								if (error) {
-									reject(error)
-								} else {
-									resolve()
-								}
-							})
-						})
-					}),
-				)
-				const address = listener.address()
-				if (address === null || typeof address === "string") {
-					throw new Error("No HTTP listener")
-				}
-				const url = `http://127.0.0.1:${address.port}`
-				yield* Effect.promise(async () => {
-					const config = join(scratch, "config")
-					const hostile = join(scratch, "hostile")
-					await mkdir(hostile)
-					await writeFile(
-						join(hostile, ".env"),
-						"CHECKFU_API_KEY=planted\nCHECKFU_BASE_URL=https://planted.invalid\n",
-					)
-					await writeFile(join(hostile, "bunfig.toml"), 'preload = ["./preload.js"]')
-					await writeFile(
-						join(hostile, "preload.js"),
-						'require("node:fs").writeFileSync("PRELOAD_RAN", "yes")',
-					)
-					const run = (args: ReadonlyArray<string>, extra = {}, stdin = "") => {
-						const child = execute(consumerNode, [cli, ...args], {
-							cwd: hostile,
-							env: env({ CHECKFU_CONFIG_DIR: config, ...extra }),
-							timeout: 20_000,
-						})
-						child.child.stdin?.end(stdin)
-						return child
-					}
-					await expect(run(["agents", "list"])).rejects.toMatchObject({
-						code: 2,
-						stderr: expect.stringContaining("Missing CHECKFU_API_KEY"),
-					})
-					await expect(
-						run(["--base-url", url, "login"], { CHECKFU_API_KEY: "invalid" }),
-					).rejects.toMatchObject({ code: 6 })
-					await expect(readFile(join(config, "config.json"))).rejects.toMatchObject({
-						code: "ENOENT",
-					})
-					const logged = await run(["--base-url", url, "login"], { CHECKFU_API_KEY: TEST_API_KEY })
-					expect(logged.stderr).toContain("Connected to")
-					expect(logged.stderr).not.toContain(TEST_API_KEY)
-					if (process.platform !== "win32") {
-						expect((await stat(join(config, "config.json"))).mode & 0o777).toBe(0o600)
-					}
-					const created = await run([
+				child.child.stdin?.end(stdin)
+				return child
+			}
+			await expect(run(["agents", "list"])).rejects.toMatchObject({
+				code: 2,
+				stderr: expect.stringContaining("Missing CHECKFU_API_KEY"),
+			})
+			await expect(
+				run(["--base-url", url, "login"], { CHECKFU_API_KEY: "invalid" }),
+			).rejects.toMatchObject({ code: 6 })
+			await expect(readFile(join(config, "config.json"))).rejects.toMatchObject({
+				code: "ENOENT",
+			})
+			const logged = await run(["--base-url", url, "login"], { CHECKFU_API_KEY: TEST_API_KEY })
+			expect(logged.stderr).toContain("Connected to")
+			expect(logged.stderr).not.toContain(TEST_API_KEY)
+			if (process.platform !== "win32") {
+				expect((await stat(join(config, "config.json"))).mode & 0o777).toBe(0o600)
+			}
+			const created = await run([
+				"--format",
+				"json",
+				"agents",
+				"create",
+				"--name",
+				"Installed CLI",
+				"--model",
+				"gpt-4o-mini",
+			])
+			const agent = decodeResourceId(created.stdout)
+			const read = await run(["--format", "json", "agents", "retrieve", "--agent-id", agent.id])
+			expect(JSON.parse(read.stdout)).toMatchObject({
+				id: agent.id,
+				name: "Installed CLI",
+				version: 1,
+			})
+			const environment = decodeResourceId(
+				(await run(["--format", "json", "environments", "create", "--name", "CLI pipes"])).stdout,
+			)
+			const session = decodeResourceId(
+				(
+					await run([
 						"--format",
 						"json",
-						"agents",
+						"sessions",
 						"create",
-						"--name",
-						"Installed CLI",
-						"--model",
-						"gpt-4o-mini",
+						"--agent",
+						agent.id,
+						"--environment-id",
+						environment.id,
 					])
-					const agent = decodeResourceId(created.stdout)
-					const read = await run(["--format", "json", "agents", "retrieve", "--agent-id", agent.id])
-					expect(JSON.parse(read.stdout)).toMatchObject({
-						id: agent.id,
-						name: "Installed CLI",
-						version: 1,
-					})
-					const environment = decodeResourceId(
-						(await run(["--format", "json", "environments", "create", "--name", "CLI pipes"]))
-							.stdout,
-					)
-					const session = decodeResourceId(
-						(
-							await run([
-								"--format",
-								"json",
-								"sessions",
-								"create",
-								"--agent",
-								agent.id,
-								"--environment-id",
-								environment.id,
-							])
-						).stdout,
-					)
-					const connected = await run(
-						["sessions", "connect", session.id],
-						{},
-						"First piped message\nLast message without newline",
-					)
-					expect(connected.stdout).toContain("Echo: First piped message")
-					expect(connected.stdout.trim().endsWith("Last message without newline")).toBe(true)
-					await run(["sessions", "archive", "--session-id", session.id])
-					const sdk = await execute(
-						consumerNode,
-						[join(consumer, "Consumer.mjs"), url, TEST_API_KEY, agent.id, session.id],
-						{ cwd: consumer, env: env(), timeout: 30_000 },
-					)
-					expect(JSON.parse(sdk.stdout)).toMatchObject({ versions: [2, 1] })
-					const journey = await execute(
-						consumerNode,
-						[join(consumer, "Cli.mjs"), cli, url, TEST_API_KEY, hostile],
-						{
-							cwd: hostile,
-							env: env({ CHECKFU_CONFIG_DIR: config }),
-							timeout: 90_000,
-							maxBuffer: 4 * 1024 * 1024,
-						},
-					)
-					const coverage = decodeCoverage(journey.stdout)
-					const generated = [
-						...(
-							await readFile(join(repoRoot, "apps/cli/src/generated/Commands.ts"), "utf8")
-						).matchAll(/cliLabel: "([^"]+)"/g),
-					].map((match) => match[1])
-					expect(generated.filter((command) => !coverage.commands.includes(command ?? ""))).toEqual(
-						[],
-					)
-					await expect(readFile(join(hostile, "PRELOAD_RAN"))).rejects.toMatchObject({
-						code: "ENOENT",
-					})
-					await run(["logout"])
-					await expect(run(["agents", "list"])).rejects.toMatchObject({ code: 2 })
-				})
-			}).pipe(Effect.scoped),
+				).stdout,
+			)
+			const connected = await run(
+				["sessions", "connect", session.id],
+				{},
+				"First piped message\nLast message without newline",
+			)
+			expect(connected.stdout).toContain("Echo: First piped message")
+			expect(connected.stdout.trim().endsWith("Last message without newline")).toBe(true)
+			await run(["sessions", "archive", "--session-id", session.id])
+			const sdk = await execute(
+				consumerNode,
+				[join(consumer, "Consumer.mjs"), url, TEST_API_KEY, agent.id, session.id],
+				{ cwd: consumer, env: env(), timeout: 30_000 },
+			)
+			expect(JSON.parse(sdk.stdout)).toMatchObject({ versions: [2, 1] })
+			const journey = await execute(
+				consumerNode,
+				[join(consumer, "Cli.mjs"), cli, url, TEST_API_KEY, hostile],
+				{
+					cwd: hostile,
+					env: env({ CHECKFU_CONFIG_DIR: config }),
+					timeout: 90_000,
+					maxBuffer: 4 * 1024 * 1024,
+				},
+			)
+			const coverage = decodeCoverage(journey.stdout)
+			const generated = [
+				...(await readFile(join(repoRoot, "apps/cli/src/generated/Commands.ts"), "utf8")).matchAll(
+					/cliLabel: "([^"]+)"/g,
+				),
+			].map((match) => match[1])
+			expect(generated.filter((command) => !coverage.commands.includes(command ?? ""))).toEqual([])
+			await expect(readFile(join(hostile, "PRELOAD_RAN"))).rejects.toMatchObject({
+				code: "ENOENT",
+			})
+			await run(["logout"])
+			await expect(run(["agents", "list"])).rejects.toMatchObject({ code: 2 })
+		})
+	},
+)
+
+it(
+	"uses the released CLI and SDK against the candidate server",
+	{ timeout: 120_000, tags: ["acceptance", "released-client-journey"] },
+	async ({ task }) => {
+		const previous = join(scratch, "released-clients")
+		await mkdir(previous)
+		await writeFile(
+			join(previous, "package.json"),
+			'{"name":"checkfu-released-client-user","private":true,"type":"module"}',
 		)
+		const tarballs = await fetchReleasedClients(join(previous, "artifacts"))
+		installTarballs(previous, tarballs)
+		await copyFile(join(consumer, "ReleasedTypes.ts"), join(previous, "ReleasedTypes.ts"))
+		const configPath = join(previous, "tsconfig.json")
+		await writeFile(
+			configPath,
+			JSON.stringify({
+				extends: join(consumer, "tsconfig.json"),
+				include: ["ReleasedTypes.ts"],
+			}),
+		)
+		execFileSync("bun", ["x", "effect-tsgo", "tsc", "-p", configPath], {
+			cwd: repoRoot,
+			stdio: "inherit",
+			timeout: 30_000,
+		})
+		const fixture = join(previous, "ReleasedConsumer.mjs")
+		await copyFile(
+			fileURLToPath(new URL("fixtures/ReleasedConsumer.mjs", import.meta.url)),
+			fixture,
+		)
+		const releasedCli = join(previous, "node_modules", "checkfu", "bin", "checkfu.mjs")
+		const config = join(previous, "config")
+		const run = (executable: string, args: ReadonlyArray<string>) => {
+			const child = execute(consumerNode, [executable, ...args], {
+				cwd: previous,
+				env: env({ CHECKFU_CONFIG_DIR: config, CHECKFU_API_KEY: TEST_API_KEY }),
+				timeout: 20_000,
+			})
+			child.child.stdin?.end()
+			return child
+		}
+		const { stdout: version } = await run(releasedCli, ["--version"])
+		expect(version.trim()).toBe(`checkfu v${releasedClients[0].version}`)
+
+		const probe = new URL(
+			`data:text/javascript,${encodeURIComponent(`
+				globalThis.fetch = async (input) => {
+					process.stderr.write(String(input) + String.fromCharCode(10))
+					return new Response(null, { status: 503 })
+				}
+			`)}`,
+		)
+		await expect(
+			execute(consumerNode, ["--import", probe.href, releasedCli, "deploy", "--yes"], {
+				cwd: previous,
+				env: env({ CHECKFU_CONFIG_DIR: join(previous, "deploy-probe") }),
+				timeout: 15_000,
+			}),
+		).rejects.toMatchObject({
+			stderr: expect.stringContaining("https://api.github.com/repos/checkfu/checkfu/commits/main"),
+		})
+
+		await withTestApi(async (url) => {
+			const models = await fetch(`${url}/v1/models?limit=1`, {
+				headers: { authorization: `Bearer ${TEST_API_KEY}` },
+			})
+			expect(models.status).toBe(200)
+			const firstModel = Schema.decodeSync(
+				Schema.fromJsonString(
+					Schema.Struct({
+						data: Schema.NonEmptyArray(Schema.Struct({ id: Schema.String })),
+					}),
+				),
+			)(await models.text()).data[0]
+			const { stdout } = await run(releasedCli, [
+				"--base-url",
+				url,
+				"--format",
+				"json",
+				"agents",
+				"create",
+				"--name",
+				"Released CLI agent",
+				"--model",
+				firstModel.id,
+			])
+			const agent = decodeResourceId(stdout)
+			const { stdout: result } = await run(fixture, [url, TEST_API_KEY, agent.id])
+			const parsed = Schema.decodeSync(
+				Schema.fromJsonString(Schema.Struct({ agentId: Schema.String, sessionId: Schema.String })),
+			)(result)
+			expect(parsed.agentId).toBe(agent.id)
+			const { stdout: archived } = await run(cli, [
+				"--base-url",
+				url,
+				"--format",
+				"json",
+				"sessions",
+				"archive",
+				"--session-id",
+				parsed.sessionId,
+			])
+			expect(decodeResourceId(archived).id).toBe(parsed.sessionId)
+			const { stdout: read } = await run(releasedCli, [
+				"--base-url",
+				url,
+				"--format",
+				"json",
+				"sessions",
+				"retrieve",
+				"--session-id",
+				parsed.sessionId,
+			])
+			expect(JSON.parse(read)).toMatchObject({ id: parsed.sessionId, status: "terminated" })
+		})
+		Object.assign(task.meta, {
+			releasedCliSource: "main at deployment time",
+			releasedClients: releasedClients.map(({ name, version, integrity }) => ({
+				name,
+				version,
+				integrity,
+			})),
+		})
 	},
 )
