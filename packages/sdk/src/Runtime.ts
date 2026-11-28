@@ -3,6 +3,7 @@ import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Data from "effect/Data"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as HttpClientError from "effect/http/HttpClientError"
 import type * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
@@ -14,6 +15,7 @@ import type { CheckfuHttpApiClient, PendingResource } from "./Api.ts"
 import {
 	asEndpointSseEvent,
 	asEndpointSseStream,
+	dropUndefinedKeys,
 	endpointParamsCodec,
 	lookupRawSseMethod,
 } from "./Boundary.ts"
@@ -26,6 +28,7 @@ import type {
 	EndpointSseEvent,
 	EndpointSuccess,
 	IsoDateTimes,
+	RelaxOptionalProps,
 	SchemaTypeOrNever,
 } from "./Boundary.ts"
 import {
@@ -48,12 +51,13 @@ import {
 	lookupHeader,
 	mergeHeaderMaps,
 	parseRetryAfterMs,
+	readHttpErrorBody,
 	shouldRetryError,
 	validatePathSegment,
 } from "./Transport.ts"
 import type { HeaderMap, RetrySafety } from "./Transport.ts"
 
-export { forbidIdempotencyKey }
+export { dropUndefinedKeys, forbidIdempotencyKey }
 
 export type {
 	ApiEndpoint,
@@ -63,23 +67,8 @@ export type {
 	EndpointSseEvent,
 	EndpointSuccess,
 	IsoDateTimes,
+	RelaxOptionalProps,
 }
-
-type RequiredKeysOf<T> = {
-	[K in keyof T]-?: Record<never, never> extends Pick<T, K> ? never : K
-}[keyof T]
-
-type OptionalKeysOf<T> = {
-	[K in keyof T]-?: Record<never, never> extends Pick<T, K> ? K : never
-}[keyof T]
-
-export type RelaxOptionalProps<T> = [T] extends [never]
-	? never
-	: T extends object
-		? { readonly [K in RequiredKeysOf<T>]: T[K] } & {
-				readonly [K in OptionalKeysOf<T>]?: T[K] | undefined
-			}
-		: T
 
 type JsonPayloadOf<P> =
 	P extends ReadonlyMap<string, { readonly schemas: ReadonlyArray<Schema.Top> }>
@@ -111,6 +100,10 @@ export type EndpointQuery<G extends ApiGroupName, E extends ApiEndpointName<G>> 
 
 export type EndpointBody<G extends ApiGroupName, E extends ApiEndpointName<G>> = JsonPayloadOf<
 	EndpointProp<ApiEndpoint<G, E>, "~Payload">
+>
+
+export type RequestBody<G extends ApiGroupName, E extends ApiEndpointName<G>> = RelaxOptionalProps<
+	EndpointBody<G, E>
 >
 
 export type EndpointJsonBody<
@@ -375,6 +368,15 @@ export const withResolvedIdempotencyKey = (
 	return options === undefined ? { headers } : { ...options, headers }
 }
 
+const ERROR_BODY_TIMEOUT_MS = 2000
+
+const unreadErrorResponse = (error: unknown): HttpClientResponse.HttpClientResponse | undefined =>
+	HttpClientError.isHttpClientError(error) &&
+	error.reason._tag === "DecodeError" &&
+	(error.reason.response.status < 200 || error.reason.response.status >= 300)
+		? error.reason.response
+		: undefined
+
 export const executeWithRetries = <A, E>(
 	runtime: EffectSdkRuntime,
 	spanName: string,
@@ -396,24 +398,31 @@ export const executeWithRetries = <A, E>(
 					},
 				}
 				const attempt = Effect.provideService(invoke(), CurrentRequestTransportMeta, meta).pipe(
-					Effect.mapBoth({
-						onSuccess: ([data, response]): WithResponse<A> => ({
-							data,
-							response,
-							status: response.status,
-							headers: response.headers,
-							requestId: response.headers["request-id"],
-						}),
-						onFailure: (err): CheckfuSdkError => {
-							if (Schema.isSchemaError(err) && lastResponse === undefined) {
-								return new BadRequestError({
+					Effect.map(([data, response]): WithResponse<A> => ({
+						data,
+						response,
+						status: response.status,
+						headers: response.headers,
+						requestId: response.headers["request-id"],
+					})),
+					Effect.catch((error) => {
+						if (Schema.isSchemaError(error) && lastResponse === undefined) {
+							return Effect.fail(
+								new BadRequestError({
 									status: 400,
 									errorType: "invalid_request_error",
-									message: `Invalid request parameters: ${err.message}`,
-								})
-							}
-							return mapRawClientError(err, lastResponse?.headers)
-						},
+									message: `Invalid request parameters: ${error.message}`,
+								}),
+							)
+						}
+						const mapped = mapRawClientError(error, lastResponse?.headers)
+						const response = unreadErrorResponse(error)
+						if (response === undefined) {
+							return Effect.fail(mapped)
+						}
+						return Effect.flatMap(readHttpErrorBody(response, ERROR_BODY_TIMEOUT_MS), (decoded) =>
+							Effect.fail(Option.getOrElse(decoded, () => mapped)),
+						)
 					}),
 				)
 				if (effectiveTimeout === null) {

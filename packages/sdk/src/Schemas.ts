@@ -1124,6 +1124,7 @@ export const WEBHOOK_EVENT_TYPES = [
 	"session.status_run_started",
 	"session.status_idled",
 	"session.status_terminated",
+	"session.outputs_recorded",
 	"automation.created",
 	"automation.updated",
 	"automation.paused",

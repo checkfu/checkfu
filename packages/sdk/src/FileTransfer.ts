@@ -51,18 +51,36 @@ export interface UploadFileParams {
 const fileTooLarge = () =>
 	new CheckfuConfigError({ message: `File uploads may be at most ${MAX_FILE_BYTES} bytes.` })
 
+const unreadable = () => new CheckfuConfigError({ message: "Could not read the file upload body." })
+
+const isByteView = (body: FileBytes): body is Uint8Array => ArrayBuffer.isView(body)
+
+const isArrayBuffer = (body: FileBytes): body is ArrayBuffer =>
+	Object.prototype.toString.call(body) === "[object ArrayBuffer]"
+
+const readBlob = (blob: Blob): Promise<ArrayBuffer> =>
+	typeof blob.arrayBuffer === "function" ? blob.arrayBuffer() : new Response(blob).arrayBuffer()
+
 const snapshotUploadBytes = (body: FileBytes) =>
 	Effect.tryPromise({
 		try: async () => {
-			const blob = "arrayBuffer" in body
-			if ((blob ? body.size : body.byteLength) > MAX_FILE_BYTES) {
+			if (isByteView(body) || isArrayBuffer(body)) {
+				if (body.byteLength > MAX_FILE_BYTES) {
+					throw fileTooLarge()
+				}
+				return new Uint8Array(isByteView(body) ? body : new Uint8Array(body))
+			}
+			if (typeof body.size !== "number" || !Number.isSafeInteger(body.size) || body.size < 0) {
+				throw unreadable()
+			}
+			if (body.size > MAX_FILE_BYTES) {
 				throw fileTooLarge()
 			}
-			const source = blob ? await body.arrayBuffer() : body
-			if (source.byteLength > MAX_FILE_BYTES) {
-				throw fileTooLarge()
+			const source = await readBlob(body)
+			if (source.byteLength !== body.size) {
+				throw unreadable()
 			}
-			return new Uint8Array(ArrayBuffer.isView(source) ? source : new Uint8Array(source))
+			return new Uint8Array(new Uint8Array(source))
 		},
 		catch: (cause) =>
 			cause instanceof CheckfuConfigError

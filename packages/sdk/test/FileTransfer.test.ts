@@ -234,6 +234,52 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 			])
 		})
 
+		it("reads a Blob that has no arrayBuffer method", async () => {
+			const bytes = new Blob([new Uint8Array([7, 0, 9])])
+			Object.defineProperty(bytes, "arrayBuffer", { value: undefined })
+			const attempts: Array<Array<number>> = []
+			await upload(
+				facade,
+				async (input, init) => {
+					attempts.push(Array.from(new Uint8Array(await new Request(input, init).arrayBuffer())))
+					return Response.json(file, { status: 201 })
+				},
+				{ body: bytes, filename: "native.bin" },
+			)
+			expect(attempts).toEqual([[7, 0, 9]])
+		})
+
+		it("refuses a Blob whose read length differs from its size", async () => {
+			const fetch = async () => {
+				throw new Error("Local refusal must not fetch")
+			}
+			class NativeBlob {
+				readonly data = { blobId: "b1", offset: 0, size: 5 }
+				get size() {
+					return 5
+				}
+				get type() {
+					return "text/plain"
+				}
+				slice() {
+					return this
+				}
+			}
+			class ShortBlob extends Blob {
+				override get size() {
+					return 5
+				}
+			}
+			for (const body of [new NativeBlob(), new ShortBlob(["ab"])]) {
+				await expect(
+					upload(facade, fetch, { body: body as unknown as Blob, filename: "a.txt" }),
+				).rejects.toMatchObject({
+					_tag: "CheckfuConfigError",
+					message: "Could not read the file upload body.",
+				})
+			}
+		})
+
 		it("rejects oversized and unreadable files locally", async () => {
 			const fetch = async () => {
 				throw new Error("Local refusal must not fetch")

@@ -138,6 +138,8 @@ const generateResourcesFile = (
 	const WithResponseRequestOptions = runtimeMod.ident("WithResponseRequestOptions").ty()
 
 	const decodeEndpointParams = runtimeMod.ident("decodeEndpointParams")
+	const dropUndefinedKeys = runtimeMod.ident("dropUndefinedKeys")
+	const RequestBody = runtimeMod.ident("RequestBody").ty()
 	const executeEndpointSseEffect = runtimeMod.ident("executeEndpointSseEffect")
 	const executePaginatedPagesEffect = runtimeMod.ident("executePaginatedPagesEffect")
 	const executePaginatedStreamEffect = runtimeMod.ident("executePaginatedStreamEffect")
@@ -316,7 +318,21 @@ const generateResourcesFile = (
 			if (hasBodyOnly) {
 				const opt = !op.bodyRequired && mode !== "withResponse" ? "?" : ""
 				const undef = !op.bodyRequired && mode === "withResponse" ? " | undefined" : ""
-				out("params", opt, ": ", EndpointBody, "<", g, ", ", e, ">", undef, ",")
+				out(
+					"params",
+					opt,
+					": ",
+					RelaxOptionalProps,
+					"<",
+					EndpointBody,
+					"<",
+					g,
+					", ",
+					e,
+					">>",
+					undef,
+					",",
+				)
 			} else if (hasQueryOnly) {
 				const opt = !op.hasRequiredQuery && mode !== "withResponse" ? "?" : ""
 				const undef =
@@ -350,7 +366,7 @@ const generateResourcesFile = (
 			} else if (hasBodyAndQuery) {
 				const bodyOpt = !op.bodyRequired && mode !== "withResponse" ? "?" : ""
 				const bodyUndef = !op.bodyRequired && mode === "withResponse" ? " | undefined" : ""
-				out("body", bodyOpt, ": ", EndpointBody, "<", g, ", ", e, ">", bodyUndef, ",")
+				out("body", bodyOpt, ": ", RequestBody, "<", g, ", ", e, ">", bodyUndef, ",")
 				const queryOpt = !op.hasRequiredQuery && mode !== "withResponse" ? "?" : ""
 				const queryUndef = !op.hasRequiredQuery && mode === "withResponse" ? " | undefined" : ""
 				out(
@@ -517,10 +533,22 @@ const generateResourcesFile = (
 						}
 						if (op.hasBody) {
 							const bVar = hasBodyAndQuery ? "body" : "params"
+							const payload = [
+								dropUndefinedKeys,
+								"<",
+								EndpointBody,
+								"<",
+								g,
+								", ",
+								e,
+								">>(",
+								bVar,
+								")",
+							]
 							if (op.bodyRequired) {
-								out("payload: ", bVar, ",")
+								out("payload: ", ...payload, ",")
 							} else {
-								out("...(", bVar, " === undefined ? {} : { payload: ", bVar, " }),")
+								out("...(", bVar, " === undefined ? {} : { payload: ", ...payload, " }),")
 							}
 						}
 						out('responseMode: "decoded-and-response",')
@@ -874,7 +902,7 @@ const generateResourcesFile = (
 				out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 			}
 			if (hasBodyOnly) {
-				out("params", op.bodyRequired ? "" : "?", ": ", EndpointBody, "<", g, ", ", e, ">,")
+				out("params", op.bodyRequired ? "" : "?", ": ", RequestBody, "<", g, ", ", e, ">,")
 			} else if (hasQueryOnly) {
 				out(
 					"params",
@@ -892,7 +920,7 @@ const generateResourcesFile = (
 					",",
 				)
 			} else if (hasBodyAndQuery) {
-				out("body", op.bodyRequired ? "" : "?", ": ", EndpointBody, "<", g, ", ", e, ">,")
+				out("body", op.bodyRequired ? "" : "?", ": ", RequestBody, "<", g, ", ", e, ">,")
 				out(
 					"query",
 					op.hasRequiredQuery ? "" : "?",

@@ -80,4 +80,6 @@ const outputs = await client.sessions.outputs.retrieve(session.id)
 for (const file of outputs.files) console.log(file.id, file.filename)
 ```
 
+Every turn that ends with one of those stop reasons records an outcome, `saved` or `skipped`, shortly after the Session goes idle; other turns record nothing. The outputs belong to turn `n` once `outputs.turn` is at least `n`. To be told instead of polling, subscribe a [Webhook](/concepts/webhooks) to `session.outputs_recorded`.
+
 For results too large to save as session outputs, have the agent save an [Artifact](/concepts/artifacts) with `save_artifact`.

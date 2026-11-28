@@ -33,6 +33,9 @@ import { MemoryStoreArchived } from "../Memory/ArchiveMemoryStore.command.ts"
 import { MemoryStoreCreated } from "../Memory/CreateMemoryStore.command.ts"
 import { MemoryStoreDeleted } from "../Memory/DeleteMemoryStore.command.ts"
 import { MemoryStore } from "../Memory/MemoryStore.aggregate.ts"
+import { SessionOutputsSaved } from "../Outputs/RecordSessionOutputs.command.ts"
+import { SessionOutputs } from "../Outputs/SessionOutputs.aggregate.ts"
+import { SessionOutputsSkipped } from "../Outputs/SkipSessionOutputs.command.ts"
 import { SessionStatusTerminated } from "../Session/ArchiveSession.command.ts"
 import { SessionStatusIdle } from "../Session/CommitModelReply.command.ts"
 import { SessionStatusRunning } from "../Session/SendUserMessage.command.ts"
@@ -43,7 +46,7 @@ import type { WebhookResourceType } from "./WebhookEvents.external.ts"
 export class PublishWebhookEvents extends Domain.Policy(
 	"PublishWebhookEvents",
 	{
-		from: [Agent, Environment, Session, Automation, Artifact, MemoryStore],
+		from: [Agent, Environment, Session, SessionOutputs, Automation, Artifact, MemoryStore],
 		on: [
 			AgentCreated,
 			AgentUpdated,
@@ -55,6 +58,8 @@ export class PublishWebhookEvents extends Domain.Policy(
 			SessionStatusRunning,
 			SessionStatusIdle,
 			SessionStatusTerminated,
+			SessionOutputsSaved,
+			SessionOutputsSkipped,
 			AutomationCreated,
 			AutomationUpdated,
 			AutomationPaused,
@@ -84,6 +89,7 @@ interface WebhookNotification {
 	readonly resource_type: WebhookResourceType
 	readonly resource_id: string
 	readonly automation_id?: string
+	readonly stream?: string
 }
 
 type PolicyEvent = Policy.TriggerOf<typeof PublishWebhookEvents>["event"]
@@ -122,6 +128,14 @@ export const notificationOf = ({
 			}
 		case "session.status_terminated":
 			return { event_type: event._tag, resource_type: "session", resource_id: source.id }
+		case "session_outputs.saved":
+		case "session_outputs.skipped":
+			return {
+				event_type: "session.outputs_recorded",
+				resource_type: "session",
+				resource_id: source.id,
+				stream: "session_outputs",
+			}
 		case "automation.created":
 		case "automation.updated":
 		case "automation.archived":
@@ -166,9 +180,10 @@ export const PublishWebhookEventsLive = PublishWebhookEvents.toLayer(
 			if (notification === undefined) {
 				return
 			}
+			const { stream = notification.resource_type, ...publication } = notification
 			yield* events.publish({
-				event_id: `evt_${notification.resource_type}_${trigger.source.id}_${trigger.envelope.seq}`,
-				...notification,
+				event_id: `evt_${stream}_${trigger.source.id}_${trigger.envelope.seq}`,
+				...publication,
 				occurred_at: DateTime.toEpochMillis(trigger.envelope.at),
 			})
 		})

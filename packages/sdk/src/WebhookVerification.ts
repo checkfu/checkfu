@@ -5,17 +5,25 @@ export const DEFAULT_WEBHOOK_TOLERANCE_SECONDS = 300
 
 export const WebhookEventData = Schema.Struct({
 	type: WebhookEventType,
-	id: Schema.String,
-	vault_id: Schema.optionalKey(Schema.String),
-	automation_id: Schema.optionalKey(Schema.String),
+	id: Schema.String.annotate({ description: "ID of the resource the event is about" }),
+	vault_id: Schema.optionalKey(
+		Schema.String.annotate({ description: "Parent Vault, on vault_credential events" }),
+	),
+	automation_id: Schema.optionalKey(
+		Schema.String.annotate({ description: "Parent Automation, on automation_run events" }),
+	),
 })
 export type WebhookEventData = typeof WebhookEventData.Type
 
 export const WebhookEventEnvelope = Schema.Struct({
 	type: Schema.Literal("event"),
-	id: Schema.String,
-	created_at: Schema.String,
+	id: Schema.String.annotate({
+		description: "Event ID, the same on every delivery of this event",
+	}),
+	created_at: Schema.String.annotate({ description: "When the event happened, ISO 8601" }),
 	data: WebhookEventData,
+}).annotate({
+	description: "Body of a webhook delivery. Fetch the resource from the API for its details.",
 })
 export type WebhookEventEnvelope = typeof WebhookEventEnvelope.Type
 

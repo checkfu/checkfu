@@ -194,6 +194,35 @@ If a batch exceeds the byte limit, combine adjacent text blocks using `blocks.ma
 
 `maxReconnectAttempts` limits consecutive reconnects without progress, including a clean response that closes early. A new cursor or a healthy idle connection resets the limit. A generic stream without a cursor also resets the limit when it delivers an event. Session previews are delivered as they arrive and leave the durable cursor unchanged.
 
+`sessions.events.stream` takes these options:
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `openTimeoutMs` | 60,000 | How long to wait for the stream to open |
+| `idleTimeoutMs` | 60,000 | How long the stream may go without receiving any bytes; `0` disables it |
+| `maxReconnectAttempts` | 5 | Consecutive reconnects without progress before failing |
+| `baseReconnectDelayMs` | 250 | First reconnect delay, doubled on each attempt |
+| `healthyIdleDurationMs` | 5,000 | How long an open connection must last to count as progress |
+
+The API sends a `: keepalive` comment every 15 seconds, and each one resets the idle timer, so a direct stream on an idle session stays open. An `APIConnectionTimeoutError` from the idle timer means no bytes arrived at all, usually because a proxy in between buffers the response.
+
+## Receiving webhooks
+
+Verify and parse a delivery with `unwrapWebhookEvent`. Pass the raw body exactly as received:
+
+```ts
+import { unwrapWebhookEvent } from "@checkfu/sdk"
+
+const event = await unwrapWebhookEvent(await request.text(), request.headers, {
+	secret: process.env.CHECKFU_WEBHOOK_SECRET!,
+})
+if (event.data.type === "session.status_idled") {
+	const session = await client.sessions.retrieve(event.data.id)
+}
+```
+
+It throws on a bad signature or a timestamp older than five minutes. The body is `{ type: "event", id, created_at, data: { type, id, vault_id?, automation_id? } }`, also published as `webhooks.event` in `openapi.json`. See [Receive webhooks](https://docs.checkfu.com/guides/receive-webhooks).
+
 ## Confirming vault and credential erasure
 
 Deleting a vault returns a `vault_deleted` receipt. Read `secrets` to tell

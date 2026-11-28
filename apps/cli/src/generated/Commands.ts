@@ -3290,7 +3290,7 @@ const sessionsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an agent instance in an environment. Include initial user messages to start work immediately. The whole request body can contain up to 2097152 UTF-8 bytes. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an agent instance in an environment. Include initial user messages to start work immediately. The whole request body can contain up to 2097152 UTF-8 bytes. (accepts flags and/or JSON/YAML on stdin; resources is read only from stdin because it carries a secret)",
 	),
 	CommandWithExamples([
 		{
@@ -3665,7 +3665,7 @@ const sessionsOutputsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsOutputsRetrieveCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After every reply the directory is saved file by file. The skipped list gives a reason for each skipped file or directory",
+		"Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory",
 	),
 )
 
@@ -3777,7 +3777,7 @@ const sessionsResourcesUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsResourcesUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Replace the GitHub token a mounted repository clones and pushes with (accepts flags and/or JSON/YAML on stdin)",
+		"Replace the GitHub token a mounted repository clones and pushes with (accepts flags and/or JSON/YAML on stdin; authorization_token is read only from stdin because it carries a secret)",
 	),
 )
 
@@ -4108,7 +4108,7 @@ const vaultsCredentialsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsCredentialsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Store a credential in a vault. Its secret is never returned. (accepts flags and/or JSON/YAML on stdin)",
+		"Store a credential in a vault. Its secret is never returned. (accepts flags and/or JSON/YAML on stdin; auth is read only from stdin because it carries a secret)",
 	),
 )
 
@@ -4316,7 +4316,7 @@ const vaultsCredentialsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsCredentialsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Rename a credential or replace its secret (accepts flags and/or JSON/YAML on stdin)",
+		"Rename a credential or replace its secret (accepts flags and/or JSON/YAML on stdin; auth is read only from stdin because it carries a secret)",
 	),
 )
 

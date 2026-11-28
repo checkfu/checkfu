@@ -15,9 +15,17 @@ import type * as Cause from "effect/Cause"
 import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Result from "effect/Result"
+import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import * as Stream from "effect/Stream"
-import { CheckfuConfigError, isAPIError, isApiErrorEnvelope } from "./Errors.ts"
+import {
+	CheckfuConfigError,
+	decodeApiErrorEnvelope,
+	fromApiErrorEnvelope,
+	isAPIError,
+	isApiErrorEnvelope,
+	makeApiStatusError,
+} from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
 import { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./Schemas.ts"
 
@@ -183,6 +191,47 @@ export const readBoundedResponseText = (
 		const decoded = new TextDecoder().decode(merged)
 		return truncated || timedOut ? `${decoded}…` : decoded
 	})
+
+const MAX_ERROR_BODY_BYTES = 16 * 1024
+
+const decodeUnknownJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
+
+export const readHttpErrorBody = (
+	response: HttpClientResponse.HttpClientResponse,
+	timeoutMs: number,
+): Effect.Effect<Option.Option<CheckfuSdkError>> =>
+	Effect.map(readBoundedResponseText(response, MAX_ERROR_BODY_BYTES, timeoutMs), (bodyText) => {
+		const parsed = Option.flatMap(decodeUnknownJson(bodyText), decodeApiErrorEnvelope)
+		if (Option.isSome(parsed)) {
+			return Option.some(
+				fromApiErrorEnvelope(parsed.value, { status: response.status, headers: response.headers }),
+			)
+		}
+		const detail = bodyText.trim()
+		if (detail.length === 0) {
+			return Option.none()
+		}
+		return Option.some(
+			makeApiStatusError(response.status, `HTTP ${response.status}: ${detail}`, {
+				headers: response.headers,
+				requestId: response.headers["request-id"] ?? response.headers["x-request-id"],
+				body: detail,
+			}),
+		)
+	})
+
+export const decodeHttpErrorBody = (
+	response: HttpClientResponse.HttpClientResponse,
+	timeoutMs: number,
+): Effect.Effect<CheckfuSdkError> =>
+	Effect.map(readHttpErrorBody(response, timeoutMs), (decoded) =>
+		Option.getOrElse(decoded, () =>
+			makeApiStatusError(response.status, `HTTP ${response.status}`, {
+				headers: response.headers,
+				requestId: response.headers["request-id"] ?? response.headers["x-request-id"],
+			}),
+		),
+	)
 
 export interface NormalizeApiUrlOptions {
 	readonly allowInsecureHttp?: boolean | undefined

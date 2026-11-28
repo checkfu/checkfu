@@ -15618,7 +15618,7 @@
 						}
 					}
 				},
-				"description": "Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After every reply the directory is saved file by file. The skipped list gives a reason for each skipped file or directory",
+				"description": "Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory",
 				"summary": "Retrieve a session's outputs",
 				"x-forge-group-name": "sessions.outputs",
 				"x-forge-method-name": "retrieve",
@@ -42651,6 +42651,7 @@
 												"session.status_run_started",
 												"session.status_idled",
 												"session.status_terminated",
+												"session.outputs_recorded",
 												"automation.created",
 												"automation.updated",
 												"automation.paused",
@@ -44313,6 +44314,7 @@
 												"session.status_run_started",
 												"session.status_idled",
 												"session.status_terminated",
+												"session.outputs_recorded",
 												"automation.created",
 												"automation.updated",
 												"automation.paused",
@@ -55413,6 +55415,84 @@
 						"additionalProperties": false
 					}
 				]
+			},
+			"WebhookEventEnvelope": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": ["event"]
+					},
+					"id": {
+						"type": "string",
+						"description": "Event ID, the same on every delivery of this event"
+					},
+					"created_at": {
+						"type": "string",
+						"description": "When the event happened, ISO 8601"
+					},
+					"data": {
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": [
+									"agent.created",
+									"agent.updated",
+									"agent.archived",
+									"environment.created",
+									"environment.updated",
+									"environment.archived",
+									"environment.deleted",
+									"session.status_run_started",
+									"session.status_idled",
+									"session.status_terminated",
+									"session.outputs_recorded",
+									"automation.created",
+									"automation.updated",
+									"automation.paused",
+									"automation.unpaused",
+									"automation.archived",
+									"automation_run.started",
+									"automation_run.succeeded",
+									"automation_run.failed",
+									"artifact.created",
+									"artifact.version_added",
+									"artifact.published",
+									"artifact.unpublished",
+									"artifact.deleted",
+									"vault.created",
+									"vault.archived",
+									"vault.deleted",
+									"vault_credential.created",
+									"vault_credential.archived",
+									"vault_credential.deleted",
+									"memory_store.created",
+									"memory_store.archived",
+									"memory_store.deleted",
+									"webhook.test"
+								]
+							},
+							"id": {
+								"type": "string",
+								"description": "ID of the resource the event is about"
+							},
+							"vault_id": {
+								"type": "string",
+								"description": "Parent Vault, on vault_credential events"
+							},
+							"automation_id": {
+								"type": "string",
+								"description": "Parent Automation, on automation_run events"
+							}
+						},
+						"required": ["type", "id"],
+						"additionalProperties": true
+					}
+				},
+				"required": ["type", "id", "created_at", "data"],
+				"additionalProperties": true,
+				"description": "Body of a webhook delivery. Fetch the resource from the API for its details."
 			}
 		},
 		"securitySchemes": {
@@ -55480,5 +55560,57 @@
 			"name": "memory_stores",
 			"description": "Manage memory stores"
 		}
-	]
+	],
+	"webhooks": {
+		"event": {
+			"post": {
+				"summary": "Webhook delivery",
+				"description": "Sent to every Webhook subscribed to data.type. Verify the signature over the raw body before parsing it (unwrapWebhookEvent in the TypeScript SDK). Any 2xx response within 10 seconds counts as delivered.",
+				"parameters": [
+					{
+						"name": "webhook-id",
+						"in": "header",
+						"required": true,
+						"description": "Event ID, reused by retries and redeliveries",
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "webhook-timestamp",
+						"in": "header",
+						"required": true,
+						"description": "Unix seconds when this delivery was signed",
+						"schema": {
+							"type": "string"
+						}
+					},
+					{
+						"name": "webhook-signature",
+						"in": "header",
+						"required": true,
+						"description": "Space-separated v1,<base64 HMAC-SHA256> signatures over <webhook-id>.<webhook-timestamp>.<body>",
+						"schema": {
+							"type": "string"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"$ref": "#/components/schemas/WebhookEventEnvelope"
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Delivered. Any 2xx status counts."
+					}
+				}
+			}
+		}
+	}
 }
