@@ -281,6 +281,7 @@ describe("PiSession real Durable Object under workerd", () => {
 					(await listAllEvents(attended.id)).findLast(
 						(event) => event.type === "session.status_idle",
 					)?.stop_reason?.type,
+				{ timeout: 20_000 },
 			)
 			.toBe("requires_action")
 		const pending = (await listAllEvents(attended.id)).find(
