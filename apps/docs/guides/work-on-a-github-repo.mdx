@@ -57,16 +57,31 @@ Checkfu attaches the token only to HTTPS requests targeting the mounted reposito
 
 ## Rotate the token
 
-GitHub App installation tokens expire quickly. Replace a repository's token on a live Session at any time:
+GitHub App installation tokens expire quickly. To replace a token, set `SESSION_ID` to the live Session and `NEW_GITHUB_TOKEN` to the replacement token. Use the same SDK client and set `repositoryUrl` to the full URL of the mounted repository.
 
 ```ts
-const { data } = await client.sessions.resources.list(session.id)
-const repository = data.find((resource) => resource.type === "github_repository")
-if (repository !== undefined) {
-	await client.sessions.resources.update(session.id, repository.id, {
-		authorization_token: process.env.NEW_GITHUB_TOKEN!,
-	})
+const sessionId = process.env.SESSION_ID
+const token = process.env.NEW_GITHUB_TOKEN
+const repositoryUrl = "https://github.com/acme/api"
+if (!sessionId || !token) {
+	throw new Error("Set SESSION_ID and NEW_GITHUB_TOKEN before rotating the token.")
 }
+
+const { data } = await client.sessions.resources.list(sessionId)
+const [repository, duplicate] = data.filter(
+	(resource) =>
+		resource.type === "github_repository" &&
+		resource.url.toLowerCase() === repositoryUrl.toLowerCase(),
+)
+if (repository === undefined) {
+	throw new Error(`The repository ${repositoryUrl} is not mounted in Session ${sessionId}.`)
+}
+if (duplicate !== undefined) {
+	throw new Error(
+		`Session ${sessionId} lists more than one mount for ${repositoryUrl}. Use the intended mount ID.`,
+	)
+}
+await client.sessions.resources.update(sessionId, repository.id, { authorization_token: token })
 ```
 
 The next git request uses the new token. Archiving the Session discards both the clone and the token, so make sure the agent pushes before you archive.
