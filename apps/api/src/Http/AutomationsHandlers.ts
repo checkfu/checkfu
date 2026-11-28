@@ -18,6 +18,7 @@ import { AutomationArchivedError } from "@checkfu/domain/Automation/AutomationAr
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { AutomationId, automationRunId } from "@checkfu/domain/Automation/Automation.id"
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
+import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
@@ -31,6 +32,7 @@ import {
 	AutomationRevisionConflict,
 	UpdateAutomation,
 } from "@checkfu/domain/Automation/UpdateAutomation.command"
+import type { AutomationUpdated } from "@checkfu/domain/Automation/UpdateAutomation.command"
 import { UpdateAutomationDecision } from "@checkfu/domain/Automation/UpdateAutomation.decision"
 import {
 	AgentVersionNotFound,
@@ -169,6 +171,13 @@ const rejectUnusableSchedule = () =>
 		code: ERROR_CODES.automationScheduleUnusable,
 	})
 
+// Alchemy replays receipts from before UpdateAutomation declared a reply with no payload.
+const updateReceiptRevision = (
+	reply: typeof UpdateAutomation.reply.Type | undefined,
+	events: ReadonlyArray<AutomationUpdated>,
+	expectedRevision: number,
+): number => reply?.revision ?? events[0]?.revision ?? expectedRevision
+
 const UPDATE_RETRIES = 3
 
 const present = (snapshot: AutomationSnapshot) =>
@@ -294,6 +303,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const { agent_id, agent_version } = yield* agentOf(payload.agent)
 					const environment_id = yield* environmentOf(payload.environment_id)
 					const command = {
+						// Keep the create receipt compatible when a deployment changes capacity assignment.
 						capacity_id: AUTOMATION_CAPACITY,
 						name: payload.name,
 						description: payload.description ?? null,
@@ -310,8 +320,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						body: command,
 					})
 					const id = AutomationId.make(identity.id)
+					const { capacityId } = yield* AutomationCapacityScope
 					const receipt = yield* admission
-						.send(new AdmitAutomation({ automation_id: id, ...command }), identity.options)
+						.send(
+							new AdmitAutomation({ automation_id: id, ...command, capacity_id: capacityId }),
+							identity.options,
+						)
 						.pipe(
 							Effect.catchTags({
 								AutomationAlreadyExists: () =>
@@ -394,7 +408,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						)
 						return {
 							commit: commitForStream(receipt.commits, `Automation/${id}`),
-							revision: receipt.reply.revision,
+							revision: updateReceiptRevision(receipt.reply, receipt.events, current.revision),
 						}
 					})
 					const committed = yield* Effect.retry(send, {

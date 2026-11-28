@@ -58,6 +58,7 @@ export interface PersistedShapeLike<Kind extends string = string> {
 	readonly id: string
 	readonly kind: Kind
 	readonly schema: PersistedSchema
+	readonly legacyReplyMayBeAbsent?: true
 }
 
 export interface PersistedLockConfig<Kind extends string> {
@@ -121,7 +122,12 @@ export const decodeFailure = <Kind extends string>(
 	shape: PersistedShapeLike<Kind>,
 	sample: unknown,
 ): Effect.Effect<string | null> =>
-	Schema.decodeUnknownEffect(Schema.toCodecJson(shape.schema))(sample).pipe(
+	// Alchemy decodes a null stored command reply as an absent reply, without invoking its codec.
+	Schema.decodeUnknownEffect(
+		Schema.toCodecJson(
+			shape.legacyReplyMayBeAbsent === true ? Schema.NullOr(shape.schema) : shape.schema,
+		),
+	)(sample).pipe(
 		Effect.as(null),
 		Effect.catch((error) => Effect.succeed(error.message)),
 	)
