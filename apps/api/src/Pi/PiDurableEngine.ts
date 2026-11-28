@@ -36,11 +36,9 @@ import { PI_HARNESS_SETTINGS } from "./PiContextBudget.ts"
 import { deliverAnswer, parkedActions, waitedOnAnAnswer } from "./PiActions.ts"
 import type { ActionAnswer, ParkedAction } from "./PiActions.ts"
 import { mapAssistantMessageToOutcome, mapUnansweredToError } from "./PiRefusals.ts"
-import { SessionSystemContext } from "./PiDocRegistry.ts"
+import { OperationTurn, SessionSystemContext } from "./PiDocRegistry.ts"
 import { rejectionIn } from "./PiRejection.ts"
 import { beginTurnUsage, pauseTurnUsage, settleTurnUsage } from "./PiTurnUsage.ts"
-
-import { turnOfOperation } from "./PiTurn.ts"
 import type { PiTurnOutcome, PiTurnRequest } from "./PiTurn.ts"
 
 export interface PiDurableBackend {
@@ -78,6 +76,9 @@ export interface PiDurableBackend {
 
 const submissionOf = (pi: Harness, operationId: string) =>
 	pi.commit((tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, operationId), BACKGROUND_CONTEXT)
+
+const operationTurn = async (pi: Harness, operationId: string) =>
+	(await pi.snapshot(OperationTurn, operationId, BACKGROUND_CONTEXT))?.turn
 
 const readAssistantMessage = async (
 	pi: Harness,
@@ -395,6 +396,7 @@ const PAUSE_POLL_MS = 100
 const settleOrPause = async (
 	backend: PiDurableBackend,
 	operationId: string,
+	turn: number,
 	signal: AbortSignal,
 ): Promise<
 	Settled | { readonly status: "paused"; readonly calls: ReadonlyArray<ParkedAction> }
@@ -416,10 +418,10 @@ const settleOrPause = async (
 			}
 			const pi = await backend.pi()
 			const record = await submissionOf(pi, operationId)
-			const turn = turnOfOperation(operationId)
-			if (record?.type === "input" && record.status === "placed" && turn !== undefined) {
+			if (record?.type === "input" && record.status === "placed") {
 				const calls = await parkedActions(pi, turn)
-				if (calls !== undefined) {
+				// Inspecting live tasks can race with settlement and a successor's submission.
+				if (calls !== undefined && (await submissionOf(pi, operationId))?.status === "placed") {
 					stop.abort()
 					return { status: "paused", calls }
 				}
@@ -539,6 +541,10 @@ const admitPiTurnUnderWay = (
 					if (!backend.hasApiKey(request.provider)) {
 						return "missing_key"
 					}
+					const savedTurn = await operationTurn(pi, operationId)
+					if (savedTurn !== undefined && savedTurn !== request.turn) {
+						return false
+					}
 					const hasRoot =
 						(await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)) !== undefined
 					if (!hasRoot) {
@@ -619,28 +625,32 @@ const admitPiTurnUnderWay = (
 	})
 }
 
-const resolveSettledPiTurn = (
+const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(function* (
 	backend: PiDurableBackend,
 	operationId: string,
-	settled: Settled | { readonly status: "paused"; readonly calls: ReadonlyArray<ParkedAction> },
 	providerForLog: string,
-): Effect.Effect<PiTurnOutcome> =>
-	Effect.uninterruptible(
+): Effect.fn.Return<PiTurnOutcome> {
+	const turn = yield* Effect.promise(async () => operationTurn(await backend.pi(), operationId))
+	if (turn === undefined) {
+		return {
+			ok: false,
+			error: {
+				_tag: "TurnFailed",
+				error_type: "missing_turn_admission",
+				message: "The submitted operation has no recorded turn.",
+				terminal: true,
+			},
+		}
+	}
+	const settled = yield* Effect.promise((signal) =>
+		settleOrPause(backend, operationId, turn, signal),
+	)
+	return yield* Effect.uninterruptible(
 		Effect.gen(function* () {
 			const pi = yield* Effect.promise(() => backend.pi())
-			const turn = turnOfOperation(operationId)
-			const tool_events =
-				turn === undefined
-					? []
-					: yield* Effect.promise(() =>
-							readTurnToolEvents(
-								pi,
-								operationId,
-								turn,
-								backend.mcpToolOf,
-								backend.turnCalls?.(turn),
-							),
-						)
+			const tool_events = yield* Effect.promise(() =>
+				readTurnToolEvents(pi, operationId, turn, backend.mcpToolOf, backend.turnCalls?.(turn)),
+			)
 			if (settled.status === "paused") {
 				return {
 					ok: "paused" as const,
@@ -652,6 +662,7 @@ const resolveSettledPiTurn = (
 			return tool_events.length === 0 ? outcome : { ...outcome, tool_events }
 		}),
 	)
+})
 
 const settledOutcome = (
 	pi: Harness,
@@ -751,8 +762,7 @@ export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(fun
 	if (probe === "cancelled") {
 		return { ok: false, error: { _tag: "TurnInterrupted" } }
 	}
-	const settled = yield* Effect.promise((signal) => settleOrPause(backend, operationId, signal))
-	return yield* resolveSettledPiTurn(backend, operationId, settled, "unknown")
+	return yield* observeAdmittedPiTurn(backend, operationId, "unknown")
 })
 
 export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
@@ -782,6 +792,5 @@ export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 		return { ok: false, error: { _tag: "TurnInterrupted" } }
 	}
 
-	const settled = yield* Effect.promise((signal) => settleOrPause(backend, operationId, signal))
-	return yield* resolveSettledPiTurn(backend, operationId, settled, request.provider)
+	return yield* observeAdmittedPiTurn(backend, operationId, request.provider)
 })

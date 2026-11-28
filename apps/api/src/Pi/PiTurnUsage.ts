@@ -7,6 +7,7 @@ import {
 	ActiveUsage,
 	ActiveUsageState,
 	CHECKFU_PI_DOCS,
+	OperationTurn,
 	SETTLED_USAGE_DOC_VERSION,
 	SettledUsage,
 	SettledUsageState,
@@ -187,6 +188,8 @@ export const beginTurnUsage = (
 		if (previousOperation !== null && previous !== undefined) {
 			await closeUsage(tx, previousOperation, active, total)
 		}
+		// Retain the turn before admission can yield to MCP discovery or submit the input.
+		await tx.doc(OperationTurn, operation, turn)
 		active.operation = operation
 		active.turn = turn
 		setActiveCounters(active, total)

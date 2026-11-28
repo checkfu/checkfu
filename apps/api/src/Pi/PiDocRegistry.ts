@@ -60,6 +60,18 @@ export const SettledUsage = defineDocFamily<SettledUsageState, SettledUsageState
 	initial: (usage: SettledUsageState): SettledUsageState => ({ ...usage }),
 })
 
+const OperationTurnState = Schema.Struct({ turn: NonNegativeInt })
+type OperationTurnState = typeof OperationTurnState.Type
+
+export const OperationTurn = defineDocFamily<OperationTurnState, number>({
+	kind: "checkfu.operation-turn",
+	version: 1,
+	checkpointWhen: () => true,
+	scope: "session",
+	family: true,
+	initial: (turn) => ({ turn }),
+})
+
 const SystemContextState = Schema.Struct({ text: Schema.String, updated_at: NonNegativeInt })
 type SystemContextState = typeof SystemContextState.Type
 
@@ -74,5 +86,6 @@ export const SessionSystemContext = defineDoc<SystemContextState>({
 export const CHECKFU_PI_DOCS: ReadonlyArray<CheckfuPiDocSpec> = Object.freeze([
 	{ token: ActiveUsage, schema: ActiveUsageState },
 	{ token: SettledUsage, schema: SettledUsageState },
+	{ token: OperationTurn, schema: OperationTurnState },
 	{ token: SessionSystemContext, schema: SystemContextState },
 ])

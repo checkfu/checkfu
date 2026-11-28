@@ -118,6 +118,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 						"event:Checkfu.MemoryStore/memory_store.memory_added",
 						"command-reply:Checkfu/WriteMemory",
 						"pi-doc:checkfu.active-usage",
+						"pi-doc:checkfu.operation-turn",
 						"pi-doc:checkfu.settled-usage",
 						"pi-doc:checkfu.session-system-context",
 					]),
