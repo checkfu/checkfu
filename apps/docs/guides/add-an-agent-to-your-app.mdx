@@ -29,22 +29,58 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/agents" \
 
 ```ts tools.ts
 import { createHash } from "node:crypto"
+import { once } from "node:events"
+import type { IncomingMessage, ServerResponse } from "node:http"
 import Checkfu from "@checkfu/sdk"
 import type { JsonSessionEvent } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
 
 export async function relaySession(
 	client: Pick<Checkfu, "sessions">,
+	request: IncomingMessage,
+	response: ServerResponse,
 	sessionId: string,
-	after: number | undefined,
-	signal: AbortSignal,
-	write: (event: JsonSessionEvent) => void,
 ) {
-	for await (const event of await client.sessions.events.stream(
-		sessionId,
-		after === undefined ? undefined : { after },
-		{ signal },
-	)) {
-		write(event)
+	const last = request.headers["last-event-id"]
+	const cursor = typeof last === "string" && /^\d+$/.test(last) ? Number(last) : NaN
+	const after = Number.isSafeInteger(cursor) ? cursor : undefined
+	const controller = new AbortController()
+	const cancel = () => controller.abort()
+	response.once("close", cancel)
+	try {
+		if (response.destroyed) return
+		const opened: { status?: 200 | 204 } = {}
+		const events = await client.sessions.events.stream(
+			sessionId,
+			{ after },
+			{
+				signal: controller.signal,
+				onOpen: (status) =>
+					Effect.sync(() => {
+						opened.status = status
+					}),
+			},
+		)
+		if (response.destroyed || controller.signal.aborted) return
+		if (opened.status === 204) {
+			response.writeHead(204).end()
+			return
+		}
+		response.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" })
+		response.flushHeaders()
+		for await (const event of events) {
+			const frame = `id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
+			if (!response.write(frame)) await once(response, "drain", { signal: controller.signal })
+		}
+		response.end()
+	} catch (error) {
+		if (controller.signal.aborted) return
+		if (!response.headersSent) throw error
+		console.error("Session relay ended", sessionId, error)
+		response.end()
+	} finally {
+		response.off("close", cancel)
+		controller.abort()
 	}
 }
 
@@ -140,7 +176,7 @@ export function createToolProcessor(
 ```
 
 ```ts server.mts
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
+import { createServer, type IncomingMessage } from "node:http"
 import { text as readText } from "node:stream/consumers"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
@@ -217,22 +253,6 @@ function ownSession(sessionId: string) {
 // Supply the still-active Session IDs restored by your application on restart.
 for (const id of (process.env.ACTIVE_SESSION_IDS ?? "").split(",").filter(Boolean)) ownSession(id)
 
-async function relay(req: IncomingMessage, res: ServerResponse, sessionId: string) {
-	const last = Number(req.headers["last-event-id"])
-	const controller = new AbortController()
-	req.on("close", () => controller.abort())
-	res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" })
-	try {
-		const after = Number.isInteger(last) && last >= 0 ? last : undefined
-		await relaySession(client, sessionId, after, controller.signal, (event) => {
-			res.write(`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
-		})
-	} catch (error) {
-		if (!controller.signal.aborted) console.error(error)
-	}
-	res.end()
-}
-
 const json = async (req: IncomingMessage) => JSON.parse((await readText(req)) || "{}")
 
 createServer(async (req, res) => {
@@ -253,7 +273,7 @@ createServer(async (req, res) => {
 			ownSession(session.id)
 			res.end(JSON.stringify({ id: session.id }))
 		} else if (req.method === "GET" && sessionId && action === "events") {
-			await relay(req, res, sessionId) // In a real app, check that the user owns this Session.
+			await relaySession(client, req, res, sessionId) // In a real app, check that the user owns this Session.
 		} else if (req.method === "POST" && sessionId && action === "messages") {
 			const { text } = await json(req)
 			await client.sessions.events.send(sessionId, {
@@ -278,9 +298,10 @@ createServer(async (req, res) => {
 
 This local demo listens on loopback. For an application, authorize each session read, message, and confirmation against the signed-in user.
 
-Start the server in one terminal with `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` exported:
+Install the SDK and the Effect version it pins so the stream callback uses the SDK's Effect types. Start the server with `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` exported.
 
 ```sh
+npm install @checkfu/sdk "effect@$(npm view @checkfu/sdk dependencies.effect)"
 AGENT_ID=... ENVIRONMENT_ID=... npx tsx server.mts
 ```
 
@@ -298,10 +319,11 @@ You should see the tool call, the `requires_action` pause, your server's tool re
 
 ## Stream events to the browser
 
-Because the relay writes each event's `seq` as the SSE `id`, `EventSource` picks up where it left off after a reconnect while keeping the API key on your server:
+The relay writes each event's `seq` as the SSE `id` so `EventSource` resumes from that cursor after reconnecting. If the upstream opens with `204` for an archived Session with no events left at that cursor, the relay returns `204` too. A browser that receives the archive event closes its stream immediately.
 
 ```js
 const source = new EventSource(`/sessions/${sessionId}/events`)
+source.addEventListener("session.archived", () => source.close())
 source.addEventListener("agent.message", (e) => showReply(JSON.parse(e.data)))
 source.addEventListener("agent.mcp_tool_use", (e) => {
 	const call = JSON.parse(e.data)

@@ -8,7 +8,7 @@ import { expect, it } from "vitest"
 
 const fixture = String.raw`import assert from "node:assert/strict"
 import Checkfu from "@checkfu/sdk"
-import { createToolProcessor, isRejectedToolRequest, relaySession } from "./tools.ts"
+import { createToolProcessor, isRejectedToolRequest } from "./tools.ts"
 
 const textLimit = Number(process.argv[2])
 let lookups = 0
@@ -36,8 +36,6 @@ const client = {
 		events: {
 			list: (id: string, params: { types: Array<string> }) =>
 				(params.types.includes("agent.custom_tool_use") ? [confirmation, call].filter((record) => params.types.includes(record.type)) : accepted === undefined ? [current] : [accepted, current]),
-			stream: async (_id: string, params?: { after?: number }) =>
-				[call, pause].slice(params?.after === pause.seq - 1 ? 1 : 0),
 			send: async (_id: string, payload: { events: Array<Submitted> }) => {
 				const result = payload.events[0]!
 				assert.equal(saved.size, 1)
@@ -72,12 +70,6 @@ await owner()("sess_1", pause)
 assert.equal(lookups, 1)
 assert.equal(replies, 1)
 assert.deepEqual(sends[0], sends[1])
-const replayed: Array<Array<object>> = [[], []]
-await Promise.all(replayed.map((events, viewer) =>
-	relaySession(client, "sess_1", viewer === 0 ? undefined : pause.seq - 1, new AbortController().signal,
-		(event) => events.push(event)),
-))
-assert.deepEqual(replayed, [[call, pause], [pause]])
 await owner()("sess_1", pause)
 assert.equal(lookups, 1)
 assert.equal(replies, 1)
@@ -131,6 +123,118 @@ for (const error of [
 }
 `
 
+const relayFixture = String.raw`import assert from "node:assert/strict"
+import { EventEmitter } from "node:events"
+import { createServer, get, type IncomingMessage } from "node:http"
+import { text } from "node:stream/consumers"
+import Checkfu from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import { relaySession } from "./tools.ts"
+
+const sessionId = "sess_1"
+const stamp = "2026-01-01T00:00:00.000Z"
+const archive = { id: "evt_8", seq: 8, type: "session.archived", created_at: stamp, processed_at: stamp }
+const frame = (event: typeof archive) => "id: " + event.seq + "\nevent: " + event.type + "\ndata: " + JSON.stringify(event) + "\n\n"
+const idle = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+const idleCancelled = Promise.withResolvers<void>()
+const cursors: Array<string | null> = []
+const sdk = new Checkfu({
+	apiKey: "ck_test_key",
+	baseUrl: "http://localhost:1337",
+	fetch: async (input, init) => {
+		const request = new Request(input, init)
+		const cursor = request.headers.get("last-event-id") ?? new URL(request.url).searchParams.get("after")
+		cursors.push(cursor)
+		if (cursor === "8") return new Response(null, { status: 204 })
+		const source = new ReadableStream<Uint8Array>({
+			start: (controller) => { if (cursor === "7") idle.resolve(controller) },
+			cancel: () => { if (cursor === "6") idleCancelled.resolve() },
+		})
+		return new Response(source, { headers: { "content-type": "text/event-stream" } })
+	},
+})
+const server = createServer((request, response) => {
+	void relaySession(sdk, request, response, sessionId).catch((error) => response.destroy(error))
+})
+await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+try {
+	const address = server.address()
+	assert(address !== null && typeof address !== "string")
+	const open = (cursor: number) => new Promise<IncomingMessage>((resolve, reject) => {
+		get({ host: "127.0.0.1", port: address.port, headers: { "last-event-id": String(cursor) } }, resolve)
+			.once("error", reject)
+	})
+	const terminal = await open(8)
+	assert.equal(terminal.statusCode, 204)
+	assert.equal(await text(terminal), "")
+	const viewer = await open(7)
+	assert.equal(viewer.statusCode, 200)
+	assert.equal(viewer.headers["content-type"], "text/event-stream")
+	const producer = await idle.promise
+	producer.enqueue(new TextEncoder().encode(frame(archive)))
+	producer.close()
+	assert.equal(await text(viewer), frame(archive))
+	const disconnected = await open(6)
+	disconnected.destroy()
+	await idleCancelled.promise
+	assert.deepEqual(cursors, ["8", "7", "6"])
+} finally {
+	server.closeAllConnections()
+	await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+	await sdk.close()
+}
+
+for (const disconnect of [false, true]) {
+	const frames: string[] = []
+	const yielded: number[] = []
+	const draining = Promise.withResolvers<void>()
+	let released = false
+	let signal: AbortSignal | undefined
+	const client = { sessions: { events: { stream: async (_session, params, options) => {
+		assert.equal(params.after, undefined)
+		signal = options.signal
+		await Effect.runPromise(options.onOpen(200))
+		return { async *[Symbol.asyncIterator]() {
+			try {
+				for (const seq of [7, 8]) {
+					yielded.push(seq)
+					yield { ...archive, seq }
+				}
+			} finally {
+				released = true
+			}
+		} }
+	} } } }
+	const response = new class extends EventEmitter {
+		destroyed = false
+		headersSent = false
+		ended = false
+		writeHead(status) { assert.equal(status, 200); this.headersSent = true; return this }
+		flushHeaders() { assert.equal(this.headersSent, true) }
+		write(chunk) { frames.push(chunk); draining.resolve(); return frames.length !== 1 }
+		end() { this.ended = true }
+	}()
+	const running = relaySession(client, { headers: {} }, response, sessionId)
+	await draining.promise
+	await Promise.resolve()
+	assert.deepEqual(yielded, [7])
+	assert.equal(response.listenerCount("drain"), 1)
+	if (disconnect) {
+		response.destroyed = true
+		response.emit("close")
+	} else {
+		response.emit("drain")
+	}
+	await running
+	assert.deepEqual(yielded, disconnect ? [7] : [7, 8])
+	assert.equal(response.listenerCount("drain"), 0)
+	assert.equal(response.listenerCount("close"), 0)
+	assert.equal(response.ended, !disconnect)
+	assert.equal(signal?.aborted, true)
+	assert.equal(released, true)
+}
+`
+
 it("replays owned application tool work independently of stream viewers", () => {
 	const guide = readFileSync(
 		new URL("../../apps/docs/guides/add-an-agent-to-your-app.mdx", import.meta.url),
@@ -140,10 +244,11 @@ it("replays owned application tool work independently of stream viewers", () => 
 	const server = guide.split("```ts server.mts\n")[1]?.split("\n```")[0]
 	expect(source).toBeTypeOf("string")
 	expect(server).toContain("ownSession(session.id)")
-	const relay = server?.split("async function relay")[1]?.split("const json")[0]
+	const relay = server?.split('action === "events"')[1]?.split("} else if")[0]
 	expect(relay).toContain("relaySession")
 	expect(relay).not.toContain("processEvent")
 	expect(relay).not.toContain("ownSession")
+	expect(guide).toContain('source.addEventListener("session.archived", () => source.close())')
 	const directory = mkdtempSync(join(tmpdir(), "checkfu-docs-tools-"))
 	try {
 		symlinkSync(
@@ -158,11 +263,19 @@ it("replays owned application tool work independently of stream viewers", () => 
 			[join(directory, "verify.ts"), String(MAX_CUSTOM_TOOL_RESULT_LENGTH)],
 			{
 				encoding: "utf8",
+				timeout: 10_000,
 			},
 		)
 		expect(result.error).toBeUndefined()
 		expect(result.status, result.stderr).toBe(0)
+		writeFileSync(join(directory, "relay-check.ts"), relayFixture)
+		const http = spawnSync("node", [join(directory, "relay-check.ts")], {
+			encoding: "utf8",
+			timeout: 10_000,
+		})
+		expect(http.error).toBeUndefined()
+		expect(http.status, http.stderr).toBe(0)
 	} finally {
 		rmSync(directory, { recursive: true, force: true })
 	}
-})
+}, 25_000)
