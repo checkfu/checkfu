@@ -69,7 +69,7 @@ import { ConfirmToolDecision } from "./Session/ConfirmTool.decision.ts"
 import { RequestToolActionDecision } from "./Session/RequestToolAction.decision.ts"
 import { ReturnCustomToolResultDecision } from "./Session/ReturnCustomToolResult.decision.ts"
 import { RunTurn, RunTurnLive } from "./Session/RunTurn.saga.ts"
-import { Session } from "./Session/Session.aggregate.ts"
+import { Session, sessionWasAdmitted } from "./Session/Session.aggregate.ts"
 import { SessionTurnCompletion } from "./Session/SessionTurnCompletion.view.ts"
 import { SessionView } from "./Session/SessionView.view.ts"
 import { EnsureTurnStarted, EnsureTurnStartedLive } from "./Session/EnsureTurnStarted.policy.ts"
@@ -271,7 +271,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 				m.Session.every((s) => {
 					const view = m.SessionView.find((v) => v.id === s.id)
 					const input = m.TurnInput.find((v) => v.id === s.id)
-					if (s.state._tag === "Uninitialized") {
+					if (!sessionWasAdmitted(s.state)) {
 						return view === undefined && input === undefined
 					}
 					const created = s.events.find((event) => event._tag === "session.created")
@@ -328,14 +328,10 @@ export class Checkfu extends Domain.Model("Checkfu", {
 					].every((ok) => ok)
 				}),
 				m.SessionView.every((v) =>
-					m.Session.some((s) =>
-						[s.id === v.id, s.state._tag !== "Uninitialized"].every((ok) => ok),
-					),
+					m.Session.some((s) => [s.id === v.id, sessionWasAdmitted(s.state)].every((ok) => ok)),
 				),
 				m.TurnInput.every((v) =>
-					m.Session.some((s) =>
-						[s.id === v.id, s.state._tag !== "Uninitialized"].every((ok) => ok),
-					),
+					m.Session.some((s) => [s.id === v.id, sessionWasAdmitted(s.state)].every((ok) => ok)),
 				),
 			].every((ok) => ok),
 		EnvironmentViewConfigMatchesEnvironment: (m) =>

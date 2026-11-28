@@ -114,10 +114,6 @@
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"Terminated\" ||\n\t\t\t!before.archived ||\n\t\t\t(after._tag === \"Terminated\" && after.archived)"
 			},
-			"Session.CreatedSessionNeverReturnsToUninitialized": {
-				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore._tag === \"Uninitialized\" || after._tag !== \"Uninitialized\""
-			},
 			"Session.TurnNeverDecreases": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t(before._tag !== \"Idle\" && before._tag !== \"Running\") ||\n\t\t\t(after._tag !== \"Idle\" && after._tag !== \"Running\") ||\n\t\t\tafter.turn >= before.turn"
@@ -408,7 +404,15 @@
 			},
 			"Session.FencingClosesAnUninitializedSessionBeforeItCanAdmit": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"FenceSessionAdmission\" ||\n\t\t\tbefore._tag !== \"Uninitialized\" ||\n\t\t\tafter._tag === \"Terminated\""
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"FenceSessionAdmission\" ||\n\t\t\tbefore._tag !== \"Uninitialized\" ||\n\t\t\tafter._tag === \"AdmissionFenced\""
+			},
+			"Session.FencedAdmissionStaysClosed": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"AdmissionFenced\" || after._tag === \"AdmissionFenced\""
+			},
+			"Session.AdmittedSessionStaysAdmitted": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t!sessionWasAdmitted(before) || sessionWasAdmitted(after)"
 			}
 		}
 	}

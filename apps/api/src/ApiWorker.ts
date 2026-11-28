@@ -270,7 +270,7 @@ const PiPreviewSourceLive = Layer.effect(
 	),
 )
 
-const ApiWorkerLive = Layer.mergeAll(
+export const ApiWorkerLive = Layer.mergeAll(
 	WebhooksLive,
 	WebhookListingLive,
 	WebhookDeliveriesLive,

@@ -15,6 +15,7 @@ import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { SessionErrorEvent } from "@checkfu/domain/Session/AbandonTurn.command"
 import {
+	FenceSessionAdmission,
 	SessionArchived,
 	SessionStatusTerminated,
 } from "@checkfu/domain/Session/ArchiveSession.command"
@@ -109,6 +110,87 @@ const testNotice = (message: string) =>
 	new SessionErrorEvent({
 		error: { type: "test_notice", message, retry_status: { type: "retrying" } },
 	})
+
+describe("Session admission fences", () => {
+	it("keeps a never-admitted reservation out of reads, archives, and listing pages", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const active = yield* createIdleSession(apiFetch)
+					const archived = yield* createIdleSession(apiFetch)
+					const call = (method: string, path: string) =>
+						sendRequest(apiFetch, { method, path, headers: AUTH_HEADERS })
+					const activeRead = yield* call("GET", `/v1/sessions/${active.id}`)
+					expect(activeRead.status).toBe(200)
+					const admitted = (yield* Effect.promise(() => activeRead.json())) as {
+						readonly agent: { readonly id: string }
+					}
+					expect((yield* call("POST", `/v1/sessions/${archived.id}/archive`)).status).toBe(200)
+					const key = "fenced-reservation"
+					const id = SessionId.make(
+						yield* idempotentId(yield* Digest.Digest, "sess", ["create", "session", "id", key]),
+					)
+					const path = `/v1/sessions/${id}`
+					const sessions = yield* Session
+					const views = yield* SessionView
+					const fence = yield* sessions.send(new FenceSessionAdmission({ session_id: id }))
+					expect(fence.events.map((event) => event._tag)).toEqual(["session.admission_fenced"])
+
+					for (const suffix of ["", "/events", "/events/stream", "/outputs", "/resources"]) {
+						const response = yield* call("GET", path + suffix)
+						expect(response.status, suffix || "session").toBe(404)
+					}
+					for (const _attempt of [1, 2]) {
+						expect((yield* call("POST", `${path}/archive`)).status).toBe(404)
+						const create = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/sessions",
+							headers: { ...AUTH_HEADERS, "idempotency-key": key },
+							body: { agent: admitted.agent.id, environment_id: active.environment_id },
+						})
+						expect(create.status).toBe(409)
+					}
+					const history = yield* views.list(Session.ref(id), { take: 10 })
+					expect(history.entries).toEqual([])
+
+					for (const includeArchived of [false, true]) {
+						const seen: Array<string> = []
+						let page: string | null = null
+						do {
+							const query = new URLSearchParams({
+								limit: "1",
+								include_archived: String(includeArchived),
+								...(page === null ? {} : { page }),
+							})
+							const listed = yield* call("GET", `/v1/sessions?${query}`)
+							expect(listed.status).toBe(200)
+							const decoded = (yield* Effect.promise(() => listed.json())) as {
+								readonly data: ReadonlyArray<{ readonly id: string }>
+								readonly next_page: string | null
+							}
+							seen.push(...decoded.data.map(({ id }) => id))
+							page = decoded.next_page
+						} while (page !== null)
+						expect(seen.toSorted()).toEqual(
+							(includeArchived ? [active.id, archived.id] : [active.id]).toSorted(),
+						)
+					}
+				}).pipe(
+					Effect.scoped,
+					Effect.provide(
+						Layer.succeed(SessionReadWaitTimeout, "50 millis").pipe(Layer.provideMerge(layer)),
+					),
+				),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+})
 
 describe("Session event batching, interrupts, and SSE streaming", () => {
 	it("enforces the encoded event batch limit without accepting a prefix", async () => {

@@ -28,7 +28,7 @@ import {
 } from "@checkfu/domain/Session/SendSystemMessage.command"
 import { SendUserInterrupt } from "@checkfu/domain/Session/SendUserInterrupt.command"
 import { SendUserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
-import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import {
 	SessionId,
 	sessionEventId,
@@ -663,9 +663,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			return readExisting({
 				current: sessionViews.get(ref),
 				missing: Effect.flatMap(sessions.get(id), (committed) =>
-					committed._tag === "Uninitialized"
-						? reject(404, `Session ${id} not found.`)
-						: Effect.void,
+					!sessionWasAdmitted(committed) ? reject(404, `Session ${id} not found.`) : Effect.void,
 				),
 				projected: Effect.flatMap(SessionReadWaitTimeout, (timeout) =>
 					sessionViews.waitFor(ref, { id }, { timeout }),
@@ -934,10 +932,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						503,
 						`The creation receipt for session ${id} is unavailable. Retry the request.`,
 					)
-					const replay =
-						sendOptions !== undefined &&
-						(yield* sessions.get(id).pipe(Effect.catchDefect(() => unverified)))._tag !==
-							"Uninitialized"
+					let replay = false
+					if (sendOptions !== undefined) {
+						const committed = yield* sessions.get(id).pipe(Effect.catchDefect(() => unverified))
+						if (committed._tag === "AdmissionFenced") {
+							return yield* reusedKey
+						}
+						replay = sessionWasAdmitted(committed)
+					}
 					const given = replay
 						? { agent_version: agentVersion, text: NO_MCP_SERVER_CREDENTIALS }
 						: yield* credentialsFor(agentId, agentVersion, environmentId, payload).pipe(
@@ -1129,7 +1131,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			.handle("getOutputs", ({ params }) =>
 				Effect.gen(function* () {
 					const sessionId = params.session_id
-					if ((yield* sessions.get(sessionId))._tag === "Uninitialized") {
+					if (!sessionWasAdmitted(yield* sessions.get(sessionId))) {
 						return yield* reject(404, `Session ${sessionId} not found.`)
 					}
 					const record = yield* outputs.get(sessionId)

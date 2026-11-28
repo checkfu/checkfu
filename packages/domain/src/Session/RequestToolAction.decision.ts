@@ -1,7 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import { AgentCustomToolUse, AgentMcpToolUse } from "./RecordToolCall.command.ts"
 import { RequestToolAction } from "./RequestToolAction.command.ts"
-import { Session } from "./Session.aggregate.ts"
+import { Session, sessionWasAdmitted } from "./Session.aggregate.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "./SessionNotRunning.rejection.ts"
 import { StaleTurn } from "./StaleTurn.rejection.ts"
@@ -13,7 +13,7 @@ export class RequestToolActionDecision extends Domain.Decision(RequestToolAction
 	keyOf: (cmd) => ({ call: cmd.confirmation_id, session: cmd.session_id }),
 	decide: ({ call, session }, cmd) => {
 		const state = session.state
-		if (state._tag === "Uninitialized") {
+		if (!sessionWasAdmitted(state)) {
 			return new SessionNotFound({ session_id: session.id })
 		}
 		if (state._tag !== "Running") {

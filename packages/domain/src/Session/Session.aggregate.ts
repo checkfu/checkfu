@@ -70,6 +70,7 @@ import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 export const SESSION_STATE_SCHEMA_VERSION = 1 as const
 
 const Uninitialized = Schema.TaggedStruct("Uninitialized", {})
+const AdmissionFenced = Schema.TaggedStruct("AdmissionFenced", {})
 const Idle = Schema.TaggedStruct("Idle", {
 	turn: NonNegativeInt,
 	initial_messages_remaining: Schema.optionalKey(NonNegativeInt),
@@ -87,8 +88,17 @@ const Running = Schema.TaggedStruct("Running", {
 	interrupted: Schema.Boolean,
 })
 
-export const SessionState = Schema.Union([Uninitialized, Idle, Running, Terminated])
+export const SessionState = Schema.Union([
+	Uninitialized,
+	AdmissionFenced,
+	Idle,
+	Running,
+	Terminated,
+])
 export type SessionState = typeof SessionState.Type
+
+export const sessionWasAdmitted = (state: SessionState) =>
+	state._tag !== "Uninitialized" && state._tag !== "AdmissionFenced"
 
 export const SessionStateSnapshot = versionedSnapshot({
 	current: SESSION_STATE_SCHEMA_VERSION,
@@ -159,7 +169,7 @@ const requireActive = (
 	state: SessionState,
 	session_id: SessionId,
 ): ActiveState | SessionNotFound | SessionTerminated => {
-	if (state._tag === "Uninitialized") {
+	if (!sessionWasAdmitted(state)) {
 		return new SessionNotFound({ session_id })
 	}
 	if (state._tag === "Terminated") {
@@ -173,7 +183,7 @@ const requireRunningTurn = (
 	session_id: SessionId,
 	turn: number,
 ): RunningState | SessionNotFound | SessionNotRunning | StaleTurn => {
-	if (state._tag === "Uninitialized") {
+	if (!sessionWasAdmitted(state)) {
 		return new SessionNotFound({ session_id })
 	}
 	if (state._tag !== "Running") {
@@ -243,15 +253,17 @@ export class Session extends Domain.Aggregate("Session", {
 		FencingClosesAnUninitializedSessionBeforeItCanAdmit: ({ before, after, command }) =>
 			command._tag !== "FenceSessionAdmission" ||
 			before._tag !== "Uninitialized" ||
-			after._tag === "Terminated",
+			after._tag === "AdmissionFenced",
+		FencedAdmissionStaysClosed: ({ before, after }) =>
+			before._tag !== "AdmissionFenced" || after._tag === "AdmissionFenced",
 		TerminatedSessionStaysTerminated: ({ before, after }) =>
 			before._tag !== "Terminated" || after._tag === "Terminated",
 		ArchivedSessionStaysArchived: ({ before, after }) =>
 			before._tag !== "Terminated" ||
 			!before.archived ||
 			(after._tag === "Terminated" && after.archived),
-		CreatedSessionNeverReturnsToUninitialized: ({ before, after }) =>
-			before._tag === "Uninitialized" || after._tag !== "Uninitialized",
+		AdmittedSessionStaysAdmitted: ({ before, after }) =>
+			!sessionWasAdmitted(before) || sessionWasAdmitted(after),
 		TurnNeverDecreases: ({ before, after }) =>
 			(before._tag !== "Idle" && before._tag !== "Running") ||
 			(after._tag !== "Idle" && after._tag !== "Running") ||
@@ -751,7 +763,7 @@ export class Session extends Domain.Aggregate("Session", {
 			state._tag === "Uninitialized" ? [new SessionAdmissionFenced()] : [],
 
 		ArchiveSession: (state, _cmd, ctx) => {
-			if (state._tag === "Uninitialized") {
+			if (!sessionWasAdmitted(state)) {
 				return new SessionNotFound({ session_id: ctx.id })
 			}
 			if (state._tag === "Terminated") {
@@ -772,20 +784,23 @@ export class Session extends Domain.Aggregate("Session", {
 		},
 
 		ClaimIdempotencyKey: (state, cmd, ctx) =>
-			state._tag === "Uninitialized"
+			!sessionWasAdmitted(state)
 				? new SessionNotFound({ session_id: ctx.id })
 				: [new IdempotencyKeyClaimed({ fingerprint: cmd.fingerprint })],
 	},
 	evolve: {
 		"session.admission_fenced": (state) =>
-			state._tag === "Uninitialized" ? { _tag: "Terminated" as const, archived: false } : state,
-		"session.created": (_, e) => ({
-			_tag: "Idle" as const,
-			turn: 0,
-			...(e.initial_messages === undefined
-				? {}
-				: { initial_messages_remaining: e.initial_messages.count }),
-		}),
+			state._tag === "Uninitialized" ? { _tag: "AdmissionFenced" as const } : state,
+		"session.created": (state, e) =>
+			state._tag === "Uninitialized"
+				? {
+						_tag: "Idle" as const,
+						turn: 0,
+						...(e.initial_messages === undefined
+							? {}
+							: { initial_messages_remaining: e.initial_messages.count }),
+					}
+				: state,
 		"user.message": (state, e) => {
 			if (
 				state._tag === "Idle" &&
@@ -887,7 +902,9 @@ export class Session extends Domain.Aggregate("Session", {
 		"session.error": (state) => state,
 		"turn.abandoned": (state) => state,
 		"session.status_terminated": (state) =>
-			state._tag === "Terminated" ? state : { _tag: "Terminated" as const, archived: false },
+			state._tag === "Idle" || state._tag === "Running"
+				? { _tag: "Terminated" as const, archived: false }
+				: state,
 		"session.archived": (state) =>
 			state._tag === "Terminated" ? { _tag: "Terminated" as const, archived: true } : state,
 		"idempotency_key.claimed": (state) => state,
