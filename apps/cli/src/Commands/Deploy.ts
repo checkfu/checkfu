@@ -37,6 +37,7 @@ import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import * as Stdio from "effect/Stdio"
 import { explicitBaseUrl, isSendableApiKey, normalizeApiUrl, verifyApiKey } from "../Client.ts"
+import { DEPLOY_SANDBOX_IMAGE, SandboxImage } from "../Deployment/Revision.ts"
 import { STAGE_PATTERN, stagePathComponent } from "../Deployment/Stage.ts"
 import {
 	INTERRUPTED_EXIT_CODE,
@@ -124,9 +125,10 @@ export interface Checkout {
 	readonly runtimeEnv: Readonly<Record<string, string>>
 	readonly readyWithin: Duration.Input
 	readonly managed?: boolean
+	readonly sandboxImage?: string
 	readonly stage?: string
 	readonly environment?: Readonly<Record<string, string | undefined>>
-	readonly recordStage?: (stage: string) => Effect.Effect<void, CliFailure>
+	readonly selectStage?: () => Effect.Effect<void, CliFailure>
 }
 
 export const Checkout = Context.Reference<Checkout>("@checkfu/cli/Checkout", {
@@ -236,7 +238,6 @@ const DeploymentRecord = Schema.fromJsonString(
 		profile: Schema.String,
 		account_id: Schema.String,
 		url: Schema.optional(Schema.String),
-		image: Schema.optional(Schema.String),
 	}),
 	{ space: "\t" },
 )
@@ -323,7 +324,7 @@ const inCheckout = (target: Target) => ({
 	env: {
 		...target.checkout.environment,
 		...target.checkout.runtimeEnv,
-		...(target.image === undefined ? {} : { CHECKFU_SANDBOX_IMAGE: target.image }),
+		...(target.image === undefined ? {} : { [DEPLOY_SANDBOX_IMAGE]: target.image }),
 	},
 	extendEnv: target.checkout.environment === undefined,
 })
@@ -449,9 +450,7 @@ const resolveTarget = (
 			checkout,
 			profile: fromFile || fromShell || Option.getOrUndefined(record)?.profile || "default",
 			envFile: dotenv.length > 0 ? Option.some(envFile) : Option.none(),
-			...(Option.isSome(record) && record.value.image !== undefined
-				? { image: record.value.image }
-				: {}),
+			...(checkout.sandboxImage === undefined ? {} : { image: checkout.sandboxImage }),
 		} satisfies Target
 	})
 
@@ -778,11 +777,7 @@ const OutputAnswer = Schema.Union([
 const ImageAnswer = Schema.Union([
 	Schema.Struct({
 		status: Schema.Literal("found"),
-		image: Schema.String.check(
-			Schema.isPattern(
-				/^registry\.cloudflare\.com\/[a-f0-9]{32}\/checkfu-sandbox@sha256:[a-f0-9]{64}$/,
-			),
-		),
+		image: SandboxImage,
 	}),
 	AnswerError,
 ])
@@ -842,9 +837,6 @@ const writeDeploymentRecord = (checkout: Checkout, record: DeploymentRecord) =>
 	Effect.gen(function* () {
 		const contents = yield* Schema.encodeEffect(DeploymentRecord)(record).pipe(Effect.orDie)
 		yield* writePrivate(yield* deploymentRecordPath(checkout, record.stage), `${contents}\n`)
-		if (checkout.recordStage !== undefined) {
-			yield* checkout.recordStage(record.stage)
-		}
 	})
 
 const readDeployedUrl = (target: Target, stage: string, retry: string) =>
@@ -920,20 +912,21 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 			...(Option.isSome(record) && record.value.stage === stage && record.value.url !== undefined
 				? { url: record.value.url }
 				: {}),
-			...(target.image === undefined ? {} : { image: target.image }),
 		}
 		yield* writeDeploymentRecord(checkout, attempt)
+		if (checkout.selectStage !== undefined) {
+			yield* checkout.selectStage()
+		}
 		if (checkout.dataRoot === undefined) {
 			yield* writePrivate(yield* selectedStagePath(checkout), `${stage}\n`)
 		}
-		if (checkout.managed) {
+		if (checkout.managed && target.image === undefined) {
 			yield* writeStderrLine("Preparing the agent sandbox in your Cloudflare account…")
 			const image = yield* ask(target, ImageAnswer, ["image"])
 			if (image.status === "error") {
 				return yield* configError(`Could not prepare the sandbox: ${image.message}`)
 			}
 			target = { ...target, image: image.image }
-			yield* writeDeploymentRecord(checkout, { ...attempt, image: image.image })
 		}
 
 		const exitCode = yield* run(target, [
@@ -949,25 +942,8 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 			)
 		}
 
-		const known = Option.filter(
-			record,
-			(previous) => previous.stage === stage && previous.account_id === accountId,
-		)
-		const deployed = {
-			stage,
-			profile: target.profile,
-			account_id: accountId,
-			...(target.image === undefined ? {} : { image: target.image }),
-		}
-		yield* writeDeploymentRecord(checkout, {
-			...deployed,
-			...Option.match(known, {
-				onNone: () => ({}),
-				onSome: (previous) => (previous.url === undefined ? {} : { url: previous.url }),
-			}),
-		})
 		const { url, mcp, app } = yield* readDeployedUrl(target, stage, retry)
-		yield* writeDeploymentRecord(checkout, { ...deployed, url })
+		yield* writeDeploymentRecord(checkout, { ...attempt, url })
 		yield* writeStderrLine(`Waiting for ${url} to come up…`)
 		yield* waitUntilReady(url, apiKey, checkout.readyWithin, retry)
 		const file = yield* writeSavedConnection({ url, api_key: apiKey })

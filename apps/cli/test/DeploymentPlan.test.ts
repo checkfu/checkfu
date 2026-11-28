@@ -6,14 +6,20 @@ import * as Provider from "alchemy/Provider"
 import { isResolved } from "alchemy/Diff"
 import { Resource } from "alchemy/Resource"
 import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { execFile } from "node:child_process"
-import { mkdtemp, rm } from "node:fs/promises"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { applyManagedPlan } from "../scripts/Deployment.ts"
+import {
+	applyManagedPlan,
+	deploymentJournal,
+	requirePlannedSandbox,
+} from "../scripts/Deployment.ts"
+import { readRevisions } from "../src/Deployment/Revision.ts"
 import { cliProcessEnv } from "./helpers/ProcessEnv.ts"
 
 it("prints actionable destroy guidance from the real helper when confirmation is missing", async () => {
@@ -56,13 +62,66 @@ type DataStore = Resource<
 >
 const DataStore = Resource<DataStore>("Checkfu.Test.DataStore")
 
+it.live("checks the effective sandbox settings captured by the Alchemy plan", () =>
+	Effect.gen(function* () {
+		const directory = yield* Effect.acquireRelease(
+			Effect.promise(() => mkdtemp(join(tmpdir(), "checkfu-apply-config-"))),
+			(path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+		)
+		const envFile = join(directory, ".env")
+		const image = `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${"b".repeat(64)}`
+		const differentImage = image.replace(/b+$/, "c".repeat(64))
+		const stack = Alchemy.Stack(
+			"CheckfuConfigQualification",
+			{ state: Alchemy.inMemoryState(), providers: Layer.empty },
+			Effect.succeed({}),
+		)
+		for (const [managed, configuredImage] of [
+			["1", image],
+			["1", differentImage],
+			["0", image],
+		] as const) {
+			yield* Effect.promise(() =>
+				writeFile(
+					envFile,
+					`CHECKFU_MANAGED_DEPLOYMENT=${managed}\nCHECKFU_SANDBOX_IMAGE=${configuredImage}\n`,
+				),
+			)
+			const checked = yield* Alchemist.plan({
+				stack,
+				operation: "deploy",
+				stage: "staging",
+				envFile,
+			}).pipe(
+				Effect.flatMap((plan) => Effect.result(requirePlannedSandbox(plan, image))),
+				Effect.scoped,
+			)
+			expect(checked._tag).toBe(
+				managed === "1" && configuredImage === image ? "Success" : "Failure",
+			)
+		}
+	}).pipe(Effect.scoped, Effect.provide(Alchemist.layer())),
+)
+
 it.live(
 	"uses real Alchemy plans to preserve data on updates, refuse replacements/deletions even with --yes, and allow explicit destroy and redeploy",
 	() =>
 		Effect.gen(function* () {
+			const dataRoot = yield* Effect.acquireRelease(
+				Effect.promise(() => mkdtemp(join(tmpdir(), "checkfu-apply-source-"))),
+				(path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
+			)
+			const source = (key: string) => ({
+				revision: key.repeat(40),
+				image: `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${key.repeat(64)}`,
+			})
+			const journal = (key: string) => deploymentJournal("deploy", dataRoot, source(key))
+			const readJournal = Effect.promise(() => readRevisions(dataRoot))
 			const data = new Map<string, string>()
 			let creations = 0
 			let deletions = 0
+			let attempts = 0
+			let failUpdate = false
 			const provider = Provider.succeed(DataStore, {
 				stables: ["id"],
 				diff: ({ olds, news }) =>
@@ -74,9 +133,17 @@ it.live(
 					}),
 				read: ({ output }) => Effect.succeed(output),
 				reconcile: ({ news, output }) =>
-					Effect.sync(() => {
+					Effect.gen(function* () {
+						attempts++
 						const id = output?.id ?? `store-${++creations}`
 						data.set(id, data.get(id) ?? "user-owned notes")
+						if (failUpdate) {
+							expect(yield* readJournal).toEqual({ applied: source("a"), candidate: source("b") })
+							return yield* Effect.fail({
+								_tag: "ReconcileFailed",
+								message: "provider failed after a write",
+							})
+						}
 						return { id, revision: news.revision, generation: news.generation }
 					}),
 				delete: ({ output }) =>
@@ -112,38 +179,75 @@ it.live(
 				})
 			const first = yield* plan("first")
 			expect(first.summary.create).toBe(1)
-			yield* applyManagedPlan(first, "deploy", true)
+			yield* applyManagedPlan(first, "deploy", true, journal("a"))
+			expect(yield* readJournal).toEqual({ applied: source("a"), candidate: null })
 			const identity = [...data.keys()][0]
 			expect(identity).toBe("store-1")
 			data.set("store-1", "notes created after the first deployment")
 			const update = yield* plan("second")
 			expect(update.summary.update).toBe(1)
-			yield* applyManagedPlan(update, "deploy", true)
+			const failedRecord = yield* Effect.result(
+				applyManagedPlan(
+					update,
+					"deploy",
+					true,
+					deploymentJournal("deploy", join(dataRoot, "invalid"), {
+						...source("b"),
+						image: "invalid image",
+					}),
+				),
+			)
+			expect(failedRecord._tag).toBe("Failure")
+			expect(attempts).toBe(1)
+			failUpdate = true
+			expect(
+				(yield* Effect.result(applyManagedPlan(update, "deploy", true, journal("b"))))._tag,
+			).toBe("Failure")
+			expect(yield* readJournal).toEqual({ applied: source("a"), candidate: source("b") })
+			failUpdate = false
+			yield* applyManagedPlan(yield* plan("second"), "deploy", true, journal("b"))
+			expect(yield* readJournal).toEqual({ applied: source("b"), candidate: null })
 			expect([...data]).toEqual([[identity, "notes created after the first deployment"]])
 			const repeated = yield* plan("second")
 			expect(repeated.summary.noop).toBe(1)
-			yield* applyManagedPlan(repeated, "deploy", true)
+			yield* applyManagedPlan(repeated, "deploy", true, journal("b"))
 			for (const destructive of [yield* plan("third", "2"), yield* plan("third", "1", false)]) {
 				expect(destructive.summary.replace + destructive.summary.delete).toBe(1)
-				const refused = yield* Effect.result(applyManagedPlan(destructive, "deploy", true))
+				const refused = yield* Effect.result(
+					applyManagedPlan(destructive, "deploy", true, journal("c")),
+				)
 				expect(refused._tag).toBe("Failure")
 				if (refused._tag === "Failure") {
 					expect(refused.failure.message).toContain("Update refused")
 				}
+				expect(yield* readJournal).toEqual({ applied: source("b"), candidate: null })
 				expect(data.get("store-1")).toBe("notes created after the first deployment")
 				expect([creations, deletions]).toEqual([1, 0])
 			}
 			const declined = yield* Effect.flip(
-				applyManagedPlan(yield* plan("third"), "deploy", false, Effect.succeed(false)),
+				applyManagedPlan(
+					yield* plan("third"),
+					"deploy",
+					false,
+					journal("c"),
+					Effect.succeed(false),
+				),
 			)
 			expect(declined.message).toContain("cancelled")
+			expect(yield* readJournal).toEqual({ applied: source("b"), candidate: null })
 			expect([creations, deletions]).toEqual([1, 0])
 			const destroy = yield* plan("second", "1", true, "destroy")
 			expect(destroy.summary.delete).toBe(1)
-			yield* applyManagedPlan(destroy, "destroy", true)
+			yield* applyManagedPlan(
+				destroy,
+				"destroy",
+				true,
+				deploymentJournal("destroy", dataRoot, source("b")),
+			)
+			expect(yield* readJournal).toEqual({ applied: null, candidate: null })
 			expect(data.size).toBe(0)
 			expect(deletions).toBe(1)
-			yield* applyManagedPlan(yield* plan("fresh"), "deploy", true)
+			yield* applyManagedPlan(yield* plan("fresh"), "deploy", true, journal("c"))
 			expect([...data.keys()]).toEqual(["store-2"])
 		}).pipe(Effect.scoped, Effect.provide(Alchemist.layer())),
 )
