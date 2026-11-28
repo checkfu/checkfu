@@ -14,7 +14,7 @@ npm init -y && npm install @checkfu/sdk && npm install --save-dev tsx
 
 ```ts receiver.ts
 import { createHmac, timingSafeEqual } from "node:crypto"
-import type { IncomingHttpHeaders } from "node:http"
+import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http"
 
 export type Notification = { data: { type: string; id: string } }
 
@@ -106,13 +106,71 @@ export function createReceiver(
 		return result
 	}
 }
+
+function readBody(request: IncomingMessage, maxBytes: number, timeout: number) {
+	return new Promise<Buffer | 400 | 408 | 413>((resolve) => {
+		const chunks: Buffer[] = []
+		let size = 0
+		let settled = false
+		const finish = (result: Buffer | 400 | 408 | 413) => {
+			if (settled) return
+			settled = true
+			clearTimeout(deadline)
+			request.off("data", onData).off("end", onEnd).pause()
+			resolve(result)
+		}
+		const onData = (chunk: Buffer) => {
+			size += chunk.length
+			if (size > maxBytes) finish(413)
+			else chunks.push(chunk)
+		}
+		const onEnd = () => finish(request.complete ? Buffer.concat(chunks, size) : 400)
+		const onError = () => finish(400)
+		const onClose = () => {
+			request.off("error", onError)
+			finish(400)
+		}
+		const deadline = setTimeout(() => finish(408), timeout)
+		request.once("close", onClose).on("error", onError).once("end", onEnd).on("data", onData)
+	})
+}
+
+export function webhookHandler(
+	receive: ReturnType<typeof createReceiver>,
+	{ maxBytes = 64 * 1024, readTimeout = 2_000 } = {},
+) {
+	return async (request: IncomingMessage, response: ServerResponse) => {
+		if (request.url !== "/checkfu") {
+			response.writeHead(404, { connection: "close" }).end()
+			return
+		}
+		if (request.method !== "POST") {
+			response.writeHead(405, { allow: "POST", connection: "close" }).end()
+			return
+		}
+		if (Number(request.headers["content-length"]) > maxBytes) {
+			response.writeHead(413, { connection: "close" }).end()
+			return
+		}
+		const body = await readBody(request, maxBytes, readTimeout)
+		if (response.destroyed) return
+		if (typeof body === "number") {
+			response.writeHead(body, { connection: "close" }).end()
+			return
+		}
+		try {
+			response.writeHead(await receive(body, request.headers)).end()
+		} catch {
+			response.writeHead(503).end()
+		}
+	}
+}
 ```
 
 ```ts server.ts
 import { createServer } from "node:http"
-import { buffer } from "node:stream/consumers"
 import Checkfu from "@checkfu/sdk"
-import { createReceiver, decodeSigningKey } from "./receiver"
+import { createReceiver, decodeSigningKey, webhookHandler } from "./receiver"
 
 const key = decodeSigningKey(process.env.CHECKFU_WEBHOOK_SECRET ?? "")
 const client = new Checkfu()
@@ -126,13 +184,9 @@ const receive = createReceiver(key, async (event, signal) => {
 		console.log("Automation run failed", run.id)
 	}
 })
-createServer(async (request, response) => {
-	try {
-		response.writeHead(await receive(await buffer(request), request.headers)).end()
-	} catch {
-		response.writeHead(503).end()
-	}
-}).listen(3000, () => console.log("Listening on http://localhost:3000"))
+createServer(webhookHandler(receive)).listen(3000, "127.0.0.1", () =>
+	console.log("Listening on http://127.0.0.1:3000/checkfu"),
+)
 ```
 
 Use the [private registration example](/concepts/webhooks), then load its receipt before starting the receiver.
@@ -161,7 +215,7 @@ const event = await unwrapWebhookEvent(body, request.headers, {
 
 ## Rules for a reliable receiver
 
-- **Answer within 10 seconds.** This example shares one processing result among concurrent deliveries. It returns `204` after success, for a completed duplicate, or for an ignored event. A failed or timed-out read returns `503` so delivery can retry.
+- **Answer within 10 seconds.** This example accepts at most 64 KiB on `POST /checkfu` and allows two seconds to read the request. It returns `413` for a larger body and `408` when the read deadline expires. Concurrent deliveries share one processing result. A success, completed duplicate, or ignored event returns `204`. A processing failure or timeout returns `503` so delivery can retry.
 - **Never redirect.** A `3xx` disables the Webhook immediately.
 - **Expect each event more than once.** Retries and manual redeliveries reuse the same `webhook-id`.
 - **Do not rely on order.** Fetch the resource from the API to read its current state.
@@ -169,7 +223,7 @@ const event = await unwrapWebhookEvent(body, request.headers, {
 
 ## Test it
 
-Checkfu delivers only to public HTTPS URLs, and skips outbound delivery under `bun run dev`. Use a deployed stage and a tunnel such as `cloudflared tunnel --url http://localhost:3000`:
+Checkfu delivers only to public HTTPS URLs and skips outbound delivery under `bun run dev`. Use a deployed stage and a tunnel such as `cloudflared tunnel --url http://127.0.0.1:3000`. Set `CHECKFU_WEBHOOK_URL` to the public HTTPS tunnel URL with `/checkfu` appended when you register the webhook.
 
 Once the receiver is running with its signing secret, test the webhook ID from the same receipt:
 
