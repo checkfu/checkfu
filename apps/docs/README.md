@@ -1,6 +1,6 @@
 # Checkfu docs
 
-Mintlify source for [docs.checkfu.com](https://docs.checkfu.com). Writing rules and sources of truth are in [`AGENTS.md`](AGENTS.md).
+Mintlify source for [docs.checkfu.com](https://docs.checkfu.com).
 
 ## Preview
 
