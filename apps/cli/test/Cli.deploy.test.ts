@@ -180,6 +180,31 @@ describe("what the CLI calls itself in messages", () => {
 describe("checkfu deploy", () => {
 	const checkout = { "/checkout/alchemy.run.ts": "" }
 
+	it.live("refuses headless deploy before preparing a default or explicit stage", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			for (const stage of [undefined, "staging"]) {
+				const files = virtualFiles(checkout)
+				const calls: Array<ReadonlyArray<string>> = []
+				const reads: Array<string> = []
+				const args = stage === undefined ? ["deploy"] : ["deploy", "--stage", stage]
+				const result = yield* cli.run(args, {
+					checkout: { managed: true },
+					stdinIsTerminal: false,
+					env: deployEnv,
+					files,
+					spawn: fakeAlchemy(calls),
+					onRead: (path) => reads.push(path),
+				})
+				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.errorMessage).toContain(`${COMMAND} ${args.join(" ")} --yes`)
+				expect(calls).toEqual([])
+				expect(reads).toEqual([])
+				expect(files).toEqual(checkout)
+			}
+		}),
+	)
+
 	it.live("stops before managed apply when sandbox image preparation fails", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
@@ -267,6 +292,7 @@ describe("checkfu deploy", () => {
 
 			const result = yield* cli.run(["deploy"], {
 				env: { CHECKFU_CONFIG_DIR: "/config", ANTHROPIC_API_KEY: "sk-ant-from-env" },
+				stdinIsTerminal: true,
 				files,
 				spawn: fakeAlchemy(calls),
 			})
@@ -297,6 +323,7 @@ describe("checkfu deploy", () => {
 
 			const withMcp = yield* cli.run(["deploy"], {
 				env: { CHECKFU_CONFIG_DIR: "/config", ANTHROPIC_API_KEY: "sk-ant-from-env" },
+				stdinIsTerminal: true,
 				files,
 				spawn: fakeAlchemy([], {
 					mcp: "https://checkfu-mcp.example.workers.dev/",
@@ -525,7 +552,12 @@ describe("checkfu deploy", () => {
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
 			const files = virtualFiles(checkout)
-			const declined = { env: deployEnv, files, spawn: fakeAlchemy([], { deployExitCode: 3 }) }
+			const declined = {
+				env: deployEnv,
+				files,
+				stdinIsTerminal: true,
+				spawn: fakeAlchemy([], { deployExitCode: 3 }),
+			}
 
 			const first = yield* cli.run(["deploy", "--stage", "staging"], declined)
 			expect(first.exitCode).toBe(FAILURE_EXIT_CODE)
@@ -534,6 +566,7 @@ describe("checkfu deploy", () => {
 			const cancelled = yield* cli.run(["deploy", "--stage", "staging"], {
 				env: deployEnv,
 				files,
+				stdinIsTerminal: true,
 				spawn: fakeAlchemy([], { deployExitCode: INTERRUPTED_EXIT_CODE }),
 			})
 			expect(cancelled.exitCode).toBe(INTERRUPTED_EXIT_CODE)
@@ -614,6 +647,7 @@ describe("checkfu deploy", () => {
 			const declined = yield* cli.run(["deploy", "--stage", "staging"], {
 				env: deployEnv,
 				files: virtualFiles(checkout),
+				stdinIsTerminal: true,
 				spawn: fakeAlchemy([], { deployExitCode: 1 }),
 			})
 			expect(declined.errorMessage).toContain(`Run \`${COMMAND} deploy --stage staging\` again`)
@@ -1518,7 +1552,7 @@ describe("checkfu deploy", () => {
 	it.live("refuses to run outside a source checkout", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
-			const result = yield* cli.run(["deploy"], { env: deployEnv, spawn: fakeAlchemy([]) })
+			const result = yield* cli.run(["deploy", "--yes"], { env: deployEnv, spawn: fakeAlchemy([]) })
 			expect(result.exitCode).toBe(USAGE_EXIT_CODE)
 			expect(result.errorMessage).toContain("source checkout")
 		}),

@@ -887,6 +887,11 @@ const formatShellArg = (value: string): string =>
 
 export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yesFlag }, (input) =>
 	Effect.gen(function* () {
+		const retry = `${COMMAND} deploy${Option.isSome(input.stage) ? ` --stage ${input.stage.value}` : ""}`
+		const stdio = yield* Stdio.Stdio
+		if (!input.yes && !(yield* stdio.stdinIsTerminal)) {
+			return yield* usageError(`Run ${retry} --yes to approve a non-interactive deploy.`)
+		}
 		const path = yield* Path.Path
 		const checkout = yield* requireCheckout({
 			operation: "deploy",
@@ -896,8 +901,6 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 		const selected = Option.isSome(input.stage) ? input.stage : yield* lastSelectedStage(checkout)
 		const stage = Option.getOrElse(selected, () => checkout.stage ?? DEFAULT_STAGE)
 		const record = yield* readDeploymentRecord(checkout, stage)
-
-		const retry = `${COMMAND} deploy${Option.isSome(input.stage) ? ` --stage ${stage}` : ""}`
 
 		const checked = yield* resolveTarget(checkout, envFile, record)
 		const accountId = yield* requireAccount(checked, Option.some({ retry }))

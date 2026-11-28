@@ -147,11 +147,18 @@ it(
 			}
 		`)}`,
 		)
-		const result = execute(consumerNode, ["--import", intercept.href, cli, "deploy"], {
-			cwd: consumer,
-			env: env({ CHECKFU_CONFIG_DIR: config, CHECKFU_DEPLOY_REVISION: "b".repeat(40) }),
-			timeout: 15_000,
+		const deploy = (...args: Array<string>) =>
+			execute(consumerNode, ["--import", intercept.href, cli, "deploy", ...args], {
+				cwd: consumer,
+				env: env({ CHECKFU_CONFIG_DIR: config, CHECKFU_DEPLOY_REVISION: "b".repeat(40) }),
+				timeout: 15_000,
+			})
+		await expect(deploy()).rejects.toMatchObject({
+			code: 2,
+			stderr: expect.stringContaining("checkfu deploy --yes"),
 		})
+		await expect(stat(config)).rejects.toMatchObject({ code: "ENOENT" })
+		const result = deploy("--yes")
 		await expect(result).rejects.toMatchObject({
 			stderr: expect.stringContaining(
 				`https://codeload.github.com/checkfu/checkfu/tar.gz/${commit}`,
