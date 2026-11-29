@@ -66,7 +66,9 @@ export const StartTurnLive = StartTurn.toLayer(
 				resources: state.resources,
 				turn: state.turn,
 				input: state.input,
-				...(state.system_context === undefined ? {} : { system_context: state.system_context }),
+				...(state.turn_system_context === null
+					? {}
+					: { system_context: state.turn_system_context }),
 				...(state.unattended === undefined ? {} : { unattended: state.unattended }),
 				last_reply_turn: state.last_reply_turn,
 				segment,

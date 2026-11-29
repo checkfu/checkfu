@@ -18,6 +18,7 @@ export const TurnInputState = Schema.Struct({
 	turn: NonNegativeInt,
 	input: Schema.Array(MessageText),
 	system_context: Schema.optionalKey(Schema.String),
+	turn_system_context: Schema.NullOr(Schema.String),
 	unattended: Schema.optionalKey(Unattended),
 	unsent: Schema.Array(MessageText),
 	last_reply_turn: NonNegativeInt,
@@ -26,7 +27,7 @@ export const TurnInputState = Schema.Struct({
 export type TurnInputState = typeof TurnInputState.Type
 
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 7,
+	version: 8,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),
@@ -51,6 +52,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 						resources: e.resources,
 						turn: 0,
 						input: [],
+						turn_system_context: null,
 						unsent: [],
 						last_reply_turn: 0,
 						segment: 1,
@@ -77,7 +79,14 @@ export class TurnInput extends Domain.View("TurnInput", {
 				? null
 				: e.turn === state.turn
 					? { ...state, segment: state.segment + 1 }
-					: { ...state, turn: e.turn, input: state.unsent, unsent: [], segment: 1 },
+					: {
+							...state,
+							turn: e.turn,
+							input: state.unsent,
+							turn_system_context: state.system_context ?? null,
+							unsent: [],
+							segment: 1,
+						},
 		"turn.continued": (state, e) =>
 			state === null || e.turn !== state.turn ? state : { ...state, segment: e.segment },
 		"agent.message": (state) => (state === null ? null : { ...state, last_reply_turn: state.turn }),
