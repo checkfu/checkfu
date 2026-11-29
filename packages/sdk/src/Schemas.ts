@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
+import { AGENT_HARNESSES } from "./AgentInput.ts"
+export { AGENT_HARNESSES } from "./AgentInput.ts"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
 import {
 	MACHINE_ENV_NAME,
@@ -103,6 +105,9 @@ export const AgentDescription = Schema.String.check(
 	Schema.isMaxCodePoints(MAX_AGENT_DESCRIPTION_LENGTH),
 )
 export const AgentSystem = Schema.String.check(Schema.isMaxCodePoints(MAX_AGENT_SYSTEM_LENGTH))
+
+export const AgentHarness = Schema.Literals(AGENT_HARNESSES)
+export type AgentHarness = typeof AgentHarness.Type
 
 export const AgentModel = Schema.Struct({
 	id: NonEmptyString,
@@ -377,6 +382,7 @@ export const AgentSnapshot = Schema.Struct({
 	version: PositiveInt,
 	current_version_id: AgentVersionId,
 	name: AgentName,
+	harness: AgentHarness,
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),

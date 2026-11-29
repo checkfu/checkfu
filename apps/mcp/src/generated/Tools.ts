@@ -71,6 +71,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maxLength: 256,
 							description: "Human-readable agent name",
 						},
+						harness: {
+							type: "string",
+							enum: ["pi", "codex", "claude-code", "deepseek", "opencode"],
+							description: "Agent harness. Defaults to pi.",
+						},
 						model: {
 							anyOf: [
 								{
@@ -874,6 +879,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							minLength: 1,
 							maxLength: 256,
 							description: "Updated agent name",
+						},
+						harness: {
+							type: "string",
+							enum: ["pi", "codex", "claude-code", "deepseek", "opencode"],
+							description: "Agent harness for the new version",
 						},
 						model: {
 							anyOf: [

@@ -44,13 +44,26 @@ const record = (value: Json | undefined): JsonObject =>
 
 const annotations = new Set(["title", "description", "summary", "example", "examples", "$comment"])
 const propertyMaps = new Set(["properties", "patternProperties", "$defs", "definitions", "schemas"])
+const openApiMaps = new Set([
+	"callbacks",
+	"content",
+	"dependentRequired",
+	"dependentSchemas",
+	"encoding",
+	"headers",
+	"links",
+	"mapping",
+	"parameters",
+	"responses",
+	"variables",
+])
 const verbNames = new Set(["delete", "get", "head", "options", "patch", "post", "put", "trace"])
 
 // Only omit documentation in schema positions. The same keys may be names of
 // accepted properties, defaults, or literal data inside a schema.
-const normalize = (value: Json, schemaPosition: boolean): Json => {
+const normalize = (value: Json, schemaPosition: boolean, openApi = false): Json => {
 	if (isArray(value)) {
-		return value.map((item) => normalize(item, schemaPosition))
+		return value.map((item) => normalize(item, schemaPosition, openApi))
 	}
 	if (value === null || typeof value !== "object") {
 		return value
@@ -60,13 +73,16 @@ const normalize = (value: Json, schemaPosition: boolean): Json => {
 			.filter(([key]) => !schemaPosition || !annotations.has(key))
 			.sort(byKey)
 			.map(([key, child]): [string, Json] => {
-				if (schemaPosition && propertyMaps.has(key)) {
+				if (
+					schemaPosition &&
+					(propertyMaps.has(key) || (openApi && openApiMaps.has(key) && !isArray(child)))
+				) {
 					return [
 						key,
 						Object.fromEntries(
 							Object.entries(record(child))
 								.sort(byKey)
-								.map(([name, schema]) => [name, normalize(schema, true)] as const),
+								.map(([name, schema]) => [name, normalize(schema, true, openApi)] as const),
 						),
 					]
 				}
@@ -80,7 +96,13 @@ const normalize = (value: Json, schemaPosition: boolean): Json => {
 				}
 				return [
 					key,
-					normalize(child, schemaPosition && !["const", "default", "enum"].includes(key)),
+					normalize(
+						child,
+						schemaPosition &&
+							!["const", "default", "enum"].includes(key) &&
+							!(openApi && key === "security"),
+						openApi,
+					),
 				]
 			}),
 	)
@@ -125,8 +147,8 @@ const digest = (baseline: Baseline) => hash(encode(baseline))
 
 export const collectContract = async (root: string, packedSdk: string): Promise<Baseline> => {
 	const entries: Record<string, string> = {}
-	const add = (key: string, value: Json, schemaPosition = false) => {
-		entries[key] = hash(JSON.stringify(normalize(value, schemaPosition)))
+	const add = (key: string, value: Json, schemaPosition = false, openApi = false) => {
+		entries[key] = hash(JSON.stringify(normalize(value, schemaPosition, openApi)))
 	}
 	const api = parseObject(await read(root, "openapi.json"))
 	for (const [path, operations] of Object.entries(record(api["paths"]))) {
@@ -135,6 +157,15 @@ export const collectContract = async (root: string, packedSdk: string): Promise<
 				add(`HTTP ${method.toUpperCase()} ${path}`, operation, true)
 			} else {
 				add(`HTTP ${path} ${method}`, operation, true)
+			}
+		}
+	}
+	for (const [name, pathItem] of Object.entries(record(api["webhooks"]))) {
+		for (const [key, value] of Object.entries(record(pathItem))) {
+			if (verbNames.has(key)) {
+				add(`HTTP webhook operation ${key.toUpperCase()} ${name}`, value, true, true)
+			} else if (!annotations.has(key)) {
+				add(`HTTP webhook path ${key} ${name}`, value, true, true)
 			}
 		}
 	}
