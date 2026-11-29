@@ -543,7 +543,7 @@ describe("Cloudflare Forge pipeline", () => {
 		const cliCommands = generateCliFiles(forge).find((f) => f.path === "Commands.ts")?.content ?? ""
 		expect(cliCommands).toContain('FlagWithDescription("System prompt text (supports @file)")')
 		expect(cliCommands).toContain(
-			'FlagWithDescription("Environment configuration object (JSON, YAML, or @file)")',
+			'FlagWithDescription("Environment configuration. Omitted networking uses the default policy. (JSON, YAML, or @file)")',
 		)
 		expect(cliCommands).toContain("accepts flags and/or JSON/YAML on stdin")
 		expect(cliCommands).toContain('FlagInt("current-version")')
