@@ -62,7 +62,7 @@ export function FileUpload({
 	readonly onBlockedChange: (blocked: boolean) => void
 }): React.JSX.Element {
 	const [file, setFile] = useState<File>()
-	const [selection, setSelection] = useState(0)
+	const selection = useRef(0)
 	const [inputKey, setInputKey] = useState(0)
 	const key = useSubmissionKey()
 	const active = useRef<AbortController>(undefined)
@@ -127,9 +127,9 @@ export function FileUpload({
 					onChange={(event) => {
 						const chosen = event.target.files?.[0]
 						setFile(chosen)
-						setSelection(selection + 1)
+						selection.current += 1
 						if (chosen !== undefined) {
-							attach(chosen, selection + 1)
+							attach(chosen, selection.current)
 						} else {
 							cancel()
 						}
@@ -142,7 +142,7 @@ export function FileUpload({
 						type="button"
 						size="sm"
 						disabled={upload.isPending}
-						onClick={() => attach(file, selection)}
+						onClick={() => attach(file, selection.current)}
 					>
 						{upload.isPending ? `Uploading ${file.name}…` : `Retry ${file.name}`}
 					</Button>
