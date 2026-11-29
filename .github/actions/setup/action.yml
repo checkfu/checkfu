@@ -57,7 +57,7 @@ runs:
           throw new Error("Unexpected file in patches.")
         }
         const digest = new Bun.CryptoHasher("sha256").update(await Bun.file(expected).bytes()).digest("hex")
-        if (digest !== "24922326d1eb5c50ad910cc1934d5c08e83528d51f91416ca9900464d49bc5b1") {
+        if (digest !== "c3a0477a02002f5570cd2350a0374b8b8aa387c99f615a9142c07f91f5642a21") {
           throw new Error("The domain verification patch differs from the approved contents.")
         }
         JS
