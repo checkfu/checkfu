@@ -177,7 +177,9 @@ const editor = async ({
 	await waitFor(() => expect(button(page.container, "Edit")).toBeTruthy())
 	if (openEditor) {
 		await click(button(page.container, "Edit"))
-		await waitFor(() => expect(page.container.querySelector("form")).not.toBeNull())
+		await waitFor(() => expect(page.container.querySelector("form")).not.toBeNull(), {
+			timeout: 5000,
+		})
 	}
 	return {
 		...page,

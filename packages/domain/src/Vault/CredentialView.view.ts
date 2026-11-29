@@ -2,18 +2,19 @@ import * as Domain from "@alchemy.run/domain"
 import { CredentialSnapshot } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { Credential } from "./Credential.aggregate.ts"
-import { StoredCredentialAuthText } from "./VaultTypes.ts"
+
+import { CredentialAuthText } from "./VaultTypes.ts"
 
 const CredentialViewSnapshot = CredentialSnapshot.mapFields((fields) => ({
 	...fields,
-	auth: StoredCredentialAuthText,
+	auth: CredentialAuthText,
 }))
 export type CredentialViewSnapshot = typeof CredentialViewSnapshot.Type
 
 export class CredentialView extends Domain.View("CredentialView", {
 	from: [Credential],
 	key: Credential,
-	version: 2,
+	version: 1,
 	state: Schema.NullOr(CredentialViewSnapshot),
 	initial: null,
 	evolve: {

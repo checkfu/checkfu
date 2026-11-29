@@ -4,8 +4,8 @@
 	"reviewed": {},
 	"baselines": [
 		{
-			"label": "openapi-tools",
-			"cut_at": "2026-11-29T12:34:12.776Z",
+			"label": "pre-release-openapi-tools",
+			"cut_at": "2026-11-29T13:27:11.315Z",
 			"schemas": {
 				"state:Checkfu.Agent": "00f54801d7b688fb58570995145751835ab2bdd67ff31e88d778b352a33bd3f4",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -171,7 +171,7 @@
 				"view:Checkfu.AgentView@v4": "f7037227fa95d4c8e336c13c847cb7216847680b44cb306fd4a4b3a6ee35d1dc",
 				"view:Checkfu.AgentVersionByNumberView@v5": "7fea3fd08d3da12d9b8406e2c085c9636aed8518d2cc22d2b0130b6f38f571c2",
 				"view:Checkfu.EnvironmentView@v1": "ab252cb1b2680689abc6d5ebfc8519d62dd6b148f15e6c7ab98ccb298e73af24",
-				"view:Checkfu.SessionView@v8": "96b8d2429300b878e34a5be741028a97005ada3566ea7c130f71c9fcd9f03ea4",
+				"view:Checkfu.SessionView@v8": "ebc505a9adc4a63268726adb5747063f9f630a7563a8be407bdef1f89ec59115",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
 				"view:Checkfu.TurnInput@v7": "d84df090d5982a73712b7bb91c9701779f95295f3be064b25f9546f83e7fa16b",
 				"view:Checkfu.AutomationView@v5": "8c28a5d22fcda0193543139bb636c9bfd6a46b44dc0f6bfead2ac30cf5e0739d",
@@ -248,9 +248,9 @@
 				"scheduled-command:Vaults.Vault/ConfirmVaultSealed": "39e58d5ccb24957d1233c943710015cd69856c7fcba6b6f6d722d4e6a620807d",
 				"command-reply:Vaults/RetryVaultSeal": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"scheduled-command:Vaults.Vault/RetryVaultSeal": "13a8da589405291917e143657fa7f3a4717f4aa46b59c1335518dcb628016dc4",
-				"state:Vaults.Credential": "8f86bbe6660e220f94969b55560c9e0ae4c0947a363a12da98c207c10741bbba",
+				"state:Vaults.Credential": "c3d883aa659dcfcf66819f648a0407588910209814f6e094b27013251ee832c7",
 				"event:Vaults.Credential/vault_credential.erasure_retry_due": "19853b37f1ef258458895b3aac0b825fafbe004e48b79b0fcf4c4bfac9b6d163",
-				"event:Vaults.Credential/vault_credential.created": "33442e3a2de1bfd91730113b4413975d15fb1c668a1bcdf2649477ef188d4e35",
+				"event:Vaults.Credential/vault_credential.created": "bca614e7039703ab960331dd81a7113271aee51ec22bb2e8b9deb9a84ce5e948",
 				"event:Vaults.Credential/vault_credential.renamed": "9eb1eb9f7c92acdb9e0b377381e0fbc60eea7410a57ab2f1838b6271cc361a6c",
 				"event:Vaults.Credential/vault_credential.rotated": "a8bb10c84121528eb8f1d14eb46d1afe5c1dfa634e4010568837fa1a8d29b0e2",
 				"event:Vaults.Credential/vault_credential.archived": "7fc575df979ebca9b7b1f04663264a1f9a0ddd763a9b0788d889efcdb44f1990",
@@ -271,12 +271,12 @@
 				"command-reply:Vaults/UpdateCredential": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"command-reply:Vaults/RotateCredential": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Vaults.VaultView@v0": "9538828b23881b16c803fadcc84da14478ca8cc6c6bc7ec6908a8f56feae793d",
-				"view:Vaults.CredentialView@v2": "a16609383748c09e908e02e56517cc92fdb69bfe4ff6479513bc28c594ab53f2",
+				"view:Vaults.CredentialView@v1": "39270f5cdce9667ad0c1aac6e54c56cf8a65d92e4b87137d8773608247c469e4",
 				"policy-delivery:Vaults.RetireReleasedCredentials/Vault": "99c74eb1c88f27bc411292c9726e31cee4fc634c8a4ae70d4ad9150564212a23",
 				"policy-delivery:Vaults.SettleCredentialSecret/Credential": "15a90870cf0cf7abe5ba8c5f72d8f8e9289e98fc0ec26d463b62e95d83d3867c",
 				"policy-delivery:Vaults.SealEndedVault/Vault": "ff7ed59d57964bc2022c89a9d8f11399d9fd6c7776cc4523fc8b4721964b3405",
-				"policy-delivery:Vaults.PublishVaultWebhookEvents/Vault": "c89ca8715ccdae40987b30a298fdda62fb122fefe690ec401255c696afbf72d8",
-				"policy-delivery:Vaults.PublishVaultWebhookEvents/Credential": "c89ca8715ccdae40987b30a298fdda62fb122fefe690ec401255c696afbf72d8",
+				"policy-delivery:Vaults.PublishVaultWebhookEvents/Vault": "7bdddf1b25421a132fe9f0495fbedf35cb5d82925be8fa1fec37087bc3fae0a3",
+				"policy-delivery:Vaults.PublishVaultWebhookEvents/Credential": "7bdddf1b25421a132fe9f0495fbedf35cb5d82925be8fa1fec37087bc3fae0a3",
 				"saga-step:Checkfu.RunTurn/start-model-request": "ff3c38d848945e78f6c08ee43fc0abab0a91803cc94c0584fd95bf0c9b614302",
 				"saga-step:Checkfu.RunTurn/run-harness-turn": "285ef5d16d135b821b2cf60f2ceab8407fe454eb066accb0599549f068b1ce30",
 				"saga-step:Checkfu.RunTurn/pause-turn": "ff3c38d848945e78f6c08ee43fc0abab0a91803cc94c0584fd95bf0c9b614302",
@@ -306,14 +306,14 @@
 				"harness-call:PiHarness.customToolFaults/args": "b53afccf23cb5f4307879674a3000966d018f6290ee0196472b0f05125c8cada",
 				"harness-call:PiHarness.customToolFaults/result": "d17b37cbf9f998fb2e064df838b83a31090ff508eb20016133bc826e6f37eab8",
 				"harness-call:PiHarness.prepareWorkspace/args": "955f17970bdb5540d55351ba8a6ed488571003fcb78b3a1b72b05a9b1b4a6273",
-				"harness-call:PiHarness.prepareWorkspace/result": "7766884fff82492ae0fe7a66c17208a264dc4728b3f0638ef620b8742710ea03",
+				"harness-call:PiHarness.prepareWorkspace/result": "c8d135a8727bf1568915e2c18e015024cd9c9601899cb2f7820512ebbe923c73",
 				"harness-call:PiHarness.storeRepositoryToken/args": "8c23d1df92ccde8fe045a853745a7f368f664801f7e1fc135d1a4592fe584326",
 				"harness-call:PiHarness.storeRepositoryToken/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"harness-call:PiHarness.interruptWorkspace/args": "1334d907ee74dccb22c5fbeabff8aa978f38189d02d483d4104c9199b76251d2",
 				"harness-call:PiHarness.interruptWorkspace/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"harness-call:PiHarness.discardWorkspace/args": "b004d702513d177168fe50e40e987659d68efb65c89735f7cf7edf7abcdcc380",
 				"harness-call:PiHarness.discardWorkspace/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"harness-call:PiHarness.putSecret/args": "16578a6688fc7dfc6174b05fa238cb85da7c09803f210aa1e8529438759d4bb9",
+				"harness-call:PiHarness.putSecret/args": "cc7e608e49e641918fea0a87f374c812b2d42e46ac8ab6594ebdc578de9c9f28",
 				"harness-call:PiHarness.putSecret/result": "928768ba965a8a04b0609c863b2603efd8046c041e504513bf11a4cefc3748ce",
 				"harness-call:PiHarness.eraseSecret/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.eraseSecret/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
@@ -327,7 +327,7 @@
 				"webhook-record:health_outcome": "0359924821cbb3f94375cbba31f48aa3361e64c2c274c166e5fc9cc1c3967bf5",
 				"webhook-callback:WebhookFanout/fanoutPage": "0598fdb498efa3ca3da1b8ab932270ac49ce4c0525e52804c63bffcce7ce8556",
 				"webhook-callback:WebhookFanout/retrySubscriber": "6ba7d12b204ed957eaba7390da2457c401967157231e597af19fb0a28fca7d2b",
-				"vault-table:secrets": "43334774d7179f693b6cfeb37a81f94cb6fbd0441522690091fe02e23aacd43f",
+				"vault-table:secrets": "1344e858007723e2ba2f40f5575b9c057ed9e17f1c785bea359e9dc565d9a7e4",
 				"vault-table:tombstones": "ab80c9d97c0d9844420019544c8694a44a26f42b9bd7f957453864dd9f4b64f8",
 				"vault-table:vault": "c55afb704028078ad013361d49c793753f5f62b81a4e9460d41fd2963ecab18e",
 				"artifact-data-table:documents": "58add860bb6e602a55345104ac6fcd6b255e8fdb514e6802132dbb946505f6e4",
@@ -13494,53 +13494,53 @@
 						"archived_at": null
 					}
 				],
-				"view:Vaults.CredentialView@v2": [
-					null,
-					null,
+				"view:Vaults.CredentialView@v1": [
 					{
-						"id": "\n",
+						"id": "\t",
 						"type": "vault_credential",
-						"vault_id": "\u0000",
-						"auth": "-1",
-						"display_name": null,
-						"custody": "erased",
-						"created_at": "1969-12-31T23:59:59.949Z",
-						"updated_at": "+159098-09-06T04:30:07.771Z",
-						"archived_at": null
-					},
-					{
-						"id": "fYyX;?H",
-						"type": "vault_credential",
-						"vault_id": "_=86zs",
-						"auth": "__proto__",
-						"display_name": null,
-						"custody": "storing",
-						"created_at": "-271821-04-20T00:00:00.029Z",
-						"updated_at": "-271821-04-20T00:00:00.015Z",
-						"archived_at": "1969-12-31T23:59:59.982Z"
-					},
-					null,
-					{
-						"id": "toString",
-						"type": "vault_credential",
-						"vault_id": "😀",
-						"auth": "0",
-						"display_name": "4294967295",
+						"vault_id": "\t",
+						"auth": "&L&|I4N?+t",
+						"display_name": " ",
 						"custody": "held",
-						"created_at": "+204651-12-18T09:46:23.399Z",
-						"updated_at": "-271821-04-20T00:00:00.037Z",
-						"archived_at": "-154949-06-06T18:34:48.554Z"
+						"created_at": "1970-01-01T00:00:00.048Z",
+						"updated_at": "+267374-08-16T15:25:49.218Z",
+						"archived_at": "-118052-11-19T04:15:49.534Z"
+					},
+					null,
+					{
+						"id": "-1",
+						"type": "vault_credential",
+						"vault_id": "[k~.wL0'No",
+						"auth": ".",
+						"display_name": "",
+						"custody": "storing",
+						"created_at": "-082711-11-11T23:11:46.160Z",
+						"updated_at": "+105574-04-18T04:26:49.997Z",
+						"archived_at": "-069725-09-27T03:48:00.277Z"
+					},
+					null,
+					null,
+					{
+						"id": ".')FTv^di5",
+						"type": "vault_credential",
+						"vault_id": "prototype",
+						"auth": "prototype",
+						"display_name": "kfB!LVUT2^",
+						"custody": "erased",
+						"created_at": "+275760-09-12T23:59:59.958Z",
+						"updated_at": "1969-12-31T23:59:59.971Z",
+						"archived_at": null
 					},
 					null,
 					{
 						"id": "\ud800",
 						"type": "vault_credential",
-						"vault_id": "{ bNHpJ6.*",
-						"auth": "__proto__",
-						"display_name": null,
-						"custody": "held",
-						"created_at": "+113738-04-11T12:52:20.635Z",
-						"updated_at": "+241184-05-23T21:49:40.582Z",
+						"vault_id": "\udc00",
+						"auth": "\ud800",
+						"display_name": "f|{}0",
+						"custody": "erasing",
+						"created_at": "-176728-07-13T03:52:16.095Z",
+						"updated_at": "+275760-09-12T23:59:59.960Z",
 						"archived_at": null
 					}
 				],
@@ -17418,11 +17418,77 @@
 				"harness-call:PiHarness.prepareWorkspace/result": [
 					{
 						"ok": false,
-						"resource_id": "\u0000",
-						"message": "prototype"
+						"interrupted": true
 					},
 					{
-						"ok": true
+						"ok": true,
+						"machine_credentials": [
+							{
+								"credential_id": "",
+								"vault_id": "wtH,'s52=4",
+								"env": "\\Ca",
+								"match": "prefix",
+								"targets": [
+									"kyl\"i+9cpI",
+									"j",
+									"",
+									"\ud800",
+									"\t",
+									"",
+									"-rw##%$f+N",
+									"#6lGfG7"
+								]
+							},
+							{
+								"credential_id": "OC)2fw9Q(*",
+								"vault_id": "toString",
+								"env": "\udc00",
+								"match": "prefix",
+								"targets": [
+									"mR.(m f",
+									"(txAFlt1Zr",
+									"\ud800",
+									"",
+									"0",
+									"JMfy8Co*~9",
+									":?RTWj>tr]",
+									"",
+									"",
+									"]-9I04pV"
+								]
+							},
+							{
+								"credential_id": "R'H?M8M'",
+								"vault_id": "",
+								"env": null,
+								"match": "prefix",
+								"targets": []
+							},
+							{
+								"credential_id": "V$5X|l5_{i",
+								"vault_id": "",
+								"env": "",
+								"match": "prefix",
+								"targets": [
+									"rn1/DEnIlK",
+									"😀",
+									"",
+									"-1",
+									"\n",
+									"%!S{N^8",
+									"+/k:",
+									"PX:L;+~Y.^",
+									"__proto__"
+								]
+							},
+							{
+								"credential_id": "oCDg*&R:A",
+								"vault_id": "",
+								"env": "6\"ox",
+								"match": "prefix",
+								"targets": []
+							}
+						]
 					},
 					{
 						"ok": false,
@@ -17431,22 +17497,153 @@
 					},
 					{
 						"ok": false,
-						"interrupted": true
-					},
-					{
-						"ok": true
-					},
-					{
-						"ok": false,
-						"interrupted": true
-					},
-					{
-						"ok": false,
-						"interrupted": true
+						"credentials_unavailable": true
 					},
 					{
 						"ok": true,
-						"environment_config": null
+						"machine_credentials": []
+					},
+					{
+						"ok": false,
+						"credentials_unavailable": true
+					},
+					{
+						"ok": false,
+						"credentials_unavailable": true
+					},
+					{
+						"ok": true,
+						"environment_config": {
+							"type": "cloud",
+							"networking": {
+								"type": "unrestricted"
+							},
+							"setup": {
+								"packages": {
+									"apt": [
+										"ri",
+										"qf",
+										"as",
+										"qzdyf1vi0h",
+										"yq-9hneu",
+										"a+",
+										"l2",
+										"ps.f5-k",
+										"ce-udjgz46",
+										"3zniybaa"
+									],
+									"pip": [
+										"sUkK[5]==M",
+										"rau",
+										"W54ZhuwyT0",
+										"i",
+										"y",
+										"W"
+									]
+								},
+								"script": "N"
+							}
+						},
+						"machine_credentials": [
+							{
+								"credential_id": "cW38J$5a#%",
+								"vault_id": " ",
+								"env": null,
+								"match": "prefix",
+								"targets": []
+							},
+							{
+								"credential_id": "__proto__",
+								"vault_id": "",
+								"env": null,
+								"match": "prefix",
+								"targets": [
+									"__proto__",
+									"y@bm",
+									"-1",
+									" ",
+									"",
+									""
+								]
+							},
+							{
+								"credential_id": "",
+								"vault_id": "\n",
+								"env": "😀",
+								"match": "prefix",
+								"targets": []
+							},
+							{
+								"credential_id": "toString",
+								"vault_id": "|~&?w0#&l,",
+								"env": "",
+								"match": "prefix",
+								"targets": [
+									"",
+									"0",
+									"LWdO~Tx_K8",
+									" ",
+									"\n",
+									"pp/Qe`\"am[",
+									"x$}Sb\\nXX-",
+									"^$|:",
+									"\udc00",
+									"\"it"
+								]
+							},
+							{
+								"credential_id": "0",
+								"vault_id": "\udc00",
+								"env": null,
+								"match": "prefix",
+								"targets": [
+									"!3}Y"
+								]
+							},
+							{
+								"credential_id": "",
+								"vault_id": "Y2#FTB-^Px",
+								"env": null,
+								"match": "prefix",
+								"targets": [
+									"__proto__",
+									"I",
+									"",
+									"Q|e^=VJHSy",
+									")cDhC",
+									"S",
+									"[GCED/",
+									"__proto__",
+									"-1",
+									"prototype"
+								]
+							},
+							{
+								"credential_id": "\n",
+								"vault_id": "^a7[{5'OE",
+								"env": null,
+								"match": "prefix",
+								"targets": []
+							},
+							{
+								"credential_id": "A",
+								"vault_id": "",
+								"env": null,
+								"match": "prefix",
+								"targets": [
+									"toString",
+									"0#_",
+									"Ff*70",
+									"\ud800",
+									"",
+									"4294967295",
+									"\udc00",
+									"3U*g_S",
+									"4F",
+									"\udc00"
+								]
+							}
+						]
 					}
 				],
 				"harness-call:PiHarness.storeRepositoryToken/args": [
@@ -17607,18 +17804,30 @@
 				],
 				"harness-call:PiHarness.putSecret/args": [
 					[
-						"\u0000",
-						"\t",
+						"M/cH!S~%=^",
+						"@'",
 						{
-							"type": "static_bearer",
-							"token": "S~%=^ry7@'"
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "exact",
+									"targets": [
+										"w[=dB"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "$",
+									"value": "jM0xa"
+								}
+							},
+							"token": "T*<xF%aQq:"
 						},
-						"4294967295",
-						"replace"
+						"create"
 					],
 					[
-						"4294967295",
-						"prototype",
+						"\u0000",
+						"",
 						{
 							"auth": {
 								"type": "static_secret",
@@ -17639,102 +17848,149 @@
 						"replace"
 					],
 					[
-						"\u0000",
-						"",
-						{
-							"type": "static_bearer",
-							"token": "\u0000"
-						},
-						"",
-						"replace"
-					],
-					[
-						"prototype",
-						">d+qp<",
-						{
-							"type": "static_bearer",
-							"token": " "
-						},
-						"toString",
-						"replace"
-					],
-					[
-						"REK,AB\\~n<",
-						"",
-						{
-							"type": "static_bearer",
-							"token": "X"
-						},
-						"\udc00",
-						"create"
-					],
-					[
-						"\u0000",
-						"toString",
-						{
-							"type": "static_bearer",
-							"token": "V"
-						},
-						"<Ot.Y*_~U~",
-						"create"
-					],
-					[
-						"0",
-						"3VbDW",
+						"lK-@=B\"WOS",
+						"4Wa",
 						{
 							"auth": {
 								"type": "static_secret",
 								"scope": {
 									"match": "prefix",
 									"targets": [
-										" ",
-										"4294967295",
-										"#X2D>2#",
-										"\u0000",
-										"\n",
-										"\n",
-										"\t",
-										"ob[lS\"z>U1"
-									]
-								},
-								"send": {
-									"type": "header",
-									"name": "o",
-									"value": "RT"
-								}
-							},
-							"token": "4DpxoeNh8)"
-						},
-						"create"
-					],
-					[
-						"😀",
-						"4294967295",
-						{
-							"auth": {
-								"type": "static_secret",
-								"scope": {
-									"match": "prefix",
-									"targets": [
-										"F",
+										"-1",
+										"g\\h kocr",
+										"s'\\hFk+\\",
+										"toString",
+										"|",
 										"0",
-										"REbJbK'",
-										"amV.",
-										"\udc00",
-										" ",
-										"xa8N",
-										"n#6Q1mhTj>"
+										"gcom!/I9MP",
+										"prototype"
 									]
 								},
 								"send": {
 									"type": "basic",
-									"username": "R'ig(-/S",
-									"password": "*FhKBOb,K"
+									"username": "",
+									"password": "|lF-7`@*s"
+								}
+							},
+							"token": "\n"
+						},
+						"replace"
+					],
+					[
+						"vREK,AB\\",
+						"s89",
+						{
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"'",
+										"\udc00"
+									]
+								},
+								"send": {
+									"type": "basic",
+									"username": "",
+									"password": "Zp4%wHZv`J"
+								}
+							},
+							"token": ""
+						},
+						"create"
+					],
+					[
+						"\u0000",
+						"😀",
+						{
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"W_)7",
+										" "
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "`^J5-D9*",
+									"value": ""
+								}
+							},
+							"token": "__proto__"
+						},
+						"replace"
+					],
+					[
+						"\u0000",
+						"aHhYA(F4@n",
+						{
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"toString",
+										"toString",
+										"\t",
+										"amV.",
+										"\udc00"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "D",
+									"value": "N9n61hj"
+								}
+							},
+							"token": "😀"
+						},
+						"create"
+					],
+					[
+						"",
+						"b^EIU3-:T(",
+						{
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "exact",
+									"targets": [
+										":"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "_",
+									"value": "y6/E/i|-4-"
 								}
 							},
 							"token": ""
 						},
 						"replace"
+					],
+					[
+						"prototype",
+						"_",
+						{
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "exact",
+									"targets": [
+										"meB4J"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "%",
+									"value": "%og"
+								}
+							},
+							"token": "\u0000"
+						},
+						"create"
 					]
 				],
 				"harness-call:PiHarness.putSecret/result": [
@@ -18317,12 +18573,12 @@
 				"vault-table:secrets": [
 					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
 					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
 					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)"
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)"
 				],
 				"vault-table:tombstones": [
 					"CREATE TABLE IF NOT EXISTS tombstones (credential_id TEXT PRIMARY KEY)",

@@ -10,10 +10,8 @@ import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { shortId } from "@checkfu/ui/format"
 import { Select } from "@checkfu/ui/input"
-import { Description, DescriptionList } from "@checkfu/ui/page-header"
-import type { JsonAgent, JsonSession, JsonVault } from "@checkfu/sdk/client"
+import type { JsonAgent, JsonVault } from "@checkfu/sdk/client"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
-import { Link } from "@tanstack/react-router"
 import type * as React from "react"
 import type { VaultList } from "../vault-list.ts"
 
@@ -280,38 +278,5 @@ export function SessionCredentialFields({
 				)
 			})}
 		</>
-	)
-}
-
-export function SessionBindings({
-	session,
-}: {
-	readonly session: JsonSession
-}): React.JSX.Element | null {
-	if (session.mcp_server_credentials.length === 0) {
-		return null
-	}
-	return (
-		<DescriptionList>
-			{session.mcp_server_credentials.map((pair) => (
-				<Description key={pair.mcp_server_name} label={`MCP server ${pair.mcp_server_name}`}>
-					<span className="font-mono text-xs">
-						Credential {shortId(pair.credential_id)}
-						{pair.vault_id === undefined ? null : (
-							<>
-								{" in "}
-								<Link
-									to="/vaults/$vaultId"
-									params={{ vaultId: pair.vault_id }}
-									className="hover:underline"
-								>
-									vault {shortId(pair.vault_id)}
-								</Link>
-							</>
-						)}
-					</span>
-				</Description>
-			))}
-		</DescriptionList>
 	)
 }

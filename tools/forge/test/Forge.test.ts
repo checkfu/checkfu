@@ -579,10 +579,7 @@ describe("Cloudflare Forge pipeline", () => {
 					schema: {
 						properties: {
 							auth: {
-								anyOf: [
-									{ properties: { type: { enum: ["static_secret"] }, token } },
-									{ properties: { type: { enum: ["static_bearer"] }, token } },
-								],
+								properties: { type: { enum: ["static_secret"] }, token },
 							},
 						},
 					},

@@ -1,7 +1,7 @@
 import { credentialBinding, sendHeaders, sentSecrets } from "@checkfu/sdk/CredentialTarget"
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
-import { scrubValue } from "./Scrub.ts"
+import { scrubValue, secretForms } from "./Scrub.ts"
 import { scrubStream } from "./ScrubStream.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
 
@@ -75,13 +75,18 @@ export const makeCredentialedFetch =
 		}
 		const secrets = sentSecrets(binding.send, held.token)
 		const scrub = scrubValue(secrets)
+		const headerNameSecrets = secrets.flatMap(secretForms).map((form) => form.toLowerCase())
 		const clean = (value: string): string => {
 			const scrubbed = scrub(value)
 			return typeof scrubbed === "string" ? scrubbed : ""
 		}
 		const answered = new Headers()
 		for (const [name, value] of response.headers) {
-			if (name !== "content-length" && name !== "content-encoding") {
+			if (
+				name !== "content-length" &&
+				name !== "content-encoding" &&
+				!headerNameSecrets.some((form) => name.toLowerCase().includes(form))
+			) {
 				answered.append(name, clean(value))
 			}
 		}
@@ -92,7 +97,6 @@ export const makeCredentialedFetch =
 				: response.body.pipeThrough(scrubber)
 		return new Response(body, {
 			status: response.status,
-			statusText: clean(response.statusText),
 			headers: answered,
 		})
 	}
