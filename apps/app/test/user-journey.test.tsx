@@ -74,7 +74,11 @@ const choose = async (container: HTMLElement, label: string, name: string) => {
 	await settle()
 }
 
-const open = async (apiFetch: typeof globalThis.fetch, path: string) => {
+const open = async (
+	apiFetch: typeof globalThis.fetch,
+	path: string,
+	publicApiUrl = () => "https://api.test",
+) => {
 	await act(async () => {
 		await import("../src/pages/session-files.tsx")
 	})
@@ -84,7 +88,6 @@ const open = async (apiFetch: typeof globalThis.fetch, path: string) => {
 	vi.stubGlobal("Headers", HttpHeaders)
 	const env = {
 		CHECKFU_API_KEY: TEST_API_KEY,
-		CHECKFU_PUBLIC_API_URL: "https://api.test",
 		API: { fetch: apiFetch },
 		ASSETS: {
 			fetch: () => Promise.reject(new Error("Unexpected asset request in the DOM journey")),
@@ -117,7 +120,10 @@ const open = async (apiFetch: typeof globalThis.fetch, path: string) => {
 			// A browser's HTTP transport supplies this header for a File body.
 			headers.set("content-length", String((await request.clone().arrayBuffer()).byteLength))
 		}
-		const response = await dashboard.fetch(request, env)
+		const response = await dashboard.fetch(request, {
+			...env,
+			CHECKFU_PUBLIC_API_URL: publicApiUrl(),
+		})
 		const saved = response.headers.get("set-cookie")
 		if (saved !== null) {
 			cookie = saved.split(";")[0] ?? ""
@@ -344,7 +350,9 @@ const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
 			await owner.environments.create({ name: "Selected workspace" }),
 		)
 		await owner.agents.update(agent.id, { version: 1, system: "Review the source carefully." })
-		const page = await open(apiFetch, `/agents/${agent.id}`)
+		const supportedUrl = "https://api.test/workspace/v1/v1"
+		let endpoint = supportedUrl
+		const page = await open(apiFetch, `/agents/${agent.id}`, () => endpoint)
 		try {
 			await waitFor(() => expect(button(page.container, "Use with code")).toBeTruthy())
 			await click(button(page.container, "Use with code"))
@@ -377,7 +385,7 @@ const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
 				}
 				await click(copy)
 				expect(copied.at(-1)).toBe(code)
-				expect(code).toContain("https://api.test")
+				expect(code).toContain(language === "HTTP" ? supportedUrl + "/sessions" : supportedUrl)
 				expect(code).toContain(agent.id)
 				expect(code).toContain(chosen.id)
 				expect(code).toContain(language === "CLI" ? '"version":2' : '"version": 2')
@@ -385,6 +393,20 @@ const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
 			}
 			expect(page.container.querySelector("script")).toBeNull()
 			expect((await owner.sessions.list()).data).toHaveLength(0)
+			endpoint = "http://api.example.test"
+			await act(async () => {
+				await queryClient.invalidateQueries({ queryKey: ["deployment", "api-url"] })
+			})
+			await waitFor(() => expect(page.container.textContent).toContain("Use https:// instead."))
+			expect(page.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
+			expect(page.container.querySelector('[aria-label^="Copy"][aria-label$="example"]')).toBeNull()
+			endpoint = supportedUrl
+			await click(button(page.container, "Retry"))
+			await waitFor(() =>
+				expect(
+					page.container.querySelector('[aria-label="Integration examples"] code'),
+				).not.toBeNull(),
+			)
 			await type(field(page.container, "Example task"), "  ")
 			expect(page.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
 		} finally {

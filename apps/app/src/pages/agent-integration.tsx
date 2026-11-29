@@ -8,7 +8,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import { deploymentApiUrl, errorMessage } from "../api.ts"
-import { integrationExamples } from "../integration-examples.ts"
+import { integrationExamples, normalizeIntegrationUrl } from "../integration-examples.ts"
 import type { IntegrationLanguage } from "../integration-examples.ts"
 import { OptionPicker } from "../option-picker.tsx"
 import { environmentChoices } from "../queries.ts"
@@ -19,12 +19,19 @@ export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 	const [environmentId, setEnvironmentId] = useState<string>()
 	const [task, setTask] = useState("Describe what you can help with.")
 	const environments = useInfiniteQuery(environmentChoices)
-	const endpoint = useQuery({ queryKey: ["deployment", "api-url"], queryFn: deploymentApiUrl })
+	const endpoint = useQuery({
+		queryKey: ["deployment", "api-url"],
+		queryFn: deploymentApiUrl,
+		select: (baseUrl) => {
+			normalizeIntegrationUrl(baseUrl)
+			return baseUrl
+		},
+	})
 	const items = (environments.data?.pages.flatMap((page) => page.data) ?? []).filter(
 		(environment) => environment.archived_at === null,
 	)
 	const environment = selection(items, environmentId)
-	const ready = endpoint.data !== undefined && environment.id !== "" && task.trim() !== ""
+	const ready = endpoint.isSuccess && environment.id !== "" && task.trim() !== ""
 	const error = environments.error ?? endpoint.error
 	return (
 		<section
