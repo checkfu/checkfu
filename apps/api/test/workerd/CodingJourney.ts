@@ -6,6 +6,7 @@ import { promisify } from "node:util"
 import { expect } from "vitest"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
+import type { SavedOutputs } from "./PiSessionStack.ts"
 import type { SessionResource } from "./WorkerdStack.ts"
 
 const execute = promisify(execFile)
@@ -36,12 +37,39 @@ const tool = (name: string, args: Record<string, string>): FakeOpenAIAction => (
 	arguments: args,
 })
 
+export interface CodingDriver {
+	readonly upload: (
+		filename: string,
+		bytes: Uint8Array<ArrayBuffer>,
+	) => Promise<{ readonly id: string }>
+	readonly create: (
+		resources: ReadonlyArray<{
+			readonly type: "file"
+			readonly file_id: string
+			readonly mount_path: string
+		}>,
+	) => Promise<{ readonly id: string }>
+	readonly send: (sessionId: string, text: string) => Promise<void>
+	readonly outputs: (sessionId: string) => Promise<SavedOutputs>
+	readonly history: (sessionId: string) => Promise<{ readonly data: ReadonlyArray<SavedOutputs> }>
+	readonly download: (fileId: string) => Promise<Uint8Array>
+	readonly remove: (fileId: string) => Promise<void>
+	readonly archive: (sessionId: string) => Promise<void>
+}
+
 export const codingJourney = async (options: {
 	readonly baseUrl: string
 	readonly agentId: string
 	readonly environmentId: string
 	readonly model: FakeOpenAIResponsesServer
+	readonly signal?: AbortSignal
+	readonly progress?: (phase: string) => void
+	readonly driver?: CodingDriver
 }) => {
+	const progress = (phase: string) => {
+		options.signal?.throwIfAborted()
+		options.progress?.(phase)
+	}
 	const helpers = piSessionHelpers({
 		baseUrl: () => options.baseUrl,
 		agentId: () => options.agentId,
@@ -54,28 +82,88 @@ export const codingJourney = async (options: {
 		uploadFile,
 		fileBytes,
 		listAllEvents,
-		replyAfterTurn,
-		outputsAt,
+		waitForSession,
 	} = helpers
+	const driver: CodingDriver = options.driver ?? {
+		upload: async (filename, bytes) => {
+			const response = await uploadFile(`filename=${filename}`, bytes)
+			expect(response.status, await response.clone().text()).toBe(201)
+			return response.json() as Promise<{ readonly id: string }>
+		},
+		create: (resources) =>
+			createResource<SessionResource>("/v1/sessions", {
+				agent: options.agentId,
+				environment_id: options.environmentId,
+				resources,
+			}),
+		send: async (id, text) => {
+			const response = await apiJson(`/v1/sessions/${id}/events`, {
+				method: "POST",
+				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+			})
+			expect(response.status).toBe(200)
+		},
+		outputs: async (id) => (await apiJson<SavedOutputs>(`/v1/sessions/${id}/outputs`)).body,
+		history: async (id) =>
+			(
+				await apiJson<{ readonly data: ReadonlyArray<SavedOutputs> }>(
+					`/v1/sessions/${id}/outputs/history`,
+				)
+			).body,
+		download: fileBytes,
+		remove: async (id) => {
+			const response = await apiFetch(`/v1/files/${id}`, { method: "DELETE" })
+			expect(response.status).toBe(200)
+			await response.arrayBuffer()
+		},
+		archive: async (id) => {
+			const response = await apiFetch(`/v1/sessions/${id}/archive`, { method: "POST" })
+			expect(response.status).toBe(200)
+			await response.arrayBuffer()
+		},
+	}
+	const outputsAt = async (id: string, turn: number) => {
+		await expect.poll(async () => (await driver.outputs(id)).turn, { timeout: 30_000 }).toBe(turn)
+		return driver.outputs(id)
+	}
+	const replyAfterTurn = async (id: string, text: string, turn: number) => {
+		progress(`send turn ${turn}`)
+		await driver.send(id, text)
+		await waitForSession(
+			id,
+			(state) => state.status === "idle" && state.turn === turn,
+			240_000,
+			options.signal,
+		)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(id)).filter((event) => event.type === "agent.message").length,
+				{ timeout: 10_000 },
+			)
+			.toBe(turn)
+		return (
+			(await listAllEvents(id)).filter((event) => event.type === "agent.message").at(-1)
+				?.content?.[0]?.text ?? ""
+		)
+	}
+	progress("upload source files")
 	const sourceFiles = []
 	for (const [filename, text] of [
 		["sum.mjs", broken],
 		["sum.test.mjs", tests],
 	] as const) {
-		const response = await uploadFile(`filename=${filename}`, new TextEncoder().encode(text))
-		expect(response.status, await response.clone().text()).toBe(201)
-		const file = (await response.json()) as { readonly id: string }
+		const file = await driver.upload(filename, new TextEncoder().encode(text))
 		sourceFiles.push({ ...file, filename, text })
 	}
-	const session = await createResource<SessionResource>("/v1/sessions", {
-		agent: options.agentId,
-		environment_id: options.environmentId,
-		resources: sourceFiles.map((file) => ({
+	progress("create session")
+	const session = await driver.create(
+		sourceFiles.map((file) => ({
 			type: "file",
 			file_id: file.id,
 			mount_path: `source/${file.filename}`,
 		})),
-	})
+	)
 	const initial =
 		"Fix the failing sum test. Keep my attached files unchanged and save the working project."
 	const continuation =
@@ -116,13 +204,15 @@ export const codingJourney = async (options: {
 			[tool("copy_file", { source: `${uploads}/sum.mjs`, path: `${workspace}/recopied.mjs` })],
 		],
 	])
-	options.model.setHandler(
-		(request) =>
+	options.model.setHandler((request) => {
+		options.progress?.(`model request after ${request.toolOutputs.length} tool results`)
+		return (
 			steps.get(request.lastUserText)?.[request.toolOutputs.length] ?? {
 				kind: "reply",
 				text: request.toolOutputs.join("\n"),
-			},
-	)
+			}
+		)
+	})
 	const firstReply = await replyAfterTurn(session.id, initial, 1)
 	await expect
 		.poll(
@@ -155,6 +245,7 @@ export const codingJourney = async (options: {
 	}
 	expect(await readArtifact(1, "sum.mjs")).toBe(fixed)
 	expect(await readArtifact(1, "sum.test.mjs")).toBe(tests)
+	progress("read first capture")
 	const first = await outputsAt(session.id, 1)
 	expect(first.files.map(({ origin }) => origin.path).toSorted()).toEqual([
 		"sum.mjs",
@@ -165,7 +256,8 @@ export const codingJourney = async (options: {
 		const directory = await mkdtemp(join(tmpdir(), "coding-result-"))
 		try {
 			for (const file of files) {
-				const bytes = await fileBytes(file.id)
+				progress(`download ${file.origin.path}`)
+				const bytes = Buffer.from(await driver.download(file.id))
 				if (file.origin.path === "sum.mjs") {
 					expect(bytes.toString()).toBe(fixed)
 				}
@@ -210,12 +302,10 @@ export const codingJourney = async (options: {
 	expect(await readArtifact(1, "sum.test.mjs")).toBe(tests)
 	const second = await outputsAt(session.id, 2)
 	await independentlyRun(second.files, moreTests)
-	const history = await apiJson<{
-		readonly data: ReadonlyArray<{ readonly turn: number; readonly files: typeof first.files }>
-	}>(`/v1/sessions/${session.id}/outputs/history`)
-	expect(history.status).toBe(200)
-	expect(history.body.data.map(({ turn }) => turn).toSorted((a, b) => a - b)).toEqual([1, 2])
-	expect(history.body.data.find(({ turn }) => turn === 1)?.files.map(({ id }) => id)).toEqual(
+	progress("read retained history")
+	const history = await driver.history(session.id)
+	expect(history.data.map(({ turn }) => turn).toSorted((a, b) => a - b)).toEqual([1, 2])
+	expect(history.data.find(({ turn }) => turn === 1)?.files.map(({ id }) => id)).toEqual(
 		first.files.map(({ id }) => id),
 	)
 	await independentlyRun(first.files, tests)
@@ -223,9 +313,7 @@ export const codingJourney = async (options: {
 		expect((await fileBytes(file.id)).toString()).toBe(file.text)
 	}
 	for (const file of sourceFiles) {
-		const removed = await apiFetch(`/v1/files/${file.id}`, { method: "DELETE" })
-		expect(removed.status).toBe(200)
-		await removed.arrayBuffer()
+		await driver.remove(file.id)
 		expect((await apiFetch(`/v1/files/${file.id}/content`)).status).toBe(404)
 	}
 	await replyAfterTurn(session.id, afterDeletion, 3)
@@ -242,4 +330,12 @@ export const codingJourney = async (options: {
 		.at(-1)
 	expect(refused?.is_error, JSON.stringify(refused)).toBe(true)
 	expect(refused?.content?.[0]?.text).not.toContain(broken.trimEnd())
+	progress("archive session")
+	await driver.archive(session.id)
+	await expect
+		.poll(async () => {
+			const archived = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
+			return archived.status === 200 ? archived.body.archived_at : null
+		})
+		.toMatch(/^\d{4}-\d{2}-\d{2}T/u)
 }

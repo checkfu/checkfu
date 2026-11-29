@@ -481,7 +481,16 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			},
 		],
 	})
-	const page = await open(apiFetch, "/sessions/new")
+	const releaseOutputs = Promise.withResolvers<void>()
+	let requestedOutputs = false
+	const page = await open(async (input, init) => {
+		const url = new URL(typeof input === "string" || "href" in input ? String(input) : input.url)
+		if (/^\/v1\/sessions\/sess_[^/]+\/outputs$/u.test(url.pathname)) {
+			requestedOutputs = true
+			await releaseOutputs.promise
+		}
+		return apiFetch(input, init)
+	}, "/sessions/new")
 	try {
 		await waitFor(() => expect(page.container.querySelector("h1")?.textContent).toBe("New session"))
 		await type(field(page.container, "Title"), "Shared report")
@@ -506,35 +515,42 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			() => {
 				expect(page.container.querySelector("h1")?.textContent).toBe("Shared report")
 				expect(page.container.textContent).toContain("Read the mounted input and summarize it.")
-				expect(page.container.textContent).toContain("No files saved yet.")
+				expect(page.router.state.location.pathname).toMatch(/^\/sessions\/sess_/u)
+				expect(requestedOutputs).toBe(true)
+				expect(page.container.textContent).toContain("Loading saved files")
 			},
 			{ timeout: 10_000 },
 		)
-		const listed = (await otherUser.sessions.list()).data
-		expect(listed).toHaveLength(1)
-		const session = listed[0]
-		if (session === undefined) {
-			throw new Error("The corrected session was not persisted")
-		}
-		const saved = await otherUser.sessions.retrieve(session.id)
-		expect(saved.agent).toMatchObject({ id: agent.id, version: agent.version })
-		const history = await otherUser.sessions.events.list(session.id)
-		expect(history.data.filter(({ type }) => type === "user.message")).toEqual([
-			expect.objectContaining({ content: [{ type: "text", text: firstMessage }] }),
-		])
-		expect(saved.resources.map((resource) => resource.type)).toEqual([
-			"memory_store",
-			"artifact",
-			"skill",
-		])
-		expect(saved.resources[0]).toMatchObject({ memory_store_id: memory.id, access: "read_write" })
-		expect(saved.resources[1]).toMatchObject({ artifact_id: input.id, version: 1 })
-		expect(saved.resources[2]).toMatchObject({
-			artifact_id: skill.id,
-			version: 1,
-			name: "report-reader",
+		releaseOutputs.resolve()
+		await waitFor(() => expect(page.container.textContent).not.toContain("Loading saved files"))
+		await act(async () => {
+			const listed = (await otherUser.sessions.list()).data
+			expect(listed).toHaveLength(1)
+			const session = listed[0]
+			if (session === undefined) {
+				throw new Error("The corrected session was not persisted")
+			}
+			const saved = await otherUser.sessions.retrieve(session.id)
+			expect(saved.agent).toMatchObject({ id: agent.id, version: agent.version })
+			const history = await otherUser.sessions.events.list(session.id)
+			expect(history.data.filter(({ type }) => type === "user.message")).toEqual([
+				expect.objectContaining({ content: [{ type: "text", text: firstMessage }] }),
+			])
+			expect(saved.resources.map((resource) => resource.type)).toEqual([
+				"memory_store",
+				"artifact",
+				"skill",
+			])
+			expect(saved.resources[0]).toMatchObject({ memory_store_id: memory.id, access: "read_write" })
+			expect(saved.resources[1]).toMatchObject({ artifact_id: input.id, version: 1 })
+			expect(saved.resources[2]).toMatchObject({
+				artifact_id: skill.id,
+				version: 1,
+				name: "report-reader",
+			})
 		})
 	} finally {
+		releaseOutputs.resolve()
 		page.unmount()
 	}
 }
@@ -711,7 +727,11 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			await waitFor(() =>
 				expect(page.container.querySelector("h1")?.textContent).toBe("Review source"),
 			)
-			await waitFor(() => expect(page.container.textContent).toContain("No files saved yet."))
+			await waitFor(() =>
+				expect(link(page.container, "Schedule this session").getAttribute("href")).toBe(
+					`/automations/new?from_session=${source.id}`,
+				),
+			)
 			await clickAndNavigate(page, link(page.container, "Schedule this session"))
 			await waitFor(() =>
 				expect(page.container.querySelector("h1")?.textContent).toBe("New automation"),
@@ -1249,7 +1269,6 @@ const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 			await clickAndNavigate(page, button(page.container, "Start session"))
 			await waitFor(() => {
 				expect(page.container.querySelector("h1")?.textContent).toBe("Uses saved File")
-				expect(page.container.textContent).toContain("No files saved yet.")
 				expect(page.router.state.location.pathname).toMatch(/^\/sessions\/sess_/u)
 				expect(page.router.state.location.pathname).not.toBe(path)
 			})
