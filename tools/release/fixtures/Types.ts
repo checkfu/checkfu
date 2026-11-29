@@ -1,5 +1,5 @@
 import Checkfu, { CheckfuClient, NotFoundError } from "@checkfu/sdk"
-import type { BodyOf, JsonAgent, Op } from "@checkfu/sdk"
+import type { BodyOf, JsonAgent, JsonSession, JsonSessionEvent, Op } from "@checkfu/sdk"
 import { CheckfuApi } from "@checkfu/sdk/Api"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
@@ -8,6 +8,13 @@ const body: BodyOf<Op<"agents.create">> = { name: "Published SDK", model: "gpt-4
 const client = new Checkfu({ apiKey: "type-check", baseUrl: "https://example.com" })
 const created = async (): Promise<JsonAgent> =>
 	client.waitForPending(await client.agents.create(body))
+const sessionHistory = async (
+	sessionId: string,
+): Promise<{ readonly session: JsonSession; readonly events: ReadonlyArray<JsonSessionEvent> }> => {
+	const session = await client.sessions.retrieve(sessionId)
+	const history = await client.sessions.events.list(session.id)
+	return { session, events: history.data }
+}
 const error = new NotFoundError({ status: 404, message: "Missing" })
 const yielded: Effect.Effect<never, NotFoundError> = error
 type PromiseRedeliveryOptions = NonNullable<
@@ -110,6 +117,7 @@ const credentialErased = async (vaultId: string, credentialId: string): Promise<
 export {
 	CheckfuApi,
 	created,
+	sessionHistory,
 	yielded,
 	program,
 	promiseWaits,
