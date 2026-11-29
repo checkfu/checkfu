@@ -4444,7 +4444,7 @@ export class EffectModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results. */
+	/** List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
 	list(
 		params:
 			| (RelaxOptionalProps<EndpointQuery<"models", "list">> & AnyRequestOptions<never>)
@@ -4472,6 +4472,7 @@ export class EffectModelsResource {
 				executeWithRetries(this.#runtime, "checkfu.models.list", "idempotent", options, () =>
 					this.#runtime.raw.models.list({
 						query: {
+							...(params?.["harness"] === undefined ? {} : { harness: params["harness"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["search"] === undefined ? {} : { search: params["search"] }),
@@ -4484,7 +4485,7 @@ export class EffectModelsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results. */
+	/** Auto-paginate pages for List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -4502,7 +4503,7 @@ export class EffectModelsResource {
 		)
 	}
 
-	/** Auto-paginate items for List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results. */
+	/** Auto-paginate items for List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
@@ -8032,7 +8033,7 @@ export class ModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results. */
+	/** List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: PromiseRequestOptions<never>,

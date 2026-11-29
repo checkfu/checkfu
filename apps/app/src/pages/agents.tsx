@@ -267,7 +267,11 @@ function AgentForm<Saved>({
 								<Input required value={draft.model} onChange={set("model")} />
 							</Field>
 						) : (
-							<ModelField value={draft.model} onChange={set("model")} />
+							<ModelField
+								value={draft.model}
+								harness={draft.harness === "" ? undefined : draft.harness}
+								onChange={set("model")}
+							/>
 						)}
 						<Field label="System prompt">
 							<Textarea rows={8} value={draft.system ?? ""} onChange={set("system")} />

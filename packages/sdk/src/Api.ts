@@ -2541,13 +2541,15 @@ const ModelListPage = Schema.String.check(
 	Schema.isMaxLength(Math.ceil(((6 * MAX_MODEL_SEARCH_LENGTH + 100) * 4) / 3)),
 	Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
 ).annotate({
-	description: "Page token returned by a previous list request with the same model search.",
+	description:
+		"Page token returned by a previous list request with the same harness and model search.",
 })
 
 const Models = HttpApiGroup.make("models")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/models", {
 			query: {
+				harness: Schema.optionalKey(AgentHarness),
 				page: Schema.optionalKey(ModelListPage),
 				limit: Schema.optionalKey(ListLimitFromString),
 				search: Schema.optionalKey(
@@ -2560,7 +2562,7 @@ const Models = HttpApiGroup.make("models")
 			.annotate(OpenApi.Summary, "List suggested models")
 			.annotate(
 				OpenApi.Description,
-				"List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results.",
+				"List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "models",
