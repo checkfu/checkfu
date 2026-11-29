@@ -8,18 +8,20 @@ import {
 import type { MachineChoices } from "./session-machine-choices.ts"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import type { JsonAgent, JsonEnvironment } from "@checkfu/sdk/client"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { Input, Textarea } from "@checkfu/ui/input"
 import { PageHeader } from "@checkfu/ui/page-header"
-import { useQueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useState } from "react"
 import type * as React from "react"
 import { ApiError, checkfu } from "../api.ts"
 import { choicesOf, OptionPicker } from "../option-picker.tsx"
 import { agentChoices, environmentChoices, fileQuery } from "../queries.ts"
+import type { Choices } from "../option-picker.tsx"
 import { selection } from "../selection.ts"
 import { useVaultList } from "../vault-list.ts"
 import {
@@ -73,6 +75,63 @@ interface SessionSubmission {
 	readonly key: string
 }
 
+const createdChoiceKey = (kind: "agents" | "environments", id: string | undefined) =>
+	[kind, "session-setup", id] as const
+
+const useCreatedChoice = <
+	T extends { readonly id: string; readonly version: number; readonly archived_at: string | null },
+>(
+	choices: Choices<T>,
+	created: T | undefined,
+	kind: "agents" | "environments",
+	retrieve: (id: string, signal: AbortSignal) => Promise<T>,
+): Choices<T> => {
+	const [confirmed, setConfirmed] = useState<T>()
+	const { data } = useQuery({
+		queryKey: createdChoiceKey(kind, created?.id),
+		enabled: created !== undefined,
+		queryFn: async ({ signal }) => {
+			if (created === undefined) {
+				return null
+			}
+			try {
+				return await retrieve(created.id, signal)
+			} catch (error) {
+				if (error instanceof ApiError && error.status === 404) {
+					return null
+				}
+				throw error
+			}
+		},
+	})
+	if (created === undefined) {
+		return choices
+	}
+	if (
+		created.archived_at !== null ||
+		data === null ||
+		(data !== undefined && data.archived_at !== null)
+	) {
+		return { ...choices, items: choices.items.filter(({ id }) => id !== created.id) }
+	}
+	const listed = choices.items.find(({ id }) => id === created.id)
+	let latest = confirmed?.id === created.id ? confirmed : created
+	for (const candidate of [created, data, listed]) {
+		if (candidate !== undefined && candidate.version > latest.version) {
+			latest = candidate
+		}
+	}
+	if (latest !== confirmed) {
+		setConfirmed(latest)
+	}
+	if (listed === undefined) {
+		return { ...choices, items: [...choices.items, latest] }
+	}
+	return listed.version >= latest.version
+		? choices
+		: { ...choices, items: choices.items.map((item) => (item === listed ? latest : item)) }
+}
+
 export function NewSessionPage({
 	fileId,
 }: {
@@ -80,13 +139,41 @@ export function NewSessionPage({
 }): React.JSX.Element {
 	const navigate = useNavigate()
 	const queryClient = useQueryClient()
-	const agentOptions = choicesOf(useSuspenseInfiniteQuery(agentChoices))
-	const environmentOptions = choicesOf(useSuspenseInfiniteQuery(environmentChoices))
+	const listedAgents = choicesOf(useSuspenseInfiniteQuery(agentChoices))
+	const listedEnvironments = choicesOf(useSuspenseInfiniteQuery(environmentChoices))
+	const [task, setTask] = useState("")
+	const [chosenAgent, setAgentId] = useState(() => listedAgents.items[0]?.id)
+	const [chosenEnvironment, setEnvironmentId] = useState(() => listedEnvironments.items[0]?.id)
+	const [creatingAgent, setCreatingAgent] = useState(false)
+	const [creatingEnvironment, setCreatingEnvironment] = useState(false)
+	const [createdAgent, setCreatedAgent] = useState<JsonAgent>()
+	const [createdEnvironment, setCreatedEnvironment] = useState<JsonEnvironment>()
+	const agentOptions = useCreatedChoice(listedAgents, createdAgent, "agents", (id, signal) =>
+		checkfu.agents.retrieve(id, { signal }),
+	)
+	const environmentOptions = useCreatedChoice(
+		listedEnvironments,
+		createdEnvironment,
+		"environments",
+		checkfu.environments.retrieve,
+	)
 	const agents = agentOptions.items
 	const environments = environmentOptions.items
-	const [task, setTask] = useState("")
-	const [chosenAgent, setAgentId] = useState(() => agents[0]?.id)
-	const [chosenEnvironment, setEnvironmentId] = useState(() => environments[0]?.id)
+	const firstAgent = agents[0]
+	const firstEnvironment = environments[0]
+	const selectAgent = (agent: JsonAgent) => {
+		setCreatingAgent(false)
+		setCreatedAgent(agent)
+		setAgentId(agent.id)
+	}
+	const selectEnvironment = (environment: JsonEnvironment) => {
+		setCreatingEnvironment(false)
+		setCreatedEnvironment(environment)
+		setEnvironmentId(environment.id)
+	}
+	const needsAgent = creatingAgent || (agents.length === 0 && agentOptions.more === null)
+	const needsEnvironment =
+		creatingEnvironment || (environments.length === 0 && environmentOptions.more === null)
 	const agent = selection(agents, chosenAgent)
 	const environment = selection(environments, chosenEnvironment)
 	const agentId = agent.id
@@ -192,13 +279,36 @@ export function NewSessionPage({
 	})
 	const missingMachine = forMachine && goneMachine(machine, machineCredentials).length > 0
 	const machineProblem = forMachine && hasMachineProblem(machine, machineCredentials)
-	const [interrupted, setInterrupted] = useState<SessionSubmission>()
-	const retry = interrupted?.intent === intent ? interrupted : undefined
+	const [interrupted, setInterrupted] = useState<
+		SessionSubmission & { readonly setupRefused: boolean }
+	>()
+	const inlineSetupUnavailable =
+		(createdAgent !== undefined &&
+			chosenAgent === createdAgent.id &&
+			!agentOptions.items.some(({ id }) => id === createdAgent.id)) ||
+		(createdEnvironment !== undefined &&
+			chosenEnvironment === createdEnvironment.id &&
+			!environmentOptions.items.some(({ id }) => id === createdEnvironment.id))
+	const retry =
+		interrupted?.intent === intent && !(interrupted.setupRefused && inlineSetupUnavailable)
+			? interrupted
+			: undefined
 	const canStart =
 		!uploadBlocked &&
 		taskError === undefined &&
 		(retry !== undefined ||
 			(ready && !machineProblem && !missingMachine && !blocked && !unchecked && !choices.checking))
+	const refreshCreatedChoice = (
+		kind: "agents" | "environments",
+		createdId: string | undefined,
+		submittedId: string,
+	) => {
+		if (createdId !== submittedId) {
+			return false
+		}
+		void queryClient.invalidateQueries({ queryKey: createdChoiceKey(kind, createdId), exact: true })
+		return true
+	}
 	const startKey = useSubmissionKey()
 	const start = useAction(
 		async (submission: SessionSubmission) => {
@@ -209,7 +319,25 @@ export function NewSessionPage({
 				return session
 			} catch (error) {
 				if (!(error instanceof ApiError) || error.status >= 500) {
-					setInterrupted(submission)
+					setInterrupted((current) => ({
+						...submission,
+						setupRefused: current?.key === submission.key && current.setupRefused === true,
+					}))
+				}
+				if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
+					const { agent, environment_id } = submission.body
+					const id = typeof agent === "string" ? agent : agent.id
+					const agentRefresh = refreshCreatedChoice("agents", createdAgent?.id, id)
+					const environmentRefresh = refreshCreatedChoice(
+						"environments",
+						createdEnvironment?.id,
+						environment_id,
+					)
+					if (error.status === 409 && (agentRefresh || environmentRefresh)) {
+						setInterrupted((current) =>
+							current?.key === submission.key ? { ...current, setupRefused: true } : current,
+						)
+					}
 				}
 				if (
 					error instanceof ApiError &&
@@ -290,15 +418,21 @@ export function NewSessionPage({
 					/>
 				</Field>
 			</div>
-			{retry === undefined &&
-			((agents.length === 0 && agentOptions.more === null) ||
-				(environments.length === 0 && environmentOptions.more === null)) ? (
+			{retry === undefined && (needsAgent || needsEnvironment) ? (
 				<Suspense fallback={<p role="status">Loading session setup…</p>}>
 					<SessionSetup
-						agent={agents.length === 0 && agentOptions.more === null}
-						environment={environments.length === 0 && environmentOptions.more === null}
-						onAgentCreated={setAgentId}
-						onEnvironmentCreated={setEnvironmentId}
+						agent={needsAgent}
+						environment={needsEnvironment}
+						onStartAgent={() => setCreatingAgent(true)}
+						onStartEnvironment={() => setCreatingEnvironment(true)}
+						onAgentRefused={() => setCreatingAgent(false)}
+						onEnvironmentRefused={() => setCreatingEnvironment(false)}
+						onAgentCreated={selectAgent}
+						onEnvironmentCreated={selectEnvironment}
+						onUseAgent={firstAgent === undefined ? undefined : () => selectAgent(firstAgent)}
+						onUseEnvironment={
+							firstEnvironment === undefined ? undefined : () => selectEnvironment(firstEnvironment)
+						}
 					/>
 				</Suspense>
 			) : (
