@@ -1,0 +1,34 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"properties": {
+		"display_name": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 255,
+			"description": "Human-readable vault name"
+		},
+		"metadata": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "string",
+				"maxLength": 512
+			},
+			"propertyNames": {
+				"minLength": 1,
+				"maxLength": 64
+			},
+			"maxProperties": 16,
+			"description": "Key-value metadata for the vault."
+		},
+		"type": {
+			"type": "string",
+			"enum": ["vault"]
+		},
+		"$schema": {
+			"type": "string"
+		}
+	},
+	"required": ["display_name"],
+	"additionalProperties": false
+}

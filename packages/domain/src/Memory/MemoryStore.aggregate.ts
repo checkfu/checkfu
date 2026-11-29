@@ -1,6 +1,11 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
+import {
+	EMPTY_RESOURCE_METADATA,
+	ResourceConfigurationVersion,
+	StoredResourceMetadata,
+} from "../ResourceMetadata.ts"
 import { ArchiveMemoryStore, MemoryStoreArchived } from "./ArchiveMemoryStore.command.ts"
 import {
 	CreateMemoryStore,
@@ -13,13 +18,19 @@ import { MemoryStoreId } from "./MemoryStore.id.ts"
 import { MemoryStoreArchivedError } from "./MemoryStoreArchived.rejection.ts"
 import { MemoryStoreNotFound } from "./MemoryStoreNotFound.rejection.ts"
 import { MAX_MEMORIES_PER_STORE, NonNegativeInt } from "./MemoryTypes.ts"
-import { MemoryStoreUpdated, UpdateMemoryStore } from "./UpdateMemoryStore.command.ts"
+import {
+	MemoryStoreConfigurationConflict,
+	MemoryStoreUpdated,
+	UpdateMemoryStore,
+} from "./UpdateMemoryStore.command.ts"
 import { MemoryAdded } from "./WriteMemory.command.ts"
 
 export const MemoryStoreState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived", "deleted"]),
 	name: Schema.String,
 	description: Schema.String,
+	metadata: StoredResourceMetadata,
+	configuration_version: ResourceConfigurationVersion,
 	memory_count: NonNegativeInt,
 	layout_version: NonNegativeInt,
 })
@@ -39,6 +50,8 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 		status: "",
 		name: "",
 		description: "",
+		metadata: EMPTY_RESOURCE_METADATA,
+		configuration_version: 0,
 		memory_count: 0,
 		layout_version: 0,
 	},
@@ -65,6 +78,17 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 		EveryHeldMemoryChangedTheLayout: (s) => s.layout_version >= s.memory_count,
 	},
 	transitions: {
+		OnlyAConfigurationUpdateAdvancesItsVersion: ({ before, after, command, events }) =>
+			after.configuration_version ===
+			before.configuration_version +
+				(command._tag === "UpdateMemoryStore" && events.length > 0 ? 1 : 0),
+		StaleConfigurationCannotChangeIt: ({ before, after, command, events }) =>
+			(command._tag !== "UpdateMemoryStore" && command._tag !== "ArchiveMemoryStore") ||
+			command.expected_configuration_version === undefined ||
+			command.expected_configuration_version === before.configuration_version ||
+			(events.length === 0 &&
+				after.configuration_version === before.configuration_version &&
+				after.status === before.status),
 		CreatedStoreNeverReturnsToUninitialized: ({ before, after }) =>
 			[before.status === "", after.status !== ""].some((ok) => ok),
 		ArchivedStoreNeverReactivates: ({ before, after }) =>
@@ -79,6 +103,7 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 				[
 					after.name === before.name,
 					after.description === before.description,
+					after.metadata === before.metadata,
 					after.memory_count === before.memory_count,
 				].every((ok) => ok),
 				[before.status === "", after.status === "active", after.memory_count === 0].every(
@@ -112,6 +137,8 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 					(command.changes.description === undefined
 						? before.description
 						: command.changes.description),
+				after.metadata ===
+					(command.changes.metadata === undefined ? before.metadata : command.changes.metadata),
 				after.memory_count === before.memory_count,
 			].every((ok) => ok)
 		},
@@ -121,7 +148,13 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 			if (state.status !== "") {
 				return new MemoryStoreAlreadyExists({ memory_store_id: ctx.id })
 			}
-			return [new MemoryStoreCreated({ name: cmd.name, description: cmd.description })]
+			return [
+				new MemoryStoreCreated({
+					name: cmd.name,
+					description: cmd.description,
+					metadata: cmd.metadata ?? EMPTY_RESOURCE_METADATA,
+				}),
+			]
 		},
 		UpdateMemoryStore: (state, cmd, ctx) => {
 			if ([state.status === "", state.status === "deleted"].some((gone) => gone)) {
@@ -130,20 +163,33 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 			if (state.status !== "active") {
 				return new MemoryStoreArchivedError({ memory_store_id: ctx.id })
 			}
+			if (
+				cmd.expected_configuration_version !== undefined &&
+				cmd.expected_configuration_version !== state.configuration_version
+			) {
+				return new MemoryStoreConfigurationConflict({ memory_store_id: ctx.id })
+			}
 			return [
 				new MemoryStoreUpdated({
 					name: cmd.changes.name === undefined ? state.name : cmd.changes.name,
 					description:
 						cmd.changes.description === undefined ? state.description : cmd.changes.description,
+					...(cmd.changes.metadata === undefined ? {} : { metadata: cmd.changes.metadata }),
 				}),
 			]
 		},
-		ArchiveMemoryStore: (state, _cmd, ctx) => {
+		ArchiveMemoryStore: (state, cmd, ctx) => {
 			if ([state.status === "", state.status === "deleted"].some((gone) => gone)) {
 				return new MemoryStoreNotFound({ memory_store_id: ctx.id })
 			}
 			if (state.status === "archived") {
 				return []
+			}
+			if (
+				cmd.expected_configuration_version !== undefined &&
+				cmd.expected_configuration_version !== state.configuration_version
+			) {
+				return new MemoryStoreConfigurationConflict({ memory_store_id: ctx.id })
 			}
 			return [new MemoryStoreArchived()]
 		},
@@ -161,12 +207,22 @@ export class MemoryStore extends Domain.Aggregate("MemoryStore", {
 						status: "active" as const,
 						name: e.name,
 						description: e.description,
+						metadata: e.metadata,
+						configuration_version: state.configuration_version,
 						memory_count: 0,
 						layout_version: state.layout_version,
 					}
 				: state,
 		"memory_store.updated": (state, e) =>
-			state.status === "active" ? { ...state, name: e.name, description: e.description } : state,
+			state.status === "active"
+				? {
+						...state,
+						name: e.name,
+						description: e.description,
+						metadata: e.metadata ?? state.metadata,
+						configuration_version: state.configuration_version + 1,
+					}
+				: state,
 		"memory_store.archived": (state) =>
 			state.status === "active" ? { ...state, status: "archived" as const } : state,
 		"memory_store.deleted": (state) =>

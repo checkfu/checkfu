@@ -1,3 +1,4 @@
+import { vaultProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { tokenProblem } from "@checkfu/sdk/CredentialTarget"
 import { ArchiveCredential } from "@checkfu/domain/Vault/ArchiveCredential.command"
@@ -28,11 +29,13 @@ import { RotateCredential } from "@checkfu/domain/Vault/RotateCredential.command
 import { RotateCredentialDecision } from "@checkfu/domain/Vault/RotateCredential.decision"
 import { UpdateCredential } from "@checkfu/domain/Vault/UpdateCredential.command"
 import { UpdateCredentialDecision } from "@checkfu/domain/Vault/UpdateCredential.decision"
-import { UpdateVault } from "@checkfu/domain/Vault/UpdateVault.command"
+import { UpdateVault, VaultConfigurationConflict } from "@checkfu/domain/Vault/UpdateVault.command"
 import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
 import { VaultArchivedError } from "@checkfu/domain/Vault/VaultArchived.rejection"
 import { VaultView } from "@checkfu/domain/Vault/VaultView.view"
+import type { VaultSnapshot } from "@checkfu/domain/Vault/VaultView.view"
+import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import * as Context from "effect/Context"
 import * as Redacted from "effect/Redacted"
 import * as Digest from "effect/crypto/Digest"
@@ -44,9 +47,11 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import { CheckfuApi } from "./Api.ts"
 import { makeVaultListers } from "./Listing.ts"
+import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import {
 	reusedKey,
 	bestEffortAfterCommit,
+	canonicalJsonDigest,
 	commitForStream,
 	createIdentity,
 	handled,
@@ -64,6 +69,11 @@ export const VaultReadWaitTimeout = Context.Reference<Duration.Input>(
 
 const latest = <C>(...receipts: ReadonlyArray<ReadonlyArray<C>>): ReadonlyArray<C> =>
 	receipts.findLast((commits) => commits.length > 0) ?? []
+
+const vaultResource = ({ metadata, ...snapshot }: VaultSnapshot) => ({
+	...snapshot,
+	...resourceMetadataFields(metadata),
+})
 
 const authorization = (encoded: string) =>
 	Option.match(decodeCredentialAuth(encoded), {
@@ -103,6 +113,25 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				return committed
 			})
 
+		const expectedConfiguration = Effect.fnUntraced(function* (
+			id: VaultId,
+			sha256: string | undefined,
+			patchesMetadata = false,
+		) {
+			if (sha256 === undefined && !patchesMetadata) {
+				return undefined
+			}
+			const { display_name, metadata, configuration_version } = yield* requireVault(id)
+			if (sha256 !== undefined) {
+				const config = vaultProjectDefinition({ display_name, ...resourceMetadataFields(metadata) })
+				const hash = yield* canonicalJsonDigest(digest, config)
+				if (hash !== sha256) {
+					return yield* new VaultConfigurationConflict({ vault_id: id })
+				}
+			}
+			return { configuration_version, metadata }
+		})
+
 		const requireCredential = (vaultId: VaultId, id: CredentialId) =>
 			Effect.gen(function* () {
 				yield* requireVault(vaultId)
@@ -137,7 +166,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				const timeout = yield* VaultReadWaitTimeout
 				const projected = yield* vaultViews.waitFor(ref, { type: "vault" }, { timeout })
 				return projected ?? (yield* reject(503, `Vault ${id} projection is not ready.`))
-			})
+			}).pipe(Effect.map(vaultResource))
 
 		const readCredential = (id: CredentialId) =>
 			Effect.gen(function* () {
@@ -255,16 +284,21 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 		return handlers
 			.handle("create", ({ payload, headers }) =>
 				Effect.gen(function* () {
+					const { display_name, metadata } = vaultProjectDefinition(payload).body
 					const identity = yield* createIdentity(digest, random, {
 						resource: "vault",
 						prefix: "vlt",
 						key: headers["idempotency-key"],
-						body: { display_name: payload.display_name },
+						body: { display_name, ...(metadata === undefined ? {} : { metadata }) },
 					})
 					const id = VaultId.make(identity.id)
 					const receipt = yield* vaults
 						.send(
-							new CreateVault({ vault_id: id, display_name: payload.display_name }),
+							new CreateVault({
+								vault_id: id,
+								display_name,
+								...(metadata === undefined ? {} : { metadata: encodeResourceMetadata(metadata) }),
+							}),
 							identity.options,
 						)
 						.pipe(Effect.catchTag("VaultAlreadyExists", () => reusedKey))
@@ -272,7 +306,9 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					if (isPending(result)) {
 						return result
 					}
-					return yield* present(result, 404, `Vault ${id} was deleted after creation committed.`)
+					return vaultResource(
+						yield* present(result, 404, `Vault ${id} was deleted after creation committed.`),
+					)
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
@@ -295,20 +331,34 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const id = params.vault_id
+					const expected = yield* expectedConfiguration(
+						id,
+						payload.precondition?.configuration_sha256,
+						payload.metadata !== undefined,
+					)
+					const metadata =
+						payload.metadata === undefined || expected === undefined
+							? undefined
+							: yield* applyMetadataPatch(expected.metadata, payload.metadata)
 					const receipt = yield* vaults.send(
 						new UpdateVault({
 							vault_id: id,
-							changes:
-								payload.display_name === undefined || payload.display_name === null
+							...(expected === undefined
+								? {}
+								: { expected_configuration_version: expected.configuration_version }),
+							changes: {
+								...(payload.display_name === undefined || payload.display_name === null
 									? {}
-									: { display_name: payload.display_name },
+									: { display_name: payload.display_name }),
+								...(metadata === undefined || metadata === expected?.metadata ? {} : { metadata }),
+							},
 						}),
 					)
 					const result = yield* vaultAfter(id, receipt)
 					if (isPending(result)) {
 						return result
 					}
-					return yield* present(result, 404, `Vault ${id} not found.`)
+					return vaultResource(yield* present(result, 404, `Vault ${id} not found.`))
 				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
@@ -325,10 +375,18 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					}
 				}).pipe(handled),
 			)
-			.handle("archive", ({ params }) =>
+			.handle("archive", ({ params, query }) =>
 				Effect.gen(function* () {
 					const id = params.vault_id
-					const receipt = yield* vaults.send(new ArchiveVault({ vault_id: id }))
+					const expected = yield* expectedConfiguration(id, query.configuration_sha256)
+					const receipt = yield* vaults.send(
+						new ArchiveVault({
+							vault_id: id,
+							...(expected === undefined
+								? {}
+								: { expected_configuration_version: expected.configuration_version }),
+						}),
+					)
 					if (!(yield* sealed(id))) {
 						return { id, type: "vault" as const, pending: true as const }
 					}
@@ -336,14 +394,14 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 						yield* requireVault(id)
 						const projected = Option.getOrNull(yield* vaultViews.get(Vault.ref(id)))
 						return projected?.archived_at
-							? projected
+							? vaultResource(projected)
 							: { id, type: "vault" as const, pending: true as const }
 					}
 					const result = yield* vaultAfter(id, receipt)
 					if (isPending(result)) {
 						return result
 					}
-					return yield* present(result, 404, `Vault ${id} not found.`)
+					return vaultResource(yield* present(result, 404, `Vault ${id} not found.`))
 				}).pipe(handled),
 			)
 			.handle("createCredential", ({ params, payload, headers }) =>

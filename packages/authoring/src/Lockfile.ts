@@ -19,9 +19,17 @@ const resourceKey = Schema.String.check(
 		expected: "a canonical project-relative resource path",
 	}),
 )
-const resourceId = Schema.String.check(Schema.isPattern(/^(?:agent|env|auto)_[A-Za-z0-9_-]+$/u))
+const resourceId = Schema.String.check(
+	Schema.isPattern(/^(?:agent|env|auto|memstore|vlt)_[A-Za-z0-9_-]+$/u),
+)
 
-const ownerPrefix = { agent: "agent_", environment: "env_", automation: "auto_" } as const
+const ownerPrefix = {
+	agent: "agent_",
+	environment: "env_",
+	automation: "auto_",
+	memory_store: "memstore_",
+	vault: "vlt_",
+} as const
 
 const LockEntry = Schema.Struct({
 	kind: Schema.Literals(resourceKinds),
@@ -67,7 +75,10 @@ const pendingIdentity = {
 	hash: fingerprint,
 }
 const PendingCreate = Schema.Union([
-	Schema.Struct({ kind: Schema.Literals(["agent", "environment"]), ...pendingIdentity }),
+	Schema.Struct({
+		kind: Schema.Literals(["agent", "environment", "memory_store", "vault"]),
+		...pendingIdentity,
+	}),
 	Schema.Struct({
 		kind: Schema.Literal("automation"),
 		...pendingIdentity,
@@ -78,6 +89,13 @@ const PendingCreate = Schema.Union([
 				path: Schema.optionalKey(resourceKey),
 			}),
 			environment_id: Schema.Struct({ id: ResourceId, path: Schema.optionalKey(resourceKey) }),
+			attachments: Schema.optionalKey(
+				Schema.Record(Schema.String, ResourceId).check(
+					Schema.makeFilter((entries) =>
+						Object.keys(entries).every((path) => validateResourceKey(path) === true),
+					),
+				),
+			),
 		}),
 	}),
 ])
