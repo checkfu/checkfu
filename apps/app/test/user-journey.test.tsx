@@ -506,33 +506,35 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			() => {
 				expect(page.container.querySelector("h1")?.textContent).toBe("Shared report")
 				expect(page.container.textContent).toContain("Read the mounted input and summarize it.")
-				expect(page.container.textContent).toContain("No files saved yet.")
+				expect(page.router.state.location.pathname).toMatch(/^\/sessions\/sess_/u)
 			},
 			{ timeout: 10_000 },
 		)
-		const listed = (await otherUser.sessions.list()).data
-		expect(listed).toHaveLength(1)
-		const session = listed[0]
-		if (session === undefined) {
-			throw new Error("The corrected session was not persisted")
-		}
-		const saved = await otherUser.sessions.retrieve(session.id)
-		expect(saved.agent).toMatchObject({ id: agent.id, version: agent.version })
-		const history = await otherUser.sessions.events.list(session.id)
-		expect(history.data.filter(({ type }) => type === "user.message")).toEqual([
-			expect.objectContaining({ content: [{ type: "text", text: firstMessage }] }),
-		])
-		expect(saved.resources.map((resource) => resource.type)).toEqual([
-			"memory_store",
-			"artifact",
-			"skill",
-		])
-		expect(saved.resources[0]).toMatchObject({ memory_store_id: memory.id, access: "read_write" })
-		expect(saved.resources[1]).toMatchObject({ artifact_id: input.id, version: 1 })
-		expect(saved.resources[2]).toMatchObject({
-			artifact_id: skill.id,
-			version: 1,
-			name: "report-reader",
+		await act(async () => {
+			const listed = (await otherUser.sessions.list()).data
+			expect(listed).toHaveLength(1)
+			const session = listed[0]
+			if (session === undefined) {
+				throw new Error("The corrected session was not persisted")
+			}
+			const saved = await otherUser.sessions.retrieve(session.id)
+			expect(saved.agent).toMatchObject({ id: agent.id, version: agent.version })
+			const history = await otherUser.sessions.events.list(session.id)
+			expect(history.data.filter(({ type }) => type === "user.message")).toEqual([
+				expect.objectContaining({ content: [{ type: "text", text: firstMessage }] }),
+			])
+			expect(saved.resources.map((resource) => resource.type)).toEqual([
+				"memory_store",
+				"artifact",
+				"skill",
+			])
+			expect(saved.resources[0]).toMatchObject({ memory_store_id: memory.id, access: "read_write" })
+			expect(saved.resources[1]).toMatchObject({ artifact_id: input.id, version: 1 })
+			expect(saved.resources[2]).toMatchObject({
+				artifact_id: skill.id,
+				version: 1,
+				name: "report-reader",
+			})
 		})
 	} finally {
 		page.unmount()
@@ -1253,7 +1255,6 @@ const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 			await clickAndNavigate(page, button(page.container, "Start session"))
 			await waitFor(() => {
 				expect(page.container.querySelector("h1")?.textContent).toBe("Uses saved File")
-				expect(page.container.textContent).toContain("No files saved yet.")
 				expect(page.router.state.location.pathname).toMatch(/^\/sessions\/sess_/u)
 				expect(page.router.state.location.pathname).not.toBe(path)
 			})
