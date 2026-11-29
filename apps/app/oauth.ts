@@ -30,7 +30,7 @@ const HEADERS = {
 	"x-content-type-options": "nosniff",
 	"x-frame-options": "DENY",
 	"content-security-policy":
-		"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+		"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 }
 const response = (status: number, message = "The connection could not be completed.") =>
 	new Response(message, { status, headers: HEADERS })
@@ -155,6 +155,11 @@ export const ownerOAuthRoutes = async (
 			{ headers: HEADERS },
 		)
 	}
+	if (url.pathname === "/connections/finish.js" && request.method === "GET") {
+		return new Response('document.querySelector("form")?.requestSubmit()', {
+			headers: { ...HEADERS, "content-type": "text/javascript; charset=utf-8" },
+		})
+	}
 	if (!url.pathname.startsWith("/connections/")) {
 		return undefined
 	}
@@ -221,10 +226,10 @@ export const ownerOAuthRoutes = async (
 			) {
 				return response(400)
 			}
-			// The callback is cross-site. Confirmation is an explicit same-origin POST
-			// so the original Strict dashboard cookie must authorize the exchange.
+			// The callback is cross-site. A POST from the landed dashboard document
+			// carries the original Strict session; the callback GET never exchanges a code.
 			return new Response(
-				`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Confirm connection</title><main><h1>Finish connecting your MCP server</h1><p>Continue to save this connection in your vault.</p><form method="post" action="/connections/confirm"><input type="hidden" name="vault" value="${route.vault}"><input type="hidden" name="attempt" value="${route.attempt}"><button type="submit">Confirm connection</button></form><p><a href="/vaults/${route.vault}">Cancel</a></p></main></html>`,
+				`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connecting your MCP server</title><style>html{color-scheme:light dark;font:16px system-ui}body{max-width:34rem;margin:12vh auto;padding:2rem}h1{font-size:1.5rem}p{line-height:1.6}button{font:inherit;padding:.6rem 1rem;cursor:pointer}a{color:inherit}</style><script src="/connections/finish.js" defer></script><main><h1>Connecting your MCP server</h1><p>You’ll return to your vault shortly. If this page doesn’t continue, select Finish connection.</p><form method="post" action="/connections/confirm"><input type="hidden" name="vault" value="${route.vault}"><input type="hidden" name="attempt" value="${route.attempt}"><button type="submit">Finish connection</button></form><p><a href="/vaults/${route.vault}">Cancel</a></p></main></html>`,
 				{
 					status: 200,
 					headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" },

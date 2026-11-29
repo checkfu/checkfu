@@ -49,6 +49,14 @@ describe(
 			expect(sent[1]?.get("credential_id")).toBe("vcrd_reserved")
 			expect(sent[1]?.get("client_secret")).toBe("private-client-secret")
 			expect(secret?.value).toBe("")
+			await click(button(page.container, "Connect an MCP server"))
+			await click(button(page.container, "Connect an MCP server"))
+			expect(page.container.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe(
+				"https://tools.resource.test/mcp",
+			)
+			await submit(page.container.querySelector("form"))
+			expect(sent[2]?.get("credential_id")).toBe("vcrd_reserved")
+			expect(sent[2]?.get("client_secret")).toBe("")
 			expect(page.container.innerHTML).not.toContain("private-client-secret")
 			expect(
 				JSON.stringify(
