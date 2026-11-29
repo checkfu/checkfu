@@ -47,14 +47,16 @@ export const makeDocumentsSqlite = () => {
 const run = <A>(evaluate: () => A) =>
 	Effect.try({ try: evaluate, catch: (cause) => new ArtifactDatabaseError({ cause }) })
 
-export const makeArtifactDatabaseMemory = () => {
+export const makeArtifactDatabaseMemory = (
+	open: () => DocumentsSql = () => makeDocumentsSqlite().sql,
+) => {
 	const databases = new Map<string, ArtifactDocuments>()
 	const of = (artifactId: string) => {
 		const existing = databases.get(artifactId)
 		if (existing !== undefined) {
 			return existing
 		}
-		const made = makeArtifactDocuments(makeDocumentsSqlite().sql)
+		const made = makeArtifactDocuments(open())
 		databases.set(artifactId, made)
 		return made
 	}
