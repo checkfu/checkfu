@@ -432,7 +432,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const { capacityId } = yield* AutomationCapacityScope
 					const receipt = yield* admission
 						.send(
-							new AdmitAutomation({ automation_id: id, ...command, capacity_id: capacityId }),
+							new AdmitAutomation({
+								automation_id: id,
+								...command,
+								capacity_id: capacityId ?? AUTOMATION_CAPACITY,
+							}),
 							identity.options,
 						)
 						.pipe(

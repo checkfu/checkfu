@@ -176,113 +176,148 @@ const run = async <A>(
 	}
 }
 
-it("keeps capacity assignment through an idempotent create, guarded archive, and slot release", () =>
-	run((apiFetch) =>
-		Effect.gen(function* () {
-			const { agentId, environmentId } = yield* prerequisites(apiFetch)
-			const create = (key: string, capacityId = AUTOMATION_CAPACITY as string) =>
-				call<AutomationBody>(
-					apiFetch,
-					"POST",
-					"/v1/automations",
-					{
-						name: "Partitioned report",
-						agent: agentId,
-						environment_id: environmentId,
-						initial_events: message("report"),
-						schedule: weekdayMornings,
-					},
-					{ "idempotency-key": key },
-				).pipe(Effect.provideService(AutomationCapacityScope, { capacityId }))
-			const original = yield* create("prepartition")
-			expect(original.status).toBe(201)
-			const resumed = yield* create("prepartition", "partition:one")
-			expect(resumed.status).toBe(201)
-			expect(resumed.body.id).toBe(original.body.id)
-
-			const first = yield* create("scoped-one", "partition:one")
-			const second = yield* create("scoped-two", "partition:two")
-			const cotenant = yield* create("scoped-peer", "partition:one")
-			expect(first.status).toBe(201)
-			expect(second.status).toBe(201)
-			expect(cotenant.status).toBe(201)
-			const capacity = yield* AutomationCapacity
-			expect((yield* capacity.get(AUTOMATION_CAPACITY)).reserved).toBe(1)
-			expect((yield* capacity.get("partition:one")).reserved).toBe(2)
-			expect((yield* capacity.get("partition:two")).reserved).toBe(1)
-			const archiveScope = {
-				capacityId: "partition:one",
-				includeDefaultCapacity: true,
-				archiveInventory: Effect.succeed([
-					AutomationId.make(original.body.id),
-					AutomationId.make(first.body.id),
-					AutomationId.make(cotenant.body.id),
-				]),
-			} as const
-			for (const path of [
-				`/v1/agents/${agentId}/archive`,
-				`/v1/environments/${environmentId}/archive`,
-			]) {
-				const blocked = yield* call(apiFetch, "POST", `${path}?version=1`).pipe(
-					Effect.provideService(AutomationCapacityScope, archiveScope),
-				)
-				expect(blocked.status).toBe(409)
-			}
-			const unavailableId = AutomationId.make("auto_ffffffffffffffffffffffffffffffff")
-			const incomplete = yield* call(
-				apiFetch,
-				"POST",
-				`/v1/agents/${agentId}/archive?version=1`,
-			).pipe(
-				Effect.provideService(AutomationCapacityScope, {
-					...archiveScope,
-					archiveInventory: Effect.succeed([unavailableId]),
-				}),
-			)
-			expect(incomplete.status).toBe(503)
-			expect(JSON.stringify(incomplete.body)).toContain("The automation inventory is changing.")
-			expect(JSON.stringify(incomplete.body)).not.toContain(unavailableId)
-			for (const automation of [original, first]) {
-				for (let retry = 0; retry < 2; retry++) {
-					const archive = yield* call(
+it(
+	"keeps capacity assignment through an idempotent create, guarded archive, and slot release",
+	() =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const standard = yield* prerequisites(apiFetch)
+				const partitioned = yield* prerequisites(apiFetch)
+				const unrelated = yield* prerequisites(apiFetch)
+				const shared = yield* prerequisites(apiFetch)
+				const idle = yield* prerequisites(apiFetch)
+				const scope = (capacityId: string, ids: ReadonlyArray<AutomationId> | null) => ({
+					capacityId,
+					archiveInventory: Effect.succeed(ids),
+				})
+				const create = (key: string, capacityId: string, target = standard) =>
+					call<AutomationBody>(
 						apiFetch,
 						"POST",
-						`/v1/automations/${automation.body.id}/archive?revision=1`,
-					)
-					expect(archive.status).toBe(200)
-				}
-			}
-			yield* Effect.gen(function* () {
-				const legacy = yield* capacity.get(AUTOMATION_CAPACITY)
-				const one = yield* capacity.get("partition:one")
-				if (legacy.reserved !== 0 || one.reserved !== 1) {
-					return yield* Effect.fail("slot release still queued")
-				}
-			}).pipe(Effect.retry({ times: 50, schedule: Schedule.spaced("20 millis") }), Effect.orDie)
-			expect((yield* capacity.get("partition:two")).reserved).toBe(1)
+						"/v1/automations",
+						{
+							name: "Partitioned report",
+							agent: target.agentId,
+							environment_id: target.environmentId,
+							initial_events: message("report"),
+							schedule: weekdayMornings,
+						},
+						{ "idempotency-key": key },
+					).pipe(Effect.provideService(AutomationCapacityScope, scope(capacityId, [])))
+				const original = yield* create("default", AUTOMATION_CAPACITY)
+				expect(original.status).toBe(201)
+				const resumed = yield* create("default", "partition:one")
+				expect(resumed.status).toBe(201)
+				expect(resumed.body.id).toBe(original.body.id)
 
-			const hosted = yield* Internals
-			const readEvents = hosted.aggregates.get(AutomationCapacity.aggregateName)?.events
-			if (readEvents === undefined) {
-				throw new Error("The fixture did not expose the capacity journal.")
-			}
-			const releases = (owner: string) =>
-				Effect.gen(function* () {
-					const history = yield* readEvents(owner)
-					const decoded = yield* Effect.forEach(history, ({ event }) =>
-						hosted.kernel.decodeEvent(event),
-					)
-					return decoded.filter(Schema.is(AutomationSlotReleased))
-				})
-			expect(yield* releases(AUTOMATION_CAPACITY)).toEqual([
-				{ _tag: "automation_slot.released", automation_id: original.body.id },
-			])
-			expect(yield* releases("partition:one")).toEqual([
-				{ _tag: "automation_slot.released", automation_id: first.body.id },
-			])
-			expect(yield* releases("partition:two")).toEqual([])
-		}),
-	))
+				const first = yield* create("scoped-one", "partition:one", partitioned)
+				const second = yield* create("scoped-two", "partition:two", unrelated)
+				const cotenant = yield* create("scoped-peer", "partition:one", shared)
+				expect(first.status).toBe(201)
+				expect(second.status).toBe(201)
+				expect(cotenant.status).toBe(201)
+				const capacity = yield* AutomationCapacity
+				expect((yield* capacity.get(AUTOMATION_CAPACITY)).reserved).toBe(1)
+				expect((yield* capacity.get("partition:one")).reserved).toBe(2)
+				expect((yield* capacity.get("partition:two")).reserved).toBe(1)
+				const firstId = AutomationId.make(first.body.id)
+				const secondId = AutomationId.make(second.body.id)
+				const partitionScope = scope("partition:one", [
+					firstId,
+					AutomationId.make(cotenant.body.id),
+				])
+				const archivePaths = (target: {
+					readonly agentId: string
+					readonly environmentId: string
+				}) => [`/v1/agents/${target.agentId}`, `/v1/environments/${target.environmentId}`]
+				for (const path of archivePaths(partitioned)) {
+					const blocked = yield* call<ErrorBody>(
+						apiFetch,
+						"POST",
+						`${path}/archive?version=1`,
+					).pipe(Effect.provideService(AutomationCapacityScope, partitionScope))
+					expect(blocked.status).toBe(409)
+					expect(blocked.body.error.message).toContain(firstId)
+					expect(
+						(yield* call<{ archived_at: string | null }>(apiFetch, "GET", path)).body.archived_at,
+					).toBeNull()
+				}
+				for (const path of archivePaths(idle)) {
+					const archived = yield* call<{ archived_at: string | null }>(
+						apiFetch,
+						"POST",
+						`${path}/archive?version=1`,
+					).pipe(Effect.provideService(AutomationCapacityScope, partitionScope))
+					expect(archived.status).toBe(200)
+					expect(archived.body.archived_at).not.toBeNull()
+				}
+				const unavailableId = AutomationId.make("auto_ffffffffffffffffffffffffffffffff")
+				for (const ids of [null, [], [unavailableId], [secondId], [firstId, firstId]]) {
+					const incomplete = yield* call<ErrorBody>(
+						apiFetch,
+						"POST",
+						`/v1/agents/${partitioned.agentId}/archive?version=1`,
+					).pipe(Effect.provideService(AutomationCapacityScope, scope("partition:one", ids)))
+					expect(incomplete.status).toBe(503)
+					expect(incomplete.body.error.message).not.toContain(unavailableId)
+					expect(incomplete.body.error.message).not.toContain(secondId)
+				}
+				const mixedOwners = scope("partition:one", [firstId, secondId])
+				for (const path of archivePaths(unrelated)) {
+					const refused = yield* call<ErrorBody>(
+						apiFetch,
+						"POST",
+						`${path}/archive?version=1`,
+					).pipe(Effect.provideService(AutomationCapacityScope, mixedOwners))
+					expect(refused.status).toBe(503)
+					expect(refused.body.error.message).not.toContain(secondId)
+					expect(
+						(yield* call<{ archived_at: string | null }>(apiFetch, "GET", path)).body.archived_at,
+					).toBeNull()
+				}
+				for (const automation of [original, first]) {
+					for (let retry = 0; retry < 2; retry++) {
+						const archive = yield* call(
+							apiFetch,
+							"POST",
+							`/v1/automations/${automation.body.id}/archive?revision=1`,
+						)
+						expect(archive.status).toBe(200)
+					}
+				}
+				yield* Effect.gen(function* () {
+					const unpartitioned = yield* capacity.get(AUTOMATION_CAPACITY)
+					const one = yield* capacity.get("partition:one")
+					if (unpartitioned.reserved !== 0 || one.reserved !== 1) {
+						return yield* Effect.fail("slot release still queued")
+					}
+				}).pipe(Effect.retry({ times: 50, schedule: Schedule.spaced("20 millis") }), Effect.orDie)
+				expect((yield* capacity.get("partition:two")).reserved).toBe(1)
+
+				const hosted = yield* Internals
+				const readEvents = hosted.aggregates.get(AutomationCapacity.aggregateName)?.events
+				if (readEvents === undefined) {
+					throw new Error("The fixture did not expose the capacity journal.")
+				}
+				const releases = (owner: string) =>
+					Effect.gen(function* () {
+						const history = yield* readEvents(owner)
+						const decoded = yield* Effect.forEach(history, ({ event }) =>
+							hosted.kernel.decodeEvent(event),
+						)
+						return decoded.filter(Schema.is(AutomationSlotReleased))
+					})
+				expect(yield* releases(AUTOMATION_CAPACITY)).toEqual([
+					{ _tag: "automation_slot.released", automation_id: original.body.id },
+				])
+				expect(yield* releases("partition:one")).toEqual([
+					{ _tag: "automation_slot.released", automation_id: first.body.id },
+				])
+				expect(yield* releases("partition:two")).toEqual([])
+			}),
+		),
+	15_000,
+)
 
 interface ListBody {
 	readonly data: ReadonlyArray<AutomationBody>
@@ -472,6 +507,7 @@ describe("Automations API", () => {
 							agent_id: agent,
 							expected_version: 1,
 							inventory: [],
+							capacity_id: AUTOMATION_CAPACITY,
 						}),
 					),
 				)
@@ -501,6 +537,7 @@ describe("Automations API", () => {
 							environment_id: environment,
 							expected_version: 1,
 							inventory,
+							capacity_id: AUTOMATION_CAPACITY,
 						}),
 					),
 				)
