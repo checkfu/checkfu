@@ -57,5 +57,17 @@ export function useAutomationOptions(
 		...agentQuery(agent.id, pin?.version),
 		enabled: agent.id !== "",
 	})
-	return { agentOptions, environmentOptions, agent, environment, selectedAgent }
+	const shown = selectedAgent.data
+	const displayedAgents =
+		shown === undefined
+			? agentOptions
+			: {
+					...agentOptions,
+					items: agentOptions.items.map((option) =>
+						option.id === shown.id
+							? { ...option, label: `${shown.name} (${shown.model.id})` }
+							: option,
+					),
+				}
+	return { agentOptions: displayedAgents, environmentOptions, agent, environment, selectedAgent }
 }
