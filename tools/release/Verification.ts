@@ -865,8 +865,7 @@ export const matrix = (
 		const installedCandidate =
 			candidateIntegrity === undefined ||
 			!installedPackageGroups.has(journey.group) ||
-			!journey.surfaces.some((surface) => surface !== "api" && surface !== "ui") ||
-			assertions.every((assertion) => assertion.meta["candidateIntegrity"] === candidateIntegrity)
+			assertions.every(({ meta }) => meta["candidateIntegrity"] === candidateIntegrity)
 		const status = !registered
 			? "unverified"
 			: assertions.some(({ status }) => status === "failed")

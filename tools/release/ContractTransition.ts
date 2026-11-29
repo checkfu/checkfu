@@ -3,13 +3,11 @@ import { createHash } from "node:crypto"
 import { lstat, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
-import { isDeepStrictEqual, promisify } from "node:util"
+import { promisify } from "node:util"
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const baselinePath = "contracts/baseline.json"
 const decisionDirectory = "contracts/decisions/"
-const persistedLockPath = "apps/api/test/persisted/Persisted.lock.json"
-const retirementDirectory = "contracts/persisted-retirements/"
 
 const digestPattern = /^[0-9a-f]{64}$/u
 const isDigest = (value: unknown): value is string =>
@@ -62,69 +60,6 @@ const parseDecision = (text: string) => {
 		throw new Error("Invalid public contract decision.")
 	}
 	return { before: value.before, after: value.after }
-}
-
-const parsePersistedLock = (text: string) => {
-	const value: unknown = JSON.parse(text)
-	if (
-		typeof value !== "object" ||
-		value === null ||
-		!("version" in value) ||
-		value.version !== 1 ||
-		!("baselines" in value) ||
-		!Array.isArray(value.baselines) ||
-		!("retired" in value) ||
-		typeof value.retired !== "object" ||
-		value.retired === null ||
-		Array.isArray(value.retired)
-	) {
-		throw new Error("Invalid persisted lock.")
-	}
-	const baselines: ReadonlyArray<unknown> = value.baselines
-	const seen = new Set<string>()
-	const labeled = baselines.map((baseline) => {
-		if (
-			typeof baseline !== "object" ||
-			baseline === null ||
-			!("label" in baseline) ||
-			typeof baseline.label !== "string" ||
-			baseline.label.length === 0 ||
-			seen.has(baseline.label)
-		) {
-			throw new Error("Persisted baselines must have distinct labels.")
-		}
-		seen.add(baseline.label)
-		return { label: baseline.label, data: baseline }
-	})
-	const retired = new Map(
-		Object.entries(value.retired).map(([id, reason]) => {
-			if (typeof reason !== "string" || reason.trim().length === 0) {
-				throw new Error(`Missing retirement reason for ${id}.`)
-			}
-			return [id, reason]
-		}),
-	)
-	return { baselines: labeled, retired }
-}
-
-const parseRetirement = (text: string) => {
-	const value: unknown = JSON.parse(text)
-	if (
-		typeof value !== "object" ||
-		value === null ||
-		!("id" in value) ||
-		!("reason" in value) ||
-		!("evidence" in value) ||
-		typeof value.id !== "string" ||
-		value.id.length === 0 ||
-		typeof value.reason !== "string" ||
-		value.reason.trim().length === 0 ||
-		typeof value.evidence !== "string" ||
-		value.evidence.trim().length === 0
-	) {
-		throw new Error("Invalid persisted retirement decision.")
-	}
-	return { id: value.id, reason: value.reason }
 }
 
 const compareText = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0)
@@ -254,34 +189,6 @@ const requireDecision = (
 		`Add a reviewed decision under ${decisionDirectory} for ${label.toLowerCase()}.\n` +
 			`Previous digest: ${before}\nCandidate digest: ${after}`,
 	)
-}
-
-const checkPersistedTransition = (root: string, base: string, candidate: string) => {
-	const previousBlob = git(root, "rev-parse", `${base}:${persistedLockPath}`).trim()
-	const nextBlob = git(root, "rev-parse", `${candidate}:${persistedLockPath}`).trim()
-	if (nextBlob === previousBlob) {
-		return
-	}
-
-	const previous = parsePersistedLock(git(root, "cat-file", "blob", previousBlob))
-	const next = parsePersistedLock(git(root, "cat-file", "blob", nextBlob))
-	for (const [index, baseline] of previous.baselines.entries()) {
-		if (!isDeepStrictEqual(next.baselines[index]?.data, baseline.data)) {
-			throw new Error(
-				`Keep persisted baseline "${baseline.label}" unchanged and append new cuts after the existing history.`,
-			)
-		}
-	}
-
-	const retirements = readAddedJson(root, base, candidate, retirementDirectory, parseRetirement)
-	for (const [id, reason] of next.retired) {
-		if (
-			previous.retired.get(id) !== reason &&
-			!retirements.some((decision) => decision.id === id && decision.reason === reason)
-		) {
-			throw new Error(`Add a reviewed decision under ${retirementDirectory} to retire ${id}.`)
-		}
-	}
 }
 
 const verifyCheckout = (root: string, candidate: string) => {

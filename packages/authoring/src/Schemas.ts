@@ -4,11 +4,15 @@ import {
 	CreateDeploymentBody,
 	CreateEnvironmentBody,
 	CreateMemoryStoreBody,
-	CreateSessionResource,
 	CreateVaultBody,
 } from "@checkfu/sdk/Api"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
-import { MAX_SESSION_RESOURCES, MemoryStoreParams, PositiveInt } from "@checkfu/sdk/Schemas"
+import {
+	AutomationSessionResourceInput,
+	MAX_SESSION_RESOURCES,
+	MemoryStoreParams,
+	PositiveInt,
+} from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
 const RelativeResourcePath = Schema.String.check(Schema.isMinLength(1)).annotate({
@@ -30,10 +34,16 @@ const scheduledProject = (kind: "automation" | "deployment") =>
 		resources: Schema.optionalKey(
 			Schema.Array(
 				Schema.Union([
-					...CreateSessionResource.members,
+					...AutomationSessionResourceInput.members.filter(
+						(resource) => resource !== MemoryStoreParams,
+					),
 					Schema.Struct({ ...MemoryStoreParams.fields, memory_store_id: RelativeResourcePath }),
 				]),
-			).check(Schema.isMaxLength(MAX_SESSION_RESOURCES)),
+			)
+				.check(Schema.isMaxLength(MAX_SESSION_RESOURCES))
+				.annotate({
+					description: "Resources to mount for each run. Use a Vault for repository authorization.",
+				}),
 		),
 		agent: Schema.Union([
 			CreateAutomationBody.fields.agent,
