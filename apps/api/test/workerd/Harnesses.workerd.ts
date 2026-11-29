@@ -531,6 +531,11 @@ it(
 					},
 				})
 				expect(sent.status).toBe(200)
+				await waitForSession(
+					session.id,
+					(value) => value.status === "idle" && value.stop_reason?.type === "requires_action",
+					45_000,
+				)
 				const waiting = () => listAllEvents(session.id)
 				await expect
 					.poll(async () => (await waiting()).some(({ type }) => type === entry.event), {
@@ -575,7 +580,10 @@ it(
 			expect(accepted.status).toBe(200)
 			await waitForSession(
 				session.id,
-				(value) => value.status === "idle" && value.turn === 1,
+				(value) =>
+					value.status === "idle" &&
+					value.turn === 1 &&
+					value.stop_reason?.type !== "requires_action",
 				90_000,
 			)
 			const events = await listAllEvents(session.id)
