@@ -42,6 +42,8 @@ const suite = {
 	usageUi: "apps/app/test/session-usage.test.tsx",
 	usageProof: "packages/domain/test/ModelUsage.verify.test.ts",
 	oauthStorage: "apps/api/test/OAuthGrantStore.test.ts",
+	oauthRecovery: "apps/api/test/OAuthCustody.qualification.test.ts",
+	oauthNative: "apps/api/test/workerd/OAuthCustody.workerd.ts",
 	oauthDispatch: "apps/api/test/OAuthCredentials.test.ts",
 	oauthProof: "packages/domain/test/OAuthGrant.verify.test.ts",
 	oauthAuthorization: "apps/api/test/OAuthAuthorization.test.ts",
@@ -142,7 +144,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-grant-storage",
-		expectedCases: 9,
+		expectedCases: 10,
 		group: "api",
 		file: suite.oauthStorage,
 		promise:
@@ -154,8 +156,30 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Private storage verification does not establish an owner authorization flow or a public client surface.",
 	},
 	{
+		id: "oauth-native-recovery",
+		group: "project",
+		file: suite.oauthNative,
+		promise:
+			"Recover a Worker killed during refresh without replaying a rotating token or losing an unrelated committed grant",
+		surfaces: [],
+		boundary:
+			"Production custody and refresh resolver in native Workers with persisted SQLite across SIGKILL and restart; external authorization server response is substituted",
+		expectedCases: 1,
+	},
+	{
+		id: "oauth-custody-recovery",
+		group: "api",
+		file: suite.oauthRecovery,
+		promise:
+			"Do not replay an uncertain rotating token, revive erased access or overwrite a newer authorization",
+		surfaces: [],
+		boundary:
+			"Production private stores and credential resolver replayed against actual SQLite; only the external token response is substituted",
+		expectedCases: 10,
+	},
+	{
 		id: "oauth-request-dispatch",
-		expectedCases: 28,
+		expectedCases: 31,
 		group: "api",
 		file: suite.oauthDispatch,
 		promise:

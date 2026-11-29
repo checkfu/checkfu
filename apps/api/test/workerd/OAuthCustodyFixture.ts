@@ -5,17 +5,13 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import type { CustodySql } from "../../src/Connection/SecretCustody.ts"
 import { placedStub } from "../../src/Placement.ts"
-import { openOAuthCustodyFixture } from "../helpers/OAuthCustodyFixture.ts"
-import type { RefreshReply } from "../helpers/OAuthCustodyFixture.ts"
-
-const target = "https://tools.example.test/mcp"
-const initialAccess = "fixture-access-initial"
-const initialRefresh = "fixture-refresh-initial"
-const rotation = {
-	type: "rotated",
-	access: "fixture-access-rotated",
-	refresh: "fixture-refresh-rotated",
-} as const
+import {
+	initialTokens,
+	openOAuthCustodyFixture,
+	profile,
+	rotation,
+	target,
+} from "../helpers/OAuthCustodyFixture.ts"
 
 class OAuthCustodyProbe extends Cloudflare.DurableObject<OAuthCustodyProbe>()(
 	"OAuthCustodyProbe",
@@ -26,91 +22,117 @@ class OAuthCustodyProbe extends Cloudflare.DurableObject<OAuthCustodyProbe>()(
 				exec: (query, ...bindings) => storage.sql.exec(query, ...bindings),
 				transaction: (run) => storage.transactionSync(run),
 			}
+			const dispatched = Promise.withResolvers<void>()
+			const eraseDispatched = Promise.withResolvers<void>()
+			const eraseReply = Promise.withResolvers<Response>()
 			const calls = () => storage.kv.get<number>("provider-calls") ?? 0
-			const open = (reply: () => Promise<RefreshReply>) =>
-				openOAuthCustodyFixture(sql, (resource, token) => {
-					if (resource !== target || token !== initialRefresh) {
-						return Promise.reject(new Error("Fixture dispatch did not match its grant."))
+			const owner = openOAuthCustodyFixture(sql, {
+				retain: (promise) => raw.waitUntil(promise),
+				fetch: async (input, init) => {
+					const request = new Request(input, init)
+					const body = new URLSearchParams(await request.text())
+					if (
+						request.url !== profile.token_endpoint ||
+						body.get("grant_type") !== "refresh_token" ||
+						body.get("resource") !== target ||
+						body.get("client_id") !== profile.client_id
+					) {
+						throw new Error("Fixture dispatch did not match its grant.")
 					}
 					storage.kv.put("provider-calls", calls() + 1)
-					return reply()
-				})
-			const owner = open(() => Promise.resolve(rotation))
-			const authorize = (id: string) => owner.authorize(id, target, initialAccess, initialRefresh)
-			const visible = (id: string) => owner.overview(id)
-			const hasTokens = (id: string, access: string | null, refresh: string | null) =>
-				Array.from(
-					sql.exec(
-						"SELECT 1 FROM oauth_grants WHERE credential_id = ? AND access_token IS ? AND refresh_token IS ?",
-						id,
-						access,
-						refresh,
-					),
-				).length === 1
+					switch (body.get("refresh_token")) {
+						case "fixture-refresh-lost":
+							dispatched.resolve()
+							// The driver kills this Worker before a token reply is delivered.
+							return new Promise<Response>(() => {})
+						case "fixture-refresh-erased":
+							eraseDispatched.resolve()
+							return eraseReply.promise
+						case initialTokens.refresh_token:
+							return Response.json(rotation)
+						default:
+							throw new Error("The fixture received an unexpected refresh token.")
+					}
+				},
+			})
+			const phase = (id: string) => {
+				const current = owner.grants.read(id)
+				return current.type === "held" ? current.grant.lifecycle.phase : current.type
+			}
+			const pair = (id: string, access: string | null, refresh: string | null) => {
+				const current = owner.grants.read(id)
+				return (
+					current.type === "held" &&
+					current.grant.access_token === access &&
+					current.grant.refresh_token === refresh
+				)
+			}
 			return {
 				interruptRefresh: () =>
 					Effect.promise(async () => {
-						const active = authorize("active")
-						const rotated = await Promise.all([owner.refresh("active"), owner.refresh("active")])
-						const lostReply = new Error("Fixture response lost after dispatch.")
-						const lost = open(() => Promise.reject(lostReply))
-						const authorized = authorize("lost")
-						const outcome = await lost.refresh("lost").catch((error: unknown) => {
-							if (error !== lostReply) {
-								throw error
-							}
-							return "reply_lost" as const
+						const active = owner.authorize("active")
+						const rotated = await Promise.all([
+							owner.credentials.resolve("active", target),
+							owner.credentials.resolve("active", target),
+						])
+						const authorized = owner.authorize("lost", {
+							...initialTokens,
+							refresh_token: "fixture-refresh-lost",
 						})
+						const pending = owner.credentials.resolve("lost", target)
+						raw.waitUntil(pending.then(() => undefined))
+						await dispatched.promise
 						return {
 							active,
-							rotated,
+							rotated: rotated.every(
+								(result) => "held" in result && result.held.token === rotation.access_token,
+							),
 							authorized,
-							outcome,
-							pending: visible("lost"),
+							pending: phase("lost"),
 							calls: calls(),
 						}
 					}),
 				recover: () =>
 					Effect.promise(async () => {
-						const outcome = await owner.refresh("lost")
+						const before = phase("lost")
+						const outcome = await owner.credentials.resolve("lost", target)
+						const retry = await owner.credentials.resolve("lost", target)
+						const active = await owner.credentials.resolve("active", target)
 						return {
-							outcome,
-							recovered: visible("lost"),
+							before,
+							refused: "refused" in outcome && "refused" in retry,
+							recovered: phase("lost"),
 							calls: calls(),
-							noLostGrant: owner.tokenFor("lost", target) === null,
-							clearedLostTokens: hasTokens("lost", null, null),
-							rotatedGrant: owner.tokenFor("active", target) === rotation.access,
-							persistedRotation: hasTokens("active", rotation.access, rotation.refresh),
+							clearedLostTokens: pair("lost", null, null),
+							rotatedGrant: "held" in active && active.held.token === rotation.access_token,
+							persistedRotation: pair("active", rotation.access_token, rotation.refresh_token),
 							deniedElsewhere:
-								owner.tokenFor("active", "https://elsewhere.example.test/mcp") === null,
+								"refused" in
+								(await owner.credentials.resolve("active", "https://elsewhere.example.test/mcp")),
 						}
 					}),
 				eraseDuringRefresh: () =>
 					Effect.promise(async () => {
-						const dispatched = Promise.withResolvers<void>()
-						const reply = Promise.withResolvers<RefreshReply>()
-						const refreshing = open(() => {
-							dispatched.resolve()
-							return reply.promise
+						const authorized = owner.authorize("erased", {
+							...initialTokens,
+							refresh_token: "fixture-refresh-erased",
 						})
-						const authorized = authorize("erased")
-						if (!authorized) {
-							throw new Error("Fixture grant was not newly authorized.")
-						}
-						const pending = refreshing.refresh("erased")
-						await dispatched.promise
-						owner.erase("erased")
-						reply.resolve(rotation)
+						const pending = owner.credentials.resolve("erased", target)
+						await eraseDispatched.promise
+						owner.custody.erase("erased")
+						eraseReply.resolve(Response.json(rotation))
 						const outcome = await pending
-						const retry = await owner.refresh("erased")
+						const retry = await owner.credentials.resolve("erased", target)
+						const serialized = JSON.stringify(
+							Array.from(sql.exec("SELECT * FROM oauth_grants WHERE credential_id = ?", "erased")),
+						)
 						return {
 							authorized,
-							outcome,
-							retry,
+							refused: "refused" in outcome && "refused" in retry,
+							erased: phase("erased"),
 							calls: calls(),
-							erased: visible("erased"),
-							noGrant: owner.tokenFor("erased", target) === null,
-							clearedErasedTokens: hasTokens("erased", null, null),
+							clearedErasedTokens:
+								!serialized.includes("fixture-access-") && !serialized.includes("fixture-refresh-"),
 						}
 					}),
 			}
@@ -122,7 +144,6 @@ export class OAuthCustodyTestWorker extends Cloudflare.Worker<
 	OAuthCustodyTestWorker,
 	Record<never, never>
 >()("OAuthCustodyTestWorker") {}
-
 export default OAuthCustodyTestWorker.make(
 	{
 		main: import.meta.url,

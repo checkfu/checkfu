@@ -144,13 +144,15 @@ export const makeSecretCustody = (sql: CustodySql, changes?: SecretCustodyChange
 						encoded,
 						legacyTarget ?? "",
 					)
-					changes?.replaced(credentialId)
 				} else {
 					sql.exec(
 						`INSERT INTO secrets (credential_id, secret) VALUES (?, ?) ON CONFLICT (credential_id) ${conflict}`,
 						credentialId,
 						encoded,
 					)
+				}
+				if (mode === "replace") {
+					changes?.replaced(credentialId)
 				}
 				if (mode === "create" && held(credentialId) === null) {
 					throw new Error("The stored credential could not be read.")

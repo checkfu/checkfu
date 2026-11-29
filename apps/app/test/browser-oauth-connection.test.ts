@@ -46,6 +46,7 @@ it.skipIf(!required && !chrome)(
 			let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 			try {
 				worker = await startAlchemyDev(model.baseUrl, git.baseUrl, undefined, {
+					signal,
 					fixture: {
 						config: "apps/api/test/workerd/OAuthBrowser.stack.ts",
 						stack: "OAuthBrowser",

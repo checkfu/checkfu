@@ -292,6 +292,8 @@ interface WorkerdDevOptions {
 	readonly webhookEgressUrl?: string
 	readonly oauthProviderUrl?: string
 	readonly viteAllowedHost?: string
+	readonly signal?: AbortSignal
+	readonly logs?: Array<string>
 }
 
 export const startAlchemyDev = async (
@@ -300,6 +302,7 @@ export const startAlchemyDev = async (
 	stage = `wd-${process.pid.toString(36)}-${Date.now().toString(36).slice(-4)}`,
 	options?: WorkerdDevOptions,
 ) => {
+	options?.signal?.throwIfAborted()
 	const fixture = options?.fixture
 	if (fixture === undefined) {
 		const start = performance.now()
@@ -310,6 +313,7 @@ export const startAlchemyDev = async (
 			)
 		}
 	}
+	options?.signal?.throwIfAborted()
 	const envDir = mkdtempSync(join(tmpdir(), `checkfu-${stage}-`))
 	const envFile = join(envDir, "test.env")
 	const customProvidersJson = JSON.stringify({
@@ -435,7 +439,7 @@ export const startAlchemyDev = async (
 		throw error
 	}
 
-	const logs: Array<string> = []
+	const logs: Array<string> = options?.logs ?? []
 	let readyUrl: string | null = null
 	let apiUrl: string | null = null
 	let harnessUrl: string | null = null
@@ -533,13 +537,34 @@ export const startAlchemyDev = async (
 	}, 360_000)
 
 	const halt = async () => {
+		options?.signal?.removeEventListener("abort", aborted)
 		clearTimeout(startupTimer)
 		await stopProcessByPid(child)
+		rmSync(envDir, { recursive: true, force: true })
+	}
+	const crash = async () => {
+		options?.signal?.removeEventListener("abort", aborted)
+		clearTimeout(startupTimer)
+		if (child.pid !== undefined) {
+			killProcessTree(child.pid, "SIGKILL")
+			if (!(await waitForExit(child, 5000))) {
+				throw new Error("The owned Worker process did not exit after SIGKILL.")
+			}
+		}
 		rmSync(envDir, { recursive: true, force: true })
 	}
 	const stop = async () => {
 		await halt()
 		removeStage(join(REPO_ROOT, ".alchemy"), fixture?.stack ?? "Checkfu", stage)
+	}
+
+	const aborted = () => {
+		rejectReady(new Error("The Worker run was aborted.", { cause: options?.signal?.reason }))
+		void stop()
+	}
+	options?.signal?.addEventListener("abort", aborted, { once: true })
+	if (options?.signal?.aborted === true) {
+		aborted()
 	}
 
 	try {
@@ -548,6 +573,7 @@ export const startAlchemyDev = async (
 		const healthDeadline = Date.now() + 60_000
 		let lastProbe = "No Worker replied."
 		while (Date.now() < healthDeadline) {
+			options?.signal?.throwIfAborted()
 			if (startupError !== null) {
 				throw new Error("Harness Worker failed during startup.", { cause: startupError })
 			}
@@ -591,7 +617,7 @@ export const startAlchemyDev = async (
 							continue
 						}
 					}
-					return { baseUrl, logs, stage, stop, halt }
+					return { baseUrl, logs, stage, stop, halt, crash }
 				}
 			} catch (error) {
 				lastProbe = String(error)
