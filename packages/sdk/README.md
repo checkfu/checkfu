@@ -189,6 +189,8 @@ Both examples return control when the stream reports an idle or terminated sessi
 
 Other idle stop reasons settle the turn, including an interrupt. A `session.error` event reports a failure or a retry, with details in `error.retry_status`. A terminal failure emits `session.status_terminated` and may leave the stream open. For an archived session the stream closes after any remaining events. If the cursor already covers those events, it closes immediately.
 
+Pass `{ allowUnknownEventTypes: true }` as the third argument to `sessions.events.stream` to preserve new event types from a newer server. An unrecognized event has `type: "unknown_event"`, its original `event_type`, and its full payload under `raw`. The stream advances using the event's `seq` when reconnecting.
+
 ## Sending session events
 
 `sessions.events.send` accepts up to 8 events in a single JSON request of at most 802,816 UTF-8 bytes. Measure the encoded body including the `events` wrapper, field names, and JSON escaping. Each user message accepts up to 16,384 UTF-16 code units after joining its text blocks with a newline.

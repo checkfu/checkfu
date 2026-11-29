@@ -9,6 +9,8 @@ import {
 	AdmitMountedSessionDecision,
 } from "@checkfu/domain/Session/AdmitMountedSession.decision"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import { FILE_MOUNT_ROOT } from "@checkfu/sdk/PathSegment"
+import { MAX_SESSION_FILES } from "@checkfu/sdk/Schemas"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -18,6 +20,104 @@ import {
 	makePiDurableTestLayer,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+
+it("normalizes file mount paths before admission and preserves the filename default", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "ok", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch: api } = yield* makeApiHandler
+				const post = (path: string, body: unknown, key?: string) =>
+					sendRequest(api, {
+						method: "POST",
+						path,
+						body,
+						headers: { ...AUTH_HEADERS, ...(key === undefined ? {} : { "idempotency-key": key }) },
+					})
+				const bodyOf = <A>(response: Response) => {
+					expect(response.status).toBe(201)
+					return Effect.promise(() => response.json() as Promise<A>)
+				}
+				const agent = yield* bodyOf<{ id: string }>(
+					yield* post("/v1/agents", { name: "Agent", model: "gpt-4o-mini" }),
+				)
+				const environment = yield* bodyOf<{ id: string }>(
+					yield* post("/v1/environments", { name: "Files" }),
+				)
+				const file = yield* bodyOf<{ id: string }>(
+					yield* sendRequest(api, {
+						method: "POST",
+						path: "/v1/files?filename=input.csv",
+						headers: { ...AUTH_HEADERS, "content-type": "text/plain", "content-length": "1" },
+						rawBody: "x",
+					}),
+				)
+				const session = { agent: agent.id, environment_id: environment.id }
+				const mount = { type: "file", file_id: file.id }
+				const create = (resource: unknown, key?: string) =>
+					post("/v1/sessions", { ...session, resources: [resource] }, key)
+				type Mounted = { id: string; resources: Array<{ mount_path: string }> }
+				const rooted = yield* bodyOf<Mounted>(
+					yield* create({ ...mount, mount_path: "/reports/input.csv" }, "rooted-mount"),
+				)
+				const replayed = yield* create(
+					{ ...mount, mount_path: "reports/input.csv" },
+					"rooted-mount",
+				)
+				expect(replayed.ok).toBe(true)
+				expect(yield* Effect.promise(() => replayed.json())).toMatchObject({ id: rooted.id })
+				expect(rooted.resources[0]?.mount_path).toBe(`${FILE_MOUNT_ROOT}/reports/input.csv`)
+				const omitted = yield* bodyOf<Mounted>(yield* create(mount))
+				expect(omitted.resources[0]?.mount_path).toBe(`${FILE_MOUNT_ROOT}/input.csv`)
+				const byId = yield* bodyOf<Mounted>(yield* create({ ...mount, mount_path: null }))
+				expect(byId.resources[0]?.mount_path).toBe(`${FILE_MOUNT_ROOT}/${file.id}`)
+				for (const path of [
+					"/",
+					"//input.csv",
+					"/../input.csv",
+					"/reports/../input.csv",
+					String.raw`/a\b`,
+				]) {
+					expect((yield* create({ ...mount, mount_path: path })).status, path).toBe(400)
+				}
+				const collision = yield* post("/v1/sessions", {
+					...session,
+					resources: [
+						{ ...mount, mount_path: "/reports/input.csv" },
+						{ ...mount, mount_path: "reports/input.csv" },
+					],
+				})
+				expect(collision.status).toBe(400)
+				const automation = yield* bodyOf<Mounted>(
+					yield* post(
+						"/v1/automations",
+						{
+							...session,
+							name: "Read reports",
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: "Read." }] },
+							],
+							schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
+							resources: [
+								{ ...mount, mount_path: "/reports/input.csv" },
+								{ ...mount, mount_path: null },
+							],
+						},
+						"rooted-automation-mount",
+					),
+				)
+				expect(automation.resources.map(({ mount_path }) => mount_path)).toEqual([
+					"reports/input.csv",
+					file.id,
+				])
+			}).pipe(Effect.scoped, Effect.provide(layer)),
+		)
+	} finally {
+		await closeAll()
+	}
+})
 
 it(
 	"checks resolved mounts against their owners at commit in each initial-message mode",
@@ -279,6 +379,89 @@ it(
 						id: mounted.id,
 						resources: mounted.resources,
 					})
+					const capacityFiles = yield* Effect.forEach(
+						Array.from({ length: MAX_SESSION_FILES - 1 }),
+						file,
+					)
+					const stale = yield* file()
+					const capacityMounts = [...capacityFiles, stale].map(({ id }, index) => ({
+						type: "file",
+						file_id: id,
+						mount_path: `/batch/${index}.txt`,
+					}))
+					expect(new Set(capacityMounts.map((mount) => mount.file_id)).size).toBe(MAX_SESSION_FILES)
+					const capacityBody = { agent: agent.id, environment_id: env.id }
+					beforeCommit = Effect.void
+					captured = undefined
+					const overCapacity = yield* admit(intercepted, {
+						...capacityBody,
+						resources: [
+							...capacityMounts,
+							{ type: "file", file_id: shared.id, mount_path: "/extra.txt" },
+						],
+					})
+					expect(overCapacity.status).toBe(400)
+					expect(capturedCommand()).toBeUndefined()
+
+					beforeCommit = sendRequest(api, {
+						method: "DELETE",
+						path: `/v1/files/${stale.id}`,
+						headers: AUTH_HEADERS,
+					}).pipe(Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(200))))
+					const staleAtCapacity = yield* admit(intercepted, {
+						...capacityBody,
+						resources: capacityMounts,
+					})
+					expect(staleAtCapacity.status).toBe(404)
+					const refusedCapacity = capturedCommand()
+					if (refusedCapacity === undefined) {
+						throw new Error("The full set of mounts did not reach the admission boundary")
+					}
+					expect(refusedCapacity.resources).toHaveLength(MAX_SESSION_FILES)
+					expect((yield* sessions.get(refusedCapacity.session_id))._tag).toBe("Uninitialized")
+
+					const replacement = yield* file()
+					const repairedMounts = capacityMounts.map((mount) =>
+						mount.file_id === stale.id ? { ...mount, file_id: replacement.id } : mount,
+					)
+					beforeCommit = Effect.void
+					captured = undefined
+					const repaired = yield* admit(intercepted, { ...capacityBody, resources: repairedMounts })
+					expect(repaired.status).toBe(201)
+					const repairedSession = yield* json<{
+						resources: ReadonlyArray<{ file_id: string; mount_path: string }>
+					}>(repaired)
+					expect(
+						repairedSession.resources.map(({ file_id, mount_path }) => [file_id, mount_path]),
+					).toEqual(
+						repairedMounts.map(({ file_id, mount_path }) => [
+							file_id,
+							FILE_MOUNT_ROOT + mount_path,
+						]),
+					)
+					const admittedCapacity = capturedCommand()
+					if (admittedCapacity === undefined) {
+						throw new Error("The repaired mounts did not reach the admission boundary")
+					}
+					const { _tag: capacityCommandTag, ...capacityInput } = admittedCapacity
+					expect(capacityCommandTag).toBe("AdmitMountedSession")
+					for (const [index, fileMount] of repairedMounts.entries()) {
+						const session_id = SessionId.make(`sess_full_mount_mismatch_${index}`)
+						const resources = admittedCapacity.resources.map((mount) =>
+							mount.type === "file" && mount.file_id === fileMount.file_id
+								? { ...mount, size: mount.size + 1 }
+								: mount,
+						)
+						const refused = yield* Effect.flip(
+							admission.send(new AdmitMountedSession({ ...capacityInput, session_id, resources })),
+						)
+						expect(refused, fileMount.mount_path).toMatchObject({
+							_tag: "FileNotFound",
+							file_id: fileMount.file_id,
+						})
+						expect((yield* sessions.get(session_id))._tag).toBe("Uninitialized")
+					}
+
 					const pin = yield* artifact()
 					const body = {
 						agent: agent.id,

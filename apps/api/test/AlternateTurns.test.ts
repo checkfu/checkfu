@@ -1,5 +1,7 @@
+import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { makeAlternateTurns } from "../src/Harness/AlternateTurns.ts"
+import { PiHarnessCalls } from "../src/Pi/PiTurn.ts"
 import type { PiTurnRequest } from "../src/Pi/PiTurn.ts"
 
 it.each(["unknown", "pi", "deepseek"])("does not dispatch a stored %s request", async (harness) => {
@@ -14,6 +16,8 @@ it.each(["unknown", "pi", "deepseek"])("does not dispatch a stored %s request", 
 		unpublishedOperationIds: [],
 	}
 	const stored = { ...request, harness }
+	const decode = Schema.decodeUnknownSync(PiHarnessCalls.runTurn.args)
+	expect(decode(["session", stored])[1]).toEqual(stored)
 	const values = new Map<string, unknown>([
 		["checkfu-session-harness", request.harness],
 		["harness-last-operation", request.operationId],

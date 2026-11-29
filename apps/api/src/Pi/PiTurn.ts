@@ -1,4 +1,4 @@
-import { AgentHarness, EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import { NonEmptyString, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
 import { AgentToolsText, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
 import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harness.external"
@@ -35,7 +35,7 @@ export type McpTurn = typeof McpTurn.Type
 export const MCP_TURN_KEY = "mcp-turn"
 
 export const PiTurnRequest = Schema.Struct({
-	harness: Schema.optionalKey(AgentHarness),
+	harness: Schema.optionalKey(NonEmptyString),
 	operationId: Schema.String,
 	turn: Schema.Finite,
 	provider: Schema.String.check(Schema.isMinLength(1)),

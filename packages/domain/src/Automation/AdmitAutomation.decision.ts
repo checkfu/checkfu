@@ -38,7 +38,10 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 		if (automation.state.status !== "") {
 			return new AutomationAlreadyExists({ automation_id: automation.id })
 		}
-		if (!isUsableSchedule(cmd.schedule.expression, cmd.schedule.timezone)) {
+		if (
+			cmd.schedule !== null &&
+			!isUsableSchedule(cmd.schedule.expression, cmd.schedule.timezone)
+		) {
 			return new AutomationScheduleUnusable({
 				expression: cmd.schedule.expression,
 				timezone: cmd.schedule.timezone,
@@ -81,6 +84,7 @@ export class AdmitAutomationDecision extends Domain.Decision(AdmitAutomation, {
 	},
 	transitions: {
 		AnAdmittedAutomationHasAUsableSchedule: ({ command }) =>
+			command.schedule === null ||
 			isUsableSchedule(command.schedule.expression, command.schedule.timezone),
 		OnlyActiveAgentAndEnvironmentAdmitAutomation: ({ before, after }) =>
 			[

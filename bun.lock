@@ -110,7 +110,7 @@
     },
     "apps/cli": {
       "name": "@checkfu/cli",
-      "version": "0.0.2",
+      "version": "0.1.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "catalog:",
         "@checkfu/authoring": "workspace:*",
@@ -209,7 +209,7 @@
     },
     "packages/sdk": {
       "name": "@checkfu/sdk",
-      "version": "0.0.1",
+      "version": "0.1.0",
       "dependencies": {
         "effect": "catalog:",
       },

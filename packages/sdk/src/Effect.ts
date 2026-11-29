@@ -67,6 +67,7 @@ export {
 	PendingArtifact,
 	PendingArtifactVersion,
 	PendingAutomation,
+	PendingDeploymentRun,
 	PendingEnvironment,
 	PendingResource,
 	PendingSession,
@@ -95,6 +96,7 @@ export type {
 	Automation,
 	AutomationRun,
 	CheckfuHttpApiClient,
+	DeploymentRun,
 	Environment,
 	PendingResourceType,
 	Session,
@@ -126,6 +128,7 @@ export type {
 	ApiSseStreamConfig,
 	StreamSessionEventsOptions,
 	StreamSseOptions,
+	UnknownSessionEvent,
 } from "./Sse.ts"
 export {
 	DEFAULT_API_URL,

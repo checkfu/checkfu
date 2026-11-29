@@ -19,7 +19,12 @@ import { ClaimIdempotencyKey, IdempotencyKeyClaimed } from "./ClaimIdempotencyKe
 import { CreateSession, SessionAlreadyExists, SessionCreated } from "./CreateSession.command.ts"
 import { FailModelRequest } from "./FailModelRequest.command.ts"
 import { InterruptModelRequest } from "./InterruptModelRequest.command.ts"
-import { PauseTurn, TurnAwaiting, TurnContinued } from "./PauseTurn.command.ts"
+import {
+	PauseTurn,
+	PendingToolAnswersChanged,
+	TurnAwaiting,
+	TurnContinued,
+} from "./PauseTurn.command.ts"
 import {
 	DuplicateModelRequest,
 	OutOfOrderModelRequest,
@@ -117,6 +122,9 @@ export const shouldDrainQueue = (pending_user_messages: number, stop_reason: Sto
 const endTurn = (running: RunningState, stop_reason: StopReason) => {
 	const idle = new SessionStatusIdle({
 		stop_reason,
+		...(stop_reason.type === "interrupted" && (running.interrupted || running.paused)
+			? { interrupted_by_user: true as const }
+			: {}),
 		turn: running.turn,
 		event_ids: running.awaiting_ids,
 	})
@@ -235,7 +243,13 @@ export class Session extends Domain.Aggregate("Session", {
 		FenceSessionAdmission,
 		ClaimIdempotencyKey,
 	],
-	events: [AgentCustomToolUse, UserToolConfirmation, UserCustomToolResult, SystemMessage],
+	events: [
+		AgentCustomToolUse,
+		UserToolConfirmation,
+		UserCustomToolResult,
+		PendingToolAnswersChanged,
+		SystemMessage,
+	],
 	keyOf: (cmd) => cmd.session_id,
 	invariants: {
 		RunningTurnIsPositive: (s) => s._tag !== "Running" || s.turn >= 1,
@@ -339,12 +353,16 @@ export class Session extends Domain.Aggregate("Session", {
 						(after._tag === "Idle" ||
 							(after._tag === "Running" && after.turn === before.turn + 1))),
 			),
-		ATruncatedReplyNeverEndsTheTurnAsFinished: ({ command, events }) =>
+		ATruncatedReplyKeepsItsStopReasonAndFlag: ({ command, events }) =>
 			command._tag !== "CommitModelReply" ||
 			command.truncated !== true ||
-			events.every(
-				(event) => event._tag !== "session.status_idle" || event.stop_reason.type !== "end_turn",
-			),
+			events.length === 0 ||
+			(events.some((event) => event._tag === "agent.message" && event.truncated === true) &&
+				events.some(
+					(event) =>
+						event._tag === "session.status_idle" &&
+						event.stop_reason.type === command.stop_reason.type,
+				)),
 		AgentMessageEndsTheTurn: ({ before, after, events }) =>
 			events.every(
 				(event) =>
@@ -416,6 +434,15 @@ export class Session extends Domain.Aggregate("Session", {
 			command._tag !== "SendUserInterrupt" ||
 			after._tag === "Idle" ||
 			(after._tag === "Running" && after.turn === before.turn + 1),
+		AUserInterruptMarksItsSettledTurn: ({ before, events }) =>
+			events.every(
+				(event) =>
+					event._tag !== "session.status_idle" ||
+					(event.interrupted_by_user === true) ===
+						(event.stop_reason.type === "interrupted" &&
+							before._tag === "Running" &&
+							(before.interrupted || events.some((entry) => entry._tag === "user.interrupt"))),
+			),
 		AnInterruptedTurnNeitherWaitsNorGoesOn: ({ before, events }) =>
 			before._tag !== "Running" ||
 			!before.interrupted ||
@@ -506,7 +533,9 @@ export class Session extends Domain.Aggregate("Session", {
 			if (active._tag === "Running" && active.pending_user_messages >= 8) {
 				return new PendingMessageQueueFull({ session_id: ctx.id, limit: 8 })
 			}
-			const message = new UserMessage({ content: [{ type: "text", text: cmd.text }] })
+			const message = new UserMessage({
+				content: cmd.content ?? [{ type: "text", text: cmd.text }],
+			})
 			return active._tag === "Running"
 				? [message]
 				: [message, new SessionStatusRunning({ turn: active.turn + 1 })]
@@ -684,11 +713,7 @@ export class Session extends Domain.Aggregate("Session", {
 				model_usage: cmd.model_usage,
 				is_error: false,
 			})
-			const stop =
-				cmd.truncated === true && cmd.stop_reason.type === "end_turn"
-					? { type: "budget_reached" as const }
-					: cmd.stop_reason
-			const settled = endTurn(running, stop)
+			const settled = endTurn(running, cmd.stop_reason)
 			if (cmd.thinking !== null) {
 				return [new AgentThinking({ ...preview, thinking: cmd.thinking }), msg, end, ...settled]
 			}
@@ -841,6 +866,7 @@ export class Session extends Domain.Aggregate("Session", {
 						awaiting_ids: removeToolUseId(state.awaiting_ids, e.custom_tool_use_id),
 					}
 				: state,
+		"turn.pending_tool_answers_changed": (state) => state,
 		"turn.awaiting": (state, e) =>
 			state._tag === "Running" && state.turn === e.turn ? { ...state, paused: true } : state,
 		"turn.continued": (state, e) =>

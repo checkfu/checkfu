@@ -36,6 +36,12 @@ export class SessionView extends Domain.View("SessionView", {
 	state: Schema.NullOr(SessionSnapshot),
 	initial: null,
 	emit: {
+		"turn.pending_tool_answers_changed": (event) =>
+			new SessionStatusIdle({
+				turn: event.turn,
+				stop_reason: { type: "requires_action" },
+				event_ids: event.event_ids,
+			}),
 		"user.message": (event, { before }) =>
 			before === null ? event : new UserMessage({ content: event.content, turn: before.turn + 1 }),
 	},
