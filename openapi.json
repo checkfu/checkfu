@@ -72200,6 +72200,7 @@
 					"idempotency_key_reused",
 					"agent_model_unavailable",
 					"automation_reference_unavailable",
+					"automation_memory_store_archived",
 					"automation_schedule_unusable",
 					"automation_capacity_reached",
 					"credential_url_taken",

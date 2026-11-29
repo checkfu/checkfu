@@ -3,6 +3,7 @@ export const ERROR_CODES = {
 	idempotencyKeyReused: "idempotency_key_reused",
 	agentModelUnavailable: "agent_model_unavailable",
 	automationReferenceUnavailable: "automation_reference_unavailable",
+	automationMemoryStoreArchived: "automation_memory_store_archived",
 	automationScheduleUnusable: "automation_schedule_unusable",
 	automationCapacityReached: "automation_capacity_reached",
 	credentialUrlTaken: "credential_url_taken",

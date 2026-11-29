@@ -213,7 +213,9 @@ export type ApiErrorType = (typeof ERROR_TYPES)[ErrorStatus]
 export { ERROR_CODES } from "./ErrorCodes.ts"
 export type { ErrorCode } from "./ErrorCodes.ts"
 
-const ErrorCodeSchema = Schema.Literals(Object.values(ERROR_CODES)).annotate({
+const ErrorCodeSchema: Schema.Literals<ReadonlyArray<ErrorCode>> = Schema.Literals(
+	Object.values(ERROR_CODES),
+).annotate({
 	identifier: "ErrorCode",
 })
 

@@ -366,11 +366,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			agent_version: number | null,
 			environment_id: EnvironmentId,
 			inputs: AutomationSessionInputs,
+			purpose?: "automation-create",
 		) =>
 			isDefaultSessionInputs(inputs)
 				? Effect.void
 				: sessionInputs
-						.resolve(id, agent_id, agent_version, environment_id, inputs)
+						.resolve(id, agent_id, agent_version, environment_id, inputs, purpose)
 						.pipe(Effect.asVoid, Effect.catchTags(referenceRefusals))
 
 		const committed = (id: AutomationId) =>
@@ -546,7 +547,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					? Effect.succeed(false)
 					: Effect.map(automations.get(id), (state) => state.status !== "")
 			if (!(yield* wasCreated)) {
-				yield* checkSessionInputs(id, agent_id, agent_version, environment_id, inputs).pipe(
+				yield* checkSessionInputs(
+					id,
+					agent_id,
+					agent_version,
+					environment_id,
+					inputs,
+					"automation-create",
+				).pipe(
 					Effect.catch((error) =>
 						Effect.flatMap(wasCreated, (created) => (created ? Effect.void : Effect.fail(error))),
 					),

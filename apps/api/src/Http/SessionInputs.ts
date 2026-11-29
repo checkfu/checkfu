@@ -314,7 +314,10 @@ export const makeSessionInputs = Effect.gen(function* () {
 		Effect.catchTag("ArtifactBytesMissing", () => reject(500, "Failed to load artifact files.")),
 	)
 
-	const requestedResource = Effect.fn(function* (resource: CreateSessionResource) {
+	const resolveResource = Effect.fn(function* (
+		resource: CreateSessionResource,
+		purpose?: "automation-create",
+	) {
 		if (resource.type === "github_repository") {
 			return {
 				type: resource.type,
@@ -377,7 +380,13 @@ export const makeSessionInputs = Effect.gen(function* () {
 			return yield* reject(404, `Memory store ${storeId} not found.`)
 		}
 		if (store.status !== "active") {
-			return yield* reject(409, `Memory store ${storeId} is archived.`)
+			return yield* reject(
+				409,
+				`Memory store ${storeId} is archived.`,
+				purpose === "automation-create"
+					? { code: ERROR_CODES.automationMemoryStoreArchived }
+					: undefined,
+			)
 		}
 		return {
 			type: resource.type,
@@ -396,10 +405,13 @@ export const makeSessionInputs = Effect.gen(function* () {
 		agentVersion: number | null,
 		environmentId: EnvironmentId,
 		inputs: AutomationSessionInputs,
+		purpose?: "automation-create",
 	) =>
 		Effect.gen(function* () {
 			const given = yield* credentialsFor(agentId, agentVersion, environmentId, inputs)
-			const resources = yield* Effect.forEach(inputs.resources, requestedResource)
+			const resources = yield* Effect.forEach(inputs.resources, (resource) =>
+				resolveResource(resource, purpose),
+			)
 			const placed = yield* Effect.forEach(resources, (resource, index) =>
 				Effect.map(idempotentId(digest, "sesrsc", ["automation", ownerId, index]), (id) => ({
 					id,
@@ -415,7 +427,11 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		})
 
-	return { credentialsFor, requestedResource, resolve }
+	return {
+		credentialsFor,
+		requestedResource: (resource: CreateSessionResource) => resolveResource(resource),
+		resolve,
+	}
 })
 
 const refusal = (error_type: string, message: string, unrecoverable = true) =>
