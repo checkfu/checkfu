@@ -133,7 +133,6 @@ import {
 	SessionId,
 	SessionResourceId,
 	SessionSnapshot,
-	SessionStatus,
 	SessionTitle,
 	Sha256Hex,
 	SystemMessageContent,
@@ -2429,7 +2428,7 @@ const sessionCreationBound = (description: string) =>
 				},
 				{ expected: "an ISO 8601 date and time with a valid calendar date" },
 			),
-		),
+		).pipe(Schema.decodeTo(Schema.DateTimeUtcFromString)),
 	)
 
 const agentParams = { agent_id: AgentId.annotate({ description: "Agent ID" }) }
@@ -2907,10 +2906,10 @@ const Sessions = HttpApiGroup.make("sessions")
 							"Only sessions in any of these statuses. Repeat to include more than one status.",
 					}),
 				),
-				"created_at[gt]": creationTimeBound("Only sessions created after this time."),
-				"created_at[gte]": creationTimeBound("Only sessions created at or after this time."),
-				"created_at[lt]": creationTimeBound("Only sessions created before this time."),
-				"created_at[lte]": creationTimeBound("Only sessions created at or before this time."),
+				"created_at[gt]": sessionCreationBound("Only sessions created after this time."),
+				"created_at[gte]": sessionCreationBound("Only sessions created at or after this time."),
+				"created_at[lt]": sessionCreationBound("Only sessions created before this time."),
+				"created_at[lte]": sessionCreationBound("Only sessions created at or before this time."),
 			},
 			success: ListSessionsResponse,
 			error: HandlerErrors,
