@@ -1,3 +1,5 @@
+import { AlternateHarnessWorker } from "./apps/api/src/Harness/AlternateHarness.ts"
+import AlternateHarnessWorkerLive from "./apps/api/src/Harness/AlternateHarnessWorker.ts"
 import { fileURLToPath } from "node:url"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { providers as domainProviders } from "@alchemy.run/domain/Cloudflare"
@@ -53,6 +55,13 @@ const requireShippedBaseline = Effect.flatMap(
 	(lock) => lock.requireShippedBaseline,
 )
 
+export const checkfuApiWorkers = [
+	AlternateHarnessWorkerLive,
+	PiHarnessWorkerLive,
+	ContentWorkerLive,
+	ApiWorkerLive,
+] as const
+
 export const checkfuStack = (baseline: Effect.Effect<void>) =>
 	Alchemy.Stack(
 		"Checkfu",
@@ -70,6 +79,7 @@ export const checkfuStack = (baseline: Effect.Effect<void>) =>
 		},
 		Effect.gen(function* () {
 			yield* PiHarnessWorker
+			yield* AlternateHarnessWorker
 			const content = yield* ContentWorker
 			const publish = yield* publishDomain
 			if (publish !== undefined) {
@@ -117,7 +127,7 @@ export const checkfuStack = (baseline: Effect.Effect<void>) =>
 				app: app.url.as<string>(),
 			}
 		}).pipe(
-			Effect.provide([PiHarnessWorkerLive, ContentWorkerLive, ApiWorkerLive]),
+			Effect.provide([...checkfuApiWorkers]),
 			publishDomainOnlyWhenRouted,
 			(stack) => Effect.andThen(customDomains, stack),
 			protectInProduction,

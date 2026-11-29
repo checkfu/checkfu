@@ -175,6 +175,7 @@ export function AutomationForm({
 					value={agent}
 					onChange={(agentId) => set({ agentId })}
 					describe={(option) => option.label}
+					showIdsForMatchingLabels
 				/>
 				<OptionPicker
 					label="Environment"
@@ -184,6 +185,7 @@ export function AutomationForm({
 					value={environment}
 					onChange={(environmentId) => set({ environmentId })}
 					describe={(option) => option.label}
+					showIdsForMatchingLabels
 				/>
 				<SelectedAgentStatus retry={retry} selectedAgent={selectedAgent} />
 				{showContext ? null : (

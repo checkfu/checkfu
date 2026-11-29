@@ -159,6 +159,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 					const createUnsupported = yield* CreateAgentDecision
 					yield* createUnsupported.send(
 						new CreateAgent({
+							harness: "pi",
 							mcp_servers: NO_MCP_SERVERS,
 							tools: NO_AGENT_TOOLS,
 							agent_id: geminiAgent.id,

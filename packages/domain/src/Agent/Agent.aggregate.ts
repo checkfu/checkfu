@@ -1,18 +1,28 @@
+import { AGENT_HARNESSES } from "@checkfu/sdk/Schemas"
 import * as Domain from "@alchemy.run/domain"
-import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
-import { NonNegativeInt } from "./AgentTypes.ts"
+import * as SchemaTransformation from "effect/SchemaTransformation"
+import { AgentHarness, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
 import { AgentArchived, ArchiveAgent } from "./ArchiveAgent.command.ts"
 import { AgentCreated } from "./CreateAgent.command.ts"
 import { AgentUpdated } from "./UpdateAgent.command.ts"
 
+const AgentStateHarness = AgentHarness.pipe(
+	Schema.decodeTo(
+		Schema.String.check(Schema.isPattern(new RegExp(`^(?:${AGENT_HARNESSES.join("|")})$`, "u"))),
+	),
+)
+
 export const AgentState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived"]),
 	version: NonNegativeInt,
 	current_version_id: Schema.String,
 	name: Schema.String,
+	// Persisted and decoded strings use the same names. The decoded state models membership
+	// as an invariant so a decision that only reads the version need not explore one path per name.
+	harness: AgentStateHarness,
 	model_id: Schema.String,
 	has_system: Schema.Boolean,
 	system: Schema.String,
@@ -23,12 +33,23 @@ export const AgentState = Schema.Struct({
 })
 export type AgentState = typeof AgentState.Type
 
-export const AGENT_STATE_SCHEMA_VERSION = 1 as const
+export const AGENT_STATE_SCHEMA_VERSION = 2 as const
 
-export const AgentStateSnapshot = versionedSnapshot({
-	current: AGENT_STATE_SCHEMA_VERSION,
-	schema: AgentState,
-})
+const RetainedAgentState = AgentState.mapFields(({ harness: _harness, ...fields }) => fields)
+
+export const AgentStateSnapshot = Schema.Union([
+	Schema.Struct({ schema_version: Schema.Literal(AGENT_STATE_SCHEMA_VERSION), state: AgentState }),
+	Schema.Struct({ schema_version: Schema.Literal(1), state: RetainedAgentState }),
+]).pipe(
+	Schema.decodeTo(
+		Schema.toType(AgentState),
+		SchemaTransformation.transform({
+			decode: (snapshot) =>
+				snapshot.schema_version === 1 ? { ...snapshot.state, harness: "pi" } : snapshot.state,
+			encode: (state) => ({ schema_version: AGENT_STATE_SCHEMA_VERSION, state }),
+		}),
+	),
+)
 
 export class Agent extends Domain.Aggregate("Agent", {
 	id: AgentId,
@@ -38,6 +59,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 		version: 0,
 		current_version_id: "",
 		name: "",
+		harness: "pi",
 		model_id: "",
 		has_system: false,
 		system: "",
@@ -52,6 +74,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 	invariants: {
 		StatusIsKnown: (s) =>
 			[s.status === "", s.status === "active", s.status === "archived"].some((ok) => ok),
+		HarnessIsKnown: (s) => AGENT_HARNESSES.some((harness) => s.harness === harness),
 		CreatedExactlyWhenVersioned: (s) =>
 			[
 				[
@@ -59,6 +82,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					s.version === 0,
 					s.current_version_id === "",
 					s.name === "",
+					s.harness === "pi",
 					s.model_id === "",
 					!s.has_system,
 					s.system === "",
@@ -84,6 +108,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 				[
 					after.current_version_id === before.current_version_id,
 					after.name === before.name,
+					after.harness === before.harness,
 					after.model_id === before.model_id,
 					after.has_system === before.has_system,
 					after.system === before.system,
@@ -103,6 +128,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					after.version === before.version,
 					after.current_version_id === before.current_version_id,
 					after.name === before.name,
+					after.harness === before.harness,
 					after.model_id === before.model_id,
 					after.has_system === before.has_system,
 					after.system === before.system,
@@ -145,6 +171,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 						version: e.version,
 						current_version_id: e.version_id,
 						name: e.name,
+						harness: e.harness,
 						model_id: e.model.id,
 						has_system: e.system !== null,
 						system: e.system ?? "",
@@ -161,6 +188,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 						version: e.version,
 						current_version_id: e.version_id,
 						name: e.name,
+						harness: e.harness,
 						model_id: e.model.id,
 						has_system: e.system !== null,
 						system: e.system ?? "",

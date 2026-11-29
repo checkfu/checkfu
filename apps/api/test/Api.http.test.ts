@@ -1112,6 +1112,7 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 					] as const) {
 						yield* createAgent.send(
 							new CreateAgent({
+								harness: "pi",
 								mcp_servers: NO_MCP_SERVERS,
 								tools: NO_AGENT_TOOLS,
 								agent_id: agentId,
