@@ -145,10 +145,17 @@ const editor = async ({
 			const requested = new URL(request.path, "https://app.test").searchParams.get("version")
 			return {
 				body: {
+					type: "agent",
 					id: "agent_1",
 					version: requested === null ? latestAgentVersion : Number(requested),
+					name: "Reporter",
+					model: { id: "model" },
+					system: null,
+					description: null,
 					mcp_servers: [],
 					tools: [],
+					created_at: automation.created_at,
+					updated_at: automation.updated_at,
 					archived_at: agentArchived ? automation.created_at : null,
 				},
 			}
