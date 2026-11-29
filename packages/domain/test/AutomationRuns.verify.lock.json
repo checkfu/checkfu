@@ -12,7 +12,7 @@
 			},
 			"Agent.ConfigurationIsStableWithinAVersion": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\tafter.version !== before.version,\n\t\t\t\t[\n\t\t\t\t\tafter.current_version_id === before.current_version_id,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.harness === before.harness,\n\t\t\t\t\tafter.model_id === before.model_id,\n\t\t\t\t\tafter.has_system === before.has_system,\n\t\t\t\t\tafter.system === before.system,\n\t\t\t\t\tafter.has_description === before.has_description,\n\t\t\t\t\tafter.description === before.description,\n\t\t\t\t\tafter.mcp_servers === before.mcp_servers,\n\t\t\t\t\tafter.tools === before.tools,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.status === \"\",\n\t\t\t\tafter.version !== before.version,\n\t\t\t\t[\n\t\t\t\t\tafter.current_version_id === before.current_version_id,\n\t\t\t\t\tafter.name === before.name,\n\t\t\t\t\tafter.harness === before.harness,\n\t\t\t\t\tafter.model_id === before.model_id,\n\t\t\t\t\tafter.has_system === before.has_system,\n\t\t\t\t\tafter.system === before.system,\n\t\t\t\t\tafter.has_description === before.has_description,\n\t\t\t\t\tafter.description === before.description,\n\t\t\t\t\tafter.mcp_servers === before.mcp_servers,\n\t\t\t\t\tafter.tools === before.tools,\n\t\t\t\t\tafter.metadata === before.metadata,\n\t\t\t\t].every((ok) => ok),\n\t\t\t].some((ok) => ok)"
 			},
 			"Agent.CreatedAgentNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -40,7 +40,7 @@
 			},
 			"Environment.UpdateKeepsWhatItDoesNotName": {
 				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UpdateEnvironment\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tif (after.config === null || before.config === null) {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\tconst kept = after.config.networking\n\t\t\tconst asked =\n\t\t\t\tcommand.changes.config === undefined\n\t\t\t\t\t? before.config.networking\n\t\t\t\t\t: command.changes.config.networking\n\t\t\treturn [\n\t\t\t\tafter.name === (command.changes.name === undefined ? before.name : command.changes.name),\n\t\t\t\tafter.description ===\n\t\t\t\t\t(command.changes.description === undefined\n\t\t\t\t\t\t? before.description\n\t\t\t\t\t\t: command.changes.description),\n\t\t\t\tkept.type === asked.type,\n\t\t\t\tkept.type !== \"limited\" ||\n\t\t\t\t\tasked.type !== \"limited\" ||\n\t\t\t\t\t(kept.allow_mcp_servers === asked.allow_mcp_servers &&\n\t\t\t\t\t\tkept.allow_package_managers === asked.allow_package_managers),\n\t\t\t].every((ok) => ok)\n\t\t}"
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UpdateEnvironment\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\tif (after.config === null || before.config === null) {\n\t\t\t\treturn false\n\t\t\t}\n\t\t\tconst kept = after.config.networking\n\t\t\tconst asked =\n\t\t\t\tcommand.changes.config === undefined\n\t\t\t\t\t? before.config.networking\n\t\t\t\t\t: command.changes.config.networking\n\t\t\treturn [\n\t\t\t\tafter.name === (command.changes.name === undefined ? before.name : command.changes.name),\n\t\t\t\tafter.description ===\n\t\t\t\t\t(command.changes.description === undefined\n\t\t\t\t\t\t? before.description\n\t\t\t\t\t\t: command.changes.description),\n\t\t\t\tafter.metadata === (command.changes.metadata ?? before.metadata),\n\t\t\t\tkept.type === asked.type,\n\t\t\t\tkept.type !== \"limited\" ||\n\t\t\t\t\tasked.type !== \"limited\" ||\n\t\t\t\t\t(kept.allow_mcp_servers === asked.allow_mcp_servers &&\n\t\t\t\t\t\tkept.allow_package_managers === asked.allow_package_managers),\n\t\t\t].every((ok) => ok)\n\t\t}"
 			},
 			"Environment.CreatedEnvironmentNeverReturnsToUninitialized": {
 				"kind": "transition",
@@ -256,7 +256,7 @@
 			},
 			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
 				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"FireAutomation\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\tafter.runs === before.runs + 1,\n\t\t\t\tafter.last_scheduled_at === command.scheduled_at,\n\t\t\t].every((ok) => ok)\n\t\t}"
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"FireAutomation\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\tbefore.schedule_expression !== \"\",\n\t\t\t\tafter.runs === before.runs + 1,\n\t\t\t\tafter.last_scheduled_at === command.scheduled_at,\n\t\t\t].every((ok) => ok)\n\t\t}"
 			},
 			"Automation.OnlyAResumeOrAnUpdateStartsANewActivation": {
 				"kind": "transition",
@@ -388,7 +388,7 @@
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ command }) =>\n\t\t\tisUsableSchedule(command.schedule.expression, command.schedule.timezone)"
+				"source": "({ command }) =>\n\t\t\tcommand.schedule === null ||\n\t\t\tisUsableSchedule(command.schedule.expression, command.schedule.timezone)"
 			},
 			"OpenAutomationSession.AnAutomationSessionRecordsItsAutomation": {
 				"kind": "transition",
@@ -398,9 +398,9 @@
 				"kind": "model invariant",
 				"source": "(m) =>\n\t\t\tm.Automation.every((automation) =>\n\t\t\t\tautomation.events.every((report) => {\n\t\t\t\t\tif (report._tag !== \"automation.run_started\" && report._tag !== \"automation.run_failed\") {\n\t\t\t\t\t\treturn true\n\t\t\t\t\t}\n\t\t\t\t\treturn automation.events.some(\n\t\t\t\t\t\t(fired) =>\n\t\t\t\t\t\t\tfired._tag === \"automation.fired\" &&\n\t\t\t\t\t\t\tfired.run === report.run &&\n\t\t\t\t\t\t\tfired.trigger === report.trigger &&\n\t\t\t\t\t\t\tfired.scheduled_at === report.scheduled_at &&\n\t\t\t\t\t\t\t(report._tag !== \"automation.run_started\" || report.session_id === fired.session_id),\n\t\t\t\t\t)\n\t\t\t\t}),\n\t\t\t)"
 			},
-			"Session.ATruncatedReplyNeverEndsTheTurnAsFinished": {
+			"Session.ATruncatedReplyKeepsItsStopReasonAndFlag": {
 				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tcommand.truncated !== true ||\n\t\t\tevents.every(\n\t\t\t\t(event) => event._tag !== \"session.status_idle\" || event.stop_reason.type !== \"end_turn\",\n\t\t\t)"
+				"source": "({ command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tcommand.truncated !== true ||\n\t\t\tevents.length === 0 ||\n\t\t\t(events.some((event) => event._tag === \"agent.message\" && event.truncated === true) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === command.stop_reason.type,\n\t\t\t\t))"
 			},
 			"Session.FencingClosesAnUninitializedSessionBeforeItCanAdmit": {
 				"kind": "transition",
@@ -414,9 +414,17 @@
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t!sessionWasAdmitted(before) || sessionWasAdmitted(after)"
 			},
+			"Session.AUserInterruptMarksItsSettledTurn": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"session.status_idle\" ||\n\t\t\t\t\t(event.interrupted_by_user === true) ===\n\t\t\t\t\t\t(event.stop_reason.type === \"interrupted\" &&\n\t\t\t\t\t\t\tbefore._tag === \"Running\" &&\n\t\t\t\t\t\t\t(before.interrupted || events.some((entry) => entry._tag === \"user.interrupt\"))),\n\t\t\t)"
+			},
 			"Automation.StaleAlarmSuspensionLeavesStatus": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
+			},
+			"CreateAgent.NewAgentKeepsItsMetadata": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.metadata === command.metadata"
 			},
 			"Agent.HarnessIsNamed": {
 				"kind": "invariant",

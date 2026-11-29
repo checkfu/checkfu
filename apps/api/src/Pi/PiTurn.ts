@@ -10,7 +10,15 @@ import {
 } from "@checkfu/domain/Session/SessionTypes"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
-import { HeldSecret, PutMode, PutOutcome } from "../Connection/SecretCustody.ts"
+import {
+	HeldSecret,
+	LegacyHeldSecret,
+	PutMode,
+	PutOutcome,
+	RetainedBearerTarget,
+	retainedBearer,
+	retainedBearerTargetOf,
+} from "../Connection/SecretCustody.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
@@ -98,6 +106,33 @@ export const PiActionAnswer = Schema.Union([
 
 export const PiRecoveredTurn = Schema.NullOr(PiTurnOutcome)
 
+const ScopedSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
+const PutSecretCall = Schema.Union([
+	ScopedSecretCall,
+	Schema.Tuple([Schema.String, Schema.String, LegacyHeldSecret, Schema.String, PutMode]),
+])
+const parseRetainedTarget = Schema.decodeUnknownSync(RetainedBearerTarget)
+
+export const putSecretArguments = (
+	vaultId: string,
+	credentialId: string,
+	secret: HeldSecret,
+	mode: PutMode,
+): typeof PutSecretCall.Type => {
+	const target = retainedBearerTargetOf(secret.auth)
+	return target === undefined
+		? [vaultId, credentialId, secret, mode]
+		: [vaultId, credentialId, { type: "static_bearer", token: secret.token }, target, mode]
+}
+
+export const scopedSecretCall = (args: typeof PutSecretCall.Type): typeof ScopedSecretCall.Type => {
+	if (args.length === 4) {
+		return args
+	}
+	const [vaultId, credentialId, bearer, target, mode] = args
+	return [vaultId, credentialId, retainedBearer(bearer.token, parseRetainedTarget(target)), mode]
+}
+
 export const PiHarnessCalls = {
 	recoverTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: PiRecoveredTurn },
 	closeUnsubmittedTurn: {
@@ -146,7 +181,7 @@ export const PiHarnessCalls = {
 	interruptWorkspace: { args: Schema.Tuple([Schema.String, TurnToken]), result: Schema.Void },
 	discardWorkspace: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
 	putSecret: {
-		args: Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode]),
+		args: PutSecretCall,
 		result: PutOutcome,
 	},
 	eraseSecret: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Void },

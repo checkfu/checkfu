@@ -179,6 +179,28 @@ describe("an agent's OpenAPI toolset in a session", () => {
 			kind: "run",
 		})
 	})
+
+	it("omits disabled operations and applies permission separately to a named override", () => {
+		const defaults = { enabled: false, permission_policy: { type: "always_allow" } } as const
+		const operation = "mcp__billing__getInvoice"
+		const disabled = session({ tools: [toolset({ default_config: defaults })] })
+		expect(disabled.mcp.extensions().flatMap((extension) => extension.tools ?? [])).toEqual([])
+
+		const enabled = session({
+			tools: [
+				toolset({
+					default_config: defaults,
+					configs: [{ name: "getInvoice", enabled: true }],
+				}),
+			],
+		})
+		expect(
+			enabled.mcp
+				.extensions()
+				.flatMap((extension) => extension.tools?.map((tool) => tool.name) ?? []),
+		).toEqual([operation])
+		expect(gateDecision({ name: operation }, enabled.mcp.toolOf)).toEqual({ kind: "run" })
+	})
 })
 
 describe("binding a credential to an OpenAPI toolset", () => {

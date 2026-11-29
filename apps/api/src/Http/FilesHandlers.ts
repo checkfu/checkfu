@@ -1,11 +1,14 @@
 import { DeleteFile } from "@checkfu/domain/File/DeleteFile.command"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"
-import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import { ArtifactContentType, FileName } from "@checkfu/sdk/Schemas"
+import type * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as Multipart from "effect/http/Multipart"
 import * as Mime from "effect/http/Mime"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
@@ -14,18 +17,10 @@ import * as Stream from "effect/Stream"
 import { contentRange, matchesETag, requestedRange } from "../Content/ByteRange.ts"
 import { FileStore, FileStoreError } from "../Files/FileStore.ts"
 import { makeStoreFile } from "../Files/StoreFile.ts"
-import { CheckfuApi, FileResource, apiError } from "./Api.ts"
+import { CheckfuApi, ERRORS, FileResource } from "./Api.ts"
 import { fileResource } from "./FileResources.ts"
 import { makeLister } from "./Listing.ts"
-import {
-	currentRequestId,
-	errorResponse,
-	handled,
-	idempotentId,
-	randomId,
-	reject,
-	reusedKey,
-} from "./HttpHelpers.ts"
+import { errorResponse, handled, idempotentId, randomId, reject, reusedKey } from "./HttpHelpers.ts"
 
 const DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
@@ -47,6 +42,7 @@ const stored = <A, E extends { readonly _tag: string }, R>(
 	)
 
 const encodeFile = Schema.encodeEffect(FileResource)
+const isUploadTooLarge = Schema.is(ERRORS[413])
 
 const attachmentNamed = (filename: string) =>
 	`attachment; filename*=UTF-8''${encodeURIComponent(filename)
@@ -54,6 +50,96 @@ const attachmentNamed = (filename: string) =>
 		.replaceAll("(", "%28")
 		.replaceAll(")", "%29")
 		.replaceAll("*", "%2A")}`
+
+const rawUpload = Effect.fnUntraced(function* (
+	request: HttpServerRequest.HttpServerRequest,
+	query: { readonly filename?: string; readonly content_type?: string },
+) {
+	const size = Number(request.headers["content-length"] ?? Number.NaN)
+	if (!Number.isSafeInteger(size) || size < 0) {
+		return yield* reject(400, "Send the upload with a Content-Length header.")
+	}
+	if (size > MAX_FILE_BYTES) {
+		return yield* reject(413, `A file may be at most ${MAX_FILE_BYTES} bytes.`)
+	}
+	if (query.filename === undefined) {
+		return yield* reject(400, "A raw upload requires a filename.")
+	}
+	let received = 0
+	return {
+		filename: query.filename,
+		content_type:
+			query.content_type ??
+			Option.getOrElse(Mime.getType(`./${query.filename}`), () => DEFAULT_CONTENT_TYPE),
+		size,
+		body: request.stream.pipe(
+			Stream.takeUntil((chunk) => {
+				received += chunk.byteLength
+				return received > size
+			}),
+			Stream.mapError((cause) => new FileStoreError({ cause })),
+		),
+	}
+})
+
+const multipartLimits = Multipart.limitsServices({
+	maxParts: 2,
+	maxFieldSize: 1024,
+	maxFileSize: MAX_MULTIPART_FILE_BYTES,
+	maxTotalSize: MAX_MULTIPART_FILE_BYTES + 16 * 1024,
+})
+const readFileName = Schema.decodeUnknownEffect(FileName)
+const readContentType = Schema.decodeUnknownEffect(ArtifactContentType)
+
+const multipartUpload = Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest) {
+	let file:
+		| {
+				readonly filename: string
+				readonly content_type: string
+				readonly size: number
+				readonly body: Stream.Stream<Uint8Array>
+		  }
+		| undefined
+	yield* request.multipartStream.pipe(
+		Stream.runForEach(
+			Effect.fnUntraced(function* (part) {
+				if (file !== undefined || part._tag !== "File" || part.key !== "file") {
+					return yield* reject(400, "Send one multipart file part named file.")
+				}
+				const filename = yield* readFileName(part.name).pipe(
+					Effect.catch(() => reject(400, "Use a valid name for the uploaded file.")),
+				)
+				const contentType = yield* readContentType(part.contentType).pipe(
+					Effect.catch(() => reject(400, "Use a valid media type for the uploaded file.")),
+				)
+				const bytes = yield* part.contentEffect
+				file = {
+					filename,
+					content_type: contentType,
+					size: bytes.byteLength,
+					body: Stream.succeed(bytes),
+				}
+			}),
+		),
+		Effect.provide(multipartLimits),
+		Effect.catchTag(
+			"MultipartError",
+			Effect.fnUntraced(function* ({ reason }) {
+				if (reason._tag === "Parse") {
+					return yield* reject(400, "The multipart upload could not be parsed.")
+				}
+				if (reason._tag === "InternalError") {
+					return yield* reject(503, "The multipart upload could not be read. Retry the request.")
+				}
+				return yield* reject(
+					413,
+					`A multipart upload may contain one file of at most ${MAX_MULTIPART_FILE_BYTES} bytes.`,
+				)
+			}),
+		),
+	)
+	return file ?? (yield* reject(400, "Send one multipart file part named file."))
+})
 
 export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 	Effect.gen(function* () {
@@ -75,45 +161,17 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 		return handlers
 			.handleRaw("upload", ({ query, headers, request }) =>
 				Effect.gen(function* () {
-					const size = Number(request.headers["content-length"] ?? Number.NaN)
-					if (!Number.isSafeInteger(size) || size < 0) {
-						return yield* reject(400, "Send the upload with a Content-Length header.")
-					}
-					if (size > MAX_FILE_BYTES) {
-						return yield* errorResponse(
-							apiError(
-								413,
-								`A file may be at most ${MAX_FILE_BYTES} bytes.`,
-								yield* currentRequestId,
-							),
-						)
-					}
-					const filename = query.filename
-					const content_type =
-						query.content_type ??
-						Option.getOrElse(Mime.getType(`./${filename}`), () => DEFAULT_CONTENT_TYPE)
+					const mediaType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase()
+					const upload =
+						mediaType === "multipart/form-data"
+							? yield* multipartUpload(request)
+							: yield* rawUpload(request, query)
 					const idempotencyKey = headers["idempotency-key"]
 					const id =
 						idempotencyKey === undefined
 							? FileId.make(yield* randomId(random, "file"))
 							: yield* keyedFileId(digest, idempotencyKey)
-					let received = 0
-					const outcome = yield* stored(
-						storeFile({
-							id,
-							filename,
-							content_type,
-							origin: null,
-							body: request.stream.pipe(
-								Stream.takeUntil((chunk) => {
-									received += chunk.byteLength
-									return received > size
-								}),
-								Stream.mapError((cause) => new FileStoreError({ cause })),
-							),
-							size,
-						}),
-					)
+					const outcome = yield* stored(storeFile({ id, origin: null, ...upload }))
 					if (outcome._tag === "Taken") {
 						return yield* reusedKey
 					}
@@ -131,7 +189,7 @@ export const FilesLive = HttpApiBuilder.group(CheckfuApi, "files", (handlers) =>
 						yield* Effect.orDie(encodeFile(fileResource(id, state))),
 						{ status: 201 },
 					)
-				}).pipe(handled),
+				}).pipe(Effect.catchIf(isUploadTooLarge, errorResponse), handled),
 			)
 			.handle("list", ({ query }) =>
 				list("file", query, (id) =>

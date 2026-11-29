@@ -2,7 +2,8 @@ import type { SessionEvent } from "./Api.ts"
 import type { ToolRejection } from "./Schemas.ts"
 
 type Body<E> = E extends unknown
-	? Omit<E, "id" | "seq" | "created_at" | "processed_at"> & { readonly seq?: number | undefined }
+	? Omit<E, "id" | "seq" | "created_at" | "processed_at" | "stop_details"> &
+			Partial<Pick<E, Extract<keyof E, "stop_details">>> & { readonly seq?: number | undefined }
 	: never
 
 export type SessionFoldEvent = Body<SessionEvent>
@@ -260,8 +261,12 @@ export const foldSessionEvents = (
 				break
 			}
 			case "agent.tool_result":
-			case "agent.mcp_tool_result":
-				close(event.tool_use_id, {
+			case "agent.mcp_tool_result": {
+				const useId =
+					event.type === "agent.mcp_tool_result"
+						? (event.mcp_tool_use_id ?? event.tool_use_id)
+						: event.tool_use_id
+				close(useId, {
 					outcome: {
 						text: textOf(event.content),
 						isError: event.is_error,
@@ -270,6 +275,7 @@ export const foldSessionEvents = (
 					},
 				})
 				break
+			}
 			case "user.tool_confirmation": {
 				const answer: ToolCallAnswer =
 					event.result === "allow"

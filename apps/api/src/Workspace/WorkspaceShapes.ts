@@ -36,7 +36,7 @@ export const WorkspacePreparation = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
 		environment_config: Schema.optionalKey(Schema.NullOr(EnvironmentConfig)),
-		machine_credentials: Schema.Array(MachineCredentialBinding),
+		machine_credentials: Schema.optionalKey(Schema.Array(MachineCredentialBinding)),
 	}),
 	Schema.Struct({ ok: Schema.Literal(false), resource_id: Schema.String, message: Schema.String }),
 	Schema.Struct({ ok: Schema.Literal(false), interrupted: Schema.Literal(true) }),

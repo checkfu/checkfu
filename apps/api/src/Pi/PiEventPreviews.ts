@@ -10,7 +10,7 @@ export interface PreviewPacket {
 	readonly offset: number
 }
 
-const observe = (
+export const observeSessionPreviews = (
 	source: AssistantMessageEventStream,
 	sessionId: string,
 	turn: number,
@@ -19,6 +19,7 @@ const observe = (
 	const original = source[Symbol.asyncIterator].bind(source)
 	source[Symbol.asyncIterator] = async function* () {
 		const started = new Set<SessionPreviewType>()
+		const textBlocks = new Map<number, number>()
 		let offset = 0
 		let textSize = 0
 		for await (const event of { [Symbol.asyncIterator]: original }) {
@@ -36,13 +37,15 @@ const observe = (
 				if (event.type === "text_delta" && textSize < MAX_MESSAGE_TEXT_LENGTH) {
 					const text = truncateText(event.delta, MAX_MESSAGE_TEXT_LENGTH - textSize)
 					if (text.length > 0) {
+						const index = textBlocks.get(event.contentIndex) ?? textBlocks.size
+						textBlocks.set(event.contentIndex, index)
 						textSize += text.length
 						offset += 1
 						publish({
 							event: {
 								type: "event_delta",
 								event_id: id,
-								delta: { type: "content_delta", index: 0, content: { type: "text", text } },
+								delta: { type: "content_delta", index, content: { type: "text", text } },
 							},
 							offset,
 						})
@@ -66,5 +69,10 @@ export const previewModelRequests = (
 ): MutableModels => ({
 	...models,
 	streamSimple: (model, context, options) =>
-		observe(models.streamSimple(model, context, options), sessionId, turn(), publish),
+		observeSessionPreviews(
+			models.streamSimple(model, context, options),
+			sessionId,
+			turn(),
+			publish,
+		),
 })

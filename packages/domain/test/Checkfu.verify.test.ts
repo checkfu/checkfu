@@ -177,7 +177,7 @@ const STANDING = {
 	"Session.StatusRunningCarriesStartedTurn": "proved",
 	"Session.StatusIdleCarriesEndedTurn": "proved",
 	"Session.AbandonedTurnEnds": "proved",
-	"Session.ATruncatedReplyNeverEndsTheTurnAsFinished": "proved",
+	"Session.ATruncatedReplyKeepsItsStopReasonAndFlag": "proved",
 	"Session.AgentMessageEndsTheTurn": "proved",
 	"Session.OpenModelRequestClosedBeforeLeavingRunning": "proved",
 	"Artifact.StatusIsKnown": "proved",
@@ -242,6 +242,7 @@ const STANDING = {
 	"Session.AContinuationKeepsTheTurn": "proved",
 	"Session.APausedTurnGoesOnOnceAnswered": "proved",
 	"Session.AnInterruptEndsAPausedTurn": "proved",
+	"Session.AUserInterruptMarksItsSettledTurn": "proved",
 	"Session.AnInterruptedTurnNeitherWaitsNorGoesOn": "proved",
 	"Session.AnInterruptedTurnStaysInterrupted": "proved",
 	"Session.ADeadlineAbandonsOnlyItsOwnSegment": "proved",
@@ -259,9 +260,11 @@ const STANDING = {
 	"RequestToolAction.ARequestWaitsInItsOwnTurn": "proved",
 	"ConfirmTool.OnlyAPendingCallOfTheRunningTurnIsConfirmed": "proved",
 	"ConfirmTool.AnAnswerMatchesItsSessionAndCall": "proved",
+	"ConfirmTool.APartialAnswerReportsOnlyTheOutstandingCalls": "proved",
 	"ConfirmTool.AnAnswerKeepsTheTurn": "proved",
 	"ReturnCustomToolResult.OnlyAPendingCallOfTheRunningTurnGetsAResult": "proved",
 	"ReturnCustomToolResult.AResultMatchesItsSessionAndCall": "proved",
+	"ReturnCustomToolResult.APartialAnswerReportsOnlyTheOutstandingCalls": "proved",
 	"ReturnCustomToolResult.AResultKeepsTheTurn": "proved",
 	"Automation.StatusIsKnown": "proved",
 	"Automation.NothingRunsBeforeCreation": "proved",
@@ -301,6 +304,8 @@ const STANDING = {
 	"MemoryStore.CountMovesByAtMostOne": "proved",
 	"MemoryStore.TheLayoutChangesExactlyWhenTheCountDoes": "proved",
 	"MemoryStore.UpdateKeepsWhatItDoesNotName": "proved",
+	"MemoryStore.StaleConfigurationCannotChangeIt": "proved",
+	"MemoryStore.OnlyAConfigurationUpdateAdvancesItsVersion": "proved",
 	"Memory.StatusIsKnown": "proved",
 	"Memory.PlacedExactlyWhenWritten": "proved",
 	"Memory.AMemoryNeverLeavesItsPlace": "proved",
@@ -654,6 +659,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				require: { proved: PROVED },
 			}).pipe(Effect.provide(NodeServices.layer)),
 		)
+		Effect.runSync(Effect.logInfo(Verify.render(report)))
 		const replyUnreached = report.rules.some(
 			(rule) => rule.name === REPLY_WITNESS && rule.standing === "unreached",
 		)
@@ -675,7 +681,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			: []
 		expect(missingReply).toHaveLength(replyUnreached ? 1 : 0)
 		const remaining = report.undone.filter((reason) => !missingReply.includes(reason))
-		Effect.runSync(Effect.logInfo(Verify.render(report)))
 		expect(remaining).toEqual([])
 		expect(Verify.verified({ ...report, undone: remaining })).toBe(true)
 		// The required interrupt recovery test drives this policy even when search leaves it idle.
@@ -999,6 +1004,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 							next_version_id: v2Id,
 							configuration: {
 								harness: "pi",
+								metadata: "{}",
 								mcp_servers: NO_MCP_SERVERS,
 								tools: NO_AGENT_TOOLS,
 								name: "Post-Admission Agent v2",
@@ -1016,6 +1022,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 							next_version_id: vNoopId,
 							configuration: {
 								harness: "pi",
+								metadata: "{}",
 								mcp_servers: NO_MCP_SERVERS,
 								tools: NO_AGENT_TOOLS,
 								name: "Post-Admission Agent v2",
@@ -1289,7 +1296,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				row.state.name,
 				row.state.agent_version,
 				row.state.activation,
-				row.state.schedule.expression,
+				row.state.schedule?.expression ?? "",
 			]),
 		).toEqual([["Updated Automation", 1, 1, "0 12 * * *"]])
 		expect(
@@ -1455,6 +1462,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		for (const tamper of [
 			{ system: "Tampered system prompt" },
 			{ model: { id: "tampered-model" } },
+			{ metadata: '{"owner":"tampered"}' },
 			{ id: AgentVersionId.make("aver_tampered") },
 		]) {
 			expect(

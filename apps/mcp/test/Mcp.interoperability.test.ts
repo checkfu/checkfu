@@ -1,4 +1,12 @@
-import { AgentResource, ListAgentsResponse } from "@checkfu/sdk/Api"
+import { Checkfu } from "@checkfu/sdk"
+import {
+	AgentResource,
+	DeploymentResource,
+	DeploymentRunResource,
+	ListAgentsResponse,
+	PendingDeployment,
+	PendingDeploymentRun,
+} from "@checkfu/sdk/Api"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import { describe, expect, it } from "@effect/vitest"
@@ -91,7 +99,146 @@ const exerciseRetry = async (fetch: typeof globalThis.fetch) => {
 	}
 }
 
+const decodeDeployment = Schema.decodeUnknownSync(
+	Schema.toCodecJson(Schema.Union([DeploymentResource, PendingDeployment])),
+)
+const decodeRun = Schema.decodeUnknownSync(
+	Schema.toCodecJson(Schema.Union([DeploymentRunResource, PendingDeploymentRun])),
+)
+const decodeRuns = Schema.decodeUnknownSync(
+	Schema.toCodecJson(Schema.Struct({ data: Schema.Array(DeploymentRunResource) })),
+)
+
 describe("independent MCP SDK interoperability", () => {
+	it.live("materializes networking for a minimal cloud environment", () =>
+		Effect.gen(function* () {
+			const server = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const client = await connected(server.fetchWeb)
+				try {
+					const environment = await callOk(client, {
+						name: "environments_createEnvironment",
+						arguments: { body: { name: "Cloud", config: { type: "cloud" } } },
+					})
+					expect(environment).toMatchObject({
+						type: "environment",
+						config: { type: "cloud", networking: { type: "unrestricted" } },
+					})
+				} finally {
+					await client.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	)
+
+	it.live(
+		"creates an on-demand deployment and replays one settled run through its generated tools",
+		() =>
+			Effect.gen(function* () {
+				const server = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const client = await connected(server.fetchWeb)
+					const inspector = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: server.apiFetch,
+					})
+					try {
+						const { tools } = await client.listTools()
+						expect(tools.map(({ name }) => name)).toEqual(
+							expect.arrayContaining([
+								"deployments_create",
+								"deployments_retrieve",
+								"deployments_run",
+								"deploymentRuns_retrieve",
+								"deploymentRuns_list",
+							]),
+						)
+						const agent = await inspector.waitForPending(
+							await inspector.agents.create({ name: "Reporter", model: "gpt-6.2-sol" }),
+						)
+						const environment = await inspector.waitForPending(
+							await inspector.environments.create({ name: "Reports" }),
+						)
+						const pin = { type: "agent", id: agent.id, version: 1 } as const
+						const created = decodeDeployment(
+							await callOk(client, {
+								name: "deployments_create",
+								arguments: {
+									body: {
+										name: "On-demand report",
+										agent: pin,
+										environment_id: environment.id,
+										initial_events: [
+											{
+												type: "user.message",
+												content: [{ type: "text", text: "Write the report." }],
+											},
+										],
+									},
+									idempotency_key: "independent-deployment-create",
+								},
+							}),
+						)
+						if ("pending" in created) {
+							await inspector.waitForPending(created)
+						}
+						const path = { deployment_id: created.id }
+						const deployment = await callOk(client, {
+							name: "deployments_retrieve",
+							arguments: { path },
+						})
+						expect(deployment).toMatchObject({
+							id: created.id,
+							type: "deployment",
+							schedule: null,
+							agent: { id: agent.id, version: 1 },
+						})
+						const run = {
+							name: "deployments_run",
+							arguments: { path, idempotency_key: "independent-deployment-run" },
+						}
+						const receipt = decodeRun(await callOk(client, run))
+						const settled = "pending" in receipt ? await inspector.waitForPending(receipt) : receipt
+						expect(decodeRun(await callOk(client, run)).id).toBe(settled.id)
+						const retrieved = await callOk(client, {
+							name: "deploymentRuns_retrieve",
+							arguments: { path: { deployment_run_id: settled.id } },
+						})
+						expect(retrieved).toMatchObject({
+							id: settled.id,
+							type: "deployment_run",
+							deployment_id: created.id,
+							agent: pin,
+							trigger_context: { type: "manual" },
+							session_id: settled.session_id,
+							error: null,
+						})
+						const page = decodeRuns(
+							await callOk(client, {
+								name: "deploymentRuns_list",
+								arguments: { query: { deployment_id: created.id, trigger_type: "manual" } },
+							}),
+						)
+						expect(page.data.map(({ id }) => id)).toEqual([settled.id])
+						if (settled.session_id === null) {
+							throw new Error("The successful deployment run did not return a Session")
+						}
+						const session = await inspector.sessions.retrieve(settled.session_id)
+						expect(session).toMatchObject({
+							id: settled.session_id,
+							agent: { id: agent.id, version: 1 },
+							environment_id: environment.id,
+						})
+					} finally {
+						await inspector.close()
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		{ tags: ["acceptance", "deployment-mcp-run"] },
+	)
+
 	it.live("materializes networking for a minimal cloud environment", () =>
 		Effect.gen(function* () {
 			const server = yield* makeTestServer
