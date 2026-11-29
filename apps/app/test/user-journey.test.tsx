@@ -940,10 +940,12 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 		"copies deployment-specific runnable examples for the selected environment and agent version without creating a session",
 		{ timeout: 20_000, tags: ["acceptance", "ui-integration-examples"] },
 		async () => {
-			await Effect.runPromise(Effect.gen(function* () {
-				const server = yield* makeTestServer
-				yield* Effect.promise(() => integrationJourney(server.apiFetch))
-			}).pipe(Effect.scoped))
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const server = yield* makeTestServer
+					yield* Effect.promise(() => integrationJourney(server.apiFetch))
+				}).pipe(Effect.scoped),
+			)
 			expect(consoleErrors).toEqual([])
 		},
 	)
