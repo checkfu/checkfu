@@ -281,6 +281,79 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	}, 30_000)
 
+	it("streams committed events while waiting for the pinned Agent version before subscribing to Pi previews", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const versions = yield* AgentVersionByNumberView
+					const waiting = yield* Deferred.make<void>()
+					const projected = yield* Deferred.make<void>()
+					const subscribed = yield* Deferred.make<string>()
+					let delayed = false
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(AgentVersionByNumberView, {
+							...versions,
+							get: (key, options) => (delayed ? Effect.succeedNone : versions.get(key, options)),
+							waitFor: (key, filter, options) =>
+								delayed
+									? Deferred.succeed(waiting, undefined).pipe(
+											Effect.andThen(Deferred.await(projected)),
+											Effect.andThen(versions.waitFor(key, filter, options)),
+										)
+									: versions.waitFor(key, filter, options),
+						}),
+						Effect.provideService(SessionPreviewSource, (id) => {
+							Deferred.doneUnsafe(subscribed, Effect.succeed(id))
+							return Stream.empty
+						}),
+					)
+					const session = yield* createIdleSession(apiFetch)
+					const id = SessionId.make(session.id)
+					const sessions = yield* Session
+					const views = yield* SessionView
+					const committed = yield* sessions.import(id, [testNotice("Already committed")], {
+						commandId: "preview-projection-notice",
+						expectedVersion: 1,
+					})
+					yield* views.get(Session.ref(id), { atLeast: committed })
+					delayed = true
+					const path = `/v1/sessions/${session.id}`
+					const response = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: path + "/events/stream?event_deltas%5B%5D=agent.message",
+						headers: AUTH_HEADERS,
+					})
+					expect(response.status).toBe(200)
+					const body = response.body
+					if (body === null) {
+						throw new Error("Expected SSE response body stream")
+					}
+					const reader = yield* Effect.acquireRelease(
+						Effect.sync(() => body.getReader()),
+						(reader) => Effect.promise(() => reader.cancel()),
+					)
+					const first = yield* Effect.promise(() => reader.read()).pipe(
+						Effect.timeout("10 seconds"),
+					)
+					expect(first.done).toBe(false)
+					expect(new TextDecoder().decode(first.value)).toContain("event: session.error")
+					yield* Deferred.await(waiting).pipe(Effect.timeout("10 seconds"))
+					expect(Deferred.isDoneUnsafe(subscribed)).toBe(false)
+					delayed = false
+					yield* Deferred.succeed(projected, undefined)
+					expect(yield* Deferred.await(subscribed).pipe(Effect.timeout("10 seconds"))).toBe(
+						session.id,
+					)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	}, 30_000)
+
 	it("enforces the encoded event batch limit without accepting a prefix", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),

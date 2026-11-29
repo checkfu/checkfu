@@ -1633,15 +1633,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							pinned === null
 								? Stream.empty
 								: Stream.unwrap(
-										agentVersionsByNumber
-											.get(agentVersionLookupKey(pinned.agent_id, pinned.agent_version))
-											.pipe(
-												Effect.map((version) =>
-													Option.getOrNull(version)?.harness === "pi"
-														? watchPreviews(id)
-														: Stream.empty,
-												),
+										resolvePinnedAgent(pinned.agent_id, pinned.agent_version).pipe(
+											Effect.map((version) =>
+												version.harness === "pi" ? watchPreviews(id) : Stream.empty,
 											),
+										),
 									)
 						return source.pipe(
 							Stream.catchCause(() => Stream.empty),
