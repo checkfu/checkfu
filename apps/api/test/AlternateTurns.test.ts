@@ -77,6 +77,21 @@ it.each(["unknown", "pi", "deepseek"])("does not dispatch a stored %s request", 
 	expect(open).not.toHaveBeenCalled()
 })
 
+it.each([0, 1.5])("refuses turn %s before opening the runtime or workspace", async (turn) => {
+	const values = new Map<string, unknown>()
+	const open = vi.fn(async () => {
+		throw new Error("The harness driver must stay closed.")
+	})
+	const { enter, turns } = fixture(open, values)
+	await expect(turns.run({ ...request, turn })).resolves.toMatchObject({
+		ok: false,
+		error: { error_type: "invalid_turn", terminal: true },
+	})
+	expect(values.size).toBe(0)
+	expect(enter).not.toHaveBeenCalled()
+	expect(open).not.toHaveBeenCalled()
+})
+
 it("fences an in-flight submission and confirms cancellation once", async () => {
 	const entering = Promise.withResolvers<void>()
 	const release = Promise.withResolvers<void>()

@@ -35,6 +35,7 @@ type TurnCancellation = {
 	submission?: Promise<void>
 }
 const isTurnRequest = Schema.is(PiTurnRequest)
+const validTurn = (turn: number) => Number.isSafeInteger(turn) && turn > 0
 const mismatch = () =>
 	failedHarnessTurn("harness_mismatch", "The session is bound to a different harness.", true)
 
@@ -61,7 +62,12 @@ export const makeAlternateTurns = (
 	const harness = () => storage.kv.get<unknown>(HARNESS)
 	const admits = (value: PiTurnRequest): value is AlternateTurnRequest => {
 		const { harness: requested } = value
-		if (requested === undefined || requested === "pi" || !isAgentHarness(requested)) {
+		if (
+			!validTurn(value.turn) ||
+			requested === undefined ||
+			requested === "pi" ||
+			!isAgentHarness(requested)
+		) {
 			return false
 		}
 		const selected = harness()
@@ -213,6 +219,9 @@ export const makeAlternateTurns = (
 		return interruptedTurn
 	}
 	const run = async (input: PiTurnRequest): Promise<PiTurnOutcome> => {
+		if (!validTurn(input.turn)) {
+			return failedHarnessTurn("invalid_turn", "A Session turn must be a positive integer.", true)
+		}
 		const id = input.operationId
 		const existing = receipt(id)
 		if (existing !== undefined) {
