@@ -1,5 +1,5 @@
 import { shortId } from "@checkfu/ui/format"
-import { useQuery, useSuspenseInfiniteQuery } from "@tanstack/react-query"
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import type { AutomationDraft } from "../automation-draft.ts"
 import { choicesOf } from "../option-picker.tsx"
 import type { Choices } from "../option-picker.tsx"
@@ -23,8 +23,18 @@ export function useAutomationOptions(
 	draft: AutomationDraft,
 	saved?: { readonly agentId: string; readonly environmentId: string },
 ) {
-	const agents = choicesOf(useSuspenseInfiniteQuery(agentChoices))
-	const environments = choicesOf(useSuspenseInfiniteQuery(environmentChoices))
+	const agentList = useInfiniteQuery(agentChoices)
+	const environmentList = useInfiniteQuery(environmentChoices)
+	const agents = choicesOf({
+		...agentList,
+		data: agentList.data ?? { pages: [] },
+		isFetchingNextPage: agentList.isPending || agentList.isFetchingNextPage,
+	})
+	const environments = choicesOf({
+		...environmentList,
+		data: environmentList.data ?? { pages: [] },
+		isFetchingNextPage: environmentList.isPending || environmentList.isFetchingNextPage,
+	})
 	const agentOptions = withCurrent(
 		{
 			...agents,
@@ -47,11 +57,12 @@ export function useAutomationOptions(
 		saved?.environmentId ?? "",
 		"environment",
 	)
-	const agent = selection(agentOptions.items, draft.agentId === "" ? undefined : draft.agentId)
-	const environment = selection(
-		environmentOptions.items,
-		draft.environmentId === "" ? undefined : draft.environmentId,
-	)
+	const agent =
+		draft.agentId === "" ? { id: "", gone: false } : selection(agentOptions.items, draft.agentId)
+	const environment =
+		draft.environmentId === ""
+			? { id: "", gone: false }
+			: selection(environmentOptions.items, draft.environmentId)
 	const pin = draft.agentPin?.id === agent.id ? draft.agentPin : undefined
 	const selectedAgent = useQuery({
 		...agentQuery(agent.id, pin?.version),
