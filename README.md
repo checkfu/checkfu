@@ -230,6 +230,8 @@ bun run dev
 - `bun run release:build --qualify <directory>`: Build and qualify `checkfu` and `@checkfu/sdk` release tarballs
 - `bun run release:build --verify <directory>`: Verify the digests of qualified release tarballs
 
+Prepare release tarballs in an empty ignored directory, such as `bun run release:build --prepare dist/release-candidate`, or use an empty directory outside the checkout. If an interrupted run leaves files in that directory, use a fresh empty directory for the retry.
+
 ### Layout
 
 - [`apps/api`](apps/api): HTTP/SSE API, domain host, Pi harness, workspaces, connections, webhooks, content Worker
