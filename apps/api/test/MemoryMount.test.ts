@@ -141,6 +141,32 @@ describe("memory mount", () => {
 		expect(await code(mount.readdir("notes/todo.md", {}))).toBe("ENOTDIR")
 	})
 
+	it("reports mkdir conflicts and leaves virtual empty directories absent", async () => {
+		const files = new Map([
+			["/note.md", "One"],
+			["/team/inside.md", "Two"],
+		])
+		const calls: Array<string> = []
+		const mount = mountOver(files, { calls })
+		for (const recursive of [false, true]) {
+			expect(await code(mount.mkdir?.("notes", { recursive }))).toBe("ok")
+			expect(await code(mount.mkdir?.("notes/note.md", { recursive }))).toBe("EEXIST")
+			expect(await code(mount.mkdir?.("notes/note.md/a/b", { recursive }))).toBe("ENOTDIR")
+			expect(await code(mount.mkdir?.("notes/team", { recursive }))).toBe(
+				recursive ? "ok" : "EEXIST",
+			)
+			expect(await code(mount.mkdir?.("notes/new", { recursive }))).toBe("ok")
+			expect(await code(mount.mkdir?.("notes/team-other", { recursive }))).toBe("ok")
+			expect(await code(mount.mkdir?.("notes/note.md-other/a", { recursive }))).toBe("ok")
+		}
+		expect(await mount.stat("notes/new")).toBeNull()
+		expect(calls).toEqual([])
+		expect([...files]).toEqual([
+			["/note.md", "One"],
+			["/team/inside.md", "Two"],
+		])
+	})
+
 	it("stats UTF-8 bytes without reading memory content", async () => {
 		const calls: Array<string> = []
 		const mount = mountOver(new Map([["/note.md", "雪🌱"]]), { calls })
