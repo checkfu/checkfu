@@ -226,6 +226,8 @@ if (event.data.type === "session.status_idled") {
 }
 ```
 
+Set `allowUnknownEventTypes: true` to receive signed events from a newer server as `type: "unknown_event"`. Use `event_type` to identify the new event and `raw` to inspect its full payload.
+
 It throws on a bad signature or a timestamp older than five minutes. The body is `{ type: "event", id, created_at, data: { type, id, vault_id?, automation_id? } }`, also published as `webhooks.event` in `openapi.json`. See [Receive webhooks](https://docs.checkfu.com/guides/receive-webhooks).
 
 ## Confirming vault and credential erasure

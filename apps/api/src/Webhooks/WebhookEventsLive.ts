@@ -5,6 +5,7 @@ import type { ListingEntry, ListingFilter } from "@checkfu/domain/Listing/Listin
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
+import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
 import { matchesWebhookSubscription } from "@checkfu/domain/Webhook/WebhookTypes"
 import { WebhookDeliveryId, WebhookEventId, WebhookId } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
@@ -59,6 +60,7 @@ export type ReadWebhookListingPage = (
 
 export interface FanoutWebhookPageDeps {
 	readonly webhooks: WebhookEndpoint["Service"]
+	readonly subscriptions: WebhookSubscriptionHistory["Service"]
 	readonly deliveries: WebhookDeliveryStore["Service"]
 	readonly digest: Digest.Digest["Service"]
 }
@@ -75,10 +77,7 @@ export const WEBHOOK_FANOUT_LISTING_FILTER: ListingFilter = {
 	order: "asc",
 }
 
-/**
- * Enqueues a single event for one subscriber, enforcing the event-time registration
- * bound (`endpoint.created_at <= event.occurred_at`), active status, and subscription filter.
- */
+/** Enqueues a single event using its occurrence-time subscription and current opt-out state. */
 export const enqueueWebhookSubscriber = (
 	event: WebhookEventPublication,
 	webhookId: WebhookId,
@@ -91,6 +90,33 @@ export const enqueueWebhookSubscriber = (
 			endpoint.status !== "active" ||
 			endpoint.created_at > event.occurred_at ||
 			!matchesWebhookSubscription(endpoint.event_types, event.event_type)
+		) {
+			return
+		}
+		const ref = WebhookEndpoint.ref(webhookId)
+		const latest = yield* deps.subscriptions
+			.snapshot(ref)
+			.pipe(Effect.mapError((cause) => new WebhookDeliveryStoreError({ cause })))
+		if (
+			latest.state === null ||
+			latest.state.definition_revision !== endpoint.definition_revision ||
+			!latest.state.active
+		) {
+			return yield* new WebhookDeliveryStoreError({
+				cause: "Subscription history is behind the endpoint.",
+			})
+		}
+		const {
+			entries: [subscription],
+		} = yield* deps.subscriptions.list(ref, {
+			where: { occurred_at: { lte: event.occurred_at } },
+			order: "desc",
+			take: 1,
+		})
+		if (
+			subscription === undefined ||
+			!subscription.event.active ||
+			!matchesWebhookSubscription(subscription.event.event_types, event.event_type)
 		) {
 			return
 		}
@@ -164,9 +190,10 @@ export const makeInlineWebhookFanoutContinuation = (
 		WebhookFanoutContinuation,
 		Effect.gen(function* () {
 			const webhooks = yield* WebhookEndpoint
+			const subscriptions = yield* WebhookSubscriptionHistory
 			const deliveries = yield* WebhookDeliveryStore
 			const digest = yield* Digest.Digest
-			const deps: FanoutWebhookPageDeps = { webhooks, deliveries, digest }
+			const deps: FanoutWebhookPageDeps = { webhooks, subscriptions, deliveries, digest }
 			return {
 				continueFanout: (event, work) =>
 					Effect.gen(function* () {
@@ -220,10 +247,11 @@ export const makeWebhookEventsLive = (
 		WebhookEvents,
 		Effect.gen(function* () {
 			const webhooks = yield* WebhookEndpoint
+			const subscriptions = yield* WebhookSubscriptionHistory
 			const deliveries = yield* WebhookDeliveryStore
 			const digest = yield* Digest.Digest
 			const continuation = yield* WebhookFanoutContinuation
-			const deps: FanoutWebhookPageDeps = { webhooks, deliveries, digest }
+			const deps: FanoutWebhookPageDeps = { webhooks, subscriptions, deliveries, digest }
 			return {
 				publish: (event) =>
 					Effect.gen(function* () {

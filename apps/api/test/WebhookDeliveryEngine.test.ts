@@ -909,6 +909,60 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 
+	it.effect("does not send after a subscription changes during signing", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			const webhookId = WebhookId.make("whe_signing_change")
+			const deliveryId = WebhookDeliveryId.make("wdel_before_change")
+			const { engine } = engineOver(webhookId)
+			const mac = yield* Mac.Mac
+			const key = yield* makeWebhookMasterKey("signing-change-master")
+			let endpoint = activeEndpoint()
+			const sent: Array<WebhookHttpRequest> = []
+			engine.enqueue(
+				{
+					delivery_id: deliveryId,
+					event_id: WebhookEventId.make("evt_before_change"),
+					event_type: "session.status_idle",
+					dedupe_key: "evt_before_change",
+					payload_json: "{}",
+				},
+				T0,
+			)
+
+			const deps = {
+				readEndpoint: Effect.sync(() => endpoint),
+				recordOutcome: () => Effect.sync(() => endpoint),
+				mac,
+				masterKey: Effect.sync(() => {
+					endpoint = activeEndpoint({ definition_revision: 2, event_types: "agent.created" })
+					return key
+				}),
+				sender: {
+					send: (request: WebhookHttpRequest) =>
+						Effect.sync(() => {
+							sent.push(request)
+							return { kind: "response" as const, status: 200 }
+						}),
+				},
+			}
+			const attempt = yield* engine.drainDue(deps)
+			expect(sent).toEqual([])
+			expect(attempt.nextAlarmAt).toBe(T0)
+			expect(engine.getDelivery(deliveryId, T0)).toMatchObject({
+				status: "pending",
+				attempt_count: 0,
+			})
+
+			yield* engine.drainDue(deps)
+			expect(sent).toEqual([])
+			expect(engine.getDelivery(deliveryId, T0)).toMatchObject({
+				status: "skipped",
+				attempt_count: 0,
+			})
+		}).pipe(Effect.provide(CryptoLive)),
+	)
+
 	it.effect(
 		"skips queued retries whose event_type was unsubscribed during backoff without skipping remaining subscribed deliveries",
 		() =>
