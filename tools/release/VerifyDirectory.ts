@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs"
+import { open, unlink } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 const evidencePathError = (path: string) =>
@@ -86,6 +87,34 @@ const outputPath = (path: string): string => {
 const fileStat = (path: string) => statSync(path, { throwIfNoEntry: false, bigint: true })
 const sameFile = (left: ReturnType<typeof fileStat>, right: ReturnType<typeof fileStat>): boolean =>
 	left !== undefined && right !== undefined && left.dev === right.dev && left.ino === right.ino
+
+export const reserveOutput = async (path: string, occupied: (cause: unknown) => Error) => {
+	const handle = await open(path, "wx", 0o600).catch((error: unknown) => {
+		if (error instanceof Error && "code" in error && error.code === "EEXIST") {
+			throw occupied(error)
+		}
+		throw error
+	})
+	try {
+		const owner = await handle.stat({ bigint: true })
+		const owns = () => sameFile(owner, lstatSync(path, { bigint: true, throwIfNoEntry: false }))
+		return {
+			owns,
+			release: async () => {
+				try {
+					if (owns()) {
+						await unlink(path)
+					}
+				} finally {
+					await handle.close()
+				}
+			},
+		}
+	} catch (error) {
+		await handle.close()
+		throw error
+	}
+}
 
 const alternateCase = (name: string) =>
 	name.replace(/[a-z]/iu, (letter) =>
