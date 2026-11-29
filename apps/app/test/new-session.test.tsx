@@ -124,6 +124,18 @@ const server = () => {
 			if (state.createStatus === 503) {
 				return down
 			}
+			if (state.createStatus === 400) {
+				return {
+					status: 400,
+					body: {
+						error: {
+							type: "invalid_request_error",
+							code: "machine_credential_invalid",
+							message: "The selected machine credential is no longer available.",
+						},
+					},
+				}
+			}
 			if (state.createStatus === 404) {
 				state.fileStatus = 404
 				return {
@@ -1174,7 +1186,7 @@ it("retries the same Session with a corrected repository credential", async () =
 	}
 })
 
-it.each(["revoked elsewhere", "removed from the selected vaults"] as const)(
+it.each(["revoked elsewhere", "removed from the selected vaults", "refused on retry"] as const)(
 	"keeps a machine credential %s visible and blocks start until it is removed",
 	async (change) => {
 		const api = server()
@@ -1196,21 +1208,42 @@ it.each(["revoked elsewhere", "removed from the selected vaults"] as const)(
 			await check(mounted.container, "Credential vcrd_source")
 			expect(button(mounted.container, "Start session").disabled).toBe(false)
 
-			if (change === "revoked elsewhere") {
+			if (change === "refused on retry") {
+				api.state.createStatus = 503
+				await click(button(mounted.container, "Start session"))
+				await vi.waitFor(() => expect(mounted.container.textContent).toContain("Unavailable."))
+			}
+			if (change !== "removed from the selected vaults") {
 				api.state.credentials.set("vlt_work", [])
 				api.state.existing.credentials = []
 				await refetch(mounted)
 			} else {
 				await check(mounted.container, "Vault vlt_work")
 			}
+			if (change === "refused on retry") {
+				expect(button(mounted.container, "Start session").disabled).toBe(false)
+				api.state.createStatus = 400
+				await click(button(mounted.container, "Start session"))
+				await vi.waitFor(() =>
+					expect(mounted.container.textContent).toContain(
+						"The selected machine credential is no longer available.",
+					),
+				)
+				const [original, retry] = api.started()
+				expect(original?.headers.get("idempotency-key")).toEqual(expect.any(String))
+				expect(retry).toEqual(original)
+				api.state.createStatus = 200
+			}
+			const attempts = change === "refused on retry" ? 2 : 0
 			expect(button(mounted.container, "Start session").disabled).toBe(true)
 			expect(mounted.container.textContent).toContain("vcrd_source")
-			expect(api.started()).toEqual([])
+			await submit(mounted.container.querySelector("form"))
+			expect(api.started()).toHaveLength(attempts)
 			await click(button(mounted.container, "Remove machine binding"))
 			expect(button(mounted.container, "Start session").disabled).toBe(false)
 			await submit(mounted.container.querySelector("form"))
-			expect(api.started()).toHaveLength(1)
-			expect(api.started()[0]?.body).not.toHaveProperty("machine_credentials")
+			expect(api.started()).toHaveLength(attempts + 1)
+			expect(api.started()[attempts]?.body).not.toHaveProperty("machine_credentials")
 		} finally {
 			mounted.unmount()
 		}
