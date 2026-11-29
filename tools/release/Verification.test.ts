@@ -92,12 +92,18 @@ it("requires every registered provider retry case, with distinct identities and 
 	)
 })
 
+const storageChecksPassed = {
+	current: { passed: true, output: "Current storage schemas match" },
+	retained: { passed: true, output: "Retained storage baselines decode" },
+}
+
 it("requires installed-client journeys to use the exact qualified package record", () => {
 	const installedGroups = ["clients", "coding-sdk-mcp", "coding-cli-yaml", "project"] as const
 	const integrity = "sha512-qualified"
 	const release = {
 		integrity,
 		contract: { baselineDigest: "same", candidateDigest: "same", differences: [] },
+		storage: storageChecksPassed,
 	}
 	for (const group of installedGroups) {
 		const journey = journeys.find((entry) => entry.group === group && entry.usesPackageCandidates)!
@@ -148,11 +154,36 @@ it("reports public contract drift as a release blocker with passing journey evid
 		candidateDigest: "after",
 		differences: ["~ HTTP openapi"],
 	}
-	const report = matrix(source, [run], { integrity: "sha512-qualified", contract })
+	const report = matrix(source, [run], {
+		integrity: "sha512-qualified",
+		contract,
+		storage: storageChecksPassed,
+	})
 	expect(report.cases.find(({ id }) => id === "mcp-uncertain-create")?.status).toBe("passed")
 	expect(report.contract).toEqual(contract)
 	expect(report.blockers.map(({ id }) => id)).toContain("release-public-contract")
 	expect(report.releaseQualified).toBe(false)
+})
+
+it("requires current and retained storage checks even when the public contract matches", () => {
+	const passing = { passed: true, output: "Storage schemas match" }
+	const failing = { passed: false, output: "Queued delivery schema has not been reviewed" }
+	const release = {
+		integrity: "sha512-qualified",
+		contract: { baselineDigest: "same", candidateDigest: "same", differences: [] },
+		storage: storageChecksPassed,
+	}
+	for (const expected of ["current", "retained"] as const) {
+		const storage = { current: passing, retained: passing, [expected]: failing }
+		const report = matrix(source, [execution()], { ...release, storage })
+		expect(report.storage).toEqual(storage)
+		expect(report.blockers).toContainEqual({
+			id: `release-${expected}-storage`,
+			reason: failing.output,
+		})
+		expect(report.blockers.map(({ id }) => id)).not.toContain("release-public-contract")
+		expect(report.releaseQualified).toBe(false)
+	}
 })
 
 it("binds the installed-client case without requiring packages for a server-only case in the same group", () => {
@@ -181,6 +212,7 @@ it("binds the installed-client case without requiring packages for a server-only
 	const report = matrix(source, [run], {
 		integrity: "sha512-qualified",
 		contract: { baselineDigest: "same", candidateDigest: "same", differences: [] },
+		storage: storageChecksPassed,
 	})
 	expect(report.cases.find(({ id }) => id === ids[0])?.status).toBe("passed")
 	expect(report.cases.find(({ id }) => id === ids[1])).toMatchObject({

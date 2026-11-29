@@ -899,7 +899,7 @@ export const Evidence = Schema.Struct({
 })
 export type Evidence = typeof Evidence.Type
 
-const sameSource = (left: Source, right: Source) =>
+export const sameSource = (left: Source, right: Source) =>
 	left.commit === right.commit &&
 	left.fingerprint === right.fingerprint &&
 	left.dirty === right.dirty
@@ -922,9 +922,18 @@ const expectedFile = (journey: Journey, run: Evidence | undefined): string | und
 	return `${cwd}/${journey.file.slice(runner.cwd.length + 1)}`
 }
 
+interface StorageCheck {
+	readonly passed: boolean
+	readonly output: string
+}
+
 interface CheckedRelease {
 	readonly integrity: string
 	readonly contract: Awaited<ReturnType<typeof comparePackedContract>>
+	readonly storage: {
+		readonly current: StorageCheck
+		readonly retained: StorageCheck
+	}
 }
 
 export const matrix = (
@@ -1057,6 +1066,11 @@ export const matrix = (
 		...(candidateIntegrity === undefined
 			? [{ id: "release-package-record", reason: "No qualified package record was verified" }]
 			: []),
+		...(release === undefined
+			? []
+			: Object.entries(release.storage).flatMap(([check, result]) =>
+					result.passed ? [] : [{ id: `release-${check}-storage`, reason: result.output }],
+				)),
 		...(release !== undefined && release.contract.differences.length > 0
 			? [
 					{
@@ -1070,6 +1084,7 @@ export const matrix = (
 		source,
 		candidateIntegrity,
 		contract: release?.contract,
+		storage: release?.storage,
 		scope:
 			"Registered release-critical journeys, not an inventory of every public capability. Unregistered surface paths remain unverified.",
 		cells,

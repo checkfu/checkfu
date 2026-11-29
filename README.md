@@ -234,7 +234,7 @@ bun run verify release "$packages" "$integrity" \
   "$evidence"/{clients,ui,browser,mcp,api,project,machines,harnesses,coding-sdk-mcp,coding-cli-yaml,domain}.json
 ```
 
-The release command verifies the qualified record and both tarballs before importing results. It measures the generated public surfaces and the exact SDK archive against the protected baseline. The matrix requires each installed-client journey to use that record and every result to come from the same clean source commit.
+The release command verifies the qualified record and both tarballs before importing results. It measures the generated public surfaces and the exact SDK archive against the protected baseline. It also checks the current stored schemas and the pinned historical baseline from the checkout’s Git history. The matrix requires each installed-client journey to use that record and every result to come from the same clean source commit.
 
 ### Layout
 

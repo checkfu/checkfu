@@ -1,4 +1,4 @@
-import { spawn, execFileSync } from "node:child_process"
+import { spawn, execFileSync, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
@@ -13,6 +13,7 @@ import {
 	groups,
 	journeys,
 	matrix,
+	sameSource,
 	surfaces,
 } from "./Verification.ts"
 import type { Group, Source } from "./Verification.ts"
@@ -133,7 +134,23 @@ const prepareRelease = async (directory: string | undefined, integrity: string |
 	}
 }
 
+const checkStorage = (...args: Array<string>) => {
+	const checked = spawnSync("bun", ["--no-env-file", "--config=/dev/null", ...args], {
+		cwd: root,
+		encoding: "utf8",
+		timeout: 60_000,
+	})
+	const output = [checked.stdout?.trim(), checked.stderr?.trim(), checked.error?.message]
+		.filter(Boolean)
+		.join("\n")
+	return {
+		passed: checked.status === 0,
+		output: output || `Stored data check exited with ${checked.status ?? checked.signal}.`,
+	}
+}
+
 const [action = "all", ...inputs] = process.argv.slice(2)
+const releaseSource = action === "release" ? source() : undefined
 const importing = action === "report" || action === "release"
 const candidate = action === "release" ? await prepareRelease(inputs[0], inputs[1]) : undefined
 const evidenceInputs = action === "release" ? inputs.slice(2) : importing ? inputs : []
@@ -174,6 +191,10 @@ const release =
 		: {
 				integrity: candidate.integrity,
 				contract: await (await import("./Contract.ts")).comparePackedContract(root, candidate.sdk),
+				storage: {
+					current: checkStorage("apps/api/test/persisted/main.ts", "check"),
+					retained: checkStorage("apps/api/test/persisted/CheckRetained.ts", "--pinned"),
+				},
 			}
 await mkdir(directory, { recursive: true })
 const evidence: Array<Evidence> = []
@@ -187,7 +208,11 @@ if (importing) {
 	}
 }
 
-const report = matrix(source(), evidence, release)
+const checkedSource = source()
+if (releaseSource !== undefined && !sameSource(releaseSource, checkedSource)) {
+	throw new Error("The checkout changed during release verification.")
+}
+const report = matrix(checkedSource, evidence, release)
 await writeFile(join(directory, "matrix.json"), JSON.stringify(report, null, 2))
 const lines = [
 	"| User promise | API | MCP | SDK | YAML | UI | CLI |",
@@ -210,6 +235,12 @@ if (report.contract !== undefined) {
 			? "The release matches the protected public contract."
 			: `The release differs from the protected public contract in ${count} entries. See matrix.json for the fingerprints and affected entries.`,
 	)
+}
+if (report.storage !== undefined) {
+	lines.push("", "| Stored data | Result |", "|---|---|")
+	for (const [check, result] of Object.entries(report.storage)) {
+		lines.push(`| ${check} | ${result.passed ? "passed" : "failed"} |`)
+	}
 }
 lines.push(
 	"",
