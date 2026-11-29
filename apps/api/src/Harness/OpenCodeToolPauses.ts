@@ -42,6 +42,12 @@ export const openCodeOperationOf = (messageId: string | undefined) => {
 	return turn === undefined ? undefined : `turn:${turn}`
 }
 
+export const openCodeRequestOperation = ({ messages }: Pick<SessionRequest, "messages">) =>
+	openCodeOperationOf(
+		messages.findLast(({ role, id }) => role === "user" && openCodeOperationOf(id) !== undefined)
+			?.id,
+	)
+
 export const cancelOpenCodeOperation = (storage: Storage, operation: string) => {
 	const key = segmentKey(operation)
 	const number = storage.kv.get<Segment>(key)?.number ?? 1
@@ -82,11 +88,7 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 	}
 	const protect = async (request: Pick<SessionRequest, "messages">) => {
 		const operation = active()
-		const origin = openCodeOperationOf(
-			request.messages.findLast(
-				({ role, id }) => role === "user" && openCodeOperationOf(id) !== undefined,
-			)?.id,
-		)
+		const origin = openCodeRequestOperation(request)
 		const owner = origin ?? operation
 		const current = owner === undefined ? undefined : segment(owner)
 		if (current?.status === "cancelled") {

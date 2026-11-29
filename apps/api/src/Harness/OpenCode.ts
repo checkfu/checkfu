@@ -1,6 +1,7 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { DEFAULT_ANTHROPIC_BASE_URL } from "@checkfu/pi-providers/catalog"
 import * as Schema from "effect/Schema"
+import type { SessionRequest } from "@opencode/plugin/promise/session"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
@@ -8,7 +9,11 @@ import type { PiTurnRequest } from "../Pi/PiTurn.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
-import { openCodeOperationOf, openCodeToolPauses } from "./OpenCodeToolPauses.ts"
+import {
+	openCodeOperationOf,
+	openCodeRequestOperation,
+	openCodeToolPauses,
+} from "./OpenCodeToolPauses.ts"
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
@@ -56,6 +61,22 @@ export const openOpenCode = async (options: {
 	const providerID = Provider.ID.make(PROVIDER)
 	const modelID = Model.ID.make(options.first.modelId)
 	const pauses = openCodeToolPauses(options.ctx.storage, options.tools)
+	const foregroundContext = (request: SessionRequest) => {
+		if (request.sessionID !== ROOT_SESSION) {
+			return
+		}
+		const operation = openCodeRequestOperation(request)
+		const system =
+			operation === undefined ? undefined : options.readRequest(operation)?.systemContext
+		if (
+			system !== undefined &&
+			system !== "" &&
+			!request.system.some(({ text }) => text === system)
+		) {
+			request.system.push({ type: "text", text: system })
+		}
+		return pauses.protect(request)
+	}
 	let tools = await options.tools.list(options.first)
 	let catalogOperation = options.first.operationId
 	let reloadTools: (() => Promise<void>) | undefined
@@ -118,7 +139,7 @@ export const openOpenCode = async (options: {
 					{
 						id: "checkfu.workspace",
 						setup: async (context) => {
-							await context.session.hook("context", pauses.protect)
+							await context.session.hook("context", foregroundContext)
 							await context.session.hook("compaction", pauses.protect)
 							reloadTools = () => context.tool.reload()
 							await context.tool.transform((editor) => {
@@ -280,11 +301,7 @@ export const openOpenCode = async (options: {
 				await discardUnpublished(request.unpublishedOperationIds, signal)
 			}
 			assertActive(request, signal)
-			const text =
-				!operation.first || request.systemContext === undefined
-					? operation.text
-					: `${request.systemContext}\n\n${operation.text}`
-			await harness.submit(text, { operationId: operation.operation })
+			await harness.submit(operation.text, { operationId: operation.operation })
 		},
 		settle: async (request, signal) => {
 			if (options.apiKey === null) {
