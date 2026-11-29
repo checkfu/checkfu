@@ -162,6 +162,22 @@ try {
 	)
 	assert.deepEqual(effectHistory.data, outputHistory.data)
 	assert.equal(effectHistory.next_page, outputHistory.next_page)
+	const recorded = await client.sessions.usage.retrieve(session.id)
+	assert.equal(recorded.scope, "recorded_requests")
+	assert.equal(recorded.requests_started, 0)
+	assert.equal(recorded.known_cost_micro_usd, null)
+	assert.equal(recorded.recorded_since, null)
+	const requests = await client.sessions.usage.requests.list(session.id, { limit: 1 })
+	assert.deepEqual(requests.data, [])
+	assert.equal(requests.hasNextPage(), false)
+	const effectUsage = await Effect.runPromise(
+		Effect.gen(function* () {
+			const sdk = yield* CheckfuClient
+			return yield* sdk.sessions.usage.retrieve(session.id)
+		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
+	)
+	assert.equal(effectUsage.known_cost_micro_usd, null)
+	assert.equal(effectUsage.requests_started, recorded.requests_started)
 	const stream = await client.sessions.events.stream(session.id)
 	const streamed = []
 	for await (const event of stream) {

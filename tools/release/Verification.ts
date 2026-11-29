@@ -30,6 +30,9 @@ const suite = {
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
+	usage: "apps/api/test/Api.model-usage.test.ts",
+	usageUi: "apps/app/test/session-usage.test.tsx",
+	usageProof: "packages/domain/test/ModelUsage.verify.test.ts",
 } as const
 
 interface Journey {
@@ -117,6 +120,103 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome; production dashboard build, signed-cookie Worker and HTTP/domain; clipboard is covered separately by the DOM adapter",
 		notApplicable: "Only the dashboard renders the example chooser",
+	},
+	{
+		id: "model-usage-mcp",
+		notApplicable: "Only MCP uses MCP protocol discovery and tool argument validation",
+		group: "mcp",
+		file: suite.mcp,
+		promise:
+			"Read recorded cost through the MCP protocol while retaining unavailable prices for unrecorded sessions",
+		surfaces: ["mcp"],
+		boundary:
+			"independent MCP client and production MCP/HTTP/domain; admitted idle session, not model dispatch",
+	},
+	{
+		id: "recorded-model-usage",
+		notApplicable:
+			"HTTP authorization and SDK reads are checked here; installed CLI/MCP queries and YAML runs have a separate native journey",
+		group: "api",
+		file: suite.usage,
+		promise:
+			"Read once-only usage receipts and immutable pricing without treating pending or unpriced requests as free",
+		surfaces: ["api", "sdk"],
+		boundary:
+			"production HTTP and domain handlers with source SDK; controlled receipt writes, not provider dispatch",
+	},
+	{
+		id: "model-usage-display",
+		notApplicable: "Only the dashboard renders cost details and refresh controls",
+		group: "ui",
+		file: suite.usageUi,
+		promise:
+			"Keep unknown costs, pending requests, pagination and refresh failures visible beside a known model cost subtotal",
+		surfaces: ["ui"],
+		boundary:
+			"dashboard DOM and production HTTP client; response fixtures, not a native browser or model runtime",
+	},
+	{
+		id: "model-request-accounting",
+		notApplicable:
+			"Provider dispatch and durable receipts are server behavior; client queries and UI rendering have separate journeys",
+		group: "project",
+		file: suite.project,
+		promise:
+			"Record each generation across a native tool loop with its admitted price and exact token totals",
+		surfaces: ["api"],
+		boundary:
+			"production native Workers and Durable Objects; local provider protocol server, real user tool response and independent receipt reads",
+	},
+	{
+		id: "model-usage-admission-proof",
+		group: "domain",
+		file: suite.usageProof,
+		promise: "Prove that the running session admits a request once and retains its price snapshot",
+		surfaces: [],
+		boundary:
+			"Alchemy/Z3 over both production decisions and their aggregate rules; real-handler concurrent replay is a separate domain test",
+	},
+	{
+		id: "model-usage-settlement-proof",
+		group: "domain",
+		file: suite.usageProof,
+		promise:
+			"Prove usage ownership, once-only settlement and matching receipt and session counters",
+		surfaces: [],
+		boundary:
+			"Alchemy/Z3 over the production settlement decision and aggregate rules; concurrent actual-handler verification is separate",
+	},
+	{
+		id: "model-usage-clients",
+		group: "project",
+		file: suite.project,
+		promise:
+			"Read per-request prices for a YAML-authored run through the installed CLI, SDK and MCP",
+		surfaces: ["yaml", "cli", "sdk", "mcp"],
+		boundary:
+			"native Workers and machine, local provider protocol, installed CLI and independent MCP client; exact saved prices and token totals",
+		notApplicable:
+			"This journey exercises authored runs and client reads; raw HTTP authorization and dashboard rendering have separate journeys",
+	},
+	{
+		id: "model-usage-empty-display",
+		group: "ui",
+		file: suite.usageUi,
+		promise:
+			"Show unavailable cost for a session without recorded requests and defer request history reads",
+		surfaces: ["ui"],
+		boundary: "dashboard DOM and production HTTP client; response fixtures",
+		notApplicable:
+			"Only the dashboard renders cost availability and controls request history loading",
+	},
+	{
+		id: "model-usage-zero-display",
+		group: "ui",
+		file: suite.usageUi,
+		promise: "Display known zero model cost separately from unavailable pricing",
+		surfaces: ["ui"],
+		boundary: "dashboard DOM and production HTTP client; response fixtures",
+		notApplicable: "Only the dashboard formats numeric prices for display",
 	},
 	{
 		id: "installed-entrypoints",

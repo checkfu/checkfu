@@ -85,6 +85,9 @@ describe("PiProviderRuntime", () => {
 					createModels() {
 						return createProviderModels({ env: {} })
 					}
+					pricingFor() {
+						return { type: "unknown", reason: "price_unavailable" } as const
+					}
 					checkCredentials(provider: string): ProviderCredentialCheck {
 						if (provider === this.#allowedProvider) {
 							return { ok: true }

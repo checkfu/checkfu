@@ -18,6 +18,7 @@ import {
 import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
+	MAX_MODEL_USAGE_PAGE_SIZE,
 } from "@checkfu/sdk/Limits"
 import { recordInitialMessages } from "@checkfu/domain/Session/RecordInitialMessages.policy"
 import { ClaimIdempotencyKey } from "@checkfu/domain/Session/ClaimIdempotencyKey.command"
@@ -81,6 +82,10 @@ import {
 } from "@checkfu/domain/Outputs/OutputsTypes"
 import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
 import { SessionOutputHistory } from "@checkfu/domain/Outputs/SessionOutputHistory.view"
+import { SessionUsage } from "@checkfu/domain/Usage/SessionUsage.aggregate"
+import { ModelRequest } from "@checkfu/domain/Usage/ModelRequest.aggregate"
+import { ModelUsageHistory } from "@checkfu/domain/Usage/ModelUsageHistory.view"
+import { modelUsageResource, sessionUsageResource } from "./ModelUsageResources.ts"
 import {
 	AdmitSession,
 	AdmitSessionWithMessages,
@@ -457,6 +462,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const files = yield* File
 		const outputs = yield* SessionOutputs
 		const outputHistory = yield* SessionOutputHistory
+		const usage = yield* SessionUsage
+		const usageRequests = yield* ModelRequest
+		const usageHistory = yield* ModelUsageHistory
 		const harness = yield* Harness
 		const completions = yield* SessionTurnCompletion
 		const publishedEvents = (capacity: number, live: boolean) =>
@@ -877,6 +885,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						skipped: decodeSkippedOutputs(record.skipped),
 						recorded_at: record.turn === 0 ? null : DateTime.makeUnsafe(record.recorded_at),
 					}
+				}).pipe(handled),
+			)
+			.handle("getUsage", ({ params }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					return sessionUsageResource(params.session_id, yield* usage.get(params.session_id))
+				}).pipe(handled),
+			)
+			.handle("listUsageRequests", ({ params, query }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					const page = yield* usageHistory.list(SessionUsage.ref(params.session_id), {
+						...(query.page === undefined ? {} : { after: Number(query.page) }),
+						take: query.limit ?? MAX_MODEL_USAGE_PAGE_SIZE,
+						order: query.order ?? "asc",
+					})
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(
+						page.entries,
+						({ event }) =>
+							Effect.map(usageRequests.get(event.request_id), (state) =>
+								modelUsageResource(params.session_id, event.request_id, state),
+							),
+					)
+					return listPage(
+						data,
+						firstOmitted === undefined ? page.cursor : (lastHandled?.envelope.seq ?? page.cursor),
+					)
 				}).pipe(handled),
 			)
 			.handle("listOutputHistory", ({ params, query }) =>
