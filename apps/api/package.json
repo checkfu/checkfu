@@ -37,6 +37,7 @@
 	},
 	"devDependencies": {
 		"@effect/platform-bun": "catalog:",
+		"@effect/sql-pg": "catalog:",
 		"@effect/vitest": "catalog:",
 		"@modelcontextprotocol/client": "catalog:",
 		"@modelcontextprotocol/server": "catalog:",
