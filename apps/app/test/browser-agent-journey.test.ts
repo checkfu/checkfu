@@ -116,7 +116,7 @@ it.skipIf(!required && !chrome)(
 											evaluate<boolean>(
 												"location.pathname === " +
 													JSON.stringify(path) +
-													" && document.body.innerText.includes(" +
+													" && document.body?.innerText.includes(" +
 													JSON.stringify(text) +
 													")",
 											),
