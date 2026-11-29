@@ -47,11 +47,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
-						...(e.unattended !== undefined
-							? { unattended: e.unattended }
-							: e.automation_id === undefined
-								? {}
-								: { unattended: { custom_tools: "refuse" as const } }),
+						...(e.unattended === undefined ? {} : { unattended: e.unattended }),
 						resources: e.resources,
 						turn: 0,
 						input: [],

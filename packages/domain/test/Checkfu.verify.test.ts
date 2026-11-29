@@ -60,7 +60,7 @@ import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { EnvironmentView } from "../src/Environment/EnvironmentView.view.ts"
 import { ArchiveSession, FenceSessionAdmission } from "../src/Session/ArchiveSession.command.ts"
 import { Harness } from "../src/Session/Harness.external.ts"
-import { SendUserMessage } from "../src/Session/SendUserMessage.command.ts"
+import { messageContent, SendUserMessage } from "../src/Session/SendUserMessage.command.ts"
 import { Session } from "../src/Session/Session.aggregate.ts"
 import { encodeInitialMessages } from "../src/Session/InitialMessages.ts"
 import { RecordInitialMessage } from "../src/Session/RecordInitialMessage.command.ts"
@@ -505,7 +505,10 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 							environment_id: BoundedEnvironmentId.make(environmentId),
 							title: null,
 							mcp_server_credentials: "[]",
-							initial_messages: { count, messages: encodeInitialMessages(messages) },
+							initial_messages: {
+								count,
+								messages: encodeInitialMessages(messages.map(messageContent)),
+							},
 						}),
 					)
 					yield* platform.control.drain
@@ -535,7 +538,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 						new RecordInitialMessage({
 							session_id: ref.id,
 							remaining: count,
-							text: "Seed 1",
+							content: messageContent("Seed 1"),
 						}),
 						{ commandId: "initial-message:0" },
 					)

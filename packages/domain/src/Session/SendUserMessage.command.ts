@@ -12,12 +12,28 @@ import {
 	SessionEventFields,
 } from "./SessionTypes.ts"
 
+export const isMessageLength = (length: number): boolean =>
+	length >= 1 && length <= MAX_MESSAGE_TEXT_LENGTH
+
 export const UserMessageContent = Schema.Array(
 	Schema.Struct({
 		type: Schema.Literal("text"),
 		text: Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
 	}),
-).check(Schema.isMinLength(1))
+).check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
+	Schema.makeFilter(
+		(blocks) =>
+			isMessageLength(blocks.reduce((length, block) => length + block.text.length + 1, -1)),
+		{
+			expected: `text blocks joined by newlines totaling 1 to ${MAX_MESSAGE_TEXT_LENGTH} characters`,
+		},
+	),
+)
+export type UserMessageContent = typeof UserMessageContent.Type
+
+export const messageContent = (text: string): UserMessageContent => [{ type: "text", text }]
 
 export class UserMessage extends Domain.Event("user.message", {
 	initial: Schema.optionalKey(Schema.Literal(true)),

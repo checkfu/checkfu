@@ -9815,7 +9815,7 @@
 											"additionalProperties": false
 										},
 										"maxItems": 50,
-										"description": "User messages to send in order when the session is created. Each message's text blocks are joined with newlines. Each combined message can contain up to 16384 UTF-16 code units. The JSON array of combined message strings can contain up to 1048576 UTF-8 bytes. The whole request body can contain up to 2097152 UTF-8 bytes."
+										"description": "User messages to send in order when the session is created. Each message keeps its text blocks in order. The agent reads them joined with newlines. Each combined message can contain up to 16384 UTF-16 code units. The JSON array of text block arrays can contain up to 1048576 UTF-8 bytes. The whole request body can contain up to 2097152 UTF-8 bytes."
 									},
 									"environment_id": {
 										"type": "string",

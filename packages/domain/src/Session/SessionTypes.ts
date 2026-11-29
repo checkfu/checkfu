@@ -128,15 +128,5 @@ export const ToolCall = Schema.Struct({
 })
 export type ToolCall = typeof ToolCall.Type
 
-const UnattendedConfig = Schema.Struct({ custom_tools: Schema.Literals(["refuse", "wait"]) })
-
-export const Unattended = Schema.Union([UnattendedConfig, Schema.Literal(true)]).pipe(
-	Schema.decodeTo(
-		UnattendedConfig,
-		SchemaTransformation.transform({
-			decode: (value) => (value === true ? { custom_tools: "refuse" as const } : value),
-			encode: (value) => value,
-		}),
-	),
-)
+export const Unattended = Schema.Struct({ custom_tools: Schema.Literals(["refuse", "wait"]) })
 export type Unattended = typeof Unattended.Type

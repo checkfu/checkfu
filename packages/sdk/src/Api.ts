@@ -776,7 +776,7 @@ export const CreateSessionBody = Schema.Struct({
 		Schema.Array(Schema.Struct({ type: Schema.Literal("user.message"), content: TextBlocks }))
 			.check(Schema.isMaxLength(MAX_SESSION_INITIAL_EVENTS))
 			.annotate({
-				description: `User messages to send in order when the session is created. Each message's text blocks are joined with newlines. Each combined message can contain up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units. The JSON array of combined message strings can contain up to ${MAX_SESSION_INITIAL_MESSAGES_BYTES} UTF-8 bytes. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes.`,
+				description: `User messages to send in order when the session is created. Each message keeps its text blocks in order. The agent reads them joined with newlines. Each combined message can contain up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units. The JSON array of text block arrays can contain up to ${MAX_SESSION_INITIAL_MESSAGES_BYTES} UTF-8 bytes. The whole request body can contain up to ${MAX_SESSION_BODY_BYTES} UTF-8 bytes.`,
 			}),
 	),
 	environment_id: ResourceId.annotate({ description: "Environment ID for the session" }),

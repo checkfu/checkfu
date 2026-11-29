@@ -6,8 +6,8 @@ import type { ToolCalls } from "../tool-calls.ts"
 import { ToolCallRow } from "./tool-call.tsx"
 import type { SendAnswer } from "./tool-call.tsx"
 
-const text = (content: ReadonlyArray<{ readonly text: string }>): string =>
-	content.map((block) => block.text).join("")
+const text = (content: ReadonlyArray<{ readonly text: string }>, separator = ""): string =>
+	content.map((block) => block.text).join(separator)
 
 function Bubble({
 	from,
@@ -37,7 +37,7 @@ const entryOf = (
 		case "user.message":
 			return (
 				<Bubble from="You" className="rounded-lg bg-muted/60 px-4 py-3">
-					{text(event.content)}
+					{text(event.content, "\n")}
 				</Bubble>
 			)
 		case "agent.message":

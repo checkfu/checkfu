@@ -40,7 +40,11 @@ import { UserInterrupt } from "@checkfu/domain/Session/SendUserInterrupt.command
 import { UserToolConfirmation } from "@checkfu/domain/Session/ConfirmTool.command"
 import { UserCustomToolResult } from "@checkfu/domain/Session/ReturnCustomToolResult.command"
 import { encodeToolUseIds } from "@checkfu/domain/Session/SessionTypes"
-import { SessionStatusRunning, UserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
+import {
+	messageContent,
+	SessionStatusRunning,
+	UserMessage,
+} from "@checkfu/domain/Session/SendUserMessage.command"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import {
@@ -3445,7 +3449,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const { agent } = (yield* Effect.promise(() => previous.json())) as {
 						agent: { id: string }
 					}
-					const create = (messages: ReadonlyArray<string>) =>
+					const create = (messages: ReadonlyArray<ReturnType<typeof messageContent>>) =>
 						sendRequest(apiFetch, {
 							method: "POST",
 							path: "/v1/sessions",
@@ -3453,16 +3457,22 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							body: {
 								agent: agent.id,
 								environment_id: base.environment_id,
-								initial_events: messages.map((text) => ({
+								initial_events: messages.map((content) => ({
 									type: "user.message",
-									content: [{ type: "text", text }],
+									content,
 								})),
 							},
 						})
 
-					const messages = Array.from({ length: 50 }, (_, index) => `initial message ${index + 1}`)
-					expect((yield* create([...messages, "one too many"])).status).toBe(400)
-					expect((yield* create([...messages.slice(0, -1), ""])).status).toBe(400)
+					const first = [...messageContent("first line"), ...messageContent("last line")]
+					const messages = [
+						first,
+						...Array.from({ length: 49 }, (_, index) =>
+							messageContent(`initial message ${index + 1}`),
+						),
+					]
+					expect((yield* create([...messages, messageContent("one too many")])).status).toBe(400)
+					expect((yield* create([...messages.slice(0, -1), messageContent("")])).status).toBe(400)
 					const created = yield* create(messages)
 					expect(created.status).toBe(201)
 					const session = (yield* Effect.promise(() => created.json())) as { id: string }
@@ -3471,7 +3481,10 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const replay = yield* create(messages)
 					expect(replay.status).toBe(201)
 					expect(yield* Effect.promise(() => replay.json())).toEqual(session)
-					const conflict = yield* create([...messages.slice(0, -1), "different"])
+					const conflict = yield* create([
+						messageContent("first line\nlast line"),
+						...messages.slice(1),
+					])
 					expect(conflict.status).toBe(409)
 
 					const listed = yield* sendRequest(apiFetch, {
@@ -3491,7 +3504,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					)
 					expect(data[messages.length]?.type).toBe("session.status_running")
 					const recorded = data.filter(({ type }) => type === "user.message")
-					expect(recorded.map(({ content }) => content[0]?.text)).toEqual(messages)
+					expect(recorded.map(({ content }) => content)).toEqual(messages)
 					expect(new Set(recorded.map(({ id }) => id)).size).toBe(messages.length)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
@@ -3501,8 +3514,17 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 	})
 
 	it.each([
-		{ name: "single-block", messages: mixedInitialMessagesAt(MAX_SESSION_INITIAL_MESSAGES_BYTES) },
-		{ name: "multi-block", messages: [["first", "", "last"], "another message"] },
+		{
+			name: "single-block",
+			messages: mixedInitialMessagesAt(MAX_SESSION_INITIAL_MESSAGES_BYTES).map(messageContent),
+		},
+		{
+			name: "multi-block",
+			messages: [
+				[...messageContent("first"), ...messageContent(""), ...messageContent("last")],
+				messageContent("another message"),
+			],
+		},
 	])("recovers initial messages from a committed $name plan", async ({ messages }) => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
@@ -3544,9 +3566,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						event._tag === "user.message" ? [event.content.map(({ text }) => text)] : [],
 					)
 					expect(recorded).toHaveLength(messages.length)
-					expect(recorded).toEqual(
-						messages.map((message) => (typeof message === "string" ? [message] : message)),
-					)
+					expect(recorded).toEqual(messages.map((content) => content.map(({ text }) => text)))
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -3589,15 +3609,16 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						})
 					const view = yield* SessionView
 					const sized = [
-						["ascii", fullAsciiInitialMessages(), 819_351],
+						["ascii", fullAsciiInitialMessages(), 819_451],
 						["under", mixedInitialMessagesAt(latestSize - 1), latestSize - 1],
 						["exact", mixedInitialMessagesAt(latestSize), latestSize],
 					] as const
 					for (const [key, messages, encodedBytes] of sized) {
 						const rawBody = bodyOf(messages)
-						expect(encoder.encode(encodeInitialMessages(messages)).byteLength, key).toBe(
-							encodedBytes,
-						)
+						expect(
+							encoder.encode(encodeInitialMessages(messages.map(messageContent))).byteLength,
+							key,
+						).toBe(encodedBytes)
 						expect(encoder.encode(rawBody).byteLength, key).toBeGreaterThan(encodedBytes)
 						expect(encoder.encode(rawBody).byteLength, key).toBeLessThan(MAX_SESSION_BODY_BYTES)
 						const response = yield* create(key, rawBody)
@@ -3614,7 +3635,9 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						).toBe(true)
 					}
 					const tooLarge = mixedInitialMessagesAt(latestSize + 1)
-					expect(encoder.encode(encodeInitialMessages(tooLarge)).byteLength).toBe(latestSize + 1)
+					expect(
+						encoder.encode(encodeInitialMessages(tooLarge.map(messageContent))).byteLength,
+					).toBe(latestSize + 1)
 					const contentRefused = yield* create("over", bodyOf(tooLarge))
 					expect(contentRefused.status).toBe(413)
 					expect(yield* Effect.promise(() => contentRefused.json())).toMatchObject({
@@ -3641,13 +3664,15 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect((yield* create("wire-exact", padded)).status).toBe(201)
 					expect((yield* create("wire-under", padded.slice(0, -1))).status).toBe(201)
 
-					const blocks = Array.from({ length: 2000 }, () => ({ type: "text", text: "x" }))
+					const blocks = Array.from({ length: 2000 }, () => ({ type: "text" as const, text: "x" }))
 					const fragmented = Array.from({ length: MAX_SESSION_INITIAL_EVENTS }, () => ({
 						type: "user.message",
 						content: blocks,
 					}))
-					const joined = fragmented.map(({ content }) => content.map(({ text }) => text).join("\n"))
-					expect(encoder.encode(encodeInitialMessages(joined)).byteLength).toBeLessThan(latestSize)
+					expect(
+						encoder.encode(encodeInitialMessages(fragmented.map(({ content }) => content)))
+							.byteLength,
+					).toBeLessThan(latestSize)
 					const fragmentedBody = JSON.stringify({
 						agent: agent.id,
 						environment_id: prototype.environment_id,
