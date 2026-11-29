@@ -106,11 +106,14 @@ const matchingToolForm = (tools: Schema.JsonArray, desired: Schema.JsonArray): S
 	})
 }
 
-export const remoteBody = (resource: Resource): Definition => {
+export const remoteBody = (resource: Resource) => {
 	const { name, description } = resource
 	switch (resource.type) {
-		case "agent":
-			return agentProjectDefinition(resource)
+		case "agent": {
+			const { harness, ...agent } = resource
+			const normalized = agentProjectDefinition(agent)
+			return { ...normalized, body: { ...normalized.body, harness } }
+		}
 		case "environment":
 			return { kind: "environment", body: { name, description, config: resource.config } }
 		case "automation":
@@ -138,7 +141,10 @@ export const desiredBody = (definition: Definition): Definition => {
 	}
 }
 
-export const configurationFields = (kind: ResourceKind, body: Definition["body"]) =>
+export const configurationFields = (
+	kind: ResourceKind,
+	body: Definition["body"] | ReturnType<typeof remoteBody>["body"],
+) =>
 	kind === "agent"
 		? { mcp_servers: [], tools: [], ...body }
 		: kind === "automation"

@@ -7,7 +7,7 @@ import { Agent } from "./Agent.aggregate.ts"
 export { AgentSnapshot }
 
 export class AgentView extends Domain.View("AgentView", {
-	version: 4,
+	version: 5,
 	from: [Agent],
 	key: Agent,
 	state: Schema.NullOr(AgentSnapshot),

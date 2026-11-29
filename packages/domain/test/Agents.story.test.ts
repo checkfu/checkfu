@@ -6,7 +6,7 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { Agent, AgentState } from "../src/Agent/Agent.aggregate.ts"
+import { Agent, AgentState, AgentStateSnapshot } from "../src/Agent/Agent.aggregate.ts"
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
 import { AgentArchivedError } from "../src/Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../src/Agent/AgentNotFound.rejection.ts"
@@ -46,17 +46,86 @@ const standardConfiguration = {
 } as const
 
 describe("Agents", () => {
-	it("round-trips known harnesses and refuses unknown persisted harness values", () => {
+	it("round-trips retained harness labels and refuses empty ones in snapshots", () => {
 		const encode = Schema.encodeSync(AgentState)
 		const decode = Schema.decodeUnknownSync(AgentState)
-		for (const harness of AGENT_HARNESSES) {
+		for (const harness of [...AGENT_HARNESSES, "retained-harness"]) {
 			const state = { ...Agent.definition.initial, harness }
 			expect(decode(encode(state))).toEqual(state)
 		}
-		const invalid = { ...Agent.definition.initial, harness: "unknown" }
+		const invalid = { ...Agent.definition.initial, harness: "" }
 		expect(() => encode(invalid)).toThrow()
 		expect(() => decode(invalid)).toThrow()
 	})
+
+	it.effect(
+		"replays a retained harness label without admitting it on newly written versions",
+		() => {
+			const agent = Agent.ref("agent_retained_harness")
+			const first = AgentVersionId.make("aver_retained_harness")
+			const second = AgentVersionId.make("aver_migrated_harness")
+			const historicalHarness = "retained-harness"
+			const config = { ...standardConfiguration, name: "Retained agent" }
+			const snapshot = { ...Agent.definition.initial, harness: historicalHarness }
+			const decodeSnapshot = Schema.decodeUnknownSync(AgentStateSnapshot)
+			expect(decodeSnapshot({ schema_version: 2, state: snapshot })).toEqual(snapshot)
+			const { harness: _harness, ...beforeHarnesses } = snapshot
+			expect(decodeSnapshot({ schema_version: 1, state: beforeHarnesses })).toMatchObject({
+				harness: "pi",
+			})
+			const { harness: _originalHarness, ...oldConfiguration } = config
+			expect(
+				Schema.decodeSync(AgentCreated)({
+					_tag: "agent.created",
+					...oldConfiguration,
+					version: 1,
+					version_id: first,
+				}),
+			).toMatchObject({ harness: "pi" })
+			expect(() =>
+				Schema.decodeUnknownSync(CreateAgent)({
+					_tag: "CreateAgent",
+					...config,
+					agent_id: agent.id,
+					version_id: first,
+					harness: historicalHarness,
+				}),
+			).toThrow()
+			return story(
+				Story.given(
+					agent,
+					new AgentCreated({
+						...config,
+						harness: historicalHarness,
+						version: 1,
+						version_id: first,
+					}),
+				),
+				Story.view(AgentView, agent, { version: 1, harness: historicalHarness }),
+				Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
+					id: first,
+					harness: historicalHarness,
+				}),
+				Story.when(
+					new UpdateAgent({
+						agent_id: agent.id,
+						expected_version: 1,
+						next_version_id: second,
+						configuration: config,
+					}),
+				),
+				Story.then(agent, new AgentUpdated({ ...config, version: 2, version_id: second })),
+				Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
+					id: first,
+					harness: historicalHarness,
+				}),
+				Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 2), {
+					id: second,
+					harness: "pi",
+				}),
+			)
+		},
+	)
 
 	it.effect("keeps the harness on each version after a harness-only update", () => {
 		const agent = Agent.ref("agent_harness")

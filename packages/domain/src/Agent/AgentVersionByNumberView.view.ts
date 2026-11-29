@@ -2,7 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import {
 	AgentDescription,
-	AgentHarness,
+	AgentHarnessName,
 	AgentModel,
 	AgentName,
 	AgentSystem,
@@ -27,7 +27,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 	type: Schema.Literal("agent"),
 	version: PositiveInt,
 	name: AgentName,
-	harness: AgentHarness,
+	harness: AgentHarnessName,
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),
@@ -38,7 +38,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 export type AgentVersionSnapshot = typeof AgentVersionSnapshot.Type
 
 export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberView", {
-	version: 5,
+	version: 6,
 	from: [Agent],
 	key: AgentVersionLookupId,
 	keyOf: {

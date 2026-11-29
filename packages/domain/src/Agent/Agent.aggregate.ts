@@ -1,28 +1,20 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/Schemas"
 import * as Domain from "@alchemy.run/domain"
-import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
-import { AgentHarness, NonNegativeInt } from "./AgentTypes.ts"
+import * as SchemaTransformation from "effect/SchemaTransformation"
+import { AgentHarnessName, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
 import { AgentArchived, ArchiveAgent } from "./ArchiveAgent.command.ts"
 import { AgentCreated } from "./CreateAgent.command.ts"
 import { AgentUpdated } from "./UpdateAgent.command.ts"
 
-const AgentStateHarness = AgentHarness.pipe(
-	Schema.decodeTo(
-		Schema.String.check(Schema.isPattern(new RegExp(`^(?:${AGENT_HARNESSES.join("|")})$`, "u"))),
-	),
-)
-
 export const AgentState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived"]),
 	version: NonNegativeInt,
 	current_version_id: Schema.String,
 	name: Schema.String,
-	// Persisted and decoded strings use the same names. The decoded state models membership
-	// as an invariant so a decision that only reads the version need not explore one path per name.
-	harness: AgentStateHarness,
+	harness: AgentHarnessName,
 	model_id: Schema.String,
 	has_system: Schema.Boolean,
 	system: Schema.String,
@@ -35,10 +27,21 @@ export type AgentState = typeof AgentState.Type
 
 export const AGENT_STATE_SCHEMA_VERSION = 2 as const
 
-export const AgentStateSnapshot = versionedSnapshot({
-	current: AGENT_STATE_SCHEMA_VERSION,
-	schema: AgentState,
-})
+const AgentStateV1 = AgentState.mapFields(({ harness: _harness, ...fields }) => fields)
+
+export const AgentStateSnapshot = Schema.Union([
+	Schema.Struct({ schema_version: Schema.Literal(AGENT_STATE_SCHEMA_VERSION), state: AgentState }),
+	Schema.Struct({ schema_version: Schema.Literal(1), state: AgentStateV1 }),
+]).pipe(
+	Schema.decodeTo(
+		Schema.toType(AgentState),
+		SchemaTransformation.transform({
+			decode: (snapshot) =>
+				snapshot.schema_version === 1 ? { ...snapshot.state, harness: "pi" } : snapshot.state,
+			encode: (state) => ({ schema_version: AGENT_STATE_SCHEMA_VERSION, state }),
+		}),
+	),
+)
 
 export class Agent extends Domain.Aggregate("Agent", {
 	id: AgentId,
@@ -63,7 +66,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 	invariants: {
 		StatusIsKnown: (s) =>
 			[s.status === "", s.status === "active", s.status === "archived"].some((ok) => ok),
-		HarnessIsKnown: (s) => AGENT_HARNESSES.some((harness) => s.harness === harness),
+		HarnessIsNamed: (s) => s.harness.length > 0,
 		CreatedExactlyWhenVersioned: (s) =>
 			[
 				[
@@ -90,6 +93,11 @@ export class Agent extends Domain.Aggregate("Agent", {
 			].some((ok) => ok),
 	},
 	transitions: {
+		VersionChangesUseAnAvailableHarness: ({ before, after }) =>
+			[
+				before.version === after.version,
+				AGENT_HARNESSES.some((name) => name === after.harness),
+			].some((ok) => ok),
 		ConfigurationIsStableWithinAVersion: ({ before, after }) =>
 			[
 				before.status === "",

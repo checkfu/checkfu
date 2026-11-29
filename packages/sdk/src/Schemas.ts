@@ -108,6 +108,8 @@ export const AgentSystem = Schema.String.check(Schema.isMaxCodePoints(MAX_AGENT_
 export const AgentHarness = Schema.Literals(AGENT_HARNESSES)
 export type AgentHarness = typeof AgentHarness.Type
 
+export const AgentHarnessName = NonEmptyString
+
 export const AgentModel = Schema.Struct({
 	id: NonEmptyString,
 })
@@ -381,7 +383,7 @@ export const AgentSnapshot = Schema.Struct({
 	version: PositiveInt,
 	current_version_id: AgentVersionId,
 	name: AgentName,
-	harness: AgentHarness,
+	harness: AgentHarnessName,
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),

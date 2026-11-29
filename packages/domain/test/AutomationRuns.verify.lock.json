@@ -418,9 +418,13 @@
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
 			},
-			"Agent.HarnessIsKnown": {
+			"Agent.HarnessIsNamed": {
 				"kind": "invariant",
-				"source": "(s) => AGENT_HARNESSES.some((harness) => s.harness === harness)"
+				"source": "(s) => s.harness.length > 0"
+			},
+			"Agent.VersionChangesUseAnAvailableHarness": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.version === after.version,\n\t\t\t\tAGENT_HARNESSES.some((name) => name === after.harness),\n\t\t\t].some((ok) => ok)"
 			}
 		}
 	}

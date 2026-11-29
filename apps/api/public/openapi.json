@@ -416,7 +416,7 @@
 										},
 										"harness": {
 											"type": "string",
-											"enum": ["pi", "deepseek", "opencode"]
+											"minLength": 1
 										},
 										"model": {
 											"type": "object",
@@ -2061,7 +2061,7 @@
 													},
 													"harness": {
 														"type": "string",
-														"enum": ["pi", "deepseek", "opencode"]
+														"minLength": 1
 													},
 													"model": {
 														"type": "object",
@@ -2950,7 +2950,7 @@
 										},
 										"harness": {
 											"type": "string",
-											"enum": ["pi", "deepseek", "opencode"]
+											"minLength": 1
 										},
 										"model": {
 											"type": "object",
@@ -3804,7 +3804,7 @@
 										},
 										"harness": {
 											"type": "string",
-											"enum": ["pi", "deepseek", "opencode"]
+											"minLength": 1
 										},
 										"model": {
 											"type": "object",
@@ -5442,7 +5442,7 @@
 													},
 													"harness": {
 														"type": "string",
-														"enum": ["pi", "deepseek", "opencode"]
+														"minLength": 1
 													},
 													"model": {
 														"type": "object",
@@ -6333,7 +6333,7 @@
 										},
 										"harness": {
 											"type": "string",
-											"enum": ["pi", "deepseek", "opencode"]
+											"minLength": 1
 										},
 										"model": {
 											"type": "object",
@@ -11590,7 +11590,7 @@
 												},
 												"harness": {
 													"type": "string",
-													"enum": ["pi", "deepseek", "opencode"]
+													"minLength": 1
 												},
 												"model": {
 													"type": "object",
@@ -13484,7 +13484,7 @@
 															},
 															"harness": {
 																"type": "string",
-																"enum": ["pi", "deepseek", "opencode"]
+																"minLength": 1
 															},
 															"model": {
 																"type": "object",
@@ -14865,7 +14865,7 @@
 												},
 												"harness": {
 													"type": "string",
-													"enum": ["pi", "deepseek", "opencode"]
+													"minLength": 1
 												},
 												"model": {
 													"type": "object",
@@ -16221,7 +16221,7 @@
 												},
 												"harness": {
 													"type": "string",
-													"enum": ["pi", "deepseek", "opencode"]
+													"minLength": 1
 												},
 												"model": {
 													"type": "object",
