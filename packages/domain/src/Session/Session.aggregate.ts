@@ -50,6 +50,7 @@ import { SendUserInterrupt, UserInterrupt } from "./SendUserInterrupt.command.ts
 import {
 	PendingMessageQueueFull,
 	SendUserMessage,
+	InvalidUserMessageContent,
 	SessionStatusRunning,
 	UserMessage,
 } from "./SendUserMessage.command.ts"
@@ -533,9 +534,14 @@ export class Session extends Domain.Aggregate("Session", {
 			if (active._tag === "Running" && active.pending_user_messages >= 8) {
 				return new PendingMessageQueueFull({ session_id: ctx.id, limit: 8 })
 			}
-			const message = new UserMessage({
-				content: cmd.content ?? [{ type: "text", text: cmd.text }],
-			})
+			let content = cmd.content
+			if (content === undefined) {
+				if (cmd.text === undefined) {
+					return new InvalidUserMessageContent({ session_id: ctx.id })
+				}
+				content = [{ type: "text", text: cmd.text }]
+			}
+			const message = new UserMessage({ content })
 			return active._tag === "Running"
 				? [message]
 				: [message, new SessionStatusRunning({ turn: active.turn + 1 })]
