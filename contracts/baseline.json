@@ -58,6 +58,8 @@
 		"HTTP GET /v1/sessions/{session_id}/outputs/history": "bf4c438d0be0bcd321debc6ea0badb8fea9e73cb3de1b9d52515e25fb7bff3c4",
 		"HTTP GET /v1/sessions/{session_id}/resources": "890c123b68554a8f47bcb6d7b5a1ded9b0084777ca73a9004328d44f68d1bc5a",
 		"HTTP GET /v1/sessions/{session_id}/resources/{resource_id}": "060ae93ab1840e81a0c6ab7b91bb1b4c697afc2e7c1e4e99cdd3b0353d8fdab4",
+		"HTTP GET /v1/sessions/{session_id}/usage": "1ef6df346cab77d1e4ceec9e4a0103a21ede19f8f28cc9ec880311969653644f",
+		"HTTP GET /v1/sessions/{session_id}/usage/requests": "b52b111b00e82e456a938c559ce8f31346e730ec1206d99c9ae7f8b9ac63c60b",
 		"HTTP GET /v1/vaults": "3e25249f7e50e4e01e70c48c05a9f1b3386a5ff9d118bd7cb1f053837e64ac43",
 		"HTTP GET /v1/vaults/{vault_id}": "6f0bde2c9d392195d770fbe10b8dd2fde0b57e65135b91085cf8ba5e0ad7c1d5",
 		"HTTP GET /v1/vaults/{vault_id}/credentials": "8be19469f7cfa10c9d1106a21a0773d7a8754f19385c1b52ea43853e713c3df4",

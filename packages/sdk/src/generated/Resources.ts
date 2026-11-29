@@ -672,6 +672,22 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "updateResource">,
 		EndpointJsonBody<"sessions", "updateResource">
 	>
+	readonly "sessions.usage.retrieve": OperationShape<
+		EndpointParams<"sessions", "getUsage">,
+		EndpointQuery<"sessions", "getUsage">,
+		EndpointBody<"sessions", "getUsage">,
+		EndpointSuccess<"sessions", "getUsage">,
+		EndpointJsonSuccess<"sessions", "getUsage">,
+		EndpointJsonBody<"sessions", "getUsage">
+	>
+	readonly "sessions.usage.requests.list": OperationShape<
+		EndpointParams<"sessions", "listUsageRequests">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">>,
+		EndpointBody<"sessions", "listUsageRequests">,
+		EndpointSuccess<"sessions", "listUsageRequests">,
+		EndpointJsonSuccess<"sessions", "listUsageRequests">,
+		EndpointJsonBody<"sessions", "listUsageRequests">
+	>
 	readonly "vaults.archive": OperationShape<
 		EndpointParams<"vaults", "archive">,
 		RelaxOptionalProps<EndpointQuery<"vaults", "archive">>,
@@ -5091,17 +5107,175 @@ export class EffectSessionsResourcesResource {
 	}
 }
 
+export class EffectSessionsUsageRequestsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials. */
+	list(
+		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
+		params:
+			| (RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">> &
+					AnyRequestOptions<never>)
+			| undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listUsageRequests">>, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">> &
+			WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listUsageRequests">>, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">> &
+			RequestOptions<never>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listUsageRequests">, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">> &
+			AnyRequestOptions<never>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listUsageRequests">
+		| WithResponse<EndpointSuccess<"sessions", "listUsageRequests">>,
+		CheckfuSdkError
+	> {
+		options ??= params
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listUsageRequests", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.usage.requests.list", options, params), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.usage.requests.list",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listUsageRequests({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+										...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials. */
+	listPages(
+		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listUsageRequests">, CheckfuSdkError> {
+		return executePaginatedPagesEffect(
+			(page) =>
+				this.list(
+					sessionId,
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					options,
+				),
+			params?.page,
+		)
+	}
+
+	/** Auto-paginate items for Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials. */
+	listStream(
+		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listUsageRequests">>, CheckfuSdkError> {
+		return executePaginatedStreamEffect(
+			(page) =>
+				this.list(
+					sessionId,
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					options,
+				),
+			params?.page,
+		)
+	}
+}
+
+export class EffectSessionsUsageResource {
+	readonly #runtime: EffectSdkRuntime
+	readonly requests: EffectSessionsUsageRequestsResource
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+		this.requests = new EffectSessionsUsageRequestsResource(runtime)
+	}
+
+	/** Known model cost subtotal since recording began. Pending and unpriced requests are excluded; unknown cost is never treated as free. Earlier session usage is not repriced. */
+	retrieve(
+		sessionId: PathParam<"sessions", "getUsage", "session_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "getUsage">>, CheckfuSdkError>
+	retrieve(
+		sessionId: PathParam<"sessions", "getUsage", "session_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "getUsage">, CheckfuSdkError>
+	retrieve(
+		sessionId: PathParam<"sessions", "getUsage", "session_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		EndpointSuccess<"sessions", "getUsage"> | WithResponse<EndpointSuccess<"sessions", "getUsage">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "getUsage", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.usage.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.usage.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.getUsage({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
 export class EffectSessionsResource {
 	readonly #runtime: EffectSdkRuntime
 	readonly events: EffectSessionsEventsResource
 	readonly outputs: EffectSessionsOutputsResource
 	readonly resources: EffectSessionsResourcesResource
+	readonly usage: EffectSessionsUsageResource
 
 	constructor(runtime: EffectSdkRuntime) {
 		this.#runtime = runtime
 		this.events = new EffectSessionsEventsResource(runtime)
 		this.outputs = new EffectSessionsOutputsResource(runtime)
 		this.resources = new EffectSessionsResourcesResource(runtime)
+		this.usage = new EffectSessionsUsageResource(runtime)
 	}
 
 	/** Archive a session */
@@ -8107,17 +8281,75 @@ export class SessionsResourcesResource {
 	}
 }
 
+export class SessionsUsageRequestsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials. */
+	list(
+		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"sessions", "listUsageRequests">>>,
+		ItemOf<EndpointJsonSuccess<"sessions", "listUsageRequests">>
+	> {
+		return executePaginatedPromise(
+			this.#runtime,
+			params?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectSessionsUsageRequestsResource(effectRuntime).list(
+					sessionId,
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+}
+
+export class SessionsUsageResource {
+	readonly #runtime: PromiseSdkRuntime
+	readonly requests: SessionsUsageRequestsResource
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+		this.requests = new SessionsUsageRequestsResource(runtime)
+	}
+
+	/** Known model cost subtotal since recording began. Pending and unpriced requests are excluded; unknown cost is never treated as free. Earlier session usage is not repriced. */
+	retrieve(
+		sessionId: PathParam<"sessions", "getUsage", "session_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"sessions", "getUsage">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsUsageResource(effectRuntime).retrieve(sessionId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
 export class SessionsResource {
 	readonly #runtime: PromiseSdkRuntime
 	readonly events: SessionsEventsResource
 	readonly outputs: SessionsOutputsResource
 	readonly resources: SessionsResourcesResource
+	readonly usage: SessionsUsageResource
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
 		this.events = new SessionsEventsResource(runtime)
 		this.outputs = new SessionsOutputsResource(runtime)
 		this.resources = new SessionsResourcesResource(runtime)
+		this.usage = new SessionsUsageResource(runtime)
 	}
 
 	/** Archive a session */

@@ -11,6 +11,8 @@ const denied = (role: ApiCaller) => {
 const readOnly = { ok: false, code: "EROFS", message: "No memory store is mounted as role-probe." }
 const idle = { ok: false, message: "The turn is no longer running." }
 const expected = {
+	beginModelUsage: ["harness", { ok: false }],
+	settleModelUsage: ["harness", { ok: false }],
 	credentialAccess: ["harness", "ended"],
 	resolveArtifactVersion: ["content", null],
 	resolvePublication: ["content", null],
