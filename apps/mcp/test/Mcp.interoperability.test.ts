@@ -1,4 +1,5 @@
 import { AgentResource, ListAgentsResponse } from "@checkfu/sdk/Api"
+import { Checkfu } from "@checkfu/sdk/client"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import { describe, expect, it } from "@effect/vitest"
@@ -25,6 +26,61 @@ const callOk = async (client: Client, params: CallToolRequestParams) => {
 	expect(result.isError).not.toBe(true)
 	return result.structuredContent
 }
+
+it.live(
+	"reads recorded usage over the MCP protocol without inventing a price for an unrecorded session",
+	() =>
+		Effect.gen(function* () {
+			const { fetchWeb, apiFetch } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const owner = new Checkfu({
+					baseUrl: "https://api.test",
+					apiKey: TEST_API_KEY,
+					fetch: apiFetch,
+				})
+				const client = await connected(fetchWeb)
+				try {
+					const agent = await owner.waitForPending(
+						await owner.agents.create({ name: "Source reviewer", model: "gpt-6.2-sol" }),
+					)
+					const environment = await owner.waitForPending(
+						await owner.environments.create({ name: "Workspace" }),
+					)
+					const session = await owner.waitForPending(
+						await owner.sessions.create({ agent: agent.id, environment_id: environment.id }),
+					)
+					const summary = await callOk(client, {
+						name: "sessions_getUsage",
+						arguments: { path: { session_id: session.id } },
+					})
+					expect(summary).toMatchObject({
+						type: "session_usage",
+						scope: "recorded_requests",
+						requests_started: 0,
+						requests_settled: 0,
+						known_cost_micro_usd: null,
+						recorded_since: null,
+					})
+					expect(
+						await callOk(client, {
+							name: "sessions_listUsageRequests",
+							arguments: { path: { session_id: session.id }, query: { limit: 1 } },
+						}),
+					).toEqual({ data: [], next_page: null })
+					const refused = await client.callTool({
+						name: "sessions_listUsageRequests",
+						arguments: { path: { session_id: session.id }, query: { limit: 11 } },
+					})
+					expect(refused.isError).toBe(true)
+					expect(await owner.sessions.usage.retrieve(session.id)).toMatchObject(summary)
+				} finally {
+					await client.close()
+					await owner.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	{ tags: ["acceptance", "model-usage-mcp"] },
+)
 
 const exerciseRetry = async (fetch: typeof globalThis.fetch) => {
 	let loseReply = false

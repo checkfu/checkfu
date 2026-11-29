@@ -17,6 +17,24 @@ import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
 import { BEARER_SEND, CredentialSendInput, CredentialTargetsInput } from "./CredentialTarget.ts"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as Struct from "effect/Struct"
+import { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
+export { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
+import {
+	MAX_MODEL_USAGE_PAGE_SIZE,
+	MAX_EVENTS_BODY_BYTES,
+	MAX_ARTIFACT_COLLECTION_DOCUMENTS,
+	MAX_ARTIFACT_DATABASE_BYTES,
+	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
+	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,
+	MAX_ARTIFACT_DOCUMENT_PAGE_BYTES,
+	MAX_ARTIFACT_DOCUMENT_BYTES,
+	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
+	MAX_SESSION_BODY_BYTES,
+	MAX_SESSION_EVENTS_PER_BATCH,
+	MAX_SESSION_INITIAL_MESSAGES_BYTES,
+	MAX_QUERY_INTEGER,
+	MAX_OUTPUT_HISTORY_PAGE_SIZE,
+} from "./Limits.ts"
 import {
 	AgentDescription,
 	AgentId,
@@ -143,21 +161,6 @@ import {
 	AutomationSessionInputs,
 } from "./Schemas.ts"
 import type { AgentTool, SessionEventType } from "./Schemas.ts"
-import {
-	MAX_EVENTS_BODY_BYTES,
-	MAX_ARTIFACT_COLLECTION_DOCUMENTS,
-	MAX_ARTIFACT_DATABASE_BYTES,
-	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_DOCUMENT_PAGE_BYTES,
-	MAX_ARTIFACT_DOCUMENT_BYTES,
-	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
-	MAX_SESSION_BODY_BYTES,
-	MAX_SESSION_EVENTS_PER_BATCH,
-	MAX_SESSION_INITIAL_MESSAGES_BYTES,
-	MAX_QUERY_INTEGER,
-	MAX_OUTPUT_HISTORY_PAGE_SIZE,
-} from "./Limits.ts"
 
 export const REQUEST_ID_HEADER = "request-id"
 
@@ -1998,6 +2001,18 @@ const OutputHistoryLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[
 		),
 	)
 
+const ModelUsageLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]|10)$/u))
+	.annotate({ description: "Maximum number of model requests to return (1-10, default 10)" })
+	.pipe(
+		Schema.decodeTo(
+			Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_MODEL_USAGE_PAGE_SIZE })),
+			{
+				decode: SchemaGetter.transform(Number),
+				encode: SchemaGetter.transform(String),
+			},
+		),
+	)
+
 const booleanQuery = (description: string) =>
 	Schema.Literals(["true", "false"])
 		.annotate({ description })
@@ -2688,6 +2703,53 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "sessions_getOutputs" },
 				"x-checkfu-cli": {
 					groupDescription: "Retrieve the files a session saved from its outputs directory",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getUsage", "/v1/sessions/:session_id/usage", {
+			params: sessionParams,
+			success: SessionUsage,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve recorded model usage and cost")
+			.annotate(
+				OpenApi.Description,
+				"Known model cost subtotal since recording began. Pending and unpriced requests are excluded; unknown cost is never treated as free. Earlier session usage is not repriced.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.usage",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "getUsage" },
+				"x-checkfu-mcp": { name: "sessions_getUsage" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listUsageRequests", "/v1/sessions/:session_id/usage/requests", {
+			params: sessionParams,
+			query: {
+				page: Schema.optionalKey(EventListPage),
+				limit: Schema.optionalKey(ModelUsageLimitFromString),
+				order: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+			},
+			success: Schema.Struct({
+				data: Schema.Array(ModelRequestUsage),
+				next_page: Schema.NullOr(Schema.String),
+			}),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List recorded model requests")
+			.annotate(
+				OpenApi.Description,
+				"Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.usage.requests",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listUsageRequests" },
+				"x-checkfu-mcp": { name: "sessions_listUsageRequests" },
+				"x-checkfu-cli": {
+					intQueryParams: { limit: { min: 1, max: MAX_MODEL_USAGE_PAGE_SIZE, metavar: "N" } },
 				},
 			}),
 	)

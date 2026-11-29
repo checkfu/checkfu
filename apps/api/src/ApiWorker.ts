@@ -1,5 +1,10 @@
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
 import { SessionPreviewSource } from "./Http/SessionPreviewSource.ts"
+import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
+import {
+	BeginModelUsageDecision,
+	SettleModelUsageDecision,
+} from "@checkfu/domain/Usage/RecordModelUsage.decision"
 import { fileURLToPath } from "node:url"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
@@ -365,6 +370,28 @@ export default ApiWorker.make(
 		const fromContent = from("content")
 		return ApiWorker.of({
 			...handler,
+			beginModelUsage: (input) =>
+				fromHarness(
+					Effect.gen(function* () {
+						const decision = yield* BeginModelUsageDecision
+						yield* decision.send(new BeginModelUsage(input))
+						return { ok: true as const }
+					}).pipe(
+						Effect.provide(services),
+						Effect.orElseSucceed(() => ({ ok: false as const })),
+					),
+				),
+			settleModelUsage: (input) =>
+				fromHarness(
+					Effect.gen(function* () {
+						const decision = yield* SettleModelUsageDecision
+						yield* decision.send(new SettleModelUsage(input))
+						return { ok: true as const }
+					}).pipe(
+						Effect.provide(services),
+						Effect.orElseSucceed(() => ({ ok: false as const })),
+					),
+				),
 			credentialAccess: (vaultId, credentialId) =>
 				fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
 			machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId, { wait: true })),

@@ -102,6 +102,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				"authored-project-cli",
 				"authored-project-mcp",
 				"output-history-clients",
+				"model-usage-clients",
 			],
 		},
 		async () => {
@@ -224,6 +225,127 @@ describe("PiSession real Durable Object under workerd", () => {
 				],
 			},
 		})
+
+	it(
+		"records each provider request across a paused tool loop with its original pricing",
+		{ timeout: 60_000, tags: ["acceptance", "model-request-accounting"] },
+		async () => {
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Source reviewer",
+				model: "gpt-4o-mini",
+				tools: [
+					{
+						type: "custom",
+						name: "source_status",
+						description: "Read source status",
+						input_schema: { type: "object", properties: {} },
+					},
+				],
+			})
+			fakeOpenAI.setHandler((request) =>
+				request.toolOutputs.length === 0
+					? { kind: "tool_call", name: "source_status", arguments: {} }
+					: { kind: "reply", text: "The source is clean.", inputTokens: 21, outputTokens: 7 },
+			)
+			const before = fakeOpenAI.requests.length
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+				initial_events: [userMessage("Review the source status.")],
+			})
+			try {
+				await expect
+					.poll(
+						async () =>
+							(await listAllEvents(session.id)).findLast(
+								(event) => event.type === "session.status_idle",
+							)?.stop_reason?.type,
+						{ timeout: 20_000 },
+					)
+					.toBe("requires_action")
+				const path = `/v1/sessions/${session.id}/usage`
+				const first = await apiJson<{
+					readonly requests_started: number
+					readonly requests_settled: number
+					readonly known_cost_micro_usd: number
+				}>(path)
+				expect(first.status).toBe(200)
+				expect(first.body).toMatchObject({
+					requests_started: 1,
+					requests_settled: 1,
+					known_cost_micro_usd: 6,
+				})
+				const waiting = (await listAllEvents(session.id)).find(
+					(event) => event.type === "agent.custom_tool_use",
+				)
+				if (waiting?.tool_use_id === undefined) {
+					throw new Error("No pending source tool")
+				}
+				expect((await answer(session.id, waiting.tool_use_id, "Clean")).status).toBe(200)
+				await expect
+					.poll(
+						async () =>
+							(await listAllEvents(session.id)).findLast(
+								(event) => event.type === "session.status_idle",
+							)?.stop_reason?.type,
+						{ timeout: 20_000 },
+					)
+					.toBe("end_turn")
+				const total = await apiJson(path)
+				expect(total.body).toMatchObject({
+					requests_started: 2,
+					requests_settled: 2,
+					unpriced_requests: 0,
+					unreported_usage_requests: 0,
+					known_cost_micro_usd: 14,
+					recorded_usage: { input_tokens: 33, output_tokens: 13 },
+				})
+				const requests = await apiJson<{
+					readonly data: ReadonlyArray<{
+						readonly id: string
+						readonly turn: number
+						readonly status: string
+						readonly pricing: unknown
+						readonly cost: unknown
+					}>
+					readonly next_page: string | null
+				}>(path + "/requests?limit=1")
+				expect(requests.body.data).toHaveLength(1)
+				expect(requests.body.data[0]).toMatchObject({
+					turn: 1,
+					status: "settled",
+					pricing: {
+						source: "@earendil-works/pi-ai@1.7.0",
+						per_million_tokens: { input: 0.15, output: 0.6 },
+					},
+					cost: { type: "catalog_estimate", micro_usd: 6 },
+				})
+				const cursor = requests.body.next_page
+				if (cursor === null) {
+					throw new Error("Missing model usage cursor")
+				}
+				const next = await apiJson<{
+					readonly data: ReadonlyArray<{
+						readonly id: string
+						readonly turn: number
+						readonly cost: unknown
+					}>
+				}>(path + "/requests?limit=1&page=" + encodeURIComponent(cursor))
+				expect(next.body.data).toHaveLength(1)
+				expect(next.body.data[0]).toMatchObject({
+					turn: 1,
+					cost: { type: "catalog_estimate", micro_usd: 8 },
+				})
+				expect(next.body.data[0]?.id).not.toBe(requests.body.data[0]?.id)
+				expect(fakeOpenAI.requests.length - before).toBe(2)
+				expect(JSON.stringify([total.body, requests.body, next.body])).not.toContain(
+					TEST_OPENAI_KEY,
+				)
+			} finally {
+				await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+			}
+		},
+	)
 
 	it("finishes an automation run whose tool would wait in a user-started session", async () => {
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
