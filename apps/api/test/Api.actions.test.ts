@@ -605,6 +605,43 @@ describe("What a round of approved and denied calls publishes", () => {
 	}, 600_000)
 })
 
+it.each(["stuck", "advanced"] as const)(
+	"reconciles a gone tool answer once when runtime is %s",
+	async (runtime) => {
+		await world((call, harness) =>
+			Effect.gen(function* () {
+				let attempts = 0
+				harness.answering.override = (deliver) => {
+					attempts += 1
+					return runtime === "advanced"
+						? Effect.as(deliver, "gone" as const)
+						: Effect.succeed("gone")
+				}
+				const id = yield* session(call)
+				expect((yield* send(call, id, [message("deploy")])).status).toBe(200)
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const use = find(paused, "agent.mcp_tool_use")
+				expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(200)
+				const all = yield* until(
+					call,
+					id,
+					(events) => idles(events).length > idles(paused).length,
+					"the rejected answer never settled",
+				)
+				expect(attempts).toBe(1)
+				if (runtime === "advanced") {
+					expect(ran).toEqual(["prod"])
+					expect(lastMessage(all)).toBe("saw ok:deployed prod")
+				} else {
+					expect(ran).toEqual([])
+					expect(JSON.stringify(all)).toContain("harness_unavailable")
+				}
+			}),
+		)
+	},
+	30_000,
+)
+
 describe("tool calls that wait on an answer", () => {
 	it("asks about a tool whose name is longer than a call's name may be, under a name that fits, and runs it once allowed", async () => {
 		expect(LONG_TOOL.length).toBeGreaterThan(MAX_PUBLIC_TOOL_NAME_LENGTH)
