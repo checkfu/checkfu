@@ -111,6 +111,7 @@
 		"HTTP component securitySchemes/bearer": "73e1459c0625f8fccd1a266ff82fb8cc21a2c9e3c658a1ef9291bf3dc3993b7c",
 		"HTTP openapi": "536c8d78e8a0acbef96c0881c0b313c1dc7090176417df5982b2c7c82423ca16",
 		"HTTP security": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+		"HTTP webhook operation POST event": "1e59e2f7d60942387c1fa7e187e58566cf2d1bcc7cccb9504fca47d051dd5976",
 		"MCP agents_archiveAgent": "0ac1811faca55ffefcaae032f6aae534f7732395fd5ebda19935165cda8c4033",
 		"MCP agents_createAgent": "a38b9925e95391e776fa9be0ced8cf9af1698d0940b4ae3999e47972bb400c52",
 		"MCP agents_getAgent": "5d2c2870add5f74a18e22ee85122e323708ff1d58e123d256a3d523fa65f0762",
