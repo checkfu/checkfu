@@ -1,3 +1,4 @@
+import { canonicalProjectJson } from "@checkfu/authoring/project"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -29,6 +30,7 @@ import {
 } from "../automation-draft.ts"
 import type { AutomationDraft } from "../automation-draft.ts"
 import { OptionPicker } from "../option-picker.tsx"
+import type { Choices } from "../option-picker.tsx"
 import { Pager } from "../pager.tsx"
 import {
 	agentChoices,
@@ -127,6 +129,12 @@ function Schedule({ automation }: { readonly automation: JsonAutomation }): Reac
 	)
 }
 
+const unavailable = (options: Choices<{ readonly id: string }>) =>
+	options.items.length === 0 &&
+	options.more === null &&
+	!options.pending &&
+	options.error === undefined
+
 function AutomationForm({
 	draft,
 	onChange,
@@ -136,6 +144,7 @@ function AutomationForm({
 	onSubmit,
 	onCancel,
 	saved,
+	retry,
 }: {
 	readonly draft: AutomationDraft
 	readonly onChange: React.Dispatch<React.SetStateAction<AutomationDraft>>
@@ -144,21 +153,29 @@ function AutomationForm({
 	readonly error: string | undefined
 	readonly onSubmit: (draft: AutomationDraft) => void
 	readonly onCancel?: () => void
-	readonly saved?: { readonly agentId: string; readonly environmentId: string }
+	readonly saved?: AutomationDraft
+	readonly retry?: AutomationDraft | undefined
 }): React.JSX.Element {
 	const { agentOptions, environmentOptions, agent, environment, selectedAgent } =
-		useAutomationOptions(draft, saved)
+		useAutomationOptions(retry ?? draft, saved ?? retry)
 	const set = (changes: Partial<AutomationDraft>) =>
 		onChange((current) => ({ ...current, ...changes }))
 	const shown = selectedAgent.data
 	const context = useAutomationContext(draft.context, shown)
 	const [uploadBlocked, setUploadBlocked] = useState(false)
+	const needsContext =
+		saved === undefined ||
+		saved.agentId !== draft.agentId ||
+		saved.agentPin?.version !== draft.agentPin?.version ||
+		saved.environmentId !== draft.environmentId ||
+		canonicalProjectJson(saved.context) !== canonicalProjectJson(draft.context)
 	const canSubmit =
-		!pending && !uploadBlocked && context.ready && shown !== undefined && environment.id !== ""
-	if (
-		(agentOptions.items.length === 0 && agentOptions.more === null) ||
-		(environmentOptions.items.length === 0 && environmentOptions.more === null)
-	) {
+		!pending &&
+		!uploadBlocked &&
+		(retry !== undefined ||
+			!needsContext ||
+			(context.ready && shown !== undefined && environment.id !== ""))
+	if (retry === undefined && (unavailable(agentOptions) || unavailable(environmentOptions))) {
 		return (
 			<Callout>
 				An automation needs an{" "}
@@ -178,7 +195,14 @@ function AutomationForm({
 			className="max-w-2xl"
 			onSubmit={(event) => {
 				event.preventDefault()
-				if (canSubmit && shown !== undefined) {
+				if (!canSubmit) {
+					return
+				}
+				if (retry !== undefined) {
+					onSubmit(retry)
+				} else if (!needsContext) {
+					onSubmit(draft)
+				} else if (shown !== undefined) {
 					onSubmit({
 						...draft,
 						agentId: agent.id,
@@ -220,7 +244,11 @@ function AutomationForm({
 					onChange={(environmentId) => set({ environmentId })}
 					describe={(option) => option.label}
 				/>
-				{selectedAgent.isError ? (
+				{retry?.agentPin !== undefined ? (
+					<p className="text-sm text-muted-foreground">
+						Retry uses agent v{retry.agentPin.version} from the original request.
+					</p>
+				) : selectedAgent.isError ? (
 					<Callout tone="error">
 						The agent could not be loaded: {errorMessage(selectedAgent.error)}
 						<Button type="button" variant="ghost" onClick={() => void selectedAgent.refetch()}>
@@ -288,16 +316,19 @@ function AutomationForm({
 export function NewAutomationPage(): React.JSX.Element {
 	const navigate = useNavigate()
 	const queryClient = useQueryClient()
-	const agents = useSuspenseInfiniteQuery(agentChoices).data.pages.flatMap((page) => page.data)
-	const environments = useSuspenseInfiniteQuery(environmentChoices).data.pages.flatMap(
-		(page) => page.data,
-	)
 	const [draft, setDraft] = useState(() => ({
 		...emptyDraft(localTimezone()),
-		agentId: agents[0]?.id ?? "",
-		environmentId: environments[0]?.id ?? "",
+		agentId: queryClient.getQueryData(agentChoices.queryKey)?.pages[0]?.data[0]?.id ?? "",
+		environmentId:
+			queryClient.getQueryData(environmentChoices.queryKey)?.pages[0]?.data[0]?.id ?? "",
 	}))
 	const createKey = useSubmissionKey()
+	const [lastSubmission, setLastSubmission] = useState<{
+		readonly intent: string
+		readonly submitted: AutomationDraft
+	}>()
+	const intent = canonicalProjectJson(draft)
+	const retry = lastSubmission?.intent === intent ? lastSubmission.submitted : undefined
 	const create = useAction(
 		async (submitted: AutomationDraft) => {
 			const body = createBodyOf(submitted)
@@ -332,7 +363,11 @@ export function NewAutomationPage(): React.JSX.Element {
 				submitLabel="Create automation"
 				pending={create.blocked}
 				error={create.receipt === undefined ? create.error : undefined}
-				onSubmit={(submitted) => create.run(submitted)}
+				retry={retry}
+				onSubmit={(submitted) => {
+					setLastSubmission({ intent, submitted })
+					create.run(submitted)
+				}}
 			/>
 		</>
 	)
@@ -438,7 +473,7 @@ function AutomationEditor({
 				}}
 			/>
 			<AutomationForm
-				saved={{ agentId: edit.base.agent.id, environmentId: edit.base.environment_id }}
+				saved={draftOf(edit.base)}
 				draft={edit.draft}
 				onChange={(update) =>
 					setEdit((current) => ({
