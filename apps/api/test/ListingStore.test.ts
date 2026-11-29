@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema"
 import * as SqlClient from "effect/sql/SqlClient"
 import { AgentId, ResourceListCursor } from "@checkfu/sdk/Schemas"
 import { listingDatabaseProps } from "../src/D1ListingStore.ts"
+import { POSTGRES_LISTING_SCHEMA } from "../src/PostgresListingSchema.ts"
 import { SqlListingStore, listingPage, makeSqlListingStore } from "../src/SqlListingStore.ts"
 import { startPostgres } from "./helpers/DockerPostgres.ts"
 import type { Postgres } from "./helpers/DockerPostgres.ts"
@@ -21,7 +22,6 @@ import type { Postgres } from "./helpers/DockerPostgres.ts"
 const migration = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
 
 const sqliteDdl = migration("../migrations/0001_listing.sql")
-const postgresDdl = migration("../migrations-postgres/0001_listing.sql")
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
@@ -64,10 +64,8 @@ afterAll(async () => {
 const resetPostgres = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	yield* sql.unsafe("DROP TABLE IF EXISTS listing")
-	for (const statement of postgresDdl.split(";")) {
-		if (statement.trim() !== "") {
-			yield* sql.unsafe(statement)
-		}
+	for (const statement of POSTGRES_LISTING_SCHEMA) {
+		yield* sql.unsafe(statement)
 	}
 })
 

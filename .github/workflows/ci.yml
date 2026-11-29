@@ -203,6 +203,22 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
+  # The Webhooks model and its listing deployed on Effect Cluster: Postgres and two runners on
+  # a local Docker swarm, driven over HTTP and destroyed. The model is the one Cloudflare hosts.
+  cluster:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: docker swarm init
+      - run: bun run --cwd apps/cluster test:cluster
+      - if: ${{ !cancelled() }}
+        name: Fail if a test changed any tracked file
+        run: git diff --exit-code
+
   # The required check: it passes only when every workerd leg passed.
   workerd:
     needs: workerd-tests
