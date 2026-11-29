@@ -16,10 +16,29 @@ const helpers = () =>
 		environmentId: () => "",
 	})
 
+const startHarnesses = (stage?: string) =>
+	startAlchemyDev("http://127.0.0.1:1", provider.baseUrl, stage, {
+		anthropicBaseUrl: provider.baseUrl,
+		deepSeekBaseUrl: provider.baseUrl,
+		customHarness: custom.registration,
+	})
+
 beforeAll(async () => {
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(({ body, model }) => {
 		if (model === "deepseek-flash") {
+			if (body.includes("Check history after the failure.")) {
+				return { text: "History checked." }
+			}
+			if (body.includes("Unpublished DeepSeek history request.")) {
+				return body.includes('"tool_use_id":"toolu_deepseek_unpublished"')
+					? { redirect: `${redirectTarget.baseUrl}/v1/messages` }
+					: {
+							tool: "read",
+							id: "toolu_deepseek_unpublished",
+							input: { path: "/mnt/session/outputs/animal.txt" },
+						}
+			}
 			if (body.includes("Check the provider redirect.")) {
 				return { redirect: `${redirectTarget.baseUrl}/v1/messages` }
 			}
@@ -58,11 +77,7 @@ beforeAll(async () => {
 		}
 	})
 	custom = await startScriptedCustomHarnessServer()
-	worker = await startAlchemyDev("http://127.0.0.1:1", provider.baseUrl, undefined, {
-		anthropicBaseUrl: provider.baseUrl,
-		deepSeekBaseUrl: provider.baseUrl,
-		customHarness: custom.registration,
-	})
+	worker = await startHarnesses()
 }, 480_000)
 
 afterAll(async () => {
@@ -296,5 +311,43 @@ it(
 		expect(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(3)
+	},
+)
+
+it(
+	"replays published DeepSeek tool history across a restart and omits the failed turn",
+	{ tags: ["acceptance", "deepseek-history"], timeout: 480_000 },
+	async () => {
+		const { createResource, replyAfterTurn, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "DeepSeek history test",
+			harness: "deepseek",
+			model: "deepseek-flash",
+		})
+		const environment = await createResource("/v1/environments", { name: "DeepSeek history test" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		expect(await replyAfterTurn(session.id, "Save the animal.", 1)).toBe("I saved the animal.")
+		const failed = "Unpublished DeepSeek history request."
+		await replyAfterTurn(session.id, failed, 2)
+		expect(await listAllEvents(session.id)).toContainEqual(
+			expect.objectContaining({ type: "session.error" }),
+		)
+		expect(provider.calls.findLast(({ body }) => body.includes(failed))?.body).toContain(
+			'"tool_use_id":"toolu_deepseek_unpublished"',
+		)
+
+		await worker.halt()
+		worker = await startHarnesses(worker.stage)
+		const followUp = "Check history after the failure."
+		expect(await replyAfterTurn(session.id, followUp, 3)).toBe("History checked.")
+		const next = provider.calls.find(({ body }) => body.includes(followUp))?.body
+		expect(next).toContain("Save the animal.")
+		expect(next).toContain('"id":"toolu_deepseek_write"')
+		expect(next).toContain('"tool_use_id":"toolu_deepseek_write"')
+		expect(next).not.toContain(failed)
+		expect(next).not.toContain("toolu_deepseek_unpublished")
 	},
 )

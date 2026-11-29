@@ -26,6 +26,8 @@ import type {
 } from "../../Workspace/WorkspaceTools.ts"
 import { failedHarnessTurn, interruptedTurn } from "../HarnessTurn.ts"
 import type { HarnessTurnDriver } from "../HarnessTurn.ts"
+import { omitUnpublishedTurns, operationEvents, operationStart } from "./History.ts"
+import type { DeepSeekOperation } from "./History.ts"
 import { durableSessionLog } from "./SessionLog.ts"
 import { fetch as workerdFetch } from "./WorkerdTransport.ts"
 
@@ -101,6 +103,7 @@ export const openDeepSeek = async (options: {
 	) => Promise<WorkspaceToolResult>
 }): Promise<HarnessTurnDriver> => {
 	const { storage } = options.ctx
+	const readOperation = (operationId: string) => storage.kv.get<DeepSeekOperation>(key(operationId))
 	const id = SessionId("checkfu")
 	const host = new Context()
 	await host.plugin(LlmRuntime)
@@ -228,10 +231,7 @@ export const openDeepSeek = async (options: {
 	return {
 		submit: async (request, signal) => {
 			signal.throwIfAborted()
-			if (
-				options.apiKey === null ||
-				storage.kv.get<number>(key(request.operationId)) !== undefined
-			) {
+			if (options.apiKey === null || readOperation(request.operationId) !== undefined) {
 				return
 			}
 			// Schedule recovery before publishing the start cursor or entering model code.
@@ -239,8 +239,20 @@ export const openDeepSeek = async (options: {
 			signal.throwIfAborted()
 			const opening = getAgent()
 			const handle = await opening
+			const unpublished = request.unpublishedOperationIds.flatMap((operationId) => {
+				const operation = readOperation(operationId)
+				return operation === undefined ? [] : [operation]
+			})
+			const offset = unpublished.reduce<number>((earliest, operation) => {
+				return Math.min(earliest, operationStart(operation))
+			}, handle.agent.session.seq)
+			let history: ReadonlyArray<SessionEvent> = []
+			if (unpublished.length > 0) {
+				await using reader = await log.open(id, "read", { signal })
+				history = (await reader.read(offset, -1, { signal })).events
+			}
 			signal.throwIfAborted()
-			if (storage.kv.get<number>(key(request.operationId)) !== undefined) {
+			if (readOperation(request.operationId) !== undefined) {
 				return
 			}
 			if (current !== undefined) {
@@ -249,11 +261,17 @@ export const openDeepSeek = async (options: {
 			if (owner !== opening) {
 				throw new Error("The DeepSeek agent changed before submission.")
 			}
+			if (history.length > 0) {
+				omitUnpublishedTurns(handle.agent.session, history, offset, unpublished)
+			}
 			const message = createUserMessage({
 				content: [{ type: "text", text: request.text }],
 				source: { kind: "user" },
 			})
-			storage.kv.put(key(request.operationId), handle.agent.session.seq)
+			storage.kv.put(key(request.operationId), {
+				start: handle.agent.session.seq,
+				messageId: message.id,
+			} satisfies DeepSeekOperation)
 			current = { request, handle }
 			try {
 				handle.agent.followup(message)
@@ -270,8 +288,8 @@ export const openDeepSeek = async (options: {
 					true,
 				)
 			}
-			const start = storage.kv.get<number>(key(request.operationId))
-			if (start === undefined) {
+			const operation = readOperation(request.operationId)
+			if (operation === undefined) {
 				return null
 			}
 			if (current?.request.operationId === request.operationId) {
@@ -281,7 +299,9 @@ export const openDeepSeek = async (options: {
 				await getAgent()
 			}
 			await using reader = await log.open(id, "read")
-			return resultOf((await reader.read(start)).events)
+			const offset = operationStart(operation)
+			const { events } = await reader.read(offset)
+			return resultOf(operationEvents(events, offset, operation))
 		},
 		abort: async (operationId) => {
 			if (current?.request.operationId === operationId) {

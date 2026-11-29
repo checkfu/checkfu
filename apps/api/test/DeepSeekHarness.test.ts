@@ -38,15 +38,16 @@ const fixture = async (
 		list: async <T>() => new Map<string, T>(),
 		transactionSync: <T>(transaction: () => T) => transaction(),
 	}
-	const driver = await openDeepSeek({
-		ctx: { storage },
-		first,
-		workspaceTools: [],
-		apiKey: "fixture",
-		baseUrl,
-		execute: async () => ({ content: [], isError: false }),
-	})
-	return { driver, rows }
+	const reopen = () =>
+		openDeepSeek({
+			ctx: { storage },
+			first,
+			workspaceTools: [],
+			apiKey: "fixture",
+			baseUrl,
+			execute: async () => ({ content: [], isError: false }),
+		})
+	return { driver: await reopen(), reopen, rows }
 }
 
 it("does not publish a DeepSeek operation after cancellation while its alarm is being saved", async () => {
@@ -117,3 +118,63 @@ it.each(["sync", "event write"])(
 		}
 	},
 )
+
+it("omits an unpublished DeepSeek turn after reopening the stored transcript", async () => {
+	const failed = {
+		...first,
+		turn: 2,
+		operationId: "turn:2",
+		text: "Unpublished input.",
+		systemContext: "Unpublished system context.",
+	}
+	const next = {
+		...first,
+		turn: 3,
+		operationId: "turn:3",
+		text: "Continue after failure.",
+		unpublishedOperationIds: [failed.operationId],
+	}
+	const provider = await startScriptedMessagesServer(({ body }) => {
+		if (body.includes(next.text)) {
+			return { text: "Continued." }
+		}
+		return body.includes(failed.text)
+			? { redirect: "http://127.0.0.1:1/v1/messages" }
+			: { text: "Published reply." }
+	})
+	try {
+		const { driver, reopen } = await fixture(provider.baseUrl)
+		const { signal } = new AbortController()
+		await driver.submit(first, signal)
+		await expect(driver.settle(first, signal)).resolves.toMatchObject({ ok: true })
+		await driver.submit(failed, signal)
+		await expect(driver.settle(failed, signal)).resolves.toMatchObject({
+			ok: false,
+			error: { error_type: "deepseek_turn_failed" },
+		})
+		const resumed = await reopen()
+		await resumed.submit(next, signal)
+		await expect(resumed.settle(next, signal)).resolves.toMatchObject({ ok: true })
+		const continued = provider.calls.at(-1)?.body
+		expect(continued).toContain(first.text)
+		expect(continued).toContain("Published reply.")
+		expect(continued).not.toContain(failed.text)
+		expect(continued).not.toContain(failed.systemContext)
+
+		const again = {
+			...first,
+			turn: 4,
+			operationId: "turn:4",
+			text: "Continue from the saved projection.",
+		}
+		const fresh = await reopen()
+		await fresh.submit(again, signal)
+		await expect(fresh.settle(again, signal)).resolves.toMatchObject({ ok: true })
+		const restored = provider.calls.at(-1)?.body
+		expect(restored).toContain(next.text)
+		expect(restored).not.toContain(failed.text)
+		expect(restored).not.toContain(failed.systemContext)
+	} finally {
+		await provider.close()
+	}
+})
