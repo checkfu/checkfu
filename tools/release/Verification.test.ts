@@ -311,6 +311,55 @@ it("combines only the independently executed coding drivers into their feature's
 	)
 })
 
+it("requires every OAuth dispatch case with distinct identities, matching source and the registered owning file", () => {
+	const template = execution()
+	const assertion = template.runner!.testResults[0]!.assertionResults[0]!
+	const run = (
+		names: ReadonlyArray<string>,
+		statuses = names.map(() => "passed"),
+		file = "/checkout/apps/api/test/OAuthCredentials.test.ts",
+	) => {
+		const input: Evidence = {
+			...template,
+			group: "api",
+			command: command("api"),
+			runner: {
+				success: true,
+				testResults: [
+					{
+						name: file,
+						assertionResults: names.map((name, index) => ({
+							...assertion,
+							fullName: name,
+							status: statuses[index]!,
+							tags: ["acceptance", "oauth-request-dispatch"],
+						})),
+					},
+				],
+			},
+		}
+		return matrix(source, [input]).cases.find(({ id }) => id === "oauth-request-dispatch")?.status
+	}
+	const names = Array.from({ length: 31 }, (_, i) => `case ${i}`)
+	expect(run(names)).toBe("passed")
+	expect(run(names.slice(1))).toBe("unverified")
+	expect(run([...names, "extra"])).toBe("unverified")
+	expect(run(names.map(() => "duplicate"))).toBe("unverified")
+	expect(
+		run(
+			names,
+			names.map((_, i) => (i === 0 ? "failed" : "passed")),
+		),
+	).toBe("failed")
+	expect(
+		run(
+			names,
+			names.map((_, i) => (i === 0 ? "skipped" : "passed")),
+		),
+	).toBe("unverified")
+	expect(run(names, undefined, "/checkout/other.test.ts")).toBe("unverified")
+})
+
 it("requires each admission guard independently and preserves its proof scope", () => {
 	const template = execution().runner?.testResults[0]?.assertionResults[0]
 	expect(template).toBeDefined()
@@ -351,10 +400,14 @@ it("only credits a domain claim when its tag is in its own proof file", () => {
 	const fileProof = "test/Files.verify.test.ts"
 	const mountProof = "test/MountedSession.verify.test.ts"
 	const usageProof = "test/ModelUsage.verify.test.ts"
-	expect(groups("domain").files).toEqual([usageProof, fileProof, mountProof])
+	const oauthProof = "test/OAuthGrant.verify.test.ts"
+	expect(groups("domain").files.toSorted()).toEqual(
+		[usageProof, oauthProof, fileProof, mountProof].toSorted(),
+	)
 	for (const [id, expected, wrong] of [
 		["model-usage-admission-proof", usageProof, fileProof],
 		["model-usage-settlement-proof", usageProof, fileProof],
+		["oauth-lifecycle-proof", oauthProof, fileProof],
 		["file-domain-proof", fileProof, mountProof],
 		["file-admission-guard", mountProof, fileProof],
 		["artifact-admission-guard", mountProof, fileProof],
@@ -478,6 +531,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	}
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
+		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
 		{ id: "model-usage-clients", surfaces: ["yaml", "cli", "sdk", "mcp"], status: "unverified" },
 		{ id: "authored-project-cli", surfaces: ["yaml", "cli"], status: "passed" },
@@ -493,7 +547,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
 	expect(
 		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
-	).toEqual(["unverified", "unverified", "unverified", "unverified", "unverified"])
+	).toEqual(["unverified", "unverified", "unverified", "unverified", "unverified", "unverified"])
 })
 
 it("ignores untagged assertions in a full run but still requires the runner to succeed", () => {

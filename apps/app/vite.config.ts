@@ -11,6 +11,18 @@ export default defineConfig({
 	plugins: [
 		tanstackRouter({ target: "react", autoCodeSplitting: true }),
 		react(),
+		{
+			name: "external-react-preamble",
+			apply: "serve",
+			transformIndexHtml: {
+				order: "post",
+				handler: (html, context) =>
+					html.replace(
+						`<script type="module">${react.preambleCode.replace("__BASE__", context.server?.config.base ?? "/")}</script>`,
+						"",
+					),
+			},
+		},
 		babel({ presets: [reactCompilerPreset()] }),
 		tailwindcss(),
 		{

@@ -1,205 +1,221 @@
-import * as Schema from "effect/Schema"
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
+import type { CredentialResolution } from "../src/Connection/CredentialResolver.ts"
 import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
-import { openOAuthCustodyFixture } from "./helpers/OAuthCustodyFixture.ts"
-import type { RefreshReply } from "./helpers/OAuthCustodyFixture.ts"
+import {
+	initialTokens,
+	openOAuthCustodyFixture,
+	profile,
+	rotation,
+	target,
+} from "./helpers/OAuthCustodyFixture.ts"
 
 const credential = "cred_fixture"
-const target = "https://resource.example.test/mcp"
-const otherTarget = "https://other.example.test/mcp"
-const firstAccess = "private-fixture-access-1"
-const firstRefresh = "private-fixture-refresh-1"
-const rotated = {
-	type: "rotated",
-	access: "private-fixture-access-2",
-	refresh: "private-fixture-refresh-2",
-} as const
-
-const renewed = {
-	type: "rotated",
-	access: "private-fixture-new-access",
-	refresh: "private-fixture-new-refresh",
-} as const
-
-function fixture(reply: (refresh: string) => RefreshReply | Promise<RefreshReply> = () => rotated) {
-	const db = makeCustodyDatabase()
-	const sent: Array<string> = []
-	const sentRefresh: Array<string> = []
-	const dispatched = Promise.withResolvers<void>()
-	const reopen = (beforeSend?: () => Promise<void>) =>
-		openOAuthCustodyFixture(
-			db.sql,
-			async (resource, refresh) => {
-				expect(resource).toBe(target)
-				sent.push(resource)
-				sentRefresh.push(refresh)
-				dispatched.resolve()
-				return reply(refresh)
-			},
-			beforeSend,
-		)
-	const owner = reopen()
-	expect(owner.authorize(credential, target, firstAccess, firstRefresh)).toBe(true)
-	const decodePair = Schema.decodeUnknownSync(
-		Schema.Struct({
-			access_token: Schema.NullOr(Schema.String),
-			refresh_token: Schema.NullOr(Schema.String),
-		}),
-	)
-	const pair = (id: string) => {
-		const rows: ReadonlyArray<unknown> = Array.from(
-			db.sql.exec(
-				"SELECT access_token, refresh_token FROM oauth_grants WHERE credential_id = ?",
-				id,
-			),
-		)
-		return rows.map((row) => {
-			const { access_token, refresh_token } = decodePair(row)
-			return [access_token, refresh_token]
-		})
+const databases: Array<ReturnType<typeof makeCustodyDatabase>> = []
+afterEach(() => {
+	for (const db of databases.splice(0)) {
+		db.close()
 	}
-	return { db, owner, reopen, sent, sentRefresh, pair, dispatched: dispatched.promise }
+})
+const renewed = {
+	...initialTokens,
+	access_token: "fixture-access-renewed",
+	refresh_token: "fixture-refresh-renewed",
 }
 
-describe("OAuth grant custody qualification", () => {
-	it("shares one rotating refresh and exposes only metadata", async () => {
-		const waiting = Promise.withResolvers<RefreshReply>()
-		const { owner, reopen, sent, sentRefresh, pair, dispatched } = fixture(() => waiting.promise)
-		expect(owner.tokenFor(credential, otherTarget)).toBeNull()
-		expect(owner.tokenFor(credential, target)).toBe(firstAccess)
-		const first = owner.refresh(credential)
-		const second = owner.refresh(credential)
-		expect(first).toBe(second)
-		await dispatched
-		expect(owner.overview(credential)).toMatchObject({ status: "refreshing", generation: 1 })
-		expect(owner.tokenFor(credential, target)).toBeNull()
-		waiting.resolve(rotated)
-		expect(await Promise.all([first, second])).toEqual(["ready", "ready"])
-		expect(sent).toEqual([target])
-		expect(sentRefresh).toEqual([firstRefresh])
+const fixture = (
+	reply: (request: Request) => Promise<Response> = async () => Response.json(rotation),
+) => {
+	const db = makeCustodyDatabase()
+	databases.push(db)
+	const sent: Array<Request> = []
+	const dispatched = Promise.withResolvers<void>()
+	const fetch: typeof globalThis.fetch = async (input, init) => {
+		const request = new Request(input, init)
+		expect(request.url).toBe(profile.token_endpoint)
+		expect(request.redirect).toBe("manual")
+		const body = new URLSearchParams(await request.clone().text())
+		expect(body.get("grant_type")).toBe("refresh_token")
+		expect(body.get("resource")).toBe(target)
+		expect(body.get("client_id")).toBe(profile.client_id)
+		sent.push(request)
+		dispatched.resolve()
+		return reply(request)
+	}
+	const reopen = (live?: () => Promise<boolean>) =>
+		openOAuthCustodyFixture(db.sql, { fetch, ...(live === undefined ? {} : { live }) })
+	const owner = reopen()
+	expect(owner.authorize(credential)).toBe(true)
+	return { db, owner, reopen, sent, dispatched: dispatched.promise }
+}
+const token = (value: CredentialResolution) => {
+	if ("refused" in value) {
+		throw new Error(value.refused)
+	}
+	return value.held.token
+}
 
-		const restarted = reopen()
-		expect(restarted.overview(credential)).toEqual({
-			id: credential,
-			target,
-			generation: 2,
-			status: "ready",
-		})
-		expect(restarted.tokenFor(credential, target)).toBe(rotated.access)
-		expect(pair(credential)).toEqual([[rotated.access, rotated.refresh]])
-		expect(restarted.tokenFor(credential, otherTarget)).toBeNull()
-		const publicValue = JSON.stringify(restarted.overview(credential))
-		for (const secret of [firstAccess, firstRefresh, rotated.access, rotated.refresh]) {
-			expect(publicValue).not.toContain(secret)
-		}
-	})
-
-	it("does not contact the provider if recording the dispatch intent fails", async () => {
-		const { db, owner, reopen, sent } = fixture()
-		db.failAt("UPDATE oauth_grants SET dispatched = 1")
-		await expect(owner.refresh(credential)).rejects.toThrow("stopped at UPDATE")
-		expect(sent).toEqual([])
-		expect(reopen().tokenFor(credential, target)).toBe(firstAccess)
-		expect(await reopen().refresh(credential)).toBe("ready")
-		expect(sent).toEqual([target])
-	})
-
-	it("requires reauthorization after an intent survives a restart before the send", async () => {
-		const { reopen, sent } = fixture()
-		const parked = Promise.withResolvers<void>()
-		const interrupted = reopen(() => parked.promise).refresh(credential)
-		const recovery = reopen()
-		expect(recovery.overview(credential)).toMatchObject({ status: "refreshing", generation: 1 })
-		expect(await recovery.refresh(credential)).toBe("reauthorize")
-		parked.resolve()
-		expect(await interrupted).toBe("superseded")
-		expect(sent).toEqual([])
-		expect(recovery.tokenFor(credential, target)).toBeNull()
-	})
-
-	it.each(["lost reply", "failed commit"] as const)(
-		"does not repeat a dispatched refresh after a %s",
-		async (failure) => {
-			const { db, owner, reopen, sent, pair } = fixture(() => {
-				if (failure === "lost reply") {
-					throw new Error("The rotating response was lost.")
-				}
-				db.failCommit()
-				return rotated
+describe(
+	"production OAuth custody recovery",
+	{ tags: ["acceptance", "oauth-custody-recovery"] },
+	() => {
+		it("shares a rotating refresh and reopens the committed pair without exposing tokens in status", async () => {
+			const waiting = Promise.withResolvers<Response>()
+			const f = fixture(() => waiting.promise)
+			expect(
+				await f.owner.credentials.resolve(credential, "https://other.example.test/mcp"),
+			).toHaveProperty("refused")
+			const first = f.owner.credentials.resolve(credential, target)
+			const second = f.owner.credentials.resolve(credential, target)
+			await f.dispatched
+			expect(f.owner.grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: { lifecycle: { phase: "refreshing" } },
 			})
-			await expect(owner.refresh(credential)).rejects.toThrow(
-				failure === "failed commit" ? "stopped before COMMIT" : "rotating response was lost",
+			waiting.resolve(Response.json(rotation))
+			expect((await Promise.all([first, second])).map(token)).toEqual([
+				rotation.access_token,
+				rotation.access_token,
+			])
+			expect(f.sent).toHaveLength(1)
+			expect(token(await f.reopen().credentials.resolve(credential, target))).toBe(
+				rotation.access_token,
 			)
-			expect(pair(credential)).toEqual([[firstAccess, firstRefresh]])
-			const restarted = reopen()
-			expect(restarted.overview(credential)).toMatchObject({ status: "refreshing", generation: 1 })
-			expect(await restarted.refresh(credential)).toBe("reauthorize")
-			expect(await reopen().refresh(credential)).toBe("reauthorize")
-			expect(restarted.tokenFor(credential, target)).toBeNull()
-			expect(pair(credential)).toEqual([[null, null]])
-			expect(sent).toEqual([target])
-		},
-	)
-
-	it("invalidates an unexpired grant on definitive provider revocation", async () => {
-		const { owner, reopen, sent, pair } = fixture(() => ({ type: "revoked" }))
-		expect(await owner.refresh(credential)).toBe("reauthorize")
-		expect(await reopen().refresh(credential)).toBe("reauthorize")
-		expect(reopen().tokenFor(credential, target)).toBeNull()
-		expect(pair(credential)).toEqual([[null, null]])
-		expect(sent).toEqual([target])
-	})
-
-	it.each(["credential", "vault", "new authorization"] as const)(
-		"refuses a late result after changing the %s",
-		async (ending) => {
-			const waiting = Promise.withResolvers<RefreshReply>()
-			const { owner, reopen, sent, pair, dispatched } = fixture(() => waiting.promise)
-			const other = "cred_other"
-			expect(owner.authorize(other, otherTarget, firstAccess, firstRefresh)).toBe(true)
-			const refresh = owner.refresh(credential)
-			await dispatched
-			const replacement = reopen()
-			if (ending === "credential") {
-				replacement.erase(credential)
-			} else if (ending === "vault") {
-				replacement.seal()
-			} else {
-				expect(replacement.authorize(credential, target, renewed.access, renewed.refresh)).toBe(
-					true,
-				)
+			expect(f.owner.grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: { access_token: rotation.access_token, refresh_token: rotation.refresh_token },
+			})
+			for (const secret of [
+				initialTokens.access_token,
+				initialTokens.refresh_token,
+				rotation.access_token,
+				rotation.refresh_token,
+			]) {
+				expect(JSON.stringify(f.reopen().credentials.status(credential))).not.toContain(secret)
 			}
-			waiting.resolve(rotated)
-			expect(await refresh).toBe(ending === "new authorization" ? "superseded" : "erased")
-			expect(reopen().tokenFor(credential, target)).toBe(
-				ending === "new authorization" ? renewed.access : null,
+		})
+
+		it("does not send a refresh token if recording the durable intent fails", async () => {
+			const f = fixture()
+			f.db.failAt("INSERT INTO oauth_grants")
+			expect(await f.owner.credentials.resolve(credential, target)).toHaveProperty("refused")
+			expect(f.sent).toHaveLength(0)
+			expect(f.owner.grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: { lifecycle: { phase: "ready" }, refresh_token: initialTokens.refresh_token },
+			})
+			expect(token(await f.reopen().credentials.resolve(credential, target))).toBe(
+				rotation.access_token,
 			)
-			if (ending !== "new authorization") {
-				expect(await reopen().refresh(credential)).toBe("erased")
-				expect(reopen().authorize(credential, target, firstAccess, firstRefresh)).toBe(false)
-			}
-			expect(pair(credential)).toEqual(
-				ending === "new authorization" ? [[renewed.access, renewed.refresh]] : [[null, null]],
-			)
-			expect(reopen().tokenFor(other, otherTarget)).toBe(ending === "vault" ? null : firstAccess)
-			expect(pair(other)).toEqual(
-				ending === "vault" ? [[null, null]] : [[firstAccess, firstRefresh]],
-			)
-			expect(sent).toEqual([target])
-		},
-	)
-	it("starts a refresh for a new generation while the superseded caller is still waiting", async () => {
-		const waiting = Promise.withResolvers<RefreshReply>()
-		const { owner, sentRefresh, pair, dispatched } = fixture((refresh) =>
-			refresh === renewed.refresh ? rotated : waiting.promise,
+			expect(f.sent).toHaveLength(1)
+		})
+
+		it("does not send a recorded intent after another owner recovers it before dispatch", async () => {
+			const f = fixture()
+			const checking = Promise.withResolvers<void>()
+			const release = Promise.withResolvers<boolean>()
+			const interrupted = f
+				.reopen(() => {
+					checking.resolve()
+					return release.promise
+				})
+				.credentials.resolve(credential, target)
+			await checking.promise
+			expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
+			release.resolve(true)
+			expect(await interrupted).toHaveProperty("refused")
+			expect(f.sent).toHaveLength(0)
+		})
+
+		it.each(["lost reply", "failed commit"] as const)(
+			"requires a new authorization after a %s without replaying a rotating token",
+			async (failure) => {
+				const f = fixture(async () => {
+					if (failure === "lost reply") {
+						throw new Error("The rotating reply was lost")
+					}
+					f.db.failCommit()
+					return Response.json(rotation)
+				})
+				expect(await f.owner.credentials.resolve(credential, target)).toHaveProperty("refused")
+				expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
+				expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
+				expect(f.owner.grants.read(credential)).toMatchObject({
+					type: "held",
+					grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
+				})
+				expect(f.sent).toHaveLength(1)
+			},
 		)
-		const old = owner.refresh(credential)
-		await dispatched
-		expect(owner.authorize(credential, target, renewed.access, renewed.refresh)).toBe(true)
-		expect(await owner.refresh(credential)).toBe("ready")
-		waiting.resolve({ type: "revoked" })
-		expect(await old).toBe("superseded")
-		expect(sentRefresh).toEqual([firstRefresh, renewed.refresh])
-		expect(pair(credential)).toEqual([[rotated.access, rotated.refresh]])
-	})
-})
+
+		it("clears a grant on definitive provider revocation", async () => {
+			const f = fixture(async () => Response.json({ error: "invalid_grant" }, { status: 400 }))
+			expect(await f.owner.credentials.resolve(credential, target)).toHaveProperty("refused")
+			expect(await f.reopen().credentials.resolve(credential, target)).toHaveProperty("refused")
+			expect(f.owner.grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
+			})
+			expect(f.sent).toHaveLength(1)
+		})
+
+		it.each(["credential", "vault", "new authorization"] as const)(
+			"refuses a late refresh after changing the %s",
+			async (ending) => {
+				const waiting = Promise.withResolvers<Response>()
+				const f = fixture(() => waiting.promise)
+				expect(f.owner.authorize("other", { ...initialTokens, expires_at: null })).toBe(true)
+				const pending = f.owner.credentials.resolve(credential, target)
+				await f.dispatched
+				const replacement = f.reopen()
+				if (ending === "credential") {
+					replacement.custody.erase(credential)
+				} else if (ending === "vault") {
+					replacement.custody.seal()
+				} else {
+					expect(replacement.authorize(credential, { ...renewed, expires_at: null })).toBe(true)
+				}
+				waiting.resolve(Response.json(rotation))
+				expect(await pending).toHaveProperty("refused")
+				const next = await f.reopen().credentials.resolve(credential, target)
+				if (ending === "new authorization") {
+					expect(token(next)).toBe(renewed.access_token)
+				} else {
+					expect(next).toHaveProperty("refused")
+					expect(replacement.authorize(credential)).toBe(false)
+				}
+				const stored = JSON.stringify(Array.from(f.db.sql.exec("SELECT * FROM oauth_grants")))
+				expect(stored).not.toContain(rotation.access_token)
+				expect(stored).not.toContain(rotation.refresh_token)
+				const other = await f.reopen().credentials.resolve("other", target)
+				if (ending === "vault") {
+					expect(other).toHaveProperty("refused")
+				} else {
+					expect(token(other)).toBe(initialTokens.access_token)
+				}
+				expect(f.sent).toHaveLength(1)
+			},
+		)
+
+		it("refreshes a newly authorized generation while a superseded reply is still pending", async () => {
+			const waiting = Promise.withResolvers<Response>()
+			const f = fixture(async (request) =>
+				new URLSearchParams(await request.text()).get("refresh_token") === renewed.refresh_token
+					? Response.json(rotation)
+					: waiting.promise,
+			)
+			const old = f.owner.credentials.resolve(credential, target)
+			await f.dispatched
+			expect(f.owner.authorize(credential, renewed)).toBe(true)
+			expect(token(await f.owner.credentials.resolve(credential, target))).toBe(
+				rotation.access_token,
+			)
+			waiting.resolve(Response.json({ error: "invalid_grant" }, { status: 400 }))
+			expect(await old).toHaveProperty("refused")
+			expect(f.owner.grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: { access_token: rotation.access_token, refresh_token: rotation.refresh_token },
+			})
+			expect(f.sent).toHaveLength(2)
+		})
+	},
+)

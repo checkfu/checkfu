@@ -21,6 +21,7 @@ import {
 } from "@checkfu/sdk/CredentialTarget"
 import { scrubValue } from "./Scrub.ts"
 import type { HeldSecret, PutMode, PutOutcome, SecretCustody } from "./SecretCustody.ts"
+import type { CredentialResolver } from "./CredentialResolver.ts"
 
 export const MAX_VAULT_MCP_CLIENTS = 128
 
@@ -31,6 +32,7 @@ const MAX_EARLY_CANCELS = 256
 export const makeVaultMcp = (
 	custody: Pick<SecretCustody, "read" | "ended">,
 	fetchFn?: typeof fetch,
+	resolve?: CredentialResolver,
 ) => {
 	let caller: McpCaller | undefined
 	const loaded = async (): Promise<McpCaller> => {
@@ -64,8 +66,13 @@ export const makeVaultMcp = (
 
 	const exitOf =
 		(credentialId: string): McpExit =>
-		(url) => {
-			const held = custody.read(credentialId)
+		async (url, scope) => {
+			const lease =
+				resolve === undefined ? undefined : await resolve(credentialId, url, scope.signal)
+			if (lease !== undefined && "refused" in lease) {
+				return lease
+			}
+			const held = lease?.held ?? custody.read(credentialId)
 			if (held === null) {
 				return {
 					refused: custody.ended(credentialId) ? MCP_CREDENTIAL_ENDED : MCP_CREDENTIAL_EMPTY,
@@ -78,6 +85,17 @@ export const makeVaultMcp = (
 			return {
 				headers: sendHeaders(binding.send, held.token),
 				secrets: sentSecrets(binding.send, held.token),
+				valid:
+					lease?.valid ??
+					(() => {
+						const current = custody.read(credentialId)
+						return (
+							current !== null &&
+							current.token === held.token &&
+							JSON.stringify(current.auth) === JSON.stringify(held.auth)
+						)
+					}),
+				...(lease?.rejected === undefined ? {} : { rejected: lease.rejected }),
 			}
 		}
 
@@ -99,7 +117,7 @@ export const makeVaultMcp = (
 			const scope = mcpCallScope(0, limit, signal)
 			let outcome: McpListOutcome | McpCallOutcome
 			try {
-				const refusal = exit(URL.canParse(url) ? new URL(url).href : url, scope)
+				const refusal = await exit(URL.canParse(url) ? new URL(url).href : url, scope)
 				outcome =
 					"refused" in refusal
 						? { ok: false, message: refusal.refused }
@@ -166,20 +184,27 @@ export const makeVaultMcp = (
 
 export type VaultMcp = ReturnType<typeof makeVaultMcp>
 
-export const makeVaultConnection = (custody: SecretCustody, mcp: VaultMcp) => ({
+export const makeVaultConnection = (
+	custody: SecretCustody,
+	mcp: VaultMcp,
+	changed?: (credentialId?: string) => void,
+) => ({
 	put: async (credentialId: string, secret: HeldSecret, mode: PutMode): Promise<PutOutcome> => {
 		const outcome = custody.put(credentialId, secret, mode)
 		if (mode === "replace" && outcome.refused === null) {
+			changed?.(credentialId)
 			await mcp.drop(credentialId)
 		}
 		return outcome
 	},
 	erase: async (credentialId: string): Promise<void> => {
 		custody.erase(credentialId)
+		changed?.(credentialId)
 		await mcp.drop(credentialId)
 	},
 	seal: async (): Promise<void> => {
 		custody.seal()
+		changed?.()
 		await mcp.drop()
 	},
 })

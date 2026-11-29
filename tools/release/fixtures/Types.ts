@@ -1,9 +1,11 @@
 import Checkfu, { CheckfuClient, NotFoundError } from "@checkfu/sdk"
 import type { BodyOf, JsonAgent, JsonSession, JsonSessionEvent, Op } from "@checkfu/sdk"
 import { CheckfuApi } from "@checkfu/sdk/Api"
+import { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import { ArtifactId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
 const body: BodyOf<Op<"agents.create">> = { name: "Published SDK", model: "gpt-4o-mini" }
@@ -157,8 +159,17 @@ const credentialErased = async (vaultId: string, credentialId: string): Promise<
 	const credential = await client.vaults.credentials.delete(vaultId, credentialId)
 	return credential.custody === "erased"
 }
+const customHarnessStep = (body: unknown): CustomHarnessResponse => {
+	const request: CustomHarnessRequest = Schema.decodeUnknownSync(CustomHarnessRequest)(body)
+	return Schema.decodeSync(CustomHarnessResponse)({
+		version: request.version,
+		type: "reply",
+		text: "Saved.",
+	})
+}
 export {
 	CheckfuApi,
+	customHarnessStep,
 	created,
 	sessionHistory,
 	yielded,

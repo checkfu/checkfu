@@ -1,14 +1,21 @@
+import {
+	authenticateDashboardSession,
+	cookie,
+	issueSession,
+	sameKey,
+	SESSION_SECONDS,
+} from "./sessions.ts"
+import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 
 interface Env {
+	readonly OWNER_API?: unknown
 	readonly API: { readonly fetch: typeof globalThis.fetch }
 	readonly ASSETS: { readonly fetch: typeof globalThis.fetch }
 	readonly CHECKFU_API_KEY?: string
 	readonly CHECKFU_PUBLIC_API_URL?: string
 }
 
-const COOKIE = "__Host-checkfu_session"
-const SESSION_SECONDS = 60 * 60 * 24 * 7
 const MIN_SIGN_IN_BYTES = 4096
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"])
 
@@ -49,93 +56,8 @@ const dashboardAsset = async (response: Response): Promise<Response> => {
 	})
 }
 
-const cookie = (value: string, maxAge: number): string =>
-	`${COOKIE}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`
-
-const sessionKey = (apiKey: string) =>
-	crypto.subtle.importKey("raw", utf8.encode(apiKey), { name: "HMAC", hash: "SHA-256" }, false, [
-		"sign",
-		"verify",
-	])
-
-const base64url = (bytes: ArrayBuffer): string =>
-	btoa(String.fromCodePoint(...new Uint8Array(bytes)))
-		.replaceAll("+", "-")
-		.replaceAll("/", "_")
-		.replace(/=+$/u, "")
-
-const fromBase64url = (text: string): Uint8Array<ArrayBuffer> | undefined => {
-	try {
-		const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"))
-		return Uint8Array.from(binary, (char) => char.codePointAt(0) ?? 0)
-	} catch {
-		return undefined
-	}
-}
-
-const sessionPayload = (audience: string, expires: number, binding: string) =>
-	utf8.encode(`checkfu-dashboard-session:${audience}:${expires}:${binding}`)
-
-const issueSession = async (apiKey: string, audience: string, now: number): Promise<string> => {
-	const expires = now + SESSION_SECONDS * 1000
-	const binding = base64url(crypto.getRandomValues(new Uint8Array(16)).buffer)
-	const mac = await crypto.subtle.sign(
-		"HMAC",
-		await sessionKey(apiKey),
-		sessionPayload(audience, expires, binding),
-	)
-	return `${expires}.${binding}.${base64url(mac)}`
-}
-
-const sessionFrom = (request: Request): string | undefined => {
-	for (const part of (request.headers.get("cookie") ?? "").split(";")) {
-		const [name, value] = part.trim().split("=", 2)
-		if (name === COOKIE && value !== undefined) {
-			return value
-		}
-	}
-	return undefined
-}
-
-export const authenticateDashboardSession = async (
-	request: Request,
-	apiKey: string | undefined,
-	now: number,
-): Promise<{ readonly browserBinding: string } | undefined> => {
-	const token = sessionFrom(request)
-	if (token === undefined || apiKey === undefined || apiKey === "") {
-		return undefined
-	}
-	const [expiresText, binding, macText, excess] = token.split(".")
-	const expires = Number(expiresText)
-	const mac = macText === undefined ? undefined : fromBase64url(macText)
-	if (
-		!Number.isSafeInteger(expires) ||
-		expires <= now ||
-		binding === undefined ||
-		!/^[A-Za-z0-9_-]{22}$/u.test(binding) ||
-		mac === undefined ||
-		excess !== undefined
-	) {
-		return undefined
-	}
-	const valid = await crypto.subtle.verify(
-		"HMAC",
-		await sessionKey(apiKey),
-		mac,
-		sessionPayload(new URL(request.url).origin, expires, binding),
-	)
-	return valid ? { browserBinding: binding } : undefined
-}
-
 const signedIn = async (request: Request, env: Env, now: number): Promise<boolean> =>
 	(await authenticateDashboardSession(request, env.CHECKFU_API_KEY, now)) !== undefined
-
-const sameKey = async (submitted: string, apiKey: string): Promise<boolean> => {
-	const key = await sessionKey(apiKey)
-	const expected = await crypto.subtle.sign("HMAC", key, utf8.encode(`sign-in:${apiKey}`))
-	return crypto.subtle.verify("HMAC", key, expected, utf8.encode(`sign-in:${submitted}`))
-}
 
 const signInLimit = (apiKey: string): number =>
 	Math.max(MIN_SIGN_IN_BYTES, "key=".length + 3 * utf8.encode(apiKey).byteLength)
@@ -222,6 +144,10 @@ export default {
 		}
 		if (unsafe && request.headers.get("origin") !== url.origin) {
 			return new Response(null, { status: 403 })
+		}
+		const oauth = await ownerOAuthRoutes(request, env, now)
+		if (oauth !== undefined) {
+			return oauth
 		}
 		if (url.pathname.startsWith("/v1/")) {
 			return proxy(request, env, now)
