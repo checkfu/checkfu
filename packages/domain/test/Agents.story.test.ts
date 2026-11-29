@@ -125,7 +125,7 @@ describe("Agents", () => {
 			const historicalHarness = "retained-harness"
 			const config = { ...standardConfiguration, name: "Retained agent" }
 			const snapshot = { ...Agent.definition.initial, harness: historicalHarness }
-			const decodeSnapshot = Schema.decodeUnknownSync(AgentStateSnapshot)
+			const decodeSnapshot = Schema.decodeSync(AgentStateSnapshot)
 			const { metadata: _metadata, ...versionTwo } = snapshot
 			expect(decodeSnapshot({ schema_version: 2, state: versionTwo })).toEqual(snapshot)
 			const { harness: _harness, ...versionOne } = versionTwo
