@@ -18,7 +18,7 @@ export class DeleteCredentialDecision extends Domain.Decision(DeleteCredential, 
 			[
 				credential.state.status === "",
 				credential.state.vault_id !== vault.id,
-				credential.state.mcp_server_url !== cmd.mcp_server_url,
+				credential.state.url_claim !== cmd.url_claim,
 			].some((gone) => gone)
 		) {
 			return new CredentialNotFound({ credential_id: credential.id })

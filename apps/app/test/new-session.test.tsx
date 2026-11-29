@@ -45,7 +45,11 @@ const credential = (id: string, vaultId: string): JsonVaultCredential => ({
 	type: "vault_credential",
 	vault_id: vaultId,
 	display_name: `Credential ${id}`,
-	auth: { type: "static_bearer", mcp_server_url: "https://mcp.github.com/mcp" },
+	auth: {
+		type: "static_secret",
+		scope: { match: "exact", targets: ["https://mcp.github.com/mcp"] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+	},
 	custody: "held",
 	created_at: AT,
 	updated_at: AT,

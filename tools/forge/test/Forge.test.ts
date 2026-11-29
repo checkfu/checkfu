@@ -569,22 +569,28 @@ describe("Cloudflare Forge pipeline", () => {
 		).toHaveLength(2)
 		expect(cliCommands.match(/FlagString\("resources"\)/gu)).toHaveLength(2)
 
-		const secret = { format: "password", writeOnly: true, "x-forge-sensitive": true }
-		for (const [path, token] of [
-			["/v1/vaults/{vault_id}/credentials", secret],
-			[
-				"/v1/vaults/{vault_id}/credentials/{credential_id}",
-				{ writeOnly: true, "x-forge-sensitive": true, anyOf: [secret, { type: "null" }] },
-			],
-		] as const) {
-			expect(spec.paths[path]?.["post"]?.["requestBody"]).toMatchObject({
-				content: {
-					"application/json": {
-						schema: { properties: { auth: { anyOf: [{ properties: { token } }] } } },
+		expect(cliCommands).not.toContain('FlagString("token")')
+		const token = { format: "password", writeOnly: true, "x-forge-sensitive": true }
+		const schemaOf = (path: string) => spec.paths[path]?.["post"]?.["requestBody"]
+		expect(schemaOf("/v1/vaults/{vault_id}/credentials")).toMatchObject({
+			content: {
+				"application/json": {
+					schema: {
+						properties: {
+							auth: {
+								anyOf: [
+									{ properties: { type: { enum: ["static_secret"] }, token } },
+									{ properties: { type: { enum: ["static_bearer"] }, token } },
+								],
+							},
+						},
 					},
 				},
-			})
-		}
+			},
+		})
+		expect(schemaOf("/v1/vaults/{vault_id}/credentials/{credential_id}")).toMatchObject({
+			content: { "application/json": { schema: { properties: { token } } } },
+		})
 	})
 
 	it("bypasses OpenApi.fromApi caching so nondeterministic OpenAPI generation is detected", () => {

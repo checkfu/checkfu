@@ -1,17 +1,16 @@
+import { CredentialAuth } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
 export const CUSTODY_TABLES = {
 	secrets:
-		"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
+		"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
 	tombstones: "CREATE TABLE IF NOT EXISTS tombstones (credential_id TEXT PRIMARY KEY)",
 	vault:
 		"CREATE TABLE IF NOT EXISTS vault (id INTEGER PRIMARY KEY CHECK (id = 1), sealed INTEGER NOT NULL)",
 } as const
 
-export const HeldSecret = Schema.Union([
-	Schema.Struct({ type: Schema.Literal("static_bearer"), token: Schema.String }),
-])
+export const HeldSecret = Schema.Struct({ auth: CredentialAuth, token: Schema.String })
 export type HeldSecret = typeof HeldSecret.Type
 
 export const PutMode = Schema.Literals(["create", "replace"])
@@ -27,7 +26,6 @@ const encodeHeld = Schema.encodeSync(HeldSecretJson)
 
 const SecretRow = Schema.Struct({
 	secret: HeldSecretJson,
-	target: Schema.String,
 })
 const decodeSecretRow = Schema.decodeUnknownOption(SecretRow)
 
@@ -54,30 +52,35 @@ export const makeSecretCustody = (sql: CustodySql) => {
 		first("SELECT 1 FROM tombstones WHERE credential_id = ?", credentialId) !== undefined
 	const held = (credentialId: string) =>
 		Option.getOrNull(
-			decodeSecretRow(
-				first("SELECT secret, target FROM secrets WHERE credential_id = ?", credentialId),
-			),
+			decodeSecretRow(first("SELECT secret FROM secrets WHERE credential_id = ?", credentialId)),
 		)
-	const read = (
-		credentialId: string,
-	): { readonly secret: HeldSecret; readonly target: string } | null => {
+	const read = (credentialId: string): HeldSecret | null => {
 		const row = gone(credentialId) ? null : held(credentialId)
-		return row === null ? null : { secret: row.secret, target: row.target }
+		return row?.secret ?? null
 	}
 	return {
-		put: (credentialId: string, secret: HeldSecret, target: string, mode: PutMode): PutOutcome =>
+		put: (credentialId: string, secret: HeldSecret, mode: PutMode): PutOutcome =>
 			sql.transaction((): PutOutcome => {
 				if (gone(credentialId)) {
 					return { refused: "erased" }
 				}
-				sql.exec(
-					mode === "replace"
-						? "INSERT INTO secrets (credential_id, secret, target) VALUES (?, ?, ?) ON CONFLICT (credential_id) DO UPDATE SET secret = excluded.secret, target = excluded.target"
-						: "INSERT INTO secrets (credential_id, secret, target) VALUES (?, ?, ?) ON CONFLICT (credential_id) DO NOTHING",
-					credentialId,
-					encodeHeld(secret),
-					target,
-				)
+				if (mode === "replace") {
+					const auth = held(credentialId)?.secret.auth ?? secret.auth
+					sql.exec(
+						"INSERT INTO secrets (credential_id, secret) VALUES (?, ?) ON CONFLICT (credential_id) DO UPDATE SET secret = excluded.secret",
+						credentialId,
+						encodeHeld({ auth, token: secret.token }),
+					)
+				} else {
+					sql.exec(
+						"INSERT INTO secrets (credential_id, secret) VALUES (?, ?) ON CONFLICT (credential_id) DO NOTHING",
+						credentialId,
+						encodeHeld(secret),
+					)
+					if (held(credentialId) === null) {
+						throw new Error("The stored credential could not be read.")
+					}
+				}
 				return { refused: null }
 			}),
 		erase: (credentialId: string): void => {

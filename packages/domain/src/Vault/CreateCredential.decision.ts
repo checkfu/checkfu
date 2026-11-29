@@ -5,7 +5,7 @@ import {
 	CredentialAttached,
 	CredentialCreated,
 	CredentialLimitReached,
-	CredentialUrlConflict,
+	CredentialClaimTaken,
 } from "./CreateCredential.command.ts"
 import { Credential } from "./Credential.aggregate.ts"
 import { CredentialId } from "./Credential.id.ts"
@@ -36,10 +36,10 @@ export class CreateCredentialDecision extends Domain.Decision(CreateCredential, 
 			return new CredentialLimitReached({ vault_id: vault.id, limit: MAX_VAULT_CREDENTIALS })
 		}
 		if (url.state.holder !== "") {
-			return new CredentialUrlConflict({
+			return new CredentialClaimTaken({
 				vault_id: vault.id,
 				credential_id: CredentialId.make(url.state.holder),
-				mcp_server_url: cmd.auth.mcp_server_url,
+				url_claim: cmd.url_claim,
 			})
 		}
 		return [
@@ -50,6 +50,7 @@ export class CreateCredentialDecision extends Domain.Decision(CreateCredential, 
 					auth: cmd.auth,
 					display_name: cmd.display_name,
 					previous: vault.state.last_attached,
+					url_claim: cmd.url_claim,
 				}),
 			),
 			url.record(new CredentialUrlClaimed({ credential_id: credential.id })),
@@ -66,8 +67,10 @@ export class CreateCredentialDecision extends Domain.Decision(CreateCredential, 
 				after.credential.status === "active",
 				after.credential.custody === "storing",
 				after.credential.vault_id === command.vault_id,
-				after.credential.mcp_server_url === command.auth.mcp_server_url,
+				after.credential.url_claim === command.url_claim,
 			].every((ok) => ok),
+		ANewCredentialKeepsItsAuthorization: ({ after, command }) =>
+			after.credential.auth === command.auth,
 		ANewCredentialNamesTheOneAttachedBeforeIt: ({ before, after, command }) =>
 			[
 				after.credential.previous === before.vault.last_attached,
