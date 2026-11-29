@@ -29,6 +29,7 @@ export class ReturnCustomToolResultDecision extends Domain.Decision(ReturnCustom
 		}
 		if (
 			state._tag !== "Running" ||
+			state.interrupted ||
 			call.state.status !== "pending" ||
 			call.state.awaits !== "result" ||
 			call.state.session_id !== session.id ||
@@ -103,6 +104,7 @@ export class ReturnCustomToolResultDecision extends Domain.Decision(ReturnCustom
 			before.call.status === "pending" &&
 			before.call.awaits === "result" &&
 			before.session._tag === "Running" &&
+			!before.session.interrupted &&
 			before.call.turn === before.session.turn &&
 			after.call.status === "returned",
 		AResultKeepsTheTurn: ({ before, after }) =>

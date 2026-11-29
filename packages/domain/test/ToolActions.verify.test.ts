@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { ConfirmToolDecision } from "../src/Session/ConfirmTool.decision.ts"
 import { PublishMcpToolResultDecision } from "../src/Session/PublishMcpToolResult.decision.ts"
+import { RequestToolActionDecision } from "../src/Session/RequestToolAction.decision.ts"
 import {
 	decodeToolResult,
 	isToolResultJson,
@@ -82,4 +83,15 @@ it(
 			expected: ["OnlyTheAuthorizedCallPublishesAResult"],
 		}),
 	180_000,
+)
+
+it(
+	"proves a new tool action waits only in its own uninterrupted turn",
+	() =>
+		verify({
+			decision: RequestToolActionDecision,
+			source: "./src/Session/RequestToolAction.decision.ts",
+			expected: ["ARequestWaitsInItsOwnTurn"],
+		}),
+	60_000,
 )

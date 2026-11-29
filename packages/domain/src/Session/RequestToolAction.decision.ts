@@ -39,7 +39,7 @@ export class RequestToolActionDecision extends Domain.Decision(RequestToolAction
 				model_request_start_id: cmd.model_request_start_id,
 			})
 		}
-		if (call.state.status !== "") {
+		if (state.interrupted || call.state.status !== "") {
 			return []
 		}
 		const use =
@@ -70,6 +70,7 @@ export class RequestToolActionDecision extends Domain.Decision(RequestToolAction
 			before.call.status !== "" ||
 			after.call.status === "" ||
 			(before.session._tag === "Running" &&
+				!before.session.interrupted &&
 				after.session._tag === "Running" &&
 				after.call.turn === before.session.turn &&
 				after.session.awaiting_calls === before.session.awaiting_calls + 1),

@@ -496,11 +496,11 @@
 			},
 			"RequestToolAction.ARequestWaitsInItsOwnTurn": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.call.status !== \"\" ||\n\t\t\tafter.call.status === \"\" ||\n\t\t\t(before.session._tag === \"Running\" &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.call.turn === before.session.turn &&\n\t\t\t\tafter.session.awaiting_calls === before.session.awaiting_calls + 1)"
+				"source": "({ before, after }) =>\n\t\t\tbefore.call.status !== \"\" ||\n\t\t\tafter.call.status === \"\" ||\n\t\t\t(before.session._tag === \"Running\" &&\n\t\t\t\t!before.session.interrupted &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.call.turn === before.session.turn &&\n\t\t\t\tafter.session.awaiting_calls === before.session.awaiting_calls + 1)"
 			},
 			"ConfirmTool.OnlyAPendingCallOfTheRunningTurnIsConfirmed": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.call.status === \"pending\" &&\n\t\t\tbefore.call.awaits === \"confirmation\" &&\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\tbefore.call.turn === before.session.turn &&\n\t\t\t(after.call.status === \"allowed\" || after.call.status === \"denied\")"
+				"source": "({ before, after }) =>\n\t\t\tbefore.call.status === \"pending\" &&\n\t\t\tbefore.call.awaits === \"confirmation\" &&\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t!before.session.interrupted &&\n\t\t\tbefore.call.turn === before.session.turn &&\n\t\t\t(after.call.status === \"allowed\" || after.call.status === \"denied\")"
 			},
 			"ConfirmTool.AnAnswerKeepsTheTurn": {
 				"kind": "transition",
@@ -508,7 +508,7 @@
 			},
 			"ReturnCustomToolResult.OnlyAPendingCallOfTheRunningTurnGetsAResult": {
 				"kind": "transition",
-				"source": "({ before, after }) =>\n\t\t\tbefore.call.status === \"pending\" &&\n\t\t\tbefore.call.awaits === \"result\" &&\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\tbefore.call.turn === before.session.turn &&\n\t\t\tafter.call.status === \"returned\""
+				"source": "({ before, after }) =>\n\t\t\tbefore.call.status === \"pending\" &&\n\t\t\tbefore.call.awaits === \"result\" &&\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t!before.session.interrupted &&\n\t\t\tbefore.call.turn === before.session.turn &&\n\t\t\tafter.call.status === \"returned\""
 			},
 			"ReturnCustomToolResult.AResultKeepsTheTurn": {
 				"kind": "transition",
