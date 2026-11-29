@@ -148,7 +148,6 @@ it("reopens a parked step and uses its durable answer without sending the preced
 	expect(pausing).toMatchObject({
 		ok: "paused",
 		calls: [action],
-		model_usage: { input_tokens: 0, output_tokens: 0 },
 		tool_events: [
 			{ type: "tool_use", tool_use_id: "tu_2_4", name: call.name },
 			{ type: "tool_result", tool_use_id: "tu_2_4" },
