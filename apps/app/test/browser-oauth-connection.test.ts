@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import { setTimeout as delay } from "node:timers/promises"
 import { expect, it } from "vitest"
+import { codingMcpClient, installCodingClients } from "../../api/test/workerd/CodingClients.ts"
+import type { CodingDriver } from "../../api/test/workerd/CodingJourney.ts"
 import { startFakeGitHubServer } from "../../api/test/workerd/FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
-import { startAlchemyDev, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
+import { startAlchemyDev, stripAnsi, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
 import { until, withChrome } from "./helpers/Chrome.ts"
 import { withOAuthBrowser } from "./helpers/OAuthBrowser.ts"
 
@@ -15,10 +17,14 @@ it.skipIf(!required && !chrome)(
 	"connects an MCP server in Chrome, uses it in a native agent turn, refreshes automatically and refuses it after revocation",
 	{
 		timeout: 240_000,
-		tags: ["acceptance", "browser-mcp-oauth"],
+		tags: ["acceptance", "browser-mcp-oauth", "oauth-client-bindings", "oauth-authored-automation"],
 	},
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native owner authorization journey")
+		const phases: Array<{ readonly phase: string; readonly at: number }> = []
+		const progress = (phase: string) => phases.push({ phase, at: Date.now() })
+		Object.assign(task.meta, { phases })
+		progress("start native Workers")
 		await withOAuthBrowser(async (fixture) => {
 			const outputCounts = new Map<string, number>()
 			const model = await startFakeOpenAIResponsesServer((request) => {
@@ -56,6 +62,7 @@ it.skipIf(!required && !chrome)(
 					viteAllowedHost: "dashboard.workspace.test",
 				})
 				fixture.attach(worker.baseUrl)
+				Object.assign(task.meta, { workerLogs: worker.logs })
 				const api = piSessionHelpers({
 					baseUrl: () => worker?.baseUrl ?? "",
 					agentId: () => "",
@@ -183,10 +190,13 @@ it.skipIf(!required && !chrome)(
 				const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
 					name: "Connected workspace",
 				})
+				const bindings = {
+					mcp_server_credentials: [{ mcp_server_name: "connected", credential_id: credential.id }],
+				}
 				const session = await api.createResource<{ readonly id: string }>("/v1/sessions", {
 					agent: agent.id,
 					environment_id: environment.id,
-					mcp_server_credentials: [{ mcp_server_name: "connected", credential_id: credential.id }],
+					...bindings,
 				})
 				const first = await api.replyAfterTurn(session.id, "first-connection", 1)
 				const instructions = JSON.stringify(model.requests[0]?.body.instructions)
@@ -203,32 +213,161 @@ it.skipIf(!required && !chrome)(
 					}),
 				).toContain("echo:first-connection")
 				expect(first).toContain("[redacted]")
-				const rotations = fixture.provider.counts().refreshes
-				await delay(31_000, undefined, { signal })
-				const second = await api.replyAfterTurn(session.id, "after-refresh", 2)
-				expect(second).toContain("echo:after-refresh")
-				expect(fixture.provider.counts().refreshes).toBeGreaterThan(rotations)
-				expect(fixture.provider.counts().exchanges).toBe(1)
-				expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(["echo", "leak", "echo"])
-				const revoked = await api.apiFetch(
-					`/v1/vaults/${vault.id}/credentials/${credential.id}/archive`,
-					{ method: "POST" },
-				)
-				expect([200, 202]).toContain(revoked.status)
-				const networkBefore = fixture.provider.requests.length
-				const last = await api.replyAfterTurn(session.id, "after-revocation", 3)
-				expect(last).not.toContain("echo:after-revocation")
-				expect(last).toMatch(/credential|archiv|unavailable|refused/iu)
-				expect(fixture.provider.requests).toHaveLength(networkBefore)
-				expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(["echo", "leak", "echo"])
-				const events = await api.listAllEvents(session.id)
-				expect(
-					JSON.stringify([events, model.requests.map((request) => request.body), worker.logs]),
-				).not.toMatch(/private-(?:access|refresh|code)-/u)
+				const installed = await installCodingClients()
+				progress("candidate packages installed")
 				Object.assign(task.meta, {
-					authorizationRequests: fixture.provider.counts(),
-					mcpCalls: fixture.mcp.calls.length,
+					packages: installed.evidence,
+					candidateIntegrity: installed.candidateIntegrity,
 				})
+				let mcp: Awaited<ReturnType<typeof codingMcpClient>> | undefined
+				try {
+					const clients = await installed.connect(
+						worker.baseUrl,
+						agent.id,
+						environment.id,
+						signal,
+						bindings,
+					)
+					const mcpUrl = stripAnsi(worker.logs.join("")).match(
+						/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
+					)?.[1]
+					assert.ok(mcpUrl, "The native management MCP Worker must be running")
+					mcp = await codingMcpClient(
+						`${mcpUrl}/mcp`,
+						worker.baseUrl,
+						agent.id,
+						environment.id,
+						bindings,
+					)
+					const sessions: Array<{ surface: string; driver: CodingDriver; id: string }> = []
+					for (const [surface, driver] of Object.entries({
+						sdk: clients.sdk,
+						cli: clients.cli,
+						yaml: clients.yaml,
+						mcp: mcp.driver,
+					})) {
+						const created = await driver.create([])
+						sessions.push({ surface, driver, id: created.id })
+					}
+					const replies = async (turn: number, phase: string) => {
+						const results = []
+						for (const connected of sessions) {
+							progress(`${connected.surface}: ${phase}`)
+							const prompt = `${connected.surface}-${phase}`
+							await connected.driver.send(connected.id, prompt)
+							await api.waitForSession(
+								connected.id,
+								(state) => state.status === "idle" && state.turn === turn,
+								30_000,
+								signal,
+							)
+							await expect
+								.poll(
+									async () =>
+										(await api.listAllEvents(connected.id)).filter(
+											(event) => event.type === "agent.message",
+										).length,
+									{ timeout: 10_000 },
+								)
+								.toBe(turn)
+							const events = await api.listAllEvents(connected.id)
+							const text =
+								events.filter((event) => event.type === "agent.message").at(-1)?.content?.[0]
+									?.text ?? ""
+							expect(JSON.stringify(events)).not.toMatch(/private-(?:access|refresh|code)-/u)
+							results.push({ prompt, text })
+						}
+						return results
+					}
+					for (const { prompt, text } of await replies(1, "connected")) {
+						expect(text).toContain(`echo:${prompt}`)
+					}
+					const automation = await clients.applyAutomation({
+						name: "Connected tools automation",
+						agent: agent.id,
+						environment_id: environment.id,
+						initial_events: [
+							{
+								type: "user.message",
+								content: [{ type: "text", text: "automation-after-expiry" }],
+							},
+						],
+						schedule: { type: "cron", expression: "17 0 1 1 *", timezone: "UTC" },
+						...bindings,
+					})
+					const rotations = fixture.provider.counts().refreshes
+					progress("wait for token expiry")
+					await delay(31_000, undefined, { signal })
+					progress("trigger authored automation")
+					const queued = await automation.run()
+					const runPath = `/v1/automations/${automation.id}/runs/${queued.run}`
+					await expect
+						.poll(
+							async () =>
+								(await api.apiJson<{ readonly session_id: string | null }>(runPath)).body
+									.session_id,
+							{ timeout: 30_000 },
+						)
+						.toBeTruthy()
+					const run = (await api.apiJson<{ readonly session_id: string | null }>(runPath)).body
+					assert.ok(run.session_id)
+					const automationSessionId = run.session_id
+					await api.waitForSession(
+						automationSessionId,
+						(state) => state.status === "idle" && state.turn === 1,
+						30_000,
+						signal,
+					)
+					await expect
+						.poll(async () => JSON.stringify(await api.listAllEvents(automationSessionId)), {
+							timeout: 10_000,
+						})
+						.toContain("echo:automation-after-expiry")
+					expect(fixture.provider.counts().refreshes).toBeGreaterThan(rotations)
+					await automation.archive()
+					const second = await api.replyAfterTurn(session.id, "after-refresh", 2)
+					expect(second).toContain("echo:after-refresh")
+					expect(fixture.provider.counts().refreshes).toBeGreaterThan(rotations)
+					expect(fixture.provider.counts().exchanges).toBe(1)
+					for (const { prompt, text } of await replies(2, "refreshed")) {
+						expect(text).toContain(`echo:${prompt}`)
+					}
+					const expectedTools = ["echo", "leak", ...Array.from({ length: 10 }, () => "echo")]
+					expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(expectedTools)
+					const revoked = await api.apiFetch(
+						`/v1/vaults/${vault.id}/credentials/${credential.id}/archive`,
+						{ method: "POST" },
+					)
+					expect([200, 202]).toContain(revoked.status)
+					const networkBefore = fixture.provider.requests.length
+					const last = await api.replyAfterTurn(session.id, "after-revocation", 3)
+					expect(last).not.toContain("echo:after-revocation")
+					expect(last).toMatch(/credential|archiv|unavailable|refused/iu)
+					expect(fixture.provider.requests).toHaveLength(networkBefore)
+					for (const { prompt, text } of await replies(3, "revoked")) {
+						expect(text).not.toContain(`echo:${prompt}`)
+						expect(text).toMatch(/credential|archiv|unavailable|refused/iu)
+					}
+					expect(fixture.provider.requests).toHaveLength(networkBefore)
+					expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(expectedTools)
+					for (const connected of sessions) {
+						await connected.driver.archive(connected.id)
+					}
+					const events = await api.listAllEvents(session.id)
+					expect(
+						JSON.stringify([events, model.requests.map((request) => request.body), worker.logs]),
+					).not.toMatch(/private-(?:access|refresh|code)-/u)
+					Object.assign(task.meta, {
+						authorizationRequests: fixture.provider.counts(),
+						mcpCalls: fixture.mcp.calls.length,
+						packages: installed.evidence,
+						candidateIntegrity: installed.candidateIntegrity,
+						connectedClients: sessions.map(({ surface }) => surface),
+					})
+				} finally {
+					await mcp?.close()
+					await installed.close()
+				}
 			} finally {
 				await worker?.stop()
 				await model.close()

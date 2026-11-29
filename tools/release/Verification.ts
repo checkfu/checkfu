@@ -252,6 +252,28 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome across distinct HTTPS sites, native dashboard/API/harness/Connection Workers, durable SQLite and a real Linux workspace; dashboard runs in Vite dev mode, external authorization server and model are protocol fixtures",
 	},
 	{
+		id: "oauth-client-bindings",
+		group: "browser",
+		file: suite.oauthBrowser,
+		usesPackageCandidates: true,
+		promise:
+			"Bind a connected credential through installed SDK, CLI JSON/YAML requests and management MCP; execute real tools before and after token refresh, and refuse requests after revocation",
+		surfaces: ["sdk", "cli", "yaml", "mcp"],
+		boundary:
+			"candidate archives installed outside the checkout, native API/management MCP/harness/Connection Workers and protocol authorization server; independent HTTP history observations; YAML covers CLI request bodies, project authoring and scheduled refresh require separate qualification",
+	},
+	{
+		id: "oauth-authored-automation",
+		group: "browser",
+		file: suite.oauthBrowser,
+		usesPackageCandidates: true,
+		promise:
+			"Preview and apply an unchanged YAML automation, trigger it with the installed CLI after token expiry and execute its bound MCP tool without signing in again",
+		surfaces: ["yaml", "cli"],
+		boundary:
+			"real project YAML, installed CLI archive, native automation/session/harness/Connection Workers; public HTTP run and event observations; manual trigger, not cron alarm delivery",
+	},
+	{
 		id: "oauth-dashboard-http",
 		expectedCases: 11,
 		group: "ui",
@@ -996,7 +1018,7 @@ const gaps = [
 		id: "mcp-oauth-refresh",
 		status: "unverified",
 		reason:
-			"Owner authorization and agent tool use have a native browser driver. OAuth use through SDK, CLI, YAML and MCP clients still requires independent qualification.",
+			"Owner authorization, installed-client credential bindings and a manually triggered YAML automation have native drivers. Automatic cron delivery with an expired grant still requires independent qualification.",
 		source: "apps/api/src/Connection/Connection.do.ts",
 	},
 	{

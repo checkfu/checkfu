@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
+import type { CreateDeploymentBody, CreateSessionBody } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
 import { expect } from "vitest"
@@ -30,7 +31,7 @@ export const installCodingClients = async () => {
 		await execute(
 			"npm",
 			["install", "--ignore-scripts", "--prefer-offline", "--no-audit", "--no-fund", ...paths],
-			{ cwd: consumer, timeout: 60_000 },
+			{ cwd: consumer, timeout: 60_000, killSignal: "SIGKILL" },
 		)
 		expect((await lstat(join(consumer, "node_modules", "@checkfu", "sdk"))).isSymbolicLink()).toBe(
 			false,
@@ -51,6 +52,7 @@ export const installCodingClients = async () => {
 				agent: string,
 				environment_id: string,
 				signal?: AbortSignal,
+				bindings: Pick<typeof CreateSessionBody.Encoded, "mcp_server_credentials"> = {},
 			) => {
 				await writeFile(
 					join(config, "config.json"),
@@ -85,7 +87,7 @@ export const installCodingClients = async () => {
 				const sdkDriver: CodingDriver = {
 					upload: (filename, bytes) =>
 						sdk("upload", { filename, bytes: Buffer.from(bytes).toString("base64") }),
-					create: (resources) => sdk("create", { agent, environment_id, resources }),
+					create: (resources) => sdk("create", { agent, environment_id, resources, ...bindings }),
 					send: async (id, text) => {
 						await sdk("send", { id, text })
 					},
@@ -107,7 +109,7 @@ export const installCodingClients = async () => {
 						return cli(["files", "upload", path])
 					},
 					create: (resources) =>
-						cli(["sessions", "create"], { agent, environment_id, resources }, yaml),
+						cli(["sessions", "create"], { agent, environment_id, resources, ...bindings }, yaml),
 					send: async (id, text) => {
 						await cli(
 							["sessions:events", "send", "--session-id", id],
@@ -129,7 +131,43 @@ export const installCodingClients = async () => {
 						await cli(["sessions", "archive", "--session-id", id])
 					},
 				})
-				return { sdk: sdkDriver, cli: cliDriver(false), yaml: cliDriver(true) }
+				return {
+					sdk: sdkDriver,
+					cli: cliDriver(false),
+					yaml: cliDriver(true),
+					applyAutomation: async (body: typeof CreateDeploymentBody.Encoded) => {
+						const project = join(root, "project")
+						const directory = join(project, "automations")
+						await mkdir(directory, { recursive: true })
+						await writeFile(join(directory, "connected.yaml"), stringify(body))
+						const preview = await cli<ReadonlyArray<{ readonly action: string }>>([
+							"apply",
+							project,
+							"--dry-run",
+						])
+						expect(preview.map(({ action }) => action)).toEqual(["create"])
+						const applied = await cli<
+							ReadonlyArray<{ readonly action: string; readonly id: string }>
+						>(["apply", project, "--yes"])
+						expect(applied.map(({ action }) => action)).toEqual(["create"])
+						const id = applied[0]?.id
+						expect(id).toMatch(/^auto_/u)
+						if (id === undefined) {
+							throw new Error("The applied automation has no ID")
+						}
+						expect(
+							(
+								await cli<ReadonlyArray<{ readonly action: string }>>(["apply", project, "--yes"])
+							).map(({ action }) => action),
+						).toEqual(["unchanged"])
+						return {
+							id,
+							run: () =>
+								cli<{ readonly run: number }>(["automations", "run", "--automation-id", id]),
+							archive: () => cli(["automations", "archive", "--automation-id", id]),
+						}
+					},
+				}
 			},
 		}
 	} catch (error) {
@@ -145,6 +183,7 @@ export const codingMcpClient = async (
 	baseUrl: string,
 	agent: string,
 	environment_id: string,
+	bindings: Pick<typeof CreateSessionBody.Encoded, "mcp_server_credentials"> = {},
 ) => {
 	const client = new Client(
 		{ name: "coding-user", version: "1.0.0" },
@@ -169,7 +208,7 @@ export const codingMcpClient = async (
 			return decodeId(await response.json())
 		},
 		create: (resources) =>
-			call("sessions_createSession", { body: { agent, environment_id, resources } }),
+			call("sessions_createSession", { body: { agent, environment_id, resources, ...bindings } }),
 		send: async (session_id, text) => {
 			await call("sessions_sendSessionEvents", {
 				path: { session_id },

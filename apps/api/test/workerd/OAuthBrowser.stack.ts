@@ -19,6 +19,12 @@ export default Alchemy.Stack(
 	Effect.gen(function* () {
 		const app = yield* dashboard
 		const api = yield* ApiWorker
+		yield* Cloudflare.Worker("McpWorker", {
+			main: import.meta.resolve("../../../mcp/src/Worker.ts"),
+			compatibility: { date: COMPATIBILITY_DATE },
+			observability: { enabled: false },
+			env: { API: api },
+		})
 		const gateway = yield* Cloudflare.Worker("OAuthBrowserGateway", {
 			main: import.meta.resolve("./OAuthBrowserGateway.ts"),
 			compatibility: { date: COMPATIBILITY_DATE },
