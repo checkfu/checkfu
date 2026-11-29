@@ -1,0 +1,32 @@
+name: Harness qualification
+on:
+  push:
+    branches: [qualify/harness-improvements]
+
+permissions:
+  contents: read
+
+jobs:
+  native-harnesses:
+    name: Native harness qualification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: bun run --cwd apps/api typecheck
+      - if: ${{ !cancelled() }}
+        run: bun run --cwd apps/api test --maxWorkers=2 test/AlternateTurns.test.ts test/HarnessToolActions.test.ts test/TurnExecutor.test.ts test/Api.actions.test.ts test/DeepSeekHarness.test.ts test/CustomHarness.test.ts test/PiTurnExecutor.contract.test.ts
+      - if: ${{ !cancelled() }}
+        run: bun run verify harnesses --full
+        env:
+          CHECKFU_LOG_DOCKER_READINESS: "1"
+          CHECKFU_VERIFICATION_DIR: .checkfu/verification
+      - if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: harness-qualification
+          path: .checkfu/verification/
+          include-hidden-files: true
