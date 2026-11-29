@@ -4,17 +4,17 @@
 	"reviewed": {},
 	"baselines": [
 		{
-			"label": "2026-11-29T03-31-59Z",
-			"cut_at": "2026-11-29T03:31:59.356Z",
+			"label": "2026-11-29T06-02-40Z",
+			"cut_at": "2026-11-29T06:02:40.039Z",
 			"schemas": {
 				"state:Checkfu.Agent": "00f54801d7b688fb58570995145751835ab2bdd67ff31e88d778b352a33bd3f4",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
 				"event:Checkfu.Agent/agent.created": "09d20bd66cdd1deedd5487fe64b0918106c3b1d2f98257207ca6d8d38ddbb0ae",
 				"event:Checkfu.Agent/agent.updated": "059d625a1443504eb752b642d8006b9577d64db5d834b8a2c0033eaf326377eb",
 				"command-reply:Checkfu/ArchiveAgent": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"state:Checkfu.Environment": "1aa539aaad2cbe1c5cd1af794ddc567682c1c5f35c95b6bc05f2001d762a7fde",
-				"event:Checkfu.Environment/environment.created": "b60f7ea7dd7b67d23286de6aab10444c8655b3b8a86a83fc7c2a1292b630caf9",
-				"event:Checkfu.Environment/environment.updated": "297557bf2d815e74147e8d41c852b83f2b99749476a6abc37431e556912dd204",
+				"state:Checkfu.Environment": "0be4ba08588d55d23fb8cf3d7d89da6841e52c5fc10b79fef83af36840df086f",
+				"event:Checkfu.Environment/environment.created": "8d3bdd9d7444fadf11f3c67122a2af459b4a48df9a09ba6827cd80b7a5c939e4",
+				"event:Checkfu.Environment/environment.updated": "e9f72f7738d315399b25704b77760c4a349a3d4aef38e13d01d8e36cdcaf3ae0",
 				"event:Checkfu.Environment/environment.archived": "cc40307a097fb02a89b0665b3b30d55b529c5c22181145057e4c8342f0bb7e76",
 				"event:Checkfu.Environment/environment.deleted": "d8cc5c454e7e4a7da5915e355883b5e36af2c92eced63ec03032fd4f5e663a45",
 				"command-reply:Checkfu/CreateEnvironment": "10e48fa01759f910250d262f57fbc7db43e63b384b33b800c7ce34fbc37e0983",
@@ -169,7 +169,7 @@
 				"command-reply:Checkfu/DeleteMemory": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Checkfu.AgentView@v3": "118a2b6d8066032e89c7e47e1fc19a8e83c089f39cd5b063d9f682491f82329f",
 				"view:Checkfu.AgentVersionByNumberView@v4": "c0116151c98a3a04e724bac074a1757ca57cdaecba68f2439156c7fb54d06bf5",
-				"view:Checkfu.EnvironmentView@v0": "0347b87a4b5a89e6dbaad3339fa6322eabc86ad4d28ba6f48721955efd8d58b7",
+				"view:Checkfu.EnvironmentView@v1": "ab252cb1b2680689abc6d5ebfc8519d62dd6b148f15e6c7ab98ccb298e73af24",
 				"view:Checkfu.SessionView@v6": "dff0c79e18e1323cf00a7df5a4caac8342bede966889cad429bee66f99afdecb",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
 				"view:Checkfu.TurnInput@v7": "d84df090d5982a73712b7bb91c9701779f95295f3be064b25f9546f83e7fa16b",
@@ -191,13 +191,13 @@
 				"policy-delivery:Checkfu.ReleaseArtifactBytes/Artifact": "0477bfb7e6de3eb5c7426bbf46219105ac0b0628d2a4718a3b68eabceefa927b",
 				"policy-delivery:Checkfu.ExpireFileReservations/File": "d951fbd467e214195ff7deae09aa0b6f98712dd79d1c84ce4eeecf0ffadb932d",
 				"policy-delivery:Checkfu.ReleaseFileBytes/File": "961c35cf6b9d19dcd8802f695f23e10c0892d5678bcd9df446d57ebba4e1842e",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
 				"saga-input:Checkfu.RunTurn": "d14b5b1613b269e782386dbc0f869509363ff0aa496b33c4b4d7ac8d6ce8f884",
 				"saga-result:Checkfu.RunTurn": "3c8df7c46d31b2029d9557c40023bb9bf6be699ae73785730604c586d7d56d4d",
 				"state:Webhooks.WebhookEndpoint": "42513e12ece950579289bf9adcc879b8311c0c23eeaa1e49b2ed254ea30df2bb",
@@ -302,8 +302,8 @@
 				"harness-call:PiHarness.answerCall/result": "683129e640251205e556de4ce65bbc46fff03eecdb520b1673343bc07827f208",
 				"harness-call:PiHarness.customToolFaults/args": "b53afccf23cb5f4307879674a3000966d018f6290ee0196472b0f05125c8cada",
 				"harness-call:PiHarness.customToolFaults/result": "d17b37cbf9f998fb2e064df838b83a31090ff508eb20016133bc826e6f37eab8",
-				"harness-call:PiHarness.prepareWorkspace/args": "55ac703f95328e05f8aed7d59a5663129ccc8b5ea18758970e86d2d34e4ed094",
-				"harness-call:PiHarness.prepareWorkspace/result": "1ae72962711178f460ec0aecacd63f638d92b07227110c21cf4e2fc6e62908ee",
+				"harness-call:PiHarness.prepareWorkspace/args": "955f17970bdb5540d55351ba8a6ed488571003fcb78b3a1b72b05a9b1b4a6273",
+				"harness-call:PiHarness.prepareWorkspace/result": "7766884fff82492ae0fe7a66c17208a264dc4728b3f0638ef620b8742710ea03",
 				"harness-call:PiHarness.storeRepositoryToken/args": "8c23d1df92ccde8fe045a853745a7f368f664801f7e1fc135d1a4592fe584326",
 				"harness-call:PiHarness.storeRepositoryToken/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"harness-call:PiHarness.interruptWorkspace/args": "1334d907ee74dccb22c5fbeabff8aa978f38189d02d483d4104c9199b76251d2",
@@ -774,7 +774,21 @@
 									"type": "limited",
 									"allow_mcp_servers": true,
 									"allow_package_managers": true,
-									"allowed_hosts": []
+									"allowed_hosts": [
+										"`UC-=CdU)5",
+										" Mz$r1[MIE",
+										"In!ocZ '",
+										"\t",
+										"-1",
+										"\udc00",
+										"NHE|j",
+										"d/j_8F",
+										"-1",
+										"__proto__"
+									]
+								},
+								"setup": {
+									"script": "q]413{Ce"
 								}
 							}
 						}
@@ -789,7 +803,20 @@
 							"config": {
 								"type": "cloud",
 								"networking": {
-									"type": "unrestricted"
+									"type": "limited",
+									"allow_mcp_servers": false,
+									"allow_package_managers": true,
+									"allowed_hosts": [
+										"4294967295",
+										"8&eR$LMCrn",
+										"q;8@CrH9Oc",
+										"😀",
+										"__proto__",
+										",\"R;h?E",
+										"\u0000",
+										"-1",
+										"7{KQWx"
+									]
 								}
 							}
 						}
@@ -804,7 +831,10 @@
 							"config": {
 								"type": "cloud",
 								"networking": {
-									"type": "unrestricted"
+									"type": "limited",
+									"allow_mcp_servers": false,
+									"allow_package_managers": false,
+									"allowed_hosts": []
 								}
 							}
 						}
@@ -872,19 +902,9 @@
 								"type": "limited",
 								"allow_mcp_servers": true,
 								"allow_package_managers": true,
-								"allowed_hosts": [
-									"}",
-									"A&+u$lj",
-									",{,gk7K(N",
-									"\u0000",
-									"Y*X]",
-									"HA:(b1NxA)",
-									"\u0000",
-									" ",
-									"v9`S-n9Q7X",
-									"😀"
-								]
-							}
+								"allowed_hosts": []
+							},
+							"setup": {}
 						}
 					},
 					{
@@ -907,10 +927,10 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
-								"allowed_hosts": []
+								"type": "unrestricted"
+							},
+							"setup": {
+								"script": "4294967295"
 							}
 						}
 					},
@@ -922,11 +942,9 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
-								"allowed_hosts": []
-							}
+								"type": "unrestricted"
+							},
+							"setup": {}
 						}
 					},
 					{
@@ -938,20 +956,23 @@
 							"type": "cloud",
 							"networking": {
 								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
+								"allow_mcp_servers": false,
+								"allow_package_managers": true,
 								"allowed_hosts": [
-									"z",
-									"4294967295",
-									"G",
-									"4294967295",
-									"dxo2U+A(",
-									"7",
-									"\u0000",
-									"Fl",
-									"\u0000",
-									"7XE"
+									"\t",
+									"`",
+									"\ud800",
+									"\n",
+									"kdxo2U+A",
+									"toString",
+									"49yg)Fl\"8z",
+									"XEj+|Ig&\\k",
+									"HwMT0I"
 								]
+							},
+							"setup": {
+								"packages": {},
+								"script": "\t"
 							}
 						}
 					},
@@ -964,20 +985,35 @@
 							"type": "cloud",
 							"networking": {
 								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
-								"allowed_hosts": [
-									"😀",
-									"cOs6",
-									"D \\75}~@4+",
-									"4294967295",
-									"0",
-									"i[Q*!\"E{Kk",
-									"P>b?,?^I?G",
-									"-1",
-									"|[*O",
-									"b"
-								]
+								"allow_mcp_servers": false,
+								"allow_package_managers": true,
+								"allowed_hosts": []
+							},
+							"setup": {
+								"packages": {
+									"apt": [
+										"0+",
+										"za1i",
+										"frh+cepf9b",
+										"fdcyy1p6mm",
+										"q6+prn4j3z",
+										"r31qdh3tr4",
+										"xz0",
+										"k.lp+0w",
+										"nr0l4k",
+										"ok.o9y"
+									],
+									"npm": [
+										"@2ynw/1j",
+										"@0y8jado/3",
+										"il",
+										"6",
+										"@57b9iqp/b",
+										"5"
+									],
+									"pip": []
+								},
+								"script": "4294967295"
 							}
 						}
 					},
@@ -989,7 +1025,15 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": false,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"\ud800",
+									"F",
+									"\n",
+									"prototype"
+								]
 							}
 						}
 					},
@@ -1027,7 +1071,21 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"+M6eay",
+									" ",
+									"*/",
+									"__proto__",
+									"L",
+									"__proto__",
+									"__proto__",
+									"\n",
+									"😀",
+									"\" e_u}o"
+								]
 							}
 						}
 					},
@@ -1039,7 +1097,21 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": false,
+								"allowed_hosts": [
+									"i(gG(O",
+									"+)5$$6T=fE",
+									"NK[0u$%:m^",
+									" ",
+									" ",
+									"`ffPff}{5",
+									"😀",
+									"toString",
+									"M>8r>*-<*/",
+									"7"
+								]
 							}
 						}
 					},
@@ -1064,9 +1136,26 @@
 							"type": "cloud",
 							"networking": {
 								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
-								"allowed_hosts": []
+								"allow_mcp_servers": false,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"I",
+									"\udc00"
+								]
+							},
+							"setup": {
+								"packages": {
+									"apt": [
+										"4ih4qmscbz",
+										"hq",
+										"y5",
+										"i0crtrom79",
+										"98y4z",
+										"ctxv",
+										"ry"
+									]
+								},
+								"script": "4294967295"
 							}
 						}
 					},
@@ -1090,11 +1179,9 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "limited",
-								"allow_mcp_servers": false,
-								"allow_package_managers": true,
-								"allowed_hosts": []
-							}
+								"type": "unrestricted"
+							},
+							"setup": {}
 						}
 					},
 					{
@@ -8815,77 +8902,53 @@
 						"created_at": "1969-12-31T23:59:59.986Z"
 					}
 				],
-				"view:Checkfu.EnvironmentView@v0": [
-					null,
-					null,
-					null,
+				"view:Checkfu.EnvironmentView@v1": [
 					{
-						"id": ")",
+						"id": "5+Ea,",
 						"type": "environment",
-						"version": 5,
-						"name": "u+E~D-s$E-",
+						"version": 3,
+						"name": "r7-",
 						"description": null,
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "limited",
-								"allow_mcp_servers": false,
-								"allow_package_managers": false,
-								"allowed_hosts": [
-									"2",
-									"qQjSc{]Yz(",
-									"\udc00",
-									"`--X(_/)",
-									"A",
-									"l",
-									"-1",
-									"{Jxe)O=",
-									"s>OY.E*E@x"
-								]
-							}
-						},
-						"created_at": "1969-12-31T23:59:59.999Z",
-						"updated_at": "-116827-08-15T07:30:38.873Z",
-						"archived_at": "1969-12-31T23:59:59.993Z"
-					},
-					null,
-					{
-						"id": "X\"o!mTNWqi",
-						"type": "environment",
-						"version": 36,
-						"name": "vZ$.k",
-						"description": "]Q",
-						"config": {
-							"type": "cloud",
-							"networking": {
 								"type": "unrestricted"
+							},
+							"setup": {
+								"script": "*K"
 							}
 						},
-						"created_at": "1969-12-31T23:59:59.989Z",
-						"updated_at": "1970-01-01T00:00:00.032Z",
+						"created_at": "+144097-12-30T21:15:49.981Z",
+						"updated_at": "1970-01-01T00:00:00.037Z",
 						"archived_at": null
 					},
+					null,
+					null,
+					null,
 					{
-						"id": "Jq>IP;GE",
+						"id": "I",
 						"type": "environment",
-						"version": 46,
-						"name": "󋽽򁱪",
+						"version": 91,
+						"name": "\"^{z;#",
 						"description": null,
 						"config": {
 							"type": "cloud",
 							"networking": {
 								"type": "unrestricted"
+							},
+							"setup": {
+								"script": "gk;N5_o!N["
 							}
 						},
-						"created_at": "1969-12-31T23:59:59.964Z",
-						"updated_at": "-271821-04-20T00:00:00.046Z",
-						"archived_at": "1970-01-01T00:00:00.000Z"
+						"created_at": "-271821-04-20T00:00:00.036Z",
+						"updated_at": "-241478-09-07T02:48:18.147Z",
+						"archived_at": "-215701-07-29T20:50:19.923Z"
 					},
 					{
-						"id": "Wf`SY.C ",
+						"id": "toString",
 						"type": "environment",
-						"version": 2,
-						"name": "eKGlr|f",
+						"version": 84,
+						"name": "𔶦H򸌾H=򪗘h",
 						"description": null,
 						"config": {
 							"type": "cloud",
@@ -8893,10 +8956,12 @@
 								"type": "unrestricted"
 							}
 						},
-						"created_at": "+275760-09-12T23:59:59.956Z",
-						"updated_at": "-271821-04-20T00:00:00.048Z",
-						"archived_at": "-143302-06-09T19:18:30.107Z"
-					}
+						"created_at": "1969-12-31T23:59:59.956Z",
+						"updated_at": "1970-01-01T00:00:00.012Z",
+						"archived_at": "1970-01-01T00:00:00.025Z"
+					},
+					null,
+					null
 				],
 				"view:Checkfu.SessionView@v6": [
 					{
@@ -10566,7 +10631,21 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": false,
+								"allowed_hosts": [
+									"\ud800",
+									"np;G2s",
+									"0",
+									";",
+									"itFj*_m",
+									"\n",
+									"/<",
+									"uVXpVt",
+									"\udc00",
+									"\u0000"
+								]
 							}
 						}
 					},
@@ -10581,7 +10660,20 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"0",
+									"-1",
+									"0",
+									"\ud800",
+									"r",
+									"L(~1S",
+									"-1",
+									"\n",
+									"4294967295"
+								]
 							}
 						}
 					}
@@ -10641,7 +10733,21 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"prototype",
+									"prototype",
+									"L{qXk2^Xm!",
+									" ",
+									"]",
+									" ",
+									"prototype",
+									"wNe]4K-=J,",
+									": {3]B?1gC",
+									"\n"
+								]
 							}
 						}
 					}
@@ -10663,7 +10769,17 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"R#8d&_&V'A",
+									"0",
+									"\udc00",
+									"\u0000",
+									"__proto__",
+									"~IRWV_+["
+								]
 							}
 						}
 					},
@@ -10832,20 +10948,16 @@
 							"type": "cloud",
 							"networking": {
 								"type": "limited",
-								"allow_mcp_servers": true,
+								"allow_mcp_servers": false,
 								"allow_package_managers": false,
 								"allowed_hosts": [
-									"😀",
-									"\u0000",
-									"4294967295",
-									")",
-									"0[Yy8i$7@",
-									">",
-									"-~97Wm/f{",
-									"\t",
-									"1",
-									"-1"
+									"8P[FB)f\\n0",
+									"8i$7@Sl$>{"
 								]
+							},
+							"setup": {
+								"packages": {},
+								"script": "W"
 							}
 						}
 					},
@@ -16982,383 +17094,350 @@
 				],
 				"harness-call:PiHarness.prepareWorkspace/args": [
 					[
-						"toString",
+						")n*(P",
 						{
-							"turn": 4.19177049349828e+212
-						},
-						[],
-						null
-					],
-					[
-						"prototype",
-						{
-							"turn": -1.3004206971738986e+260
+							"turn": 6.447002092671215e+210
 						},
 						[
 							{
-								"id": "\u0000",
-								"url": "ot2\"nPL?|",
-								"mount_path": "eun-8FH",
+								"id": "",
+								"url": "0",
+								"mount_path": " W`et\\VJ;,",
+								"checkout": {
+									"type": "commit",
+									"sha": "01b46eff0b5662c718441a3445992d0988b3a1c5"
+								},
+								"access": "read_only",
+								"requires_token": true
+							}
+						],
+						null,
+						null
+					],
+					[
+						"",
+						{
+							"turn": 1.7976931348623137e+308
+						},
+						[],
+						[
+							"gzkPV n!r ",
+							"%Z]]9#B4)x",
+							",h&:S",
+							"%H|r)DLEXt",
+							"%$i",
+							"--xxZed>g\\",
+							" ",
+							"4294967295",
+							"Z@#!7Q+NeJ",
+							"@3}VriNe_I"
+						]
+					],
+					[
+						"0",
+						{
+							"turn": 4.4195549621953566e-75
+						},
+						[],
+						null,
+						null
+					],
+					[
+						"",
+						{
+							"turn": -1.7976931348623141e+308
+						},
+						[],
+						[
+							"\t",
+							" ",
+							"prototype",
+							"ahdLP5tGtU"
+						],
+						{
+							"type": "cloud",
+							"networking": {
+								"type": "limited",
+								"allow_mcp_servers": false,
+								"allow_package_managers": false,
+								"allowed_hosts": [
+									"\n",
+									"4294967295",
+									"\udc00",
+									"f#*\"G`7Y|.",
+									"l",
+									"v@9b0!.0"
+								]
+							},
+							"setup": {}
+						}
+					],
+					[
+						"z4M+@YToot",
+						{
+							"turn": 6.4e-323
+						},
+						[
+							{
+								"id": "eun-8FH",
+								"url": "']j8",
+								"mount_path": "",
+								"checkout": null,
+								"access": "read_only",
+								"requires_token": true
+							},
+							{
+								"id": "\ud800",
+								"url": "toString",
+								"mount_path": "2=~rk\"%=$f",
+								"checkout": {
+									"type": "commit",
+									"sha": "6580c04be0fbfb8046483eea1ceb77c40c389679"
+								},
+								"access": "read_write"
+							},
+							{
+								"id": "NWhI7])N",
+								"url": "😀",
+								"mount_path": "yBh<'Za=lR",
+								"checkout": {
+									"type": "branch",
+									"name": "4294967295"
+								},
+								"access": "read_write"
+							},
+							{
+								"id": "\t",
+								"url": "\udc00",
+								"mount_path": "-1",
 								"checkout": null,
 								"access": "read_only"
 							},
 							{
-								"id": "prototype",
-								"url": "",
-								"mount_path": "4294967295",
-								"checkout": null,
-								"access": "read_write"
-							}
-						],
-						[
-							"\\2=~",
-							""
-						]
-					],
-					[
-						"4294967295",
-						{
-							"turn": -2.1215835561348527e-100
-						},
-						[
-							{
 								"id": "",
-								"url": "eq",
-								"mount_path": "\n",
-								"checkout": null,
-								"access": "read_write"
-							}
-						],
-						null
-					],
-					[
-						" 8]&J]r1Z*",
-						{
-							"turn": -1.149180543448453e-65
-						},
-						[
-							{
-								"id": "5hb",
-								"url": "$",
-								"mount_path": "Vg7%KGED",
-								"checkout": {
-									"type": "commit",
-									"sha": "d82381e90584ae0b776dea873e8e753d55545822"
-								},
-								"access": "read_only",
-								"requires_token": true
-							},
-							{
-								"id": "bheB67h",
-								"url": "😀",
-								"mount_path": ">lOPXEKvg",
+								"url": "+{R1",
+								"mount_path": "dTjXpsTtoQ",
 								"checkout": {
 									"type": "branch",
-									"name": "0"
+									"name": "WrAk|Yz`t"
 								},
+								"access": "read_write",
+								"requires_token": true
+							},
+							{
+								"id": "15PJRWoko,",
+								"url": "prototype",
+								"mount_path": "",
+								"checkout": null,
 								"access": "read_only",
 								"requires_token": true
 							},
 							{
-								"id": "",
-								"url": "{7U}E}-Q^N",
-								"mount_path": "\t",
+								"id": "\n",
+								"url": "gIbO/?*",
+								"mount_path": "-1",
 								"checkout": null,
 								"access": "read_write"
 							},
 							{
+								"id": "`]/rpR",
+								"url": "4294967295",
+								"mount_path": "\u0000",
+								"checkout": null,
+								"access": "read_only",
+								"requires_token": true
+							},
+							{
+								"id": "\udc00",
+								"url": "F;_,j1 %=",
+								"mount_path": " ",
+								"checkout": null,
+								"access": "read_write"
+							},
+							{
+								"id": "\\T n",
+								"url": "4294967295",
+								"mount_path": "0",
+								"checkout": {
+									"type": "branch",
+									"name": "G"
+								},
+								"access": "read_only"
+							}
+						],
+						null,
+						{
+							"type": "cloud",
+							"networking": {
+								"type": "unrestricted"
+							},
+							"setup": {}
+						}
+					],
+					[
+						"",
+						{
+							"turn": -5.982383969641699e+195
+						},
+						[
+							{
+								"id": "eq",
+								"url": "\n",
+								"mount_path": "Xx%,@ [<#/",
+								"checkout": {
+									"type": "branch",
+									"name": "R"
+								},
+								"access": "read_write"
+							},
+							{
+								"id": "FGUqU0\"k\\R",
+								"url": "6xx:{l#>_ ",
+								"mount_path": "",
+								"checkout": {
+									"type": "branch",
+									"name": "+"
+								},
+								"access": "read_write",
+								"requires_token": true
+							},
+							{
+								"id": "LSa",
+								"url": "JRtKltz0je",
+								"mount_path": "toString",
+								"checkout": {
+									"type": "commit",
+									"sha": "bbe37985fc0f5692ed2a538568bf7495872b3d97"
+								},
+								"access": "read_only"
+							},
+							{
 								"id": "",
-								"url": "9pD$bL",
-								"mount_path": "0(ZKo{ck",
+								"url": "\ud800",
+								"mount_path": "",
+								"checkout": null,
+								"access": "read_write"
+							},
+							{
+								"id": "\n",
+								"url": "\udc00",
+								"mount_path": "d,7",
+								"checkout": {
+									"type": "commit",
+									"sha": "93c3c213fdefa6f0a1ec1316745a6ce455dbefe8"
+								},
+								"access": "read_only"
+							},
+							{
+								"id": "\udc00",
+								"url": "4294967295",
+								"mount_path": "",
+								"checkout": null,
+								"access": "read_only"
+							},
+							{
+								"id": "\t",
+								"url": "0",
+								"mount_path": "\n",
 								"checkout": {
 									"type": "branch",
 									"name": "\udc00"
 								},
-								"access": "read_only",
+								"access": "read_write",
 								"requires_token": true
 							},
 							{
-								"id": "\\uS0mqi^",
-								"url": "",
-								"mount_path": "l4l 0i",
+								"id": "T7h)l[XG6'",
+								"url": "\ud800",
+								"mount_path": " ",
 								"checkout": null,
 								"access": "read_only",
 								"requires_token": true
 							},
 							{
 								"id": "",
-								"url": "😀",
-								"mount_path": "\n",
+								"url": "",
+								"mount_path": "FF<BHL?.Q6",
 								"checkout": {
 									"type": "commit",
-									"sha": "1222713280a7db6bd64de25d203a8f7b4f26e661"
+									"sha": "9d2663c6aafe9f650635dfaf3cd4aabce3a247ad"
 								},
-								"access": "read_write"
+								"access": "read_write",
+								"requires_token": true
 							},
 							{
-								"id": "prototype",
-								"url": "\u0000",
-								"mount_path": "\n",
-								"checkout": {
-									"type": "branch",
-									"name": "P"
-								},
-								"access": "read_write"
+								"id": "6xp_^^s-]$",
+								"url": "-1",
+								"mount_path": "toString",
+								"checkout": null,
+								"access": "read_write",
+								"requires_token": true
+							}
+						],
+						[]
+					],
+					[
+						"4<o!",
+						{
+							"turn": -2.752620702324275e+116
+						},
+						[
+							{
+								"id": "xy%?/",
+								"url": "_J98aNZn]p",
+								"mount_path": "xMu5c((UWP",
+								"checkout": null,
+								"access": "read_write",
+								"requires_token": true
 							},
 							{
 								"id": "\n",
-								"url": "__proto__",
-								"mount_path": "7BX",
+								"url": "J",
+								"mount_path": "",
 								"checkout": {
-									"type": "commit",
-									"sha": "55a897caa68a8d89b04ae08316deba606b244ccc"
+									"type": "branch",
+									"name": "DF(B9"
 								},
 								"access": "read_only",
 								"requires_token": true
+							},
+							{
+								"id": "__proto__",
+								"url": "\ud800",
+								"mount_path": "s_+",
+								"checkout": {
+									"type": "commit",
+									"sha": "4e389300d452a8808a388cfc86b45eac4d1bbf49"
+								},
+								"access": "read_only",
+								"requires_token": true
+							},
+							{
+								"id": ">cW)T*",
+								"url": "cF",
+								"mount_path": "|PBT4MJBG}",
+								"checkout": null,
+								"access": "read_only"
 							},
 							{
 								"id": "\u0000",
-								"url": "GfdI3\\msn\"",
-								"mount_path": "",
-								"checkout": null,
-								"access": "read_write"
-							}
-						],
-						null
-					],
-					[
-						"prototype",
-						{
-							"turn": -5232239.594657307
-						},
-						[
-							{
-								"id": "😀",
-								"url": "0",
-								"mount_path": "prototype",
-								"checkout": {
-									"type": "commit",
-									"sha": "b5b4c856bf0aac2f99721ac09ab5242b79bd6b0f"
-								},
-								"access": "read_only"
-							},
-							{
-								"id": ":",
-								"url": "$y>J'",
-								"mount_path": "sQJ25Ybi}h",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "😀",
-								"url": " ",
-								"mount_path": "\u0000",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							}
-						],
-						null
-					],
-					[
-						"__proto__",
-						{
-							"turn": 4.9967298046102505e-278
-						},
-						[
-							{
-								"id": "😀",
-								"url": "\u0000",
-								"mount_path": "wjLxy%?/h:",
-								"checkout": {
-									"type": "commit",
-									"sha": "4b9a717318830e29b45614bac8e1f4e389300d45"
-								},
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "TKS~$f",
-								"url": "j2aS\"Q",
-								"mount_path": "~BhrQ5EE",
-								"checkout": null,
-								"access": "read_only"
-							},
-							{
-								"id": "",
-								"url": "1hq<9mI",
-								"mount_path": "",
-								"checkout": null,
-								"access": "read_write"
-							},
-							{
-								"id": "8dZT({mY",
-								"url": "prototype",
-								"mount_path": "*Nj1cFT>G|",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "-1",
-								"url": "}wmA",
-								"mount_path": "\u0000",
-								"checkout": null,
-								"access": "read_only",
-								"requires_token": true
-							},
-							{
-								"id": "/&9JD@DPPh",
-								"url": "J",
-								"mount_path": "fK}jf/Pa:I",
-								"checkout": null,
-								"access": "read_only",
-								"requires_token": true
-							},
-							{
-								"id": "a",
-								"url": "3VC^,6xe",
-								"mount_path": "bbmi@LF*|r",
-								"checkout": {
-									"type": "commit",
-									"sha": "0ab7158508396c741a849b2332a6f8d45772572e"
-								},
-								"access": "read_write"
-							},
-							{
-								"id": "",
-								"url": "1u~`P6oQzJ",
-								"mount_path": "0}",
-								"checkout": {
-									"type": "commit",
-									"sha": "9d90a37ee251129158706b33403cfba9db34ae27"
-								},
-								"access": "read_write"
-							},
-							{
-								"id": "\n",
-								"url": "y)+CuJV",
-								"mount_path": "`8",
-								"checkout": {
-									"type": "branch",
-									"name": "}T4"
-								},
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "toString",
-								"url": "\u0000",
-								"mount_path": "&htAtVk3J",
+								"url": "eIz/&9",
+								"mount_path": "DPP",
 								"checkout": null,
 								"access": "read_only"
 							}
 						],
+						[],
 						null
 					],
 					[
-						"\t",
+						"&",
 						{
-							"turn": -1.7637205891905912e-203
+							"turn": 3.0358485626778817e-171
 						},
 						[
 							{
-								"id": "-1",
-								"url": "\n",
-								"mount_path": "ry<Gg22(V",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "W",
-								"url": "0",
-								"mount_path": "",
-								"checkout": {
-									"type": "commit",
-									"sha": "29c0fb6e57bd9fd1d575ed91e2b6d96e930ef225"
-								},
-								"access": "read_only"
-							},
-							{
-								"id": "^",
-								"url": "C2HkPVjlm0",
-								"mount_path": "4294967295",
-								"checkout": null,
-								"access": "read_only",
-								"requires_token": true
-							},
-							{
-								"id": "",
-								"url": "toString",
-								"mount_path": "\n",
-								"checkout": {
-									"type": "commit",
-									"sha": "2a8e1935a23deaf4a78fc8ede1aa0295a306939f"
-								},
-								"access": "read_only"
-							},
-							{
-								"id": "",
-								"url": "f|qvB",
-								"mount_path": "QVxPNT.d:#",
-								"checkout": null,
-								"access": "read_only"
-							},
-							{
-								"id": "LM }2\\r",
-								"url": "\n",
-								"mount_path": "",
-								"checkout": null,
-								"access": "read_only"
-							},
-							{
-								"id": "aL.",
-								"url": "",
-								"mount_path": "<ar9^TN",
-								"checkout": null,
-								"access": "read_write"
-							},
-							{
-								"id": "0",
-								"url": "peHHv*`H",
-								"mount_path": "\ud800",
-								"checkout": null,
-								"access": "read_only"
-							},
-							{
-								"id": "8",
-								"url": "tR",
-								"mount_path": "\n",
-								"checkout": {
-									"type": "commit",
-									"sha": "dd93122841c1ce70e1d7df1bed7648d614011e23"
-								},
-								"access": "read_write"
-							},
-							{
-								"id": "e[@<W_]",
-								"url": "))",
-								"mount_path": "",
-								"checkout": {
-									"type": "commit",
-									"sha": "f589b98bc820f15719e4bd49aea32c09612ebc72"
-								},
-								"access": "read_only",
-								"requires_token": true
-							}
-						],
-						null
-					],
-					[
-						"q0&XZK",
-						{
-							"turn": 5.320206121027413e-200
-						},
-						[
-							{
-								"id": "",
+								"id": "_02",
 								"url": "prototype",
 								"mount_path": "F)",
 								"checkout": null,
@@ -17407,30 +17486,6 @@
 								"mount_path": "",
 								"checkout": null,
 								"access": "read_only"
-							},
-							{
-								"id": "G[5)",
-								"url": "",
-								"mount_path": "prototype",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "😀",
-								"url": "",
-								"mount_path": "hO3t:3E-L{",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "😀",
-								"url": "?%XuA>*~",
-								"mount_path": " ",
-								"checkout": null,
-								"access": "read_only",
-								"requires_token": true
 							}
 						],
 						null
@@ -17466,7 +17521,8 @@
 						"interrupted": true
 					},
 					{
-						"ok": true
+						"ok": true,
+						"environment_config": null
 					}
 				],
 				"harness-call:PiHarness.storeRepositoryToken/args": [
