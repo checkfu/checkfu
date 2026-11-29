@@ -11,7 +11,7 @@ import type { JsonAgent } from "@checkfu/sdk/client"
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { DownloadIcon, PlusIcon } from "lucide-react"
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import type * as React from "react"
 import { Pager } from "../pager.tsx"
 import { checkfu, deploymentApiUrl } from "../api.ts"
@@ -33,7 +33,6 @@ import {
 } from "../agent-draft.ts"
 import type { AgentDraft } from "../agent-draft.ts"
 import { AgentToolsFields, AgentToolsSummary } from "./agent-tools.tsx"
-import { AgentIntegration } from "./agent-integration.tsx"
 
 import { loadAgentSource, readAgentSource } from "../agent-source.ts"
 import type { AgentSourceCodec, AgentSourceReading } from "../agent-source.ts"
@@ -41,6 +40,10 @@ import { AgentConfigurationView, AgentModeControl, AgentSourceFields } from "../
 
 const list = getRouteApi("/_app/agents/")
 const detail = getRouteApi("/_app/agents/$agentId")
+
+const AgentIntegration = lazy(async () => ({
+	default: (await import("./agent-integration.tsx")).AgentIntegration,
+}))
 
 export function AgentsPage(): React.JSX.Element {
 	const search = list.useSearch()
@@ -473,7 +476,9 @@ function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element 
 			)}
 			{integration && edit === null && !archived ? (
 				<div className="mb-6">
-					<AgentIntegration agent={agent} />
+					<Suspense fallback={<p role="status">Loading examples…</p>}>
+						<AgentIntegration agent={agent} />
+					</Suspense>
 				</div>
 			) : null}
 			{edit === null ? (
