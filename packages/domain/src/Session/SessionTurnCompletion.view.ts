@@ -2,15 +2,12 @@ import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import { Session } from "./Session.aggregate.ts"
 
-const SessionTurnId = Schema.String.pipe(Schema.brand("SessionTurnId"))
-
-export const sessionTurnKey = (sessionId: string, turn: number) =>
-	SessionTurnId.make(`${sessionId}:${turn}`)
+export const sessionTurnKey = (sessionId: string, turn: number) => `${sessionId}:${turn}`
 
 export class SessionTurnCompletion extends Domain.View("SessionTurnCompletion", {
 	version: 1,
 	from: [Session],
-	key: SessionTurnId,
+	key: Schema.String,
 	keyOf: {
 		"session.status_idle": ({ source, event }) =>
 			event.stop_reason.type === "requires_action"
