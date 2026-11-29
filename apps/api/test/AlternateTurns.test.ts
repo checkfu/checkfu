@@ -186,9 +186,9 @@ it.each([true, false])(
 		const paused: PiTurnOutcome = {
 			ok: "paused",
 			calls: [pendingCall],
-			model_usage: { input_tokens: 3, output_tokens: 2 },
 			tool_events: toolEvents,
 		}
+		const usage = { input_tokens: 3, output_tokens: 2 }
 		let answered = false
 		const actions: Parameters<typeof makeAlternateTurns>[4] = {
 			ready: () => answered,
@@ -213,7 +213,7 @@ it.each([true, false])(
 								stop_reason: { type: "end_turn" },
 							},
 						}
-					: { ...paused, tool_events: [] },
+					: { ...paused, model_usage: usage, tool_events: [] },
 			abort: async () => true,
 			alarm: async () => {},
 		}))
@@ -230,12 +230,8 @@ it.each([true, false])(
 				input_tokens: 0,
 				output_tokens: 0,
 			})
-			expect(restarted.pauseUsage(request.operationId, pendingCall.tool_use_id)).toEqual(
-				paused.model_usage,
-			)
-			expect(restarted.pauseUsage(request.operationId, pendingCall.tool_use_id)).toEqual(
-				paused.model_usage,
-			)
+			expect(restarted.pauseUsage(request.operationId, pendingCall.tool_use_id)).toEqual(usage)
+			expect(restarted.pauseUsage(request.operationId, pendingCall.tool_use_id)).toEqual(usage)
 		}
 		expect(
 			restarted.answerCall(pendingCall.tool_use_id, {

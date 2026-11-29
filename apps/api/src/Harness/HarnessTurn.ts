@@ -1,11 +1,23 @@
+import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
 
 export type AlternateHarness = Exclude<AgentHarness, "pi">
 
+export type HarnessParkedOutcome = Extract<PiTurnOutcome, { readonly ok: "paused" }> & {
+	readonly model_usage?: ModelUsage
+}
+
+export type HarnessTurnOutcome =
+	| Exclude<PiTurnOutcome, { readonly ok: "paused" }>
+	| HarnessParkedOutcome
+
 export interface HarnessTurnDriver {
 	readonly submit: (request: PiTurnRequest, signal: AbortSignal) => Promise<void>
-	readonly settle: (request: PiTurnRequest, signal: AbortSignal) => Promise<PiTurnOutcome | null>
+	readonly settle: (
+		request: PiTurnRequest,
+		signal: AbortSignal,
+	) => Promise<HarnessTurnOutcome | null>
 	readonly abort: (operationId: string) => Promise<boolean>
 	readonly alarm: () => Promise<void>
 }

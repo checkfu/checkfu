@@ -9,7 +9,7 @@ import type { PiActionAnswer, PiTurnOutcome } from "../Pi/PiTurn.ts"
 import type { makeHarnessToolActions } from "./ToolActions.ts"
 import type { SqliteTurnFence } from "../Pi/TurnFence.ts"
 import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
-import type { AlternateHarness, HarnessTurnDriver } from "./HarnessTurn.ts"
+import type { AlternateHarness, HarnessTurnDriver, HarnessTurnOutcome } from "./HarnessTurn.ts"
 
 const HARNESS = "checkfu-session-harness"
 const requestKey = (id: string) => `harness-operation:${id}`
@@ -19,7 +19,11 @@ const eventKey = (id: string) => `harness-reported-tools:${id}`
 const usageKey = (id: string, pause: string) => `harness-pause-usage:${id}:${pause}`
 const zeroUsage: ModelUsage = { input_tokens: 0, output_tokens: 0 }
 type Paused = Extract<PiTurnOutcome, { readonly ok: "paused" }>
-type Pause = { readonly outcome: Paused; readonly charged: boolean }
+type Pause = {
+	readonly outcome: Paused
+	readonly usage: ModelUsage
+	readonly charged: boolean
+}
 
 type AlternateTurnRequest = PiTurnRequest & { readonly harness: AlternateHarness }
 type DurableStorage = DurableObjectState["Service"]["raw"]["storage"]
@@ -140,14 +144,14 @@ export const makeAlternateTurns = (
 			if (!pause.split(",").every((call) => issued.has(call))) {
 				return zeroUsage
 			}
-			const usage = entry?.charged === false ? (entry.outcome.model_usage ?? zeroUsage) : zeroUsage
+			const usage = entry?.charged === false ? entry.usage : zeroUsage
 			if (entry !== undefined && !entry.charged) {
 				storage.kv.put(pauseKey(id), { ...confirmEvents(id, entry), charged: true })
 			}
 			storage.kv.put(key, usage)
 			return usage
 		})
-	const finalize = (id: string, outcome: PiTurnOutcome) =>
+	const finalize = (id: string, outcome: HarnessTurnOutcome): PiTurnOutcome =>
 		storage.transactionSync(() => {
 			const existing = receipt(id)
 			if (existing !== undefined) {
@@ -155,15 +159,15 @@ export const makeAlternateTurns = (
 			}
 			const result = fence.isCancelled(id) ? interruptedTurn : outcome
 			const pause = storedPause(id)
-			const carried =
-				pause?.charged === false ? (pause.outcome.model_usage ?? zeroUsage) : zeroUsage
+			const carried = pause?.charged === false ? pause.usage : zeroUsage
 			if (result.ok === "paused") {
-				const next = {
-					...result,
-					model_usage: addModelUsage(result.model_usage ?? zeroUsage, carried),
-				}
-				storage.kv.put(pauseKey(id), { outcome: next, charged: false })
-				return next
+				const { model_usage, ...paused } = result
+				storage.kv.put<Pause>(pauseKey(id), {
+					outcome: paused,
+					usage: addModelUsage(model_usage ?? zeroUsage, carried),
+					charged: false,
+				})
+				return paused
 			}
 			const complete =
 				result.ok === true

@@ -363,7 +363,6 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 								const paused = {
 									ok: "paused" as const,
 									calls: [action],
-									model_usage: { input_tokens: 0, output_tokens: 0 },
 								}
 								return withEvents(paused, progress)
 							}
