@@ -1,4 +1,5 @@
 import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
+import { messageContent } from "../src/Session/SendUserMessage.command.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import { RecordInitialMessagesLive } from "../src/Session/RecordInitialMessages.policy.ts"
 import * as InMemory from "@alchemy.run/domain/InMemory"
@@ -240,7 +241,7 @@ describe("EnsureTurnStarted", () => {
 		return run(handlersOf({ missStartTurn: true }), harnessOf(calls), (platform) =>
 			Effect.gen(function* () {
 				const domain = yield* CheckfuDomainApi.clientInProcess
-				yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+				yield* domain.SendUserMessage({ session_id: sessionId, content: messageContent("first") })
 				yield* settle(platform)
 				expect(yield* (yield* Session).get(sessionId)).toEqual({ _tag: "Idle", turn: 1 })
 				expect(calls).toEqual(["run:1", "reply:1"])
@@ -257,9 +258,15 @@ describe("EnsureTurnStarted", () => {
 				run(handlersOf({ missStartTurn: true }), harnessOf(calls, hold), (platform) =>
 					Effect.gen(function* () {
 						const domain = yield* CheckfuDomainApi.clientInProcess
-						yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+						yield* domain.SendUserMessage({
+							session_id: sessionId,
+							content: messageContent("first"),
+						})
 						yield* settle(platform)
-						yield* domain.SendUserMessage({ session_id: sessionId, text: "queued" })
+						yield* domain.SendUserMessage({
+							session_id: sessionId,
+							content: messageContent("queued"),
+						})
 						yield* Deferred.succeed(hold, undefined)
 						yield* settle(platform)
 						expect(yield* (yield* Session).get(sessionId)).toEqual({ _tag: "Idle", turn: 2 })
@@ -277,9 +284,12 @@ describe("EnsureTurnStarted", () => {
 			run(handlersOf({}), harnessOf(calls, hold), (platform) =>
 				Effect.gen(function* () {
 					const domain = yield* CheckfuDomainApi.clientInProcess
-					yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+					yield* domain.SendUserMessage({ session_id: sessionId, content: messageContent("first") })
 					yield* settle(platform)
-					yield* domain.SendUserMessage({ session_id: sessionId, text: "queued" })
+					yield* domain.SendUserMessage({
+						session_id: sessionId,
+						content: messageContent("queued"),
+					})
 					yield* Deferred.succeed(hold, undefined)
 					yield* settle(platform)
 					expect(yield* (yield* Session).get(sessionId)).toEqual({ _tag: "Idle", turn: 2 })
@@ -302,7 +312,10 @@ describe("turn deadlines with a late EnsureTurnStarted delivery", () => {
 						const domain = yield* CheckfuDomainApi.clientInProcess
 						const sessions = yield* Session
 						yield* moveTo(clock, T0)
-						yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+						yield* domain.SendUserMessage({
+							session_id: sessionId,
+							content: messageContent("first"),
+						})
 						yield* settle(platform)
 						yield* moveTo(clock, T0 + DEFAULT_TURN_TIMEOUT_MS - 60 * 1000)
 						yield* Deferred.succeed(delayEnsure, undefined)
@@ -336,7 +349,7 @@ describe("EnsureTurnStopped", () => {
 			run(handlersOf({ missStartTurn: true, delayEnsure }), harnessOf(calls), (platform) =>
 				Effect.gen(function* () {
 					const domain = yield* CheckfuDomainApi.clientInProcess
-					yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+					yield* domain.SendUserMessage({ session_id: sessionId, content: messageContent("first") })
 					yield* domain.SendUserInterrupt({ session_id: sessionId })
 					yield* settle(platform)
 					yield* Deferred.succeed(delayEnsure, undefined)
@@ -355,7 +368,7 @@ describe("EnsureTurnStopped", () => {
 			run(handlersOf({ missStartTurn: true }), harnessOf(calls, hold), (platform) =>
 				Effect.gen(function* () {
 					const domain = yield* CheckfuDomainApi.clientInProcess
-					yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+					yield* domain.SendUserMessage({ session_id: sessionId, content: messageContent("first") })
 					yield* settle(platform)
 					yield* domain.SendUserInterrupt({ session_id: sessionId })
 					yield* settle(platform)
@@ -375,7 +388,7 @@ describe("EnsureTurnStopped on termination", () => {
 			run(handlersOf({}), harnessOf(calls, hold), (platform) =>
 				Effect.gen(function* () {
 					const domain = yield* CheckfuDomainApi.clientInProcess
-					yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+					yield* domain.SendUserMessage({ session_id: sessionId, content: messageContent("first") })
 					yield* settle(platform)
 					yield* domain.ArchiveSession({ session_id: sessionId })
 					yield* settle(platform)
@@ -396,7 +409,7 @@ describe("EnsureTurnStopped on termination", () => {
 			run(handlersOf({ missStartTurn: true, delayEnsure }), harnessOf(calls), (platform) =>
 				Effect.gen(function* () {
 					const domain = yield* CheckfuDomainApi.clientInProcess
-					yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+					yield* domain.SendUserMessage({ session_id: sessionId, content: messageContent("first") })
 					yield* domain.ArchiveSession({ session_id: sessionId })
 					yield* settle(platform)
 					yield* Deferred.succeed(delayEnsure, undefined)
@@ -416,9 +429,12 @@ describe("EnsureTurnStopped per turn", () => {
 			run(handlersOf({}), harnessOf(calls, hold, { heldTurns: [1, 2], slowStop: 1 }), (platform) =>
 				Effect.gen(function* () {
 					const domain = yield* CheckfuDomainApi.clientInProcess
-					yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+					yield* domain.SendUserMessage({ session_id: sessionId, content: messageContent("first") })
 					yield* settle(platform)
-					yield* domain.SendUserMessage({ session_id: sessionId, text: "second" })
+					yield* domain.SendUserMessage({
+						session_id: sessionId,
+						content: messageContent("second"),
+					})
 					yield* domain.SendUserInterrupt({ session_id: sessionId })
 					yield* settle(platform)
 					expect(yield* (yield* Session).get(sessionId)).toMatchObject({
@@ -446,11 +462,17 @@ describe("the hosted model's handlers", () => {
 				(platform) =>
 					Effect.gen(function* () {
 						const domain = yield* CheckfuDomainApi.clientInProcess
-						yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+						yield* domain.SendUserMessage({
+							session_id: sessionId,
+							content: messageContent("first"),
+						})
 						yield* settle(platform)
 						yield* domain.SendUserInterrupt({ session_id: sessionId })
 						yield* settle(platform)
-						yield* domain.SendUserMessage({ session_id: sessionId, text: "second" })
+						yield* domain.SendUserMessage({
+							session_id: sessionId,
+							content: messageContent("second"),
+						})
 						yield* settle(platform)
 						yield* domain.ArchiveSession({ session_id: sessionId })
 						yield* settle(platform)

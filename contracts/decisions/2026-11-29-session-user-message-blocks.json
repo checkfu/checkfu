@@ -1,0 +1,7 @@
+{
+	"before": "9ec1d231354c579d940cda4611d4863e2f7fa1c26364305746a202fd4ca98a4f",
+	"after": "545bbeab03ef986ecfc78e63dd56a31530067e07288cb1292a9ec92aa4b52c63",
+	"change": "Initial and live Session user messages accept the same text block schema. Live history and receipts preserve the submitted block order.",
+	"compatibility": "A message requires nonempty combined text after joining blocks with newlines. Empty individual blocks are preserved within a valid message.",
+	"evidence": "The HTTP fixture checks single empty message rejection, leading empty block acceptance, ordered history and keyed replay. Generation refreshes the HTTP, CLI and MCP contracts."
+}

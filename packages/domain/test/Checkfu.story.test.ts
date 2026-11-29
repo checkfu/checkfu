@@ -47,6 +47,7 @@ import { Harness } from "../src/Session/Harness.external.ts"
 import { SpanModelRequestStart } from "../src/Session/RecordModelRequestStart.command.ts"
 import { RunTurn, turnKey } from "../src/Session/RunTurn.saga.ts"
 import {
+	messageContent,
 	SendUserMessage,
 	SessionStatusRunning,
 	UserMessage,
@@ -651,7 +652,12 @@ describe("Checkfu unified hosted model stories", () => {
 				),
 				Story.rejected(new AgentArchivedError({ agent_id: agent.id })),
 
-				Story.when(new SendUserMessage({ session_id: sessionV1.id, text: "Hello Checkfu" })),
+				Story.when(
+					new SendUserMessage({
+						session_id: sessionV1.id,
+						content: messageContent("Hello Checkfu"),
+					}),
+				),
 				Story.then(
 					sessionV1,
 					new UserMessage({ content: [{ type: "text", text: "Hello Checkfu" }] }),

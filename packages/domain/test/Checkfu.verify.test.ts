@@ -1038,10 +1038,16 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					)
 					yield* recordStep("admitted-v2-alongside-v1")
 					yield* sessions.send(
-						new SendUserMessage({ session_id: sessionV1Ref.id, text: "Run on v1" }),
+						new SendUserMessage({
+							session_id: sessionV1Ref.id,
+							content: messageContent("Run on v1"),
+						}),
 					)
 					const queuedSendReceipt = yield* sessions.send(
-						new SendUserMessage({ session_id: sessionV1Ref.id, text: "Queued follow-up on v1" }),
+						new SendUserMessage({
+							session_id: sessionV1Ref.id,
+							content: messageContent("Queued follow-up on v1"),
+						}),
 					)
 					const completedTurnWorld = yield* recordStep("completed-two-turns-on-v1-while-head-is-v2")
 

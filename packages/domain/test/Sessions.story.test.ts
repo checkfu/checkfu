@@ -79,6 +79,7 @@ import { toolConfirmationId } from "../src/Session/ToolConfirmation.id.ts"
 import { SendUserInterrupt, UserInterrupt } from "../src/Session/SendUserInterrupt.command.ts"
 import {
 	PendingMessageQueueFull,
+	messageContent,
 	SendUserMessage,
 	SessionStatusRunning,
 	UserMessage,
@@ -322,7 +323,7 @@ describe("Sessions", () => {
 				}),
 			),
 			Story.state(session, { _tag: "Idle", turn: 0 }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Hi" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Hi") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Hi" }] }),
@@ -390,7 +391,9 @@ describe("Sessions", () => {
 				}),
 				new SessionStatusIdle({ stop_reason: { type: "end_turn" }, turn: 1, event_ids: "[]" }),
 			),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Turn 2" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Turn 2") }),
+			),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Turn 2" }] }),
@@ -632,7 +635,9 @@ describe("Sessions", () => {
 				new UserMessage({ content: [{ type: "text", text: "First" }] }),
 				new SessionStatusRunning({ turn: 1 }),
 			),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Second" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Second") }),
+			),
 			Story.then(session, new UserMessage({ content: [{ type: "text", text: "Second" }] })),
 			Story.replied({ turn: 2 }),
 			Story.state(session, {
@@ -688,7 +693,7 @@ describe("Sessions", () => {
 				Story.given(session, createdEvent),
 				Story.when(new SendUserInterrupt({ session_id: session.id })),
 				Story.rejected(new SessionNotRunning({ session_id: session.id, status: "idle" })),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Run" })),
+				Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Run") })),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Run" }] }),
@@ -787,7 +792,7 @@ describe("Sessions", () => {
 			Story.state(session, { _tag: "Idle", turn: 1 }),
 			Story.when(failExhausted),
 			Story.rejected(new SessionNotRunning({ session_id: session.id, status: "idle" })),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Retry" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Retry") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Retry" }] }),
@@ -826,7 +831,7 @@ describe("Sessions", () => {
 				new SessionStatusTerminated({ running_turn: 2, event_ids: "[]" }),
 			),
 			Story.state(session, { _tag: "Terminated", archived: false }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "After" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("After") })),
 			Story.rejected(new SessionTerminated({ session_id: session.id })),
 			Story.when(new ArchiveSession({ session_id: session.id })),
 			Story.then(session, new SessionArchived()),
@@ -862,7 +867,7 @@ describe("Sessions", () => {
 			Story.rejected(new SessionNotRunning({ session_id: session.id, status: "idle" })),
 			Story.when(commit("evt_0", "Early")),
 			Story.rejected(new SessionNotRunning({ session_id: session.id, status: "idle" })),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Work" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Work") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Work" }] }),
@@ -899,7 +904,7 @@ describe("Sessions", () => {
 		const missing = Session.ref("sess_missing")
 		const session = Session.ref("tenant:session")
 		return story(
-			Story.when(new SendUserMessage({ session_id: missing.id, text: "Hi" })),
+			Story.when(new SendUserMessage({ session_id: missing.id, content: messageContent("Hi") })),
 			Story.rejected(new SessionNotFound({ session_id: missing.id })),
 			Story.when(new ArchiveSession({ session_id: missing.id })),
 			Story.rejected(new SessionNotFound({ session_id: missing.id })),
@@ -922,7 +927,7 @@ describe("Sessions", () => {
 			),
 			Story.when(new ArchiveSession({ session_id: session.id })),
 			Story.then(session),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "After" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("After") })),
 			Story.rejected(new SessionTerminated({ session_id: session.id })),
 		)
 	})
@@ -947,7 +952,7 @@ describe("Sessions", () => {
 				Story.then(session),
 				Story.when(claim("fp_beta"), { commandId: "batch:key-2" }),
 				Story.then(session, new IdempotencyKeyClaimed({ fingerprint: "fp_beta" })),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Hi" })),
+				Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Hi") })),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Hi" }] }),
@@ -966,7 +971,9 @@ describe("Sessions", () => {
 
 				Story.when(claim("fp_delta"), { commandId: "batch:key-4" }),
 				Story.then(session, new IdempotencyKeyClaimed({ fingerprint: "fp_delta" })),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Late" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Late") }),
+				),
 				Story.rejected(new SessionTerminated({ session_id: session.id })),
 			)
 		},
@@ -1078,7 +1085,7 @@ describe("Sessions", () => {
 					archived_at: null,
 				}),
 				Story.clock(t1),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Hi" })),
+				Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Hi") })),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Hi" }] }),
@@ -1145,7 +1152,9 @@ describe("Sessions", () => {
 					new SessionStatusIdle({ stop_reason: { type: "end_turn" }, turn: 1, event_ids: "[]" }),
 				]),
 				Story.clock(t2),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Follow up" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Follow up") }),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Follow up" }] }),
@@ -1219,7 +1228,7 @@ describe("Sessions", () => {
 				}),
 			),
 			Story.then(session, createdEvent),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "First" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("First") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "First" }] }),
@@ -1264,7 +1273,9 @@ describe("Sessions", () => {
 				result: { status: "failed" },
 			}),
 			Story.state(session, { _tag: "Idle", turn: 1 }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Second" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Second") }),
+			),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Second" }] }),
@@ -1401,7 +1412,7 @@ describe("Sessions", () => {
 				}),
 			),
 			Story.then(session, createdEvent),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "First" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("First") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "First" }] }),
@@ -1415,7 +1426,9 @@ describe("Sessions", () => {
 				environment_id: "env_001",
 				turn: 1,
 			}),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Second" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Second") }),
+			),
 			Story.then(session, new UserMessage({ content: [{ type: "text", text: "Second" }] })),
 			Story.replied({ turn: 2 }),
 			Story.succeed(Harness.runTurn, {
@@ -1501,7 +1514,9 @@ describe("Sessions", () => {
 					}),
 				),
 				Story.then(session, createdEvent),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Long task" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Long task") }),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Long task" }] }),
@@ -1563,7 +1578,9 @@ describe("Sessions", () => {
 				}),
 			),
 			Story.then(session, createdEvent),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Wrong prompt" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Wrong prompt") }),
+			),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Wrong prompt" }] }),
@@ -1578,7 +1595,9 @@ describe("Sessions", () => {
 				turn: 1,
 				input: ["Wrong prompt"],
 			}),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Actual prompt" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Actual prompt") }),
+			),
 			Story.then(session, new UserMessage({ content: [{ type: "text", text: "Actual prompt" }] })),
 			Story.replied({ turn: 2 }),
 			Story.when(new SendUserInterrupt({ session_id: session.id })),
@@ -1656,7 +1675,9 @@ describe("Sessions", () => {
 					}),
 				),
 				Story.then(session, createdEvent),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "First" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("First") }),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "First" }] }),
@@ -1694,7 +1715,9 @@ describe("Sessions", () => {
 					session_id: session.id,
 					turn: 1,
 				}),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Second" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Second") }),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Second" }] }),
@@ -1745,7 +1768,9 @@ describe("Sessions", () => {
 							title: null,
 						}),
 					)
-					yield* sessions.send(new SendUserMessage({ session_id: session.id, text: "Go" }))
+					yield* sessions.send(
+						new SendUserMessage({ session_id: session.id, content: messageContent("Go") }),
+					)
 					yield* runs.get(turnKey(session.id, 1)).result
 					yield* views.waitFor(session, { status: "idle", turn: 1 }, { timeout: "5 seconds" })
 					const page = yield* views.list(session)
@@ -1805,7 +1830,9 @@ describe("Sessions", () => {
 					}),
 				),
 				Story.then(session, createdEvent),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Long task" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Long task") }),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Long task" }] }),
@@ -1867,7 +1894,7 @@ describe("Sessions", () => {
 		}
 		return fullStory(
 			Story.given(session, createdEvent),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "First" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("First") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "First" }] }),
@@ -1929,7 +1956,7 @@ describe("Sessions", () => {
 			return story(
 				Story.given(session, createdEvent),
 				Story.state(session, { _tag: "Idle", turn: 0 }),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "One" })),
+				Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("One") })),
 				Story.then(session, text("One"), new SessionStatusRunning({ turn: 1 })),
 				Story.when(start(1)),
 				Story.then(session, new SpanModelRequestStart({ model_request_start_id: "req_1" })),
@@ -1952,7 +1979,7 @@ describe("Sessions", () => {
 					new SessionStatusIdle({ stop_reason: { type: "end_turn" }, turn: 1, event_ids: "[]" }),
 				),
 				Story.state(session, { _tag: "Idle", turn: 1 }),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Two" })),
+				Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Two") })),
 				Story.then(session, text("Two"), new SessionStatusRunning({ turn: 2 })),
 				Story.when(start(2)),
 				Story.then(session, new SpanModelRequestStart({ model_request_start_id: "req_2" })),
@@ -1971,7 +1998,9 @@ describe("Sessions", () => {
 					new SessionStatusIdle({ stop_reason: { type: "interrupted" }, turn: 2, event_ids: "[]" }),
 				),
 				Story.state(session, { _tag: "Idle", turn: 2 }),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Three" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Three") }),
+				),
 				Story.then(session, text("Three"), new SessionStatusRunning({ turn: 3 })),
 				Story.when(start(3)),
 				Story.then(session, new SpanModelRequestStart({ model_request_start_id: "req_3" })),
@@ -2005,7 +2034,9 @@ describe("Sessions", () => {
 				),
 				Story.state(session, { _tag: "Idle", turn: 3 }),
 				Story.view(TurnInput, session, { turn: 3 }),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Four" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Four") }),
+				),
 				Story.then(session, text("Four"), new SessionStatusRunning({ turn: 4 })),
 				Story.state(session, { _tag: "Running", turn: 4 }),
 				Story.view(TurnInput, session, {
@@ -2024,7 +2055,7 @@ describe("Sessions", () => {
 		return fullStory(
 			Story.clock(t0),
 			Story.given(session, createdEvent),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Long" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Long") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Long" }] }),
@@ -2058,7 +2089,9 @@ describe("Sessions", () => {
 			Story.succeed(OutputsSaver.save, undefined),
 			Story.state(session, { _tag: "Idle", turn: 1 }),
 			Story.view(TurnInput, session, { turn: 1, input: [] }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Continue" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Continue") }),
+			),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Continue" }] }),
@@ -2142,7 +2175,7 @@ describe("Sessions", () => {
 				new SessionStatusRunning({ turn: 2 }),
 			),
 			Story.state(session, { _tag: "Running", turn: 2 }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Three" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Three") })),
 			Story.then(session, text("Three")),
 			Story.when(start(2)),
 			Story.then(session, new SpanModelRequestStart({ model_request_start_id: "req_2" })),
@@ -2159,11 +2192,13 @@ describe("Sessions", () => {
 			),
 			Story.state(session, { _tag: "Idle", turn: 2 }),
 			Story.view(TurnInput, session, { turn: 2, input: [], unsent: ["Three"] }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Resume" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Resume") }),
+			),
 			Story.then(session, text("Resume"), new SessionStatusRunning({ turn: 3 })),
 			Story.state(session, { _tag: "Running", turn: 3 }),
 			Story.view(TurnInput, session, { turn: 3, input: ["Three", "Resume"] }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Four" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Four") })),
 			Story.then(session, text("Four")),
 			Story.when(
 				new AbandonTurn({
@@ -2204,7 +2239,7 @@ describe("Sessions", () => {
 		return fullStory(
 			Story.clock(t0),
 			Story.given(session, createdEvent),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Slow" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Slow") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Slow" }] }),
@@ -2249,7 +2284,7 @@ describe("Sessions", () => {
 			Story.fail("slow", Harness.runTurn, { _tag: "TurnInterrupted" }),
 			Story.then(session),
 			Story.saga(RunTurn, turn1Key, { _tag: "Completed", result: { status: "aborted" } }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Next" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Next") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Next" }] }),
@@ -2294,7 +2329,7 @@ describe("Sessions", () => {
 		return fullStory(
 			Story.clock(t0),
 			Story.given(session, createdEvent),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "First" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("First") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "First" }] }),
@@ -2305,7 +2340,9 @@ describe("Sessions", () => {
 				session_id: session.id,
 				turn: 1,
 			}),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Queued" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Queued") }),
+			),
 			Story.then(session, new UserMessage({ content: [{ type: "text", text: "Queued" }] })),
 			Story.replied({ turn: 2 }),
 			Story.fail("first", Harness.runTurn, { _tag: "HarnessUnavailable" }),
@@ -2375,7 +2412,9 @@ describe("Sessions", () => {
 			return fullStory(
 				Story.clock(t0),
 				Story.given(session, createdEvent),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "First" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("First") }),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "First" }] }),
@@ -2386,7 +2425,9 @@ describe("Sessions", () => {
 				Story.when(new SendUserInterrupt({ session_id: session.id })),
 				Story.then(session, new UserInterrupt({ segment: 1, turn: 1 })),
 				Story.call("slow-interrupt", Harness.interrupt, { turn: 1 }),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Next" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Next") }),
+				),
 				Story.then(session, new UserMessage({ content: [{ type: "text", text: "Next" }] })),
 				Story.fail("first", Harness.runTurn, { _tag: "TurnInterrupted" }),
 				Story.then(
@@ -2456,7 +2497,7 @@ describe("Sessions", () => {
 			})
 		return story(
 			Story.given(unopened, createdEvent),
-			Story.when(new SendUserMessage({ session_id: unopened.id, text: "Run" })),
+			Story.when(new SendUserMessage({ session_id: unopened.id, content: messageContent("Run") })),
 			Story.then(
 				unopened,
 				new UserMessage({ content: [{ type: "text", text: "Run" }] }),
@@ -2484,7 +2525,7 @@ describe("Sessions", () => {
 			Story.rejected(new SessionNotRunning({ session_id: unopened.id, status: "idle" })),
 
 			Story.given(opened, createdEvent),
-			Story.when(new SendUserMessage({ session_id: opened.id, text: "Run" })),
+			Story.when(new SendUserMessage({ session_id: opened.id, content: messageContent("Run") })),
 			Story.then(
 				opened,
 				new UserMessage({ content: [{ type: "text", text: "Run" }] }),
@@ -2539,7 +2580,9 @@ describe("Sessions", () => {
 					}),
 				),
 				Story.then(session, createdEvent),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Slow" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Slow") }),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Slow" }] }),
@@ -2579,7 +2622,9 @@ describe("Sessions", () => {
 					turn: 1,
 				}),
 				Story.state(session, { _tag: "Idle", turn: 1 }),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Next" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Next") }),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Next" }] }),
@@ -2646,7 +2691,9 @@ describe("Sessions", () => {
 						title: null,
 					}),
 				)
-				yield* sessions.send(new SendUserMessage({ session_id: session.id, text: "Quick" }))
+				yield* sessions.send(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Quick") }),
+				)
 				yield* memory.control.drain
 				yield* sessions.send(
 					new RecordModelRequestStart({
@@ -2674,7 +2721,9 @@ describe("Sessions", () => {
 					onSuccess: () => "WasPending",
 					onFailure: (err) => err._tag,
 				})
-				yield* sessions.send(new SendUserMessage({ session_id: session.id, text: "Another" }))
+				yield* sessions.send(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Another") }),
+				)
 				yield* sessions.send(new ArchiveSession({ session_id: session.id }))
 				yield* memory.control.drain
 				const archived = yield* sessions.get(session)
@@ -2720,7 +2769,9 @@ describe("Sessions", () => {
 				}),
 			),
 			Story.then(session, createdEvent),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Almost done" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Almost done") }),
+			),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Almost done" }] }),
@@ -2779,7 +2830,9 @@ describe("Sessions", () => {
 				new SessionStatusRunning({ turn: 1 }),
 				...queued,
 			),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Overflow" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Overflow") }),
+			),
 			Story.rejected(new PendingMessageQueueFull({ session_id: session.id, limit: 8 })),
 		)
 	})
@@ -2802,7 +2855,7 @@ describe("Sessions", () => {
 				}),
 			),
 			Story.then(session, createdEvent),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "First" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("First") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "First" }] }),
@@ -2816,7 +2869,12 @@ describe("Sessions", () => {
 				environment_id: "env_001",
 				turn: 1,
 			}),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Queued during error" })),
+			Story.when(
+				new SendUserMessage({
+					session_id: session.id,
+					content: messageContent("Queued during error"),
+				}),
+			),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Queued during error" }] }),
@@ -2903,7 +2961,9 @@ describe("Sessions", () => {
 						title: null,
 					}),
 				)
-				yield* sessions.send(new SendUserMessage({ session_id: session.id, text: "Hello" }))
+				yield* sessions.send(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Hello") }),
+				)
 				yield* sessions.send(
 					new RecordModelRequestStart({
 						session_id: session.id,
@@ -2963,7 +3023,9 @@ describe("Sessions", () => {
 						title: null,
 					}),
 				)
-				yield* sessions.send(new SendUserMessage({ session_id: session.id, text: "Hello" }))
+				yield* sessions.send(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Hello") }),
+				)
 				const foreign = yield* sessions.send(
 					new RecordModelRequestStart({
 						session_id: session.id,
@@ -3075,7 +3137,7 @@ describe("Sessions", () => {
 				}),
 			),
 			Story.then(session, createdEvent),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Work" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Work") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Work" }] }),
@@ -3167,7 +3229,9 @@ describe("Sessions", () => {
 					}),
 				),
 				Story.then(session, createdEvent),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Race" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Race") }),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Race" }] }),
@@ -3238,7 +3302,9 @@ describe("Sessions", () => {
 					}),
 				),
 				Story.then(session, createdEvent),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Disallowed" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Disallowed") }),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Disallowed" }] }),
@@ -3252,7 +3318,12 @@ describe("Sessions", () => {
 					environment_id: "env_001",
 					turn: 1,
 				}),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Queued after refusal" })),
+				Story.when(
+					new SendUserMessage({
+						session_id: session.id,
+						content: messageContent("Queued after refusal"),
+					}),
+				),
 				Story.then(
 					session,
 					new UserMessage({ content: [{ type: "text", text: "Queued after refusal" }] }),
@@ -3385,15 +3456,21 @@ describe("Sessions", () => {
 						title: null,
 					}),
 				)
-				yield* sessions.send(new SendUserMessage({ session_id: session.id, text: "Think big" }))
+				yield* sessions.send(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Think big") }),
+				)
 				const turn1 = yield* runs.get(turnKey(session.id, 1)).result
 				yield* views.waitFor(session, { status: "idle", turn: 1 }, { timeout: "5 seconds" })
 
-				yield* sessions.send(new SendUserMessage({ session_id: session.id, text: "Fail big" }))
+				yield* sessions.send(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Fail big") }),
+				)
 				const turn2 = yield* runs.get(turnKey(session.id, 2)).result
 				yield* views.waitFor(session, { status: "idle", turn: 2 }, { timeout: "5 seconds" })
 
-				yield* sessions.send(new SendUserMessage({ session_id: session.id, text: "Empty reply" }))
+				yield* sessions.send(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Empty reply") }),
+				)
 				const turn3 = yield* runs.get(turnKey(session.id, 3)).result
 				yield* views.waitFor(session, { status: "idle", turn: 3 }, { timeout: "5 seconds" })
 
@@ -3819,7 +3896,9 @@ describe("Sessions", () => {
 						title: null,
 					}),
 				)
-				yield* sessions.send(new SendUserMessage({ session_id: session.id, text: "Go" }))
+				yield* sessions.send(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Go") }),
+				)
 				const requestId = `${turnKey(session.id, 1)}:req:1`
 				yield* sessions.send(
 					new RecordModelRequestStart({
@@ -3927,7 +4006,9 @@ describe("Sessions", () => {
 							title: null,
 						}),
 					)
-					yield* sessions.send(new SendUserMessage({ session_id: session.id, text: "Go" }))
+					yield* sessions.send(
+						new SendUserMessage({ session_id: session.id, content: messageContent("Go") }),
+					)
 					const requestId = `${turnKey(session.id, 1)}:req:1`
 					yield* sessions.send(
 						new RecordModelRequestStart({

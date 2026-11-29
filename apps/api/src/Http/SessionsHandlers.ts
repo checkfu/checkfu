@@ -43,7 +43,6 @@ import {
 import {
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
 	MAX_MESSAGE_TEXT_LENGTH,
-	MessageText,
 	ResourceId,
 	decodeToolUseIds,
 } from "@checkfu/domain/Session/SessionTypes"
@@ -179,7 +178,7 @@ const sessionEventCommandId = (
 
 type PreparedEvent =
 	| { readonly type: "user.interrupt" }
-	| { readonly type: "user.message"; readonly text: string }
+	| { readonly type: "user.message"; readonly content: UserMessageContent }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
 			readonly type: "user.tool_confirmation"
@@ -204,7 +203,6 @@ const eventFields = (item: PreparedEvent) => {
 		case "user.interrupt":
 			return {}
 		case "user.message":
-			return { text: item.text }
 		case "system.message":
 			return { content: item.content }
 		case "user.tool_confirmation":
@@ -1066,8 +1064,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							})
 							continue
 						}
-						const joined = event.content.map((block) => block.text).join("\n")
-						const text = yield* Schema.decodeEffect(MessageText)(joined).pipe(
+						const content = yield* Schema.decodeEffect(UserMessageContent)(event.content).pipe(
 							Effect.catch(() =>
 								reject(
 									400,
@@ -1075,7 +1072,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								),
 							),
 						)
-						prepared.push({ type: event.type, eventId: event.id, commandId, text })
+						prepared.push({ type: event.type, eventId: event.id, commandId, content })
 					}
 
 					if (idempotencyKey !== undefined) {
@@ -1211,7 +1208,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											: yield* settled(
 													sessions
 														.send(
-															new SendUserMessage({ session_id: id, text: item.text }),
+															new SendUserMessage({ session_id: id, content: item.content }),
 															sendOptions,
 														)
 														.pipe(
@@ -1221,7 +1218,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																)
 																if (
 																	committed?._tag !== "user.message" ||
-																	committed.content[0]?.text !== item.text
+																	committed.content.length !== item.content.length ||
+																	committed.content.some(
+																		({ text }, index) => text !== item.content[index]?.text,
+																	)
 																) {
 																	return eventConflict
 																}
@@ -1239,7 +1239,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																	processed_at: null,
 																	turn: receipt.reply.turn,
 																	queued,
-																	content: [{ type: "text" as const, text: item.text }],
+																	content: committed.content,
 																})
 															}),
 														),
