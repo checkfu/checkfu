@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema"
+import type { comparePackedContract } from "./Contract.ts"
 
 export const surfaces = ["api", "mcp", "sdk", "yaml", "ui", "cli"] as const
 type Surface = (typeof surfaces)[number]
@@ -64,6 +65,7 @@ interface Journey {
 	readonly boundary: string
 	readonly notApplicable?: string
 	readonly expectedCases?: number
+	readonly usesPackageCandidates?: true
 }
 
 // Only surfaces that perform the promised action belong here. Reading another
@@ -82,6 +84,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-sdk",
+		usesPackageCandidates: true,
 		feature: "coding-task",
 		group: "coding-sdk-mcp",
 		file: suite.codingClients,
@@ -93,6 +96,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-cli",
+		usesPackageCandidates: true,
 		feature: "coding-task",
 		group: "coding-cli-yaml",
 		file: suite.codingClients,
@@ -104,6 +108,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-yaml",
+		usesPackageCandidates: true,
 		feature: "coding-task",
 		group: "coding-cli-yaml",
 		file: suite.codingClients,
@@ -115,6 +120,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-mcp",
+		usesPackageCandidates: true,
 		feature: "coding-task",
 		group: "coding-sdk-mcp",
 		file: suite.codingClients,
@@ -194,6 +200,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "runnable-integration-examples",
+		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
 		promise:
@@ -301,6 +308,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "model-usage-clients",
+		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
 		promise:
@@ -333,6 +341,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "installed-entrypoints",
+		usesPackageCandidates: true,
 		notApplicable: "Only the CLI and SDK distribute npm consumer entry points",
 		group: "clients",
 		file: suite.clients,
@@ -343,6 +352,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "package-integrity",
+		usesPackageCandidates: true,
 		notApplicable: "Only the CLI and SDK are distributed as npm tarballs",
 		group: "clients",
 		file: suite.clients,
@@ -352,6 +362,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "installed-journeys",
+		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
 		promise:
@@ -362,6 +373,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "installed-file-downloads",
+		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
 		promise:
@@ -372,7 +384,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey exercises the two installed SDK interfaces for file transfers",
 	},
 	{
+		id: "released-client-journey",
+		usesPackageCandidates: true,
+		group: "clients",
+		file: suite.clients,
+		promise: "Use released clients to create and read a session against the candidate server",
+		surfaces: ["cli", "sdk"],
+		boundary:
+			"integrity-pinned registry tarballs; production HTTP/domain with a bounded echo runtime",
+	},
+	{
 		id: "deployment-source",
+		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
 		promise: "Deploy the server revision built with the installed CLI",
@@ -382,6 +405,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "managed-launcher-protocol",
+		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
 		promise: "Check the launcher protocol before fetching the pinned managed runtime",
@@ -500,6 +524,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "authored-project-cli",
+		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
 		promise:
@@ -510,6 +535,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "authored-project-mcp",
+		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
 		promise:
@@ -700,6 +726,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "output-history-clients",
+		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
 		promise: "Inspect a completed session's saved capture through SDK, installed CLI and MCP",
@@ -815,13 +842,6 @@ export const verificationTags = [
 
 const gaps = [
 	{
-		id: "published-vault-credentials",
-		status: "product gap",
-		reason:
-			"The pinned SDK's vault creation is rejected by the current credential API. A supported package/server pair and its upgrade behavior must be qualified before release.",
-		source: "tools/release/ReleasedClients.ts",
-	},
-	{
 		id: "model-usage-other-harnesses",
 		status: "product gap",
 		reason:
@@ -912,18 +932,17 @@ const expectedFile = (journey: Journey, run: Evidence | undefined): string | und
 	return `${cwd}/${journey.file.slice(runner.cwd.length + 1)}`
 }
 
-const installedPackageGroups: ReadonlySet<Group> = new Set([
-	"clients",
-	"coding-cli-yaml",
-	"coding-sdk-mcp",
-	"project",
-])
+interface CheckedRelease {
+	readonly integrity: string
+	readonly contract: Awaited<ReturnType<typeof comparePackedContract>>
+}
 
 export const matrix = (
 	source: Source,
 	evidence: ReadonlyArray<Evidence>,
-	candidateIntegrity?: string,
+	release?: CheckedRelease,
 ) => {
+	const candidateIntegrity = release?.integrity
 	const cases = journeys.map((journey) => {
 		const runs = evidence.filter((run) => run.group === journey.group)
 		const run = runs[0]
@@ -954,7 +973,7 @@ export const matrix = (
 			)
 		const installedCandidate =
 			candidateIntegrity === undefined ||
-			!installedPackageGroups.has(journey.group) ||
+			journey.usesPackageCandidates !== true ||
 			assertions.every(({ meta }) => meta["candidateIntegrity"] === candidateIntegrity)
 		const status = !registered
 			? "unverified"
@@ -1048,10 +1067,19 @@ export const matrix = (
 		...(candidateIntegrity === undefined
 			? [{ id: "release-package-record", reason: "No qualified package record was verified" }]
 			: []),
+		...(release !== undefined && release.contract.differences.length > 0
+			? [
+					{
+						id: "release-public-contract",
+						reason: "The candidate differs from the protected public contract",
+					},
+				]
+			: []),
 	]
 	return {
 		source,
 		candidateIntegrity,
+		contract: release?.contract,
 		scope:
 			"Registered release-critical journeys, not an inventory of every public capability. Unregistered surface paths remain unverified.",
 		cells,

@@ -5,8 +5,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { gzipSync } from "node:zlib"
+import { packTar } from "modern-tar"
 import { it, expect } from "vitest"
-import { collectContract, diffContract } from "./Contract.ts"
+import { collectContract, comparePackedContract, diffContract } from "./Contract.ts"
 import { checkContractTransition, prepareContractSdk } from "./ContractTransition.ts"
 
 const storedShape = "event:Checkfu.Session/session.created"
@@ -48,6 +50,39 @@ const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => 
 		await rm(root, { recursive: true, force: true })
 	}
 }
+
+it("checks the exact packed SDK and generated public surfaces against the protected baseline", () =>
+	withInputs(async (root, sdk) => {
+		const entry = (name: string, body: string) => ({
+			header: { name, type: "file" as const, size: Buffer.byteLength(body) },
+			body,
+		})
+		const archive = async (declaration: string) =>
+			gzipSync(
+				await packTar([
+					entry("package/package.json", '{"exports":{".":"./dist/index.js"}}'),
+					entry("package/dist/index.d.ts", declaration),
+				]),
+			)
+		const baseline = await collectContract(root, sdk)
+		await mkdir(join(root, "contracts"))
+		await writeFile(join(root, "contracts/baseline.json"), JSON.stringify(baseline))
+		const original = await archive("export declare const list: () => string[]")
+		const match = await comparePackedContract(root, original)
+		expect(match.differences).toEqual([])
+		expect(match.candidateDigest).toBe(match.baselineDigest)
+
+		const divergent = await comparePackedContract(
+			root,
+			await archive("export declare const list: () => string"),
+		)
+		expect(divergent.differences).toEqual(["~ SDK declaration index.d.ts"])
+		expect(divergent.baselineDigest).toBe(match.baselineDigest)
+		expect(divergent.candidateDigest).not.toBe(match.candidateDigest)
+
+		await writeFile(join(root, "openapi.json"), '{"openapi":"3.1.1"}')
+		expect((await comparePackedContract(root, original)).differences).toEqual(["~ HTTP openapi"])
+	}))
 
 it("ignores schema annotations and property ordering but detects an input change", () =>
 	withInputs(async (root, sdk) => {
