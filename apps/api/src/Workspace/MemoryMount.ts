@@ -5,6 +5,7 @@ import type {
 	WorkspaceErrorCode,
 } from "@cloudflare/computer"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
+import { callSignal } from "./CallSignal.ts"
 import type {
 	MemoryFileInfo,
 	MemoryMountInfo,
@@ -33,13 +34,24 @@ const decode = (bytes: Uint8Array, rel: string): string => {
 	}
 }
 
-const readWriteBody = async (body: ReadableStream<Uint8Array>, rel: string): Promise<string> => {
+const readWriteBody = async (
+	body: ReadableStream<Uint8Array>,
+	rel: string,
+	signal: AbortSignal | undefined,
+): Promise<string> => {
+	signal?.throwIfAborted()
 	const reader = body.getReader()
+	const stop = () => {
+		// Cancelling the reader closes pending reads before the producer's cleanup finishes.
+		void reader.cancel(signal?.reason).catch(() => undefined)
+	}
+	signal?.addEventListener("abort", stop, { once: true })
 	let bytes: Uint8Array | undefined
 	let size = 0
 	try {
 		for (;;) {
 			const chunk = await reader.read()
+			signal?.throwIfAborted()
 			if (chunk.done) {
 				return bytes === undefined ? "" : decode(bytes.subarray(0, size), rel)
 			}
@@ -55,6 +67,7 @@ const readWriteBody = async (body: ReadableStream<Uint8Array>, rel: string): Pro
 			}
 		}
 	} finally {
+		signal?.removeEventListener("abort", stop)
 		reader.releaseLock()
 	}
 }
@@ -230,11 +243,14 @@ export const makeMemoryMount = (memory: SessionMemory, walkLimit = Infinity): Pa
 			}
 		},
 		writeFile: async (rel, body, options) => {
+			const signal = callSignal(options.signal)
 			const at = await writable(rel)
 			if (at.path === "") {
 				throw failure("EISDIR", `Is a directory: ${rel}`)
 			}
-			await write(at, await readWriteBody(body, rel), options.exclusive === true)
+			const content = await readWriteBody(body, rel, signal)
+			signal?.throwIfAborted()
+			await write(at, content, options.exclusive === true)
 		},
 		mkdir: async (rel) => {
 			const at = await writable(rel, true)

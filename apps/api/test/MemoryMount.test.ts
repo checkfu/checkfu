@@ -3,6 +3,8 @@ import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
 import { makeMemoryMount } from "../src/Workspace/MemoryMount.ts"
 import { withCallSignal } from "../src/Workspace/CallSignal.ts"
 import { makeSessionMemory } from "../src/Workspace/SessionMemory.ts"
+import { makeTurnFence } from "../src/Workspace/WorkspaceFence.ts"
+import type { FencedTurn } from "../src/Workspace/WorkspaceFence.ts"
 import type {
 	MemoryMountInfo,
 	MemoryOutcome,
@@ -393,6 +395,120 @@ describe("memory mount", () => {
 
 		await expect(mount.writeFile?.("notes/broken.md", source, {})).rejects.toBe(broke)
 		expect(source.locked).toBe(false)
+		expect(calls).toEqual([])
+	})
+
+	it.each(["call", "option"] as const)(
+		"interrupts a pending Memory write through the %s signal",
+		async (source) => {
+			const files = new Map<string, string>()
+			const calls: Array<string> = []
+			const mount = mountOver(files, { calls })
+			const pendingRead = Promise.withResolvers<void>()
+			const finishPull = Promise.withResolvers<void>()
+			const finishCancel = Promise.withResolvers<void>()
+			let pulls = 0
+			let cancellations = 0
+			let closeSource: (() => void) | undefined
+			const input = new ReadableStream<Uint8Array>(
+				{
+					start(controller) {
+						closeSource = () => controller.close()
+					},
+					pull(controller) {
+						pulls += 1
+						if (pulls === 1) {
+							controller.enqueue(utf8.encode("Partial text."))
+							return
+						}
+						pendingRead.resolve()
+						return finishPull.promise
+					},
+					cancel() {
+						cancellations += 1
+						return finishCancel.promise
+					},
+				},
+				{ highWaterMark: 0 },
+			)
+			let current: FencedTurn | undefined
+			const fence = makeTurnFence<unknown>({
+				get: () => current,
+				put: (next) => {
+					current = next
+				},
+			})
+			const first = { turn: 1 }
+			const second = { turn: 2 }
+			const explicit = new AbortController()
+			const write = fence.runTask(first, 1, new AbortController().signal, (signal) =>
+				source === "call"
+					? withCallSignal(signal, () => mount.writeFile!("notes/stopped.md", input, {}))
+					: mount.writeFile!("notes/stopped.md", input, { signal: explicit.signal }),
+			)
+			const stoppedWrite = write.then(
+				() => "completed",
+				(error: unknown) => error,
+			)
+			let deadline: ReturnType<typeof setTimeout> | undefined
+			try {
+				await pendingRead.promise
+				if (source === "option") {
+					explicit.abort()
+				}
+				const stopped = fence.stopTask(first, 1)
+				const successor = fence.enter(second)
+				const timeout = new Promise<never>((_, reject) => {
+					deadline = setTimeout(
+						() => reject(new Error("The interrupted write held the next turn.")),
+						2000,
+					)
+				})
+				const [error, admitted] = await Promise.race([
+					Promise.all([stoppedWrite, successor, stopped]),
+					timeout,
+				])
+				expect(error).toMatchObject({ name: "AbortError" })
+				expect(admitted).toBe(true)
+				expect(cancellations).toBe(1)
+				expect(input.locked).toBe(false)
+				expect(calls).toEqual([])
+				await fence.runTask(second, 1, new AbortController().signal, (signal) =>
+					withCallSignal(signal, () => mount.writeFile!("notes/sibling.md", body("Sibling."), {})),
+				)
+				expect(calls).toEqual(["write /sibling.md"])
+				expect(files.get("/sibling.md")).toBe("Sibling.")
+			} finally {
+				clearTimeout(deadline)
+				if (cancellations === 0) {
+					closeSource?.()
+				}
+				finishPull.resolve()
+				finishCancel.resolve()
+				await stoppedWrite
+			}
+		},
+	)
+
+	it("does not read a pre-aborted Memory write", async () => {
+		const calls: Array<string> = []
+		const mount = mountOver(new Map(), { calls })
+		let pulls = 0
+		const input = new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					pulls += 1
+					controller.close()
+				},
+			},
+			{ highWaterMark: 0 },
+		)
+		const reason = new Error("Already stopped.")
+		await expect(
+			mount.writeFile?.("notes/stopped.md", input, { signal: AbortSignal.abort(reason) }),
+		).rejects.toBe(reason)
+		expect(pulls).toBe(0)
+		expect(input.locked).toBe(false)
 		expect(calls).toEqual([])
 	})
 
