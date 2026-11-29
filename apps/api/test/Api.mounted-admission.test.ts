@@ -174,7 +174,13 @@ it(
 					const { _tag: memoryCommandTag, ...memoryInput } = memoryCommand
 					expect(memoryCommandTag).toBe("AdmitMountedSession")
 					expect(() => new AdmitSession(memoryInput)).toThrow()
-					expect(() => new OpenAutomationSession({ ...memoryInput, text: "Run." })).toThrow()
+					expect(
+						() =>
+							new OpenAutomationSession({
+								...memoryInput,
+								content: [{ type: "text", text: "Run." }],
+							}),
+					).toThrow()
 					const deleted = yield* sendRequest(api, {
 						method: "DELETE",
 						path: `/v1/memory_stores/${activeStore.id}`,
@@ -232,10 +238,12 @@ it(
 						() =>
 							new AdmitSessionWithMessages({
 								...command,
-								initial_messages: { count: 1, messages: '["x"]' },
+								initial_messages: { count: 1, messages: '[["x"]]' },
 							}),
 					).toThrow()
-					expect(() => new OpenAutomationSession({ ...command, text: "x" })).toThrow()
+					expect(
+						() => new OpenAutomationSession({ ...command, content: [{ type: "text", text: "x" }] }),
+					).toThrow()
 					for (const [index, change] of [
 						{ size: 12 },
 						{ sha256: "0".repeat(64) },

@@ -29,7 +29,12 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 					agent_id: agent.id,
 					agent_version: pinnedVersion,
 					environment_id: environment.id,
-					...(cmd.automation_id === undefined ? {} : { automation_id: cmd.automation_id }),
+					...(cmd.automation_id === undefined
+						? {}
+						: {
+								automation_id: cmd.automation_id,
+								unattended: { custom_tools: "refuse" as const },
+							}),
 					title: cmd.title,
 					resources: cmd.resources,
 					...(cmd.mcp_server_credentials === undefined
@@ -37,7 +42,7 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 						: { mcp_server_credentials: cmd.mcp_server_credentials }),
 				}),
 			),
-			session.record(new UserMessage({ content: [{ type: "text", text: cmd.text }] })),
+			session.record(new UserMessage({ content: cmd.content })),
 			session.record(new SessionStatusRunning({ turn: 1 })),
 		]
 	},

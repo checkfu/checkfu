@@ -8,7 +8,7 @@ export const fullAsciiInitialMessages = (): ReadonlyArray<string> =>
 export const mixedInitialMessagesAt = (size: number): ReadonlyArray<string> => {
 	const messages = fullAsciiInitialMessages()
 	// One wide character makes the stored string two-byte. Quotes use one extra JSON byte each.
-	let quotes = size - JSON.stringify(messages).length - 2
+	let quotes = size - JSON.stringify(messages.map((message) => [message])).length - 2
 	return messages.map((message, index) => {
 		const prefix = index === 0 ? "漢" + message.slice(1) : message
 		const count = Math.min(quotes, prefix.length - 32)

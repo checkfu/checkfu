@@ -47,6 +47,7 @@ import type { CredentialRequest } from "@checkfu/domain/Mcp/McpServers"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
+import { messageContent } from "@checkfu/domain/Session/SendUserMessage.command"
 import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import {
@@ -438,7 +439,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 							title: args.title,
 							mcp_server_credentials: given.mcp_server_credentials,
 							resources: given.resources,
-							initial: { type: "start", text: args.text },
+							initial: { type: "start", content: messageContent(args.text) },
 						}),
 						{ commandId: args.session_id },
 					)

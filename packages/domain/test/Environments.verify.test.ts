@@ -1,8 +1,12 @@
+import * as Prove from "@alchemy.run/domain/Prove"
 import { Story } from "@alchemy.run/domain/Story"
 import * as Verify from "@alchemy.run/domain/Verify"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import { Environment } from "../src/Environment/Environment.aggregate.ts"
+import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { Checkfu } from "../src/Checkfu.model.ts"
 import { Environments, EnvironmentsApi } from "../src/Environments.model.ts"
 
@@ -30,6 +34,26 @@ const PROVED = Object.entries(STANDING)
 	.map(([name]) => name)
 
 describe("Environments Z3 formal verification", () => {
+	it.live(
+		"reads the same path-segment constraint as the Environment ID codec",
+		() =>
+			Effect.gen(function* () {
+				const accepts = Schema.is(EnvironmentId)
+				expect(["", ".", "..", "/", "\\", "env/a", String.raw`env\a`].filter(accepts)).toEqual([])
+				expect(["env_1", "env.a", "é", ".\n"].filter(accepts)).toHaveLength(4)
+
+				const report = yield* Prove.report(Environment, {
+					source: new URL("../src/Environment/Environment.aggregate.ts", import.meta.url),
+				})
+				expect(Prove.proved(report)).toBe(true)
+				expect(
+					report.unread.some((check) => check.startsWith("CreateEnvironment.environment_id:")),
+				).toBe(false)
+				expect(report.agreement.differs).toEqual([])
+			}).pipe(Effect.provide(NodeServices.layer)),
+		30_000,
+	)
+
 	it.live(
 		"proves every Environment invariant and transition in Z3",
 		() =>

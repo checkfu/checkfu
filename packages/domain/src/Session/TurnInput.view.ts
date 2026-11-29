@@ -26,7 +26,7 @@ export const TurnInputState = Schema.Struct({
 export type TurnInputState = typeof TurnInputState.Type
 
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 6,
+	version: 7,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),
@@ -47,11 +47,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
-						...(e.unattended !== undefined
-							? { unattended: e.unattended }
-							: e.automation_id === undefined
-								? {}
-								: { unattended: { custom_tools: "refuse" as const } }),
+						...(e.unattended === undefined ? {} : { unattended: e.unattended }),
 						resources: e.resources,
 						turn: 0,
 						input: [],
@@ -70,16 +66,12 @@ export class TurnInput extends Domain.View("TurnInput", {
 					state.system_context === undefined ? text : `${state.system_context}\n\n${text}`,
 			}
 		},
-		"user.message": (state, e) =>
-			state === null
-				? null
-				: {
-						...state,
-						unsent: [
-							...state.unsent,
-							...e.content.map((block) => block.text).filter((text) => text.length > 0),
-						],
-					},
+		"user.message": (state, event) => {
+			const text = event.content.map((block) => block.text).join("\n")
+			return state === null || text.length === 0
+				? state
+				: { ...state, unsent: [...state.unsent, text] }
+		},
 		"session.status_running": (state, e) =>
 			state === null
 				? null
