@@ -58,8 +58,10 @@ export const modelUsageResource = (
 		pricing: Schema.decodeUnknownSync(ModelPricingSnapshot)(JSON.parse(state.pricing_json)),
 		usage: state.usage_known ? tokens(state) : null,
 		cost:
-			state.cost_source === "unknown" || state.cost_micro_usd === null
-				? { type: "unknown", micro_usd: null }
-				: { type: state.cost_source, micro_usd: state.cost_micro_usd },
+			state.cost_source === "cancelled_before_dispatch"
+				? { type: "cancelled_before_dispatch", micro_usd: 0 }
+				: state.cost_source === "unknown" || state.cost_micro_usd === null
+					? { type: "unknown", micro_usd: null }
+					: { type: state.cost_source, micro_usd: state.cost_micro_usd },
 	}
 }

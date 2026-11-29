@@ -381,3 +381,94 @@ it.each(["none", "admission", "settlement"] as const)(
 		expect(finishes[1]).toMatchObject({ usage_known: true, input_tokens: 4, output_tokens: 2 })
 	},
 )
+
+it.each(["interrupted", "replaced"] as const)(
+	"does not send provider HTTP when the originating turn was %s during admission",
+	{ tags: ["acceptance", "model-usage-provider-cancellation"] },
+	async (change) => {
+		const models = createProviderModels(config)
+		const model = modelOf()
+		const requested = Promise.withResolvers<void>()
+		const admission = Promise.withResolvers<void>()
+		const abort = new AbortController()
+		const starts: Array<BeginUsageInput> = []
+		const settled: Array<SettleUsageInput> = []
+		let turn = 1
+		let dispatches = 0
+		const recorder = recordModelRequests(
+			models,
+			"sess_interrupted",
+			() => turn,
+			(model) => modelPriceEvidence(config, model),
+			{
+				begin: (input) => {
+					starts.push(input)
+					requested.resolve()
+					return admission.promise
+				},
+				settle: async (input) => {
+					settled.push(input)
+				},
+			},
+		)
+		const reply = recorder.completeSimple(
+			model,
+			{
+				messages: [{ role: "user", content: "Review the source.", timestamp: 0 }],
+			},
+			{
+				signal: abort.signal,
+				apiKey: "fixture-provider-key",
+				maxRetries: 0,
+				fetch: async () => {
+					dispatches++
+					return new Response(
+						"data: " +
+							JSON.stringify({
+								type: "response.completed",
+								response: {
+									id: "resp_cancelled_turn",
+									status: "completed",
+									model: model.id,
+									output: [],
+									usage: {
+										input_tokens: 4,
+										output_tokens: 2,
+										total_tokens: 6,
+										input_tokens_details: { cached_tokens: 0 },
+										output_tokens_details: { reasoning_tokens: 0 },
+									},
+								},
+							}) +
+							"\n\n",
+						{ headers: { "content-type": "text/event-stream" } },
+					)
+				},
+			},
+		)
+		await requested.promise
+		if (change === "interrupted") {
+			abort.abort()
+		} else {
+			turn += 1
+		}
+		admission.resolve()
+		const result = await reply
+		expect(dispatches).toBe(0)
+		expect(["aborted", "error"]).toContain(result.stopReason)
+		expect(starts).toHaveLength(1)
+		expect(settled).toHaveLength(1)
+		expect(settled[0]).toMatchObject({
+			session_id: "sess_interrupted",
+			request_id: starts[0]!.request_id,
+			usage_known: true,
+			input_tokens: 0,
+			output_tokens: 0,
+			cache_read_input_tokens: 0,
+			cache_creation_input_tokens: 0,
+			cache_creation_5m_input_tokens: 0,
+			cache_creation_1h_input_tokens: 0,
+			cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
+		})
+	},
+)

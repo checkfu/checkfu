@@ -61,6 +61,19 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, native Workers/storage/machine and scripted model protocol; downloaded code is rerun in an independent Node process",
 	},
 	{
+		id: "model-usage-provider-cancellation",
+		expectedCases: 2,
+		group: "api",
+		file: suite.providerUsage,
+		promise:
+			"Send no provider HTTP request after an interrupted or replaced turn finishes accounting admission",
+		surfaces: [],
+		boundary:
+			"real pinned provider SDK and HTTP transport, production accounting adapter and controlled private admission replies",
+		notApplicable:
+			"This shared dispatch guarantee does not qualify a public ledger or client surface.",
+	},
+	{
 		id: "model-usage-provider-retries",
 		expectedCases: 3,
 		group: "api",
@@ -630,9 +643,17 @@ export const verificationTags = [
 
 const gaps = [
 	{
+		id: "published-vault-credentials",
+		status: "product gap",
+		reason:
+			"The pinned SDK's vault creation is rejected by the current credential API. A supported package/server pair and its upgrade behavior must be qualified before release.",
+		source: "tools/release/ReleasedClients.ts",
+	},
+	{
 		id: "mcp-oauth-refresh",
 		status: "product gap",
-		reason: "CredentialAuth supports static bearer credentials, not OAuth refresh.",
+		reason:
+			"Owner authorization and automatic refresh are not implemented for managed MCP credentials.",
 		source: "packages/sdk/src/Schemas.ts",
 	},
 	{

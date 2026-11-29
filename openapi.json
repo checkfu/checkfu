@@ -20490,6 +20490,21 @@
 																},
 																"required": ["type", "micro_usd"],
 																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["cancelled_before_dispatch"]
+																	},
+																	"micro_usd": {
+																		"type": "number",
+																		"enum": [0]
+																	}
+																},
+																"required": ["type", "micro_usd"],
+																"additionalProperties": false
 															}
 														]
 													}

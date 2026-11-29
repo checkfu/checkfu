@@ -26,7 +26,12 @@ export class ModelRequestSettled extends Domain.Event("model_request.settled", {
 	usage_known: Schema.Boolean,
 	...TokenCounts,
 	cost_micro_usd: Schema.NullOr(MicroUsd),
-	cost_source: Schema.Literals(["catalog_estimate", "provider_reported", "unknown"]),
+	cost_source: Schema.Literals([
+		"catalog_estimate",
+		"provider_reported",
+		"unknown",
+		"cancelled_before_dispatch",
+	]),
 }) {}
 
 export const ModelRequestState = Schema.Struct({
@@ -40,7 +45,12 @@ export const ModelRequestState = Schema.Struct({
 	usage_known: Schema.Boolean,
 	...TokenCounts,
 	cost_micro_usd: Schema.NullOr(MicroUsd),
-	cost_source: Schema.Literals(["catalog_estimate", "provider_reported", "unknown"]),
+	cost_source: Schema.Literals([
+		"catalog_estimate",
+		"provider_reported",
+		"unknown",
+		"cancelled_before_dispatch",
+	]),
 	started_at: NonNegativeInt,
 	settled_at: NonNegativeInt,
 })
@@ -80,6 +90,19 @@ export class ModelRequest extends Domain.Aggregate("ModelRequest", {
 				s.cache_creation_1h_input_tokens,
 			].every((count) => count === 0),
 		UnknownCostIsNotZero: (s) => (s.cost_source === "unknown") === (s.cost_micro_usd === null),
+		CancelledBeforeDispatchHasZeroUsageAndCost: (s) =>
+			s.cost_source !== "cancelled_before_dispatch" ||
+			[
+				s.status === "settled",
+				s.usage_known,
+				s.cost_micro_usd === 0,
+				s.input_tokens === 0,
+				s.output_tokens === 0,
+				s.cache_read_input_tokens === 0,
+				s.cache_creation_input_tokens === 0,
+				s.cache_creation_5m_input_tokens === 0,
+				s.cache_creation_1h_input_tokens === 0,
+			].every((ok) => ok),
 		CacheWritesHaveRetentionCounts: (s) =>
 			s.cache_creation_input_tokens ===
 			s.cache_creation_5m_input_tokens + s.cache_creation_1h_input_tokens,
