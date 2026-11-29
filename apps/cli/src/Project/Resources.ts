@@ -1,25 +1,39 @@
 import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { ResourceKind } from "@checkfu/authoring/project"
+import {
+	memoryStoreProjectDefinition,
+	vaultProjectDefinition,
+} from "@checkfu/sdk/ResourceConfiguration"
 import { createHash } from "node:crypto"
 import {
 	AgentToolInput,
 	UpdateAgentBody,
 	UpdateAutomationBody,
 	UpdateEnvironmentBody,
+	UpdateMemoryStoreBody,
+	UpdateVaultBody,
 	isPendingResource,
 } from "@checkfu/sdk/Api"
-import type { Agent, ApiError, Automation, Environment, PendingResource } from "@checkfu/sdk/Api"
+import type {
+	Agent,
+	ApiError,
+	Automation,
+	Environment,
+	PendingResource,
+	Vault,
+} from "@checkfu/sdk/Api"
 import {
 	agentProjectDefinition,
 	automationProjectDefinition,
 	automationSessionDefaults,
 	canonicalProjectJson,
+	resourceKinds,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
-import type { ResourceMetadata } from "@checkfu/sdk/Schemas"
-import { AgentId, AutomationId, EnvironmentId } from "@checkfu/sdk/Schemas"
+import { AgentId, AutomationId, EnvironmentId, MemoryStoreId, VaultId } from "@checkfu/sdk/Schemas"
+import type { MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as HttpClientError from "effect/http/HttpClientError"
@@ -38,7 +52,7 @@ import {
 import type { CliFailure } from "../Errors.ts"
 import type { Definition } from "./Source.ts"
 
-export type Resource = Agent | Environment | Automation
+export type Resource = Agent | Environment | Automation | MemoryStoreSnapshot | Vault
 const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -108,7 +122,6 @@ const matchingToolForm = (tools: Schema.JsonArray, desired: Schema.JsonArray): S
 }
 
 export const remoteBody = (resource: Resource): Definition => {
-	const { name, description } = resource
 	switch (resource.type) {
 		case "agent":
 			return agentProjectDefinition(resource)
@@ -116,12 +129,16 @@ export const remoteBody = (resource: Resource): Definition => {
 			return {
 				kind: "environment",
 				body: {
-					name,
-					description,
+					name: resource.name,
+					description: resource.description,
 					config: resource.config,
 					...(resource.metadata === undefined ? {} : { metadata: resource.metadata }),
 				},
 			}
+		case "memory_store":
+			return memoryStoreProjectDefinition(resource)
+		case "vault":
+			return vaultProjectDefinition(resource)
 		case "automation":
 			return savedAutomationDefinition(resource)
 	}
@@ -154,6 +171,10 @@ export const desiredBody = (
 				},
 			}
 		}
+		case "memory_store":
+			return memoryStoreProjectDefinition(definition.body)
+		case "vault":
+			return vaultProjectDefinition(definition.body)
 		case "automation":
 			return automationProjectDefinition(definition.body)
 	}
@@ -162,11 +183,9 @@ export const desiredBody = (
 export const configurationFields = (kind: ResourceKind, body: Definition["body"]) =>
 	kind === "agent"
 		? { mcp_servers: [], tools: [], metadata: {}, ...body }
-		: kind === "environment"
-			? { metadata: {}, ...body }
-			: kind === "automation"
-				? { ...automationSessionDefaults, ...body }
-				: body
+		: kind === "automation"
+			? { ...automationSessionDefaults, ...body }
+			: { metadata: {}, ...body }
 
 export const configurationChanges = (
 	current: Resource,
@@ -194,12 +213,27 @@ export const matchesConfiguration = (current: Resource, desired: Definition): bo
 	Object.keys(configurationChanges(current, desired.body)).length === 0
 
 export const resourceRevision = (resource: Resource): number | undefined =>
-	resource.type === "automation" ? resource.revision : resource.version
+	resource.type === "automation"
+		? resource.revision
+		: "version" in resource
+			? resource.version
+			: undefined
 
 export const automationDependencyIds = (body: {
 	readonly agent: string | { readonly id: string }
 	readonly environment_id: string
-}) => [typeof body.agent === "string" ? body.agent : body.agent.id, body.environment_id]
+	readonly resources?: ReadonlyArray<{ readonly type: string; readonly memory_store_id?: string }>
+	readonly vault_ids?: ReadonlyArray<string>
+}) => [
+	typeof body.agent === "string" ? body.agent : body.agent.id,
+	body.environment_id,
+	...(body.vault_ids ?? []),
+	...(body.resources ?? []).flatMap((mount) =>
+		mount.type === "memory_store" && mount.memory_store_id !== undefined
+			? [mount.memory_store_id]
+			: [],
+	),
+]
 
 export const pinAutomationAgent = (api: CheckfuClient["api"], definition: Definition) => {
 	if (definition.kind !== "automation" || typeof definition.body.agent !== "string") {
@@ -254,6 +288,10 @@ const retrieve = (
 			return api.agents.get({ params: { agent_id: AgentId.make(id) }, query: {} })
 		case "environment":
 			return api.environments.get({ params: { environment_id: EnvironmentId.make(id) } })
+		case "memory_store":
+			return api.memory_stores.get({ params: { memory_store_id: MemoryStoreId.make(id) } })
+		case "vault":
+			return api.vaults.get({ params: { vault_id: VaultId.make(id) } })
 		case "automation":
 			return api.automations.get({ params: { automation_id: AutomationId.make(id) } })
 	}
@@ -295,6 +333,8 @@ export const confirmCreateReplay = (
 		),
 	)
 
+const isProjectResourceKind = Schema.is(Schema.Literals(resourceKinds))
+
 export const awaitResource = (
 	api: CheckfuClient["api"],
 	result: Resource | PendingResource,
@@ -309,7 +349,7 @@ export const awaitResource = (
 					),
 				)
 	}
-	if (result.type !== "agent" && result.type !== "environment" && result.type !== "automation") {
+	if (!isProjectResourceKind(result.type)) {
 		return Effect.fail(networkFailure(`Unexpected pending resource ${result.type}.`))
 	}
 	return retrieve(api, result.type, result.id).pipe(
@@ -346,6 +386,10 @@ export const createResource = (
 			return api.agents.create({ headers, payload: definition.body })
 		case "environment":
 			return api.environments.create({ headers, payload: definition.body })
+		case "memory_store":
+			return api.memory_stores.create({ headers, payload: definition.body })
+		case "vault":
+			return api.vaults.create({ headers, payload: definition.body })
 		case "automation":
 			return api.automations.create({ headers, payload: definition.body })
 	}
@@ -406,6 +450,46 @@ export const updateResource = (
 				),
 				Effect.mapError(formatClientError),
 			)
+		case "memory_store": {
+			const { metadata, ...configuration } = changes
+			const patch =
+				metadata === undefined || definition.kind !== "memory_store"
+					? undefined
+					: projectMetadataPatch(current.metadata, definition.body.metadata)
+			return Schema.decodeEffect(UpdateMemoryStoreBody)({
+				...configuration,
+				...(patch === undefined ? {} : { metadata: patch }),
+				precondition: {
+					type: "configuration_sha256",
+					configuration_sha256: fingerprint(remoteBody(current)),
+				},
+			}).pipe(
+				Effect.flatMap((payload) =>
+					api.memory_stores.update({ params: { memory_store_id: current.id }, payload }),
+				),
+				Effect.mapError(formatClientError),
+			)
+		}
+		case "vault": {
+			const { metadata, ...configuration } = changes
+			const patch =
+				metadata === undefined || definition.kind !== "vault"
+					? undefined
+					: projectMetadataPatch(current.metadata, definition.body.metadata)
+			return Schema.decodeEffect(UpdateVaultBody)({
+				...configuration,
+				...(patch === undefined ? {} : { metadata: patch }),
+				precondition: {
+					type: "configuration_sha256",
+					configuration_sha256: fingerprint(remoteBody(current)),
+				},
+			}).pipe(
+				Effect.flatMap((payload) =>
+					api.vaults.update({ params: { vault_id: current.id }, payload }),
+				),
+				Effect.mapError(formatClientError),
+			)
+		}
 		case "automation":
 			return Schema.decodeEffect(UpdateAutomationBody)({
 				...changes,
@@ -436,6 +520,20 @@ export const archiveResource = (
 				.archive({
 					params: { environment_id: current.id },
 					query: { version: current.version },
+				})
+				.pipe(Effect.mapError(formatClientError))
+		case "memory_store":
+			return api.memory_stores
+				.archive({
+					params: { memory_store_id: current.id },
+					query: { configuration_sha256: fingerprint(remoteBody(current)) },
+				})
+				.pipe(Effect.mapError(formatClientError))
+		case "vault":
+			return api.vaults
+				.archive({
+					params: { vault_id: current.id },
+					query: { configuration_sha256: fingerprint(remoteBody(current)) },
 				})
 				.pipe(Effect.mapError(formatClientError))
 		case "automation":
