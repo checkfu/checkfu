@@ -1445,6 +1445,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		for (const tamper of [
 			{ system: "Tampered system prompt" },
 			{ model: { id: "tampered-model" } },
+			{ metadata: '{"owner":"tampered"}' },
 			{ id: AgentVersionId.make("aver_tampered") },
 		]) {
 			expect(
