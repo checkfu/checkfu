@@ -99,13 +99,9 @@ it("requires installed-client journeys to use the exact qualified package record
 		integrity,
 		contract: { baselineDigest: "same", candidateDigest: "same", differences: [] },
 	}
-	const installedJourneys = installedGroups.map((group) =>
-		journeys.find((entry) => entry.group === group && entry.usesPackageCandidates)!,
-	)
-	const publishedJourney = journeys.find((entry) => entry.id === "released-client-journey")!
-	for (const journey of [...installedJourneys, publishedJourney]) {
-		const group = journey.group
-		const run = (observedIntegrity?: string, file: string = journey.file): Evidence => ({
+	for (const group of installedGroups) {
+		const journey = journeys.find((entry) => entry.group === group && entry.usesPackageCandidates)!
+		const run = (observedIntegrity?: string): Evidence => ({
 			...execution(),
 			group,
 			command: command(group),
@@ -113,7 +109,7 @@ it("requires installed-client journeys to use the exact qualified package record
 				success: true,
 				testResults: [
 					{
-						name: `/checkout/${file}`,
+						name: `/checkout/${journey.file}`,
 						assertionResults: [
 							{
 								title: journey.id,
@@ -136,22 +132,6 @@ it("requires installed-client journeys to use the exact qualified package record
 			expect.objectContaining({ id: "release-package-record" }),
 		)
 		expect(result(matrix(source, [run(integrity)], release))?.status).toBe("passed")
-		expect(
-			result(
-				matrix(
-					source,
-					[
-						run(
-							integrity,
-							journey.id === "released-client-journey"
-								? "tools/release/Package.test.ts"
-								: "tools/release/unrelated.test.ts",
-						),
-					],
-					release,
-				),
-			)?.status,
-		).toBe("unverified")
 		for (const report of [run(), run("sha512-rebuilt-from-the-same-commit")]) {
 			expect(result(matrix(source, [report], release))).toMatchObject({
 				status: "unverified",

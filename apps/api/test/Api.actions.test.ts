@@ -1226,7 +1226,7 @@ describe("custom tools", () => {
 							type: "user.custom_tool_result",
 							processed_at: expect.any(String),
 							custom_tool_use_id: use.tool_use_id,
-							...(content.length === 0 ? {} : { content }),
+							content,
 						},
 					])
 					const services = yield* Effect.context<never>()
@@ -1255,7 +1255,7 @@ describe("custom tools", () => {
 							await sdk.close()
 						}
 					})
-					expect(sdkReplay.data).toEqual([{ ...answered.body.data[0], content }])
+					expect(sdkReplay.data).toEqual(answered.body.data)
 					const all = yield* until(call, id, ended, "turn did not end")
 					expect(find(all, "user.custom_tool_result")).toMatchObject({
 						id: answered.body.data[0].id,
