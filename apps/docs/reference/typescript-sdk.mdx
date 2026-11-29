@@ -118,13 +118,28 @@ Checkout-built SDK packages also expose `artifacts.versions.content(id, version,
 
 ## Pending receipts
 
-`waitForPending(result)` returns an already-settled resource as is and polls a [pending receipt](/reference/http-api#pending-receipts) until it is readable.
+`waitForPending(result)` returns an already-settled resource as is. For a [pending receipt](/reference/http-api#pending-receipts), it polls for the requested state. The result returned directly by an SDK mutation can carry readiness information in memory. For a receipt read from HTTP or restored from JSON, use an `until` predicate to confirm the requested state. An Agent update receipt's `version` and an Automation update receipt's `revision` are targets the predicate can check. A receipt with only an ID and type needs the intended state from your application.
 
-| Option                     | Default                                      |
-| :------------------------- | :------------------------------------------- |
-| `timeout`                  | 30 seconds, then `APIConnectionTimeoutError` |
-| `initialDelay`, `maxDelay` | 200 ms, growing to 2 seconds                 |
-| `until`                    | A predicate the resource must also satisfy   |
+For example, load a saved Environment archive receipt and check `archived_at` on the returned Environment.
+
+```ts restore-environment-archive.ts
+import type Checkfu from "@checkfu/sdk"
+import { PendingEnvironment } from "@checkfu/sdk/Api"
+import * as Schema from "effect/Schema"
+
+export function restoreEnvironmentArchive(client: Checkfu, savedReceipt: string) {
+	const receipt = Schema.decodeUnknownSync(Schema.fromJsonString(PendingEnvironment))(savedReceipt)
+	return client.waitForPending(receipt, {
+		until: (environment) => environment.archived_at !== null,
+	})
+}
+```
+
+| Option                     | Default                                             |
+| :------------------------- | :-------------------------------------------------- |
+| `timeout`                  | 30 seconds, then `APIConnectionTimeoutError`        |
+| `initialDelay`, `maxDelay` | 200 ms, growing to 2 seconds                        |
+| `until`                    | A predicate the resource must satisfy when provided |
 
 ## Pagination
 
