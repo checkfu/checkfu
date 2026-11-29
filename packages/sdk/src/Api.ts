@@ -3201,12 +3201,7 @@ const Sessions = HttpApiGroup.make("sessions")
 					}),
 				),
 			},
-			success: Schema.Struct({
-				data: Schema.Array(SessionResourceItem),
-				next_page: Schema.NullOr(Schema.String).pipe(
-					Schema.withDecodingDefaultKey(Effect.succeed(null)),
-				),
-			}),
+			success: listResponse(SessionResourceItem),
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "List session resources")
