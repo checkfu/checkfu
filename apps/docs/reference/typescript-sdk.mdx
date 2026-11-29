@@ -63,10 +63,6 @@ Promise results are plain JSON with ISO 8601 timestamp strings. Effect results d
 
 ## Compatibility
 
-The installed-client check exercises `@checkfu/sdk@0.0.1` and `checkfu@0.0.2` together against the candidate server. It creates and retrieves an Agent, creates an Environment and Sessions, sends and streams a message, reads history, follows a Session list cursor, and reads a Session after archival.
-
-The released SDK can retrieve and rotate a Vault credential for one exact URL using bearer authorization. The released CLI can retrieve it. Use the packages built for the server revision to work with prefix scopes or other authorization rules. See [Vaults](/concepts/vaults).
-
 Use the SDK and CLI packages built for the target [server revision](/self-hosting/deploy#changing-the-server-revision) to access the newer operations. The checkout-built SDK exposes its Promise client at `@checkfu/sdk` and its Effect client at both `@checkfu/sdk` and `@checkfu/sdk/effect`. Move imports from unlisted package paths to the public exports. The package's `exports` map lists the available entry points.
 
 ## Options
