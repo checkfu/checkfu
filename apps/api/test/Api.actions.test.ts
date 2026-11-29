@@ -1235,7 +1235,7 @@ describe("custom tools", () => {
 					])
 					const decoded = yield* Schema.decodeUnknownEffect(
 						Schema.toCodecJson(SendSessionEventsResponse),
-					)(answered.body)
+					)(answered.body).pipe(Effect.orDie)
 					expect(decoded.data[0]).toMatchObject({ content })
 					const all = yield* until(call, id, ended, "turn did not end")
 					expect(find(all, "user.custom_tool_result")).toMatchObject({
