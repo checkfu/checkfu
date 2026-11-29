@@ -1,7 +1,7 @@
 import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
-import type { MachineChoices } from "./pages/machine-credentials.tsx"
+import type { MachineChoices } from "./pages/session-machine-choices.ts"
 import type { ResourceDraftRow } from "./pages/resource-checks.ts"
 import { resourceBody } from "./session-resources.ts"
 import type { ResourceDraft } from "./session-resources.ts"
@@ -74,11 +74,14 @@ const draftFor = (resource: ResourceInput): ResourceDraft => {
 	}
 }
 
-export const contextOf = (automation: JsonAutomation): AutomationContext => ({
-	resources: automation.resources.map((body, index) => {
+export const resourceDraftsOf = (resources: ReadonlyArray<ResourceInput>) =>
+	resources.map((body, index) => {
 		const draft = draftFor(body)
 		return { ...draft, key: `saved-resource-${index}`, original: { draft, body } }
-	}),
+	})
+
+export const contextOf = (automation: JsonAutomation): AutomationContext => ({
+	resources: resourceDraftsOf(automation.resources),
 	vaultIds: automation.vault_ids,
 	bindings: automation.mcp_server_credentials,
 	forMachine: automation.machine_credentials.length > 0,

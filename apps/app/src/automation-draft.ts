@@ -1,3 +1,4 @@
+import type { SessionScheduleSeed } from "./session-schedule.ts"
 import type { CreateAutomationBody, UpdateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
@@ -216,41 +217,6 @@ export const rebaseDraft = (
 	}
 }
 
-export const showsChanges = (automation: JsonAutomation, changes: UpdateAutomationBody): boolean =>
-	[
-		changes.name === undefined || automation.name === changes.name,
-		changes.description === undefined || automation.description === changes.description,
-		changes.agent === undefined ||
-			(typeof changes.agent === "string"
-				? automation.agent.id === changes.agent
-				: automation.agent.id === changes.agent.id &&
-					(changes.agent.version === undefined ||
-						automation.agent.version === changes.agent.version)),
-		changes.environment_id === undefined || automation.environment_id === changes.environment_id,
-		changes.initial_events === undefined ||
-			canonicalProjectJson(automation.initial_events) ===
-				canonicalProjectJson(changes.initial_events),
-		changes.schedule?.expression === undefined ||
-			automation.schedule.expression === changes.schedule.expression,
-		changes.schedule?.timezone === undefined ||
-			automation.schedule.timezone === changes.schedule.timezone,
-		changes.resources === undefined ||
-			canonicalProjectJson(automation.resources) === canonicalProjectJson(changes.resources),
-		changes.vault_ids === undefined ||
-			canonicalProjectJson(automation.vault_ids) === canonicalProjectJson(changes.vault_ids),
-		changes.mcp_server_credentials === undefined ||
-			canonicalProjectJson(automation.mcp_server_credentials) ===
-				canonicalProjectJson(changes.mcp_server_credentials),
-		changes.machine_credentials === undefined ||
-			canonicalProjectJson(
-				automation.machine_credentials.map(({ credential_id, env }) => ({
-					credential_id,
-					...(env === null ? {} : { env }),
-				})),
-			) === canonicalProjectJson(changes.machine_credentials),
-		changes.custom_tools === undefined || automation.custom_tools === changes.custom_tools,
-	].every(Boolean)
-
 const firingFormat = (timeZone: string, withYear: boolean) =>
 	new Intl.DateTimeFormat(undefined, {
 		weekday: "short",
@@ -282,4 +248,14 @@ export const firingLabel = (iso: string, timezone: string, now = Date.now()): st
 	const year = firingYear(timezone)
 	const withYear = year.format(at) !== year.format(now)
 	return firingFormat(year.resolvedOptions().timeZone, withYear).format(at)
+}
+
+export const scheduledBody = (
+	draft: AutomationDraft,
+	seed?: SessionScheduleSeed,
+): CreateAutomationBody => {
+	const body = createBodyOf(draft)
+	return seed !== undefined && draft.message === seed.draft.message
+		? { ...body, initial_events: seed.startingEvents }
+		: body
 }
