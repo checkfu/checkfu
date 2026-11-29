@@ -296,7 +296,13 @@ it(
 		expect(sdk.version).toBe(sdkVersion)
 		expect(sdk.engines.node).toBe(">=22.0.0")
 		expect(Object.keys(sdk.exports)).toEqual(
-			expect.arrayContaining([".", "./effect", "./Api", "./MachineCredentialEnv"]),
+			expect.arrayContaining([
+				".",
+				"./effect",
+				"./Api",
+				"./MachineCredentialEnv",
+				"./CustomHarness",
+			]),
 		)
 		expect(Object.keys(sdk.exports).some((key) => key.includes("*"))).toBe(false)
 		const cliManifest = Schema.decodeSync(
@@ -331,6 +337,39 @@ it(
 if (!MACHINE_ENV_NAME.test("DEPLOY_TOKEN") || !isReservedMachineEnv("PATH")) {
 	throw new Error("The installed machine credential environment rules did not load.")
 }`,
+			],
+			{ cwd: consumer, env: env(), timeout: 10_000 },
+		)
+		await execute(
+			consumerNode,
+			[
+				"--input-type=module",
+				"--eval",
+				`import assert from "node:assert/strict"
+import { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
+import { decodeUnknownSync } from "effect/Schema"
+
+const request = {
+	version: 1,
+	session_id: "sess_first",
+	operation_id: "turn:1",
+	step: 1,
+	model: "example-model",
+	system: null,
+	input: "Save the report.",
+	history: [],
+	tools: [],
+	tool_results: [],
+}
+const decodeRequest = decodeUnknownSync(CustomHarnessRequest)
+assert.deepEqual(decodeRequest(request), request)
+const otherSession = { ...request, session_id: "sess_second" }
+assert.deepEqual(decodeRequest(otherSession), otherSession)
+const decodeResponse = decodeUnknownSync(CustomHarnessResponse)
+const reply = { version: 1, type: "reply", text: "Saved." }
+const call = { version: 1, type: "tool_call", id: "save", name: "write", arguments: {} }
+assert.deepEqual(decodeResponse(reply), reply)
+assert.deepEqual(decodeResponse(call), call)`,
 			],
 			{ cwd: consumer, env: env(), timeout: 10_000 },
 		)
