@@ -1,11 +1,18 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
+import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
+import { DeleteArtifact } from "@checkfu/domain/Artifact/DeleteArtifact.command"
 import { DeleteFile } from "@checkfu/domain/File/DeleteFile.command"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"
+import { ArchiveMemoryStore } from "@checkfu/domain/Memory/ArchiveMemoryStore.command"
+import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
+import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { AdmitMountedSessionDecision } from "@checkfu/domain/Session/AdmitMountedSession.decision"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { FenceSessionAdmission } from "@checkfu/domain/Session/ArchiveSession.command"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import type { SessionMount } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
@@ -33,7 +40,32 @@ export default SessionAdmissionTestWorker.make(
 		const api = yield* buildApi
 		const sessions = yield* Session
 		const files = yield* File
+		const artifacts = yield* Artifact
+		const memoryStores = yield* MemoryStore
 		const admitMounted = yield* AdmitMountedSessionDecision
+		const retire = (mount: SessionMount | undefined): Effect.Effect<void> => {
+			switch (mount?.type) {
+				case "file":
+					return files
+						.send(new DeleteFile({ file_id: FileId.make(mount.file_id) }))
+						.pipe(Effect.orDie, Effect.asVoid)
+				case "artifact":
+				case "skill":
+					return artifacts
+						.send(new DeleteArtifact({ artifact_id: ArtifactId.make(mount.artifact_id) }))
+						.pipe(Effect.orDie, Effect.asVoid)
+				case "memory_store":
+					return memoryStores
+						.send(
+							new ArchiveMemoryStore({
+								memory_store_id: MemoryStoreId.make(mount.memory_store_id),
+							}),
+						)
+						.pipe(Effect.orDie, Effect.asVoid)
+				default:
+					return Effect.die(new Error("The stale resource did not reach admission"))
+			}
+		}
 		return {
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
@@ -47,23 +79,30 @@ export default SessionAdmissionTestWorker.make(
 						events: fenced.events.map((event) => event._tag),
 					})
 				}
-				const staleFile = request.headers["x-checkfu-fixture-stale-file"]
-				if (staleFile !== undefined && request.method === "POST" && path === "/v1/sessions") {
+				const staleOwner = request.headers["x-checkfu-fixture-stale-owner"]
+				if (staleOwner !== undefined && request.method === "POST" && path === "/v1/sessions") {
 					let sessionId: SessionId | undefined
+					let mountCount = 0
 					const intercepted = yield* buildApi.pipe(
 						Effect.provideService(AdmitMountedSessionDecision, {
 							...admitMounted,
 							send: (command, options) => {
 								sessionId = command.session_id
-								const mount = command.resources.find(
-									(resource) => resource.type === "file" && resource.file_id === staleFile,
-								)
-								if (mount?.type !== "file") {
-									return Effect.die(new Error("The stale File did not reach admission"))
-								}
-								return files
-									.send(new DeleteFile({ file_id: FileId.make(mount.file_id) }))
-									.pipe(Effect.orDie, Effect.andThen(admitMounted.send(command, options)))
+								mountCount = command.resources.length
+								const mount = command.resources.find((resource) => {
+									switch (resource.type) {
+										case "file":
+											return resource.file_id === staleOwner
+										case "artifact":
+										case "skill":
+											return resource.artifact_id === staleOwner
+										case "memory_store":
+											return resource.memory_store_id === staleOwner
+										default:
+											return false
+									}
+								})
+								return retire(mount).pipe(Effect.andThen(admitMounted.send(command, options)))
 							},
 						}),
 						Effect.provide(apiContext),
@@ -76,6 +115,7 @@ export default SessionAdmissionTestWorker.make(
 					return HttpServerResponse.setHeaders(response, {
 						"x-checkfu-fixture-session": sessionId,
 						"x-checkfu-fixture-session-state": state._tag,
+						"x-checkfu-fixture-mount-count": String(mountCount),
 					})
 				}
 				return yield* api.fetch
