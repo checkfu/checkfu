@@ -1,12 +1,12 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
-import type { PiParkedCall, PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { PiParkedCall, PiTurnRequest } from "../Pi/PiTurn.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { nativeOperationId } from "./HarnessTurn.ts"
+import type { HarnessParkedOutcome } from "./HarnessTurn.ts"
 
 type Storage = DurableObjectState["Service"]["raw"]["storage"]
-type Paused = Extract<PiTurnOutcome, { readonly ok: "paused" }>
 
 type ToolCheckpoint = {
 	readonly operation: string
@@ -23,7 +23,7 @@ type Segment =
 			readonly number: number
 			readonly status: "paused"
 			readonly markers: ReadonlyArray<string>
-			readonly outcome: Paused
+			readonly outcome: HarnessParkedOutcome
 	  }
 
 const ACTIVE = "checkfu/opencode/active-operation"
@@ -146,8 +146,8 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 		park: (
 			operation: string,
 			markers: ReadonlyArray<string>,
-			model_usage: Paused["model_usage"],
-		): Paused => {
+			model_usage: HarnessParkedOutcome["model_usage"],
+		): HarnessParkedOutcome => {
 			const calls = markers.map((marker) => {
 				const saved = checkpoint(marker)
 				if (saved === undefined) {
@@ -155,7 +155,7 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 				}
 				return saved.action
 			})
-			const outcome: Paused = {
+			const outcome: HarnessParkedOutcome = {
 				ok: "paused",
 				calls,
 				...(model_usage === undefined ? {} : { model_usage }),
