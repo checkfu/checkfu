@@ -1,6 +1,9 @@
 name: Candidate verification
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/verify-candidate.yml
   workflow_dispatch:
     inputs:
       commit:
@@ -29,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: candidate-${{ github.actor }}-${{ inputs.group }}
+  group: candidate-${{ github.actor }}-${{ inputs.group || 'browser' }}
   cancel-in-progress: false
 
 jobs:
@@ -37,15 +40,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      VERIFY_COMMIT: ${{ inputs.commit }}
-      VERIFY_GROUP: ${{ inputs.group }}
+      VERIFY_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha }}
+      VERIFY_GROUP: ${{ inputs.group || 'browser' }}
     steps:
       - name: Validate the requested commit
         shell: bash
         run: '[[ "$VERIFY_COMMIT" =~ ^[0-9a-f]{40}$ ]]'
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ inputs.commit }}
+          ref: ${{ env.VERIFY_COMMIT }}
           persist-credentials: false
       - name: Record the checked out source
         shell: bash
@@ -54,7 +57,7 @@ jobs:
           [[ "$actual" == "$VERIFY_COMMIT" ]]
           echo "Verifying $actual ($VERIFY_GROUP)" >> "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/setup
-      - if: inputs.group == 'browser'
+      - if: env.VERIFY_GROUP == 'browser'
         name: Locate Chrome
         shell: bash
         run: |
@@ -83,7 +86,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: verification-${{ inputs.group }}-${{ github.run_id }}
+          name: verification-${{ env.VERIFY_GROUP }}-${{ github.run_id }}
           path: .checkfu/verification/
           include-hidden-files: true
           retention-days: 7
