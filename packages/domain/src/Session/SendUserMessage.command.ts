@@ -5,14 +5,24 @@ import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionTerminated } from "./SessionTerminated.rejection.ts"
 import * as Schema from "effect/Schema"
-import { MessageText, PositiveInt, SessionEventFields } from "./SessionTypes.ts"
+import {
+	MAX_MESSAGE_TEXT_LENGTH,
+	MessageText,
+	PositiveInt,
+	SessionEventFields,
+} from "./SessionTypes.ts"
+
+export const UserMessageContent = Schema.Array(
+	Schema.Struct({
+		type: Schema.Literal("text"),
+		text: Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
+	}),
+).check(Schema.isMinLength(1))
 
 export class UserMessage extends Domain.Event("user.message", {
 	initial: Schema.optionalKey(Schema.Literal(true)),
 	turn: Schema.optionalKey(PositiveInt),
-	content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: MessageText })).check(
-		Schema.isMinLength(1),
-	),
+	content: UserMessageContent,
 }) {}
 
 export class SessionStatusRunning extends Domain.Event(

@@ -37,7 +37,9 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 						: { mcp_server_credentials: cmd.mcp_server_credentials }),
 				}),
 			),
-			session.record(new UserMessage({ content: [{ type: "text", text: cmd.text }] })),
+			session.record(
+				new UserMessage({ content: cmd.content ?? [{ type: "text", text: cmd.text }] }),
+			),
 			session.record(new SessionStatusRunning({ turn: 1 })),
 		]
 	},

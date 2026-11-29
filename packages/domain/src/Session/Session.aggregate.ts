@@ -487,7 +487,7 @@ export class Session extends Domain.Aggregate("Session", {
 			}
 			const message = new UserMessage({
 				initial: true,
-				content: [{ type: "text", text: cmd.text }],
+				content: cmd.content ?? [{ type: "text", text: cmd.text }],
 			})
 			return cmd.remaining === 1 ? [message, new SessionStatusRunning({ turn: 1 })] : [message]
 		},

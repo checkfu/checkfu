@@ -16,7 +16,7 @@ import { artifactMounts, mountedKeys, mountedRefusal } from "./AdmissionMounts.t
 import { admissionRefusal } from "./AdmissionRefusal.ts"
 import { SessionAlreadyExists, SessionCreated } from "./CreateSession.command.ts"
 import { InitialMessages } from "./InitialMessages.ts"
-import { SessionStatusRunning, UserMessage } from "./SendUserMessage.command.ts"
+import { SessionStatusRunning, UserMessage, UserMessageContent } from "./SendUserMessage.command.ts"
 import { Session } from "./Session.aggregate.ts"
 import { SessionResources, filesOf, memoryStoresOf } from "./SessionResource.ts"
 import { MessageText } from "./SessionTypes.ts"
@@ -29,7 +29,11 @@ export class AdmitMountedSession extends Domain.Command("AdmitMountedSession", {
 		resources: SessionResources,
 		initial: Schema.Union([
 			Schema.Struct({ type: Schema.Literal("idle") }),
-			Schema.Struct({ type: Schema.Literal("start"), text: MessageText }),
+			Schema.Struct({
+				type: Schema.Literal("start"),
+				text: MessageText,
+				content: Schema.optionalKey(UserMessageContent),
+			}),
 			Schema.Struct({ type: Schema.Literal("queue"), plan: InitialMessages }),
 		]),
 	},
@@ -92,7 +96,11 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 		return cmd.initial.type === "start"
 			? [
 					created,
-					session.record(new UserMessage({ content: [{ type: "text", text: cmd.initial.text }] })),
+					session.record(
+						new UserMessage({
+							content: cmd.initial.content ?? [{ type: "text", text: cmd.initial.text }],
+						}),
+					),
 					session.record(new SessionStatusRunning({ turn: 1 })),
 				]
 			: [created]

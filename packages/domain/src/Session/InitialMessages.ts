@@ -6,7 +6,11 @@ import {
 	PositiveInt,
 } from "./SessionTypes.ts"
 
-const Messages = Schema.Array(MessageText).check(
+// A single block keeps the original string encoding. Multiple blocks retain their order.
+const MessageParts = Schema.Array(
+	Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
+).check(Schema.isMinLength(2), Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1))
+const Messages = Schema.Array(Schema.Union([MessageText, MessageParts])).check(
 	Schema.isMinLength(1),
 	Schema.isMaxLength(MAX_SESSION_INITIAL_EVENTS),
 )

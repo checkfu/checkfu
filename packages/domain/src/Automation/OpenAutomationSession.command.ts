@@ -14,7 +14,11 @@ import {
 	repositoryResources,
 } from "../Session/AdmitSession.command.ts"
 import { SessionAlreadyExists, SessionCreated } from "../Session/CreateSession.command.ts"
-import { SessionStatusRunning, UserMessage } from "../Session/SendUserMessage.command.ts"
+import {
+	SessionStatusRunning,
+	UserMessage,
+	UserMessageContent,
+} from "../Session/SendUserMessage.command.ts"
 import { SessionId } from "../Session/Session.id.ts"
 import { MessageText, PositiveInt, SessionTitle } from "../Session/SessionTypes.ts"
 
@@ -27,6 +31,7 @@ export class OpenAutomationSession extends Domain.Command("OpenAutomationSession
 		environment_id: BoundedEnvironmentId,
 		title: Schema.NullOr(SessionTitle),
 		text: MessageText,
+		content: Schema.optionalKey(UserMessageContent),
 		mcp_server_credentials: Schema.optionalKey(McpServerCredentialsText),
 		resources: repositoryResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	},

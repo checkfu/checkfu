@@ -3500,7 +3500,10 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 
-	it("recovers initial message recording from the committed admission plan", async () => {
+	it.each([
+		{ name: "single-block", messages: mixedInitialMessagesAt(MAX_SESSION_INITIAL_MESSAGES_BYTES) },
+		{ name: "multi-block", messages: [["first", "", "last"], "another message"] },
+	])("recovers initial messages from a committed $name plan", async ({ messages }) => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
 		)
@@ -3519,7 +3522,6 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					}
 					const decision = yield* AdmitSessionWithMessagesDecision
 					const session_id = SessionId.make("sess_initial_resume")
-					const messages = mixedInitialMessagesAt(MAX_SESSION_INITIAL_MESSAGES_BYTES)
 					yield* decision.send(
 						new AdmitSessionWithMessages({
 							session_id,
@@ -3539,10 +3541,12 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					yield* views.waitFor(ref, { turn: 1 }, { timeout: "5 seconds" })
 					const history = yield* views.list(ref, { take: 100 })
 					const recorded = history.entries.flatMap(({ event }) =>
-						event._tag === "user.message" ? event.content.map(({ text }) => text) : [],
+						event._tag === "user.message" ? [event.content.map(({ text }) => text)] : [],
 					)
 					expect(recorded).toHaveLength(messages.length)
-					expect(recorded.every((message, index) => message === messages[index])).toBe(true)
+					expect(recorded).toEqual(
+						messages.map((message) => (typeof message === "string" ? [message] : message)),
+					)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

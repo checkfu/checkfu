@@ -14,12 +14,19 @@ export const recordInitialMessages = (
 ) =>
 	Effect.gen(function* () {
 		const messages = decodeInitialMessages(encoded)
-		return yield* Effect.forEach(messages, (text, index) =>
-			sessions.send(
-				new RecordInitialMessage({ session_id, text, remaining: messages.length - index }),
+		return yield* Effect.forEach(messages, (message, index) => {
+			const data =
+				typeof message === "string"
+					? { text: message }
+					: {
+							text: message.join("\n"),
+							content: message.map((text) => ({ type: "text" as const, text })),
+						}
+			return sessions.send(
+				new RecordInitialMessage({ session_id, ...data, remaining: messages.length - index }),
 				{ commandId: `initial-message:${index}` },
-			),
-		)
+			)
+		})
 	})
 
 export class RecordInitialMessages extends Domain.Policy("RecordInitialMessages", {
