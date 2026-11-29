@@ -922,9 +922,39 @@ it(
 			const agent = decodeResourceId(stdout)
 			const { stdout: result } = await run(fixture, [url, TEST_API_KEY, agent.id])
 			const parsed = Schema.decodeSync(
-				Schema.fromJsonString(Schema.Struct({ agentId: Schema.String, sessionId: Schema.String })),
+				Schema.fromJsonString(
+					Schema.Struct({
+						agentId: Schema.String,
+						sessionId: Schema.String,
+						userEventId: Schema.String,
+					}),
+				),
 			)(result)
 			expect(parsed.agentId).toBe(agent.id)
+			const { stdout: history } = await run(releasedCli, [
+				"--base-url",
+				url,
+				"--format",
+				"json",
+				"sessions:events",
+				"list",
+				"--session-id",
+				parsed.sessionId,
+				"--type",
+				"user.message",
+			])
+			expect(JSON.parse(history)).toMatchObject({
+				data: [
+					{
+						id: parsed.userEventId,
+						type: "user.message",
+						content: [
+							{ type: "text", text: "Released client" },
+							{ type: "text", text: "message" },
+						],
+					},
+				],
+			})
 			const observer = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY, allowInsecureHttp: true })
 			try {
 				const source = await observer.sessions.retrieve(parsed.sessionId)

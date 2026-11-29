@@ -53,4 +53,4 @@ for (const event of [...first, ...resumed]) {
 		event.id,
 	)
 }
-process.stdout.write(JSON.stringify({ agentId, sessionId: session.id }))
+process.stdout.write(JSON.stringify({ agentId, sessionId: session.id, userEventId: sent.id }))
