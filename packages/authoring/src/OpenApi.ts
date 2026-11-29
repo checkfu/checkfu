@@ -1,4 +1,5 @@
-import type { OpenApiOperation } from "@checkfu/sdk/Schemas"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import type { OpenApiOperation, OpenApiParameter } from "@checkfu/sdk/Schemas"
 import type * as Schema from "effect/Schema"
 
 const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
@@ -9,6 +10,12 @@ const parameterGroups = [
 	["query", "query"],
 	["header", "headers"],
 ] as const
+
+const scalar: Schema.JsonObject = { type: ["string", "number", "boolean"] }
+const scalarArray: Schema.JsonObject = { type: "array", items: scalar }
+const flatObject: Schema.JsonObject = { type: "object", additionalProperties: scalar }
+const values: Schema.JsonObject = { anyOf: [scalar, scalarArray] }
+const formValues: Schema.JsonObject = { anyOf: [scalar, scalarArray, flatObject] }
 
 export const schemaChild = (value: Schema.Json | undefined, key: string): Schema.Json | undefined =>
 	isJsonObject(value) && Object.hasOwn(value, key) ? value[key] : undefined
@@ -21,6 +28,36 @@ export const inputMember = (
 	const found = schemaChild(schemaChild(schemaChild(schema, "properties"), group), "properties")
 	const own = schemaChild(found, name)
 	return isJsonObject(own) ? own : {}
+}
+
+const parameterSchema = (
+	parameter: OpenApiParameter,
+	declared: Schema.JsonObject,
+): Schema.JsonObject => {
+	if (parameter.style === "json") {
+		return declared
+	}
+	const allowed =
+		parameter.in === "query" && parameter.style === "deepObject"
+			? flatObject
+			: parameter.in === "query" && parameter.style === "form"
+				? formValues
+				: values
+	if (Object.keys(declared).length === 0) {
+		return allowed
+	}
+	const allOf = declared["allOf"]
+	const parts: ReadonlyArray<Schema.Json> = Array.isArray(allOf) ? allOf : []
+	const canonical = canonicalJson(allowed)
+	if (
+		canonicalJson(declared) === canonical ||
+		parts.some((part) => canonicalJson(part) === canonical)
+	) {
+		return declared
+	}
+	return allOf !== undefined && !Array.isArray(allOf)
+		? { allOf: [allowed, declared] }
+		: Object.fromEntries([...Object.entries(declared), ["allOf", [allowed, ...parts]]])
 }
 
 export const inputEnvelope = (
@@ -40,7 +77,10 @@ export const inputEnvelope = (
 		properties[group] = {
 			type: "object",
 			properties: Object.fromEntries(
-				declared.map((parameter) => [parameter.name, inputMember(supplied, group, parameter.name)]),
+				declared.map((parameter) => [
+					parameter.name,
+					parameterSchema(parameter, inputMember(supplied, group, parameter.name)),
+				]),
 			),
 			...(needed.length === 0 ? {} : { required: needed }),
 			additionalProperties: false,

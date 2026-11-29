@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import type { OpenApiOperation, OpenApiParameter } from "@checkfu/sdk/Schemas"
 import { OpenApiOperation as OperationSchema } from "@checkfu/sdk/Schemas"
+import { compile } from "@earendil-works/pi-schema"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -357,6 +358,15 @@ describe("importOpenApi", () => {
 				)
 				expect(read.operations.map((entry) => entry.path)).toEqual(["/either/{key}"])
 				expect(read.skipped.map((skip) => skip.path)).toEqual(["/byRef/{filter}", "/objects/{key}"])
+				const [either] = read.operations
+				if (either === undefined) {
+					throw new Error("The scalar alternative must remain callable.")
+				}
+				const validator = compile(either.input_schema)
+				const accepted = { path: { key: "open" } }
+				expect(validator.check(accepted)).toBe(true)
+				expect(validator.check({ path: { key: { status: "open" } } })).toBe(false)
+				expect((yield* buildRequest(either, accepted, BASE)).url).toBe(`${BASE}/either/open`)
 			}),
 	)
 
@@ -470,6 +480,7 @@ describe("buildRequest", () => {
 						parameter("ids", "query", { explode: false }),
 						parameter("filter", "query", { style: "deepObject", explode: true }),
 						parameter("pipes", "query", { style: "pipeDelimited", explode: false }),
+						parameter("payload", "query", { style: "json", required: true }),
 					],
 				}),
 				{
@@ -478,12 +489,13 @@ describe("buildRequest", () => {
 						ids: [1, 2],
 						filter: { status: "open" },
 						pipes: ["x", "y"],
+						payload: null,
 					},
 				},
 				BASE,
 			)
 			expect(new URL(request.url).search).toBe(
-				"?tags=a&tags=b&ids=1,2&filter%5Bstatus%5D=open&pipes=x%7Cy",
+				"?tags=a&tags=b&ids=1,2&filter%5Bstatus%5D=open&pipes=x%7Cy&payload=null",
 			)
 		}),
 	)

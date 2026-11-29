@@ -33,7 +33,8 @@ const fail = (reason: OpenApiRequestError["reason"], message: string, parameter?
 const own = (record: Schema.JsonObject, key: string): Json =>
 	Object.hasOwn(record, key) ? record[key] : undefined
 
-const absent = (value: Json): value is null | undefined => value === undefined || value === null
+const absent = (value: Json, spec: OpenApiParameter | undefined): boolean =>
+	value === undefined || (value === null && spec?.style !== "json")
 
 const wellFormed = (text: string, parameter: string): Effect.Effect<string, Failure> =>
 	text.isWellFormed()
@@ -215,10 +216,10 @@ export const buildRequest = (
 		const segments = new Map<string, string>()
 		for (const [, name = ""] of operation.path.matchAll(PATH_PARAMETER)) {
 			const value = own(pathArgs, name)
-			if (absent(value)) {
+			const spec = pathSpecs.get(name)
+			if (absent(value, spec)) {
 				return yield* fail("missing_argument", `The path parameter "${name}" is required.`, name)
 			}
-			const spec = pathSpecs.get(name)
 			const text = (yield* spec === undefined ? scalars(value, name) : serialized(spec, value))
 				.map(encodeURIComponent)
 				.join(",")
@@ -247,7 +248,7 @@ export const buildRequest = (
 		const query: Array<string> = []
 		for (const spec of declared("query")) {
 			const value = own(queryArgs, spec.name)
-			if (!absent(value)) {
+			if (!absent(value, spec)) {
 				query.push(...(yield* queryPairs(spec, value)))
 			} else if (spec.required) {
 				return yield* fail(
@@ -266,7 +267,7 @@ export const buildRequest = (
 				continue
 			}
 			const value = own(headerArgs, spec.name)
-			if (absent(value)) {
+			if (absent(value, spec)) {
 				if (spec.required) {
 					return yield* fail(
 						"missing_argument",
