@@ -28,7 +28,7 @@ You send these events, and they also appear in the Session's event history.
 | `user.interrupt`          |                                             | Stops the running turn.                                                           |
 | `user.tool_confirmation`  | `tool_use_id`, `result`, `deny_message`     | Allows or denies a waiting `agent.mcp_tool_use`. `deny_message` only with `deny`. |
 | `user.custom_tool_result` | `custom_tool_use_id`, `content`, `is_error` | Answers an `agent.custom_tool_use`.                                               |
-| `system.message`          | `content`                                   | Adds context to later turns and continuations.                                    |
+| `system.message`          | `content`                                   | Adds context to later turns.                                                      |
 
 Receipts and history preserve the submitted text blocks for user messages and custom tool results. The model reads the blocks joined with newlines.
 

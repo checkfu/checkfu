@@ -389,13 +389,16 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 		shapes: ReadonlyArray<PersistedShapeLike<Kind>> = config.shapes,
 	): Effect.Effect<ReadonlyArray<string>, PersistedLockError, Digest.Digest> =>
 		Effect.gen(function* () {
-			const problems = yield* lockProblems(lock, shapes)
-			if (problems.length > 0) {
-				return problems
-			}
 			const latest = lock.baselines.at(-1)
 			if (latest === undefined) {
 				return ["No baseline has been cut yet."]
+			}
+			const problems = yield* lockProblems(
+				{ version: lock.version, retired: {}, reviewed: {}, baselines: [latest] },
+				shapes,
+			)
+			if (problems.length > 0) {
+				return problems
 			}
 			const current = yield* cutBaseline(latest.label, latest.cut_at, shapes)
 			const changes = compareBaselines(latest, current)
@@ -459,7 +462,7 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 		]
 		if (blockers.length > 0) {
 			return yield* new PersistedLockError({
-				message: `Production deploy refused:\n${blockers.map((blocker) => `  - ${blocker}`).join("\n")}\nRun \`bun run persisted:cut\`, commit Persisted.lock.json, then deploy.`,
+				message: `Production deploy refused:\n${blockers.map((blocker) => `  - ${blocker}`).join("\n")}\nRun \`bun run persisted:cut --replace\`, commit Persisted.lock.json, then deploy.`,
 			})
 		}
 	})

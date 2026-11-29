@@ -16,7 +16,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
 
-const ROWS_PER_STATEMENT = 20
+const MEMORY_MOUNTS_PER_STATEMENT = 20
 
 interface Row {
 	readonly id: string
@@ -80,7 +80,7 @@ export const makeSqlListingStore = Effect.gen(function* () {
 					(memory_store_ids ?? []).map((memory_store_id) => ({ session_id: id, memory_store_id })),
 				)
 				yield* Effect.forEach(
-					Arr.chunksOf(mounts, ROWS_PER_STATEMENT),
+					Arr.chunksOf(mounts, MEMORY_MOUNTS_PER_STATEMENT),
 					(batch) =>
 						sql`INSERT INTO session_listing_memory ${sql.insert(batch)} ON CONFLICT DO NOTHING`,
 					{ discard: true },

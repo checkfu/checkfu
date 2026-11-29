@@ -222,7 +222,6 @@ const readToolUseId = (sessionId: string, eventId: string) =>
 		Effect.catch(() => reject(400, "Invalid tool use ID.")),
 	)
 
-// Text-equivalent retries keep their original fingerprint and return the committed blocks.
 const eventFields = (item: PreparedEvent) => {
 	switch (item.type) {
 		case "user.interrupt":
@@ -956,7 +955,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
+					if (query.agent_version !== undefined && query.agent_id === undefined) {
+						return yield* reject(400, "Specify agent_id when filtering by agent_version.")
+					}
 					const marker = query.page === undefined ? null : sessionPageMarker.exec(query.page)
+					if (query.page !== undefined && marker === null) {
+						return yield* reject(400, "Invalid Session page cursor.")
+					}
 					const cursorOrder = marker === null ? undefined : marker[2] === "asc" ? "asc" : "desc"
 					if (
 						cursorOrder !== undefined &&
@@ -965,16 +970,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					) {
 						return yield* reject(400, "The page cursor was issued for a different order.")
 					}
-					// Unmarked cursors came from servers that defaulted to ascending order.
-					const order = cursorOrder ?? query.order ?? (query.page === undefined ? "desc" : "asc")
-					const cursor = marker === null ? query.page : `${marker[1]}:${marker[4]}`
+					const order = cursorOrder ?? query.order ?? "desc"
+					const cursor = marker === null ? undefined : `${marker[1]}:${marker[4]}`
 					const dates = sessionCreationRange(query)
 					const filters = {
 						...dates,
 						...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
-						...(query.agent_version === undefined || query.agent_id === undefined
-							? {}
-							: { agent_version: query.agent_version }),
+						...(query.agent_version === undefined ? {} : { agent_version: query.agent_version }),
 						...(query.deployment_id === undefined ? {} : { deployment_id: query.deployment_id }),
 						...(query.memory_store_id === undefined
 							? {}
@@ -1002,7 +1004,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							),
 					})
 					const readPage = (order: ListingOrder, page?: string, limit?: number) =>
-						list(
+						list.scan(
 							"session",
 							{
 								...filters,
@@ -1014,15 +1016,25 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								retrieve(SessionId.make(id), (agentId, version) =>
 									Cache.get(pinned, `${version}:${agentId}`),
 								),
+							(resource) => query.statuses?.includes(resource.status) ?? true,
 						)
-					const page = yield* readPage(previous ? reverseOrder : order, cursor, query.limit)
+					const { page, lastScanned } = yield* readPage(
+						previous ? reverseOrder : order,
+						cursor,
+						query.limit,
+					)
 					const data = previous ? page.data.toReversed() : page.data
-					const oppositeEdge = sessionPagePosition(previous ? data.at(-1) : data[0])
+					const oppositeEdge =
+						sessionPagePosition(previous ? data.at(-1) : data[0]) ?? lastScanned ?? cursor ?? null
 					let opposite: string | null = null
 					if (cursor !== undefined && oppositeEdge !== null) {
 						// The current filters may exclude the row that originally produced the cursor.
-						const probe = yield* readPage(previous ? order : reverseOrder, oppositeEdge, 1)
-						if (probe.data.length > 0) {
+						const { page: probe } = yield* readPage(
+							previous ? order : reverseOrder,
+							oppositeEdge,
+							1,
+						)
+						if (probe.data.length > 0 || probe.next_page !== null) {
 							opposite = oppositeEdge
 						}
 					}
