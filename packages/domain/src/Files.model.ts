@@ -7,9 +7,11 @@ import {
 import { File } from "./File/File.aggregate.ts"
 import { ReleaseFileBytes, ReleaseFileBytesLive } from "./File/ReleaseFileBytes.policy.ts"
 import { SessionOutputs } from "./Outputs/SessionOutputs.aggregate.ts"
+import { SessionOutputHistory } from "./Outputs/SessionOutputHistory.view.ts"
 
 export class Files extends Domain.Model("Files", {
 	aggregates: [File, SessionOutputs],
+	views: [SessionOutputHistory],
 	policies: [ExpireFileReservations, ReleaseFileBytes],
 	eventually: {
 		NoFileReservationStaysOpen: (m) => m.File.every((f) => f.state.open_reservation === 0),

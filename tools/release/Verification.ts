@@ -20,6 +20,9 @@ const suite = {
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
+	outputs: "apps/api/test/Api.outputs.test.ts",
+	outputUi: "apps/app/test/session-files.test.tsx",
+	outputBrowser: "apps/app/test/browser-output-history.test.ts",
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
@@ -213,6 +216,65 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Download exactly the bytes the agent wrote to its outputs directory",
 		surfaces: ["api"],
 		boundary: "authenticated HTTP; real Workers/storage/sandbox and model protocol fixture",
+	},
+	{
+		id: "output-history-api",
+		group: "api",
+		file: suite.outputs,
+		promise:
+			"Page through captures without losing original file identities, bytes or deletion state",
+		surfaces: ["api"],
+		boundary:
+			"production HTTP/domain with bounded model protocol and workspace fixtures; not native Worker persistence",
+	},
+	{
+		id: "output-history-ui",
+		group: "ui",
+		file: suite.outputUi,
+		promise: "Open output history on demand and reuse the original file from an older capture",
+		surfaces: ["ui"],
+		boundary:
+			"happy-dom; production dashboard components and fetch adapter; controlled HTTP responses, not a browser",
+		notApplicable:
+			"YAML defines agents and automations; runtime output history is read through clients",
+	},
+	{
+		id: "output-history-worker",
+		group: "machines",
+		file: suite.machines,
+		promise: "Retain every capture and its original bytes across output changes in a real session",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP; real Alchemy Workers, Durable Objects, R2 and sandbox with a model protocol fixture",
+	},
+	{
+		id: "output-history-clients",
+		group: "project",
+		file: suite.project,
+		promise: "Inspect a completed session's saved capture through SDK, installed CLI and MCP",
+		surfaces: ["sdk", "cli", "mcp"],
+		boundary:
+			"source SDK, installed candidate CLI, independent MCP client and real Alchemy Workers; independent HTTP verifies saved bytes",
+		notApplicable: "YAML defines the project; it does not read runtime output history",
+	},
+	{
+		id: "output-preview-ui",
+		group: "ui",
+		file: suite.outputUi,
+		promise: "Preview HTML output as literal source and close it without executing its markup",
+		surfaces: ["ui"],
+		boundary:
+			"happy-dom; production dashboard preview and fetch adapter with controlled content bytes, not browser rendering",
+	},
+	{
+		id: "browser-output-history",
+		group: "browser",
+		file: suite.outputBrowser,
+		promise:
+			"Preview an older capture without executing HTML and download its original bytes in Chrome",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome native download and production dashboard Worker/HTTP/domain; model and workspace fixtures; independent SDK reads original bytes",
 	},
 	{
 		id: "agent-mcp-tools",

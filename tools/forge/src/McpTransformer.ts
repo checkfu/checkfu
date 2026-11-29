@@ -10,7 +10,10 @@ import type { GeneratedFile, SurfaceOperation } from "./SurfaceCatalog.ts"
 
 const DECIMAL_KEYS: ReadonlySet<string> = new Set(["type", "pattern", "description"])
 const BOOLEAN_KEYS: ReadonlySet<string> = new Set(["type", "enum", "description"])
-const LIST_LIMIT_PATTERN = String.raw`^(?:[1-9]\d?|100)$`
+const LIST_LIMITS = new Map([
+	[String.raw`^(?:[1-9]\d?|100)$`, 100],
+	[String.raw`^(?:[1-9]|10)$`, 10],
+])
 
 const POSITIVE_DECIMAL = /^\^\[1-9\]\\d\{0,(\d{1,2})\}\$$/u
 
@@ -183,9 +186,10 @@ const integerParameter = (parameter: Parameter): Parameter | undefined => {
 	if (type !== "string" || !Object.keys(parameter.schema).every((key) => DECIMAL_KEYS.has(key))) {
 		return undefined
 	}
+	const maximum = typeof pattern === "string" ? LIST_LIMITS.get(pattern) : undefined
 	const bounds =
-		parameter.in === "query" && parameter.name === "limit" && pattern === LIST_LIMIT_PATTERN
-			? { minimum: 1, maximum: 100 }
+		parameter.in === "query" && parameter.name === "limit" && maximum !== undefined
+			? { minimum: 1, maximum }
 			: positiveDecimal(pattern)
 	return bounds === undefined
 		? undefined

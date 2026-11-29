@@ -705,6 +705,11 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			},
 			{
 				kind: "view",
+				name: "SessionOutputHistory",
+				reason: "no rule reads it and no policy reacts to it",
+			},
+			{
+				kind: "view",
 				name: "SessionTurnCompletion",
 				reason: "no rule reads it and no policy reacts to it",
 			},
