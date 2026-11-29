@@ -5,32 +5,57 @@ description: "Upload bytes for agents to read, and download the files Sessions p
 
 A File is an immutable upload or session output. Retrieve its filename, `mime_type`, `size_bytes`, and SHA-256 digest with `files.retrieve(fileId)`.
 
+Set `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` for a deployment that serves the File endpoints. Use a [CLI built from the checkout](/reference/cli) or run the HTTP example with curl and jq. Both examples upload `report.pdf` and save a separate copy to `downloaded-report.pdf`.
+
 <CodeGroup>
 
 ```sh Checkout CLI
-checkfu files upload ./report.pdf
-checkfu files download --file-id "$FILE_ID" -o report.pdf
+FILE_ID=$(checkfu --transform id -r files upload ./report.pdf) &&
+  checkfu files download --file-id "$FILE_ID" -o ./downloaded-report.pdf
 ```
 
 ```sh curl
-curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/files?filename=report.pdf" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY" \
-  -H "Content-Type: application/octet-stream" \
-  --data-binary @report.pdf
+(
+  set -eu
+  download=./downloaded-report.pdf
+  if [ -e "$download" ] || [ -L "$download" ]; then
+    printf 'The download destination already exists.\n' >&2
+    exit 1
+  fi
 
-curl --fail-with-body "$CHECKFU_BASE_URL/v1/files" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY" \
-  -F "file=@report.pdf;type=application/pdf"
+  temporary=$(mktemp ./.downloaded-report.XXXXXX)
+  trap 'rm -f "$temporary"' EXIT
+  trap 'exit 1' HUP INT TERM
 
-curl --fail-with-body -o report.pdf "$CHECKFU_BASE_URL/v1/files/$FILE_ID/content" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY"
+  status=$(curl --disable --fail --silent --show-error \
+    --output "$temporary" --write-out '%{http_code}' \
+    "$CHECKFU_BASE_URL/v1/files?filename=report.pdf" \
+    -H "Authorization: Bearer $CHECKFU_API_KEY" \
+    -H "Content-Type: application/pdf" \
+    --data-binary @report.pdf)
+  if [ "$status" != 201 ]; then
+    printf 'Upload returned HTTP %s.\n' "$status" >&2
+    exit 1
+  fi
+  FILE_ID=$(jq -er '.id | select(type == "string" and length > 0)' "$temporary")
+
+  status=$(curl --disable --fail --silent --show-error \
+    --output "$temporary" --write-out '%{http_code}' \
+    "$CHECKFU_BASE_URL/v1/files/$FILE_ID/content" \
+    -H "Authorization: Bearer $CHECKFU_API_KEY")
+  if [ "$status" != 200 ]; then
+    printf 'Download returned HTTP %s.\n' "$status" >&2
+    exit 1
+  fi
+  link "$temporary" "$download"
+)
 ```
 
 </CodeGroup>
 
 The API accepts a raw octet stream up to 100 MiB or a multipart request with one `file` part up to 16 MiB. To retry an upload safely, reuse the idempotency key with the same filename, media type, and bytes.
 
-Use the HTTP commands above with the registry packages `@checkfu/sdk@0.0.1` or `checkfu@0.0.2`. File metadata and byte transfer commands are available in checkout builds on deployments that serve the File endpoints.
+The HTTP example saves the completed download after curl succeeds. A failed transfer removes its temporary file. Choose an unused filename for each download.
 
 ## Transfer bytes with a checkout build
 
@@ -47,7 +72,7 @@ try {
 		content_type: "application/pdf",
 		body: await readFile("report.pdf"),
 	})
-	await writeFile("downloaded-report.pdf", await client.files.download(file.id))
+	await writeFile("downloaded-report.pdf", await client.files.download(file.id), { flag: "wx" })
 } finally {
 	await client.close()
 }
