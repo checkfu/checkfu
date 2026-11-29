@@ -1,5 +1,8 @@
 import * as Effect from "effect/Effect"
-import { expect, it, vi } from "vitest"
+import { expect, it } from "@effect/vitest"
+import * as Fiber from "effect/Fiber"
+import * as TestClock from "effect/testing/TestClock"
+import { vi } from "vitest"
 import type { AlternateHarnessShape } from "../src/Harness/AlternateHarness.ts"
 import { makeTurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import type { PiTurnOutcome } from "../src/Pi/PiTurn.ts"
@@ -65,4 +68,48 @@ it.each(["pi", "alternate"] as const)(
 		expect(otherPause).not.toHaveBeenCalled()
 		expect(otherAnswer).not.toHaveBeenCalled()
 	},
+)
+
+it.effect("recovers a positive receipt with a held non-owner probe", () =>
+	Effect.gen(function* () {
+		let released = false
+		const held = runtime({
+			recoverTurn: () =>
+				Effect.onInterrupt(Effect.never, () =>
+					Effect.sync(() => {
+						released = true
+					}),
+				),
+		})
+		const live = runtime({ recoverTurn: () => Effect.succeed(pause) })
+		const executor = makeTurnExecutor(held, live)
+		const advancing = yield* Effect.forkChild(TestClock.adjust("1 second"))
+		expect(yield* executor.recoverTurn("session", "turn:1", null)).toMatchObject({
+			...pause,
+			runtime: "alternate",
+		})
+		expect(released).toBe(true)
+		yield* Fiber.join(advancing)
+	}),
+)
+
+it.effect("waits for the owner when the first probe has only an interrupt fence", () =>
+	Effect.gen(function* () {
+		const interrupted: PiTurnOutcome = { ok: false, error: { _tag: "TurnInterrupted" } }
+		const fenced = runtime({ recoverTurn: () => Effect.succeed(interrupted) })
+		const live = runtime({ recoverTurn: () => Effect.delay(Effect.succeed(pause), "3 seconds") })
+		const executor = makeTurnExecutor(fenced, live)
+		const recovery = yield* Effect.forkChild(executor.recoverTurn("session", "turn:1", null))
+		yield* TestClock.adjust("3 seconds")
+		expect(yield* Fiber.join(recovery)).toMatchObject({ ...pause, runtime: "alternate" })
+	}),
+)
+
+it.effect("refuses dual ownership when both Workers return a receipt", () =>
+	Effect.gen(function* () {
+		const owner = runtime({ recoverTurn: () => Effect.succeed(pause) })
+		const executor = makeTurnExecutor(owner, owner)
+		const error = yield* Effect.flip(executor.recoverTurn("session", "turn:1", null))
+		expect(error.cause).toBe("Two runtimes own the same Session turn.")
+	}),
 )
