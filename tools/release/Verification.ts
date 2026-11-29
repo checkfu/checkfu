@@ -613,6 +613,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "deepseek-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
+		expectedCases: 7,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for DeepSeek",
 		surfaces: ["api"],
@@ -623,6 +624,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "opencode-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
+		expectedCases: 7,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for OpenCode",
 		surfaces: ["api"],
@@ -633,6 +635,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "custom-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
+		expectedCases: 7,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for custom harness",
 		surfaces: ["api"],
