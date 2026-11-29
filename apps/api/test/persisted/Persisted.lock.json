@@ -5,7 +5,7 @@
 	"baselines": [
 		{
 			"label": "current-schema",
-			"cut_at": "2026-11-29T23:11:09.120Z",
+			"cut_at": "2026-11-29T23:50:24.388Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -341,6 +341,12 @@
 				"harness-call:PiHarness.sealVault/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"harness-call:PiHarness.readSkill/args": "b004d702513d177168fe50e40e987659d68efb65c89735f7cf7edf7abcdcc380",
 				"harness-call:PiHarness.readSkill/result": "bc81b8f7f11be6c0024e7aa5748b4ec6d074e20e283c276abd8f0f3b372d3d8e",
+				"harness-record:action": "b5f67d528c9022ff493e6aada81c2e2617015a0df561fe83e16dc26f03cb1485",
+				"harness-record:outcome": "f56f0cffc8c21a91676e8d2932901e16d6ba7474f3dbbad5e38d8badde1c2919",
+				"harness-record:pause": "aa2f683164e3c25469157ff028e927b5672fa306114927e00654f8f5505c5694",
+				"harness-record:pause-usage": "205d233c1096bb94723c9657f0179524959c8e37bf859b0ade85b09c189bdde1",
+				"harness-record:reported-tools": "b96b0bcc28ef0a8a6cfa6a875fd9c24942800b41399061f5eb8a6a378a203a91",
+				"harness-record:tool-slot": "a61ecc5823f1387c8fd0833ed48a0bda62f9574650e683bf367441c71ebd72ee",
 				"session-table:checkfu_cancelled_ops": "d43abca2729b5e0291ba93cc99e1d2092709709000e6971ddc184e7144dec7f5",
 				"session-table:checkfu_turn_calls": "cdfd2b569c5aefdfac5dfb98728440cd90e921087f3a3f93efd725108ded6150",
 				"webhook-record:retained-sql-restored": "4750f8843494dc78ab34e333f7a9f52e005d514a94652d7ea6deb5c032a98c6e",
@@ -19389,6 +19395,2362 @@
 						"ok": false,
 						"message": " "
 					}
+				],
+				"harness-record:action": [
+					{
+						"operation": "",
+						"providerName": "prototype",
+						"tool": {
+							"name": ".U!~LTyYN",
+							"server": "\u0000",
+							"awaits": null,
+							"workspace": true
+						},
+						"input": {
+							"0": false,
+							"\u0000": null,
+							"": false,
+							"__proto__": [
+								{},
+								"toString",
+								{},
+								";>6GF!,rsk",
+								1.7976931348623143e+308,
+								-6.4e-323,
+								-2.6909097024090914e-216,
+								null,
+								false,
+								[]
+							],
+							"we]yq9sq6!": 1.9556301983525937e-156,
+							"-1": 189741099.80459636,
+							"\udc00": false,
+							"\ud800": null
+						},
+						"answer": {
+							"type": "confirmation",
+							"allow": false,
+							"deny_message": "\u0000"
+						},
+						"state": "pending"
+					},
+					{
+						"operation": "Dcs",
+						"providerName": "prototype",
+						"tool": {
+							"name": "\t",
+							"server": "IMOS",
+							"awaits": "result"
+						},
+						"input": {
+							"Bm9Iae Z]O": [
+								"-1",
+								false,
+								{
+									"/AgJKk&nr9": [],
+									" ": "I*o{*,D1&L"
+								},
+								{},
+								"dOXip~*&fo",
+								"\ud800",
+								true,
+								true
+							],
+							"\ud800": false,
+							"": "",
+							",wu&": true,
+							"-1": {},
+							"😀": false,
+							";y?~6-6UVI": null
+						},
+						"answer": {
+							"type": "result",
+							"text": "0",
+							"is_error": false
+						},
+						"state": "running"
+					},
+					{
+						"operation": "__proto__",
+						"providerName": "",
+						"tool": {
+							"name": "\t",
+							"server": "mmoR;3",
+							"awaits": "confirmation"
+						},
+						"input": {
+							"0": {
+								"\udc00": "__proto__",
+								"__proto__": 3.6576209780186953e-302
+							},
+							"-1": [
+								true,
+								null,
+								null,
+								false,
+								[],
+								null
+							],
+							"": false,
+							"__proto__": [
+								"BGdVK"
+							],
+							"\udc00": "<WT[.Um~f",
+							"J\\2Pn'n[\\x": null,
+							"4294967295": false,
+							" ": true,
+							"\\~#:WZ!K!Q": "{!`DRz9",
+							"\ud800": []
+						},
+						"state": "running"
+					},
+					{
+						"operation": "",
+						"providerName": "",
+						"tool": {
+							"name": "rPzX",
+							"server": "2gkqel&Q8s",
+							"awaits": null,
+							"workspace": true
+						},
+						"input": {},
+						"answer": {
+							"type": "result",
+							"text": "\u0000",
+							"is_error": true
+						},
+						"state": "running"
+					},
+					{
+						"operation": "4294967295",
+						"providerName": " ",
+						"tool": {
+							"name": "/EU,>",
+							"server": "0",
+							"awaits": null,
+							"workspace": true
+						},
+						"input": {
+							"": 9e-323
+						},
+						"state": "pending"
+					},
+					{
+						"operation": "!u#Q^%",
+						"providerName": "",
+						"tool": {
+							"name": "😀",
+							"server": "/mlVATF>NU",
+							"awaits": null
+						},
+						"input": {},
+						"answer": {
+							"type": "result",
+							"text": "",
+							"is_error": true
+						},
+						"result": {
+							"content": [
+								{
+									"type": "text",
+									"text": "B"
+								},
+								{
+									"type": "text",
+									"text": "=8Elg=vc|S"
+								},
+								{
+									"type": "text",
+									"text": "toString"
+								},
+								{
+									"type": "text",
+									"text": "__proto__"
+								},
+								{
+									"type": "text",
+									"text": "prototype"
+								},
+								{
+									"type": "text",
+									"text": "\u0000"
+								},
+								{
+									"type": "text",
+									"text": "!&C@W!xT0"
+								}
+							],
+							"isError": false
+						},
+						"truncated": true,
+						"state": "finished"
+					},
+					{
+						"operation": "",
+						"providerName": "fvmwz:x^r~",
+						"tool": {
+							"name": "😀",
+							"server": "-1",
+							"awaits": null
+						},
+						"input": {
+							" ": null,
+							"__proto__": null,
+							"3iNyC*sD\"0": [
+								false,
+								null,
+								"prototype",
+								1.5e-323,
+								null,
+								null
+							],
+							"": true,
+							"\u0000": false,
+							"NS?lAJA<uv": null,
+							"😀": 1.2919598996037368e+136,
+							"\ud800": {
+								"Rzu|wg": "\u0000"
+							},
+							"/FRJ:X=6|B": [
+								[],
+								false,
+								[]
+							],
+							"Rs#\\$hcWk": []
+						},
+						"result": {
+							"content": [
+								{
+									"type": "text",
+									"text": "x;guAWyNQ="
+								},
+								{
+									"type": "text",
+									"text": "4294967295"
+								},
+								{
+									"type": "text",
+									"text": ""
+								},
+								{
+									"type": "text",
+									"text": "0"
+								}
+							],
+							"isError": true
+						},
+						"state": "finished"
+					},
+					{
+						"operation": "4f4?C?_V+",
+						"providerName": "\n",
+						"tool": {
+							"name": "v3;<YV>pz",
+							"server": "😀",
+							"awaits": null,
+							"workspace": true
+						},
+						"input": {
+							" ": null,
+							"N% ": null,
+							"\t": null,
+							"\u0000": [
+								true,
+								-9e-323,
+								{},
+								{},
+								{},
+								[],
+								"😀",
+								{},
+								[],
+								1.8309003253687387e-261
+							],
+							"": 9.858816547407473e+55,
+							"Iq|u(*N%d!": -3.0457585110165846e-274,
+							"-1": false,
+							"prototype": null,
+							"T6+PA3zP%": false,
+							"OBzFK`@Wxl": true
+						},
+						"inputHash": "😀",
+						"answer": {
+							"type": "confirmation",
+							"allow": true,
+							"deny_message": ""
+						},
+						"state": "running"
+					}
+				],
+				"harness-record:outcome": [
+					{
+						"ok": false,
+						"error": {
+							"_tag": "TurnFailed",
+							"error_type": "\u0000",
+							"message": "",
+							"terminal": true,
+							"model_usage": {
+								"input_tokens": 98,
+								"output_tokens": 70,
+								"cache_creation": {
+									"ephemeral_5m_input_tokens": 36,
+									"ephemeral_1h_input_tokens": 6
+								}
+							}
+						},
+						"tool_events": [
+							{
+								"type": "tool_use",
+								"tool_use_id": " hEa9z!uw",
+								"name": "-1",
+								"input": {
+									"4294967295": -1.7976931348623133e+308,
+									"|k`\",g": {},
+									"\t": {},
+									"": null,
+									"\u0000": 3.879572339430437e+193,
+									" ": "toString",
+									"!H*NAi^~": [],
+									"AKdp]Vf": "-1",
+									"2GkVxMB6c": 6e-323,
+									"LDYf~<*#7": []
+								}
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "\u0000",
+								"content": [],
+								"is_error": true,
+								"truncated": true,
+								"rejected": "unavailable",
+								"mcp": true
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": " ",
+								"name": "😀",
+								"input": {
+									"0": -3.5e-323,
+									"*H+*Thf": null,
+									"K6%{": null,
+									"^V1r$<UVut": {},
+									"": {},
+									"\ud800": [],
+									"jv`B": true,
+									"\t": {},
+									">{kq\"ui_": [],
+									"\u0000": {}
+								}
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "4294967295",
+								"content": [],
+								"is_error": false,
+								"truncated": true
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "\n",
+								"content": [],
+								"is_error": false,
+								"truncated": true,
+								"rejected": "unavailable"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "h7c(nG3x-u",
+								"content": [
+									{
+										"type": "text",
+										"text": "prototype"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "V\\zQhU{Az4"
+									},
+									{
+										"type": "text",
+										"text": "-1"
+									},
+									{
+										"type": "text",
+										"text": "uTc#Niks%="
+									},
+									{
+										"type": "text",
+										"text": "Sbg=QnenJV"
+									},
+									{
+										"type": "text",
+										"text": "MMNGv[z,eu"
+									},
+									{
+										"type": "text",
+										"text": "\t"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": ""
+									}
+								],
+								"is_error": true,
+								"rejected": "unavailable"
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "ty`B.:",
+								"name": "+7>ZspY6`",
+								"input": {
+									"0": "\t",
+									"": [],
+									"-1": [],
+									"X+b\\V[uVt:": {},
+									"prototype": "+*Z.41}&UQ",
+									"😀": "",
+									"4294967295": "4294967295",
+									"__proto__": "LOL%#k*`q",
+									"ZY[T0[&DR": false,
+									"lT]5pW\"m/0": null
+								},
+								"truncated": true
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "\u0000",
+								"name": "\udc00",
+								"input": {
+									"0": [
+										{},
+										"T2d7",
+										null,
+										true,
+										"",
+										[],
+										false,
+										"😀",
+										false,
+										"\n"
+									],
+									"\u0000": null,
+									".'U-X=:_75": "UpORbVTT(y",
+									"": true,
+									"O)qG,pHu9": [],
+									"4294967295": " ",
+									"=3d`>J4VbR": "\ud800"
+								},
+								"mcp_server_name": "sb0k"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "-1",
+								"content": [
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "2~'4ELu{c"
+									},
+									{
+										"type": "text",
+										"text": "c"
+									},
+									{
+										"type": "text",
+										"text": "K"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "|ip8Ut3\\.>"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "\u0000"
+									},
+									{
+										"type": "text",
+										"text": "1OT}%YL)WL"
+									},
+									{
+										"type": "text",
+										"text": "dk.?.\\!"
+									}
+								],
+								"is_error": false,
+								"truncated": true,
+								"rejected": "unavailable",
+								"mcp": true
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "4294967295",
+								"content": [
+									{
+										"type": "text",
+										"text": "}*1Jk_EmM]"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "toString"
+									},
+									{
+										"type": "text",
+										"text": "toString"
+									},
+									{
+										"type": "text",
+										"text": "\ud800"
+									},
+									{
+										"type": "text",
+										"text": ":PCsaQrk-R"
+									},
+									{
+										"type": "text",
+										"text": "\u0000"
+									},
+									{
+										"type": "text",
+										"text": "__proto__"
+									}
+								],
+								"is_error": true
+							}
+						]
+					},
+					{
+						"ok": false,
+						"error": {
+							"_tag": "TurnInterrupted"
+						},
+						"tool_events": [
+							{
+								"type": "tool_use",
+								"tool_use_id": "4294967295",
+								"name": " ",
+								"input": {},
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": ".-%",
+								"name": "hGI+.,;wll",
+								"input": {}
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "q\\Q]DOV9$",
+								"name": ">I^#",
+								"input": {
+									"😀": {},
+									"U3ghOA+b4W": "",
+									"4294967295": [
+										[
+											{},
+											[],
+											9.4e-323,
+											{},
+											"\ud800",
+											-2.1434517851751478e+217
+										],
+										"0",
+										{},
+										-1.7976931348623157e+308
+									],
+									"\ud800": {},
+									"": false
+								},
+								"truncated": true,
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "`",
+								"content": [
+									{
+										"type": "text",
+										"text": "__proto__"
+									},
+									{
+										"type": "text",
+										"text": "4294967295"
+									},
+									{
+										"type": "text",
+										"text": "qA2a#* -"
+									},
+									{
+										"type": "text",
+										"text": "\t"
+									},
+									{
+										"type": "text",
+										"text": "{@"
+									},
+									{
+										"type": "text",
+										"text": "4294967295"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "Z"
+									},
+									{
+										"type": "text",
+										"text": "toString"
+									}
+								],
+								"is_error": false
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "4294967295",
+								"name": "KAn.M",
+								"input": {},
+								"truncated": true,
+								"mcp_server_name": "wx783z_g_A",
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "X5\\%F~%(xv",
+								"content": [
+									{
+										"type": "text",
+										"text": ""
+									}
+								],
+								"is_error": true,
+								"truncated": true,
+								"mcp": true
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "7$Il-#",
+								"name": "}11m5NRFEV",
+								"input": {
+									"\udc00": false
+								},
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "0",
+								"content": [
+									{
+										"type": "text",
+										"text": "w"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "H[O0YD\"YG="
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "8C2V+j'H]-"
+									},
+									{
+										"type": "text",
+										"text": "__proto__"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "87 $n"
+									},
+									{
+										"type": "text",
+										"text": "\udc00"
+									},
+									{
+										"type": "text",
+										"text": "K^7WsjF;L<"
+									}
+								],
+								"is_error": false,
+								"rejected": "invalid_arguments"
+							}
+						]
+					},
+					{
+						"ok": true,
+						"reply": {
+							"response_started_at": -2,
+							"thinking": "\ud800",
+							"truncated": true,
+							"text": "__proto__",
+							"input_tokens": 94,
+							"output_tokens": 2,
+							"stop_reason": {
+								"type": "refusal"
+							}
+						},
+						"tool_events": [
+							{
+								"type": "tool_use",
+								"tool_use_id": "\t",
+								"name": "P8[!{",
+								"input": {
+									";BoBOhV.@>": " ",
+									"\t": -1.3520061215219697e+85,
+									"prototype": true,
+									"\u0000": [
+										[
+											"4294967295"
+										],
+										null,
+										true,
+										true,
+										true,
+										7e-323,
+										-1e-323,
+										7.50086977408417e-60
+									],
+									" ": false,
+									"": null,
+									"\udc00": "prototype",
+									"UA9<:qx": true,
+									"__proto__": "E[(:k",
+									"|mru\\KI8a": 4.3893074747420135e+208
+								},
+								"mcp_server_name": "g",
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "prototype",
+								"content": [
+									{
+										"type": "text",
+										"text": "D+E`HC"
+									},
+									{
+										"type": "text",
+										"text": "\t"
+									},
+									{
+										"type": "text",
+										"text": "-1"
+									}
+								],
+								"is_error": false
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "omBl\\w",
+								"content": [
+									{
+										"type": "text",
+										"text": "bZnpQ"
+									},
+									{
+										"type": "text",
+										"text": "TVu{)hq"
+									}
+								],
+								"is_error": true,
+								"truncated": true,
+								"rejected": "blocked",
+								"mcp": true
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "TjMM@'",
+								"name": "😀",
+								"input": {
+									"0": false,
+									"1_kR|v#)t": true,
+									"\t": false,
+									" ": ".Se2|1yO_<",
+									"\ud800": {},
+									"4294967295": {},
+									"eU%*b": null
+								},
+								"truncated": true,
+								"mcp_server_name": "F",
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "]We8 fo",
+								"content": [
+									{
+										"type": "text",
+										"text": "toString"
+									},
+									{
+										"type": "text",
+										"text": "/ewu\\kL~S="
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "toString"
+									},
+									{
+										"type": "text",
+										"text": " "
+									},
+									{
+										"type": "text",
+										"text": "[ku^~E[u|J"
+									},
+									{
+										"type": "text",
+										"text": "__proto__"
+									},
+									{
+										"type": "text",
+										"text": "-1"
+									},
+									{
+										"type": "text",
+										"text": "4294967295"
+									},
+									{
+										"type": "text",
+										"text": "-1"
+									}
+								],
+								"is_error": true,
+								"rejected": "blocked",
+								"mcp": true
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "\ud800",
+								"name": "\t",
+								"input": {
+									"": -1.5e-323
+								}
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "\n",
+								"name": "X",
+								"input": {
+									"0": null,
+									"prototype": {},
+									"\ud800": [
+										"R)i"
+									],
+									"": 9e-323,
+									"{xVo6": {},
+									"S": null,
+									"Pz,`EWw`JJ": {},
+									"pLfWA8Yy43": ">t;sqgQgi?",
+									"\u0000": {}
+								}
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "0",
+								"content": [
+									{
+										"type": "text",
+										"text": "toString"
+									}
+								],
+								"is_error": true,
+								"rejected": "blocked"
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "__proto__",
+								"name": "\udc00",
+								"input": {
+									"\t": true,
+									"": null,
+									"\n": true,
+									"😀": null,
+									"toString": null,
+									"HRuOGj": null,
+									"__proto__": null,
+									",vu": 1.9484147153123965e-35,
+									"n$gho'-6m2": null
+								},
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": ".&1-n]g/[X",
+								"name": "Q",
+								"input": {
+									"-1": null,
+									"\ud800": []
+								},
+								"truncated": true,
+								"mcp_server_name": "H",
+								"evaluated_permission": "allow"
+							}
+						]
+					},
+					{
+						"ok": false,
+						"error": {
+							"_tag": "TurnInterrupted",
+							"model_usage": {
+								"input_tokens": 4,
+								"output_tokens": 1,
+								"cache_read_input_tokens": 44
+							}
+						}
+					},
+					{
+						"ok": true,
+						"reply": {
+							"thinking": "0",
+							"text": "",
+							"input_tokens": 83,
+							"output_tokens": 0,
+							"cache_read_input_tokens": 2,
+							"cache_creation_input_tokens": 4,
+							"cache_creation": {
+								"ephemeral_5m_input_tokens": 51,
+								"ephemeral_1h_input_tokens": 58
+							},
+							"stop_reason": {
+								"type": "refusal"
+							}
+						}
+					},
+					{
+						"ok": false,
+						"error": {
+							"_tag": "TurnFailed",
+							"error_type": "toString",
+							"message": "",
+							"terminal": false,
+							"model_usage": {
+								"input_tokens": 8,
+								"output_tokens": 98,
+								"cache_read_input_tokens": 62,
+								"cache_creation_input_tokens": 18
+							}
+						}
+					},
+					{
+						"ok": false,
+						"error": {
+							"_tag": "TurnFailed",
+							"error_type": "\ud800",
+							"message": "EWQmBfOqz5",
+							"terminal": true
+						}
+					},
+					{
+						"ok": false,
+						"error": {
+							"_tag": "TurnFailed",
+							"error_type": "prototype",
+							"message": "\t",
+							"terminal": true,
+							"model_usage": {
+								"input_tokens": 69,
+								"output_tokens": 52,
+								"cache_read_input_tokens": 1,
+								"cache_creation_input_tokens": 55,
+								"cache_creation": {
+									"ephemeral_5m_input_tokens": 2,
+									"ephemeral_1h_input_tokens": 79
+								}
+							}
+						},
+						"tool_events": [
+							{
+								"type": "tool_use",
+								"tool_use_id": "8MvM>=x2",
+								"name": "😀",
+								"input": {
+									" ": [],
+									"I jW)hk<4Y": {}
+								}
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "H",
+								"name": "0",
+								"input": {
+									"4294967295": "amMe7\\",
+									"": {},
+									"XpLI$K0u": true,
+									"^&d&rQ8%Z&": [],
+									"😀": [],
+									"Lxfgs?bWv|": "prototype",
+									"6g)<u@ |jr": null,
+									"ZFIx>wq0~2": [],
+									"\t": [],
+									"HAdW<Dw": " "
+								},
+								"truncated": true,
+								"mcp_server_name": "q"
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "__proto__",
+								"name": "!_A-FX b-I",
+								"input": {
+									"toString": false,
+									"": null,
+									"?-(GT#[=": []
+								},
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "-1",
+								"name": "F>ML|@e'Am",
+								"input": {
+									"1.2m;6dSNt": null,
+									"\n": {
+										"": null,
+										"\n": {
+											"\u0000": -3.5e-323,
+											"": "\t",
+											"4294967295": false,
+											"Bu~H": {},
+											"\n": {},
+											"toString": false,
+											"}NC6cz9": null,
+											"!9Wv>NcjRy": null
+										}
+									},
+									"w&l]M'_N>t": 1.7757847980413537e-176,
+									" *": "\n",
+									"\t": "",
+									"4294967295": [],
+									"S": []
+								},
+								"truncated": true,
+								"mcp_server_name": "O",
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "D",
+								"name": "toString",
+								"input": {},
+								"truncated": true,
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "{",
+								"content": [
+									{
+										"type": "text",
+										"text": "-1"
+									},
+									{
+										"type": "text",
+										"text": "B,vC`BF:"
+									},
+									{
+										"type": "text",
+										"text": "-1"
+									},
+									{
+										"type": "text",
+										"text": "\udc00"
+									},
+									{
+										"type": "text",
+										"text": "if9o)&g,Ev"
+									},
+									{
+										"type": "text",
+										"text": "toString"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "DIwoy2\" F/"
+									},
+									{
+										"type": "text",
+										"text": "\ud800"
+									},
+									{
+										"type": "text",
+										"text": ";:^5J,bD)1"
+									}
+								],
+								"is_error": false
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "\"k]-",
+								"content": [
+									{
+										"type": "text",
+										"text": "prototype"
+									},
+									{
+										"type": "text",
+										"text": "\u0000"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": ">),*SH"
+									},
+									{
+										"type": "text",
+										"text": "\ud800"
+									},
+									{
+										"type": "text",
+										"text": "4294967295"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "\n"
+									},
+									{
+										"type": "text",
+										"text": "}Y$D]_@3"
+									},
+									{
+										"type": "text",
+										"text": "P}HlW{Rxn"
+									}
+								],
+								"is_error": false,
+								"truncated": true,
+								"rejected": "unavailable",
+								"mcp": true
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "😀",
+								"name": "\t",
+								"input": {
+									"\"FHC'oM$R": "\ud800",
+									"\n": null,
+									"": 4.524446437668042e-298,
+									"K": -2.5e-323,
+									"-1": [],
+									"prototype": [],
+									"*": false
+								},
+								"truncated": true,
+								"mcp_server_name": "lk_W_R",
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "\u0000",
+								"name": "4294967295",
+								"input": {}
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "\u0000",
+								"content": [],
+								"is_error": false
+							}
+						]
+					}
+				],
+				"harness-record:pause": [
+					{
+						"outcome": {
+							"ok": "paused",
+							"calls": [],
+							"pause_usage": {
+								"input_tokens": 69,
+								"output_tokens": 3,
+								"cache_creation_input_tokens": 99
+							},
+							"tool_events": []
+						},
+						"usage": {
+							"input_tokens": 1,
+							"output_tokens": 41
+						},
+						"charged": false
+					},
+					{
+						"outcome": {
+							"ok": "paused",
+							"calls": [
+								{
+									"tool_use_id": "",
+									"awaits": "result",
+									"name": "Wiyx",
+									"mcp_server_name": "",
+									"input": {}
+								},
+								{
+									"tool_use_id": "toString",
+									"awaits": "result",
+									"name": "v@]Gg",
+									"mcp_server_name": "",
+									"input": {
+										"jl7_Otd9fs": -9.322099529158403e-146,
+										"\u0000": "*89GY5icX~",
+										"\t": [
+											-7.198307006285383e+165,
+											[],
+											[],
+											false,
+											{},
+											"prototype",
+											"\udc00",
+											[],
+											false,
+											true
+										]
+									}
+								},
+								{
+									"tool_use_id": "\n",
+									"awaits": "confirmation",
+									"name": "KdMnS~b",
+									"mcp_server_name": "",
+									"input": {}
+								}
+							],
+							"pause_usage": {
+								"input_tokens": 9,
+								"output_tokens": 3,
+								"cache_read_input_tokens": 2,
+								"cache_creation_input_tokens": 48
+							},
+							"tool_events": []
+						},
+						"usage": {
+							"input_tokens": 81,
+							"output_tokens": 1,
+							"cache_creation_input_tokens": 97
+						},
+						"charged": false,
+						"sealedSegment": 5
+					},
+					{
+						"outcome": {
+							"ok": "paused",
+							"calls": [],
+							"pause_usage": {
+								"input_tokens": 74,
+								"output_tokens": 53,
+								"cache_creation": {
+									"ephemeral_5m_input_tokens": 29,
+									"ephemeral_1h_input_tokens": 64
+								}
+							},
+							"tool_events": []
+						},
+						"usage": {
+							"input_tokens": 41,
+							"output_tokens": 4,
+							"cache_creation_input_tokens": 63,
+							"cache_creation": {
+								"ephemeral_5m_input_tokens": 6,
+								"ephemeral_1h_input_tokens": 95
+							}
+						},
+						"charged": false
+					},
+					{
+						"outcome": {
+							"ok": "paused",
+							"calls": [],
+							"pause_usage": {
+								"input_tokens": 95,
+								"output_tokens": 4,
+								"cache_creation_input_tokens": 2,
+								"cache_creation": {
+									"ephemeral_5m_input_tokens": 2,
+									"ephemeral_1h_input_tokens": 95
+								}
+							},
+							"tool_events": [
+								{
+									"type": "tool_use",
+									"tool_use_id": "Rhd4xoc",
+									"name": "Y>.?{,'O^N",
+									"input": {
+										"0": false,
+										"toString": "-1",
+										"😀": "😀",
+										"4294967295": [],
+										"\u0000": "^\\mO-3d;",
+										"": false,
+										"yA8^8w#~3F": {},
+										" ": [],
+										"Db(g>CZS*,": 4.713699555332752e+105,
+										"\ud800": -1.7976931348623123e+308
+									},
+									"evaluated_permission": "allow"
+								},
+								{
+									"type": "tool_use",
+									"tool_use_id": "0",
+									"name": "\u0000",
+									"input": {
+										"-1": -3e-323,
+										"2S": [],
+										"": 2.5380051379827223e-253,
+										"\t": [],
+										"😀": {},
+										"MRKE$FK7@=": null,
+										"toString": -2.4156929734454834e+117,
+										"M~WxN _H}_": -7.663281015021582e+190,
+										"0-yRnQ.)>K": true,
+										"\udc00": "0"
+									}
+								},
+								{
+									"type": "tool_use",
+									"tool_use_id": "\t",
+									"name": "p4Th%",
+									"input": {
+										"\u0000": 6.955708341277132e-150,
+										"toString": null,
+										"-1": null,
+										"`%^P7uRY.W": [
+											[],
+											"0",
+											null,
+											"wj.6~r= D6",
+											null,
+											true,
+											[],
+											{},
+											6.244046355373185e-105,
+											{}
+										]
+									},
+									"truncated": true,
+									"mcp_server_name": "P",
+									"evaluated_permission": "allow"
+								},
+								{
+									"type": "tool_result",
+									"tool_use_id": "Zx(ayjX3%W",
+									"content": [
+										{
+											"type": "text",
+											"text": "X<"
+										},
+										{
+											"type": "text",
+											"text": "Gq*MzTvB{3"
+										},
+										{
+											"type": "text",
+											"text": "+){v<P"
+										},
+										{
+											"type": "text",
+											"text": "XG*3"
+										},
+										{
+											"type": "text",
+											"text": "uI"
+										},
+										{
+											"type": "text",
+											"text": "-1"
+										},
+										{
+											"type": "text",
+											"text": " "
+										},
+										{
+											"type": "text",
+											"text": "\n"
+										},
+										{
+											"type": "text",
+											"text": " "
+										},
+										{
+											"type": "text",
+											"text": ""
+										}
+									],
+									"is_error": true,
+									"truncated": true
+								},
+								{
+									"type": "tool_use",
+									"tool_use_id": "j8a1@-68\\F",
+									"name": ",Z3AJ",
+									"input": {
+										"__proto__": 8.693477664807305e+110,
+										"9E:": "g"
+									},
+									"truncated": true,
+									"mcp_server_name": "eE",
+									"evaluated_permission": "allow"
+								},
+								{
+									"type": "tool_use",
+									"tool_use_id": "y2Ml!{n~C(",
+									"name": "c ",
+									"input": {}
+								}
+							]
+						},
+						"usage": {
+							"input_tokens": 81,
+							"output_tokens": 96
+						},
+						"charged": false,
+						"sealedSegment": 100
+					},
+					{
+						"outcome": {
+							"ok": "paused",
+							"calls": [
+								{
+									"tool_use_id": "4294967295",
+									"awaits": "result",
+									"name": "4294967295",
+									"mcp_server_name": "\u0000",
+									"input": {
+										"0": []
+									}
+								},
+								{
+									"tool_use_id": "",
+									"awaits": "confirmation",
+									"name": "4294967295",
+									"mcp_server_name": "\t",
+									"input": {
+										"\u0000": true,
+										"prototype": true
+									}
+								},
+								{
+									"tool_use_id": "",
+									"awaits": "confirmation",
+									"name": "__proto__",
+									"mcp_server_name": "vL4,|`2xb&",
+									"input": {}
+								},
+								{
+									"tool_use_id": "\udc00",
+									"awaits": "confirmation",
+									"name": "H",
+									"mcp_server_name": "]]M5?G}h|q",
+									"input": {
+										"0": {},
+										"g": false,
+										"T|9_t!": [],
+										"prototype": {},
+										"Q": "",
+										"4294967295": null,
+										"\ud800": [],
+										"": {},
+										"😀": [],
+										" ": {}
+									}
+								},
+								{
+									"tool_use_id": "0",
+									"awaits": "confirmation",
+									"name": "\t",
+									"mcp_server_name": "O.3$s",
+									"input": {
+										"Qs%zpuE\\e.": null,
+										"😀": 1.3263942137764751e-166,
+										"-1": null,
+										"toString": false,
+										"\ud800": {},
+										"": null,
+										"jU": null,
+										"&3]hx[V8}'": 4e-323,
+										"_t": false,
+										"\t": {}
+									}
+								},
+								{
+									"tool_use_id": "",
+									"awaits": "result",
+									"name": "5X62>V7QY6",
+									"mcp_server_name": "",
+									"input": {
+										"": null,
+										"__proto__": {
+											"4294967295": 1.98963977499418e-290,
+											"NmoJmYz&N\"": 8.508312723485275e+44,
+											" ": "",
+											"": "XnD1Nsl`"
+										},
+										"-1": true,
+										"\n": {
+											"\t": [],
+											"toString": [],
+											"h$@4s=|$": [],
+											"\udc00": true,
+											"-1": null,
+											"": "😀"
+										}
+									}
+								},
+								{
+									"tool_use_id": "",
+									"awaits": "result",
+									"name": "4294967295",
+									"mcp_server_name": "\udc00",
+									"input": {}
+								},
+								{
+									"tool_use_id": "",
+									"awaits": "result",
+									"name": "-1",
+									"mcp_server_name": "",
+									"input": {}
+								},
+								{
+									"tool_use_id": "*>G:",
+									"awaits": "result",
+									"name": "}Q",
+									"mcp_server_name": "cW.(FWwk#",
+									"input": {
+										"": "\"",
+										"-1": null,
+										"4294967295": null,
+										"\udc00": [],
+										"$NjMNK@y": true,
+										"toString": {},
+										"s }\\s": "j%[B;",
+										" ": -1.866521670574012e+294,
+										"__proto__": "prototype",
+										"Z2": {}
+									}
+								},
+								{
+									"tool_use_id": "6CBMTl}3:X",
+									"awaits": "result",
+									"name": "__proto__",
+									"mcp_server_name": "prototype",
+									"input": {}
+								}
+							],
+							"pause_usage": {
+								"input_tokens": 57,
+								"output_tokens": 3,
+								"cache_read_input_tokens": 2,
+								"cache_creation_input_tokens": 18,
+								"cache_creation": {
+									"ephemeral_5m_input_tokens": 28,
+									"ephemeral_1h_input_tokens": 65
+								}
+							},
+							"tool_events": [
+								{
+									"type": "tool_use",
+									"tool_use_id": "9!Qvct O*",
+									"name": "#O",
+									"input": {
+										"prototype": [],
+										" ": "",
+										"toString": "\u0000",
+										"/eA": 2126875946083565.5
+									},
+									"mcp_server_name": "kIsb_3_d_G"
+								},
+								{
+									"type": "tool_use",
+									"tool_use_id": "4294967295",
+									"name": "5",
+									"input": {
+										"0": [],
+										"\ud800": 8.4e-323,
+										"44g*r!ZP": [],
+										"": [],
+										"OG'y": 1.8177941114608092e-239,
+										"toString": null,
+										"ED": true,
+										"u": true,
+										"_9Mly": "t",
+										"'/": true
+									},
+									"truncated": true
+								},
+								{
+									"type": "tool_result",
+									"tool_use_id": "EpJA+S?cm^",
+									"content": [
+										{
+											"type": "text",
+											"text": "\u0000"
+										},
+										{
+											"type": "text",
+											"text": "\t"
+										},
+										{
+											"type": "text",
+											"text": "\u0000"
+										},
+										{
+											"type": "text",
+											"text": "w{CsX@u&LX"
+										}
+									],
+									"is_error": true,
+									"rejected": "blocked"
+								},
+								{
+									"type": "tool_use",
+									"tool_use_id": "\ud800",
+									"name": "\u0000",
+									"input": {
+										"": 1.797693134862313e+308
+									}
+								},
+								{
+									"type": "tool_use",
+									"tool_use_id": "prototype",
+									"name": " ",
+									"input": {
+										"0": null,
+										"\t": null,
+										"😀": "c0|CKM/NIl",
+										"m;cj1R": -3e-323,
+										"yRu&Ves#MF": true,
+										"\ud800": "$a|-I|3;k",
+										"prototype": true,
+										"\n": false
+									},
+									"truncated": true,
+									"mcp_server_name": "Q"
+								},
+								{
+									"type": "tool_result",
+									"tool_use_id": "mlY~l9US+",
+									"content": [
+										{
+											"type": "text",
+											"text": "Q;PJ]HY0"
+										},
+										{
+											"type": "text",
+											"text": "V/rAk/'fu"
+										},
+										{
+											"type": "text",
+											"text": "On$vv^(879"
+										},
+										{
+											"type": "text",
+											"text": "-1"
+										},
+										{
+											"type": "text",
+											"text": "\u0000"
+										},
+										{
+											"type": "text",
+											"text": "prototype"
+										},
+										{
+											"type": "text",
+											"text": ""
+										},
+										{
+											"type": "text",
+											"text": "n$x,J\".d~-"
+										},
+										{
+											"type": "text",
+											"text": ""
+										}
+									],
+									"is_error": true,
+									"truncated": true
+								},
+								{
+									"type": "tool_result",
+									"tool_use_id": ":",
+									"content": [
+										{
+											"type": "text",
+											"text": ""
+										},
+										{
+											"type": "text",
+											"text": "\ud800"
+										},
+										{
+											"type": "text",
+											"text": ""
+										}
+									],
+									"is_error": true
+								},
+								{
+									"type": "tool_result",
+									"tool_use_id": "o",
+									"content": [],
+									"is_error": true
+								}
+							]
+						},
+						"usage": {
+							"input_tokens": 3,
+							"output_tokens": 98,
+							"cache_read_input_tokens": 94,
+							"cache_creation_input_tokens": 5,
+							"cache_creation": {
+								"ephemeral_5m_input_tokens": 40,
+								"ephemeral_1h_input_tokens": 45
+							}
+						},
+						"charged": true,
+						"sealedSegment": 101
+					},
+					{
+						"outcome": {
+							"ok": "paused",
+							"calls": [
+								{
+									"tool_use_id": "\t",
+									"awaits": "confirmation",
+									"name": "0",
+									"mcp_server_name": "-1",
+									"input": {
+										"": [
+											"+{[/`zE[A<"
+										],
+										"NA": null,
+										"4294967295": false,
+										"\ud800": "😀",
+										"\n": "__proto__",
+										"`!@f\\\"": "-1",
+										"mJ-}`mX-yc": [
+											1.5e-323
+										],
+										"JSmjDK": null,
+										"(1(C": -1.7976931348623147e+308,
+										"__proto__": null
+									}
+								},
+								{
+									"tool_use_id": "}f",
+									"awaits": "result",
+									"name": "",
+									"mcp_server_name": "M|[Ppyz@{",
+									"input": {
+										"0": [],
+										"( b)M;8|`g": "",
+										"-1": [],
+										"": {},
+										"prototype": "z:q9:QY;8_",
+										"2V4v7D{Z": -1.0282839559288541e-8
+									}
+								},
+								{
+									"tool_use_id": " ",
+									"awaits": "result",
+									"name": "4294967295",
+									"mcp_server_name": "{E}_",
+									"input": {}
+								},
+								{
+									"tool_use_id": "Jv%Ib+A`",
+									"awaits": "confirmation",
+									"name": "\udc00",
+									"mcp_server_name": "",
+									"input": {
+										"\u0000": [],
+										"\ud800": null,
+										"]mRs0_k!oJ": null,
+										"exx$EcTCfi": "0",
+										"4294967295": -3.5e-323
+									}
+								},
+								{
+									"tool_use_id": "\"<d8RG%mkb",
+									"awaits": "result",
+									"name": "4294967295",
+									"mcp_server_name": "dH5u@o=r4g",
+									"input": {}
+								},
+								{
+									"tool_use_id": "6t",
+									"awaits": "result",
+									"name": "\\8",
+									"mcp_server_name": "",
+									"input": {
+										"": {},
+										"5H&w6MFd.*": null,
+										"😀": {},
+										"-1": -6.4e-323,
+										"\t": [
+											1.797693134862314e+308,
+											false,
+											[],
+											null,
+											"J'YHN>FG&F",
+											[],
+											"4Xm,~Q`QWY",
+											3.3374613231369084e-247
+										],
+										"KQ7YON1r4f": {}
+									}
+								},
+								{
+									"tool_use_id": "\ud800",
+									"awaits": "confirmation",
+									"name": "\ud800",
+									"mcp_server_name": "\ud800",
+									"input": {
+										"\n": {},
+										"*@BR4/#;": [],
+										"prototype": 5e-324
+									}
+								},
+								{
+									"tool_use_id": "😀",
+									"awaits": "confirmation",
+									"name": "CJ!wQ'13!{",
+									"mcp_server_name": ",",
+									"input": {
+										"f^VES'%BBi": -5.222544669455449e-146,
+										"\t": "4294967295"
+									}
+								},
+								{
+									"tool_use_id": "prototype",
+									"awaits": "confirmation",
+									"name": "\t",
+									"mcp_server_name": "g<wwq",
+									"input": {
+										"__proto__": true,
+										"": [],
+										"<p": -2.1812552666229243e-12,
+										"4294967295": -1.7976931348623141e+308,
+										"UkB*#HzU": [],
+										"4zP`": [],
+										"toString": {},
+										"[w;<e;fh2o": {},
+										"frbA;\\Sln[": "U1Dbg",
+										"\u0000": -7.147415549790012e-267
+									}
+								},
+								{
+									"tool_use_id": "gD",
+									"awaits": "result",
+									"name": "5|>j^l+7",
+									"mcp_server_name": "😀",
+									"input": {
+										"|+Doohi`.e": null,
+										"😀": null,
+										"-1": 2.151483930805727e-288,
+										"rB+S.": [],
+										"4294967295": -1.797693134862313e+308,
+										"{q.s?(lxe|": false,
+										"(0": [],
+										"\ud800": null,
+										"\u0000": [],
+										">IL#n:)R:": {}
+									}
+								}
+							],
+							"pause_usage": {
+								"input_tokens": 31,
+								"output_tokens": 31,
+								"cache_creation_input_tokens": 80,
+								"cache_creation": {
+									"ephemeral_5m_input_tokens": 5,
+									"ephemeral_1h_input_tokens": 95
+								}
+							},
+							"tool_events": []
+						},
+						"usage": {
+							"input_tokens": 96,
+							"output_tokens": 52,
+							"cache_creation_input_tokens": 0,
+							"cache_creation": {
+								"ephemeral_5m_input_tokens": 76,
+								"ephemeral_1h_input_tokens": 20
+							}
+						},
+						"charged": false,
+						"sealedSegment": 2
+					},
+					{
+						"outcome": {
+							"ok": "paused",
+							"calls": [],
+							"tool_events": [
+								{
+									"type": "tool_use",
+									"tool_use_id": "\n",
+									"name": "\ud800",
+									"input": {
+										"rzL!jlpus?": true
+									},
+									"evaluated_permission": "allow"
+								},
+								{
+									"type": "tool_result",
+									"tool_use_id": "__proto__",
+									"content": [
+										{
+											"type": "text",
+											"text": "4294967295"
+										},
+										{
+											"type": "text",
+											"text": ""
+										},
+										{
+											"type": "text",
+											"text": "EE>Lh6"
+										},
+										{
+											"type": "text",
+											"text": "}.6Jx`\\d|"
+										},
+										{
+											"type": "text",
+											"text": "0"
+										},
+										{
+											"type": "text",
+											"text": "Ef"
+										}
+									],
+									"is_error": true,
+									"rejected": "unavailable",
+									"mcp": true
+								},
+								{
+									"type": "tool_use",
+									"tool_use_id": "$96PZl Jv6",
+									"name": "toString",
+									"input": {
+										"kqaTZL+9": null,
+										"prototype": {}
+									},
+									"truncated": true,
+									"mcp_server_name": "CO_uhMs",
+									"evaluated_permission": "allow"
+								},
+								{
+									"type": "tool_result",
+									"tool_use_id": "|lKJjVe",
+									"content": [],
+									"is_error": false,
+									"mcp": true
+								},
+								{
+									"type": "tool_result",
+									"tool_use_id": "😀",
+									"content": [],
+									"is_error": true,
+									"rejected": "invalid_arguments",
+									"mcp": true
+								},
+								{
+									"type": "tool_use",
+									"tool_use_id": "prototype",
+									"name": "e",
+									"input": {
+										"toString": {
+											"0": {},
+											"😀": [],
+											"_|": false,
+											"4294967295": "\u0000",
+											"6DQBTev\\zR": -8e-323,
+											"'M$RC9`fE": "",
+											"-1": -5.4e-323,
+											"\udc00": null,
+											"`I.BpE|KJ'": false,
+											"\n": []
+										}
+									},
+									"truncated": true,
+									"mcp_server_name": "1oR_K_S"
+								},
+								{
+									"type": "tool_result",
+									"tool_use_id": "j",
+									"content": [
+										{
+											"type": "text",
+											"text": "`\\t($B=egx"
+										},
+										{
+											"type": "text",
+											"text": "0"
+										},
+										{
+											"type": "text",
+											"text": "toString"
+										},
+										{
+											"type": "text",
+											"text": "EkECWU WX3"
+										},
+										{
+											"type": "text",
+											"text": "-1"
+										},
+										{
+											"type": "text",
+											"text": "\n"
+										},
+										{
+											"type": "text",
+											"text": "\ud800"
+										},
+										{
+											"type": "text",
+											"text": "😀"
+										},
+										{
+											"type": "text",
+											"text": "P{G}&7?5B`"
+										},
+										{
+											"type": "text",
+											"text": "fxNUr_.F-^"
+										}
+									],
+									"is_error": false,
+									"truncated": true,
+									"rejected": "unavailable",
+									"mcp": true
+								},
+								{
+									"type": "tool_use",
+									"tool_use_id": "\ud800",
+									"name": "0",
+									"input": {
+										" ": "R:s}':O6G_",
+										"+": true,
+										"\ud800": -5.802887726126669e-156,
+										"ZX*5^U0[s`": -6.471288663570867e-229,
+										"4`/o>": null,
+										"$.S~": null
+									},
+									"truncated": true
+								}
+							]
+						},
+						"usage": {
+							"input_tokens": 3,
+							"output_tokens": 0,
+							"cache_creation_input_tokens": 5
+						},
+						"charged": true
+					},
+					{
+						"outcome": {
+							"ok": "paused",
+							"calls": [
+								{
+									"tool_use_id": "",
+									"awaits": "result",
+									"name": "4294967295",
+									"mcp_server_name": "",
+									"input": {
+										"&mBe|W1Qzb": {
+											"0": {},
+											"4294967295": true,
+											"yi%0=E": {},
+											"hbup`LX4cQ": -8.4e-323,
+											"\ud800": {},
+											"": null,
+											"-1": 3.0207674794776e+25,
+											"oV40mN5zlO": {},
+											"\udc00": -1.7976931348623127e+308,
+											"jw=$8&rtNS": 1.797693134862312e+308
+										},
+										"\"m": -4e-323,
+										"__proto__": 1.4045635881241728e-9,
+										"😀": null,
+										" ": "",
+										"\udc00": false
+									}
+								},
+								{
+									"tool_use_id": "IohT)z,,#J",
+									"awaits": "confirmation",
+									"name": "",
+									"mcp_server_name": "prototype",
+									"input": {
+										"4294967295": [],
+										"": null,
+										"prototype": true,
+										"%\">h:2r!2A": null,
+										"AU83ANF1)t": "\n",
+										"\ud800": -1.857538754251396e+84,
+										"FniEt": [],
+										"fJJHi`4'": {},
+										"\udc00": false,
+										")e<^_": false
+									}
+								},
+								{
+									"tool_use_id": "😀",
+									"awaits": "result",
+									"name": "7+XMF>n93N",
+									"mcp_server_name": "&",
+									"input": {
+										"": {},
+										"\u0000": [],
+										"c": 1e-323,
+										"prototype": [],
+										"p'}*": " ",
+										"ORSq\\rz": [],
+										"5`r5Fn|b1L": [],
+										"R]y6": 4e-323
+									}
+								},
+								{
+									"tool_use_id": "\n",
+									"awaits": "confirmation",
+									"name": "",
+									"mcp_server_name": "",
+									"input": {}
+								},
+								{
+									"tool_use_id": "A]",
+									"awaits": "confirmation",
+									"name": "\ud800",
+									"mcp_server_name": "^'n=\"g=tYK",
+									"input": {
+										"][\"h": null,
+										"d": [],
+										"": -1.6353986128081679e+38,
+										"{`)-WTlE:H": null,
+										";9FlP": false,
+										"4294967295": [],
+										"__proto__": null,
+										"\ud800": "\ud800"
+									}
+								},
+								{
+									"tool_use_id": "7_wIkK0'`V",
+									"awaits": "confirmation",
+									"name": "-1",
+									"mcp_server_name": "\udc00",
+									"input": {
+										"\n": {},
+										"prototype": true,
+										"__proto__": null,
+										"y]]%R4e,c|": {},
+										"": null,
+										"\ud800": [],
+										"0Z": [],
+										"\t": null
+									}
+								},
+								{
+									"tool_use_id": "ZAt",
+									"awaits": "confirmation",
+									"name": "BRi!VC+K7j",
+									"mcp_server_name": "",
+									"input": {
+										" ": [],
+										"": -5.51139261262225e+53,
+										"toString": "",
+										"lX)qIvOf+~": false,
+										"^o_\"b$t": null,
+										"F)`8!s73K": null,
+										"&'^l|Rr[\"#": -4e-323,
+										"W]z)1[`Bcq": ")vxmA~Z$+T",
+										"H>zK9a}\\-^": {},
+										"\udc00": []
+									}
+								},
+								{
+									"tool_use_id": "\t",
+									"awaits": "confirmation",
+									"name": "",
+									"mcp_server_name": "__proto__",
+									"input": {
+										"4294967295": {},
+										"": null,
+										"__proto__": false,
+										"\u0000": true,
+										"e'a.": null
+									}
+								}
+							],
+							"pause_usage": {
+								"input_tokens": 1,
+								"output_tokens": 98,
+								"cache_read_input_tokens": 6,
+								"cache_creation_input_tokens": 20
+							}
+						},
+						"usage": {
+							"input_tokens": 83,
+							"output_tokens": 61
+						},
+						"charged": false
+					}
+				],
+				"harness-record:pause-usage": [
+					{
+						"input_tokens": 2,
+						"output_tokens": 9,
+						"cache_read_input_tokens": 47,
+						"cache_creation_input_tokens": 33,
+						"cache_creation": {
+							"ephemeral_5m_input_tokens": 2,
+							"ephemeral_1h_input_tokens": 94
+						}
+					},
+					{
+						"input_tokens": 1,
+						"output_tokens": 100
+					},
+					{
+						"input_tokens": 90,
+						"output_tokens": 39
+					},
+					{
+						"input_tokens": 1,
+						"output_tokens": 99,
+						"cache_read_input_tokens": 1,
+						"cache_creation": {
+							"ephemeral_5m_input_tokens": 99,
+							"ephemeral_1h_input_tokens": 4
+						}
+					},
+					{
+						"input_tokens": 97,
+						"output_tokens": 93,
+						"cache_read_input_tokens": 1
+					},
+					{
+						"input_tokens": 18,
+						"output_tokens": 75,
+						"cache_read_input_tokens": 12,
+						"cache_creation": {
+							"ephemeral_5m_input_tokens": 98,
+							"ephemeral_1h_input_tokens": 95
+						}
+					},
+					{
+						"input_tokens": 5,
+						"output_tokens": 94,
+						"cache_read_input_tokens": 56,
+						"cache_creation_input_tokens": 44
+					},
+					{
+						"input_tokens": 94,
+						"output_tokens": 36,
+						"cache_read_input_tokens": 94,
+						"cache_creation_input_tokens": 2,
+						"cache_creation": {
+							"ephemeral_5m_input_tokens": 4,
+							"ephemeral_1h_input_tokens": 1
+						}
+					}
+				],
+				"harness-record:reported-tools": [
+					[],
+					[],
+					[
+						" [=TIIPp_&"
+					],
+					[
+						"prototype",
+						"__proto__",
+						"toString",
+						"\ud800",
+						"__proto__",
+						"",
+						"",
+						"\t",
+						"__proto__",
+						"😀"
+					],
+					[
+						"7)v}T34G",
+						"bcG^\"~|Zn\\",
+						"",
+						"\n",
+						"~Hw6w.l7/",
+						"prototype",
+						"fCi",
+						"WXYW/Zd",
+						"\n",
+						"N6+iVs9yRd"
+					],
+					[],
+					[
+						"",
+						"\udc00",
+						":{OIgb?x"
+					],
+					[
+						"4294967295"
+					]
+				],
+				"harness-record:tool-slot": [
+					98,
+					62,
+					35,
+					5,
+					99,
+					2,
+					42,
+					95
 				],
 				"session-table:checkfu_cancelled_ops": [
 					"CREATE TABLE IF NOT EXISTS checkfu_cancelled_ops (operation_id TEXT PRIMARY KEY)",

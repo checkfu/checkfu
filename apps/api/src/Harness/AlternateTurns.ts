@@ -1,13 +1,13 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import * as Schema from "effect/Schema"
-import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import { toolUseOf } from "@checkfu/domain/Session/ToolEventBounds"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
-import { addModelUsage } from "@checkfu/sdk/Schemas"
-import { PiTurnRequest, turnOperationId } from "../Pi/PiTurn.ts"
+import { ModelUsage, PositiveInt, addModelUsage } from "@checkfu/sdk/Schemas"
+import { PiPausedTurn, PiSettledTurn, PiTurnRequest, turnOperationId } from "../Pi/PiTurn.ts"
 import type { PiActionAnswer, PiTurnOutcome } from "../Pi/PiTurn.ts"
 import type { makeHarnessToolActions } from "./ToolActions.ts"
 import type { SqliteTurnFence } from "../Pi/TurnFence.ts"
+import { readHarnessRecord } from "./StoredHarnessRecord.ts"
 import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
 import type { AlternateHarness, HarnessTurnDriver, HarnessTurnOutcome } from "./HarnessTurn.ts"
 
@@ -20,12 +20,17 @@ const legacyUsageKey = (id: string, pause: string) => `harness-pause-usage:${id}
 const usageKey = (id: string, segment: number) => `harness-span-usage:${id}:${segment}`
 const zeroUsage: ModelUsage = { input_tokens: 0, output_tokens: 0 }
 type Paused = Extract<PiTurnOutcome, { readonly ok: "paused" }>
-type Pause = {
-	readonly outcome: Paused
-	readonly usage: ModelUsage
-	readonly charged: boolean
-	readonly sealedSegment?: number
-}
+export const HarnessPauseRow = Schema.Struct({
+	outcome: PiPausedTurn,
+	usage: ModelUsage,
+	charged: Schema.Boolean,
+	sealedSegment: Schema.optionalKey(PositiveInt),
+})
+type Pause = typeof HarnessPauseRow.Type
+const readPause = readHarnessRecord(HarnessPauseRow)
+const readOutcome = readHarnessRecord(PiSettledTurn)
+const readUsage = readHarnessRecord(ModelUsage)
+const readReported = readHarnessRecord(Schema.Array(Schema.String))
 
 type AlternateTurnRequest = PiTurnRequest & { readonly harness: AlternateHarness }
 type DurableStorage = DurableObjectState["Service"]["raw"]["storage"]
@@ -83,7 +88,7 @@ export const makeAlternateTurns = (
 		const selected = harness()
 		return selected === undefined || selected === value.harness
 	}
-	const receipt = (id: string) => storage.kv.get<PiTurnOutcome>(outcomeKey(id))
+	const receipt = (id: string) => readOutcome(storage.kv, outcomeKey(id))
 	const storedRequest = (id: string) => storage.kv.get<unknown>(requestKey(id))
 	const request = (id: string) => {
 		const pending = storedRequest(id)
@@ -113,9 +118,8 @@ export const makeAlternateTurns = (
 		}
 		return exchanges.reverse()
 	}
-	const storedPause = (id: string) => storage.kv.get<Pause>(pauseKey(id))
-	const reported = (id: string) =>
-		new Set(storage.kv.get<ReadonlyArray<string>>(eventKey(id)) ?? [])
+	const storedPause = (id: string) => readPause(storage.kv, pauseKey(id))
+	const reported = (id: string) => new Set(readReported(storage.kv, eventKey(id)) ?? [])
 	const confirmEvents = (id: string, pause: Pause): Pause => {
 		const { tool_events, ...outcome } = pause.outcome
 		if (tool_events === undefined) {
@@ -151,7 +155,7 @@ export const makeAlternateTurns = (
 			return undefined
 		}
 		if (entry.sealedSegment !== undefined && !entry.charged) {
-			const usage = storage.kv.get<ModelUsage>(usageKey(id, entry.sealedSegment))
+			const usage = readUsage(storage.kv, usageKey(id, entry.sealedSegment))
 			if (usage === undefined) {
 				throw new Error("The alternate harness lost a sealed usage receipt.")
 			}
@@ -166,7 +170,7 @@ export const makeAlternateTurns = (
 	const pauseUsage = (id: string, pause: string, segment?: number): ModelUsage =>
 		storage.transactionSync(() => {
 			const key = segment === undefined ? legacyUsageKey(id, pause) : usageKey(id, segment)
-			const saved = storage.kv.get<ModelUsage>(key)
+			const saved = readUsage(storage.kv, key)
 			if (saved !== undefined) {
 				return saved
 			}
@@ -178,7 +182,7 @@ export const makeAlternateTurns = (
 			if (!pause.split(",").every((call) => issued.has(call))) {
 				return zeroUsage
 			}
-			const legacy = storage.kv.get<ModelUsage>(legacyUsageKey(id, pause))
+			const legacy = readUsage(storage.kv, legacyUsageKey(id, pause))
 			if (entry.sealedSegment !== undefined) {
 				return zeroUsage
 			}
@@ -192,7 +196,7 @@ export const makeAlternateTurns = (
 		})
 	const enterSegment = (id: string, segment: number) =>
 		storage.transactionSync(() => {
-			const saved = storage.kv.get<ModelUsage>(usageKey(id, segment))
+			const saved = readUsage(storage.kv, usageKey(id, segment))
 			if (saved !== undefined) {
 				return saved
 			}
@@ -324,6 +328,7 @@ export const makeAlternateTurns = (
 		if (fence.isCancelled(id)) {
 			return cancelledOutcome(id)
 		}
+		const already = reported(id)
 		const paused = pendingPause(id)
 		if (paused !== undefined) {
 			return paused
@@ -373,7 +378,6 @@ export const makeAlternateTurns = (
 				const settled =
 					outcome ??
 					failedHarnessTurn("missing_operation", "The harness lost the submitted operation.")
-				const already = reported(id)
 				const events = [...(settled.tool_events ?? []), ...actions.events(pending, already)].filter(
 					(event) => !already.has(event.tool_use_id),
 				)
@@ -432,6 +436,7 @@ export const makeAlternateTurns = (
 			const id = storage.kv.get<string>("harness-last-operation")
 			const pending = id === undefined ? undefined : request(id)
 			if (pending !== undefined) {
+				reported(pending.operationId)
 				if (fence.isCancelled(pending.operationId)) {
 					await abort(pending.operationId)
 					return
