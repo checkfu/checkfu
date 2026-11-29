@@ -530,7 +530,14 @@ const askedResource = (resource: CreateSessionResource) => {
 				file_id: resource.file_id,
 				mount_path: relativeFileMountPath(resource.file_id, resource.mount_path) ?? null,
 			}
-		default:
+		case "artifact":
+			return {
+				type: resource.type,
+				artifact_id: resource.artifact_id,
+				version: resource.version ?? null,
+				mount_path: resource.mount_path ?? null,
+			}
+		case "skill":
 			return {
 				type: resource.type,
 				artifact_id: resource.artifact_id,
