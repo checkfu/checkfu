@@ -14,6 +14,7 @@ Limits are identical on every deployment. A request over a limit fails with `400
 | `POST /v1/sessions`                                               | 2,097,152 (2 MiB)     |
 | `POST /v1/sessions/{session_id}/events`                           | 802,816 (784 KiB)     |
 | `POST /v1/artifacts`, `POST /v1/artifacts/{artifact_id}/versions` | 16,183,296            |
+| Artifact document `POST` and `PUT`                                | 163,840 (160 KiB)     |
 | `POST /v1/files`                                                  | 104,857,600 (100 MiB) |
 | Memory create and update                                          | 616,384               |
 | MCP `POST /mcp`                                                   | 16,248,832            |
@@ -94,10 +95,12 @@ Custom tools cannot reuse a built-in name (`read`, `ls`, `find`, `grep`, `write`
 | File path / content type               | 512 / 128                                                 |
 | `artifact.json`                        | 65,536 bytes                                              |
 | Collections / documents per collection | 16 / 10,000 (over either returns `409`)                   |
-| One document / nesting depth           | 65,536 bytes / 32                                         |
+| Stored document / nesting depth        | 65,536 UTF-8 bytes of encoded JSON / 32                   |
 | Whole database                         | 64 MiB (over it returns `409`)                            |
 | Signed link lifetime                   | 60 seconds to 7 days, default 1 hour                      |
 | `save_artifact` tool                   | 256 files, 8 MiB each, 64 MiB total                       |
+
+The [request body limit](#request-bodies) applies to document `POST` and `PUT` on the owner API, signed links, and public sites that allow writes. A request over the body limit returns `413`. A valid request whose encoded JSON `data` value exceeds the stored document limit returns `400`.
 
 ## Vaults, Automations, Webhooks
 
@@ -124,7 +127,7 @@ Custom tools cannot reuse a built-in name (`read`, `ls`, `find`, `grep`, `write`
 | Per caller network (IPv4 address or IPv6 `/64`) per Artifact | 120 calls per minute                    |
 | Per Artifact, all callers                                    | 1,200 reads and 1,200 writes per minute |
 
-Exceeding either rate limit returns `429` with `Retry-After: 60`. Each visitor data call body is also capped at `131,072` bytes (larger bodies return `413`).
+Exceeding either rate limit returns `429` with `Retry-After: 60`. See the [Artifact document write limits](#artifacts) for request body and stored document sizes.
 
 ## Streams and MCP
 
