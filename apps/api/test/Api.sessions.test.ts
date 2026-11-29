@@ -4176,7 +4176,12 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 								Effect.tap((receipt) =>
 									Effect.sync(() => {
 										if (command._tag === "SendUserMessage") {
-											sentUserMessages.push(command.content.map(({ text }) => text).join("\n"))
+											const text =
+												command.content?.map(({ text }) => text).join("\n") ?? command.text
+											if (text === undefined) {
+												throw new Error("The message command is missing its text blocks.")
+											}
+											sentUserMessages.push(text)
 											lastUserMessageCommit = receipt.commits[0]
 										}
 									}),
