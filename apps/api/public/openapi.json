@@ -55592,6 +55592,16 @@
 							"description": "Optional Idempotency-Key header for safe retries"
 						},
 						"required": false
+					},
+					{
+						"name": "checkfu-credential-format",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"enum": ["bearer", "scoped"],
+							"description": "Credential response format. The default bearer format represents an exact URL with bearer authorization. Request scoped for the complete authorization configuration."
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -55608,7 +55618,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/VaultCredential"
+									"$ref": "#/components/schemas/VaultCredentialEncoded"
 								}
 							}
 						}
@@ -55755,6 +55765,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"406": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_acceptable"]
 												},
 												"message": {
 													"type": "string"
@@ -56084,132 +56142,161 @@
 								"type": "object",
 								"properties": {
 									"auth": {
-										"type": "object",
-										"properties": {
-											"type": {
-												"type": "string",
-												"enum": ["static_secret"]
-											},
-											"scope": {
-												"anyOf": [
-													{
-														"type": "object",
-														"properties": {
-															"match": {
-																"type": "string",
-																"enum": ["exact"]
-															},
-															"targets": {
-																"type": "array",
-																"prefixItems": [
-																	{
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["static_secret"]
+													},
+													"scope": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"match": {
 																		"type": "string",
-																		"maxLength": 2048,
-																		"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+																		"enum": ["exact"]
+																	},
+																	"targets": {
+																		"type": "array",
+																		"prefixItems": [
+																			{
+																				"type": "string",
+																				"maxLength": 2048,
+																				"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+																			}
+																		],
+																		"maxItems": 1,
+																		"minItems": 1
 																	}
-																],
-																"maxItems": 1,
-																"minItems": 1
-															}
-														},
-														"required": ["match", "targets"],
-														"additionalProperties": false,
-														"description": "Match one MCP server URL exactly. A Session can find an exact match in an attached Vault."
-													},
-													{
-														"type": "object",
-														"properties": {
-															"match": {
-																"type": "string",
-																"enum": ["prefix"]
-															},
-															"targets": {
-																"type": "array",
-																"items": {
-																	"type": "string",
-																	"maxLength": 2048
 																},
-																"minItems": 1,
-																"maxItems": 8
-															}
-														},
-														"required": ["match", "targets"],
-														"additionalProperties": false,
-														"description": "Match one or more HTTPS URL prefixes. Select the credential explicitly for a named MCP server."
-													}
-												]
-											},
-											"send": {
-												"anyOf": [
-													{
-														"type": "object",
-														"properties": {
-															"type": {
-																"type": "string",
-																"enum": ["header"]
+																"required": ["match", "targets"],
+																"additionalProperties": false,
+																"description": "Match one MCP server URL exactly. A Session can find an exact match in an attached Vault."
 															},
-															"name": {
-																"type": "string",
-																"minLength": 1,
-																"maxLength": 128,
-																"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
-																"description": "The request header the credential is sent in"
-															},
-															"value": {
-																"type": "string",
-																"maxLength": 512,
-																"pattern": "^[ -~]*$",
-																"description": "The header's value. {token} is replaced with the credential's token."
-															}
-														},
-														"required": ["type", "name", "value"],
-														"additionalProperties": false
-													},
-													{
-														"type": "object",
-														"properties": {
-															"type": {
-																"type": "string",
-																"enum": ["basic"]
-															},
-															"username": {
-																"type": "string",
-																"maxLength": 512,
-																"pattern": "^[ -~]*$",
-																"allOf": [
-																	{
-																		"pattern": "^[^:]*$",
-																		"description": "The Basic auth username. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+															{
+																"type": "object",
+																"properties": {
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix"]
+																	},
+																	"targets": {
+																		"type": "array",
+																		"items": {
+																			"type": "string",
+																			"maxLength": 2048
+																		},
+																		"minItems": 1,
+																		"maxItems": 8
 																	}
-																]
-															},
-															"password": {
-																"type": "string",
-																"maxLength": 512,
-																"pattern": "^[ -~]*$",
-																"description": "The Basic auth password. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																},
+																"required": ["match", "targets"],
+																"additionalProperties": false,
+																"description": "Match one or more HTTPS URL prefixes. Select the credential explicitly for a named MCP server."
 															}
-														},
-														"required": ["type", "username", "password"],
-														"additionalProperties": false
+														]
+													},
+													"send": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["header"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 128,
+																		"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+																		"description": "The request header the credential is sent in"
+																	},
+																	"value": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"description": "The header's value. {token} is replaced with the credential's token."
+																	}
+																},
+																"required": ["type", "name", "value"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["basic"]
+																	},
+																	"username": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"allOf": [
+																			{
+																				"pattern": "^[^:]*$",
+																				"description": "The Basic auth username. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																			}
+																		]
+																	},
+																	"password": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"description": "The Basic auth password. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																	}
+																},
+																"required": ["type", "username", "password"],
+																"additionalProperties": false
+															}
+														],
+														"description": "How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
+													},
+													"token": {
+														"type": "string",
+														"format": "password",
+														"writeOnly": true,
+														"x-forge-sensitive": true,
+														"minLength": 8,
+														"maxLength": 16384,
+														"pattern": "^[!-~]+$",
+														"description": "visible ASCII characters, with no spaces or line breaks"
 													}
-												],
-												"description": "How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
+												},
+												"required": ["type", "scope", "send", "token"],
+												"additionalProperties": false,
+												"description": "The credential's fixed targets, send rule, and token"
 											},
-											"token": {
-												"type": "string",
-												"format": "password",
-												"writeOnly": true,
-												"x-forge-sensitive": true,
-												"minLength": 8,
-												"maxLength": 16384,
-												"pattern": "^[!-~]+$",
-												"description": "visible ASCII characters, with no spaces or line breaks"
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["static_bearer"]
+													},
+													"mcp_server_url": {
+														"type": "string"
+													},
+													"token": {
+														"type": "string",
+														"format": "password",
+														"writeOnly": true,
+														"x-forge-sensitive": true,
+														"minLength": 8,
+														"maxLength": 16384,
+														"pattern": "^[!-~]+$",
+														"description": "visible ASCII characters, with no spaces or line breaks"
+													}
+												},
+												"required": ["type", "mcp_server_url", "token"],
+												"additionalProperties": false,
+												"description": "Earlier form of an exact-scope credential: the token is sent as a bearer token to this one MCP server URL."
 											}
-										},
-										"required": ["type", "scope", "send", "token"],
-										"additionalProperties": false,
-										"description": "The credential's fixed targets, send rule, and token"
+										]
 									},
 									"display_name": {
 										"anyOf": [
@@ -56253,6 +56340,16 @@
 							"description": "Vault ID"
 						},
 						"required": true
+					},
+					{
+						"name": "checkfu-credential-format",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"enum": ["bearer", "scoped"],
+							"description": "Credential response format. The default bearer format represents an exact URL with bearer authorization. Request scoped for the complete authorization configuration."
+						},
+						"required": false
 					},
 					{
 						"name": "page",
@@ -56314,7 +56411,7 @@
 										"data": {
 											"type": "array",
 											"items": {
-												"$ref": "#/components/schemas/VaultCredential"
+												"$ref": "#/components/schemas/VaultCredentialEncoded"
 											}
 										},
 										"next_page": {
@@ -56448,6 +56545,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"406": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_acceptable"]
 												},
 												"message": {
 													"type": "string"
@@ -56709,6 +56854,16 @@
 							"description": "Credential ID"
 						},
 						"required": true
+					},
+					{
+						"name": "checkfu-credential-format",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"enum": ["bearer", "scoped"],
+							"description": "Credential response format. The default bearer format represents an exact URL with bearer authorization. Request scoped for the complete authorization configuration."
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -56725,7 +56880,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/VaultCredential"
+									"$ref": "#/components/schemas/VaultCredentialEncoded"
 								}
 							}
 						}
@@ -56843,6 +56998,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"406": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_acceptable"]
 												},
 												"message": {
 													"type": "string"
@@ -57102,6 +57305,16 @@
 							"description": "Credential ID"
 						},
 						"required": true
+					},
+					{
+						"name": "checkfu-credential-format",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"enum": ["bearer", "scoped"],
+							"description": "Credential response format. The default bearer format represents an exact URL with bearer authorization. Request scoped for the complete authorization configuration."
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -57118,7 +57331,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/VaultCredential"
+									"$ref": "#/components/schemas/VaultCredentialEncoded"
 								}
 							}
 						}
@@ -57265,6 +57478,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"406": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_acceptable"]
 												},
 												"message": {
 													"type": "string"
@@ -57615,6 +57876,36 @@
 											}
 										],
 										"description": "Updated credential name, or null to clear it"
+									},
+									"auth": {
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["static_bearer"]
+											},
+											"token": {
+												"anyOf": [
+													{
+														"type": "string",
+														"format": "password",
+														"writeOnly": true,
+														"x-forge-sensitive": true,
+														"minLength": 8,
+														"maxLength": 16384,
+														"pattern": "^[!-~]+$",
+														"description": "visible ASCII characters, with no spaces or line breaks"
+													},
+													{
+														"type": "null"
+													}
+												]
+											}
+										},
+										"required": ["type"],
+										"additionalProperties": false,
+										"description": "Earlier form of a bearer token update",
+										"x-forge-sensitive": true
 									}
 								},
 								"additionalProperties": false
@@ -58089,6 +58380,16 @@
 							"description": "Credential ID"
 						},
 						"required": true
+					},
+					{
+						"name": "checkfu-credential-format",
+						"in": "header",
+						"schema": {
+							"type": "string",
+							"enum": ["bearer", "scoped"],
+							"description": "Credential response format. The default bearer format represents an exact URL with bearer authorization. Request scoped for the complete authorization configuration."
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -58105,7 +58406,7 @@
 						"content": {
 							"application/json": {
 								"schema": {
-									"$ref": "#/components/schemas/VaultCredential"
+									"$ref": "#/components/schemas/VaultCredentialEncoded"
 								}
 							}
 						}
@@ -58252,6 +58553,54 @@
 												"type": {
 													"type": "string",
 													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"406": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_acceptable"]
 												},
 												"message": {
 													"type": "string"
@@ -70535,6 +70884,92 @@
 					"mcp_server_credentials_ambiguous",
 					"machine_credential_invalid"
 				]
+			},
+			"VaultCredentialEncoded": {
+				"anyOf": [
+					{
+						"$ref": "#/components/schemas/VaultCredential"
+					},
+					{
+						"$ref": "#/components/schemas/BearerVaultCredential"
+					}
+				]
+			},
+			"BearerVaultCredential": {
+				"type": "object",
+				"properties": {
+					"id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"type": {
+						"type": "string",
+						"enum": ["vault_credential"]
+					},
+					"vault_id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"auth": {
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["static_bearer"]
+							},
+							"mcp_server_url": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 2048
+							}
+						},
+						"required": ["type", "mcp_server_url"],
+						"additionalProperties": false
+					},
+					"display_name": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					},
+					"custody": {
+						"type": "string",
+						"enum": ["storing", "held", "erasing", "erased"],
+						"description": "Where the secret stands: storing until its storage confirms the secret, held while the credential is active, erasing once it is archived or deleted, erased once its storage confirmed the secret is gone"
+					},
+					"created_at": {
+						"type": "string"
+					},
+					"updated_at": {
+						"type": "string"
+					},
+					"archived_at": {
+						"anyOf": [
+							{
+								"type": "string"
+							},
+							{
+								"type": "null"
+							}
+						]
+					}
+				},
+				"required": [
+					"id",
+					"type",
+					"vault_id",
+					"auth",
+					"display_name",
+					"custody",
+					"created_at",
+					"updated_at",
+					"archived_at"
+				],
+				"additionalProperties": false
 			},
 			"VaultCredential": {
 				"type": "object",

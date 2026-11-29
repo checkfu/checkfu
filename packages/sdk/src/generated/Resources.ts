@@ -5390,6 +5390,7 @@ export class EffectVaultsCredentialsResource {
 								() =>
 									this.#runtime.raw.vaults.archiveCredential({
 										params: pathParams,
+										headers: {},
 										responseMode: "decoded-and-response",
 									}),
 							),
@@ -5566,6 +5567,7 @@ export class EffectVaultsCredentialsResource {
 											? {}
 											: { include_archived: params["include_archived"] }),
 									},
+									headers: {},
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -5667,6 +5669,7 @@ export class EffectVaultsCredentialsResource {
 							() =>
 								this.#runtime.raw.vaults.getCredential({
 									params: pathParams,
+									headers: {},
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -5746,6 +5749,7 @@ export class EffectVaultsCredentialsResource {
 								() =>
 									this.#runtime.raw.vaults.updateCredential({
 										params: pathParams,
+										headers: {},
 										payload: dropUndefinedKeys<EndpointBody<"vaults", "updateCredential">>(params),
 										responseMode: "decoded-and-response",
 									}),

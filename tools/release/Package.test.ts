@@ -942,9 +942,48 @@ it(
 			const agent = decodeResourceId(stdout)
 			const { stdout: result } = await run(fixture, [url, TEST_API_KEY, agent.id])
 			const parsed = Schema.decodeSync(
-				Schema.fromJsonString(Schema.Struct({ agentId: Schema.String, sessionId: Schema.String })),
+				Schema.fromJsonString(
+					Schema.Struct({
+						agentId: Schema.String,
+						sessionId: Schema.String,
+						vaultId: Schema.String,
+						credentialId: Schema.String,
+					}),
+				),
 			)(result)
 			expect(parsed.agentId).toBe(agent.id)
+			const { stdout: credentialOutput } = await run(releasedCli, [
+				"--base-url",
+				url,
+				"--format",
+				"json",
+				"vaults:credentials",
+				"retrieve",
+				"--vault-id",
+				parsed.vaultId,
+				"--credential-id",
+				parsed.credentialId,
+			])
+			const credential = Schema.decodeSync(
+				Schema.fromJsonString(
+					Schema.Struct({
+						id: Schema.String,
+						auth: Schema.Struct({
+							type: Schema.Literal("static_bearer"),
+							mcp_server_url: Schema.String,
+						}),
+						custody: Schema.Literal("erased"),
+					}),
+				),
+			)(credentialOutput)
+			expect(credential).toEqual({
+				id: parsed.credentialId,
+				auth: {
+					type: "static_bearer",
+					mcp_server_url: "https://mcp.example.test/connector?tenant=retained",
+				},
+				custody: "erased",
+			})
 			const observer = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY, allowInsecureHttp: true })
 			try {
 				const source = await observer.sessions.retrieve(parsed.sessionId)
