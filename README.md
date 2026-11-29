@@ -220,6 +220,8 @@ bun run dev
 - `bun run release:build --qualify <directory>`: Build and qualify `checkfu` and `@checkfu/sdk` release tarballs
 - `bun run release:build --verify <directory>`: Verify the digests of qualified release tarballs
 
+Removing or moving tracked published-client fixtures, persisted compatibility inputs, or release verification entry points requires a reviewed contract decision. Describe the replacement evidence or the support change in the decision.
+
 Prepare release tarballs in an empty ignored directory, such as `bun run release:build --prepare dist/release-candidate`, or use an empty directory outside the checkout. If an interrupted run leaves files in that directory, use a fresh empty directory for the retry.
 
 For a release, run the installed-client journeys against the same tarballs that passed package qualification. Use an absolute package directory and keep the integrity printed by `--prepare`.

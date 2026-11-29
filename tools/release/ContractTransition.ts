@@ -8,6 +8,17 @@ import { promisify } from "node:util"
 const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const baselinePath = "contracts/baseline.json"
 const decisionDirectory = "contracts/decisions/"
+const releaseCompatibilityInputs = [
+	"apps/api/test/persisted/CheckRetained.ts",
+	"apps/api/test/persisted/Persisted.lock.json",
+	"tools/release/Package.test.ts",
+	"tools/release/ReleasedClients.test.ts",
+	"tools/release/ReleasedClients.ts",
+	"tools/release/Verification.ts",
+	"tools/release/Verify.ts",
+	"tools/release/fixtures/ReleasedConsumer.mjs",
+	"tools/release/fixtures/ReleasedTypes.ts",
+]
 
 const digestPattern = /^[0-9a-f]{64}$/u
 const isDigest = (value: unknown): value is string =>
@@ -221,6 +232,32 @@ export const checkContractTransition = async ({
 	const expected = parseBaseline(git(root, "show", `${candidate}:${baselinePath}`))
 	const decisions = readAddedJson(root, base, candidate, decisionDirectory, parseDecision)
 	verifyCheckout(root, candidate)
+
+	const removedInputs = git(
+		root,
+		"diff",
+		"--no-renames",
+		"--name-only",
+		"--diff-filter=DT",
+		"-z",
+		base,
+		candidate,
+		"--",
+		...releaseCompatibilityInputs,
+	)
+		.split("\0")
+		.filter(Boolean)
+	requireDecision(
+		decisions,
+		{
+			format: 1,
+			entries: Object.fromEntries(
+				removedInputs.map((path) => [`Release compatibility input ${path}`, hash("tracked file")]),
+			),
+		},
+		{ format: 1, entries: {} },
+		"Release compatibility coverage changes",
+	)
 
 	const packedSdk = await packSdk()
 	verifyCheckout(root, candidate)

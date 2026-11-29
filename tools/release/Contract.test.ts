@@ -233,6 +233,13 @@ export async function collectContract(root) {
   entries["HTTP openapi"] = createHash("sha256").update(${measurement === "representation" ? "openapi" : "JSON.stringify(openapi)"}).digest("hex");
   return { format, entries };
 }`
+			const retainedCheck = join(root, "apps/api/test/persisted/CheckRetained.ts")
+			const releasedFixture = join(root, "tools/release/fixtures/ReleasedConsumer.mjs")
+			if (!product && measurement === "none") {
+				await mkdir(join(root, "tools/release/fixtures"), { recursive: true })
+				await writeFile(retainedCheck, "// Retained storage fixture\n")
+				await writeFile(releasedFixture, "// Published client fixture\n")
+			}
 			git("init", "--quiet")
 			await writeFile(join(root, "checker.mjs"), source)
 			commit("-m", "Base collector and baseline")
@@ -293,6 +300,12 @@ export async function collectContract(root) {
 					shapes: { [storedShape]: [{ agent_id: "agent_2" }] },
 				})
 				commit("--amend", "--no-edit")
+				await expect(check()).resolves.toBeUndefined()
+
+				await rm(retainedCheck)
+				await rm(releasedFixture)
+				commit("--amend", "--no-edit")
+				await approve("release compatibility coverage changes", "release-compatibility")
 				await expect(check()).resolves.toBeUndefined()
 
 				const exits = join(root, "exits.mjs")
