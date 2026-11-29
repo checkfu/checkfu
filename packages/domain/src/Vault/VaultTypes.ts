@@ -30,12 +30,19 @@ export const encodeCredentialAuth = (auth: CredentialAuth) =>
 	CredentialAuthText.make(encodeAuthJson(auth))
 export const decodeCredentialAuth = Schema.decodeOption(credentialAuthJson)
 
-const RetainedCredentialAuth = Schema.Struct({
+export const RetainedCredentialAuth = Schema.Struct({
 	type: Schema.Literal("static_bearer"),
 	mcp_server_url: McpServerUrl,
 })
 
-export const CredentialCommandAuth = Schema.Union([
+export const retainedBearerAuthText = (target: string) =>
+	encodeCredentialAuth({
+		type: "static_secret",
+		scope: { match: "exact", targets: [target] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+	})
+
+export const StoredCredentialAuthText = Schema.Union([
 	CredentialAuthText,
 	RetainedCredentialAuth,
 ]).pipe(
@@ -43,13 +50,7 @@ export const CredentialCommandAuth = Schema.Union([
 		Schema.toType(CredentialAuthText),
 		SchemaTransformation.transform({
 			decode: (auth) =>
-				typeof auth === "string"
-					? auth
-					: encodeCredentialAuth({
-							type: "static_secret",
-							scope: { match: "exact", targets: [auth.mcp_server_url] },
-							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-						}),
+				typeof auth === "string" ? auth : retainedBearerAuthText(auth.mcp_server_url),
 			encode: (auth) => auth,
 		}),
 	),
