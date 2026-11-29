@@ -30,8 +30,11 @@ const isCapacityRejection = (error: unknown): boolean =>
 const isRejectedCreate = (error: unknown, fresh: boolean): boolean =>
 	isCapacityRejection(error) ||
 	(isApiErrorEnvelope(error) &&
-		(((error.error.type === "conflict_error" || error.error.type === "not_found_error") &&
+		(((error.error.type === "not_found_error" || error.error.type === "conflict_error") &&
 			error.error.code === ERROR_CODES.automationReferenceUnavailable) ||
+			(fresh &&
+				error.error.type === "conflict_error" &&
+				error.error.code === ERROR_CODES.automationMemoryStoreArchived) ||
 			(error.error.type === "invalid_request_error" &&
 				(error.error.code === ERROR_CODES.agentModelUnavailable ||
 					error.error.code === ERROR_CODES.automationScheduleUnusable)) ||

@@ -1,0 +1,7 @@
+{
+	"before": "fdd61b96dc170c7262237d993b27ddf7a431a0ccce00493df0a3ea961e634f48",
+	"after": "aa1d8d2ab0350ad402af05d8289075191c6d689c84dce54ee0c8918e5b0fd08c",
+	"change": "Automation creation reports a distinct error code when a Memory Store is archived. The HTTP status stays 409.",
+	"compatibility": "A fresh refusal lets project apply discard its pending entry. An unresolved earlier request keeps its original key until the outcome is confirmed. Authoritative Agent and Environment refusals still clear pending state.",
+	"evidence": "The real HTTP and CLI fixtures cover a fresh archived-store refusal, a committed receipt lost before the store was archived, an unresolved retry, and an archived Agent rejected by admission. The packed SDK and generated HTTP schema include the new error code."
+}

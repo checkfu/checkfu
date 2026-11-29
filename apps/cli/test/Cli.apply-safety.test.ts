@@ -14,6 +14,7 @@ import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import { formatProjectLockfile, ProjectLockfile } from "@checkfu/authoring/lockfile"
+import { ERROR_CODES } from "@checkfu/sdk"
 import type { Automation } from "@checkfu/sdk/Api"
 import { hashOf } from "../src/Project/Plan.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
@@ -531,6 +532,137 @@ it("clears a definitive create rejection so an archived reference can be correct
 				yield* write(spare, agentSource("Replacement"))
 				const fixed = rows(yield* apply([spare]))
 				yield* write(report, reportSource("Report", idOf(fixed, spare), idOf(created, cloud)))
+				expect(rows(yield* apply([report]))[0]?.action).toBe("create")
+			}),
+		),
+	))
+
+it.each(["fresh", "lost success", "unconfirmed"] as const)(
+	"handles an Automation create with an archived Memory Store (%s)",
+	(outcome) =>
+		Effect.runPromise(
+			testProject((project) =>
+				Effect.gen(function* () {
+					const { apply, write, run, readLock } = project
+					yield* standardProject(project)
+					const dependencies = rows(yield* apply([reporter, cloud]))
+					const definition = reportSource(
+						"Report",
+						idOf(dependencies, reporter),
+						idOf(dependencies, cloud),
+					)
+					const created = yield* run(["memory-stores", "create", "--name", "Team notes"])
+					expect(created.exitCode).toBe(0)
+					const memoryStore = yield* Schema.decodeEffect(
+						Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
+					)(created.stdout)
+					const archiveStore = run([
+						"memory-stores",
+						"archive",
+						"--memory-store-id",
+						memoryStore.id,
+					])
+					if (outcome !== "lost success") {
+						expect((yield* archiveStore).exitCode).toBe(0)
+					}
+					yield* write(
+						report,
+						definition +
+							"resources: [{type: memory_store, memory_store_id: " +
+							memoryStore.id +
+							"}]\n",
+					)
+					const sent: Array<string | null> = []
+					const applyReport = (interrupt: boolean) =>
+						apply([report], ["--yes"], {
+							interceptFetch: async (next, request) => {
+								if (
+									request.method !== "POST" ||
+									new URL(request.url).pathname !== "/v1/automations"
+								) {
+									return next(request)
+								}
+								sent.push(request.headers.get("idempotency-key"))
+								if (interrupt && outcome === "unconfirmed") {
+									throw new Error("The create was not observed.")
+								}
+								const response = await next(request)
+								if (interrupt && outcome === "lost success") {
+									expect(response.ok).toBe(true)
+									throw new Error("The committed receipt was lost.")
+								}
+								if (response.status === 409) {
+									expect(await response.clone().json()).toMatchObject({
+										error: { code: ERROR_CODES.automationMemoryStoreArchived },
+									})
+								}
+								return response
+							},
+						})
+
+					const first = yield* applyReport(outcome !== "fresh")
+					if (outcome === "fresh") {
+						expect(first.exitCode).toBe(CONFLICT_EXIT_CODE)
+						expect(first.stderr).toContain("is archived")
+						expect(yield* readLock).not.toHaveProperty("pending_creates")
+						yield* write(report, definition)
+						expect(rows(yield* applyReport(false))[0]?.action).toBe("create")
+						expect(sent).toHaveLength(2)
+						expect(sent[0]).not.toBe(sent[1])
+					} else {
+						expect(first.exitCode).toBe(RETRY_EXIT_CODE)
+						const before = (yield* readLock).pending_creates
+						expect(Object.values(before ?? {})).toEqual([expect.objectContaining({ key: sent[0] })])
+						if (outcome === "lost success") {
+							expect((yield* archiveStore).exitCode).toBe(0)
+							expect(rows(yield* applyReport(false))[0]?.action).toBe("create")
+							expect(yield* readLock).not.toHaveProperty("pending_creates")
+						} else {
+							expect((yield* applyReport(false)).exitCode).toBe(CONFLICT_EXIT_CODE)
+							expect((yield* readLock).pending_creates).toEqual(before)
+							yield* write(report, definition)
+							expect((yield* applyReport(false)).exitCode).toBe(USAGE_EXIT_CODE)
+						}
+						expect(sent).toEqual([sent[0], sent[0]])
+					}
+					const listing = yield* run(["automations", "list"])
+					expect(listing.exitCode).toBe(0)
+					expect(JSON.parse(listing.stdout)).toMatchObject({
+						data: outcome === "unconfirmed" ? [] : [expect.objectContaining({ name: "Report" })],
+					})
+				}),
+			),
+		),
+	30_000,
+)
+
+it("clears a pending Automation create when admission rejects an archived Agent", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, write, run, readLock } = project
+				yield* standardProject(project)
+				const dependencies = rows(yield* apply([reporter, cloud]))
+				const agent = idOf(dependencies, reporter)
+				const environment = idOf(dependencies, cloud)
+				yield* write(report, reportSource("Report", agent, environment))
+				const interrupted = yield* apply([report], ["--yes"], {
+					interceptFetch: (next, request) =>
+						request.method === "POST" && new URL(request.url).pathname === "/v1/automations"
+							? Promise.reject(new Error("Connection lost before send."))
+							: next(request),
+				})
+				expect(interrupted.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(yield* readLock).toHaveProperty("pending_creates")
+				expect((yield* run(["agents", "archive", "--agent-id", agent])).exitCode).toBe(0)
+				const refused = yield* apply([report])
+				expect(refused.exitCode).toBe(CONFLICT_EXIT_CODE)
+				expect(refused.stderr).toContain("archived")
+				expect(yield* readLock).not.toHaveProperty("pending_creates")
+				const replacement = "agents/replacement.yaml"
+				yield* write(replacement, agentSource("Replacement"))
+				const fixed = rows(yield* apply([replacement]))
+				yield* write(report, reportSource("Report", idOf(fixed, replacement), environment))
 				expect(rows(yield* apply([report]))[0]?.action).toBe("create")
 			}),
 		),
