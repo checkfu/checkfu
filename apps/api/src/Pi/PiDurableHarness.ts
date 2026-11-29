@@ -426,13 +426,24 @@ export const PiDurableHarnessLive = boundedHarness(
 				yield* record(args, outcome.tool_events ?? [])
 				const answers = yield* waitOn(args, outcome.calls)
 				if (answers.length > 0) {
-					yield* Effect.forEach(
-						answers,
-						({ tool_use_id, answer }) =>
-							withRetry(executor.answerCall(args.conversation, tool_use_id, answer, route)),
-						{ discard: true },
+					const undelivered = yield* Effect.forEach(answers, ({ tool_use_id, answer }) =>
+						withRetry(executor.answerCall(args.conversation, tool_use_id, answer, route)).pipe(
+							Effect.map((delivery) => (delivery === "gone" ? tool_use_id : undefined)),
+						),
 					).pipe(Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })))
-					return yield* settled({ ...args, route }, yield* again(route), again)
+					const next = yield* again(route)
+					if (
+						next.ok === "paused" &&
+						next.calls.some(({ tool_use_id }) => undelivered.includes(tool_use_id))
+					) {
+						yield* record(args, next.tool_events ?? [])
+						yield* Effect.logError(
+							"Harness rejected a tool action it still requires",
+							args.conversation,
+						)
+						return yield* Effect.fail<HarnessUnavailable>({ _tag: "HarnessUnavailable" })
+					}
+					return yield* settled({ ...args, route }, next, again)
 				}
 				const pause = outcome.calls.map((call) => call.tool_use_id).join(",")
 				const model_usage = yield* withRetry(
