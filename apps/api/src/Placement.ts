@@ -1,4 +1,7 @@
 import type * as Cloudflare from "@alchemy.run/cloudflare"
+import { callOnce } from "alchemy/Workers/ObjectHost"
+import type { Namespace } from "alchemy/Workers/ObjectHost"
+import * as Effect from "effect/Effect"
 import * as Config from "effect/Config"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
@@ -65,3 +68,18 @@ export const placedStub =
 			? inside.getByName(name)
 			: inside.getByName(name, { locationHint })
 	}
+
+export const callPlacedObject = <A>(
+	objects: Namespace,
+	name: string,
+	method: string,
+	...args: ReadonlyArray<unknown>
+): Effect.Effect<A> =>
+	callOnce<A>(
+		Effect.suspend(() => {
+			const call = objects.getByName(name)[method]
+			return call === undefined
+				? Effect.die(new Error(`The object ${name} has no method ${method}.`))
+				: call(...args)
+		}),
+	)

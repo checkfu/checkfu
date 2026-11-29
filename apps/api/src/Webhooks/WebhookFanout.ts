@@ -1,16 +1,15 @@
-import * as Cloudflare from "@alchemy.run/cloudflare"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import type { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"
-import { RuntimeContext } from "alchemy/RuntimeContext"
+import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { placedStub, placement } from "../Placement.ts"
+import { callPlacedObject } from "../Placement.ts"
 import { FANOUT_PAGE_CALLBACK, RETRY_SUBSCRIBER_CALLBACK } from "./FanoutPayloads.ts"
 import type { FanoutPagePayload, RetrySubscriberPayload } from "./FanoutPayloads.ts"
 import {
@@ -28,9 +27,6 @@ import {
 import type { WebhookFanoutWork } from "./WebhookEventsLive.ts"
 
 const storeError = (cause: unknown) => new WebhookDeliveryStoreError({ cause })
-
-const overWire = <A, R>(effect: Effect.Effect<A, WebhookDeliveryStoreError, R>) =>
-	Effect.mapError(effect, (error) => storeError(String(error.cause)))
 
 export const WEBHOOK_FANOUT_MAX_RETRY_AGE_MS = 14 * 24 * 60 * 60 * 1000
 export const WEBHOOK_FANOUT_SHARD_COUNT = 16
@@ -52,30 +48,21 @@ export const webhookFanoutShardId = (eventId: string): string => {
 	return `shard_${(hash >>> 0) % WEBHOOK_FANOUT_SHARD_COUNT}`
 }
 
-export interface WebhookFanoutShape {
-	readonly enqueue: (
-		event: WebhookEventPublication,
-		work: WebhookFanoutWork,
-	) => Effect.Effect<void, WebhookDeliveryStoreError, RuntimeContext>
-}
-
-export class WebhookFanout extends Cloudflare.DurableObject<WebhookFanout, WebhookFanoutShape>()(
-	"WebhookFanout",
-) {}
+export const WEBHOOK_FANOUT_CLASS = "WebhookFanout"
 
 const scanJobId = (eventId: string) => `scan:${eventId}`
 const retryJobId = (eventId: string, webhookId: WebhookId) => `retry:${eventId}:${webhookId}`
 
-export const webhookFanoutImplementation = Effect.gen(function* () {
-	const state = yield* Cloudflare.DurableObjectState
+export const webhookFanoutObject = Effect.gen(function* () {
 	const listing = yield* ListingStore
 	const webhooks = yield* WebhookEndpoint
 	const deliveries = yield* WebhookDeliveryStore
 	const digest = yield* Digest.Digest
-	return { state, listing, webhooks, deliveries, digest }
+	return { listing, webhooks, deliveries, digest }
 }).pipe(
-	Effect.map(({ state, listing, webhooks, deliveries, digest }) =>
+	Effect.map(({ listing, webhooks, deliveries, digest }) =>
 		Effect.gen(function* () {
+			const state = yield* ObjectState
 			const onRetrySubscriber = yield* Alchemy.makeCallback(
 				RETRY_SUBSCRIBER_CALLBACK,
 				Effect.fn(function* (payload: RetrySubscriberPayload) {
@@ -148,8 +135,8 @@ export const webhookFanoutImplementation = Effect.gen(function* () {
 			)
 
 			return {
-				enqueue: (event, work) =>
-					overWire(
+				enqueue: (event: WebhookEventPublication, work: WebhookFanoutWork) =>
+					reportDefects(
 						state.storage
 							.transaction(
 								Effect.gen(function* () {
@@ -159,32 +146,32 @@ export const webhookFanoutImplementation = Effect.gen(function* () {
 									}
 								}),
 							)
-							.pipe(Effect.mapError(storeError)),
+							.pipe(Effect.orDie),
 					),
-			} satisfies WebhookFanoutShape
-		}).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks)),
+			}
+		}),
 	),
 )
 
-export const WebhookFanoutLive = WebhookFanout.make(webhookFanoutImplementation)
-
-export const WebhookFanoutContinuationDo = Layer.effect(
+export const WebhookFanoutContinuationObjects = Layer.effect(
 	WebhookFanoutContinuation,
 	Effect.gen(function* () {
-		const placed = yield* placement
-		const fanouts = placedStub(yield* WebhookFanout, placed)
-		const runtime = yield* Cloudflare.Worker
+		const host = yield* ObjectHost
+		const fanouts = yield* host.declare(WEBHOOK_FANOUT_CLASS, yield* webhookFanoutObject)
 		return {
 			continueFanout: (event, work) =>
-				Effect.suspend(() =>
-					fanouts(webhookFanoutShardId(event.event_id)).enqueue(event, work),
+				callPlacedObject<void>(
+					fanouts,
+					webhookFanoutShardId(event.event_id),
+					"enqueue",
+					event,
+					work,
 				).pipe(
 					Effect.catchCause((cause) =>
 						Cause.hasInterruptsOnly(cause)
 							? Effect.interrupt
 							: Effect.fail(storeError(Cause.squash(cause))),
 					),
-					Effect.provideService(RuntimeContext, runtime),
 				),
 		}
 	}),

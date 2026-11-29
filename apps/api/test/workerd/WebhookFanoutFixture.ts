@@ -6,7 +6,8 @@ import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggrega
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import { WebhookId } from "@checkfu/sdk/Schemas"
-import type { RuntimeContext } from "alchemy/RuntimeContext"
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import { ObjectState } from "alchemy/Workers/ObjectHost"
 import * as Clock from "effect/Clock"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -15,10 +16,11 @@ import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Layer from "effect/Layer"
+import { hostObjectState } from "@alchemy.run/cloudflare/Workers/ObjectHost"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { WebhookListingQuery, WebhookListingQueryLive } from "../../src/Http/Listing.ts"
 import { placedStub } from "../../src/Placement.ts"
-import { webhookFanoutImplementation } from "../../src/Webhooks/WebhookFanout.do.ts"
+import { webhookFanoutObject } from "../../src/Webhooks/WebhookFanout.ts"
 import {
 	WebhookDeliveryStore,
 	WebhookDeliveryStoreError,
@@ -108,9 +110,17 @@ const FixtureLive = FanoutFixture.make(
 				redeliver: () => Effect.die(new Error("Unexpected redelivery in fan-out fixture")),
 				purge: () => Effect.die(new Error("Unexpected delivery purge in fan-out fixture")),
 			}
-			const init = yield* webhookFanoutImplementation.pipe(
+			const object = yield* webhookFanoutObject.pipe(
 				Effect.provideService(WebhookDeliveryStore, store),
 			)
+			const init = Effect.gen(function* () {
+				const instance = yield* Cloudflare.DurableObjectState
+				const runtime = yield* RuntimeContext
+				return yield* object.pipe(
+					Effect.provideService(ObjectState, hostObjectState(instance, runtime)),
+					Effect.provide(Cloudflare.DurableObjectCallbacks),
+				)
+			})
 			return {
 				init,
 				state,
