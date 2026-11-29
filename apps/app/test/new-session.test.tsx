@@ -233,6 +233,26 @@ afterEach(() => {
 })
 
 describe("starting a session", () => {
+	it("sends the first task verbatim with the session create request", async () => {
+		const api = server()
+		const mounted = await open()
+		try {
+			const task = "Fix the failing test.\n\n  Preserve the existing behavior.\n"
+			await type(mounted.container.querySelector("textarea"), task)
+			await submit(mounted.container.querySelector("form"))
+			expect(api.started().map((request) => request.body)).toEqual([
+				{
+					agent: { type: "agent", id: "agent_1", version: 1 },
+					environment_id: "env_1",
+					title: null,
+					initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
+				},
+			])
+		} finally {
+			mounted.unmount()
+		}
+	})
+
 	it("pins the agent version the form showed, though the agent changed before submit", async () => {
 		const api = server()
 		const mounted = await open()

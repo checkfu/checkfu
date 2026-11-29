@@ -2,7 +2,7 @@ import { ARTIFACT_MOUNT_ROOT } from "@checkfu/sdk/PathSegment"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
-import { Input, Select } from "@checkfu/ui/input"
+import { Input, Select, Textarea } from "@checkfu/ui/input"
 import { PageHeader } from "@checkfu/ui/page-header"
 import {
 	useInfiniteQuery,
@@ -43,6 +43,7 @@ import {
 import type { ResourceDraft, ResourceType } from "../session-resources.ts"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
+
 import {
 	bindingsOf,
 	hasFailedLookup,
@@ -52,6 +53,10 @@ import {
 	useSessionChoices,
 } from "./session-bindings.tsx"
 import type { ExplicitCredentials } from "./session-bindings.tsx"
+
+const SessionSetup = lazy(async () => ({
+	default: (await import("../session-setup.tsx")).SessionSetup,
+}))
 
 const SavedFileFields = lazy(() => import("./saved-file-fields.tsx"))
 
@@ -178,6 +183,7 @@ export function NewSessionPage({
 	const environmentOptions = choicesOf(useSuspenseInfiniteQuery(environmentChoices))
 	const agents = agentOptions.items
 	const environments = environmentOptions.items
+	const [task, setTask] = useState("")
 	const [chosenAgent, setAgentId] = useState(() => agents[0]?.id)
 	const [chosenEnvironment, setEnvironmentId] = useState(() => environments[0]?.id)
 	const agent = selection(agents, chosenAgent)
@@ -272,6 +278,13 @@ export function NewSessionPage({
 						: { type: "agent" as const, id: shown.id, version: shown.version },
 				environment_id: environmentId,
 				title: title.trim() === "" ? null : title.trim(),
+				...(task.trim() === ""
+					? {}
+					: {
+							initial_events: [
+								{ type: "user.message" as const, content: [{ type: "text" as const, text: task }] },
+							],
+						}),
 				...(resources.length === 0 ? {} : { resources: resources.map(resourceBody) }),
 				...bindingsOf(servers, chosenVaults, chosenCredentials, choices.credentials),
 			}
@@ -308,19 +321,28 @@ export function NewSessionPage({
 		<>
 			<ActionReceipt receipt={start.receipt} href={(id) => `/sessions/${encodeURIComponent(id)}`} />
 			<PageHeader title="New session" breadcrumb={<Link to="/sessions">Sessions</Link>} />
+			<div className="mb-4 max-w-2xl">
+				<Field
+					label="Task"
+					description="Optional. The first message sent when this session starts."
+				>
+					<Textarea
+						rows={4}
+						disabled={start.blocked}
+						placeholder="Describe what you want the agent to do"
+						value={task}
+						onChange={(event) => setTask(event.target.value)}
+					/>
+				</Field>
+			</div>
 			{(agents.length === 0 && agentOptions.more === null) ||
 			(environments.length === 0 && environmentOptions.more === null) ? (
-				<Callout>
-					A session needs an{" "}
-					<Link to="/agents/new" className="underline">
-						agent
-					</Link>{" "}
-					and an{" "}
-					<Link to="/environments/new" className="underline">
-						environment
-					</Link>
-					.
-				</Callout>
+				<Suspense fallback={<p role="status">Loading session setup…</p>}>
+					<SessionSetup
+						agent={agents.length === 0 && agentOptions.more === null}
+						environment={environments.length === 0 && environmentOptions.more === null}
+					/>
+				</Suspense>
 			) : (
 				<form
 					className="max-w-2xl"
