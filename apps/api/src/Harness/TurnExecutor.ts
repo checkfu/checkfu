@@ -83,13 +83,18 @@ export const TurnExecutorLive = Layer.effect(
 										? [inspection.success]
 										: [],
 								)
-								if (receipts.length > 1) {
+								// An interruption without the pin fences both runtimes.
+								const settled = receipts.filter(
+									(receipt) => receipt.ok !== false || receipt.error._tag !== "TurnInterrupted",
+								)
+								if (settled.length > 1) {
 									return yield* new HarnessCallFailed({
 										cause: "Two runtimes own the same Session turn.",
 									})
 								}
-								if (receipts[0] !== undefined) {
-									return receipts[0]
+								const receipt = settled[0] ?? receipts[0]
+								if (receipt !== undefined) {
+									return receipt
 								}
 								const failed = inspections.find(Result.isFailure)
 								return failed === undefined ? null : yield* Effect.fail(failed.failure)
