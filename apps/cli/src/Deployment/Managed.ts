@@ -25,7 +25,7 @@ import { STAGE_PATTERN, stagePathComponent } from "./Stage.ts"
 const decodeActive = Schema.decodeUnknownSync(Schema.Struct({ stage: Schema.String }))
 const decodeManifest = Schema.decodeUnknownSync(
 	Schema.Struct({
-		protocol: Schema.Literal(1),
+		protocol: Schema.Literal(2),
 		runtime: Schema.Struct({
 			version: Schema.String,
 			targets: Schema.Record(
@@ -49,7 +49,7 @@ const readManifest = async (file: string) => {
 	} catch (error) {
 		if (Schema.isSchemaError(error)) {
 			throw new Error(
-				"This server deployment definition is not supported by this CLI. Update with `npm install -g checkfu@latest` and retry.",
+				"This CLI and server use different deployment protocols. Build and install the CLI from the server's source revision, then retry.",
 				{ cause: error },
 			)
 		}
