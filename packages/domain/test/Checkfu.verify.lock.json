@@ -901,6 +901,110 @@
 			"Automation.StaleAlarmSuspensionLeavesStatus": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
+			},
+			"ModelRequest.ARecordedRequestHasItsOwnerAndPricing": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts.status === \"\" ||\n\t\t\t[s.session_id !== \"\", s.sequence > 0, s.turn > 0, s.pricing_json !== \"\"].every((ok) => ok)"
+			},
+			"ModelRequest.OnlyASettledRequestHasKnownUsage": {
+				"kind": "invariant",
+				"source": "(s) => s.status === \"settled\" || !s.usage_known"
+			},
+			"ModelRequest.UnknownUsageHasNoAssumedTokens": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts.usage_known ||\n\t\t\t[\n\t\t\t\ts.input_tokens,\n\t\t\t\ts.output_tokens,\n\t\t\t\ts.cache_read_input_tokens,\n\t\t\t\ts.cache_creation_input_tokens,\n\t\t\t\ts.cache_creation_5m_input_tokens,\n\t\t\t\ts.cache_creation_1h_input_tokens,\n\t\t\t].every((count) => count === 0)"
+			},
+			"ModelRequest.UnknownCostIsNotZero": {
+				"kind": "invariant",
+				"source": "(s) => (s.cost_source === \"unknown\") === (s.cost_micro_usd === null)"
+			},
+			"ModelRequest.CacheWritesHaveRetentionCounts": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts.cache_creation_input_tokens ===\n\t\t\ts.cache_creation_5m_input_tokens + s.cache_creation_1h_input_tokens"
+			},
+			"ModelRequest.TheOwnerAndRequestSequenceNeverChange": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.status === \"\" ||\n\t\t\t[after.session_id === before.session_id, after.sequence === before.sequence].every(\n\t\t\t\t(ok) => ok,\n\t\t\t)"
+			},
+			"ModelRequest.PricingNeverChangesAfterTheRequestStarts": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.status === \"\" || after.pricing_json === before.pricing_json"
+			},
+			"ModelRequest.SettledUsageNeverChanges": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.status !== \"settled\" ||\n\t\t\t[\n\t\t\t\tafter.status === \"settled\",\n\t\t\t\tafter.usage_known === before.usage_known,\n\t\t\t\tafter.input_tokens === before.input_tokens,\n\t\t\t\tafter.output_tokens === before.output_tokens,\n\t\t\t\tafter.cache_read_input_tokens === before.cache_read_input_tokens,\n\t\t\t\tafter.cache_creation_input_tokens === before.cache_creation_input_tokens,\n\t\t\t\tafter.cache_creation_5m_input_tokens === before.cache_creation_5m_input_tokens,\n\t\t\t\tafter.cache_creation_1h_input_tokens === before.cache_creation_1h_input_tokens,\n\t\t\t\tafter.cost_micro_usd === before.cost_micro_usd,\n\t\t\t\tafter.cost_source === before.cost_source,\n\t\t\t].every((ok) => ok)"
+			},
+			"SessionUsage.ASettlementHasAStartedRequest": {
+				"kind": "invariant",
+				"source": "(s) => s.requests_settled <= s.requests_started"
+			},
+			"SessionUsage.UnpricedRequestsAreSettled": {
+				"kind": "invariant",
+				"source": "(s) => s.unpriced_requests <= s.requests_settled"
+			},
+			"SessionUsage.UnreportedUsageIsSettled": {
+				"kind": "invariant",
+				"source": "(s) => s.unreported_usage_requests <= s.requests_settled"
+			},
+			"SessionUsage.CacheWritesHaveRetentionCounts": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts.cache_creation_input_tokens ===\n\t\t\ts.cache_creation_5m_input_tokens + s.cache_creation_1h_input_tokens"
+			},
+			"SessionUsage.KnownCostNeverDecreases": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tafter.known_cost_micro_usd >= before.known_cost_micro_usd"
+			},
+			"SessionUsage.RecordingStartNeverMoves": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.requests_started === 0 || after.recorded_since === before.recorded_since"
+			},
+			"SessionUsage.RequestCountsNeverDecrease": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tafter.requests_started >= before.requests_started,\n\t\t\t\tafter.requests_settled >= before.requests_settled,\n\t\t\t\tafter.unpriced_requests >= before.unpriced_requests,\n\t\t\t].every((ok) => ok)"
+			},
+			"BeginModelUsage.OnlyTheRunningTurnStartsARequest": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\tbefore.session.turn === command.turn &&\n\t\t\t!before.session.paused &&\n\t\t\t!before.session.interrupted"
+			},
+			"BeginModelUsage.AStartedRequestBelongsToItsSession": {
+				"kind": "transition",
+				"source": "({ after, command }) =>\n\t\t\tafter.request.session_id === command.session_id && after.request.turn === command.turn"
+			},
+			"BeginModelUsage.RegistrationRetriesDoNotCountAgain": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tafter.usage.requests_started ===\n\t\t\tbefore.usage.requests_started + (before.request.status === \"\" ? 1 : 0)"
+			},
+			"BeginModelUsage.TheRecordedPriceIsTheAdmittedPrice": {
+				"kind": "transition",
+				"source": "({ after, command }) =>\n\t\t\tafter.request.pricing_json === command.pricing_json"
+			},
+			"SettleModelUsage.SettlementUsesItsOwnSession": {
+				"kind": "transition",
+				"source": "({ before, command }) =>\n\t\t\tbefore.request.session_id === command.session_id"
+			},
+			"SettleModelUsage.ARequestContributesAtMostOnce": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tafter.usage.requests_settled ===\n\t\t\tbefore.usage.requests_settled + (before.request.status === \"pending\" ? 1 : 0)"
+			},
+			"SettleModelUsage.ASettlementKeepsItsPricingSnapshot": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tafter.request.pricing_json === before.request.pricing_json"
+			},
+			"SettleModelUsage.BothOwnersRecordTheSameUsage": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.request.status !== \"pending\" ||\n\t\t\t[\n\t\t\t\tafter.usage.input_tokens === before.usage.input_tokens + after.request.input_tokens,\n\t\t\t\tafter.usage.output_tokens === before.usage.output_tokens + after.request.output_tokens,\n\t\t\t\tafter.usage.cache_read_input_tokens ===\n\t\t\t\t\tbefore.usage.cache_read_input_tokens + after.request.cache_read_input_tokens,\n\t\t\t\tafter.usage.cache_creation_input_tokens ===\n\t\t\t\t\tbefore.usage.cache_creation_input_tokens + after.request.cache_creation_input_tokens,\n\t\t\t\tafter.usage.cache_creation_5m_input_tokens ===\n\t\t\t\t\tbefore.usage.cache_creation_5m_input_tokens +\n\t\t\t\t\t\tafter.request.cache_creation_5m_input_tokens,\n\t\t\t\tafter.usage.cache_creation_1h_input_tokens ===\n\t\t\t\t\tbefore.usage.cache_creation_1h_input_tokens +\n\t\t\t\t\t\tafter.request.cache_creation_1h_input_tokens,\n\t\t\t].every((ok) => ok)"
+			},
+			"SettleModelUsage.KnownCostCountsTheOriginalSettlement": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tafter.usage.known_cost_micro_usd ===\n\t\t\tbefore.usage.known_cost_micro_usd +\n\t\t\t\t(before.request.status === \"pending\" ? (command.cost.micro_usd ?? 0) : 0)"
+			},
+			"SettleModelUsage.UnknownCostRemainsVisible": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tafter.usage.unpriced_requests ===\n\t\t\tbefore.usage.unpriced_requests +\n\t\t\t\t(before.request.status === \"pending\" && command.cost.type === \"unknown\" ? 1 : 0)"
+			},
+			"SettleModelUsage.UnknownTokenUsageRemainsVisible": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tafter.usage.unreported_usage_requests ===\n\t\t\tbefore.usage.unreported_usage_requests +\n\t\t\t\t(before.request.status === \"pending\" && !command.usage_known ? 1 : 0)"
 			}
 		}
 	}
