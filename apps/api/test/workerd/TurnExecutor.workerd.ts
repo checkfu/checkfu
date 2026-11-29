@@ -18,7 +18,7 @@ import type {
 } from "../TurnExecutorContract.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import type { TurnProbe } from "./TurnExecutorFixture.ts"
-import { AUTH_HEADERS, startAlchemyDev } from "./WorkerdStack.ts"
+import { apiAt, startAlchemyDev } from "./WorkerdStack.ts"
 
 const fixture = {
 	config: "apps/api/test/workerd/TurnExecutorFixture.stack.ts",
@@ -165,13 +165,14 @@ afterAll(async () => {
 	}
 }, 60_000)
 
+const { apiFetch } = apiAt(() => worker.baseUrl)
+
 const execute = <A>(probe: TurnProbe, decode: (input: unknown) => A) =>
 	Effect.tryPromise({
 		try: async (signal) => {
-			const response = await fetch(`${worker.baseUrl}/turn`, {
+			const response = await apiFetch("/turn", {
 				method: "POST",
-				headers: { ...AUTH_HEADERS, "content-type": "application/json" },
-				body: JSON.stringify(probe),
+				body: probe,
 				signal,
 			})
 			if (!response.ok) {

@@ -255,14 +255,15 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 					`expected the aborted turn to end interrupted, got ${show(outcome)}`,
 				)
 				yield* until(under.holdReleased).pipe(Effect.timeout("10 seconds"))
+				const calls = under.modelCalls()
 				const recovered = yield* under.executor.recoverTurn(conversation, "turn:1", model.harness)
 				yield* holds(
 					recovered?.ok === false && recovered.error._tag === "TurnInterrupted",
 					`expected recovery to retain interruption, got ${show(recovered)}`,
 				)
 				yield* holds(
-					under.modelCalls() === 1,
-					"recovering the interruption repeated the model call",
+					under.modelCalls() === calls,
+					`recovering the interruption sent ${under.modelCalls() - calls} additional model requests`,
 				)
 			}),
 	},
