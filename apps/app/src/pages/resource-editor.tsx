@@ -21,11 +21,13 @@ export function ResourcesEditor({
 	checks,
 	mountErrors,
 	onChange,
+	repositoryTokens = true,
 }: {
 	readonly drafts: ReadonlyArray<ResourceDraftRow>
 	readonly checks: ReadonlyMap<string, MountCheck>
 	readonly mountErrors: ReadonlyMap<string, string>
 	readonly onChange: (drafts: ReadonlyArray<ResourceDraftRow>) => void
+	readonly repositoryTokens?: boolean
 }): React.JSX.Element {
 	const types: ReadonlyArray<Exclude<ResourceType, "file">> = [
 		"github_repository",
@@ -59,6 +61,7 @@ export function ResourcesEditor({
 						draft={draft}
 						check={checks.get(draft.key)}
 						mountError={mountErrors.get(draft.key)}
+						repositoryTokens={repositoryTokens}
 						onChange={(next) => onChange(drafts.with(index, { ...next, key: draft.key }))}
 					/>
 				</div>
@@ -84,11 +87,13 @@ function ResourceFields({
 	check,
 	mountError,
 	onChange,
+	repositoryTokens,
 }: {
 	readonly draft: ResourceDraft
 	readonly check: MountCheck | undefined
 	readonly mountError: string | undefined
 	readonly onChange: (draft: ResourceDraft) => void
+	readonly repositoryTokens: boolean
 }): React.JSX.Element {
 	switch (draft.type) {
 		case "file":
@@ -109,17 +114,24 @@ function ResourceFields({
 							onChange={(event) => onChange({ ...draft, url: event.target.value })}
 						/>
 					</Field>
-					<Field
-						label="Token"
-						description="Authenticates clone and fetch, and push on writable mounts. Never shown again."
-					>
-						<Input
-							type="password"
-							autoComplete="off"
-							value={draft.token}
-							onChange={(event) => onChange({ ...draft, token: event.target.value })}
-						/>
-					</Field>
+					{repositoryTokens ? (
+						<Field
+							label="Token"
+							description="Authenticates clone and fetch, and push on writable mounts. Never shown again."
+						>
+							<Input
+								type="password"
+								autoComplete="off"
+								value={draft.token}
+								onChange={(event) => onChange({ ...draft, token: event.target.value })}
+							/>
+						</Field>
+					) : (
+						<p className="text-sm text-muted-foreground">
+							Scheduled runs use public repositories. Session repository tokens cannot be saved in
+							an automation.
+						</p>
+					)}
 					<Field
 						label="Checkout"
 						description="Use the default branch, a named branch, or a full commit ID. Tags are unsupported."

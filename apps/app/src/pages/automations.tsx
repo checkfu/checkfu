@@ -6,12 +6,17 @@ import { Input, Textarea } from "@checkfu/ui/input"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
 import { DataTable } from "@checkfu/ui/table"
 import type { JsonAutomation } from "@checkfu/sdk/client"
-import { useQuery, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query"
+import {
+	useQuery,
+	useQueryClient,
+	useSuspenseInfiniteQuery,
+	useSuspenseQuery,
+} from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { PlusIcon } from "lucide-react"
 import { useState } from "react"
 import type * as React from "react"
-import { checkfu, errorMessage, isSignedOut, saveAutomationEdit } from "../api.ts"
+import { ApiError, checkfu, errorMessage, isSignedOut, saveAutomationEdit } from "../api.ts"
 import type { AutomationEditReview, JsonAutomationRun } from "../api.ts"
 import {
 	createBodyOf,
@@ -23,8 +28,7 @@ import {
 	rebaseDraft,
 } from "../automation-draft.ts"
 import type { AutomationDraft } from "../automation-draft.ts"
-import { choicesOf, OptionPicker } from "../option-picker.tsx"
-import type { Choices } from "../option-picker.tsx"
+import { OptionPicker } from "../option-picker.tsx"
 import { Pager } from "../pager.tsx"
 import {
 	agentChoices,
@@ -33,12 +37,16 @@ import {
 	automationRunsQuery,
 	automationsPage,
 	environmentChoices,
+	fileQuery,
 	present,
 } from "../queries.ts"
-import { selection } from "../selection.ts"
+import { useAutomationOptions } from "./automation-options.ts"
 import { Status } from "../status.tsx"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
+import { AutomationContextFields } from "./automation-context-fields.tsx"
+import { useAutomationContext } from "./automation-context-state.ts"
+import { AutomationContextSummary } from "./automation-context-summary.tsx"
 
 const list = getRouteApi("/_app/automations/")
 const detail = getRouteApi("/_app/automations/$automationId")
@@ -119,19 +127,6 @@ function Schedule({ automation }: { readonly automation: JsonAutomation }): Reac
 	)
 }
 
-interface Option {
-	readonly id: string
-	readonly label: string
-}
-
-const withCurrent = (choices: Choices<Option>, current: string, noun: string): Choices<Option> =>
-	current === "" || choices.items.some((option) => option.id === current)
-		? choices
-		: {
-				...choices,
-				items: [{ id: current, label: `Current ${noun} (${shortId(current)})` }, ...choices.items],
-			}
-
 function AutomationForm({
 	draft,
 	onChange,
@@ -143,7 +138,7 @@ function AutomationForm({
 	saved,
 }: {
 	readonly draft: AutomationDraft
-	readonly onChange: (draft: AutomationDraft) => void
+	readonly onChange: React.Dispatch<React.SetStateAction<AutomationDraft>>
 	readonly submitLabel: string
 	readonly pending: boolean
 	readonly error: string | undefined
@@ -151,36 +146,15 @@ function AutomationForm({
 	readonly onCancel?: () => void
 	readonly saved?: { readonly agentId: string; readonly environmentId: string }
 }): React.JSX.Element {
-	const agentChoicesPage = choicesOf(useSuspenseInfiniteQuery(agentChoices))
-	const environmentChoicesPage = choicesOf(useSuspenseInfiniteQuery(environmentChoices))
-	const agentOptions = withCurrent(
-		{
-			...agentChoicesPage,
-			items: agentChoicesPage.items.map((agent) => ({
-				id: agent.id,
-				label: `${agent.name} (${agent.model.id})`,
-			})),
-		},
-		saved?.agentId ?? "",
-		"agent",
-	)
-	const environmentOptions = withCurrent(
-		{
-			...environmentChoicesPage,
-			items: environmentChoicesPage.items.map((environment) => ({
-				id: environment.id,
-				label: environment.name,
-			})),
-		},
-		saved?.environmentId ?? "",
-		"environment",
-	)
-	const agent = selection(agentOptions.items, draft.agentId === "" ? undefined : draft.agentId)
-	const environment = selection(
-		environmentOptions.items,
-		draft.environmentId === "" ? undefined : draft.environmentId,
-	)
-	const set = (changes: Partial<AutomationDraft>) => onChange({ ...draft, ...changes })
+	const { agentOptions, environmentOptions, agent, environment, selectedAgent } =
+		useAutomationOptions(draft, saved)
+	const set = (changes: Partial<AutomationDraft>) =>
+		onChange((current) => ({ ...current, ...changes }))
+	const shown = selectedAgent.data
+	const context = useAutomationContext(draft.context, shown)
+	const [uploadBlocked, setUploadBlocked] = useState(false)
+	const canSubmit =
+		!pending && !uploadBlocked && context.ready && shown !== undefined && environment.id !== ""
 	if (
 		(agentOptions.items.length === 0 && agentOptions.more === null) ||
 		(environmentOptions.items.length === 0 && environmentOptions.more === null)
@@ -204,7 +178,14 @@ function AutomationForm({
 			className="max-w-2xl"
 			onSubmit={(event) => {
 				event.preventDefault()
-				onSubmit({ ...draft, agentId: agent.id, environmentId: environment.id })
+				if (canSubmit && shown !== undefined) {
+					onSubmit({
+						...draft,
+						agentId: agent.id,
+						agentPin: { id: shown.id, version: shown.version },
+						environmentId: environment.id,
+					})
+				}
 			}}
 		>
 			<fieldset disabled={pending} className="min-w-0 space-y-4">
@@ -239,6 +220,28 @@ function AutomationForm({
 					onChange={(environmentId) => set({ environmentId })}
 					describe={(option) => option.label}
 				/>
+				{selectedAgent.isError ? (
+					<Callout tone="error">
+						The agent could not be loaded: {errorMessage(selectedAgent.error)}
+						<Button type="button" variant="ghost" onClick={() => void selectedAgent.refetch()}>
+							Retry
+						</Button>
+					</Callout>
+				) : shown === undefined ? (
+					<p role="status">Loading agent configuration…</p>
+				) : (
+					<p className="text-sm text-muted-foreground">Runs use agent v{shown.version}.</p>
+				)}
+				<AutomationContextFields
+					context={draft.context}
+					onChange={(update) =>
+						onChange((current) => ({ ...current, context: update(current.context) }))
+					}
+					agent={shown}
+					state={context}
+					onUploadBlocked={setUploadBlocked}
+					error={error}
+				/>
 				<Field label="Message" description="What each run's session starts with.">
 					<Textarea
 						required
@@ -268,7 +271,7 @@ function AutomationForm({
 				</div>
 				{error === undefined ? null : <Callout tone="error">{error}</Callout>}
 				<div className="flex gap-2">
-					<Button type="submit" disabled={pending || agent.id === "" || environment.id === ""}>
+					<Button type="submit" disabled={!canSubmit}>
 						{submitLabel}
 					</Button>
 					{onCancel === undefined ? null : (
@@ -284,6 +287,7 @@ function AutomationForm({
 
 export function NewAutomationPage(): React.JSX.Element {
 	const navigate = useNavigate()
+	const queryClient = useQueryClient()
 	const agents = useSuspenseInfiniteQuery(agentChoices).data.pages.flatMap((page) => page.data)
 	const environments = useSuspenseInfiniteQuery(environmentChoices).data.pages.flatMap(
 		(page) => page.data,
@@ -297,7 +301,12 @@ export function NewAutomationPage(): React.JSX.Element {
 	const create = useAction(
 		async (submitted: AutomationDraft) => {
 			const body = createBodyOf(submitted)
-			const automation = await checkfu.automations.create(body, createKey.keyFor(body))
+			const automation = await checkfu.automations
+				.create(body, createKey.keyFor(body))
+				.catch(async (error: unknown) => {
+					await refreshMissingFiles(error, submitted, queryClient)
+					throw error
+				})
 			createKey.settle()
 			return automation
 		},
@@ -343,6 +352,27 @@ interface Edit {
 
 const invalidates = [["automations"]] as const
 
+const refreshMissingFiles = async (
+	error: unknown,
+	draft: AutomationDraft,
+	queryClient: ReturnType<typeof useQueryClient>,
+) => {
+	if (error instanceof ApiError && error.status === 404) {
+		await Promise.all(
+			draft.context.resources.flatMap((resource) =>
+				resource.type === "file"
+					? [
+							queryClient.invalidateQueries({
+								queryKey: fileQuery(resource.fileId).queryKey,
+								exact: true,
+							}),
+						]
+					: [],
+			),
+		)
+	}
+}
+
 function AutomationEditor({
 	initial,
 	onClose,
@@ -351,20 +381,31 @@ function AutomationEditor({
 	readonly onClose: () => void
 }): React.JSX.Element {
 	const [edit, setEdit] = useState<Edit>(() => ({ base: initial, draft: draftOf(initial) }))
-	const save = useAction(saveAutomationEdit, {
-		invalidates,
-		then: (review, base, submitted) => {
-			if (review === undefined) {
-				onClose()
-				return
+	const queryClient = useQueryClient()
+	const save = useAction(
+		async (base: JsonAutomation, submitted: AutomationDraft) => {
+			try {
+				return await saveAutomationEdit(base, submitted)
+			} catch (error) {
+				await refreshMissingFiles(error, submitted, queryClient)
+				throw error
 			}
-			setEdit({
-				base: review.latest,
-				draft: rebaseDraft(draftOf(base), submitted, draftOf(review.latest)),
-				review,
-			})
 		},
-	})
+		{
+			invalidates,
+			then: (review, base, submitted) => {
+				if (review === undefined) {
+					onClose()
+					return
+				}
+				setEdit({
+					base: review.latest,
+					draft: rebaseDraft(draftOf(base), submitted, draftOf(review.latest)),
+					review,
+				})
+			},
+		},
+	)
 	return (
 		<>
 			{edit.review === undefined ? null : (
@@ -399,7 +440,12 @@ function AutomationEditor({
 			<AutomationForm
 				saved={{ agentId: edit.base.agent.id, environmentId: edit.base.environment_id }}
 				draft={edit.draft}
-				onChange={(draft) => setEdit({ ...edit, draft })}
+				onChange={(update) =>
+					setEdit((current) => ({
+						...current,
+						draft: typeof update === "function" ? update(current.draft) : update,
+					}))
+				}
 				submitLabel={edit.review === undefined ? "Save" : "Save my edits"}
 				pending={save.blocked}
 				error={save.receipt === undefined ? save.error : undefined}
@@ -611,6 +657,7 @@ function AutomationDetails({
 				</Description>
 				<Description label="Created">{timeAgo(automation.created_at)}</Description>
 			</DescriptionList>
+			<AutomationContextSummary automation={automation} />
 			<section className="space-y-2">
 				<h2 className="text-sm font-medium">Message</h2>
 				<pre className="rounded-lg border bg-muted/40 p-4 text-control whitespace-pre-wrap">

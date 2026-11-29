@@ -41,6 +41,26 @@ interface Journey {
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
 	{
+		id: "ui-automation-context",
+		group: "ui",
+		file: suite.ui,
+		promise:
+			"Upload a source file, select memory and MCP credentials, and preserve automation context through retries and concurrent edits",
+		surfaces: ["ui"],
+		boundary:
+			"dashboard DOM, production dashboard Worker and HTTP/domain handlers; bounded runtime, not scheduled agent execution",
+	},
+	{
+		id: "automation-scheduled-context",
+		group: "machines",
+		file: suite.machines,
+		promise:
+			"Fire a real schedule, read unchanged uploaded bytes, write mounted memory and call MCP with the selected credential",
+		surfaces: ["api"],
+		boundary:
+			"native Workers, Durable Object schedules, R2 and machine workspace; scripted model and local authenticated MCP server",
+	},
+	{
 		id: "installed-entrypoints",
 		notApplicable: "Only the CLI and SDK distribute npm consumer entry points",
 		group: "clients",
@@ -313,12 +333,6 @@ export const gaps = [
 		status: "product gap",
 		reason: "CredentialAuth supports static bearer credentials, not OAuth refresh.",
 		source: "packages/sdk/src/Schemas.ts",
-	},
-	{
-		id: "automation-mounted-context",
-		status: "product gap",
-		reason: "Automation definitions have no resources or vault_ids for the sessions they create.",
-		source: "packages/sdk/src/Api.ts",
 	},
 	{
 		id: "other-browser-journeys",
