@@ -504,6 +504,172 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 	}
 
 	it(
+		"fires a scheduled automation with original file bytes, writable memory and its explicit MCP credential",
+		{ timeout: 180_000, tags: ["acceptance", "automation-scheduled-context"] },
+		async () => {
+			const token = "tok_scheduled_mcp_secret"
+			const mcp = await startFakeMcpServer([token], { modern: true })
+			let automationId: string | undefined
+			try {
+				const source = "export const answer = 42\n// café\n"
+				const file = await uploadText("source.ts", source)
+				const store = await createResource<{ readonly id: string }>("/v1/memory_stores", {
+					name: "Scheduled notes",
+				})
+				const vault = await createResource<{ readonly id: string }>("/v1/vaults", {
+					display_name: "Scheduled access",
+				})
+				const credential = await createResource<{ readonly id: string }>(
+					`/v1/vaults/${vault.id}/credentials`,
+					{
+						auth: { type: "static_bearer", token, mcp_server_url: mcp.url },
+					},
+				)
+				const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+					name: "Scheduled source reviewer",
+					model: "gpt-4o-mini",
+					mcp_servers: [{ type: "url", name: "docs", url: mcp.url }],
+					tools: [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "docs",
+							default_config: { permission_policy: { type: "always_allow" } },
+						},
+					],
+				})
+				const prompt = "Review the scheduled source, record a note and consult docs."
+				const steps: ReadonlyArray<FakeOpenAIAction> = [
+					{
+						kind: "tool_call",
+						name: "read",
+						arguments: { path: "/mnt/session/uploads/source.ts" },
+					},
+					{
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: "/mnt/session/uploads/source.ts", content: "corrupted" },
+					},
+					{
+						kind: "tool_call",
+						name: "read",
+						arguments: { path: "/mnt/session/uploads/source.ts" },
+					},
+					{
+						kind: "tool_call",
+						name: "write",
+						arguments: {
+							path: "/mnt/memory/scheduled-notes/review.md",
+							content: "Verified the mounted source.",
+						},
+					},
+					{
+						kind: "tool_call",
+						name: "codemode",
+						arguments: {
+							code: 'return await tools.mcp__docs__echo({ text: "scheduled-review" });',
+						},
+					},
+				]
+				fakeOpenAI.setHandler((request) =>
+					request.lastUserText === prompt
+						? (steps[request.toolOutputs.length] ?? {
+								kind: "reply",
+								text: request.toolOutputs.join(" | "),
+							})
+						: { kind: "reply", text: "Unexpected scheduled input" },
+				)
+				// Leave time for admission before the next real minute boundary. No run endpoint or alarm shortcut is used.
+				const firing = new Date(Math.ceil((Date.now() + 30_000) / 60_000) * 60_000)
+				const path = "/v1/automations"
+				const opened = await apiJson<{ readonly id: string }>(path, {
+					method: "POST",
+					headers: { "idempotency-key": "scheduled-source-context" },
+					body: {
+						name: "Scheduled source review",
+						agent: { type: "agent", id: agent.id, version: 1 },
+						environment_id: environmentId,
+						initial_events: [userMessage(prompt)],
+						schedule: {
+							type: "cron",
+							expression: `${firing.getUTCMinutes()} ${firing.getUTCHours()} * * *`,
+							timezone: "UTC",
+						},
+						resources: [
+							{ type: "file", file_id: file.id },
+							{ type: "memory_store", memory_store_id: store.id },
+						],
+						mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: credential.id }],
+					},
+				})
+				expect([201, 202], JSON.stringify(opened.body)).toContain(opened.status)
+				automationId = opened.body.id
+				const owner = new Checkfu({ baseUrl, apiKey: TEST_API_KEY })
+				try {
+					let runs = await owner.automations.runs.list(automationId)
+					const deadline = Date.now() + 130_000
+					while (runs.data[0]?.status !== "started" && Date.now() < deadline) {
+						await sleep(150)
+						runs = await owner.automations.runs.list(automationId)
+					}
+					expect(runs.data).toHaveLength(1)
+					const run = runs.data[0]
+					expect(run).toMatchObject({
+						status: "started",
+						trigger: { type: "schedule", scheduled_at: firing.toISOString() },
+						agent: { id: agent.id, version: 1 },
+					})
+					if (run === undefined || run.session_id === null) {
+						throw new Error("The scheduled firing did not admit a session")
+					}
+					await waitForSession(
+						run.session_id,
+						(session) => session.status === "idle" && session.turn === 1,
+						30_000,
+					)
+					const session = await owner.sessions.retrieve(run.session_id)
+					expect(session.mcp_server_credentials).toEqual([
+						{ mcp_server_name: "docs", credential_id: credential.id, vault_id: vault.id },
+					])
+					expect(session.resources).toEqual(
+						expect.arrayContaining([
+							expect.objectContaining({ type: "file", file_id: file.id }),
+							expect.objectContaining({ type: "memory_store", memory_store_id: store.id }),
+						]),
+					)
+					const events = await listAllEvents(run.session_id)
+					const reply = events.filter((event) => event.type === "agent.message").at(-1)
+						?.content?.[0]?.text
+					expect(reply).toContain("export const answer = 42")
+					expect(reply).toContain("read-only mount")
+					expect(reply).toContain("echo:scheduled-review")
+					expect(await fileBytes(file.id)).toEqual(Buffer.from(source))
+					expect(await storedMemories(store.id)).toEqual({
+						"/review.md": "Verified the mounted source.",
+					})
+					expect(mcp.calls.map((call) => [call.tool, call.arguments, call.token])).toEqual([
+						["echo", { text: "scheduled-review" }, token],
+					])
+					expect(JSON.stringify([session, events, workerLogs])).not.toContain(token)
+				} finally {
+					await owner.close()
+				}
+			} finally {
+				if (automationId !== undefined) {
+					const current = await apiJson<{ readonly revision: number }>(
+						`/v1/automations/${automationId}`,
+					)
+					const archived = await apiJson(
+						`/v1/automations/${automationId}/archive?revision=${current.body.revision}`,
+						{ method: "POST" },
+					)
+					expect([200, 202]).toContain(archived.status)
+				}
+				await mcp.close()
+			}
+		},
+	)
+
+	it(
 		"places uploaded files in the uploads directory, where the model can read them and cannot change them",
 		{ timeout: 180_000, tags: ["acceptance", "file-mount"] },
 		async () => {

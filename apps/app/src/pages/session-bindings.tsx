@@ -11,6 +11,7 @@ import { useQueries, useQueryClient } from "@tanstack/react-query"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import { Link } from "@tanstack/react-router"
 import type * as React from "react"
+import type { VaultList } from "../vault-list.ts"
 import { canonicalServerUrl } from "../mcp-url.ts"
 import { credentialQuery, credentialsQuery, lookup, vaultQuery } from "../queries.ts"
 import type { Lookup } from "../queries.ts"
@@ -20,7 +21,7 @@ type Server = JsonAgent["mcp_servers"][number]
 
 export interface ExplicitCredential {
 	readonly credential_id: string
-	readonly vault_id: string
+	readonly vault_id?: string
 }
 
 export type ExplicitCredentials = Readonly<Record<string, ExplicitCredential>>
@@ -94,7 +95,11 @@ export const useSessionChoices = (
 	const missing = goneSelections(servers, vaults, vaultIds, explicit, listedCredentials)
 	const wanted = servers.flatMap((server) => {
 		const chosen = explicit[server.name]
-		return chosen !== undefined && missing.servers.includes(server.name) ? [{ server, chosen }] : []
+		return chosen !== undefined &&
+			chosen.vault_id !== undefined &&
+			missing.servers.includes(server.name)
+			? [{ server, chosen: { credential_id: chosen.credential_id, vault_id: chosen.vault_id } }]
+			: []
 	})
 	const parentIds = [...new Set(wanted.map(({ chosen }) => chosen.vault_id))]
 	const parents = useQueries({
@@ -244,15 +249,6 @@ const credentialLabel = (
 		shortId(credential.id),
 	].join(" · ")
 
-export interface VaultList {
-	readonly items: ReadonlyArray<JsonVault>
-	readonly more: (() => void) | null
-	readonly loading: boolean
-	readonly error: string | undefined
-	readonly moreError: string | undefined
-	readonly retry: () => void
-}
-
 export function SessionCredentialFields({
 	agent,
 	vaultList,
@@ -389,6 +385,10 @@ export function SessionCredentialFields({
 				const choices = choicesFor(server, credentials)
 				const chosen = explicit[server.name]?.credential_id
 				const unavailable = gone.servers.includes(server.name)
+				const unresolved =
+					chosen !== undefined &&
+					explicit[server.name]?.vault_id === undefined &&
+					!choices.some((credential) => credential.id === chosen)
 				const unchecked = failed.servers.find((check) => check.server === server.name)
 				return (
 					<div key={server.name} className="space-y-2">
@@ -412,6 +412,9 @@ export function SessionCredentialFields({
 								}}
 							>
 								<option value="">Match from the chosen vaults</option>
+								{unresolved ? (
+									<option value={chosen}>Saved credential {shortId(chosen)}</option>
+								) : null}
 								{(unavailable || unchecked !== undefined) && chosen !== undefined ? (
 									<option value={chosen} disabled>
 										{unavailable ? "Unavailable credential" : "Credential"} {shortId(chosen)}
@@ -424,6 +427,12 @@ export function SessionCredentialFields({
 								))}
 							</Select>
 						</Field>
+						{unresolved ? (
+							<p className="text-control text-muted-foreground">
+								Select its vault to view or replace this saved credential, or choose automatic
+								matching.
+							</p>
+						) : null}
 						{unavailable ? (
 							<Callout tone="error">
 								The credential chosen for {server.name} is no longer available. Choose another, or
