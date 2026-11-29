@@ -21,6 +21,7 @@ import { useAction, useSubmissionKey } from "../use-action.ts"
 import type { SessionScheduleSeed } from "../session-schedule.ts"
 import { AutomationContextFields } from "./automation-context-fields.tsx"
 import { useAutomationContext } from "./automation-context-state.ts"
+import { shownMachine } from "./session-machine-choices.ts"
 
 const unavailable = (options: Choices<{ readonly id: string }>) =>
 	options.items.length === 0 &&
@@ -97,7 +98,7 @@ export function AutomationForm({
 	const set = (changes: Partial<AutomationDraft>) =>
 		onChange((current) => ({ ...current, ...changes }))
 	const shown = selectedAgent.data
-	const context = useAutomationContext(draft.context, shown)
+	const context = useAutomationContext(draft.context, shown, seedReferences !== undefined)
 	const [uploadBlocked, setUploadBlocked] = useState(false)
 	const [contextRevealed, setContextRevealed] = useState(false)
 	const showContext = seedReferences === undefined || contextRevealed
@@ -141,6 +142,10 @@ export function AutomationForm({
 				} else if (shown !== undefined) {
 					onSubmit({
 						...draft,
+						context: {
+							...draft.context,
+							machine: shownMachine(draft.context.machine, context.machineCredentials),
+						},
 						agentId: agent.id,
 						agentPin: { id: shown.id, version: shown.version },
 						environmentId: environment.id,

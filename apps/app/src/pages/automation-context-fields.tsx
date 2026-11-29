@@ -98,35 +98,14 @@ export function AutomationContextFields({
 					error={placeError(error, undefined, agent?.mcp_servers ?? [])}
 				/>
 			</Suspense>
-			{state.choices.checking
-				? null
-				: state.missingMachine.map((id) => (
-						<Callout key={id} tone="error">
-							Machine credential {id} is unavailable in the selected vaults. Select its vault or
-							remove the binding.
-							<Button
-								type="button"
-								size="sm"
-								variant="ghost"
-								onClick={() =>
-									onChange((current) => ({
-										...current,
-										machine: Object.fromEntries(
-											Object.entries(current.machine).filter(([key]) => key !== id),
-										),
-									}))
-								}
-							>
-								Remove machine binding
-							</Button>
-						</Callout>
-					))}
 			{context.forMachine ? (
 				<Suspense fallback={<p role="status">Loading machine credentials…</p>}>
 					<MachineCredentialFields
-						credentials={state.choices.credentials}
+						credentials={state.machineCredentials}
 						vaults={state.vaultList.items}
 						machine={context.machine}
+						checking={state.choices.checking}
+						requireAvailable={state.requiresMachineReview}
 						onMachine={(machine) => onChange((current) => ({ ...current, machine }))}
 					/>
 				</Suspense>
