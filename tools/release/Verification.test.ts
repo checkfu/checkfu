@@ -396,6 +396,36 @@ it("requires each admission guard independently and preserves its proof scope", 
 	expect(report.cases.find(({ id }) => id === "mounted-admission-races")?.status).toBe("unverified")
 })
 
+it("credits only the API evidence that exercises inputs on actual Automation runs", () => {
+	const id = "automation-session-inputs"
+	const sourceFile = "test/Api.automations.test.ts"
+	expect(groups("api").files).toContain(sourceFile)
+	const fixture = execution()
+	const assertion = fixture.runner!.testResults[0]!.assertionResults[0]!
+	const evidence = (group: Group, file: string, tags: Array<string>): Evidence => ({
+		...fixture,
+		group,
+		command: command(group),
+		runner: {
+			success: true,
+			testResults: [{ name: file, assertionResults: [{ ...assertion, tags }] }],
+		},
+	})
+	const path = `/checkout/apps/api/${sourceFile}`
+	const row = (input: Evidence) => matrix(source, [input]).cases.find((item) => item.id === id)
+	const tags = ["acceptance", id]
+	const direct = evidence("api", path, tags)
+	expect(row(direct)).toMatchObject({ status: "passed", surfaces: ["api"] })
+	expect(
+		row(evidence("api", "/checkout/apps/api/test/Api.mounted-admission.test.ts", tags))?.status,
+	).toBe("unverified")
+	expect(row(evidence("api", path, ["acceptance"]))?.status).toBe("unverified")
+	expect(row(evidence("mcp", path, tags))?.status).toBe("unverified")
+	expect(matrix(source, [direct]).blockers.map((item) => item.id)).toContain(
+		"automation-inputs-cross-run-proof",
+	)
+})
+
 it("only credits a domain claim when its tag is in its own proof file", () => {
 	const fileProof = "test/Files.verify.test.ts"
 	const mountProof = "test/MountedSession.verify.test.ts"

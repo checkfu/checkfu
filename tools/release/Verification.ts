@@ -30,6 +30,7 @@ const suite = {
 	outputs: "apps/api/test/Api.outputs.test.ts",
 	outputUi: "apps/app/test/session-files.test.tsx",
 	outputBrowser: "apps/app/test/browser-output-history.test.ts",
+	automationApi: "apps/api/test/Api.automations.test.ts",
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
@@ -836,6 +837,15 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary: "authenticated HTTP; real Workers/storage/sandbox and model protocol fixture",
 	},
 	{
+		id: "automation-session-inputs",
+		group: "api",
+		file: suite.automationApi,
+		promise: "Apply Automation resource and Vault settings to the Session opened for each run",
+		surfaces: ["api"],
+		boundary:
+			"Production HTTP admission verifies a Memory Store, repository settings, a Vault credential binding and changed inputs on a later run",
+	},
+	{
 		id: "mounted-admission-races",
 		group: "api",
 		file: suite.api,
@@ -1029,6 +1039,13 @@ const gaps = [
 		reason:
 			"Owner authorization, installed-client credential bindings and a manually triggered YAML automation have native drivers. Automatic cron delivery with an expired grant still requires independent qualification.",
 		source: "apps/api/src/Connection/Connection.do.ts",
+	},
+	{
+		id: "automation-inputs-cross-run-proof",
+		status: "unverified",
+		reason:
+			"HTTP evidence covers saved Session inputs. Native evidence covers reads and writes within a scheduled run. Cross-run ownership and byte visibility still need qualification.",
+		source: "packages/domain/test/AutomationRuns.verify.test.ts",
 	},
 	{
 		id: "other-browser-journeys",
