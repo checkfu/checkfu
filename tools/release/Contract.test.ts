@@ -1,8 +1,12 @@
+import { execFileSync } from "node:child_process"
+import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { it, expect } from "vitest"
 import { collectContract, diffContract } from "./Contract.ts"
+import { checkContractTransition, prepareContractSdk } from "./ContractTransition.ts"
 
 const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => {
 	const root = await mkdtemp(join(tmpdir(), "checkfu-contract-test-"))
@@ -115,3 +119,160 @@ it("ignores reordered declaration unions and documentation while preserving tupl
 			"~ SDK declaration index.d.ts",
 		])
 	}))
+
+it.each([
+	{ product: false, measurement: "none" },
+	{ product: true, measurement: "none" },
+	{ product: false, measurement: "added" },
+	{ product: false, measurement: "representation" },
+	{ product: false, measurement: "removed" },
+	{ product: true, measurement: "added" },
+])(
+	"qualifies one candidate tree with product=$product and measurement=$measurement",
+	({ product, measurement }) =>
+		withInputs(async (root, sdk) => {
+			const git = (...args: ReadonlyArray<string>) =>
+				execFileSync(
+					"git",
+					["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", ...args],
+					{
+						cwd: root,
+						encoding: "utf8",
+						stdio: ["ignore", "pipe", "pipe"],
+						timeout: 10_000,
+					},
+				).trim()
+			const commit = (...options: ReadonlyArray<string>) => {
+				git("add", ".")
+				git("commit", "--quiet", ...options)
+			}
+			const writeDocument = (version: string) =>
+				writeFile(
+					join(root, "openapi.json"),
+					JSON.stringify({
+						openapi: version,
+						...(measurement === "added"
+							? { components: { schemas: { Delivery: { type: "object" } } } }
+							: {}),
+					}),
+				)
+			await mkdir(join(root, "contracts", "decisions"), { recursive: true })
+			await writeDocument("3.1.0")
+			const previous = await collectContract(root, sdk)
+			const entries = { ...previous.entries }
+			if (measurement === "added") {
+				delete entries["HTTP component schemas/Delivery"]
+			}
+			if (measurement === "representation") {
+				entries["HTTP openapi"] = createHash("sha256").update("3.1.0").digest("hex")
+			}
+			if (measurement === "removed") {
+				entries["HTTP prior coverage"] = createHash("sha256").update("covered").digest("hex")
+			}
+			const writeBaseline = (baseline: typeof previous) =>
+				writeFile(join(root, "contracts", "baseline.json"), JSON.stringify(baseline))
+			await writeBaseline({ ...previous, entries })
+			const source = `import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+export async function collectContract(root) {
+  const { openapi } = JSON.parse(await readFile(join(root, "openapi.json"), "utf8"));
+  const format = ${previous.format};
+  const entries = ${JSON.stringify(entries)};
+  entries["HTTP openapi"] = createHash("sha256").update(${measurement === "representation" ? "openapi" : "JSON.stringify(openapi)"}).digest("hex");
+  return { format, entries };
+}`
+			git("init", "--quiet")
+			await writeFile(join(root, "checker.mjs"), source)
+			commit("-m", "Base collector and baseline")
+			const base = git("rev-parse", "HEAD")
+			const check = () =>
+				checkContractTransition({
+					root,
+					base,
+					baseChecker: join(root, "base-checker.mjs"),
+					candidateChecker: fileURLToPath(new URL("./Contract.ts", import.meta.url)),
+					packSdk: async () => sdk,
+				})
+			await writeDocument(product ? "3.1.1" : "3.1.0")
+			await writeFile(
+				join(root, "checker.mjs"),
+				"// Candidate collector is supplied by the checked-out code.\n",
+			)
+			commit("-m", "Candidate collector and product")
+			await writeFile(join(root, "base-checker.mjs"), git("show", `${base}:checker.mjs`))
+			if (!product && measurement !== "none") {
+				await expect(check()).rejects.toThrow("Contract baseline differs from the candidate")
+			}
+			await writeBaseline(await collectContract(root, sdk))
+			commit("--amend", "--no-edit")
+			const approve = async (label: string, file: string) => {
+				const error = await check().then(() => "", String)
+				expect(error).toContain(label)
+				const digests = /Previous digest: ([0-9a-f]{64})\nCandidate digest: ([0-9a-f]{64})/u.exec(
+					error,
+				)
+				if (digests === null) {
+					throw new Error(`Expected two decision digests in ${error}`)
+				}
+				const [, before, after] = digests
+				await writeFile(
+					join(root, "contracts", "decisions", `${file}.json`),
+					JSON.stringify({
+						before,
+						after,
+						change: "Fixture",
+						compatibility: "Fixture",
+						evidence: "Fixture",
+					}),
+				)
+				commit("--amend", "--no-edit")
+			}
+			if (product) {
+				await approve("public contract changes", "product")
+			}
+			if (measurement !== "none") {
+				await approve("contract measurement changes", "measurement")
+			}
+			await expect(check()).resolves.toBeUndefined()
+			if (!product && measurement === "none") {
+				const exits = join(root, "exits.mjs")
+				await writeFile(exits, "export function collectContract() {}\nprocess.exit(0)\n")
+				await expect(
+					checkContractTransition({
+						root,
+						base,
+						baseChecker: join(root, "base-checker.mjs"),
+						candidateChecker: exits,
+						packSdk: async () => sdk,
+					}),
+				).rejects.toThrow("produced no contract snapshot")
+				await expect(
+					checkContractTransition({
+						root,
+						base,
+						baseChecker: join(root, "base-checker.mjs"),
+						candidateChecker: fileURLToPath(new URL("./Contract.ts", import.meta.url)),
+						packSdk: async () => {
+							await writeFile(join(root, "checker.mjs"), "// Unexpected build edit")
+							return sdk
+						},
+					}),
+				).rejects.toThrow("The tracked merge candidate changed during the contract check.")
+			}
+		}),
+	90_000,
+)
+
+it("refuses a candidate SDK build that exits without producing anything", async () => {
+	await withInputs(async (root) => {
+		await mkdir(join(root, "tools", "release"), { recursive: true })
+		await writeFile(
+			join(root, "tools", "release", "Build.ts"),
+			"export function buildSdkPackage() {}\nprocess.exit(0)\n",
+		)
+		await expect(prepareContractSdk(root, root)).rejects.toThrow(
+			"did not produce the expected SDK package",
+		)
+	})
+}, 30_000)
