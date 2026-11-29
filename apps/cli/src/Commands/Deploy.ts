@@ -75,7 +75,7 @@ const API_KEY_ENV = "CHECKFU_API_KEY"
 
 export interface ModelProvider {
 	readonly id?: string
-	readonly harness?: "deepseek"
+	readonly harness?: "deepseek" | "custom"
 	readonly name: string
 	readonly env: string
 	readonly model?: string
@@ -117,6 +117,8 @@ export const MODEL_PROVIDERS: ReadonlyArray<ModelProvider> = [
 ]
 
 const OPENAI_PROVIDER = singleKeyProvider("openai")
+const CUSTOM_HARNESS_URL_ENV = "CHECKFU_CUSTOM_HARNESS_URL"
+const CUSTOM_HARNESS_TOKEN_ENV = "CHECKFU_CUSTOM_HARNESS_TOKEN"
 
 export const providerForKey = (key: string): ModelProvider => {
 	const inferred = inferProviderForApiKey(key)
@@ -744,6 +746,27 @@ const prepareEnvFile = (envFile: string, retry: string, managed = false) =>
 			}
 		}
 
+		const customHarnessUrl = yield* syncEnvEntry(contents, CUSTOM_HARNESS_URL_ENV, {
+			preferEnvironment: managed,
+		})
+		const customHarnessToken = yield* syncEnvEntry(
+			customHarnessUrl.contents,
+			CUSTOM_HARNESS_TOKEN_ENV,
+			{
+				secret: true,
+				preferEnvironment: managed,
+			},
+		)
+		contents = customHarnessToken.contents
+		if ((customHarnessUrl.value.length === 0) !== (customHarnessToken.value.length === 0)) {
+			return yield* configError(
+				`Set both ${CUSTOM_HARNESS_URL_ENV} and ${CUSTOM_HARNESS_TOKEN_ENV} to use a custom harness.`,
+			)
+		}
+		if (customHarnessUrl.value.length > 0) {
+			provider ??= { name: "Custom harness", env: CUSTOM_HARNESS_TOKEN_ENV, harness: "custom" }
+		}
+
 		if (customCredentialFailures.length > 0) {
 			return yield* configError(
 				`${customCredentialFailures.join(" ")} Export the missing variable(s) or add them to .env and run \`${retry}\` again.`,
@@ -991,6 +1014,12 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 		yield* waitUntilReady(url, apiKey, checkout.readyWithin, retry)
 		const file = yield* writeSavedConnection({ url, api_key: apiKey })
 
+		const starterModel =
+			provider.model !== undefined
+				? formatShellArg(provider.model)
+				: provider.id === undefined
+					? "<model-id>"
+					: `${provider.id}/<model-id>`
 		const exported = yield* explicitBaseUrl(Option.none())
 		const elsewhere =
 			Option.isSome(exported) &&
@@ -1007,7 +1036,7 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 				"",
 				"Next, create an agent, an environment, and a session, then connect to it:",
 				"",
-				`  ${COMMAND} agents create --name Assistant${provider.harness === undefined ? "" : ` --harness ${provider.harness}`} --model ${provider.model === undefined ? `${provider.id ?? "<provider>"}/<model-id>` : formatShellArg(provider.model)}`,
+				`  ${COMMAND} agents create --name Assistant${provider.harness === undefined ? "" : ` --harness ${provider.harness}`} --model ${starterModel}`,
 				`  ${COMMAND} environments create --name default`,
 				`  ${COMMAND} sessions create --agent <agent-id> --environment-id <environment-id>`,
 				`  ${COMMAND} sessions connect <session-id>`,

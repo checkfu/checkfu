@@ -1,8 +1,5 @@
-import {
-	resolveHarnessModel,
-	supportsDeclaredTools,
-	supportsHarnessModel,
-} from "../Harness/AgentHarnessAdmission.ts"
+import { resolveHarnessModel, supportsHarnessModel } from "../Harness/AgentHarnessAdmission.ts"
+import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
@@ -167,6 +164,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const customProviders = yield* configuredApiCustomProviders
+		const hasCustomHarness = yield* customHarnessEnabled
 		const providedIsSupportedModel = yield* IsSupportedAgentModel
 		const isSupportedModel =
 			providedIsSupportedModel === defaultIsSupportedModel
@@ -240,31 +238,25 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* readVersion(head, version)
 			})
 
-		const validateExecution = (
-			harness: AgentHarness,
-			model: AgentModel,
-			servers: number,
-			tools: number,
-			emptyCreate = false,
-		) =>
+		const validateExecution = (harness: AgentHarness, model: AgentModel, emptyCreate = false) =>
 			Effect.gen(function* () {
 				const target = resolveHarnessModel(
 					harness,
 					model.id,
 					resolveCatalogModel(model.id, customProviders),
 				)
-				const supportsModel = harness === "deepseek" ? target !== null : isSupportedModel(model.id)
+				if (harness === "custom" && !hasCustomHarness) {
+					return yield* reject(400, "The custom harness is not configured for this deployment.")
+				}
+				const supportsModel =
+					harness === "deepseek" || harness === "custom"
+						? target !== null
+						: isSupportedModel(model.id)
 				if (model.id.length > MAX_MODEL_ID_LENGTH || !supportsModel) {
 					return yield* unsupportedModel(model, emptyCreate)
 				}
 				if (!supportsHarnessModel(harness, target)) {
 					return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
-				}
-				if ((servers > 0 || tools > 0) && !supportsDeclaredTools(harness)) {
-					return yield* reject(
-						400,
-						`Harness "${harness}" does not support declared MCP servers or custom tools.`,
-					)
 				}
 			})
 
@@ -397,13 +389,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					)
 					const existing = idempotencyKey === undefined ? undefined : yield* agents.get(id)
 					if (existing === undefined || existing.status === "") {
-						yield* validateExecution(
-							harness,
-							model,
-							mcpServers.servers.length,
-							toolInput?.length ?? 0,
-							idempotencyKey !== undefined,
-						)
+						yield* validateExecution(harness, model, idempotencyKey !== undefined)
 					}
 					const toolsText =
 						existing !== undefined && existing.status !== ""
@@ -519,12 +505,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						if (toolsInput === undefined) {
 							yield* toolsetsNameServers(savedTools, serverNames)
 						}
-						yield* validateExecution(
-							harness,
-							model,
-							serverNames.length,
-							toolsInput?.length ?? savedTools.length,
-						)
+						yield* validateExecution(harness, model)
 					}
 					const tools =
 						toolsInput === undefined

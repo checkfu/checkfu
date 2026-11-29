@@ -2744,34 +2744,18 @@ describe("turn engine", () => {
 			text,
 		})
 		const first = await createInMemoryPiDurableBackend(models)
-		let harnessOwner: string | undefined
 		const runBinding = (request: PiTurnRequest) =>
-			Effect.runPromise(
-				runPiSessionTurn(
-					request,
-					first,
-					{
-						read: () => harnessOwner,
-						write: (harness) => {
-							harnessOwner = harness
-						},
-					},
-					() => Effect.die(new Error("Unexpected alternate harness request")),
-				),
-			)
+			Effect.runPromise(runPiSessionTurn(request, first))
 		for (const number of [-1, 0, 1.5]) {
 			expect(await runBinding(turn(number, "invalid"))).toMatchObject({
 				ok: false,
 				error: { error_type: "invalid_turn", terminal: true },
 			})
 		}
-		expect(
-			await runBinding({ ...turn(1, "unavailable"), harness: "retained-harness" }),
-		).toMatchObject({
+		expect(await runBinding({ ...turn(1, "wrong harness"), harness: "deepseek" })).toMatchObject({
 			ok: false,
-			error: { error_type: "unsupported_harness", terminal: true },
+			error: { error_type: "harness_mismatch" },
 		})
-		expect(harnessOwner).toBeUndefined()
 		expect(prompts).toEqual([])
 		const owner = await runBinding(turn(1, "before"))
 		expect(owner).toMatchObject({
