@@ -1,0 +1,80 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import { AgentHarness } from "@checkfu/sdk/Schemas"
+import * as Config from "effect/Config"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
+import { TurnExecutor, TurnExecutorLive } from "../../src/Harness/TurnExecutor.ts"
+import { PiTurnRequest } from "../../src/Pi/PiTurn.ts"
+
+const operationFields = {
+	conversation: Schema.String,
+	operation: Schema.String,
+	harness: Schema.NullOr(AgentHarness),
+}
+
+const TurnProbe = Schema.Union([
+	Schema.Struct({
+		kind: Schema.Literal("run"),
+		conversation: Schema.String,
+		request: PiTurnRequest,
+	}),
+	Schema.Struct({ kind: Schema.Literal("recover"), ...operationFields }),
+	Schema.Struct({ kind: Schema.Literal("abort"), ...operationFields }),
+])
+export type TurnProbe = typeof TurnProbe.Type
+
+const decodeProbe = Schema.decodeUnknownOption(TurnProbe, { onExcessProperty: "error" })
+
+export class TurnExecutorTestWorker extends Cloudflare.Worker<
+	TurnExecutorTestWorker,
+	Record<never, never>
+>()("TurnExecutorTestWorker") {}
+
+export default TurnExecutorTestWorker.make(
+	{
+		main: import.meta.url,
+		compatibility: { date: COMPATIBILITY_DATE },
+		workersDev: false,
+	},
+	Effect.gen(function* () {
+		const turns = yield* TurnExecutor
+		const token = yield* Config.String("CHECKFU_API_KEY")
+		return {
+			fetch: Effect.gen(function* () {
+				const request = yield* HttpServerRequest.HttpServerRequest
+				const { pathname } = new URL(request.url, "http://fixture.test")
+				if (request.method === "GET" && pathname === "/health") {
+					return HttpServerResponse.empty()
+				}
+				if (request.method !== "POST" || pathname !== "/turn") {
+					return HttpServerResponse.empty({ status: 404 })
+				}
+				if (request.headers["authorization"] !== `Bearer ${token}`) {
+					return HttpServerResponse.empty({ status: 401 })
+				}
+				const probe = decodeProbe(yield* Effect.orElseSucceed(request.json, () => null))
+				if (Option.isNone(probe)) {
+					return HttpServerResponse.empty({ status: 400 })
+				}
+				const input = probe.value
+				switch (input.kind) {
+					case "run":
+						return HttpServerResponse.jsonUnsafe(
+							yield* turns.runTurn(input.conversation, input.request),
+						)
+					case "recover":
+						return HttpServerResponse.jsonUnsafe(
+							yield* turns.recoverTurn(input.conversation, input.operation, input.harness),
+						)
+					case "abort":
+						yield* turns.abortTurn(input.conversation, input.operation, input.harness)
+						return HttpServerResponse.jsonUnsafe(true)
+				}
+			}).pipe(Effect.orDie),
+		}
+	}).pipe(Effect.provide(TurnExecutorLive)),
+)

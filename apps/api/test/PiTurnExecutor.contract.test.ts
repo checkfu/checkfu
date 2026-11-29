@@ -5,34 +5,13 @@ import * as Layer from "effect/Layer"
 import { CUSTOM_PROVIDERS_ENV, WIRE_FORMATS } from "@checkfu/pi-providers/catalog"
 import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import { makeAssistantReply, makePiDurableTestLayer, TEST_API_KEY } from "./helpers/ApiHarness.ts"
-import { scriptedToolUsage, turnExecutorContract } from "./TurnExecutorContract.ts"
-import type { ExecutorFactory, ModelMove, Seen } from "./TurnExecutorContract.ts"
-
-type Message = { readonly role: string; readonly content: unknown }
-
-const textOf = (content: unknown): string =>
-	typeof content === "string"
-		? content
-		: Array.isArray(content)
-			? content
-					.map((part: { readonly type?: string; readonly text?: string }) =>
-						part.type === "text" ? (part.text ?? "") : "",
-					)
-					.join("")
-			: ""
-
-const seenIn = (messages: ReadonlyArray<Message>): Seen => {
-	const last = messages.at(-1)
-	const dialogue = messages.flatMap<Seen["dialogue"][number]>(({ role, content }) =>
-		role === "user" || role === "assistant" ? [{ role, text: textOf(content) }] : [],
-	)
-	const prompt = dialogue.findLast((message) => message.role === "user")
-	return {
-		dialogue,
-		prompt: prompt?.text ?? "",
-		toolResult: last?.role === "toolResult" ? textOf(last.content) : null,
-	}
-}
+import {
+	scriptedToolUsage,
+	seenInMessages,
+	turnExecutorLifecycleContract,
+	turnExecutorParkedToolContract,
+} from "./TurnExecutorContract.ts"
+import type { ExecutorFactory, ModelMove } from "./TurnExecutorContract.ts"
 
 const untilAborted = (signal: AbortSignal | undefined) => {
 	if (signal === undefined) {
@@ -46,7 +25,7 @@ const untilAborted = (signal: AbortSignal | undefined) => {
 	})
 }
 
-const model = { provider: "scripted", modelId: "scripted-dialogue" }
+const model = { harness: "pi", provider: "scripted", modelId: "scripted-dialogue" } as const
 
 const piExecutor: ExecutorFactory = {
 	model,
@@ -58,7 +37,7 @@ const piExecutor: ExecutorFactory = {
 			const pi = makePiDurableTestLayer(
 				async (model, context, signal) => {
 					calls += 1
-					const move: ModelMove = script(seenIn(context.messages))
+					const move: ModelMove = script(seenInMessages(context.messages))
 					if ("hold" in move) {
 						const released = untilAborted(signal)
 						holding = true
@@ -117,9 +96,10 @@ const piExecutor: ExecutorFactory = {
 }
 
 describe("the Pi turn executor keeps the turn executor contract", () => {
-	it.live.each(turnExecutorContract.map((clause, index) => ({ ...clause, index })))(
-		"$name",
-		({ check, index }) => Effect.scoped(check(piExecutor, `contract-${index}`)),
-		30_000,
-	)
+	it.live.each(
+		[...turnExecutorLifecycleContract, ...turnExecutorParkedToolContract].map((clause, index) => ({
+			...clause,
+			index,
+		})),
+	)("$name", ({ check, index }) => Effect.scoped(check(piExecutor, `contract-${index}`)), 30_000)
 })

@@ -1,3 +1,4 @@
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { isDeepStrictEqual } from "node:util"
 import type * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
@@ -29,26 +30,56 @@ export interface Seen {
 	readonly toolResult: string | null
 }
 
-type ModelScript = (seen: Seen) => ModelMove
+type Message = { readonly role: string; readonly content: unknown }
 
-interface ExecutorUnderTest {
-	readonly executor: TurnExecutorService
+const textOf = (content: unknown): string =>
+	typeof content === "string"
+		? content
+		: Array.isArray(content)
+			? content
+					.map((part: { readonly type?: string; readonly text?: string }) =>
+						part.type === "text" ? (part.text ?? "") : "",
+					)
+					.join("")
+			: ""
+
+export const seenInMessages = (messages: ReadonlyArray<Message>): Seen => {
+	const last = messages.at(-1)
+	const dialogue = messages.flatMap<Seen["dialogue"][number]>(({ role, content }) =>
+		role === "user" || role === "assistant" ? [{ role, text: textOf(content) }] : [],
+	)
+	const prompt = dialogue.findLast((message) => message.role === "user")
+	return {
+		dialogue,
+		prompt: prompt?.text ?? "",
+		toolResult: last?.role === "toolResult" ? textOf(last.content) : null,
+	}
+}
+
+export type ModelScript = (seen: Seen) => ModelMove
+
+export type LifecycleExecutor = Pick<TurnExecutorService, "runTurn" | "recoverTurn" | "abortTurn">
+
+interface ExecutorUnderTest<Executor extends LifecycleExecutor> {
+	readonly executor: Executor
 	readonly modelCalls: () => number
 	readonly holding: () => boolean
 	readonly holdReleased: () => boolean
 }
 
-export interface ExecutorFactory {
-	readonly model: Pick<PiTurnRequest, "provider" | "modelId">
-	readonly make: (script: ModelScript) => Effect.Effect<ExecutorUnderTest, never, Scope.Scope>
+export interface ExecutorFactory<Executor extends LifecycleExecutor = TurnExecutorService> {
+	readonly model: Pick<PiTurnRequest, "provider" | "modelId"> & { readonly harness: AgentHarness }
+	readonly make: (
+		script: ModelScript,
+	) => Effect.Effect<ExecutorUnderTest<Executor>, never, Scope.Scope>
 }
 
 export const scriptedToolUsage = { input: 3, output: 5 }
 
-export interface TurnExecutorClause {
+interface TurnExecutorClause<Executor extends LifecycleExecutor> {
 	readonly name: string
 	readonly check: (
-		make: ExecutorFactory,
+		make: ExecutorFactory<Executor>,
 		conversation: string,
 	) => Effect.Effect<void, ContractBroken | HarnessCallFailed | Cause.TimeoutError, Scope.Scope>
 }
@@ -69,7 +100,7 @@ const LOOKUP = {
 	},
 }
 
-const turnOf = (
+export const turnOf = (
 	model: ExecutorFactory["model"],
 	turn: number,
 	text: string,
@@ -113,7 +144,7 @@ const until = (observed: () => boolean): Effect.Effect<void> =>
 		observed() ? Effect.void : Effect.andThen(Effect.sleep("20 millis"), until(observed)),
 	)
 
-export const turnExecutorContract: ReadonlyArray<TurnExecutorClause> = [
+export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<LifecycleExecutor>> = [
 	{
 		name: "a turn finishes with the model's reply",
 		check: ({ make, model }, conversation) =>
@@ -129,26 +160,36 @@ export const turnExecutorContract: ReadonlyArray<TurnExecutorClause> = [
 		name: "a finished turn is recovered by its operation id, and an unknown one is not",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
-				const { executor } = yield* make(echo)
+				const { executor } = yield* make((seen) =>
+					seen.prompt === "other" && seen.dialogue.some(({ text }) => text.includes("hello"))
+						? { reply: "unexpected dialogue from another conversation" }
+						: echo(seen),
+				)
 				const ran = yield* executor.runTurn(conversation, turnOf(model, 1, "hello"))
-				const recovered = yield* executor.recoverTurn(conversation, "turn:1", "pi")
+				const recovered = yield* executor.recoverTurn(conversation, "turn:1", model.harness)
 				yield* holds(
 					isDeepStrictEqual(recovered, ran),
 					`recovering turn:1 returned ${show(recovered)}, not what it ran: ${show(ran)}`,
 				)
 				const other = `${conversation}-other`
 				yield* holds(
-					(yield* executor.recoverTurn(other, "turn:1", "pi")) === null,
+					(yield* executor.recoverTurn(other, "turn:1", model.harness)) === null,
 					"another conversation recovered a turn it did not run",
 				)
 				const otherOutcome = yield* executor.runTurn(other, turnOf(model, 1, "other"))
 				yield* replies(otherOutcome, "you said other")
 				yield* holds(
-					isDeepStrictEqual(yield* executor.recoverTurn(conversation, "turn:1", "pi"), ran) &&
-						isDeepStrictEqual(yield* executor.recoverTurn(other, "turn:1", "pi"), otherOutcome),
+					isDeepStrictEqual(
+						yield* executor.recoverTurn(conversation, "turn:1", model.harness),
+						ran,
+					) &&
+						isDeepStrictEqual(
+							yield* executor.recoverTurn(other, "turn:1", model.harness),
+							otherOutcome,
+						),
 					"equal operation IDs returned the wrong conversation's outcome",
 				)
-				const unknown = yield* executor.recoverTurn(conversation, "turn:9", "pi")
+				const unknown = yield* executor.recoverTurn(conversation, "turn:9", model.harness)
 				yield* holds(unknown === null, `an unknown operation recovered as ${show(unknown)}`)
 			}),
 	},
@@ -158,6 +199,7 @@ export const turnExecutorContract: ReadonlyArray<TurnExecutorClause> = [
 			Effect.gen(function* () {
 				const { executor, modelCalls } = yield* make(echo)
 				const first = yield* executor.runTurn(conversation, turnOf(model, 1, "hello"))
+				yield* replies(first, "you said hello")
 				const calls = modelCalls()
 				const again = yield* executor.runTurn(conversation, turnOf(model, 1, "hello"))
 				yield* holds(isDeepStrictEqual(again, first), `the rerun returned ${show(again)}`)
@@ -188,13 +230,47 @@ export const turnExecutorContract: ReadonlyArray<TurnExecutorClause> = [
 					yield* executor.runTurn(conversation, turnOf(model, 2, "two")),
 					'earlier user said "one" and assistant said "you said one"',
 				)
-				const first = yield* executor.recoverTurn(conversation, "turn:1", "pi")
+				const first = yield* executor.recoverTurn(conversation, "turn:1", model.harness)
 				yield* holds(
 					first?.ok === true && first.reply.text === "you said one",
 					`turn:1 no longer recovers as it finished: ${show(first)}`,
 				)
 			}),
 	},
+	{
+		name: "aborting a running turn ends it as interrupted",
+		check: ({ make, model }, conversation) =>
+			Effect.gen(function* () {
+				const under = yield* make(() => ({ hold: true }))
+				const running = yield* Effect.forkScoped(
+					under.executor.runTurn(conversation, turnOf(model, 1, "wait")),
+				)
+				yield* until(under.holding).pipe(Effect.timeout("10 seconds"))
+				yield* under.executor
+					.abortTurn(conversation, "turn:1", model.harness)
+					.pipe(Effect.timeout("10 seconds"))
+				const outcome = yield* Fiber.join(running).pipe(Effect.timeout("10 seconds"))
+				yield* holds(
+					outcome.ok === false && outcome.error._tag === "TurnInterrupted",
+					`expected the aborted turn to end interrupted, got ${show(outcome)}`,
+				)
+				yield* until(under.holdReleased).pipe(Effect.timeout("10 seconds"))
+				const recovered = yield* under.executor.recoverTurn(conversation, "turn:1", model.harness)
+				yield* holds(
+					recovered?.ok === false && recovered.error._tag === "TurnInterrupted",
+					`expected recovery to retain interruption, got ${show(recovered)}`,
+				)
+				yield* holds(
+					under.modelCalls() === 1,
+					"recovering the interruption repeated the model call",
+				)
+			}),
+	},
+]
+
+export const turnExecutorParkedToolContract: ReadonlyArray<
+	TurnExecutorClause<TurnExecutorService>
+> = [
 	{
 		name: "a call to a custom tool parks the turn until the caller answers with its result",
 		check: ({ make, model }, conversation) =>
@@ -253,26 +329,6 @@ export const turnExecutorContract: ReadonlyArray<TurnExecutorClause> = [
 					`answering the source conversation returned ${delivered}`,
 				)
 				yield* replies(yield* executor.runTurn(conversation, request), "saw order 7 shipped")
-			}),
-	},
-	{
-		name: "aborting a running turn ends it as interrupted",
-		check: ({ make, model }, conversation) =>
-			Effect.gen(function* () {
-				const under = yield* make(() => ({ hold: true }))
-				const running = yield* Effect.forkScoped(
-					under.executor.runTurn(conversation, turnOf(model, 1, "wait")),
-				)
-				yield* until(under.holding).pipe(Effect.timeout("10 seconds"))
-				yield* under.executor
-					.abortTurn(conversation, "turn:1", "pi")
-					.pipe(Effect.timeout("10 seconds"))
-				const outcome = yield* Fiber.join(running).pipe(Effect.timeout("10 seconds"))
-				yield* holds(
-					outcome.ok === false && outcome.error._tag === "TurnInterrupted",
-					`expected the aborted turn to end interrupted, got ${show(outcome)}`,
-				)
-				yield* until(under.holdReleased).pipe(Effect.timeout("10 seconds"))
 			}),
 	},
 ]
