@@ -13,6 +13,6 @@ export default Alchemy.Stack(
 	},
 	Effect.gen(function* () {
 		const api = yield* WebhooksApi
-		return { url: `http://localhost:${PORT}`, service: api.name }
+		return { url: `http://127.0.0.1:${PORT}`, service: api.name }
 	}),
 )

@@ -10,7 +10,7 @@ const APP = fileURLToPath(new URL("..", import.meta.url))
 const ALCHEMY = fileURLToPath(new URL("../../../node_modules/.bin/alchemy", import.meta.url))
 const STAGE = process.env["CHECKFU_CLUSTER_STAGE"] ?? `cluster${Date.now().toString(36)}`
 const KEEP = process.env["CHECKFU_CLUSTER_KEEP"] === "1"
-const URL_BASE = `http://localhost:${PORT}`
+const URL_BASE = `http://127.0.0.1:${PORT}`
 
 const { CLAUDECODE: _claude, AI_AGENT: _agent, ...env } = process.env
 

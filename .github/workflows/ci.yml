@@ -222,6 +222,7 @@ jobs:
         name: Show the swarm's services and their logs
         run: |
           docker service ls
+          curl -sv -m 5 http://127.0.0.1:8790/openapi.json -o /dev/null || true
           for service in $(docker service ls -q); do
             docker service ps --no-trunc "$service"
             docker service logs --tail 200 "$service"
