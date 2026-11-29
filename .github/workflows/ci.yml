@@ -266,9 +266,9 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: docker swarm init
-      - run: bun run --cwd apps/cluster test:cluster
+      - id: cluster-test
+        run: bun run --cwd apps/cluster test:cluster
         env:
-          CHECKFU_CLUSTER_STAGE: ci
           CHECKFU_CLUSTER_KEEP: "1"
       - if: failure()
         name: Show the swarm's services and their logs
@@ -279,10 +279,15 @@ jobs:
             docker service ps --no-trunc "$service"
             docker service logs --tail 200 "$service"
           done
-      - if: ${{ !cancelled() }}
-        name: Destroy the cluster stage
+      - if: ${{ !cancelled() && steps.cluster-test.outputs.stage != '' }}
+        name: Destroy the cluster test stage
         working-directory: apps/cluster
-        run: timeout --kill-after=10s 120s ../../node_modules/.bin/alchemy destroy alchemy.run.ts --stage ci --yes --no-input
+        env:
+          OWNED_CLUSTER_TEST_STAGE: ${{ steps.cluster-test.outputs.stage }}
+        shell: bash
+        run: |
+          [[ "$OWNED_CLUSTER_TEST_STAGE" =~ ^cluster-[0-9a-f]{16}$ ]]
+          timeout --kill-after=10s 120s ../../node_modules/.bin/alchemy destroy test/fixtures/WebhookTest.stack.ts --stage "$OWNED_CLUSTER_TEST_STAGE" --yes --no-input
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
