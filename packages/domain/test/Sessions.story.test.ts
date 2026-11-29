@@ -108,7 +108,11 @@ import { PauseTurn, TurnAwaiting, TurnContinued } from "../src/Session/PauseTurn
 import { SessionView } from "../src/Session/SessionView.view.ts"
 import { StaleTurn } from "../src/Session/StaleTurn.rejection.ts"
 import { StartTurn, StartTurnLive } from "../src/Session/StartTurn.policy.ts"
-import { TurnInput } from "../src/Session/TurnInput.view.ts"
+import {
+	systemContextForSegment,
+	TurnInput,
+	TurnInputState,
+} from "../src/Session/TurnInput.view.ts"
 import { UnknownModelRequest } from "../src/Session/UnknownModelRequest.rejection.ts"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import { Sessions, SessionsHandlersLive } from "../src/Sessions.model.ts"
@@ -173,6 +177,29 @@ const createdEvent = new SessionCreated({
 })
 
 describe("Sessions", () => {
+	it("resumes retained turn deliveries with their captured context", () => {
+		const decode = Schema.decodeSync(Schema.toCodecJson(TurnInputState))
+		const delivery = {
+			agent_id: "agent_retained",
+			agent_version: 1,
+			environment_id: "env_retained",
+			resources: [],
+			turn: 1,
+			input: ["Continue"],
+			system_context: "Older stored context",
+			unsent: [],
+			last_reply_turn: 0,
+			segment: 1,
+		}
+		expect(systemContextForSegment(decode(delivery))).toBe("Older stored context")
+		expect(
+			systemContextForSegment(decode({ ...delivery, turn_system_context: null })),
+		).toBeUndefined()
+		expect(
+			systemContextForSegment(decode({ ...delivery, turn_system_context: "At turn start" })),
+		).toBe("At turn start")
+	})
+
 	it("preserves the retained bounds for user message facts and queued initial messages", () => {
 		const messageCodec = Schema.toCodecJson(UserMessage)
 		const commandCodec = Schema.toCodecJson(RecordInitialMessage)
