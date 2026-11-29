@@ -281,17 +281,18 @@ const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
 
 for (const model of models) {
 	describe(`${model.harness} turn executor in Workerd`, () => {
-		for (const [index, check] of [
-			...turnExecutorLifecycleContract,
-			...turnExecutorParkedToolContract,
-		].entries()) {
+		for (const check of [...turnExecutorLifecycleContract, ...turnExecutorParkedToolContract]) {
 			it(
 				check.name,
 				{ tags: ["acceptance", `${model.harness}-turn-executor`], timeout: 60_000 },
-				() =>
-					Effect.runPromise(
-						Effect.scoped(check.check(backend(model), `sess_contract-${model.harness}-${index}`)),
-					),
+				({ task }) => {
+					Object.assign(task.meta, { contractClause: check.id })
+					return Effect.runPromise(
+						Effect.scoped(
+							check.check(backend(model), `sess_contract-${model.harness}-${check.id}`),
+						),
+					)
+				},
 			)
 		}
 	})
