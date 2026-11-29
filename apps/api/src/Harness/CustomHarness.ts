@@ -43,7 +43,8 @@ interface StepProgress {
 type Settled = { readonly status: "settled"; readonly outcome: PiTurnOutcome }
 type Cursor =
 	| { readonly status: "ready"; readonly progress: StepProgress }
-	| { readonly status: "started" | "sending" }
+	| { readonly status: "started" }
+	| { readonly status: "sending"; readonly progress: StepProgress }
 	| { readonly status: "tool"; readonly progress: StepProgress; readonly call: ToolCall }
 	| {
 			readonly status: "paused"
@@ -263,9 +264,10 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 						case "settled":
 							return cursor.outcome
 						case "started":
+							return finish(interruptedTurn)
 						case "sending":
 							// The HTTP attempt may have taken effect before its acknowledgement was lost.
-							return finish(interruptedTurn)
+							return finish(interruptedTurn, cursor.progress)
 						case "ready": {
 							const progress: StepProgress = cursor.progress
 							const body = requestBody(progress)
@@ -274,7 +276,7 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 							}
 							await alarm()
 							assertActive()
-							write({ status: "sending" })
+							write({ status: "sending", progress })
 							await storage.sync()
 							assertActive()
 							const response = await postStep(options, body, signal)
