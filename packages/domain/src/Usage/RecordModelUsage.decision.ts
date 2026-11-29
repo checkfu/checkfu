@@ -107,7 +107,7 @@ export class SettleModelUsageDecision extends Domain.Decision(SettleModelUsage, 
 			return new ModelUsageConflict({ request_id: request.id })
 		}
 		if (
-			!cmd.usage_known &&
+			(!cmd.usage_known || cmd.cost.type === "cancelled_before_dispatch") &&
 			[
 				cmd.input_tokens,
 				cmd.output_tokens,
@@ -117,6 +117,9 @@ export class SettleModelUsageDecision extends Domain.Decision(SettleModelUsage, 
 				cmd.cache_creation_1h_input_tokens,
 			].some((count) => count !== 0)
 		) {
+			return new ModelUsageConflict({ request_id: request.id })
+		}
+		if (cmd.cost.type === "cancelled_before_dispatch" && !cmd.usage_known) {
 			return new ModelUsageConflict({ request_id: request.id })
 		}
 		if (usage.state.requests_settled >= usage.state.requests_started) {
