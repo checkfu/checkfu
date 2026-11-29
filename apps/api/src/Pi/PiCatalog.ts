@@ -1,5 +1,4 @@
 import {
-	BUILTIN_PROVIDER_IDS,
 	BUILTIN_PROVIDERS,
 	CUSTOM_PROVIDERS_ENV,
 	CUSTOM_PROVIDER_CATALOG_ENV,
@@ -9,7 +8,6 @@ import {
 	checkProviderCredentials,
 	findProvider,
 	formatSupportedProviders,
-	isBuiltinProviderId,
 	parseCustomProviderCatalog,
 	parseCustomProvidersManifest,
 	resolveModelSpecifier,
@@ -17,7 +15,6 @@ import {
 	usesLoopbackHttpBaseUrl,
 } from "@checkfu/pi-providers/catalog"
 import type {
-	BuiltinProviderId,
 	ProviderRuntimeConfig,
 	ProviderSpec,
 	ResolvedModelSpecifier,
@@ -43,9 +40,6 @@ export {
 
 export const LOCAL_DEV_SIGNAL_ENV = "CHECKFU_LOCAL_DEV"
 export const LOCAL_DEV_SIGNAL_VALUE = "local-dev"
-
-export const SUPPORTED_PROVIDERS = BUILTIN_PROVIDER_IDS
-export type SupportedProvider = BuiltinProviderId
 
 export const PROVIDER_API_KEY_ENV: Readonly<Record<string, string>> = Object.fromEntries(
 	BUILTIN_PROVIDERS.flatMap((provider) =>
@@ -178,13 +172,6 @@ export const configuredApiCustomProviders = Effect.gen(function* () {
 				minContextWindow: PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
 			})
 }).pipe(Effect.orDie)
-
-export const isSupportedProvider = (
-	value: string,
-	customProviders?: ReadonlyArray<ProviderSpec>,
-): boolean =>
-	isBuiltinProviderId(value) ||
-	(customProviders?.some((provider) => provider.id === value) ?? false)
 
 export const resolveCatalogModel = (
 	requestedModelId: string,

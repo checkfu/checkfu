@@ -53,17 +53,8 @@ import type { PiActionAnswer, PiTurnOutcome, PiTurnRequest } from "./PiTurn.ts"
 import { turnCallLog } from "./PiTurnCalls.ts"
 import { SqliteTurnFence } from "./TurnFence.ts"
 
-export {
-	EnvPiProviderRuntimeLive,
-	PiProviderRuntime,
-	loadEnvPiProviderRuntime,
-	staticPiProviderRuntime,
-} from "./PiProviderRuntime.ts"
-export type {
-	PiProviderRuntimeService,
-	PiProviderSessionContext,
-	PiSessionProviders,
-} from "./PiProviderRuntime.ts"
+export { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime.ts"
+export type { PiProviderRuntimeService, PiSessionProviders } from "./PiProviderRuntime.ts"
 
 type RawDurableObjectState = Cloudflare.DurableObjectState["Service"]["raw"]
 
