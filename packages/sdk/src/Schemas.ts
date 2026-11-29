@@ -191,6 +191,10 @@ export const MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH = 4096
 export const MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH = 16_384
 
 const PermissionConfig = Schema.Struct({
+	enabled: Schema.optionalKey(Schema.Boolean).annotate({
+		description:
+			"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+	}),
 	permission_policy: Schema.optionalKey(Schema.Struct({ type: PermissionPolicy })),
 })
 
@@ -199,7 +203,7 @@ export const McpToolset = Schema.Struct({
 	mcp_server_name: McpServerName,
 	default_config: Schema.optionalKey(PermissionConfig).annotate({
 		description:
-			"Applies to tools without their own configuration. MCP tools require confirmation by default.",
+			"Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default.",
 	}),
 	configs: Schema.optionalKey(
 		Schema.Array(
@@ -363,7 +367,7 @@ export const OpenApiToolset = Schema.Struct({
 	),
 	default_config: McpToolset.fields.default_config.annotate({
 		description:
-			"Applies to operations without their own configuration. Operations require confirmation by default.",
+			"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 	}),
 	configs: McpToolset.fields.configs,
 })
@@ -376,18 +380,46 @@ export const AgentTools = Schema.Array(AgentTool).check(
 	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS),
 )
 
+export const MAX_METADATA_PAIRS = 16
+export const MAX_METADATA_KEY_LENGTH = 64
+export const MAX_METADATA_VALUE_LENGTH = 512
+
+const isMetadataKey = Schema.is(
+	Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(MAX_METADATA_KEY_LENGTH)),
+)
+const MetadataKeys = Schema.makeFilter(
+	(metadata: Readonly<Record<string, string | null>>) => Object.keys(metadata).every(isMetadataKey),
+	{
+		expected: "metadata keys between 1 and 64 characters",
+		toJsonSchema: () => ({ propertyNames: { minLength: 1, maxLength: MAX_METADATA_KEY_LENGTH } }),
+	},
+)
+const MetadataValue = Schema.String.check(Schema.isMaxCodePoints(MAX_METADATA_VALUE_LENGTH))
+
+export const ResourceMetadata = Schema.Record(Schema.String, MetadataValue).check(
+	MetadataKeys,
+	Schema.isMaxProperties(MAX_METADATA_PAIRS),
+)
+export type ResourceMetadata = typeof ResourceMetadata.Type
+
+export const ResourceMetadataPatch = Schema.Record(
+	Schema.String,
+	Schema.NullOr(MetadataValue),
+).check(MetadataKeys, Schema.isMaxProperties(2 * MAX_METADATA_PAIRS))
+
 export const AgentSnapshot = Schema.Struct({
 	id: AgentId,
 	type: Schema.Literal("agent"),
 	version: PositiveInt,
 	current_version_id: AgentVersionId,
 	name: AgentName,
-	harness: AgentHarness,
+	harness: NonEmptyString,
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServers,
 	tools: AgentTools,
+	metadata: Schema.optionalKey(ResourceMetadata),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -485,6 +517,13 @@ export const EnvironmentSetup = Schema.Struct({
 })
 export type EnvironmentSetup = typeof EnvironmentSetup.Type
 
+export const EnvironmentConfigInput = Schema.Struct({
+	type: Schema.Literal("cloud"),
+	networking: Schema.optionalKey(EnvironmentNetworking),
+	setup: Schema.optionalKey(EnvironmentSetup),
+})
+export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
+
 export const EnvironmentConfig = Schema.Struct({
 	type: Schema.Literal("cloud"),
 	networking: EnvironmentNetworking,
@@ -499,6 +538,7 @@ export const EnvironmentSnapshot = Schema.Struct({
 	name: EnvironmentName,
 	description: Schema.NullOr(EnvironmentDescription),
 	config: EnvironmentConfig,
+	metadata: Schema.optionalKey(ResourceMetadata),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -1400,6 +1440,14 @@ export const WEBHOOK_EVENT_TYPES = [
 	"automation_run.started",
 	"automation_run.succeeded",
 	"automation_run.failed",
+	"deployment.created",
+	"deployment.updated",
+	"deployment.archived",
+	"deployment.paused",
+	"deployment.unpaused",
+	"deployment_run.started",
+	"deployment_run.succeeded",
+	"deployment_run.failed",
 	"artifact.created",
 	"artifact.version_added",
 	"artifact.published",
@@ -1515,6 +1563,7 @@ export const VaultSnapshot = Schema.Struct({
 	id: VaultId,
 	type: Schema.Literal("vault"),
 	display_name: NonEmptyString,
+	metadata: Schema.optionalKey(ResourceMetadata),
 	custody: VaultCustody,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
@@ -1601,6 +1650,7 @@ export const MemoryStoreSnapshot = Schema.Struct({
 	type: Schema.Literal("memory_store"),
 	name: MemoryStoreName,
 	description: MemoryStoreDescription,
+	metadata: Schema.optionalKey(ResourceMetadata),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),

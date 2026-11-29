@@ -40,6 +40,17 @@ export const RetainedBearerTarget = McpServerUrl.check(
 	Schema.makeFilter((target) => parsedUrl(target, true) !== undefined || "a valid MCP endpoint"),
 )
 
+const isRetainedBearerTarget = Schema.is(RetainedBearerTarget)
+
+export const retainedBearerTargetOf = ({ scope, send }: CredentialAuth): string | undefined =>
+	scope.match === "exact" &&
+	send.type === "header" &&
+	send.name.toLowerCase() === BEARER_SEND.name.toLowerCase() &&
+	send.value === BEARER_SEND.value &&
+	isRetainedBearerTarget(scope.targets[0])
+		? scope.targets[0]
+		: undefined
+
 export const retainedBearer = (token: string, target: string): HeldSecret => ({
 	auth: { type: "static_secret", scope: { match: "exact", targets: [target] }, send: BEARER_SEND },
 	token,
@@ -111,8 +122,11 @@ export const makeSecretCustody = (sql: CustodySql) => {
 				const previous = mode === "replace" ? held(credentialId) : null
 				const conflict =
 					mode === "replace" ? "DO UPDATE SET secret = excluded.secret" : "DO NOTHING"
-				// Keep the credential's original representation when rotating a legacy row.
-				const legacyTarget = previous?.legacyTarget
+				// Earlier harness revisions can read a new exact bearer in a retained table.
+				// Rotation keeps the representation and target of the existing row.
+				const legacyTarget =
+					previous?.legacyTarget ??
+					(hasLegacyTarget && mode === "create" ? retainedBearerTargetOf(secret.auth) : undefined)
 				const encoded =
 					legacyTarget === undefined
 						? encodeHeld({ auth: previous?.secret.auth ?? secret.auth, token: secret.token })

@@ -6,6 +6,7 @@ import { join, resolve } from "node:path"
 import * as Schema from "effect/Schema"
 import {
 	Evidence,
+	browserBuildCommand,
 	RunnerReport,
 	groupNames,
 	groups,
@@ -48,6 +49,12 @@ const run = async (group: Group, directory: string, full: boolean) => {
 	const spec = groups(group)
 	const before = source()
 	const startedAt = new Date().toISOString()
+	if (group === "browser") {
+		execFileSync("bun", ["run", "--cwd", join(root, spec.cwd), "build"], {
+			cwd: root,
+			stdio: "inherit",
+		})
+	}
 	const raw = join(directory, `${group}.vitest.json`)
 	await rm(raw, { force: true })
 	const args = [
@@ -56,24 +63,33 @@ const run = async (group: Group, directory: string, full: boolean) => {
 		join(root, spec.cwd),
 		spec.script,
 		...spec.files,
-		...(full ? [] : ["--tagsFilter", "acceptance"]),
+		...(full ? [] : ["--tagsFilter", spec.tagsFilter]),
 		"--reporter=default",
 		"--reporter=json",
 		`--outputFile.json=${raw}`,
 	]
-	const child = spawn("bun", args, {
-		cwd: root,
-		stdio: "inherit",
-		env: {
-			...process.env,
-			CHECKFU_PROVE: "1",
-			...(group === "browser" ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
-		},
-	})
-	const exitCode = await new Promise<number>((done, reject) => {
-		child.once("error", reject)
-		child.once("exit", (code) => done(code ?? 1))
-	})
+	const execute = (command: ReadonlyArray<string>) =>
+		new Promise<number>((done, reject) => {
+			const child = spawn("bun", command, {
+				cwd: root,
+				stdio: "inherit",
+				env: {
+					...process.env,
+					CHECKFU_PROVE: "1",
+					...(group === "browser" ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
+				},
+			})
+			child.once("error", reject)
+			child.once("exit", (code) => done(code ?? 1))
+		})
+	const preparation =
+		group === "browser"
+			? { command: browserBuildCommand, exitCode: await execute(browserBuildCommand.slice(1)) }
+			: undefined
+	const exitCode =
+		preparation !== undefined && preparation.exitCode !== 0
+			? preparation.exitCode
+			: await execute(args)
 	const runner = existsSync(raw)
 		? Schema.decodeSync(Schema.fromJsonString(RunnerReport))(await readFile(raw, "utf8"))
 		: null
@@ -86,6 +102,7 @@ const run = async (group: Group, directory: string, full: boolean) => {
 		node: execFileSync("node", ["--version"], { encoding: "utf8" }).trim(),
 		platform: `${process.platform}/${process.arch}`,
 		command: ["bun", ...args],
+		...(preparation === undefined ? {} : { preparation }),
 		exitCode,
 		runner,
 	}

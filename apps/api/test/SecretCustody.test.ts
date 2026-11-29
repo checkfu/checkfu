@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { BEARER_SEND, credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import * as Schema from "effect/Schema"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
-import { PiHarnessCalls, scopedSecretCall } from "../src/Pi/PiTurn.ts"
+import { PiHarnessCalls, putSecretArguments, scopedSecretCall } from "../src/Pi/PiTurn.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 
 const TARGET = "https://docs.mcp.example/mcp"
@@ -188,6 +188,25 @@ describe("Opening a vault with the retained secrets table", () => {
 		}
 	})
 
+	it("writes new exact bearer credentials in the earlier format when the target column exists", () => {
+		const { sql, close } = makeCustodyDatabase()
+		const target = TARGET + "?account=retained"
+		try {
+			sql.exec(
+				"CREATE TABLE secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
+			)
+			const custody = makeSecretCustody(sql)
+			const held = exactToken("new-bearer-token", target)
+			expect(custody.put("vcrd_exact", held, "create")).toEqual({ refused: null })
+			expect([...sql.exec("SELECT secret, target FROM secrets")]).toEqual([
+				{ secret: JSON.stringify({ type: "static_bearer", token: held.token }), target },
+			])
+			expect(makeSecretCustody(sql).read("vcrd_exact")).toEqual(held)
+		} finally {
+			close()
+		}
+	})
+
 	it("stores a scoped token in the retained table and reads it after reopening", () => {
 		const { sql, close } = makeCustodyDatabase()
 		try {
@@ -229,6 +248,45 @@ describe("Vault custody calls between Worker versions", () => {
 				]),
 			),
 		).toEqual(["vault_test", "vcrd_old", exactToken("retained-token", target), "replace"])
+	})
+
+	it("sends established bearer credentials in the previous harness format", () => {
+		const readPrevious = Schema.decodeUnknownSync(
+			Schema.Tuple([
+				Schema.String,
+				Schema.String,
+				Schema.Struct({ type: Schema.Literal("static_bearer"), token: Schema.String }),
+				Schema.String,
+				Schema.Literals(["create", "replace"]),
+			]),
+		)
+		const target = TARGET + "?account=retained"
+		const held = exactToken("new-api-token", target)
+		const args = putSecretArguments("vault_test", "vcrd_exact", held, "replace")
+		expect(readPrevious(args)).toEqual([
+			"vault_test",
+			"vcrd_exact",
+			{ type: "static_bearer", token: held.token },
+			target,
+			"replace",
+		])
+		expect(scopedSecretCall(decode(args))).toEqual(["vault_test", "vcrd_exact", held, "replace"])
+	})
+
+	it("keeps the scoped format for a prefix or a custom send rule", () => {
+		const held = secret("scoped-token")
+		for (const auth of [
+			{ ...held.auth, scope: { match: "prefix", targets: [TARGET] } },
+			{ ...held.auth, send: { type: "header", name: "X-Key", value: "{token}" } },
+		] as const) {
+			const scoped = { ...held, auth }
+			expect(putSecretArguments("vault_test", "vcrd_scoped", scoped, "create")).toEqual([
+				"vault_test",
+				"vcrd_scoped",
+				scoped,
+				"create",
+			])
+		}
 	})
 
 	it("passes through scoped calls and rejects an invalid retained target", () => {

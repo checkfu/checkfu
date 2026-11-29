@@ -1,11 +1,57 @@
 import assert from "node:assert/strict"
 import { setTimeout as wait } from "node:timers/promises"
 import Checkfu from "@checkfu/sdk"
+import * as Redacted from "effect/Redacted"
 
 const [baseUrl, apiKey, agentId] = process.argv.slice(2)
 const client = new Checkfu({ baseUrl, apiKey, maxRetries: 0 })
 const agent = await client.agents.retrieve(agentId)
 assert.equal(agent.name, "Released CLI agent")
+
+const vault = await client.waitForPending(
+	await client.vaults.create({ display_name: "Released SDK vault" }),
+)
+const auth = {
+	type: "static_bearer",
+	mcp_server_url: "https://mcp.example.test/connector?tenant=retained",
+}
+const originalSecret = "fixture-released-sdk-secret"
+const replacementSecret = "fixture-released-sdk-replacement"
+const credential = await client.waitForPending(
+	await client.vaults.credentials.create(vault.id, {
+		display_name: "Released SDK credential",
+		auth: { ...auth, token: Redacted.make(originalSecret) },
+	}),
+)
+const retrieved = await client.vaults.credentials.retrieve(vault.id, credential.id)
+let listed
+for await (const entry of client.vaults.credentials.list(vault.id)) {
+	if (entry.id === credential.id) {
+		listed = entry
+		break
+	}
+}
+assert.ok(listed)
+const rotated = await client.waitForPending(
+	await client.vaults.credentials.update(vault.id, credential.id, {
+		display_name: "Released SDK credential rotated",
+		auth: { type: "static_bearer", token: Redacted.make(replacementSecret) },
+	}),
+)
+assert.equal(rotated.display_name, "Released SDK credential rotated")
+assert.equal(rotated.custody, "held")
+const archived = await client.waitForPending(
+	await client.vaults.credentials.archive(vault.id, credential.id),
+)
+assert.ok(archived.archived_at)
+assert.equal(archived.custody, "erased")
+for (const entry of [credential, retrieved, listed, rotated, archived]) {
+	assert.equal(entry.id, credential.id)
+	assert.deepEqual(entry.auth, auth)
+	const json = JSON.stringify(entry)
+	assert.ok(!json.includes(originalSecret))
+	assert.ok(!json.includes(replacementSecret))
+}
 
 const environment = await client.waitForPending(
 	await client.environments.create({ name: "Released SDK environment" }),
@@ -67,4 +113,12 @@ assert.deepEqual(
 	new Set([...firstPage.data, ...nextPage.data].map(({ id }) => id)),
 	new Set([session.id, secondSession.id]),
 )
-process.stdout.write(JSON.stringify({ agentId, sessionId: session.id, userEventId: sent.id }))
+process.stdout.write(
+	JSON.stringify({
+		agentId,
+		sessionId: session.id,
+		userEventId: sent.id,
+		vaultId: vault.id,
+		credentialId: credential.id,
+	}),
+)

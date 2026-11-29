@@ -1,13 +1,18 @@
 import * as Domain from "@alchemy.run/domain"
-import { AgentSnapshot } from "@checkfu/sdk/Schemas"
+import { AgentSnapshot as PublicAgentSnapshot } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { decodeAgentTools, decodeMcpServers } from "../Mcp/McpServers.ts"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { Agent } from "./Agent.aggregate.ts"
 
-export { AgentSnapshot }
+export const AgentSnapshot = Schema.Struct({
+	...PublicAgentSnapshot.fields,
+	metadata: StoredResourceMetadata,
+})
+export type AgentSnapshot = typeof AgentSnapshot.Type
 
 export class AgentView extends Domain.View("AgentView", {
-	version: 5,
+	version: 8,
 	from: [Agent],
 	key: Agent,
 	state: Schema.NullOr(AgentSnapshot),
@@ -25,6 +30,7 @@ export class AgentView extends Domain.View("AgentView", {
 			description: e.description,
 			mcp_servers: decodeMcpServers(e.mcp_servers),
 			tools: decodeAgentTools(e.tools),
+			metadata: e.metadata,
 			created_at: ctx.at,
 			updated_at: ctx.at,
 			archived_at: null,
@@ -43,6 +49,7 @@ export class AgentView extends Domain.View("AgentView", {
 						description: e.description,
 						mcp_servers: decodeMcpServers(e.mcp_servers),
 						tools: decodeAgentTools(e.tools),
+						metadata: e.metadata,
 						updated_at: ctx.at,
 					},
 		"agent.archived": (state, _e, ctx) =>

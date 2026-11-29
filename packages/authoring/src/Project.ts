@@ -1,11 +1,17 @@
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
-import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
-import type { CreateAgentBody, CreateAutomationBody } from "@checkfu/sdk/Api"
+import type { CreateAgentBody, CreateDeploymentBody } from "@checkfu/sdk/Api"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 
 import type { JsonAutomation } from "@checkfu/sdk/client"
 
-export const resourceKinds = ["agent", "environment", "automation"] as const
+export const resourceKinds = [
+	"agent",
+	"environment",
+	"automation",
+	"memory_store",
+	"vault",
+] as const
 export type ResourceKind = (typeof resourceKinds)[number]
 
 export const maxProjectSourceBytes = 2 * 1024 * 1024
@@ -24,13 +30,12 @@ type SavedAutomation = Pick<
 	| "agent"
 	| "environment_id"
 	| "initial_events"
-	| "schedule"
 	| "resources"
 	| "vault_ids"
 	| "mcp_server_credentials"
 	| "machine_credentials"
 	| "custom_tools"
->
+> & { readonly schedule: Exclude<CreateDeploymentBody["schedule"], undefined> }
 
 export const automationSessionDefaults = {
 	resources: [],
@@ -84,7 +89,7 @@ export const automationProjectDefinition = ({
 	mcp_server_credentials,
 	machine_credentials,
 	custom_tools,
-}: CreateAutomationBody) => ({
+}: CreateDeploymentBody) => ({
 	kind: "automation" as const,
 	body: {
 		name,
@@ -104,7 +109,7 @@ export const automationProjectDefinition = ({
 				],
 			},
 		],
-		schedule,
+		schedule: schedule ?? null,
 		...(resources === undefined
 			? {}
 			: {

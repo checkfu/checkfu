@@ -176,13 +176,15 @@ export const buildSdkPackage = async (root = releaseRoot): Promise<string> => {
 		{ cwd: repoRoot, stdio: "pipe", timeout: 120_000 },
 	)
 	const exports = Object.fromEntries(
-		Object.entries(sourceExports).map(([key, value]) => [
-			key,
-			{
-				types: value.replace("./src/", "./dist/").replace(/\.ts$/, ".d.ts"),
-				default: value.replace("./src/", "./dist/").replace(/\.ts$/, ".js"),
-			},
-		]),
+		Object.entries(sourceExports)
+			.filter(([key]) => !key.includes("*"))
+			.map(([key, value]) => [
+				key,
+				{
+					types: value.replace("./src/", "./dist/").replace(/\.ts$/, ".d.ts"),
+					default: value.replace("./src/", "./dist/").replace(/\.ts$/, ".js"),
+				},
+			]),
 	)
 	await writeFile(
 		join(directory, "package.json"),

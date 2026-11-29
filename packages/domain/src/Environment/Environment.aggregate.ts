@@ -1,6 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
+import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { EnvironmentConfig, NonNegativeInt } from "./EnvironmentTypes.ts"
 import { ArchiveEnvironment, EnvironmentArchived } from "./ArchiveEnvironment.command.ts"
 import {
@@ -24,6 +25,7 @@ export const EnvironmentState = Schema.Struct({
 	name: Schema.String,
 	description: Schema.NullOr(Schema.String),
 	config: Schema.NullOr(EnvironmentConfig),
+	metadata: StoredResourceMetadata,
 })
 export type EnvironmentState = typeof EnvironmentState.Type
 
@@ -43,6 +45,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 		name: "",
 		description: null,
 		config: null,
+		metadata: EMPTY_RESOURCE_METADATA,
 	},
 	commands: [CreateEnvironment, UpdateEnvironment, ArchiveEnvironment, DeleteEnvironment],
 	keyOf: (cmd) => cmd.environment_id,
@@ -88,6 +91,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 					(command.changes.description === undefined
 						? before.description
 						: command.changes.description),
+				after.metadata === (command.changes.metadata ?? before.metadata),
 				kept.type === asked.type,
 				kept.type !== "limited" ||
 					asked.type !== "limited" ||
@@ -154,6 +158,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 					name: cmd.name,
 					description: cmd.description,
 					config: cmd.config,
+					metadata: cmd.metadata ?? EMPTY_RESOURCE_METADATA,
 				}),
 			]
 		},
@@ -178,6 +183,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 					description:
 						cmd.changes.description === undefined ? state.description : cmd.changes.description,
 					config: cmd.changes.config === undefined ? state.config : cmd.changes.config,
+					metadata: cmd.changes.metadata ?? state.metadata,
 				}),
 			]
 		},
@@ -210,6 +216,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 						name: e.name,
 						description: e.description,
 						config: e.config,
+						metadata: e.metadata,
 					}
 				: state,
 		"environment.updated": (state, e) =>
@@ -220,6 +227,7 @@ export class Environment extends Domain.Aggregate("Environment", {
 						name: e.name,
 						description: e.description,
 						config: e.config,
+						metadata: e.metadata,
 					}
 				: state,
 		"environment.archived": (state) =>

@@ -31,6 +31,7 @@ export class Agents extends Domain.Model("Agents", {
 						(view.state.system ?? "") === a.state.system,
 						(view.state.description !== null) === a.state.has_description,
 						(view.state.description ?? "") === a.state.description,
+						view.state.metadata === a.state.metadata,
 						!!view.state.archived_at === (a.state.status === "archived"),
 					].every((ok) => ok)
 				}),
@@ -64,6 +65,7 @@ export class Agents extends Domain.Model("Agents", {
 					(view.state.system ?? "") === a.state.system,
 					(view.state.description !== null) === a.state.has_description,
 					(view.state.description ?? "") === a.state.description,
+					view.state.metadata === a.state.metadata,
 				].every((ok) => ok)
 			}),
 		EveryRecordedVersionBelongsToItsAgent: (m) =>
@@ -86,6 +88,7 @@ export class Agents extends Domain.Model("Agents", {
 						source.model.id === v.state.model.id,
 						source.system === v.state.system,
 						source.description === v.state.description,
+						source.metadata === v.state.metadata,
 					].every((ok) => ok)
 				}),
 			),

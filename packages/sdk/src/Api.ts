@@ -14,7 +14,11 @@ import * as Schema from "effect/Schema"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
-import { CredentialSendInput, CredentialTargetsInput } from "./CredentialTarget.ts"
+import { BEARER_SEND, CredentialSendInput, CredentialTargetsInput } from "./CredentialTarget.ts"
+import {
+	CREDENTIAL_FORMAT_HEADER,
+	withScopedCredentialResponses,
+} from "./CredentialRepresentation.ts"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as Struct from "effect/Struct"
 import {
@@ -57,7 +61,7 @@ import {
 	CredentialAuth,
 	CredentialSecret,
 	CredentialSnapshot,
-	EnvironmentConfig,
+	EnvironmentConfigInput,
 	EnvironmentDescription,
 	EnvironmentId,
 	EnvironmentName,
@@ -96,6 +100,8 @@ import {
 	MemoryStoreId,
 	MemoryStoreName,
 	MemoryStoreSnapshot,
+	ResourceMetadata,
+	ResourceMetadataPatch,
 	NonEmptyString,
 	PositiveInt,
 	PublicationAddress,
@@ -190,6 +196,7 @@ export const HANDLER_ERROR_TYPES = {
 
 export const ERROR_TYPES = {
 	...HANDLER_ERROR_TYPES,
+	406: "not_acceptable",
 	401: "authentication_error",
 	413: "payload_too_large",
 	415: "unsupported_media_type",
@@ -229,6 +236,7 @@ export const ERRORS = {
 	400: errorEnvelope(400),
 	401: errorEnvelope(401),
 	404: errorEnvelope(404),
+	406: errorEnvelope(406),
 	409: errorEnvelope(409),
 	413: errorEnvelope(413),
 	415: errorEnvelope(415),
@@ -268,6 +276,7 @@ const ERROR_FACTORIES = {
 	400: makeError(400),
 	401: makeError(401),
 	404: makeError(404),
+	406: makeError(406),
 	409: makeError(409),
 	413: makeError(413),
 	415: makeError(415),
@@ -312,6 +321,7 @@ export const API_ERROR_TYPE_LITERALS = [
 	ERROR_TYPES[400],
 	ERROR_TYPES[401],
 	ERROR_TYPES[404],
+	ERROR_TYPES[406],
 	ERROR_TYPES[409],
 	ERROR_TYPES[413],
 	ERROR_TYPES[415],
@@ -498,6 +508,7 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	"edit",
 	"delete",
 	"bash",
+	"copy_file",
 	"save_artifact",
 	"artifact_data",
 	"codemode",
@@ -652,6 +663,9 @@ export const CreateAgentBody = Schema.Struct({
 	description: Schema.optionalKey(
 		Schema.NullOr(AgentDescription).annotate({ description: "Agent description" }),
 	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Up to 16 string key/value pairs" }),
+	),
 	mcp_servers: Schema.optionalKey(
 		McpServersInput.annotate({
 			description:
@@ -690,6 +704,12 @@ export const UpdateAgentBody = Schema.Struct({
 			description: "Updated agent description",
 		}),
 	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description:
+				"Set or update keys. A null value removes a key and a null map clears all keys. The resulting map may contain up to 16 pairs.",
+		}),
+	),
 	mcp_servers: Schema.optionalKey(
 		McpServersInput.annotate({ description: "Replacement list of the agent's MCP servers" }),
 	),
@@ -706,9 +726,10 @@ export const CreateEnvironmentBody = Schema.Struct({
 			description: "Environment description",
 		}),
 	),
+	metadata: Schema.optionalKey(ResourceMetadata),
 	config: Schema.optionalKey(
-		EnvironmentConfig.annotate({
-			description: "Environment configuration object",
+		EnvironmentConfigInput.annotate({
+			description: "Environment configuration. Omitted networking uses the default policy.",
 		}),
 	),
 })
@@ -724,9 +745,15 @@ export const UpdateEnvironmentBody = Schema.Struct({
 			description: "Updated environment description",
 		}),
 	),
+	metadata: Schema.optionalKey(
+		ResourceMetadataPatch.annotate({
+			description: "Set or update keys. A null or empty value removes a key.",
+		}),
+	),
 	config: Schema.optionalKey(
-		EnvironmentConfig.annotate({
-			description: "Updated environment configuration object",
+		EnvironmentConfigInput.annotate({
+			description:
+				"A setup-only update uses the saved networking policy. An update with networking replaces the configuration, including its optional setup.",
 		}),
 	),
 })
@@ -791,12 +818,28 @@ export const CreateMemoryStoreBody = Schema.Struct({
 			description: "What the store holds. Shown to the agent.",
 		}),
 	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the store." }),
+	),
 })
 
+const ConfigurationPrecondition = Schema.optionalKey(
+	Schema.Struct({
+		type: Schema.Literal("configuration_sha256"),
+		configuration_sha256: Sha256Hex,
+	}).annotate({ description: "Apply only if the current configuration has this SHA-256." }),
+)
+
 export const UpdateMemoryStoreBody = Schema.Struct({
+	precondition: ConfigurationPrecondition,
 	name: Schema.optionalKey(MemoryStoreName.annotate({ description: "New name" })),
 	description: Schema.optionalKey(
 		MemoryStoreDescription.annotate({ description: "New description" }),
+	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
 	),
 })
 
@@ -823,7 +866,7 @@ export const MemoryListItem = Schema.Struct({
 	memory_store_id: MemoryStoreId,
 })
 
-const CreateSessionResource = Schema.Union([
+export const CreateSessionResource = Schema.Union([
 	GitHubRepositoryParams,
 	MemoryStoreParams,
 	ArtifactMountParams,
@@ -1010,6 +1053,28 @@ export const UpdateAutomationBody = Schema.Struct({
 })
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
+export const CreateDeploymentBody = Schema.Struct({
+	...CreateAutomationBody.fields,
+	schedule: Schema.optionalKey(
+		Schema.NullOr(AutomationSchedule).annotate({
+			description:
+				"Recurring cron schedule. Omit it or send null to start this deployment only on demand.",
+		}),
+	),
+})
+export type CreateDeploymentBody = typeof CreateDeploymentBody.Type
+
+export const UpdateDeploymentBody = Schema.Struct({
+	...UpdateAutomationBody.fields,
+	schedule: Schema.optionalKey(
+		Schema.NullOr(AutomationSchedule).annotate({
+			description:
+				"Replace the cron schedule, send null to remove it, or omit it to keep the current schedule.",
+		}),
+	),
+})
+export type UpdateDeploymentBody = typeof UpdateDeploymentBody.Type
+
 export const ClientEventId = Schema.String.check(
 	Schema.isTrimmed(),
 	Schema.isMinLength(1),
@@ -1093,12 +1158,21 @@ export type EnvironmentDeleted = typeof EnvironmentDeleted.Type
 
 export const CreateVaultBody = Schema.Struct({
 	display_name: VaultDisplayName.annotate({ description: "Human-readable vault name" }),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the vault." }),
+	),
 })
 export type CreateVaultBody = typeof CreateVaultBody.Type
 
 export const UpdateVaultBody = Schema.Struct({
+	precondition: ConfigurationPrecondition,
 	display_name: Schema.optionalKey(
 		Schema.NullOr(VaultDisplayName).annotate({ description: "Updated vault name" }),
+	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
 	),
 })
 export type UpdateVaultBody = typeof UpdateVaultBody.Type
@@ -1124,8 +1198,35 @@ const ScopedCredentialAuthInput = Schema.Struct({
 	}),
 }).annotate({ description: "The credential's fixed targets, send rule, and token" })
 
+const LegacyBearerAuthInput = Schema.Struct({
+	type: Schema.Literal("static_bearer"),
+	mcp_server_url: Schema.String,
+	token: CredentialSecret.annotate({
+		description: "Bearer token for the MCP server. Never returned.",
+	}),
+})
+	.annotate({
+		description:
+			"Earlier form of an exact-scope credential: the token is sent as a bearer token to this one MCP server URL.",
+	})
+	.pipe(
+		Schema.decodeTo(ScopedCredentialAuthInput, {
+			decode: SchemaGetter.transform((legacy) => ({
+				type: "static_secret" as const,
+				scope: { match: "exact" as const, targets: [legacy.mcp_server_url] as const },
+				send: BEARER_SEND,
+				token: legacy.token,
+			})),
+			encode: SchemaGetter.transform((scoped) => ({
+				type: "static_bearer" as const,
+				mcp_server_url: scoped.scope.targets[0] ?? "",
+				token: scoped.token,
+			})),
+		}),
+	)
+
 export const CreateCredentialBody = Schema.Struct({
-	auth: ScopedCredentialAuthInput,
+	auth: Schema.Union([ScopedCredentialAuthInput, LegacyBearerAuthInput]),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description: "Human-readable credential name",
@@ -1134,7 +1235,7 @@ export const CreateCredentialBody = Schema.Struct({
 })
 export type CreateCredentialBody = typeof CreateCredentialBody.Type
 
-export const UpdateCredentialBody = Schema.Struct({
+const UpdateCredentialFields = Schema.Struct({
 	token: Schema.optionalKey(
 		CredentialSecret.annotate({ description: "Replacement token. Never returned." }),
 	),
@@ -1144,6 +1245,35 @@ export const UpdateCredentialBody = Schema.Struct({
 		}),
 	),
 })
+export const UpdateCredentialBody = Schema.Struct({
+	...UpdateCredentialFields.fields,
+	auth: Schema.optionalKey(
+		Schema.Struct({
+			type: Schema.Literal("static_bearer"),
+			token: Schema.optionalKey(Schema.NullOr(CredentialSecret)),
+		}).annotate({
+			description: "Earlier form of a bearer token update",
+			"x-forge-sensitive": true,
+		}),
+	),
+})
+	.check(
+		Schema.makeFilter(
+			({ token, auth }) =>
+				token === undefined ||
+				auth === undefined ||
+				"Specify either token or auth for a credential update",
+		),
+	)
+	.pipe(
+		Schema.decodeTo(Schema.toType(UpdateCredentialFields), {
+			decode: SchemaGetter.transform(({ auth, token, ...update }) => {
+				const replacement = token ?? auth?.token ?? undefined
+				return replacement === undefined ? update : { ...update, token: replacement }
+			}),
+			encode: SchemaGetter.transform((update) => update),
+		}),
+	)
 export type UpdateCredentialBody = typeof UpdateCredentialBody.Type
 
 export const VaultResource = VaultSnapshot.annotate({ identifier: "Vault" })
@@ -1151,6 +1281,31 @@ export type Vault = typeof VaultResource.Type
 
 export const CredentialResource = CredentialSnapshot.annotate({ identifier: "VaultCredential" })
 export type VaultCredential = typeof CredentialResource.Type
+
+export const BearerCredentialResource = Schema.Struct({
+	...CredentialSnapshot.fields,
+	auth: Schema.Struct({
+		type: Schema.Literal("static_bearer"),
+		mcp_server_url: McpServerUrl,
+	}),
+}).annotate({ identifier: "BearerVaultCredential" })
+
+const CredentialResponse = Schema.Union([CredentialResource, BearerCredentialResource]).pipe(
+	Schema.decodeTo(Schema.toType(CredentialResource), {
+		decode: SchemaGetter.transform(({ auth, ...credential }) => ({
+			...credential,
+			auth:
+				auth.type === "static_secret"
+					? auth
+					: {
+							type: "static_secret" as const,
+							scope: { match: "exact" as const, targets: [auth.mcp_server_url] as const },
+							send: BEARER_SEND,
+						},
+		})),
+		encode: SchemaGetter.transform((credential) => credential),
+	}),
+)
 
 const vaultDeleted = <const Secrets extends "erased" | "erasing">(secrets: Secrets) =>
 	Schema.Struct({
@@ -1235,6 +1390,41 @@ export const AutomationResource = Schema.Struct({
 })
 export type Automation = typeof AutomationResource.Type
 
+export const DeploymentResource = Schema.Struct({
+	...Struct.omit(AutomationResource.fields, [
+		"type",
+		"status",
+		"agent",
+		"pause_reason",
+		"run_count",
+		"last_run_at",
+		"upcoming_runs_at",
+	]),
+	type: Schema.Literal("deployment"),
+	status: Schema.Literals(["active", "paused"]),
+	agent: Schema.Struct({
+		type: Schema.Literal("agent"),
+		...AutomationResource.fields.agent.fields,
+	}),
+	paused_reason: Schema.NullOr(
+		Schema.Union([
+			Schema.Struct({ type: Schema.Literal("manual") }),
+			Schema.Struct({
+				type: Schema.Literal("error"),
+				error: Schema.Struct({ type: Schema.String }),
+			}),
+		]),
+	),
+	schedule: Schema.NullOr(
+		Schema.Struct({
+			...AutomationSchedule.fields,
+			last_run_at: Schema.NullOr(Schema.DateTimeUtc),
+			upcoming_runs_at: Schema.Array(Schema.DateTimeUtc),
+		}),
+	),
+})
+export type Deployment = typeof DeploymentResource.Type
+
 export const AutomationRunResource = Schema.Struct({
 	id: ResourceId,
 	type: Schema.Literal("automation_run"),
@@ -1253,6 +1443,18 @@ export const AutomationRunResource = Schema.Struct({
 	created_at: Schema.DateTimeUtc,
 })
 export type AutomationRun = typeof AutomationRunResource.Type
+
+export const DeploymentRunResource = Schema.Struct({
+	id: ResourceId,
+	type: Schema.Literal("deployment_run"),
+	deployment_id: AutomationId,
+	agent: Schema.Struct({ type: Schema.Literal("agent"), id: Schema.String, version: PositiveInt }),
+	session_id: AutomationRunResource.fields.session_id,
+	error: AutomationRunResource.fields.error,
+	trigger_context: AutomationRunResource.fields.trigger,
+	created_at: AutomationRunResource.fields.created_at,
+})
+export type DeploymentRun = typeof DeploymentRunResource.Type
 
 export const AutomationRunQueued = Schema.Struct({
 	id: ResourceId,
@@ -1538,7 +1740,7 @@ export const WebhookEventSubscriptions = Schema.Array(WebhookEventSubscription)
 	.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_WEBHOOK_EVENT_TYPES))
 	.annotate({
 		description:
-			'Subscribed event types (or ["*"] to subscribe to all events). session.status_idled is sent when a turn ends or pauses for input, including tool approval. Scheduled runs emit automation_run.started when triggered, automation_run.succeeded when they create a session, and automation_run.failed when session creation fails. Manual runs do not emit automation_run events.',
+			'Subscribed event types (or ["*"] for the default event names). Select deployment or deployment_run event names explicitly. A subscriber naming both forms receives one delivery for each occurrence, using the deployment form. Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
 	})
 
 export const CreateWebhookBody = Schema.Struct({
@@ -1653,6 +1855,8 @@ export type PendingResourceType =
 	| "environment"
 	| "session"
 	| "automation"
+	| "deployment"
+	| "deployment_run"
 	| "artifact"
 	| "artifact_version"
 	| "vault"
@@ -1693,6 +1897,20 @@ export const PendingAutomationUpdate = Schema.Struct({
 	}),
 }).pipe(HttpApiSchema.status(202))
 export type PendingAutomationUpdate = typeof PendingAutomationUpdate.Type
+
+export const PendingDeployment = pendingResource("deployment")
+export type PendingDeployment = typeof PendingDeployment.Type
+
+export const PendingDeploymentRun = pendingResource("deployment_run")
+export type PendingDeploymentRun = typeof PendingDeploymentRun.Type
+
+export const PendingDeploymentUpdate = Schema.Struct({
+	...PendingDeployment.fields,
+	revision: PositiveInt.annotate({
+		description: "The deployment revision resulting from the update",
+	}),
+}).pipe(HttpApiSchema.status(202))
+export type PendingDeploymentUpdate = typeof PendingDeploymentUpdate.Type
 export const PendingArtifact = pendingResource("artifact")
 export type PendingArtifact = typeof PendingArtifact.Type
 
@@ -1743,6 +1961,9 @@ export const PendingResource = Schema.Union([
 	PendingSession,
 	PendingAutomationUpdate,
 	PendingAutomation,
+	PendingDeploymentUpdate,
+	PendingDeployment,
+	PendingDeploymentRun,
 	PendingArtifact,
 	PendingArtifactVersion,
 	PendingVault,
@@ -2037,7 +2258,7 @@ export type ListArtifactsResponse = typeof ListArtifactsResponse.Type
 export const ListVaultsResponse = listResponse(VaultResource)
 export type ListVaultsResponse = typeof ListVaultsResponse.Type
 
-export const ListCredentialsResponse = listResponse(CredentialResource)
+export const ListCredentialsResponse = listResponse(CredentialResponse)
 export type ListCredentialsResponse = typeof ListCredentialsResponse.Type
 
 export const ListAutomationsResponse = listResponse(AutomationResource)
@@ -2110,7 +2331,7 @@ const SessionResourceLimitFromString = Schema.String.check(
 		}),
 	)
 
-const sessionCreationBound = (description: string) =>
+const creationTimeBound = (description: string) =>
 	Schema.optionalKey(Schema.DateTimeUtcFromString.annotate({ description }))
 
 const booleanQuery = (description: string) =>
@@ -2232,6 +2453,18 @@ const IdempotencyHeaders = Schema.Struct({
 			description: "Optional Idempotency-Key header for safe retries",
 		}),
 	),
+})
+
+const credentialFormatField = Schema.optionalKey(
+	Schema.Literals(["bearer", "scoped"]).annotate({
+		description:
+			"Credential response format. The default bearer format represents an exact URL with bearer authorization. Request scoped for the complete authorization configuration.",
+	}),
+)
+const CredentialHeaders = Schema.Struct({ [CREDENTIAL_FORMAT_HEADER]: credentialFormatField })
+const CreateCredentialHeaders = Schema.Struct({
+	...IdempotencyHeaders.fields,
+	...CredentialHeaders.fields,
 })
 
 const RequiredIdempotencyHeaders = Schema.Struct({
@@ -2645,10 +2878,10 @@ const Sessions = HttpApiGroup.make("sessions")
 							"Only sessions in any of these statuses. Repeat to include more than one status.",
 					}),
 				),
-				"created_at[gt]": sessionCreationBound("Only sessions created after this time."),
-				"created_at[gte]": sessionCreationBound("Only sessions created at or after this time."),
-				"created_at[lt]": sessionCreationBound("Only sessions created before this time."),
-				"created_at[lte]": sessionCreationBound("Only sessions created at or before this time."),
+				"created_at[gt]": creationTimeBound("Only sessions created after this time."),
+				"created_at[gte]": creationTimeBound("Only sessions created at or after this time."),
+				"created_at[lt]": creationTimeBound("Only sessions created before this time."),
+				"created_at[lte]": creationTimeBound("Only sessions created at or before this time."),
 			},
 			success: ListSessionsResponse,
 			error: HandlerErrors,
@@ -2947,6 +3180,8 @@ const Sessions = HttpApiGroup.make("sessions")
 	.annotate(OpenApi.Description, "Run agents in sessions and follow their events")
 	.middleware(Authentication)
 
+const deploymentParams = { deployment_id: AutomationId.annotate({ description: "Deployment ID" }) }
+
 const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/automations", {
@@ -3186,6 +3421,194 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "retrieve",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "getRunById" },
 				"x-checkfu-mcp": { name: "automationRuns_retrieve" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getDeploymentRun", "/v1/deployment_runs/:deployment_run_id", {
+			params: { deployment_run_id: ResourceId },
+			success: DeploymentRunResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a deployment run")
+			.annotate(
+				OpenApi.Description,
+				"Retrieve the recorded result of opening a session for a deployment. A run still opening a session returns retryable 503.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "deploymentRuns",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "getDeploymentRun" },
+				"x-checkfu-mcp": { name: "deploymentRuns_retrieve" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listDeploymentRuns", "/v1/deployment_runs", {
+			query: {
+				deployment_id: Schema.optionalKey(deploymentParams.deployment_id),
+				page: Schema.optionalKey(ResourceListCursor),
+				limit: Schema.optionalKey(
+					positiveIntegerFromString("Deployment run page size").check(
+						Schema.isLessThanOrEqualTo(1000),
+					),
+				),
+				"created_at[gt]": creationTimeBound("Only runs created after this time."),
+				"created_at[gte]": creationTimeBound("Only runs created at or after this time."),
+				"created_at[lt]": creationTimeBound("Only runs created before this time."),
+				"created_at[lte]": creationTimeBound("Only runs created at or before this time."),
+				has_error: Schema.optionalKey(
+					booleanQuery("Only successful runs when false, or failed runs when true."),
+				),
+				trigger_type: Schema.optionalKey(Schema.Literals(["manual", "schedule"])),
+			},
+			success: listResponse(DeploymentRunResource),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List deployment runs")
+			.annotate(
+				OpenApi.Description,
+				"List recorded session opening results across deployments, newest first. A deployment ID narrows the list to that deployment.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "deploymentRuns",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "listDeploymentRuns" },
+				"x-checkfu-mcp": { name: "deploymentRuns_list" },
+				"x-checkfu-cli": { intQueryParams: { limit: { min: 1, max: 1000, metavar: "N" } } },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getDeployment", "/v1/deployments/:deployment_id", {
+			params: deploymentParams,
+			success: DeploymentResource,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve a deployment")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "deployments",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "getDeployment" },
+				"x-checkfu-mcp": { name: "deployments_retrieve" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listDeployments", "/v1/deployments", {
+			query: {
+				...resourceListQuery,
+				agent_id: Schema.optionalKey(
+					ResourceId.annotate({ description: "Only deployments that use this agent." }),
+				),
+			},
+			success: listResponse(DeploymentResource),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List deployments")
+			.annotate(
+				OpenApi.Description,
+				"List deployments in creation order. Archived deployments are excluded unless include_archived is true.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "deployments",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "listDeployments" },
+				"x-checkfu-mcp": { name: "deployments_list" },
+				"x-checkfu-cli": resourceListCli,
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("createDeployment", "/v1/deployments", {
+			headers: RequiredIdempotencyHeaders,
+			payload: CreateDeploymentBody,
+			success: [DeploymentResource.pipe(HttpApiSchema.status(201)), PendingDeployment],
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a deployment")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "deployments",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "createDeployment" },
+				"x-checkfu-mcp": { name: "deployments_create", destructive: false },
+				"x-checkfu-cli": { textOrObjectFields: ["agent"] },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("updateDeployment", "/v1/deployments/:deployment_id", {
+			params: deploymentParams,
+			payload: UpdateDeploymentBody,
+			success: [DeploymentResource, PendingDeploymentUpdate],
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Update a deployment")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "deployments",
+				"x-forge-method-name": "update",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "updateDeployment" },
+				"x-checkfu-mcp": { name: "deployments_update" },
+				"x-checkfu-cli": { textOrObjectFields: ["agent"] },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("runDeployment", "/v1/deployments/:deployment_id/run", {
+			params: deploymentParams,
+			headers: IdempotencyHeaders,
+			success: [DeploymentRunResource, PendingDeploymentRun],
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Run a deployment now")
+			.annotate(
+				OpenApi.Description,
+				"Start an on-demand run and return its session or admission error. If the result is still pending, retrieve the run by ID.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "deployments",
+				"x-forge-method-name": "run",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "runDeployment" },
+				"x-checkfu-mcp": { name: "deployments_run", destructive: true },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("pauseDeployment", "/v1/deployments/:deployment_id/pause", {
+			params: deploymentParams,
+			success: [DeploymentResource, PendingDeployment],
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Pause a deployment's schedule")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "deployments",
+				"x-forge-method-name": "pause",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "pauseDeployment" },
+				"x-checkfu-mcp": { name: "deployments_pause" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("unpauseDeployment", "/v1/deployments/:deployment_id/unpause", {
+			params: deploymentParams,
+			success: [DeploymentResource, PendingDeployment],
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Resume a deployment's schedule")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "deployments",
+				"x-forge-method-name": "unpause",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "unpauseDeployment" },
+				"x-checkfu-mcp": { name: "deployments_unpause" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("archiveDeployment", "/v1/deployments/:deployment_id/archive", {
+			params: deploymentParams,
+			query: {
+				revision: Schema.optionalKey(positiveIntegerFromString("Expected deployment revision")),
+			},
+			success: [DeploymentResource, PendingDeployment],
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Archive a deployment")
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "deployments",
+				"x-forge-method-name": "archive",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "archiveDeployment" },
+				"x-checkfu-mcp": { name: "deployments_archive", destructive: true },
+				"x-checkfu-idempotent": true,
 			}),
 	)
 	.annotate(OpenApi.Description, "Run agents on a schedule and inspect their runs")
@@ -3834,6 +4257,13 @@ const Vaults = HttpApiGroup.make("vaults")
 	.add(
 		HttpApiEndpoint.post("archive", "/v1/vaults/:vault_id/archive", {
 			params: vaultParams,
+			query: {
+				configuration_sha256: Schema.optionalKey(
+					Sha256Hex.annotate({
+						description: "Archive only if the current configuration has this SHA-256.",
+					}),
+				),
+			},
 			success: [VaultResource, PendingVault],
 			error: HandlerErrors,
 		})
@@ -3853,10 +4283,10 @@ const Vaults = HttpApiGroup.make("vaults")
 	.add(
 		HttpApiEndpoint.post("createCredential", "/v1/vaults/:vault_id/credentials", {
 			params: vaultParams,
-			headers: IdempotencyHeaders,
+			headers: CreateCredentialHeaders,
 			payload: CreateCredentialBody,
-			success: [CredentialResource.pipe(HttpApiSchema.status(201)), PendingCredential],
-			error: BodyErrors,
+			success: [CredentialResponse.pipe(HttpApiSchema.status(201)), PendingCredential],
+			error: [...BodyErrors, ERRORS[406]],
 		})
 			.annotate(OpenApi.Summary, "Create a credential")
 			.annotate(OpenApi.Description, "Store a credential in a vault. Its secret is never returned.")
@@ -3871,8 +4301,9 @@ const Vaults = HttpApiGroup.make("vaults")
 		HttpApiEndpoint.get("listCredentials", "/v1/vaults/:vault_id/credentials", {
 			params: vaultParams,
 			query: resourceListQuery,
+			headers: CredentialHeaders,
 			success: ListCredentialsResponse,
-			error: HandlerErrors,
+			error: [...HandlerErrors, ERRORS[406]],
 		})
 			.annotate(OpenApi.Summary, "List credentials")
 			.annotate(
@@ -3889,8 +4320,9 @@ const Vaults = HttpApiGroup.make("vaults")
 	.add(
 		HttpApiEndpoint.get("getCredential", "/v1/vaults/:vault_id/credentials/:credential_id", {
 			params: credentialParams,
-			success: CredentialResource,
-			error: HandlerErrors,
+			headers: CredentialHeaders,
+			success: CredentialResponse,
+			error: [...HandlerErrors, ERRORS[406]],
 		})
 			.annotate(OpenApi.Summary, "Retrieve a credential")
 			.annotate(OpenApi.Description, "Retrieve a credential by ID. Its secret is never returned.")
@@ -3904,9 +4336,10 @@ const Vaults = HttpApiGroup.make("vaults")
 	.add(
 		HttpApiEndpoint.post("updateCredential", "/v1/vaults/:vault_id/credentials/:credential_id", {
 			params: credentialParams,
+			headers: CredentialHeaders,
 			payload: UpdateCredentialBody,
-			success: [CredentialResource, PendingCredential],
-			error: BodyErrors,
+			success: [CredentialResponse, PendingCredential],
+			error: [...BodyErrors, ERRORS[406]],
 		})
 			.annotate(OpenApi.Summary, "Update a credential")
 			.annotate(OpenApi.Description, "Rename a credential or replace its secret")
@@ -3941,8 +4374,9 @@ const Vaults = HttpApiGroup.make("vaults")
 			"/v1/vaults/:vault_id/credentials/:credential_id/archive",
 			{
 				params: credentialParams,
-				success: [CredentialResource, PendingCredential],
-				error: HandlerErrors,
+				headers: CredentialHeaders,
+				success: [CredentialResponse, PendingCredential],
+				error: [...HandlerErrors, ERRORS[406]],
 			},
 		)
 			.annotate(OpenApi.Summary, "Archive a credential")
@@ -4051,6 +4485,13 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 	.add(
 		HttpApiEndpoint.post("archive", "/v1/memory_stores/:memory_store_id/archive", {
 			params: memoryStoreParams,
+			query: {
+				configuration_sha256: Schema.optionalKey(
+					Sha256Hex.annotate({
+						description: "Archive only if the current configuration has this SHA-256.",
+					}),
+				),
+			},
 			success: [MemoryStoreSnapshot, PendingMemoryStore],
 			error: HandlerErrors,
 		})
@@ -4485,7 +4926,11 @@ export const makeCheckfuHttpApiClient = (options?: {
 		| undefined
 	readonly baseUrl?: URL | string | undefined
 }): Effect.Effect<CheckfuHttpApiClient, never, HttpClient.HttpClient> =>
-	HttpApiClient.make(CheckfuApi, options)
+	HttpApiClient.make(CheckfuApi, {
+		...options,
+		transformClient: (client) =>
+			withScopedCredentialResponses(options?.transformClient?.(client) ?? client),
+	})
 
 export const makeCheckfuHttpApiClientWith = <E, R>(options: {
 	readonly httpClient: HttpClient.HttpClient.With<E, R>
@@ -4496,7 +4941,10 @@ export const makeCheckfuHttpApiClientWith = <E, R>(options: {
 		| undefined
 	readonly baseUrl?: URL | string | undefined
 }): Effect.Effect<CheckfuHttpApiClient<Exclude<E, HttpClientError.HttpClientError>, R>> =>
-	HttpApiClient.makeWith(CheckfuApi, options)
+	HttpApiClient.makeWith(CheckfuApi, {
+		...options,
+		httpClient: withScopedCredentialResponses(options.httpClient),
+	})
 
 export {
 	GitHubRepositoryParams,

@@ -1,4 +1,4 @@
-import { AGENT_HARNESSES, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
+import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -39,13 +39,9 @@ import { loadAgentSource, readAgentSource } from "../agent-source.ts"
 import type { AgentSourceCodec, AgentSourceReading } from "../agent-source.ts"
 import { AgentConfigurationView, AgentModeControl, AgentSourceFields } from "../agent-yaml.tsx"
 
-const isAgentHarness = (value: string): value is AgentHarness =>
-	AGENT_HARNESSES.some((harness) => harness === value)
 const harnessLabels = {
 	pi: "Pi",
 	opencode: "OpenCode",
-	codex: "Codex",
-	"claude-code": "Claude Code",
 	deepseek: "DeepSeek",
 } satisfies Record<AgentHarness, string>
 
@@ -175,7 +171,8 @@ function AgentForm<Saved>({
 		}
 	const invalidSource = source?.touched === true && source.reading.body === undefined
 	const problems = problemsOf(draft)
-	const invalidForm = !showYaml && hasProblems(problems)
+	const unavailableHarness = draft.harness === ""
+	const invalidForm = !showYaml && (unavailableHarness || hasProblems(problems))
 	const editNotice = notice?.(!invalidSource)
 	const changeSource = (text: string) => {
 		if (source === undefined) {
@@ -206,7 +203,7 @@ function AgentForm<Saved>({
 			<fieldset disabled={action.blocked} className="min-w-0 space-y-4">
 				<AgentModeControl
 					formLabel="Form"
-					disabled={load.pending}
+					disabled={load.pending || unavailableHarness}
 					disableForm={invalidSource}
 					showYaml={showYaml}
 					setShowYaml={(show) => {
@@ -249,6 +246,11 @@ function AgentForm<Saved>({
 									}
 								}}
 							>
+								{unavailableHarness && (
+									<option value="" disabled>
+										Choose an available harness
+									</option>
+								)}
 								{AGENT_HARNESSES.map((harness) => (
 									<option key={harness} value={harness}>
 										{harnessLabels[harness]}
@@ -363,10 +365,13 @@ function AgentRevisionView({ agent }: { readonly agent: JsonAgent }): React.JSX.
 }
 
 function AgentConfiguration({ agent }: { readonly agent: JsonAgent }): React.JSX.Element {
-	return (
-		<AgentConfigurationView agent={agent}>
+	const { harness, ...definition } = agent
+	const details = (
+		<>
 			<DescriptionList>
-				<Description label="Harness">{harnessLabels[agent.harness]}</Description>
+				<Description label="Harness">
+					{isAgentHarness(agent.harness) ? harnessLabels[agent.harness] : agent.harness}
+				</Description>
 				<Description label="Model">
 					<span className="font-mono">{agent.model.id}</span>
 				</Description>
@@ -381,7 +386,12 @@ function AgentConfiguration({ agent }: { readonly agent: JsonAgent }): React.JSX
 				</pre>
 			</section>
 			<AgentToolsSummary agent={agent} />
-		</AgentConfigurationView>
+		</>
+	)
+	return isAgentHarness(harness) ? (
+		<AgentConfigurationView agent={{ ...definition, harness }}>{details}</AgentConfigurationView>
+	) : (
+		details
 	)
 }
 
@@ -474,7 +484,7 @@ function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element 
 							<Button
 								variant="outline"
 								size="sm"
-								disabled={exportProject.pending}
+								disabled={exportProject.pending || !isAgentHarness(agent.harness)}
 								onClick={() => exportProject.run(agent)}
 							>
 								<DownloadIcon /> Export as code

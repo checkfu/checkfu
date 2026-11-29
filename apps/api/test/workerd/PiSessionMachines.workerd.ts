@@ -1,3 +1,4 @@
+import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import { Checkfu, accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
@@ -25,6 +26,7 @@ import {
 	userMessage,
 } from "./WorkerdStack.ts"
 import { piSessionHelpers, savedPaths, startPiSessionStack } from "./PiSessionStack.ts"
+import { codingJourney } from "./CodingJourney.ts"
 
 const historyMessages = (events: ReadonlyArray<SessionEventItem>) =>
 	events.flatMap(({ type, content }) =>
@@ -507,6 +509,12 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 	}
 
 	it(
+		"fixes and independently executes a mounted coding task, then retains the original outputs after a follow-up",
+		{ timeout: 180_000, tags: ["acceptance", "coding-task-worker"] },
+		async () => codingJourney({ baseUrl, agentId, environmentId, model: fakeOpenAI }),
+	)
+
+	it(
 		"fires a scheduled automation with original file bytes, writable memory and its explicit MCP credential",
 		{ timeout: 180_000, tags: ["acceptance", "automation-scheduled-context"] },
 		async () => {
@@ -683,12 +691,17 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		async () => {
 			const sales = await uploadText("sales.csv", "region,total\nEMEA,4217\n")
 			const notes = await uploadText("notes.md", "Totals are in thousands.")
+			const tooLarge = await uploadText("too-large.txt", "x".repeat(1024 * 1024 + 1))
+			const renamable = await uploadText("renamable.md", "Portable workspace contents.")
+			const longName = `${"界".repeat(90)}.md`
 			const session = await createResource<SessionResource>("/v1/sessions", {
 				agent: agentId,
 				environment_id: environmentId,
 				resources: [
 					{ type: "file", file_id: sales.id, mount_path: "/data/q3.csv" },
 					{ type: "file", file_id: notes.id },
+					{ type: "file", file_id: renamable.id, mount_path: longName },
+					{ type: "file", file_id: tooLarge.id },
 				],
 			})
 			const uploads = "/mnt/session/uploads"
@@ -709,6 +722,25 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					"What is there?": [
 						{ kind: "tool_call", name: "find", arguments: { pattern: "**/*", path: uploads } },
 					],
+					"Use the file with the long name in Linux.": [
+						{
+							kind: "tool_call",
+							name: "copy_file",
+							arguments: { source: `${uploads}/too-large.txt`, path: "/workspace/too-large.txt" },
+						},
+						{
+							kind: "tool_call",
+							name: "copy_file",
+							arguments: { source: `${uploads}/${longName}`, path: "/workspace/renamed.md" },
+						},
+						{
+							kind: "tool_call",
+							name: "bash",
+							arguments: {
+								command: "test ! -e /workspace/too-large.txt && cat /workspace/renamed.md",
+							},
+						},
+					],
 				}),
 			)
 			fakeOpenAI.setHandler(
@@ -728,6 +760,13 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			const found = await replyAfterTurn(session.id, "What is there?", 3)
 			expect(found).toContain("data/q3.csv")
 			expect(found).toContain("notes.md")
+			const copied = await replyAfterTurn(
+				session.id,
+				"Use the file with the long name in Linux.",
+				4,
+			)
+			expect(copied).toContain("The source must be at most 1048576 bytes")
+			expect(copied).toContain("Portable workspace contents.")
 
 			const systemText = fakeOpenAI.requests[startCount]?.messages
 				.filter((message) => message.role === "system" || message.role === "developer")
@@ -742,11 +781,13 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		"mounts an artifact version as read-only files the model can read and cannot change",
 		{ timeout: 180_000, tags: ["acceptance", "artifact-mount"] },
 		async () => {
+			const longFile = `${"🙂".repeat(500)}/pixel.bin`
 			const artifact = await createResource<{ readonly id: string }>("/v1/artifacts", {
 				name: "Q3 Data",
 				files: [
 					{ path: "sales.csv", content: "region,total\nEMEA,4217\n" },
 					{ path: "img/pixel.bin", content: "AAEC/w==", encoding: "base64" },
+					{ path: longFile, content: "AAEC/w==", encoding: "base64" },
 				],
 			})
 			const session = await createResource<SessionResource>("/v1/sessions", {
@@ -782,6 +823,22 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 							arguments: { pattern: "**/*.bin", path: "/mnt/artifacts/q3-data" },
 						},
 					],
+					"Read the pixel in Linux.": [
+						{ kind: "tool_call", name: "bash", arguments: { command: "true" } },
+						{
+							kind: "tool_call",
+							name: "copy_file",
+							arguments: {
+								source: `/mnt/artifacts/q3-data/${longFile}`,
+								path: "/workspace/pixel.bin",
+							},
+						},
+						{
+							kind: "tool_call",
+							name: "bash",
+							arguments: { command: "base64 /workspace/pixel.bin" },
+						},
+					],
 				}),
 			)
 			fakeOpenAI.setHandler(
@@ -798,6 +855,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			expect(refused).toContain("read-only mount at /mnt/artifacts: cannot modify")
 			expect(refused).toContain("EMEA,4217")
 			expect(await replyAfterTurn(session.id, "What else is there?", 3)).toContain("img/pixel.bin")
+			expect(await replyAfterTurn(session.id, "Read the pixel in Linux.", 4)).toContain("AAEC/w==")
 
 			const systemText = fakeOpenAI.requests[startCount]?.messages
 				.filter((message) => message.role === "system" || message.role === "developer")
@@ -854,6 +912,24 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				.join("\n")
 			expect(systemText).toContain(
 				"- /mnt/skills/release-notes/SKILL.md: release-notes. Write release notes. Use when asked to summarise a release.",
+			)
+			const copy: ReadonlyArray<FakeOpenAIAction> = [
+				{
+					kind: "tool_call",
+					name: "copy_file",
+					arguments: {
+						source: "/mnt/skills/release-notes/templates/notes.md",
+						path: "/workspace/notes.md",
+					},
+				},
+				{ kind: "tool_call", name: "bash", arguments: { command: "cat /workspace/notes.md" } },
+			]
+			fakeOpenAI.setHandler(
+				(req) =>
+					copy[req.toolOutputs.length] ?? { kind: "reply", text: req.toolOutputs.join(" | ") },
+			)
+			expect(await replyAfterTurn(session.id, "Use the template in Linux.", 3)).toContain(
+				"## What changed",
 			)
 		},
 	)
@@ -2248,6 +2324,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 		const archived = await apiJson(`/v1/vaults/${vault.id}/credentials/${inScope.id}/archive`, {
 			method: "POST",
+			headers: { [CREDENTIAL_FORMAT_HEADER]: "scoped" },
 		})
 		expect(archived.status).toBe(200)
 		const refused = await turn("Reach the scope.")

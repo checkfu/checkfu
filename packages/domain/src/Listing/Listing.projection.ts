@@ -8,6 +8,9 @@ import { AgentArchived } from "../Agent/ArchiveAgent.command.ts"
 import { AgentCreated } from "../Agent/CreateAgent.command.ts"
 import { AutomationArchived } from "../Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../Automation/Automation.aggregate.ts"
+import { automationRunId } from "../Automation/Automation.id.ts"
+import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
+import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationCreated } from "../Automation/CreateAutomation.command.ts"
 import { AutomationUpdated } from "../Automation/UpdateAutomation.command.ts"
 import { Artifact } from "../Artifact/Artifact.aggregate.ts"
@@ -61,6 +64,8 @@ export class Listing extends Domain.Projection(
 			AutomationCreated,
 			AutomationUpdated,
 			AutomationArchived,
+			AutomationRunStarted,
+			AutomationRunFailed,
 			ArtifactCreated,
 			ArtifactDeleted,
 			FileCreated,
@@ -71,8 +76,7 @@ export class Listing extends Domain.Projection(
 		],
 	},
 	{
-		description:
-			"Every agent, environment, session, automation, artifact and memory store, in creation order, with its status.",
+		description: "Indexes resource creation, status and settled deployment runs for listing.",
 	},
 ) {}
 
@@ -132,6 +136,18 @@ const changeOf = ({
 			return { kind: "automation", id, created_at, agent_id: event.agent_id, status: LISTED }
 		case "automation.updated":
 			return { kind: "automation", id, created_at, agent_id: event.agent_id, status: LISTED }
+		case "automation.run_started":
+		case "automation.run_failed":
+			return {
+				kind: "deployment_run",
+				id: automationRunId(id, event.run),
+				created_at,
+				agent_id: event.agent_id,
+				status: LISTED,
+				deployment_id: id,
+				run_trigger: event.trigger,
+				run_has_error: event._tag === "automation.run_failed",
+			}
 		case "automation.archived":
 			return { kind: "automation", id, created_at, agent_id: null, status: ARCHIVED }
 		case "artifact.created":
@@ -151,7 +167,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 5
+export const LISTING_VERSION = 6
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

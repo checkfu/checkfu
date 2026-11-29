@@ -1,3 +1,4 @@
+import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { agentProjectFiles } from "@checkfu/authoring/document"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { strToU8, zipSync } from "fflate"
@@ -12,8 +13,12 @@ export const archiveProject = (project: {
 	return { filename: `${project.stem}.zip`, contents: zipSync(files) }
 }
 
-export const agentProjectArchive = async (agent: JsonAgent, baseUrl: string) =>
-	archiveProject(await agentProjectFiles(agent, baseUrl))
+export const agentProjectArchive = async ({ harness, ...agent }: JsonAgent, baseUrl: string) => {
+	if (!isAgentHarness(harness)) {
+		throw new Error("Choose an available harness before exporting this agent.")
+	}
+	return archiveProject(await agentProjectFiles({ ...agent, harness }, baseUrl))
+}
 
 export const downloadProject = (archive: ReturnType<typeof archiveProject>): void => {
 	const url = URL.createObjectURL(

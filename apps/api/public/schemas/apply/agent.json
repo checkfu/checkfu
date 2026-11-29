@@ -10,7 +10,7 @@
 		},
 		"harness": {
 			"type": "string",
-			"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"],
+			"enum": ["pi", "deepseek", "opencode"],
 			"description": "Agent harness. Defaults to pi."
 		},
 		"model": {
@@ -56,6 +56,19 @@
 				}
 			],
 			"description": "Agent description"
+		},
+		"metadata": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "string",
+				"maxLength": 512
+			},
+			"propertyNames": {
+				"minLength": 1,
+				"maxLength": 64
+			},
+			"maxProperties": 16,
+			"description": "Up to 16 string key/value pairs"
 		},
 		"mcp_servers": {
 			"type": "array",
@@ -104,6 +117,10 @@
 							"default_config": {
 								"type": "object",
 								"properties": {
+									"enabled": {
+										"type": "boolean",
+										"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+									},
 									"permission_policy": {
 										"type": "object",
 										"properties": {
@@ -117,7 +134,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Applies to tools without their own configuration. MCP tools require confirmation by default."
+								"description": "Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default."
 							},
 							"configs": {
 								"type": "array",
@@ -128,6 +145,10 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 128
+										},
+										"enabled": {
+											"type": "boolean",
+											"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
 										},
 										"permission_policy": {
 											"type": "object",
@@ -367,6 +388,10 @@
 							"default_config": {
 								"type": "object",
 								"properties": {
+									"enabled": {
+										"type": "boolean",
+										"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+									},
 									"permission_policy": {
 										"type": "object",
 										"properties": {
@@ -380,7 +405,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Applies to operations without their own configuration. Operations require confirmation by default."
+								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
 							},
 							"configs": {
 								"type": "array",
@@ -391,6 +416,10 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 128
+										},
+										"enabled": {
+											"type": "boolean",
+											"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
 										},
 										"permission_policy": {
 											"type": "object",
@@ -458,6 +487,10 @@
 							"default_config": {
 								"type": "object",
 								"properties": {
+									"enabled": {
+										"type": "boolean",
+										"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+									},
 									"permission_policy": {
 										"type": "object",
 										"properties": {
@@ -471,7 +504,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Applies to operations without their own configuration. Operations require confirmation by default."
+								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
 							},
 							"configs": {
 								"type": "array",
@@ -482,6 +515,10 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 128
+										},
+										"enabled": {
+											"type": "boolean",
+											"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
 										},
 										"permission_policy": {
 											"type": "object",
@@ -553,6 +590,10 @@
 							"default_config": {
 								"type": "object",
 								"properties": {
+									"enabled": {
+										"type": "boolean",
+										"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
+									},
 									"permission_policy": {
 										"type": "object",
 										"properties": {
@@ -566,7 +607,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Applies to operations without their own configuration. Operations require confirmation by default."
+								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
 							},
 							"configs": {
 								"type": "array",
@@ -577,6 +618,10 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 128
+										},
+										"enabled": {
+											"type": "boolean",
+											"description": "Set false to keep the tool out of the session. Unspecified tools are enabled by default."
 										},
 										"permission_policy": {
 											"type": "object",

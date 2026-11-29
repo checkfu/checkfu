@@ -15,12 +15,16 @@ export const POSTGRES_LISTING_SCHEMA = [
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS deployment_id TEXT",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS session_status TEXT",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS session_status_seq BIGINT",
+	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS run_trigger TEXT",
+	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS run_has_error INTEGER",
 	`CREATE INDEX IF NOT EXISTS listing_sessions_by_agent_version
 	ON listing (agent_id, session_agent_version, created_at, id) WHERE kind = 'session' AND status <= 1`,
 	`CREATE INDEX IF NOT EXISTS listing_sessions_by_deployment
 	ON listing (deployment_id, created_at, id) WHERE kind = 'session' AND status <= 1`,
 	`CREATE INDEX IF NOT EXISTS listing_sessions_by_status
 	ON listing (session_status, created_at, id) WHERE kind = 'session' AND status <= 1`,
+	`CREATE INDEX IF NOT EXISTS listing_runs_by_deployment
+	ON listing (deployment_id, created_at, id) WHERE kind = 'deployment_run' AND status = 0`,
 	`CREATE TABLE IF NOT EXISTS session_listing_memory (
 	session_id TEXT NOT NULL,
 	memory_store_id TEXT NOT NULL,

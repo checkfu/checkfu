@@ -11,6 +11,8 @@ const groupRunners = {
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
+	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
+	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
 	domain: { cwd: "packages/domain", script: "test" },
 } as const
 export type Group = keyof typeof groupRunners
@@ -19,7 +21,9 @@ const suite = {
 	clients: "tools/release/Package.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
+	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
@@ -28,12 +32,26 @@ const suite = {
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
+	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
 } as const
 
+interface SurfaceCell {
+	readonly status: "passed" | "failed" | "unverified" | "not applicable"
+	readonly cases?: ReadonlyArray<string>
+	readonly reason?: string
+}
+
+const features = {
+	"coding-task": {
+		promise: "Fix an attached coding project, follow up and independently run both saved versions",
+	},
+} as const
+
 interface Journey {
 	readonly id: string
+	readonly feature?: keyof typeof features
 	readonly group: Group
 	readonly file: (typeof suite)[keyof typeof suite]
 	readonly promise: string
@@ -45,6 +63,72 @@ interface Journey {
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
+	{
+		id: "coding-task-ui",
+		feature: "coding-task",
+		group: "browser",
+		file: suite.codingBrowser,
+		promise:
+			"Fix a mounted coding project in Chrome, follow up and independently execute both downloaded versions",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and production dashboard build connected to native Workers and Linux machine; real upload, message, history, download and archive controls; source revocation and independent state observation use HTTP; scripted provider",
+	},
+	{
+		id: "coding-task-sdk",
+		feature: "coding-task",
+		group: "coding-sdk-mcp",
+		file: suite.codingClients,
+		promise:
+			"Fix a mounted coding project, follow up and independently execute both saved versions through sdk",
+		surfaces: ["sdk"],
+		boundary:
+			"installed candidate npm packages outside the checkout, native Workers, Durable Objects, R2 and Linux machine; scripted provider HTTP, independent source and output execution",
+	},
+	{
+		id: "coding-task-cli",
+		feature: "coding-task",
+		group: "coding-cli-yaml",
+		file: suite.codingClients,
+		promise:
+			"Fix a mounted coding project, follow up and independently execute both saved versions through cli",
+		surfaces: ["cli"],
+		boundary:
+			"installed candidate npm packages outside the checkout, native Workers, Durable Objects, R2 and Linux machine; scripted provider HTTP, independent source and output execution",
+	},
+	{
+		id: "coding-task-yaml",
+		feature: "coding-task",
+		group: "coding-cli-yaml",
+		file: suite.codingClients,
+		promise:
+			"Fix a mounted coding project, follow up and independently execute both saved versions through yaml",
+		surfaces: ["yaml"],
+		boundary:
+			"YAML-authored session and event requests through the installed CLI; native Workers and machine, independent source and downloaded output checks",
+	},
+	{
+		id: "coding-task-mcp",
+		feature: "coding-task",
+		group: "coding-sdk-mcp",
+		file: suite.codingClients,
+		promise:
+			"Fix a mounted coding project, follow up and independently execute both saved versions through mcp",
+		surfaces: ["mcp"],
+		boundary:
+			"independent MCP client and real MCP Worker for session creation, follow-ups, output/history reads and cleanup; binary input/output bytes use HTTP, which MCP does not expose; native machine and scripted provider",
+	},
+	{
+		id: "coding-task-worker",
+		feature: "coding-task",
+		group: "machines",
+		file: suite.machines,
+		promise:
+			"Copy mounted source files into the workspace, fix and test the project, and retain independently runnable versions",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, native Workers, storage and Linux workspaces with a scripted model; downloaded code is rerun in an independent Node process",
+	},
 	{
 		id: "ui-schedule-session",
 		group: "ui",
@@ -217,6 +301,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome, production dashboard build, real Worker handler and API domain, loopback origin",
 	},
 	{
+		id: "browser-memory-conflict",
+		group: "browser",
+		file: suite.browserMemory,
+		promise: "Keep a memory draft through a stale save and confirm an overwrite in Chrome",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard and HTTP/domain; independent SDK reads verify identity, versions and content hashes",
+		notApplicable: "The editable draft and overwrite confirmation are dashboard controls",
+	},
+	{
 		id: "browser-file-upload",
 		group: "browser",
 		file: suite.browserFiles,
@@ -274,6 +368,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary: "independent official MCP clients; protocol negotiation and production HTTP/domain",
 	},
 	{
+		id: "deployment-mcp-run",
+		group: "mcp",
+		file: suite.mcp,
+		promise:
+			"Discover a Deployment, start it, then retrieve and replay one settled run through MCP",
+		surfaces: ["mcp"],
+		boundary:
+			"Independent MCP SDK, generated tools and production HTTP/domain; a separate SDK reads the Session",
+		notApplicable: "Only the MCP surface exposes tool discovery and tool calls",
+	},
+	{
 		id: "authored-project-cli",
 		group: "project",
 		file: suite.project,
@@ -311,16 +416,6 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP; actual DeepSeek loop, Durable Object SQLite, scripted DeepSeek Messages provider",
-	},
-	{
-		id: "native-harness-sessions",
-		group: "harnesses",
-		file: suite.harnesses,
-		promise:
-			"Resume Codex and Claude Code sessions and forward requests with the scoped model credential",
-		surfaces: ["api"],
-		boundary:
-			"authenticated HTTP; real Linux workspace container and CLI binaries; scripted OpenAI and Anthropic providers",
 	},
 	{
 		id: "file-mount",
@@ -488,6 +583,12 @@ export const groups = (group: Group) => {
 	return {
 		cwd,
 		script,
+		tagsFilter:
+			group === "coding-sdk-mcp"
+				? "coding-task-sdk || coding-task-mcp"
+				: group === "coding-cli-yaml"
+					? "coding-task-cli || coding-task-yaml"
+					: "acceptance",
 		files: [...files].map((file) => {
 			if (!file.startsWith(`${cwd}/`)) {
 				throw new Error(`Verification file ${file} is outside the runner directory ${cwd}`)
@@ -514,7 +615,7 @@ const gaps = [
 		id: "other-browser-journeys",
 		status: "unverified",
 		reason:
-			"Browser evidence covers a signed-in agent edit and navigation. Session admission, memory editing and other dashboard paths have DOM evidence only.",
+			"Registered Chrome cases cover sign-in, editing conflicts, Session admission, uploads, output history, diagnostics and scheduling. Dashboard paths outside the registered cases still need browser evidence.",
 		source: "apps/app/test/user-journey.test.tsx",
 	},
 	{
@@ -546,6 +647,7 @@ export const Source = Schema.Struct({
 	dirty: Schema.Boolean,
 })
 export type Source = typeof Source.Type
+export const browserBuildCommand = ["bun", "run", "--cwd", "apps/app", "build"] as const
 export const Evidence = Schema.Struct({
 	group: Schema.Literals(groupNames),
 	source: Source,
@@ -555,6 +657,9 @@ export const Evidence = Schema.Struct({
 	node: Schema.String,
 	platform: Schema.String,
 	command: Schema.Array(Schema.String),
+	preparation: Schema.optionalKey(
+		Schema.Struct({ command: Schema.Array(Schema.String), exitCode: Schema.Int }),
+	),
 	exitCode: Schema.Int,
 	runner: Schema.NullOr(RunnerReport),
 })
@@ -600,6 +705,10 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 				) ?? [])
 			: []
 		const assertion = assertions[0]
+		const prepared =
+			journey.group !== "browser" ||
+			(run?.preparation?.exitCode === 0 &&
+				JSON.stringify(run.preparation.command) === JSON.stringify(browserBuildCommand))
 		const registered =
 			assertions.length === 1 &&
 			assertion !== undefined &&
@@ -609,7 +718,10 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 			? "unverified"
 			: assertion.status === "failed"
 				? "failed"
-				: assertion.status === "passed" && run?.exitCode === 0 && run.runner?.success === true
+				: assertion.status === "passed" &&
+					  prepared &&
+					  run?.exitCode === 0 &&
+					  run.runner?.success === true
 					? "passed"
 					: "unverified"
 		return {
@@ -620,27 +732,71 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 				? "Missing, duplicate or different-source execution"
 				: !registered
 					? "Required case missing, duplicated or in the wrong file"
-					: status === "unverified"
-						? "Case skipped, incomplete or runner failed"
-						: null,
+					: !prepared
+						? "Browser execution requires a successful build of the current dashboard"
+						: status === "unverified"
+							? "Case skipped, incomplete or runner failed"
+							: null,
+		}
+	})
+	const cellGroups = new Map<string, typeof cases>()
+	for (const row of cases) {
+		if (row.surfaces.length === 0) {
+			continue
+		}
+		const key = row.feature ?? row.id
+		const rows = cellGroups.get(key) ?? []
+		rows.push(row)
+		cellGroups.set(key, rows)
+	}
+	const cells = [...cellGroups].map(([id, rows]) => {
+		const first = rows[0]
+		if (first === undefined) {
+			throw new Error("A verification feature needs a journey")
+		}
+		return {
+			id,
+			promise: first.feature === undefined ? first.promise : features[first.feature].promise,
+			boundary: rows.map((row) => `${row.id}: ${row.boundary}`).join("\n"),
+			surfaces: Object.fromEntries(
+				surfaces.map((surface): readonly [Surface, SurfaceCell] => {
+					const owners = rows.filter((row) => row.surfaces.includes(surface))
+					if (owners.length === 0) {
+						return [
+							surface,
+							first.feature === undefined && first.notApplicable !== undefined
+								? { status: "not applicable", reason: first.notApplicable }
+								: {
+										status: "unverified",
+										reason: "No journey registered for this promise on this surface",
+									},
+						]
+					}
+					return [
+						surface,
+						{
+							status: owners.some((row) => row.status === "failed")
+								? "failed"
+								: owners.every((row) => row.status === "passed")
+									? "passed"
+									: "unverified",
+							cases: owners.map((row) => row.id),
+						},
+					]
+				}),
+			),
 		}
 	})
 	const blockers = [
 		...gaps.map((gap) => ({ id: gap.id, reason: gap.reason })),
 		...cases.flatMap((row) =>
-			row.status !== "passed" ||
-			(row.surfaces.length > 0 &&
-				row.surfaces.length < surfaces.length &&
-				row.notApplicable === undefined)
-				? [
-						{
-							id: row.id,
-							reason:
-								row.status !== "passed"
-									? (row.reason ?? row.status)
-									: "Required surface paths have no registered journey",
-						},
-					]
+			row.status !== "passed" ? [{ id: row.id, reason: row.reason ?? row.status }] : [],
+		),
+		...cells.flatMap((cell) =>
+			Object.values(cell.surfaces).some(
+				({ status }) => status === "unverified" || status === "failed",
+			)
+				? [{ id: cell.id, reason: "Required surface paths are unverified or failed" }]
 				: [],
 		),
 		...(source.dirty ? [{ id: "dirty-source", reason: "Execution used uncommitted source" }] : []),
@@ -649,29 +805,7 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 		source,
 		scope:
 			"Registered release-critical journeys, not an inventory of every public capability. Unregistered surface paths remain unverified.",
-		cells: cases.flatMap((row) =>
-			row.surfaces.length > 0
-				? [
-						{
-							promise: row.promise,
-							boundary: row.boundary,
-							surfaces: Object.fromEntries(
-								surfaces.map((surface) => [
-									surface,
-									row.surfaces.includes(surface)
-										? { status: row.status, cases: [row.id] }
-										: row.notApplicable !== undefined
-											? { status: "not applicable", reason: row.notApplicable }
-											: {
-													status: "unverified",
-													reason: "No journey registered for this promise on this surface",
-												},
-								]),
-							),
-						},
-					]
-				: [],
-		),
+		cells,
 		cases,
 		gaps,
 		blockers,

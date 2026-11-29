@@ -1,6 +1,6 @@
+import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { MachineCredentialAccess } from "../MachineCredentialAccess.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
-import { nativeHarness } from "../Harness/NativeCli.ts"
 import {
 	resolveHarnessModel,
 	supportsDeclaredTools,
@@ -470,12 +470,21 @@ export const PiDurableHarnessLive = boundedHarness(
 						return yield* Effect.fail(missingVersion)
 					}
 
+					const { harness } = version
+					if (!isAgentHarness(harness)) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "unsupported_harness",
+							message: "The pinned agent revision uses a harness that is no longer available.",
+							terminal: true,
+						})
+					}
 					const resolved = resolveHarnessModel(
-						version.harness,
+						harness,
 						version.model.id,
 						resolveCatalogModel(version.model.id, customProviders),
 					)
-					if (resolved === null || !supportsHarnessModel(version.harness, resolved)) {
+					if (resolved === null || !supportsHarnessModel(harness, resolved)) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "unknown_model_error",
@@ -485,29 +494,13 @@ export const PiDurableHarnessLive = boundedHarness(
 					}
 
 					if (
-						!supportsDeclaredTools(version.harness) &&
+						!supportsDeclaredTools(harness) &&
 						(version.tools.length > 0 || version.mcp_servers.length > 0)
 					) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "unsupported_harness_tools",
 							message: `Harness "${version.harness}" does not support declared MCP servers or custom tools.`,
-							terminal: true,
-						})
-					}
-
-					if (
-						nativeHarness(version.harness) &&
-						(filesOf(args.resources).length > 0 ||
-							artifactsOf(args.resources).length > 0 ||
-							memoryStoresOf(args.resources).length > 0 ||
-							skillsOf(args.resources).length > 0)
-					) {
-						return yield* Effect.fail<TurnFailed>({
-							_tag: "TurnFailed",
-							error_type: "unsupported_harness_mounts",
-							message:
-								"This harness accepts repository mounts. Files, artifacts, skills, and memory mounts require a Durable Object harness.",
 							terminal: true,
 						})
 					}
@@ -629,7 +622,7 @@ export const PiDurableHarnessLive = boundedHarness(
 					const tools = version.tools.length === 0 ? undefined : encodeAgentTools(version.tools)
 
 					const request: PiTurnRequest = {
-						...(version.harness === "pi" ? {} : { harness: version.harness }),
+						...(harness === "pi" ? {} : { harness }),
 						operationId,
 						turn: args.turn,
 						provider: resolved.provider,

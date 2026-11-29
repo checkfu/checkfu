@@ -23,7 +23,8 @@ const migration = (path: string) => readFileSync(new URL(path, import.meta.url),
 
 const sqliteDdl =
 	migration("../migrations/0001_listing.sql") +
-	migration("../migrations/0002_session_listing_filters.sql")
+	migration("../migrations/0002_session_listing_filters.sql") +
+	migration("../migrations/0003_deployment_run_listing.sql")
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
@@ -145,6 +146,48 @@ it.effect("upgrades retained PostgreSQL listings and supports repeated schema in
 describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 	const provided = <A, E>(effect: Effect.Effect<A, E, ListingStore | RuntimeContext>) =>
 		effect.pipe(Effect.provide([store, RuntimeContext.phantom]))
+
+	it.effect("filters deployment run history by owner, trigger and outcome", () =>
+		provided(
+			Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const scheduled = {
+					kind: "deployment_run",
+					id: "scheduled",
+					created_at: 20,
+					agent_id: "reporter",
+					status: LISTED,
+					deployment_id: "daily",
+					run_trigger: "schedule",
+					run_has_error: true,
+				} as const
+				yield* listing.record([
+					scheduled,
+					{ ...scheduled, id: "manual", run_trigger: "manual", run_has_error: false },
+					{ ...scheduled, id: "different", created_at: 10, deployment_id: "weekly" },
+					{ ...row("session", "opened", 20), deployment_id: "daily" },
+				])
+				yield* listing.record([scheduled])
+				const newest = filter({ kind: "deployment_run", order: "desc" })
+				const head = yield* listing.page(newest, { ...first, take: 1 })
+				expect(ids(head)).toEqual(["scheduled"])
+				expect(
+					ids(yield* listing.page(newest, { ...first, after: head.cursor ?? undefined })),
+				).toEqual(["manual", "different"])
+				expect(
+					ids(yield* listing.page({ ...newest, trigger_type: "manual", has_error: false }, first)),
+				).toEqual(["manual"])
+				expect(
+					ids(yield* listing.page({ ...newest, deployment_id: "weekly", has_error: true }, first)),
+				).toEqual(["different"])
+				expect(
+					ids(
+						yield* listing.page({ ...newest, created_from: 20, trigger_type: "schedule" }, first),
+					),
+				).toEqual(["scheduled"])
+			}),
+		),
+	)
 
 	it.effect(
 		"filters Sessions after replaying retained create events and reordered status changes",
@@ -380,6 +423,7 @@ describe("D1 listing queries", () => {
 			"INSERT INTO listing (kind, id, created_at, agent_id, status) VALUES ('session', 'retained', 10, 'reporter', 1)",
 		)
 		sqlite.exec(migration("../migrations/0002_session_listing_filters.sql"))
+		sqlite.exec(migration("../migrations/0003_deployment_run_listing.sql"))
 		return Effect.gen(function* () {
 			const listing = yield* ListingStore
 			const kept = filter({ include_archived: true })

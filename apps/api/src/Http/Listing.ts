@@ -11,6 +11,7 @@ import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as DateTime from "effect/DateTime"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
@@ -29,6 +30,32 @@ export interface ListQuery {
 	readonly deployment_id?: ListingFilter["deployment_id"]
 	readonly memory_store_id?: ListingFilter["memory_store_id"]
 	readonly statuses?: ListingFilter["statuses"]
+	readonly trigger_type?: ListingFilter["trigger_type"]
+	readonly has_error?: ListingFilter["has_error"]
+}
+
+export const creationTimeRange = (query: {
+	readonly "created_at[gt]"?: DateTime.Utc
+	readonly "created_at[gte]"?: DateTime.Utc
+	readonly "created_at[lt]"?: DateTime.Utc
+	readonly "created_at[lte]"?: DateTime.Utc
+}) => {
+	const gt = query["created_at[gt]"]
+	const gte = query["created_at[gte]"]
+	const lt = query["created_at[lt]"]
+	const lte = query["created_at[lte]"]
+	const from = Math.max(
+		gt === undefined ? -Infinity : DateTime.toEpochMillis(gt) + 1,
+		gte === undefined ? -Infinity : DateTime.toEpochMillis(gte),
+	)
+	const through = Math.min(
+		lt === undefined ? Infinity : DateTime.toEpochMillis(lt) - 1,
+		lte === undefined ? Infinity : DateTime.toEpochMillis(lte),
+	)
+	return {
+		...(from === -Infinity ? {} : { created_from: from }),
+		...(through === Infinity ? {} : { created_through: through }),
+	}
 }
 
 export const listPage = <Item>(data: ReadonlyArray<Item>, cursor: string | number | null) => ({
@@ -220,6 +247,8 @@ const listWith =
 						? {}
 						: { memory_store_id: input.memory_store_id }),
 					...(input.statuses === undefined ? {} : { statuses: input.statuses }),
+					...(input.trigger_type === undefined ? {} : { trigger_type: input.trigger_type }),
+					...(input.has_error === undefined ? {} : { has_error: input.has_error }),
 					...(input.created_from === undefined ? {} : { created_from: input.created_from }),
 					...(input.created_through === undefined
 						? {}

@@ -1,5 +1,7 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
-import type { PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
+import * as Schema from "effect/Schema"
+import { PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { PiTurnOutcome } from "../Pi/PiTurn.ts"
 import type { SqliteTurnFence } from "../Pi/TurnFence.ts"
 import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
 import type { AlternateHarness, HarnessTurnDriver } from "./HarnessTurn.ts"
@@ -8,25 +10,45 @@ const HARNESS = "checkfu-session-harness"
 const requestKey = (id: string) => `harness-operation:${id}`
 const outcomeKey = (id: string) => `harness-outcome:${id}`
 
+type AlternateTurnRequest = PiTurnRequest & { readonly harness: AlternateHarness }
+type DurableStorage = DurableObjectState["Service"]["raw"]["storage"]
+type TurnStorage = Pick<DurableStorage, "transactionSync"> & {
+	readonly kv: Pick<DurableStorage["kv"], "get" | "put">
+}
+const isTurnRequest = Schema.is(PiTurnRequest)
+const mismatch = () =>
+	failedHarnessTurn("harness_mismatch", "The session is bound to a different harness.", true)
+
 export const makeAlternateTurns = (
-	storage: DurableObjectState["Service"]["raw"]["storage"],
-	fence: SqliteTurnFence,
+	storage: TurnStorage,
+	fence: Pick<SqliteTurnFence, "isCancelled" | "markCancelled">,
 	enterWorkspace: (turn: number) => Promise<boolean>,
-	open: (request: PiTurnRequest) => Promise<HarnessTurnDriver>,
+	open: (request: AlternateTurnRequest) => Promise<HarnessTurnDriver>,
 ) => {
 	const active = new Map<string, Promise<PiTurnOutcome>>()
 	const controllers = new Map<string, AbortController>()
 	let driver: Promise<HarnessTurnDriver> | undefined
-	const getDriver = (request: PiTurnRequest) => {
+	const getDriver = (request: AlternateTurnRequest) => {
 		driver ??= open(request).catch((error: unknown) => {
 			driver = undefined
 			throw error
 		})
 		return driver
 	}
-	const harness = () => storage.kv.get<AlternateHarness>(HARNESS)
+	const harness = () => storage.kv.get<unknown>(HARNESS)
+	const admits = (value: PiTurnRequest): value is AlternateTurnRequest => {
+		if (value.harness !== "opencode" && value.harness !== "deepseek") {
+			return false
+		}
+		const selected = harness()
+		return selected === undefined || selected === value.harness
+	}
 	const receipt = (id: string) => storage.kv.get<PiTurnOutcome>(outcomeKey(id))
-	const request = (id: string) => storage.kv.get<PiTurnRequest>(requestKey(id))
+	const storedRequest = (id: string) => storage.kv.get<unknown>(requestKey(id))
+	const request = (id: string) => {
+		const pending = storedRequest(id)
+		return isTurnRequest(pending) && admits(pending) ? pending : undefined
+	}
 	const finalize = (id: string, outcome: PiTurnOutcome) => {
 		const result = receipt(id) ?? (fence.isCancelled(id) ? interruptedTurn : outcome)
 		storage.kv.put(outcomeKey(id), result)
@@ -41,23 +63,18 @@ export const makeAlternateTurns = (
 		if (fence.isCancelled(id)) {
 			return finalize(id, interruptedTurn)
 		}
-		const current = harness()
-		if (
-			input.harness === undefined ||
-			input.harness === "pi" ||
-			(current !== undefined && current !== input.harness)
-		) {
-			return failedHarnessTurn(
-				"harness_mismatch",
-				"The session is bound to a different harness.",
-				true,
-			)
+		if (!admits(input)) {
+			return mismatch()
 		}
 		const previous = active.get(id)
 		if (previous !== undefined) {
 			return previous
 		}
-		const pending = request(id) ?? input
+		const stored = storedRequest(id)
+		const pending = stored === undefined ? input : stored
+		if (!isTurnRequest(pending) || !admits(pending) || pending.harness !== input.harness) {
+			return mismatch()
+		}
 		storage.transactionSync(() => {
 			storage.kv.put(HARNESS, input.harness)
 			storage.kv.put(requestKey(id), pending)
@@ -103,7 +120,7 @@ export const makeAlternateTurns = (
 		request,
 		run,
 		closeUnsubmitted: (id: string) => {
-			if (request(id) !== undefined) {
+			if (storedRequest(id) !== undefined) {
 				return false
 			}
 			fence.markCancelled(id)

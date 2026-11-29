@@ -22,6 +22,7 @@ export class CreateAgentDecision extends Domain.Decision(CreateAgent, {
 					description: cmd.description,
 					mcp_servers: cmd.mcp_servers,
 					tools: cmd.tools,
+					metadata: cmd.metadata,
 				}),
 			),
 		]
@@ -37,6 +38,8 @@ export class CreateAgentDecision extends Domain.Decision(CreateAgent, {
 			].every((ok) => ok),
 		NewAgentKeepsItsDeclaredServers: ({ before, after, command }) =>
 			before.agent.status !== "" || after.agent.mcp_servers === command.mcp_servers,
+		NewAgentKeepsItsMetadata: ({ before, after, command }) =>
+			before.agent.status !== "" || after.agent.metadata === command.metadata,
 		NewAgentKeepsItsDeclaredTools: ({ before, after, command }) =>
 			before.agent.status !== "" || after.agent.tools === command.tools,
 	},

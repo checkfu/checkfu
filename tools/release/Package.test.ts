@@ -319,11 +319,19 @@ it(
 					version: Schema.String,
 					dependencies: Schema.Record(Schema.String, Schema.String),
 					engines: Schema.Struct({ node: Schema.String }),
+					exports: Schema.Record(
+						Schema.String,
+						Schema.Struct({ types: Schema.String, default: Schema.String }),
+					),
 				}),
 			),
 		)(await readFile(join(consumer, "node_modules", "@checkfu", "sdk", "package.json"), "utf8"))
 		expect(sdk.version).toBe(sdkVersion)
 		expect(sdk.engines.node).toBe(">=22.0.0")
+		expect(Object.keys(sdk.exports)).toEqual(
+			expect.arrayContaining([".", "./effect", "./Api", "./MachineCredentialEnv"]),
+		)
+		expect(Object.keys(sdk.exports).some((key) => key.includes("*"))).toBe(false)
 		const cliManifest = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),
 		)(await readFile(join(consumer, "node_modules", "checkfu", "package.json"), "utf8"))
@@ -336,6 +344,18 @@ it(
 			stdio: "inherit",
 			timeout: 30_000,
 		})
+		await execute(
+			consumerNode,
+			[
+				"--input-type=module",
+				"--eval",
+				`import { MACHINE_ENV_NAME, isReservedMachineEnv } from "@checkfu/sdk/MachineCredentialEnv"
+if (!MACHINE_ENV_NAME.test("DEPLOY_TOKEN") || !isReservedMachineEnv("PATH")) {
+	throw new Error("The installed machine credential environment rules did not load.")
+}`,
+			],
+			{ cwd: consumer, env: env(), timeout: 10_000 },
+		)
 		const { stdout } = await execute(join(consumer, "node_modules/.bin/checkfu"), ["--version"], {
 			cwd: consumer,
 			env: env(),
@@ -927,6 +947,8 @@ it(
 						agentId: Schema.String,
 						sessionId: Schema.String,
 						userEventId: Schema.String,
+						vaultId: Schema.String,
+						credentialId: Schema.String,
 					}),
 				),
 			)(result)
@@ -954,6 +976,38 @@ it(
 						],
 					},
 				],
+			})
+			const { stdout: credentialOutput } = await run(releasedCli, [
+				"--base-url",
+				url,
+				"--format",
+				"json",
+				"vaults:credentials",
+				"retrieve",
+				"--vault-id",
+				parsed.vaultId,
+				"--credential-id",
+				parsed.credentialId,
+			])
+			const credential = Schema.decodeSync(
+				Schema.fromJsonString(
+					Schema.Struct({
+						id: Schema.String,
+						auth: Schema.Struct({
+							type: Schema.Literal("static_bearer"),
+							mcp_server_url: Schema.String,
+						}),
+						custody: Schema.Literal("erased"),
+					}),
+				),
+			)(credentialOutput)
+			expect(credential).toEqual({
+				id: parsed.credentialId,
+				auth: {
+					type: "static_bearer",
+					mcp_server_url: "https://mcp.example.test/connector?tenant=retained",
+				},
+				custody: "erased",
 			})
 			const observer = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY, allowInsecureHttp: true })
 			try {

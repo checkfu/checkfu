@@ -1,3 +1,4 @@
+import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import { AdmitSessionDecision } from "@checkfu/domain/Session/AdmitSession.decision"
 import { describe, expect, it } from "@effect/vitest"
 import * as Digest from "effect/crypto/Digest"
@@ -102,7 +103,7 @@ const world = async <A>(
 							const res = yield* sendRequest(apiFetch, {
 								method,
 								path,
-								headers: { ...AUTH_HEADERS, ...headers },
+								headers: { ...AUTH_HEADERS, [CREDENTIAL_FORMAT_HEADER]: "scoped", ...headers },
 								...(payload === undefined ? {} : { body: payload }),
 							})
 							const text = yield* Effect.promise(() => res.text())
@@ -1022,10 +1023,10 @@ describe("OpenAPI toolsets on agents", () => {
 		await world(
 			(call) =>
 				Effect.gen(function* () {
-					const codex = { harness: "codex", model: "openai/gpt-5.4" }
+					const alternate = { harness: "opencode", model: "anthropic/claude-sonnet-5-5" }
 					const unsupported = yield* call("POST", "/v1/agents", {
 						name: "Billing",
-						...codex,
+						...alternate,
 						tools,
 					})
 					expect(unsupported.status).toBe(400)
@@ -1037,10 +1038,10 @@ describe("OpenAPI toolsets on agents", () => {
 					})
 					expect(created.status).toBe(201)
 					const agent = `/v1/agents/${created.body.id}`
-					const incompatible = yield* call("POST", agent, { ...codex, version: 1 })
+					const incompatible = yield* call("POST", agent, { ...alternate, version: 1 })
 					expect(incompatible.status).toBe(400)
-					const edited = yield* call("POST", agent, { ...codex, version: 1, tools: [] })
-					expect(edited.body).toMatchObject({ version: 2, harness: "codex", tools: [] })
+					const edited = yield* call("POST", agent, { ...alternate, version: 1, tools: [] })
+					expect(edited.body).toMatchObject({ version: 2, harness: "opencode", tools: [] })
 					const rejected = yield* call("POST", agent, { version: 2, tools })
 					expect(rejected.status).toBe(400)
 					expect(imports).toBe(1)

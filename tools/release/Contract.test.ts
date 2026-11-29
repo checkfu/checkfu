@@ -9,6 +9,23 @@ import { it, expect } from "vitest"
 import { collectContract, diffContract } from "./Contract.ts"
 import { checkContractTransition, prepareContractSdk } from "./ContractTransition.ts"
 
+const retainedShape = "event:Checkfu.Session/session.created"
+const retainedBaseline = {
+	label: "first deployment",
+	cut_at: "2026-01-01T00:00:00.000Z",
+	schemas: { [retainedShape]: "fingerprint" },
+	shapes: { [retainedShape]: [{ agent_id: "agent_1" }] },
+}
+const writePersistedLock = (
+	root: string,
+	baselines: ReadonlyArray<typeof retainedBaseline>,
+	retired: Readonly<Record<string, string>> = {},
+) =>
+	writeFile(
+		join(root, "apps/api/test/persisted/Persisted.lock.json"),
+		JSON.stringify({ version: 1, baselines, retired, reviewed: {} }),
+	)
+
 const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => {
 	const root = await mkdtemp(join(tmpdir(), "checkfu-contract-test-"))
 	const sdk = join(root, "packed")
@@ -16,6 +33,7 @@ const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => 
 		await Promise.all(
 			[
 				"apps/api/public/schemas/apply",
+				"apps/api/test/persisted",
 				"apps/mcp/src",
 				"apps/cli/src/generated",
 				"packed/dist",
@@ -27,6 +45,7 @@ const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => 
 			writeFile(join(root, "apps/cli/src/generated/Commands.ts"), "export const name = 'list'"),
 			writeFile(join(sdk, "package.json"), '{"exports":{".":"./dist/index.js"}}'),
 			writeFile(join(sdk, "dist/index.d.ts"), "export declare const list: () => string[]"),
+			writePersistedLock(root, [retainedBaseline]),
 		])
 		await run(root, sdk)
 	} finally {
@@ -237,6 +256,38 @@ export async function collectContract(root) {
 			}
 			await expect(check()).resolves.toBeUndefined()
 			if (!product && measurement === "none") {
+				const next = { ...retainedBaseline, label: "second deployment" }
+				await writePersistedLock(root, [next])
+				commit("--amend", "--no-edit")
+				await expect(check()).rejects.toThrow('Keep persisted baseline "first deployment"')
+
+				const edited = { ...retainedBaseline, shapes: { [retainedShape]: [{ agent_id: "other" }] } }
+				await writePersistedLock(root, [edited, next])
+				commit("--amend", "--no-edit")
+				await expect(check()).rejects.toThrow('Keep persisted baseline "first deployment"')
+
+				await writePersistedLock(root, [retainedBaseline, next])
+				commit("--amend", "--no-edit")
+				await expect(check()).resolves.toBeUndefined()
+
+				const reason = "Every earlier stream cleared."
+				await writePersistedLock(root, [retainedBaseline, next], { [retainedShape]: reason })
+				commit("--amend", "--no-edit")
+				await expect(check()).rejects.toThrow(`to retire ${retainedShape}`)
+
+				const retirements = join(root, "contracts", "persisted-retirements")
+				await mkdir(retirements)
+				await writeFile(
+					join(retirements, "first.json"),
+					JSON.stringify({
+						id: retainedShape,
+						reason,
+						evidence: "Tested retained stream inventory.",
+					}),
+				)
+				commit("--amend", "--no-edit")
+				await expect(check()).resolves.toBeUndefined()
+
 				const exits = join(root, "exits.mjs")
 				await writeFile(exits, "export function collectContract() {}\nprocess.exit(0)\n")
 				await expect(
@@ -407,4 +458,63 @@ it("records outbound operations separately from inbound routes and envelope sche
 		expect(await diff({ event: { post } }, { ...envelope, required: [] })).toEqual([
 			"~ HTTP component schemas/Envelope",
 		])
+	}))
+
+it("tracks Node export condition and fallback order while sorting independent subpaths", () =>
+	withInputs(async (root, sdk) => {
+		const packageDir = join(root, "node_modules", "fixture-sdk")
+		await mkdir(packageDir, { recursive: true })
+		await Promise.all([
+			writeFile(join(packageDir, "first.js"), 'export default "first"'),
+			writeFile(join(packageDir, "second.js"), 'export default "second"'),
+		])
+		const shape = async (exports: Schema.JsonObject) => {
+			const manifest = JSON.stringify({ name: "fixture-sdk", type: "module", exports })
+			await Promise.all([
+				writeFile(join(packageDir, "package.json"), manifest),
+				writeFile(join(sdk, "package.json"), manifest),
+			])
+			return collectContract(root, sdk)
+		}
+		const load = (subpath: string) =>
+			execFileSync(
+				"node",
+				[
+					"--input-type=module",
+					"-e",
+					`process.stdout.write((await import(${JSON.stringify("fixture-sdk" + subpath)})).default)`,
+				],
+				{ cwd: root, encoding: "utf8", timeout: 10_000 },
+			)
+		const first = "./first.js"
+		const second = "./second.js"
+		const targets = {
+			".": { node: first, default: second },
+			"./nested": { node: { import: first, default: second }, default: second },
+			"./array": [first, second],
+			"./exact": second,
+			"./*": first,
+			"./blocked": null,
+		}
+		const before = await shape(targets)
+		expect([load(""), load("/nested"), load("/array"), load("/exact"), load("/matched")]).toEqual([
+			"first",
+			"first",
+			"first",
+			"second",
+			"first",
+		])
+		for (const [field, subpath, reordered] of [
+			[".", "", { default: second, node: first }],
+			["./nested", "/nested", { node: { default: second, import: first }, default: second }],
+			["./array", "/array", [second, first]],
+		] as const) {
+			expect(diffContract(before, await shape({ ...targets, [field]: reordered }))).toEqual([
+				"~ SDK exports",
+			])
+			expect(load(subpath)).toBe("second")
+		}
+		const reversed = await shape(Object.fromEntries(Object.entries(targets).toReversed()))
+		expect(diffContract(before, reversed)).toEqual([])
+		expect([load("/exact"), load("/matched")]).toEqual(["second", "first"])
 	}))

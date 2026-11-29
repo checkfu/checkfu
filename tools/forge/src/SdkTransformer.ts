@@ -1,3 +1,4 @@
+import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import type { Forge } from "@cloudflare/forge"
 import { file, module } from "@cloudflare/forge/ts"
 import { buildSurfaceCatalog, cleanGeneratedHeader } from "./SurfaceCatalog.ts"
@@ -694,6 +695,8 @@ const generateResourcesFile = (
 							out('headers: { "idempotency-key": key },')
 						} else if (op.supportsIdempotencyKey) {
 							out('headers: key === undefined ? {} : { "idempotency-key": key },')
+						} else if (op.headers.some((header) => header.wireName === CREDENTIAL_FORMAT_HEADER)) {
+							out("headers: {},")
 						}
 						if (op.hasBody) {
 							const bVar = hasBodyAndQuery ? "body" : "params"
@@ -741,7 +744,8 @@ const generateResourcesFile = (
 				if (
 					!op.supportsPending ||
 					op.operationId === "agents.update" ||
-					op.operationId === "automations.update"
+					op.operationId === "automations.update" ||
+					op.operationId === "deployments.update"
 				) {
 					emitRawInvoke()
 					return
@@ -825,7 +829,19 @@ const generateResourcesFile = (
 				for (const pa of pathArgs) {
 					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 				}
-				out("params?: ", RelaxOptionalProps, "<", EndpointQuery, "<", g, ", ", e, ">>,")
+				out(
+					"params",
+					op.hasRequiredQuery ? "" : "?",
+					": ",
+					RelaxOptionalProps,
+					"<",
+					EndpointQuery,
+					"<",
+					g,
+					", ",
+					e,
+					">>,",
+				)
 				out("options?: ", RequestOptions, keyType, ",")
 			})
 			out("): ", StreamType, "<", EndpointSuccess, "<", g, ", ", e, ">, ", CheckfuSdkError, "> {")
@@ -862,7 +878,19 @@ const generateResourcesFile = (
 				for (const pa of pathArgs) {
 					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 				}
-				out("params?: ", RelaxOptionalProps, "<", EndpointQuery, "<", g, ", ", e, ">>,")
+				out(
+					"params",
+					op.hasRequiredQuery ? "" : "?",
+					": ",
+					RelaxOptionalProps,
+					"<",
+					EndpointQuery,
+					"<",
+					g,
+					", ",
+					e,
+					">>,",
+				)
 				out("options?: ", RequestOptions, keyType, ",")
 			})
 			out(
@@ -1018,7 +1046,9 @@ const generateResourcesFile = (
 					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 				}
 				out(
-					"params?: ",
+					"params",
+					op.hasRequiredQuery ? "" : "?",
+					": ",
 					RelaxOptionalProps,
 					"<",
 					EndpointQuery,

@@ -1,0 +1,7 @@
+{
+	"before": "506faf1e54dae11c45359f110ba5e8f99596f22fee7213d12717581d3d4ba93a",
+	"after": "b9e4b5568f31c948bca994e74ff72afbb9134306fc536d88275883b47fa977d2",
+	"change": "Agent creation and editing expose only harnesses that execute with deployment model authorization outside the Session workspace. Agent and Session reads, the Agent apply schema, and the SDK, CLI and management MCP expose the same selection.",
+	"compatibility": "The development baseline and pinned Agent revisions are cut together for the supported harness set. Omitting the harness continues to select Pi.",
+	"evidence": "Native Workerd exercises both optional harnesses against scripted providers with pinned Agent revisions, stored outputs and follow-up turns. API suites cover Agent actions, MCP, Workspace setup and provider runtime. The public contract measures all affected operations and declarations."
+}

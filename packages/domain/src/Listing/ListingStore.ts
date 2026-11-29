@@ -1,5 +1,5 @@
 import type * as Query from "@alchemy.run/domain/Query"
-import type { SessionStatus } from "@checkfu/sdk/Schemas"
+import type { AutomationTrigger, SessionStatus } from "@checkfu/sdk/Schemas"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -11,6 +11,7 @@ export const ListingKind = Schema.Literals([
 	"environment",
 	"session",
 	"automation",
+	"deployment_run",
 	"artifact",
 	"vault",
 	"vault_credential",
@@ -37,6 +38,8 @@ export interface ListingChange {
 	readonly session_agent_version?: number
 	readonly deployment_id?: string
 	readonly memory_store_ids?: ReadonlyArray<string>
+	readonly run_trigger?: AutomationTrigger
+	readonly run_has_error?: boolean
 	readonly session_status?: { readonly value: SessionStatus; readonly seq: number }
 }
 
@@ -50,6 +53,8 @@ export interface ListingFilter {
 	readonly agent_version?: number
 	readonly deployment_id?: string
 	readonly memory_store_id?: string
+	readonly trigger_type?: AutomationTrigger
+	readonly has_error?: boolean
 	readonly statuses?: readonly [SessionStatus, ...Array<SessionStatus>]
 }
 
@@ -130,6 +135,8 @@ export const makeListingStoreMemory = () => {
 						(filter.agent_version === undefined ||
 							row.session_agent_version === filter.agent_version) &&
 						(filter.deployment_id === undefined || row.deployment_id === filter.deployment_id) &&
+						(filter.trigger_type === undefined || row.run_trigger === filter.trigger_type) &&
+						(filter.has_error === undefined || row.run_has_error === filter.has_error) &&
 						(filter.memory_store_id === undefined ||
 							row.memory_store_ids?.includes(filter.memory_store_id) === true) &&
 						(filter.statuses === undefined ||
