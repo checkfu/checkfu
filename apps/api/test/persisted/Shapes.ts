@@ -133,7 +133,7 @@ interface SagaClass {
 		readonly successSchema: PersistedSchema
 	}
 }
-export interface PersistedModelClass {
+interface PersistedModelClass {
 	readonly modelName: string
 	readonly aggregates: ReadonlyArray<AggregateClass>
 	readonly decisions?: ReadonlyArray<{ readonly command: CommandClass }>
@@ -152,7 +152,7 @@ const commandReply = (model: string, command: CommandClass): PersistedShape => (
 		: {}),
 })
 
-export const shapesOfModel = (model: PersistedModelClass): ReadonlyArray<PersistedShape> => {
+const shapesOfModel = (model: PersistedModelClass): ReadonlyArray<PersistedShape> => {
 	const shapes: Array<PersistedShape> = []
 	const seenEventIds = new Set<string>()
 	for (const aggregate of model.aggregates) {

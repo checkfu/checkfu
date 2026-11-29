@@ -33,7 +33,7 @@ export const answerFailure = (error: unknown): Error =>
 			? error
 			: new Error(errorMessage(error))
 
-export const MAX_RESULT_LENGTH = 16_384
+const MAX_RESULT_LENGTH = 16_384
 
 const STATUS: Record<ToolCallStatus, { readonly label: string; readonly tone: Tone }> = {
 	running: { label: "Running", tone: "blue" },

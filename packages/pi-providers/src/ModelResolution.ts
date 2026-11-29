@@ -22,7 +22,7 @@ const PRIMARY_STATIC_CATALOGS = new Map<string, Readonly<Record<string, Model<Ap
 	["anthropic", ANTHROPIC_MODELS],
 ])
 
-export const findPrimaryModel = (providerId: string, modelId: string): Model<Api> | undefined => {
+const findPrimaryModel = (providerId: string, modelId: string): Model<Api> | undefined => {
 	const table = PRIMARY_STATIC_CATALOGS.get(providerId)
 	if (table === undefined) {
 		return undefined
@@ -43,7 +43,7 @@ const hasControlOrWhitespace = (value: string): boolean => {
 export const isValidModelId = (modelId: string): boolean =>
 	modelId.length > 0 && modelId.length <= MAX_MODEL_ID_LENGTH && !hasControlOrWhitespace(modelId)
 
-export const stripOpenAISnapshotSuffix = (modelId: string): string | undefined => {
+const stripOpenAISnapshotSuffix = (modelId: string): string | undefined => {
 	const withoutIsoDate = modelId.replace(/-\d{4}-\d{2}-\d{2}$/, "")
 	if (withoutIsoDate !== modelId && withoutIsoDate.length > 0) {
 		return withoutIsoDate
@@ -60,7 +60,7 @@ const appendUniqueCandidate = (list: Array<string>, value: string | undefined): 
 	}
 }
 
-export const openAIFineTuneBaseCandidates = (modelId: string): ReadonlyArray<string> => {
+const openAIFineTuneBaseCandidates = (modelId: string): ReadonlyArray<string> => {
 	if (!modelId.startsWith("ft:")) {
 		return []
 	}
@@ -75,7 +75,7 @@ export const openAIFineTuneBaseCandidates = (modelId: string): ReadonlyArray<str
 	return candidates
 }
 
-export const openAIBaseModelCandidates = (modelId: string): ReadonlyArray<string> => {
+const openAIBaseModelCandidates = (modelId: string): ReadonlyArray<string> => {
 	const fineTuneCandidates = openAIFineTuneBaseCandidates(modelId)
 	if (fineTuneCandidates.length > 0) {
 		return fineTuneCandidates
@@ -168,7 +168,7 @@ const OPENAI_NON_CHAT_EXACT = new Set([
 
 const OPENAI_NON_CHAT_SEGMENT = /(?:^|-)(?:transcribe|tts|realtime)(?:-|$)/
 
-export const isKnownNonChatOpenAIModel = (modelId: string): boolean => {
+const isKnownNonChatOpenAIModel = (modelId: string): boolean => {
 	for (const candidate of openAIModelFamilyCandidates(modelId)) {
 		const normalized = stripOpenAISnapshotSuffix(candidate) ?? candidate
 		if (
@@ -186,7 +186,7 @@ const OPENAI_RESPONSES_UNSUPPORTED_PREFIXES = ["gpt-audio-", "gpt-5-search-api-"
 const OPENAI_RESPONSES_UNSUPPORTED_EXACT = new Set(["gpt-audio", "gpt-5-search-api"])
 const OPENAI_RESPONSES_UNSUPPORTED_SEGMENT = /(?:^|-)(?:audio|search)-preview(?:-|$)/
 
-export const isKnownOpenAIResponsesUnsupportedModel = (modelId: string): boolean => {
+const isKnownOpenAIResponsesUnsupportedModel = (modelId: string): boolean => {
 	for (const candidate of openAIModelFamilyCandidates(modelId)) {
 		const normalized = stripOpenAISnapshotSuffix(candidate) ?? candidate
 		if (
@@ -218,7 +218,7 @@ const WORKERS_AI_NON_CHAT_PREFIXES = [
 const WORKERS_AI_NON_CHAT_SEGMENT =
 	/(?:^|[-/])(?:embedding|embeddings|embeddinggemma|reranker|llama-guard|speech-streaming|stable-diffusion|inpainting)(?:[-/.]|$)/i
 
-export const isKnownNonChatWorkersAiModel = (modelId: string): boolean =>
+const isKnownNonChatWorkersAiModel = (modelId: string): boolean =>
 	WORKERS_AI_NON_CHAT_PREFIXES.some((prefix) => modelId.startsWith(prefix)) ||
 	WORKERS_AI_NON_CHAT_SEGMENT.test(modelId)
 
@@ -233,7 +233,7 @@ const OPENROUTER_NON_CHAT_PREFIXES = [
 const OPENROUTER_NON_CHAT_SEGMENT =
 	/(?:^|[-/])(?:embed|embedding|embeddings|embeddinggemma|rerank|reranker)(?:[-/.]|$)/i
 
-export const isKnownNonChatOpenRouterModel = (modelId: string): boolean => {
+const isKnownNonChatOpenRouterModel = (modelId: string): boolean => {
 	const baseId = stripVariantSuffix(modelId)
 	return (
 		OPENROUTER_NON_CHAT_PREFIXES.some((prefix) => baseId.startsWith(prefix)) ||
@@ -362,7 +362,7 @@ const resolveKnownWorkersAiPlan = (
 	}
 }
 
-export const anthropicBaseModelCandidates = (modelId: string): ReadonlyArray<string> => {
+const anthropicBaseModelCandidates = (modelId: string): ReadonlyArray<string> => {
 	const undated = modelId.replace(/-\d{8}$/, "")
 	return undated !== modelId && undated.length > 0 ? [undated] : []
 }
@@ -372,12 +372,12 @@ export const stripVariantSuffix = (modelId: string): string => {
 	return colonIndex === -1 ? modelId : modelId.slice(0, colonIndex)
 }
 
-export const isFreeVariantId = (modelId: string): boolean => {
+const isFreeVariantId = (modelId: string): boolean => {
 	const colonIndex = modelId.indexOf(":")
 	return colonIndex !== -1 && modelId.slice(colonIndex) === ":free"
 }
 
-export const mergeModelDefaults = (
+const mergeModelDefaults = (
 	base: ProviderModelDefaults | undefined,
 	override: ProviderModelDefaults | undefined,
 ): ProviderModelDefaults => ({
@@ -1193,7 +1193,7 @@ const resolveCloudflareWorkersAiModelPlan = (
 	)
 }
 
-export const resolvedPlanWireFormat = (plan: ResolvedProviderModelPlan): WireFormat | undefined => {
+const resolvedPlanWireFormat = (plan: ResolvedProviderModelPlan): WireFormat | undefined => {
 	if (plan.kind === "indexed" || plan.kind === "synthesized") {
 		return plan.format
 	}

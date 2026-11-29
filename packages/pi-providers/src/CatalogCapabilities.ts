@@ -18,8 +18,8 @@ import type {
 import type { CatalogIndexEntry } from "./CatalogIndex.ts"
 import type { WireFormat } from "./Types.ts"
 
-export type IndexedThinkingLevelMap = NonNullable<Model<WireFormat>["thinkingLevelMap"]>
-export type IndexedInputLimits = NonNullable<Model<WireFormat>["inputLimits"]>
+type IndexedThinkingLevelMap = NonNullable<Model<WireFormat>["thinkingLevelMap"]>
+type IndexedInputLimits = NonNullable<Model<WireFormat>["inputLimits"]>
 
 type CostTierTuple = readonly [
 	inputTokensAbove: number,
@@ -625,7 +625,7 @@ const MODEL_INPUT_LIMITS: ReadonlyArray<IndexedInputLimits> = [
 	{ images: { resize: { maxWidth: 2000, maxHeight: 2000, maxBytes: 4_718_592, jpegQuality: 80 } } },
 ]
 
-export const getIndexedCost = (index: number): Model<WireFormat>["cost"] => {
+const getIndexedCost = (index: number): Model<WireFormat>["cost"] => {
 	const tuple = index >= 0 ? MODEL_COSTS[index] : undefined
 	if (tuple === undefined) {
 		return ZERO_COST
@@ -648,16 +648,16 @@ export const getIndexedCost = (index: number): Model<WireFormat>["cost"] => {
 			}
 }
 
-export const getIndexedThinkingLevelMap = (index: number): IndexedThinkingLevelMap | undefined =>
+const getIndexedThinkingLevelMap = (index: number): IndexedThinkingLevelMap | undefined =>
 	index >= 0 ? THINKING_LEVEL_MAPS[index] : undefined
 
-export const getIndexedInputLimits = (index: number): IndexedInputLimits | undefined =>
+const getIndexedInputLimits = (index: number): IndexedInputLimits | undefined =>
 	index >= 0 ? MODEL_INPUT_LIMITS[index] : undefined
 
-export const getIndexedAnthropicCompat = (index: number): AnthropicMessagesCompat | undefined =>
+const getIndexedAnthropicCompat = (index: number): AnthropicMessagesCompat | undefined =>
 	index >= 0 ? ANTHROPIC_COMPATS[index] : undefined
 
-export const getIndexedOpenAIResponsesCompat = (index: number): OpenAIResponsesCompat | undefined =>
+const getIndexedOpenAIResponsesCompat = (index: number): OpenAIResponsesCompat | undefined =>
 	index >= 0 ? OPENAI_RESPONSES_COMPATS[index] : undefined
 
 export const getIndexedOpenAICompletionsCompat = (
