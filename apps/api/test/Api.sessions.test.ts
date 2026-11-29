@@ -77,6 +77,7 @@ import * as Option from "effect/Option"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
+import * as Stream from "effect/Stream"
 import {
 	AdmitSession,
 	AdmitSessionWithMessages,
@@ -97,6 +98,7 @@ import {
 	SseMaxConnectionDuration,
 	makeApiHandler,
 } from "../src/Http/Router.ts"
+import { SessionPreviewSource } from "../src/Http/SessionPreviewSource.ts"
 import { serializeSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import {
@@ -206,6 +208,79 @@ describe("Session admission fences", () => {
 })
 
 describe("Session event batching, interrupts, and SSE streaming", () => {
+	it("subscribes to Pi previews only for Sessions pinned to Pi and streams committed events for both harnesses", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		const subscriptions: Array<string> = []
+		const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(SessionPreviewSource, (sessionId) => {
+							subscriptions.push(sessionId)
+							return Stream.empty
+						}),
+					)
+					const pi = yield* createIdleSession(apiFetch)
+					const create = (path: string, body: Record<string, string>) =>
+						Effect.gen(function* () {
+							const response = yield* sendRequest(apiFetch, {
+								method: "POST",
+								path,
+								headers: AUTH_HEADERS,
+								body,
+							})
+							expect(response.status).toBe(201)
+							return decodeId(yield* Effect.promise(() => response.json())).id
+						})
+					const agent = yield* create("/v1/agents", {
+						name: "Alternate previews",
+						harness: "opencode",
+						model: "anthropic/claude-sonnet-5-5",
+					})
+					const alternate = yield* create("/v1/sessions", {
+						agent,
+						environment_id: pi.environment_id,
+					})
+					const updated = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: `/v1/agents/${agent}`,
+						headers: AUTH_HEADERS,
+						body: { harness: "pi" },
+					})
+					expect(updated.status).toBe(200)
+					for (const id of [pi.id, alternate]) {
+						const stream = yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${id}/events/stream?event_deltas%5B%5D=agent.message`,
+							headers: AUTH_HEADERS,
+						})
+						expect(stream.status).toBe(200)
+						const read = yield* Effect.forkScoped(
+							Effect.promise(() =>
+								readSseUntil(stream, (event) => event.type === "session.archived"),
+							),
+						)
+						const archived = yield* sendRequest(apiFetch, {
+							method: "POST",
+							path: `/v1/sessions/${id}/archive`,
+							headers: AUTH_HEADERS,
+						})
+						expect(archived.status).toBe(200)
+						expect((yield* Fiber.join(read)).map(({ event }) => event)).toContain(
+							"session.archived",
+						)
+					}
+					expect(subscriptions).toEqual([pi.id])
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	}, 30_000)
+
 	it("enforces the encoded event batch limit without accepting a prefix", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "ok", 1, 1),
