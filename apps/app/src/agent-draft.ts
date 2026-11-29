@@ -16,6 +16,12 @@ export const isPolicy = (value: string): value is Policy =>
 
 type StoredToolset = Extract<JsonAgent["tools"][number], { readonly type: "mcp_toolset" }>
 type StoredCustomTool = Extract<JsonAgent["tools"][number], { readonly type: "custom" }>
+type StoredOpenApi = Extract<JsonAgent["tools"][number], { readonly type: "openapi_toolset" }>
+
+const isStoredApi = (tool: NonNullable<CreateAgentBody["tools"]>[number]): tool is StoredOpenApi =>
+	tool.type === "openapi_toolset" &&
+	"operations" in tool &&
+	tool.operations.every((operation) => operation.input_schema !== undefined)
 
 const schemaText = (schema: unknown): string => JSON.stringify(schema, null, 2)
 
@@ -48,6 +54,7 @@ export interface AgentDraft {
 	readonly description: string | null
 	readonly servers: ReadonlyArray<ServerDraft>
 	readonly customTools: ReadonlyArray<CustomToolDraft>
+	readonly apis?: ReadonlyArray<StoredOpenApi>
 	readonly toolOrder: ReadonlyArray<string>
 	readonly savedName?: string | undefined
 	readonly savedModel?: string | undefined
@@ -78,8 +85,14 @@ const same = (a: unknown, b: unknown): boolean =>
 
 const savedRow = (name: string): string => `saved:${name}`
 
-const toolKey = (tool: JsonAgent["tools"][number]): string =>
-	tool.type === "custom" ? `custom:${tool.name}` : `mcp:${tool.mcp_server_name}`
+const toolKey = (
+	tool: JsonAgent["tools"][number] | NonNullable<CreateAgentBody["tools"]>[number],
+): string =>
+	tool.type === "custom"
+		? `custom:${tool.name}`
+		: tool.type === "openapi_toolset"
+			? `openapi:${tool.name}`
+			: `mcp:${tool.mcp_server_name}`
 
 export const newServer = (): ServerDraft => ({
 	row: `new:${crypto.randomUUID()}`,
@@ -131,6 +144,7 @@ export const draftOf = (input: CreateAgentBody): AgentDraft => {
 				stored: toolset,
 			}
 		}),
+		apis: (agent.tools ?? []).filter(isStoredApi),
 		customTools: (agent.tools ?? []).flatMap((tool) =>
 			tool.type === "custom"
 				? [
@@ -258,6 +272,7 @@ const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {
 			toolsetOf(server, preserveSaved).map((tool) => ({ tool, saved: server.stored })),
 		),
 		...draft.customTools.map((custom) => ({ tool: customToolOf(custom), saved: custom.stored })),
+		...(draft.apis ?? []).map((api) => ({ tool: api, saved: api })),
 	]
 	if (preserveSaved) {
 		const positions = new Map(draft.toolOrder.map((key, index) => [key, index]))
@@ -277,14 +292,15 @@ export const bodyOf = (draft: AgentDraft) => ({
 	tools: toolsOf(draft, false),
 })
 
-export const editSourceBody = (draft: AgentDraft): CreateAgentBody => ({
-	name: exactOrTrimmed(draft.name, draft.savedName),
-	model: exactOrTrimmed(draft.model, draft.savedModel),
-	system: draft.system,
-	description: draft.description,
-	mcp_servers: serversOf(draft, true),
-	tools: toolsOf(draft, true),
-})
+export const editSourceBody = (draft: AgentDraft) =>
+	({
+		name: exactOrTrimmed(draft.name, draft.savedName),
+		model: exactOrTrimmed(draft.model, draft.savedModel),
+		system: draft.system,
+		description: draft.description,
+		mcp_servers: serversOf(draft, true),
+		tools: toolsOf(draft, true),
+	}) satisfies CreateAgentBody
 
 export const changesFrom = (base: JsonAgent, draft: AgentDraft) =>
 	changesFromSource(base, editSourceBody(draft))
@@ -447,6 +463,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 						})),
 			],
 			customTools: changedDraft("customTools").customTools,
+			apis: current.apis ?? [],
 			toolOrder: tools.chosen,
 		},
 		overlapping: [

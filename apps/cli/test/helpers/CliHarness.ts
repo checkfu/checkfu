@@ -1,4 +1,6 @@
 import { posix } from "node:path"
+import { CustomToolFaults } from "@checkfu/api/Http/ToolSchemas"
+import { customToolFaults } from "@checkfu/api/Pi/PiToolSchema"
 import * as Domain from "@alchemy.run/domain"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
@@ -280,6 +282,9 @@ export const makeTestServer = (handler?: ModelHandler) =>
 			makeFileStoreMemory().layer,
 			makeArtifactDatabaseMemory().layer,
 			ArtifactLinksTest,
+			Layer.succeed(CustomToolFaults, (tools, taken) =>
+				Effect.succeed(customToolFaults(tools, taken)),
+			),
 		).pipe(
 			Layer.provide(Domain.InMemory),
 			Layer.provideMerge(Digest.layerWebCrypto),
