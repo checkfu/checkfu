@@ -5,7 +5,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
-import { SandboxError, Sandboxes, TIMED_OUT } from "./Sandboxes.ts"
+import { SandboxError, Sandboxes, TIMED_OUT, sandboxCommand } from "./Sandboxes.ts"
 import { WRITE_FILE } from "./WriteFile.ts"
 import type { ExecOptions, ExecResult, Sandbox } from "./Sandboxes.ts"
 
@@ -14,10 +14,26 @@ export interface SandboxPlatform<E> {
 	readonly remove: (key: string) => Effect.Effect<unknown, E, RuntimeContext>
 }
 
-const MARKER = String.raw`[ -n "$HOME" ] || HOME=/tmp
-f="$HOME/.checkfu/incarnation"`
+const READ_MARKER = String.raw`read_marker() {
+	[ -f "$1" ] && [ ! -L "$1" ] || return 1
+	[ "$(stat -c %s -- "$1" 2>/dev/null)" = 32 ] || return 1
+	found=
+	extra=
+	{
+		IFS= read -r found || :
+		if IFS= read -r extra || [ -n "$extra" ]; then return 1; fi
+		[ "${"${#found}"}" -eq 32 ]
+	} 2>/dev/null < "$1"
+}`
 
-const MARK = String.raw`${MARKER}
+const MARK = String.raw`${READ_MARKER}
+root="$HOME"
+[ -n "$root" ] || root=/tmp
+case "$root" in
+	/*) ;;
+	*) root="$(pwd -P)/$root" ;;
+esac
+f="$root/.checkfu/incarnation"
 if [ ! -s "$f" ]; then
 	mkdir -p "$(dirname "$f")" || exit 1
 	t="$f.$$"
@@ -25,14 +41,18 @@ if [ ! -s "$f" ]; then
 	ln "$t" "$f" 2>/dev/null
 	rm -f "$t"
 fi
-cat "$f"`
+read_marker "$f" || exit 1
+printf '%s\n%s' "$found" "$f"`
 
 const STALE_EXIT = 199
 const STALE = "checkfu: this handle's machine was replaced"
 
-const GUARD = String.raw`${MARKER}
-[ "$(cat "$f" 2>/dev/null)" = "$1" ] || { echo "${STALE}" >&2; exit ${STALE_EXIT}; }
-shift
+const GUARD = String.raw`${READ_MARKER}
+if ! read_marker "$2" || [ "$found" != "$1" ]; then
+	echo "${STALE}" >&2
+	exit ${STALE_EXIT}
+fi
+shift 2
 exec "$@"`
 
 const READ_FILE = String.raw`[ -f "$1" ] || { echo "Not a regular file: $1" >&2; exit 1; }
@@ -44,9 +64,6 @@ const succeeded = (result: ExecResult) =>
 	result.exitCode === 0
 		? Effect.succeed(result.stdout)
 		: Effect.fail(new SandboxError({ message: result.stderr.trim() }))
-
-const argv = (command: string | ReadonlyArray<string>): ReadonlyArray<string> =>
-	typeof command === "string" ? ["sh", "-c", command] : command
 
 const timed = (command: ReadonlyArray<string>, timeout: Duration.Duration | undefined) =>
 	timeout === undefined
@@ -73,16 +90,19 @@ export const layerPlatform = <E, R>(
 						: Effect.fail(new SandboxError({ message: Cause.pretty(cause) })),
 				)
 
-			const sandboxOf = (handle: SandboxExec<E>, incarnation: string): Sandbox => {
+			const sandboxOf = (handle: SandboxExec<E>, incarnation: string, marker: string): Sandbox => {
 				const run = (command: ReadonlyArray<string>, options: ExecOptions = {}) => {
 					const timeout =
 						options.timeout === undefined ? undefined : Duration.fromInputUnsafe(options.timeout)
 					const ran = asked(
-						handle.exec(["sh", "-c", GUARD, "guard", incarnation, ...timed(command, timeout)], {
-							...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-							...(options.env === undefined ? {} : { env: options.env }),
-							...(options.stdin === undefined ? {} : { stdin: options.stdin }),
-						}),
+						handle.exec(
+							["sh", "-c", GUARD, "guard", incarnation, marker, ...timed(command, timeout)],
+							{
+								...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+								...(options.env === undefined ? {} : { env: options.env }),
+								...(options.stdin === undefined ? {} : { stdin: options.stdin }),
+							},
+						),
 					)
 					const bounded =
 						timeout === undefined
@@ -108,7 +128,7 @@ export const layerPlatform = <E, R>(
 					)
 				return {
 					incarnation,
-					exec: (command, options) => run(argv(command), options),
+					exec: (command, options) => run(sandboxCommand(command, options), options),
 					readFile,
 					readTextFile: (path) =>
 						Effect.map(readFile(path), (bytes) => new TextDecoder().decode(bytes)),
@@ -127,12 +147,20 @@ export const layerPlatform = <E, R>(
 					Effect.gen(function* () {
 						const handle = yield* asked(open(key))
 						const marked = yield* asked(handle.exec(["sh", "-c", MARK]))
-						if (marked.exitCode !== 0 || marked.stdout.trim() === "") {
+						const split = marked.stdout.indexOf("\n")
+						const incarnation = marked.stdout.slice(0, split)
+						const marker = marked.stdout.slice(split + 1)
+						if (
+							marked.exitCode !== 0 ||
+							split < 0 ||
+							!/^[0-9a-f]{32}$/u.test(incarnation) ||
+							!marker.startsWith("/")
+						) {
 							return yield* new SandboxError({
 								message: `The machine could not be marked: ${marked.stderr.trim()}`,
 							})
 						}
-						return sandboxOf(handle, marked.stdout.trim())
+						return sandboxOf(handle, incarnation, marker)
 					}),
 				remove: (key) => Effect.asVoid(asked(remove(key))),
 			}

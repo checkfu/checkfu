@@ -48,7 +48,9 @@ const patterned = (length: number): Uint8Array =>
 	Uint8Array.from({ length }, (_, index) => (index * 31 + (index >> 8) * 7) % 256)
 
 const processMarker = "/tmp/checkfu-contract-process"
-const directProcess = String.raw`awk '{ print $1, $22 }' "/proc/$$/stat" > "$1"; exec sleep 60`
+const projectHome = "/tmp/contract/project home"
+const printHome = ["sh", "-c", String.raw`printf "%s\n" "$HOME"`]
+const directProcess = String.raw`awk '{ print $1, $22 }' "/proc/$$/stat" > "$1.tmp" && mv "$1.tmp" "$1" && exec sleep 60`
 const matchesProcess = String.raw`[ -r "/proc/$1/stat" ] || exit 1
 awk -v started="$2" '$3 != "Z" && $22 == started { found = 1 } END { exit !found }' "/proc/$1/stat" 2>/dev/null`
 
@@ -122,8 +124,10 @@ export const sandboxesContract: ReadonlyArray<SandboxesClause> = [
 				Effect.gen(function* () {
 					const sandboxes = yield* Sandboxes
 					yield* sandboxes.remove(key)
-					yield* sandboxes.open(key)
-					yield* refused(first.exec(["true"]), "a command through the old handle")
+					const replacement = yield* sandboxes.open(key)
+					const options = { env: { HOME: projectHome } }
+					yield* refused(first.exec(printHome, options), "a command through the old handle")
+					yield* exits(yield* replacement.exec(printHome, options), 0, `${projectHome}\n`)
 					yield* refused(first.readFile("/etc/hostname"), "a read through the old handle")
 					yield* refused(first.writeFile("/tmp/stale", "x"), "a write through the old handle")
 				}),
@@ -211,14 +215,24 @@ export const sandboxesContract: ReadonlyArray<SandboxesClause> = [
 			inMachine(key, (sandbox) =>
 				Effect.gen(function* () {
 					yield* sandbox.writeFile("/tmp/contract/cwd/.keep", "")
+					yield* sandbox.writeFile(`${projectHome}/.keep`, "")
+					const original = yield* sandbox.exec(printHome)
+					yield* holds(original.exitCode === 0, "could not read the default home")
 					yield* exits(
-						yield* sandbox.exec(String.raw`pwd; printf "%s\n" "$CONTRACT_VALUE"`, {
+						yield* sandbox.exec(String.raw`pwd; printf "%s\n" "$CONTRACT_VALUE" "$HOME"`, {
 							cwd: "/tmp/contract/cwd",
-							env: { CONTRACT_VALUE: "a b'c" },
+							env: { CONTRACT_VALUE: "a b'c", HOME: projectHome },
 						}),
 						0,
-						"/tmp/contract/cwd\na b'c\n",
+						`/tmp/contract/cwd\na b'c\n${projectHome}\n`,
 					)
+					yield* exits(yield* sandbox.exec(printHome, { env: { HOME: "" } }), 0, "\n")
+					const reopened = yield* (yield* Sandboxes).open(key)
+					yield* holds(
+						reopened.incarnation === sandbox.incarnation,
+						"the default home changed machine identity",
+					)
+					yield* exits(yield* reopened.exec(printHome), 0, original.stdout)
 					yield* exits(yield* sandbox.exec(["cat"], { stdin: "from stdin\n" }), 0, "from stdin\n")
 					const bytes = patterned(70_000)
 					yield* exits(
