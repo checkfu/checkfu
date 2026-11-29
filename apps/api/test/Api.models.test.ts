@@ -90,6 +90,10 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 						next_page: null,
 					})
 					expect((yield* list(`/v1/models?harness=opencode&page=${cursor}`)).status).toBe(400)
+					const matchingLiteral = encodeURIComponent(JSON.stringify(["deepseek", ""]))
+					expect((yield* list(`/v1/models?search=${matchingLiteral}&page=${cursor}`)).status).toBe(
+						400,
+					)
 					const other = yield* list("/v1/models?harness=opencode&search=gpt")
 					expect(modelPage(yield* Effect.promise(() => other.json())).data).toEqual([])
 					const defaultLimit = yield* list("/v1/models?search=page-default-")

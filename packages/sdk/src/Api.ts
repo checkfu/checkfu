@@ -2541,7 +2541,8 @@ const ModelListPage = Schema.String.check(
 	Schema.isMaxLength(Math.ceil(((6 * MAX_MODEL_SEARCH_LENGTH + 100) * 4) / 3)),
 	Schema.isPattern(/^[A-Za-z0-9_-]+$/u),
 ).annotate({
-	description: "Page token returned by a previous list request with the same model search.",
+	description:
+		"Page token returned by a previous list request with the same harness and model search.",
 })
 
 const Models = HttpApiGroup.make("models")

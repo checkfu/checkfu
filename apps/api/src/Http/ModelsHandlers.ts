@@ -42,7 +42,7 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 		return handlers.handle("list", ({ query }) =>
 			Effect.gen(function* () {
 				const search = query.search?.trim().toLowerCase() ?? ""
-				const key = query.harness === undefined ? search : JSON.stringify([query.harness, search])
+				const key = JSON.stringify([query.harness ?? null, search])
 				const fingerprint = Base64Url.encode(
 					new Uint8Array(
 						yield* Effect.promise(() => crypto.subtle.digest("SHA-256", utf8.encode(key))),

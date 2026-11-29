@@ -6283,7 +6283,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maxLength: 2182,
 							pattern: "^[A-Za-z0-9_-]+$",
 							description:
-								"Page token returned by a previous list request with the same model search.",
+								"Page token returned by a previous list request with the same harness and model search.",
 						},
 						limit: {
 							type: "integer",

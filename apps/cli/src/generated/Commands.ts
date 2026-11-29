@@ -4232,7 +4232,7 @@ const modelsListCommand = CommandMake(
 		),
 		page: FlagString("page").pipe(
 			FlagWithDescription(
-				"Page token returned by a previous list request with the same model search.",
+				"Page token returned by a previous list request with the same harness and model search.",
 			),
 			FlagOptional,
 		),
