@@ -147,6 +147,21 @@ try {
 		"Echo: Hello from installed SDK",
 	)
 	await client.waitForPending(await client.sessions.archive(session.id))
+	const outputHistory = await client.sessions.outputs.history(session.id, {
+		limit: 1,
+		order: "desc",
+	})
+	assert.deepEqual(outputHistory.data, [])
+	assert.equal(outputHistory.next_page, null)
+	assert.equal(outputHistory.hasNextPage(), false)
+	const effectHistory = await Effect.runPromise(
+		Effect.gen(function* () {
+			const effectClient = yield* CheckfuClient
+			return yield* effectClient.sessions.outputs.history(session.id, { limit: 1, order: "desc" })
+		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
+	)
+	assert.deepEqual(effectHistory.data, outputHistory.data)
+	assert.equal(effectHistory.next_page, outputHistory.next_page)
 	const stream = await client.sessions.events.stream(session.id)
 	const streamed = []
 	for await (const event of stream) {

@@ -549,6 +549,14 @@ export interface CheckfuOperations {
 		never,
 		EndpointSseEvent<"sessions", "streamEvents">
 	>
+	readonly "sessions.outputs.history": OperationShape<
+		EndpointParams<"sessions", "listOutputHistory">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
+		EndpointBody<"sessions", "listOutputHistory">,
+		EndpointSuccess<"sessions", "listOutputHistory">,
+		EndpointJsonSuccess<"sessions", "listOutputHistory">,
+		EndpointJsonBody<"sessions", "listOutputHistory">
+	>
 	readonly "sessions.outputs.retrieve": OperationShape<
 		EndpointParams<"sessions", "getOutputs">,
 		EndpointQuery<"sessions", "getOutputs">,
@@ -3966,6 +3974,105 @@ export class EffectSessionsOutputsResource {
 		this.#runtime = runtime
 	}
 
+	/** List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null. */
+	history(
+		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
+		params:
+			| (RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">> &
+					AnyRequestOptions<never>)
+			| undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listOutputHistory">>, CheckfuSdkError>
+	history(
+		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">> &
+			WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listOutputHistory">>, CheckfuSdkError>
+	history(
+		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">> &
+			RequestOptions<never>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "listOutputHistory">, CheckfuSdkError>
+	history(
+		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">> &
+			AnyRequestOptions<never>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "listOutputHistory">
+		| WithResponse<EndpointSuccess<"sessions", "listOutputHistory">>,
+		CheckfuSdkError
+	> {
+		options ??= params
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "listOutputHistory", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.outputs.history", options, params), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.outputs.history",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.sessions.listOutputHistory({
+									params: pathParams,
+									query: {
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+										...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+									},
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null. */
+	historyPages(
+		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listOutputHistory">, CheckfuSdkError> {
+		return executePaginatedPagesEffect(
+			(page) =>
+				this.history(
+					sessionId,
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					options,
+				),
+			params?.page,
+		)
+	}
+
+	/** Auto-paginate items for List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null. */
+	historyStream(
+		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listOutputHistory">>, CheckfuSdkError> {
+		return executePaginatedStreamEffect(
+			(page) =>
+				this.history(
+					sessionId,
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					options,
+				),
+			params?.page,
+		)
+	}
+
 	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory */
 	retrieve(
 		sessionId: PathParam<"sessions", "getOutputs", "session_id">,
@@ -6679,6 +6786,31 @@ export class SessionsOutputsResource {
 
 	constructor(runtime: PromiseSdkRuntime) {
 		this.#runtime = runtime
+	}
+
+	/** List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null. */
+	history(
+		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"sessions", "listOutputHistory">>>,
+		ItemOf<EndpointJsonSuccess<"sessions", "listOutputHistory">>
+	> {
+		return executePaginatedPromise(
+			this.#runtime,
+			params?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectSessionsOutputsResource(effectRuntime).history(
+					sessionId,
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
 	}
 
 	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory */

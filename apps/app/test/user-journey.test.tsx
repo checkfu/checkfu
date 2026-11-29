@@ -9,7 +9,7 @@ import { act } from "react"
 import { Headers as HttpHeaders, Request as HttpRequest, Response as HttpResponse } from "undici"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { sessionOutputsQuery } from "../src/queries.ts"
+import { agentChoices, environmentChoices, sessionOutputsQuery } from "../src/queries.ts"
 import { queryClient, router as configuredRouter } from "../src/router.tsx"
 import dashboard from "../worker.ts"
 import { button, click, settle, type } from "./dom.tsx"
@@ -67,6 +67,9 @@ const choose = async (container: HTMLElement, label: string, name: string) => {
 }
 
 const open = async (apiFetch: typeof globalThis.fetch, path: string) => {
+	await act(async () => {
+		await import("../src/pages/session-files.tsx")
+	})
 	// The Worker runs in a server realm; a browser's Response hides Set-Cookie.
 	vi.stubGlobal("Request", HttpRequest)
 	vi.stubGlobal("Response", HttpResponse)
@@ -522,6 +525,165 @@ afterEach(() => {
 })
 
 describe("dashboard journeys through the production HTTP boundary and domain", () => {
+	it(
+		"creates missing setup inline and recovers a committed task start without sending it twice",
+		{ timeout: 25_000, tags: ["acceptance", "ui-task-start"] },
+		async () => {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const other = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						const writes: Array<{ readonly key: string | null; readonly body: string }> = []
+						let loseReply = true
+						const interrupted: typeof globalThis.fetch = async (input, init) => {
+							const request =
+								typeof input === "object" && "method" in input ? input : new Request(input, init)
+							const opening =
+								request.method === "POST" && new URL(request.url).pathname === "/v1/sessions"
+							if (opening) {
+								writes.push({
+									key: request.headers.get("idempotency-key"),
+									body: await request.clone().text(),
+								})
+							}
+							const response = await apiFetch(input, init)
+							if (opening && loseReply) {
+								expect(response.ok).toBe(true)
+								loseReply = false
+								await response.body?.cancel()
+								throw new TypeError("Connection interrupted after the session was accepted.")
+							}
+							return response
+						}
+						await act(async () => {
+							await Promise.all([
+								import("../src/session-setup.tsx"),
+								import("../src/file-upload.tsx"),
+							])
+						})
+						const page = await open(interrupted, "/sessions/new")
+						const task = "Fix the failing test.\n\n  Keep the existing public behavior.\n"
+						try {
+							await waitFor(() =>
+								expect(page.container.querySelector("h1")?.textContent).toBe("New session"),
+							)
+							await type(field(page.container, "Task"), task)
+							await waitFor(() => expect(button(page.container, "Create agent")).toBeDefined())
+							await type(field(page.container, "Model"), "gpt-6.2-sol")
+							await click(button(page.container, "Create agent"))
+							await waitFor(() =>
+								expect(page.container.textContent).not.toContain("Create your first agent"),
+							)
+							await click(button(page.container, "Create environment"))
+							await waitFor(() =>
+								expect(page.container.querySelector('input[type="file"]')).not.toBeNull(),
+							)
+							await waitFor(() =>
+								expect(button(page.container, "Start session").disabled).toBe(false),
+							)
+							const agent = (await other.agents.list()).data[0]
+							const environment = (await other.environments.list()).data[0]
+							if (agent === undefined || environment === undefined) {
+								throw new Error("The inline setup did not create both resources.")
+							}
+							await act(async () => {
+								await other.waitForPending(
+									await other.agents.create({ name: "Another agent", model: agent.model.id }),
+								)
+								await other.waitForPending(
+									await other.environments.create({ name: "Another workspace" }),
+								)
+								await Promise.all([
+									queryClient.invalidateQueries({ queryKey: agentChoices.queryKey }),
+									queryClient.invalidateQueries({ queryKey: environmentChoices.queryKey }),
+								])
+							})
+							const selected = (label: string) =>
+								[...page.container.querySelectorAll("label")].find(
+									(element) => element.textContent === label,
+								)?.control
+							expect(selected("Agent")).toMatchObject({ value: agent.id })
+							expect(selected("Environment")).toMatchObject({ value: environment.id })
+							expect(field(page.container, "Task").value).toBe(task)
+							await click(button(page.container, "Start session"))
+							await waitFor(() => expect(loseReply).toBe(false))
+							await waitFor(() =>
+								expect(page.container.querySelector('[role="alert"]')).not.toBeNull(),
+							)
+							expect(field(page.container, "Task").value).toBe(task)
+							const accepted = (await other.sessions.list()).data
+							expect(accepted).toHaveLength(1)
+							const session = accepted[0]
+							if (session === undefined) {
+								throw new Error("The task session was not persisted.")
+							}
+							await act(async () => {
+								await other.waitForPending(
+									await other.agents.update(agent.id, { version: 1, name: "Assistant v2" }),
+								)
+							})
+							await waitFor(
+								async () => {
+									await act(async () => {
+										await queryClient.invalidateQueries({ queryKey: agentChoices.queryKey })
+									})
+									expect(page.container.textContent).toContain("Assistant v2")
+								},
+								{ timeout: 5000 },
+							)
+							const navigate = page.router.navigate
+							const loaded = Promise.withResolvers<void>()
+							const navigation = vi
+								.spyOn(page.router, "navigate")
+								.mockImplementationOnce((options) => {
+									const destination = navigate(options)
+									loaded.resolve(destination)
+									return destination
+								})
+							try {
+								await act(async () => {
+									button(page.container, "Start session").click()
+									await loaded.promise
+								})
+							} finally {
+								navigation.mockRestore()
+							}
+							await waitFor(() =>
+								expect(page.router.state.location.pathname).toBe(`/sessions/${session.id}`),
+							)
+							await act(async () => {
+								await queryClient.ensureQueryData(sessionOutputsQuery(session.id))
+								const sessions = (await other.sessions.list()).data
+								expect(sessions).toHaveLength(1)
+								expect(writes).toHaveLength(2)
+								expect(writes[0]?.key).toEqual(expect.any(String))
+								expect(writes[1]).toEqual(writes[0])
+								const opened = await other.sessions.retrieve(session.id)
+								expect(opened.agent).toMatchObject({ id: agent.id, version: 1 })
+								expect(opened.environment_id).toBe(environment.id)
+								const messages = (await other.sessions.events.list(session.id)).data.filter(
+									(event) => event.type === "user.message",
+								)
+								expect(messages).toHaveLength(1)
+								expect(messages[0]).toMatchObject({ content: [{ type: "text", text: task }] })
+								expect((await other.agents.list()).data).toHaveLength(2)
+								expect((await other.environments.list()).data).toHaveLength(2)
+							})
+						} finally {
+							page.unmount()
+							await other.close()
+						}
+					})
+				}).pipe(Effect.scoped),
+			)
+			expect(consoleErrors).toEqual([])
+		},
+	)
 	it(
 		"opens a draft from a saved File row and admits its identity without moving bytes",
 		{ timeout: 25_000 },

@@ -18,8 +18,12 @@ const suite = {
 	clients: "tools/release/Package.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
+	outputs: "apps/api/test/Api.outputs.test.ts",
+	outputUi: "apps/app/test/session-files.test.tsx",
+	outputBrowser: "apps/app/test/browser-output-history.test.ts",
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
@@ -96,6 +100,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"happy-dom; production router/forms, signed-cookie Worker and HTTP/domain; not a browser",
 	},
 	{
+		id: "ui-task-start",
+		group: "ui",
+		file: suite.ui,
+		promise:
+			"Create missing setup inline and recover a committed first task without duplicate sessions or messages",
+		surfaces: ["ui"],
+		boundary:
+			"happy-dom; production routing, signed-cookie Worker and HTTP/domain; lost committed response; not agent execution",
+		notApplicable:
+			"The dashboard alone creates inline setup forms; initial-message recovery for other clients has independent coverage",
+	},
+	{
 		id: "browser-agent-conflict",
 		notApplicable: "Only the dashboard signs in and navigates through browser history",
 		group: "browser",
@@ -104,6 +120,29 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard build, real Worker handler and API domain, loopback origin",
+	},
+	{
+		id: "browser-file-upload",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Upload text and binary files in Chrome and retry a task session without duplicating its files or first message",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome file picker; production dashboard Worker and HTTP/domain; independent SDK byte download; not agent execution",
+		notApplicable:
+			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
+	},
+	{
+		id: "browser-task-start",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Start a task with inline environment setup and retain its message and composer after reloading Chrome",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard build and HTTP/domain; bounded echo runtime, not coding execution",
+		notApplicable: "Only the dashboard has browser reload and inline setup controls",
 	},
 	{
 		id: "ui-agent-conflict",
@@ -190,6 +229,65 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Download exactly the bytes the agent wrote to its outputs directory",
 		surfaces: ["api"],
 		boundary: "authenticated HTTP; real Workers/storage/sandbox and model protocol fixture",
+	},
+	{
+		id: "output-history-api",
+		group: "api",
+		file: suite.outputs,
+		promise:
+			"Page through captures without losing original file identities, bytes or deletion state",
+		surfaces: ["api"],
+		boundary:
+			"production HTTP/domain with bounded model protocol and workspace fixtures; not native Worker persistence",
+	},
+	{
+		id: "output-history-ui",
+		group: "ui",
+		file: suite.outputUi,
+		promise: "Open output history on demand and reuse the original file from an older capture",
+		surfaces: ["ui"],
+		boundary:
+			"happy-dom; production dashboard components and fetch adapter; controlled HTTP responses, not a browser",
+		notApplicable:
+			"YAML defines agents and automations; runtime output history is read through clients",
+	},
+	{
+		id: "output-history-worker",
+		group: "machines",
+		file: suite.machines,
+		promise: "Retain every capture and its original bytes across output changes in a real session",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP; real Alchemy Workers, Durable Objects, R2 and sandbox with a model protocol fixture",
+	},
+	{
+		id: "output-history-clients",
+		group: "project",
+		file: suite.project,
+		promise: "Inspect a completed session's saved capture through SDK, installed CLI and MCP",
+		surfaces: ["sdk", "cli", "mcp"],
+		boundary:
+			"source SDK, installed candidate CLI, independent MCP client and real Alchemy Workers; independent HTTP verifies saved bytes",
+		notApplicable: "YAML defines the project; it does not read runtime output history",
+	},
+	{
+		id: "output-preview-ui",
+		group: "ui",
+		file: suite.outputUi,
+		promise: "Preview HTML output as literal source and close it without executing its markup",
+		surfaces: ["ui"],
+		boundary:
+			"happy-dom; production dashboard preview and fetch adapter with controlled content bytes, not browser rendering",
+	},
+	{
+		id: "browser-output-history",
+		group: "browser",
+		file: suite.outputBrowser,
+		promise:
+			"Preview an older capture without executing HTML and download its original bytes in Chrome",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome native download and production dashboard Worker/HTTP/domain; model and workspace fixtures; independent SDK reads original bytes",
 	},
 	{
 		id: "agent-mcp-tools",

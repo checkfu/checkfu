@@ -17,13 +17,17 @@ env:
   # On a pull request, a turbo task runs only when the pull request changes one of its inputs:
   # nothing else can change its result, and main's own run checks every merged state in full.
   TURBO_AFFECTED: ${{ github.event_name == 'pull_request' && '--affected' || '' }}
-  TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+  # The base is the pull request merge commit's first parent: what the run is tested against, even
+  # when the pull request's base branch is a stale branch of a merged pull request it was stacked on.
+  TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
   TURBO_TELEMETRY_DISABLED: 1
 
 # The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard:
 # the two test jobs split the workspace with `--filter=@checkfu/domain` and its negation.
 jobs:
   # Generated files, format, lint and every package's typecheck, on one runner.
+  # The heavy jobs below wait for this one: a pull request that fails lint or the typecheck, or is
+  # replaced by a newer push within its first minute, then never starts them.
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 6
@@ -164,6 +168,7 @@ jobs:
   # Every other workerd file shares one more.
   workerd-tests:
     name: workerd (${{ matrix.leg.name }})
+    needs: static
     runs-on: ubuntu-latest
     timeout-minutes: 8
     strategy:
@@ -207,6 +212,7 @@ jobs:
   # The Webhooks model and its listing deployed on Effect Cluster: Postgres and two runners on
   # a local Docker swarm, driven over HTTP and destroyed. The model is the one Cloudflare hosts.
   cluster:
+    needs: static
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -250,6 +256,7 @@ jobs:
   # Fresh executions retain provenance; Turbo's log cache is not evidence for a new SHA.
   acceptance-evidence:
     name: journeys (${{ matrix.group }})
+    needs: static
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -314,6 +321,7 @@ jobs:
 
   # A deployable main includes its sandbox image. This is independent of npm CLI versions.
   cli-platforms:
+    needs: static
     uses: ./.github/workflows/npm-packages.yml
 
   sandbox-image:

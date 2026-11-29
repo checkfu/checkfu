@@ -208,6 +208,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
 		{ id: "authored-project-cli", surfaces: ["yaml", "cli"], status: "passed" },
 		{ id: "authored-project-mcp", surfaces: ["mcp"], status: "passed" },
+		{ id: "output-history-clients", surfaces: ["sdk", "cli", "mcp"], status: "unverified" },
 	])
 	expect(
 		report.cells.find(({ promise }) => promise.includes("prune"))?.surfaces["mcp"],
@@ -218,7 +219,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
 	expect(
 		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
-	).toEqual(["unverified", "unverified"])
+	).toEqual(["unverified", "unverified", "unverified"])
 })
 
 it("ignores untagged assertions in a full run but still requires the runner to succeed", () => {

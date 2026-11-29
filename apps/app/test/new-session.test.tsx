@@ -7,6 +7,7 @@ import type {
 	JsonVaultCredential,
 } from "@checkfu/sdk/client"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
+import { onlineManager } from "@tanstack/react-query"
 import { act, Suspense } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { NewSessionPage } from "../src/pages/new-session.tsx"
@@ -110,6 +111,9 @@ const server = () => {
 	const down = { status: 503, body: { error: { type: "api_error", message: "Unavailable." } } }
 	const sent = stubApi(({ method, path }) => {
 		if (method === "POST") {
+			if (state.createStatus === 503) {
+				return down
+			}
 			if (state.createStatus === 404) {
 				state.fileStatus = 404
 				return {
@@ -192,6 +196,23 @@ const open = async (fileId?: string) => {
 	return mounted
 }
 
+const selectAttachment = async (container: HTMLElement): Promise<void> => {
+	const input = await vi.waitFor(async () => {
+		await settle()
+		const field = container.querySelector<HTMLInputElement>('input[type="file"]')
+		expect(field).not.toBeNull()
+		return field
+	}, 10_000)
+	if (input === null) {
+		throw new Error("No file attachment field.")
+	}
+	await act(async () => {
+		Object.defineProperty(input, "files", { value: [new File(["bytes"], "input.bin")] })
+		input.dispatchEvent(new Event("change", { bubbles: true }))
+	})
+	await settle()
+}
+
 const check = async (container: HTMLElement, label: string): Promise<void> => {
 	const box = [...container.querySelectorAll("label")]
 		.find((candidate) => candidate.textContent?.includes(label) === true)
@@ -233,6 +254,26 @@ afterEach(() => {
 })
 
 describe("starting a session", () => {
+	it("sends the first task verbatim with the session create request", async () => {
+		const api = server()
+		const mounted = await open()
+		try {
+			const task = "Fix the failing test.\n\n  Preserve the existing behavior.\n"
+			await type(mounted.container.querySelector("textarea"), task)
+			await submit(mounted.container.querySelector("form"))
+			expect(api.started().map((request) => request.body)).toEqual([
+				{
+					agent: { type: "agent", id: "agent_1", version: 1 },
+					environment_id: "env_1",
+					title: null,
+					initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
+				},
+			])
+		} finally {
+			mounted.unmount()
+		}
+	})
+
 	it("pins the agent version the form showed, though the agent changed before submit", async () => {
 		const api = server()
 		const mounted = await open()
@@ -941,6 +982,78 @@ it.each([
 	},
 )
 
+it(
+	"blocks offline start while a selected upload is unresolved and ignores its discarded result",
+	{ timeout: 30_000 },
+	async () => {
+		const api = server()
+		const respond = Promise.withResolvers<Response>()
+		const fetch = globalThis.fetch
+		let signal: AbortSignal | undefined
+		vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+			if (input.startsWith("/v1/files?")) {
+				signal = init?.signal ?? undefined
+				return respond.promise
+			}
+			return fetch(input, init)
+		})
+		const mounted = await open()
+		const online = onlineManager.isOnline()
+		try {
+			const { container } = mounted
+			onlineManager.setOnline(false)
+			await selectAttachment(container)
+			expect(signal).toBeDefined()
+			expect(button(container, "Start session").disabled).toBe(true)
+			await submit(container.querySelector("form"))
+			expect(api.started()).toEqual([])
+			await click(button(container, "Cancel attachment"))
+			expect(signal?.aborted).toBe(true)
+			onlineManager.setOnline(true)
+			respond.resolve(Response.json({ id: api.fileId, filename: "input.bin" }, { status: 201 }))
+			await settle()
+			expect(container.textContent).not.toContain("input.bin · read-only")
+			expect(button(container, "Start session").disabled).toBe(false)
+			await submit(container.querySelector("form"))
+			expect(api.started()).toHaveLength(1)
+			expect(api.started()[0]?.body).not.toHaveProperty("resources")
+		} finally {
+			onlineManager.setOnline(online)
+			mounted.unmount()
+			respond.resolve(new Response(null, { status: 503 }))
+		}
+	},
+)
+
+it("rechecks an uploaded File when the Session owner refuses it", { timeout: 30_000 }, async () => {
+	const api = server()
+	const fetch = globalThis.fetch
+	vi.stubGlobal("fetch", async (input: string, init?: RequestInit) =>
+		input.startsWith("/v1/files?")
+			? Response.json({ id: api.fileId, filename: "input.bin" }, { status: 201 })
+			: fetch(input, init),
+	)
+	const mounted = await open()
+	try {
+		const { container } = mounted
+		await selectAttachment(container)
+		await vi.waitFor(async () => {
+			await settle()
+			expect(container.textContent).toContain("input.bin · read-only")
+		}, 10_000)
+		api.state.createStatus = 404
+		await submit(container.querySelector("form"))
+		expect(api.started()).toHaveLength(1)
+		await vi.waitFor(async () => {
+			await settle()
+			expect(container.textContent).toContain("This saved file is no longer available.")
+		}, 10_000)
+		expect(button(container, "Start session").disabled).toBe(true)
+	} finally {
+		mounted.unmount()
+	}
+})
+
 it("retains the selected File and path when the owner refuses an explicit create", async () => {
 	const { state, fileId, started } = server()
 	const fetch = globalThis.fetch
@@ -961,12 +1074,18 @@ it("retains the selected File and path when the owner refuses an explicit create
 			throw new Error("Missing File mount path input")
 		}
 		await type(path as HTMLInputElement, "reference/input.bin")
+		state.createStatus = 503
+		await click(button(page.container, "Start session"))
+		await vi.waitFor(() => expect(started()).toHaveLength(1))
+		await vi.waitFor(() => expect(button(page.container, "Start session").disabled).toBe(false))
+
 		state.createStatus = 404
 		await click(button(page.container, "Start session"))
 		await vi.waitFor(() =>
 			expect(page.container.textContent).toContain("Saved file has been deleted."),
 		)
-		expect(started()).toHaveLength(1)
+		expect(started()).toHaveLength(2)
+		expect(started()[1]).toEqual(started()[0])
 		expect(started()[0]?.body).toMatchObject({
 			resources: [{ type: "file", file_id: fileId, mount_path: "reference/input.bin" }],
 		})
@@ -979,8 +1098,65 @@ it("retains the selected File and path when the owner refuses an explicit create
 			expect(page.container.textContent).toContain("This saved file is no longer available."),
 		)
 		expect(button(page.container, "Start session").disabled).toBe(true)
+		await submit(page.container.querySelector("form"))
+		expect(started()).toHaveLength(2)
 	} finally {
 		refreshed.resolve()
+		page.unmount()
+	}
+})
+
+it("retries the same Session with a corrected repository credential", async () => {
+	const api = server()
+	const page = await open()
+	try {
+		const { container } = page
+		await click(button(container, "Repository"))
+		const url = [...container.querySelectorAll("label")].find(
+			(label) => label.textContent === "URL",
+		)?.control
+		const token = container.querySelector<HTMLInputElement>('input[type="password"]')
+		if (url?.tagName !== "INPUT" || token === null) {
+			throw new Error("Expected URL and token inputs for the repository.")
+		}
+		await type(url as HTMLInputElement, "https://github.com/example/source")
+		await type(token, "first-fixture-token")
+		api.state.createStatus = 503
+		await click(button(container, "Start session"))
+		await vi.waitFor(() => expect(container.textContent).toContain("Unavailable."))
+		await type(token, "corrected-fixture-token")
+		await click(button(container, "Start session"))
+		await vi.waitFor(() => expect(api.started()).toHaveLength(2))
+		const [first, second] = api.started()
+		const key = first?.headers.get("idempotency-key")
+		expect(key).toEqual(expect.any(String))
+		expect(second?.headers.get("idempotency-key")).toBe(key)
+		expect(first?.body).toMatchObject({
+			resources: [{ authorization_token: "first-fixture-token" }],
+		})
+		expect(second?.body).toMatchObject({
+			resources: [{ authorization_token: "corrected-fixture-token" }],
+		})
+
+		await type(token, "")
+		await click(button(container, "Start session"))
+		await vi.waitFor(() => expect(api.started()).toHaveLength(3))
+		const withoutToken = api.started()[2]
+		expect(withoutToken?.headers.get("idempotency-key")).not.toBe(key)
+		expect(withoutToken?.body).toMatchObject({ resources: [{ type: "github_repository" }] })
+		expect(JSON.stringify(withoutToken?.body)).not.toContain("authorization_token")
+
+		await type(token, "new-fixture-token")
+		await click(button(container, "Start session"))
+		await vi.waitFor(() => expect(api.started()).toHaveLength(4))
+		const withToken = api.started()[3]
+		expect(withToken?.headers.get("idempotency-key")).not.toBe(
+			withoutToken?.headers.get("idempotency-key"),
+		)
+		expect(withToken?.body).toMatchObject({
+			resources: [{ authorization_token: "new-fixture-token" }],
+		})
+	} finally {
 		page.unmount()
 	}
 })

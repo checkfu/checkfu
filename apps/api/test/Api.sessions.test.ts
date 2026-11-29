@@ -144,7 +144,14 @@ describe("Session admission fences", () => {
 					const fence = yield* sessions.send(new FenceSessionAdmission({ session_id: id }))
 					expect(fence.events.map((event) => event._tag)).toEqual(["session.admission_fenced"])
 
-					for (const suffix of ["", "/events", "/events/stream", "/outputs", "/resources"]) {
+					for (const suffix of [
+						"",
+						"/events",
+						"/events/stream",
+						"/outputs",
+						"/outputs/history",
+						"/resources",
+					]) {
 						const response = yield* call("GET", path + suffix)
 						expect(response.status, suffix || "session").toBe(404)
 					}

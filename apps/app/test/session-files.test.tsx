@@ -4,6 +4,8 @@ import { act, waitFor } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import type { JsonSessionOutputs } from "../src/api.ts"
 import { SessionFiles } from "../src/pages/session-files.tsx"
+import "../src/pages/file-preview.tsx"
+import "../src/pages/output-history.tsx"
 import { button, click, mount, newQueryClient, stubApi } from "./dom.tsx"
 
 const sessionId = "sess_record"
@@ -213,3 +215,96 @@ it("reports a malformed capture response without interrupting the session view",
 		page.unmount()
 	}
 })
+
+it(
+	"previews HTML as literal text and removes it when closed",
+	{ tags: ["acceptance", "output-preview-ui"] },
+	async () => {
+		await act(async () => {
+			await import("../src/pages/file-preview.tsx")
+		})
+		const source = "<script>window.unexpected = true</script>\n<h1>Output</h1>"
+		const html = { ...file, filename: "index.html", content_type: "text/html" }
+		stubApi(() => ({ body: { ...saved, files: [html] } }))
+		const fetch = globalThis.fetch
+		vi.stubGlobal("fetch", (input: string, init: RequestInit) =>
+			input.endsWith("/content") ? Promise.resolve(new Response(source)) : fetch(input, init),
+		)
+		const page = await mount(<SessionFiles sessionId={sessionId} turn={0} recovery={0} />)
+		try {
+			await waitFor(() => expect(page.container.textContent).toContain("index.html"))
+			const control = page.container.querySelector<HTMLButtonElement>(
+				'[aria-label="Preview index.html"]',
+			)
+			if (control === null) {
+				throw new Error("Missing preview action.")
+			}
+			await click(control)
+			await waitFor(() =>
+				expect(page.container.querySelector("pre code")?.textContent).toBe(source),
+			)
+			expect(page.container.querySelector("script, h1")).toBeNull()
+			await click(control)
+			expect(page.container.querySelector("pre code")).toBeNull()
+		} finally {
+			page.unmount()
+		}
+	},
+)
+
+it(
+	"opens output history on demand and follows its cursor to the original file",
+	{ tags: ["acceptance", "output-history-ui"] },
+	async () => {
+		await act(async () => {
+			await import("../src/pages/output-history.tsx")
+		})
+		const prior = {
+			...file,
+			id: "file_original",
+			filename: "original.csv",
+			origin: { ...file.origin, turn: 1 },
+		}
+		const capture = {
+			type: "session_output_capture",
+			session_id: sessionId,
+			turn: 3,
+			status: "saved",
+			reason: null,
+			files: [file],
+			skipped: [],
+			recorded_at: at,
+		}
+		const sent = stubApi(({ path }) => ({
+			body: path.includes("/history")
+				? path.includes("page=2")
+					? { data: [{ ...capture, turn: 1, files: [prior] }], next_page: null }
+					: { data: [capture], next_page: "2" }
+				: saved,
+		}))
+		const page = await mount(<SessionFiles sessionId={sessionId} turn={0} recovery={0} />)
+		try {
+			await waitFor(() => expect(page.container.textContent).toContain(file.filename))
+			expect(sent.some(({ path }) => path.includes("/history"))).toBe(false)
+			await click(button(page.container, "Output history"))
+			await waitFor(() => expect(page.container.textContent).toContain("Turn 3 · Saved"))
+			await click(button(page.container, "Older captures"))
+			await waitFor(() => expect(page.container.textContent).toContain("original.csv"))
+			expect(
+				page.container.querySelector('a[href="/sessions/new?file=file_original"]'),
+			).not.toBeNull()
+			expect(page.container.textContent).toContain("Turn 1 · Saved")
+			expect(page.container.textContent).not.toContain("Older captures")
+			expect(
+				sent
+					.filter(({ path }) => path.includes("/history"))
+					.map(({ path }) => Object.fromEntries(new URL(path, "https://app.test").searchParams)),
+			).toEqual([
+				{ order: "desc", limit: "10" },
+				{ order: "desc", limit: "10", page: "2" },
+			])
+		} finally {
+			page.unmount()
+		}
+	},
+)
