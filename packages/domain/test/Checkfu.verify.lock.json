@@ -893,6 +893,10 @@
 			"Session.AdmittedSessionStaysAdmitted": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t!sessionWasAdmitted(before) || sessionWasAdmitted(after)"
+			},
+			"PublishMcpToolResult.OnlyTheAuthorizedCallPublishesAResult": {
+				"kind": "transition",
+				"source": "({ before, after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t[\n\t\t\t\tbefore.call.mcp_result_published === false,\n\t\t\t\tbefore.call.session_id === command.session_id,\n\t\t\t\tbefore.call.tool_use_id === command.result.tool_use_id,\n\t\t\t\tbefore.call.turn === command.turn,\n\t\t\t\tbefore.call.awaits === \"confirmation\",\n\t\t\t\tbefore.call.status === \"allowed\" || before.call.status === \"denied\",\n\t\t\t\tcommand.result.mcp === true,\n\t\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t\t\tbefore.session.open_model_request_id === command.model_request_start_id &&\n\t\t\t\t\tbefore.session.turn === command.turn,\n\t\t\t\tafter.call.mcp_result_published === true,\n\t\t\t].every((ok) => ok)"
 			}
 		}
 	}

@@ -6,7 +6,11 @@ import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "./SessionNotRunning.rejection.ts"
 import { ActionInput, NonEmptyString, PositiveInt, ResourceId } from "./SessionTypes.ts"
 import { StaleTurn } from "./StaleTurn.rejection.ts"
-import { ToolCallAwaits, ToolConfirmationRequested } from "./ToolConfirmation.aggregate.ts"
+import {
+	McpToolResultTrackingStarted,
+	ToolCallAwaits,
+	ToolConfirmationRequested,
+} from "./ToolConfirmation.aggregate.ts"
 import { ToolConfirmationId } from "./ToolConfirmation.id.ts"
 import { UnknownModelRequest } from "./UnknownModelRequest.rejection.ts"
 
@@ -22,6 +26,11 @@ export class RequestToolAction extends Domain.Command("RequestToolAction", {
 		awaits: ToolCallAwaits,
 		mcp_server_name: Schema.String,
 	},
-	events: [ToolConfirmationRequested, AgentMcpToolUse, AgentCustomToolUse],
+	events: [
+		ToolConfirmationRequested,
+		McpToolResultTrackingStarted,
+		AgentMcpToolUse,
+		AgentCustomToolUse,
+	],
 	rejects: [SessionNotFound, SessionNotRunning, StaleTurn, UnknownModelRequest],
 }) {}

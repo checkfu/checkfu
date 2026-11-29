@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer"
 import { ConfirmToolDecision } from "./Session/ConfirmTool.decision.ts"
 import { EnsureTurnStopped, EnsureTurnStoppedLive } from "./Session/EnsureTurnStopped.policy.ts"
 import { SaveSessionOutputs, SaveSessionOutputsLive } from "./Session/SaveSessionOutputs.policy.ts"
+import { PublishMcpToolResultDecision } from "./Session/PublishMcpToolResult.decision.ts"
 import { RequestToolActionDecision } from "./Session/RequestToolAction.decision.ts"
 import { ReturnCustomToolResultDecision } from "./Session/ReturnCustomToolResult.decision.ts"
 import { RunTurn, RunTurnLive } from "./Session/RunTurn.saga.ts"
@@ -20,6 +21,7 @@ export class Sessions extends Domain.Model("Sessions", {
 	aggregates: [Session, ToolConfirmation, SystemContext],
 	decisions: [
 		RequestToolActionDecision,
+		PublishMcpToolResultDecision,
 		ConfirmToolDecision,
 		ReturnCustomToolResultDecision,
 		SendSystemMessageDecision,

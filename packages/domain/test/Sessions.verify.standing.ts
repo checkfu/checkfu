@@ -52,6 +52,7 @@ export const STANDING = {
 	"ToolConfirmation.OnlyAReturnedResultIsAnError": "proved",
 	"ToolConfirmation.ARequestedCallHasATurn": "proved",
 	"ToolConfirmation.ASettledCallNeverChanges": "proved",
+	"PublishMcpToolResult.OnlyTheAuthorizedCallPublishesAResult": "proved",
 	"ToolConfirmation.ACallKeepsItsSessionTurnAndKind": "proved",
 	"ToolConfirmation.ACallIsAnsweredWithWhatItAwaits": "proved",
 	"RequestToolAction.ARequestWaitsInItsOwnTurn": "proved",

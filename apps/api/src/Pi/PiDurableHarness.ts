@@ -17,6 +17,7 @@ import type {
 	TurnInterrupted,
 	TurnPaused,
 } from "@checkfu/domain/Session/Harness.external"
+import { PublishMcpToolResultDecision } from "@checkfu/domain/Session/PublishMcpToolResult.decision"
 import { recordToolEvents } from "@checkfu/domain/Session/RecordToolEvents"
 import { RequestToolAction } from "@checkfu/domain/Session/RequestToolAction.command"
 import { RequestToolActionDecision } from "@checkfu/domain/Session/RequestToolAction.decision"
@@ -318,6 +319,7 @@ export const PiDurableHarnessLive = boundedHarness(
 		const sessionViews = yield* SessionView
 		const confirmations = yield* ToolConfirmation
 		const requestAction = yield* RequestToolActionDecision
+		const publishMcpResult = yield* PublishMcpToolResultDecision
 
 		type TurnArgs = {
 			readonly session_id: SessionId
@@ -333,7 +335,11 @@ export const PiDurableHarnessLive = boundedHarness(
 					segment: args.segment,
 				},
 				events,
-			).pipe(Effect.provideService(Session, sessions))
+			).pipe(
+				Effect.provideService(Session, sessions),
+				Effect.provideService(ToolConfirmation, confirmations),
+				Effect.provideService(PublishMcpToolResultDecision, publishMcpResult),
+			)
 
 		const waitOn = (args: TurnArgs, calls: ReadonlyArray<PiParkedCall>) =>
 			Effect.gen(function* () {

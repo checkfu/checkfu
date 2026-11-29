@@ -25,8 +25,13 @@ import {
 	Harness,
 } from "../src/Session/Harness.external.ts"
 import { TurnAwaiting, TurnContinued } from "../src/Session/PauseTurn.command.ts"
+import { PublishMcpToolResult } from "../src/Session/PublishMcpToolResult.decision.ts"
 import { SpanModelRequestStart } from "../src/Session/RecordModelRequestStart.command.ts"
-import { AgentCustomToolUse, AgentMcpToolUse } from "../src/Session/RecordToolCall.command.ts"
+import {
+	AgentCustomToolUse,
+	AgentMcpToolResult,
+	AgentMcpToolUse,
+} from "../src/Session/RecordToolCall.command.ts"
 import { RequestToolAction } from "../src/Session/RequestToolAction.command.ts"
 import {
 	ReturnCustomToolResult,
@@ -44,6 +49,8 @@ import type { SessionId } from "../src/Session/Session.id.ts"
 import { SessionAwaitingAction } from "../src/Session/SessionAwaitingAction.rejection.ts"
 import { encodeToolUseIds } from "../src/Session/SessionTypes.ts"
 import {
+	McpToolResultPublished,
+	McpToolResultTrackingStarted,
 	ToolConfirmation,
 	ToolConfirmationAnswered,
 	ToolConfirmationRequested,
@@ -137,6 +144,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 						turn: 1,
 						awaits: "confirmation",
 					}),
+					new McpToolResultTrackingStarted(),
 				),
 				Story.then(
 					session,
@@ -258,6 +266,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					turn: 1,
 					awaits: "confirmation",
 				}),
+				new McpToolResultTrackingStarted(),
 			),
 			Story.then(
 				session,
@@ -341,6 +350,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 						turn: 1,
 						awaits: "confirmation",
 					}),
+					new McpToolResultTrackingStarted(),
 				),
 				Story.then(
 					session,
@@ -555,6 +565,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					turn: 1,
 					awaits: "confirmation",
 				}),
+				new McpToolResultTrackingStarted(),
 			),
 			Story.then(
 				session,
@@ -601,6 +612,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					turn: 1,
 					awaits: "confirmation",
 				}),
+				new McpToolResultTrackingStarted(),
 			),
 			Story.then(
 				session,
@@ -887,4 +899,96 @@ describe("Sessions: a turn that waits on its calls", () => {
 			Story.state(session, { _tag: "Terminated", archived: true }),
 		)
 	})
+})
+
+it.effect("publishes a result only for its authorized call and only once", () => {
+	const session = Session.ref("sess_verifiable_tool_result")
+	const foreign = Session.ref("sess_foreign_tool_result")
+	const toolUseId = "tool_result"
+	const requestId = "request_one"
+	const call = ToolConfirmation.ref(toolConfirmationId(session.id, toolUseId))
+	const existing = (target: typeof session) =>
+		Story.given(
+			target,
+			new SessionCreated({
+				agent_id: "agent_001",
+				agent_version: 1,
+				environment_id: "env_001",
+				title: null,
+			}),
+			new UserMessage({ content: [{ type: "text", text: "Go" }] }),
+			new SessionStatusRunning({ turn: 1 }),
+			new SpanModelRequestStart({ model_request_start_id: requestId }),
+		)
+	const content = [{ type: "text" as const, text: "result" }]
+	const publish = (target: typeof session, mcp = true) =>
+		new PublishMcpToolResult({
+			session_id: target.id,
+			turn: 1,
+			model_request_start_id: requestId,
+			result: {
+				type: "tool_result",
+				tool_use_id: toolUseId,
+				content,
+				is_error: false,
+				...(mcp ? { mcp: true as const } : {}),
+			},
+		})
+	return story(
+		Story.clock(t0),
+		existing(session),
+		existing(foreign),
+		Story.when(publish(session)),
+		Story.then(session),
+		Story.when(ask(session.id, toolUseId, requestId)),
+		Story.then(
+			call,
+			new ToolConfirmationRequested({
+				session_id: session.id,
+				tool_use_id: toolUseId,
+				turn: 1,
+				awaits: "confirmation",
+			}),
+			new McpToolResultTrackingStarted(),
+		),
+		Story.then(
+			session,
+			new AgentMcpToolUse({
+				tool_use_id: toolUseId,
+				mcp_server_name: "docs",
+				name: "search",
+				input: { query: "kiwi" },
+				evaluated_permission: "ask",
+			}),
+		),
+		Story.when(publish(session)),
+		Story.then(session),
+		Story.when(
+			new ConfirmTool({
+				confirmation_id: call.id,
+				session_id: session.id,
+				tool_use_id: toolUseId,
+				result: "allow",
+				deny_message: "",
+			}),
+		),
+		Story.then(call, new ToolConfirmationAnswered({ result: "allow", deny_message: "" })),
+		Story.then(
+			session,
+			new UserToolConfirmation({ tool_use_id: toolUseId, result: "allow", processed_at: t0 }),
+		),
+		Story.when(publish(foreign)),
+		Story.then(foreign),
+		Story.when(publish(session, false)),
+		Story.then(session),
+		Story.when(publish(session)),
+		Story.then(call, new McpToolResultPublished()),
+		Story.then(
+			session,
+			new AgentMcpToolResult({ tool_use_id: toolUseId, content, is_error: false }),
+		),
+		Story.when(publish(session)),
+		Story.then(call),
+		Story.then(session),
+	)
 })
