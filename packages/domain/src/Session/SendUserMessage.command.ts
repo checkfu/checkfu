@@ -62,17 +62,10 @@ export class PendingMessageQueueFull extends Domain.Rejection(
 	},
 ) {}
 
-export class InvalidUserMessageContent extends Domain.Rejection(
-	"InvalidUserMessageContent",
-	{ session_id: SessionId },
-	{ httpApiStatus: 400, description: "Expected text or user message text blocks." },
-) {}
-
 export class SendUserMessage extends Domain.Command("SendUserMessage", {
 	input: {
 		session_id: SessionId,
-		text: Schema.optionalKey(MessageText),
-		content: Schema.optionalKey(UserMessageContent),
+		content: UserMessageContent,
 	},
 	events: [UserMessage, SessionStatusRunning],
 	rejects: [
@@ -81,7 +74,6 @@ export class SendUserMessage extends Domain.Command("SendUserMessage", {
 		PendingMessageQueueFull,
 		SessionAwaitingAction,
 		InitialMessagesPending,
-		InvalidUserMessageContent,
 	],
 	reply: {
 		turn: PositiveInt,

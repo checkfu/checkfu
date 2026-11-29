@@ -40,24 +40,13 @@ export class ReturnCustomToolResultDecision extends Domain.Decision(ReturnCustom
 				tool_use_id: cmd.custom_tool_use_id,
 			})
 		}
-		const json = cmd.content_json
-		if (
-			json === undefined
-				? cmd.content === undefined && cmd.text === undefined
-				: !isToolResultJson(json)
-		) {
+		if (!isToolResultJson(cmd.content_json)) {
 			return new InvalidToolResultContent({ session_id: session.id })
 		}
-		const content =
-			json === undefined
-				? (cmd.content ?? [{ type: "text" as const, text: cmd.text ?? "" }])
-				: decodeToolResult(json)
+		const content = decodeToolResult(cmd.content_json)
 		const returned = [
 			call.record(
-				new ToolResultReturned({
-					text: json === undefined && cmd.text !== undefined ? cmd.text : toolResultText(content),
-					is_error: cmd.is_error,
-				}),
+				new ToolResultReturned({ text: toolResultText(content), is_error: cmd.is_error }),
 			),
 			session.record(
 				new UserCustomToolResult({

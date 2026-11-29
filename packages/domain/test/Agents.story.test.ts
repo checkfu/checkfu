@@ -31,8 +31,6 @@ import {
 	encodeMcpServers,
 } from "../src/Mcp/McpServers.ts"
 
-import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
-
 const story = Story.make(Agents)
 
 const t0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")

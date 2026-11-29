@@ -2265,7 +2265,7 @@ describe("Sessions", () => {
 			),
 			Story.state(session, { _tag: "Running", turn: 3 }),
 			Story.view(TurnInput, session, { turn: 3, input: ["Three"] }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Four" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Four") })),
 			Story.then(session, text("Four")),
 			Story.when(
 				new AbandonTurn({
@@ -2297,7 +2297,7 @@ describe("Sessions", () => {
 			Story.view(TurnInput, session, { turn: 4, input: ["Four"] }),
 			Story.when(start(4)),
 			Story.then(session, new SpanModelRequestStart({ model_request_start_id: "req_4" })),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Five" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Five") })),
 			Story.then(session, text("Five")),
 			Story.when(commit(4, true, "budget_reached")),
 			Story.then(

@@ -2324,7 +2324,10 @@ const ModelUsageLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9
 	.pipe(
 		Schema.decodeTo(
 			Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_MODEL_USAGE_PAGE_SIZE })),
-			{ decode: SchemaGetter.transform(Number), encode: SchemaGetter.transform(String) },
+			{
+				decode: SchemaGetter.transform(Number),
+				encode: SchemaGetter.transform(String),
+			},
 		),
 	)
 

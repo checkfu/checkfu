@@ -202,11 +202,7 @@ const sessionEventCommandId = (
 
 type PreparedEvent =
 	| { readonly type: "user.interrupt" }
-	| {
-			readonly type: "user.message"
-			readonly text: string
-			readonly content: ReadonlyArray<TextBlock>
-	  }
+	| { readonly type: "user.message"; readonly content: UserMessageContent }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
 			readonly type: "user.tool_confirmation"
@@ -217,7 +213,7 @@ type PreparedEvent =
 	| {
 			readonly type: "user.custom_tool_result"
 			readonly custom_tool_use_id: string
-			readonly content: ReadonlyArray<TextBlock>
+			readonly content: ToolResultContent
 			readonly is_error: boolean
 	  }
 
@@ -1307,13 +1303,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								),
 							),
 						)
-						prepared.push({
-							type: event.type,
-							eventId: event.id,
-							commandId,
-							text: content.map(({ text }) => text).join("\n"),
-							content,
-						})
+						prepared.push({ type: event.type, eventId: event.id, commandId, content })
 					}
 
 					if (idempotencyKey !== undefined) {
@@ -1454,11 +1444,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											: yield* settled(
 													sessions
 														.send(
-															new SendUserMessage({
-																session_id: id,
-																text: item.text,
-																...(item.content.length > 1 ? { content: item.content } : {}),
-															}),
+															new SendUserMessage({ session_id: id, content: item.content }),
 															sendOptions,
 														)
 														.pipe(
@@ -1468,7 +1454,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																)
 																if (
 																	committed?._tag !== "user.message" ||
-																	committed.content.map(({ text }) => text).join("\n") !== item.text
+																	committed.content.length !== item.content.length ||
+																	committed.content.some(
+																		({ text }, index) => text !== item.content[index]?.text,
+																	)
 																) {
 																	return eventConflict
 																}
