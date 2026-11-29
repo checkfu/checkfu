@@ -547,6 +547,7 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		)
 		await click(button(page.container, "Save"))
 		await waitFor(() => expect(page.container.querySelector("form")).toBeNull())
+		await waitFor(() => expect(button(page.container, "Use v2")).toBeTruthy())
 		const changed = await owner.automations.retrieve(saved.id)
 		expect(changed.agent).toEqual(saved.agent)
 		expect(changed.vault_ids).toEqual([])
