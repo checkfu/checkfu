@@ -16,7 +16,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const decodeUploaded = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 
 it.skipIf(!required && !chrome)(
-	"uploads source files in Chrome and starts a session with both original file identities",
+	"uploads source files in Chrome and retries a task session with both original file identities",
 	{ timeout: 75_000, tags: ["acceptance", "browser-file-upload"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
@@ -39,15 +39,22 @@ it.skipIf(!required && !chrome)(
 					)
 					yield* Effect.promise(async () => {
 						const uploadKeys: Array<string | null> = []
+						const sessionKeys: Array<string | null> = []
 						const uploadedIds: Array<string> = []
 						let loseReply = true
+						let loseSessionReply = true
 						const interrupted: typeof globalThis.fetch = async (input, init) => {
 							const request =
 								typeof input === "object" && "method" in input ? input : new Request(input, init)
 							const upload =
 								request.method === "POST" && new URL(request.url).pathname === "/v1/files"
+							const createSession =
+								request.method === "POST" && new URL(request.url).pathname === "/v1/sessions"
 							if (upload) {
 								uploadKeys.push(request.headers.get("idempotency-key"))
+							}
+							if (createSession) {
+								sessionKeys.push(request.headers.get("idempotency-key"))
 							}
 							const response = await apiFetch(input, init)
 							if (upload) {
@@ -56,6 +63,12 @@ it.skipIf(!required && !chrome)(
 							}
 							if (upload && loseReply) {
 								loseReply = false
+								await response.body?.cancel()
+								return new Response(null, { status: 503 })
+							}
+							if (createSession && loseSessionReply) {
+								expect(response.status).toBe(201)
+								loseSessionReply = false
 								await response.body?.cancel()
 								return new Response(null, { status: 503 })
 							}
@@ -99,6 +112,9 @@ it.skipIf(!required && !chrome)(
 										() => evaluate<boolean>("document.querySelector('input[type=file]') !== null"),
 										"file attachment control",
 									)
+									const task = "Review sum.ts.\n  Keep both attached files unchanged. Café 🧪\n"
+									await evaluate("document.querySelector('textarea').focus()")
+									await send("Input.insertText", { text: task })
 									for (const input of inputs) {
 										const document = await send("DOM.getDocument")
 										assert.ok(document?.root)
@@ -123,6 +139,14 @@ it.skipIf(!required && !chrome)(
 										await contains(input.name + " · read-only")
 									}
 									await click("Start session")
+									await until(
+										() => evaluate<boolean>("document.querySelector('[role=alert]') !== null"),
+										"the failed session response",
+									)
+									expect(await evaluate<string>("document.querySelector('textarea').value")).toBe(
+										task,
+									)
+									await click("Start session")
 									const session = await until(
 										async () => (await owner.sessions.list()).data[0],
 										"the session created from uploads",
@@ -135,6 +159,17 @@ it.skipIf(!required && !chrome)(
 										"session navigation",
 									)
 									const saved = await owner.sessions.retrieve(session.id)
+									expect((await owner.sessions.list()).data).toHaveLength(1)
+									const messages = await owner.sessions.events.list(session.id, {
+										types: ["user.message"],
+									})
+									expect(messages.data).toHaveLength(1)
+									expect(messages.data[0]).toMatchObject({
+										content: [{ type: "text", text: task }],
+									})
+									expect(sessionKeys).toHaveLength(2)
+									expect(sessionKeys[0]).toBeTruthy()
+									expect(sessionKeys[1]).toBe(sessionKeys[0])
 									expect(saved.resources).toHaveLength(inputs.length)
 									const files = (await owner.files.list()).data
 									expect(files).toHaveLength(inputs.length)
