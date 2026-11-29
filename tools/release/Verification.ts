@@ -77,8 +77,19 @@ interface Journey {
 	readonly boundary: string
 	readonly notApplicable?: string
 	readonly expectedCases?: number
+	readonly requiredClauses?: ReadonlyArray<string>
 	readonly usesPackageCandidates?: true
 }
+
+const harnessContractClauses = [
+	"finish",
+	"recover",
+	"replay",
+	"conversation-history",
+	"interrupt",
+	"tool-continuation",
+	"tool-conversation-scope",
+] as const
 
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
@@ -807,7 +818,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "deepseek-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
-		expectedCases: 7,
+		requiredClauses: harnessContractClauses,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for DeepSeek",
 		surfaces: ["api"],
@@ -818,7 +829,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "opencode-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
-		expectedCases: 7,
+		requiredClauses: harnessContractClauses,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for OpenCode",
 		surfaces: ["api"],
@@ -829,7 +840,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "custom-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
-		expectedCases: 7,
+		requiredClauses: harnessContractClauses,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for custom harness",
 		surfaces: ["api"],
@@ -1157,9 +1168,12 @@ export const matrix = (
 			(run?.preparation?.exitCode === 0 &&
 				JSON.stringify(run.preparation.command) === JSON.stringify(browserBuildCommand))
 
+		const clauses = journey.requiredClauses
+		const observedClauses = new Set(assertions.map(({ meta }) => meta["contractClause"]))
 		const registered =
 			assertions.length > 0 &&
-			assertions.length === (journey.expectedCases ?? 1) &&
+			assertions.length === (clauses?.length ?? journey.expectedCases ?? 1) &&
+			(clauses === undefined || clauses.every((clause) => observedClauses.has(clause))) &&
 			new Set(assertions.map(({ fullName }) => fullName)).size === assertions.length &&
 			assertions.every(
 				(assertion) =>
