@@ -45,6 +45,9 @@ const sendData = (root: string, path: string, method = "GET", data?: unknown, ke
 				}),
 	})
 
+const reach = (host: string) =>
+	`curl -sS -m 20 --resolve ${host}:443:10.255.255.1 -w ' status=%{http_code}' https://${host}/api/ping`
+
 describe("PiSession real Durable Object under workerd: restarts, outputs, machines and connections", () => {
 	let fakeOpenAI: FakeOpenAIResponsesServer
 	let fakeGitHub: FakeGitHubServer
@@ -2154,6 +2157,111 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const archived = await apiFetch(`/v1/sessions/${session.id}/archive`, { method: "POST" })
 		expect(archived.status).toBe(200)
 	}, 600_000)
+
+	it("routes the machine's requests in a credential's scope to its vault, and refuses them once it or its vault is archived", async () => {
+		const scoped = "credentials.checkfu.example"
+		const archivedVaultHost = "vault-archive.checkfu.example"
+		const commands = new Map([
+			["Reach the scope.", reach(scoped)],
+			["Reach the archived vault.", reach(archivedVaultHost)],
+			["Fetch the repository.", "git -C /workspace/api fetch -q origin && echo fetched"],
+		])
+		fakeOpenAI.setHandler((req) => {
+			const command = commands.get(req.lastUserText)
+			return req.toolOutputs.length > 0 || command === undefined
+				? { kind: "reply", text: `Done: ${req.toolOutputs.at(-1) ?? ""}` }
+				: { kind: "tool_call", name: "bash", arguments: { command } }
+		})
+		const token = "tok_machine_SECRET_do_not_leak"
+		const credentialIn = (vaultId: string, target: string) =>
+			createResource<{ readonly id: string }>(`/v1/vaults/${vaultId}/credentials`, {
+				auth: {
+					type: "static_secret",
+					scope: { match: "prefix", targets: [target] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			})
+		const vault = await createResource<{ readonly id: string }>("/v1/vaults", {
+			display_name: "machine",
+		})
+		const other = await createResource<{ readonly id: string }>("/v1/vaults", {
+			display_name: "machine, archived later",
+		})
+		const inScope = await credentialIn(vault.id, `https://${scoped}/api`)
+		const elsewhere = await credentialIn(vault.id, "https://github.com/acme/other")
+		const inArchivedVault = await credentialIn(other.id, `https://${archivedVaultHost}/api`)
+		const session = await createResource<SessionResource>("/v1/sessions", {
+			agent: agentId,
+			environment_id: environmentId,
+			vault_ids: [vault.id, other.id],
+			machine_credentials: [
+				{ credential_id: inScope.id },
+				{ credential_id: elsewhere.id },
+				{ credential_id: inArchivedVault.id },
+			],
+			resources: [
+				{
+					type: "github_repository",
+					url: "https://github.com/acme/api",
+					mount_path: "/workspace/api",
+					authorization_token: TEST_GITHUB_TOKEN,
+				},
+			],
+		})
+		let number = 0
+		const turn = async (text: string) => {
+			number += 1
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage(text)] },
+			})
+			expect(sent.status).toBe(200)
+			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === number, 240_000)
+			return (
+				(await listAllEvents(session.id)).findLast((e) => e.type === "agent.message")?.content?.[0]
+					?.text ?? ""
+			)
+		}
+
+		const reached = await turn("Reach the scope.")
+		expect(reached).toContain("status=502")
+		expect(reached).toContain(`The credential ${inScope.id} was added`)
+
+		const before = fakeGitHub.requests.length
+		expect(await turn("Fetch the repository.")).toContain("fetched")
+		const fetched = fakeGitHub.requests.slice(before)
+		expect(fetched.length).toBeGreaterThan(0)
+		expect(fetched.map(({ credentialHeader }) => credentialHeader)).toEqual(
+			fetched.map(() => undefined),
+		)
+		expect(fetched.map(({ authorization }) => authorization)).toEqual(
+			fetched.map(() => `Basic ${btoa(`x-access-token:${TEST_GITHUB_TOKEN}`)}`),
+		)
+
+		const archived = await apiJson(`/v1/vaults/${vault.id}/credentials/${inScope.id}/archive`, {
+			method: "POST",
+		})
+		expect(archived.status).toBe(200)
+		const refused = await turn("Reach the scope.")
+		expect(refused).toContain("status=403")
+		expect(refused).toContain("archived or deleted")
+		expect(refused).not.toContain("was added")
+
+		const vaultArchived = await apiJson(`/v1/vaults/${other.id}/archive`, { method: "POST" })
+		expect(vaultArchived.status).toBe(200)
+		const vaultRefused = await turn("Reach the archived vault.")
+		expect(vaultRefused).toContain("status=403")
+		expect(vaultRefused).toContain("archived or deleted")
+
+		const seen = [
+			JSON.stringify(await listAllEvents(session.id)),
+			stripAnsi(workerLogs.join("")),
+		].join("\n")
+		expect(seen).not.toContain(token)
+		const done = await apiFetch(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+		expect(done.status).toBe(200)
+	}, 900_000)
 
 	it("stops a command when its turn is interrupted, so the next turn is not kept waiting", async () => {
 		const counting = "while true; do date >> /workspace/ticks; sleep 0.2; done"

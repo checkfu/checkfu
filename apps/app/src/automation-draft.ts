@@ -79,6 +79,7 @@ const contextChanges = (base: AutomationContext, draft: AutomationContext) => {
 		...(edited("mcp_server_credentials")
 			? { mcp_server_credentials: after.mcp_server_credentials }
 			: {}),
+		...(edited("machine_credentials") ? { machine_credentials: after.machine_credentials } : {}),
 		...(edited("custom_tools") ? { custom_tools: after.custom_tools } : {}),
 	}
 }
@@ -97,6 +98,9 @@ export const createBodyOf = (draft: AutomationDraft): CreateAutomationBody => ({
 	...(draft.context.bindings.length === 0
 		? {}
 		: { mcp_server_credentials: contextBody(draft.context).mcp_server_credentials }),
+	...(contextBody(draft.context).machine_credentials.length === 0
+		? {}
+		: { machine_credentials: contextBody(draft.context).machine_credentials }),
 	...(draft.context.customTools === "refuse" ? {} : { custom_tools: draft.context.customTools }),
 })
 
@@ -164,6 +168,12 @@ export const conflictsOf = (
 			canonicalProjectJson(base.mcp_server_credentials),
 			canonicalProjectJson(current.mcp_server_credentials),
 		],
+		[
+			"Machine credentials",
+			changes.machine_credentials,
+			canonicalProjectJson(base.machine_credentials),
+			canonicalProjectJson(current.machine_credentials),
+		],
 		["Application tools", changes.custom_tools, base.custom_tools, current.custom_tools],
 	] as const
 	return fields.flatMap(([label, edit, opened, newest]) =>
@@ -197,6 +207,9 @@ export const rebaseDraft = (
 				inputs.mcp_server_credentials === undefined
 					? latest.context.bindings
 					: draft.context.bindings,
+			...(inputs.machine_credentials === undefined
+				? { forMachine: latest.context.forMachine, machine: latest.context.machine }
+				: { forMachine: draft.context.forMachine, machine: draft.context.machine }),
 			customTools:
 				inputs.custom_tools === undefined ? latest.context.customTools : draft.context.customTools,
 		},
@@ -228,6 +241,13 @@ export const showsChanges = (automation: JsonAutomation, changes: UpdateAutomati
 		changes.mcp_server_credentials === undefined ||
 			canonicalProjectJson(automation.mcp_server_credentials) ===
 				canonicalProjectJson(changes.mcp_server_credentials),
+		changes.machine_credentials === undefined ||
+			canonicalProjectJson(
+				automation.machine_credentials.map(({ credential_id, env }) => ({
+					credential_id,
+					...(env === null ? {} : { env }),
+				})),
+			) === canonicalProjectJson(changes.machine_credentials),
 		changes.custom_tools === undefined || automation.custom_tools === changes.custom_tools,
 	].every(Boolean)
 

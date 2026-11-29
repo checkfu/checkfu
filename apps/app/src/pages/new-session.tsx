@@ -1,3 +1,10 @@
+import {
+	MachineCredentialFields,
+	NO_MACHINE_CREDENTIALS,
+	hasMachineProblem,
+	machineCredentialsOf,
+} from "./machine-credentials.tsx"
+import type { MachineChoices } from "./machine-credentials.tsx"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -114,17 +121,37 @@ export function NewSessionPage({
 		readonly agentId: string
 		readonly vaultIds: ReadonlyArray<string>
 		readonly explicit: ExplicitCredentials
-	}>({ agentId: "", vaultIds: NO_VAULTS, explicit: NO_CREDENTIALS })
+		readonly forMachine: boolean
+		readonly machine: MachineChoices
+	}>({
+		agentId: "",
+		vaultIds: NO_VAULTS,
+		explicit: NO_CREDENTIALS,
+		forMachine: false,
+		machine: NO_MACHINE_CREDENTIALS,
+	})
 	const mine = picked.agentId === (chosenAgent ?? agentId) ? picked : undefined
 	const vaultIds = mine?.vaultIds ?? NO_VAULTS
 	const explicit = mine?.explicit ?? NO_CREDENTIALS
+	const forMachine = mine?.forMachine ?? false
+	const machine = mine?.machine ?? NO_MACHINE_CREDENTIALS
 	const setVaultIds = (ids: ReadonlyArray<string>) =>
-		setPicked({ agentId, vaultIds: ids, explicit })
+		setPicked({ agentId, vaultIds: ids, explicit, forMachine, machine })
 	const setExplicit = (next: ExplicitCredentials) =>
-		setPicked({ agentId, vaultIds, explicit: next })
+		setPicked({ agentId, vaultIds, explicit: next, forMachine, machine })
+	const setForMachine = (next: boolean) =>
+		setPicked({
+			agentId,
+			vaultIds,
+			explicit,
+			forMachine: next,
+			machine: next ? machine : NO_MACHINE_CREDENTIALS,
+		})
+	const setMachine = (next: MachineChoices) =>
+		setPicked({ agentId, vaultIds, explicit, forMachine, machine: next })
 	const shown = agents.find((option) => option.id === agentId)
 	const servers = shown?.mcp_servers ?? []
-	const usesVaults = servers.length > 0
+	const usesVaults = servers.length > 0 || forMachine
 	const vaultList = useVaultList(usesVaults)
 	const chosenVaults = usesVaults ? vaultIds : NO_VAULTS
 	const chosenCredentials = usesVaults ? explicit : NO_CREDENTIALS
@@ -141,11 +168,15 @@ export function NewSessionPage({
 		resources: resources.map(resourceIdentity),
 		vaultIds,
 		explicit,
+		forMachine,
+		machine,
 	})
+	const machineProblem = forMachine && hasMachineProblem(machine)
 	const [interrupted, setInterrupted] = useState<SessionSubmission>()
 	const retry = interrupted?.intent === intent ? interrupted : undefined
 	const canStart =
 		!uploadBlocked &&
+		!machineProblem &&
 		(retry !== undefined || (ready && !blocked && !unchecked && !choices.checking))
 	const startKey = useSubmissionKey()
 	const start = useAction(
@@ -203,6 +234,7 @@ export function NewSessionPage({
 					}),
 			...mounts,
 			...bindingsOf(servers, chosenVaults, chosenCredentials, choices.credentials),
+			...(forMachine ? machineCredentialsOf(machine, choices.credentials) : {}),
 		}
 		start.run({ intent, body, key: startKey.keyFor(intent) })
 	}
@@ -292,6 +324,14 @@ export function NewSessionPage({
 								}
 							/>
 						</Suspense>
+						<label className="flex items-center gap-2 text-control">
+							<input
+								type="checkbox"
+								checked={forMachine}
+								onChange={(event) => setForMachine(event.target.checked)}
+							/>
+							Use vault credentials from the session&apos;s machine (command line tools)
+						</label>
 						<SessionCredentialFields
 							agent={agents.find((option) => option.id === agentId)}
 							vaultList={vaultList}
@@ -300,7 +340,16 @@ export function NewSessionPage({
 							explicit={chosenCredentials}
 							onExplicit={setExplicit}
 							error={startError}
+							forMachine={forMachine}
 						/>
+						{forMachine ? (
+							<MachineCredentialFields
+								credentials={choices.credentials}
+								vaults={vaultList.items}
+								machine={machine}
+								onMachine={setMachine}
+							/>
+						) : null}
 						{startError.server !== undefined || startError.message === undefined ? null : (
 							<Callout tone="error">{startError.message}</Callout>
 						)}

@@ -178,19 +178,24 @@ const rejectUnavailableReference = (status: 404 | 409, description: string | und
 
 type SessionInputsPayload = Pick<
 	UpdateAutomationBody,
-	"resources" | "vault_ids" | "mcp_server_credentials" | "custom_tools"
+	"resources" | "vault_ids" | "mcp_server_credentials" | "machine_credentials" | "custom_tools"
 >
 
 const givesSessionInputs = (payload: SessionInputsPayload) =>
-	[payload.resources, payload.vault_ids, payload.mcp_server_credentials, payload.custom_tools].some(
-		(given) => given !== undefined,
-	)
+	[
+		payload.resources,
+		payload.vault_ids,
+		payload.mcp_server_credentials,
+		payload.machine_credentials,
+		payload.custom_tools,
+	].some((given) => given !== undefined)
 
 const sessionInputsOf = (payload: SessionInputsPayload, current: AutomationSessionInputs) =>
 	Schema.decodeEffect(AutomationSessionInputs)({
 		resources: payload.resources ?? current.resources,
 		vault_ids: payload.vault_ids ?? current.vault_ids,
 		mcp_server_credentials: payload.mcp_server_credentials ?? current.mcp_server_credentials,
+		machine_credentials: payload.machine_credentials ?? current.machine_credentials,
 		custom_tools: payload.custom_tools ?? current.custom_tools,
 	}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
 
@@ -198,6 +203,7 @@ const isDefaultSessionInputs = (inputs: AutomationSessionInputs) =>
 	inputs.resources.length === 0 &&
 	inputs.vault_ids.length === 0 &&
 	inputs.mcp_server_credentials.length === 0 &&
+	inputs.machine_credentials.length === 0 &&
 	inputs.custom_tools === "refuse"
 
 const sessionInputsOfSnapshot = (text: string | undefined): AutomationSessionInputs =>

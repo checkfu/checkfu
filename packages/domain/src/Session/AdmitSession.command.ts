@@ -9,6 +9,7 @@ import { EnvironmentNotFound } from "../Environment/EnvironmentNotFound.rejectio
 import { McpServerCredentialsText } from "../Mcp/McpServers.ts"
 import { SessionAlreadyExists, SessionCreated } from "./CreateSession.command.ts"
 import { InitialMessages } from "./InitialMessages.ts"
+import { MachineCredentialsText } from "./MachineCredentials.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionResources } from "./SessionResource.ts"
 import { MAX_IDENTIFIER_LENGTH, PositiveInt, SessionTitle } from "./SessionTypes.ts"
@@ -46,6 +47,7 @@ export const admissionFields = {
 	environment_id: BoundedEnvironmentId,
 	title: Schema.NullOr(SessionTitle),
 	mcp_server_credentials: McpServerCredentialsText,
+	machine_credentials: Schema.optionalKey(MachineCredentialsText),
 	resources: repositoryResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 }
 export const admissionRejections = [
