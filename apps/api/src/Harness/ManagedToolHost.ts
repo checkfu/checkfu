@@ -135,7 +135,6 @@ export const makeManagedToolHost = (options: {
 			) {
 				return {
 					kind: "result",
-					managed: true,
 					result: toolError("This tool and its arguments must match the offered catalog."),
 				} satisfies HarnessToolOutcome
 			}

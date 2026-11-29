@@ -71,12 +71,9 @@ const fixture = (history: CustomHarnessRequest["history"] = []) => {
 	const sync = vi.fn(async () => {})
 	const send = vi.fn<typeof fetch>()
 	const tools = vi.fn<HarnessToolHost["list"]>(async () => [writeTool])
-	let taskId = 0
 	const execute = vi.fn<HarnessToolHost["call"]>(async () => ({
 		kind: "result",
 		result: { content: [{ type: "text", text: "Wrote report.txt." }], isError: false },
-		managed: false,
-		taskId: ++taskId,
 	}))
 	const open = (values = state) =>
 		openCustomHarness({
@@ -129,8 +126,6 @@ it("reopens a parked step and uses its durable answer without sending the preced
 	execute.mockImplementationOnce(async () => ({
 		kind: "result",
 		result: { content: [{ type: "text", text: "Wrote report.txt." }], isError: false },
-		managed: false,
-		taskId: 4,
 	}))
 	let answered = false
 	execute.mockImplementation(async () =>
@@ -138,8 +133,6 @@ it("reopens a parked step and uses its durable answer without sending the preced
 			? {
 					kind: "result",
 					result: { content: [{ type: "text", text: "order 7 shipped" }], isError: false },
-					managed: true,
-					taskId: 5,
 				}
 			: { kind: "paused", action },
 	)
@@ -148,10 +141,6 @@ it("reopens a parked step and uses its durable answer without sending the preced
 	expect(pausing).toMatchObject({
 		ok: "paused",
 		calls: [action],
-		tool_events: [
-			{ type: "tool_use", tool_use_id: "tu_2_4", name: call.name },
-			{ type: "tool_result", tool_use_id: "tu_2_4" },
-		],
 	})
 	expect(pausing).not.toHaveProperty("model_usage")
 	expect(send).toHaveBeenCalledTimes(2)
@@ -203,7 +192,6 @@ it("keeps a parked step interrupted after a cold abort and a later answer", asyn
 	execute.mockResolvedValue({
 		kind: "result",
 		result: { content: [], isError: false },
-		managed: true,
 	})
 	expect(await open(durable).settle(input, signal)).toEqual(interruptedTurn)
 	expect(send).toHaveBeenCalledTimes(1)
@@ -244,10 +232,6 @@ it("sends admitted context and tool results and replays the settled receipt with
 	expect(outcome).toMatchObject({
 		ok: true,
 		reply: { text: reply.text, input_tokens: 42, output_tokens: 6 },
-		tool_events: [
-			{ type: "tool_use", tool_use_id: "tu_2_1", name: call.name, input: call.arguments },
-			{ type: "tool_result", tool_use_id: "tu_2_1", is_error: false },
-		],
 	})
 	expect(send).toHaveBeenCalledTimes(2)
 	expect(setAlarm).toHaveBeenCalledBefore(put)
@@ -407,7 +391,7 @@ it("interrupts cold recovery after an ambiguous send and cancels active transpor
 	expect(send).toHaveBeenCalledTimes(1)
 })
 
-it("keeps confirmed tool events when a later send is ambiguous after restart", async () => {
+it("publishes a legacy workspace result if the next HTTP step is ambiguous after restart", async () => {
 	const { open, send, execute, state } = fixture()
 	send.mockResolvedValueOnce(Response.json(call))
 	const entered = holdTransport(send)
@@ -416,12 +400,21 @@ it("keeps confirmed tool events when a later send is ambiguous after restart", a
 	try {
 		await entered
 		const durable = structuredClone(state)
+		const { step: _step, tool_results, ...prompt } = decodeRequest(send.mock.calls[1]?.[1]?.body)
+		durable.set("custom-attempt:turn:2", {
+			status: "sending",
+			progress: {
+				prompt,
+				results: tool_results.map((wire) => ({ wire, taskId: 1 })),
+				eventOffset: 0,
+			},
+		})
 		const signal = new AbortController().signal
 		const recovered = await open(durable).settle(input, signal)
 		expect(recovered).toMatchObject({
 			...interruptedTurn,
 			tool_events: [
-				{ type: "tool_use", tool_use_id: "tu_2_1", name: call.name },
+				{ type: "tool_use", tool_use_id: "tu_2_1", name: call.name, input: call.arguments },
 				{ type: "tool_result", tool_use_id: "tu_2_1", is_error: false },
 			],
 		})
