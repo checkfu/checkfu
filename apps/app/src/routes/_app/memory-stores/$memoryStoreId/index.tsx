@@ -8,5 +8,6 @@ export const Route = createFileRoute("/_app/memory-stores/$memoryStoreId/")({
 			context.queryClient.ensureQueryData(memoryStoreQuery(params.memoryStoreId)),
 			context.queryClient.ensureInfiniteQueryData(memoriesQuery(params.memoryStoreId)),
 		]),
+	remountDeps: ({ params }) => params,
 	component: MemoryStorePage,
 })
