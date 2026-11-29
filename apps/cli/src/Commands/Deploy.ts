@@ -75,6 +75,7 @@ const API_KEY_ENV = "CHECKFU_API_KEY"
 
 export interface ModelProvider {
 	readonly id?: string
+	readonly harness?: "deepseek"
 	readonly name: string
 	readonly env: string
 	readonly model?: string
@@ -112,6 +113,7 @@ export const MODEL_PROVIDERS: ReadonlyArray<ModelProvider> = [
 	singleKeyProvider("anthropic"),
 	singleKeyProvider("openai"),
 	singleKeyProvider("openrouter"),
+	{ name: "DeepSeek", env: "DEEPSEEK_API_KEY", model: "deepseek-flash", harness: "deepseek" },
 ]
 
 const OPENAI_PROVIDER = singleKeyProvider("openai")
@@ -1005,7 +1007,7 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 				"",
 				"Next, create an agent, an environment, and a session, then connect to it:",
 				"",
-				`  ${COMMAND} agents create --name Assistant --model ${provider.model === undefined ? `${provider.id ?? "<provider>"}/<model-id>` : formatShellArg(provider.model)}`,
+				`  ${COMMAND} agents create --name Assistant${provider.harness === undefined ? "" : ` --harness ${provider.harness}`} --model ${provider.model === undefined ? `${provider.id ?? "<provider>"}/<model-id>` : formatShellArg(provider.model)}`,
 				`  ${COMMAND} environments create --name default`,
 				`  ${COMMAND} sessions create --agent <agent-id> --environment-id <environment-id>`,
 				`  ${COMMAND} sessions connect <session-id>`,

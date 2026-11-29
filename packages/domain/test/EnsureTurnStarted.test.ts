@@ -198,6 +198,7 @@ const run = <A, E, R>(
 	return Effect.gen(function* () {
 		const domain = yield* CheckfuDomainApi.clientInProcess
 		yield* domain.CreateAgent({
+			harness: "pi",
 			mcp_servers: NO_MCP_SERVERS,
 			tools: NO_AGENT_TOOLS,
 			agent_id: AgentId.make("agent_ensure"),
