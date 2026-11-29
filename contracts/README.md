@@ -12,4 +12,10 @@ Run `bun run contract:check` before submitting a change. For an approved public 
 | `compatibility` | Which client/server pairs remain supported and how callers can migrate |
 | `evidence` | Independent contract fixtures or verification runs exercising the change |
 
-The contract owner reviews the final diff and its evidence. Public event, cursor, retry, and default changes also need runtime fixtures for behavior that shape extraction cannot observe. A new member of a closed union can affect older SDKs and requires the same review.
+## Review workflow
+
+Agents can prepare proposed changes and their evidence in a draft PR. Show the owner the affected SDK, YAML, HTTP, MCP and event behavior, including defaults, errors, ordering, retries and reconnect behavior. Include which released clients remain supported.
+
+The owner must explicitly approve the proposed behavior and the final revision before an agent treats the change as ready to merge. Record that approval separately from the automated check and decision file, including when an agent operates through the owner's account. Changes to the review rules, baseline, comparison and fixtures follow the same review process.
+
+Public event, cursor, retry, and default changes also need runtime fixtures for behavior that shape extraction cannot observe. A new member of a closed union can affect older SDKs and requires the same review.
