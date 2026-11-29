@@ -1,3 +1,4 @@
+import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import { expect } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -44,7 +45,10 @@ export const piSessionHelpers = (at: {
 		let lastRaw = ""
 		while (Date.now() < deadline) {
 			signal?.throwIfAborted()
-			const res = await apiFetch(resourcePath, { signal })
+			const res = await apiFetch(resourcePath, {
+				headers: { [CREDENTIAL_FORMAT_HEADER]: "scoped" },
+				signal,
+			})
 			lastStatus = res.status
 			lastRaw = await res.text()
 			if (res.status === 200) {
@@ -68,7 +72,11 @@ export const piSessionHelpers = (at: {
 		const maxAttempts = options?.retryTransient503 === true ? 10 : 1
 		let lastError = ""
 		for (let attempt = 0; attempt < maxAttempts; attempt++) {
-			const res = await apiFetch(collectionPath, { method: "POST", body })
+			const res = await apiFetch(collectionPath, {
+				method: "POST",
+				body,
+				headers: { [CREDENTIAL_FORMAT_HEADER]: "scoped" },
+			})
 			const raw = await res.text()
 			if (res.status === 201) {
 				return parseResponseJson<T>("POST", collectionPath, res.status, raw)

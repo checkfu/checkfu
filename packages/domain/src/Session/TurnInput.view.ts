@@ -18,6 +18,7 @@ export const TurnInputState = Schema.Struct({
 	turn: NonNegativeInt,
 	input: Schema.Array(MessageText),
 	system_context: Schema.optionalKey(Schema.String),
+	system_context_at_start: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	unattended: Schema.optionalKey(Unattended),
 	unsent: Schema.Array(MessageText),
 	last_reply_turn: NonNegativeInt,
@@ -25,8 +26,13 @@ export const TurnInputState = Schema.Struct({
 })
 export type TurnInputState = typeof TurnInputState.Type
 
+export const systemContextForSegment = (state: TurnInputState): string | undefined =>
+	state.system_context_at_start === null
+		? undefined
+		: (state.system_context_at_start ?? state.system_context)
+
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 7,
+	version: 8,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),
@@ -51,6 +57,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 						resources: e.resources,
 						turn: 0,
 						input: [],
+						turn_system_context: null,
 						unsent: [],
 						last_reply_turn: 0,
 						segment: 1,
@@ -75,11 +82,21 @@ export class TurnInput extends Domain.View("TurnInput", {
 		"session.status_running": (state, e) =>
 			state === null
 				? null
-				: e.turn === state.turn
-					? { ...state, segment: state.segment + 1 }
-					: { ...state, turn: e.turn, input: state.unsent, unsent: [], segment: 1 },
+				: {
+						...state,
+						system_context_at_start: state.system_context ?? null,
+						...(e.turn === state.turn
+							? { segment: state.segment + 1 }
+							: { turn: e.turn, input: state.unsent, unsent: [], segment: 1 }),
+					},
 		"turn.continued": (state, e) =>
-			state === null || e.turn !== state.turn ? state : { ...state, segment: e.segment },
+			state === null || e.turn !== state.turn
+				? state
+				: {
+						...state,
+						segment: e.segment,
+						system_context_at_start: state.system_context ?? null,
+					},
 		"agent.message": (state) => (state === null ? null : { ...state, last_reply_turn: state.turn }),
 		"session.status_idle": (state, e) =>
 			state === null || e.stop_reason.type === "requires_action" ? state : { ...state, input: [] },

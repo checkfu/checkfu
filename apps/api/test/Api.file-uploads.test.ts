@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "vitest"
 import * as Deferred from "effect/Deferred"
@@ -27,7 +27,9 @@ interface FileBody {
 	readonly type: string
 	readonly filename: string
 	readonly content_type: string
+	readonly mime_type: string
 	readonly size: number
+	readonly size_bytes: number
 	readonly sha256: string
 	readonly origin: { readonly type: string }
 	readonly created_at: string
@@ -57,10 +59,11 @@ const withFiles = <A>(
 		readonly transfers: ReadonlyArray<{ readonly range: ByteRange | undefined; size: number }>
 		readonly upload: (
 			query: string,
-			body: Uint8Array | ReadableStream<Uint8Array>,
+			body: Uint8Array | ReadableStream<Uint8Array> | FormData,
 			headers?: Record<string, string>,
 		) => Effect.Effect<Response>
 	}) => Effect.Effect<A>,
+	beforePut: (reservation: number) => Effect.Effect<void> = () => Effect.void,
 ) => {
 	const { layer, closeAll, fileStore } = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "ok", 1, 1),
@@ -72,6 +75,8 @@ const withFiles = <A>(
 			const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 				Effect.provideService(FileStore, {
 					...storage,
+					put: (id, reservation, body, size) =>
+						Effect.andThen(beforePut(reservation), storage.put(id, reservation, body, size)),
 					content: (id, range) =>
 						Effect.gen(function* () {
 							const transfer = { range, size: 0 }
@@ -95,9 +100,10 @@ const withFiles = <A>(
 				call: (method, path, headers) =>
 					sendRequest(apiFetch, { method, path, headers: { ...AUTH_HEADERS, ...headers } }),
 				upload: (query, body, headers) => {
+					const isFormData = Object.prototype.toString.call(body) === "[object FormData]"
 					const requestHeaders = new Headers({
 						...AUTH_HEADERS,
-						"content-type": "application/octet-stream",
+						...(isFormData ? {} : { "content-type": "application/octet-stream" }),
 						...headers,
 					})
 					const isBytes = ArrayBuffer.isView(body)
@@ -129,6 +135,48 @@ const withFiles = <A>(
 }
 
 describe("Files API", () => {
+	it("admits one multipart file through the same guarded upload path", () =>
+		withFiles(({ upload, call }) =>
+			Effect.gen(function* () {
+				const bytes = bytesOf(80_000)
+				const form = new FormData()
+				form.append("file", new Blob([bytes], { type: "application/pdf" }), "report.pdf")
+				const key = { "idempotency-key": "same-file" }
+				const response = yield* upload("", form, key)
+				expect(response.status).toBe(201)
+				const file = yield* json<FileBody>(response)
+				expect(file).toMatchObject({
+					filename: "report.pdf",
+					content_type: "application/pdf",
+					mime_type: "application/pdf",
+					size: bytes.length,
+					size_bytes: bytes.length,
+					sha256: sha256(bytes),
+				})
+				const retried = yield* upload("filename=report.pdf", bytes, key)
+				expect(retried.status).toBe(201)
+				expect(yield* json<FileBody>(retried)).toEqual(file)
+				const downloaded = yield* call("GET", `/v1/files/${file.id}/content`)
+				expect(new Uint8Array(yield* Effect.promise(() => downloaded.arrayBuffer()))).toEqual(bytes)
+
+				const extra = new FormData()
+				extra.append("file", new Blob([bytes]), "first.bin")
+				extra.append("file", new Blob([bytes]), "second.bin")
+				expect((yield* upload("", extra)).status).toBe(400)
+				const oversized = new FormData()
+				oversized.append(
+					"file",
+					new Blob([new Uint8Array(MAX_MULTIPART_FILE_BYTES + 1)]),
+					"large.bin",
+				)
+				expect((yield* upload("", oversized)).status).toBe(413)
+				const listed = yield* json<{ data: ReadonlyArray<FileBody> }>(
+					yield* call("GET", "/v1/files"),
+				)
+				expect(listed.data).toEqual([file])
+			}),
+		))
+
 	it("passes a single file range to storage and checks request conditions first", () =>
 		withFiles(({ upload, call, transfers }) =>
 			Effect.gen(function* () {
@@ -206,7 +254,9 @@ describe("Files API", () => {
 					type: "file",
 					filename: "report.pdf",
 					content_type: "application/pdf",
+					mime_type: "application/pdf",
 					size: 70_000,
+					size_bytes: 70_000,
 					sha256: sha256(data),
 					origin: { type: "upload" },
 					created_at: expect.any(String),
@@ -373,34 +423,41 @@ describe("Files API", () => {
 			}),
 		))
 
-	it("keeps the bytes of the upload that created the file when two share a key", () =>
-		withFiles(({ call, upload, store }) =>
-			Effect.gen(function* () {
-				const key = { "idempotency-key": "contended" }
-				const slow = bytesOf(4000, 1)
-				const quick = bytesOf(4000, 2)
-				const storing = yield* Deferred.make<void>()
-				const proceed = yield* Deferred.make<void>()
-				store.setBeforeStore(
-					Effect.andThen(Deferred.succeed(storing, undefined), Deferred.await(proceed)),
-				)
-				const first = yield* Effect.forkChild(upload("filename=a.bin", slow, key))
-				yield* Deferred.await(storing)
-				const second = yield* Effect.forkChild(upload("filename=a.bin", quick, key))
-				yield* Effect.sleep("50 millis")
-				yield* Deferred.succeed(proceed, undefined)
-				const lost = yield* Fiber.join(first)
-				const won = yield* Fiber.join(second)
-				expect(lost.status).toBe(503)
-				expect(won.status).toBe(201)
-				const file = yield* json<FileBody>(won)
-				expect(file.sha256).toBe(sha256(quick))
-				const download = yield* call("GET", `/v1/files/${file.id}/content`)
-				expect(new Uint8Array(yield* Effect.promise(() => download.arrayBuffer()))).toEqual(quick)
-				expect((yield* upload("filename=a.bin", slow, key)).status).toBe(409)
-				expect((yield* upload("filename=a.bin", quick, key)).status).toBe(201)
-			}),
-		))
+	it("keeps the bytes of the upload that created the file when two share a key", () => {
+		const secondReserved = Deferred.makeUnsafe<void>()
+		return withFiles(
+			({ call, upload, store }) =>
+				Effect.gen(function* () {
+					const key = { "idempotency-key": "contended" }
+					const slow = bytesOf(4000, 1)
+					const quick = bytesOf(4000, 2)
+					const storing = yield* Deferred.make<void>()
+					const proceed = yield* Deferred.make<void>()
+					store.setBeforeStore(
+						Effect.andThen(Deferred.succeed(storing, undefined), Deferred.await(proceed)),
+					)
+					const first = yield* Effect.forkChild(upload("filename=a.bin", slow, key))
+					yield* Deferred.await(storing)
+					const second = yield* Effect.forkChild(upload("filename=a.bin", quick, key))
+					yield* Deferred.await(secondReserved)
+					yield* Deferred.succeed(proceed, undefined)
+					const lost = yield* Fiber.join(first)
+					const won = yield* Fiber.join(second)
+					expect(lost.status).toBe(503)
+					expect(won.status).toBe(201)
+					const file = yield* json<FileBody>(won)
+					expect(file.sha256).toBe(sha256(quick))
+					const download = yield* call("GET", `/v1/files/${file.id}/content`)
+					expect(new Uint8Array(yield* Effect.promise(() => download.arrayBuffer()))).toEqual(quick)
+					expect((yield* upload("filename=a.bin", slow, key)).status).toBe(409)
+					expect((yield* upload("filename=a.bin", quick, key)).status).toBe(201)
+				}),
+			(reservation) =>
+				reservation === 2
+					? Effect.asVoid(Deferred.succeed(secondReserved, undefined))
+					: Effect.void,
+		)
+	})
 
 	it("answers an upload that finished after its retry created the file with that file", () =>
 		withFiles(({ upload, store }) =>

@@ -1,5 +1,8 @@
-import { WebhookResourceType } from "@checkfu/domain/Webhook/WebhookEvents.external"
-import { WebhookEventType, WebhookId } from "@checkfu/sdk/Schemas"
+import {
+	WebhookPublicationEventType,
+	WebhookResourceType,
+} from "@checkfu/domain/Webhook/WebhookEvents.external"
+import { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
 export const FANOUT_PAGE_CALLBACK = "fanoutPage"
@@ -7,7 +10,7 @@ export const RETRY_SUBSCRIBER_CALLBACK = "retrySubscriber"
 
 const Publication = Schema.Struct({
 	event_id: Schema.String,
-	event_type: WebhookEventType,
+	event_type: WebhookPublicationEventType,
 	resource_type: WebhookResourceType,
 	resource_id: Schema.String,
 	occurred_at: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),

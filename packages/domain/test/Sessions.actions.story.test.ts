@@ -387,6 +387,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					new UserInterrupt({ segment: 1, turn: 1 }),
 					new SessionStatusIdle({
 						stop_reason: { type: "interrupted" },
+						interrupted_by_user: true,
 						turn: 1,
 						event_ids: encodeToolUseIds(["tu_9"]),
 					}),
@@ -641,6 +642,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 				}),
 				new SessionStatusIdle({
 					stop_reason: { type: "interrupted" },
+					interrupted_by_user: true,
 					turn: 1,
 					event_ids: encodeToolUseIds(["tu_3"]),
 				}),
@@ -677,6 +679,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 				new UserInterrupt({ segment: 1, turn: 1 }),
 				new SessionStatusIdle({
 					stop_reason: { type: "interrupted" },
+					interrupted_by_user: true,
 					turn: 1,
 					event_ids: encodeToolUseIds(["tu_4"]),
 				}),
@@ -731,6 +734,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 				new UserInterrupt({ segment: 1, turn: 1 }),
 				new SessionStatusIdle({
 					stop_reason: { type: "interrupted" },
+					interrupted_by_user: true,
 					turn: 1,
 					event_ids: encodeToolUseIds(["tu_8"]),
 				}),

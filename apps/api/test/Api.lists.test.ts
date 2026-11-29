@@ -32,12 +32,22 @@ interface ListBody {
 	readonly next_page: string | null
 }
 
-const call = <A>(apiFetch: ApiFetch, method: string, path: string, body?: unknown) =>
+interface SessionListBody extends ListBody {
+	readonly prev_page: string | null
+}
+
+const call = <A>(
+	apiFetch: ApiFetch,
+	method: string,
+	path: string,
+	body?: unknown,
+	headers: Record<string, string> = {},
+) =>
 	Effect.gen(function* () {
 		const response = yield* sendRequest(apiFetch, {
 			method,
 			path,
-			headers: AUTH_HEADERS,
+			headers: { ...AUTH_HEADERS, ...headers },
 			...(body === undefined ? {} : { body }),
 		})
 		return {
@@ -194,6 +204,98 @@ describe("List endpoints", () => {
 			}),
 		))
 
+	it("applies Session filters before pagination and reuses cursors with changed filters", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const agent = yield* create(apiFetch, "/v1/agents", {
+					name: "Reporter",
+					model: "gpt-4o-mini",
+				})
+				const environment_id = yield* create(apiFetch, "/v1/environments", { name: "Cloud" })
+				const memory_store_id = yield* create(apiFetch, "/v1/memory_stores", { name: "Notes" })
+				const resources = [{ type: "memory_store", memory_store_id }]
+				const v1 = yield* create(apiFetch, "/v1/sessions", { agent, environment_id, resources })
+				expect(
+					(yield* call(apiFetch, "POST", `/v1/agents/${agent}`, {
+						name: "Updated reporter",
+						version: 1,
+					})).status,
+				).toBe(200)
+				const first = yield* create(apiFetch, "/v1/sessions", { agent, environment_id, resources })
+				const second = yield* create(apiFetch, "/v1/sessions", { agent, environment_id, resources })
+				const unmounted = yield* create(apiFetch, "/v1/sessions", { agent, environment_id })
+				const collection = `/v1/sessions?agent_id=${agent}&agent_version=2&memory_store_id=${memory_store_id}`
+				const idle = collection + "&statuses=idle&statuses=running"
+				expect(idsOf(yield* listed(apiFetch, idle, 2))).toEqual([second, first])
+				expect(idsOf(yield* listed(apiFetch, "/v1/sessions?agent_version=5", 4))).toEqual([
+					unmounted,
+					second,
+					first,
+					v1,
+				])
+				const page = yield* call<SessionListBody>(apiFetch, "GET", idle + "&limit=1")
+				expect(idsOf(page)).toEqual([second])
+				const next = "&limit=1&page=" + encodeURIComponent(page.body.next_page!)
+				const earlier = yield* call<SessionListBody>(
+					apiFetch,
+					"GET",
+					collection + "&statuses=running&statuses=idle" + next,
+				)
+				expect(idsOf(earlier)).toEqual([first])
+				const narrowed = yield* call<SessionListBody>(
+					apiFetch,
+					"GET",
+					collection + "&statuses=idle&limit=2&page=" + encodeURIComponent(page.body.next_page!),
+				)
+				expect(narrowed.status).toBe(200)
+				expect(idsOf(narrowed)).toEqual([first])
+				const forEarlierVersion = yield* call<SessionListBody>(
+					apiFetch,
+					"GET",
+					`/v1/sessions?agent_id=${agent}&agent_version=1` + next,
+				)
+				expect(forEarlierVersion.status).toBe(200)
+				expect(idsOf(forEarlierVersion)).toEqual([v1])
+				expect(forEarlierVersion.body).toMatchObject({ next_page: null, prev_page: null })
+				expect(
+					idsOf(yield* call<ListBody>(apiFetch, "GET", idle + "&deployment_id=auto_nonexistent")),
+				).toEqual([])
+				const created = yield* call<Resource>(
+					apiFetch,
+					"POST",
+					"/v1/automations",
+					{
+						name: "Daily report",
+						agent,
+						environment_id,
+						schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
+						initial_events: [
+							{ type: "user.message", content: [{ type: "text", text: "Draft a report." }] },
+						],
+						resources,
+					},
+					{ "idempotency-key": "list-session-deployment" },
+				)
+				expect(created.status).toBe(201)
+				const automation = created.body.id
+				const fired = yield* call<{ readonly session_id: string }>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${automation}/run`,
+				)
+				expect(fired.status).toBe(201)
+				expect(
+					idsOf(yield* listed(apiFetch, collection + `&deployment_id=${automation}`, 1)),
+				).toEqual([fired.body.session_id])
+				expect((yield* call(apiFetch, "POST", `/v1/sessions/${second}/archive`)).status).toBe(200)
+				expect(
+					idsOf(
+						yield* listed(apiFetch, collection + "&include_archived=true&statuses=terminated", 1),
+					),
+				).toEqual([second])
+			}),
+		))
+
 	it("lists sessions, filtered by agent when asked, without archived ones by default", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {
@@ -212,19 +314,104 @@ describe("List endpoints", () => {
 						yield* create(apiFetch, "/v1/sessions", { agent, environment_id: environmentId }),
 					)
 				}
-				expect(idsOf(yield* listed(apiFetch, "/v1/sessions", 3))).toEqual(ids)
+				expect(idsOf(yield* listed(apiFetch, "/v1/sessions", 3))).toEqual(ids.toReversed())
 				expect(idsOf(yield* listed(apiFetch, `/v1/sessions?agent_id=${reporter}`, 2))).toEqual([
-					ids[0],
 					ids[2],
+					ids[0],
 				])
-				const fetched = yield* call<Resource>(apiFetch, "GET", `/v1/sessions/${ids[1]}`)
+				for (const order of ["asc", "desc"] as const) {
+					const first = yield* call<SessionListBody>(
+						apiFetch,
+						"GET",
+						`/v1/sessions?limit=1&order=${order}`,
+					)
+					expect(idsOf(first)).toEqual([order === "asc" ? ids[0] : ids[2]])
+					expect(first.body.prev_page).toBeNull()
+					const nextQuery = `limit=1&page=${encodeURIComponent(first.body.next_page!)}`
+					const next = yield* call<SessionListBody>(apiFetch, "GET", `/v1/sessions?${nextQuery}`)
+					expect(idsOf(next)).toEqual([ids[1]])
+					const previousQuery = `limit=1&page=${encodeURIComponent(next.body.prev_page!)}`
+					const previous = yield* call<SessionListBody>(
+						apiFetch,
+						"GET",
+						`/v1/sessions?${previousQuery}`,
+					)
+					expect(previous).toEqual(first)
+					const opposite = order === "asc" ? "desc" : "asc"
+					expect(
+						(yield* call(apiFetch, "GET", `/v1/sessions?${nextQuery}&order=${opposite}`)).status,
+					).toBe(400)
+				}
+				const fetched = yield* call<Resource & { readonly created_at: string }>(
+					apiFetch,
+					"GET",
+					`/v1/sessions/${ids[1]}`,
+				)
+				const oldCursor = encodeURIComponent(
+					`${Date.parse(fetched.body.created_at)}:${fetched.body.id}`,
+				)
+				const oldContinuation = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					`/v1/sessions?page=${oldCursor}`,
+				)
+				expect(idsOf(oldContinuation)).toEqual([ids[2]])
+				const middleTime = encodeURIComponent(fetched.body.created_at)
+				const timeRange = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					`/v1/sessions?created_at[gte]=${middleTime}&created_at[lte]=${middleTime}`,
+				)
+				expect(idsOf(timeRange)).toEqual([ids[1]])
+				const strictlyOlder = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					`/v1/sessions?created_at[lt]=${middleTime}`,
+				)
+				expect(idsOf(strictlyOlder)).toEqual([ids[0]])
+				const strictlyNewer = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					`/v1/sessions?created_at[gt]=${middleTime}`,
+				)
+				expect(idsOf(strictlyNewer)).toEqual([ids[2]])
+				const excludedCursor = yield* call(
+					apiFetch,
+					"GET",
+					`/v1/sessions?page=${oldCursor}&created_at[gt]=${middleTime}`,
+				)
+				expect(excludedCursor.status).toBe(400)
 				const forHelper = yield* call<ListBody>(apiFetch, "GET", `/v1/sessions?agent_id=${helper}`)
 				expect(forHelper.body.data).toEqual([fetched.body])
+				const exact = new URLSearchParams({
+					"created_at[gte]": fetched.body.created_at,
+					"created_at[lte]": fetched.body.created_at,
+					agent_id: helper,
+					agent_version: "1",
+				})
+				exact.append("statuses", "running")
+				exact.append("statuses", "idle")
+				expect(idsOf(yield* call<ListBody>(apiFetch, "GET", `/v1/sessions?${exact}`))).toEqual([
+					ids[1],
+				])
+				exact.set("created_at[gt]", fetched.body.created_at)
+				expect(idsOf(yield* call<ListBody>(apiFetch, "GET", `/v1/sessions?${exact}`))).toEqual([])
+				expect((yield* call(apiFetch, "GET", "/v1/sessions?agent_version=1")).status).toBe(400)
+				for (const invalid of ["11/29/2026", "2026-02-30T00:00:00Z", "2026-11-29T00:00:00.0009Z"]) {
+					const query = new URLSearchParams({ "created_at[gte]": invalid })
+					expect((yield* call(apiFetch, "GET", `/v1/sessions?${query}`)).status).toBe(400)
+				}
 
 				yield* call(apiFetch, "POST", `/v1/sessions/${ids[0]}/archive`)
 				expect(idsOf(yield* listed(apiFetch, `/v1/sessions?agent_id=${reporter}`, 1))).toEqual([
 					ids[2],
 				])
+				const statusPage = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					"/v1/sessions?statuses=terminated&include_archived=true",
+				)
+				expect(idsOf(statusPage)).toEqual([ids[0]])
 				expect(
 					idsOf(
 						yield* call<ListBody>(
@@ -240,6 +427,27 @@ describe("List endpoints", () => {
 					status: 200,
 					body: { data: [], next_page: null },
 				})
+			}),
+		))
+
+	it("finds Sessions with the requested Memory Store mount", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const agent = yield* create(apiFetch, "/v1/agents", {
+					name: "Reader",
+					model: "gpt-4o-mini",
+				})
+				const environment = yield* create(apiFetch, "/v1/environments", { name: "Cloud" })
+				const store = yield* create(apiFetch, "/v1/memory_stores", { name: "Notes" })
+				const input = { agent, environment_id: environment }
+				const mounted = yield* create(apiFetch, "/v1/sessions", {
+					...input,
+					resources: [{ type: "memory_store", memory_store_id: store }],
+				})
+				yield* create(apiFetch, "/v1/sessions", input)
+				expect(idsOf(yield* listed(apiFetch, `/v1/sessions?memory_store_id=${store}`, 1))).toEqual([
+					mounted,
+				])
 			}),
 		))
 

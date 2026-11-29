@@ -20,6 +20,8 @@ import { makeApiHandler } from "@checkfu/api/Http/Router"
 import { makeWebhooksTestSupport } from "@checkfu/api/Webhooks/WebhookTestLayer"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
+import { MemoryStoreView } from "@checkfu/domain/Memory/MemoryStoreView.view"
+import { VaultView } from "@checkfu/domain/Vault/VaultView.view"
 import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import { boundedHarness } from "@checkfu/domain/Session/Harness.external"
 import type {
@@ -43,6 +45,7 @@ import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
 import type * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
 import * as ConfigProvider from "effect/ConfigProvider"
+import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import type * as Duration from "effect/Duration"
@@ -187,7 +190,10 @@ const defaultModelHandler: Required<ModelHandler> = {
 
 let temporaryDirectorySequence = 0
 
-export const makeTestServer = (handler?: ModelHandler) =>
+export const makeTestServer = (
+	handler?: ModelHandler,
+	options?: { readonly pendingProjectWrites?: boolean },
+) =>
 	Effect.gen(function* () {
 		const effective: Required<ModelHandler> = {
 			generate: handler?.generate ?? defaultModelHandler.generate,
@@ -296,7 +302,28 @@ export const makeTestServer = (handler?: ModelHandler) =>
 		)
 
 		const apiContext = yield* Layer.build(ServerLayer)
-		const api = yield* makeApiHandler.pipe(Effect.provide(apiContext))
+		const memoryStores = Context.get(apiContext, MemoryStoreView)
+		const vaults = Context.get(apiContext, VaultView)
+		const api = yield* (
+			options?.pendingProjectWrites === true
+				? makeApiHandler.pipe(
+						Effect.provideService(MemoryStoreView, {
+							...memoryStores,
+							get: (ref, query) =>
+								query?.atLeast === undefined
+									? memoryStores.get(ref, query)
+									: Effect.fail(new Domain.WaitTimeout({ view: "MemoryStoreView", key: ref.id })),
+						}),
+						Effect.provideService(VaultView, {
+							...vaults,
+							get: (ref, query) =>
+								query?.atLeast === undefined
+									? vaults.get(ref, query)
+									: Effect.fail(new Domain.WaitTimeout({ view: "VaultView", key: ref.id })),
+						}),
+					)
+				: makeApiHandler
+		).pipe(Effect.provide(apiContext))
 		const runWithApi = Effect.runPromiseWith(apiContext)
 
 		const dispatchWeb = (request: Request): Promise<Response> =>
