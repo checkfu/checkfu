@@ -5,5 +5,10 @@
 /.github/actions/setup/ @andyrewlee
 /tools/release/Contract*.ts @andyrewlee
 /tools/release/Build.ts @andyrewlee
+/tools/release/Package.test.ts @andyrewlee
+/tools/release/ReleasedClients*.ts @andyrewlee
+/tools/release/Verification.ts @andyrewlee
+/tools/release/Verify*.ts @andyrewlee
+/tools/release/fixtures/ @andyrewlee
 /tools/release/package.json @andyrewlee
 /apps/api/test/persisted/ @andyrewlee
