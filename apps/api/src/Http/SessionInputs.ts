@@ -43,9 +43,11 @@ import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import {
 	NO_MCP_SERVER_CREDENTIALS,
+	decodeAgentTools,
 	decodeMcpServers,
 	encodeMcpServerCredentials,
 	mcpHostAllowed,
+	openApiServers,
 	resolveMcpServerCredentials,
 } from "@checkfu/domain/Mcp/McpServers"
 import type { CredentialRequest } from "@checkfu/domain/Mcp/McpServers"
@@ -165,7 +167,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 			const version =
 				pinned === head.version
-					? { mcp_servers: decodeMcpServers(head.mcp_servers) }
+					? { mcp_servers: decodeMcpServers(head.mcp_servers), tools: decodeAgentTools(head.tools) }
 					: yield* agentVersionsByNumber
 							.waitFor(
 								agentVersionLookupKey(agentId, pinned),
@@ -177,13 +179,14 @@ export const makeSessionInputs = Effect.gen(function* () {
 				return yield* reject(503, `Agent ${agentId} version ${pinned} is not ready yet.`)
 			}
 			const servers = version.mcp_servers
+			const apis = openApiServers(version.tools)
 			const networking = environment.config?.networking
-			for (const server of servers) {
+			for (const server of [...servers, ...apis]) {
 				const { host } = new URL(server.url)
 				if (!mcpHostAllowed(networking, host)) {
 					return yield* reject(
 						400,
-						`MCP server "${server.name}" (${host}) is not allowed by the environment's network rules.`,
+						`${apis.includes(server) ? "openapi_toolset" : "MCP server"} "${server.name}" (${host}) is not allowed by the environment's network rules.`,
 						{ code: ERROR_CODES.mcpServerBlocked },
 					)
 				}
@@ -212,7 +215,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			const explicit = yield* Effect.forEach(payload.mcp_server_credentials ?? [], (pair) =>
 				Effect.map(placeOf(pair.credential_id), (place) => ({ ...pair, ...place })),
 			)
-			const resolved = resolveMcpServerCredentials({ servers, explicit, vaults: claimed })
+			const resolved = resolveMcpServerCredentials({ servers, apis, explicit, vaults: claimed })
 			if (Result.isFailure(resolved)) {
 				const { kind, message } = resolved.failure
 				if (kind === "invalid_credential") {

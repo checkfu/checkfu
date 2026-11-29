@@ -3267,6 +3267,94 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		}
 	}, 180_000)
 
+	it("admits OpenAPI tools under network policy and validates the operation after approval", async () => {
+		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Billing agent",
+			model: "gpt-4o-mini",
+			tools: [
+				{
+					type: "openapi_toolset",
+					name: "billing",
+					base_url: "https://billing.example.com/v1",
+					operations: [
+						{
+							name: "getInvoice",
+							description: "Read an invoice.",
+							method: "get",
+							path: "/invoices/{id}",
+							parameters: [
+								{ name: "id", in: "path", required: true, style: "simple", explode: false },
+							],
+						},
+					],
+				},
+			],
+		})
+		const limited = await createResource<{ readonly id: string }>("/v1/environments", {
+			name: "Restricted billing workspace",
+			config: limitedTo(["other.example.com"]),
+		})
+		const blocked = await apiJson("/v1/sessions", {
+			method: "POST",
+			body: { agent: agent.id, environment_id: limited.id },
+		})
+		expect(blocked).toMatchObject({ status: 400, body: { error: { code: "mcp_server_blocked" } } })
+		const permitted = await createResource<{ readonly id: string }>("/v1/environments", {
+			name: "Billing workspace",
+			config: limitedTo(["billing.example.com"]),
+		})
+		fakeOpenAI.setHandler((req) => {
+			switch (req.toolOutputs.length) {
+				case 0:
+					return { kind: "tool_call", name: "tool_search", arguments: { query: "getInvoice" } }
+				case 1:
+					return {
+						kind: "tool_call",
+						name: "mcp__billing__getInvoice",
+						arguments: { path: { id: "" } },
+					}
+				default:
+					return { kind: "reply", text: req.toolOutputs.at(-1) ?? "" }
+			}
+		})
+		const session = await createResource<SessionResource>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: permitted.id,
+		})
+		const send = (event: unknown) =>
+			apiJson(`/v1/sessions/${session.id}/events`, { method: "POST", body: { events: [event] } })
+		expect((await send(userMessage("Read invoice inv_1."))).status).toBe(200)
+		const events = () => listAllEvents(session.id)
+		await expect
+			.poll(async () => (await events()).at(-1)?.stop_reason?.type, { timeout: 30_000 })
+			.toBe("requires_action")
+		const requested = (await events()).find((event) => event.type === "agent.mcp_tool_use")
+		expect(requested).toMatchObject({
+			name: "getInvoice",
+			mcp_server_name: "billing",
+			input: { path: { id: "" } },
+		})
+		expect(
+			(
+				await send({
+					type: "user.tool_confirmation",
+					tool_use_id: requested?.tool_use_id,
+					result: "allow",
+				})
+			).status,
+		).toBe(200)
+		await expect
+			.poll(async () => (await events()).at(-1)?.stop_reason?.type, { timeout: 30_000 })
+			.toBe("end_turn")
+		const history = await events()
+		expect(history.find((event) => event.type === "agent.mcp_tool_result")).toMatchObject({
+			is_error: true,
+		})
+		expect(history.find((event) => event.type === "agent.message")?.content?.[0]?.text).toContain(
+			'The path parameter "id" cannot be empty',
+		)
+	}, 80_000)
+
 	it("pauses a turn on a call that asks and on a custom tool, and goes on once each is answered", async () => {
 		const open = await startFakeMcpServer(null, { modern: true })
 		try {
