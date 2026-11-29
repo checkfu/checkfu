@@ -443,22 +443,24 @@ export const makeWebhookDeliveryEngine = (
 	})
 
 	const prune = (nowMillis: number) =>
-		Effect.gen(function* () {
-			const expired = yield* storage.list<string>({
-				prefix: keys.terminalPrefix,
-				end: keys.terminalUntil(nowMillis - WEBHOOK_RETENTION_MS),
-			})
-			for (const row of yield* rowsOf(expired.values())) {
-				yield* deleteRow(row)
-			}
-			const excess = (yield* count(keys.terminalCount)) - WEBHOOK_MAX_STORED_DELIVERIES
-			if (excess > 0) {
-				const oldest = yield* storage.list<string>({ prefix: keys.terminalPrefix, limit: excess })
-				for (const row of yield* rowsOf(oldest.values())) {
+		storage.transaction(
+			Effect.gen(function* () {
+				const expired = yield* storage.list<string>({
+					prefix: keys.terminalPrefix,
+					end: keys.terminalUntil(nowMillis - WEBHOOK_RETENTION_MS),
+				})
+				for (const row of yield* rowsOf(expired.values())) {
 					yield* deleteRow(row)
 				}
-			}
-		})
+				const excess = (yield* count(keys.terminalCount)) - WEBHOOK_MAX_STORED_DELIVERIES
+				if (excess > 0) {
+					const oldest = yield* storage.list<string>({ prefix: keys.terminalPrefix, limit: excess })
+					for (const row of yield* rowsOf(oldest.values())) {
+						yield* deleteRow(row)
+					}
+				}
+			}),
+		)
 
 	const enqueue = (input: EnqueueWebhookDeliveryInput, nowMillis: number) =>
 		Effect.gen(function* () {
@@ -466,6 +468,11 @@ export const makeWebhookDeliveryEngine = (
 			const existing = existingId === undefined ? undefined : yield* readRow(existingId)
 			if (existing !== undefined) {
 				return { record: toRecord(webhookId, existing), nextAlarmAt: yield* nextAlarmAt }
+			}
+			if ((yield* readRow(input.delivery_id)) !== undefined) {
+				return yield* new WebhookDeliveryStoreError({
+					cause: "A webhook delivery already uses this ID.",
+				})
 			}
 			if ((yield* count(keys.pendingCount)) >= WEBHOOK_MAX_PENDING_DELIVERIES) {
 				return yield* new WebhookDeliveryStoreError({
@@ -556,8 +563,10 @@ export const makeWebhookDeliveryEngine = (
 			)
 		})
 
-	const purge = Effect.flatMap(storage.list({ prefix: WEBHOOK_DELIVERY_KEY_PREFIX }), (entries) =>
-		removeAll([...entries.keys()]),
+	const purge = storage.transaction(
+		Effect.flatMap(storage.list({ prefix: WEBHOOK_DELIVERY_KEY_PREFIX }), (entries) =>
+			removeAll([...entries.keys()]),
+		),
 	)
 
 	const listPendingHealthOutcomes = Effect.flatMap(
@@ -578,10 +587,12 @@ export const makeWebhookDeliveryEngine = (
 		})
 
 	const deletePendingHealthOutcome = (outcomeId: string) =>
-		Effect.gen(function* () {
-			const key = yield* storage.get<string>(keys.healthIndex(outcomeId))
-			yield* storage.delete([keys.healthIndex(outcomeId), ...(key === undefined ? [] : [key])])
-		})
+		storage.transaction(
+			Effect.gen(function* () {
+				const key = yield* storage.get<string>(keys.healthIndex(outcomeId))
+				yield* storage.delete([keys.healthIndex(outcomeId), ...(key === undefined ? [] : [key])])
+			}),
+		)
 
 	const updateRow = (
 		row: StoredRow,
@@ -589,6 +600,18 @@ export const makeWebhookDeliveryEngine = (
 			readonly status?: DeliveryLifecycle["status"]
 		},
 	) => writeRow(row, { ...row, ...change })
+
+	const currentAttempt = (expected: StoredRow) =>
+		Effect.map(readRow(expected.delivery_id), (current) =>
+			current !== undefined &&
+			isPending(current) &&
+			current.dedupe_key === expected.dedupe_key &&
+			current.created_at === expected.created_at &&
+			current.attempt_count === expected.attempt_count &&
+			current.next_attempt_at === expected.next_attempt_at
+				? current
+				: undefined,
+		)
 
 	const skipRow = (row: StoredRow, at: number, reason: string) => {
 		const skipped = skipDelivery(lifecycleOf(row), at)
@@ -713,14 +736,21 @@ export const makeWebhookDeliveryEngine = (
 					row.event_type !== WEBHOOK_TEST_EVENT_TYPE &&
 					!matchesWebhookSubscription(endpoint.event_types, row.event_type)
 				) {
-					yield* storage.transaction(
-						skipRow(
-							row,
-							attemptAt,
-							`Webhook endpoint is no longer subscribed to ${row.event_type}.`,
-						),
+					const skipped = yield* storage.transaction(
+						Effect.gen(function* () {
+							const current = yield* currentAttempt(row)
+							if (current === undefined) {
+								return false
+							}
+							yield* skipRow(
+								current,
+								attemptAt,
+								`Webhook endpoint is no longer subscribed to ${current.event_type}.`,
+							)
+							return true
+						}),
 					)
-					processed += 1
+					processed += Number(skipped)
 					continue
 				}
 
@@ -782,9 +812,13 @@ export const makeWebhookDeliveryEngine = (
 					classified.healthOutcome === "delivered" && endpoint.failure_window_started_at === 0
 						? null
 						: classified.healthOutcome
-				yield* storage.transaction(
+				const settled = yield* storage.transaction(
 					Effect.gen(function* () {
-						yield* updateRow(row, {
+						const current = yield* currentAttempt(row)
+						if (current === undefined) {
+							return false
+						}
+						yield* updateRow(current, {
 							status: delivery.status,
 							attempt_count: delivery.attempts,
 							next_attempt_at: delivery.next_attempt_at,
@@ -804,9 +838,10 @@ export const makeWebhookDeliveryEngine = (
 								created_at: finishedAt,
 							})
 						}
+						return true
 					}),
 				)
-				if (healthOutcome !== null) {
+				if (settled && healthOutcome !== null) {
 					endpoint = yield* flushHealthOutcomes(deps, endpoint)
 					if (gone(endpoint)) {
 						return yield* purged(processed)

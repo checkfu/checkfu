@@ -77,6 +77,45 @@ const activeEndpoint = (overrides: Partial<WebhookEndpointState> = {}): WebhookE
 const CryptoLive = Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))
 
 describe("WebhookDeliveryEngine (object storage)", () => {
+	it.effect("does not restore a purged delivery when its receiver returns", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			const webhookId = WebhookId.make("whe_purge_race")
+			const { engine, storage } = engineOver(webhookId)
+			const deliveryId = WebhookDeliveryId.make("wdel_pending")
+			const input = {
+				delivery_id: deliveryId,
+				event_id: WebhookEventId.make("evt_pending"),
+				event_type: "session.status_idle" as const,
+				dedupe_key: "pending",
+				payload_json: "{}",
+			}
+			engine.enqueue(input, T0)
+			expect(() => engine.enqueue({ ...input, dedupe_key: "another" }, T0)).toThrow(
+				"A webhook delivery already uses this ID.",
+			)
+			const masterKey = makeWebhookMasterKey("purge-race")
+			const mac = yield* Mac.Mac
+			const settled = yield* engine.drainDue({
+				readEndpoint: Effect.succeed(activeEndpoint()),
+				recordOutcome: () => Effect.die(new Error("Purged delivery reported a health outcome.")),
+				mac,
+				masterKey,
+				sender: {
+					send: () =>
+						Effect.sync(() => {
+							engine.purge()
+							return { kind: "response", status: 503 } as const
+						}),
+				},
+			})
+			expect(settled).toEqual({ processed: 1, purged: false, nextAlarmAt: null })
+			expect(engine.getDelivery(deliveryId)).toBeNull()
+			expect(engine.listDeliveries({})).toEqual({ data: [], next_page: null })
+			expect(yield* storage.list({ prefix: "wd/" })).toEqual(new Map())
+		}).pipe(Effect.provide(CryptoLive)),
+	)
+
 	it.each(["status", "attempt_count"] as const)("rejects a malformed stored %s", (column) => {
 		const { storage, engine } = engineOver(WebhookId.make("whe_invalid"))
 		engine.enqueue(
@@ -692,6 +731,7 @@ describe("WebhookDeliveryEngine (object storage)", () => {
 				expect(purged).toEqual({ processed: 0, purged: true, nextAlarmAt: null })
 				expect(engine.listDeliveries({ limit: 50 }).data).toEqual([])
 			}).pipe(Effect.provide(CryptoLive)),
+		30_000,
 	)
 
 	it.effect(

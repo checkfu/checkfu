@@ -202,7 +202,7 @@ it("fans a single event out across three subscriber pages in Durable Objects", a
 	}
 }, 240_000)
 
-it("retries a delivery its receiver failed, at the engine's first retry delay", async () => {
+it("reopens a persisted webhook retry in the same native stage", async () => {
 	interface Delivery {
 		readonly id: string
 		readonly event_id: string
@@ -246,9 +246,10 @@ it("retries a delivery its receiver failed, at the engine's first retry delay", 
 			throw new Error("The local webhook receiver has no port.")
 		}
 		const unusedProvider = "http://127.0.0.1:1"
-		const worker = await startAlchemyDev(unusedProvider, unusedProvider, undefined, {
+		const options = {
 			webhookEgressUrl: `http://127.0.0.1:${address.port}/egress`,
-		})
+		}
+		let worker = await startAlchemyDev(unusedProvider, unusedProvider, undefined, options)
 		try {
 			const { apiJson } = apiAt(() => worker.baseUrl)
 			const webhook = await apiJson<{ readonly id: string }>("/v1/webhooks", {
@@ -291,6 +292,11 @@ it("retries a delivery its receiver failed, at the engine's first retry delay", 
 			const delay = Date.parse(pending.next_attempt_at) - Date.parse(pending.last_attempt_at)
 			expect(delay).toBeGreaterThanOrEqual(27_000)
 			expect(delay).toBeLessThanOrEqual(33_000)
+			const stage = worker.stage
+			await worker.halt()
+			expect(attempts).toHaveLength(1)
+			worker = await startAlchemyDev(unusedProvider, unusedProvider, stage, options)
+			expect(worker.stage).toBe(stage)
 			await expect.poll(deliveries, { timeout: 60_000 }).toMatchObject([
 				{
 					id,
@@ -318,4 +324,4 @@ it("retries a delivery its receiver failed, at the engine's first retry delay", 
 			receiver.close(() => resolveClose())
 		})
 	}
-}, 150_000)
+}, 360_000)
