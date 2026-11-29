@@ -29,63 +29,73 @@ export const PI_HARNESS_WORKER_PROPS = {
 	dev: { port: 1339 },
 } satisfies Cloudflare.WorkerProps
 
+export const piHarnessImplementation = Effect.gen(function* () {
+	const where = yield* placement
+	const piSession = placedStub(yield* PiSession, where)
+	const workspace = placedStub(yield* SessionWorkspace, where)
+	const connection = placedStub(yield* Connection, where)
+	return PiHarnessWorker.of({
+		startMcpAuthorization: (vaultId, request) =>
+			Effect.orDie(connection(vaultId).startMcpAuthorization(request)),
+		stageMcpAuthorization: (vaultId, ...args) =>
+			Effect.orDie(connection(vaultId).stageMcpAuthorization(...args)),
+		confirmMcpAuthorization: (vaultId, ...args) =>
+			Effect.orDie(connection(vaultId).confirmMcpAuthorization(...args)),
+		mcpAuthorizationStatus: (vaultId, credentialId) =>
+			Effect.orDie(connection(vaultId).mcpAuthorizationStatus(credentialId)),
+		watchPreviews: (conversation) => piSession(conversation).watchPreviews(conversation),
+		recoverTurn: (conversation, operationId) =>
+			Effect.orDie(piSession(conversation).recoverTurn(operationId)),
+		closeUnsubmittedTurn: (conversation, operationId) =>
+			Effect.orDie(piSession(conversation).closeUnsubmittedTurn(operationId)),
+		mcpList: (vault, ...args) => Effect.orDie(connection(vault).mcpList(...args)),
+		mcpCall: (vault, ...args) => Effect.orDie(connection(vault).mcpCall(...args)),
+		mcpCancel: (vault, ...args) => Effect.orDie(connection(vault).mcpCancel(...args)),
+		apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
+		runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
+		abortTurn: (conversation, operationId) =>
+			Effect.orDie(piSession(conversation).abortTurn(operationId)),
+		enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),
+		runHarnessWorkspaceTool: (session, call, token, taskId) =>
+			Effect.orDie(workspace(session).runTool(call, token, taskId)),
+		stopHarnessWorkspaceTask: (session, token, taskId) =>
+			Effect.orDie(workspace(session).stopTask(token, taskId)),
+		listOutputs: (sessionId, turn) => Effect.orDie(workspace(sessionId).listOutputs(turn)),
+		readOutputs: (sessionId, turn, files) =>
+			Effect.orDie(workspace(sessionId).readOutputs(turn, files)),
+		pauseUsage: (conversation, operationId, pause) =>
+			Effect.orDie(piSession(conversation).pauseUsage(operationId, pause)),
+		answerCall: (conversation, toolUseId, answer) =>
+			Effect.orDie(piSession(conversation).answerCall(toolUseId, answer)),
+		customToolFaults: (tools, taken) => Effect.sync(() => customToolFaults(tools, taken)),
+		prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
+			Effect.orDie(workspace(sessionId).prepare(token, repositories, hosts, config)),
+		storeRepositoryToken: (sessionId, resourceId, token, replace) =>
+			Effect.orDie(workspace(sessionId).storeRepositoryToken(resourceId, token, replace)),
+		interruptWorkspace: (sessionId, token) => Effect.orDie(workspace(sessionId).interrupt(token)),
+		discardWorkspace: (sessionId) => Effect.orDie(workspace(sessionId).discard(sessionId)),
+		readSkill: (markdown) => Effect.promise(() => readSkill(markdown)),
+		fetch: yield* sandboxEgress((sessionId, request) =>
+			Effect.orDie(workspace(sessionId).fetch(request)),
+		),
+		putSecret: (...call) =>
+			Effect.sync(() => scopedSecretCall(call)).pipe(
+				Effect.flatMap(([vaultId, credentialId, secret, mode]) =>
+					Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
+				),
+			),
+		eraseSecret: (vaultId, credentialId) =>
+			Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
+		sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),
+	})
+}).pipe(
+	Effect.provide([
+		Layer.provideMerge(PiSessionLive, Layer.provide(SessionWorkspaceLive, SandboxesCloudflare)),
+		Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
+	]),
+)
+
 export default PiHarnessWorker.make(
 	Effect.map(piHarnessAiBindingProps, (aiProps) => ({ ...PI_HARNESS_WORKER_PROPS, ...aiProps })),
-	Effect.gen(function* () {
-		const where = yield* placement
-		const piSession = placedStub(yield* PiSession, where)
-		const workspace = placedStub(yield* SessionWorkspace, where)
-		const connection = placedStub(yield* Connection, where)
-		return PiHarnessWorker.of({
-			watchPreviews: (conversation) => piSession(conversation).watchPreviews(conversation),
-			recoverTurn: (conversation, operationId) =>
-				Effect.orDie(piSession(conversation).recoverTurn(operationId)),
-			closeUnsubmittedTurn: (conversation, operationId) =>
-				Effect.orDie(piSession(conversation).closeUnsubmittedTurn(operationId)),
-			mcpList: (vault, ...args) => Effect.orDie(connection(vault).mcpList(...args)),
-			mcpCall: (vault, ...args) => Effect.orDie(connection(vault).mcpCall(...args)),
-			mcpCancel: (vault, ...args) => Effect.orDie(connection(vault).mcpCancel(...args)),
-			apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
-			runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
-			abortTurn: (conversation, operationId) =>
-				Effect.orDie(piSession(conversation).abortTurn(operationId)),
-			enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),
-			runHarnessWorkspaceTool: (session, call, token, taskId) =>
-				Effect.orDie(workspace(session).runTool(call, token, taskId)),
-			stopHarnessWorkspaceTask: (session, token, taskId) =>
-				Effect.orDie(workspace(session).stopTask(token, taskId)),
-			listOutputs: (sessionId, turn) => Effect.orDie(workspace(sessionId).listOutputs(turn)),
-			readOutputs: (sessionId, turn, files) =>
-				Effect.orDie(workspace(sessionId).readOutputs(turn, files)),
-			pauseUsage: (conversation, operationId, pause) =>
-				Effect.orDie(piSession(conversation).pauseUsage(operationId, pause)),
-			answerCall: (conversation, toolUseId, answer) =>
-				Effect.orDie(piSession(conversation).answerCall(toolUseId, answer)),
-			customToolFaults: (tools, taken) => Effect.sync(() => customToolFaults(tools, taken)),
-			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
-				Effect.orDie(workspace(sessionId).prepare(token, repositories, hosts, config)),
-			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
-				Effect.orDie(workspace(sessionId).storeRepositoryToken(resourceId, token, replace)),
-			interruptWorkspace: (sessionId, token) => Effect.orDie(workspace(sessionId).interrupt(token)),
-			discardWorkspace: (sessionId) => Effect.orDie(workspace(sessionId).discard(sessionId)),
-			readSkill: (markdown) => Effect.promise(() => readSkill(markdown)),
-			fetch: yield* sandboxEgress((sessionId, request) =>
-				Effect.orDie(workspace(sessionId).fetch(request)),
-			),
-			putSecret: (...call) =>
-				Effect.sync(() => scopedSecretCall(call)).pipe(
-					Effect.flatMap(([vaultId, credentialId, secret, mode]) =>
-						Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
-					),
-				),
-			eraseSecret: (vaultId, credentialId) =>
-				Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
-			sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),
-		})
-	}).pipe(
-		Effect.provide([
-			Layer.provideMerge(PiSessionLive, Layer.provide(SessionWorkspaceLive, SandboxesCloudflare)),
-			Cloudflare.Telemetry({ headSamplingRate: TRACE_SAMPLING_RATE }),
-		]),
-	),
+	piHarnessImplementation,
 )
