@@ -27,7 +27,7 @@ import {
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 } from "../src/Limits.ts"
-import { MAX_SESSION_INITIAL_EVENTS, PublicationAddress } from "../src/Schemas.ts"
+import { ArtifactId, MAX_SESSION_INITIAL_EVENTS, PublicationAddress } from "../src/Schemas.ts"
 import { INTERNAL_EFFECT_RUNTIME } from "../src/Client.ts"
 import {
 	executePaginatedPromise,
@@ -618,14 +618,25 @@ describe("Resource responses", () => {
 	})
 	it("leaves out body fields set to undefined, as JSON does", async () => {
 		const bodies: Array<unknown> = []
+		const fetch: typeof globalThis.fetch = async (input, init) => {
+			bodies.push(await toWebRequest(input, init).json())
+			return jsonResponse(sampleSession(), 201)
+		}
+		const draft: BodyOf<Op<"sessions.create">> = {
+			agent: { type: "agent", id: "agent_x", version: undefined },
+			environment_id: "env_x",
+			initial_events: undefined,
+			title: null,
+			resources: [
+				{ type: "artifact", artifact_id: ArtifactId.make("art_left"), mount_path: undefined },
+				{ type: "artifact", artifact_id: ArtifactId.make("art_right"), mount_path: "reports" },
+			],
+		}
 		const client = new Checkfu({
 			apiKey: "ck_test",
 			baseUrl: "http://localhost:1337",
 			maxRetries: 0,
-			fetch: async (input, init) => {
-				bodies.push(await toWebRequest(input, init).json())
-				return jsonResponse(sampleSession(), 201)
-			},
+			fetch,
 		})
 		try {
 			await client.sessions.create({
@@ -634,10 +645,26 @@ describe("Resource responses", () => {
 				initial_events: undefined,
 				title: undefined,
 			})
+			await client.sessions.create(draft)
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const sdk = yield* CheckfuClient
+					yield* sdk.sessions.create(draft)
+				}).pipe(Effect.provide(makeEffectLayer(fetch, { maxRetries: 0 }))),
+			)
 		} finally {
 			await client.close()
 		}
-		expect(bodies).toEqual([{ agent: "agent_x", environment_id: "env_x" }])
+		const nested = {
+			agent: { type: "agent", id: "agent_x" },
+			environment_id: "env_x",
+			title: null,
+			resources: [
+				{ type: "artifact", artifact_id: "art_left" },
+				{ type: "artifact", artifact_id: "art_right", mount_path: "reports" },
+			],
+		}
+		expect(bodies).toEqual([{ agent: "agent_x", environment_id: "env_x" }, nested, nested])
 	})
 
 	it("requires a turn number on a running status event", () => {
