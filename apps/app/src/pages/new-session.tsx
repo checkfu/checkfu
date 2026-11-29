@@ -7,6 +7,7 @@ import {
 } from "./session-machine-choices.ts"
 import type { MachineChoices } from "./session-machine-choices.ts"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -172,6 +173,10 @@ export function NewSessionPage({
 	const blocked = hasGoneSelection(choices.gone)
 	const unchecked = hasFailedLookup(choices.failed)
 	const submittedTask = task.trim() === "" ? undefined : task
+	const taskError =
+		submittedTask !== undefined && submittedTask.length > MAX_MESSAGE_TEXT_LENGTH
+			? `Enter up to ${MAX_MESSAGE_TEXT_LENGTH.toLocaleString("en-US")} UTF-16 code units.`
+			: undefined
 	const submittedTitle = title.trim() === "" ? null : title.trim()
 	const intent = JSON.stringify({
 		agentId: chosenAgent ?? agentId,
@@ -190,6 +195,7 @@ export function NewSessionPage({
 	const retry = interrupted?.intent === intent ? interrupted : undefined
 	const canStart =
 		!uploadBlocked &&
+		taskError === undefined &&
 		(retry !== undefined ||
 			(ready && !machineProblem && !missingMachine && !blocked && !unchecked && !choices.checking))
 	const startKey = useSubmissionKey()
@@ -271,10 +277,12 @@ export function NewSessionPage({
 				<Field
 					label="Task"
 					description="Optional. The first message sent when this session starts."
+					error={taskError}
 				>
 					<Textarea
 						rows={4}
 						disabled={start.blocked}
+						aria-invalid={taskError !== undefined}
 						placeholder="Describe what you want the agent to do"
 						value={task}
 						onChange={(event) => setTask(event.target.value)}

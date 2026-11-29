@@ -54,15 +54,12 @@ import {
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import {
 	MAX_EVENTS_BODY_BYTES,
+	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 } from "@checkfu/sdk/Limits"
-import {
-	MAX_MESSAGE_TEXT_LENGTH,
-	MAX_SESSION_INITIAL_EVENTS,
-	MAX_TITLE_LENGTH,
-} from "@checkfu/sdk/Schemas"
+import { MAX_SESSION_INITIAL_EVENTS, MAX_TITLE_LENGTH } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Arbitrary from "effect/Arbitrary"
 import * as DateTime from "effect/DateTime"

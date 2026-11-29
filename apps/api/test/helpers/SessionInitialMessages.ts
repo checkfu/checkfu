@@ -1,4 +1,5 @@
-import { MAX_MESSAGE_TEXT_LENGTH, MAX_SESSION_INITIAL_EVENTS } from "@checkfu/sdk/Schemas"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import { MAX_SESSION_INITIAL_EVENTS } from "@checkfu/sdk/Schemas"
 
 export const fullAsciiInitialMessages = (): ReadonlyArray<string> =>
 	Array.from({ length: MAX_SESSION_INITIAL_EVENTS }, (_, index) =>
