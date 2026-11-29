@@ -1,5 +1,6 @@
 import { infiniteQueryOptions, queryOptions, skipToken } from "@tanstack/react-query"
 import type { InfiniteData } from "@tanstack/react-query"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { JsonSessionEvent, JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { ApiError, checkfu } from "./api.ts"
 import type { EventPage } from "./api.ts"
@@ -326,10 +327,10 @@ export const webhookDeliveryQuery = (webhookId: string, deliveryId: string) =>
 		queryFn: ({ signal }) => checkfu.webhooks.delivery(webhookId, deliveryId, signal),
 	})
 
-export const modelSuggestionsQuery = (search: string) =>
+export const modelSuggestionsQuery = (search: string, harness?: AgentHarness) =>
 	infiniteQueryOptions({
-		queryKey: ["model-suggestions", search],
-		queryFn: ({ signal, pageParam }) => checkfu.models.list(search, pageParam, signal),
+		queryKey: ["model-suggestions", harness ?? null, search],
+		queryFn: ({ signal, pageParam }) => checkfu.models.list(search, harness, pageParam, signal),
 		initialPageParam: undefined as string | undefined,
 		getNextPageParam: ({ next_page }, _, __, seen) =>
 			next_page === null || next_page.trim() === "" || seen.includes(next_page)

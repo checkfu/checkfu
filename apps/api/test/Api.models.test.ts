@@ -63,6 +63,35 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 					expect(yield* Effect.promise(() => noAuth.text())).not.toContain(candidate)
 					const list = (path: string) =>
 						sendRequest(fetch, { method: "GET", path, headers: AUTH_HEADERS })
+					const deepSeek = yield* list("/v1/models?harness=deepseek")
+					expect(deepSeek.status).toBe(200)
+					expect(modelPage(yield* Effect.promise(() => deepSeek.json())).data).toEqual([
+						{ type: "model", id: "deepseek-flash" },
+						{ type: "model", id: "deepseek-v4-pro" },
+					])
+					const openCode = yield* list("/v1/models?harness=opencode&search=claude")
+					expect(openCode.status).toBe(200)
+					const openCodePage = modelPage(yield* Effect.promise(() => openCode.json()))
+					expect(openCodePage.data).toContainEqual({ type: "model", id: "claude-sonnet-5-5" })
+					const fromSuggestion = yield* sendRequest(fetch, {
+						method: "POST",
+						path: "/v1/agents",
+						headers: AUTH_HEADERS,
+						body: { name: "OpenCode Agent", harness: "opencode", model: "claude-sonnet-5-5" },
+					})
+					expect(fromSuggestion.status).toBe(201)
+					const deepSeekPath = "/v1/models?harness=deepseek&limit=1"
+					const head = yield* list(deepSeekPath)
+					const cursor = modelPage(yield* Effect.promise(() => head.json())).next_page
+					expect(cursor).toBeTypeOf("string")
+					const tail = yield* list(`${deepSeekPath}&page=${cursor}`)
+					expect(modelPage(yield* Effect.promise(() => tail.json()))).toEqual({
+						data: [{ type: "model", id: "deepseek-v4-pro" }],
+						next_page: null,
+					})
+					expect((yield* list(`/v1/models?harness=opencode&page=${cursor}`)).status).toBe(400)
+					const other = yield* list("/v1/models?harness=opencode&search=gpt")
+					expect(modelPage(yield* Effect.promise(() => other.json())).data).toEqual([])
 					const defaultLimit = yield* list("/v1/models?search=page-default-")
 					expect(defaultLimit.status).toBe(200)
 					const defaultPage = modelPage(yield* Effect.promise(() => defaultLimit.json()))

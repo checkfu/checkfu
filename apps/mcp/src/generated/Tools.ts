@@ -6262,7 +6262,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "models_listModels",
 		title: "List suggested models",
 		description:
-			"List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results.",
+			"List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results.",
 		method: "GET",
 		path: "/v1/models",
 		readOnly: true,
@@ -6274,6 +6274,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				query: {
 					type: "object",
 					properties: {
+						harness: {
+							type: "string",
+							enum: ["pi", "deepseek", "opencode", "custom"],
+						},
 						page: {
 							type: "string",
 							maxLength: 2182,

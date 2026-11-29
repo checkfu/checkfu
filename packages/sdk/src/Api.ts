@@ -2548,6 +2548,7 @@ const Models = HttpApiGroup.make("models")
 	.add(
 		HttpApiEndpoint.get("list", "/v1/models", {
 			query: {
+				harness: Schema.optionalKey(AgentHarness),
 				page: Schema.optionalKey(ModelListPage),
 				limit: Schema.optionalKey(ListLimitFromString),
 				search: Schema.optionalKey(
@@ -2560,7 +2561,7 @@ const Models = HttpApiGroup.make("models")
 			.annotate(OpenApi.Summary, "List suggested models")
 			.annotate(
 				OpenApi.Description,
-				"List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results.",
+				"List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "models",

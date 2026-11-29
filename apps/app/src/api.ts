@@ -1,6 +1,7 @@
 import { CheckfuFetchError, createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
 import { showsChanges } from "./automation-receipt.ts"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
 	CreateAgentBody,
@@ -296,9 +297,10 @@ export const checkfu = {
 	},
 	webhooks,
 	models: {
-		list: (search: string, page?: string, signal?: AbortSignal) =>
+		list: (search: string, harness?: AgentHarness, page?: string, signal?: AbortSignal) =>
 			request("models.list", {
 				query: {
+					...(harness === undefined ? {} : { harness }),
 					...(search === "" ? {} : { search }),
 					...(page === undefined ? {} : { page }),
 				},

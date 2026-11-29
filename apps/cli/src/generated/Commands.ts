@@ -4187,6 +4187,14 @@ const modelsListCommandSpec: GeneratedOperationDescriptor = {
 	hasBody: false,
 	flags: [
 		{
+			propName: "harness",
+			flagName: "harness",
+			wireName: "harness",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "page",
 			flagName: "page",
 			wireName: "page",
@@ -4218,6 +4226,10 @@ const modelsListCommandSpec: GeneratedOperationDescriptor = {
 const modelsListCommand = CommandMake(
 	"list",
 	{
+		harness: FlagLiterals("harness", ["pi", "deepseek", "opencode", "custom"]).pipe(
+			FlagWithDescription("Query parameter harness"),
+			FlagOptional,
+		),
 		page: FlagString("page").pipe(
 			FlagWithDescription(
 				"Page token returned by a previous list request with the same model search.",
@@ -4234,7 +4246,7 @@ const modelsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(modelsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results.",
+		"List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results.",
 	),
 )
 

@@ -7442,6 +7442,15 @@
 				"operationId": "models.list",
 				"parameters": [
 					{
+						"name": "harness",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["pi", "deepseek", "opencode", "custom"]
+						},
+						"required": false
+					},
+					{
 						"name": "page",
 						"in": "query",
 						"schema": {
@@ -7860,7 +7869,7 @@
 						}
 					}
 				},
-				"description": "List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results.",
+				"description": "List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results.",
 				"summary": "List suggested models",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "list",
