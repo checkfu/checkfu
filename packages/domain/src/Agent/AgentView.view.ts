@@ -12,7 +12,7 @@ export const AgentSnapshot = Schema.Struct({
 export type AgentSnapshot = typeof AgentSnapshot.Type
 
 export class AgentView extends Domain.View("AgentView", {
-	version: 5,
+	version: 9,
 	from: [Agent],
 	key: Agent,
 	state: Schema.NullOr(AgentSnapshot),

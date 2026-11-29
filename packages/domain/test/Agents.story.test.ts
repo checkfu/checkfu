@@ -6,7 +6,7 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { Agent, AgentState } from "../src/Agent/Agent.aggregate.ts"
+import { Agent, AgentState, AgentStateSnapshot } from "../src/Agent/Agent.aggregate.ts"
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
 import { AgentArchivedError } from "../src/Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../src/Agent/AgentNotFound.rejection.ts"
@@ -23,6 +23,7 @@ import {
 	UpdateAgent,
 } from "../src/Agent/UpdateAgent.command.ts"
 import { Agents } from "../src/Agents.model.ts"
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import {
 	NO_AGENT_TOOLS,
 	NO_MCP_SERVERS,
@@ -46,6 +47,40 @@ const standardConfiguration = {
 } as const
 
 describe("Agents", () => {
+	it("reads retained Agent facts that omit metadata", () => {
+		const lifecycle = Schema.toCodecJson(Schema.Union([AgentCreated, AgentUpdated]))
+		for (const [_tag, version] of [
+			["agent.created", 1],
+			["agent.updated", 2],
+		] as const) {
+			const saved = {
+				_tag,
+				...standardConfiguration,
+				name: "Original agent",
+				version,
+				version_id: `aver_${version}`,
+			}
+			const decoded = Schema.decodeSync(lifecycle)(saved)
+			expect(Schema.encodeSync(lifecycle)(decoded)).toEqual({
+				...saved,
+				metadata: EMPTY_RESOURCE_METADATA,
+			})
+		}
+	})
+
+	it("decodes optional retained metadata without changing existing stored values", () => {
+		const snapshot = Schema.toCodecJson(AgentStateSnapshot)
+		const { metadata: _metadata, ...saved } = Agent.definition.initial
+		const prior = { schema_version: 3, state: saved }
+		expect(Schema.decodeSync(snapshot)(prior)).toEqual({
+			...saved,
+			metadata: EMPTY_RESOURCE_METADATA,
+		})
+		const state = { ...saved, metadata: '{"owner":"engineering"}' }
+		const current = Schema.decodeSync(snapshot)({ ...prior, state })
+		expect(Schema.encodeSync(snapshot)(current)).toEqual({ ...prior, state })
+	})
+
 	it("round-trips known harnesses and refuses unknown persisted harness values", () => {
 		const encode = Schema.encodeSync(AgentState)
 		const decode = Schema.decodeUnknownSync(AgentState)
