@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
@@ -12,6 +13,7 @@ import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+const decodeUploaded = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 
 it.skipIf(!required && !chrome)(
 	"uploads source files in Chrome and starts a session with both original file identities",
@@ -37,6 +39,7 @@ it.skipIf(!required && !chrome)(
 					)
 					yield* Effect.promise(async () => {
 						const uploadKeys: Array<string | null> = []
+						const uploadedIds: Array<string> = []
 						let loseReply = true
 						const interrupted: typeof globalThis.fetch = async (input, init) => {
 							const request =
@@ -47,6 +50,10 @@ it.skipIf(!required && !chrome)(
 								uploadKeys.push(request.headers.get("idempotency-key"))
 							}
 							const response = await apiFetch(input, init)
+							if (upload) {
+								expect(response.status).toBe(201)
+								uploadedIds.push(decodeUploaded(await response.clone().json()).id)
+							}
 							if (upload && loseReply) {
 								loseReply = false
 								await response.body?.cancel()
@@ -135,6 +142,9 @@ it.skipIf(!required && !chrome)(
 									expect(uploadKeys[0]).toBeTruthy()
 									expect(uploadKeys[1]).toBe(uploadKeys[0])
 									expect(uploadKeys[2]).not.toBe(uploadKeys[0])
+									expect(uploadedIds).toHaveLength(3)
+									expect(uploadedIds[1]).toBe(uploadedIds[0])
+									expect(uploadedIds[2]).not.toBe(uploadedIds[0])
 									for (const input of inputs) {
 										const resource = saved.resources.find(
 											(value) =>
