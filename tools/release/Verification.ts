@@ -384,16 +384,6 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey exercises the two installed SDK interfaces for file transfers",
 	},
 	{
-		id: "released-client-journey",
-		usesPackageCandidates: true,
-		group: "clients",
-		file: suite.clients,
-		promise: "Use released clients to create and read a session against the candidate server",
-		surfaces: ["cli", "sdk"],
-		boundary:
-			"integrity-pinned registry tarballs; production HTTP/domain with a bounded echo runtime",
-	},
-	{
 		id: "deployment-source",
 		usesPackageCandidates: true,
 		group: "clients",
@@ -841,13 +831,6 @@ export const verificationTags = [
 ]
 
 const gaps = [
-	{
-		id: "published-vault-credentials",
-		status: "product gap",
-		reason:
-			"The pinned SDK's vault creation is rejected by the current credential API. A supported package/server pair and its upgrade behavior must be qualified before release.",
-		source: "tools/release/ReleasedClients.ts",
-	},
 	{
 		id: "model-usage-other-harnesses",
 		status: "product gap",

@@ -177,21 +177,21 @@ const createdEvent = new SessionCreated({
 })
 
 describe("Sessions", () => {
-	it("resumes retained turn deliveries with their captured context", () => {
+	it("requires turn input to carry its captured context", () => {
 		const decode = Schema.decodeSync(Schema.toCodecJson(TurnInputState))
 		const delivery = {
-			agent_id: "agent_retained",
+			agent_id: "agent_current",
 			agent_version: 1,
-			environment_id: "env_retained",
+			environment_id: "env_current",
 			resources: [],
 			turn: 1,
 			input: ["Continue"],
-			system_context: "Older stored context",
+			system_context: "Queued context",
 			unsent: [],
 			last_reply_turn: 0,
 			segment: 1,
 		}
-		expect(systemContextForSegment(decode(delivery))).toBe("Older stored context")
+		expect(Schema.decodeOption(Schema.toCodecJson(TurnInputState))(delivery)._tag).toBe("None")
 		expect(
 			systemContextForSegment(decode({ ...delivery, turn_system_context: null })),
 		).toBeUndefined()
@@ -200,7 +200,7 @@ describe("Sessions", () => {
 		).toBe("At turn start")
 	})
 
-	it("preserves the retained bounds for user message facts and queued initial messages", () => {
+	it("applies the same bounds to user message events and initial messages", () => {
 		const messageCodec = Schema.toCodecJson(UserMessage)
 		const commandCodec = Schema.toCodecJson(RecordInitialMessage)
 		const messageInput = {

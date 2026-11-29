@@ -153,6 +153,7 @@ it("reopens a parked step and uses its durable answer without sending the preced
 			{ type: "tool_result", tool_use_id: "tu_2_4" },
 		],
 	})
+	expect(pausing).not.toHaveProperty("model_usage")
 	expect(send).toHaveBeenCalledTimes(2)
 	const durable = structuredClone(state)
 	expect(await open(durable).settle(input, signal)).toEqual(pausing)
