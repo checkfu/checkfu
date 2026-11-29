@@ -5,6 +5,7 @@ import * as Alchemy from "alchemy"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -21,6 +22,11 @@ import type * as WebhookEgressModule from "./WebhookEgress.ts"
 import { WebhookSigningMasterKey } from "./WebhookSigning.ts"
 
 export const WEBHOOK_DELIVERER_CLASS = "WebhookDeliverer"
+
+export const WebhookDeliveryRequiresProxy = Context.Reference(
+	"@checkfu/api/Webhooks/DeliveryRequiresProxy",
+	{ defaultValue: () => false },
+)
 
 const storeError = (cause: unknown) => new WebhookDeliveryStoreError({ cause })
 
@@ -47,9 +53,10 @@ export const webhookDelivererObject = Effect.map(
 		const mac = yield* Mac.Mac
 		const random = yield* SecureRandom.SecureRandom
 		const masterKey = yield* WebhookSigningMasterKey
-		return { webhooks, mac, random, masterKey }
+		const requireProxy = yield* WebhookDeliveryRequiresProxy
+		return { webhooks, mac, random, masterKey, requireProxy }
 	}),
-	({ webhooks, mac, random, masterKey }) =>
+	({ webhooks, mac, random, masterKey, requireProxy }) =>
 		Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			let cachedEngine:
@@ -83,7 +90,9 @@ export const webhookDelivererObject = Effect.map(
 					cachedEgressModule ??= import("./WebhookEgress.ts")
 					return cachedEgressModule
 				})
-				cachedSender = yield* mod.makeDefaultWebhookHttpSender(yield* mod.readWebhookEgressConfig)
+				cachedSender = yield* mod.makeDefaultWebhookHttpSender(yield* mod.readWebhookEgressConfig, {
+					requireProxy,
+				})
 				return cachedSender
 			})
 

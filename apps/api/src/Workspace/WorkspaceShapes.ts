@@ -1,6 +1,7 @@
 import { RepositoryCheckout } from "@checkfu/domain/Session/SessionResource"
 import { EnvironmentConfig, RepositoryAccess } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import { MachineCredentialBinding } from "./MachineCredentials.ts"
 
 export const TurnToken = Schema.Struct({ turn: Schema.Finite })
 export type TurnToken = typeof TurnToken.Type
@@ -35,8 +36,10 @@ export const WorkspacePreparation = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
 		environment_config: Schema.optionalKey(Schema.NullOr(EnvironmentConfig)),
+		machine_credentials: Schema.optionalKey(Schema.Array(MachineCredentialBinding)),
 	}),
 	Schema.Struct({ ok: Schema.Literal(false), resource_id: Schema.String, message: Schema.String }),
 	Schema.Struct({ ok: Schema.Literal(false), interrupted: Schema.Literal(true) }),
+	Schema.Struct({ ok: Schema.Literal(false), credentials_unavailable: Schema.Literal(true) }),
 ])
 export type WorkspacePreparation = typeof WorkspacePreparation.Type

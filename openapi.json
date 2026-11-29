@@ -9652,6 +9652,7 @@
 										"turn",
 										"usage",
 										"mcp_server_credentials",
+										"machine_credentials",
 										"created_at",
 										"updated_at",
 										"archived_at",
@@ -11279,6 +11280,7 @@
 													"turn",
 													"usage",
 													"mcp_server_credentials",
+													"machine_credentials",
 													"created_at",
 													"updated_at",
 													"archived_at",
@@ -12393,6 +12395,7 @@
 										"turn",
 										"usage",
 										"mcp_server_credentials",
+										"machine_credentials",
 										"created_at",
 										"updated_at",
 										"archived_at",
@@ -13482,6 +13485,7 @@
 										"turn",
 										"usage",
 										"mcp_server_credentials",
+										"machine_credentials",
 										"created_at",
 										"updated_at",
 										"archived_at",
@@ -19517,6 +19521,7 @@
 										"resources",
 										"vault_ids",
 										"mcp_server_credentials",
+										"machine_credentials",
 										"custom_tools",
 										"run_count",
 										"upcoming_runs_at"
@@ -20891,6 +20896,7 @@
 													"resources",
 													"vault_ids",
 													"mcp_server_credentials",
+													"machine_credentials",
 													"custom_tools",
 													"run_count",
 													"upcoming_runs_at"
@@ -21732,6 +21738,7 @@
 										"resources",
 										"vault_ids",
 										"mcp_server_credentials",
+										"machine_credentials",
 										"custom_tools",
 										"run_count",
 										"upcoming_runs_at"
@@ -22546,6 +22553,7 @@
 										"resources",
 										"vault_ids",
 										"mcp_server_credentials",
+										"machine_credentials",
 										"custom_tools",
 										"run_count",
 										"upcoming_runs_at"
@@ -23880,6 +23888,7 @@
 										"resources",
 										"vault_ids",
 										"mcp_server_credentials",
+										"machine_credentials",
 										"custom_tools",
 										"run_count",
 										"upcoming_runs_at"
@@ -24721,6 +24730,7 @@
 										"resources",
 										"vault_ids",
 										"mcp_server_credentials",
+										"machine_credentials",
 										"custom_tools",
 										"run_count",
 										"upcoming_runs_at"
@@ -25572,6 +25582,7 @@
 										"resources",
 										"vault_ids",
 										"mcp_server_credentials",
+										"machine_credentials",
 										"custom_tools",
 										"run_count",
 										"upcoming_runs_at"

@@ -806,36 +806,59 @@ describe("vault pages", () => {
 	it("keeps a pending token replacement open until a read shows the rotation", async () => {
 		const consoleErrors = vi.spyOn(console, "error")
 		const fresh = { ...credential, updated_at: "2026-11-24T01:00:00.000Z" }
-		let reads = 0
-		stubApi((request) => {
+		const refreshWaiting = Promise.withResolvers<void>()
+		const releaseFresh = Promise.withResolvers<void>()
+		const endpoint = `/v1/vaults/${vault.id}/credentials/${credential.id}`
+		let accepted = false
+		let checkedOld = false
+		let freshVisible = false
+		const sent = stubApi(async (request) => {
 			if (request.method === "POST") {
+				accepted = true
 				return {
 					status: 202,
 					body: { id: credential.id, type: "vault_credential", vault_id: vault.id, pending: true },
 				}
 			}
-			if (request.path === `/v1/vaults/${vault.id}/credentials/${credential.id}`) {
-				reads += 1
-				return { body: reads === 1 ? credential : fresh }
+			if (request.path === endpoint) {
+				if (!accepted || !checkedOld) {
+					checkedOld = accepted
+					return { body: credential }
+				}
+				refreshWaiting.resolve()
+				await releaseFresh.promise
+				return { body: fresh }
 			}
-			return { body: pageOf([reads > 1 ? fresh : credential]) }
+			return { body: pageOf([freshVisible ? fresh : credential]) }
 		})
 		const page = await mount(<VaultView vault={vault} />, withCredentials([credential]))
-		await click(button(page.container, "Replace token"))
-		const field = page.container.querySelector<HTMLInputElement>('td input[type="password"]')
-		await type(field, TOKEN)
-		await submit(field?.closest("form"))
-		await settle()
-		expect(reads).toBe(1)
-		expect(page.container.querySelector('td input[type="password"]')).not.toBeNull()
-		await waitFor(
-			() => {
-				expect(page.container.querySelector('td input[type="password"]')).toBeNull()
-			},
-			{ timeout: 3000 },
-		)
-		expect(reads).toBe(2)
-		page.unmount()
+		try {
+			await click(button(page.container, "Replace token"))
+			const field = page.container.querySelector<HTMLInputElement>('td input[type="password"]')
+			await type(field, TOKEN)
+			await submit(field?.closest("form"))
+			await refreshWaiting.promise
+			const awaitingInput = page.container.querySelector<HTMLInputElement>(
+				'td input[type="password"]',
+			)
+			expect(awaitingInput).not.toBeNull()
+			expect(awaitingInput?.value).toBe("")
+			expect(awaitingInput?.closest("fieldset")?.disabled).toBe(true)
+			freshVisible = true
+			releaseFresh.resolve()
+			await waitFor(
+				() => {
+					expect(page.container.querySelector('td input[type="password"]')).toBeNull()
+				},
+				{ timeout: 3000 },
+			)
+			expect(sent.filter(({ method }) => method === "POST")).toEqual([
+				expect.objectContaining({ path: endpoint, body: { token: TOKEN } }),
+			])
+		} finally {
+			releaseFresh.resolve()
+			page.unmount()
+		}
 		expect(consoleErrors).not.toHaveBeenCalled()
 	})
 

@@ -1,5 +1,7 @@
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import * as Domain from "@alchemy.run/domain"
+import * as InMemory from "@alchemy.run/domain/InMemory"
+import * as Model from "@alchemy.run/domain/Model"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
 import { FileBytesKept } from "../src/File/FileBytes.external.ts"
 import { OutputsSaver, OutputsUnsaved } from "../src/Session/OutputsSaver.external.ts"
@@ -53,20 +55,32 @@ import { Session } from "../src/Session/Session.aggregate.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 import { SessionView } from "../src/Session/SessionView.view.ts"
 import { TurnInput } from "../src/Session/TurnInput.view.ts"
-import { describe, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import { Checkfu, CheckfuHandlersLive } from "../src/Checkfu.model.ts"
 import { ListingStore } from "../src/Listing/ListingStore.ts"
 import { WebhookEventsNoop } from "../src/Webhook/WebhookEvents.external.ts"
-import { SessionResourceId } from "../src/Session/SessionResource.ts"
+import { SessionResourceId, fileMountPath } from "../src/Session/SessionResource.ts"
 import {
 	AdmitSession,
+	AdmitSessionWithMessages,
 	AgentVersionNotFound,
 	BoundedAgentId,
 	BoundedEnvironmentId,
 } from "../src/Session/AdmitSession.command.ts"
+import { CreateAgentDecision } from "../src/Agent/CreateAgent.decision.ts"
+import { CreateFile } from "../src/File/CreateFile.command.ts"
+import { File } from "../src/File/File.aggregate.ts"
+import { ReserveFile } from "../src/File/ReserveFile.command.ts"
+import {
+	AdmitMountedSession,
+	AdmitMountedSessionDecision,
+} from "../src/Session/AdmitMountedSession.decision.ts"
+import { AdmitSessionWithMessagesDecision } from "../src/Session/AdmitSessionWithMessages.decision.ts"
+import { encodeInitialMessages } from "../src/Session/InitialMessages.ts"
 
 const story = Story.make(Checkfu, {
 	layer: CheckfuHandlersLive.pipe(
@@ -101,6 +115,161 @@ const HarnessStubLayer = Harness.toLayer(
 const t0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")
 
 describe("Checkfu unified hosted model stories", () => {
+	it.effect(
+		"queued admission validates the seed batch before the Session owner commits",
+		() => {
+			const platform = InMemory.make({ manual: true })
+			const layer = Checkfu.layer(
+				CheckfuHandlersLive.pipe(
+					Layer.provide([
+						ArtifactBytesKept,
+						FileBytesKept,
+						OutputsUnsaved,
+						SessionInputsUnresolved,
+						WebhookEventsNoop,
+					]),
+					Layer.provide([HarnessStubLayer, ListingStore.memory]),
+				),
+			).pipe(Layer.provide(platform.layer))
+			return Effect.gen(function* () {
+				const agents = yield* CreateAgentDecision
+				const environments = yield* Environment
+				const files = yield* File
+				const sessions = yield* Session
+				const plain = yield* AdmitSessionWithMessagesDecision
+				const mounted = yield* AdmitMountedSessionDecision
+				const inputs = yield* TurnInput
+				const { aggregates, kernel } = yield* Model.Internals
+				const readEvents = aggregates.get(Session.aggregateName)?.events
+				if (readEvents === undefined) {
+					return yield* Effect.die(new Error("The hosted Session has no event store."))
+				}
+				const agentId = AgentId.make("agent_seed_batch")
+				const environmentId = EnvironmentId.make("env_seed_batch")
+				const file = File.ref("file_seed_batch")
+				yield* agents.send(
+					new CreateAgent({
+						agent_id: agentId,
+						version_id: AgentVersionId.make("aver_seed_batch"),
+						name: "Seed Agent",
+						model: { id: "fixture" },
+						system: null,
+						description: null,
+						mcp_servers: NO_MCP_SERVERS,
+						tools: NO_AGENT_TOOLS,
+					}),
+				)
+				yield* environments.send(
+					new CreateEnvironment({
+						environment_id: environmentId,
+						name: "Seed Environment",
+						description: null,
+						config: { type: "cloud", networking: { type: "unrestricted" } },
+					}),
+				)
+				const fileContent = { size: 14, sha256: "a".repeat(64) }
+				const { reply } = yield* files.send(new ReserveFile({ file_id: file.id }))
+				yield* files.send(
+					new CreateFile({
+						file_id: file.id,
+						filename: "seed.txt",
+						content_type: "text/plain",
+						...fileContent,
+						origin_session_id: "",
+						origin_turn: 0,
+						origin_path: "",
+						reservation: reply.reservation,
+					}),
+				)
+				const messages = [
+					[
+						{ type: "text", text: "First\nline" },
+						{ type: "text", text: "Tail" },
+					],
+					[{ type: "text", text: " Second " }],
+				] as const
+				const batch = { count: messages.length, messages: encodeInitialMessages(messages) }
+				for (const mode of ["plain", "mounted"] as const) {
+					const ref = Session.ref(SessionId.make(`sess_seed_batch_${mode}`))
+					const admission = {
+						session_id: ref.id,
+						agent_id: BoundedAgentId.make(agentId),
+						agent_version: 1,
+						environment_id: BoundedEnvironmentId.make(environmentId),
+						title: null,
+						mcp_server_credentials: "[]",
+					}
+					const mountedFiles = [
+						{
+							type: "file" as const,
+							id: SessionResourceId.make("sesrsc_seed_file"),
+							file_id: file.id,
+							mount_path: fileMountPath(file.id),
+							...fileContent,
+						},
+					]
+					const submit = (count: number, options?: { readonly disableChecks: boolean }) => {
+						const plan = { ...batch, count }
+						return mode === "plain"
+							? plain
+									.send(
+										new AdmitSessionWithMessages({ ...admission, initial_messages: plan }, options),
+									)
+									.pipe(Effect.asVoid)
+							: mounted
+									.send(
+										new AdmitMountedSession(
+											{
+												...admission,
+												resources: mountedFiles,
+												initial: { type: "queue", plan },
+											},
+											options,
+										),
+									)
+									.pipe(Effect.asVoid)
+					}
+					for (const count of [1, 3]) {
+						expect(() => submit(count)).toThrow("Schema validation failed")
+						const rejected = yield* Effect.exit(submit(count, { disableChecks: true }))
+						expect(Exit.isFailure(rejected)).toBe(true)
+						expect(yield* sessions.get(ref)).toMatchObject({ _tag: "Uninitialized" })
+						expect(yield* readEvents(ref.id)).toEqual([])
+					}
+					yield* submit(batch.count)
+					expect(yield* sessions.get(ref)).toMatchObject({
+						_tag: "Idle",
+						turn: 0,
+						initial_messages_remaining: batch.count,
+					})
+					const admitted = yield* readEvents(ref.id)
+					expect(
+						yield* Effect.forEach(admitted, (row) => kernel.decodeEvent(row.event)),
+					).toMatchObject([
+						{
+							_tag: "session.created",
+							initial_messages: batch,
+							resources: mode === "mounted" ? mountedFiles : [],
+						},
+					])
+					yield* platform.control.drain
+					expect(yield* sessions.get(ref)).toMatchObject({ _tag: "Idle", turn: 1 })
+					expect((yield* inputs.snapshot(ref)).state?.unsent).toEqual([])
+					const rows = yield* readEvents(ref.id)
+					const events = (yield* Effect.forEach(rows, (row) =>
+						kernel.decodeEvent(row.event),
+					)) as ReadonlyArray<Domain.Aggregate.EventOf<typeof Session>>
+					expect(
+						events.filter((event) => event._tag === "user.message").map((event) => event.content),
+					).toEqual(messages)
+					expect(events.filter(({ _tag }) => _tag === "session.status_running")).toHaveLength(1)
+				}
+				expect(platform.control.failures).toEqual([])
+			}).pipe(Effect.provide(layer))
+		},
+		30_000,
+	)
+
 	it.effect("is well defined", () =>
 		Effect.scoped(
 			Layer.build(

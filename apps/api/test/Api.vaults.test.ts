@@ -489,26 +489,31 @@ describe("Vaults", () => {
 		)
 	})
 
-	it("takes the earlier static_bearer request as an exact-scope credential, sent only to that URL", async () => {
+	it("limits an exact-scope bearer credential to its full MCP URL", async () => {
 		const { run, vaults } = world()
 		await run(({ call }) =>
 			Effect.gen(function* () {
 				const vault = yield* createVault(call)
-				const legacyUrl = "https://mcp.example.com/mcp?tenant=a"
+				const url = "https://mcp.example.com/mcp?tenant=a"
 				const created = yield* call("POST", `/v1/vaults/${vault.id}/credentials`, {
-					auth: { type: "static_bearer", mcp_server_url: legacyUrl, token: TOKEN },
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: [url] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: TOKEN,
+					},
 				})
 				expect(created.status).toBe(201)
 				const credential = created.body as CredentialBody
 				expect(credential.auth).toEqual({
 					type: "static_secret",
-					scope: { match: "exact", targets: [legacyUrl] },
+					scope: { match: "exact", targets: [url] },
 					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				})
 				expect(JSON.stringify(credential)).not.toContain(TOKEN)
 				expect(vaults.secretOf(credential.id)).toBe(TOKEN)
 				const scope = credential.auth.scope
-				expect(matchesBinding(scope, legacyUrl)).toBe(true)
+				expect(matchesBinding(scope, url)).toBe(true)
 				expect(matchesBinding(scope, "https://mcp.example.com/mcp?tenant=b")).toBe(false)
 				expect(matchesBinding(scope, "https://mcp.example.com/mcp/admin")).toBe(false)
 				expect(matchesBinding(scope, "https://mcp.example.com/mcp")).toBe(false)
