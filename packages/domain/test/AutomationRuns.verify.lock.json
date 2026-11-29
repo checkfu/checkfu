@@ -344,7 +344,7 @@
 			},
 			"OpenAutomationSession.FirstTurnAdmissionKeepsGivenCredentials": {
 				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tevents.some(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag === \"session.created\" &&\n\t\t\t\t\tevent.mcp_server_credentials === command.mcp_server_credentials,\n\t\t\t)"
+				"source": "({ command, events }) =>\n\t\t\tevents.some(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag === \"session.created\" &&\n\t\t\t\t\tevent.mcp_server_credentials === command.mcp_server_credentials &&\n\t\t\t\t\tevent.machine_credentials === command.machine_credentials,\n\t\t\t)"
 			},
 			"OpenAutomationSession.OpeningAnAutomationSessionLeavesAgentAndEnvironmentUnchanged": {
 				"kind": "transition",
