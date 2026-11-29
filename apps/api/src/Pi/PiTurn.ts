@@ -1,3 +1,4 @@
+import { AgentHarness, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
 import { AgentToolsText, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
 import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harness.external"
@@ -7,7 +8,6 @@ import {
 	ToolEvent,
 	Unattended,
 } from "@checkfu/domain/Session/SessionTypes"
-import { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
 import {
@@ -35,6 +35,7 @@ export type McpTurn = typeof McpTurn.Type
 export const MCP_TURN_KEY = "mcp-turn"
 
 export const PiTurnRequest = Schema.Struct({
+	harness: Schema.optionalKey(AgentHarness),
 	operationId: Schema.String,
 	turn: Schema.Finite,
 	provider: Schema.String.check(Schema.isMinLength(1)),
@@ -52,9 +53,9 @@ export type PiTurnRequest = typeof PiTurnRequest.Type
 export const PiTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),
 	thinking: Schema.NullOr(Schema.String),
+	truncated: Schema.optionalKey(Schema.Literal(true)),
 	text: Schema.String,
 	text_block_lengths: Schema.optionalKey(ModelReplyBlockLengths),
-	truncated: Schema.optionalKey(Schema.Literal(true)),
 	...ModelUsage.fields,
 	stop_reason: ModelStopReason,
 })

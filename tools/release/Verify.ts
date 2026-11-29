@@ -95,11 +95,14 @@ const run = async (group: Group, directory: string, full: boolean) => {
 
 const [action = "all", ...inputs] = process.argv.slice(2)
 const importing = action === "report" || action === "release"
-const full =
-	inputs.length === 1 && inputs[0] === "--full" && (action === "project" || action === "machines")
 const selected = importing ? [] : groupNames.filter((group) => group === action || action === "all")
+const full =
+	inputs.length === 1 &&
+	inputs[0] === "--full" &&
+	selected.length === 1 &&
+	selected.every((group) => groups(group).script === "test:workerd")
 if (!importing && inputs.length !== 0 && !full) {
-	throw new Error("Use --full with project or machines to run the full Workerd suite.")
+	throw new Error("Use --full with a Workerd test group.")
 }
 if (!importing && selected.length === 0) {
 	throw new Error(

@@ -1,0 +1,27 @@
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import type { PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
+
+export type AlternateHarness = Exclude<AgentHarness, "pi">
+
+export interface HarnessTurnDriver {
+	readonly submit: (request: PiTurnRequest) => Promise<void>
+	readonly settle: (request: PiTurnRequest, signal: AbortSignal) => Promise<PiTurnOutcome | null>
+	readonly abort: (operationId: string) => Promise<boolean>
+	readonly alarm: () => Promise<void>
+}
+
+export const interruptedTurn: PiTurnOutcome = {
+	ok: false,
+	error: { _tag: "TurnInterrupted" },
+}
+
+export const failedHarnessTurn = (
+	error_type: string,
+	message: string,
+	terminal = false,
+): PiTurnOutcome => ({
+	ok: false,
+	error: { _tag: "TurnFailed", error_type, message, terminal },
+})
+
+export const nativeOperationId = (operationId: string): string => operationId.replace(":", "-")

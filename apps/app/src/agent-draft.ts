@@ -1,5 +1,6 @@
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
-import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
+import { DEFAULT_AGENT_HARNESS, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import type { CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { parseJsonObject } from "./json-boundary.ts"
@@ -49,6 +50,7 @@ export interface CustomToolDraft {
 
 export interface AgentDraft {
 	readonly name: string
+	readonly harness: AgentHarness
 	readonly model: string
 	readonly system: string | null
 	readonly description: string | null
@@ -60,10 +62,11 @@ export interface AgentDraft {
 	readonly savedModel?: string | undefined
 }
 
-const FIELDS = ["name", "model", "system", "description", "customTools"] as const
+const FIELDS = ["name", "harness", "model", "system", "description", "customTools"] as const
 
 const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	name: "name",
+	harness: "harness",
 	model: "model",
 	system: "system prompt",
 	description: "description",
@@ -72,6 +75,7 @@ const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 
 export const emptyDraft: AgentDraft = {
 	name: "",
+	harness: DEFAULT_AGENT_HARNESS,
 	model: "",
 	system: null,
 	description: null,
@@ -125,6 +129,7 @@ export const draftOf = (input: CreateAgentBody): AgentDraft => {
 	const agent = normalizeAgentCreateBody(input)
 	return {
 		name: agent.name,
+		harness: agent.harness,
 		model: agent.model.id,
 		savedName: agent.name,
 		savedModel: agent.model.id,
@@ -285,6 +290,7 @@ const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {
 
 export const bodyOf = (draft: AgentDraft) => ({
 	name: draft.name.trim(),
+	...(draft.harness === DEFAULT_AGENT_HARNESS ? {} : { harness: draft.harness }),
 	model: draft.model.trim(),
 	system: draft.system,
 	description: draft.description,
@@ -295,6 +301,7 @@ export const bodyOf = (draft: AgentDraft) => ({
 export const editSourceBody = (draft: AgentDraft) =>
 	({
 		name: exactOrTrimmed(draft.name, draft.savedName),
+		...(draft.harness === DEFAULT_AGENT_HARNESS ? {} : { harness: draft.harness }),
 		model: exactOrTrimmed(draft.model, draft.savedModel),
 		system: draft.system,
 		description: draft.description,
@@ -311,6 +318,7 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 	const tools = body.tools ?? []
 	return {
 		...(body.name === from.name ? {} : { name: body.name }),
+		...(body.harness === from.harness ? {} : { harness: body.harness }),
 		...(body.model.id === from.model.id ? {} : { model: body.model }),
 		...(body.system === from.system ? {} : { system: body.system }),
 		...(body.description === from.description ? {} : { description: body.description }),
@@ -438,6 +446,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 	return {
 		draft: {
 			name: changedDraft("name").name,
+			harness: changedDraft("harness").harness,
 			savedName: changedDraft("name").savedName,
 			model: changedDraft("model").model,
 			savedModel: changedDraft("model").savedModel,
