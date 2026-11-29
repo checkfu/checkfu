@@ -3,14 +3,15 @@ import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { Input, Textarea } from "@checkfu/ui/input"
 import { PageHeader } from "@checkfu/ui/page-header"
-import { useInfiniteQuery, useQueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query"
+import { useQueryClient, useSuspenseInfiniteQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { lazy, Suspense, useState } from "react"
 import type * as React from "react"
-import { ApiError, checkfu, errorMessage } from "../api.ts"
+import { ApiError, checkfu } from "../api.ts"
 import { choicesOf, OptionPicker } from "../option-picker.tsx"
-import { agentChoices, environmentChoices, fileQuery, vaultChoices } from "../queries.ts"
+import { agentChoices, environmentChoices, fileQuery } from "../queries.ts"
 import { selection } from "../selection.ts"
+import { useVaultList } from "../vault-list.ts"
 import {
 	checkoutError,
 	fileMountError,
@@ -124,21 +125,7 @@ export function NewSessionPage({
 	const shown = agents.find((option) => option.id === agentId)
 	const servers = shown?.mcp_servers ?? []
 	const usesVaults = servers.length > 0
-	const vaultQuery = useInfiniteQuery({ ...vaultChoices, enabled: usesVaults })
-	const vaultList = {
-		items: usesVaults ? (vaultQuery.data?.pages.flatMap((page) => page.data) ?? []) : [],
-		more: usesVaults && vaultQuery.hasNextPage ? () => void vaultQuery.fetchNextPage() : null,
-		loading: usesVaults && vaultQuery.isPending,
-		error:
-			!usesVaults || vaultQuery.error === null || vaultQuery.isFetchNextPageError
-				? undefined
-				: errorMessage(vaultQuery.error),
-		moreError:
-			usesVaults && vaultQuery.isFetchNextPageError && vaultQuery.error !== null
-				? errorMessage(vaultQuery.error)
-				: undefined,
-		retry: () => void vaultQuery.refetch(),
-	}
+	const vaultList = useVaultList(usesVaults)
 	const chosenVaults = usesVaults ? vaultIds : NO_VAULTS
 	const chosenCredentials = usesVaults ? explicit : NO_CREDENTIALS
 	const choices = useSessionChoices(servers, vaultList.items, chosenVaults, chosenCredentials)
