@@ -600,6 +600,7 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			type: "user.message" as const,
 			content: [
 				{ type: "text" as const, text: "  Review the mounted source café.\n" },
+				{ type: "text" as const, text: "" },
 				{ type: "text" as const, text: "Keep literal code and version pins.\n" },
 			],
 		}
@@ -764,6 +765,14 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			expect(writes).toHaveLength(2)
 			expect(writes[0]?.key).toEqual(expect.any(String))
 			expect(writes[1]).toEqual(writes[0])
+			expect(JSON.parse(writes[0]?.body ?? "{}")).toMatchObject({
+				initial_events: [
+					{
+						type: "user.message",
+						content: [{ type: "text", text: task.content.map((block) => block.text).join("\n") }],
+					},
+				],
+			})
 			const savedAutomations = (await owner.automations.list()).data
 			expect(savedAutomations).toHaveLength(1)
 			const automation = savedAutomations[0]
