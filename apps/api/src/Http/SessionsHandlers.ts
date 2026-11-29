@@ -217,8 +217,7 @@ type PreparedEvent =
 	| {
 			readonly type: "user.custom_tool_result"
 			readonly custom_tool_use_id: string
-			readonly text: string
-			readonly content: ReadonlyArray<TextBlock>
+			readonly content: ToolResultContent
 			readonly is_error: boolean
 	  }
 
@@ -1286,8 +1285,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								eventId: event.id,
 								commandId,
 								custom_tool_use_id: yield* readToolUseId(id, event.custom_tool_use_id),
-								text: resultText,
-								content: event.content,
+								content,
 								is_error: event.is_error === true,
 							})
 							continue
@@ -1413,8 +1411,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																session_id: id,
 																confirmation_id: toolConfirmationId(id, item.custom_tool_use_id),
 																custom_tool_use_id: item.custom_tool_use_id,
-																text: item.text,
-																content: item.content,
+																content_json: encodeToolResult(item.content),
 																is_error: item.is_error,
 															}),
 															sendOptions,
