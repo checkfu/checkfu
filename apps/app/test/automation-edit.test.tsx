@@ -6,11 +6,12 @@ import { strFromU8, unzipSync } from "fflate"
 import { parseProjectDocument } from "@checkfu/authoring/document"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { useSuspenseQuery } from "@tanstack/react-query"
-import { waitFor } from "@testing-library/react"
+import { fireEvent, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { checkfu } from "../src/api.ts"
+import { NewAutomationPage } from "../src/pages/automation-form.tsx"
 import { AutomationView } from "../src/pages/automations.tsx"
-import { automationQuery } from "../src/queries.ts"
+import { automationQuery, environmentChoices } from "../src/queries.ts"
 import { button, click, mount, newQueryClient, settle, stubApi, submit, type } from "./dom.tsx"
 
 const automation: JsonAutomation = {
@@ -68,6 +69,7 @@ const editor = async ({
 	openEditor = true,
 	latestAgentVersion = automation.agent.version,
 	agentArchived = false,
+	paginateChoices = false,
 	omitRevision,
 	beforeWrite,
 }: {
@@ -76,6 +78,7 @@ const editor = async ({
 	readonly openEditor?: boolean
 	readonly latestAgentVersion?: number
 	readonly agentArchived?: boolean
+	readonly paginateChoices?: boolean
 	readonly omitRevision?: "opening" | "refresh"
 	readonly beforeWrite?: (
 		advance: (fields: Partial<JsonAutomation>) => void,
@@ -164,11 +167,24 @@ const editor = async ({
 			}
 		}
 		if (request.path.startsWith("/v1/agents?")) {
+			if (paginateChoices && !request.path.includes("page=next")) {
+				return {
+					body: {
+						data: [{ id: "agent_peer", name: "Reporter", model: { id: "model" } }],
+						next_page: "next",
+					},
+				}
+			}
 			return {
 				body: { ...emptyPage, data: [{ id: "agent_1", name: "Reporter", model: { id: "model" } }] },
 			}
 		}
 		if (request.path.startsWith("/v1/environments?")) {
+			if (paginateChoices) {
+				return request.path.includes("page=next")
+					? { body: { ...emptyPage, data: [{ id: "env_1", name: "Cloud" }] } }
+					: { body: { data: [{ id: "env_peer", name: "Cloud" }], next_page: "next" } }
+			}
 			return { body: { ...emptyPage, data: [{ id: "env_1", name: "Cloud" }] } }
 		}
 		return { body: emptyPage }
@@ -193,6 +209,111 @@ const editor = async ({
 		archiveRequests: () => sent.filter(({ path }) => path.startsWith(`${endpoint}/archive`)),
 	}
 }
+
+it("keeps the saved Agent pin and stable selection when namesakes load during editing", async () => {
+	const page = await editor({ paginateChoices: true })
+	try {
+		const screen = within(page.container)
+		const agents = screen.getByRole<HTMLSelectElement>("combobox", { name: "Agent" })
+		const environments = screen.getByRole<HTMLSelectElement>("combobox", { name: "Environment" })
+		expect(agents.value).toBe(automation.agent.id)
+		expect(environments.selectedOptions[0]?.textContent).toContain("Current environment")
+		await click(button(page.container, "Load more agents"))
+		await click(button(page.container, "Load more environments"))
+		expect(agents.value).toBe(automation.agent.id)
+		expect(agents.selectedOptions[0]?.textContent).toBe("Reporter (model) · agent_1")
+		expect(environments.value).toBe(automation.environment_id)
+		const peer = within(environments).getByRole<HTMLOptionElement>("option", {
+			name: "Cloud · env_peer",
+		})
+		expect(page.writes()).toEqual([])
+		page.queryClient.setQueryData(environmentChoices.queryKey, (data) =>
+			data === undefined
+				? data
+				: {
+						pages: data.pages.toReversed(),
+						pageParams: data.pageParams.toReversed(),
+					},
+		)
+		await settle()
+		expect(environments.value).toBe(automation.environment_id)
+		expect(environments.selectedOptions[0]?.textContent).toBe("Cloud · env_1")
+		fireEvent.change(environments, { target: { value: peer.value } })
+		await type(field(page.container, "Name"), "Updated report")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()).toEqual([
+			{ revision: 1, name: "Updated report", environment_id: "env_peer" },
+		])
+		expect(page.current().agent).toEqual(automation.agent)
+	} finally {
+		page.unmount()
+	}
+})
+
+it("creates an Automation with the selected namesake Agent revision and Environment ID", async () => {
+	const sent = stubApi(({ method, path }) => {
+		if (method === "POST") {
+			return { body: automation }
+		}
+		if (path === "/v1/agents/agent_peer") {
+			return {
+				body: {
+					type: "agent",
+					id: "agent_peer",
+					version: 12,
+					name: "Reporter",
+					model: { id: "model" },
+					mcp_servers: [],
+					tools: [],
+					archived_at: null,
+				},
+			}
+		}
+		if (path.startsWith("/v1/agents?")) {
+			return {
+				body: {
+					...emptyPage,
+					data: ["agent_1", "agent_peer"].map((id) => ({
+						id,
+						name: "Reporter",
+						model: { id: "model" },
+					})),
+				},
+			}
+		}
+		return {
+			body: { ...emptyPage, data: ["env_1", "env_peer"].map((id) => ({ id, name: "Cloud" })) },
+		}
+	})
+	const page = await mount(<NewAutomationPage />)
+	try {
+		await waitFor(() => expect(page.container.querySelector("form")).not.toBeNull())
+		const screen = within(page.container)
+		for (const [name, label] of [
+			["Agent", "Reporter (model) · agent_peer"],
+			["Environment", "Cloud · env_peer"],
+		] as const) {
+			const picker = screen.getByRole("combobox", { name })
+			const option = within(picker).getByRole<HTMLOptionElement>("option", { name: label })
+			fireEvent.change(picker, { target: { value: option.value } })
+		}
+		await type(field(page.container, "Name"), "Namesake report")
+		await type(
+			screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }),
+			"Run the report.",
+		)
+		await waitFor(() => expect(screen.getByText("Runs use agent v12.")).toBeTruthy())
+		await submit(page.container.querySelector("form"))
+		expect(sent.filter(({ method }) => method === "POST").map(({ body }) => body)).toEqual([
+			expect.objectContaining({
+				agent: { type: "agent", id: "agent_peer", version: 12 },
+				environment_id: "env_peer",
+			}),
+		])
+	} finally {
+		page.unmount()
+	}
+})
 
 afterEach(() => {
 	vi.restoreAllMocks()

@@ -1154,25 +1154,34 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
-	it("names a keyed create as it was named before agents declared tools, however a schema is ordered", async () => {
+	it("keys agent creation by its resolved harness and canonical tool schema", async () => {
 		const sent: Array<string | undefined> = []
 		await world(
 			(call) =>
 				Effect.gen(function* () {
 					const digest = yield* Digest.Digest
-					const key = { "idempotency-key": "before-tools-1" }
+					const key = { "idempotency-key": "agent-default-1" }
 					const named = { name: "Researcher", model: "gpt-4o-mini" }
 					const created = yield* call("POST", "/v1/agents", named, key)
 					expect(created.status).toBe(201)
 					const empty = yield* call("POST", "/v1/agents", { ...named, tools: [] }, key)
 					expect([empty.status, empty.body]).toEqual([created.status, created.body])
-					const before = yield* idempotentCommandId(digest, "create-agent", [
+					const explicitPi = yield* call("POST", "/v1/agents", { ...named, harness: "pi" }, key)
+					expect([explicitPi.status, explicitPi.body]).toEqual([created.status, created.body])
+					const canonical = yield* idempotentCommandId(digest, "create-agent", [
 						"create",
 						"agent",
-						"before-tools-1",
-						'{"description":null,"model":{"id":"gpt-4o-mini"},"name":"Researcher","system":null}',
+						"agent-default-1",
+						'{"description":null,"harness":"pi","model":{"id":"gpt-4o-mini"},"name":"Researcher","system":null}',
 					])
-					expect(sent).toEqual([before, before])
+					expect(sent).toEqual([canonical, canonical, canonical])
+					const differentHarness = yield* call(
+						"POST",
+						"/v1/agents",
+						{ ...named, harness: "codex" },
+						key,
+					)
+					expect(differentHarness.status).toBe(409)
 
 					const other = { "idempotency-key": "ordered-1" }
 					const withTool = (input_schema: unknown) =>
@@ -1222,6 +1231,15 @@ describe("custom tools", () => {
 						mcp_servers: [DOCS],
 					})
 					const id = AgentId.make(created.body.id)
+					const configuration = {
+						name: "Operator",
+						metadata: "{}",
+						harness: "pi",
+						model: { id: "gpt-4o-mini" },
+						system: null,
+						description: null,
+						tools: "[]",
+					} as const
 					const dropDocs = (expected_version: number) =>
 						updateAgent
 							.send(
@@ -1229,7 +1247,10 @@ describe("custom tools", () => {
 									agent_id: id,
 									expected_version,
 									next_version_id: AgentVersionId.make(`aver_beside_${expected_version}`),
-									changes: { mcp_servers: encodeMcpServers([OTHER as never]) ?? "" },
+									configuration: {
+										...configuration,
+										mcp_servers: encodeMcpServers([OTHER as never]) ?? "",
+									},
 								}),
 							)
 							.pipe(Effect.orDie, Effect.asVoid)
@@ -1249,7 +1270,10 @@ describe("custom tools", () => {
 								agent_id: id,
 								expected_version: 2,
 								next_version_id: AgentVersionId.make("aver_beside_2"),
-								changes: { mcp_servers: encodeMcpServers([DOCS as never]) ?? "" },
+								configuration: {
+									...configuration,
+									mcp_servers: encodeMcpServers([DOCS as never]) ?? "",
+								},
 							}),
 						)
 						.pipe(Effect.orDie, Effect.asVoid)

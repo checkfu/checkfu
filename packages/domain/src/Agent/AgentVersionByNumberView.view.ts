@@ -1,6 +1,13 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
-import { AgentDescription, AgentModel, AgentName, AgentSystem, PositiveInt } from "./AgentTypes.ts"
+import {
+	AgentDescription,
+	AgentHarness,
+	AgentModel,
+	AgentName,
+	AgentSystem,
+	PositiveInt,
+} from "./AgentTypes.ts"
 import { AgentTools, McpServers, decodeAgentTools, decodeMcpServers } from "../Mcp/McpServers.ts"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { Agent } from "./Agent.aggregate.ts"
@@ -21,6 +28,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 	type: Schema.Literal("agent"),
 	version: PositiveInt,
 	name: AgentName,
+	harness: AgentHarness,
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),
@@ -32,7 +40,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 export type AgentVersionSnapshot = typeof AgentVersionSnapshot.Type
 
 export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberView", {
-	version: 6,
+	version: 7,
 	from: [Agent],
 	key: AgentVersionLookupId,
 	keyOf: {
@@ -50,6 +58,7 @@ export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberV
 				type: "agent" as const,
 				version: e.version,
 				name: e.name,
+				harness: e.harness,
 				model: e.model,
 				system: e.system,
 				description: e.description,
@@ -65,6 +74,7 @@ export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberV
 				type: "agent" as const,
 				version: e.version,
 				name: e.name,
+				harness: e.harness,
 				model: e.model,
 				system: e.system,
 				description: e.description,

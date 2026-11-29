@@ -1,10 +1,12 @@
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import * as Domain from "@alchemy.run/domain"
 import { Story } from "@alchemy.run/domain/Story"
-import { describe, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { Agent } from "../src/Agent/Agent.aggregate.ts"
+import * as Schema from "effect/Schema"
+import { Agent, AgentState, AgentStateSnapshot } from "../src/Agent/Agent.aggregate.ts"
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
 import { AgentArchivedError } from "../src/Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../src/Agent/AgentNotFound.rejection.ts"
@@ -28,13 +30,149 @@ import {
 	encodeMcpServers,
 } from "../src/Mcp/McpServers.ts"
 
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
+
 const story = Story.make(Agents)
 
 const t0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")
 const t1 = DateTime.makeUnsafe("2026-01-01T00:05:00.000Z")
 const t2 = DateTime.makeUnsafe("2026-01-01T00:10:00.000Z")
 
+const standardConfiguration = {
+	harness: "pi",
+	metadata: EMPTY_RESOURCE_METADATA,
+	model: { id: "gpt-5.4" },
+	system: null,
+	description: null,
+	mcp_servers: NO_MCP_SERVERS,
+	tools: NO_AGENT_TOOLS,
+} as const
+
 describe("Agents", () => {
+	it("reads stored Agent facts from before harness selection", () => {
+		const codec = Schema.toCodecJson(Schema.Union([AgentCreated, AgentUpdated]))
+		const { harness: _harness, metadata: _metadata, ...stored } = standardConfiguration
+		for (const [_tag, version] of [
+			["agent.created", 1],
+			["agent.updated", 2],
+		] as const) {
+			const fact = {
+				_tag,
+				...stored,
+				name: "Retained Agent",
+				version,
+				version_id: `aver_${version}`,
+			}
+			const event = Schema.decodeSync(codec)(fact)
+			expect(event.harness).toBe("pi")
+			expect(Schema.encodeSync(codec)(event)).toEqual({
+				...fact,
+				harness: "pi",
+				metadata: EMPTY_RESOURCE_METADATA,
+			})
+		}
+	})
+
+	it("recovers an earlier Agent snapshot and writes the current version", () => {
+		const codec = Schema.toCodecJson(AgentStateSnapshot)
+		const { harness: _harness, metadata: _metadata, ...initial } = Agent.definition.initial
+		const retained = {
+			...initial,
+			status: "active",
+			version: 2,
+			current_version_id: "aver_2",
+			name: "Retained Agent",
+			model_id: "gpt-5.4",
+		}
+		const state = Schema.decodeSync(codec)({ schema_version: 1, state: retained })
+		expect(state).toEqual({ ...retained, harness: "pi", metadata: EMPTY_RESOURCE_METADATA })
+		expect(Schema.encodeSync(codec)(state)).toEqual({ schema_version: 3, state })
+		for (const harness of AGENT_HARNESSES) {
+			const versioned = Schema.decodeSync(codec)({
+				schema_version: 2,
+				state: { ...retained, harness },
+			})
+			expect(versioned).toEqual({ ...retained, harness, metadata: EMPTY_RESOURCE_METADATA })
+			expect(Schema.encodeSync(codec)(versioned)).toEqual({ schema_version: 3, state: versioned })
+		}
+		expect(() => Schema.decodeSync(codec)({ schema_version: 2, state: retained })).toThrow()
+		expect(() =>
+			Schema.decodeSync(codec)({
+				schema_version: 3,
+				state: { ...retained, harness: "pi" },
+			}),
+		).toThrow()
+	})
+
+	it("round-trips known harnesses and refuses unknown persisted harness values", () => {
+		const encode = Schema.encodeSync(AgentState)
+		const decode = Schema.decodeUnknownSync(AgentState)
+		for (const harness of AGENT_HARNESSES) {
+			const state = { ...Agent.definition.initial, harness }
+			expect(decode(encode(state))).toEqual(state)
+		}
+		const invalid = { ...Agent.definition.initial, harness: "unknown" }
+		expect(() => encode(invalid)).toThrow()
+		expect(() => decode(invalid)).toThrow()
+	})
+
+	it.effect("keeps the harness on each version after a harness-only update", () => {
+		const agent = Agent.ref("agent_harness")
+		const first = AgentVersionId.make("aver_harness_first")
+		const second = AgentVersionId.make("aver_harness_second")
+		const configuration = {
+			metadata: EMPTY_RESOURCE_METADATA,
+			name: "Reviewer",
+			model: { id: "anthropic/claude-sonnet-5-5" },
+			system: null,
+			description: null,
+			mcp_servers: NO_MCP_SERVERS,
+			tools: NO_AGENT_TOOLS,
+		}
+		return story(
+			Story.clock(t0),
+			Story.when(
+				new CreateAgent({
+					...configuration,
+					agent_id: agent.id,
+					version_id: first,
+					harness: "pi",
+				}),
+			),
+			Story.then(
+				agent,
+				new AgentCreated({
+					...configuration,
+					version: 1,
+					version_id: first,
+					harness: "pi",
+				}),
+			),
+			Story.clock(t1),
+			Story.when(
+				new UpdateAgent({
+					agent_id: agent.id,
+					expected_version: 1,
+					next_version_id: second,
+					configuration: { ...configuration, harness: "opencode" },
+				}),
+			),
+			Story.then(
+				agent,
+				new AgentUpdated({
+					...configuration,
+					version: 2,
+					version_id: second,
+					harness: "opencode",
+				}),
+			),
+			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), { harness: "pi" }),
+			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 2), {
+				harness: "opencode",
+			}),
+		)
+	})
+
 	it.effect(
 		"keeps each version's MCP permissions and custom tools through edits, no-ops and archive",
 		() => {
@@ -73,6 +211,7 @@ describe("Agents", () => {
 			const initialTools = encodeAgentTools(tools)!
 			const updatedTools = encodeAgentTools(changedTools)!
 			const initial = {
+				metadata: EMPTY_RESOURCE_METADATA,
 				name: "Support",
 				model: { id: "gpt-5.4" },
 				system: null,
@@ -83,6 +222,7 @@ describe("Agents", () => {
 			return story(
 				Story.when(
 					new CreateAgent({
+						harness: "pi",
 						agent_id: agent.id,
 						version_id: v1,
 						...initial,
@@ -93,7 +233,7 @@ describe("Agents", () => {
 						agent_id: agent.id,
 						expected_version: 1,
 						next_version_id: v2,
-						changes: { system: "Be concise." },
+						configuration: { ...initial, harness: "pi", system: "Be concise." },
 					}),
 				),
 				Story.state(agent, { version: 2, mcp_servers, tools: initialTools }),
@@ -102,15 +242,27 @@ describe("Agents", () => {
 						agent_id: agent.id,
 						expected_version: 2,
 						next_version_id: v3,
-						changes: { tools: updatedTools },
+						configuration: {
+							...initial,
+							harness: "pi",
+							system: "Be concise.",
+							tools: updatedTools,
+						},
 					}),
 				),
 				Story.state(agent, { version: 3, mcp_servers, tools: updatedTools }),
 				Story.then(
 					agent,
-					new AgentCreated({ ...initial, version: 1, version_id: v1 }),
-					new AgentUpdated({ ...initial, version: 2, version_id: v2, system: "Be concise." }),
+					new AgentCreated({ harness: "pi", ...initial, version: 1, version_id: v1 }),
 					new AgentUpdated({
+						harness: "pi",
+						...initial,
+						version: 2,
+						version_id: v2,
+						system: "Be concise.",
+					}),
+					new AgentUpdated({
+						harness: "pi",
 						...initial,
 						version: 3,
 						version_id: v3,
@@ -123,7 +275,12 @@ describe("Agents", () => {
 						agent_id: agent.id,
 						expected_version: 3,
 						next_version_id: AgentVersionId.make("aver_capabilities_unused"),
-						changes: { mcp_servers, tools: updatedTools },
+						configuration: {
+							...initial,
+							harness: "pi",
+							system: "Be concise.",
+							tools: updatedTools,
+						},
 					}),
 				),
 				Story.then(agent),
@@ -168,6 +325,7 @@ describe("Agents", () => {
 			Story.clock(t0),
 			Story.when(
 				new CreateAgent({
+					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					agent_id: agent.id,
@@ -181,6 +339,7 @@ describe("Agents", () => {
 			Story.then(
 				agent,
 				new AgentCreated({
+					harness: "pi",
 					mcp_servers: "[]",
 					tools: "[]",
 					version: 1,
@@ -197,6 +356,7 @@ describe("Agents", () => {
 				version: 1,
 				current_version_id: v1,
 				name: "Coding Assistant",
+				harness: "pi",
 				model_id: "gpt-5.4",
 				has_system: true,
 				system: "You are helpful.",
@@ -239,6 +399,7 @@ describe("Agents", () => {
 			Story.clock(t0),
 			Story.when(
 				new CreateAgent({
+					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					agent_id: agent.id,
@@ -252,6 +413,7 @@ describe("Agents", () => {
 			Story.then(
 				agent,
 				new AgentCreated({
+					harness: "pi",
 					mcp_servers: "[]",
 					tools: "[]",
 					version: 1,
@@ -269,12 +431,7 @@ describe("Agents", () => {
 					agent_id: agent.id,
 					expected_version: 1,
 					next_version_id: v2Unused,
-					changes: {
-						name: "Reviewer",
-						model: { id: "gpt-5.4" },
-						system: null,
-						description: null,
-					},
+					configuration: { ...standardConfiguration, name: "Reviewer" },
 				}),
 			),
 			Story.then(agent),
@@ -284,9 +441,9 @@ describe("Agents", () => {
 					agent_id: agent.id,
 					expected_version: 1,
 					next_version_id: v2,
-					changes: {
+					configuration: {
+						...standardConfiguration,
 						name: "Reviewer",
-						model: { id: "gpt-5.4" },
 						system: "Review every pull request carefully.",
 						description: "Code reviewer",
 					},
@@ -295,6 +452,7 @@ describe("Agents", () => {
 			Story.then(
 				agent,
 				new AgentUpdated({
+					harness: "pi",
 					mcp_servers: "[]",
 					tools: "[]",
 					version: 2,
@@ -356,12 +514,7 @@ describe("Agents", () => {
 					agent_id: missing.id,
 					expected_version: 1,
 					next_version_id: v2,
-					changes: {
-						name: "Missing",
-						model: { id: "gpt-5.4" },
-						system: null,
-						description: null,
-					},
+					configuration: { ...standardConfiguration, name: "Missing" },
 				}),
 			),
 			Story.rejected(new AgentNotFound({ agent_id: missing.id })),
@@ -369,6 +522,7 @@ describe("Agents", () => {
 			Story.rejected(new AgentNotFound({ agent_id: missing.id })),
 			Story.when(
 				new CreateAgent({
+					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					agent_id: agent.id,
@@ -382,6 +536,7 @@ describe("Agents", () => {
 			Story.then(
 				agent,
 				new AgentCreated({
+					harness: "pi",
 					mcp_servers: "[]",
 					tools: "[]",
 					version: 1,
@@ -395,6 +550,7 @@ describe("Agents", () => {
 			Story.replied({ version: 1, version_id: v1 }),
 			Story.when(
 				new CreateAgent({
+					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					agent_id: agent.id,
@@ -411,12 +567,7 @@ describe("Agents", () => {
 					agent_id: agent.id,
 					expected_version: 2,
 					next_version_id: v2,
-					changes: {
-						name: "Stale",
-						model: { id: "gpt-5.4" },
-						system: null,
-						description: null,
-					},
+					configuration: { ...standardConfiguration, name: "Stale" },
 				}),
 			),
 			Story.rejected(
@@ -434,6 +585,7 @@ describe("Agents", () => {
 				version: 1,
 				current_version_id: v1,
 				name: "Worker",
+				harness: "pi",
 				model_id: "gpt-5.4",
 				has_system: true,
 				system: "Run tasks.",
@@ -447,12 +599,7 @@ describe("Agents", () => {
 					agent_id: agent.id,
 					expected_version: 1,
 					next_version_id: v2,
-					changes: {
-						name: "After Archive",
-						model: { id: "gpt-5.4" },
-						system: null,
-						description: null,
-					},
+					configuration: { ...standardConfiguration, name: "After Archive" },
 				}),
 			),
 			Story.rejected(new AgentArchivedError({ agent_id: agent.id })),
@@ -496,25 +643,16 @@ describe("Agents", () => {
 			{ name: "Planner III", model: { id: "gpt-5.5" }, system: "", description: null },
 			{ name: "Planner III", model: { id: "gpt-5.5" }, system: null, description: "" },
 		] as const
-		const changes = [
-			{ name: "Planner II" },
-			{ model: { id: "gpt-5.5" } },
-			{ system: "Plan well." },
-			{ description: "Plans all" },
-			{ system: null },
-			{ description: null },
-			{ name: "Planner III", system: "" },
-			{ system: null, description: "" },
-		] as const
 		const update = (n: number) =>
 			new UpdateAgent({
 				agent_id: agent.id,
 				expected_version: n,
 				next_version_id: v[n]!,
-				changes: changes[n - 1]!,
+				configuration: { ...standardConfiguration, ...configs[n]! },
 			})
 		const updated = (n: number) =>
 			new AgentUpdated({
+				harness: "pi",
 				version: n + 1,
 				version_id: v[n]!,
 				...configs[n]!,
@@ -526,6 +664,7 @@ describe("Agents", () => {
 			Story.given(
 				agent,
 				new AgentCreated({
+					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					version: 1,
@@ -551,6 +690,7 @@ describe("Agents", () => {
 				version: 5,
 				current_version_id: v[4]!,
 				name: "Planner II",
+				harness: "pi",
 				model_id: "gpt-5.5",
 				has_system: true,
 				system: "Plan well.",
@@ -568,6 +708,7 @@ describe("Agents", () => {
 				version: 7,
 				current_version_id: v[6]!,
 				name: "Planner II",
+				harness: "pi",
 				model_id: "gpt-5.5",
 				has_system: false,
 				system: "",
@@ -586,6 +727,7 @@ describe("Agents", () => {
 				version: 9,
 				current_version_id: v[8]!,
 				name: "Planner III",
+				harness: "pi",
 				model_id: "gpt-5.5",
 				has_system: false,
 				system: "",
@@ -619,7 +761,7 @@ describe("Agents", () => {
 		)
 	})
 
-	it.effect("mints nothing for a partial update that leaves the head as it is", () => {
+	it.effect("mints nothing for a complete configuration that matches the head", () => {
 		const agent = Agent.ref("agent_partial_noop")
 		const v1 = AgentVersionId.make("aver_partial_noop_1")
 		const unused = AgentVersionId.make("aver_partial_noop_unused")
@@ -629,18 +771,19 @@ describe("Agents", () => {
 			system: "Hold.",
 			description: null,
 		}
-		const noOp = (changes: UpdateAgent["changes"], next = unused) =>
+		const noOp = (next = unused) =>
 			new UpdateAgent({
 				agent_id: agent.id,
 				expected_version: 1,
 				next_version_id: next,
-				changes,
+				configuration: { ...standardConfiguration, ...head },
 			})
 		return story(
 			Story.clock(t0),
 			Story.given(
 				agent,
 				new AgentCreated({
+					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					version: 1,
@@ -649,19 +792,10 @@ describe("Agents", () => {
 				}),
 			),
 			Story.clock(t1),
-			Story.when(noOp({})),
+			Story.when(noOp()),
 			Story.then(agent),
 			Story.replied({ version: 1, version_id: v1 }),
-			Story.when(noOp({ name: "Steady" })),
-			Story.then(agent),
-			Story.replied({ version: 1, version_id: v1 }),
-			Story.when(noOp({ model: { id: "gpt-5.4" }, system: "Hold." })),
-			Story.then(agent),
-			Story.replied({ version: 1, version_id: v1 }),
-			Story.when(noOp({ description: null })),
-			Story.then(agent),
-			Story.replied({ version: 1, version_id: v1 }),
-			Story.when(noOp({ name: "Steady" }, v1)),
+			Story.when(noOp(v1)),
 			Story.then(agent),
 			Story.replied({ version: 1, version_id: v1 }),
 			Story.view(AgentView, agent, {
@@ -677,7 +811,7 @@ describe("Agents", () => {
 		)
 	})
 
-	it.effect("refuses a partial update of a missing, stale or archived agent", () => {
+	it.effect("refuses to replace the configuration of a missing, stale or archived agent", () => {
 		const missing = Agent.ref("agent_partial_missing")
 		const agent = Agent.ref("agent_partial_refused")
 		const v1 = AgentVersionId.make("aver_partial_refused_1")
@@ -695,13 +829,14 @@ describe("Agents", () => {
 					agent_id: missing.id,
 					expected_version: 1,
 					next_version_id: v2,
-					changes: { name: "Missing" },
+					configuration: { ...standardConfiguration, name: "Missing" },
 				}),
 			),
 			Story.rejected(new AgentNotFound({ agent_id: missing.id })),
 			Story.given(
 				agent,
 				new AgentCreated({
+					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					version: 1,
@@ -714,7 +849,7 @@ describe("Agents", () => {
 					agent_id: agent.id,
 					expected_version: 2,
 					next_version_id: v2,
-					changes: { description: null },
+					configuration: { ...standardConfiguration, name: "Stale" },
 				}),
 			),
 			Story.rejected(
@@ -727,7 +862,7 @@ describe("Agents", () => {
 					agent_id: agent.id,
 					expected_version: 2,
 					next_version_id: v2,
-					changes: { name: "Archived" },
+					configuration: { ...standardConfiguration, name: "Archived" },
 				}),
 			),
 			Story.rejected(new AgentArchivedError({ agent_id: agent.id })),
@@ -736,6 +871,7 @@ describe("Agents", () => {
 				version: 1,
 				current_version_id: v1,
 				name: "Guarded",
+				harness: "pi",
 				model_id: "gpt-5.4",
 				has_system: false,
 				system: "",
