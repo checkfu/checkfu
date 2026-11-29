@@ -45,7 +45,6 @@ import {
 import {
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
 	MAX_MESSAGE_TEXT_LENGTH,
-	MessageText,
 	ResourceId,
 	decodeToolUseIds,
 } from "@checkfu/domain/Session/SessionTypes"
@@ -230,7 +229,6 @@ const eventFields = (item: PreparedEvent) => {
 		case "user.interrupt":
 			return {}
 		case "user.message":
-			return { text: item.text }
 		case "system.message":
 			return { content: item.content }
 		case "user.tool_confirmation":
@@ -1298,8 +1296,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							})
 							continue
 						}
-						const joined = event.content.map((block) => block.text).join("\n")
-						const text = yield* Schema.decodeEffect(MessageText)(joined).pipe(
+						const content = yield* Schema.decodeEffect(UserMessageContent)(event.content).pipe(
 							Effect.catch(() =>
 								reject(
 									400,

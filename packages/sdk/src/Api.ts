@@ -1113,9 +1113,7 @@ export const SendSessionEventsBody = Schema.Struct({
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("user.message"),
-				content: Schema.Array(
-					Schema.Struct({ type: Schema.Literal("text"), text: NonEmptyString }),
-				).check(Schema.isMinLength(1)),
+				content: TextBlocks,
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -2983,7 +2981,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Send session events")
 			.annotate(
 				OpenApi.Description,
-				`Send events to start, resume, follow up, or interrupt. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. Each user message allows up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after joining blocks with newlines.`,
+				`Send events to start, resume, follow up, or interrupt. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. Each user message must contain 1 to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after joining blocks with newlines.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.events",

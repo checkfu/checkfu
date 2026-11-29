@@ -7217,7 +7217,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_sendSessionEvents",
 		title: "Send session events",
 		description:
-			"Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message allows up to 16384 UTF-16 code units after joining blocks with newlines.",
+			"Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}/events",
 		readOnly: false,
@@ -7271,7 +7271,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														},
 														text: {
 															type: "string",
-															minLength: 1,
 														},
 													},
 													required: ["type", "text"],
