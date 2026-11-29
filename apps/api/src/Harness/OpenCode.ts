@@ -5,13 +5,10 @@ import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
 import type { PiTurnRequest } from "../Pi/PiTurn.ts"
-import type {
-	WorkspaceTool,
-	WorkspaceToolCall,
-	WorkspaceToolResult,
-} from "../Workspace/WorkspaceTools.ts"
+import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
+import { openCodeToolPauses } from "./OpenCodeToolPauses.ts"
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
@@ -34,15 +31,10 @@ const decodeUsage = Schema.decodeUnknownOption(
 export const openOpenCode = async (options: {
 	readonly ctx: DurableObjectState["Service"]["raw"]
 	readonly first: PiTurnRequest
-	readonly workspaceTools: ReadonlyArray<WorkspaceTool>
+	readonly tools: HarnessToolHost
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
 	readonly readRequest: (operationId: string) => PiTurnRequest | undefined
-	readonly execute: (
-		request: PiTurnRequest,
-		call: WorkspaceToolCall,
-		signal: AbortSignal,
-	) => Promise<WorkspaceToolResult>
 }): Promise<HarnessTurnDriver> => {
 	const [
 		{ Lifecycle },
@@ -57,6 +49,8 @@ export const openOpenCode = async (options: {
 	])
 	const providerID = Provider.ID.make(PROVIDER)
 	const modelID = Model.ID.make(options.first.modelId)
+	const pauses = openCodeToolPauses(options.ctx.storage, options.tools)
+	const tools = await options.tools.list(options.first)
 	const harness = new OpenCodeHarness({
 		defaults: { model: { providerID, id: modelID } },
 		opencode: ({ storage }: { readonly storage: typeof options.ctx.storage }) =>
@@ -77,6 +71,7 @@ export const openOpenCode = async (options: {
 						plan: { disabled: true },
 						general: { disabled: true },
 						explore: { disabled: true },
+						title: { disabled: true },
 					},
 					providers: {
 						lmstudio: { settings: { baseURL: "" } },
@@ -115,11 +110,13 @@ export const openOpenCode = async (options: {
 					{
 						id: "checkfu.workspace",
 						setup: async (context) => {
+							await context.session.hook("context", pauses.protect)
+							await context.session.hook("compaction", pauses.protect)
 							await context.tool.transform((editor) => {
 								for (const existing of editor.list()) {
 									editor.remove(existing.id)
 								}
-								for (const tool of options.workspaceTools) {
+								for (const tool of tools) {
 									editor.add({
 										name: tool.name,
 										description: tool.description,
@@ -137,7 +134,9 @@ export const openOpenCode = async (options: {
 												index < 1
 													? undefined
 													: messages.slice(0, index).findLast(({ type }) => type === "user")
-											const turnId = user?.id.match(/^msg_turn-([1-9][0-9]*)$/u)?.[1]
+											const turnId = user?.id.match(
+												/^msg_turn-([1-9][0-9]*)(?:-segment-[1-9][0-9]*)?$/u,
+											)?.[1]
 											const request =
 												turnId === undefined ? undefined : options.readRequest(`turn:${turnId}`)
 											if (request === undefined) {
@@ -145,15 +144,22 @@ export const openOpenCode = async (options: {
 													"Checkfu could not identify the turn issuing this tool call.",
 												)
 											}
-											const result = await options.execute(
-												request,
-												{
-													id: native.id,
-													name: tool.name,
-													arguments: decodeJsonObject(input),
-												},
-												native.signal,
-											)
+											const call = {
+												id: `${native.messageID}:${native.id}`,
+												name: tool.name,
+												arguments: decodeJsonObject(input),
+											}
+											const outcome = await options.tools.call(request, call, native.signal)
+											if (outcome.kind === "paused") {
+												const content = pauses.record(
+													request.operationId,
+													native.id,
+													call,
+													outcome.action,
+												)
+												return { content, metadata: {} }
+											}
+											const { result } = outcome
 											const text = result.content
 												.flatMap((part) => (part.type === "text" ? [part.text] : []))
 												.join("\n")
@@ -198,15 +204,21 @@ export const openOpenCode = async (options: {
 			if (options.apiKey === null) {
 				return
 			}
-			if (request.unpublishedOperationIds.length > 0) {
+			const operation = await pauses.prepare(request, signal, (id) =>
+				harness.abort({ operationId: id }),
+			)
+			if (operation === undefined) {
+				return
+			}
+			if (operation.first && request.unpublishedOperationIds.length > 0) {
 				await discardUnpublished(request.unpublishedOperationIds, signal)
 			}
 			signal.throwIfAborted()
 			const text =
-				request.systemContext === undefined
-					? request.text
-					: `${request.systemContext}\n\n${request.text}`
-			await harness.submit(text, { operationId: nativeOperationId(request.operationId) })
+				!operation.first || request.systemContext === undefined
+					? operation.text
+					: `${request.systemContext}\n\n${operation.text}`
+			await harness.submit(text, { operationId: operation.operation })
 		},
 		settle: async (request, signal) => {
 			if (options.apiKey === null) {
@@ -216,15 +228,28 @@ export const openOpenCode = async (options: {
 					true,
 				)
 			}
-			const id = nativeOperationId(request.operationId)
-			const result = await harness.wait(id, { signal })
-			if (result.status === "unanswered") {
-				return result.reason === "interrupted"
+			const existing = pauses.paused(request.operationId)
+			if (existing !== undefined) {
+				return existing
+			}
+			const id = pauses.nativeId(request.operationId)
+			const wait = new AbortController()
+			const outcome = await Promise.race([
+				harness
+					.wait(id, { signal: AbortSignal.any([signal, wait.signal]) })
+					.then((result) => ({ kind: "settled" as const, result })),
+				pauses.watch(request.operationId).then((markers) => ({ kind: "paused" as const, markers })),
+			]).finally(() => {
+				wait.abort()
+				pauses.unwatch(request.operationId)
+			})
+			if (outcome.kind === "settled" && outcome.result.status === "unanswered") {
+				return outcome.result.reason === "interrupted"
 					? interruptedTurn
 					: failedHarnessTurn("opencode_turn_failed", "OpenCode could not complete the turn.")
 			}
 			const messages = await harness.messages()
-			const messageID = messageIdOf(request.operationId)
+			const messageID = `msg_${id}`
 			const index = messages.findIndex(({ id: messageId }) => messageId === messageID)
 			let input = 0
 			let output = 0
@@ -242,7 +267,18 @@ export const openOpenCode = async (options: {
 					cacheWrite += decoded.value.tokens.cache?.write ?? 0
 				}
 			}
-			const text = result.text ?? ""
+			const usage = {
+				input_tokens: input,
+				output_tokens: output,
+				cache_read_input_tokens: cacheRead,
+				cache_creation_input_tokens: cacheWrite,
+			}
+			if (outcome.kind === "paused") {
+				const parked = pauses.park(request.operationId, outcome.markers, usage)
+				await harness.abort({ operationId: id })
+				return parked
+			}
+			const text = outcome.result.text ?? ""
 			const bounded = truncateText(text, MAX_MESSAGE_TEXT_LENGTH)
 			return {
 				ok: true,
@@ -250,15 +286,12 @@ export const openOpenCode = async (options: {
 					thinking: null,
 					text: bounded,
 					...(bounded === text ? {} : { truncated: true as const }),
-					input_tokens: input,
-					output_tokens: output,
-					cache_read_input_tokens: cacheRead,
-					cache_creation_input_tokens: cacheWrite,
+					...usage,
 					stop_reason: { type: "end_turn" },
 				},
 			}
 		},
-		abort: (id) => harness.abort({ operationId: nativeOperationId(id) }),
-		alarm: () => lifecycle.alarm(),
+		abort: (id) => harness.abort({ operationId: pauses.cancel(id) }),
+		alarm: () => (pauses.isBlocked() ? Promise.resolve() : lifecycle.alarm()),
 	}
 }
