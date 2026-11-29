@@ -195,13 +195,15 @@ export const codingJourney = async (options: {
 		],
 		[afterDeletion, [tool("bash", { command: `cat ${uploads}/sum.mjs` })]],
 	])
-	options.model.setHandler(
-		(request) =>
+	options.model.setHandler((request) => {
+		options.progress?.(`model request after ${request.toolOutputs.length} tool results`)
+		return (
 			steps.get(request.lastUserText)?.[request.toolOutputs.length] ?? {
 				kind: "reply",
 				text: request.toolOutputs.join("\n"),
-			},
-	)
+			}
+		)
+	})
 	const firstReply = await replyAfterTurn(session.id, initial, 1)
 	await expect
 		.poll(
