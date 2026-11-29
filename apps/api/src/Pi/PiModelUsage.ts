@@ -1,6 +1,7 @@
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
-import type { ModelPriceEvidence } from "@checkfu/pi-providers/runtime"
+import { observeProviderRequests } from "@checkfu/pi-providers/runtime"
+import type { ModelPriceEvidence, ProviderRequestObserver } from "@checkfu/pi-providers/runtime"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
@@ -71,10 +72,10 @@ export const recordModelRequests = (
 ): MutableModels => {
 	const observe = <TApi extends Api>(
 		model: Model<TApi>,
-		start: (admitted: Model<TApi>) => AssistantMessageEventStream,
+		start: (admitted: Model<TApi>, observe: ProviderRequestObserver) => AssistantMessageEventStream,
 	) => {
 		const output = createAssistantMessageEventStream()
-		const request_id = crypto.randomUUID()
+		let request_id = crypto.randomUUID()
 		const admittedModel: Model<TApi> = {
 			...model,
 			cost: {
@@ -97,13 +98,56 @@ export const recordModelRequests = (
 		void (async () => {
 			let admitted = false
 			let settling = false
+			let dispatched = false
+			let accountingFailed = false
+			let transport: Promise<void> = Promise.resolve()
+			const observe: ProviderRequestObserver = (send) => {
+				const sent = transport.then(async () => {
+					if (accountingFailed) {
+						throw new Error("Model usage could not be recorded. The request was stopped.")
+					}
+					if (dispatched) {
+						// A retry or codec fallback has no usage receipt for the earlier
+						// attempt. Keep that uncertainty and admit the next dispatch anew.
+						try {
+							settling = true
+							await recorder.settle({
+								session_id,
+								request_id,
+								usage_known: false,
+								...emptyTokenCounts,
+								cost: { type: "unknown", micro_usd: null },
+							})
+							request_id = crypto.randomUUID()
+							admitted = false
+							await recorder.begin({ ...input, request_id })
+							admitted = true
+							settling = false
+						} catch {
+							accountingFailed = true
+							throw new Error("Model usage could not be recorded. The request was stopped.")
+						}
+					}
+					dispatched = true
+					return send()
+				})
+				transport = sent.then(
+					() => undefined,
+					() => undefined,
+				)
+				return sent
+			}
 			try {
 				await recorder.begin(input)
 				admitted = true
-				const source = start(admittedModel)
+				const source = start(admittedModel, observe)
 				let terminal = false
 				for await (const event of source) {
 					if (event.type === "done" || event.type === "error") {
+						await transport
+						if (accountingFailed || !admitted) {
+							throw new Error("Model usage admission or settlement failed.")
+						}
 						const message = event.type === "done" ? event.message : event.error
 						const counts = countsOf(message)
 						settling = true
@@ -152,9 +196,13 @@ export const recordModelRequests = (
 	const recorded: MutableModels = {
 		...models,
 		streamSimple: (model, context, options) =>
-			observe(model, (admitted) => models.streamSimple(admitted, context, options)),
+			observe(model, (admitted, observer) =>
+				models.streamSimple(admitted, context, observeProviderRequests(options, observer)),
+			),
 		stream: (model, context, options) =>
-			observe(model, (admitted) => models.stream(admitted, context, options)),
+			observe(model, (admitted, observer) =>
+				models.stream(admitted, context, observeProviderRequests(options, observer)),
+			),
 		completeSimple: (model, context, options) =>
 			recorded.streamSimple(model, context, options).result(),
 		complete: (model, context, options) => recorded.stream(model, context, options).result(),
