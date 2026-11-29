@@ -300,6 +300,8 @@ const STANDING = {
 	"MemoryStore.CountMovesByAtMostOne": "proved",
 	"MemoryStore.TheLayoutChangesExactlyWhenTheCountDoes": "proved",
 	"MemoryStore.UpdateKeepsWhatItDoesNotName": "proved",
+	"MemoryStore.StaleConfigurationCannotChangeIt": "proved",
+	"MemoryStore.OnlyAConfigurationUpdateAdvancesItsVersion": "proved",
 	"Memory.StatusIsKnown": "proved",
 	"Memory.PlacedExactlyWhenWritten": "proved",
 	"Memory.AMemoryNeverLeavesItsPlace": "proved",

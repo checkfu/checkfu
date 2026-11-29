@@ -215,40 +215,6 @@
 						"properties": {
 							"type": {
 								"type": "string",
-								"enum": ["memory_store"]
-							},
-							"memory_store_id": {
-								"type": "string",
-								"minLength": 1,
-								"maxLength": 256,
-								"description": "Memory store to mount"
-							},
-							"access": {
-								"type": "string",
-								"enum": ["read_write", "read_only"],
-								"description": "read_write (default) saves the session's changes; read_only does not"
-							},
-							"instructions": {
-								"anyOf": [
-									{
-										"type": "string",
-										"maxLength": 4096
-									},
-									{
-										"type": "null"
-									}
-								],
-								"description": "How this session should use the store. Shown to the agent."
-							}
-						},
-						"required": ["type", "memory_store_id"],
-						"additionalProperties": false
-					},
-					{
-						"type": "object",
-						"properties": {
-							"type": {
-								"type": "string",
 								"enum": ["artifact"]
 							},
 							"artifact_id": {
@@ -324,20 +290,53 @@
 						},
 						"required": ["type", "file_id"],
 						"additionalProperties": false
+					},
+					{
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["memory_store"]
+							},
+							"memory_store_id": {
+								"type": "string",
+								"minLength": 1,
+								"description": "Resource ID or a path to a resource file relative to this definition."
+							},
+							"access": {
+								"type": "string",
+								"enum": ["read_write", "read_only"],
+								"description": "read_write (default) saves the session's changes; read_only does not"
+							},
+							"instructions": {
+								"anyOf": [
+									{
+										"type": "string",
+										"maxLength": 4096
+									},
+									{
+										"type": "null"
+									}
+								],
+								"description": "How this session should use the store. Shown to the agent."
+							}
+						},
+						"required": ["type", "memory_store_id"],
+						"additionalProperties": false
 					}
 				]
 			},
 			"maxItems": 72,
-			"description": "Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token. An artifact or skill without a version mounts the version that is current when the run starts."
+			"description": "Resources to mount for each run. Use a Vault for repository authorization."
 		},
 		"vault_ids": {
 			"type": "array",
 			"items": {
 				"type": "string",
-				"minLength": 1
+				"minLength": 1,
+				"description": "Resource ID or a path to a resource file relative to this definition."
 			},
-			"maxItems": 20,
-			"description": "Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers when each run starts, so a rotated or added credential applies to the next run."
+			"maxItems": 20
 		},
 		"mcp_server_credentials": {
 			"type": "array",

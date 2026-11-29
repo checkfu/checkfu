@@ -1,3 +1,5 @@
+import { memoryStoreProjectDefinition } from "@checkfu/sdk/ResourceConfiguration"
+import { MemoryStoreNotFound } from "@checkfu/domain/Memory/MemoryStoreNotFound.rejection"
 import { ArchiveMemoryStore } from "@checkfu/domain/Memory/ArchiveMemoryStore.command"
 import { CreateMemoryStore } from "@checkfu/domain/Memory/CreateMemoryStore.command"
 import { DeleteMemory } from "@checkfu/domain/Memory/DeleteMemory.command"
@@ -8,10 +10,15 @@ import { MemoryId } from "@checkfu/domain/Memory/Memory.id"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { MemoryStoreView } from "@checkfu/domain/Memory/MemoryStoreView.view"
+import type { MemoryStoreSnapshot } from "@checkfu/domain/Memory/MemoryStoreView.view"
+import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { MAX_MEMORY_CONTENT_BYTES, MemoryPath } from "@checkfu/domain/Memory/MemoryTypes"
 import type { WritePrecondition } from "@checkfu/domain/Memory/MemoryTypes"
 import { MemoryView } from "@checkfu/domain/Memory/MemoryView.view"
-import { UpdateMemoryStore } from "@checkfu/domain/Memory/UpdateMemoryStore.command"
+import {
+	MemoryStoreConfigurationConflict,
+	UpdateMemoryStore,
+} from "@checkfu/domain/Memory/UpdateMemoryStore.command"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -26,9 +33,11 @@ import { MemoryAccess } from "../MemoryAccess.ts"
 import { measureContent, memoryIdOf } from "../MemoryIdentity.ts"
 import { CheckfuApi } from "./Api.ts"
 import { listPage, makeLister } from "./Listing.ts"
+import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import {
 	archiveAndRead,
 	bestEffortAfterCommit,
+	canonicalJsonDigest,
 	commitForStream,
 	createIdentity,
 	reusedKey,
@@ -53,7 +62,10 @@ const memoryPageCursor = Schema.decodeUnknownOption(
 	Schema.fromJsonString(Schema.Struct({ scope: Schema.String, after: MemoryPath })),
 )
 const utf8 = new TextEncoder()
-
+const storeResource = ({ metadata, ...snapshot }: MemoryStoreSnapshot) => ({
+	...snapshot,
+	...resourceMetadataFields(metadata),
+})
 export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores", (handlers) =>
 	Effect.gen(function* () {
 		const stores = yield* MemoryStore
@@ -72,6 +84,29 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					: Effect.void,
 			)
 
+		const expectedConfiguration = Effect.fnUntraced(function* (
+			id: MemoryStoreId,
+			sha256: string | undefined,
+		) {
+			const committed = yield* stores.get(id)
+			if (committed.status === "" || committed.status === "deleted") {
+				return yield* new MemoryStoreNotFound({ memory_store_id: id })
+			}
+			const { name, description, metadata, configuration_version } = committed
+			if (sha256 !== undefined) {
+				const config = memoryStoreProjectDefinition({
+					name,
+					description,
+					...resourceMetadataFields(metadata),
+				})
+				const hash = yield* canonicalJsonDigest(digest, config)
+				if (hash !== sha256) {
+					return yield* new MemoryStoreConfigurationConflict({ memory_store_id: id })
+				}
+			}
+			return { configuration_version, metadata }
+		})
+
 		const existingStore = (id: MemoryStoreId) => {
 			const ref = MemoryStore.ref(id)
 			return readExisting({
@@ -81,7 +116,7 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 				projected: Effect.flatMap(MemoryReadWaitTimeout, (timeout) =>
 					storeViews.waitFor(ref, { id }, { timeout }),
 				),
-			})
+			}).pipe(Effect.map(storeResource))
 		}
 
 		const write = (
@@ -166,17 +201,22 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 		return handlers
 			.handle("create", ({ payload, request }) =>
 				Effect.gen(function* () {
-					const description = payload.description ?? ""
+					const { name, description, metadata } = memoryStoreProjectDefinition(payload).body
 					const identity = yield* createIdentity(digest, random, {
 						resource: "memory_store",
 						prefix: "memstore",
 						key: request.headers["idempotency-key"],
-						body: { name: payload.name, description },
+						body: { name, description, ...(metadata === undefined ? {} : { metadata }) },
 					})
 					const id = MemoryStoreId.make(identity.id)
 					const receipt = yield* stores
 						.send(
-							new CreateMemoryStore({ memory_store_id: id, name: payload.name, description }),
+							new CreateMemoryStore({
+								memory_store_id: id,
+								name,
+								description,
+								...(metadata === undefined ? {} : { metadata: encodeResourceMetadata(metadata) }),
+							}),
 							identity.options,
 						)
 						.pipe(Effect.catchTag("MemoryStoreAlreadyExists", () => reusedKey))
@@ -196,16 +236,17 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					if (created === undefined || created.event._tag !== "memory_store.created") {
 						return yield* reject(500, "Failed to load created memory store.")
 					}
-					return (
+					return storeResource(
 						created.state ?? {
 							id,
 							type: "memory_store" as const,
-							name: payload.name,
+							name,
 							description,
+							metadata: created.event.metadata,
 							created_at: created.envelope.at,
 							updated_at: created.envelope.at,
 							archived_at: null,
-						}
+						},
 					)
 				}).pipe(handled),
 			)
@@ -216,8 +257,23 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const id = params.memory_store_id
+					const { precondition, metadata, ...changes } = payload
+					const expected =
+						precondition === undefined && metadata === undefined
+							? undefined
+							: yield* expectedConfiguration(id, precondition?.configuration_sha256)
+					const encoded =
+						metadata === undefined || expected === undefined
+							? undefined
+							: yield* applyMetadataPatch(expected.metadata, metadata)
 					const receipt = yield* stores.send(
-						new UpdateMemoryStore({ memory_store_id: id, changes: payload }),
+						new UpdateMemoryStore({
+							memory_store_id: id,
+							...(expected === undefined
+								? {}
+								: { expected_configuration_version: expected.configuration_version }),
+							changes: { ...changes, ...(encoded === undefined ? {} : { metadata: encoded }) },
+						}),
 					)
 					const result = yield* storeViews
 						.get(MemoryStore.ref(id), { atLeast: receipt })
@@ -225,18 +281,32 @@ export const MemoryStoresLive = HttpApiBuilder.group(CheckfuApi, "memory_stores"
 					if (isPending(result)) {
 						return result
 					}
-					return yield* present(result, 404, `Memory store ${id} not found.`)
+					return storeResource(yield* present(result, 404, `Memory store ${id} not found.`))
 				}).pipe(handled),
 			)
-			.handle("archive", ({ params }) =>
-				archiveAndRead(
-					params.memory_store_id,
-					"memory_store",
-					"Memory store",
-					stores.send(new ArchiveMemoryStore({ memory_store_id: params.memory_store_id })),
-					(receipt) =>
-						storeViews.get(MemoryStore.ref(params.memory_store_id), { atLeast: receipt }),
-				).pipe(handled),
+			.handle("archive", ({ params, query }) =>
+				Effect.gen(function* () {
+					const id = params.memory_store_id
+					const expected =
+						query.configuration_sha256 === undefined
+							? undefined
+							: yield* expectedConfiguration(id, query.configuration_sha256)
+					const result = yield* archiveAndRead(
+						id,
+						"memory_store",
+						"Memory store",
+						stores.send(
+							new ArchiveMemoryStore({
+								memory_store_id: id,
+								...(expected === undefined
+									? {}
+									: { expected_configuration_version: expected.configuration_version }),
+							}),
+						),
+						(receipt) => storeViews.get(MemoryStore.ref(id), { atLeast: receipt }),
+					)
+					return isPending(result) ? result : storeResource(result)
+				}).pipe(handled),
 			)
 			.handle("delete", ({ params }) =>
 				Effect.gen(function* () {
