@@ -371,24 +371,11 @@ it("preserves user message blocks on send, history, and retries", async () => {
 			const all = yield* until(call, id, ended, "turn did not end")
 			expect(find(all, "user.message").content).toEqual(content)
 			expect(lastMessage(all)).toBe("echo first\nsecond")
-			const retried = yield* send(call, id, [{ ...message("first\nsecond"), id: original.id }])
+			const retried = yield* send(call, id, [original])
 			expect(retried.status).toBe(200)
 			expect(retried.body.data).toEqual(submitted.body.data)
-
-			const legacy = yield* send(call, id, [{ ...message("third\nfourth"), id: "joined" }])
-			expect(legacy.status).toBe(200)
-			const legacyRetry = yield* send(call, id, [
-				{
-					type: "user.message",
-					id: "joined",
-					content: [
-						{ type: "text", text: "third" },
-						{ type: "text", text: "fourth" },
-					],
-				},
-			])
-			expect(legacyRetry.status).toBe(200)
-			expect(legacyRetry.body.data).toEqual(legacy.body.data)
+			const repartitioned = yield* send(call, id, [{ ...message("first\nsecond"), id: original.id }])
+			expect(repartitioned.status).toBe(409)
 		}),
 	)
 }, 30_000)

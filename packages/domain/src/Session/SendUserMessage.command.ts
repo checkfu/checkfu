@@ -65,8 +65,7 @@ export class PendingMessageQueueFull extends Domain.Rejection(
 export class SendUserMessage extends Domain.Command("SendUserMessage", {
 	input: {
 		session_id: SessionId,
-		text: MessageText,
-		content: Schema.optionalKey(UserMessageContent.check(Schema.isMinLength(2))),
+		content: UserMessageContent,
 	},
 	events: [UserMessage, SessionStatusRunning],
 	rejects: [
