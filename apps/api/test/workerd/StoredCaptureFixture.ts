@@ -7,7 +7,12 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { placedStub } from "../../src/Placement.ts"
 import { MAX_TOOL_ARTIFACT_FILES } from "../../src/Workspace/SessionArtifactTool.ts"
-import { MAX_OUTPUT_ENTRIES, makeStoredOutputFiles } from "../../src/Workspace/SessionOutputs.ts"
+import {
+	MAX_OUTPUT_ENTRIES,
+	MAX_OUTPUT_FILE_BYTES,
+	makeSessionOutputs,
+	makeStoredOutputFiles,
+} from "../../src/Workspace/SessionOutputs.ts"
 
 const captureLimits = [MAX_OUTPUT_ENTRIES + 1, 8 * MAX_TOOL_ARTIFACT_FILES + 1]
 
@@ -78,12 +83,44 @@ const measure = async (
 }
 export type StoredCaptureSample = Awaited<ReturnType<typeof measure>>
 
+const inspectBudget = async (
+	storage: Context.Service.Shape<typeof Cloudflare.DurableObjectState>["raw"]["storage"],
+) => {
+	const { Workspace } = await import("@cloudflare/computer")
+	const workspace = new Workspace({ storage })
+	const provider = workspace.provider()
+	const root = "/budget"
+	provider.mkdirSync(root)
+	const oversized = Buffer.alloc(MAX_OUTPUT_FILE_BYTES + 1)
+	provider.writeFileSync(root + "/grown.txt", "small")
+	provider.writeFileSync(root + "/large.txt", oversized)
+	provider.writeFileSync(root + "/shrunk.txt", oversized)
+	provider.createFileSync(root + "/empty.txt")
+	provider.writeFileSync(root + "/exact.txt", oversized.subarray(1))
+
+	const files = makeStoredOutputFiles(workspace, root)
+	const enumerated = await files.list(6)
+	provider.writeFileSync(root + "/grown.txt", oversized)
+	provider.writeFileSync(root + "/shrunk.txt", "small")
+	const reads: Array<{ path: string; bytes: number }> = []
+	const read = provider.readRangeSync.bind(provider)
+	provider.readRangeSync = (path, offset, length) => {
+		const bytes = read(path, offset, length)
+		reads.push({ path, bytes: bytes.byteLength })
+		return bytes
+	}
+	const outputs = makeSessionOutputs({ ...files, list: async () => enumerated })
+	return { listing: await outputs.list(), reads }
+}
+export type StoredBudgetSample = Awaited<ReturnType<typeof inspectBudget>>
+
 class StoredCaptureFixture extends Cloudflare.DurableObject<StoredCaptureFixture>()(
 	"StoredCaptureFixture",
 	Effect.map(Cloudflare.DurableObjectState, ({ raw }) =>
 		Effect.succeed({
 			measure: (limit: number, width: number, pending: number) =>
 				Effect.promise(() => measure(raw.storage, limit, width, pending)),
+			inspectBudget: () => Effect.promise(() => inspectBudget(raw.storage)),
 		}),
 	),
 ) {}
@@ -107,6 +144,11 @@ export default StoredCaptureTestWorker.make(
 				const path = new URL(request.url, "http://fixture.test").pathname
 				if (path === "/health") {
 					return HttpServerResponse.empty({ status: 200 })
+				}
+				if (path === "/output-budget") {
+					return HttpServerResponse.jsonUnsafe(
+						yield* fixture(SecureRandom.uuidV4Unsafe()).inspectBudget(),
+					)
 				}
 				const [, budget, width, pending] = path.split("/").map(Number)
 				const limit = captureLimits[budget ?? -1]

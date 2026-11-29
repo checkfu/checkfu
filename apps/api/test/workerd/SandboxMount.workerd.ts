@@ -470,6 +470,60 @@ describe("a session's machine, in a container of its image", () => {
 		}
 	}, 45_000)
 
+	it("uses the opened file's size and keeps oversized bytes inside the machine", async () => {
+		const root = "/mnt/session/outputs/inspection-budget"
+		const observed: Array<{ path: string | undefined; stdout: string }> = []
+		const measured: InSandbox = (operation) =>
+			inContainer((inside) =>
+				operation({
+					...inside,
+					exec: (args, options) =>
+						inside.exec(args, options).pipe(
+							Effect.tap(({ stdout }) =>
+								Effect.sync(() => {
+									if (typeof args !== "string" && args.at(4) === "inspect") {
+										observed.push({ path: args.at(-1), stdout })
+									}
+								}),
+							),
+						),
+				}),
+			)
+		const files = makeSandboxOutputFiles(root, measured)
+		try {
+			await sh("mkdir -p -- " + root)
+			const large = MAX_OUTPUT_FILE_BYTES + 1
+			await sh("truncate -s " + large + " " + root + "/large.txt " + root + "/shrunk.txt")
+			await sh("touch " + root + "/empty.txt " + root + "/gone.txt " + root + "/grown.txt")
+			const enumerated = await files.list(6)
+			await sh("rm -- " + root + "/gone.txt")
+			await sh("truncate -s " + large + " " + root + "/grown.txt")
+			await Effect.runPromise(sandbox.writeFile(root + "/shrunk.txt", "small"))
+			const outputs = makeSessionOutputs({ ...files, list: async () => enumerated })
+			expect(await outputs.list()).toMatchObject({
+				ok: true,
+				files: [
+					{ path: "empty.txt", size: 0 },
+					{ path: "shrunk.txt", size: 5 },
+				],
+				skipped: [
+					{ path: "gone.txt", reason: "Changed while it was being read." },
+					{ path: "grown.txt", reason: "Larger than " + MAX_OUTPUT_FILE_BYTES + " bytes." },
+					{ path: "large.txt", reason: "Larger than " + MAX_OUTPUT_FILE_BYTES + " bytes." },
+				],
+			})
+			expect(observed).toEqual([
+				{ path: "empty.txt", stdout: "" },
+				{ path: "gone.txt", stdout: "" },
+				{ path: "grown.txt", stdout: "too_large" },
+				{ path: "large.txt", stdout: "too_large" },
+				{ path: "shrunk.txt", stdout: btoa("small") },
+			])
+		} finally {
+			await sh("rm -rf -- " + root)
+		}
+	}, 45_000)
+
 	it("lists outputs with a visible skip for a directory past the path limit", async () => {
 		const root = "/mnt/session/outputs/long-path-capture"
 		const first = "a".repeat(200)
