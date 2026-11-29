@@ -265,6 +265,49 @@ describe("An artifact's documents", () => {
 		expect(documents.write("votes", "a", "1", "replace", 2)).toEqual({ refused: "erased" })
 	})
 
+	it("keeps the raw row, byte totals, and create receipt for an unreadable document", () => {
+		const { documents, sql } = database()
+		expect(
+			documents.write("notes", "keyed", body("a"), "create", 1, "original-hash"),
+		).toMatchObject({
+			refused: null,
+			created: true,
+		})
+		sql.exec(
+			"UPDATE documents SET updated_at = -1 WHERE collection = ? AND id = ?",
+			"notes",
+			"keyed",
+		)
+		const stored = () => ({
+			rows: Array.from(sql.exec("SELECT * FROM documents")),
+			receipts: Array.from(sql.exec("SELECT * FROM document_creates")),
+			totals: Array.from(sql.exec("SELECT * FROM totals")),
+		})
+		const before = stored()
+
+		expect(documents.get("notes", "missing")).toBeNull()
+		expect(documents.remove("notes", "missing")).toBe(false)
+		expect(() => documents.get("notes", "keyed")).toThrow()
+		expect(() => documents.list("notes", 0, 10)).toThrow()
+		expect(() => documents.write("notes", "keyed", body("ab"), "replace", 2)).toThrow()
+		expect(() =>
+			documents.write("notes", "keyed", body("a"), "create", 3, "original-hash"),
+		).toThrow()
+		expect(() => documents.remove("notes", "keyed")).toThrow()
+		expect(stored()).toEqual(before)
+
+		const reopened = makeArtifactDocuments(sql)
+		expect(() => reopened.get("notes", "keyed")).toThrow()
+		expect(reopened.usage()).toEqual({
+			collections: [{ collection: "notes", documents: 1, bytes: 3 }],
+			bytes: 3,
+		})
+		expect(stored()).toEqual(before)
+		reopened.erase()
+		expect(reopened.get("notes", "keyed")).toBeNull()
+		expect(reopened.usage()).toEqual({ collections: [], bytes: 0 })
+	})
+
 	it("stops, instead of guessing, when its own totals cannot be read", () => {
 		const { documents, sql } = database()
 		documents.write("notes", "a", body("kept"), "create", 1)

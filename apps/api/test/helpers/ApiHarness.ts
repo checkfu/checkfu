@@ -311,6 +311,7 @@ export const makePiDurableTestLayer = (
 		executionEnv,
 		vaults,
 		harnessSessions = (sessions) => sessions,
+		artifactDatabase = makeArtifactDatabaseMemory(),
 		beforePrepare,
 		mcpTools,
 		webhookSender,
@@ -322,6 +323,7 @@ export const makePiDurableTestLayer = (
 		readonly registry?: () => Registry
 		readonly executionEnv?: ExecutionEnv
 		readonly vaults?: typeof VaultsTestLive
+		readonly artifactDatabase?: ReturnType<typeof makeArtifactDatabaseMemory>
 		readonly harnessSessions?: (sessions: Session["Service"]) => Session["Service"]
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
@@ -853,7 +855,6 @@ export const makePiDurableTestLayer = (
 
 	const artifactStore = makeArtifactStoreMemory()
 	const fileStore = makeFileStoreMemory()
-	const artifactDatabase = makeArtifactDatabaseMemory()
 	const dataThrottle = makeDataThrottleMemory()
 	const listingMemory = makeListingStoreMemory()
 	const listingStore = listingMemory.layer

@@ -108,12 +108,14 @@ export const makeArtifactDocuments = (sql: DocumentsSql) => {
 		Option.getOrThrow(decodeCounted(first(query, ...bindings))).n
 	const totals = () =>
 		Option.getOrThrow(decodeTotals(first("SELECT next_seq, bytes, erased FROM totals")))
-	const held = (collection: string, id: string) =>
-		Option.getOrNull(
-			decodeDocument(
-				first(`SELECT ${COLUMNS} FROM documents WHERE collection = ? AND id = ?`, collection, id),
-			),
+	const held = (collection: string, id: string): StoredDocument | null => {
+		const row = first(
+			`SELECT ${COLUMNS} FROM documents WHERE collection = ? AND id = ?`,
+			collection,
+			id,
 		)
+		return row === undefined ? null : Option.getOrThrow(decodeDocument(row))
+	}
 
 	return {
 		get: (collection: string, id: string): StoredDocument | null =>
