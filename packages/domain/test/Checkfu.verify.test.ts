@@ -137,6 +137,7 @@ const STANDING = {
 	"ModelRequest.OnlyASettledRequestHasKnownUsage": "proved",
 	"ModelRequest.UnknownUsageHasNoAssumedTokens": "proved",
 	"ModelRequest.UnknownCostIsNotZero": "proved",
+	"ModelRequest.CancelledBeforeDispatchHasZeroUsageAndCost": "proved",
 	"ModelRequest.CacheWritesHaveRetentionCounts": "proved",
 	"ModelRequest.TheOwnerAndRequestSequenceNeverChange": "proved",
 	"ModelRequest.PricingNeverChangesAfterTheRequestStarts": "proved",
