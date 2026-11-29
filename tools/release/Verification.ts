@@ -773,6 +773,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP, custom harness and workspace Durable Objects, and independent Artifact Data reads",
+		notApplicable:
+			"Workspace data tools run inside the Session harness and are verified through HTTP",
 	},
 	{
 		id: "managed-harness-tools",

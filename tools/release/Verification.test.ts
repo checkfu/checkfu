@@ -507,6 +507,32 @@ it("decodes a hosted browser report and credits only the passing case in its own
 	}
 })
 
+it("qualifies workspace data receipts through their native harness journey", () => {
+	const id = "harness-workspace-data"
+	const template = execution().runner!.testResults[0]!.assertionResults[0]!
+	const evidence: Evidence = {
+		...execution(),
+		group: "harnesses",
+		command: command("harnesses"),
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: "/checkout/apps/api/test/workerd/Harnesses.workerd.ts",
+					assertionResults: [{ ...template, tags: ["acceptance", id] }],
+				},
+			],
+		},
+	}
+	const complete = matrix(source, [evidence])
+	const cell = complete.cells.find((row) => row.id === id)
+	for (const surface of surfaces) {
+		expect(cell?.surfaces[surface]?.status).toBe(surface === "api" ? "passed" : "not applicable")
+	}
+	expect(complete.blockers.some((blocker) => blocker.id === id)).toBe(false)
+	expect(matrix(source, []).blockers.some((blocker) => blocker.id === id)).toBe(true)
+})
+
 it("credits the project interfaces only for the actions each performs", () => {
 	const template = execution().runner?.testResults[0]?.assertionResults[0]
 	expect(template).toBeDefined()
