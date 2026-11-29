@@ -23,9 +23,9 @@ const OWNED = [
 	{
 		owner: "apps/api/src/PlacedDurableObjects.ts",
 		message:
-			"Host the model on PlacedDurableObjects from apps/api/src/PlacedDurableObjects.ts so CHECKFU_JURISDICTION and CHECKFU_LOCATION_HINT apply to its Durable Objects.",
+			"Host models on PlacedDurableObjects and objects on PlacedObjectHost from apps/api/src/PlacedDurableObjects.ts so CHECKFU_JURISDICTION and CHECKFU_LOCATION_HINT apply to their Durable Objects.",
 		imports: [{ name: "@alchemy.run/domain/Cloudflare", importNames: ["layerDurableObjects"] }],
-		properties: ["layerDurableObjects"],
+		properties: ["layerDurableObjects", "layerObjectHost"],
 	},
 	{
 		owner: "apps/api/src/Placement.ts",
@@ -251,7 +251,7 @@ export default defineConfig({
 			},
 		},
 		{
-			files: ["apps/api/src/Http/Listing.ts"],
+			files: ["apps/api/src/Http/Listing.ts", "apps/api/src/Placement.ts"],
 			rules: {
 				"effecttsgo/any-unknown-in-error-context": "off",
 			},

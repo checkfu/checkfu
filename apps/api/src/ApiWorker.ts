@@ -47,10 +47,10 @@ import { CustomToolFaults } from "./Http/ToolSchemas.ts"
 import { PiDurableHarnessLive, PiTurnExecutor } from "./Pi/PiDurableHarness.ts"
 import { harnessCall } from "./HarnessCall.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./Pi/PiHarness.ts"
-import { PlacedDurableObjects } from "./PlacedDurableObjects.ts"
+import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
 import { WebhookDelivererLive, WebhookDeliveryStoreDo } from "./Webhooks/WebhookDeliverer.do.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
-import { WebhookFanoutContinuationDo, WebhookFanoutLive } from "./Webhooks/WebhookFanout.do.ts"
+import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
 import { SessionArtifactAccess } from "./SessionArtifactAccess.ts"
 import { SessionMemoryAccess } from "./SessionMemoryAccess.ts"
@@ -196,15 +196,12 @@ const WebhookDeliveriesLive = WebhookDeliveryStoreDo.pipe(
 	),
 )
 
-const WebhookFanoutRuntimeLive = WebhookFanoutContinuationDo.pipe(
-	Layer.provide(
-		WebhookFanoutLive.pipe(
-			Layer.provide(ListingLive),
-			Layer.provide(WebhooksLive),
-			Layer.provide(WebhookDeliveriesLive),
-			Layer.provide(Digest.layerWebCrypto),
-		),
-	),
+const WebhookFanoutRuntimeLive = WebhookFanoutContinuationObjects.pipe(
+	Layer.provide(ListingLive),
+	Layer.provide(WebhooksLive),
+	Layer.provide(WebhookDeliveriesLive),
+	Layer.provide(Digest.layerWebCrypto),
+	Layer.provide(PlacedObjectHost),
 )
 
 const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
