@@ -1,16 +1,24 @@
 import * as http from "node:http"
 import * as Domain from "@alchemy.run/domain"
 import { makeListingStoreMemory } from "@checkfu/domain/Listing/ListingStore"
-import { CreateWebhookEndpoint } from "@checkfu/domain/Webhook/CreateWebhookEndpoint.command"
+import {
+	CreateWebhookEndpoint,
+	WebhookEndpointCreated,
+} from "@checkfu/domain/Webhook/CreateWebhookEndpoint.command"
+import { WebhookEndpointPaused } from "@checkfu/domain/Webhook/PauseWebhookEndpoint.command"
+import { WebhookEndpointResumed } from "@checkfu/domain/Webhook/ResumeWebhookEndpoint.command"
+import { WebhookEndpointUpdated } from "@checkfu/domain/Webhook/UpdateWebhookEndpoint.command"
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
+import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
 import { WebhookId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import { AlchemyContext } from "alchemy/AlchemyContext"
 import { Stage } from "alchemy/Stage"
 import * as ConfigProvider from "effect/ConfigProvider"
+import * as DateTime from "effect/DateTime"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -27,6 +35,7 @@ import {
 import {
 	WebhookDeliveryStore,
 	WebhookDeliveryStoreError,
+	buildWebhookEventEnvelopeJson,
 } from "../src/Webhooks/WebhookDeliveryStore.ts"
 import {
 	MAX_EGRESS_REPORT_BYTES,
@@ -41,6 +50,7 @@ import {
 import {
 	WEBHOOK_FANOUT_LISTING_FILTER,
 	WebhookFanoutContinuation,
+	enqueueWebhookSubscriber,
 	fanoutWebhookPage,
 	makeWebhookEventsLive,
 } from "../src/Webhooks/WebhookEventsLive.ts"
@@ -48,6 +58,7 @@ import type { WebhookFanoutWork } from "../src/Webhooks/WebhookEventsLive.ts"
 import { WEBHOOK_FANOUT_SHARD_COUNT, webhookFanoutShardId } from "../src/Webhooks/WebhookFanout.ts"
 import { WebhookListingQuery, WebhookListingQueryLive } from "../src/Http/Listing.ts"
 import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
+import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
 
 const sampleEvent: WebhookEventPublication = {
 	event_id: "evt_agent_agt_1_1",
@@ -329,6 +340,79 @@ describe("Webhook egress", () => {
 })
 
 describe("WebhookEventsLive isolation, event-time bounds, and resumable batched fan-out", () => {
+	it.live(
+		"uses the subscription effective at occurrence when edits and retries arrive later",
+		() => {
+			const { layer } = makeWebhooksTestSupport(undefined, { autoDrain: false })
+			return Effect.gen(function* () {
+				const webhooks = yield* WebhookEndpoint
+				const subscriptions = yield* WebhookSubscriptionHistory
+				const deliveries = yield* WebhookDeliveryStore
+				const digest = yield* Digest.Digest
+				const deps = { webhooks, subscriptions, deliveries, digest }
+				const id = WebhookId.make("whe_occurrence")
+				const ref = WebhookEndpoint.ref(id)
+				const start = sampleEvent.occurred_at
+				const enqueue = (suffix: string, occurred_at: number) => {
+					const event = { ...sampleEvent, event_id: `evt_agent_occurrence_${suffix}`, occurred_at }
+					return enqueueWebhookSubscriber(event, id, buildWebhookEventEnvelopeJson(event), deps)
+				}
+				const url = "https://receiver.example.test/callback"
+				const description = "Occurrence test subscriber"
+				yield* webhooks.import(
+					id,
+					[
+						{
+							at: DateTime.makeUnsafe(start),
+							event: new WebhookEndpointCreated({
+								url,
+								description,
+								event_types: "agent.updated",
+								secret_salt: "0123456789abcdef0123456789abcdef",
+							}),
+						},
+						{
+							at: DateTime.makeUnsafe(start + 200),
+							event: new WebhookEndpointUpdated({
+								url,
+								description,
+								event_types: "agent.created",
+								reactivated: false,
+							}),
+						},
+						{ at: DateTime.makeUnsafe(start + 400), event: new WebhookEndpointPaused() },
+						{ at: DateTime.makeUnsafe(start + 600), event: new WebhookEndpointResumed() },
+					],
+					{ commandId: "import:subscription-history" },
+				)
+				yield* subscriptions.waitFor(ref, { definition_revision: 3 }, { timeout: "3 seconds" })
+				const history = yield* subscriptions.list(ref)
+				expect(history.entries.map(({ event }) => [event.occurred_at, event.active])).toEqual([
+					[start, true],
+					[start + 200, true],
+					[start + 400, false],
+					[start + 600, true],
+				])
+
+				yield* enqueue("before_edit", start + 100)
+				yield* enqueue("during_pause", start + 400)
+				for (const _attempt of [1, 2]) {
+					yield* enqueue("before_pause", start + 300)
+					yield* enqueue("after_resume", start + 600)
+				}
+				const listed = yield* deliveries.listDeliveries(id, { limit: 10 })
+				expect(listed.data.map((delivery) => delivery.event_id).toSorted()).toEqual([
+					"evt_agent_occurrence_after_resume",
+					"evt_agent_occurrence_before_pause",
+				])
+			}).pipe(
+				Effect.provide(
+					Layer.merge(layer.pipe(Layer.provide(Domain.InMemory)), Digest.layerWebCrypto),
+				),
+			)
+		},
+	)
+
 	it.effect(
 		"isolates saturated subscribers so later pages still receive events, and bounds fan-out to endpoints registered at or before event.occurred_at",
 		() =>
@@ -404,6 +488,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 
 				yield* Effect.gen(function* () {
 					const webhooks = yield* WebhookEndpoint
+					const subscriptions = yield* WebhookSubscriptionHistory
 					const webhookListing = yield* WebhookListingQuery
 					const events = yield* WebhookEvents
 					const deliveries = yield* WebhookDeliveryStore
@@ -486,6 +571,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					})
 					const page2Result = yield* fanoutWebhookPage(boundedEvent, page2.entries, {
 						webhooks,
+						subscriptions,
 						deliveries,
 						digest,
 					})
@@ -501,6 +587,7 @@ describe("WebhookEventsLive isolation, event-time bounds, and resumable batched 
 					})
 					const page3Result = yield* fanoutWebhookPage(boundedEvent, page3.entries, {
 						webhooks,
+						subscriptions,
 						deliveries,
 						digest,
 					})

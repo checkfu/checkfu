@@ -114,7 +114,12 @@ export {
 	unwrapWebhookEvent,
 	verifyWebhookSignature,
 } from "./WebhookVerification.ts"
-export type { VerifyWebhookOptions, WebhookHeaderBag } from "./WebhookVerification.ts"
+export type {
+	UnknownWebhookEventEnvelope,
+	UnwrapWebhookOptions,
+	VerifyWebhookOptions,
+	WebhookHeaderBag,
+} from "./WebhookVerification.ts"
 export { streamApiSse, streamSessionEvents } from "./Sse.ts"
 export type {
 	ApiSseError,
