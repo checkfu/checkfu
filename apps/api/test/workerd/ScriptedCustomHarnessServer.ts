@@ -6,6 +6,11 @@ import { createServer } from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
 
+export const restartedApprovalPrompt = (harness: string) =>
+	`Approve the ${harness} echo after restart.`
+export const restartedApprovalTool = "mcp__restart__echo"
+export const restartedApprovalCall = "toolu_restart_echo"
+
 const TOKEN = "test-custom-harness-token"
 const decode = Schema.decodeUnknownSync(CustomHarnessRequest)
 
@@ -54,7 +59,23 @@ export const startScriptedCustomHarnessServer = async (
 				return
 			}
 			let result: CustomHarnessResponse
-			if (step.input === "Fetch test order 42.") {
+			if (step.input === restartedApprovalPrompt("custom")) {
+				const returned = step.tool_results[0]
+				result =
+					returned === undefined
+						? {
+								version: 1,
+								type: "tool_call",
+								id: restartedApprovalCall,
+								name: restartedApprovalTool,
+								arguments: { text: "custom" },
+							}
+						: returned.id === restartedApprovalCall &&
+							  !returned.is_error &&
+							  returned.text === "echo:custom"
+							? reply("Approved echo:custom")
+							: { version: 1, type: "error" }
+			} else if (step.input === "Fetch test order 42.") {
 				result =
 					step.tool_results.length === 0
 						? {

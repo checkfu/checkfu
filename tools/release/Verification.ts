@@ -797,6 +797,15 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, production Session actions, real Workerd SQLite, and captured provider requests",
 	},
 	{
+		id: "alternate-approved-after-restart",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Execute a DeepSeek or custom harness approval once after a same-stage restart",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, native Workers and Durable Objects, scripted provider and custom endpoint, and an independently observed Connection tool call",
+	},
+	{
 		id: "deepseek-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
