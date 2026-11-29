@@ -1,3 +1,4 @@
+import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import * as Schema from "effect/Schema"
 import type { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import { afterAll, beforeAll, expect, it } from "vitest"
@@ -39,6 +40,16 @@ const helpers = () =>
 		agentId: () => "",
 		environmentId: () => "",
 	})
+
+const expectWorkspaceWrite = async (sessionId: string, turn: number, path: string) => {
+	const id = toolUseEventId(sessionId, `tu_${turn}_1`)
+	const events = await helpers().listAllEvents(sessionId)
+	const write = events.filter(({ tool_use_id }) => tool_use_id === id)
+	expect(write).toMatchObject([
+		{ type: "agent.tool_use", tool_use_id: id, name: "write", input: { path } },
+		{ type: "agent.tool_result", tool_use_id: id, is_error: false },
+	])
+}
 
 const startHarnesses = (stage?: string) =>
 	startAlchemyDev("http://127.0.0.1:1", provider.baseUrl, stage, {
@@ -252,6 +263,7 @@ it(
 		expect(await replyAfterTurn(session.id, "Save the phrase in the output directory.", 3)).toBe(
 			"I saved the phrase.",
 		)
+		await expectWorkspaceWrite(session.id, 3, "/mnt/session/outputs/opencode.txt")
 		const saved = await outputsAt(session.id, 3)
 		expect(saved.files).toHaveLength(1)
 		expect(saved.files[0]?.origin.path).toBe("opencode.txt")
@@ -414,6 +426,7 @@ it(
 		expect(body).not.toContain(abandonedInput)
 		expect(body).not.toContain(abandonedTool)
 		expect(body).not.toContain(abandonedPath)
+		await expectWorkspaceWrite(session.id, 1, "/workspace/published-history.txt")
 	},
 )
 
@@ -452,6 +465,7 @@ it(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(2)
 		expect(await replyAfterTurn(session.id, "Save the animal.", 3)).toBe("I saved the animal.")
+		await expectWorkspaceWrite(session.id, 3, "/mnt/session/outputs/animal.txt")
 		const outputs = await outputsAt(session.id, 3)
 		expect(outputs.files.map(({ origin }) => origin.path)).toEqual(["animal.txt"])
 		const file = outputs.files[0]
@@ -563,6 +577,7 @@ it(
 		})
 
 		expect(await replyAfterTurn(session.id, "Save the animal.", 4)).toBe("I saved it.")
+		await expectWorkspaceWrite(session.id, 4, "/mnt/session/outputs/custom.txt")
 		const saved = await outputsAt(session.id, 4)
 		expect(saved.files.map(({ origin }) => origin.path)).toEqual(["custom.txt"])
 		const file = saved.files[0]

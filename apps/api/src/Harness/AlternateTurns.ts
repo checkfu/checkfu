@@ -271,7 +271,7 @@ export const makeAlternateTurns = (
 					outcome ??
 					failedHarnessTurn("missing_operation", "The harness lost the submitted operation.")
 				const already = reported(id)
-				const events = [...(settled.tool_events ?? []), ...actions.events(pending)].filter(
+				const events = [...(settled.tool_events ?? []), ...actions.events(pending, already)].filter(
 					(event) => !already.has(event.tool_use_id),
 				)
 				const { tool_events: _discarded, ...outcomeOfTurn } = settled

@@ -9,8 +9,7 @@ export type HarnessToolOutcome =
 	| {
 			readonly kind: "result"
 			readonly result: WorkspaceToolResult
-			readonly managed: boolean
-			readonly taskId?: number
+			readonly truncated?: true
 	  }
 	| { readonly kind: "paused"; readonly action: PiParkedCall }
 
