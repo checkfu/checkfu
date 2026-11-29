@@ -22,10 +22,10 @@ export interface HarnessTurnDriver {
 	readonly alarm: () => Promise<void>
 }
 
-export const interruptedTurn: PiTurnOutcome = {
+export const interruptedTurn = {
 	ok: false,
 	error: { _tag: "TurnInterrupted" },
-}
+} as const satisfies PiTurnOutcome
 
 export const failedHarnessTurn = (
 	error_type: string,
