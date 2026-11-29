@@ -27,4 +27,5 @@ export const requestScopedCredentials = (request: HttpClientRequest.HttpClientRe
 		: request
 }
 
-export const withScopedCredentialResponses = HttpClient.mapRequest(requestScopedCredentials)
+export const withScopedCredentialResponses = <E, R>(client: HttpClient.HttpClient.With<E, R>) =>
+	HttpClient.mapRequest(client, requestScopedCredentials)
