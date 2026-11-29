@@ -78,6 +78,7 @@ import {
 } from "../src/Session/ToolConfirmation.aggregate.ts"
 import { toolConfirmationId } from "../src/Session/ToolConfirmation.id.ts"
 import { SendUserInterrupt, UserInterrupt } from "../src/Session/SendUserInterrupt.command.ts"
+import { SystemMessage } from "../src/Session/SendSystemMessage.command.ts"
 import {
 	PendingMessageQueueFull,
 	messageContent,
@@ -103,7 +104,7 @@ import {
 import type { SessionId } from "../src/Session/Session.id.ts"
 import type { ToolCall } from "../src/Session/SessionTypes.ts"
 import { SessionTurnCompletion, sessionTurnKey } from "../src/Session/SessionTurnCompletion.view.ts"
-import { PauseTurn, TurnAwaiting } from "../src/Session/PauseTurn.command.ts"
+import { PauseTurn, TurnAwaiting, TurnContinued } from "../src/Session/PauseTurn.command.ts"
 import { SessionView } from "../src/Session/SessionView.view.ts"
 import { StaleTurn } from "../src/Session/StaleTurn.rejection.ts"
 import { StartTurn, StartTurnLive } from "../src/Session/StartTurn.policy.ts"
@@ -3509,6 +3510,34 @@ describe("Sessions", () => {
 				turn: 2,
 				input: ["Queued A", "Queued B", "After refusal"],
 				unsent: [],
+			}),
+		)
+	})
+
+	it.effect("keeps a resumed turn on its starting system context", () => {
+		const session = Session.ref("sess_turn_context")
+		const context = (text: string) =>
+			new SystemMessage({ content: [{ type: "text", text }], processed_at: t0 })
+		return story(
+			Story.clock(t0),
+			Story.given(
+				session,
+				createdEvent,
+				context("Original"),
+				new SessionStatusRunning({ turn: 1 }),
+			),
+			Story.given(
+				session,
+				context("For the next turn"),
+				new SessionStatusRunning({ turn: 1 }),
+				new TurnContinued({ turn: 1, segment: 2 }),
+			),
+			Story.view(TurnInput, session, { turn: 1, segment: 2, turn_system_context: "Original" }),
+			Story.given(session, new SessionStatusRunning({ turn: 2 })),
+			Story.view(TurnInput, session, {
+				turn: 2,
+				segment: 1,
+				turn_system_context: "Original\n\nFor the next turn",
 			}),
 		)
 	})

@@ -6,6 +6,7 @@ import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
 import { MAX_AGENT_SYSTEM_LENGTH } from "@checkfu/sdk/Schemas"
 import { apiError, RequestId } from "@checkfu/sdk/Api"
+import { ARCHIVED } from "@checkfu/domain/Listing/ListingStore"
 import { LIST_PAGE_BYTES, makeLister, pageBytesWith } from "../src/Http/Listing.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
@@ -67,15 +68,20 @@ const listed = (apiFetch: ApiFetch, path: string, count: number) =>
 
 const idsOf = (page: { readonly body: ListBody }) => page.body.data.map((resource) => resource.id)
 
-const run = async <A>(body: (apiFetch: ApiFetch) => Effect.Effect<A>): Promise<A> => {
-	const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
+const run = async <A>(
+	body: (
+		apiFetch: ApiFetch,
+		recordListing: ReturnType<typeof makePiDurableTestLayer>["recordListing"],
+	) => Effect.Effect<A>,
+): Promise<A> => {
+	const { layer, closeAll, recordListing } = makePiDurableTestLayer(async (model, context) =>
 		makeAssistantReply(model, null, `Done: ${extractLastUserText(context)}`, 4, 2),
 	)
 	try {
 		return await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
-				return yield* body(apiFetch)
+				return yield* body(apiFetch, recordListing)
 			}).pipe(Effect.scoped, Effect.provide(layer)),
 		)
 	} finally {
@@ -204,6 +210,76 @@ describe("List endpoints", () => {
 			}),
 		))
 
+	it("keeps navigation when a stale indexed status leaves an empty page", () =>
+		run((apiFetch, recordListing) =>
+			Effect.gen(function* () {
+				const agent = yield* create(apiFetch, "/v1/agents", {
+					name: "Reporter",
+					model: "gpt-4o-mini",
+				})
+				const environment_id = yield* create(apiFetch, "/v1/environments", { name: "Cloud" })
+				const session = () => create(apiFetch, "/v1/sessions", { agent, environment_id })
+				const first = yield* session()
+				const stale = yield* session()
+				const last = yield* session()
+				expect((yield* call(apiFetch, "POST", `/v1/sessions/${stale}/archive`)).status).toBe(200)
+				yield* recordListing([
+					{
+						kind: "session",
+						id: stale,
+						created_at: 0,
+						agent_id: null,
+						status: ARCHIVED,
+						session_status: { value: "idle", seq: Number.MAX_SAFE_INTEGER },
+					},
+				])
+				const collection = "/v1/sessions?limit=1&include_archived=true&statuses=idle"
+				const page = (cursor: string | null = null, order: "asc" | "desc" = "asc", bound = "") =>
+					call<SessionListBody>(
+						apiFetch,
+						"GET",
+						`${collection}&order=${order}${bound}` +
+							(cursor === null ? "" : `&page=${encodeURIComponent(cursor)}`),
+					)
+				const start = yield* page()
+				expect(idsOf(start)).toEqual([first])
+				const empty = yield* page(start.body.next_page)
+				expect(empty.body).toMatchObject({
+					data: [],
+					next_page: expect.any(String),
+					prev_page: expect.any(String),
+				})
+				const end = yield* page(empty.body.next_page)
+				expect(idsOf(end)).toEqual([last])
+				expect(end.body.prev_page).toEqual(expect.any(String))
+				const back = yield* page(end.body.prev_page)
+				expect(back.body).toMatchObject({ data: [], prev_page: expect.any(String) })
+				expect(idsOf(yield* page(back.body.prev_page))).toEqual([first])
+
+				const stored = yield* call<{ readonly created_at: string }>(
+					apiFetch,
+					"GET",
+					`/v1/sessions/${stale}`,
+				)
+				const timestamp = encodeURIComponent(stored.body.created_at)
+				for (const [order, edge, visible] of [
+					["asc", "lte", first],
+					["desc", "gte", last],
+				] as const) {
+					const bound = `&created_at[${edge}]=${timestamp}`
+					const visiblePage = yield* page(null, order, bound)
+					expect(idsOf(visiblePage)).toEqual([visible])
+					const terminal = yield* page(visiblePage.body.next_page, order, bound)
+					expect(terminal.body).toMatchObject({
+						data: [],
+						next_page: null,
+						prev_page: expect.any(String),
+					})
+					expect(idsOf(yield* page(terminal.body.prev_page, order, bound))).toEqual([visible])
+				}
+			}),
+		))
+
 	it("applies Session filters before pagination and reuses cursors with changed filters", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {
@@ -223,16 +299,11 @@ describe("List endpoints", () => {
 				).toBe(200)
 				const first = yield* create(apiFetch, "/v1/sessions", { agent, environment_id, resources })
 				const second = yield* create(apiFetch, "/v1/sessions", { agent, environment_id, resources })
-				const unmounted = yield* create(apiFetch, "/v1/sessions", { agent, environment_id })
+				yield* create(apiFetch, "/v1/sessions", { agent, environment_id })
 				const collection = `/v1/sessions?agent_id=${agent}&agent_version=2&memory_store_id=${memory_store_id}`
 				const idle = collection + "&statuses=idle&statuses=running"
 				expect(idsOf(yield* listed(apiFetch, idle, 2))).toEqual([second, first])
-				expect(idsOf(yield* listed(apiFetch, "/v1/sessions?agent_version=5", 4))).toEqual([
-					unmounted,
-					second,
-					first,
-					v1,
-				])
+				expect((yield* call(apiFetch, "GET", "/v1/sessions?agent_version=5")).status).toBe(400)
 				const page = yield* call<SessionListBody>(apiFetch, "GET", idle + "&limit=1")
 				expect(idsOf(page)).toEqual([second])
 				const next = "&limit=1&page=" + encodeURIComponent(page.body.next_page!)
@@ -350,12 +421,7 @@ describe("List endpoints", () => {
 				const oldCursor = encodeURIComponent(
 					`${Date.parse(fetched.body.created_at)}:${fetched.body.id}`,
 				)
-				const oldContinuation = yield* call<ListBody>(
-					apiFetch,
-					"GET",
-					`/v1/sessions?page=${oldCursor}`,
-				)
-				expect(idsOf(oldContinuation)).toEqual([ids[2]])
+				expect((yield* call(apiFetch, "GET", `/v1/sessions?page=${oldCursor}`)).status).toBe(400)
 				const middleTime = encodeURIComponent(fetched.body.created_at)
 				const timeRange = yield* call<ListBody>(
 					apiFetch,
@@ -375,10 +441,16 @@ describe("List endpoints", () => {
 					`/v1/sessions?created_at[gt]=${middleTime}`,
 				)
 				expect(idsOf(strictlyNewer)).toEqual([ids[2]])
+				const ascending = yield* call<SessionListBody>(
+					apiFetch,
+					"GET",
+					"/v1/sessions?order=asc&limit=2",
+				)
+				const cursor = encodeURIComponent(ascending.body.next_page!)
 				const excludedCursor = yield* call(
 					apiFetch,
 					"GET",
-					`/v1/sessions?page=${oldCursor}&created_at[gt]=${middleTime}`,
+					`/v1/sessions?page=${cursor}&created_at[gt]=${middleTime}`,
 				)
 				expect(excludedCursor.status).toBe(400)
 				const forHelper = yield* call<ListBody>(apiFetch, "GET", `/v1/sessions?agent_id=${helper}`)

@@ -214,10 +214,10 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 		}),
 	)
 
-	it.effect("still reads everything written by every shipped baseline", () =>
+	it.effect("ships the exact current persisted schemas and samples", () =>
 		Effect.gen(function* () {
 			const lock = yield* readLockFile
-			expect(yield* lockProblems(lock)).toEqual([])
+			expect(yield* shipBlockers(lock)).toEqual([])
 		}),
 	)
 })
@@ -873,6 +873,23 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 			expect(yield* shipBlockers(lock, [...persistedShapes, added])).toEqual([
 				'Persisted shapes changed since "shipped".',
 			])
+		}),
+	)
+
+	it.effect("checks current schemas even when an older baseline used a different shape", () =>
+		Effect.gen(function* () {
+			const shape = shapeOfKind("event")
+			const shapes = [shape]
+			const current = yield* cutBaseline("current", "2026-01-01T00:00:00.000Z", shapes)
+			const earlier = lockWith({ [shape.id]: [null] }).baselines[0]!
+			const history: PersistedLock = {
+				version: 1,
+				retired: {},
+				reviewed: {},
+				baselines: [earlier, current],
+			}
+			expect(yield* lockProblems(history, shapes)).not.toEqual([])
+			expect(yield* shipBlockers(history, shapes)).toEqual([])
 		}),
 	)
 

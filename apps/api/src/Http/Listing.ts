@@ -196,11 +196,12 @@ export const hydratePage = <Entry, A extends object, E, R>(
 		return { data, lastHandled, firstOmitted }
 	})
 
-export const hydrateListingPage = <A extends object, E, R>(
+const scanListingPage = <A extends object, E, R>(
 	page: Query.Page<ListingEntry>,
 	input: Pick<ListQuery, "include_archived" | "agent_id">,
 	retrieve: (id: string) => Effect.Effect<A, E, R>,
 	ownedBy: OwnedBy = ownedByAgent,
+	include?: (resource: A) => boolean,
 ) =>
 	Effect.gen(function* () {
 		const includeArchived = input.include_archived ?? false
@@ -211,7 +212,8 @@ export const hydrateListingPage = <A extends object, E, R>(
 					if (
 						resource === null ||
 						(!includeArchived && "archived_at" in resource && resource.archived_at !== null) ||
-						(input.agent_id !== undefined && !ownedBy(resource, input.agent_id))
+						(input.agent_id !== undefined && !ownedBy(resource, input.agent_id)) ||
+						include?.(resource) === false
 					) {
 						return null
 					}
@@ -223,15 +225,24 @@ export const hydrateListingPage = <A extends object, E, R>(
 			firstOmitted !== undefined && lastHandled !== undefined
 				? listingCursor(lastHandled)
 				: page.cursor
-		return listPage(data, cursor)
+		return {
+			page: listPage(data, cursor),
+			lastScanned: lastHandled === undefined ? undefined : listingCursor(lastHandled),
+		}
 	})
 
-const listWith =
-	<RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) =>
-	<A extends object, E, R>(
+export const hydrateListingPage = <A extends object, E, R>(
+	page: Query.Page<ListingEntry>,
+	input: Pick<ListQuery, "include_archived" | "agent_id">,
+	retrieve: (id: string) => Effect.Effect<A, E, R>,
+) => Effect.map(scanListingPage(page, input, retrieve), ({ page }) => page)
+
+const listWith = <RP>(pageOf: PageOf<RP>, ownedBy: OwnedBy = ownedByAgent) => {
+	const scan = <A extends object, E, R>(
 		kind: ListingKind,
 		input: ListQuery,
 		retrieve: (id: string) => Effect.Effect<A, E, R>,
+		include?: (resource: A) => boolean,
 	) =>
 		Effect.gen(function* () {
 			const include_archived = input.include_archived ?? false
@@ -256,8 +267,15 @@ const listWith =
 				},
 				{ take: input.limit ?? 50, after: input.page },
 			)
-			return yield* hydrateListingPage(page, input, retrieve, ownedBy)
+			return yield* scanListingPage(page, input, retrieve, ownedBy, include)
 		})
+	const list = <A extends object, E, R>(
+		kind: ListingKind,
+		input: ListQuery,
+		retrieve: (id: string) => Effect.Effect<A, E, R>,
+	) => Effect.map(scan(kind, input, retrieve), ({ page }) => page)
+	return Object.assign(list, { scan })
+}
 
 export const makeLister = Effect.gen(function* () {
 	const query = (yield* Model.Internals).queries.get(ListResources.queryName)

@@ -1009,6 +1009,7 @@ export const makePiDurableTestLayer = (
 		artifactDatabase,
 		dataThrottle,
 		webhookDeliveries,
+		recordListing: listingMemory.record,
 		discardedWorkspaces,
 		workspaceFiles,
 		outputReads,
