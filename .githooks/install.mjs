@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process"
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
+import {
+	accessSync,
+	constants,
+	mkdirSync,
+	readFileSync,
+	realpathSync,
+	writeFileSync,
+} from "node:fs"
 import { dirname, resolve } from "node:path"
 
 const SHIM = `#!/bin/sh
@@ -32,23 +39,36 @@ const real = (path) => {
 	}
 }
 
+const install = (hook) => {
+	try {
+		mkdirSync(dirname(hook), { recursive: true })
+		writeFileSync(hook, SHIM, { flag: "wx", mode: 0o755 })
+	} catch (error) {
+		if (error?.code !== "EEXIST") {
+			return skip(String(error?.message ?? error))
+		}
+		if (read(hook) !== SHIM) {
+			return skip(`${hook} already exists`)
+		}
+	}
+	if (process.platform !== "win32") {
+		try {
+			accessSync(hook, constants.X_OK)
+		} catch {
+			skip(
+				`${hook} is not executable. Check its ownership and restore execute permission on the installed shim.`,
+			)
+		}
+	}
+}
+
 const top = git("rev-parse", "--show-toplevel")
 const hooks = git("rev-parse", "--git-path", "hooks")
 const root = top === undefined ? undefined : real(top)
 if (root !== undefined && hooks !== undefined && root === real(".")) {
-	const hook = resolve(hooks, "pre-commit")
 	if (git("config", "--get", "core.hooksPath") !== undefined) {
 		skip("core.hooksPath is set")
 	} else {
-		try {
-			mkdirSync(dirname(hook), { recursive: true })
-			writeFileSync(hook, SHIM, { flag: "wx", mode: 0o755 })
-		} catch (error) {
-			if (error?.code !== "EEXIST") {
-				skip(String(error?.message ?? error))
-			} else if (read(hook) !== SHIM) {
-				skip(`${hook} already exists`)
-			}
-		}
+		install(resolve(hooks, "pre-commit"))
 	}
 }
