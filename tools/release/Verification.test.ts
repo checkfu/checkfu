@@ -95,12 +95,12 @@ it("requires every registered provider retry case, with distinct identities and 
 it("requires installed-client journeys to use the exact qualified package record", () => {
 	const installedGroups = ["clients", "coding-sdk-mcp", "coding-cli-yaml", "project"] as const
 	const integrity = "sha512-qualified"
+	const release = {
+		integrity,
+		contract: { baselineDigest: "same", candidateDigest: "same", differences: [] },
+	}
 	for (const group of installedGroups) {
-		const journey = journeys.find(
-			(entry) =>
-				entry.group === group &&
-				entry.surfaces.some((surface) => surface !== "api" && surface !== "ui"),
-		)!
+		const journey = journeys.find((entry) => entry.group === group && entry.usesPackageCandidates)!
 		const run = (observedIntegrity?: string): Evidence => ({
 			...execution(),
 			group,
@@ -131,14 +131,62 @@ it("requires installed-client journeys to use the exact qualified package record
 		expect(diagnostic.blockers).toContainEqual(
 			expect.objectContaining({ id: "release-package-record" }),
 		)
-		expect(result(matrix(source, [run(integrity)], integrity))?.status).toBe("passed")
+		expect(result(matrix(source, [run(integrity)], release))?.status).toBe("passed")
 		for (const report of [run(), run("sha512-rebuilt-from-the-same-commit")]) {
-			expect(result(matrix(source, [report], integrity))).toMatchObject({
+			expect(result(matrix(source, [report], release))).toMatchObject({
 				status: "unverified",
 				reason: "Installed package evidence does not match the qualified release record",
 			})
 		}
 	}
+})
+
+it("reports public contract drift as a release blocker with passing journey evidence", () => {
+	const run = execution()
+	const contract = {
+		baselineDigest: "before",
+		candidateDigest: "after",
+		differences: ["~ HTTP openapi"],
+	}
+	const report = matrix(source, [run], { integrity: "sha512-qualified", contract })
+	expect(report.cases.find(({ id }) => id === "mcp-uncertain-create")?.status).toBe("passed")
+	expect(report.contract).toEqual(contract)
+	expect(report.blockers.map(({ id }) => id)).toContain("release-public-contract")
+	expect(report.releaseQualified).toBe(false)
+})
+
+it("binds the installed-client case without requiring packages for a server-only case in the same group", () => {
+	const ids = ["model-request-accounting", "model-usage-clients"]
+	const run: Evidence = {
+		...execution(),
+		group: "project",
+		command: command("project"),
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: "/checkout/apps/api/test/workerd/PiSession.workerd.ts",
+					assertionResults: ids.map((id) => ({
+						title: id,
+						fullName: id,
+						status: "passed",
+						tags: ["acceptance", id],
+						failureMessages: [],
+						meta: {},
+					})),
+				},
+			],
+		},
+	}
+	const report = matrix(source, [run], {
+		integrity: "sha512-qualified",
+		contract: { baselineDigest: "same", candidateDigest: "same", differences: [] },
+	})
+	expect(report.cases.find(({ id }) => id === ids[0])?.status).toBe("passed")
+	expect(report.cases.find(({ id }) => id === ids[1])).toMatchObject({
+		status: "unverified",
+		reason: "Installed package evidence does not match the qualified release record",
+	})
 })
 
 it("requires every distinct case of a registered journey to pass", () => {

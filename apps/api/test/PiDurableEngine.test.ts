@@ -127,7 +127,7 @@ it("decodes turn results with or without reply metadata", () => {
 	}
 })
 
-it("accepts only positive integer turn numbers at the Pi binding", () => {
+it("reads retained finite turn numbers at the Pi binding", () => {
 	const validArgs = Schema.is(PiHarnessCalls.runTurn.args)
 	const request = {
 		operationId: "turn:1",
@@ -139,8 +139,9 @@ it("accepts only positive integer turn numbers at the Pi binding", () => {
 	}
 	expect(validArgs(["session", { ...request, turn: 1 }])).toBe(true)
 	for (const turn of [-1, 0, 1.5]) {
-		expect(validArgs(["session", { ...request, turn }])).toBe(false)
+		expect(validArgs(["session", { ...request, turn }])).toBe(true)
 	}
+	expect(validArgs(["session", { ...request, turn: Number.POSITIVE_INFINITY }])).toBe(false)
 })
 
 describe("PiDurableEngine storage, compaction, and provider error classification", () => {
@@ -2745,10 +2746,17 @@ describe("turn engine", () => {
 		const first = await createInMemoryPiDurableBackend(models)
 		const runBinding = (request: PiTurnRequest) =>
 			Effect.runPromise(runPiSessionTurn(request, first))
+		for (const number of [-1, 0, 1.5]) {
+			expect(await runBinding(turn(number, "invalid"))).toMatchObject({
+				ok: false,
+				error: { error_type: "invalid_turn", terminal: true },
+			})
+		}
 		expect(await runBinding({ ...turn(1, "wrong harness"), harness: "deepseek" })).toMatchObject({
 			ok: false,
 			error: { error_type: "harness_mismatch" },
 		})
+		expect(prompts).toEqual([])
 		const owner = await runBinding(turn(1, "before"))
 		expect(owner).toMatchObject({
 			ok: true,

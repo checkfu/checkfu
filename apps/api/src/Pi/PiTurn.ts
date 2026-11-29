@@ -5,7 +5,6 @@ import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harnes
 import {
 	ModelReplyBlockLengths,
 	ModelUsage,
-	PositiveInt,
 	ToolEvent,
 	Unattended,
 } from "@checkfu/domain/Session/SessionTypes"
@@ -39,7 +38,7 @@ export const MCP_TURN_KEY = "mcp-turn"
 export const PiTurnRequest = Schema.Struct({
 	harness: Schema.optionalKey(NonEmptyString),
 	operationId: Schema.String,
-	turn: PositiveInt,
+	turn: Schema.Finite,
 	provider: Schema.String.check(Schema.isMinLength(1)),
 	modelId: Schema.String,
 	system: Schema.NullOr(Schema.String),

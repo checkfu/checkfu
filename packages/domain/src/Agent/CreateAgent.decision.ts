@@ -22,7 +22,7 @@ export class CreateAgentDecision extends Domain.Decision(CreateAgent, {
 					description: cmd.description,
 					mcp_servers: cmd.mcp_servers,
 					tools: cmd.tools,
-					metadata: cmd.metadata,
+					metadata: cmd.metadata ?? EMPTY_RESOURCE_METADATA,
 				}),
 			),
 		]

@@ -115,18 +115,20 @@ const run = async (group: Group, directory: string, full: boolean) => {
 	return evidence
 }
 
-const [action = "all", ...inputs] = process.argv.slice(2)
-const importing = action === "report" || action === "release"
-const [releaseDirectory, candidateIntegrity, ...releaseEvidence] =
-	action === "release" ? inputs : []
-if (action === "release") {
-	if (releaseDirectory === undefined || candidateIntegrity === undefined) {
+const checkRelease = async (directory: string | undefined, integrity: string | undefined) => {
+	if (directory === undefined || integrity === undefined) {
 		throw new Error(
 			"Usage: bun run verify release <qualified-directory> <integrity> <evidence.json ...>",
 		)
 	}
-	await verifyQualifiedPackages(resolve(releaseDirectory), candidateIntegrity)
+	const [, sdk] = await verifyQualifiedPackages(resolve(directory), integrity)
+	const { comparePackedContract } = await import("./Contract.ts")
+	return { integrity, contract: await comparePackedContract(root, sdk.bytes) }
 }
+
+const [action = "all", ...inputs] = process.argv.slice(2)
+const importing = action === "report" || action === "release"
+const release = action === "release" ? await checkRelease(inputs[0], inputs[1]) : undefined
 const selected = importing ? [] : groupNames.filter((group) => group === action || action === "all")
 const full =
 	inputs.length === 1 &&
@@ -162,7 +164,7 @@ const directory = prepareEvidenceDirectory(
 await mkdir(directory, { recursive: true })
 const evidence: Array<Evidence> = []
 if (importing) {
-	for (const file of action === "release" ? releaseEvidence : inputs) {
+	for (const file of action === "release" ? inputs.slice(2) : inputs) {
 		evidence.push(Schema.decodeSync(Schema.fromJsonString(Evidence))(await readFile(file, "utf8")))
 	}
 } else {
@@ -171,7 +173,7 @@ if (importing) {
 	}
 }
 
-const report = matrix(source(), evidence, candidateIntegrity)
+const report = matrix(source(), evidence, release)
 await writeFile(join(directory, "matrix.json"), JSON.stringify(report, null, 2))
 const lines = [
 	"| User promise | API | MCP | SDK | YAML | UI | CLI |",
@@ -185,6 +187,15 @@ for (const row of report.cells) {
 lines.push("", "| Domain guarantee | Result | Scope |", "|---|---|---|")
 for (const row of report.cases.filter((row) => row.surfaces.length === 0)) {
 	lines.push(`| ${row.promise} | ${row.status} | ${row.boundary} |`)
+}
+if (report.contract !== undefined) {
+	const count = report.contract.differences.length
+	lines.push(
+		"",
+		count === 0
+			? "The release matches the protected public contract."
+			: `The release differs from the protected public contract in ${count} entries. See matrix.json for the fingerprints and affected entries.`,
+	)
 }
 lines.push(
 	"",

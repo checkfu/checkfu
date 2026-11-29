@@ -48,6 +48,7 @@ import { OutputsSaver, OutputsUnsaved } from "../src/Session/OutputsSaver.extern
 import { Harness, boundedHarness, clampHarnessReply } from "../src/Session/Harness.external.ts"
 import { FailModelRequest } from "../src/Session/FailModelRequest.command.ts"
 import { InterruptModelRequest } from "../src/Session/InterruptModelRequest.command.ts"
+import { RecordInitialMessage } from "../src/Session/RecordInitialMessage.command.ts"
 import {
 	DuplicateModelRequest,
 	OutOfOrderModelRequest,
@@ -172,6 +173,53 @@ const createdEvent = new SessionCreated({
 })
 
 describe("Sessions", () => {
+	it("preserves the retained bounds for user message facts and queued initial messages", () => {
+		const messageCodec = Schema.toCodecJson(UserMessage)
+		const commandCodec = Schema.toCodecJson(RecordInitialMessage)
+		const messageInput = {
+			_tag: "user.message",
+			initial: true,
+			turn: 1,
+		} as const
+		const commandInput = {
+			_tag: "RecordInitialMessage",
+			session_id: "sess_retained",
+			remaining: 1,
+		} as const
+		const blocks = (texts: ReadonlyArray<string>) =>
+			texts.map((text) => ({ type: "text" as const, text }))
+		const limit = MAX_MESSAGE_TEXT_LENGTH
+		const complete = "x".repeat(limit)
+		const astral = "🙂".repeat(limit / 2)
+		for (const content of [
+			blocks(["x"]),
+			blocks([astral]),
+			blocks(["", ""]),
+			blocks(["first", "", "last"]),
+			blocks(["", complete.slice(1)]),
+			blocks(Array.from({ length: limit + 1 }, () => "")),
+		]) {
+			const message = { ...messageInput, content }
+			const command = { ...commandInput, content }
+			expect(Schema.encodeSync(messageCodec)(Schema.decodeSync(messageCodec)(message))).toEqual(
+				message,
+			)
+			expect(Schema.encodeSync(commandCodec)(Schema.decodeSync(commandCodec)(command))).toEqual(
+				command,
+			)
+		}
+		for (const content of [
+			[],
+			blocks([""]),
+			blocks([complete + "x"]),
+			blocks([astral, ""]),
+			blocks(Array.from({ length: limit + 2 }, () => "")),
+		]) {
+			expect(Schema.decodeOption(messageCodec)({ ...messageInput, content })._tag).toBe("None")
+			expect(Schema.decodeOption(commandCodec)({ ...commandInput, content })._tag).toBe("None")
+		}
+	})
+
 	it.effect("keeps completion timestamps scoped to each settled turn and ignores pauses", () => {
 		const done = Session.ref("sess_completion_done")
 		const waiting = Session.ref("sess_completion_waiting")

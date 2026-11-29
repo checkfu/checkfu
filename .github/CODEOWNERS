@@ -6,3 +6,4 @@
 /tools/release/Contract*.ts @andyrewlee
 /tools/release/Build.ts @andyrewlee
 /tools/release/package.json @andyrewlee
+/apps/api/test/persisted/ @andyrewlee
