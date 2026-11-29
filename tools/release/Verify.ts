@@ -4,6 +4,7 @@ import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import * as Schema from "effect/Schema"
+import { candidateRecordInput, verifyQualifiedPackages } from "./Build.ts"
 import {
 	Evidence,
 	browserBuildCommand,
@@ -68,6 +69,7 @@ const run = async (group: Group, directory: string, full: boolean) => {
 		"--reporter=json",
 		`--outputFile.json=${raw}`,
 	]
+	const candidate = candidateRecordInput()
 	const execute = (command: ReadonlyArray<string>) =>
 		new Promise<number>((done, reject) => {
 			const child = spawn("bun", command, {
@@ -76,6 +78,9 @@ const run = async (group: Group, directory: string, full: boolean) => {
 				env: {
 					...process.env,
 					CHECKFU_PROVE: "1",
+					...(candidate === undefined
+						? {}
+						: { CHECKFU_RELEASE_CANDIDATES: resolve(candidate.recordPath) }),
 					...(group === "browser" ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
 				},
 			})
@@ -112,6 +117,16 @@ const run = async (group: Group, directory: string, full: boolean) => {
 
 const [action = "all", ...inputs] = process.argv.slice(2)
 const importing = action === "report" || action === "release"
+const [releaseDirectory, candidateIntegrity, ...releaseEvidence] =
+	action === "release" ? inputs : []
+if (action === "release") {
+	if (releaseDirectory === undefined || candidateIntegrity === undefined) {
+		throw new Error(
+			"Usage: bun run verify release <qualified-directory> <integrity> <evidence.json ...>",
+		)
+	}
+	await verifyQualifiedPackages(resolve(releaseDirectory), candidateIntegrity)
+}
 const selected = importing ? [] : groupNames.filter((group) => group === action || action === "all")
 const full =
 	inputs.length === 1 &&
@@ -147,7 +162,7 @@ const directory = prepareEvidenceDirectory(
 await mkdir(directory, { recursive: true })
 const evidence: Array<Evidence> = []
 if (importing) {
-	for (const file of inputs) {
+	for (const file of action === "release" ? releaseEvidence : inputs) {
 		evidence.push(Schema.decodeSync(Schema.fromJsonString(Evidence))(await readFile(file, "utf8")))
 	}
 } else {
@@ -156,7 +171,7 @@ if (importing) {
 	}
 }
 
-const report = matrix(source(), evidence)
+const report = matrix(source(), evidence, candidateIntegrity)
 await writeFile(join(directory, "matrix.json"), JSON.stringify(report, null, 2))
 const lines = [
 	"| User promise | API | MCP | SDK | YAML | UI | CLI |",

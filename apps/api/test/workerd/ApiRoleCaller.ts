@@ -5,6 +5,8 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { ApiWorker, bindApiAs } from "../../src/Api.ts"
 import type { ApiShape } from "../../src/Api.ts"
+import { SessionId } from "@checkfu/domain/Session/Session.id"
+import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 
 export class ApiRoleCaller extends Cloudflare.Worker<ApiRoleCaller, Record<never, never>>()(
@@ -38,6 +40,27 @@ const probes: Record<
 	keyof ApiShape,
 	(api: ApiClient, session: string) => Effect.Effect<ApiRoleProbeResult>
 > = {
+	beginModelUsage: (api, session) =>
+		probe(
+			api.beginModelUsage({
+				session_id: SessionId.make(session),
+				request_id: "role-probe",
+				turn: 1,
+				provider: "openai",
+				model: "gpt-4o-mini",
+				pricing_json: '{"type":"unknown","reason":"price_unavailable"}',
+			}),
+		),
+	settleModelUsage: (api, session) =>
+		probe(
+			api.settleModelUsage({
+				session_id: SessionId.make(session),
+				request_id: "role-probe",
+				usage_known: false,
+				...emptyTokenCounts,
+				cost: { type: "unknown", micro_usd: null },
+			}),
+		),
 	credentialAccess: (api) => probe(api.credentialAccess("vault_role_probe", "vcrd_role_probe")),
 	resolveArtifactVersion: (api) => probe(api.resolveArtifactVersion(missingArtifact, 1)),
 	resolvePublication: (api) => probe(api.resolvePublication("role-probe")),

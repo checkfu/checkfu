@@ -33,8 +33,14 @@ export class ReturnCustomToolResultDecision extends Domain.Decision(ReturnCustom
 				tool_use_id: cmd.custom_tool_use_id,
 			})
 		}
+		if (!isToolResultJson(cmd.content_json)) {
+			return new InvalidToolResultContent({ session_id: session.id })
+		}
+		const content = decodeToolResult(cmd.content_json)
 		const returned = [
-			call.record(new ToolResultReturned({ text: cmd.text, is_error: cmd.is_error })),
+			call.record(
+				new ToolResultReturned({ text: toolResultText(content), is_error: cmd.is_error }),
+			),
 			session.record(
 				new UserCustomToolResult({
 					processed_at: now,

@@ -1,6 +1,6 @@
 {
-	"before": "9ec1d231354c579d940cda4611d4863e2f7fa1c26364305746a202fd4ca98a4f",
-	"after": "83b3a82f016515215fc7569565534d946e63a79c0b50bf2fe6f7d23777787fe1",
+	"before": "154d63203d36355e3b2f1971928f7d94ccc2dd8d2bd554163599dd264e4665e9",
+	"after": "154d63203d36355e3b2f1971928f7d94ccc2dd8d2bd554163599dd264e4665e9",
 	"change": "Agent configuration accepts the custom harness through REST, the SDK, the CLI, management MCP, and apply documents. Session reads preserve the selected Agent version and the SDK exports the version 1 custom harness step codecs.",
 	"compatibility": "Existing harness choices and the Pi default remain available. A deployment must configure and authenticate its custom endpoint before it can create or edit an Agent with the custom harness.",
 	"evidence": "The Workerd harness journey runs an authenticated step endpoint, interrupts a request, continues on the pinned Agent version, and checks exact workspace output bytes. The SDK codecs, driver, API refusal, and Dashboard YAML round trip have focused tests."

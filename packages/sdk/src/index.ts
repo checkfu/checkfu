@@ -22,6 +22,8 @@ export type {
 	JsonEnvironment,
 	JsonListSessionEventsResponse,
 	JsonSession,
+	JsonSessionUsage,
+	JsonModelRequestUsage,
 	JsonSessionEvent,
 	JsonSessionEventPreview,
 	JsonSessionStreamEvent,

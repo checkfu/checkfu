@@ -548,7 +548,10 @@ describe("an operation that waits on a custom tool", () => {
 					runPiDurableTurn(discovering, { ...admitted, turn: admitted.turn + 1 }),
 				).pipe(Effect.timeout("3 seconds")),
 			)
-			expect(conflicting).toEqual({ ok: false, error: { _tag: "TurnInterrupted" } })
+			expect(conflicting).toMatchObject({
+				ok: false,
+				error: { _tag: "TurnFailed", error_type: "turn_operation_conflict", terminal: true },
+			})
 			release.resolve()
 			const paused = await initial
 			expect(paused.ok).toBe("paused")
@@ -601,11 +604,26 @@ describe("an operation that waits on a custom tool", () => {
 
 			const reopened = await open(undefined, { storage: backend.storage })
 			try {
+				expect(
+					await wait(
+						runPiDurableTurn(reopened, {
+							...admitted,
+							operationId: "different-operation-for-turn-one",
+						}),
+					),
+				).toMatchObject({
+					ok: false,
+					error: { _tag: "TurnFailed", error_type: "turn_operation_conflict", terminal: true },
+				})
 				expect(await wait(recoverPiDurableTurn(reopened, operationId))).toMatchObject({
 					ok: "paused",
 					calls: [{ tool_use_id: id }],
 				})
 				expect(await wait(runPiDurableTurn(reopened, { ...admitted, turn: 91 }))).toMatchObject({
+					ok: false,
+					error: { _tag: "TurnFailed", error_type: "turn_operation_conflict", terminal: true },
+				})
+				expect(await wait(runPiDurableTurn(reopened, admitted))).toMatchObject({
 					ok: "paused",
 					calls: [{ tool_use_id: id }],
 				})

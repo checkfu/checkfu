@@ -19,6 +19,7 @@ import {
 import {
 	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
+	MAX_MODEL_USAGE_PAGE_SIZE,
 } from "@checkfu/sdk/Limits"
 import { recordInitialMessages } from "@checkfu/domain/Session/RecordInitialMessages.policy"
 import { ClaimIdempotencyKey } from "@checkfu/domain/Session/ClaimIdempotencyKey.command"
@@ -44,7 +45,6 @@ import {
 import {
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
 	MAX_MESSAGE_TEXT_LENGTH,
-	MessageText,
 	ResourceId,
 	decodeToolUseIds,
 } from "@checkfu/domain/Session/SessionTypes"
@@ -83,6 +83,10 @@ import {
 } from "@checkfu/domain/Outputs/OutputsTypes"
 import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
 import { SessionOutputHistory } from "@checkfu/domain/Outputs/SessionOutputHistory.view"
+import { SessionUsage } from "@checkfu/domain/Usage/SessionUsage.aggregate"
+import { ModelRequest } from "@checkfu/domain/Usage/ModelRequest.aggregate"
+import { ModelUsageHistory } from "@checkfu/domain/Usage/ModelUsageHistory.view"
+import { modelUsageResource, sessionUsageResource } from "./ModelUsageResources.ts"
 import {
 	AdmitSession,
 	AdmitSessionWithMessages,
@@ -104,7 +108,11 @@ import type { ListingOrder } from "@checkfu/domain/Listing/ListingStore"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp/McpServers"
 import { ConfirmTool } from "@checkfu/domain/Session/ConfirmTool.command"
 import { ConfirmToolDecision } from "@checkfu/domain/Session/ConfirmTool.decision"
-import { ReturnCustomToolResult } from "@checkfu/domain/Session/ReturnCustomToolResult.command"
+import {
+	encodeToolResult,
+	ReturnCustomToolResult,
+	ToolResultContent,
+} from "@checkfu/domain/Session/ReturnCustomToolResult.command"
 import { ReturnCustomToolResultDecision } from "@checkfu/domain/Session/ReturnCustomToolResult.decision"
 import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import { fileResource } from "./FileResources.ts"
@@ -225,7 +233,6 @@ const eventFields = (item: PreparedEvent) => {
 		case "user.interrupt":
 			return {}
 		case "user.message":
-			return { text: item.text }
 		case "system.message":
 			return { content: item.content }
 		case "user.tool_confirmation":
@@ -233,7 +240,7 @@ const eventFields = (item: PreparedEvent) => {
 		case "user.custom_tool_result":
 			return {
 				custom_tool_use_id: item.custom_tool_use_id,
-				text: item.text,
+				content: item.content,
 				is_error: item.is_error,
 			}
 	}
@@ -553,6 +560,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const files = yield* File
 		const outputs = yield* SessionOutputs
 		const outputHistory = yield* SessionOutputHistory
+		const usage = yield* SessionUsage
+		const usageRequests = yield* ModelRequest
+		const usageHistory = yield* ModelUsageHistory
 		const harness = yield* Harness
 		const completions = yield* SessionTurnCompletion
 		const publishedEvents = (capacity: number, live: boolean) =>
@@ -1081,6 +1091,33 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					}
 				}).pipe(handled),
 			)
+			.handle("getUsage", ({ params }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					return sessionUsageResource(params.session_id, yield* usage.get(params.session_id))
+				}).pipe(handled),
+			)
+			.handle("listUsageRequests", ({ params, query }) =>
+				Effect.gen(function* () {
+					yield* existing(params.session_id)
+					const page = yield* usageHistory.list(SessionUsage.ref(params.session_id), {
+						...(query.page === undefined ? {} : { after: Number(query.page) }),
+						take: query.limit ?? MAX_MODEL_USAGE_PAGE_SIZE,
+						order: query.order ?? "asc",
+					})
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(
+						page.entries,
+						({ event }) =>
+							Effect.map(usageRequests.get(event.request_id), (state) =>
+								modelUsageResource(params.session_id, event.request_id, state),
+							),
+					)
+					return listPage(
+						data,
+						firstOmitted === undefined ? page.cursor : (lastHandled?.envelope.seq ?? page.cursor),
+					)
+				}).pipe(handled),
+			)
 			.handle("listOutputHistory", ({ params, query }) =>
 				Effect.gen(function* () {
 					const sessionId = params.session_id
@@ -1236,13 +1273,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							continue
 						}
 						if (event.type === "user.custom_tool_result") {
-							const resultText = event.content.map((block) => block.text).join("\n")
-							if (resultText.length > MAX_CUSTOM_TOOL_RESULT_LENGTH) {
-								return yield* reject(
-									400,
-									`events[${index}] content is more than ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters.`,
-								)
-							}
+							const content = yield* Schema.decodeEffect(ToolResultContent)(event.content).pipe(
+								Effect.catch(() =>
+									reject(
+										400,
+										`events[${index}] content is more than ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters.`,
+									),
+								),
+							)
 							prepared.push({
 								type: "user.custom_tool_result",
 								eventId: event.id,
@@ -1263,8 +1301,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							})
 							continue
 						}
-						const joined = event.content.map((block) => block.text).join("\n")
-						const text = yield* Schema.decodeEffect(MessageText)(joined).pipe(
+						const content = yield* Schema.decodeEffect(UserMessageContent)(event.content).pipe(
 							Effect.catch(() =>
 								reject(
 									400,

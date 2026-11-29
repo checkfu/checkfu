@@ -15,14 +15,18 @@ import {
 export const isMessageLength = (length: number): boolean =>
 	length >= 1 && length <= MAX_MESSAGE_TEXT_LENGTH
 
-export const UserMessageContent = Schema.Array(
-	Schema.Struct({
-		type: Schema.Literal("text"),
-		text: Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
-	}),
-).check(
-	Schema.isMinLength(1),
-	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
+const MessageBlock = Schema.Struct({
+	type: Schema.Literal("text"),
+	text: Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
+})
+
+export const UserMessageContent = Schema.Union([
+	Schema.Tuple([Schema.Struct({ ...MessageBlock.fields, text: MessageText })]),
+	Schema.Array(MessageBlock).check(
+		Schema.isMinLength(2),
+		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
+	),
+]).check(
 	Schema.makeFilter(
 		(blocks) =>
 			isMessageLength(blocks.reduce((length, block) => length + block.text.length + 1, -1)),

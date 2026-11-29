@@ -15,6 +15,11 @@ import {
 import { decodeMachineCredentials } from "../src/Session/MachineCredentials.ts"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import * as Model from "@alchemy.run/domain/Model"
+import {
+	decodeToolResult,
+	isToolResultJson,
+	toolResultText,
+} from "../src/Session/ReturnCustomToolResult.command.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
 import * as Explore from "@alchemy.run/domain/Explore"
 import * as Verify from "@alchemy.run/domain/Verify"
@@ -133,6 +138,33 @@ const REPOSITORY = {
 }
 
 const STANDING = {
+	"ModelRequest.ARecordedRequestHasItsOwnerAndPricing": "proved",
+	"ModelRequest.OnlyASettledRequestHasKnownUsage": "proved",
+	"ModelRequest.UnknownUsageHasNoAssumedTokens": "proved",
+	"ModelRequest.UnknownCostIsNotZero": "proved",
+	"ModelRequest.CancelledBeforeDispatchHasZeroUsageAndCost": "proved",
+	"ModelRequest.CacheWritesHaveRetentionCounts": "proved",
+	"ModelRequest.TheOwnerAndRequestSequenceNeverChange": "proved",
+	"ModelRequest.PricingNeverChangesAfterTheRequestStarts": "proved",
+	"ModelRequest.SettledUsageNeverChanges": "proved",
+	"SessionUsage.ASettlementHasAStartedRequest": "proved",
+	"SessionUsage.UnpricedRequestsAreSettled": "proved",
+	"SessionUsage.UnreportedUsageIsSettled": "proved",
+	"SessionUsage.CacheWritesHaveRetentionCounts": "proved",
+	"SessionUsage.KnownCostNeverDecreases": "proved",
+	"SessionUsage.RecordingStartNeverMoves": "proved",
+	"SessionUsage.RequestCountsNeverDecrease": "proved",
+	"BeginModelUsage.OnlyTheRunningTurnStartsARequest": "proved",
+	"BeginModelUsage.AStartedRequestBelongsToItsSession": "proved",
+	"BeginModelUsage.RegistrationRetriesDoNotCountAgain": "proved",
+	"BeginModelUsage.TheRecordedPriceIsTheAdmittedPrice": "proved",
+	"SettleModelUsage.SettlementUsesItsOwnSession": "proved",
+	"SettleModelUsage.ARequestContributesAtMostOnce": "proved",
+	"SettleModelUsage.ASettlementKeepsItsPricingSnapshot": "proved",
+	"SettleModelUsage.BothOwnersRecordTheSameUsage": "proved",
+	"SettleModelUsage.KnownCostCountsTheOriginalSettlement": "proved",
+	"SettleModelUsage.UnknownCostRemainsVisible": "proved",
+	"SettleModelUsage.UnknownTokenUsageRemainsVisible": "proved",
 	"Agent.StatusIsKnown": "proved",
 	"Agent.HarnessIsNamed": "proved",
 	"Agent.VersionChangesUseAnAvailableHarness": "proved",
@@ -593,6 +625,8 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			"ReturnCustomToolResult",
 			"ArchiveSession",
 			"ClaimIdempotencyKey",
+			"BeginModelUsage",
+			"SettleModelUsage",
 			"AdmitAutomation",
 			"PauseAutomation",
 			"ResumeAutomation",
@@ -654,6 +688,9 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					addToolUseId,
 					removeToolUseId,
 					decodeSystemMessage,
+					decodeToolResult,
+					isToolResultJson,
+					toolResultText,
 				],
 				lock: "./Checkfu.verify.lock.json",
 				require: { proved: PROVED },
@@ -716,6 +753,11 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				kind: "projection",
 				name: "Listing",
 				reason: "is not declared in a file the model's file imports",
+			},
+			{
+				kind: "view",
+				name: "ModelUsageHistory",
+				reason: "no rule reads it and no policy reacts to it",
 			},
 			{
 				kind: "view",
@@ -1046,10 +1088,16 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					)
 					yield* recordStep("admitted-v2-alongside-v1")
 					yield* sessions.send(
-						new SendUserMessage({ session_id: sessionV1Ref.id, text: "Run on v1" }),
+						new SendUserMessage({
+							session_id: sessionV1Ref.id,
+							content: messageContent("Run on v1"),
+						}),
 					)
 					const queuedSendReceipt = yield* sessions.send(
-						new SendUserMessage({ session_id: sessionV1Ref.id, text: "Queued follow-up on v1" }),
+						new SendUserMessage({
+							session_id: sessionV1Ref.id,
+							content: messageContent("Queued follow-up on v1"),
+						}),
 					)
 					const completedTurnWorld = yield* recordStep("completed-two-turns-on-v1-while-head-is-v2")
 

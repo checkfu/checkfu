@@ -9,16 +9,16 @@ const evidencePathError = (path: string) =>
 			". Choose an ignored directory such as .checkfu/verification, or a directory outside the checkout.",
 	)
 
-const realDirectory = (path: string): string => {
+const realDirectory = (path: string, unsafe = evidencePathError): string => {
 	const entry = lstatSync(path, { throwIfNoEntry: false })
 	if (entry !== undefined) {
 		const directory = realpathSync(path)
 		if (!statSync(directory).isDirectory()) {
-			throw evidencePathError(path)
+			throw unsafe(path)
 		}
 		return directory
 	}
-	return join(realDirectory(dirname(path)), basename(path))
+	return join(realDirectory(dirname(path), unsafe), basename(path))
 }
 
 const git = (root: string, args: ReadonlyArray<string>) => {
@@ -29,10 +29,10 @@ const git = (root: string, args: ReadonlyArray<string>) => {
 	return result
 }
 
-const validateOutput = (root: string, path: string) => {
+const validateOutput = (root: string, path: string, unsafe = evidencePathError) => {
 	const entry = lstatSync(path, { throwIfNoEntry: false })
 	if (entry !== undefined && (!entry.isFile() || entry.nlink !== 1)) {
-		throw evidencePathError(path)
+		throw unsafe(path)
 	}
 	const file = relative(root, entry === undefined ? path : realpathSync.native(path))
 	if (isAbsolute(file) || file === ".." || file.startsWith(".." + sep)) {
@@ -40,11 +40,25 @@ const validateOutput = (root: string, path: string) => {
 	}
 	const tracked = git(root, ["--literal-pathspecs", "ls-files", "--cached", "--", file])
 	if (tracked.status !== 0 || tracked.stdout !== "") {
-		throw evidencePathError(path)
+		throw unsafe(path)
 	}
 	if (git(root, ["check-ignore", "--quiet", "--", file]).status !== 0) {
-		throw evidencePathError(path)
+		throw unsafe(path)
 	}
+}
+
+export const validateOutputDirectory = (
+	repoRoot: string,
+	path: string,
+	outputNames: ReadonlyArray<string>,
+	unsafe = evidencePathError,
+): string => {
+	const root = realpathSync(repoRoot)
+	const directory = realDirectory(resolve(path), unsafe)
+	for (const output of outputNames) {
+		validateOutput(root, join(directory, output), unsafe)
+	}
+	return directory
 }
 
 export const prepareEvidenceDirectory = (
@@ -53,14 +67,13 @@ export const prepareEvidenceDirectory = (
 	outputNames: ReadonlyArray<string>,
 	githubSummary?: string,
 ): string => {
-	const root = realpathSync(repoRoot)
-	const directory = realDirectory(resolve(path))
-	for (const output of outputNames) {
-		validateOutput(root, join(directory, output))
-	}
+	const directory = validateOutputDirectory(repoRoot, path, outputNames)
 	if (githubSummary !== undefined) {
 		const absolute = resolve(githubSummary)
-		validateOutput(root, join(realDirectory(dirname(absolute)), basename(absolute)))
+		validateOutput(
+			realpathSync(repoRoot),
+			join(realDirectory(dirname(absolute)), basename(absolute)),
+		)
 	}
 	return directory
 }

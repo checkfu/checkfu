@@ -31,6 +31,7 @@ import {
 	automationProjectDefinition,
 	automationSessionDefaults,
 	canonicalProjectJson,
+	resourceKinds,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
@@ -285,45 +286,25 @@ export const pinAutomationAgent = (api: CheckfuClient["api"], definition: Defini
 	)
 }
 
-interface ProjectAutomationPage {
-	readonly data: ReadonlyArray<ProjectAutomation>
-	readonly next_page: string | null
-}
-
 export const listLiveAutomations = (api: CheckfuClient["api"]) =>
 	Effect.gen(function* () {
 		const live: Array<ProjectAutomation> = []
 		const seen = new Set<string>()
-		let legacy = false
 		let token: string | undefined
 		for (;;) {
 			const query = { limit: 100, ...(token === undefined ? {} : { page: token }) }
-			const canonical = api.automations.listDeployments({ query }).pipe(
-				Effect.map(({ next_page, data }): ProjectAutomationPage => ({
-					next_page,
-					data: data.map(deploymentForProject),
-				})),
+			const page = yield* api.automations
+				.listDeployments({ query })
+				.pipe(Effect.mapError(formatClientError))
+			live.push(
+				...page.data.filter(({ archived_at }) => archived_at === null).map(deploymentForProject),
 			)
-			const page: ProjectAutomationPage = yield* (
-				legacy
-					? api.automations.list({ query })
-					: canonical.pipe(
-							Effect.catchIf(
-								(error) => token === undefined && isNotFound(error),
-								() => {
-									legacy = true
-									return api.automations.list({ query })
-								},
-							),
-						)
-			).pipe(Effect.mapError(formatClientError))
-			live.push(...page.data.filter(({ archived_at }) => archived_at === null))
 			const next: string | null = page.next_page
 			if (next === null) {
 				return live
 			}
 			if (seen.has(next)) {
-				return yield* networkFailure("The API returned a repeated deployment page token.")
+				return yield* networkFailure("The API returned a repeated automation page token.")
 			}
 			seen.add(next)
 			token = next
@@ -400,6 +381,8 @@ export const confirmCreateReplay = (
 		),
 	)
 
+const isProjectResourceKind = Schema.is(Schema.Literals(resourceKinds))
+
 export const awaitResource = (
 	api: CheckfuClient["api"],
 	result: Resource | PendingResource,
@@ -414,7 +397,7 @@ export const awaitResource = (
 					),
 				)
 	}
-	if (result.type !== "agent" && result.type !== "environment" && result.type !== "automation") {
+	if (!isProjectResourceKind(result.type)) {
 		return Effect.fail(networkFailure(`Unexpected pending resource ${result.type}.`))
 	}
 	return retrieve(api, result.type, result.id).pipe(

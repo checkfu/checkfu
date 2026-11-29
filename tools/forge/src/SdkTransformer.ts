@@ -230,7 +230,7 @@ const generateResourcesFile = (
 					} else {
 						out(EndpointQuery, "<", g, ", ", e, ">,")
 					}
-					out(EndpointBody, "<", g, ", ", e, ">,")
+					out(RequestBody, "<", g, ", ", e, ">,")
 					out(EndpointSuccess, "<", g, ", ", e, ">,")
 					out(EndpointJsonSuccess, "<", g, ", ", e, ">,")
 					out(EndpointJsonBody, "<", g, ", ", e, ">")
@@ -474,21 +474,7 @@ const generateResourcesFile = (
 			if (hasBodyOnly && !(nested !== undefined && childFirst)) {
 				const opt = !op.bodyRequired && mode !== "withResponse" ? "?" : ""
 				const undef = !op.bodyRequired && mode === "withResponse" ? " | undefined" : ""
-				out(
-					"params",
-					opt,
-					": ",
-					RelaxOptionalProps,
-					"<",
-					EndpointBody,
-					"<",
-					g,
-					", ",
-					e,
-					">>",
-					undef,
-					",",
-				)
+				out("params", opt, ": ", RequestBody, "<", g, ", ", e, ">", undef, ",")
 			} else if (hasQueryOnly) {
 				const opt = !op.hasRequiredQuery && mode !== "withResponse" ? "?" : ""
 				const undef =
