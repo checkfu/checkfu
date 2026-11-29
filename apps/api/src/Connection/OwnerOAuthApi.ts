@@ -126,9 +126,7 @@ export const OwnerOAuthApi = Effect.gen(function* () {
 					...(request.client === undefined ? {} : { client: request.client }),
 				})
 				if (result.type !== "redirect") {
-					return result.type === "refused"
-						? { ...result, credential_id: id }
-						: refused("failed", id)
+					return { ...result, credential_id: id }
 				}
 				yield* stored.send(new ConfirmCredentialStored({ vault_id: vaultId, credential_id: id }))
 				if ((yield* credentialAccessInVault(vaultId, id)) !== "held") {

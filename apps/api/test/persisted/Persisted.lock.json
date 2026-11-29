@@ -5,7 +5,7 @@
 	"baselines": [
 		{
 			"label": "current-schema",
-			"cut_at": "2026-11-29T23:54:22.039Z",
+			"cut_at": "2026-11-29T23:56:18.215Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -300,7 +300,7 @@
 				"pi-doc:checkfu.operation-turn": "3c52615cd3f5b578838c3929839b4f5defc8118b208d245904c8f1e34d76db22",
 				"pi-doc:checkfu.session-system-context": "f45e9316164abe2de7d601016d6598c9bd2696418fbe3c860823b553f53d8550",
 				"harness-call:PiHarness.startMcpAuthorization/args": "1df173001c586b2bd185e4ee0683ff79248a3fdd539bdafa613f733e0b8805ef",
-				"harness-call:PiHarness.startMcpAuthorization/result": "e8d1cf3d5ca2b026e6d71eaa373d5a690ba6778686d1c44c1fb3ae40d4d2d4d5",
+				"harness-call:PiHarness.startMcpAuthorization/result": "d58ae8251f9a24b549c9d77f61f8a5beb897459951d8551b21bf43baa2d0366f",
 				"harness-call:PiHarness.stageMcpAuthorization/args": "ade8e01a3cf26e889795c7bce538c3e80c94053e3d22bee0588066c9d039ce97",
 				"harness-call:PiHarness.stageMcpAuthorization/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
 				"harness-call:PiHarness.confirmMcpAuthorization/args": "c8d541aafa6301c417bd98dc50f9247b1212a3c203490eb5d4035caae2c1ffac",
@@ -15350,28 +15350,32 @@
 				"harness-call:PiHarness.startMcpAuthorization/result": [
 					{
 						"type": "refused",
-						"reason": "failed"
-					},
-					{
-						"type": "refused",
-						"reason": "changed"
-					},
-					{
-						"type": "connected"
-					},
-					{
-						"type": "refused",
-						"reason": "unavailable"
-					},
-					{
-						"type": "connected"
+						"reason": "changed",
+						"redirect_uri": "😀"
 					},
 					{
 						"type": "refused",
 						"reason": "client_required"
 					},
 					{
-						"type": "connected"
+						"type": "redirect",
+						"url": "X.IV2Es;"
+					},
+					{
+						"type": "refused",
+						"reason": "client_required"
+					},
+					{
+						"type": "redirect",
+						"url": "prototype"
+					},
+					{
+						"type": "refused",
+						"reason": "client_required"
+					},
+					{
+						"type": "refused",
+						"reason": "failed"
 					},
 					{
 						"type": "redirect",

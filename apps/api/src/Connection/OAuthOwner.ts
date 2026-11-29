@@ -8,19 +8,11 @@ import {
 	startOAuthAuthorization,
 } from "./OAuthAuthorization.ts"
 import { makeOAuthAuthorizations } from "./OAuthAuthorizations.ts"
+import type { OAuthConnectionStartResult, OAuthOwnerResult } from "./OAuthCalls.ts"
 import { makeOAuthGrantStore } from "./OAuthGrantStore.ts"
 import type { CredentialAccess } from "../Api.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
 import type { CustodySql, SecretCustody } from "./SecretCustody.ts"
-
-export type OAuthOwnerResult =
-	| { readonly type: "redirect"; readonly url: string }
-	| { readonly type: "connected" }
-	| {
-			readonly type: "refused"
-			readonly reason: "unavailable" | "changed" | "client_required" | "reconnect" | "failed"
-			readonly redirect_uri?: string
-	  }
 
 export const makeOAuthOwner = (
 	sql: CustodySql,
@@ -45,9 +37,8 @@ export const makeOAuthOwner = (
 	>()
 	const stamp = (credential: string) =>
 		JSON.stringify({ held: custody.read(credential), grant: grants.read(credential) })
-	const refused = (
-		reason: Extract<OAuthOwnerResult, { readonly type: "refused" }>["reason"],
-	): OAuthOwnerResult => ({ type: "refused", reason })
+	type Refusal = Extract<OAuthOwnerResult, { readonly type: "refused" }>
+	const refused = (reason: Refusal["reason"]): Refusal => ({ type: "refused", reason })
 	return {
 		begin: async (request: {
 			readonly attempt: string
@@ -59,7 +50,7 @@ export const makeOAuthOwner = (
 			readonly origin: string
 			readonly scope: string
 			readonly client?: { readonly id: string; readonly secret: string | null }
-		}): Promise<OAuthOwnerResult> => {
+		}): Promise<OAuthConnectionStartResult> => {
 			try {
 				attempts.expire()
 				const binding = credentialBinding(request.auth)

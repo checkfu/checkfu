@@ -28,11 +28,19 @@ export const OAuthStartRequest = Schema.Struct({
 export type OAuthStartRequest = typeof OAuthStartRequest.Type
 const failureCodes = ["unavailable", "changed", "client_required", "reconnect", "failed"] as const
 const Failure = Schema.Literals(failureCodes)
+const Redirect = Schema.Struct({ type: Schema.Literal("redirect"), url: Text })
+const Refused = { type: Schema.Literal("refused"), reason: Failure }
 export const OAuthOwnerResult = Schema.Union([
-	Schema.Struct({ type: Schema.Literal("redirect"), url: Text }),
+	Redirect,
 	Schema.Struct({ type: Schema.Literal("connected") }),
-	Schema.Struct({ type: Schema.Literal("refused"), reason: Failure }),
+	Schema.Struct(Refused),
 ])
+export type OAuthOwnerResult = typeof OAuthOwnerResult.Type
+const OAuthConnectionStartResult = Schema.Union([
+	Redirect,
+	Schema.Struct({ ...Refused, redirect_uri: Schema.optionalKey(Text) }),
+])
+export type OAuthConnectionStartResult = typeof OAuthConnectionStartResult.Type
 export const OAuthStartResult = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("redirect"), url: Text, credential_id: Id }),
 	Schema.Struct({
@@ -71,7 +79,7 @@ export const OAuthApiCalls = {
 export const OAuthHarnessCalls = {
 	startMcpAuthorization: {
 		args: Schema.Tuple([Id, OAuthConnectionStart]),
-		result: OAuthOwnerResult,
+		result: OAuthConnectionStartResult,
 	},
 	stageMcpAuthorization: {
 		args: Schema.Tuple([Id, Id, Text, Text, Schema.NullOr(Text), Schema.NullOr(Text), Text]),
