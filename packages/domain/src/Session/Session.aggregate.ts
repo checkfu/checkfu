@@ -676,7 +676,7 @@ export class Session extends Domain.Aggregate("Session", {
 					: { preview_origin: { turn: cmd.turn, started_at: cmd.response_started_at } }
 			const msg = new AgentMessage({
 				...preview,
-				content: [{ type: "text", text: cmd.text }],
+				content: cmd.content ?? [{ type: "text", text: cmd.text }],
 				...(cmd.truncated === true ? { truncated: true as const } : {}),
 			})
 			const end = new SpanModelRequestEnd({

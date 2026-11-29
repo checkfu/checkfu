@@ -1421,13 +1421,19 @@ describe("Sessions", () => {
 			Story.succeed(Harness.runTurn, {
 				thinking: null,
 				text: "Reply 1",
+				text_block_lengths: [6, 1],
 				input_tokens: 5,
 				output_tokens: 2,
 				stop_reason: { type: "end_turn" },
 			}),
 			Story.then(
 				session,
-				new AgentMessage({ content: [{ type: "text", text: "Reply 1" }] }),
+				new AgentMessage({
+					content: [
+						{ type: "text", text: "Reply " },
+						{ type: "text", text: "1" },
+					],
+				}),
 				new SpanModelRequestEnd({
 					model_request_start_id: req1,
 					model_usage: { input_tokens: 5, output_tokens: 2 },
