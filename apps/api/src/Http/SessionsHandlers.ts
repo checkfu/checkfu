@@ -96,7 +96,11 @@ import { LIST_PAGE_MAX } from "@checkfu/domain/Listing/ListResources.query"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp/McpServers"
 import { ConfirmTool } from "@checkfu/domain/Session/ConfirmTool.command"
 import { ConfirmToolDecision } from "@checkfu/domain/Session/ConfirmTool.decision"
-import { ReturnCustomToolResult } from "@checkfu/domain/Session/ReturnCustomToolResult.command"
+import {
+	encodeToolResult,
+	ReturnCustomToolResult,
+	ToolResultContent,
+} from "@checkfu/domain/Session/ReturnCustomToolResult.command"
 import { ReturnCustomToolResultDecision } from "@checkfu/domain/Session/ReturnCustomToolResult.decision"
 import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import { fileResource } from "./FileResources.ts"
@@ -190,7 +194,7 @@ type PreparedEvent =
 	| {
 			readonly type: "user.custom_tool_result"
 			readonly custom_tool_use_id: string
-			readonly text: string
+			readonly content: ToolResultContent
 			readonly is_error: boolean
 	  }
 
@@ -212,7 +216,7 @@ const eventFields = (item: PreparedEvent) => {
 		case "user.custom_tool_result":
 			return {
 				custom_tool_use_id: item.custom_tool_use_id,
-				text: item.text,
+				content: item.content,
 				is_error: item.is_error,
 			}
 	}
@@ -1040,19 +1044,20 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							continue
 						}
 						if (event.type === "user.custom_tool_result") {
-							const resultText = event.content.map((block) => block.text).join("\n")
-							if (resultText.length > MAX_CUSTOM_TOOL_RESULT_LENGTH) {
-								return yield* reject(
-									400,
-									`events[${index}] content is more than ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters.`,
-								)
-							}
+							const content = yield* Schema.decodeEffect(ToolResultContent)(event.content).pipe(
+								Effect.catch(() =>
+									reject(
+										400,
+										`events[${index}] content is more than ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters.`,
+									),
+								),
+							)
 							prepared.push({
 								type: "user.custom_tool_result",
 								eventId: event.id,
 								commandId,
 								custom_tool_use_id: yield* readToolUseId(id, event.custom_tool_use_id),
-								text: resultText,
+								content,
 								is_error: event.is_error === true,
 							})
 							continue
@@ -1173,23 +1178,30 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																session_id: id,
 																confirmation_id: toolConfirmationId(id, item.custom_tool_use_id),
 																custom_tool_use_id: item.custom_tool_use_id,
-																text: item.text,
+																content_json: encodeToolResult(item.content),
 																is_error: item.is_error,
 															}),
 															sendOptions,
 														),
 													),
-													Effect.map((receipt) => ({
-														type: "user.custom_tool_result" as const,
-														id: eventId,
-														processed_at:
-															receipt.events.find(
-																(event) => event._tag === "user.custom_tool_result",
-															)?.processed_at ?? null,
-														custom_tool_use_id: toolUseEventId(id, item.custom_tool_use_id),
-														content: [{ type: "text" as const, text: item.text }],
-														...(item.is_error ? { is_error: true } : {}),
-													})),
+													Effect.flatMap((receipt) => {
+														const recorded = receipt.events.find(
+															(event) => event._tag === "user.custom_tool_result",
+														)
+														return recorded === undefined
+															? eventConflict
+															: Effect.succeed({
+																	type: "user.custom_tool_result" as const,
+																	id: eventId,
+																	processed_at: recorded.processed_at,
+																	custom_tool_use_id: toolUseEventId(
+																		id,
+																		recorded.custom_tool_use_id,
+																	),
+																	content: recorded.content,
+																	...(recorded.is_error ? { is_error: true } : {}),
+																})
+													}),
 												),
 											)
 										: item.type === "user.interrupt"

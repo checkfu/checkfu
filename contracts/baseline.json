@@ -101,7 +101,7 @@
 		"HTTP POST /v1/webhooks/{webhook_id}/test": "a67ac566c9ee10754cda1bb1deb0de3ffec6b43fd03e5ef96113e609f099978a",
 		"HTTP PUT /v1/artifacts/{artifact_id}/data/{collection}/{document_id}": "281fc02d1c3a8a5bdc7af30015213fbc9cf388449d8253178742eff464c0af9d",
 		"HTTP component schemas/ErrorCode": "29d3bebba15c7e6f65b0ca1c820659b8910f458f04a4d4baa6b129137b5ce4e2",
-		"HTTP component schemas/SendSessionEventReceipt": "83603cdcaa69f16ddd8c55543012a2bc0a300ae2c3ba5e07be2ba6b12650032d",
+		"HTTP component schemas/SendSessionEventReceipt": "54f5d5c22606f651f0ed22ad088237fbab5231a9b5a8eb57de3466d674a5b6a2",
 		"HTTP component schemas/SessionEvent": "1b518dc2e0dc73a9b0bab5ab2573a586951ed5663b190a43772982a717592995",
 		"HTTP component schemas/SessionEventPreview": "72d55040dad1326757f01d540f0f42cf1abb04b6ebbbdcca03b92d265e49d77d",
 		"HTTP component schemas/Vault": "838bfd5fd41e6e94d02b28c075a103480cb2145b4e47e38a19d009893c470002",

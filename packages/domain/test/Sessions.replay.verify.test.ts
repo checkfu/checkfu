@@ -12,6 +12,11 @@ import {
 import { decodeMachineCredentials } from "../src/Session/MachineCredentials.ts"
 import { Harness } from "../src/Session/Harness.external.ts"
 import { OutputsSaver } from "../src/Session/OutputsSaver.external.ts"
+import {
+	decodeToolResult,
+	isToolResultJson,
+	toolResultText,
+} from "../src/Session/ReturnCustomToolResult.command.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
 import { addToolUseId, removeToolUseId } from "../src/Session/SessionTypes.ts"
 import { Sessions, SessionsApi, SessionsHandlersLive } from "../src/Sessions.model.ts"
@@ -49,6 +54,9 @@ describe("Sessions Z3 formal verification, replayed", () => {
 						addToolUseId,
 						removeToolUseId,
 						decodeSystemMessage,
+						decodeToolResult,
+						isToolResultJson,
+						toolResultText,
 					],
 					require: { proved: PROVED },
 				}).pipe(

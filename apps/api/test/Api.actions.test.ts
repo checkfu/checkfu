@@ -1020,42 +1020,58 @@ describe("tool calls that wait on an answer", () => {
 })
 
 describe("custom tools", () => {
-	it("hands the application the call with its arguments as Pi checked them, and gives the model its result", async () => {
-		await world((call) =>
-			Effect.gen(function* () {
-				const id = yield* session(call)
-				yield* send(call, id, [message("custom")])
-				const paused = yield* until(call, id, waiting(1), "no pause")
-				const use = find(paused, "agent.custom_tool_use")
-				expect(use).toMatchObject({ name: "lookup_order", input: { order: 42 } })
-				expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(409)
-				const answered = yield* send(call, id, [
-					{
+	it.each<{ readonly blocks: ReadonlyArray<string> }>([
+		{ blocks: ["shipped", "today"] },
+		{ blocks: [] },
+	])(
+		"records the submitted tool result blocks $blocks and resumes with their text",
+		async ({ blocks }) => {
+			await world((call) =>
+				Effect.gen(function* () {
+					const id = yield* session(call)
+					yield* send(call, id, [message("custom")])
+					const paused = yield* until(call, id, waiting(1), "no pause")
+					const use = find(paused, "agent.custom_tool_use")
+					expect(use).toMatchObject({ name: "lookup_order", input: { order: 42 } })
+					expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(409)
+					const content = blocks.map((text) => ({ type: "text", text }))
+					const result = {
+						id: "tool-answer",
 						type: "user.custom_tool_result",
 						custom_tool_use_id: use.id,
-						content: [{ type: "text", text: "shipped" }],
-					},
-				])
-				expect(answered.status).toBe(200)
-				expect(answered.body.data).toEqual([
-					{
-						id: expect.stringContaining(`sevt_${id}_input_`),
-						type: "user.custom_tool_result",
-						processed_at: expect.any(String),
-						custom_tool_use_id: use.tool_use_id,
-						content: [{ type: "text", text: "shipped" }],
-					},
-				])
-				const all = yield* until(call, id, ended, "turn did not end")
-				expect(find(all, "user.custom_tool_result")).toMatchObject({
-					id: answered.body.data[0].id,
-					processed_at: answered.body.data[0].processed_at,
-				})
-				expect(lastMessage(all)).toBe("saw ok:shipped")
-				expect(all.filter((e) => e.type === "agent.custom_tool_use")).toHaveLength(1)
-			}),
-		)
-	}, 30_000)
+						content,
+					}
+					const answered = yield* send(call, id, [result])
+					expect(answered.status).toBe(200)
+					expect(answered.body.data).toEqual([
+						{
+							id: expect.stringContaining(`sevt_${id}_input_`),
+							type: "user.custom_tool_result",
+							processed_at: expect.any(String),
+							custom_tool_use_id: use.tool_use_id,
+							content,
+						},
+					])
+					const all = yield* until(call, id, ended, "turn did not end")
+					expect(find(all, "user.custom_tool_result")).toMatchObject({
+						id: answered.body.data[0].id,
+						processed_at: answered.body.data[0].processed_at,
+						content,
+					})
+					const replay = yield* send(call, id, [result])
+					expect(replay.status).toBe(200)
+					expect(replay.body).toEqual(answered.body)
+					const changed = yield* send(call, id, [
+						{ ...result, content: [{ type: "text", text: blocks.join("\n") }] },
+					])
+					expect(changed.status).toBe(409)
+					expect(lastMessage(all)).toBe(`saw ok:${blocks.join("\n")}`)
+					expect(all.filter((e) => e.type === "agent.custom_tool_use")).toHaveLength(1)
+				}),
+			)
+		},
+		30_000,
+	)
 
 	it("publishes arguments larger than an ordinary call's whole", async () => {
 		await world((call) =>

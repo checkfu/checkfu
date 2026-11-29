@@ -62892,8 +62892,7 @@
 									},
 									"required": ["type", "text"],
 									"additionalProperties": false
-								},
-								"minItems": 1
+								}
 							},
 							"is_error": {
 								"type": "boolean"
