@@ -1,5 +1,5 @@
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
-import type { CreateAgentBody, CreateAutomationBody } from "@checkfu/sdk/Api"
+import type { CreateAgentBody, CreateDeploymentBody } from "@checkfu/sdk/Api"
 import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 
 import type { JsonAutomation } from "@checkfu/sdk/client"
@@ -34,13 +34,12 @@ type SavedAutomation = Pick<
 	| "agent"
 	| "environment_id"
 	| "initial_events"
-	| "schedule"
 	| "resources"
 	| "vault_ids"
 	| "mcp_server_credentials"
 	| "machine_credentials"
 	| "custom_tools"
->
+> & { readonly schedule: Exclude<CreateDeploymentBody["schedule"], undefined> }
 
 export const automationSessionDefaults = {
 	resources: [],
@@ -94,7 +93,7 @@ export const automationProjectDefinition = ({
 	mcp_server_credentials,
 	machine_credentials,
 	custom_tools,
-}: CreateAutomationBody) => ({
+}: CreateDeploymentBody) => ({
 	kind: "automation" as const,
 	body: {
 		name,
@@ -114,7 +113,7 @@ export const automationProjectDefinition = ({
 				],
 			},
 		],
-		schedule,
+		schedule: schedule ?? null,
 		...(resources === undefined
 			? {}
 			: {

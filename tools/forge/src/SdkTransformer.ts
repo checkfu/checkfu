@@ -741,7 +741,8 @@ const generateResourcesFile = (
 				if (
 					!op.supportsPending ||
 					op.operationId === "agents.update" ||
-					op.operationId === "automations.update"
+					op.operationId === "automations.update" ||
+					op.operationId === "deployments.update"
 				) {
 					emitRawInvoke()
 					return
@@ -825,7 +826,19 @@ const generateResourcesFile = (
 				for (const pa of pathArgs) {
 					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 				}
-				out("params?: ", RelaxOptionalProps, "<", EndpointQuery, "<", g, ", ", e, ">>,")
+				out(
+					"params",
+					op.hasRequiredQuery ? "" : "?",
+					": ",
+					RelaxOptionalProps,
+					"<",
+					EndpointQuery,
+					"<",
+					g,
+					", ",
+					e,
+					">>,",
+				)
 				out("options?: ", RequestOptions, keyType, ",")
 			})
 			out("): ", StreamType, "<", EndpointSuccess, "<", g, ", ", e, ">, ", CheckfuSdkError, "> {")
@@ -862,7 +875,19 @@ const generateResourcesFile = (
 				for (const pa of pathArgs) {
 					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 				}
-				out("params?: ", RelaxOptionalProps, "<", EndpointQuery, "<", g, ", ", e, ">>,")
+				out(
+					"params",
+					op.hasRequiredQuery ? "" : "?",
+					": ",
+					RelaxOptionalProps,
+					"<",
+					EndpointQuery,
+					"<",
+					g,
+					", ",
+					e,
+					">>,",
+				)
 				out("options?: ", RequestOptions, keyType, ",")
 			})
 			out(
@@ -1018,7 +1043,9 @@ const generateResourcesFile = (
 					out(pa.argName, ": ", PathParam, "<", g, ", ", e, ", ", JSON.stringify(pa.wireName), ">,")
 				}
 				out(
-					"params?: ",
+					"params",
+					op.hasRequiredQuery ? "" : "?",
+					": ",
 					RelaxOptionalProps,
 					"<",
 					EndpointQuery,

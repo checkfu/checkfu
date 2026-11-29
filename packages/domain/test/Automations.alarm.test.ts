@@ -166,6 +166,32 @@ describe("Automation alarms", () => {
 				automations.unschedule(id, nextFiringKey(0, Date.parse("2026-01-01T09:00:00.000Z"))),
 			)
 			expect(cancelled._tag).toBe("AlreadyCancelled")
+
+			yield* domain.ResumeAutomation({ automation_id: id })
+			yield* settle
+			const scheduled = yield* automations.get(id)
+			yield* (yield* UpdateAutomationDecision).send(
+				new UpdateAutomation({
+					automation_id: id,
+					expected_revision: 2,
+					content_changed: false,
+					name: "Morning report",
+					description: null,
+					agent_id: BoundedAgentId.make("agent_alarm"),
+					agent_version: 1,
+					environment_id: BoundedEnvironmentId.make("env_alarm"),
+					text: "Write the morning report.",
+					schedule: null,
+				}),
+			)
+			yield* settle
+			const alarm = nextFiringKey(scheduled.activation, Date.parse("2026-01-01T12:00:00.000Z"))
+			expect((yield* Effect.flip(automations.unschedule(id, alarm)))._tag).toBe("AlreadyCancelled")
+			expect(yield* automations.get(id)).toMatchObject({
+				status: "active",
+				schedule_expression: "",
+				runs: 0,
+			})
 		}).pipe(
 			Effect.scoped,
 			Effect.provide(

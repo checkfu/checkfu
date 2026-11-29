@@ -7,6 +7,7 @@ import { createHash } from "node:crypto"
 import {
 	UpdateAgentBody,
 	UpdateAutomationBody,
+	UpdateDeploymentBody,
 	UpdateEnvironmentBody,
 	UpdateMemoryStoreBody,
 	UpdateVaultBody,
@@ -16,7 +17,10 @@ import type {
 	Agent,
 	ApiError,
 	Automation,
+	Deployment,
 	Environment,
+	PendingDeployment,
+	PendingDeploymentUpdate,
 	PendingResource,
 	Vault,
 } from "@checkfu/sdk/Api"
@@ -47,7 +51,28 @@ import {
 import type { CliFailure } from "../Errors.ts"
 import type { Definition } from "./Source.ts"
 
-export type Resource = Agent | Environment | Automation | MemoryStoreSnapshot | Vault
+type ProjectAutomation = Omit<
+	Automation,
+	"schedule" | "pause_reason" | "run_count" | "last_run_at" | "upcoming_runs_at"
+> & {
+	readonly schedule: Automation["schedule"] | null
+}
+
+export type Resource = Agent | Environment | ProjectAutomation | MemoryStoreSnapshot | Vault
+
+const deploymentForProject = (deployment: Deployment): ProjectAutomation => ({
+	...deployment,
+	type: "automation",
+	status: deployment.archived_at === null ? deployment.status : "archived",
+	schedule:
+		deployment.schedule === null
+			? null
+			: {
+					type: deployment.schedule.type,
+					expression: deployment.schedule.expression,
+					timezone: deployment.schedule.timezone,
+				},
+})
 export const fingerprint = (value: unknown): string =>
 	createHash("sha256").update(canonicalProjectJson(value)).digest("hex")
 
@@ -163,22 +188,45 @@ export const pinAutomationAgent = (api: CheckfuClient["api"], definition: Defini
 	)
 }
 
+interface ProjectAutomationPage {
+	readonly data: ReadonlyArray<ProjectAutomation>
+	readonly next_page: string | null
+}
+
 export const listLiveAutomations = (api: CheckfuClient["api"]) =>
 	Effect.gen(function* () {
-		const live: Array<Automation> = []
+		const live: Array<ProjectAutomation> = []
 		const seen = new Set<string>()
+		let legacy = false
 		let token: string | undefined
 		for (;;) {
-			const page = yield* api.automations
-				.list({ query: { limit: 100, ...(token === undefined ? {} : { page: token }) } })
-				.pipe(Effect.mapError(formatClientError))
+			const query = { limit: 100, ...(token === undefined ? {} : { page: token }) }
+			const canonical = api.automations.listDeployments({ query }).pipe(
+				Effect.map(({ next_page, data }): ProjectAutomationPage => ({
+					next_page,
+					data: data.map(deploymentForProject),
+				})),
+			)
+			const page: ProjectAutomationPage = yield* (
+				legacy
+					? api.automations.list({ query })
+					: canonical.pipe(
+							Effect.catchIf(
+								(error) => token === undefined && isNotFound(error),
+								() => {
+									legacy = true
+									return api.automations.list({ query })
+								},
+							),
+						)
+			).pipe(Effect.mapError(formatClientError))
 			live.push(...page.data.filter(({ archived_at }) => archived_at === null))
-			const next = page.next_page
+			const next: string | null = page.next_page
 			if (next === null) {
 				return live
 			}
 			if (seen.has(next)) {
-				return yield* networkFailure("The API returned a repeated automation page token.")
+				return yield* networkFailure("The API returned a repeated deployment page token.")
 			}
 			seen.add(next)
 			token = next
@@ -186,6 +234,17 @@ export const listLiveAutomations = (api: CheckfuClient["api"]) =>
 	})
 
 type ClientError = ApiError | HttpClientError.HttpClientError | Schema.SchemaError
+
+const isNotFound = (error: ClientError): boolean =>
+	isApiErrorEnvelope(error) && apiErrorStatus(error) === 404
+
+const retrieveDeployment = (api: CheckfuClient["api"], id: string) =>
+	api.automations
+		.getDeployment({ params: { deployment_id: AutomationId.make(id) } })
+		.pipe(Effect.map(deploymentForProject))
+
+const deploymentWrite = (value: Deployment | PendingDeployment | PendingDeploymentUpdate) =>
+	"pending" in value ? { ...value, type: "automation" as const } : deploymentForProject(value)
 
 const retrieve = (
 	api: CheckfuClient["api"],
@@ -202,7 +261,9 @@ const retrieve = (
 		case "vault":
 			return api.vaults.get({ params: { vault_id: VaultId.make(id) } })
 		case "automation":
-			return api.automations.get({ params: { automation_id: AutomationId.make(id) } })
+			return api.automations
+				.get({ params: { automation_id: AutomationId.make(id) } })
+				.pipe(Effect.catchIf(isNotFound, () => retrieveDeployment(api, id)))
 	}
 }
 
@@ -298,7 +359,14 @@ export const createResource = (
 		case "vault":
 			return api.vaults.create({ headers, payload: definition.body })
 		case "automation":
-			return api.automations.create({ headers, payload: definition.body })
+			return definition.body.schedule === undefined || definition.body.schedule === null
+				? api.automations
+						.createDeployment({ headers, payload: definition.body })
+						.pipe(Effect.map(deploymentWrite))
+				: api.automations.create({
+						headers,
+						payload: { ...definition.body, schedule: definition.body.schedule },
+					})
 	}
 }
 
@@ -398,6 +466,17 @@ export const updateResource = (
 			)
 		}
 		case "automation":
+			if (current.schedule === null || changes.schedule === null) {
+				return Schema.decodeEffect(UpdateDeploymentBody)({
+					...changes,
+					revision: current.revision,
+				}).pipe(
+					Effect.flatMap((payload) =>
+						api.automations.updateDeployment({ params: { deployment_id: current.id }, payload }),
+					),
+					Effect.mapBoth({ onSuccess: deploymentWrite, onFailure: formatClientError }),
+				)
+			}
 			return Schema.decodeEffect(UpdateAutomationBody)({
 				...changes,
 				revision: current.revision,
@@ -444,6 +523,14 @@ export const archiveResource = (
 				})
 				.pipe(Effect.mapError(formatClientError))
 		case "automation":
+			if (current.schedule === null) {
+				return api.automations
+					.archiveDeployment({
+						params: { deployment_id: current.id },
+						query: { revision: current.revision },
+					})
+					.pipe(Effect.mapBoth({ onSuccess: deploymentWrite, onFailure: formatClientError }))
+			}
 			return api.automations
 				.archive({
 					params: { automation_id: current.id },

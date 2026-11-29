@@ -2928,6 +2928,1210 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "deploymentRuns_list",
+		title: "List deployment runs",
+		description:
+			"List recorded session opening results across deployments, newest first. A deployment ID narrows the list to that deployment.",
+		method: "GET",
+		path: "/v1/deployment_runs",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				query: {
+					type: "object",
+					properties: {
+						deployment_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Deployment ID",
+						},
+						page: {
+							type: "string",
+							pattern: "^\\d{1,15}:[^/\\\\]+$",
+							description: "Opaque page token from the previous response's next_page.",
+						},
+						limit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 999999999999999,
+							description: "Deployment run page size",
+						},
+						"created_at[gt]": {
+							type: "string",
+						},
+						"created_at[gte]": {
+							type: "string",
+						},
+						"created_at[lt]": {
+							type: "string",
+						},
+						"created_at[lte]": {
+							type: "string",
+						},
+						has_error: {
+							type: "boolean",
+							description: "Only successful runs when false, or failed runs when true.",
+						},
+						trigger_type: {
+							type: "string",
+							enum: ["manual", "schedule"],
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: [],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "deploymentRuns_retrieve",
+		title: "Retrieve a deployment run",
+		description:
+			"Retrieve the recorded result of opening a session for a deployment. A run still opening a session returns retryable 503.",
+		method: "GET",
+		path: "/v1/deployment_runs/{deployment_run_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						deployment_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["deployment_run_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "deployments_archive",
+		title: "Archive a deployment",
+		description: "Archive a deployment",
+		method: "POST",
+		path: "/v1/deployments/{deployment_id}/archive",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						deployment_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Deployment ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["deployment_id"],
+					additionalProperties: false,
+				},
+				query: {
+					type: "object",
+					properties: {
+						revision: {
+							type: "integer",
+							minimum: 1,
+							maximum: 999999999999999,
+							description: "Expected deployment revision",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "deployments_create",
+		title: "Create a deployment",
+		description: "Create a deployment",
+		method: "POST",
+		path: "/v1/deployments",
+		readOnly: false,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				body: {
+					type: "object",
+					properties: {
+						name: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Human-readable automation name",
+						},
+						description: {
+							anyOf: [
+								{
+									type: "string",
+									maxLength: 2048,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "What the automation is for, up to 2048 characters",
+						},
+						agent: {
+							anyOf: [
+								{
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["agent"],
+										},
+										id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+									},
+									required: ["type", "id"],
+									additionalProperties: false,
+								},
+							],
+							description:
+								'Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
+						},
+						environment_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Environment ID each run's session uses",
+						},
+						initial_events: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									type: {
+										type: "string",
+										enum: ["user.message"],
+									},
+									content: {
+										type: "array",
+										items: {
+											type: "object",
+											properties: {
+												type: {
+													type: "string",
+													enum: ["text"],
+												},
+												text: {
+													type: "string",
+													minLength: 1,
+												},
+											},
+											required: ["type", "text"],
+											additionalProperties: false,
+										},
+										minItems: 1,
+									},
+								},
+								required: ["type", "content"],
+								additionalProperties: false,
+							},
+							minItems: 1,
+							maxItems: 1,
+							description:
+								"Initial events sent when each run creates a session. Supply one text user.message event of up to 16384 UTF-16 code units after its text blocks are joined with newlines.",
+						},
+						schedule: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["cron"],
+										},
+										expression: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										timezone: {
+											type: "string",
+											minLength: 1,
+											maxLength: 64,
+										},
+									},
+									required: ["type", "expression", "timezone"],
+									additionalProperties: false,
+								},
+								{
+									type: "null",
+								},
+							],
+							description:
+								"Recurring cron schedule. Omit it or send null to start this deployment only on demand.",
+						},
+						resources: {
+							type: "array",
+							items: {
+								anyOf: [
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["github_repository"],
+											},
+											url: {
+												type: "string",
+												maxLength: 1024,
+												pattern:
+													"^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$",
+											},
+											access: {
+												type: "string",
+												enum: ["read_write", "read_only"],
+												description:
+													"read_write (default) lets the session push with the token. read_only allows clone and fetch.",
+											},
+											checkout: {
+												anyOf: [
+													{
+														type: "object",
+														properties: {
+															type: {
+																type: "string",
+																enum: ["branch"],
+															},
+															name: {
+																type: "string",
+																minLength: 1,
+																maxLength: 255,
+															},
+														},
+														required: ["type", "name"],
+														additionalProperties: false,
+													},
+													{
+														type: "object",
+														properties: {
+															type: {
+																type: "string",
+																enum: ["commit"],
+															},
+															sha: {
+																type: "string",
+																pattern: "^[0-9a-f]{40}$",
+															},
+														},
+														required: ["type", "sha"],
+														additionalProperties: false,
+													},
+													{
+														type: "null",
+													},
+												],
+												description:
+													"Branch or commit to check out. Defaults to the default branch.",
+											},
+											mount_path: {
+												type: "string",
+												maxLength: 1024,
+												pattern:
+													"^(?:\\/(?:[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+))+$",
+												allOf: [
+													{
+														pattern: "^\\/workspace\\/\\S+$",
+														description:
+															"Where the repository is cloned. Defaults to /workspace/<repository>.",
+													},
+												],
+											},
+										},
+										required: ["type", "url"],
+										additionalProperties: false,
+									},
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["memory_store"],
+											},
+											memory_store_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+												description: "Memory store to mount",
+											},
+											access: {
+												type: "string",
+												enum: ["read_write", "read_only"],
+												description:
+													"read_write (default) saves the session's changes; read_only does not",
+											},
+											instructions: {
+												anyOf: [
+													{
+														type: "string",
+														maxLength: 4096,
+													},
+													{
+														type: "null",
+													},
+												],
+												description: "How this session should use the store. Shown to the agent.",
+											},
+										},
+										required: ["type", "memory_store_id"],
+										additionalProperties: false,
+									},
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["artifact"],
+											},
+											artifact_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+												description: "Artifact whose files to mount, read-only",
+											},
+											version: {
+												type: "integer",
+												minimum: 1,
+												maximum: 9007199254740991,
+												description: "Version to mount (default: the current version)",
+											},
+											mount_path: {
+												type: "string",
+												minLength: 1,
+												maxLength: 504,
+												pattern:
+													"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+												allOf: [
+													{
+														pattern: "^[^/]+$",
+														description:
+															"Directory name under /mnt/artifacts. Defaults to a name derived from the artifact's name.",
+													},
+												],
+											},
+										},
+										required: ["type", "artifact_id"],
+										additionalProperties: false,
+									},
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["skill"],
+											},
+											artifact_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+												description:
+													"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
+											},
+											version: {
+												type: "integer",
+												minimum: 1,
+												maximum: 9007199254740991,
+												description: "Version to use (default: the current version)",
+											},
+										},
+										required: ["type", "artifact_id"],
+										additionalProperties: false,
+									},
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["file"],
+											},
+											file_id: {
+												type: "string",
+												minLength: 1,
+												description: "File to place in the session's uploads directory, read-only",
+											},
+											mount_path: {
+												anyOf: [
+													{
+														type: "string",
+														minLength: 1,
+														maxLength: 512,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+													},
+													{
+														type: "string",
+														minLength: 1,
+														maxLength: 1004,
+														pattern:
+															"^\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+													},
+													{
+														type: "null",
+													},
+												],
+												description:
+													"Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.",
+											},
+										},
+										required: ["type", "file_id"],
+										additionalProperties: false,
+									},
+								],
+							},
+							maxItems: 72,
+							description:
+								"Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token. An artifact or skill without a version mounts the version that is current when the run starts.",
+						},
+						vault_ids: {
+							type: "array",
+							items: {
+								type: "string",
+								minLength: 1,
+							},
+							maxItems: 20,
+							description:
+								"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers when each run starts, so a rotated or added credential applies to the next run.",
+						},
+						mcp_server_credentials: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									mcp_server_name: {
+										type: "string",
+										minLength: 1,
+										maxLength: 32,
+										pattern: "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
+									},
+									credential_id: {
+										type: "string",
+										minLength: 1,
+									},
+								},
+								required: ["mcp_server_name", "credential_id"],
+								additionalProperties: false,
+							},
+							maxItems: 20,
+							description:
+								"Explicit credentials for named servers. An explicit binding wins over vault matching.",
+						},
+						machine_credentials: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									credential_id: {
+										type: "string",
+										minLength: 1,
+									},
+									env: {
+										type: "string",
+										maxLength: 64,
+										pattern: "^[A-Z_][A-Z0-9_]*$",
+									},
+								},
+								required: ["credential_id"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+							description:
+								"Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run.",
+						},
+						custom_tools: {
+							type: "string",
+							enum: ["refuse", "wait"],
+							description:
+								"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+						},
+					},
+					required: ["name", "agent", "environment_id", "initial_events"],
+					additionalProperties: false,
+				},
+				idempotency_key: {
+					type: "string",
+					pattern: "^[!-~](?:[\\t -~]*[!-~])?$",
+					minLength: 1,
+					maxLength: 128,
+					description:
+						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
+				},
+			},
+			required: ["body", "idempotency_key"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "deployments_list",
+		title: "List deployments",
+		description:
+			"List deployments in creation order. Archived deployments are excluded unless include_archived is true.",
+		method: "GET",
+		path: "/v1/deployments",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				query: {
+					type: "object",
+					properties: {
+						page: {
+							type: "string",
+							pattern: "^\\d{1,15}:[^/\\\\]+$",
+							description: "Opaque page token from the previous response's next_page.",
+						},
+						limit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 100,
+							description: "Maximum number of results to return (1-100, default 50)",
+						},
+						order: {
+							type: "string",
+							enum: ["asc", "desc"],
+							description: "Sort order by creation: asc (oldest first, the default) or desc",
+						},
+						include_archived: {
+							type: "boolean",
+							description: "Include archived results: true or false (default false)",
+						},
+						agent_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Only deployments that use this agent.",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: [],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "deployments_pause",
+		title: "Pause a deployment's schedule",
+		description: "Pause a deployment's schedule",
+		method: "POST",
+		path: "/v1/deployments/{deployment_id}/pause",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						deployment_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Deployment ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["deployment_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "deployments_retrieve",
+		title: "Retrieve a deployment",
+		description: "Retrieve a deployment",
+		method: "GET",
+		path: "/v1/deployments/{deployment_id}",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						deployment_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Deployment ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["deployment_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "deployments_run",
+		title: "Run a deployment now",
+		description:
+			"Start an on-demand run and return its session or admission error. If the result is still pending, retrieve the run by ID.",
+		method: "POST",
+		path: "/v1/deployments/{deployment_id}/run",
+		readOnly: false,
+		idempotent: false,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						deployment_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Deployment ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["deployment_id"],
+					additionalProperties: false,
+				},
+				idempotency_key: {
+					type: "string",
+					pattern: "^[!-~](?:[\\t -~]*[!-~])?$",
+					minLength: 1,
+					maxLength: 128,
+					description:
+						"Stable retry key of printable ASCII characters; reuse the same key and request body for every retry.",
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "deployments_unpause",
+		title: "Resume a deployment's schedule",
+		description: "Resume a deployment's schedule",
+		method: "POST",
+		path: "/v1/deployments/{deployment_id}/unpause",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						deployment_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Deployment ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["deployment_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "deployments_update",
+		title: "Update a deployment",
+		description: "Update a deployment",
+		method: "POST",
+		path: "/v1/deployments/{deployment_id}",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						deployment_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Deployment ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["deployment_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						revision: {
+							type: "integer",
+							minimum: 1,
+							maximum: 9007199254740991,
+							description:
+								"Current automation revision. If supplied, the update fails when the revision has changed.",
+						},
+						name: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "New automation name",
+						},
+						description: {
+							anyOf: [
+								{
+									type: "string",
+									maxLength: 2048,
+								},
+								{
+									type: "null",
+								},
+							],
+							description:
+								"New description. To clear it, send null for description in a JSON or YAML body on stdin; the --description flag always sends text.",
+						},
+						agent: {
+							anyOf: [
+								{
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["agent"],
+										},
+										id: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										version: {
+											type: "integer",
+											minimum: 1,
+											maximum: 9007199254740991,
+										},
+									},
+									required: ["type", "id"],
+									additionalProperties: false,
+								},
+							],
+							description:
+								'Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version.',
+						},
+						environment_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Environment ID later runs' sessions use",
+						},
+						initial_events: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									type: {
+										type: "string",
+										enum: ["user.message"],
+									},
+									content: {
+										type: "array",
+										items: {
+											type: "object",
+											properties: {
+												type: {
+													type: "string",
+													enum: ["text"],
+												},
+												text: {
+													type: "string",
+													minLength: 1,
+												},
+											},
+											required: ["type", "text"],
+											additionalProperties: false,
+										},
+										minItems: 1,
+									},
+								},
+								required: ["type", "content"],
+								additionalProperties: false,
+							},
+							minItems: 1,
+							maxItems: 1,
+							description: "Initial events for future runs. Supply one text user.message event.",
+						},
+						schedule: {
+							anyOf: [
+								{
+									type: "object",
+									properties: {
+										type: {
+											type: "string",
+											enum: ["cron"],
+										},
+										expression: {
+											type: "string",
+											minLength: 1,
+											maxLength: 256,
+										},
+										timezone: {
+											type: "string",
+											minLength: 1,
+											maxLength: 64,
+										},
+									},
+									required: ["type", "expression", "timezone"],
+									additionalProperties: false,
+								},
+								{
+									type: "null",
+								},
+							],
+							description:
+								"Replace the cron schedule, send null to remove it, or omit it to keep the current schedule.",
+						},
+						resources: {
+							type: "array",
+							items: {
+								anyOf: [
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["github_repository"],
+											},
+											url: {
+												type: "string",
+												maxLength: 1024,
+												pattern:
+													"^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$",
+											},
+											access: {
+												type: "string",
+												enum: ["read_write", "read_only"],
+												description:
+													"read_write (default) lets the session push with the token. read_only allows clone and fetch.",
+											},
+											checkout: {
+												anyOf: [
+													{
+														type: "object",
+														properties: {
+															type: {
+																type: "string",
+																enum: ["branch"],
+															},
+															name: {
+																type: "string",
+																minLength: 1,
+																maxLength: 255,
+															},
+														},
+														required: ["type", "name"],
+														additionalProperties: false,
+													},
+													{
+														type: "object",
+														properties: {
+															type: {
+																type: "string",
+																enum: ["commit"],
+															},
+															sha: {
+																type: "string",
+																pattern: "^[0-9a-f]{40}$",
+															},
+														},
+														required: ["type", "sha"],
+														additionalProperties: false,
+													},
+													{
+														type: "null",
+													},
+												],
+												description:
+													"Branch or commit to check out. Defaults to the default branch.",
+											},
+											mount_path: {
+												type: "string",
+												maxLength: 1024,
+												pattern:
+													"^(?:\\/(?:[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.[^/\\\\.\\u0000-\\u001f\\u007f-\\u009f][^/\\\\\\u0000-\\u001f\\u007f-\\u009f]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f]+))+$",
+												allOf: [
+													{
+														pattern: "^\\/workspace\\/\\S+$",
+														description:
+															"Where the repository is cloned. Defaults to /workspace/<repository>.",
+													},
+												],
+											},
+										},
+										required: ["type", "url"],
+										additionalProperties: false,
+									},
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["memory_store"],
+											},
+											memory_store_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+												description: "Memory store to mount",
+											},
+											access: {
+												type: "string",
+												enum: ["read_write", "read_only"],
+												description:
+													"read_write (default) saves the session's changes; read_only does not",
+											},
+											instructions: {
+												anyOf: [
+													{
+														type: "string",
+														maxLength: 4096,
+													},
+													{
+														type: "null",
+													},
+												],
+												description: "How this session should use the store. Shown to the agent.",
+											},
+										},
+										required: ["type", "memory_store_id"],
+										additionalProperties: false,
+									},
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["artifact"],
+											},
+											artifact_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+												description: "Artifact whose files to mount, read-only",
+											},
+											version: {
+												type: "integer",
+												minimum: 1,
+												maximum: 9007199254740991,
+												description: "Version to mount (default: the current version)",
+											},
+											mount_path: {
+												type: "string",
+												minLength: 1,
+												maxLength: 504,
+												pattern:
+													"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+												allOf: [
+													{
+														pattern: "^[^/]+$",
+														description:
+															"Directory name under /mnt/artifacts. Defaults to a name derived from the artifact's name.",
+													},
+												],
+											},
+										},
+										required: ["type", "artifact_id"],
+										additionalProperties: false,
+									},
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["skill"],
+											},
+											artifact_id: {
+												type: "string",
+												minLength: 1,
+												maxLength: 256,
+												description:
+													"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
+											},
+											version: {
+												type: "integer",
+												minimum: 1,
+												maximum: 9007199254740991,
+												description: "Version to use (default: the current version)",
+											},
+										},
+										required: ["type", "artifact_id"],
+										additionalProperties: false,
+									},
+									{
+										type: "object",
+										properties: {
+											type: {
+												type: "string",
+												enum: ["file"],
+											},
+											file_id: {
+												type: "string",
+												minLength: 1,
+												description: "File to place in the session's uploads directory, read-only",
+											},
+											mount_path: {
+												anyOf: [
+													{
+														type: "string",
+														minLength: 1,
+														maxLength: 512,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+													},
+													{
+														type: "string",
+														minLength: 1,
+														maxLength: 1004,
+														pattern:
+															"^\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+													},
+													{
+														type: "null",
+													},
+												],
+												description:
+													"Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.",
+											},
+										},
+										required: ["type", "file_id"],
+										additionalProperties: false,
+									},
+								],
+							},
+							maxItems: 72,
+							description:
+								"Resources for later runs' sessions, replacing the whole list. A run already started keeps its own.",
+						},
+						vault_ids: {
+							type: "array",
+							items: {
+								type: "string",
+								minLength: 1,
+							},
+							maxItems: 20,
+							description: "Vaults for later runs, replacing the whole list.",
+						},
+						mcp_server_credentials: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									mcp_server_name: {
+										type: "string",
+										minLength: 1,
+										maxLength: 32,
+										pattern: "^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$",
+									},
+									credential_id: {
+										type: "string",
+										minLength: 1,
+									},
+								},
+								required: ["mcp_server_name", "credential_id"],
+								additionalProperties: false,
+							},
+							maxItems: 20,
+							description: "Explicit credentials for later runs, replacing the whole list.",
+						},
+						machine_credentials: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									credential_id: {
+										type: "string",
+										minLength: 1,
+									},
+									env: {
+										type: "string",
+										maxLength: 64,
+										pattern: "^[A-Z_][A-Z0-9_]*$",
+									},
+								},
+								required: ["credential_id"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+							description: "Machine credentials for later runs, replacing the whole list.",
+						},
+						custom_tools: {
+							type: "string",
+							enum: ["refuse", "wait"],
+							description:
+								"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+						},
+					},
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "environments_archiveEnvironment",
 		title: "Archive an environment",
 		description: "Archive an environment",
@@ -5719,6 +6923,14 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									"automation_run.started",
 									"automation_run.succeeded",
 									"automation_run.failed",
+									"deployment.created",
+									"deployment.updated",
+									"deployment.archived",
+									"deployment.paused",
+									"deployment.unpaused",
+									"deployment_run.started",
+									"deployment_run.succeeded",
+									"deployment_run.failed",
 									"artifact.created",
 									"artifact.version_added",
 									"artifact.published",
@@ -5739,7 +6951,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							minItems: 1,
 							maxItems: 64,
 							description:
-								'Subscribed event types (or ["*"] to subscribe to all events). session.status_idled is sent when a turn ends or pauses for input, including tool approval. Scheduled runs emit automation_run.started when triggered, automation_run.succeeded when they create a session, and automation_run.failed when session creation fails. Manual runs do not emit automation_run events.',
+								'Subscribed event types (or ["*"] for the default event names). Select deployment or deployment_run event names explicitly. A subscriber naming both forms receives one delivery for each occurrence, using the deployment form. Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
 						},
 					},
 					required: ["url", "event_types"],
@@ -6193,6 +7405,14 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									"automation_run.started",
 									"automation_run.succeeded",
 									"automation_run.failed",
+									"deployment.created",
+									"deployment.updated",
+									"deployment.archived",
+									"deployment.paused",
+									"deployment.unpaused",
+									"deployment_run.started",
+									"deployment_run.succeeded",
+									"deployment_run.failed",
 									"artifact.created",
 									"artifact.version_added",
 									"artifact.published",
@@ -6213,7 +7433,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							minItems: 1,
 							maxItems: 64,
 							description:
-								'Subscribed event types (or ["*"] to subscribe to all events). session.status_idled is sent when a turn ends or pauses for input, including tool approval. Scheduled runs emit automation_run.started when triggered, automation_run.succeeded when they create a session, and automation_run.failed when session creation fails. Manual runs do not emit automation_run events.',
+								'Subscribed event types (or ["*"] for the default event names). Select deployment or deployment_run event names explicitly. A subscriber naming both forms receives one delivery for each occurrence, using the deployment form. Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval.',
 						},
 						reactivate: {
 							type: "boolean",

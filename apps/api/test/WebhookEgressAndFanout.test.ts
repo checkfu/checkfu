@@ -340,6 +340,101 @@ describe("Webhook egress", () => {
 })
 
 describe("WebhookEventsLive isolation, event-time bounds, and resumable batched fan-out", () => {
+	it.live("delivers one scheduled result in the name selected by each subscription", () => {
+		const { layer } = makeWebhooksTestSupport(undefined, { autoDrain: false })
+		return Effect.gen(function* () {
+			const webhooks = yield* WebhookEndpoint
+			const subscriptions = yield* WebhookSubscriptionHistory
+			const deliveries = yield* WebhookDeliveryStore
+			const digest = yield* Digest.Digest
+			const event: WebhookEventPublication = {
+				event_id: "evt_automation_auto_report_2",
+				event_type: "automation_run.succeeded",
+				resource_type: "automation_run",
+				resource_id: "arun_auto_report_1",
+				automation_id: "auto_report",
+				occurred_at: sampleEvent.occurred_at,
+			}
+			const payloads = new Map<string, string>()
+			const deps = {
+				webhooks,
+				subscriptions,
+				digest,
+				deliveries: {
+					...deliveries,
+					enqueue: (id, input) =>
+						deliveries.enqueue(id, input).pipe(
+							Effect.tap(() =>
+								Effect.sync(() => {
+									payloads.set(id, input.payload_json)
+								}),
+							),
+						),
+				},
+			} satisfies Parameters<typeof enqueueWebhookSubscriber>[3]
+			for (const subscription of [
+				{
+					id: "whe_wildcard",
+					types: "*",
+					expected: "automation_run.succeeded",
+					parent: "automation_id",
+				},
+				{
+					id: "whe_both",
+					types: "automation_run.succeeded,deployment_run.succeeded",
+					expected: "deployment_run.succeeded",
+					parent: "deployment_id",
+				},
+			]) {
+				const id = WebhookId.make(subscription.id)
+				yield* webhooks.import(
+					id,
+					[
+						{
+							at: DateTime.makeUnsafe(event.occurred_at - 1),
+							event: new WebhookEndpointCreated({
+								url: "https://receiver.example.test/callback",
+								description: "",
+								event_types: subscription.types,
+								secret_salt: "0123456789abcdef0123456789abcdef",
+							}),
+						},
+					],
+					{ commandId: `import:${id}` },
+				)
+				yield* subscriptions.waitFor(
+					WebhookEndpoint.ref(id),
+					{ definition_revision: 1 },
+					{ timeout: "3 seconds" },
+				)
+				const enqueue = enqueueWebhookSubscriber(
+					event,
+					id,
+					buildWebhookEventEnvelopeJson(event),
+					deps,
+				)
+				yield* enqueue
+				yield* enqueue
+				const page = yield* deliveries.listDeliveries(id, { limit: 10 })
+				expect(page.data.map(({ event_id, event_type }) => [event_id, event_type])).toEqual([
+					[event.event_id, subscription.expected],
+				])
+				expect(JSON.parse(payloads.get(id) ?? "null")).toMatchObject({
+					id: event.event_id,
+					data: {
+						type: subscription.expected,
+						id: event.resource_id,
+						[subscription.parent]: event.automation_id,
+					},
+				})
+			}
+		}).pipe(
+			Effect.provide(
+				Layer.merge(layer.pipe(Layer.provide(Domain.InMemory)), Digest.layerWebCrypto),
+			),
+		)
+	})
+
 	it.live(
 		"uses the subscription effective at occurrence when edits and retries arrive later",
 		() => {

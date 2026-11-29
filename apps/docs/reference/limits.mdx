@@ -109,8 +109,8 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 | Vault and Credential `display_name` | 255                                                        |
 | Credentials per Vault               | 20 (over it returns `409`)                                 |
 | Credential secret                   | 8 to 16,384                                                |
-| Live Automations                    | 100. The next returns `429` `automation_capacity_reached`. |
-| Automation `name` / `description`   | 256 / 2,048                                                |
+| Live Deployments                    | 100. The next returns `429` `automation_capacity_reached`. |
+| Deployment `name` / `description`   | 256 / 2,048                                                |
 | Cron `expression` / `timezone`      | 256 / 64                                                   |
 | Schedule                            | Fires at most once per clock hour                          |
 | Webhook `url` / `description`       | 2,048 / 1,024                                              |
@@ -120,7 +120,7 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 
 ## Rate limits
 
-`/v1` has no request rate limit. Its only `429` responses are the queued-message limit (8) and live Automations capacity (100). Artifact data calls from signed links and public sites are rate-limited:
+`/v1` has no request rate limit. Its only `429` responses are the queued-message limit (8) and live Deployment capacity (100). Scheduled and on-demand Deployments share this capacity. Artifact data calls from signed links and public sites are rate-limited.
 
 | Limit                                                        | Value                                   |
 | :----------------------------------------------------------- | :-------------------------------------- |

@@ -19,6 +19,8 @@ import type {
 	ArtifactVersion,
 	Automation,
 	CheckfuHttpApiClient,
+	Deployment,
+	DeploymentRun,
 	Environment,
 	PendingResource,
 	PendingResourceType,
@@ -122,6 +124,8 @@ export interface PendingResolved {
 	readonly environment: Environment
 	readonly session: Session
 	readonly automation: Automation
+	readonly deployment: Deployment
+	readonly deployment_run: DeploymentRun
 	readonly artifact: Artifact
 	readonly artifact_version: ArtifactVersion
 	readonly vault: Vault
@@ -147,6 +151,10 @@ const retrievePending = (
 			return client.sessions.retrieve(pending.id, options)
 		case "automation":
 			return client.automations.retrieve(pending.id, options)
+		case "deployment":
+			return client.deployments.retrieve(pending.id, options)
+		case "deployment_run":
+			return client.deploymentRuns.retrieve(pending.id, options)
 		case "artifact":
 			return client.artifacts.retrieve(pending.id, options)
 		case "artifact_version":

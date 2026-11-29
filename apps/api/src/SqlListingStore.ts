@@ -50,6 +50,8 @@ export const listingPage = (
 			? []
 			: [sql`session_agent_version = ${filter.agent_version}`]),
 		...(filter.deployment_id === undefined ? [] : [sql`deployment_id = ${filter.deployment_id}`]),
+		...(filter.trigger_type === undefined ? [] : [sql`run_trigger = ${filter.trigger_type}`]),
+		...(filter.has_error === undefined ? [] : [sql`run_has_error = ${Number(filter.has_error)}`]),
 		...(filter.statuses === undefined ? [] : [sql.in("session_status", filter.statuses)]),
 		...(filter.memory_store_id === undefined
 			? []
@@ -83,9 +85,9 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						sql`INSERT INTO session_listing_memory ${sql.insert(batch)} ON CONFLICT DO NOTHING`,
 					{ discard: true },
 				)
-				// D1 permits only 100 bindings per statement. Each row has nine columns.
+				// D1 permits only 100 bindings per statement. Each row has eleven columns.
 				yield* Effect.forEach(
-					Arr.chunksOf(rows, 10),
+					Arr.chunksOf(rows, 9),
 					(batch) =>
 						sql`INSERT INTO listing ${sql.insert(
 							Arr.map(batch, (row) => ({
@@ -96,6 +98,8 @@ export const makeSqlListingStore = Effect.gen(function* () {
 								status: row.status,
 								session_agent_version: row.session_agent_version ?? null,
 								deployment_id: row.deployment_id ?? null,
+								run_trigger: row.run_trigger ?? null,
+								run_has_error: row.run_has_error === undefined ? null : Number(row.run_has_error),
 								session_status: row.session_status?.value ?? null,
 								session_status_seq: row.session_status?.seq ?? null,
 							})),
@@ -105,6 +109,8 @@ export const makeSqlListingStore = Effect.gen(function* () {
 						agent_id = COALESCE(excluded.agent_id, listing.agent_id),
 						session_agent_version = COALESCE(excluded.session_agent_version, listing.session_agent_version),
 						deployment_id = COALESCE(excluded.deployment_id, listing.deployment_id),
+						run_trigger = COALESCE(excluded.run_trigger, listing.run_trigger),
+						run_has_error = COALESCE(excluded.run_has_error, listing.run_has_error),
 						session_status = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status ELSE listing.session_status END,
 						session_status_seq = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status_seq ELSE listing.session_status_seq END`,
 					{ discard: true },

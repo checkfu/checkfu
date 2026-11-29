@@ -74,10 +74,17 @@ const parseInZone = (
 		Option.filter(() => hasADate(expression)),
 	)
 
-export const sameSchedule = (
-	a: { readonly expression: string; readonly timezone: string },
-	b: { readonly expression: string; readonly timezone: string },
-): boolean => a.expression === b.expression && a.timezone === b.timezone
+type CronSchedule = { readonly expression: string; readonly timezone: string }
+
+export const sameSchedule = (a: CronSchedule | null, b: CronSchedule | null): boolean =>
+	a === null ? b === null : b !== null && a.expression === b.expression && a.timezone === b.timezone
+
+export const changesSchedule = (
+	schedule: CronSchedule | null,
+	current: { readonly schedule_expression: string; readonly schedule_timezone: string },
+): boolean =>
+	(schedule?.expression ?? "") !== current.schedule_expression ||
+	(schedule?.timezone ?? "") !== current.schedule_timezone
 
 export const isUsableSchedule = (expression: string, timezone: string): boolean =>
 	Option.isSome(parseInZone(expression, timezone))

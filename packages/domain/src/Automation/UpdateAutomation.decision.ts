@@ -6,7 +6,7 @@ import { AutomationScheduleUnusable } from "./AdmitAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationArchivedError } from "./AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "./AutomationNotFound.rejection.ts"
-import { isUsableSchedule, sameSchedule } from "./Schedule.ts"
+import { isUsableSchedule, changesSchedule } from "./Schedule.ts"
 import {
 	AutomationRevisionConflict,
 	AutomationUpdated,
@@ -38,14 +38,14 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 		const agentVersion = cmd.agent_version ?? agent.state.version
 		const agentChanged = cmd.agent_id !== current.agent_id || agentVersion !== current.agent_version
 		const environmentChanged = cmd.environment_id !== current.environment_id
-		const scheduleChanged = !sameSchedule(cmd.schedule, {
-			expression: current.schedule_expression,
-			timezone: current.schedule_timezone,
-		})
+		const scheduleChanged = changesSchedule(cmd.schedule, current)
 		if (!cmd.content_changed && !agentChanged && !environmentChanged && !scheduleChanged) {
 			return []
 		}
-		if (!isUsableSchedule(cmd.schedule.expression, cmd.schedule.timezone)) {
+		if (
+			cmd.schedule !== null &&
+			!isUsableSchedule(cmd.schedule.expression, cmd.schedule.timezone)
+		) {
 			return new AutomationScheduleUnusable(cmd.schedule)
 		}
 		const agentRefused = agentChanged ? agentRefusal(agent, agentVersion) : undefined
@@ -97,6 +97,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			].some((ok) => ok),
 		AnUpdateStoresOnlyAUsableSchedule: ({ before, after, command }) =>
 			after.automation.revision === before.automation.revision ||
+			command.schedule === null ||
 			isUsableSchedule(command.schedule.expression, command.schedule.timezone),
 		AnUpdateNeedsTheCurrentRevisionOfALiveAutomation: ({ before, after, command }) =>
 			after.automation.revision === before.automation.revision ||
@@ -112,8 +113,7 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			after.automation.activation ===
 			([
 				before.automation.status === "active",
-				command.schedule.expression !== before.automation.schedule_expression ||
-					command.schedule.timezone !== before.automation.schedule_timezone,
+				changesSchedule(command.schedule, before.automation),
 				after.automation.revision > before.automation.revision,
 			].every((ok) => ok)
 				? before.automation.activation + 1

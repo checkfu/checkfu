@@ -328,6 +328,86 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "getRun">,
 		EndpointJsonBody<"automations", "getRun">
 	>
+	readonly "deploymentRuns.list": OperationShape<
+		EndpointParams<"automations", "listDeploymentRuns">,
+		RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">>,
+		EndpointBody<"automations", "listDeploymentRuns">,
+		EndpointSuccess<"automations", "listDeploymentRuns">,
+		EndpointJsonSuccess<"automations", "listDeploymentRuns">,
+		EndpointJsonBody<"automations", "listDeploymentRuns">
+	>
+	readonly "deploymentRuns.retrieve": OperationShape<
+		EndpointParams<"automations", "getDeploymentRun">,
+		EndpointQuery<"automations", "getDeploymentRun">,
+		EndpointBody<"automations", "getDeploymentRun">,
+		EndpointSuccess<"automations", "getDeploymentRun">,
+		EndpointJsonSuccess<"automations", "getDeploymentRun">,
+		EndpointJsonBody<"automations", "getDeploymentRun">
+	>
+	readonly "deployments.archive": OperationShape<
+		EndpointParams<"automations", "archiveDeployment">,
+		RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">>,
+		EndpointBody<"automations", "archiveDeployment">,
+		EndpointSuccess<"automations", "archiveDeployment">,
+		EndpointJsonSuccess<"automations", "archiveDeployment">,
+		EndpointJsonBody<"automations", "archiveDeployment">
+	>
+	readonly "deployments.create": OperationShape<
+		EndpointParams<"automations", "createDeployment">,
+		EndpointQuery<"automations", "createDeployment">,
+		EndpointBody<"automations", "createDeployment">,
+		EndpointSuccess<"automations", "createDeployment">,
+		EndpointJsonSuccess<"automations", "createDeployment">,
+		EndpointJsonBody<"automations", "createDeployment">
+	>
+	readonly "deployments.list": OperationShape<
+		EndpointParams<"automations", "listDeployments">,
+		RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">>,
+		EndpointBody<"automations", "listDeployments">,
+		EndpointSuccess<"automations", "listDeployments">,
+		EndpointJsonSuccess<"automations", "listDeployments">,
+		EndpointJsonBody<"automations", "listDeployments">
+	>
+	readonly "deployments.pause": OperationShape<
+		EndpointParams<"automations", "pauseDeployment">,
+		EndpointQuery<"automations", "pauseDeployment">,
+		EndpointBody<"automations", "pauseDeployment">,
+		EndpointSuccess<"automations", "pauseDeployment">,
+		EndpointJsonSuccess<"automations", "pauseDeployment">,
+		EndpointJsonBody<"automations", "pauseDeployment">
+	>
+	readonly "deployments.retrieve": OperationShape<
+		EndpointParams<"automations", "getDeployment">,
+		EndpointQuery<"automations", "getDeployment">,
+		EndpointBody<"automations", "getDeployment">,
+		EndpointSuccess<"automations", "getDeployment">,
+		EndpointJsonSuccess<"automations", "getDeployment">,
+		EndpointJsonBody<"automations", "getDeployment">
+	>
+	readonly "deployments.run": OperationShape<
+		EndpointParams<"automations", "runDeployment">,
+		EndpointQuery<"automations", "runDeployment">,
+		EndpointBody<"automations", "runDeployment">,
+		EndpointSuccess<"automations", "runDeployment">,
+		EndpointJsonSuccess<"automations", "runDeployment">,
+		EndpointJsonBody<"automations", "runDeployment">
+	>
+	readonly "deployments.unpause": OperationShape<
+		EndpointParams<"automations", "unpauseDeployment">,
+		EndpointQuery<"automations", "unpauseDeployment">,
+		EndpointBody<"automations", "unpauseDeployment">,
+		EndpointSuccess<"automations", "unpauseDeployment">,
+		EndpointJsonSuccess<"automations", "unpauseDeployment">,
+		EndpointJsonBody<"automations", "unpauseDeployment">
+	>
+	readonly "deployments.update": OperationShape<
+		EndpointParams<"automations", "updateDeployment">,
+		EndpointQuery<"automations", "updateDeployment">,
+		EndpointBody<"automations", "updateDeployment">,
+		EndpointSuccess<"automations", "updateDeployment">,
+		EndpointJsonSuccess<"automations", "updateDeployment">,
+		EndpointJsonBody<"automations", "updateDeployment">
+	>
 	readonly "environments.archive": OperationShape<
 		EndpointParams<"environments", "archive">,
 		RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
@@ -2619,6 +2699,568 @@ export class EffectAutomationsResource {
 								this.#runtime.raw.automations.update({
 									params: pathParams,
 									payload: dropUndefinedKeys<EndpointBody<"automations", "update">>(params),
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectDeploymentRunsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List recorded session opening results across deployments, newest first. A deployment ID narrows the list to that deployment. */
+	list(
+		params:
+			| (RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">> &
+					AnyRequestOptions<never>)
+			| undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "listDeploymentRuns">>, CheckfuSdkError>
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">> &
+			WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "listDeploymentRuns">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">> &
+			RequestOptions<never>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "listDeploymentRuns">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">> &
+			AnyRequestOptions<never>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "listDeploymentRuns">
+		| WithResponse<EndpointSuccess<"automations", "listDeploymentRuns">>,
+		CheckfuSdkError
+	> {
+		options ??= params
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("deploymentRuns.list", options, params), () =>
+				executeWithRetries(
+					this.#runtime,
+					"checkfu.deploymentRuns.list",
+					"idempotent",
+					options,
+					() =>
+						this.#runtime.raw.automations.listDeploymentRuns({
+							query: {
+								...(params?.["deployment_id"] === undefined
+									? {}
+									: { deployment_id: params["deployment_id"] }),
+								...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+								...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+								...(params?.["created_at[gt]"] === undefined
+									? {}
+									: { "created_at[gt]": params["created_at[gt]"] }),
+								...(params?.["created_at[gte]"] === undefined
+									? {}
+									: { "created_at[gte]": params["created_at[gte]"] }),
+								...(params?.["created_at[lt]"] === undefined
+									? {}
+									: { "created_at[lt]": params["created_at[lt]"] }),
+								...(params?.["created_at[lte]"] === undefined
+									? {}
+									: { "created_at[lte]": params["created_at[lte]"] }),
+								...(params?.["has_error"] === undefined ? {} : { has_error: params["has_error"] }),
+								...(params?.["trigger_type"] === undefined
+									? {}
+									: { trigger_type: params["trigger_type"] }),
+							},
+							responseMode: "decoded-and-response",
+						}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List recorded session opening results across deployments, newest first. A deployment ID narrows the list to that deployment. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"automations", "listDeploymentRuns">, CheckfuSdkError> {
+		return executePaginatedPagesEffect(
+			(page) =>
+				this.list(
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					options,
+				),
+			params?.page,
+		)
+	}
+
+	/** Auto-paginate items for List recorded session opening results across deployments, newest first. A deployment ID narrows the list to that deployment. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"automations", "listDeploymentRuns">>, CheckfuSdkError> {
+		return executePaginatedStreamEffect(
+			(page) =>
+				this.list(
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					options,
+				),
+			params?.page,
+		)
+	}
+
+	/** Retrieve the recorded result of opening a session for a deployment. A run still opening a session returns retryable 503. */
+	retrieve(
+		deploymentRunId: PathParam<"automations", "getDeploymentRun", "deployment_run_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "getDeploymentRun">>, CheckfuSdkError>
+	retrieve(
+		deploymentRunId: PathParam<"automations", "getDeploymentRun", "deployment_run_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "getDeploymentRun">, CheckfuSdkError>
+	retrieve(
+		deploymentRunId: PathParam<"automations", "getDeploymentRun", "deployment_run_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "getDeploymentRun">
+		| WithResponse<EndpointSuccess<"automations", "getDeploymentRun">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "getDeploymentRun", {
+					deployment_run_id: deploymentRunId,
+				}),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("deploymentRuns.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.deploymentRuns.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.getDeploymentRun({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+}
+
+export class EffectDeploymentsResource {
+	readonly #runtime: EffectSdkRuntime
+
+	constructor(runtime: EffectSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Archive a deployment */
+	archive(
+		deploymentId: PathParam<"automations", "archiveDeployment", "deployment_id">,
+		params:
+			| (RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> &
+					AnyRequestOptions<never>)
+			| undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "archiveDeployment">>, CheckfuSdkError>
+	archive(
+		deploymentId: PathParam<"automations", "archiveDeployment", "deployment_id">,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> &
+			WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "archiveDeployment">>, CheckfuSdkError>
+	archive(
+		deploymentId: PathParam<"automations", "archiveDeployment", "deployment_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> &
+			RequestOptions<never>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "archiveDeployment">, CheckfuSdkError>
+	archive(
+		deploymentId: PathParam<"automations", "archiveDeployment", "deployment_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> &
+			AnyRequestOptions<never>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "archiveDeployment">
+		| WithResponse<EndpointSuccess<"automations", "archiveDeployment">>,
+		CheckfuSdkError
+	> {
+		options ??= params
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "archiveDeployment", { deployment_id: deploymentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("deployments.archive", options, params), () =>
+						withPendingReadiness(
+							executeWithRetries(
+								this.#runtime,
+								"checkfu.deployments.archive",
+								"pre-commit-only",
+								options,
+								() =>
+									this.#runtime.raw.automations.archiveDeployment({
+										params: pathParams,
+										query:
+											params?.["revision"] === undefined ? {} : { revision: params?.["revision"] },
+										responseMode: "decoded-and-response",
+									}),
+							),
+							{ kind: "archive" },
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Create a deployment */
+	create(
+		params: RelaxOptionalProps<EndpointBody<"automations", "createDeployment">>,
+		options: WithResponseRequestOptions & { readonly idempotencyKey: string },
+	): Effect<WithResponse<EndpointSuccess<"automations", "createDeployment">>, CheckfuSdkError>
+	create(
+		params: RelaxOptionalProps<EndpointBody<"automations", "createDeployment">>,
+		options: RequestOptions & { readonly idempotencyKey: string },
+	): Effect<EndpointSuccess<"automations", "createDeployment">, CheckfuSdkError>
+	create(
+		params: RelaxOptionalProps<EndpointBody<"automations", "createDeployment">>,
+		options: AnyRequestOptions & { readonly idempotencyKey: string },
+	): Effect<
+		| EndpointSuccess<"automations", "createDeployment">
+		| WithResponse<EndpointSuccess<"automations", "createDeployment">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(resolveRequiredIdempotencyKey(this.#runtime, options), (key) =>
+				withPendingReadiness(
+					executeWithRetries(
+						this.#runtime,
+						"checkfu.deployments.create",
+						key !== undefined ? "idempotent" : "pre-commit-only",
+						withResolvedIdempotencyKey(options, key),
+						() =>
+							this.#runtime.raw.automations.createDeployment({
+								headers: { "idempotency-key": key },
+								payload: dropUndefinedKeys<EndpointBody<"automations", "createDeployment">>(params),
+								responseMode: "decoded-and-response",
+							}),
+						key === undefined
+							? undefined
+							: decodeResponse(CheckfuApi, { group: "automations", endpoint: "createDeployment" }),
+					),
+					{ kind: "create" },
+				),
+			),
+			options,
+		)
+	}
+
+	/** List deployments in creation order. Archived deployments are excluded unless include_archived is true. */
+	list(
+		params:
+			| (RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">> &
+					AnyRequestOptions<never>)
+			| undefined,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "listDeployments">>, CheckfuSdkError>
+	list(
+		params: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">> &
+			WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "listDeployments">>, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">> &
+			RequestOptions<never>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "listDeployments">, CheckfuSdkError>
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">> &
+			AnyRequestOptions<never>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "listDeployments">
+		| WithResponse<EndpointSuccess<"automations", "listDeployments">>,
+		CheckfuSdkError
+	> {
+		options ??= params
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(forbidIdempotencyKey("deployments.list", options, params), () =>
+				executeWithRetries(this.#runtime, "checkfu.deployments.list", "idempotent", options, () =>
+					this.#runtime.raw.automations.listDeployments({
+						query: {
+							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+							...(params?.["order"] === undefined ? {} : { order: params["order"] }),
+							...(params?.["include_archived"] === undefined
+								? {}
+								: { include_archived: params["include_archived"] }),
+							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
+						},
+						responseMode: "decoded-and-response",
+					}),
+				),
+			),
+			options,
+		)
+	}
+
+	/** Auto-paginate pages for List deployments in creation order. Archived deployments are excluded unless include_archived is true. */
+	listPages(
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"automations", "listDeployments">, CheckfuSdkError> {
+		return executePaginatedPagesEffect(
+			(page) =>
+				this.list(
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					options,
+				),
+			params?.page,
+		)
+	}
+
+	/** Auto-paginate items for List deployments in creation order. Archived deployments are excluded unless include_archived is true. */
+	listStream(
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"automations", "listDeployments">>, CheckfuSdkError> {
+		return executePaginatedStreamEffect(
+			(page) =>
+				this.list(
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					options,
+				),
+			params?.page,
+		)
+	}
+
+	/** Pause a deployment's schedule */
+	pause(
+		deploymentId: PathParam<"automations", "pauseDeployment", "deployment_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "pauseDeployment">>, CheckfuSdkError>
+	pause(
+		deploymentId: PathParam<"automations", "pauseDeployment", "deployment_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "pauseDeployment">, CheckfuSdkError>
+	pause(
+		deploymentId: PathParam<"automations", "pauseDeployment", "deployment_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "pauseDeployment">
+		| WithResponse<EndpointSuccess<"automations", "pauseDeployment">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "pauseDeployment", { deployment_id: deploymentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("deployments.pause", options), () =>
+						withPendingReadiness(
+							executeWithRetries(
+								this.#runtime,
+								"checkfu.deployments.pause",
+								"pre-commit-only",
+								options,
+								() =>
+									this.#runtime.raw.automations.pauseDeployment({
+										params: pathParams,
+										responseMode: "decoded-and-response",
+									}),
+							),
+							{ kind: "requires-until", operation: "deployments.pause" },
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Retrieve a deployment */
+	retrieve(
+		deploymentId: PathParam<"automations", "getDeployment", "deployment_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "getDeployment">>, CheckfuSdkError>
+	retrieve(
+		deploymentId: PathParam<"automations", "getDeployment", "deployment_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "getDeployment">, CheckfuSdkError>
+	retrieve(
+		deploymentId: PathParam<"automations", "getDeployment", "deployment_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "getDeployment">
+		| WithResponse<EndpointSuccess<"automations", "getDeployment">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "getDeployment", { deployment_id: deploymentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("deployments.retrieve", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.deployments.retrieve",
+							"idempotent",
+							options,
+							() =>
+								this.#runtime.raw.automations.getDeployment({
+									params: pathParams,
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Start an on-demand run and return its session or admission error. If the result is still pending, retrieve the run by ID. */
+	run(
+		deploymentId: PathParam<"automations", "runDeployment", "deployment_id">,
+		options: WithResponseRequestOptions,
+	): Effect<WithResponse<EndpointSuccess<"automations", "runDeployment">>, CheckfuSdkError>
+	run(
+		deploymentId: PathParam<"automations", "runDeployment", "deployment_id">,
+		options?: RequestOptions,
+	): Effect<EndpointSuccess<"automations", "runDeployment">, CheckfuSdkError>
+	run(
+		deploymentId: PathParam<"automations", "runDeployment", "deployment_id">,
+		options?: AnyRequestOptions,
+	): Effect<
+		| EndpointSuccess<"automations", "runDeployment">
+		| WithResponse<EndpointSuccess<"automations", "runDeployment">>,
+		CheckfuSdkError
+	> {
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "runDeployment", { deployment_id: deploymentId }),
+				(pathParams) =>
+					EffectFlatMap(resolveCallIdempotencyKey(this.#runtime, options), (key) =>
+						withPendingReadiness(
+							executeWithRetries(
+								this.#runtime,
+								"checkfu.deployments.run",
+								key !== undefined ? "idempotent" : "pre-commit-only",
+								withResolvedIdempotencyKey(options, key),
+								() =>
+									this.#runtime.raw.automations.runDeployment({
+										params: pathParams,
+										headers: key === undefined ? {} : { "idempotency-key": key },
+										responseMode: "decoded-and-response",
+									}),
+							),
+							{ kind: "requires-until", operation: "deployments.run" },
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Resume a deployment's schedule */
+	unpause(
+		deploymentId: PathParam<"automations", "unpauseDeployment", "deployment_id">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "unpauseDeployment">>, CheckfuSdkError>
+	unpause(
+		deploymentId: PathParam<"automations", "unpauseDeployment", "deployment_id">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "unpauseDeployment">, CheckfuSdkError>
+	unpause(
+		deploymentId: PathParam<"automations", "unpauseDeployment", "deployment_id">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "unpauseDeployment">
+		| WithResponse<EndpointSuccess<"automations", "unpauseDeployment">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "unpauseDeployment", { deployment_id: deploymentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("deployments.unpause", options), () =>
+						withPendingReadiness(
+							executeWithRetries(
+								this.#runtime,
+								"checkfu.deployments.unpause",
+								"pre-commit-only",
+								options,
+								() =>
+									this.#runtime.raw.automations.unpauseDeployment({
+										params: pathParams,
+										responseMode: "decoded-and-response",
+									}),
+							),
+							{ kind: "requires-until", operation: "deployments.unpause" },
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Update a deployment */
+	update(
+		deploymentId: PathParam<"automations", "updateDeployment", "deployment_id">,
+		params: RelaxOptionalProps<EndpointBody<"automations", "updateDeployment">>,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "updateDeployment">>, CheckfuSdkError>
+	update(
+		deploymentId: PathParam<"automations", "updateDeployment", "deployment_id">,
+		params: RelaxOptionalProps<EndpointBody<"automations", "updateDeployment">>,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "updateDeployment">, CheckfuSdkError>
+	update(
+		deploymentId: PathParam<"automations", "updateDeployment", "deployment_id">,
+		params: RelaxOptionalProps<EndpointBody<"automations", "updateDeployment">>,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "updateDeployment">
+		| WithResponse<EndpointSuccess<"automations", "updateDeployment">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "updateDeployment", { deployment_id: deploymentId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("deployments.update", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.deployments.update",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.updateDeployment({
+									params: pathParams,
+									payload:
+										dropUndefinedKeys<EndpointBody<"automations", "updateDeployment">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -6019,6 +6661,8 @@ export class EffectResources {
 	readonly artifacts: EffectArtifactsResource
 	readonly automationRuns: EffectAutomationRunsResource
 	readonly automations: EffectAutomationsResource
+	readonly deploymentRuns: EffectDeploymentRunsResource
+	readonly deployments: EffectDeploymentsResource
 	readonly environments: EffectEnvironmentsResource
 	readonly files: EffectFilesResource
 	readonly memoryStores: EffectMemoryStoresResource
@@ -6032,6 +6676,8 @@ export class EffectResources {
 		this.artifacts = new EffectArtifactsResource(runtime)
 		this.automationRuns = new EffectAutomationRunsResource(runtime)
 		this.automations = new EffectAutomationsResource(runtime)
+		this.deploymentRuns = new EffectDeploymentRunsResource(runtime)
+		this.deployments = new EffectDeploymentsResource(runtime)
 		this.environments = new EffectEnvironmentsResource(runtime)
 		this.files = new EffectFilesResource(runtime)
 		this.memoryStores = new EffectMemoryStoresResource(runtime)
@@ -6629,6 +7275,176 @@ export class AutomationsResource {
 	): APIPromise<EndpointJsonSuccess<"automations", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).update(automationId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
+export class DeploymentRunsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** List recorded session opening results across deployments, newest first. A deployment ID narrows the list to that deployment. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"automations", "listDeploymentRuns">>>,
+		ItemOf<EndpointJsonSuccess<"automations", "listDeploymentRuns">>
+	> {
+		return executePaginatedPromise(
+			this.#runtime,
+			params?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectDeploymentRunsResource(effectRuntime).list(
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Retrieve the recorded result of opening a session for a deployment. A run still opening a session returns retryable 503. */
+	retrieve(
+		deploymentRunId: PathParam<"automations", "getDeploymentRun", "deployment_run_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "getDeploymentRun">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectDeploymentRunsResource(effectRuntime).retrieve(deploymentRunId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+}
+
+export class DeploymentsResource {
+	readonly #runtime: PromiseSdkRuntime
+
+	constructor(runtime: PromiseSdkRuntime) {
+		this.#runtime = runtime
+	}
+
+	/** Archive a deployment */
+	archive(
+		deploymentId: PathParam<"automations", "archiveDeployment", "deployment_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> &
+			PromiseRequestOptions<never>,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "archiveDeployment">> {
+		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+			new EffectDeploymentsResource(effectRuntime).archive(deploymentId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Create a deployment */
+	create(
+		params: RequestBody<"automations", "createDeployment">,
+		options: PromiseRequestOptions & { readonly idempotencyKey: string },
+	): APIPromise<EndpointJsonSuccess<"automations", "createDeployment">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectDeploymentsResource(effectRuntime).create(params, {
+				...effectOpts,
+				idempotencyKey: options?.idempotencyKey,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** List deployments in creation order. Archived deployments are excluded unless include_archived is true. */
+	list(
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">>,
+		options?: PromiseRequestOptions<never>,
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"automations", "listDeployments">>>,
+		ItemOf<EndpointJsonSuccess<"automations", "listDeployments">>
+	> {
+		return executePaginatedPromise(
+			this.#runtime,
+			params?.page,
+			options,
+			(effectRuntime, page, effectOpts) =>
+				new EffectDeploymentsResource(effectRuntime).list(
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
+		)
+	}
+
+	/** Pause a deployment's schedule */
+	pause(
+		deploymentId: PathParam<"automations", "pauseDeployment", "deployment_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "pauseDeployment">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectDeploymentsResource(effectRuntime).pause(deploymentId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Retrieve a deployment */
+	retrieve(
+		deploymentId: PathParam<"automations", "getDeployment", "deployment_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "getDeployment">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectDeploymentsResource(effectRuntime).retrieve(deploymentId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Start an on-demand run and return its session or admission error. If the result is still pending, retrieve the run by ID. */
+	run(
+		deploymentId: PathParam<"automations", "runDeployment", "deployment_id">,
+		options?: PromiseRequestOptions,
+	): APIPromise<EndpointJsonSuccess<"automations", "runDeployment">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectDeploymentsResource(effectRuntime).run(deploymentId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Resume a deployment's schedule */
+	unpause(
+		deploymentId: PathParam<"automations", "unpauseDeployment", "deployment_id">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "unpauseDeployment">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectDeploymentsResource(effectRuntime).unpause(deploymentId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Update a deployment */
+	update(
+		deploymentId: PathParam<"automations", "updateDeployment", "deployment_id">,
+		params: RequestBody<"automations", "updateDeployment">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "updateDeployment">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectDeploymentsResource(effectRuntime).update(deploymentId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -7841,6 +8657,8 @@ export class PromiseResources {
 	readonly artifacts: ArtifactsResource
 	readonly automationRuns: AutomationRunsResource
 	readonly automations: AutomationsResource
+	readonly deploymentRuns: DeploymentRunsResource
+	readonly deployments: DeploymentsResource
 	readonly environments: EnvironmentsResource
 	readonly files: FilesResource
 	readonly memoryStores: MemoryStoresResource
@@ -7854,6 +8672,8 @@ export class PromiseResources {
 		this.artifacts = new ArtifactsResource(runtime)
 		this.automationRuns = new AutomationRunsResource(runtime)
 		this.automations = new AutomationsResource(runtime)
+		this.deploymentRuns = new DeploymentRunsResource(runtime)
+		this.deployments = new DeploymentsResource(runtime)
 		this.environments = new EnvironmentsResource(runtime)
 		this.files = new FilesResource(runtime)
 		this.memoryStores = new MemoryStoresResource(runtime)

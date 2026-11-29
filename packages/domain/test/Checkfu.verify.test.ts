@@ -1284,7 +1284,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				row.state.name,
 				row.state.agent_version,
 				row.state.activation,
-				row.state.schedule.expression,
+				row.state.schedule?.expression ?? "",
 			]),
 		).toEqual([["Updated Automation", 1, 1, "0 12 * * *"]])
 		expect(
