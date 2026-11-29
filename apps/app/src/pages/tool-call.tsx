@@ -224,9 +224,11 @@ function Answered({ call }: { readonly call: ToolCall }): React.JSX.Element | nu
 export function ToolCallRow({
 	call,
 	send,
+	elapsedMs,
 }: {
 	readonly call: ToolCall
 	readonly send: SendAnswer | undefined
+	readonly elapsedMs?: number | undefined
 }): React.JSX.Element {
 	const status = STATUS[call.status]
 	const script = code(call)
@@ -249,6 +251,16 @@ export function ToolCallRow({
 				</Chip>
 			</summary>
 			<div className="mt-3 space-y-3">
+				{elapsedMs === undefined ? null : (
+					<p className="text-control text-muted-foreground">
+						{call.askedFirst
+							? "Elapsed, including approval"
+							: call.kind === "custom"
+								? "Elapsed, including application response"
+								: "Recorded elapsed"}
+						: {(elapsedMs / 1000).toLocaleString()} s
+					</p>
+				)}
 				{script === undefined ? (
 					<Block label="Input" note={call.inputTruncated ? SHORTENED : undefined}>
 						{JSON.stringify(call.input, null, 2)}
