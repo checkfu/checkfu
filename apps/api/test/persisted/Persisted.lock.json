@@ -5,7 +5,7 @@
 	"baselines": [
 		{
 			"label": "current-schema",
-			"cut_at": "2026-11-29T20:20:02.037Z",
+			"cut_at": "2026-11-29T20:47:07.435Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -302,7 +302,7 @@
 				"harness-call:PiHarness.recoverTurn/result": "8b1ec1ac8cf2f01e8ab686daefbf8e2ef65ebbebd0f923a668713c715d2393c1",
 				"harness-call:PiHarness.closeUnsubmittedTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.closeUnsubmittedTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
-				"harness-call:PiHarness.runTurn/args": "a7efbdce8e994c803f112f145a09a7517307777879b92df27a40a57c9ce5a179",
+				"harness-call:PiHarness.runTurn/args": "d9882fb40a76123d629bd38e5281c7eb8f4b3f0a5bfb938ea6487ce2d0f6cc9f",
 				"harness-call:PiHarness.runTurn/result": "de63ccc191c4bf9fc4c89c35f7f76a1a6771920dc034e29221c452b8712e85ac",
 				"harness-call:PiHarness.abortTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.abortTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
@@ -15342,8 +15342,8 @@
 						"",
 						{
 							"operationId": "\ud800",
-							"turn": 33,
-							"provider": "V)",
+							"turn": -6.36727660488272e-86,
+							"provider": ")",
 							"modelId": "prototype",
 							"system": null,
 							"unattended": {
@@ -15369,7 +15369,7 @@
 						"o|2!'dE6",
 						{
 							"operationId": " ",
-							"turn": 2,
+							"turn": -1.5e-323,
 							"provider": "\t",
 							"modelId": "",
 							"system": "\n",
@@ -15394,19 +15394,19 @@
 						"😀",
 						{
 							"operationId": "\n",
-							"turn": 6,
-							"provider": "-\\.6s",
-							"modelId": "m>",
+							"turn": 4.4e-323,
+							"provider": "prototype",
+							"modelId": "\n",
 							"system": null,
-							"text": "]{2q/[VKa?",
+							"text": "m>",
 							"unpublishedOperationIds": [
-								"0",
+								"{2q/[VK",
+								"",
+								"",
 								"",
 								"+caFK0=XWz",
 								" ",
-								" ",
-								"",
-								"\udc00"
+								" "
 							]
 						}
 					],
@@ -15414,78 +15414,60 @@
 						"\udc00",
 						{
 							"operationId": "toString",
-							"turn": 28,
-							"provider": "bmNH'29",
-							"modelId": "\t",
-							"system": "\u0000",
-							"text": "EcWq",
-							"unpublishedOperationIds": [
-								"?~=TXn&Y;R"
-							],
+							"turn": -6.873648458369519e-34,
+							"provider": "mNH'299",
+							"modelId": "\n",
+							"system": "prototype",
+							"text": "cWqu,]\")?~",
+							"unpublishedOperationIds": [],
 							"mcp": {
 								"servers": [
 									{
-										"name": "S3yH1_r_4d",
-										"url": ":!]_#]}p9B",
+										"name": "V",
+										"url": "P!L='n}6<X",
+										"credential_id": "q",
+										"vault_id": null
+									},
+									{
+										"name": "Z",
+										"url": "\udc00",
+										"credential_id": "prototype",
+										"vault_id": null
+									},
+									{
+										"name": "q",
+										"url": "0",
 										"credential_id": "-1",
-										"vault_id": null
-									},
-									{
-										"name": "vk_9_A_L_w",
-										"url": "-1",
-										"credential_id": "3)k",
-										"vault_id": null
-									},
-									{
-										"name": "OBi7zScQQ9",
-										"url": "+r",
-										"credential_id": "\t",
-										"vault_id": null
-									},
-									{
-										"name": "v",
-										"url": "\ud800",
-										"credential_id": "'OyYV^peeX",
-										"vault_id": "8)c"
-									},
-									{
-										"name": "KS0",
-										"url": " ",
-										"credential_id": null,
-										"vault_id": "q"
-									},
-									{
-										"name": "j_h_D_k_z",
-										"url": "\u0000",
-										"credential_id": null,
 										"vault_id": null
 									}
 								],
-								"networking": null
+								"networking": {
+									"type": "unrestricted"
+								}
 							},
-							"tools": "prototype"
+							"tools": ""
 						}
 					],
 					[
 						"",
 						{
 							"operationId": "0",
-							"turn": 80,
-							"provider": "0",
-							"modelId": " ",
-							"system": "toString",
-							"text": "\n",
+							"turn": 1.6221032209555692e+49,
+							"provider": "4294967295",
+							"modelId": "0",
+							"system": "j~]WC)I\"pm",
+							"text": "😀",
 							"unpublishedOperationIds": [
-								")I\"p",
-								"",
-								"prototype",
 								"",
 								"\n",
 								"I#>^-rKh\\8",
 								"\"Njn",
 								"kN=DCH5#8H",
 								"__proto__",
-								"tt0VXC4w3S"
+								"tt0VXC4w3S",
+								"\n",
+								"\u0000",
+								"toString"
 							]
 						}
 					],
@@ -15494,22 +15476,23 @@
 						{
 							"harness": " ",
 							"operationId": " ",
-							"turn": 48,
-							"provider": "KGn}{!?ih5",
-							"modelId": "4294967295",
-							"system": "jyRLl=Gy",
+							"turn": -1.1731398300807543e-269,
+							"provider": "toString",
+							"modelId": "0",
+							"system": null,
 							"unattended": {
 								"custom_tools": "refuse"
 							},
-							"text": "!]z",
+							"text": "",
 							"unpublishedOperationIds": [
 								"",
+								"tkjyRLl=Gy",
+								"!]z",
+								"0LaEwr",
 								"",
-								"YZx<",
-								"toString",
-								"4294967295",
-								"\"'}(Ce",
-								"",
+								"8e:",
+								"\\\"'}(Cek",
+								"\ud800",
 								"@/G[&O*8pZ",
 								"!0WzV'LC "
 							]
@@ -15519,7 +15502,7 @@
 						"SMKXII9M2d",
 						{
 							"operationId": "iAZ",
-							"turn": 1,
+							"turn": -5.4e-323,
 							"provider": "😀",
 							"modelId": "\t",
 							"system": "K0g?u]?_8^",
@@ -15532,22 +15515,18 @@
 						"",
 						{
 							"operationId": "",
-							"turn": 5,
-							"provider": "q",
-							"modelId": "-1",
+							"turn": -1e-323,
+							"provider": "O^!PK",
+							"modelId": "8UQ^[FY!M<",
 							"system": null,
-							"text": "4294967295",
+							"text": "q\" 1[DS,g",
 							"unpublishedOperationIds": [
-								"4294967295",
-								"4294967295",
-								"FY!M<t",
-								"q\" 1[DS,g",
-								":v;;OS1.h:",
-								" ",
-								"__proto__",
-								"prototype",
-								"Cw|z,b-6",
-								"4294967295"
+								"",
+								"\u0000",
+								".",
+								"",
+								"0",
+								"XbfCw|z,b-"
 							]
 						}
 					]
