@@ -1,61 +1,92 @@
 import { readFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
-import * as Cloudflare from "@alchemy.run/cloudflare"
+import type * as Cloudflare from "@alchemy.run/cloudflare"
+import * as SQL from "@alchemy.run/cloudflare/D1/SQL"
 import { ARCHIVED, DELETED, LISTED, ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import type { ListingFilter } from "@checkfu/domain/Listing/ListingStore"
-import { describe, expect, it } from "@effect/vitest"
+import * as PgClient from "@effect/sql-pg/PgClient"
+import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
+import * as SqlClient from "effect/sql/SqlClient"
 import { AgentId, ResourceListCursor } from "@checkfu/sdk/Schemas"
-import {
-	listingDatabaseProps,
-	listingPageQuery,
-	makeD1ListingStore,
-} from "../src/D1ListingStore.ts"
+import { listingDatabaseProps } from "../src/D1ListingStore.ts"
+import { SqlListingStore, listingPage, makeSqlListingStore } from "../src/SqlListingStore.ts"
+import { startPostgres } from "./helpers/DockerPostgres.ts"
+import type { Postgres } from "./helpers/DockerPostgres.ts"
 
-const sqliteD1 = (): Cloudflare.D1.QueryDatabaseClient => {
+const migration = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
+
+const sqliteDdl = migration("../migrations/0001_listing.sql")
+const postgresDdl = migration("../migrations-postgres/0001_listing.sql")
+
+type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
+
+const sqliteDatabase = (sqlite: DatabaseSync): D1Database => {
+	const statement = (query: string, values: ReadonlyArray<unknown>) => ({
+		bind: (...next: ReadonlyArray<unknown>) => statement(query, next),
+		all: () =>
+			Promise.resolve({
+				success: true,
+				meta: {},
+				results: sqlite.prepare(query).all(...(values as Array<never>)),
+			}),
+		raw: () => {
+			const prepared = sqlite.prepare(query)
+			prepared.setReturnArrays(true)
+			return Promise.resolve(prepared.all(...(values as Array<never>)))
+		},
+	})
+	return { prepare: (query: string) => statement(query, []) } as unknown as D1Database
+}
+
+const freshSqlite = () => {
 	const sqlite = new DatabaseSync(":memory:")
-	sqlite.exec(readFileSync(new URL("../migrations/0001_listing.sql", import.meta.url), "utf8"))
-	const statement = (query: string, values: ReadonlyArray<unknown>) => {
-		const runNow = () => sqlite.prepare(query).run(...(values as Array<never>))
-		return {
-			bind: (...next: ReadonlyArray<unknown>) => statement(query, next),
-			all: () =>
-				Promise.resolve({ results: sqlite.prepare(query).all(...(values as Array<never>)) }),
-			runNow,
+	sqlite.exec(sqliteDdl)
+	return sqlite
+}
+
+const d1 = (sqlite: DatabaseSync) => SQL.D1Layer(Effect.succeed(sqliteDatabase(sqlite)))
+
+let postgres: Postgres | undefined
+
+beforeAll(async () => {
+	postgres = await startPostgres()
+}, 180_000)
+
+afterAll(async () => {
+	await postgres?.stop()
+}, 60_000)
+
+const resetPostgres = Effect.gen(function* () {
+	const sql = yield* SqlClient.SqlClient
+	yield* sql.unsafe("DROP TABLE IF EXISTS listing")
+	for (const statement of postgresDdl.split(";")) {
+		if (statement.trim() !== "") {
+			yield* sql.unsafe(statement)
 		}
 	}
-	const raw = {
-		prepare: (query: string) => statement(query, []),
-		batch: (statements: ReadonlyArray<ReturnType<typeof statement>>) => {
-			sqlite.exec("BEGIN")
-			try {
-				for (const each of statements) {
-					each.runNow()
-				}
-				sqlite.exec("COMMIT")
-				return Promise.resolve(statements.map(() => ({ results: [] })))
-			} catch (error) {
-				sqlite.exec("ROLLBACK")
-				return Promise.reject(error)
-			}
-		},
-	} as unknown as Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
-	const rawEff = Effect.succeed(raw)
-	return {
-		raw: rawEff,
-		prepare: (query) => new Cloudflare.D1.PreparedStatement(query, [], rawEff),
-		exec: (query) => Effect.promise(() => raw.exec(query)),
-		batch: (statements) =>
-			Effect.promise(() => raw.batch(statements.map((each) => each._build(raw)))),
-	}
-}
+})
 
 const stores = {
 	memory: ListingStore.memory,
-	d1: Layer.sync(ListingStore, () => makeD1ListingStore(sqliteD1())),
+	d1: Layer.unwrap(Effect.sync(() => SqlListingStore.pipe(Layer.provide(d1(freshSqlite()))))),
+	postgres: Layer.effect(ListingStore, Effect.andThen(resetPostgres, makeSqlListingStore)).pipe(
+		Layer.provide(
+			Layer.unwrap(
+				Effect.sync(() => {
+					if (postgres === undefined) {
+						throw new Error("Postgres did not start.")
+					}
+					return PgClient.layer({ url: Redacted.make(postgres.url) })
+				}),
+			),
+		),
+		Layer.orDie,
+	),
 }
 
 const filter = (overrides: Partial<ListingFilter> = {}): ListingFilter => ({
@@ -149,6 +180,21 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 		),
 	)
 
+	it.effect("records a batch larger than one statement may bind, in one call", () =>
+		provided(
+			Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const many = Array.from({ length: 45 }, (_, index) =>
+					row("session", `s${String(index).padStart(2, "0")}`, index, LISTED, "a1"),
+				)
+				yield* listing.record([...many, row("session", "s44", 99, ARCHIVED)])
+				const page = yield* listing.page(filter({ agent_id: "a1" }), { after: undefined, take: 50 })
+				expect(ids(page)).toEqual(many.slice(0, 44).map((each) => each.id))
+				expect(yield* listing.get("session", "s44")).toBeNull()
+			}),
+		),
+	)
+
 	it.effect("orders by creation time, then id, whatever order the rows were recorded in", () =>
 		provided(
 			Effect.gen(function* () {
@@ -228,32 +274,41 @@ describe("list cursors", () => {
 })
 
 describe("D1 listing queries", () => {
-	it("seek through the partial index that holds only the rows the page may return", () => {
-		const sqlite = new DatabaseSync(":memory:")
-		sqlite.exec(readFileSync(new URL("../migrations/0001_listing.sql", import.meta.url), "utf8"))
-		const plan = (order: "asc" | "desc", archived: boolean, byAgent: boolean, after: boolean) =>
-			sqlite
-				.prepare(`EXPLAIN QUERY PLAN ${listingPageQuery(order, archived, byAgent, after)}`)
-				.all("session", byAgent ? "a1" : null, after ? 1 : null, after ? "s1" : null, 2)
-				.map((step) => String(step["detail"]))
-				.join(" | ")
-		for (const order of ["asc", "desc"] as const) {
-			for (const after of [false, true]) {
-				for (const [archived, prefix] of [
-					[false, "listing_live"],
-					[true, "listing_kept"],
-				] as const) {
-					expect(plan(order, archived, true, after)).toMatch(
-						new RegExp(`USING (COVERING )?INDEX ${prefix}_by_agent \\(`),
-					)
-					expect(plan(order, archived, false, after)).toMatch(
-						new RegExp(`USING (COVERING )?INDEX ${prefix} \\(`),
-					)
-					expect(plan(order, archived, true, after)).not.toContain("TEMP B-TREE")
-					expect(plan(order, archived, false, after)).not.toContain("TEMP B-TREE")
+	it.effect("seek through the partial index that holds only the rows the page may return", () => {
+		const sqlite = freshSqlite()
+		return Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient
+			const plan = (order: "asc" | "desc", archived: boolean, byAgent: boolean, after: boolean) => {
+				const [query, params] = listingPage(
+					sql,
+					filter({ order, include_archived: archived, agent_id: byAgent ? "a1" : null }),
+					after ? { created_at: 1, id: "s1" } : undefined,
+					2,
+				).compile()
+				return sqlite
+					.prepare(`EXPLAIN QUERY PLAN ${query}`)
+					.all(...(params as Array<never>))
+					.map((step) => String(step["detail"]))
+					.join(" | ")
+			}
+			for (const order of ["asc", "desc"] as const) {
+				for (const after of [false, true]) {
+					for (const [archived, prefix] of [
+						[false, "listing_live"],
+						[true, "listing_kept"],
+					] as const) {
+						expect(plan(order, archived, true, after)).toMatch(
+							new RegExp(`USING (COVERING )?INDEX ${prefix}_by_agent \\(`),
+						)
+						expect(plan(order, archived, false, after)).toMatch(
+							new RegExp(`USING (COVERING )?INDEX ${prefix} \\(`),
+						)
+						expect(plan(order, archived, true, after)).not.toContain("TEMP B-TREE")
+						expect(plan(order, archived, false, after)).not.toContain("TEMP B-TREE")
+					}
 				}
 			}
-		}
+		}).pipe(Effect.provide([d1(sqlite), RuntimeContext.phantom]))
 	})
 })
 
