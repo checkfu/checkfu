@@ -252,10 +252,25 @@ export const makeMemoryMount = (memory: SessionMemory, walkLimit = Infinity): Pa
 			signal?.throwIfAborted()
 			await write(at, content, options.exclusive === true)
 		},
-		mkdir: async (rel) => {
+		mkdir: async (rel, options) => {
 			const at = await writable(rel, true)
-			if (at.path !== "" && (await memory.stat(at.mount.name, at.path)) !== null) {
-				throw failure("EEXIST", `A memory is there: ${rel}`)
+			if (at.path === "") {
+				return
+			}
+			const entries = await memory.list(at.mount.name)
+			for (const { path } of entries) {
+				if (path === at.path) {
+					throw failure("EEXIST", `A memory is there: ${rel}`)
+				}
+				if (at.path.startsWith(path + "/")) {
+					throw failure("ENOTDIR", `A parent of ${rel} is a memory file.`)
+				}
+			}
+			if (
+				options.recursive !== true &&
+				entries.some(({ path }) => path.startsWith(at.path + "/"))
+			) {
+				throw failure("EEXIST", `A directory is there: ${rel}`)
 			}
 		},
 		rm: async (rel, options) => {

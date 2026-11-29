@@ -167,13 +167,16 @@ export const makeSessionMemory = (
 		list: async (name) => {
 			const asked = pendingFor(name)
 			const listed = readValue(await calls.list(name, asked))
-			keep(
-				name,
-				pendingFor(name).filter(
-					(held) =>
-						!asked.some((shown) => shown.stream === held.stream && shown.version >= held.version),
-				),
+			const held = pendingFor(name)
+			const remaining = held.filter(
+				(receipt) =>
+					!asked.some(
+						(shown) => shown.stream === receipt.stream && shown.version >= receipt.version,
+					),
 			)
+			if (remaining.length !== held.length) {
+				keep(name, remaining)
+			}
 			return listed
 		},
 		write: async (name, path, content, exclusive) => {

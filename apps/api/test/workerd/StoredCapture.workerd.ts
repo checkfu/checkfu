@@ -1,20 +1,64 @@
 import { expect, it } from "vitest"
 import { MAX_TOOL_ARTIFACT_FILES } from "../../src/Workspace/SessionArtifactTool.ts"
 import { MAX_OUTPUT_ENTRIES, MAX_OUTPUT_FILE_BYTES } from "../../src/Workspace/SessionOutputs.ts"
-import type { StoredBudgetSample, StoredCaptureSample } from "./StoredCaptureFixture.ts"
+import type {
+	MemoryDirectoriesSample,
+	StoredBudgetSample,
+	StoredCaptureSample,
+} from "./StoredCaptureFixture.ts"
 import { parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
+
+const fixture = {
+	config: "apps/api/test/workerd/StoredCaptureFixture.stack.ts",
+	stack: "StoredCaptureFixture",
+	worker: "StoredCaptureTestWorker",
+}
+
+it("preserves mounted Memory mkdir outcomes through the native Workspace", async () => {
+	const localOnly = "http://127.0.0.1:1"
+	const worker = await startAlchemyDev(localOnly, localOnly, undefined, { fixture })
+	try {
+		const path = "/memory-directories"
+		const response = await fetch(`${worker.baseUrl}${path}`, {
+			signal: AbortSignal.timeout(90_000),
+		})
+		const raw = await response.text()
+		expect(response.status, raw).toBe(200)
+		const sample = parseResponseJson<MemoryDirectoriesSample>("GET", path, response.status, raw)
+		expect(sample).toEqual({
+			outcomes: [
+				{
+					root: "ok",
+					file: "EEXIST",
+					belowFile: "ENOTDIR",
+					directory: "EEXIST",
+					missing: "ok",
+					similar: "ok",
+				},
+				{
+					root: "ok",
+					file: "EEXIST",
+					belowFile: "ENOTDIR",
+					directory: "ok",
+					missing: "ok",
+					similar: "ok",
+				},
+			],
+			revoked: "EROFS",
+			uncreated: null,
+			writes: 0,
+			receiptWrites: 0,
+		})
+	} finally {
+		await worker.stop()
+	}
+}, 180_000)
 
 it.runIf(process.env.CHECKFU_MEASURE_STORED_CAPTURE === "1")(
 	"measures stored capture enumeration and the provider's pending row overhead",
 	async () => {
 		const localOnly = "http://127.0.0.1:1"
-		const worker = await startAlchemyDev(localOnly, localOnly, undefined, {
-			fixture: {
-				config: "apps/api/test/workerd/StoredCaptureFixture.stack.ts",
-				stack: "StoredCaptureFixture",
-				worker: "StoredCaptureTestWorker",
-			},
-		})
+		const worker = await startAlchemyDev(localOnly, localOnly, undefined, { fixture })
 		try {
 			const limits = [MAX_OUTPUT_ENTRIES + 1, 8 * MAX_TOOL_ARTIFACT_FILES + 1]
 			for (const [budget, limit] of limits.entries()) {

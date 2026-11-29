@@ -6,6 +6,9 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { placedStub } from "../../src/Placement.ts"
+import { makeMemoryMount } from "../../src/Workspace/MemoryMount.ts"
+import { makeSessionMemory } from "../../src/Workspace/SessionMemory.ts"
+import type { PendingReceipts } from "../../src/Workspace/SessionMemory.ts"
 import { MAX_TOOL_ARTIFACT_FILES } from "../../src/Workspace/SessionArtifactTool.ts"
 import {
 	MAX_OUTPUT_ENTRIES,
@@ -114,10 +117,80 @@ const inspectBudget = async (
 }
 export type StoredBudgetSample = Awaited<ReturnType<typeof inspectBudget>>
 
+const memoryDirectories = async (
+	storage: Context.Service.Shape<typeof Cloudflare.DurableObjectState>["raw"]["storage"],
+) => {
+	const { Workspace } = await import("@cloudflare/computer")
+	let access: "read_write" | "read_only" = "read_write"
+	let writes = 0
+	let receiptWrites = 0
+	const memory = makeSessionMemory(
+		{
+			mounts: async () => [{ name: "notes", access }],
+			list: async () => [
+				{ path: "/note.md", size: 3, updated_at: 1 },
+				{ path: "/team/inside.md", size: 3, updated_at: 1 },
+			],
+			stat: async (_name, path) =>
+				path === "/note.md" || path === "/team/inside.md" ? { size: 3, updated_at: 1 } : null,
+			read: async () => null,
+			write: async () => {
+				writes += 1
+				throw new Error("mkdir tried to write a memory")
+			},
+			remove: async () => {
+				writes += 1
+				throw new Error("mkdir tried to remove a memory")
+			},
+		},
+		{
+			get: () => storage.kv.get<PendingReceipts>("memory-receipts"),
+			put: (receipts) => {
+				receiptWrites += 1
+				storage.kv.put("memory-receipts", receipts)
+			},
+		},
+	)
+	const mount = makeMemoryMount(memory)
+	const { fs } = new Workspace({ storage, mounts: { "/mnt/memory": mount } })
+	const mkdir = async (path: string, recursive: boolean) => {
+		try {
+			await fs.mkdir(`/mnt/memory/notes${path}`, { recursive })
+			return "ok"
+		} catch (error) {
+			if (typeof error === "object" && error !== null && "code" in error) {
+				return String(error.code)
+			}
+			throw error
+		}
+	}
+	const outcomes = []
+	for (const recursive of [false, true]) {
+		outcomes.push({
+			root: await mkdir("", recursive),
+			file: await mkdir("/note.md", recursive),
+			belowFile: await mkdir("/note.md/a/b", recursive),
+			directory: await mkdir("/team", recursive),
+			missing: await mkdir("/new", recursive),
+			similar: await mkdir("/note.md-other/a", recursive),
+		})
+	}
+	access = "read_only"
+	return {
+		outcomes,
+		revoked: await mkdir("/team", true),
+		uncreated: await mount.stat("notes/new"),
+		writes,
+		receiptWrites,
+	}
+}
+export type MemoryDirectoriesSample = Awaited<ReturnType<typeof memoryDirectories>>
+
 class StoredCaptureFixture extends Cloudflare.DurableObject<StoredCaptureFixture>()(
 	"StoredCaptureFixture",
 	Effect.map(Cloudflare.DurableObjectState, ({ raw }) =>
 		Effect.succeed({
+			memoryDirectories: () => Effect.promise(() => memoryDirectories(raw.storage)),
 			measure: (limit: number, width: number, pending: number) =>
 				Effect.promise(() => measure(raw.storage, limit, width, pending)),
 			inspectBudget: () => Effect.promise(() => inspectBudget(raw.storage)),
@@ -148,6 +221,11 @@ export default StoredCaptureTestWorker.make(
 				if (path === "/output-budget") {
 					return HttpServerResponse.jsonUnsafe(
 						yield* fixture(SecureRandom.uuidV4Unsafe()).inspectBudget(),
+					)
+				}
+				if (path === "/memory-directories") {
+					return HttpServerResponse.jsonUnsafe(
+						yield* fixture(SecureRandom.uuidV4Unsafe()).memoryDirectories(),
 					)
 				}
 				const [, budget, width, pending] = path.split("/").map(Number)
