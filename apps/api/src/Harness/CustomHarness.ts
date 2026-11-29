@@ -228,7 +228,7 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 				}
 				return write({ status: "ready", progress })
 			}
-			let cursor = read()
+			let cursor: Cursor | undefined = read()
 			try {
 				assertActive()
 				if (cursor === undefined) {
@@ -267,7 +267,7 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 							// The HTTP attempt may have taken effect before its acknowledgement was lost.
 							return finish(interruptedTurn)
 						case "ready": {
-							const { progress } = cursor
+							const progress: StepProgress = cursor.progress
 							const body = requestBody(progress)
 							if (body === null) {
 								return finish(requestLimit, progress)
