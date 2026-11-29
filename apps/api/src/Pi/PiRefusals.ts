@@ -1,5 +1,6 @@
 import { SessionSystemContext } from "./PiDocRegistry.ts"
 import type { TurnFailed } from "@checkfu/domain/Session/Harness.external"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import {
 	DEFAULT_REFUSAL_TEXT,
@@ -158,11 +159,7 @@ export const mapAssistantMessageToOutcome = (
 	}
 
 	const thinking = thinkingParts.length > 0 ? thinkingParts.join("\n") : null
-	const stopReason = refusal
-		? ({ type: "refusal" } as const)
-		: message.stopReason === "length"
-			? ({ type: "budget_reached" } as const)
-			: ({ type: "end_turn" } as const)
+	const stopReason = { type: refusal ? "refusal" : "end_turn" } as const
 
 	return {
 		ok: true,
@@ -171,6 +168,14 @@ export const mapAssistantMessageToOutcome = (
 			text,
 			...modelUsage,
 			stop_reason: stopReason,
+			...(message.stopReason === "length" ? { truncated: true as const } : {}),
+			...(textParts.length > 1
+				? {
+						text_block_lengths: textParts
+							.slice(0, MAX_MESSAGE_TEXT_LENGTH)
+							.map((part) => part.length),
+					}
+				: {}),
 		},
 	}
 }

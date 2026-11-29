@@ -140,6 +140,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 				before.status === "active",
 				command.activation === before.activation,
 				command.scheduled_at > before.last_scheduled_at,
+				before.schedule_expression !== "",
 				after.runs === before.runs + 1,
 				after.last_scheduled_at === command.scheduled_at,
 			].every((ok) => ok)
@@ -273,6 +274,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		FireAutomation: (state, cmd, ctx) => {
 			if (
 				state.status !== "active" ||
+				state.schedule_expression === "" ||
 				cmd.activation !== state.activation ||
 				cmd.scheduled_at <= state.last_scheduled_at
 			) {
@@ -282,6 +284,7 @@ export class Automation extends Domain.Aggregate("Automation", {
 		},
 		SuspendAutomation: (state, cmd) =>
 			state.status === "active" &&
+			state.schedule_expression !== "" &&
 			(cmd.expected_activation === undefined || cmd.expected_activation === state.activation)
 				? [new AutomationPaused({ reason: cmd.reason })]
 				: [],
@@ -331,8 +334,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
-						schedule_expression: e.schedule.expression,
-						schedule_timezone: e.schedule.timezone,
+						schedule_expression: e.schedule?.expression ?? "",
+						schedule_timezone: e.schedule?.timezone ?? "",
 					}
 				: state,
 		"automation.paused": (state) =>
@@ -350,8 +353,8 @@ export class Automation extends Domain.Aggregate("Automation", {
 						agent_id: e.agent_id,
 						agent_version: e.agent_version,
 						environment_id: e.environment_id,
-						schedule_expression: e.schedule.expression,
-						schedule_timezone: e.schedule.timezone,
+						schedule_expression: e.schedule?.expression ?? "",
+						schedule_timezone: e.schedule?.timezone ?? "",
 					}
 				: state,
 		"automation.archived": (state) =>

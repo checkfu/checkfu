@@ -3,17 +3,21 @@ import {
 	supportsDeclaredTools,
 	supportsHarnessModel,
 } from "../Harness/AgentHarnessAdmission.ts"
-import { AgentHarness } from "@checkfu/sdk/Schemas"
-import * as Schema from "effect/Schema"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	ArchiveAgentIfCurrent,
 	ArchiveAgentIfCurrentDecision,
 } from "@checkfu/domain/Automation/GuardedArchives"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
-import { normalizeAgentCreateBody, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
+import {
+	isAgentHarness,
+	normalizeAgentCreateBody,
+	normalizeAgentModel,
+} from "@checkfu/sdk/AgentInput"
 import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi-providers/catalog"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
+import { resourceMetadataFields, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
 import {
@@ -49,6 +53,7 @@ import * as Option from "effect/Option"
 import * as Struct from "effect/Struct"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
+import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { hydratePage, listPage, makeLister } from "./Listing.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
 import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
@@ -89,8 +94,6 @@ const unsupportedModel = (model: AgentModel, emptyCreate = false) =>
 
 const versionPage = (id: AgentId, version: number): string =>
 	`page_${encodeURIComponent(id)}:${version}`
-
-const decodeAgentHarness = Schema.decodeUnknownSync(AgentHarness)
 
 const declaredMcpServers = (servers: ReadonlyArray<McpServer>) =>
 	Effect.gen(function* () {
@@ -148,6 +151,11 @@ const declaredTools = (tools: ReadonlyArray<AgentTool>, servers: ReadonlyArray<s
 		}
 		return { tools, text }
 	})
+
+const publicAgent = ({ metadata, current_version_id: _versionId, ...agent }: AgentSnapshot) => ({
+	...agent,
+	...resourceMetadataFields(metadata),
+})
 
 export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) =>
 	Effect.gen(function* () {
@@ -208,7 +216,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					return yield* reject(503, `Agent ${id} version ${version} projection is not ready.`)
 				}
 				return {
-					...Struct.omit(head, ["current_version_id"]),
+					...Struct.omit(head, ["current_version_id", "metadata"]),
 					version,
 					name: snapshot.name,
 					harness: snapshot.harness,
@@ -217,6 +225,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					description: snapshot.description,
 					mcp_servers: snapshot.mcp_servers,
 					tools: snapshot.tools,
+					...resourceMetadataFields(snapshot.metadata),
 					updated_at: snapshot.created_at,
 				}
 			})
@@ -317,6 +326,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					description: minted.description,
 					mcp_servers: minted.mcp_servers,
 					tools: minted.tools,
+					...resourceMetadataFields(minted.metadata),
 					created_at: head.created_at,
 					updated_at: minted.created_at,
 					archived_at: null,
@@ -343,7 +353,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 
 		const archive = (id: AgentId, version?: number) =>
 			archiveAndRead(id, "agent", "Agent", archiveCommit(id, version), (commit) =>
-				agentViews.get(Agent.ref(id), commit === undefined ? {} : { atLeast: commit }),
+				agentViews
+					.get(Agent.ref(id), commit === undefined ? {} : { atLeast: commit })
+					.pipe(Effect.map(Option.map((agent) => (agent === null ? null : publicAgent(agent))))),
 			).pipe(handled)
 
 		return handlers
@@ -356,6 +368,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						model,
 						system,
 						description,
+						metadata,
 						mcp_servers,
 						tools: toolInput,
 					} = normalizeAgentCreateBody(payload)
@@ -373,6 +386,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							description,
 							mcp_servers: mcpServers.servers,
 							tools: toolInput ?? [],
+							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
 					const id = AgentId.make(identity.id)
@@ -409,6 +423,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								description,
 								mcp_servers: mcpServers.text,
 								tools: toolsText,
+								...(metadata === undefined ? {} : { metadata: encodeResourceMetadata(metadata) }),
 							}),
 							sendOptions,
 						)
@@ -422,11 +437,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list("agent", query, (id) => retrieve(AgentId.make(id))).pipe(handled),
+				list("agent", query, (id) => retrieve(AgentId.make(id)).pipe(Effect.map(publicAgent))).pipe(
+					handled,
+				),
 			)
 			.handle("get", ({ params, query }) =>
 				(query.version === undefined
-					? retrieve(params.agent_id)
+					? retrieve(params.agent_id).pipe(Effect.map(publicAgent))
 					: retrieveVersion(params.agent_id, query.version)
 				).pipe(handled),
 			)
@@ -465,6 +482,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						model: modelInput,
 						mcp_servers: servers,
 						tools: toolsInput,
+						metadata: metadataPatch,
 						...named
 					} = payload
 					const head = yield* agents.get(id)
@@ -486,7 +504,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						(server) => server.name,
 					)
 					const savedTools = decodeAgentTools(head.tools)
-					const harness = named.harness ?? decodeAgentHarness(head.harness)
+					const harness = named.harness ?? head.harness
+					if (!isAgentHarness(harness)) {
+						return yield* reject(400, "Choose an available harness to update this agent.")
+					}
 					const model =
 						modelInput === undefined ? { id: head.model_id } : normalizeAgentModel(modelInput)
 					if (
@@ -526,6 +547,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								: named.description,
 						mcp_servers: declared?.text ?? head.mcp_servers,
 						tools: tools?.text ?? head.tools,
+						metadata:
+							metadataPatch === undefined
+								? head.metadata
+								: yield* applyMetadataPatch(head.metadata, metadataPatch),
 					}
 					const receipt = yield* updateAgent.send(
 						new UpdateAgent({

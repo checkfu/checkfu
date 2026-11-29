@@ -5,12 +5,17 @@ import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "./SessionNotRunning.rejection.ts"
-import { ModelUsage, NonEmptyString, PositiveInt } from "./SessionTypes.ts"
+import { ModelUsage, NonEmptyString, PositiveInt, ToolUseIdsText } from "./SessionTypes.ts"
 import { StaleTurn } from "./StaleTurn.rejection.ts"
 import { UnknownModelRequest } from "./UnknownModelRequest.rejection.ts"
 
 export class TurnAwaiting extends Domain.Event("turn.awaiting", {
 	turn: PositiveInt,
+}) {}
+
+export class PendingToolAnswersChanged extends Domain.Event("turn.pending_tool_answers_changed", {
+	turn: PositiveInt,
+	event_ids: ToolUseIdsText,
 }) {}
 
 export class TurnContinued extends Domain.Event("turn.continued", {

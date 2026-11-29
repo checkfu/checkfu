@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import Checkfu, { CheckfuClient, NotFoundError } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 
 const [baseUrl, apiKey, cliAgentId, cliSessionId] = process.argv.slice(2)
 const client = new Checkfu({ baseUrl, apiKey, maxRetries: 0 })
@@ -69,6 +70,32 @@ try {
 		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
 	)
 	assert.equal(effectId, first.id)
+
+	const vault = await client.waitForPending(
+		await client.vaults.create({ display_name: "Installed SDK vault" }),
+	)
+	const scopedAuth = {
+		type: "static_secret",
+		scope: { match: "prefix", targets: ["https://mcp.example.test/connector"] },
+		send: { type: "header", name: "X-Api-Key", value: "{token}" },
+	}
+	const credential = await client.waitForPending(
+		await client.vaults.credentials.create(vault.id, {
+			auth: { ...scopedAuth, token: Redacted.make("fixture-installed-sdk-secret") },
+		}),
+	)
+	assert.deepEqual(credential.auth, scopedAuth)
+	const effectCredential = await Effect.runPromise(
+		Effect.gen(function* () {
+			const effectClient = yield* CheckfuClient
+			return yield* effectClient.vaults.credentials.retrieve(vault.id, credential.id)
+		}).pipe(Effect.provide(CheckfuClient.layerFetch({ apiKey, baseUrl }))),
+	)
+	assert.deepEqual(effectCredential.auth, scopedAuth)
+	const unmarked = await fetch(`${baseUrl}/v1/vaults/${vault.id}/credentials/${credential.id}`, {
+		headers: { authorization: `Bearer ${apiKey}` },
+	})
+	assert.equal(unmarked.status, 406)
 	const binary = new Uint8Array([0, 127, 255, 128])
 	const uploaded = await client.files.upload({
 		filename: "fixture.bin",

@@ -4,6 +4,10 @@ import {
 	PATH_SEGMENT_PATTERN,
 	importInputSchema,
 } from "@checkfu/mcp/GeneratedRuntime"
+import {
+	CREDENTIAL_FORMAT_HEADER,
+	hasCredentialFormat,
+} from "@checkfu/sdk/CredentialRepresentation"
 import * as Schema from "effect/Schema"
 import { buildSurfaceCatalog, isJsonArray } from "./SurfaceCatalog.ts"
 import type { GeneratedFile, SurfaceOperation } from "./SurfaceCatalog.ts"
@@ -323,6 +327,8 @@ const projectOperation = (
 	}
 
 	const parameters = readParameters(pathItem, rawOperation, label)
+	const idempotencyParameter = (parameter: (typeof parameters)[number]) =>
+		parameter.in === "header" && parameter.name.toLowerCase() === IDEMPOTENCY_HEADER
 	for (const parameter of parameters) {
 		const type = parameter.schema["type"]
 		const itemType = recordAt(parameter.schema, "items")?.["type"]
@@ -334,7 +340,11 @@ const projectOperation = (
 				? type === "string"
 				: parameter.in === "query"
 					? scalar || scalarArray
-					: parameter.in === "header" && parameter.name.toLowerCase() === IDEMPOTENCY_HEADER
+					: idempotencyParameter(parameter) ||
+						(parameter.in === "header" &&
+							parameter.name.toLowerCase() === CREDENTIAL_FORMAT_HEADER &&
+							!parameter.required &&
+							hasCredentialFormat(httpMethod, method.path))
 		if (!forwarded) {
 			throw new Error(
 				`${label}: MCP tools cannot send the ${parameter.in} parameter ${JSON.stringify(parameter.name)}. Set "${MCP_EXTENSION}" to false for this operation.`,
@@ -344,7 +354,7 @@ const projectOperation = (
 	const pathParameters = parameters.filter((parameter) => parameter.in === "path")
 	const queryParameters = parameters.filter((parameter) => parameter.in === "query")
 	const readOnly = httpMethod === "GET"
-	const idempotencyHeader = parameters.find((parameter) => parameter.in === "header")
+	const idempotencyHeader = parameters.find(idempotencyParameter)
 
 	const properties: Record<string, Json> = {}
 	const required: Array<string> = []

@@ -141,9 +141,16 @@ const git = (root: string, ...arguments_: ReadonlyArray<string>) =>
 		encoding: "utf8",
 		stdio: ["ignore", "pipe", "pipe"],
 		timeout: 10_000,
+		maxBuffer: 128 * 1024 * 1024,
 	})
 
-const readDecisions = (root: string, base: string, candidate: string) =>
+const readAddedJson = <T>(
+	root: string,
+	base: string,
+	candidate: string,
+	directory: string,
+	parse: (text: string) => T,
+) =>
 	git(
 		root,
 		"diff",
@@ -154,14 +161,14 @@ const readDecisions = (root: string, base: string, candidate: string) =>
 		base,
 		candidate,
 		"--",
-		decisionDirectory,
+		directory,
 	)
 		.split("\0")
 		.filter((file) => file.endsWith(".json"))
-		.map((file) => ({ file, ...parseDecision(git(root, "show", `${candidate}:${file}`)) }))
+		.map((file) => ({ file, ...parse(git(root, "show", `${candidate}:${file}`)) }))
 
 const requireDecision = (
-	decisions: ReturnType<typeof readDecisions>,
+	decisions: ReadonlyArray<ReturnType<typeof parseDecision> & { readonly file: string }>,
 	previous: Baseline,
 	candidate: Baseline,
 	label: string,
@@ -212,7 +219,7 @@ export const checkContractTransition = async ({
 	const candidate = git(root, "rev-parse", "HEAD").trim()
 	const previous = parseBaseline(git(root, "show", `${base}:${baselinePath}`))
 	const expected = parseBaseline(git(root, "show", `${candidate}:${baselinePath}`))
-	const decisions = readDecisions(root, base, candidate)
+	const decisions = readAddedJson(root, base, candidate, decisionDirectory, parseDecision)
 	verifyCheckout(root, candidate)
 
 	const packedSdk = await packSdk()

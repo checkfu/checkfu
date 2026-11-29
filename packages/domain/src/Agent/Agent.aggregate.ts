@@ -1,28 +1,21 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/Schemas"
 import * as Domain from "@alchemy.run/domain"
-import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
-import { AgentHarness, NonNegativeInt } from "./AgentTypes.ts"
+import * as SchemaTransformation from "effect/SchemaTransformation"
+import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
+import { NonEmptyString, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
 import { AgentArchived, ArchiveAgent } from "./ArchiveAgent.command.ts"
 import { AgentCreated } from "./CreateAgent.command.ts"
 import { AgentUpdated } from "./UpdateAgent.command.ts"
 
-const AgentStateHarness = AgentHarness.pipe(
-	Schema.decodeTo(
-		Schema.String.check(Schema.isPattern(new RegExp(`^(?:${AGENT_HARNESSES.join("|")})$`, "u"))),
-	),
-)
-
 export const AgentState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived"]),
 	version: NonNegativeInt,
 	current_version_id: Schema.String,
 	name: Schema.String,
-	// Persisted and decoded strings use the same names. The decoded state models membership
-	// as an invariant so a decision that only reads the version need not explore one path per name.
-	harness: AgentStateHarness,
+	harness: NonEmptyString,
 	model_id: Schema.String,
 	has_system: Schema.Boolean,
 	system: Schema.String,
@@ -30,15 +23,36 @@ export const AgentState = Schema.Struct({
 	description: Schema.String,
 	mcp_servers: Schema.String,
 	tools: Schema.String,
+	metadata: StoredResourceMetadata,
 })
 export type AgentState = typeof AgentState.Type
 
-export const AGENT_STATE_SCHEMA_VERSION = 2 as const
+export const AGENT_STATE_SCHEMA_VERSION = 3 as const
 
-export const AgentStateSnapshot = versionedSnapshot({
-	current: AGENT_STATE_SCHEMA_VERSION,
-	schema: AgentState,
-})
+const AgentStateV2 = AgentState.mapFields(({ metadata: _metadata, ...fields }) => fields)
+const AgentStateV1 = AgentStateV2.mapFields(({ harness: _harness, ...fields }) => fields)
+
+export const AgentStateSnapshot = Schema.Union([
+	Schema.Struct({ schema_version: Schema.Literal(AGENT_STATE_SCHEMA_VERSION), state: AgentState }),
+	Schema.Struct({ schema_version: Schema.Literal(2), state: AgentStateV2 }),
+	Schema.Struct({ schema_version: Schema.Literal(1), state: AgentStateV1 }),
+]).pipe(
+	Schema.decodeTo(
+		Schema.toType(AgentState),
+		SchemaTransformation.transform({
+			decode: (snapshot) => {
+				if (snapshot.schema_version === AGENT_STATE_SCHEMA_VERSION) {
+					return snapshot.state
+				}
+				const metadata = EMPTY_RESOURCE_METADATA
+				return snapshot.schema_version === 1
+					? { ...snapshot.state, harness: "pi", metadata }
+					: { ...snapshot.state, metadata }
+			},
+			encode: (state) => ({ schema_version: AGENT_STATE_SCHEMA_VERSION, state }),
+		}),
+	),
+)
 
 export class Agent extends Domain.Aggregate("Agent", {
 	id: AgentId,
@@ -56,6 +70,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 		description: "",
 		mcp_servers: "",
 		tools: "",
+		metadata: EMPTY_RESOURCE_METADATA,
 	},
 	commands: [ArchiveAgent],
 	events: [AgentCreated, AgentUpdated],
@@ -63,7 +78,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 	invariants: {
 		StatusIsKnown: (s) =>
 			[s.status === "", s.status === "active", s.status === "archived"].some((ok) => ok),
-		HarnessIsKnown: (s) => AGENT_HARNESSES.some((harness) => s.harness === harness),
+		HarnessIsNamed: (s) => s.harness.length > 0,
 		CreatedExactlyWhenVersioned: (s) =>
 			[
 				[
@@ -90,6 +105,11 @@ export class Agent extends Domain.Aggregate("Agent", {
 			].some((ok) => ok),
 	},
 	transitions: {
+		VersionChangesUseAnAvailableHarness: ({ before, after }) =>
+			[
+				before.version === after.version,
+				AGENT_HARNESSES.some((name) => name === after.harness),
+			].some((ok) => ok),
 		ConfigurationIsStableWithinAVersion: ({ before, after }) =>
 			[
 				before.status === "",
@@ -105,6 +125,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					after.description === before.description,
 					after.mcp_servers === before.mcp_servers,
 					after.tools === before.tools,
+					after.metadata === before.metadata,
 				].every((ok) => ok),
 			].some((ok) => ok),
 		CreatedAgentNeverReturnsToUninitialized: ({ before, after }) =>
@@ -168,6 +189,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 						description: e.description ?? "",
 						mcp_servers: e.mcp_servers,
 						tools: e.tools,
+						metadata: e.metadata,
 					}
 				: state,
 		"agent.updated": (state, e) =>
@@ -185,6 +207,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 						description: e.description ?? "",
 						mcp_servers: e.mcp_servers,
 						tools: e.tools,
+						metadata: e.metadata,
 					}
 				: state,
 		"agent.archived": (state) =>

@@ -1,3 +1,4 @@
+import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import type { SessionEventType, TextBlock } from "@checkfu/sdk/Schemas"
 import type * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
@@ -65,6 +66,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Sse from "effect/encoding/Sse"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
@@ -98,6 +100,12 @@ import {
 } from "@checkfu/domain/Session/AdmitMountedSession.decision"
 import { AdmitSessionDecision } from "@checkfu/domain/Session/AdmitSession.decision"
 import { LIST_PAGE_MAX } from "@checkfu/domain/Listing/ListResources.query"
+import {
+	containsListingTime,
+	listingCursor,
+	parseListingCursor,
+} from "@checkfu/domain/Listing/ListingStore"
+import type { ListingOrder } from "@checkfu/domain/Listing/ListingStore"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp/McpServers"
 import { ConfirmTool } from "@checkfu/domain/Session/ConfirmTool.command"
 import { ConfirmToolDecision } from "@checkfu/domain/Session/ConfirmTool.decision"
@@ -107,7 +115,14 @@ import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import { fileResource } from "./FileResources.ts"
 import { makeSessionInputs, repositoryName } from "./SessionInputs.ts"
 import { AgentVersionWaitTimeout } from "./AgentsHandlers.ts"
-import { CheckfuApi, CursorFromString, SessionEvent, apiError, statusOf } from "./Api.ts"
+import {
+	CheckfuApi,
+	CursorFromString,
+	SessionEvent,
+	SessionEventTypes,
+	apiError,
+	statusOf,
+} from "./Api.ts"
 import type {
 	ClientEventId,
 	CreateSessionResource,
@@ -184,7 +199,11 @@ const sessionEventCommandId = (
 
 type PreparedEvent =
 	| { readonly type: "user.interrupt" }
-	| { readonly type: "user.message"; readonly text: string }
+	| {
+			readonly type: "user.message"
+			readonly text: string
+			readonly content: ReadonlyArray<TextBlock>
+	  }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
 			readonly type: "user.tool_confirmation"
@@ -196,6 +215,7 @@ type PreparedEvent =
 			readonly type: "user.custom_tool_result"
 			readonly custom_tool_use_id: string
 			readonly text: string
+			readonly content: ReadonlyArray<TextBlock>
 			readonly is_error: boolean
 	  }
 
@@ -204,6 +224,7 @@ const readToolUseId = (sessionId: string, eventId: string) =>
 		Effect.catch(() => reject(400, "Invalid tool use ID.")),
 	)
 
+// Text-equivalent retries keep their original fingerprint and return the committed blocks.
 const eventFields = (item: PreparedEvent) => {
 	switch (item.type) {
 		case "user.interrupt":
@@ -247,6 +268,51 @@ const serializeResources = (
 		created_at,
 		updated_at: created_at,
 	}))
+
+const sessionPageMarker = /^(\d{1,15}):~(asc|desc)-(next|prev)~([^/\\]+)$/u
+
+const sessionPageToken = (
+	cursor: string | null,
+	order: ListingOrder,
+	direction: "next" | "prev",
+) => {
+	if (cursor === null) {
+		return null
+	}
+	const separator = cursor.indexOf(":")
+	return `${cursor.slice(0, separator)}:~${order}-${direction}~${cursor.slice(separator + 1)}`
+}
+
+const sessionPagePosition = (
+	session: { readonly id: string; readonly created_at: DateTime.Utc } | undefined,
+) =>
+	session === undefined
+		? null
+		: listingCursor({ id: session.id, created_at: DateTime.toEpochMillis(session.created_at) })
+
+const sessionCreationRange = (query: {
+	readonly "created_at[gt]"?: DateTime.Utc
+	readonly "created_at[gte]"?: DateTime.Utc
+	readonly "created_at[lt]"?: DateTime.Utc
+	readonly "created_at[lte]"?: DateTime.Utc
+}) => {
+	const gt = query["created_at[gt]"]
+	const gte = query["created_at[gte]"]
+	const lt = query["created_at[lt]"]
+	const lte = query["created_at[lte]"]
+	const from = Math.max(
+		gt === undefined ? -Infinity : DateTime.toEpochMillis(gt) + 1,
+		gte === undefined ? -Infinity : DateTime.toEpochMillis(gte),
+	)
+	const through = Math.min(
+		lt === undefined ? Infinity : DateTime.toEpochMillis(lt) - 1,
+		lte === undefined ? Infinity : DateTime.toEpochMillis(lte),
+	)
+	return {
+		...(from === -Infinity ? {} : { created_from: from }),
+		...(through === Infinity ? {} : { created_through: through }),
+	}
+}
 
 const pinnedAgent = ({
 	agent_id,
@@ -307,6 +373,9 @@ const eventTypeFilters = {
 	"session.archived": { _tag: "session.archived" },
 } as const satisfies { readonly [Type in SessionEventType]: { readonly _tag: Type } }
 
+const epochMillisOr = (value: DateTime.Utc | undefined, fallback: number) =>
+	value === undefined ? fallback : DateTime.toEpochMillis(value)
+
 export interface SessionEventEntry {
 	readonly envelope: {
 		readonly id: string
@@ -326,6 +395,7 @@ const isSessionEvent = Schema.is(SessionEvent)
 export const serializeSessionEvent = (
 	{ envelope, event }: SessionEventEntry,
 	completedAt?: DateTime.Utc | null,
+	startEventId?: string,
 ): SessionEvent => {
 	const { id, commandId, seq, at } = envelope
 	const { _tag: type, ...fields } = event
@@ -372,12 +442,16 @@ export const serializeSessionEvent = (
 						type,
 						stop_reason: { type: "requires_action", event_ids: unanswered },
 						turn: event.turn,
+						stop_details: null,
 					}
 				: {
 						...base,
 						type,
-						stop_reason: { type: event.stop_reason.type },
+						stop_reason: {
+							type: event.interrupted_by_user === true ? "end_turn" : event.stop_reason.type,
+						},
 						turn: event.turn,
+						stop_details: null,
 						...(unanswered.length === 0 ? {} : { cancelled_event_ids: unanswered }),
 					}
 		}
@@ -391,6 +465,28 @@ export const serializeSessionEvent = (
 		}
 		case "session.archived":
 			return { ...base, type }
+		case "span.model_request_end":
+			return {
+				...base,
+				type,
+				model_request_start_id: event.model_request_start_id,
+				model_usage: event.model_usage,
+				is_error: event.is_error,
+				...(startEventId === undefined ? {} : { start_event_id: startEventId }),
+			}
+		case "agent.mcp_tool_result": {
+			const useId = toolUseEventId(id, event.tool_use_id)
+			return {
+				...base,
+				type,
+				tool_use_id: useId,
+				mcp_tool_use_id: useId,
+				content: event.content,
+				is_error: event.is_error,
+				...(event.truncated === true ? { truncated: true as const } : {}),
+				...(event.rejected === undefined ? {} : { rejected: event.rejected }),
+			}
+		}
 		default: {
 			const payload = { ...base, type, ...fields }
 			if ("tool_use_id" in payload) {
@@ -436,7 +532,7 @@ const askedResource = (resource: CreateSessionResource) => {
 			return {
 				type: resource.type,
 				file_id: resource.file_id,
-				mount_path: resource.mount_path ?? null,
+				mount_path: relativeFileMountPath(resource.file_id, resource.mount_path) ?? null,
 			}
 		default:
 			return {
@@ -478,6 +574,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}),
 				(cache) => (entry: SessionEventEntry) => {
 					const event = entry.event
+					if (event._tag === "span.model_request_end") {
+						const id = SessionId.make(entry.envelope.id)
+						return sessionViews
+							.list(Session.ref(id), {
+								after: entry.envelope.seq,
+								order: "desc",
+								take: 1,
+								where: {
+									_tag: "span.model_request_start",
+									model_request_start_id: event.model_request_start_id,
+								},
+							})
+							.pipe(
+								Effect.map(({ entries: [start] }) =>
+									serializeSessionEvent(
+										entry,
+										undefined,
+										start === undefined ? undefined : sessionEventId(id, start.envelope.seq),
+									),
+								),
+							)
+					}
 					const turn =
 						event._tag === "user.message" || event._tag === "user.interrupt"
 							? event.turn
@@ -841,6 +959,43 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
+					const marker = query.page === undefined ? null : sessionPageMarker.exec(query.page)
+					const cursorOrder = marker === null ? undefined : marker[2] === "asc" ? "asc" : "desc"
+					if (
+						cursorOrder !== undefined &&
+						query.order !== undefined &&
+						cursorOrder !== query.order
+					) {
+						return yield* reject(400, "The page cursor was issued for a different order.")
+					}
+					// Unmarked cursors came from servers that defaulted to ascending order.
+					const order = cursorOrder ?? query.order ?? (query.page === undefined ? "desc" : "asc")
+					const cursor = marker === null ? query.page : `${marker[1]}:${marker[4]}`
+					const dates = sessionCreationRange(query)
+					const filters = {
+						...dates,
+						...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
+						...(query.agent_version === undefined || query.agent_id === undefined
+							? {}
+							: { agent_version: query.agent_version }),
+						...(query.deployment_id === undefined ? {} : { deployment_id: query.deployment_id }),
+						...(query.memory_store_id === undefined
+							? {}
+							: { memory_store_id: query.memory_store_id }),
+						...(query.statuses === undefined ? {} : { statuses: query.statuses }),
+						...(query.include_archived === true ? { include_archived: true } : {}),
+					}
+					if (
+						cursor !== undefined &&
+						!containsListingTime(parseListingCursor(cursor).created_at, dates)
+					) {
+						return yield* reject(
+							400,
+							"The page cursor is outside the requested creation time range.",
+						)
+					}
+					const previous = marker?.[3] === "prev"
+					const reverseOrder = order === "asc" ? "desc" : "asc"
 					const pinned = yield* Cache.make({
 						capacity: LIST_PAGE_MAX,
 						lookup: (key: string) =>
@@ -849,11 +1004,36 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								Number(key.slice(0, key.indexOf(":"))),
 							),
 					})
-					return yield* list("session", query, (id) =>
-						retrieve(SessionId.make(id), (agentId, version) =>
-							Cache.get(pinned, `${version}:${agentId}`),
-						),
-					)
+					const readPage = (order: ListingOrder, page?: string, limit?: number) =>
+						list(
+							"session",
+							{
+								...filters,
+								order,
+								...(page === undefined ? {} : { page }),
+								...(limit === undefined ? {} : { limit }),
+							},
+							(id) =>
+								retrieve(SessionId.make(id), (agentId, version) =>
+									Cache.get(pinned, `${version}:${agentId}`),
+								),
+						)
+					const page = yield* readPage(previous ? reverseOrder : order, cursor, query.limit)
+					const data = previous ? page.data.toReversed() : page.data
+					const oppositeEdge = sessionPagePosition(previous ? data.at(-1) : data[0])
+					let opposite: string | null = null
+					if (cursor !== undefined && oppositeEdge !== null) {
+						// The current filters may exclude the row that originally produced the cursor.
+						const probe = yield* readPage(previous ? order : reverseOrder, oppositeEdge, 1)
+						if (probe.data.length > 0) {
+							opposite = oppositeEdge
+						}
+					}
+					return {
+						data,
+						next_page: sessionPageToken(previous ? opposite : page.next_page, order, "next"),
+						prev_page: sessionPageToken(previous ? page.next_page : opposite, order, "prev"),
+					}
 				}).pipe(handled),
 			)
 			.handle("get", ({ params }) => retrieve(params.session_id).pipe(handled))
@@ -984,10 +1164,22 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 				}).pipe(handled),
 			)
-			.handle("listResources", ({ params }) =>
+			.handle("listResources", ({ params, query }) =>
 				Effect.gen(function* () {
 					const session = yield* existing(params.session_id)
-					return { data: serializeResources(session.resources, session.created_at) }
+					const { resources } = session
+					const cursor = query.page
+					const start =
+						cursor === undefined ? 0 : resources.findIndex(({ id }) => id === cursor) + 1
+					if (cursor !== undefined && start === 0) {
+						return yield* reject(
+							400,
+							"The page cursor does not identify a resource in this session.",
+						)
+					}
+					const end = query.limit === undefined ? resources.length : start + query.limit
+					const data = serializeResources(resources.slice(start, end), session.created_at)
+					return listPage(data, end < resources.length ? (data.at(-1)?.id ?? null) : null)
 				}).pipe(handled),
 			)
 			.handle("getResource", ({ params }) =>
@@ -1058,7 +1250,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							continue
 						}
 						if (event.type === "user.tool_confirmation") {
-							if (event.result === "allow" && event.deny_message !== undefined) {
+							if (
+								event.result === "allow" &&
+								event.deny_message !== undefined &&
+								event.deny_message !== null
+							) {
 								return yield* reject(
 									400,
 									`events[${index}] has a deny_message but allows the call.`,
@@ -1088,6 +1284,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								commandId,
 								custom_tool_use_id: yield* readToolUseId(id, event.custom_tool_use_id),
 								text: resultText,
+								content: event.content,
 								is_error: event.is_error === true,
 							})
 							continue
@@ -1110,7 +1307,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								),
 							),
 						)
-						prepared.push({ type: event.type, eventId: event.id, commandId, text })
+						prepared.push({
+							type: event.type,
+							eventId: event.id,
+							commandId,
+							text,
+							content: event.content,
+						})
 					}
 
 					if (idempotencyKey !== undefined) {
@@ -1209,22 +1412,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																confirmation_id: toolConfirmationId(id, item.custom_tool_use_id),
 																custom_tool_use_id: item.custom_tool_use_id,
 																text: item.text,
+																content: item.content,
 																is_error: item.is_error,
 															}),
 															sendOptions,
 														),
 													),
-													Effect.map((receipt) => ({
-														type: "user.custom_tool_result" as const,
-														id: eventId,
-														processed_at:
-															receipt.events.find(
-																(event) => event._tag === "user.custom_tool_result",
-															)?.processed_at ?? null,
-														custom_tool_use_id: toolUseEventId(id, item.custom_tool_use_id),
-														content: [{ type: "text" as const, text: item.text }],
-														...(item.is_error ? { is_error: true } : {}),
-													})),
+													Effect.flatMap((receipt) => {
+														const committed = receipt.events.find(
+															(event) => event._tag === "user.custom_tool_result",
+														)
+														if (committed === undefined) {
+															return eventConflict
+														}
+														return Effect.succeed({
+															type: "user.custom_tool_result" as const,
+															id: eventId,
+															processed_at: committed.processed_at,
+															custom_tool_use_id: toolUseEventId(id, committed.custom_tool_use_id),
+															content: committed.content,
+															...(committed.is_error ? { is_error: true } : {}),
+														})
+													}),
 												),
 											)
 										: item.type === "user.interrupt"
@@ -1246,7 +1455,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											: yield* settled(
 													sessions
 														.send(
-															new SendUserMessage({ session_id: id, text: item.text }),
+															new SendUserMessage({
+																session_id: id,
+																text: item.text,
+																...(item.content.length > 1 ? { content: item.content } : {}),
+															}),
 															sendOptions,
 														)
 														.pipe(
@@ -1256,7 +1469,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																)
 																if (
 																	committed?._tag !== "user.message" ||
-																	committed.content[0]?.text !== item.text
+																	committed.content.map(({ text }) => text).join("\n") !== item.text
 																) {
 																	return eventConflict
 																}
@@ -1274,7 +1487,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																	processed_at: null,
 																	turn: receipt.reply.turn,
 																	queued,
-																	content: [{ type: "text" as const, text: item.text }],
+																	content: committed.content,
 																})
 															}),
 														),
@@ -1299,22 +1512,57 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return { data: accepted }
 				}).pipe(handled),
 			)
-			.handle("listEvents", ({ params, query }) =>
+			.handle("listEvents", ({ params, query, request }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
 					const after = query.page === undefined ? undefined : Number(query.page)
+					const bracketedTypes = HttpServerRequest.toURL(request).pipe(
+						Option.map((url) => url.searchParams.getAll("types[]")),
+						Option.getOrElse((): Array<string> => []),
+					)
+					const additionalTypes = yield* Schema.decodeUnknownEffect(SessionEventTypes)(
+						bracketedTypes,
+					).pipe(Effect.catch(() => reject(400, "Invalid session event type.")))
+					const types = [...(query.types ?? []), ...additionalTypes]
+					const gt = query["created_at[gt]"]
+					const gte = query["created_at[gte]"]
+					const lt = query["created_at[lt]"]
+					const lte = query["created_at[lte]"]
+					const hasBounds =
+						gt !== undefined || gte !== undefined || lt !== undefined || lte !== undefined
+					const afterExclusive = epochMillisOr(gt, -Infinity)
+					const afterInclusive = epochMillisOr(gte, -Infinity)
+					const beforeExclusive = epochMillisOr(lt, Infinity)
+					const beforeInclusive = epochMillisOr(lte, Infinity)
 					const page = yield* sessionViews.list(Session.ref(params.session_id), {
 						...(after === undefined ? {} : { after }),
 						take: query.limit ?? 50,
 						order: query.order ?? "asc",
-						...(query.types === undefined || query.types.length === 0
+						...(types.length === 0
 							? {}
-							: { where: { OR: query.types.map((type) => eventTypeFilters[type]) } }),
+							: { where: { OR: types.map((type) => eventTypeFilters[type]) } }),
 					})
 					const publishedEvent = yield* publishedEvents(page.entries.length, false)
+					const readEvent = hasBounds
+						? (entry: SessionEventEntry) =>
+								publishedEvent(entry).pipe(
+									Effect.map((event) => {
+										if (event.processed_at === null) {
+											return null
+										}
+										const processed = DateTime.toEpochMillis(event.processed_at)
+										return processed > afterExclusive &&
+											processed >= afterInclusive &&
+											processed < beforeExclusive &&
+											processed <= beforeInclusive
+											? event
+											: null
+									}),
+								)
+						: publishedEvent
 					const { data, lastHandled, firstOmitted } = yield* hydratePage(
 						page.entries,
-						publishedEvent,
+						readEvent,
 						historyDataBytes,
 					)
 					// The sequence bound is exclusive in both orders.

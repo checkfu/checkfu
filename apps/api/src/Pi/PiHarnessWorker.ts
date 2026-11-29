@@ -6,6 +6,7 @@ import { Connection } from "../Connection/Connection.do.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./PiHarness.ts"
 import { piHarnessAiBindingProps } from "./PiModels.ts"
+import { scopedSecretCall } from "./PiTurn.ts"
 import { SandboxesCloudflare, sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
 import { readSkill } from "../Skills/ReadSkill.ts"
 import { SessionWorkspace, SessionWorkspaceLive } from "../Workspace/SessionWorkspace.do.ts"
@@ -44,8 +45,6 @@ export default PiHarnessWorker.make(
 			runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
 			abortTurn: (conversation, operationId) =>
 				Effect.orDie(piSession(conversation).abortTurn(operationId)),
-			runNativeWorkspaceTurn: (session, request) =>
-				Effect.orDie(workspace(session).runNativeTurn(request)),
 			enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),
 			runHarnessWorkspaceTool: (session, call, token, taskId) =>
 				Effect.orDie(workspace(session).runTool(call, token, taskId)),
@@ -69,8 +68,12 @@ export default PiHarnessWorker.make(
 			fetch: yield* sandboxEgress((sessionId, request) =>
 				Effect.orDie(workspace(sessionId).fetch(request)),
 			),
-			putSecret: (vaultId, credentialId, secret, mode) =>
-				Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
+			putSecret: (...call) =>
+				Effect.sync(() => scopedSecretCall(call)).pipe(
+					Effect.flatMap(([vaultId, credentialId, secret, mode]) =>
+						Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
+					),
+				),
 			eraseSecret: (vaultId, credentialId) =>
 				Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
 			sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),

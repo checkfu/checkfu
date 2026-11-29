@@ -311,6 +311,7 @@ describe("session workspace", () => {
 			"edit",
 			"delete",
 			"bash",
+			"copy_file",
 			"save_artifact",
 			"artifact_data",
 		]
@@ -326,6 +327,7 @@ describe("session workspace", () => {
 			edit: "unsafe",
 			delete: "unsafe",
 			bash: "unsafe",
+			copy_file: "unsafe",
 			save_artifact: "unsafe",
 			artifact_data: "unsafe",
 		})
@@ -342,6 +344,7 @@ describe("session workspace", () => {
 			"edit",
 			"delete",
 			"bash",
+			"copy_file",
 			"save_artifact",
 			"artifact_data",
 		])

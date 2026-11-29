@@ -44,6 +44,10 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 		if (pending.kind !== "automation") {
 			return undefined
 		}
+		if (field === "resources" || field === "vault_ids") {
+			const id = pending.dependencies.attachments?.[target]
+			return id === undefined ? undefined : { id }
+		}
 		const binding = pending.dependencies[field]
 		return binding.path === target ? binding : undefined
 	}
@@ -86,7 +90,10 @@ export const planProject = (
 			const current = entry === undefined ? null : yield* readRemote(api, entry.kind, entry.id)
 			const replacing = current === null || current.archived_at !== null
 			const deferredReferences = source.references.filter(({ target }) => !applied.has(target))
-			const requested = desiredBody(withReferenceIds(source, (ref) => applied.get(ref.target)))
+			const requested = desiredBody(
+				withReferenceIds(source, (ref) => applied.get(ref.target)),
+				replacing || pending !== undefined ? null : current,
+			)
 			const desired = deferredReferences.some(({ field }) => field === "agent")
 				? requested
 				: yield* pinAutomationAgent(api, requested)
@@ -258,8 +265,12 @@ export const planProject = (
 			}
 			for (const [file, pending] of Object.entries(state.pending_creates ?? {})) {
 				if (!selected.has(file) && pending.kind === "automation") {
-					const { agent, environment_id } = pending.dependencies
-					checkDependencies(file, [agent.id, environment_id.id])
+					const { agent, environment_id, attachments } = pending.dependencies
+					checkDependencies(file, [
+						agent.id,
+						environment_id.id,
+						...Object.values(attachments ?? {}),
+					])
 				}
 			}
 		}

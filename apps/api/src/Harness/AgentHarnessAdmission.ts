@@ -7,9 +7,7 @@ export const supportsHarnessModel = (
 ): boolean =>
 	harness === "pi" ||
 	(harness === "opencode" && model?.provider === "anthropic") ||
-	(harness === "deepseek" && model?.provider === "deepseek") ||
-	(harness === "codex" && model?.provider === "openai") ||
-	(harness === "claude-code" && model?.provider === "anthropic")
+	(harness === "deepseek" && model?.provider === "deepseek")
 
 export const supportsDeclaredTools = (harness: AgentHarness): boolean => harness === "pi"
 

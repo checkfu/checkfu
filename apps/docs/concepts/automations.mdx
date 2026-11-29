@@ -1,9 +1,9 @@
 ---
-title: "Automations"
-description: "Run an agent on a cron schedule, or on demand, and keep a history of each run."
+title: "Deployments"
+description: "Run an Agent on demand or on a schedule and find the Session created by each run."
 ---
 
-An Automation starts a fresh [Session](/concepts/sessions) on a cron schedule and sends it the same initial message every time. Use it for recurring jobs like a weekday report or a weekly cleanup.
+A Deployment pins an Agent version, an Environment, and the inputs for each run. A successful run opens a fresh [Session](/concepts/sessions). Create a Deployment without a schedule to run it on demand, or supply a cron expression for recurring work.
 
 <CodeGroup>
 
@@ -12,8 +12,8 @@ import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
 
-const automation = await client.waitForPending(
-	await client.automations.create(
+const deployment = await client.waitForPending(
+	await client.deployments.create(
 		{
 			name: "Morning report",
 			agent: agent.id,
@@ -29,81 +29,69 @@ const automation = await client.waitForPending(
 ```
 
 ```sh CLI
-checkfu automations create --name "Morning report" --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" \
-  --initial-event '{"type":"user.message","content":[{"type":"text","text":"Write the morning report."}]}' \
-  --schedule '{"type":"cron","expression":"0 9 * * 1-5","timezone":"America/New_York"}'
+checkfu deployments create --name "Morning report" --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" <<'JSON'
+{
+  "initial_events": [{"type":"user.message","content":[{"type":"text","text":"Write the morning report."}]}],
+  "schedule": {"type":"cron","expression":"0 9 * * 1-5","timezone":"America/New_York"}
+}
+JSON
 ```
 
 </CodeGroup>
 
-`Idempotency-Key` is required: retrying the request with the same key returns the existing Automation, so a dropped response never leaves two duplicate schedules running. The CLI generates a key for you.
+Send the same `Idempotency-Key` and body when retrying a create. The CLI generates a key and prints it so you can reuse it with `--idempotency-key` if the response is lost.
 
-Cron expressions run in an IANA time zone, so `0 9 * * 1-5` fires at 09:00 New York time year-round across daylight saving changes. An Automation can fire at most once per hour.
+Cron expressions run in the supplied IANA time zone. This schedule fires at 09:00 New York time on weekdays, including daylight saving changes. Each Deployment can fire on a schedule at most once per hour. To remove its schedule, update it with `schedule: null`.
 
-Passing an Agent ID pins its latest version at that moment. Later edits to the Agent do not affect the Automation until you update its `agent`.
+Passing an Agent ID pins its latest version. To move to a newer version, update the Deployment's `agent`.
 
-## What each run's Session gets
+## Session inputs
 
-An Automation can carry the same inputs a Session takes when you create one yourself, and every run passes them to its new Session:
+`resources` mounts memory stores, files, artifacts, skills, and GitHub repositories in each new Session. An artifact or skill without a `version` uses the current one when the run starts. `vault_ids` and `mcp_server_credentials` choose the credentials for the Agent's MCP servers. The credentials are resolved when the run starts, so rotations apply to subsequent runs.
 
-- `resources`: memory stores, files, artifacts, skills and GitHub repositories to mount. An artifact or skill without a `version` mounts the version that is current when the run starts.
-- `vault_ids` and `mcp_server_credentials`: the credentials for the Agent's MCP servers. They are matched when each run starts, so a credential you rotate or add in a Vault applies to the next run.
+Updates replace a resource or credential list when you supply it and retain the list when you omit it. A run that already started keeps its own Session inputs. A missing resource can cause a run to fail with `resource_unavailable`. Repository resources in a Deployment cannot include `authorization_token`.
 
-```ts
-await client.automations.update(automation.id, {
-	resources: [
-		{ type: "memory_store", memory_store_id: store.id },
-		{ type: "github_repository", url: "https://github.com/acme/app", access: "read_only" },
-	],
-	vault_ids: [vault.id],
-})
-```
+By default a Deployment refuses custom tool calls. Set `custom_tools: "wait"` if your application will answer them. Read the Session's `session.status_idle` event for `stop_reason.type` equal to `requires_action`, then send `user.custom_tool_result`. MCP tools that need a person's approval are refused in Deployment Sessions. [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls)
 
-An Automation stores no secrets, so a repository resource cannot carry `authorization_token`; the request is refused with `400`. Updating these fields replaces the whole list and changes later runs only; a run that already started keeps its Session's resources. If a resource is gone when a run starts, the run fails with `resource_unavailable` and the Automation pauses.
+## Run and inspect a Deployment
 
-### Custom tools
+A manual run works while the Deployment is paused and leaves its schedule as configured. Use a stable idempotency key to recover the same run after an uncertain response.
 
-Nobody watches a scheduled Session by default, so when the agent calls a [custom tool](/guides/add-an-agent-to-your-app#handle-tool-calls), the call is refused and the agent is told to continue without it. If your application answers custom tools for its Automations, set `custom_tools: "wait"`: the Session then pauses with `stop_reason` `requires_action`, as one you start yourself does, until you send `user.custom_tool_result`. Subscribe to `session.status_idled` to see the pause. MCP tools that need a person's approval are refused in an Automation's Session either way.
+<CodeGroup>
 
-## Run it now
+```ts TypeScript
+const run = await client.waitForPending(
+	await client.deployments.run(deployment.id, { idempotencyKey: crypto.randomUUID() }),
+)
 
-A manual run starts right away, even while the Automation is paused, without changing its schedule:
-
-```ts
-const queued = await client.automations.run(automation.id, { idempotencyKey: crypto.randomUUID() })
-```
-
-Look up the run by `id` to see whether its Session started. That endpoint returns `503` while the run is still starting, so poll with a short backoff:
-
-```ts
-const waitForRun = async (id: string, maxAttempts = 20) => {
-	for (let attempt = 0; attempt < maxAttempts; attempt++) {
-		try {
-			return await client.automationRuns.retrieve(id)
-		} catch (error) {
-			if (!(error instanceof Checkfu.ServiceUnavailableError) || attempt === maxAttempts - 1) {
-				throw error
-			}
-			await new Promise((resolve) => setTimeout(resolve, 500))
-		}
-	}
-	throw new Error("Timed out waiting for automation run to start.")
+if (run.session_id !== null) {
+	const session = await client.sessions.retrieve(run.session_id)
+	console.log(session.id)
+} else {
+	console.log(run.error)
 }
-
-const run = await waitForRun(queued.id)
 ```
 
-Each trigger records a run numbered from `1`. A run's status is `started` once its Session has been created (corresponding to the `automation_run.succeeded` [webhook](/concepts/webhooks)), or `failed` with an `error` if the Session could not be created. To see what the agent actually did, inspect the Session it created.
+```sh CLI
+checkfu deployments run --deployment-id "$DEPLOYMENT_ID"
+checkfu deployment-runs list --deployment-id "$DEPLOYMENT_ID" --trigger-type manual
+checkfu deployment-runs retrieve --deployment-run-id "$DEPLOYMENT_RUN_ID"
+```
+
+</CodeGroup>
+
+The manual endpoint can return `202` with a pending receipt while the Session is opening. Keep its run `id`. The SDK's `waitForPending` polls that ID. If polling directly, use `/v1/deployment_runs/{deployment_run_id}` and back off on `503` while it settles.
+
+A settled run with a `session_id` has opened a Session. A failed admission returns an `error`. Inspect the Session or its events for the agent's eventual result. [Deployment webhooks](/concepts/webhooks#events) report scheduled run transitions.
 
 ## Pause and archive
 
-```sh
-curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/automations/$AUTOMATION_ID/pause" \
-  -H "Authorization: Bearer $CHECKFU_API_KEY"
-```
+- **Pause** suspends scheduled runs and keeps manual runs available.
+- **Unpause** resumes scheduling from the current time. Missed scheduled runs are skipped.
+- **Archive** stops the Deployment permanently and frees a live slot. [Deployment limits](/reference/limits#vaults-automations-webhooks)
 
-- **Pause** stops scheduled runs while still allowing manual runs.
-- **Unpause** resumes from the current time; scheduled runs missed while paused are skipped.
-- **Archive** stops the Automation permanently and frees one of your 100 live Automation slots (see [Limits](/reference/limits#vaults-automations-webhooks)).
+An unrecoverable scheduled run error can pause a Deployment. Read `paused_reason`, fix the underlying issue, and unpause.
 
-Checkfu also pauses an Automation automatically if a run fails because its Agent or Environment is missing or archived. Check `pause_reason`, fix the underlying issue, and unpause. To manage Automations in git, see [Agents as code](/guides/agents-as-code).
+## Existing Automations
+
+Previously published clients can keep using the Automation endpoints for scheduled resources. An existing Automation retains its ID when read through the Deployment API. To change an authored Automation to `type: deployment`, keep the file at the same path and keep its existing `checkfu-lock.json`. [Author Deployments](/guides/agents-as-code)

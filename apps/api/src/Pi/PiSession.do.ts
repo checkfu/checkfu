@@ -1,3 +1,4 @@
+import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { AlternateHarnessWorker } from "../Harness/AlternateHarness.ts"
 import { failedHarnessTurn, interruptedTurn } from "../Harness/HarnessTurn.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -457,6 +458,15 @@ export const PiSessionLive = PiSession.make(
 				const runTurn = (request: PiTurnRequest) =>
 					Effect.suspend(() => {
 						const harness = request.harness ?? "pi"
+						if (!isAgentHarness(harness)) {
+							return Effect.succeed(
+								failedHarnessTurn(
+									"unsupported_harness",
+									"The pinned agent revision uses a harness that is no longer available.",
+									true,
+								),
+							)
+						}
 						const owner = rawCtx.storage.kv.get<string>(ownerKey)
 						if (owner !== undefined && owner !== harness) {
 							return Effect.succeed(

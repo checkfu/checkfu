@@ -1,10 +1,3 @@
-import * as Redacted from "effect/Redacted"
-import { nativeWorkspaceTurns } from "../Harness/NativeWorkspaceTurn.ts"
-import { forwardNativeModelRequest, nativeModelHost } from "../Harness/NativeModelEgress.ts"
-import { interruptedTurn, failedHarnessTurn } from "../Harness/HarnessTurn.ts"
-import { localDevBaseUrl, providerBaseUrls } from "../Pi/PiModels.ts"
-import type { PiTurnRequest, PiTurnOutcome } from "../Pi/PiTurn.ts"
-import { optionalSecret } from "../Secrets.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import type { Workspace } from "@cloudflare/computer"
@@ -52,7 +45,7 @@ import type { FencedTurn, TurnToken, WorkspaceTaskId } from "./WorkspaceFence.ts
 import { makeSavedDisk } from "./SavedDisk.ts"
 import type { SavedDisk } from "./SavedDisk.ts"
 import { makeWorkspaceMachine } from "./WorkspaceMachine.ts"
-import { commandInputs } from "./CommandInputs.ts"
+import { copyMountedFile } from "./WorkspaceInput.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
 import type {
 	RepositoryMount,
@@ -65,14 +58,16 @@ import {
 	ARTIFACT_TOOL,
 	BASH_SECONDS,
 	BASH_TOOL,
+	COPY_FILE_TOOL,
 	WORKSPACE_TOOL_OPTIONS,
 	asLiteral,
 	boundWorkspaceResult,
 	decodeBashToolArguments,
+	decodeCopyFileArguments,
 } from "./WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { ARTIFACT_DATA_RESULTS_PATH } from "./SessionArtifactTool.ts"
-import { throwIfCallStopped, withCallSignal } from "./CallSignal.ts"
+import { callSignal, throwIfCallStopped, withCallSignal } from "./CallSignal.ts"
 
 const DISCARDED = "discarded"
 const NEWEST_TURN = "newest-turn"
@@ -144,7 +139,6 @@ export interface SessionWorkspaceShape {
 		HttpServerRequest.HttpServerRequest
 	>
 	readonly enter: (token: TurnToken) => Effect.Effect<boolean>
-	readonly runNativeTurn: (request: PiTurnRequest) => Effect.Effect<PiTurnOutcome>
 	readonly interrupt: (token: TurnToken) => Effect.Effect<void>
 	readonly runTool: (
 		call: WorkspaceToolCall,
@@ -189,29 +183,12 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			sandboxes: Sandboxes,
 			idleAfter: Effect.orDie(machineIdle),
 			baseUrl: githubBaseUrl,
-			nativeOpenAI: Effect.orDie(optionalSecret("OPENAI_API_KEY")),
-			nativeAnthropic: Effect.orDie(optionalSecret("ANTHROPIC_API_KEY")),
-			nativeOpenAIBase: Effect.map(providerBaseUrls, ({ openai }) => openai ?? null),
-			nativeAnthropicBase: localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL"),
 			api: bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker)),
 			connections: Connection,
 			where: Effect.orDie(placement),
 			services: Effect.context<never>(),
 		}),
-		({
-			state,
-			sandboxes,
-			idleAfter,
-			baseUrl,
-			api,
-			connections,
-			where,
-			services,
-			nativeOpenAI,
-			nativeAnthropic,
-			nativeOpenAIBase,
-			nativeAnthropicBase,
-		}) =>
+		({ state, sandboxes, idleAfter, baseUrl, api, connections, where, services }) =>
 			Effect.gen(function* () {
 				const { storage } = state.raw
 				const tokens = yield* repositoryTokenGate(
@@ -244,10 +221,13 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					},
 				)
 				const artifacts: SessionArtifacts = {
-					mounts: () => call(api.artifactMounts(sessionId)),
-					files: (mountPath, path) => call(api.artifactFiles(sessionId, mountPath, path)),
+					mounts: () => call(api.artifactMounts(sessionId), { signal: callSignal() }),
+					files: (mountPath, path) =>
+						call(api.artifactFiles(sessionId, mountPath, path), { signal: callSignal() }),
 					read: (mountPath, path, offset, length) =>
-						call(api.artifactRead(sessionId, mountPath, path, offset, length)),
+						call(api.artifactRead(sessionId, mountPath, path, offset, length), {
+							signal: callSignal(),
+						}),
 				}
 				const preparedEnvironment = () => storage.kv.get<WorkspaceEnvironment>(ENVIRONMENT_CONFIG)
 				const environmentConfig = () => preparedEnvironment()?.config ?? null
@@ -384,29 +364,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					setup: () => environmentConfig()?.setup ?? null,
 					environment: () => machineEnvironment(machineCredentials()),
 				})
-				const prepareCommandInputs = commandInputs(
-					{
-						readdir: async (path) => (await workspace()).fs.readdir(path),
-						lstat: async (path) => (await workspace()).fs.lstat(path),
-						readlink: async (path) => (await workspace()).fs.readlink(path),
-						readFile: async (path) => (await workspace()).fs.readFile(path),
-					},
-					machine.inMachine,
-				)
-				const native = nativeWorkspaceTurns(storage, async (command, options, signal, turn) => {
-					await machine.setUp(signal)
-					await prepareCommandInputs(turn, signal)
-					signal.throwIfAborted()
-					return machine.inMachine((sandbox) => sandbox.exec(command, options), signal)
-				})
-				const modelKeys = {
-					codex: nativeOpenAI,
-					"claude-code": nativeAnthropic,
-				} as const
-				const modelUrls = {
-					codex: nativeOpenAIBase ?? "https://api.openai.com",
-					"claude-code": nativeAnthropicBase ?? "https://api.anthropic.com",
-				} as const
 				const mounted = (): ReadonlyArray<RepositoryMount> =>
 					storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
 				const egress = createMachineEgress({
@@ -523,7 +480,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const runBash = async (
 					input: unknown,
 					signal: AbortSignal,
-					turn: number,
 				): Promise<WorkspaceToolResult> => {
 					const decoded = decodeBashToolArguments(input)
 					if (Option.isNone(decoded)) {
@@ -532,7 +488,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 					}
 					try {
-						await prepareCommandInputs(turn, signal)
 						return await machine.command(
 							["bash", "-c", decoded.value.command],
 							{
@@ -566,7 +521,22 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					taskId: number,
 				): Promise<WorkspaceToolResult> => {
 					if (call.name === BASH_TOOL.name) {
-						return runBash(call.arguments, signal, turn)
+						return runBash(call.arguments, signal)
+					}
+					if (call.name === COPY_FILE_TOOL.name) {
+						const copy = decodeCopyFileArguments(call.arguments)
+						if (Option.isNone(copy)) {
+							return failed("Provide source and destination paths for copy_file.")
+						}
+						try {
+							await onActive((on) => copyMountedFile(on.fs, copy.value, signal))
+							return {
+								content: [{ type: "text", text: `Copied to ${copy.value.path}.` }],
+								isError: false,
+							}
+						} catch (error) {
+							return failed(messageOf(error))
+						}
 					}
 					const args = call.arguments
 					if (
@@ -663,24 +633,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								},
 							)
 						}
-						if (nativeModelHost(new URL(request.url).hostname)) {
-							const grant = native.grant()
-							const turn = storage.kv.get<FencedTurn>(NEWEST_TURN)
-							if (grant === undefined || turn?.turn !== grant.turn || turn.interrupted) {
-								return HttpServerResponse.text("The native turn has ended.", { status: 403 })
-							}
-							const key = modelKeys[grant.harness]
-							return HttpServerResponse.fromWeb(
-								yield* Effect.promise(() =>
-									forwardNativeModelRequest(
-										request,
-										grant,
-										key === null ? null : Redacted.value(key),
-										modelUrls[grant.harness],
-									),
-								),
-							)
-						}
 						return HttpServerResponse.fromWeb(yield* Effect.promise(() => egress(request)))
 					}).pipe(Effect.orDie),
 					enter: (token: TurnToken): Effect.Effect<boolean> =>
@@ -690,27 +642,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								(await fence.enter(token)) &&
 								storage.kv.get(DISCARDED) !== true,
 						),
-					runNativeTurn: (request: PiTurnRequest) =>
-						Effect.promise(async () => {
-							if (storage.kv.get(DISCARDED) === true) {
-								return interruptedTurn
-							}
-							if (
-								(request.harness === "codex" && nativeOpenAI === null) ||
-								(request.harness === "claude-code" && nativeAnthropic === null)
-							) {
-								return failedHarnessTurn(
-									"missing_credentials",
-									"Configure the provider API key for this harness.",
-									true,
-								)
-							}
-							return (
-								(await fence.run({ turn: request.turn }, (signal) =>
-									native.run(request, signal),
-								)) ?? interruptedTurn
-							)
-						}),
 					interrupt: (token: TurnToken): Effect.Effect<void> =>
 						Effect.sync(() => {
 							fence.interrupt(token)
