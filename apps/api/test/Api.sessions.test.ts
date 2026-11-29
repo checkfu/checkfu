@@ -1,5 +1,6 @@
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "@checkfu/domain/Mcp/McpServers"
 import * as Domain from "@alchemy.run/domain"
+import * as InMemory from "@alchemy.run/domain/InMemory"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
@@ -15,6 +16,7 @@ import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { SessionErrorEvent } from "@checkfu/domain/Session/AbandonTurn.command"
 import {
+	ArchiveSession,
 	FenceSessionAdmission,
 	SessionArchived,
 	SessionStatusTerminated,
@@ -26,6 +28,7 @@ import {
 	SpanModelRequestEnd,
 } from "@checkfu/domain/Session/CommitModelReply.command"
 import { SpanModelRequestStart } from "@checkfu/domain/Session/RecordModelRequestStart.command"
+import { RecordInitialMessage } from "@checkfu/domain/Session/RecordInitialMessage.command"
 import {
 	AgentMcpToolResult,
 	AgentMcpToolUse,
@@ -36,6 +39,7 @@ import {
 import { SystemMessage } from "@checkfu/domain/Session/SendSystemMessage.command"
 import { encodeInitialMessages } from "@checkfu/domain/Session/InitialMessages"
 import { AdmitSessionWithMessagesDecision } from "@checkfu/domain/Session/AdmitSessionWithMessages.decision"
+import { AdmitMountedSessionDecision } from "@checkfu/domain/Session/AdmitMountedSession.decision"
 import { UserInterrupt } from "@checkfu/domain/Session/SendUserInterrupt.command"
 import { UserToolConfirmation } from "@checkfu/domain/Session/ConfirmTool.command"
 import { UserCustomToolResult } from "@checkfu/domain/Session/ReturnCustomToolResult.command"
@@ -3683,6 +3687,13 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const recorded = data.filter(({ type }) => type === "user.message")
 					expect(recorded.map(({ content }) => content)).toEqual(messages)
 					expect(new Set(recorded.map(({ id }) => id)).size).toBe(messages.length)
+					const ref = Session.ref(SessionId.make(session.id))
+					const views = yield* SessionView
+					yield* views.waitFor(ref, { status: "idle", turn: 1 }, { timeout: "5 seconds" })
+					yield* (yield* Session).send(new ArchiveSession({ session_id: ref.id }))
+					const archivedReplay = yield* create(messages)
+					expect(archivedReplay.status).toBe(201)
+					expect(yield* Effect.promise(() => archivedReplay.json())).toEqual(session)
 
 					const started = yield* create(
 						[[...messageContent("first"), ...messageContent(""), ...messageContent("last")]],
@@ -3714,6 +3725,176 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 			await closeAll()
 		}
 	})
+
+	it.each([0, 1])(
+		"reports a Session archived before its first seeded turn after %s messages",
+		async (prefix) => {
+			const messages = ["First seed", "Final seed"]
+			const host = InMemory.make()
+			const resumed = Deferred.makeUnsafe<void>()
+			let admitted: SessionId | undefined
+			let modelCalls = 0
+			const platform = Layer.effect(
+				Domain.Platform,
+				Effect.map(Domain.Platform, (base) =>
+					Domain.Platform.of({
+						...base,
+						model: (model) =>
+							Effect.map(base.model(model), (hosted) => ({
+								...hosted,
+								aggregate: (aggregate, kernel) =>
+									Effect.map(hosted.aggregate(aggregate, kernel), (store) => ({
+										...store,
+										send: (id, command, meta) => {
+											const send = store.send(id, command, meta)
+											return aggregate === Session &&
+												id === admitted &&
+												meta.commandId === `initial-message:${prefix}`
+												? host.control.suspended(Deferred.await(resumed)).pipe(Effect.andThen(send))
+												: send
+										},
+									})),
+							})),
+					}),
+				),
+			).pipe(Layer.provideMerge(host.layer))
+			const { layer, closeAll } = makePiDurableTestLayer(
+				async (model) => {
+					modelCalls += 1
+					return makeAssistantReply(model, null, "Unexpected call", 1, 1)
+				},
+				{ platform },
+			)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const real = yield* AdmitSessionWithMessagesDecision
+						const mount = yield* AdmitMountedSessionDecision
+						const sessions = yield* Session
+						const views = yield* SessionView
+						let delayArchiveRead = prefix !== 0
+						const archiveAdmitted = <A, E>(id: SessionId, commit: Effect.Effect<A, E>) =>
+							Effect.gen(function* () {
+								if (admitted !== undefined) {
+									return yield* commit
+								}
+								admitted = id
+								const receipt = yield* commit
+								if (prefix === 1) {
+									yield* sessions.send(
+										new RecordInitialMessage({
+											session_id: id,
+											content: messageContent("First seed"),
+											remaining: 2,
+										}),
+										{ commandId: "initial-message:0" },
+									)
+								}
+								yield* sessions.send(new ArchiveSession({ session_id: id }))
+								yield* Deferred.succeed(resumed, undefined)
+								return receipt
+							})
+						const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+							Effect.provideService(AdmitSessionWithMessagesDecision, {
+								...real,
+								send: (command, options) =>
+									archiveAdmitted(command.session_id, real.send(command, options)),
+							}),
+							Effect.provideService(AdmitMountedSessionDecision, {
+								...mount,
+								send: (command, options) =>
+									archiveAdmitted(command.session_id, mount.send(command, options)),
+							}),
+							Effect.provideService(SessionView, {
+								...views,
+								waitFor: (ref, filter, options) =>
+									delayArchiveRead && ref.id === admitted
+										? Effect.fail(new Domain.WaitTimeout({ view: "SessionView", key: ref.id }))
+										: views.waitFor(ref, filter, options),
+							}),
+						)
+						const prototype = yield* createIdleSession(apiFetch)
+						const prototypeResponse = yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${prototype.id}`,
+							headers: AUTH_HEADERS,
+						})
+						const { agent } = (yield* Effect.promise(() => prototypeResponse.json())) as {
+							readonly agent: { readonly id: string }
+						}
+						const resources: Array<{ type: "memory_store"; memory_store_id: string }> = []
+						if (prefix !== 0) {
+							const memory = yield* sendRequest(apiFetch, {
+								method: "POST",
+								path: "/v1/memory_stores",
+								headers: AUTH_HEADERS,
+								body: { name: "Seeded Session memory" },
+							})
+							expect(memory.status).toBe(201)
+							const { id } = (yield* Effect.promise(() => memory.json())) as { readonly id: string }
+							resources.push({ type: "memory_store", memory_store_id: id })
+						}
+						const create = sendRequest(apiFetch, {
+							method: "POST",
+							path: "/v1/sessions",
+							headers: { ...AUTH_HEADERS, "idempotency-key": `archive-before-seed-${prefix}` },
+							body: {
+								agent: agent.id,
+								environment_id: prototype.environment_id,
+								initial_events: asInitialEvents(messages),
+								resources,
+							},
+						})
+						const response = yield* create
+						const created = yield* Effect.promise(() => response.json())
+						const id = admitted
+						if (id === undefined) {
+							return yield* Effect.die(new Error("Seeded admission was never called."))
+						}
+						if (delayArchiveRead) {
+							expect(response.status).toBe(202)
+							expect(created).toEqual({ id, type: "session", pending: true })
+							delayArchiveRead = false
+						} else {
+							expect(response.status).toBe(201)
+						}
+						const get = yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${id}`,
+							headers: AUTH_HEADERS,
+						})
+						expect(get.status).toBe(200)
+						const actual = yield* Effect.promise(() => get.json())
+						expect(actual).toMatchObject({
+							id,
+							status: "terminated",
+							turn: 0,
+							archived_at: expect.any(String),
+							updated_at: expect.any(String),
+						})
+						if (response.status === 201) {
+							expect(created).toEqual(actual)
+						}
+						const replay = yield* create
+						expect(replay.status).toBe(201)
+						expect(yield* Effect.promise(() => replay.json())).toEqual(actual)
+						const history = yield* views.list(Session.ref(id), { take: 20 })
+						const events = history.entries.map(({ event }) => event)
+						expect(
+							events.flatMap((event) =>
+								event._tag === "user.message" ? event.content.map(({ text }) => text) : [],
+							),
+						).toEqual(messages.slice(0, prefix))
+						expect(events.filter(({ _tag }) => _tag === "session.status_running")).toHaveLength(0)
+						expect(modelCalls).toBe(0)
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				Deferred.doneUnsafe(resumed, Effect.void)
+				await closeAll()
+			}
+		},
+	)
 
 	it.each([
 		{
