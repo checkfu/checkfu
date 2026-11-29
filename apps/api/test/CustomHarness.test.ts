@@ -75,6 +75,18 @@ const fixture = (history: CustomHarnessRequest["history"] = []) => {
 	return { open, send, execute, setAlarm, put, sync, state }
 }
 
+it("sends combined input from more than one queued message", async () => {
+	const { open, send } = fixture()
+	send.mockResolvedValueOnce(Response.json(reply))
+	const text = `${"a".repeat(16_384)}\nNext queued message`
+	await expect(
+		open().settle({ ...input, text }, new AbortController().signal),
+	).resolves.toMatchObject({
+		ok: true,
+	})
+	expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toMatchObject({ input: text })
+})
+
 it("sends admitted context and tool results and replays the settled receipt without delivery", async () => {
 	const history = Array.from({ length: 20 }, (_, index) => ({
 		user: `user ${index}`,

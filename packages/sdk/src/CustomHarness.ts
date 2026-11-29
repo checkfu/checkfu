@@ -43,7 +43,7 @@ export const CustomHarnessRequest = Schema.Struct({
 	model: Identity,
 	system: Schema.NullOr(Schema.String),
 	system_context: Schema.optionalKey(Schema.String),
-	input: Message,
+	input: Schema.String,
 	history: Schema.Array(Schema.Struct({ user: Message, assistant: Message })).check(
 		Schema.isMaxLength(MAX_CUSTOM_HARNESS_HISTORY_EXCHANGES),
 	),

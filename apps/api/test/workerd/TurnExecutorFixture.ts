@@ -48,7 +48,7 @@ export default TurnExecutorTestWorker.make(
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const { pathname } = new URL(request.url, "http://fixture.test")
 				if (request.method === "GET" && pathname === "/health") {
-					return HttpServerResponse.empty()
+					return HttpServerResponse.empty({ status: 200 })
 				}
 				if (request.method !== "POST" || pathname !== "/turn") {
 					return HttpServerResponse.empty({ status: 404 })

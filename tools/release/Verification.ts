@@ -32,6 +32,7 @@ const suite = {
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
+	turnExecutors: "apps/api/test/workerd/TurnExecutor.workerd.ts",
 	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
@@ -427,6 +428,15 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; actual DeepSeek loop, Durable Object SQLite, scripted DeepSeek Messages provider",
 	},
 	{
+		id: "deepseek-history",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Retain a published DeepSeek tool pair across restart and omit the unpublished turn",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP; real Workerd and Durable Object SQLite; scripted DeepSeek Messages provider",
+	},
+	{
 		id: "deepseek-redirect",
 		group: "harnesses",
 		file: suite.harnesses,
@@ -443,6 +453,46 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP; real Alchemy Workers and Durable Objects, scripted versioned harness endpoint, workspace and R2",
+	},
+	{
+		id: "deepseek-turn-executor",
+		group: "harnesses",
+		file: suite.turnExecutors,
+		promise:
+			"Run the shared completion, recovery, scope, continuation and interruption contract for DeepSeek",
+		surfaces: ["api"],
+		boundary:
+			"test-only facade to the production executor bindings and Durable Objects; scripted provider",
+	},
+	{
+		id: "opencode-turn-executor",
+		group: "harnesses",
+		file: suite.turnExecutors,
+		promise:
+			"Run the shared completion, recovery, scope, continuation and interruption contract for OpenCode",
+		surfaces: ["api"],
+		boundary:
+			"test-only facade to the production executor bindings and Durable Objects; scripted provider",
+	},
+	{
+		id: "custom-turn-executor",
+		group: "harnesses",
+		file: suite.turnExecutors,
+		promise:
+			"Run the shared completion, recovery, scope, continuation and interruption contract for custom harness",
+		surfaces: ["api"],
+		boundary:
+			"test-only facade to the production executor bindings and Durable Objects; scripted provider",
+	},
+	{
+		id: "turn-executor-pin-outage",
+		group: "harnesses",
+		file: suite.turnExecutors,
+		promise:
+			"Fence an unsubmitted turn and recover a settled result when the harness pin cannot be read",
+		surfaces: ["api"],
+		boundary:
+			"test-only facade to the production executor bindings; both real runtime objects and scripted provider",
 	},
 	{
 		id: "file-mount",
