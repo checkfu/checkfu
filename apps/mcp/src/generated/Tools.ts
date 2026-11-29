@@ -73,7 +73,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						harness: {
 							type: "string",
-							enum: ["pi", "codex", "claude-code", "deepseek", "opencode"],
+							enum: ["pi", "deepseek", "opencode"],
 							description: "Agent harness. Defaults to pi.",
 						},
 						model: {
@@ -119,6 +119,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description: "Agent description",
+						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+							description: "Up to 16 string key/value pairs",
 						},
 						mcp_servers: {
 							type: "array",
@@ -169,6 +182,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											default_config: {
 												type: "object",
 												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
 													permission_policy: {
 														type: "object",
 														properties: {
@@ -183,7 +201,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to tools without their own configuration. MCP tools require confirmation by default.",
+													"Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -194,6 +212,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "string",
 															minLength: 1,
 															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
 														},
 														permission_policy: {
 															type: "object",
@@ -437,6 +460,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											default_config: {
 												type: "object",
 												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
 													permission_policy: {
 														type: "object",
 														properties: {
@@ -451,7 +479,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -462,6 +490,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "string",
 															minLength: 1,
 															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
 														},
 														permission_policy: {
 															type: "object",
@@ -530,6 +563,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											default_config: {
 												type: "object",
 												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
 													permission_policy: {
 														type: "object",
 														properties: {
@@ -544,7 +582,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -555,6 +593,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "string",
 															minLength: 1,
 															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
 														},
 														permission_policy: {
 															type: "object",
@@ -628,6 +671,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											default_config: {
 												type: "object",
 												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
 													permission_policy: {
 														type: "object",
 														properties: {
@@ -642,7 +690,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -653,6 +701,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "string",
 															minLength: 1,
 															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
 														},
 														permission_policy: {
 															type: "object",
@@ -882,7 +935,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						harness: {
 							type: "string",
-							enum: ["pi", "codex", "claude-code", "deepseek", "opencode"],
+							enum: ["pi", "deepseek", "opencode"],
 							description: "Agent harness for the new version",
 						},
 						model: {
@@ -928,6 +981,34 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description: "Updated agent description",
+						},
+						metadata: {
+							anyOf: [
+								{
+									type: "object",
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												maxLength: 512,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+									propertyNames: {
+										minLength: 1,
+										maxLength: 64,
+									},
+									maxProperties: 32,
+								},
+								{
+									type: "null",
+								},
+							],
+							description:
+								"Set or update keys. A null value removes a key and a null map clears all keys. The resulting map may contain up to 16 pairs.",
 						},
 						mcp_servers: {
 							type: "array",
@@ -977,6 +1058,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											default_config: {
 												type: "object",
 												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
 													permission_policy: {
 														type: "object",
 														properties: {
@@ -991,7 +1077,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to tools without their own configuration. MCP tools require confirmation by default.",
+													"Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -1002,6 +1088,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "string",
 															minLength: 1,
 															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
 														},
 														permission_policy: {
 															type: "object",
@@ -1245,6 +1336,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											default_config: {
 												type: "object",
 												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
 													permission_policy: {
 														type: "object",
 														properties: {
@@ -1259,7 +1355,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -1270,6 +1366,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "string",
 															minLength: 1,
 															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
 														},
 														permission_policy: {
 															type: "object",
@@ -1338,6 +1439,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											default_config: {
 												type: "object",
 												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
 													permission_policy: {
 														type: "object",
 														properties: {
@@ -1352,7 +1458,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -1363,6 +1469,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "string",
 															minLength: 1,
 															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
 														},
 														permission_policy: {
 															type: "object",
@@ -1436,6 +1547,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											default_config: {
 												type: "object",
 												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
 													permission_policy: {
 														type: "object",
 														properties: {
@@ -1450,7 +1566,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -1461,6 +1577,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "string",
 															minLength: 1,
 															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
 														},
 														permission_policy: {
 															type: "object",
@@ -3805,6 +3926,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							],
 							description: "Environment description",
 						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+						},
 						config: {
 							type: "object",
 							properties: {
@@ -3909,9 +4042,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
 								},
 							},
-							required: ["type", "networking"],
+							required: ["type"],
 							additionalProperties: false,
-							description: "Environment configuration object",
+							description: "Environment configuration. Omitted networking uses the default policy.",
 						},
 					},
 					required: ["name"],
@@ -4088,6 +4221,26 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							],
 							description: "Updated environment description",
 						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								anyOf: [
+									{
+										type: "string",
+										maxLength: 512,
+									},
+									{
+										type: "null",
+									},
+								],
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 32,
+							description: "Set or update keys. A null or empty value removes a key.",
+						},
 						config: {
 							type: "object",
 							properties: {
@@ -4192,9 +4345,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
 								},
 							},
-							required: ["type", "networking"],
+							required: ["type"],
 							additionalProperties: false,
-							description: "Updated environment configuration object",
+							description:
+								"A setup-only update uses the saved networking policy. An update with networking replaces the configuration, including its optional setup.",
 						},
 					},
 					required: ["version"],

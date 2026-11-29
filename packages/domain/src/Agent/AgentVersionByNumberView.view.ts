@@ -9,6 +9,7 @@ import {
 	PositiveInt,
 } from "./AgentTypes.ts"
 import { AgentTools, McpServers, decodeAgentTools, decodeMcpServers } from "../Mcp/McpServers.ts"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { Agent } from "./Agent.aggregate.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentVersionId } from "./AgentVersion.id.ts"
@@ -33,6 +34,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServers,
 	tools: AgentTools,
+	metadata: StoredResourceMetadata,
 	created_at: Schema.DateTimeUtc,
 })
 export type AgentVersionSnapshot = typeof AgentVersionSnapshot.Type
@@ -62,6 +64,7 @@ export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberV
 				description: e.description,
 				mcp_servers: decodeMcpServers(e.mcp_servers),
 				tools: decodeAgentTools(e.tools),
+				metadata: e.metadata,
 				created_at: ctx.at,
 			},
 		"agent.updated": (state, e, ctx) =>
@@ -77,6 +80,7 @@ export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberV
 				description: e.description,
 				mcp_servers: decodeMcpServers(e.mcp_servers),
 				tools: decodeAgentTools(e.tools),
+				metadata: e.metadata,
 				created_at: ctx.at,
 			},
 		"agent.archived": (state) => state,
