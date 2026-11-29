@@ -19,6 +19,7 @@ const suite = {
 	clients: "tools/release/Package.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
@@ -46,6 +47,16 @@ interface Journey {
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
+	{
+		id: "coding-task-ui",
+		group: "browser",
+		file: suite.codingBrowser,
+		promise:
+			"Fix a mounted coding project in Chrome, follow up and independently execute both downloaded versions",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and production dashboard build connected to native Workers and Linux machine; real upload, message, history, download and archive controls; source revocation and independent state observation use HTTP; scripted provider",
+	},
 	{
 		id: "coding-task-sdk",
 		group: "machines",
