@@ -253,6 +253,61 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 			),
 	)
 
+	it.effect("preserves immutable Session filters through archive and page traversal", () =>
+		provided(
+			Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const configuration = {
+					session_agent_version: 3,
+					deployment_id: "auto_1",
+					memory_store_ids: ["mem_1", "mem_other"],
+				}
+				yield* listing.record([
+					{ ...row("session", "a", 1, LISTED, "a1"), ...configuration },
+					{ ...row("session", "b", 2, LISTED, "a1"), ...configuration },
+					{ ...row("session", "c", 2, LISTED, "a1"), ...configuration, session_agent_version: 2 },
+					{ ...row("session", "d", 2, LISTED, "a1"), ...configuration, deployment_id: "auto_2" },
+					{
+						...row("session", "e", 2, LISTED, "a1"),
+						...configuration,
+						memory_store_ids: ["mem_10"],
+					},
+					{ ...row("session", "f", 4, LISTED, "a1"), ...configuration },
+				])
+				yield* listing.record([row("session", "b", 9, ARCHIVED)])
+				const matching = filter({
+					agent_id: "a1",
+					agent_version: 3,
+					deployment_id: "auto_1",
+					memory_store_id: "mem_1",
+					created_from: 1,
+					created_through: 2,
+				})
+				expect(ids(yield* listing.page(matching, first))).toEqual(["a"])
+				const forward = { ...matching, include_archived: true }
+				const page = yield* listing.page(forward, { ...first, take: 1 })
+				expect(page).toEqual({ entries: [{ id: "a", created_at: 1 }], cursor: "1:a" })
+				expect(yield* listing.page(forward, { after: "1:a", take: 1 })).toEqual({
+					entries: [{ id: "b", created_at: 2 }],
+					cursor: null,
+				})
+				expect(ids(yield* listing.page({ ...forward, order: "desc" }, first))).toEqual(["b", "a"])
+				yield* listing.record(
+					Array.from({ length: 25 }, (_, index) => ({
+						...row("session", `batch_${index}`, 20 + index, LISTED, "a1"),
+						...configuration,
+					})),
+				)
+				expect(
+					(yield* listing.page(
+						{ ...matching, created_from: 20, created_through: 44 },
+						{ ...first, take: 25 },
+					)).entries,
+				).toHaveLength(25)
+			}),
+		),
+	)
+
 	it.effect("filters by kind, status and agent, and moves a status only forward", () =>
 		provided(
 			Effect.gen(function* () {

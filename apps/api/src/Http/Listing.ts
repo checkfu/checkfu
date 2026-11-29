@@ -201,7 +201,6 @@ export const hydrateListingPage = <A extends object, E, R>(
 	input: Pick<ListQuery, "include_archived" | "agent_id">,
 	retrieve: (id: string) => Effect.Effect<A, E, R>,
 	ownedBy: OwnedBy = ownedByAgent,
-	include?: (resource: A) => boolean,
 ) =>
 	Effect.gen(function* () {
 		const includeArchived = input.include_archived ?? false
@@ -212,8 +211,7 @@ export const hydrateListingPage = <A extends object, E, R>(
 					if (
 						resource === null ||
 						(!includeArchived && "archived_at" in resource && resource.archived_at !== null) ||
-						(input.agent_id !== undefined && !ownedBy(resource, input.agent_id)) ||
-						include?.(resource) === false
+						(input.agent_id !== undefined && !ownedBy(resource, input.agent_id))
 					) {
 						return null
 					}
@@ -234,7 +232,6 @@ const listWith =
 		kind: ListingKind,
 		input: ListQuery,
 		retrieve: (id: string) => Effect.Effect<A, E, R>,
-		include?: (resource: A) => boolean,
 	) =>
 		Effect.gen(function* () {
 			const include_archived = input.include_archived ?? false
@@ -259,7 +256,7 @@ const listWith =
 				},
 				{ take: input.limit ?? 50, after: input.page },
 			)
-			return yield* hydrateListingPage(page, input, retrieve, ownedBy, include)
+			return yield* hydrateListingPage(page, input, retrieve, ownedBy)
 		})
 
 export const makeLister = Effect.gen(function* () {

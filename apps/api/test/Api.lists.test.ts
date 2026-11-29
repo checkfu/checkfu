@@ -396,7 +396,6 @@ describe("List endpoints", () => {
 				])
 				exact.set("created_at[gt]", fetched.body.created_at)
 				expect(idsOf(yield* call<ListBody>(apiFetch, "GET", `/v1/sessions?${exact}`))).toEqual([])
-				expect((yield* call(apiFetch, "GET", "/v1/sessions?agent_version=1")).status).toBe(400)
 				for (const invalid of ["11/29/2026", "2026-02-30T00:00:00Z", "2026-11-29T00:00:00.0009Z"]) {
 					const query = new URLSearchParams({ "created_at[gte]": invalid })
 					expect((yield* call(apiFetch, "GET", `/v1/sessions?${query}`)).status).toBe(400)
