@@ -1,3 +1,4 @@
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import { RecordInitialMessagesLive } from "../src/Session/RecordInitialMessages.policy.ts"
 import * as InMemory from "@alchemy.run/domain/InMemory"
@@ -185,6 +186,7 @@ const run = <A, E, R>(
 	return Effect.gen(function* () {
 		const domain = yield* CheckfuDomainApi.clientInProcess
 		yield* domain.CreateAgent({
+			metadata: EMPTY_RESOURCE_METADATA,
 			harness: "pi",
 			mcp_servers: NO_MCP_SERVERS,
 			tools: NO_AGENT_TOOLS,

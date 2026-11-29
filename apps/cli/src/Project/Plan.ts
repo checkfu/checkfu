@@ -86,7 +86,10 @@ export const planProject = (
 			const current = entry === undefined ? null : yield* readRemote(api, entry.kind, entry.id)
 			const replacing = current === null || current.archived_at !== null
 			const deferredReferences = source.references.filter(({ target }) => !applied.has(target))
-			const requested = desiredBody(withReferenceIds(source, (ref) => applied.get(ref.target)))
+			const requested = desiredBody(
+				withReferenceIds(source, (ref) => applied.get(ref.target)),
+				replacing || pending !== undefined ? null : current,
+			)
 			const desired = deferredReferences.some(({ field }) => field === "agent")
 				? requested
 				: yield* pinAutomationAgent(api, requested)

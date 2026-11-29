@@ -288,6 +288,7 @@ const STANDING = {
 	"AutomationCapacity.ReservedSlotsStayWithinTheLimit": "proved",
 	"AutomationCapacity.SlotsChangeOneAtATime": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredServers": "proved",
+	"CreateAgent.NewAgentKeepsItsMetadata": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredTools": "proved",
 	"MemoryStore.StatusIsKnown": "proved",
 	"MemoryStore.NamedExactlyWhenCreated": "proved",

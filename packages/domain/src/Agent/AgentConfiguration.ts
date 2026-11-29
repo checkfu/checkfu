@@ -9,6 +9,7 @@ import {
 	AgentSystem,
 } from "./AgentTypes.ts"
 import { AgentToolsText, McpServersText } from "../Mcp/McpServers.ts"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 
 export const agentConfigurationFields = {
 	name: AgentName,
@@ -18,6 +19,7 @@ export const agentConfigurationFields = {
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServersText,
 	tools: AgentToolsText,
+	metadata: StoredResourceMetadata,
 }
 
 export const agentEventConfigurationFields = {

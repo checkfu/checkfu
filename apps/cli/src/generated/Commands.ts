@@ -110,6 +110,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "mcpServers",
 			flagName: "mcp-servers",
 			wireName: "mcp_servers",
@@ -159,6 +167,11 @@ const agentsCreateCommand = CommandMake(
 		description: FlagString("description").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
 			FlagWithDescription("Agent description (supports @file)"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Up to 16 string key/value pairs (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		mcpServers: FlagString("mcp-servers").pipe(
@@ -371,6 +384,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "mcpServers",
 			flagName: "mcp-servers",
 			wireName: "mcp_servers",
@@ -418,6 +439,13 @@ const agentsUpdateCommand = CommandMake(
 		description: FlagString("description").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
 			FlagWithDescription("Updated agent description (supports @file)"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Set or update keys. A null value removes a key and a null map clears all keys. The resulting map may contain up to 16 pairs. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		mcpServers: FlagString("mcp-servers").pipe(
@@ -2322,6 +2350,14 @@ const environmentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "config",
 			flagName: "config",
 			wireName: "config",
@@ -2352,9 +2388,16 @@ const environmentsCreateCommand = CommandMake(
 			FlagWithDescription("Environment description (supports @file)"),
 			FlagOptional,
 		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field metadata (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
 		config: FlagString("config").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Environment configuration object (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"Environment configuration. Omitted networking uses the default policy. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -2543,6 +2586,14 @@ const environmentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "config",
 			flagName: "config",
 			wireName: "config",
@@ -2571,9 +2622,18 @@ const environmentsUpdateCommand = CommandMake(
 			FlagWithDescription("Updated environment description (supports @file)"),
 			FlagOptional,
 		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Set or update keys. A null or empty value removes a key. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		config: FlagString("config").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
-			FlagWithDescription("Updated environment configuration object (JSON, YAML, or @file)"),
+			FlagWithDescription(
+				"A setup-only update uses the saved networking policy. An update with networking replaces the configuration, including its optional setup. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},

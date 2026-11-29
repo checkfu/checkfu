@@ -1,9 +1,10 @@
 import * as Domain from "@alchemy.run/domain"
 import { Story } from "@alchemy.run/domain/Story"
-import { describe, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Schema from "effect/Schema"
 import {
 	ArchiveEnvironment,
 	EnvironmentArchived,
@@ -17,7 +18,7 @@ import {
 	DeleteEnvironment,
 	EnvironmentDeleted,
 } from "../src/Environment/DeleteEnvironment.command.ts"
-import { Environment } from "../src/Environment/Environment.aggregate.ts"
+import { Environment, EnvironmentStateSnapshot } from "../src/Environment/Environment.aggregate.ts"
 import { EnvironmentArchivedError } from "../src/Environment/EnvironmentArchived.rejection.ts"
 import { EnvironmentNotFound } from "../src/Environment/EnvironmentNotFound.rejection.ts"
 import { EnvironmentView } from "../src/Environment/EnvironmentView.view.ts"
@@ -27,6 +28,7 @@ import {
 	UpdateEnvironment,
 } from "../src/Environment/UpdateEnvironment.command.ts"
 import { Environments } from "../src/Environments.model.ts"
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 
 const story = Story.make(Environments)
 
@@ -50,6 +52,32 @@ const limitedConfig = {
 }
 
 describe("Environments", () => {
+	it("reads a retained Environment snapshot and facts without metadata", () => {
+		const snapshot = Schema.toCodecJson(EnvironmentStateSnapshot)
+		const lifecycle = Schema.toCodecJson(Schema.Union([EnvironmentCreated, EnvironmentUpdated]))
+		const retained = {
+			version: 1,
+			name: "Original environment",
+			description: null,
+			config: unrestrictedConfig,
+		}
+		const oldState = { ...retained, status: "active" as const }
+		const state = Schema.decodeUnknownSync(snapshot)({ schema_version: 1, state: oldState })
+		expect(state).toEqual({ ...oldState, metadata: EMPTY_RESOURCE_METADATA })
+		expect(Schema.encodeSync(snapshot)(state)).toEqual({ schema_version: 1, state })
+		for (const [_tag, version] of [
+			["environment.created", 1],
+			["environment.updated", 2],
+		] as const) {
+			const saved = { ...retained, _tag, version }
+			const decoded = Schema.decodeUnknownSync(lifecycle)(saved)
+			expect(Schema.encodeSync(lifecycle)(decoded)).toEqual({
+				...saved,
+				metadata: EMPTY_RESOURCE_METADATA,
+			})
+		}
+	})
+
 	it.effect("is well defined", () =>
 		Effect.scoped(Layer.build(Environments.layer(Layer.empty))).pipe(
 			Effect.provide(Domain.InMemory),

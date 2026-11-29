@@ -23,6 +23,7 @@ import {
 	UpdateAgent,
 } from "../src/Agent/UpdateAgent.command.ts"
 import { Agents } from "../src/Agents.model.ts"
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import {
 	NO_AGENT_TOOLS,
 	NO_MCP_SERVERS,
@@ -68,11 +69,16 @@ describe("Agents", () => {
 			const config = { ...standardConfiguration, name: "Retained agent" }
 			const snapshot = { ...Agent.definition.initial, harness: historicalHarness }
 			const decodeSnapshot = Schema.decodeUnknownSync(AgentStateSnapshot)
-			expect(decodeSnapshot({ schema_version: 2, state: snapshot })).toEqual(snapshot)
-			const { harness: _harness, ...beforeHarnesses } = snapshot
-			expect(decodeSnapshot({ schema_version: 1, state: beforeHarnesses })).toMatchObject({
+			const { metadata: _metadata, ...versionTwo } = snapshot
+			expect(decodeSnapshot({ schema_version: 2, state: versionTwo })).toEqual(snapshot)
+			const { harness: _harness, ...versionOne } = versionTwo
+			expect(decodeSnapshot({ schema_version: 1, state: versionOne })).toEqual({
+				...snapshot,
 				harness: "pi",
+				metadata: EMPTY_RESOURCE_METADATA,
 			})
+			const currentSnapshot = { ...snapshot, metadata: '{"purpose":"retention"}' }
+			expect(decodeSnapshot({ schema_version: 3, state: currentSnapshot })).toEqual(currentSnapshot)
 			const { harness: _originalHarness, ...oldConfiguration } = config
 			expect(
 				Schema.decodeSync(AgentCreated)({
