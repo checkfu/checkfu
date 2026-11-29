@@ -74,7 +74,11 @@ const choose = async (container: HTMLElement, label: string, name: string) => {
 	await settle()
 }
 
-const open = async (apiFetch: typeof globalThis.fetch, path: string) => {
+const open = async (
+	apiFetch: typeof globalThis.fetch,
+	path: string,
+	publicApiUrl = () => "https://api.test",
+) => {
 	await act(async () => {
 		await import("../src/pages/session-files.tsx")
 	})
@@ -84,7 +88,6 @@ const open = async (apiFetch: typeof globalThis.fetch, path: string) => {
 	vi.stubGlobal("Headers", HttpHeaders)
 	const env = {
 		CHECKFU_API_KEY: TEST_API_KEY,
-		CHECKFU_PUBLIC_API_URL: "https://api.test",
 		API: { fetch: apiFetch },
 		ASSETS: {
 			fetch: () => Promise.reject(new Error("Unexpected asset request in the DOM journey")),
@@ -117,7 +120,10 @@ const open = async (apiFetch: typeof globalThis.fetch, path: string) => {
 			// A browser's HTTP transport supplies this header for a File body.
 			headers.set("content-length", String((await request.clone().arrayBuffer()).byteLength))
 		}
-		const response = await dashboard.fetch(request, env)
+		const response = await dashboard.fetch(request, {
+			...env,
+			CHECKFU_PUBLIC_API_URL: publicApiUrl(),
+		})
 		const saved = response.headers.get("set-cookie")
 		if (saved !== null) {
 			cookie = saved.split(";")[0] ?? ""
@@ -321,6 +327,96 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 	}
 }
 
+const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
+	vi.stubGlobal("Request", HttpRequest)
+	vi.stubGlobal("Response", HttpResponse)
+	vi.stubGlobal("Headers", HttpHeaders)
+	const owner = new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
+	try {
+		const agent = await owner.waitForPending(
+			await owner.agents.create({ name: "Source reviewer", model: "gpt-6.2-sol" }),
+		)
+		const empty = await open(apiFetch, `/agents/${agent.id}`)
+		try {
+			await waitFor(() => expect(button(empty.container, "Use with code")).toBeTruthy())
+			await click(button(empty.container, "Use with code"))
+			await waitFor(() => expect(link(empty.container, "Create an environment")).toBeTruthy())
+			expect(empty.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
+		} finally {
+			empty.unmount()
+		}
+		await owner.waitForPending(await owner.environments.create({ name: "First workspace" }))
+		const chosen = await owner.waitForPending(
+			await owner.environments.create({ name: "Selected workspace" }),
+		)
+		await owner.agents.update(agent.id, { version: 1, system: "Review the source carefully." })
+		const supportedUrl = "https://api.test/workspace/v1/v1"
+		let endpoint = supportedUrl
+		const page = await open(apiFetch, `/agents/${agent.id}`, () => endpoint)
+		try {
+			await waitFor(() => expect(button(page.container, "Use with code")).toBeTruthy())
+			await click(button(page.container, "Use with code"))
+			await waitFor(() => expect(page.container.querySelector("pre code")).not.toBeNull())
+			const control = [...page.container.querySelectorAll("label")].find(
+				(label) => label.textContent === "Example environment",
+			)?.control
+			if (control?.tagName !== "SELECT") {
+				throw new Error("No environment selector")
+			}
+			await act(async () => {
+				fireEvent.change(control, { target: { value: chosen.id } })
+			})
+			const message = "  Review O'Brien's source; $(echo literal)\n<script>literal</script> 🧪  "
+			await type(field(page.container, "Example task"), message)
+			const copied: Array<string> = []
+			vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => {
+				copied.push(text)
+			})
+			for (const language of ["TypeScript", "HTTP", "CLI"]) {
+				await click(button(page.container, language))
+				const code = page.container.querySelector(
+					'[aria-label="Integration examples"] code',
+				)?.textContent
+				const copy = page.container.querySelector<HTMLButtonElement>(
+					`[aria-label="Copy ${language} example"]`,
+				)
+				if (copy === null) {
+					throw new Error("No copy button")
+				}
+				await click(copy)
+				expect(copied.at(-1)).toBe(code)
+				expect(code).toContain(language === "HTTP" ? supportedUrl + "/sessions" : supportedUrl)
+				expect(code).toContain(agent.id)
+				expect(code).toContain(chosen.id)
+				expect(code).toContain(language === "CLI" ? '"version":2' : '"version": 2')
+				expect(code).not.toContain(TEST_API_KEY)
+			}
+			expect(page.container.querySelector("script")).toBeNull()
+			expect((await owner.sessions.list()).data).toHaveLength(0)
+			endpoint = "http://api.example.test"
+			await act(async () => {
+				await queryClient.invalidateQueries({ queryKey: ["deployment", "api-url"] })
+			})
+			await waitFor(() => expect(page.container.textContent).toContain("Use https:// instead."))
+			expect(page.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
+			expect(page.container.querySelector('[aria-label^="Copy"][aria-label$="example"]')).toBeNull()
+			endpoint = supportedUrl
+			await click(button(page.container, "Retry"))
+			await waitFor(() =>
+				expect(
+					page.container.querySelector('[aria-label="Integration examples"] code'),
+				).not.toBeNull(),
+			)
+			await type(field(page.container, "Example task"), "  ")
+			expect(page.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
+		} finally {
+			page.unmount()
+		}
+	} finally {
+		await owner.close()
+	}
+}
+
 const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 	const otherUser = new Checkfu({
 		baseUrl: "https://api.test",
@@ -427,8 +523,9 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		await owner.vaults.credentials.create(vault.id, {
 			display_name: "Docs access",
 			auth: {
-				type: "static_bearer",
-				mcp_server_url: "https://docs.example/mcp",
+				type: "static_secret",
+				scope: { match: "exact", targets: ["https://docs.example/mcp"] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				token: Redacted.make("fixture-docs-secret"),
 			},
 		}),
@@ -839,6 +936,19 @@ afterEach(() => {
 })
 
 describe("dashboard journeys through the production HTTP boundary and domain", () => {
+	it(
+		"copies deployment-specific runnable examples for the selected environment and agent version without creating a session",
+		{ timeout: 20_000, tags: ["acceptance", "ui-integration-examples"] },
+		async () => {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const server = yield* makeTestServer
+					yield* Effect.promise(() => integrationJourney(server.apiFetch))
+				}).pipe(Effect.scoped),
+			)
+			expect(consoleErrors).toEqual([])
+		},
+	)
 	it(
 		"creates automation context, retries a lost opening reply, and preserves pinned inputs through concurrent edits",
 		{ timeout: 30_000, tags: ["acceptance", "ui-automation-context"] },

@@ -53,7 +53,7 @@ export {
 	shouldBindCloudflareAiGateway,
 } from "./Providers.ts"
 export type { BuiltinProviderId } from "./Providers.ts"
-export { DEFAULT_MIN_CONTEXT_WINDOW, MAX_MODEL_ID_LENGTH } from "./Types.ts"
+export { DEFAULT_MIN_CONTEXT_WINDOW, MAX_MODEL_ID_LENGTH, WIRE_FORMATS } from "./Types.ts"
 export type {
 	CloudflareAiBindingLike,
 	ProviderCredentialCheck,

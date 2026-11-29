@@ -71,7 +71,7 @@ const packageLines = (text: string): ReadonlyArray<string> =>
 		.map((line) => line.trim())
 		.filter((line) => line !== "")
 
-export const setupInput = (draft: SetupDraft): EnvironmentSetup | undefined => {
+const setupInput = (draft: SetupDraft): EnvironmentSetup | undefined => {
 	const packages = Object.fromEntries(
 		MANAGERS.flatMap(({ key }) => {
 			const names = packageLines(draft[key])
@@ -92,7 +92,7 @@ export const setupInput = (draft: SetupDraft): EnvironmentSetup | undefined => {
 const sameSetup = (left: EnvironmentSetup | undefined, right: EnvironmentSetup | undefined) =>
 	JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
 
-export const configInput = (
+const configInput = (
 	networking: EnvironmentNetworking,
 	setup: EnvironmentSetup | undefined,
 ): EnvironmentConfig => ({
