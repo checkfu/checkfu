@@ -186,7 +186,14 @@ export const withChrome = async <A>(
 				const file = await readFile(join(directory, "DevToolsActivePort"), "utf8").catch(
 					() => undefined,
 				)
-				return file?.split("\n")[0]
+				const [number, debuggerPath] = file?.split("\n") ?? []
+				const candidate = Number(number)
+				return Number.isInteger(candidate) &&
+					candidate > 0 &&
+					candidate <= 65_535 &&
+					debuggerPath?.startsWith("/devtools/browser/")
+					? candidate
+					: undefined
 			},
 			"the browser debugger",
 			BROWSER_START_MS,
