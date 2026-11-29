@@ -140,6 +140,22 @@ jobs:
           RESULT: ${{ needs.domain-proofs.result }}
 
   # The unified Checkfu proof alone takes about ten minutes, so it runs beside the other proofs.
+  trial-update-automation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: |
+          d=$(readlink -f packages/domain/node_modules/@alchemy.run/domain)
+          python3 -I tools/trial/checkprof.py "$d/lib/Prove/internal/Induction.js"
+      - run: bun x vitest run test/tmp/UpdateAutomationCost.verify.test.ts --disable-console-intercept
+        working-directory: packages/domain
+        env:
+          CHECKFU_PROVE: "1"
+
   domain-checkfu:
     runs-on: ubuntu-latest
     timeout-minutes: 25
