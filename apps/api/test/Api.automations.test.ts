@@ -777,7 +777,7 @@ it.each([
 					const discovered = yield* call<{ data: ReadonlyArray<{ id: string }> }>(
 						apiFetch,
 						"GET",
-						`/v1/sessions?automation_id=${id}&statuses=idle`,
+						`/v1/sessions?deployment_id=${id}&statuses=idle&order=asc`,
 					)
 					expect(discovered.status).toBe(200)
 					expect(discovered.body.data.map(({ id }) => id)).toEqual([firstSession, secondSession])

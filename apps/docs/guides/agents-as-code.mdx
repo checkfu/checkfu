@@ -74,18 +74,6 @@ A Deployment can mount a Memory Store and attach a Vault by relative path, as sh
 
 For Memory Stores and Vaults, the file describes the desired metadata map. Removing a key removes it from the resource. Omit the map or supply `{}` to clear it. Direct API updates treat metadata as a patch. Omission preserves it, a null value removes a key, and a null map clears all metadata.
 
-The lock tracks each resource's ID and a configuration fingerprint. Apply checks that configuration again before changing or pruning a Memory Store or Vault. If the server configuration changed, the operation reports a conflict. Review the current resource and rerun the preview.
-
-An Automation can mount a Memory Store and attach a Vault by relative path, as shown above. The paths resolve to the IDs recorded by apply. Use the [Vault credential API](/concepts/vaults) to add or rotate tokens. Project files and locks carry resource configuration and IDs.
-
-For Memory Stores and Vaults, the file describes the desired metadata map. Removing a key removes it from the resource. Omit the map or supply `{}` to clear it. Direct API updates treat metadata as a patch. Omission preserves it, a null value removes a key, and a null map clears all metadata.
-
-The lock tracks each resource's ID and a configuration fingerprint. Apply checks that configuration again before changing or pruning a Memory Store or Vault. If the server configuration changed, the operation reports a conflict. Review the current resource and rerun the preview.
-
-An Automation can mount a Memory Store and attach a Vault by relative path, as shown above. The paths resolve to the IDs recorded by apply. Use the [Vault credential API](/concepts/vaults) to add or rotate tokens. Project files and locks carry resource configuration and IDs.
-
-For Memory Stores and Vaults, the file describes the desired metadata map. Removing a key removes it from the resource. Omit the map or supply `{}` to clear it. Direct API updates treat metadata as a patch. Omission preserves it, a null value removes a key, and a null map clears all metadata.
-
 The lock tracks each resource's ID and a configuration fingerprint. Apply checks that configuration again before changing a Memory Store or Vault. If the server configuration changed, the operation reports a conflict. Review the current resource and rerun the preview.
 
 ## Validate and edit
@@ -98,14 +86,14 @@ checkfu agent info agents/support.md
 
 ## Flags
 
-| Flag          | Effect                                                                       |
-| :------------ | :--------------------------------------------------------------------------- |
-| `--dry-run`   | Print the plan without writing anything.                                     |
-| `--yes`, `-y` | Skip the confirmation prompt. Required in non-interactive shells and CI.     |
-| `--force`     | Overwrite remote edits, or recreate a resource that was archived or deleted. |
-| `--prune`     | Archive Agents, Environments, and Automations whose files were removed.      |
+| Flag          | Effect                                                                                                                           |
+| :------------ | :------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`   | Print the plan without writing anything.                                                                                         |
+| `--yes`, `-y` | Skip the confirmation prompt. Required in non-interactive shells and CI.                                                         |
+| `--force`     | Overwrite remote edits, or recreate a resource that was archived or deleted.                                                     |
+| `--prune`     | Archive Agents, Environments, Deployments, and Automations whose files were removed. Refused while a Deployment still uses them. |
 
-To archive a Memory Store or Vault, use its archive command. After it is archived, `apply --prune` removes the missing file’s lock entry.
+To archive a Memory Store or Vault, use its archive command. After it is archived, `apply --prune` removes the missing file's lock entry.
 
 If someone edits a resource outside git (for example, in the Dashboard) after the last apply, `checkfu apply` refuses to overwrite it with `Remote configuration changed`. Copy the change into your file, or pass `--force` to replace it.
 
