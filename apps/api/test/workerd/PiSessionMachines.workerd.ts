@@ -2201,6 +2201,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			agent: agentId,
 			environment_id: environmentId,
 			vault_ids: [vault.id, other.id],
+			initial_events: [userMessage("Reach the scope.")],
 			machine_credentials: [
 				{ credential_id: inScope.id },
 				{ credential_id: elsewhere.id },
@@ -2215,7 +2216,10 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				},
 			],
 		})
-		let number = 0
+		const lastReply = async () =>
+			(await listAllEvents(session.id)).findLast((event) => event.type === "agent.message")
+				?.content?.[0]?.text ?? ""
+		let number = 1
 		const turn = async (text: string) => {
 			number += 1
 			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
@@ -2224,13 +2228,11 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			})
 			expect(sent.status).toBe(200)
 			await waitForSession(session.id, (s) => s.status === "idle" && s.turn === number, 240_000)
-			return (
-				(await listAllEvents(session.id)).findLast((e) => e.type === "agent.message")?.content?.[0]
-					?.text ?? ""
-			)
+			return lastReply()
 		}
 
-		const reached = await turn("Reach the scope.")
+		await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1, 240_000)
+		const reached = await lastReply()
 		expect(reached).toContain("status=502")
 		expect(reached).toContain(`The credential ${inScope.id} was added`)
 

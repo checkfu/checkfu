@@ -190,6 +190,51 @@ const settles = (condition: () => boolean) =>
 		Effect.asVoid,
 	)
 
+it("keeps approved machine credentials on a Session started with one initial message and replayed", async () => {
+	await world().run(({ call }) =>
+		Effect.gen(function* () {
+			const vault = yield* createVault(call)
+			const credential = yield* call("POST", `/v1/vaults/${vault.id}/credentials`, {
+				auth: {
+					type: "static_secret",
+					token: TOKEN,
+					scope: { match: "prefix", targets: ["https://service.example.com/"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				},
+			})
+			expect(credential.status).toBe(201)
+			const binding = {
+				credential_id: (credential.body as CredentialBody).id,
+				env: "RELEASE_TOKEN",
+			}
+			const agent = yield* call("POST", "/v1/agents", { name: "Release", model: "gpt-4o-mini" })
+			const environment = yield* call("POST", "/v1/environments", { name: "Build" })
+			expect(agent.status).toBe(201)
+			expect(environment.status).toBe(201)
+			const body = {
+				agent: (agent.body as { readonly id: string }).id,
+				environment_id: (environment.body as { readonly id: string }).id,
+				vault_ids: [vault.id],
+				machine_credentials: [binding],
+				initial_events: [
+					{ type: "user.message", content: [{ type: "text", text: "Build the release." }] },
+				],
+			}
+			const headers = { "idempotency-key": "seed-session-machine-credentials" }
+			const created = yield* call("POST", "/v1/sessions", body, headers)
+			expect(created.status).toBe(201)
+			const recorded = [{ ...binding, vault_id: vault.id }]
+			expect(created.body).toMatchObject({ turn: 1, machine_credentials: recorded })
+			const { id } = created.body as { readonly id: string }
+			const read = yield* call("GET", `/v1/sessions/${id}`)
+			expect(read.status).toBe(200)
+			expect(read.body).toMatchObject({ machine_credentials: recorded })
+			const repeated = yield* call("POST", "/v1/sessions", body, headers)
+			expect(repeated).toEqual(created)
+		}),
+	)
+})
+
 describe("Vaults", () => {
 	it("serves exact bearer credentials in both response formats and refuses incompatible writes", async () => {
 		const { run, vaults } = world()
