@@ -361,6 +361,7 @@ const sampleAgent = (overrides?: {
 }) => ({
 	id: "agent_1",
 	type: "agent" as const,
+	harness: "pi" as const,
 	mcp_servers: [],
 	tools: [],
 	version: 1,

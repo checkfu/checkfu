@@ -101,7 +101,9 @@
 	},
 	"packageManager": "bun@1.4.2",
 	"patchedDependencies": {
-		"@alchemy.run/domain@https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz": "patches/@alchemy.run%2Fdomain@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fdomain%2F-%2F4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz.patch"
+		"@alchemy.run/domain@https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz": "patches/@alchemy.run%2Fdomain@https%3A%2F%2Fpkg.alchemy.run%2F@alchemy.run%2Fdomain%2F-%2F4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz.patch",
+		"@deepseek-ai/dsh-llm@0.2.1-alpha.2": "patches/@deepseek-ai%2Fdsh-llm@0.2.1-alpha.2.patch",
+		"@deepseek-ai/dsh-llm-deepseek@0.2.1-alpha.2": "patches/@deepseek-ai%2Fdsh-llm-deepseek@0.2.1-alpha.2.patch"
 	},
 	"trustedDependencies": [
 		"esbuild"

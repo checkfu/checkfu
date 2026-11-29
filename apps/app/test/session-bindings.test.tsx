@@ -27,6 +27,7 @@ const servers: JsonAgent["mcp_servers"] = [
 
 const agent: JsonAgent = {
 	type: "agent",
+	harness: "pi",
 	id: "agent_1",
 	version: 3,
 	name: "Triage",

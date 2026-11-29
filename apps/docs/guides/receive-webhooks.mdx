@@ -228,7 +228,9 @@ npx tsx server.ts
 
 Checkfu computes HMAC-SHA256 over `<webhook-id>.<webhook-timestamp>.<raw body>`, keyed with the base64-decoded bytes after `whsec_`. Always verify the exact raw bytes you received; parsing and re-serializing JSON changes them.
 
-You can use the SDK's `unwrapWebhookEvent` instead of writing `verify` by hand. It validates the signature and timestamp, then returns the parsed event or throws:
+For a wildcard subscription, use the receiver above or call the SDK's `verifyWebhookSignature` on the raw body before parsing it. Acknowledge a verified, well-formed event you do not handle with `204`. Return the normal error response when verification, parsing, or processing fails.
+
+For a subscription to specific event types, you can use the SDK's `unwrapWebhookEvent`. It verifies the signature and timestamp, then decodes the payload against the event types known to that SDK version. A valid signature can accompany a type the decoder does not recognize.
 
 ```ts
 import { unwrapWebhookEvent } from "@checkfu/sdk"

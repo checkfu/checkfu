@@ -1,0 +1,96 @@
+import * as Schema from "effect/Schema"
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { text as requestText } from "node:stream/consumers"
+
+interface ModelCall {
+	readonly path: string | undefined
+	readonly body: string
+	readonly model: string
+	readonly apiKey: string | ReadonlyArray<string> | undefined
+}
+type ModelAnswer =
+	| { readonly text: string }
+	| { readonly tool: string; readonly id: string; readonly input: Schema.JsonObject }
+
+const decodeModel = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Struct({ model: Schema.String })),
+)
+
+export const startFakeAnthropicMessagesServer = async (
+	answer: (call: ModelCall) => ModelAnswer,
+) => {
+	const calls: Array<ModelCall> = []
+	const server = createServer((req, res) => {
+		void (async () => {
+			const body = await requestText(req)
+			const { model } = decodeModel(body)
+			const call = { path: req.url, body, model, apiKey: req.headers["x-api-key"] }
+			calls.push(call)
+			const reply = answer(call)
+			const events = [
+				{
+					type: "message_start",
+					message: {
+						id: `msg_fixture_${calls.length}`,
+						type: "message",
+						model,
+						role: "assistant",
+						content: [],
+						stop_reason: null,
+						stop_sequence: null,
+						usage: {
+							input_tokens: 19,
+							output_tokens: 0,
+							cache_read_input_tokens: 0,
+							cache_creation_input_tokens: 0,
+						},
+					},
+				},
+				{
+					type: "content_block_start",
+					index: 0,
+					content_block:
+						"tool" in reply
+							? { type: "tool_use", id: reply.id, name: reply.tool, input: {} }
+							: { type: "text", text: "" },
+				},
+				{
+					type: "content_block_delta",
+					index: 0,
+					delta:
+						"tool" in reply
+							? { type: "input_json_delta", partial_json: JSON.stringify(reply.input) }
+							: { type: "text_delta", text: reply.text },
+				},
+				{ type: "content_block_stop", index: 0 },
+				{
+					type: "message_delta",
+					delta: { stop_reason: "tool" in reply ? "tool_use" : "end_turn", stop_sequence: null },
+					usage: { input_tokens: 19, output_tokens: 7 },
+				},
+				{ type: "message_stop" },
+			]
+			res.writeHead(200, { "content-type": "text/event-stream" })
+			res.end(
+				events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+			)
+		})().catch(() => res.writeHead(400).end())
+	})
+	server.listen(0, "127.0.0.1")
+	await once(server, "listening")
+	const address = server.address()
+	if (address === null || typeof address === "string") {
+		throw new Error("Missing provider address.")
+	}
+	return {
+		baseUrl: `http://127.0.0.1:${address.port}`,
+		calls,
+		close: async () => {
+			server.closeAllConnections()
+			await new Promise<void>((resolve) => {
+				server.close(() => resolve())
+			})
+		},
+	}
+}
