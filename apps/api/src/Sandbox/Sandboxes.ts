@@ -14,6 +14,17 @@ export type { ExecOptions, ExecResult } from "alchemy/Sandbox"
 
 export const TIMED_OUT = 124
 
+export const sandboxCommand = (
+	command: string | ReadonlyArray<string>,
+	options?: ExecOptions,
+): ReadonlyArray<string> => {
+	const args = typeof command === "string" ? ["sh", "-c", command] : command
+	// Container runtimes may set their default HOME when the requested value is empty.
+	return options?.env?.["HOME"] === ""
+		? ["sh", "-c", 'export HOME=; exec "$@"', "command", ...args]
+		: args
+}
+
 export const MACHINE_IDLE_ENV = "CHECKFU_MACHINE_IDLE"
 
 export const machineIdle = Config.withDefault(

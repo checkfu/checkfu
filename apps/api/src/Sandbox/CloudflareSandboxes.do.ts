@@ -11,7 +11,7 @@ import * as Option from "effect/Option"
 import * as Semaphore from "effect/Semaphore"
 import * as Stream from "effect/Stream"
 import { placedStub, placement } from "../Placement.ts"
-import { SandboxError, Sandboxes, TIMED_OUT, machineIdle } from "./Sandboxes.ts"
+import { SandboxError, Sandboxes, TIMED_OUT, machineIdle, sandboxCommand } from "./Sandboxes.ts"
 import { WRITE_FILE } from "./WriteFile.ts"
 import type { ExecOptions, Sandbox } from "./Sandboxes.ts"
 
@@ -211,25 +211,21 @@ export const SandboxesCloudflare = Layer.effect(
 				exec: (command, options: ExecOptions = {}) =>
 					Effect.map(
 						asked(
-							objectOf(key).exec(
-								incarnation,
-								typeof command === "string" ? ["sh", "-c", command] : command,
-								{
-									...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-									...(options.env === undefined ? {} : { env: options.env }),
-									...(options.timeout === undefined
-										? {}
-										: { timeout: Duration.toMillis(Duration.fromInputUnsafe(options.timeout)) }),
-									...(options.stdin === undefined
-										? {}
-										: {
-												stdin:
-													typeof options.stdin === "string"
-														? new TextEncoder().encode(options.stdin)
-														: options.stdin,
-											}),
-								},
-							),
+							objectOf(key).exec(incarnation, sandboxCommand(command, options), {
+								...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+								...(options.env === undefined ? {} : { env: options.env }),
+								...(options.timeout === undefined
+									? {}
+									: { timeout: Duration.toMillis(Duration.fromInputUnsafe(options.timeout)) }),
+								...(options.stdin === undefined
+									? {}
+									: {
+											stdin:
+												typeof options.stdin === "string"
+													? new TextEncoder().encode(options.stdin)
+													: options.stdin,
+										}),
+							}),
 						),
 						(output) => ({
 							exitCode: output.exitCode,
