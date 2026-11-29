@@ -408,6 +408,12 @@ export const checkfu = {
 	},
 	vaults,
 	sessions: {
+		outputHistory: (session_id: string, page?: string, signal?: AbortSignal) =>
+			request("sessions.outputs.history", {
+				path: { session_id },
+				query: { order: "desc", limit: 10, ...(page === undefined ? {} : { page }) },
+				...withSignal(signal),
+			}),
 		list: (page?: string, signal?: AbortSignal) =>
 			request("sessions.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: retrieveSession,

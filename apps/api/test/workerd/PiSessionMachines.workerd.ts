@@ -972,7 +972,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 	it(
 		"saves what the model leaves in the outputs directory as files, byte for byte",
-		{ timeout: 180_000, tags: ["acceptance", "output-bytes"] },
+		{ timeout: 180_000, tags: ["acceptance", "output-bytes", "output-history-worker"] },
 		async () => {
 			const outputs = "/mnt/session/outputs"
 			const report = "# Q3\n\nSales rose 12%.\n"
@@ -1056,6 +1056,30 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					file.sha256,
 				])
 			}
+			const historyPath = `/v1/sessions/${session.id}/outputs/history`
+			const latest = await apiJson<{
+				readonly data: ReadonlyArray<{
+					readonly turn: number
+					readonly files: ReadonlyArray<{ readonly id: string }>
+				}>
+				readonly next_page: string | null
+			}>(`${historyPath}?order=desc&limit=2`)
+			expect(latest.status).toBe(200)
+			expect(latest.body.data.map((capture) => capture.turn)).toEqual([3, 2])
+			expect(latest.body.data[0]?.files).toEqual(second.files)
+			expect(latest.body.next_page).not.toBeNull()
+			const older = await apiJson<{
+				readonly data: ReadonlyArray<{
+					readonly turn: number
+					readonly files: ReadonlyArray<{ readonly id: string }>
+				}>
+				readonly next_page: string | null
+			}>(`${historyPath}?order=desc&limit=2&page=${latest.body.next_page}`)
+			expect(older.status).toBe(200)
+			expect(older.body.data.map((capture) => capture.turn)).toEqual([1])
+			expect(older.body.data[0]?.files).toEqual(first.files)
+			expect(older.body.next_page).toBeNull()
+			expect((await fileBytes(older.body.data[0]?.files[1]?.id ?? "")).toString()).toBe(report)
 
 			const systemText = fakeOpenAI.requests[startCount]?.messages
 				.filter((message) => message.role === "system" || message.role === "developer")

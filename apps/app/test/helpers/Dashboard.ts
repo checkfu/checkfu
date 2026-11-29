@@ -29,6 +29,7 @@ const assets: typeof globalThis.fetch = async (request) => {
 export const withDashboard = async <A>(
 	apiFetch: typeof globalThis.fetch,
 	run: (origin: string) => Promise<A>,
+	apiKey = TEST_API_KEY,
 ): Promise<A> => {
 	let origin = ""
 	const fixture = createServer((incoming, outgoing) => {
@@ -54,7 +55,7 @@ export const withDashboard = async <A>(
 				...(chunks.length === 0 ? {} : { body: new Uint8Array(Buffer.concat(chunks)) }),
 			})
 			const response = await dashboard.fetch(request, {
-				CHECKFU_API_KEY: TEST_API_KEY,
+				CHECKFU_API_KEY: apiKey,
 				API: { fetch: apiFetch },
 				ASSETS: { fetch: assets },
 			})

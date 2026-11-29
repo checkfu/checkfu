@@ -218,6 +218,27 @@ export const authoredProjectJourney = async (options: {
 			return response.text()
 		}
 		expect(await reportText()).toBe("region,total\nEMEA,4217\n")
+		const outputHistory = await sdk.sessions.outputs.history(sessionId)
+		expect(
+			outputHistory.data.map((capture) => [
+				capture.turn,
+				capture.status,
+				capture.files.map((file) => file.id),
+			]),
+		).toEqual([[1, "saved", [reportId]]])
+		const cliHistory = await cli<{
+			readonly data: ReadonlyArray<{
+				readonly turn: number
+				readonly files: ReadonlyArray<{ readonly id: string }>
+			}>
+		}>("sessions:outputs", "history", "--session-id", sessionId)
+		expect(cliHistory.data).toEqual(outputHistory.data)
+		expect(
+			await call({
+				name: "sessions_listOutputHistory",
+				arguments: { path: { session_id: sessionId } },
+			}),
+		).toEqual(outputHistory)
 		await writeFile(agentFile, definition("Use the new report instructions."))
 		await cli("apply", "--yes")
 		const updated = decodeAutomation(
