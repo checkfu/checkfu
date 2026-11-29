@@ -1,6 +1,6 @@
 {
-	"before": "c75bdc99f17e268ceb85a68a5d147b15041fdf219d4b18aa6bfd784e084bbbce",
-	"after": "20ac7737b25d7084c51c190b8560f303bbf484b125a2d64b0a761831db3a2d1c",
+	"before": "001310e167f508e9043e14178751565b8d256f01d717f287a9ae81c4265a34d4",
+	"after": "25e07e94e14d12a5e5d9c1c6c12e8a62168af3d80f11176bbf857c4f2e01de37",
 	"change": "The dashboard checks the optional Session task against the shared UTF-16 limit before sending the create request.",
 	"compatibility": "Import MAX_MESSAGE_TEXT_LENGTH from @checkfu/sdk/Limits in place of @checkfu/sdk/Schemas. Session requests use the same optional task payload and UTF-16 limit.",
 	"evidence": "The dashboard cases cover empty text, the exact limit, supplementary characters, an edited retry and an accepted Session receipt. The production HTTP journey checks the selected mount and the stored initial event."

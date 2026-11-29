@@ -318,6 +318,7 @@ export function NewSessionPage({
 							value={agent}
 							onChange={setAgentId}
 							describe={(agent) => `${agent.name} (${agent.model.id})`}
+							showIdsForMatchingLabels
 						/>
 						<OptionPicker
 							label="Environment"
@@ -327,6 +328,7 @@ export function NewSessionPage({
 							value={environment}
 							onChange={setEnvironmentId}
 							describe={(environment) => environment.name}
+							showIdsForMatchingLabels
 						/>
 						<Field label="Title">
 							<Input value={title} onChange={(event) => setTitle(event.target.value)} />
