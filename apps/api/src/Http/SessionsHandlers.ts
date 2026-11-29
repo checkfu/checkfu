@@ -72,6 +72,7 @@ import * as Unify from "effect/Unify"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs/OutputsTypes"
 import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
+import { SessionOutputHistory } from "@checkfu/domain/Outputs/SessionOutputHistory.view"
 import {
 	AdmitSession,
 	AdmitSessionWithMessages,
@@ -445,6 +446,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const sessionViews = yield* SessionView
 		const files = yield* File
 		const outputs = yield* SessionOutputs
+		const outputHistory = yield* SessionOutputHistory
 		const harness = yield* Harness
 		const completions = yield* SessionTurnCompletion
 		const publishedEvents = (capacity: number, live: boolean) =>
@@ -861,6 +863,50 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						skipped: decodeSkippedOutputs(record.skipped),
 						recorded_at: record.turn === 0 ? null : DateTime.makeUnsafe(record.recorded_at),
 					}
+				}).pipe(handled),
+			)
+			.handle("listOutputHistory", ({ params, query }) =>
+				Effect.gen(function* () {
+					const sessionId = params.session_id
+					yield* existing(sessionId)
+					const page = yield* outputHistory.list(SessionOutputs.ref(sessionId), {
+						...(query.page === undefined ? {} : { after: Number(query.page) }),
+						take: query.limit ?? 50,
+						order: query.order ?? "asc",
+					})
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(
+						page.entries,
+						({ event, envelope }) =>
+							Effect.gen(function* () {
+								const captured = event._tag === "session_outputs.saved"
+								const saved = captured
+									? yield* Effect.forEach(
+											decodeSavedOutputs(event.files),
+											({ file_id }) =>
+												Effect.map(files.get(file_id), (state) =>
+													state.status === "ready" && state.origin_session_id === sessionId
+														? [fileResource(file_id, state)]
+														: [],
+												),
+											{ concurrency: 8 },
+										)
+									: []
+								return {
+									type: "session_output_capture" as const,
+									session_id: sessionId,
+									turn: event.turn,
+									status: captured ? ("saved" as const) : ("skipped" as const),
+									reason: captured ? null : event.reason,
+									files: saved.flat(),
+									skipped: captured ? decodeSkippedOutputs(event.skipped) : [],
+									recorded_at: envelope.at,
+								}
+							}),
+					)
+					return listPage(
+						data,
+						firstOmitted === undefined ? page.cursor : (lastHandled?.envelope.seq ?? page.cursor),
+					)
 				}).pipe(handled),
 			)
 			.handle("listResources", ({ params }) =>

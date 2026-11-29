@@ -1,0 +1,7 @@
+{
+	"before": "27e71eafa758e2960005ae6482d5aaa62a684fa8d2fe3201fa4295de5c8c2030",
+	"after": "e9a5ea397b670da1c006d7ad4e20411c2747f22fea7fdef329a5bae7e81b72c3",
+	"change": "Add paginated session output capture history to HTTP, SDK, CLI and management MCP. Existing output retrieval and immutable file identities retain their behavior.",
+	"compatibility": "Additive endpoint and client method. Released clients remain compatible with the candidate server. The new history method requires the candidate server; older servers return 404. The dashboard uses the new method only when output history is opened.",
+	"evidence": "API.outputs.test.ts reads four captures in both orders, verifies original identities and bytes after replacement and removal, and excludes deleted files. PiSessionMachines.workerd.ts reads paginated history and original bytes under native Workers/R2. UserJourneys.ts compares SDK, installed CLI and MCP results. session-files.test.tsx follows history pagination and reuses an older file."
+}

@@ -1324,6 +1324,20 @@ export const SessionOutputsResource = Schema.Struct({
 })
 export type SessionOutputs = typeof SessionOutputsResource.Type
 
+export const SessionOutputCapture = Schema.Struct({
+	type: Schema.Literal("session_output_capture"),
+	session_id: SessionId,
+	turn: PositiveInt,
+	status: Schema.Literals(["saved", "skipped"]),
+	reason: Schema.NullOr(Schema.String),
+	files: Schema.Array(FileResource).annotate({
+		description:
+			"Files saved by this capture that have not been deleted. Empty for a skipped capture.",
+	}),
+	skipped: Schema.Array(Schema.Struct({ path: Schema.String, reason: Schema.String })),
+	recorded_at: Schema.DateTimeUtc,
+})
+
 export const FileDeleted = Schema.Struct({
 	id: Schema.String,
 	type: Schema.Literal("file_deleted"),
@@ -2618,6 +2632,33 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-cli": {
 					groupDescription: "Retrieve the files a session saved from its outputs directory",
 				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listOutputHistory", "/v1/sessions/:session_id/outputs/history", {
+			params: sessionParams,
+			query: {
+				page: Schema.optionalKey(EventListPage),
+				limit: Schema.optionalKey(ListLimitFromString),
+				order: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+			},
+			success: Schema.Struct({
+				data: Schema.Array(SessionOutputCapture),
+				next_page: Schema.NullOr(Schema.String),
+			}),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List a session's output history")
+			.annotate(
+				OpenApi.Description,
+				"List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.outputs",
+				"x-forge-method-name": "history",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listOutputHistory" },
+				"x-checkfu-mcp": { name: "sessions_listOutputHistory" },
+				"x-checkfu-cli": resourceListCli,
 			}),
 	)
 	.add(
