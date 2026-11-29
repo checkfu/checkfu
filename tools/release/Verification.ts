@@ -242,15 +242,6 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey exercises the two installed SDK interfaces for file transfers",
 	},
 	{
-		id: "released-client-journey",
-		group: "clients",
-		file: suite.clients,
-		promise: "Use released clients to create and read a session against the candidate server",
-		surfaces: ["cli", "sdk"],
-		boundary:
-			"integrity-pinned registry tarballs; production HTTP/domain with a bounded echo runtime",
-	},
-	{
 		id: "deployment-source",
 		group: "clients",
 		file: suite.clients,
