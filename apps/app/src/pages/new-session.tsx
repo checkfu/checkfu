@@ -3,8 +3,10 @@ import {
 	hasMachineProblem,
 	machineCredentialsInVaults,
 	machineCredentialsOf,
+	goneMachine,
 } from "./session-machine-choices.ts"
 import type { MachineChoices } from "./session-machine-choices.ts"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -182,13 +184,14 @@ export function NewSessionPage({
 		forMachine,
 		machine,
 	})
+	const missingMachine = forMachine && goneMachine(machine, machineCredentials).length > 0
 	const machineProblem = forMachine && hasMachineProblem(machine, machineCredentials)
 	const [interrupted, setInterrupted] = useState<SessionSubmission>()
 	const retry = interrupted?.intent === intent ? interrupted : undefined
 	const canStart =
 		!uploadBlocked &&
 		(retry !== undefined ||
-			(ready && !machineProblem && !blocked && !unchecked && !choices.checking))
+			(ready && !machineProblem && !missingMachine && !blocked && !unchecked && !choices.checking))
 	const startKey = useSubmissionKey()
 	const start = useAction(
 		async (submission: SessionSubmission) => {
@@ -201,9 +204,15 @@ export function NewSessionPage({
 				if (!(error instanceof ApiError) || error.status >= 500) {
 					setInterrupted(submission)
 				}
-				if (error instanceof ApiError && error.status === 404) {
+				if (
+					error instanceof ApiError &&
+					(error.status === 404 ||
+						(error.status === 400 && error.code === ERROR_CODES.machineCredentialInvalid))
+				) {
 					setInterrupted((current) => (current?.key === submission.key ? undefined : current))
 					startKey.settle()
+				}
+				if (error instanceof ApiError && error.status === 404) {
 					for (const resource of submission.body.resources ?? []) {
 						if (resource.type === "file") {
 							void queryClient.invalidateQueries({
@@ -364,6 +373,7 @@ export function NewSessionPage({
 									vaults={vaultList.items}
 									machine={machine}
 									checking={choices.checking}
+									requireAvailable
 									onMachine={setMachine}
 								/>
 							</Suspense>

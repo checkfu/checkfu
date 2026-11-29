@@ -124,6 +124,18 @@ const server = () => {
 			if (state.createStatus === 503) {
 				return down
 			}
+			if (state.createStatus === 400) {
+				return {
+					status: 400,
+					body: {
+						error: {
+							type: "invalid_request_error",
+							code: "machine_credential_invalid",
+							message: "The selected machine credential is no longer available.",
+						},
+					},
+				}
+			}
 			if (state.createStatus === 404) {
 				state.fileStatus = 404
 				return {
@@ -443,9 +455,10 @@ describe("choosing credentials for the machine", () => {
 			await choose(credentialSelect(container), work.id)
 			await check(container, "Credential vcrd_work")
 			await check(container, "Vault vlt_work")
-			await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+			await vi.waitFor(() => expect(button(container, START).disabled).toBe(true))
 			expect(credentialSelect(container).value).toBe(work.id)
-			expect(container.textContent).toContain("won't be sent")
+			await click(button(container, "Remove credential"))
+			await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
 			await submit(container.querySelector("form"))
 			expect(started().map(({ body }) => body)).toEqual([
 				{
@@ -1248,3 +1261,67 @@ it("retries the same Session with a corrected repository credential", async () =
 		page.unmount()
 	}
 })
+
+it.each(["revoked elsewhere", "removed from the selected vaults", "refused on retry"] as const)(
+	"keeps a machine credential %s visible and blocks start until it is removed",
+	async (change) => {
+		const api = server()
+		api.state.agent = { ...agent, mcp_servers: [] }
+		const machine = {
+			...credential("vcrd_source", "vlt_work"),
+			auth: {
+				type: "static_secret" as const,
+				scope: { match: "prefix" as const, targets: ["https://source.example/"] },
+				send: { type: "header" as const, name: "Authorization", value: "Bearer {token}" },
+			},
+		}
+		api.state.credentials.set("vlt_work", [machine])
+		api.state.existing.credentials = [machine]
+		const mounted = await open()
+		try {
+			await check(mounted.container, "Use vault credentials from the session's machine")
+			await check(mounted.container, "Vault vlt_work")
+			await check(mounted.container, "Credential vcrd_source")
+			expect(button(mounted.container, "Start session").disabled).toBe(false)
+
+			if (change === "refused on retry") {
+				api.state.createStatus = 503
+				await click(button(mounted.container, "Start session"))
+				await vi.waitFor(() => expect(mounted.container.textContent).toContain("Unavailable."))
+			}
+			if (change !== "removed from the selected vaults") {
+				api.state.credentials.set("vlt_work", [])
+				api.state.existing.credentials = []
+				await refetch(mounted)
+			} else {
+				await check(mounted.container, "Vault vlt_work")
+			}
+			if (change === "refused on retry") {
+				expect(button(mounted.container, "Start session").disabled).toBe(false)
+				api.state.createStatus = 400
+				await click(button(mounted.container, "Start session"))
+				await vi.waitFor(() =>
+					expect(mounted.container.textContent).toContain(
+						"The selected machine credential is no longer available.",
+					),
+				)
+				const [original, retry] = api.started()
+				expect(original?.headers.get("idempotency-key")).toEqual(expect.any(String))
+				expect(retry).toEqual(original)
+				api.state.createStatus = 200
+			}
+			const attempts = change === "refused on retry" ? 2 : 0
+			expect(button(mounted.container, "Start session").disabled).toBe(true)
+			expect(mounted.container.textContent).toContain("vcrd_source")
+			await submit(mounted.container.querySelector("form"))
+			expect(api.started()).toHaveLength(attempts)
+			await click(button(mounted.container, "Remove credential"))
+			expect(button(mounted.container, "Start session").disabled).toBe(false)
+			await submit(mounted.container.querySelector("form"))
+			expect(api.started()).toHaveLength(attempts + 1)
+			expect(api.started()[attempts]?.body).not.toHaveProperty("machine_credentials")
+		} finally {
+			mounted.unmount()
+		}
+	},
+)

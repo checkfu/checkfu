@@ -26,7 +26,12 @@ export const envProblem = (name: string): string | undefined => {
 }
 
 export const forMachine = (credentials: ReadonlyArray<JsonVaultCredential>) =>
-	credentials.filter((credential) => credential.auth.scope.match === "prefix")
+	credentials.filter(
+		(credential) =>
+			credential.auth.scope.match === "prefix" &&
+			credential.archived_at === null &&
+			credential.custody === "held",
+	)
 
 export const machineCredentialsInVaults = (
 	credentials: ReadonlyArray<JsonVaultCredential>,
