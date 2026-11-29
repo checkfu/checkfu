@@ -13,9 +13,17 @@ export const SandboxImage = Schema.String.check(
 )
 const Source = Schema.Struct({ revision, image: SandboxImage })
 type Source = typeof Source.Type
+const Destroy = Schema.Struct({
+	stage: Schema.String,
+	owner: Schema.String,
+	connection: Schema.optionalKey(Schema.String),
+	phase: Schema.Literals(["prepared", "applying", "confirmed"]),
+})
+export type Destroy = typeof Destroy.Type
 const Revisions = Schema.Struct({
 	applied: Schema.NullOr(Source),
 	candidate: Schema.NullOr(Source),
+	destroy: Schema.optionalKey(Destroy),
 })
 type Revisions = typeof Revisions.Type
 
@@ -87,6 +95,11 @@ export const destroySource = (record: Revisions, stage: string): Source => {
 
 export const beginApply = async (stage: string, source: Source): Promise<void> => {
 	const record = await readRevisions(stage)
+	if (record.destroy !== undefined && record.destroy.phase !== "prepared") {
+		throw new Error(
+			`Finish the previous destroy with \`checkfu destroy --stage ${record.destroy.stage}\` first.`,
+		)
+	}
 	checkDeploymentRevision(record, source.revision)
 	const candidate = decodeSource(source)
 	if (record.candidate !== null && record.candidate.image !== candidate.image) {
@@ -105,3 +118,47 @@ export const confirmApply = async (stage: string, source: Source): Promise<void>
 
 export const clearRevisions = (stage: string): Promise<void> =>
 	rm(revisionPath(stage), { force: true })
+
+export const prepareDestroy = async (
+	dataRoot: string,
+	ownership: Pick<Destroy, "stage" | "owner" | "connection">,
+): Promise<void> => {
+	const record = await readRevisions(dataRoot)
+	destroySource(record, ownership.stage)
+	if (record.destroy !== undefined && record.destroy.phase !== "prepared") {
+		if (
+			record.destroy.stage !== ownership.stage ||
+			record.destroy.owner !== ownership.owner ||
+			record.destroy.phase === "confirmed"
+		) {
+			throw new Error(
+				"The recorded destroy belongs to a different deployment or has already completed.",
+			)
+		}
+		return
+	}
+	await writeJson(revisionPath(dataRoot), {
+		...record,
+		destroy: { ...ownership, phase: "prepared" },
+	})
+}
+
+export const markDestroy = async (
+	dataRoot: string,
+	stage: string,
+	source: Source,
+	phase: "applying" | "confirmed",
+): Promise<void> => {
+	const record = await readRevisions(dataRoot)
+	const selected = destroySource(record, stage)
+	if (
+		record.destroy?.stage !== stage ||
+		selected.revision !== source.revision ||
+		selected.image !== source.image ||
+		(phase === "confirmed" && record.destroy.phase !== "applying") ||
+		record.destroy.phase === "confirmed"
+	) {
+		throw new Error("The destroy does not match the recorded deployment attempt.")
+	}
+	await writeJson(revisionPath(dataRoot), { ...record, destroy: { ...record.destroy, phase } })
+}

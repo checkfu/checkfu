@@ -15,6 +15,7 @@ import {
 	validateCustomProviderCredentials,
 } from "@checkfu/pi-providers/catalog"
 import type { ProviderSpec } from "@checkfu/pi-providers/catalog"
+import { createHash } from "node:crypto"
 import * as Command from "effect/cli/Command"
 import * as Hex from "effect/encoding/Hex"
 import * as Flag from "effect/cli/Flag"
@@ -37,7 +38,14 @@ import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import * as Stdio from "effect/Stdio"
 import { explicitBaseUrl, isSendableApiKey, normalizeApiUrl, verifyApiKey } from "../Client.ts"
-import { DEPLOY_SANDBOX_IMAGE, SandboxImage } from "../Deployment/Revision.ts"
+import {
+	DEPLOY_SANDBOX_IMAGE,
+	SandboxImage,
+	clearRevisions,
+	prepareDestroy,
+	readRevisions,
+} from "../Deployment/Revision.ts"
+import type { Destroy } from "../Deployment/Revision.ts"
 import { STAGE_PATTERN, stagePathComponent } from "../Deployment/Stage.ts"
 import {
 	INTERRUPTED_EXIT_CODE,
@@ -52,9 +60,10 @@ import {
 import type { CliFailure } from "../Errors.ts"
 import {
 	readSavedConnection,
-	removeSavedConnection,
+	removeSavedConnectionIf,
 	writeSavedConnection,
 } from "../SavedConnection.ts"
+import type { SavedConnection } from "../SavedConnection.ts"
 import { readIfPresent, removeIfPresent, restrictToOwner, writePrivate } from "../PrivateFile.ts"
 import { COMMAND } from "../Invocation.ts"
 import { checkoutRoot, isStandalone } from "../Standalone.ts"
@@ -145,9 +154,14 @@ export interface CheckoutRequest {
 	readonly stage?: string
 }
 
+interface CompletedDestroy {
+	readonly dataRoot: string
+	readonly finishedDestroy: Destroy
+}
+
 export type ResolveCheckout = (
 	request: CheckoutRequest,
-) => Effect.Effect<Checkout, CliFailure, Scope.Scope | Path.Path>
+) => Effect.Effect<Checkout | CompletedDestroy, CliFailure, Scope.Scope | Path.Path>
 
 export const CheckoutResolver = Context.Reference<ResolveCheckout>(
 	"@checkfu/cli/CheckoutResolver",
@@ -235,6 +249,7 @@ const yesFlag = Flag.Boolean("yes").pipe(
 const DeploymentRecord = Schema.fromJsonString(
 	Schema.Struct({
 		stage: StageName,
+		owner: Schema.optionalKey(Schema.String),
 		profile: Schema.String,
 		account_id: Schema.String,
 		url: Schema.optional(Schema.String),
@@ -243,22 +258,27 @@ const DeploymentRecord = Schema.fromJsonString(
 )
 type DeploymentRecord = typeof DeploymentRecord.Type
 
-const deploymentRecordPath = (checkout: Checkout, stage: string) =>
-	Effect.map(Path.Path, (path) =>
-		checkout.dataRoot === undefined
-			? path.join(
-					checkout.root,
-					".checkfu",
-					"deployments",
-					`stage-${stagePathComponent(stage)}.json`,
-				)
-			: path.join(checkout.dataRoot, ".checkfu", "deployment.json"),
-	)
+type DeploymentLocation = Pick<Checkout, "root" | "dataRoot"> | { readonly dataRoot: string }
+
+const deploymentRecordPath = (checkout: DeploymentLocation, stage: string) =>
+	Effect.map(Path.Path, (path) => {
+		if ("root" in checkout) {
+			return checkout.dataRoot === undefined
+				? path.join(
+						checkout.root,
+						".checkfu",
+						"deployments",
+						`stage-${stagePathComponent(stage)}.json`,
+					)
+				: path.join(checkout.dataRoot, ".checkfu", "deployment.json")
+		}
+		return path.join(checkout.dataRoot, ".checkfu", "deployment.json")
+	})
 
 const selectedStagePath = (checkout: Checkout) =>
 	Effect.map(Path.Path, (path) => path.join(checkout.root, ".checkfu", "stage"))
 
-const readDeploymentRecord = (checkout: Checkout, stage: string) =>
+const readDeploymentRecord = (checkout: DeploymentLocation, stage: string) =>
 	Effect.gen(function* () {
 		const file = yield* deploymentRecordPath(checkout, stage)
 		const contents = yield* readIfPresent(file)
@@ -297,6 +317,9 @@ const requireCheckout = (request: CheckoutRequest) =>
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const checkout = yield* (yield* CheckoutResolver)(request)
+		if ("finishedDestroy" in checkout) {
+			return checkout
+		}
 		const hasStack = yield* fs
 			.exists(path.join(checkout.root, "alchemy.run.ts"))
 			.pipe(
@@ -897,10 +920,18 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 			operation: "deploy",
 			...Option.match(input.stage, { onNone: () => ({}), onSome: (stage) => ({ stage }) }),
 		})
+		if ("finishedDestroy" in checkout) {
+			return yield* configError(
+				`Finish the previous destroy with \`${COMMAND} destroy --stage ${checkout.finishedDestroy.stage}\` first.`,
+			)
+		}
 		const envFile = path.join(checkout.dataRoot ?? checkout.root, ".env")
 		const selected = Option.isSome(input.stage) ? input.stage : yield* lastSelectedStage(checkout)
 		const stage = Option.getOrElse(selected, () => checkout.stage ?? DEFAULT_STAGE)
 		const record = yield* readDeploymentRecord(checkout, stage)
+		if (checkout.managed && Option.isSome(record) && record.value.owner === undefined) {
+			return yield* configError(`The managed deployment record for "${stage}" has no owner.`)
+		}
 
 		const checked = yield* resolveTarget(checkout, envFile, record)
 		const accountId = yield* requireAccount(checked, Option.some({ retry }))
@@ -910,6 +941,13 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 		// Record ownership before the first mutation: failed/partial deploys must be destroyable.
 		const attempt = {
 			stage,
+			...(checkout.managed
+				? {
+						owner:
+							Option.getOrUndefined(record)?.owner ??
+							Hex.encode(yield* (yield* SecureRandom.SecureRandom).randomBytes(16)),
+					}
+				: {}),
 			profile: target.profile,
 			account_id: accountId,
 			...(Option.isSome(record) && record.value.stage === stage && record.value.url !== undefined
@@ -985,6 +1023,37 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 	Command.withDescription("Deploy Checkfu to your Cloudflare account and connect this CLI to it"),
 )
 
+const destroyJournal = <A>(operation: () => Promise<A>) =>
+	Effect.tryPromise({
+		try: operation,
+		catch: (error) => configError(`Could not access the destroy receipt: ${String(error)}`),
+	}).pipe(Effect.uninterruptible)
+
+const connectionDigest = (saved: SavedConnection): string =>
+	createHash("sha256")
+		.update(JSON.stringify([saved.url, saved.api_key]))
+		.digest("hex")
+
+const completeDestroy = ({ dataRoot, finishedDestroy }: CompletedDestroy, stage: string) =>
+	Effect.gen(function* () {
+		if (finishedDestroy.phase !== "confirmed" || finishedDestroy.stage !== stage) {
+			return yield* configError(`There is no matching successful destroy for "${stage}".`)
+		}
+		const current = yield* readDeploymentRecord({ dataRoot }, stage)
+		if (Option.isSome(current) && current.value.owner !== finishedDestroy.owner) {
+			return yield* configError(
+				`The ownership record for "${stage}" changed after destroy. Its settings were kept.`,
+			)
+		}
+		if (finishedDestroy.connection !== undefined) {
+			yield* removeSavedConnectionIf(
+				(saved) => finishedDestroy.connection === connectionDigest(saved),
+			)
+		}
+		yield* removeIfPresent(yield* deploymentRecordPath({ dataRoot }, stage))
+		yield* destroyJournal(() => clearRevisions(dataRoot))
+	}).pipe(Effect.uninterruptible)
+
 export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: yesFlag }, (input) =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
@@ -992,6 +1061,16 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 			operation: "destroy",
 			...Option.match(input.stage, { onNone: () => ({}), onSome: (stage) => ({ stage }) }),
 		})
+		if ("finishedDestroy" in checkout) {
+			const stage = checkout.finishedDestroy.stage
+			if (!Option.contains(input.stage, stage)) {
+				return yield* configError("Select the stage whose destroy cleanup you want to finish.")
+			}
+			yield* completeDestroy(checkout, stage)
+			return yield* writeStderrLine(
+				`Finished local cleanup for the previously removed "${stage}" deployment.`,
+			)
+		}
 		if (Option.isNone(input.stage)) {
 			const last = yield* lastSelectedStage(checkout)
 			return yield* usageError(
@@ -1019,6 +1098,23 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 		)
 		const accountId = yield* requireAccount(target, Option.none())
 		yield* requireRecordedAccount(Option.some(record), stage, accountId)
+		const dataRoot = checkout.managed ? checkout.dataRoot : undefined
+		if (dataRoot !== undefined) {
+			const owner = record.owner
+			if (owner === undefined) {
+				return yield* configError(`The managed deployment record for "${stage}" has no owner.`)
+			}
+			const saved = yield* readSavedConnection
+			yield* destroyJournal(() =>
+				prepareDestroy(dataRoot, {
+					stage,
+					owner,
+					...(Option.isSome(saved) && saved.value.url === record.url
+						? { connection: connectionDigest(saved.value) }
+						: {}),
+				}),
+			)
+		}
 
 		const exitCode = yield* run(target, [
 			"destroy",
@@ -1029,12 +1125,17 @@ export const destroyCommand = Command.make("destroy", { stage: stageFlag, yes: y
 		if (exitCode !== 0) {
 			return yield* deploymentFailure(exitCode, "Destroy did not finish.")
 		}
+		if (dataRoot !== undefined) {
+			const { destroy } = yield* destroyJournal(() => readRevisions(dataRoot))
+			if (destroy === undefined || destroy.owner !== record.owner) {
+				return yield* configError(`There is no matching successful destroy for "${stage}".`)
+			}
+			yield* completeDestroy({ dataRoot, finishedDestroy: destroy }, stage)
+			return yield* writeStderrLine(`Removed the "${stage}" deployment and all of its data.`)
+		}
 		yield* writeStderrLine(`Removed the "${stage}" deployment and all of its data.`)
 		yield* removeIfPresent(yield* deploymentRecordPath(checkout, stage))
-		const saved = yield* readSavedConnection
-		if (Option.isSome(saved) && saved.value.url === record.url) {
-			yield* removeSavedConnection
-		}
+		yield* removeSavedConnectionIf((saved) => saved.url === record.url)
 	}).pipe(Effect.scoped),
 ).pipe(
 	Command.withDescription(

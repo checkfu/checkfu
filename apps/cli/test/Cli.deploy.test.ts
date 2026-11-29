@@ -7,11 +7,24 @@ import {
 } from "../src/Errors.ts"
 import { parseCustomProvidersManifest } from "@checkfu/pi-providers/catalog"
 import { describe, expect, it } from "@effect/vitest"
+import { createHash } from "node:crypto"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import * as Config from "effect/Config"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 import { providerForKey, readDotEnvValue, setDotEnvValue } from "../src/Commands/Deploy.ts"
+import { makeGithubDistribution } from "../src/Deployment/Distribution.ts"
+import { makeManagedResolver } from "../src/Deployment/Managed.ts"
+import {
+	beginApply,
+	confirmApply,
+	markDestroy,
+	prepareDestroy,
+	readRevisions,
+} from "../src/Deployment/Revision.ts"
 import { COMMAND, invocation } from "../src/Invocation.ts"
 import { TEST_API_KEY, makeTestServer } from "./helpers/CliHarness.ts"
 
@@ -27,8 +40,9 @@ const record = (
 	profile = "default",
 	account = ACCOUNT,
 	url: string | null = DEPLOYED_URL,
+	owner?: string,
 ) =>
-	`${JSON.stringify({ stage, profile, account_id: account, ...(url === null ? {} : { url }) }, null, "\t")}\n`
+	`${JSON.stringify({ stage, ...(owner === undefined ? {} : { owner }), profile, account_id: account, ...(url === null ? {} : { url }) }, null, "\t")}\n`
 
 interface VirtualFiles {
 	[path: string]: string
@@ -210,7 +224,7 @@ describe("checkfu deploy", () => {
 			const cli = yield* makeTestServer()
 			const calls: Array<ReadonlyArray<string>> = []
 			const stage = "live"
-			const existing = record(stage)
+			const existing = record(stage, "default", ACCOUNT, DEPLOYED_URL, "a".repeat(32))
 			const files = virtualFiles({ ...checkout, [recordFile(stage)]: existing })
 			const result = yield* cli.run(["deploy", "--stage", stage, "--yes"], {
 				checkout: { managed: true },
@@ -1608,6 +1622,97 @@ describe("checkfu destroy", () => {
 			expect(files[CONFIG_FILE]).toBeUndefined()
 			expect(files[recordFile("live")]).toBeUndefined()
 		}),
+	)
+
+	it.live("resumes local destroy cleanup without contacting the provider", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const config = yield* Effect.acquireRelease(
+				Effect.promise(() => mkdtemp(join(tmpdir(), "checkfu-destroy-resume-"))),
+				(dir) => Effect.promise(() => rm(dir, { force: true, recursive: true })),
+			)
+			const stage = "live"
+			const owner = "destroyed-incarnation"
+			const dataRoot = join(config, "deploy", "stages", stage)
+			const deployment = join(dataRoot, ".checkfu", "deployment.json")
+			const saved = join(config, "config.json")
+			const revision = "a".repeat(40)
+			const source = {
+				revision,
+				image: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+			}
+			const connection = createHash("sha256")
+				.update(JSON.stringify([DEPLOYED_URL, TEST_API_KEY]))
+				.digest("hex")
+			const checkoutResolver = makeManagedResolver({
+				distribution: makeGithubDistribution(revision, async () => {
+					throw new Error("Unexpected distribution fetch.")
+				}),
+				target: "unused",
+				env: {},
+				install: async () => {
+					throw new Error("Unexpected install.")
+				},
+				announce: () => undefined,
+			})
+			const setup = () =>
+				Effect.promise(async () => {
+					await beginApply(dataRoot, source)
+					await confirmApply(dataRoot, source)
+					await prepareDestroy(dataRoot, { stage, owner, connection })
+					await markDestroy(dataRoot, stage, source, "applying")
+					await markDestroy(dataRoot, stage, source, "confirmed")
+				})
+			const managed = (ownership: string) =>
+				JSON.stringify({
+					stage,
+					owner: ownership,
+					profile: "default",
+					account_id: ACCOUNT,
+					url: DEPLOYED_URL,
+				})
+			const connect = (api_key: string) => JSON.stringify({ url: DEPLOYED_URL, api_key })
+			const attempts: Array<ReadonlyArray<string>> = []
+			const remote = fakeAlchemy(attempts)
+			const options = { env: { CHECKFU_CONFIG_DIR: config }, checkoutResolver, spawn: remote }
+			for (const file of [saved, deployment]) {
+				yield* setup()
+				const files = virtualFiles({ [deployment]: managed(owner), [saved]: connect(TEST_API_KEY) })
+				const blocked = yield* cli.run(["destroy", "--stage", stage], {
+					...options,
+					files,
+					refuseRemove: (path) => path === file,
+				})
+				expect(blocked.exitCode).toBe(USAGE_EXIT_CODE)
+				expect((yield* Effect.promise(() => readRevisions(dataRoot))).destroy?.phase).toBe(
+					"confirmed",
+				)
+				expect(files[deployment]).toBe(managed(owner))
+				if (file === deployment) {
+					expect(files[saved]).toBeUndefined()
+				}
+				const recovered = yield* cli.run(["destroy", "--stage", stage], { ...options, files })
+				expect(recovered.exitCode).toBe(0)
+				expect(recovered.stderr).toContain("Finished local cleanup")
+				expect(files).toEqual({})
+				const repeated = yield* cli.run(["destroy", "--stage", stage], { ...options, files })
+				expect(repeated.errorMessage).toContain("no record of applying")
+			}
+			yield* setup()
+			const files = virtualFiles({
+				[deployment]: managed("replacement"),
+				[saved]: connect("another-connection"),
+			})
+			const mismatch = yield* cli.run(["destroy", "--stage", stage], { ...options, files })
+			expect(mismatch.errorMessage).toContain("changed after destroy")
+			expect(files[deployment]).toBe(managed("replacement"))
+			expect(files[saved]).toBe(connect("another-connection"))
+			delete files[deployment]
+			const cleanup = yield* cli.run(["destroy", "--stage", stage], { ...options, files })
+			expect(cleanup.exitCode).toBe(0)
+			expect(files[saved]).toBe(connect("another-connection"))
+			expect(attempts).toEqual([])
+		}).pipe(Effect.scoped),
 	)
 
 	it.live("never chooses a stage itself and never deletes one this checkout did not record", () =>

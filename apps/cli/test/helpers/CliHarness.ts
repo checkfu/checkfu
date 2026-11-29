@@ -61,7 +61,8 @@ import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
 import * as Terminal from "effect/Terminal"
 import { runCli } from "../../src/Cli.ts"
-import { Checkout } from "../../src/Commands/Deploy.ts"
+import { Checkout, CheckoutResolver } from "../../src/Commands/Deploy.ts"
+import type { ResolveCheckout } from "../../src/Commands/Deploy.ts"
 import { SigintCoordinator, makeSigintController } from "../../src/Signals.ts"
 import type { SigintController } from "../../src/Signals.ts"
 
@@ -143,6 +144,8 @@ export interface CliRunOptions {
 	readonly onRead?: (filePath: string) => void
 	readonly readyWithin?: Duration.Input
 	readonly checkout?: Partial<Checkout>
+	readonly checkoutResolver?: ResolveCheckout
+	readonly refuseRemove?: (filePath: string) => boolean
 	readonly spawn?: (args: ReadonlyArray<string>) => {
 		readonly exitCode: number
 		readonly stdout?: string
@@ -377,9 +380,20 @@ export const makeTestServer = (handler?: ModelHandler) =>
 						})
 					},
 					exists: (filePath) => Effect.succeed(files[filePath] !== undefined),
-					writeFileString: (filePath, data) =>
-						Effect.sync(() => {
+					writeFileString: (filePath, data, options) =>
+						Effect.suspend(() => {
+							if (options?.flag === "wx" && files[filePath] !== undefined) {
+								return Effect.fail(
+									PlatformError.systemError({
+										_tag: "AlreadyExists",
+										module: "FileSystem",
+										method: "writeFileString",
+										pathOrDescriptor: filePath,
+									}),
+								)
+							}
 							files[filePath] = data
+							return Effect.void
 						}),
 					rename: (from, to) =>
 						Effect.sync(() => {
@@ -416,6 +430,9 @@ export const makeTestServer = (handler?: ModelHandler) =>
 					makeDirectory: () => Effect.void,
 					chmod: (filePath, mode) => Effect.sync(() => options?.onChmod?.(filePath, mode)),
 					remove: (filePath) => {
+						if (options?.refuseRemove?.(filePath) === true) {
+							return Effect.fail(permissionDenied("remove", filePath))
+						}
 						const entry = files[filePath]
 						if (typeof entry !== "string") {
 							return Effect.fail(
@@ -527,6 +544,9 @@ export const makeTestServer = (handler?: ModelHandler) =>
 						readyWithin: options?.readyWithin ?? "300 millis",
 						...options?.checkout,
 					}),
+					...(options?.checkoutResolver === undefined
+						? []
+						: [Layer.succeed(CheckoutResolver, options.checkoutResolver)]),
 					FetchHttpClient.layer.pipe(
 						Layer.provide(Layer.succeed(FetchHttpClient.Fetch, customFetch)),
 					),
