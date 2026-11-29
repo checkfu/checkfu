@@ -26,13 +26,17 @@ export function useAutomationOptions(
 	const agentList = useInfiniteQuery(agentChoices)
 	const environmentList = useInfiniteQuery(environmentChoices)
 	const agents = choicesOf({
-		...agentList,
 		data: agentList.data ?? { pages: [] },
+		error: agentList.error,
+		hasNextPage: agentList.hasNextPage,
+		fetchNextPage: agentList.fetchNextPage,
 		isFetchingNextPage: agentList.isPending || agentList.isFetchingNextPage,
 	})
 	const environments = choicesOf({
-		...environmentList,
 		data: environmentList.data ?? { pages: [] },
+		error: environmentList.error,
+		hasNextPage: environmentList.hasNextPage,
+		fetchNextPage: environmentList.fetchNextPage,
 		isFetchingNextPage: environmentList.isPending || environmentList.isFetchingNextPage,
 	})
 	const agentOptions = withCurrent(
