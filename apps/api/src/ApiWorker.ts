@@ -370,7 +370,7 @@ export default ApiWorker.make(
 			...handler,
 			credentialAccess: (vaultId, credentialId) =>
 				fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
-			machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId, { wait: true })),
+			machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
 			artifactData: (address, call) =>
 				fromContent(Effect.flatMap(visitorData, (serve) => serve(address, call))),
 			resolveArtifactVersion: (...args) => fromContent(resolveArtifactVersion(...args)),

@@ -218,6 +218,7 @@ const sendViaPublicEgress = (
 export const makeConfiguredWebhookHttpSender = (
 	client: HttpClient.HttpClient,
 	config: WebhookEgressConfig,
+	options: { readonly requireProxy?: boolean } = {},
 ): WebhookHttpSender => ({
 	send: (request) => {
 		if (parsePublicHttpsWebhookUrl(request.url) === null) {
@@ -236,13 +237,20 @@ export const makeConfiguredWebhookHttpSender = (
 					"Direct webhook delivery is disabled in local workerd because it allows private addresses; configure CHECKFU_WEBHOOK_EGRESS_URL.",
 			})
 		}
+		if (options.requireProxy === true) {
+			return Effect.succeed<WebhookHttpResult>({
+				kind: "egress_unconfigured",
+				message: "Webhook delivery in this runtime requires a public-only HTTPS egress proxy.",
+			})
+		}
 		return sendDirectPublicFetch(client, request)
 	},
 })
 
 export const makeDefaultWebhookHttpSender = (
 	config: WebhookEgressConfig,
+	options?: { readonly requireProxy?: boolean },
 ): Effect.Effect<WebhookHttpSender> =>
 	Effect.map(HttpClient.HttpClient, (client) =>
-		makeConfiguredWebhookHttpSender(client, config),
+		makeConfiguredWebhookHttpSender(client, config, options),
 	).pipe(Effect.provide(FetchHttpClient.layer))

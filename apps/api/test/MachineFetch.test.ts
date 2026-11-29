@@ -4,7 +4,7 @@ import { makeMachineFetch } from "../src/Connection/MachineFetch.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import { CREDENTIAL_HEADER } from "../src/Workspace/MachineCredentials.ts"
 
-const TOKEN = "ghp_secretvalue123"
+const TOKEN = "ghp_SecretValue123"
 
 const headerAuth: CredentialAuth = {
 	type: "static_secret",
@@ -94,6 +94,7 @@ describe("a machine request sent with a vault credential", () => {
 					headers: {
 						location: `https://api.github.com/next?token=${TOKEN}`,
 						"x-echo": `Bearer ${TOKEN}`,
+						[`x-echo-${TOKEN}`]: "received",
 					},
 				}),
 		)
@@ -102,6 +103,20 @@ describe("a machine request sent with a vault credential", () => {
 		expect(response.status).toBe(302)
 		expect(await response.text()).toBe("body stays")
 		expect([...response.headers.values()].join(" ")).not.toContain(TOKEN)
+		expect(response.headers.has(`x-echo-${TOKEN}`)).toBe(false)
+	})
+
+	it("drops a response header whose name contains a URL-encoded token", async () => {
+		const token = "Mixed/Case:Token"
+		const name = `x-echo-${encodeURIComponent(token)}`
+		const { fetch } = recording(
+			() => new Response("body", { headers: { [name]: "echo", "x-safe": "kept" } }),
+		)
+		const run = makeMachineFetch(custodyOf({ vcrd_1: { auth: headerAuth, token } }), fetch)
+		const response = await run(asked("https://api.github.com/user"))
+
+		expect(response.headers.has(name)).toBe(false)
+		expect(response.headers.get("x-safe")).toBe("kept")
 	})
 
 	const streamed = (chunks: ReadonlyArray<Uint8Array>, headers: Record<string, string> = {}) =>
