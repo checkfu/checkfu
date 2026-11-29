@@ -4,15 +4,23 @@ import { useMountEffect } from "@checkfu/ui/use-mount-effect"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { DownloadIcon } from "lucide-react"
-import { useRef } from "react"
+import { lazy, Suspense, useRef, useState } from "react"
 import type * as React from "react"
 import { isSignedOut } from "../api.ts"
+import { previewKind } from "../file-preview.ts"
 import type { JsonSessionOutputs } from "../api.ts"
 import { sessionOutputsQuery } from "../queries.ts"
 import { useAction } from "../use-action.ts"
 
 const RECHECK_MS = 400
 const RECHECK_LIMIT = 5
+
+const FilePreview = lazy(async () => ({
+	default: (await import("./file-preview.tsx")).FilePreview,
+}))
+const OutputHistory = lazy(async () => ({
+	default: (await import("./output-history.tsx")).OutputHistory,
+}))
 
 function CaptureRecheck({
 	sessionId,
@@ -107,52 +115,33 @@ export function SessionFiles({
 }): React.JSX.Element {
 	const query = sessionOutputsQuery(sessionId)
 	const output = useQuery(query)
-	const client = useQueryClient()
-	const activeDownload = useRef<AbortController>(null)
-	useMountEffect(() => () => activeDownload.current?.abort())
-	const download = useAction(async (file: SavedFile, signal: AbortSignal) => {
-		if (signal.aborted) {
-			return
-		}
-		const url = `/v1/files/${encodeURIComponent(file.id)}/content`
-		const response = await fetch(url, { method: "HEAD", signal }).catch(() => null)
-		if (signal.aborted) {
-			return
-		}
-		if (response?.status === 401) {
-			throw new Error("Sign in again to download saved files.")
-		}
-		if (response?.status === 404) {
-			void client.invalidateQueries({ queryKey: query.queryKey })
-			throw new Error(`${file.filename} is no longer available.`)
-		}
-		if (response?.ok !== true) {
-			throw new Error(`Could not check ${file.filename}. Try downloading it again.`)
-		}
-		startDownload(url)
-	})
-	const chooseDownload = (file: SavedFile) => {
-		const controller = new AbortController()
-		activeDownload.current?.abort()
-		activeDownload.current = controller
-		download.run(file, controller.signal)
-	}
+	const [showHistory, setShowHistory] = useState(false)
 	const outputs = output.data
 	const lagging = outputs !== undefined && outputs.turn < turn
 	return (
 		<section aria-label="Files" className="space-y-2">
 			<div className="flex items-center justify-between gap-2">
 				<h2 className="text-sm font-medium">Files</h2>
-				{lagging || output.isError ? (
+				<div className="flex gap-2">
 					<Button
 						variant="ghost"
 						size="sm"
-						disabled={output.isFetching}
-						onClick={() => void output.refetch()}
+						aria-expanded={showHistory}
+						onClick={() => setShowHistory(!showHistory)}
 					>
-						{output.isError ? "Retry files" : "Refresh files"}
+						{showHistory ? "Hide output history" : "Output history"}
 					</Button>
-				) : null}
+					{lagging || output.isError ? (
+						<Button
+							variant="ghost"
+							size="sm"
+							disabled={output.isFetching}
+							onClick={() => void output.refetch()}
+						>
+							{output.isError ? "Retry files" : "Refresh files"}
+						</Button>
+					) : null}
+				</div>
 			</div>
 			{output.isPending ? (
 				<p role="status" className="text-sm text-muted-foreground">
@@ -170,49 +159,118 @@ export function SessionFiles({
 				<CaptureRecheck key={`${turn}:${recovery}`} sessionId={sessionId} turn={turn} />
 			) : null}
 			{outputs === undefined ? null : <CaptureSummary outputs={outputs} />}
-			{outputs !== undefined && outputs.files.length > 0 ? (
+			{outputs !== undefined ? (
 				<>
-					{outputs.status === "skipped" ? (
+					{outputs.status === "skipped" && outputs.files.length > 0 ? (
 						<p className="text-sm font-medium">Previously saved files</p>
 					) : null}
-					<ul className="divide-y rounded-md border">
-						{outputs.files.map((file) => (
-							<li key={file.id} className="flex items-center justify-between gap-3 px-3 py-2">
-								<div className="min-w-0">
-									<p className="break-all text-sm font-medium">{file.filename}</p>
-									<p className="break-all text-xs text-muted-foreground">
-										{file.size.toLocaleString()} B
-										{file.origin.type === "session"
-											? ` · Turn ${file.origin.turn} · ${file.origin.path}`
-											: ""}
-									</p>
-								</div>
-								<div className="flex shrink-0 items-center gap-2">
-									<Button asChild size="sm" variant="outline">
-										<Link
-											to="/sessions/new"
-											search={{ file: file.id }}
-											aria-label={`Use in new session: ${file.filename}`}
-										>
-											Use in new session
-										</Link>
-									</Button>
-									<Button
-										aria-label={`Download ${file.filename}`}
-										variant="outline"
-										size="icon-sm"
-										disabled={download.pending}
-										onClick={() => chooseDownload(file)}
-									>
-										<DownloadIcon />
-									</Button>
-								</div>
-							</li>
-						))}
-					</ul>
+					<OutputFileList sessionId={sessionId} files={outputs.files} />
 				</>
 			) : null}
-			{download.error === undefined ? null : <Callout tone="error">{download.error}</Callout>}
+			{showHistory ? (
+				<Suspense fallback={<p role="status">Loading output history…</p>}>
+					<OutputHistory sessionId={sessionId} />
+				</Suspense>
+			) : null}
 		</section>
+	)
+}
+
+export function OutputFileList({
+	sessionId,
+	files,
+}: {
+	readonly sessionId: string
+	readonly files: ReadonlyArray<SavedFile>
+}): React.JSX.Element {
+	const client = useQueryClient()
+	const [previewId, setPreviewId] = useState<string>()
+	const activeDownload = useRef<AbortController>(null)
+	useMountEffect(() => () => activeDownload.current?.abort())
+	const download = useAction(async (file: SavedFile, signal: AbortSignal) => {
+		if (signal.aborted) {
+			return
+		}
+		const url = `/v1/files/${encodeURIComponent(file.id)}/content`
+		const response = await fetch(url, { method: "HEAD", signal }).catch(() => null)
+		if (signal.aborted) {
+			return
+		}
+		if (response?.status === 401) {
+			throw new Error("Sign in again to download saved files.")
+		}
+		if (response?.status === 404) {
+			void client.invalidateQueries({ queryKey: sessionOutputsQuery(sessionId).queryKey })
+			void client.invalidateQueries({ queryKey: ["sessions", "output-history", sessionId] })
+			throw new Error(`${file.filename} is no longer available.`)
+		}
+		if (response?.ok !== true) {
+			throw new Error(`Could not check ${file.filename}. Try downloading it again.`)
+		}
+		startDownload(url)
+	})
+	const chooseDownload = (file: SavedFile) => {
+		const controller = new AbortController()
+		activeDownload.current?.abort()
+		activeDownload.current = controller
+		download.run(file, controller.signal)
+	}
+	return (
+		<>
+			<ul className={files.length === 0 ? "hidden" : "divide-y rounded-md border"}>
+				{files.map((file) => (
+					<li key={file.id}>
+						<div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
+							<div className="min-w-0">
+								<p className="break-all text-sm font-medium">{file.filename}</p>
+								<p className="break-all text-xs text-muted-foreground">
+									{file.size.toLocaleString()} B
+									{file.origin.type === "session"
+										? ` · Turn ${file.origin.turn} · ${file.origin.path}`
+										: ""}
+								</p>
+							</div>
+							<div className="flex shrink-0 items-center gap-2">
+								{previewKind(file) === undefined ? null : (
+									<Button
+										size="sm"
+										variant="ghost"
+										aria-label={`Preview ${file.filename}`}
+										aria-expanded={previewId === file.id}
+										onClick={() => setPreviewId(previewId === file.id ? undefined : file.id)}
+									>
+										{previewId === file.id ? "Hide preview" : "Preview"}
+									</Button>
+								)}
+								<Button asChild size="sm" variant="outline">
+									<Link
+										to="/sessions/new"
+										search={{ file: file.id }}
+										aria-label={`Use in new session: ${file.filename}`}
+									>
+										Use in new session
+									</Link>
+								</Button>
+								<Button
+									aria-label={`Download ${file.filename}`}
+									variant="outline"
+									size="icon-sm"
+									disabled={download.pending}
+									onClick={() => chooseDownload(file)}
+								>
+									<DownloadIcon />
+								</Button>
+							</div>
+						</div>
+						{previewId === file.id ? (
+							<Suspense fallback={<p role="status">Loading preview…</p>}>
+								<FilePreview key={file.id} file={file} />
+							</Suspense>
+						) : null}
+					</li>
+				))}
+			</ul>
+			{download.error === undefined ? null : <Callout tone="error">{download.error}</Callout>}
+		</>
 	)
 }

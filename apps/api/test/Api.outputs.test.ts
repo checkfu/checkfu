@@ -244,52 +244,87 @@ describe("A session's outputs", () => {
 			}),
 		))
 
-	it("keeps the file of a path that did not change, saves changed content as a new file, and drops a removed path", () =>
-		withSessions(
-			(
-				apiFetch,
-				{ replyAndSave, workspaceFiles, fileStore, onTurn, createSession, outputs, textOf },
-			) =>
-				Effect.gen(function* () {
-					const session = yield* createSession
-					const files = workspaceFiles(session.id)
-					onTurn(() => {
-						files.set(`${OUTPUTS}/a.txt`, "one")
-						files.set(`${OUTPUTS}/b.txt`, "kept")
-						files.set(`${OUTPUTS}/c.txt`, "gone soon")
-					})
-					yield* replyAndSave(session.id, ["Write them."], 1)
-					const first = yield* outputs(session.id)
-					expect(first.files.map((file) => file.origin.path)).toEqual(["a.txt", "b.txt", "c.txt"])
-					expect(fileStore.writes()).toBe(3)
+	it(
+		"keeps the file of a path that did not change, saves changed content as a new file, and drops a removed path",
+		{ tags: ["acceptance", "output-history-api"] },
+		() =>
+			withSessions(
+				(
+					apiFetch,
+					{ replyAndSave, workspaceFiles, fileStore, onTurn, createSession, outputs, textOf },
+				) =>
+					Effect.gen(function* () {
+						const session = yield* createSession
+						const files = workspaceFiles(session.id)
+						onTurn(() => {
+							files.set(`${OUTPUTS}/a.txt`, "one")
+							files.set(`${OUTPUTS}/b.txt`, "kept")
+							files.set(`${OUTPUTS}/c.txt`, "gone soon")
+						})
+						yield* replyAndSave(session.id, ["Write them."], 1)
+						const first = yield* outputs(session.id)
+						expect(first.files.map((file) => file.origin.path)).toEqual(["a.txt", "b.txt", "c.txt"])
+						expect(fileStore.writes()).toBe(3)
 
-					onTurn(() => {
-						files.set(`${OUTPUTS}/a.txt`, "two")
-						files.delete(`${OUTPUTS}/c.txt`)
-					})
-					yield* replyAndSave(session.id, ["Change them."], 2)
-					const second = yield* outputs(session.id)
-					expect(second).toMatchObject({ turn: 2, status: "saved" })
-					expect(second.files).toEqual([
-						saved(session.id, 2, "a.txt", "two", "text/plain"),
-						first.files[1],
-					])
-					expect(second.files[0]?.id).not.toBe(first.files[0]?.id)
-					expect(fileStore.writes()).toBe(4)
-					expect(yield* textOf(first.files[0]?.id ?? "")).toBe("one")
-					expect(yield* textOf(first.files[2]?.id ?? "")).toBe("gone soon")
+						onTurn(() => {
+							files.set(`${OUTPUTS}/a.txt`, "two")
+							files.delete(`${OUTPUTS}/c.txt`)
+						})
+						yield* replyAndSave(session.id, ["Change them."], 2)
+						const second = yield* outputs(session.id)
+						expect(second).toMatchObject({ turn: 2, status: "saved" })
+						expect(second.files).toEqual([
+							saved(session.id, 2, "a.txt", "two", "text/plain"),
+							first.files[1],
+						])
+						expect(second.files[0]?.id).not.toBe(first.files[0]?.id)
+						expect(fileStore.writes()).toBe(4)
+						expect(yield* textOf(first.files[0]?.id ?? "")).toBe("one")
+						expect(yield* textOf(first.files[2]?.id ?? "")).toBe("gone soon")
 
-					onTurn(() => undefined)
-					yield* replyAndSave(session.id, ["Thanks."], 3)
-					expect(yield* outputs(session.id)).toMatchObject({ turn: 3, files: second.files })
-					expect(fileStore.writes()).toBe(4)
+						onTurn(() => undefined)
+						yield* replyAndSave(session.id, ["Thanks."], 3)
+						expect(yield* outputs(session.id)).toMatchObject({ turn: 3, files: second.files })
+						expect(fileStore.writes()).toBe(4)
 
-					onTurn(() => void files.set(`${OUTPUTS}/a.txt`, "one"))
-					yield* replyAndSave(session.id, ["Put it back."], 4)
-					expect((yield* outputs(session.id)).files[0]).toEqual(first.files[0])
-					expect(fileStore.writes()).toBe(4)
-				}),
-		))
+						onTurn(() => void files.set(`${OUTPUTS}/a.txt`, "one"))
+						yield* replyAndSave(session.id, ["Put it back."], 4)
+						expect((yield* outputs(session.id)).files[0]).toEqual(first.files[0])
+						expect(fileStore.writes()).toBe(4)
+
+						const historyPath = `/v1/sessions/${session.id}/outputs/history`
+						const history = (path: string) =>
+							Effect.flatMap(
+								request(apiFetch, "GET", path),
+								json<{ data: ReadonlyArray<OutputsBody>; next_page: string | null }>,
+							)
+						const latest = yield* history(`${historyPath}?order=desc&limit=2`)
+						expect(latest.data.map((capture) => capture.turn)).toEqual([4, 3])
+						expect(latest.data[0]?.files[0]).toEqual(first.files[0])
+						expect(latest.next_page).not.toBeNull()
+						const older = yield* history(
+							`${historyPath}?order=desc&limit=2&page=${latest.next_page}`,
+						)
+						expect(older.data.map((capture) => capture.turn)).toEqual([2, 1])
+						expect(older.next_page).toBeNull()
+						expect(older.data[0]?.files).toEqual(second.files)
+						expect(older.data[1]?.files).toEqual(first.files)
+						expect(yield* textOf(older.data[1]?.files[0]?.id ?? "")).toBe("one")
+						expect(yield* textOf(older.data[0]?.files[0]?.id ?? "")).toBe("two")
+						yield* request(apiFetch, "DELETE", `/v1/files/${first.files[2]?.id}`)
+						const retained = yield* history(historyPath)
+						expect(retained.data.map((capture) => capture.turn)).toEqual([1, 2, 3, 4])
+						expect(retained.data[0]?.files).toEqual(first.files.slice(0, 2))
+						expect((yield* request(apiFetch, "GET", `${historyPath}?limit=11`)).status).toBe(400)
+						expect((yield* request(apiFetch, "GET", `${historyPath}?page=invalid`)).status).toBe(
+							400,
+						)
+						expect(
+							(yield* request(apiFetch, "GET", "/v1/sessions/sesn_missing/outputs/history")).status,
+						).toBe(404)
+					}),
+			),
+	)
 
 	it("skips, by name, a file over the limit and the ones past the total, and saves the rest", () =>
 		withSessions((apiFetch, { replyAndSave, workspaceFiles, onTurn, createSession, outputs }) =>
@@ -458,6 +493,18 @@ describe("A session's outputs", () => {
 						files: first.files,
 					})
 					expect(outputWalks).toHaveLength(walks + 1)
+					const captures = yield* Effect.flatMap(
+						request(apiFetch, "GET", `/v1/sessions/${session.id}/outputs/history`),
+						json<{ data: ReadonlyArray<OutputsBody> }>,
+					)
+					expect(
+						captures.data.map((capture) => [capture.turn, capture.status, capture.files.length]),
+					).toEqual([
+						[1, "saved", 1],
+						[2, "skipped", 0],
+						[3, "skipped", 0],
+					])
+					expect(captures.data[2]?.reason).toBe(`${OUTPUTS} is a file, not a directory.`)
 				}),
 		))
 

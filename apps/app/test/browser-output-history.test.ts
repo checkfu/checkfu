@@ -1,0 +1,173 @@
+import assert from "node:assert/strict"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import { RuntimeContext } from "alchemy/RuntimeContext"
+import { expect, it } from "vitest"
+import { makeApiHandler } from "../../api/src/Http/Router.ts"
+import {
+	makeAssistantReply,
+	makePiDurableTestLayer,
+	TEST_API_KEY,
+	TEST_RUNTIME,
+} from "../../api/test/helpers/ApiHarness.ts"
+import { until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"previews original output source in Chrome and downloads its exact bytes after a later capture",
+	{ timeout: 75_000, tags: ["acceptance", "browser-output-history"] },
+	async () => {
+		assert.ok(chrome)
+		const world = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "Saved.", 1, 1),
+		)
+		const directory = await mkdtemp(join(tmpdir(), "output-history-"))
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const api = yield* makeApiHandler
+					const runWithApi = Effect.runPromiseWith(yield* Effect.context<never>())
+					yield* Effect.promise(async () => {
+						const apiFetch: typeof globalThis.fetch = (input, init) => {
+							const request =
+								typeof input === "object" && "method" in input ? input : new Request(input, init)
+							return runWithApi(
+								api.fetch.pipe(
+									Effect.provideService(
+										HttpServerRequest.HttpServerRequest,
+										HttpServerRequest.fromWeb(request),
+									),
+									Effect.provideService(RuntimeContext, TEST_RUNTIME),
+									Effect.map(HttpServerResponse.toWeb),
+								),
+							)
+						}
+						const owner = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						try {
+							const agent = await owner.waitForPending(
+								await owner.agents.create({ name: "Developer", model: "gpt-4o-mini" }),
+							)
+							const environment = await owner.waitForPending(
+								await owner.environments.create({ name: "Workspace" }),
+							)
+							const session = await owner.waitForPending(
+								await owner.sessions.create({
+									agent: agent.id,
+									environment_id: environment.id,
+									title: "Build status page",
+								}),
+							)
+							const original =
+								"<script>globalThis.previewExecuted = true</script><p>First build</p>\n"
+							const replacement = "<p>Second build</p>\n"
+							const capture = async (text: string, turn: number) => {
+								world.workspaceFiles(session.id).set("/mnt/session/outputs/result.html", text)
+								await owner.sessions.events.send(session.id, {
+									events: [
+										{
+											type: "user.message",
+											content: [{ type: "text", text: "Update the build status page." }],
+										},
+									],
+								})
+								return until(async () => {
+									const result = await owner.sessions.outputs.retrieve(session.id)
+									return result.turn === turn && result.status === "saved" ? result : undefined
+								}, `saved capture ${turn}`)
+							}
+							const first = await capture(original, 1)
+							const second = await capture(replacement, 2)
+							const file = first.files[0]
+							assert.ok(file)
+							expect(second.files[0]?.id).not.toBe(file.id)
+							await withDashboard(
+								apiFetch,
+								(origin) =>
+									withChrome(chrome, async ({ send, evaluate }) => {
+										const contains = (text: string) =>
+											until(
+												() =>
+													evaluate<boolean>(
+														`document.body?.innerText.includes(${JSON.stringify(text)})`,
+													),
+												text,
+											)
+										const click = (label: string) =>
+											until(
+												() =>
+													evaluate<boolean>(
+														`Array.from(document.querySelectorAll('button')).some(button => { if (button.textContent.trim() !== ${JSON.stringify(label)} || button.disabled) return false; button.click(); return true })`,
+													),
+												label,
+											)
+										await send("Page.navigate", { url: origin + "/sessions/" + session.id })
+										await contains("Sign in")
+										await evaluate("document.querySelector('input[name=key]').focus()")
+										await send("Input.insertText", { text: TEST_API_KEY })
+										await click("Sign in")
+										await contains("Saved in turn 2")
+										await click("Output history")
+										await contains("Turn 1 · Saved")
+										const old =
+											"document.querySelector('[aria-label=\"Output capture from turn 1\"]')"
+										await evaluate(
+											`${old}.querySelector('[aria-label="Preview result.html"]').click()`,
+										)
+										await until(
+											() =>
+												evaluate<boolean>(
+													`${old}.querySelector('pre code')?.textContent === ${JSON.stringify(original)}`,
+												),
+											"the original source preview",
+										)
+										expect(await evaluate<boolean>("globalThis.previewExecuted === true")).toBe(
+											false,
+										)
+										expect(
+											await evaluate<boolean>(`${old}.querySelector('script, iframe') === null`),
+										).toBe(true)
+										expect(
+											await evaluate<string>(`${old}.querySelector('a').getAttribute('href')`),
+										).toBe("/sessions/new?file=" + file.id)
+										await send("Browser.setDownloadBehavior", {
+											behavior: "allow",
+											downloadPath: directory,
+										})
+										await evaluate(
+											`${old}.querySelector('[aria-label="Download result.html"]').click()`,
+										)
+										const downloaded = await until(
+											() => readFile(join(directory, "result.html"), "utf8").catch(() => undefined),
+											"the original output download",
+										)
+										expect(downloaded).toBe(original)
+										expect(Buffer.from(await owner.files.content(file.id)).toString()).toBe(
+											original,
+										)
+									}),
+								TEST_API_KEY,
+							)
+						} finally {
+							await owner.close()
+						}
+					})
+				}).pipe(Effect.provide(world.layer), Effect.scoped),
+			)
+		} finally {
+			await world.closeAll()
+			await rm(directory, { recursive: true, force: true })
+		}
+	},
+)
