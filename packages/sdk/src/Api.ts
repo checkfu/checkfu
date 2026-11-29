@@ -10,7 +10,6 @@ import * as OpenApi from "effect/http-api/OpenApi"
 import type * as HttpClient from "effect/http/HttpClient"
 import type * as HttpClientError from "effect/http/HttpClientError"
 import * as Option from "effect/Option"
-import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
@@ -1012,7 +1011,9 @@ const ScopedCredentialAuthInput = Schema.Struct({
 const LegacyBearerAuthInput = Schema.Struct({
 	type: Schema.Literal("static_bearer"),
 	mcp_server_url: Schema.String,
-	token: Schema.String.annotate({ format: "password", writeOnly: true, "x-forge-sensitive": true }),
+	token: CredentialSecret.annotate({
+		description: "Bearer token for the MCP server. Never returned.",
+	}),
 })
 	.annotate({
 		description:
@@ -1024,12 +1025,12 @@ const LegacyBearerAuthInput = Schema.Struct({
 				type: "static_secret" as const,
 				scope: { match: "exact" as const, targets: [legacy.mcp_server_url] as const },
 				send: BEARER_SEND,
-				token: Redacted.make(legacy.token),
+				token: legacy.token,
 			})),
 			encode: SchemaGetter.transform((scoped) => ({
 				type: "static_bearer" as const,
 				mcp_server_url: scoped.scope.targets[0] ?? "",
-				token: Redacted.value(scoped.token),
+				token: scoped.token,
 			})),
 		}),
 	)
