@@ -6,7 +6,7 @@ import { strFromU8, unzipSync } from "fflate"
 import { parseProjectDocument } from "@checkfu/authoring/document"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { useSuspenseQuery } from "@tanstack/react-query"
-import { fireEvent, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { checkfu } from "../src/api.ts"
 import { NewAutomationPage } from "../src/pages/automation-form.tsx"
@@ -320,6 +320,100 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 	document.body.innerHTML = ""
 })
+
+it.each(["default", "configured", "archived"] as const)(
+	"shows %s declared session inputs without another request",
+	async (mode) => {
+		const configured: JsonAutomation = {
+			...automation,
+			resources: [
+				{ type: "artifact", artifact_id: "art_report", version: 3, mount_path: "report" },
+				{ type: "skill", artifact_id: "art_skill" },
+				{ type: "memory_store", memory_store_id: "memstore_notes", access: "read_only" },
+				{
+					type: "github_repository",
+					url: "https://github.com/example/fixture",
+					checkout: { type: "branch", name: "release" },
+					access: "read_only",
+				},
+			],
+			vault_ids: ["vlt_reports"],
+			mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: "vcrd_docs" }],
+			machine_credentials: [{ credential_id: "vcrd_fixture_machine_identifier", env: "GH_TOKEN" }],
+			custom_tools: "wait",
+		}
+		const given: JsonAutomation =
+			mode === "default"
+				? automation
+				: mode === "configured"
+					? configured
+					: { ...configured, status: "archived", archived_at: automation.created_at }
+		const sent = stubApi(() => ({ body: emptyPage }))
+		const page = await mount(<AutomationView automation={given} />)
+		try {
+			await settle()
+			const before = sent.length
+			const disclosure = page.container.querySelector("details")
+			const summary = disclosure?.querySelector("summary")
+			expect(summary?.textContent).toBe("Declared session inputs")
+			expect(disclosure?.open).toBe(false)
+			if (summary === null || summary === undefined) {
+				throw new Error("The declared inputs have no disclosure control.")
+			}
+			await click(summary)
+			await settle()
+			expect(disclosure?.open).toBe(true)
+			const text = disclosure?.textContent
+			expect(text).toContain(
+				mode === "archived"
+					? "Inputs saved for this archived Automation."
+					: "Each new run uses these settings.",
+			)
+			if (mode === "default") {
+				expect(text).toContain("No explicit bindings")
+				expect(text).toContain("Refuse custom tool calls that need an application response.")
+			} else {
+				for (const detail of [
+					"Artifact art_report · pinned to v3 · report",
+					"Skill art_skill · current version when the run starts",
+					"Memory memstore_notes · read-only",
+					"https://github.com/example/fixture · release · read-only",
+					"vlt_reports",
+					"docs · vcrd_docs",
+					"vcrd_fixture_machine_identifier · $GH_TOKEN",
+					"Wait for the application to return a custom tool result",
+				]) {
+					expect(text).toContain(detail)
+				}
+			}
+			expect(sent).toHaveLength(before)
+		} finally {
+			page.unmount()
+		}
+	},
+	30_000,
+)
+
+it("keeps the declared Vault list current on refresh", async () => {
+	const queryClient = newQueryClient()
+	let current = { ...automation, vault_ids: ["vlt_reports", "vlt_reports", "vlt_other"] }
+	stubApi(({ path }) => ({ body: path === endpoint ? current : emptyPage }))
+	const page = await mount(<AutomationUnderTest />, queryClient)
+	try {
+		const declaredVaults = () =>
+			[...page.container.querySelectorAll('details a[href^="/vaults/"]')].map(
+				(entry) => entry.textContent,
+			)
+		await waitFor(() => expect(declaredVaults()).toEqual(["vlt_reports", "vlt_other"]))
+		current = { ...current, vault_ids: ["vlt_other"] }
+		await act(async () => {
+			await queryClient.invalidateQueries({ queryKey: automationQuery(automation.id).queryKey })
+		})
+		await waitFor(() => expect(declaredVaults()).toEqual(["vlt_other"]))
+	} finally {
+		page.unmount()
+	}
+}, 30_000)
 
 it("refuses invalid archive guards locally without sending any writes", async () => {
 	const sent = stubApi(() => ({ body: automation }))
