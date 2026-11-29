@@ -44,6 +44,8 @@ jobs:
         run: bun run lint
       - if: ${{ !cancelled() }}
         run: bun run knip
+        env:
+          CHECKFU_PROVE: "1"
       - if: ${{ !cancelled() }}
         run: bun run persisted:check
       - if: ${{ !cancelled() }}
