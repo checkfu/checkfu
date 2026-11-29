@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as PubSub from "effect/PubSub"
 import type { RepositoryMount } from "./WorkspaceShapes.ts"
+import type { WorkspaceToolResult } from "./WorkspaceTools.ts"
 import { localDevBaseUrl } from "../Pi/PiModels.ts"
 
 export const GITHUB_ORIGIN = "https://github.com"
@@ -130,3 +131,22 @@ export const cloneCommand = (repository: RepositoryMount): ReadonlyArray<string>
 				: ["commit", checkout.sha]
 	return ["sh", "-c", CLONE, "sh", repository.url, repository.mount_path, kind, ref]
 }
+
+export const CLONE_SECONDS = 600
+
+export const cloneRepository = (
+	machine: {
+		readonly command: (
+			argv: ReadonlyArray<string>,
+			settings: { readonly cwd: string; readonly seconds: number; readonly internal: true },
+			signal: AbortSignal | undefined,
+		) => Promise<WorkspaceToolResult>
+	},
+	repository: RepositoryMount,
+	signal: AbortSignal | undefined,
+): Promise<WorkspaceToolResult> =>
+	machine.command(
+		cloneCommand(repository),
+		{ cwd: "/", seconds: CLONE_SECONDS, internal: true },
+		signal,
+	)

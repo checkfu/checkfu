@@ -18,6 +18,7 @@ const suite = {
 	clients: "tools/release/Package.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
@@ -121,6 +122,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome, production dashboard build, real Worker handler and API domain, loopback origin",
 	},
 	{
+		id: "browser-file-upload",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Upload text and binary files in Chrome and retry a task session without duplicating its files or first message",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome file picker; production dashboard Worker and HTTP/domain; independent SDK byte download; not agent execution",
+		notApplicable:
+			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
+	},
+	{
 		id: "browser-task-start",
 		group: "browser",
 		file: suite.browser,
@@ -130,6 +143,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome, production dashboard build and HTTP/domain; bounded echo runtime, not coding execution",
 		notApplicable: "Only the dashboard has browser reload and inline setup controls",
+	},
+	{
+		id: "browser-session-diagnostics",
+		group: "browser",
+		file: suite.browser,
+		promise: "Inspect a session in Chrome and download its complete captured event history",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome native download; production dashboard Worker and HTTP/domain; independent SDK compares persisted event identities",
+		notApplicable: "Only the dashboard has a session details panel and browser trace download",
 	},
 	{
 		id: "ui-agent-conflict",

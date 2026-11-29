@@ -5264,6 +5264,55 @@
 															"additionalProperties": false
 														}
 													]
+												},
+												"setup": {
+													"type": "object",
+													"properties": {
+														"packages": {
+															"type": "object",
+															"properties": {
+																"apt": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																	},
+																	"maxItems": 64,
+																	"description": "Debian packages installed with apt-get"
+																},
+																"npm": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 214,
+																		"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "npm packages installed globally"
+																},
+																"pip": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "Python packages installed with pip"
+																}
+															},
+															"additionalProperties": false
+														},
+														"script": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash script run after the packages are installed"
+														}
+													},
+													"additionalProperties": false,
+													"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 												}
 											},
 											"required": ["type", "networking"],
@@ -5836,6 +5885,55 @@
 														"additionalProperties": false
 													}
 												]
+											},
+											"setup": {
+												"type": "object",
+												"properties": {
+													"packages": {
+														"type": "object",
+														"properties": {
+															"apt": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 100,
+																	"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																},
+																"maxItems": 64,
+																"description": "Debian packages installed with apt-get"
+															},
+															"npm": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 214,
+																	"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																},
+																"maxItems": 64,
+																"description": "npm packages installed globally"
+															},
+															"pip": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 100,
+																	"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																},
+																"maxItems": 64,
+																"description": "Python packages installed with pip"
+															}
+														},
+														"additionalProperties": false
+													},
+													"script": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 16384,
+														"description": "A bash script run after the packages are installed"
+													}
+												},
+												"additionalProperties": false,
+												"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 											}
 										},
 										"required": ["type", "networking"],
@@ -6015,6 +6113,55 @@
 																		"additionalProperties": false
 																	}
 																]
+															},
+															"setup": {
+																"type": "object",
+																"properties": {
+																	"packages": {
+																		"type": "object",
+																		"properties": {
+																			"apt": {
+																				"type": "array",
+																				"items": {
+																					"type": "string",
+																					"maxLength": 100,
+																					"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																				},
+																				"maxItems": 64,
+																				"description": "Debian packages installed with apt-get"
+																			},
+																			"npm": {
+																				"type": "array",
+																				"items": {
+																					"type": "string",
+																					"maxLength": 214,
+																					"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																				},
+																				"maxItems": 64,
+																				"description": "npm packages installed globally"
+																			},
+																			"pip": {
+																				"type": "array",
+																				"items": {
+																					"type": "string",
+																					"maxLength": 100,
+																					"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																				},
+																				"maxItems": 64,
+																				"description": "Python packages installed with pip"
+																			}
+																		},
+																		"additionalProperties": false
+																	},
+																	"script": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash script run after the packages are installed"
+																	}
+																},
+																"additionalProperties": false,
+																"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 															}
 														},
 														"required": ["type", "networking"],
@@ -6539,6 +6686,55 @@
 															"additionalProperties": false
 														}
 													]
+												},
+												"setup": {
+													"type": "object",
+													"properties": {
+														"packages": {
+															"type": "object",
+															"properties": {
+																"apt": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																	},
+																	"maxItems": 64,
+																	"description": "Debian packages installed with apt-get"
+																},
+																"npm": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 214,
+																		"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "npm packages installed globally"
+																},
+																"pip": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "Python packages installed with pip"
+																}
+															},
+															"additionalProperties": false
+														},
+														"script": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash script run after the packages are installed"
+														}
+													},
+													"additionalProperties": false,
+													"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 												}
 											},
 											"required": ["type", "networking"],
@@ -7036,6 +7232,55 @@
 															"additionalProperties": false
 														}
 													]
+												},
+												"setup": {
+													"type": "object",
+													"properties": {
+														"packages": {
+															"type": "object",
+															"properties": {
+																"apt": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																	},
+																	"maxItems": 64,
+																	"description": "Debian packages installed with apt-get"
+																},
+																"npm": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 214,
+																		"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "npm packages installed globally"
+																},
+																"pip": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "Python packages installed with pip"
+																}
+															},
+															"additionalProperties": false
+														},
+														"script": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash script run after the packages are installed"
+														}
+													},
+													"additionalProperties": false,
+													"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 												}
 											},
 											"required": ["type", "networking"],
@@ -7614,6 +7859,55 @@
 														"additionalProperties": false
 													}
 												]
+											},
+											"setup": {
+												"type": "object",
+												"properties": {
+													"packages": {
+														"type": "object",
+														"properties": {
+															"apt": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 100,
+																	"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																},
+																"maxItems": 64,
+																"description": "Debian packages installed with apt-get"
+															},
+															"npm": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 214,
+																	"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																},
+																"maxItems": 64,
+																"description": "npm packages installed globally"
+															},
+															"pip": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 100,
+																	"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																},
+																"maxItems": 64,
+																"description": "Python packages installed with pip"
+															}
+														},
+														"additionalProperties": false
+													},
+													"script": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 16384,
+														"description": "A bash script run after the packages are installed"
+													}
+												},
+												"additionalProperties": false,
+												"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 											}
 										},
 										"required": ["type", "networking"],
@@ -8157,6 +8451,55 @@
 															"additionalProperties": false
 														}
 													]
+												},
+												"setup": {
+													"type": "object",
+													"properties": {
+														"packages": {
+															"type": "object",
+															"properties": {
+																"apt": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																	},
+																	"maxItems": 64,
+																	"description": "Debian packages installed with apt-get"
+																},
+																"npm": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 214,
+																		"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "npm packages installed globally"
+																},
+																"pip": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "Python packages installed with pip"
+																}
+															},
+															"additionalProperties": false
+														},
+														"script": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash script run after the packages are installed"
+														}
+													},
+													"additionalProperties": false,
+													"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 												}
 											},
 											"required": ["type", "networking"],
@@ -42364,7 +42707,113 @@
 												"properties": {
 													"type": {
 														"type": "string",
-														"enum": ["static_bearer"]
+														"enum": ["static_secret"]
+													},
+													"scope": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"match": {
+																		"type": "string",
+																		"enum": ["exact"]
+																	},
+																	"targets": {
+																		"type": "array",
+																		"prefixItems": [
+																			{
+																				"type": "string",
+																				"maxLength": 2048,
+																				"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+																			}
+																		],
+																		"maxItems": 1,
+																		"minItems": 1
+																	}
+																},
+																"required": ["match", "targets"],
+																"additionalProperties": false,
+																"description": "Match one MCP server URL exactly. A Session can find an exact match in an attached Vault."
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix"]
+																	},
+																	"targets": {
+																		"type": "array",
+																		"items": {
+																			"type": "string",
+																			"maxLength": 2048
+																		},
+																		"minItems": 1,
+																		"maxItems": 8
+																	}
+																},
+																"required": ["match", "targets"],
+																"additionalProperties": false,
+																"description": "Match one or more HTTPS URL prefixes. Select the credential explicitly for a named MCP server."
+															}
+														]
+													},
+													"send": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["header"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 128,
+																		"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+																		"description": "The request header the credential is sent in"
+																	},
+																	"value": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"description": "The header's value. {token} is replaced with the credential's token."
+																	}
+																},
+																"required": ["type", "name", "value"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["basic"]
+																	},
+																	"username": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"allOf": [
+																			{
+																				"pattern": "^[^:]*$",
+																				"description": "The Basic auth username. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																			}
+																		]
+																	},
+																	"password": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"description": "The Basic auth password. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																	}
+																},
+																"required": ["type", "username", "password"],
+																"additionalProperties": false
+															}
+														],
+														"description": "How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
 													},
 													"token": {
 														"type": "string",
@@ -42375,18 +42824,38 @@
 														"maxLength": 16384,
 														"pattern": "^[!-~]+$",
 														"description": "visible ASCII characters, with no spaces or line breaks"
-													},
-													"mcp_server_url": {
-														"type": "string",
-														"maxLength": 2048,
-														"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
 													}
 												},
-												"required": ["type", "token", "mcp_server_url"],
-												"additionalProperties": false
+												"required": ["type", "scope", "send", "token"],
+												"additionalProperties": false,
+												"description": "The credential's fixed targets, send rule, and token"
+											},
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["static_bearer"]
+													},
+													"mcp_server_url": {
+														"type": "string"
+													},
+													"token": {
+														"type": "string",
+														"format": "password",
+														"writeOnly": true,
+														"x-forge-sensitive": true,
+														"minLength": 8,
+														"maxLength": 16384,
+														"pattern": "^[!-~]+$",
+														"description": "visible ASCII characters, with no spaces or line breaks"
+													}
+												},
+												"required": ["type", "mcp_server_url", "token"],
+												"additionalProperties": false,
+												"description": "Earlier form of an exact-scope credential: the token is sent as a bearer token to this one MCP server URL. Read back as static_secret."
 											}
-										],
-										"description": "What the credential authenticates against, and its secret"
+										]
 									},
 									"display_name": {
 										"anyOf": [
@@ -43770,41 +44239,15 @@
 							"schema": {
 								"type": "object",
 								"properties": {
-									"auth": {
-										"anyOf": [
-											{
-												"type": "object",
-												"properties": {
-													"type": {
-														"type": "string",
-														"enum": ["static_bearer"]
-													},
-													"token": {
-														"anyOf": [
-															{
-																"type": "string",
-																"format": "password",
-																"writeOnly": true,
-																"x-forge-sensitive": true,
-																"minLength": 8,
-																"maxLength": 16384,
-																"pattern": "^[!-~]+$",
-																"description": "visible ASCII characters, with no spaces or line breaks"
-															},
-															{
-																"type": "null"
-															}
-														],
-														"description": "Replacement bearer token. Never returned.",
-														"writeOnly": true,
-														"x-forge-sensitive": true
-													}
-												},
-												"required": ["type"],
-												"additionalProperties": false
-											}
-										],
-										"description": "Replacement secret. The MCP server URL cannot change."
+									"token": {
+										"type": "string",
+										"format": "password",
+										"writeOnly": true,
+										"x-forge-sensitive": true,
+										"minLength": 8,
+										"maxLength": 16384,
+										"pattern": "^[!-~]+$",
+										"description": "visible ASCII characters, with no spaces or line breaks"
 									},
 									"display_name": {
 										"anyOf": [
@@ -56612,24 +57055,121 @@
 						"minLength": 1
 					},
 					"auth": {
-						"anyOf": [
-							{
-								"type": "object",
-								"properties": {
-									"type": {
-										"type": "string",
-										"enum": ["static_bearer"]
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["static_secret"]
+							},
+							"scope": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"match": {
+												"type": "string",
+												"enum": ["exact"]
+											},
+											"targets": {
+												"type": "array",
+												"prefixItems": [
+													{
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 2048
+													}
+												],
+												"maxItems": 1,
+												"minItems": 1
+											}
+										},
+										"required": ["match", "targets"],
+										"additionalProperties": false
 									},
-									"mcp_server_url": {
-										"type": "string",
-										"minLength": 1,
-										"maxLength": 2048
+									{
+										"type": "object",
+										"properties": {
+											"match": {
+												"type": "string",
+												"enum": ["prefix"]
+											},
+											"targets": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 2048
+												},
+												"minItems": 1,
+												"maxItems": 8,
+												"description": "The HTTPS URL prefixes the token may be sent to. A request matches when it has the same host and its path is the prefix or continues it after a slash."
+											}
+										},
+										"required": ["match", "targets"],
+										"additionalProperties": false
 									}
-								},
-								"required": ["type", "mcp_server_url"],
-								"additionalProperties": false
+								]
+							},
+							"send": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["header"]
+											},
+											"name": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128,
+												"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+												"description": "The request header the credential is sent in"
+											},
+											"value": {
+												"type": "string",
+												"maxLength": 512,
+												"pattern": "^[ -~]*$",
+												"description": "The header's value. {token} is replaced with the credential's token."
+											}
+										},
+										"required": ["type", "name", "value"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["basic"]
+											},
+											"username": {
+												"type": "string",
+												"maxLength": 512,
+												"pattern": "^[ -~]*$",
+												"allOf": [
+													{
+														"pattern": "^[^:]*$",
+														"description": "The Basic auth username. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+													}
+												]
+											},
+											"password": {
+												"type": "string",
+												"maxLength": 512,
+												"pattern": "^[ -~]*$",
+												"description": "The Basic auth password. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+											}
+										},
+										"required": ["type", "username", "password"],
+										"additionalProperties": false
+									}
+								],
+								"description": "How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
 							}
-						]
+						},
+						"required": ["type", "scope", "send"],
+						"additionalProperties": false
 					},
 					"display_name": {
 						"anyOf": [

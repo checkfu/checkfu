@@ -90,7 +90,11 @@ export const McpCall = Context.Reference<McpCallScope>("checkfu/McpCall", {
 	defaultValue: () => mcpCallScope(-1, 0),
 })
 
-export type McpExit = (
-	url: string,
-	scope: McpCallScope,
-) => { readonly token: string | null } | { readonly refused: string }
+export interface McpPass {
+	readonly headers: ReadonlyArray<readonly [string, string]>
+	readonly secrets: ReadonlyArray<string>
+}
+
+export const NO_CREDENTIAL: McpPass = { headers: [], secrets: [] }
+
+export type McpExit = (url: string, scope: McpCallScope) => McpPass | { readonly refused: string }

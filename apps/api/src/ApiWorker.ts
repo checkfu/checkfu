@@ -92,10 +92,10 @@ const SessionWorkspacesLive = Layer.effect(
 	Effect.gen(function* () {
 		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
 		return {
-			prepareWorkspace: (sessionId, token, repositories, allowedHosts) =>
+			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
 				harnessCall(
 					Effect.suspend(() =>
-						harness.prepareWorkspace(sessionId, token, repositories, allowedHosts),
+						harness.prepareWorkspace(sessionId, token, repositories, hosts, config),
 					),
 				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
@@ -148,9 +148,9 @@ const ConnectionExecutorLive = Layer.effect(
 	Effect.gen(function* () {
 		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
 		return {
-			put: (vaultId, credentialId, secret, target, mode) =>
+			put: (vaultId, credentialId, secret, mode) =>
 				connectionCall(
-					Effect.suspend(() => harness.putSecret(vaultId, credentialId, secret, target, mode)),
+					Effect.suspend(() => harness.putSecret(vaultId, credentialId, secret, mode)),
 				).pipe(Effect.withSpan("Connection.put")),
 			erase: (vaultId, credentialId) =>
 				connectionCall(Effect.suspend(() => harness.eraseSecret(vaultId, credentialId))).pipe(

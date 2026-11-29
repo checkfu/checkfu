@@ -1378,7 +1378,11 @@ describe("@checkfu/sdk", () => {
 					id: "vcrd_archived",
 					type: "vault_credential",
 					vault_id: "vlt_1",
-					auth: { type: "static_bearer", mcp_server_url: "https://mcp.example/mcp" },
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
 					display_name: null,
 					created_at: ISO_NOW,
 					updated_at: ISO_NOW,
@@ -1492,7 +1496,11 @@ describe("@checkfu/sdk", () => {
 					id: "vcrd_storing",
 					type: "vault_credential",
 					vault_id: "vlt_1",
-					auth: { type: "static_bearer", mcp_server_url: "https://mcp.example/mcp" },
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
 					display_name: null,
 					created_at: ISO_NOW,
 					updated_at: ISO_NOW,
@@ -1521,9 +1529,10 @@ describe("@checkfu/sdk", () => {
 					const client = yield* CheckfuClient
 					const created = yield* client.vaults.credentials.create("vlt_1", {
 						auth: {
-							type: "static_bearer",
+							type: "static_secret",
+							scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 							token: Redacted.make("tok_test_value"),
-							mcp_server_url: "https://mcp.example/mcp",
 						},
 					})
 					expect(isPendingResource(created)).toBe(true)
@@ -1546,7 +1555,11 @@ describe("@checkfu/sdk", () => {
 					id: "vcrd_pending",
 					type: "vault_credential",
 					vault_id: "vlt_1",
-					auth: { type: "static_bearer", mcp_server_url: "https://mcp.example/mcp" },
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
 					display_name: null,
 					custody: "held",
 					created_at: ISO_NOW,
@@ -1578,9 +1591,10 @@ describe("@checkfu/sdk", () => {
 					const client = yield* CheckfuClient
 					const created = yield* client.vaults.credentials.create("vlt_1", {
 						auth: {
-							type: "static_bearer",
+							type: "static_secret",
+							scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 							token: Redacted.make("tok_test_value"),
-							mcp_server_url: "https://mcp.example/mcp",
 						},
 					})
 					expect(isPendingResource(created)).toBe(true)

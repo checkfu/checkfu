@@ -1,3 +1,4 @@
+import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 import type { HarnessCallFailed } from "../HarnessCall.ts"
@@ -9,7 +10,8 @@ export interface SessionWorkspacesService {
 		sessionId: string,
 		token: TurnToken,
 		repositories: ReadonlyArray<RepositoryMount>,
-		allowedHosts: ReadonlyArray<string> | null,
+		hosts: ReadonlyArray<string> | null,
+		config?: EnvironmentConfig | null,
 	) => Effect.Effect<WorkspacePreparation, HarnessCallFailed>
 	readonly storeRepositoryToken: (
 		sessionId: string,
