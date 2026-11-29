@@ -8,7 +8,9 @@ export const fileResource = (id: FileId, state: FileState) => ({
 	type: "file" as const,
 	filename: state.filename,
 	content_type: state.content_type,
+	mime_type: state.content_type,
 	size: state.size,
+	size_bytes: state.size,
 	sha256: state.sha256,
 	origin:
 		state.origin_turn === 0

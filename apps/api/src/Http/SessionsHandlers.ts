@@ -1,3 +1,4 @@
+import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import type { SessionEventType, TextBlock } from "@checkfu/sdk/Schemas"
 import type * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
@@ -94,6 +95,12 @@ import {
 } from "@checkfu/domain/Session/AdmitMountedSession.decision"
 import { AdmitSessionDecision } from "@checkfu/domain/Session/AdmitSession.decision"
 import { LIST_PAGE_MAX } from "@checkfu/domain/Listing/ListResources.query"
+import {
+	containsListingTime,
+	listingCursor,
+	parseListingCursor,
+} from "@checkfu/domain/Listing/ListingStore"
+import type { ListingOrder } from "@checkfu/domain/Listing/ListingStore"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp/McpServers"
 import { ConfirmTool } from "@checkfu/domain/Session/ConfirmTool.command"
 import { ConfirmToolDecision } from "@checkfu/domain/Session/ConfirmTool.decision"
@@ -256,6 +263,51 @@ const serializeResources = (
 		created_at,
 		updated_at: created_at,
 	}))
+
+const sessionPageMarker = /^(\d{1,15}):~(asc|desc)-(next|prev)~([^/\\]+)$/u
+
+const sessionPageToken = (
+	cursor: string | null,
+	order: ListingOrder,
+	direction: "next" | "prev",
+) => {
+	if (cursor === null) {
+		return null
+	}
+	const separator = cursor.indexOf(":")
+	return `${cursor.slice(0, separator)}:~${order}-${direction}~${cursor.slice(separator + 1)}`
+}
+
+const sessionPagePosition = (
+	session: { readonly id: string; readonly created_at: DateTime.Utc } | undefined,
+) =>
+	session === undefined
+		? null
+		: listingCursor({ id: session.id, created_at: DateTime.toEpochMillis(session.created_at) })
+
+const sessionCreationRange = (query: {
+	readonly "created_at[gt]"?: DateTime.Utc
+	readonly "created_at[gte]"?: DateTime.Utc
+	readonly "created_at[lt]"?: DateTime.Utc
+	readonly "created_at[lte]"?: DateTime.Utc
+}) => {
+	const gt = query["created_at[gt]"]
+	const gte = query["created_at[gte]"]
+	const lt = query["created_at[lt]"]
+	const lte = query["created_at[lte]"]
+	const from = Math.max(
+		gt === undefined ? -Infinity : DateTime.toEpochMillis(gt) + 1,
+		gte === undefined ? -Infinity : DateTime.toEpochMillis(gte),
+	)
+	const through = Math.min(
+		lt === undefined ? Infinity : DateTime.toEpochMillis(lt) - 1,
+		lte === undefined ? Infinity : DateTime.toEpochMillis(lte),
+	)
+	return {
+		...(from === -Infinity ? {} : { created_from: from }),
+		...(through === Infinity ? {} : { created_through: through }),
+	}
+}
 
 const pinnedAgent = ({
 	agent_id,
@@ -475,7 +527,7 @@ const askedResource = (resource: CreateSessionResource) => {
 			return {
 				type: resource.type,
 				file_id: resource.file_id,
-				mount_path: resource.mount_path ?? null,
+				mount_path: relativeFileMountPath(resource.file_id, resource.mount_path) ?? null,
 			}
 		default:
 			return {
@@ -877,6 +929,43 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
+					const marker = query.page === undefined ? null : sessionPageMarker.exec(query.page)
+					const cursorOrder = marker === null ? undefined : marker[2] === "asc" ? "asc" : "desc"
+					if (
+						cursorOrder !== undefined &&
+						query.order !== undefined &&
+						cursorOrder !== query.order
+					) {
+						return yield* reject(400, "The page cursor was issued for a different order.")
+					}
+					// Unmarked cursors came from servers that defaulted to ascending order.
+					const order = cursorOrder ?? query.order ?? (query.page === undefined ? "desc" : "asc")
+					const cursor = marker === null ? query.page : `${marker[1]}:${marker[4]}`
+					const dates = sessionCreationRange(query)
+					const filters = {
+						...dates,
+						...(query.agent_id === undefined ? {} : { agent_id: query.agent_id }),
+						...(query.agent_version === undefined || query.agent_id === undefined
+							? {}
+							: { agent_version: query.agent_version }),
+						...(query.deployment_id === undefined ? {} : { deployment_id: query.deployment_id }),
+						...(query.memory_store_id === undefined
+							? {}
+							: { memory_store_id: query.memory_store_id }),
+						...(query.statuses === undefined ? {} : { statuses: query.statuses }),
+						...(query.include_archived === true ? { include_archived: true } : {}),
+					}
+					if (
+						cursor !== undefined &&
+						!containsListingTime(parseListingCursor(cursor).created_at, dates)
+					) {
+						return yield* reject(
+							400,
+							"The page cursor is outside the requested creation time range.",
+						)
+					}
+					const previous = marker?.[3] === "prev"
+					const reverseOrder = order === "asc" ? "desc" : "asc"
 					const pinned = yield* Cache.make({
 						capacity: LIST_PAGE_MAX,
 						lookup: (key: string) =>
@@ -885,11 +974,36 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								Number(key.slice(0, key.indexOf(":"))),
 							),
 					})
-					return yield* list("session", query, (id) =>
-						retrieve(SessionId.make(id), (agentId, version) =>
-							Cache.get(pinned, `${version}:${agentId}`),
-						),
-					)
+					const readPage = (order: ListingOrder, page?: string, limit?: number) =>
+						list(
+							"session",
+							{
+								...filters,
+								order,
+								...(page === undefined ? {} : { page }),
+								...(limit === undefined ? {} : { limit }),
+							},
+							(id) =>
+								retrieve(SessionId.make(id), (agentId, version) =>
+									Cache.get(pinned, `${version}:${agentId}`),
+								),
+						)
+					const page = yield* readPage(previous ? reverseOrder : order, cursor, query.limit)
+					const data = previous ? page.data.toReversed() : page.data
+					const oppositeEdge = sessionPagePosition(previous ? data.at(-1) : data[0])
+					let opposite: string | null = null
+					if (cursor !== undefined && oppositeEdge !== null) {
+						// The current filters may exclude the row that originally produced the cursor.
+						const probe = yield* readPage(previous ? order : reverseOrder, oppositeEdge, 1)
+						if (probe.data.length > 0) {
+							opposite = oppositeEdge
+						}
+					}
+					return {
+						data,
+						next_page: sessionPageToken(previous ? opposite : page.next_page, order, "next"),
+						prev_page: sessionPageToken(previous ? page.next_page : opposite, order, "prev"),
+					}
 				}).pipe(handled),
 			)
 			.handle("get", ({ params }) => retrieve(params.session_id).pipe(handled))
@@ -993,10 +1107,22 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					)
 				}).pipe(handled),
 			)
-			.handle("listResources", ({ params }) =>
+			.handle("listResources", ({ params, query }) =>
 				Effect.gen(function* () {
 					const session = yield* existing(params.session_id)
-					return { data: serializeResources(session.resources, session.created_at) }
+					const { resources } = session
+					const cursor = query.page
+					const start =
+						cursor === undefined ? 0 : resources.findIndex(({ id }) => id === cursor) + 1
+					if (cursor !== undefined && start === 0) {
+						return yield* reject(
+							400,
+							"The page cursor does not identify a resource in this session.",
+						)
+					}
+					const end = query.limit === undefined ? resources.length : start + query.limit
+					const data = serializeResources(resources.slice(start, end), session.created_at)
+					return listPage(data, end < resources.length ? (data.at(-1)?.id ?? null) : null)
 				}).pipe(handled),
 			)
 			.handle("getResource", ({ params }) =>

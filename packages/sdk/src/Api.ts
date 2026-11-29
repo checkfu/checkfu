@@ -105,6 +105,7 @@ import {
 	ResourceListCursor,
 	SessionEventFields,
 	SessionId,
+	SessionStatus,
 	SessionResourceId,
 	SessionSnapshot,
 	SessionTitle,
@@ -146,6 +147,7 @@ import {
 	SessionVaultIds,
 	AutomationRepositoryParams,
 	AutomationSessionResource,
+	AutomationSessionResourceInput,
 	AutomationCustomTools,
 	AutomationSessionInputs,
 } from "./Schemas.ts"
@@ -160,6 +162,7 @@ import {
 	MAX_ARTIFACT_DOCUMENT_PAGE_BYTES,
 	MAX_ARTIFACT_DOCUMENT_BYTES,
 	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
+	MAX_MULTIPART_FILE_BYTES,
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
@@ -833,7 +836,9 @@ const CreateSessionResources = Schema.Array(CreateSessionResource).check(
 	Schema.isMaxLength(MAX_SESSION_RESOURCES),
 )
 
-const AutomationResourcesInput = Schema.toEncoded(AutomationSessionInputs.fields.resources)
+const AutomationResourcesInput = Schema.toEncoded(
+	Schema.Array(AutomationSessionResourceInput).check(Schema.isMaxLength(MAX_SESSION_RESOURCES)),
+)
 const AutomationVaultIdsInput = Schema.toEncoded(SessionVaultIds)
 const AutomationCredentialBindingsInput = Schema.toEncoded(McpServerCredentialBindings)
 const AutomationMachineCredentialsInput = Schema.toEncoded(MachineCredentialRequests)
@@ -1410,7 +1415,9 @@ export const FileResource = Schema.Struct({
 	type: Schema.Literal("file"),
 	filename: FileName,
 	content_type: Schema.String,
+	mime_type: Schema.optionalKey(Schema.String),
 	size: NonNegativeInt.annotate({ description: "Size in bytes" }),
+	size_bytes: Schema.optionalKey(NonNegativeInt),
 	sha256: Sha256Hex,
 	origin: FileOrigin,
 	created_at: Schema.DateTimeUtc,
@@ -2011,7 +2018,14 @@ export const ListEnvironmentsResponse = listResponse(EnvironmentSnapshot)
 export const ListMemoryStoresResponse = listResponse(MemoryStoreSnapshot)
 export type ListEnvironmentsResponse = typeof ListEnvironmentsResponse.Type
 
-export const ListSessionsResponse = listResponse(SessionResource)
+export const ListSessionsResponse = Schema.Struct({
+	...listResponse(SessionResource).fields,
+	prev_page: Schema.optionalKey(
+		Schema.NullOr(Schema.String).annotate({
+			description: "Token for the preceding page, or null on the first page.",
+		}),
+	),
+})
 export type ListSessionsResponse = typeof ListSessionsResponse.Type
 
 export const ListFilesResponse = listResponse(FileResource)
@@ -2082,6 +2096,22 @@ const OutputHistoryLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[
 			{ decode: SchemaGetter.transform(Number), encode: SchemaGetter.transform(String) },
 		),
 	)
+
+const SessionResourceLimitFromString = Schema.String.check(
+	Schema.isPattern(/^(?:[1-9]\d{0,2}|1000)$/u),
+)
+	.annotate({
+		description: "Maximum resources to return (1–1000). Omit to return all remaining resources.",
+	})
+	.pipe(
+		Schema.decodeTo(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1000 })), {
+			decode: SchemaGetter.transform(Number),
+			encode: SchemaGetter.transform(String),
+		}),
+	)
+
+const sessionCreationBound = (description: string) =>
+	Schema.optionalKey(Schema.DateTimeUtcFromString.annotate({ description }))
 
 const booleanQuery = (description: string) =>
 	Schema.Literals(["true", "false"])
@@ -2583,9 +2613,42 @@ const Sessions = HttpApiGroup.make("sessions")
 		HttpApiEndpoint.get("list", "/v1/sessions", {
 			query: {
 				...resourceListQuery,
+				page: Schema.optionalKey(
+					ResourceListCursor.annotate({
+						description:
+							"Opaque cursor from a previous response's next_page or prev_page. Omit order or keep the cursor's order. Date filters must still include the cursor position.",
+					}),
+				),
+				order: Schema.optionalKey(
+					Schema.Literals(["asc", "desc"]).annotate({
+						description:
+							"Sort by creation time, asc for oldest first or desc for newest first (default).",
+					}),
+				),
 				agent_id: Schema.optionalKey(
 					ResourceId.annotate({ description: "Only sessions created with this agent" }),
 				),
+				agent_version: Schema.optionalKey(
+					ArchiveVersionFromString.annotate({
+						description: "Only sessions on this agent version when agent_id is set.",
+					}),
+				),
+				deployment_id: Schema.optionalKey(
+					AutomationId.annotate({ description: "Only sessions created by this deployment." }),
+				),
+				memory_store_id: Schema.optionalKey(
+					MemoryStoreId.annotate({ description: "Only sessions that mount this memory store." }),
+				),
+				statuses: Schema.optionalKey(
+					Schema.NonEmptyArray(SessionStatus).check(Schema.isMaxLength(12)).annotate({
+						description:
+							"Only sessions in any of these statuses. Repeat to include more than one status.",
+					}),
+				),
+				"created_at[gt]": sessionCreationBound("Only sessions created after this time."),
+				"created_at[gte]": sessionCreationBound("Only sessions created at or after this time."),
+				"created_at[lt]": sessionCreationBound("Only sessions created before this time."),
+				"created_at[lte]": sessionCreationBound("Only sessions created at or before this time."),
 			},
 			success: ListSessionsResponse,
 			error: HandlerErrors,
@@ -2593,14 +2656,20 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "List sessions")
 			.annotate(
 				OpenApi.Description,
-				"List sessions in creation order, oldest first by default. Archived sessions are left out unless include_archived is true.",
+				"List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions",
 				"x-forge-method-name": "list",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "list" },
 				"x-checkfu-mcp": { name: "sessions_listSessions" },
-				"x-checkfu-cli": resourceListCli,
+				"x-checkfu-cli": {
+					intQueryParams: {
+						...resourceListCli.intQueryParams,
+						agent_version: { min: 1, metavar: "N" },
+					},
+					repeatArrayField: { field: "statuses", flag: "status" },
+				},
 			}),
 	)
 	.add(
@@ -2810,11 +2879,27 @@ const Sessions = HttpApiGroup.make("sessions")
 	.add(
 		HttpApiEndpoint.get("listResources", "/v1/sessions/:session_id/resources", {
 			params: sessionParams,
-			success: Schema.Struct({ data: Schema.Array(SessionResourceItem) }),
+			query: {
+				limit: Schema.optionalKey(SessionResourceLimitFromString),
+				page: Schema.optionalKey(
+					ResourceId.annotate({
+						description: "Opaque cursor from the previous response's next_page.",
+					}),
+				),
+			},
+			success: Schema.Struct({
+				data: Schema.Array(SessionResourceItem),
+				next_page: Schema.NullOr(Schema.String).pipe(
+					Schema.withDecodingDefaultKey(Effect.succeed(null)),
+				),
+			}),
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "List session resources")
-			.annotate(OpenApi.Description, "List what is mounted in a session's workspace")
+			.annotate(
+				OpenApi.Description,
+				"List workspace mounts in the session's stored order. Omit limit to return all remaining mounts.",
+			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.resources",
 				"x-forge-method-name": "list",
@@ -3113,9 +3198,11 @@ const Files = HttpApiGroup.make("files")
 		HttpApiEndpoint.post("upload", "/v1/files", {
 			headers: IdempotencyHeaders,
 			query: {
-				filename: FileName.annotate({
-					description: "Name of the file, for example report.pdf; one name, not a path",
-				}),
+				filename: Schema.optionalKey(
+					FileName.annotate({
+						description: "Required for raw uploads. A single name, such as report.pdf.",
+					}),
+				),
 				content_type: Schema.optionalKey(
 					ArtifactContentType.annotate({
 						description: "Media type; inferred from the filename extension when omitted",
@@ -3130,19 +3217,36 @@ const Files = HttpApiGroup.make("files")
 		})
 			.annotate(OpenApi.Summary, "Upload a file")
 			.annotate(OpenApi.Transform, (operation) => {
+				const requestBody: unknown = operation.requestBody
+				const body = typeof requestBody === "object" && requestBody !== null ? requestBody : {}
+				const content = "content" in body && typeof body.content === "object" ? body.content : {}
 				const parameters: ReadonlyArray<unknown> = Array.isArray(operation.parameters)
 					? operation.parameters
 					: []
 				return {
 					...operation,
+					requestBody: {
+						...body,
+						required: true,
+						content: {
+							...content,
+							"multipart/form-data": {
+								schema: {
+									type: "object",
+									required: ["file"],
+									properties: { file: { type: "string", format: "binary" } },
+								},
+							},
+						},
+					},
 					parameters: [
 						...parameters,
 						{
 							name: "Content-Length",
 							in: "header",
-							required: true,
+							required: false,
 							description:
-								"Exact byte length of the raw request body. Clients using a fixed-size body can let their HTTP transport set this header.",
+								"Required for raw uploads. Exact byte length of the request body. Clients using a fixed-size body can let their HTTP transport set this header.",
 							schema: { type: "integer", minimum: 0, maximum: MAX_FILE_BYTES },
 						},
 					],
@@ -3150,7 +3254,7 @@ const Files = HttpApiGroup.make("files")
 			})
 			.annotate(
 				OpenApi.Description,
-				`Upload one file as the raw request body, with a Content-Length header. A file never changes after it is uploaded; to change its content, upload another. At most ${MAX_FILE_BYTES / 1024 / 1024} MiB.`,
+				`Upload one file as a raw body (up to ${MAX_FILE_BYTES / 1024 / 1024} MiB) or as the file part of multipart/form-data (up to ${MAX_MULTIPART_FILE_BYTES / 1024 / 1024} MiB). A raw upload requires filename and Content-Length. An uploaded file is immutable.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-skip": true,

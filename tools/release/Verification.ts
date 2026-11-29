@@ -338,7 +338,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Refuse stale mount identities and inactive resources at admission commit while allowing a valid older pin",
 		surfaces: ["api"],
 		boundary:
-			"authenticated production HTTP/domain; lifecycle changes injected at admission commit in idle, start and queue modes; in-memory stores, not Worker/storage atomicity",
+			"authenticated production HTTP/domain; lifecycle races in idle, start and queue modes; every file position at the supported cap; in-memory stores, not Worker/storage atomicity",
 	},
 	{
 		id: "artifact-mount",

@@ -2929,13 +2929,27 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												description: "File to place in the session's uploads directory, read-only",
 											},
 											mount_path: {
-												type: "string",
-												minLength: 1,
-												maxLength: 512,
-												pattern:
-													"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+												anyOf: [
+													{
+														type: "string",
+														minLength: 1,
+														maxLength: 512,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+													},
+													{
+														type: "string",
+														minLength: 1,
+														maxLength: 1004,
+														pattern:
+															"^\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+													},
+													{
+														type: "null",
+													},
+												],
 												description:
-													"Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name.",
+													"Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.",
 											},
 										},
 										required: ["type", "file_id"],
@@ -3644,13 +3658,27 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												description: "File to place in the session's uploads directory, read-only",
 											},
 											mount_path: {
-												type: "string",
-												minLength: 1,
-												maxLength: 512,
-												pattern:
-													"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+												anyOf: [
+													{
+														type: "string",
+														minLength: 1,
+														maxLength: 512,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+													},
+													{
+														type: "string",
+														minLength: 1,
+														maxLength: 1004,
+														pattern:
+															"^\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+													},
+													{
+														type: "null",
+													},
+												],
 												description:
-													"Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name.",
+													"Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.",
 											},
 										},
 										required: ["type", "file_id"],
@@ -5222,13 +5250,27 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												description: "File to place in the session's uploads directory, read-only",
 											},
 											mount_path: {
-												type: "string",
-												minLength: 1,
-												maxLength: 512,
-												pattern:
-													"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+												anyOf: [
+													{
+														type: "string",
+														minLength: 1,
+														maxLength: 512,
+														pattern:
+															"^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+													},
+													{
+														type: "string",
+														minLength: 1,
+														maxLength: 1004,
+														pattern:
+															"^\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
+													},
+													{
+														type: "null",
+													},
+												],
 												description:
-													"Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name.",
+													"Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.",
 											},
 										},
 										required: ["type", "file_id"],
@@ -5510,7 +5552,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "sessions_listResources",
 		title: "List session resources",
-		description: "List what is mounted in a session's workspace",
+		description:
+			"List workspace mounts in the session's stored order. Omit limit to return all remaining mounts.",
 		method: "GET",
 		path: "/v1/sessions/{session_id}/resources",
 		readOnly: true,
@@ -5533,6 +5576,25 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					required: ["session_id"],
 					additionalProperties: false,
 				},
+				query: {
+					type: "object",
+					properties: {
+						limit: {
+							type: "string",
+							pattern: "^(?:[1-9]\\d{0,2}|1000)$",
+							description:
+								"Maximum resources to return (1–1000). Omit to return all remaining resources.",
+						},
+						page: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Opaque cursor from the previous response's next_page.",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
 			},
 			required: ["path"],
 			additionalProperties: false,
@@ -5542,7 +5604,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "sessions_listSessions",
 		title: "List sessions",
 		description:
-			"List sessions in creation order, oldest first by default. Archived sessions are left out unless include_archived is true.",
+			"List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true.",
 		method: "GET",
 		path: "/v1/sessions",
 		readOnly: true,
@@ -5557,7 +5619,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						page: {
 							type: "string",
 							pattern: "^\\d{1,15}:[^/\\\\]+$",
-							description: "Opaque page token from the previous response's next_page.",
+							description:
+								"Opaque cursor from a previous response's next_page or prev_page. Omit order or keep the cursor's order. Date filters must still include the cursor position.",
 						},
 						limit: {
 							type: "integer",
@@ -5568,7 +5631,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order by creation: asc (oldest first, the default) or desc",
+							description:
+								"Sort by creation time, asc for oldest first or desc for newest first (default).",
 						},
 						include_archived: {
 							type: "boolean",
@@ -5579,6 +5643,54 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							minLength: 1,
 							maxLength: 256,
 							description: "Only sessions created with this agent",
+						},
+						agent_version: {
+							type: "integer",
+							minimum: 1,
+							maximum: 999999999999999,
+							description:
+								"Expected version. The archive is refused if the resource changed or a live automation uses it.",
+						},
+						deployment_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Only sessions created by this deployment.",
+						},
+						memory_store_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Only sessions that mount this memory store.",
+						},
+						statuses: {
+							type: "array",
+							prefixItems: [
+								{
+									type: "string",
+									enum: ["idle", "running", "terminated"],
+								},
+							],
+							minItems: 1,
+							items: {
+								type: "string",
+								enum: ["idle", "running", "terminated"],
+							},
+							maxItems: 12,
+							description:
+								"Only sessions in any of these statuses. Repeat to include more than one status.",
+						},
+						"created_at[gt]": {
+							type: "string",
+						},
+						"created_at[gte]": {
+							type: "string",
+						},
+						"created_at[lt]": {
+							type: "string",
+						},
+						"created_at[lte]": {
+							type: "string",
 						},
 					},
 					required: [],

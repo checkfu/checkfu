@@ -3,6 +3,7 @@ import {
 	LISTED,
 	ListingStore,
 	listingCursor,
+	mergeListingChange,
 	parseListingCursor,
 } from "@checkfu/domain/Listing/ListingStore"
 import type {
@@ -29,16 +30,7 @@ const merged = (changes: ReadonlyArray<ListingChange>): ReadonlyArray<ListingCha
 	for (const change of changes) {
 		const key = `${change.kind}/${change.id}`
 		const row = rows.get(key)
-		rows.set(
-			key,
-			row === undefined
-				? change
-				: {
-						...row,
-						agent_id: change.agent_id ?? row.agent_id,
-						status: change.status > row.status ? change.status : row.status,
-					},
-		)
+		rows.set(key, row === undefined ? change : mergeListingChange(row, change))
 	}
 	return [...rows.values()]
 }
@@ -54,6 +46,20 @@ export const listingPage = (
 		sql`kind = ${filter.kind}`,
 		sql.literal(filter.include_archived ? `status <= ${ARCHIVED}` : `status = ${LISTED}`),
 		...(filter.agent_id === null ? [] : [sql`agent_id = ${filter.agent_id}`]),
+		...(filter.agent_version === undefined
+			? []
+			: [sql`session_agent_version = ${filter.agent_version}`]),
+		...(filter.deployment_id === undefined ? [] : [sql`deployment_id = ${filter.deployment_id}`]),
+		...(filter.statuses === undefined ? [] : [sql.in("session_status", filter.statuses)]),
+		...(filter.memory_store_id === undefined
+			? []
+			: [
+					sql`EXISTS (
+			SELECT 1 FROM session_listing_memory WHERE memory_store_id = ${filter.memory_store_id} AND session_id = listing.id
+		)`,
+				]),
+		...(filter.created_from === undefined ? [] : [sql`created_at >= ${filter.created_from}`]),
+		...(filter.created_through === undefined ? [] : [sql`created_at <= ${filter.created_through}`]),
 		...(after === undefined
 			? []
 			: [
@@ -66,22 +72,44 @@ export const makeSqlListingStore = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	return ListingStore.of({
 		record: (changes) =>
-			Effect.orDie(
-				Effect.forEach(
-					Arr.chunksOf(merged(changes), ROWS_PER_STATEMENT),
-					(rows) =>
-						sql`INSERT INTO listing ${sql.insert(
-							Arr.map(rows, ({ kind, id, created_at, agent_id, status }) => ({
-								kind,
-								id,
-								created_at,
-								agent_id,
-								status,
-							})),
-						)} ON CONFLICT (kind, id) DO UPDATE SET status = CASE WHEN excluded.status > listing.status THEN excluded.status ELSE listing.status END, agent_id = COALESCE(excluded.agent_id, listing.agent_id)`,
+			Effect.gen(function* () {
+				const rows = merged(changes)
+				const mounts = rows.flatMap(({ id, memory_store_ids }) =>
+					(memory_store_ids ?? []).map((memory_store_id) => ({ session_id: id, memory_store_id })),
+				)
+				yield* Effect.forEach(
+					Arr.chunksOf(mounts, ROWS_PER_STATEMENT),
+					(batch) =>
+						sql`INSERT INTO session_listing_memory ${sql.insert(batch)} ON CONFLICT DO NOTHING`,
 					{ discard: true },
-				),
-			),
+				)
+				// D1 permits only 100 bindings per statement. Each row has nine columns.
+				yield* Effect.forEach(
+					Arr.chunksOf(rows, 10),
+					(batch) =>
+						sql`INSERT INTO listing ${sql.insert(
+							Arr.map(batch, (row) => ({
+								kind: row.kind,
+								id: row.id,
+								created_at: row.created_at,
+								agent_id: row.agent_id,
+								status: row.status,
+								session_agent_version: row.session_agent_version ?? null,
+								deployment_id: row.deployment_id ?? null,
+								session_status: row.session_status?.value ?? null,
+								session_status_seq: row.session_status?.seq ?? null,
+							})),
+						)} ON CONFLICT (kind, id) DO UPDATE SET
+						created_at = CASE WHEN excluded.session_agent_version IS NULL THEN listing.created_at ELSE excluded.created_at END,
+						status = CASE WHEN excluded.status > listing.status THEN excluded.status ELSE listing.status END,
+						agent_id = COALESCE(excluded.agent_id, listing.agent_id),
+						session_agent_version = COALESCE(excluded.session_agent_version, listing.session_agent_version),
+						deployment_id = COALESCE(excluded.deployment_id, listing.deployment_id),
+						session_status = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status ELSE listing.session_status END,
+						session_status_seq = CASE WHEN excluded.session_status_seq > COALESCE(listing.session_status_seq, 0) THEN excluded.session_status_seq ELSE listing.session_status_seq END`,
+					{ discard: true },
+				)
+			}).pipe(Effect.orDie),
 		page: (filter, { after, take }) =>
 			Effect.orDie(
 				Effect.map(

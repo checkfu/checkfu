@@ -58,6 +58,7 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 import * as Schema from "effect/Schema"
 import * as Schedule from "effect/Schedule"
 import { CheckfuApi } from "./Api.ts"
@@ -192,7 +193,10 @@ const givesSessionInputs = (payload: SessionInputsPayload) =>
 
 const sessionInputsOf = (payload: SessionInputsPayload, current: AutomationSessionInputs) =>
 	Schema.decodeEffect(AutomationSessionInputs)({
-		resources: payload.resources ?? current.resources,
+		resources:
+			payload.resources?.map((resource) =>
+				resource.type === "file" ? normalizeFileMount(resource) : resource,
+			) ?? current.resources,
 		vault_ids: payload.vault_ids ?? current.vault_ids,
 		mcp_server_credentials: payload.mcp_server_credentials ?? current.mcp_server_credentials,
 		machine_credentials: payload.machine_credentials ?? current.machine_credentials,

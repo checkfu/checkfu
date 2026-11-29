@@ -3,6 +3,7 @@
 import { flatMap as EffectFlatMap } from "effect/Effect"
 import type { Effect } from "effect/Effect"
 import type { Stream } from "effect/Stream"
+import { omit } from "effect/Struct"
 import { decodeResponse } from "effect/http-api/HttpApiClient"
 
 import { CheckfuApi } from "../Api.ts"
@@ -569,7 +570,7 @@ export interface CheckfuOperations {
 	>
 	readonly "sessions.resources.list": OperationShape<
 		EndpointParams<"sessions", "listResources">,
-		EndpointQuery<"sessions", "listResources">,
+		RelaxOptionalProps<EndpointQuery<"sessions", "listResources">>,
 		EndpointBody<"sessions", "listResources">,
 		EndpointSuccess<"sessions", "listResources">,
 		EndpointJsonSuccess<"sessions", "listResources">,
@@ -787,6 +788,13 @@ export interface CheckfuOperations {
 
 export type CheckfuOperationId = keyof CheckfuOperations
 export type Op<K extends CheckfuOperationId> = CheckfuOperations[K]
+
+const hasPositionalChild = <
+	Legacy extends readonly [string, string, ...ReadonlyArray<unknown>],
+	Scoped extends readonly [string, object, ...ReadonlyArray<unknown>],
+>(
+	args: Legacy | Scoped,
+): args is Legacy => typeof args[1] !== "object" || args[1] === null
 
 export class EffectAgentsVersionsResource {
 	readonly #runtime: EffectSdkRuntime
@@ -3306,6 +3314,20 @@ export class EffectMemoryStoresMemoriesResource {
 
 	/** Retrieve a memory with its content */
 	retrieve(
+		memoryId: PathParam<"memory_stores", "getMemory", "memory_id">,
+		params: {
+			readonly memory_store_id: PathParam<"memory_stores", "getMemory", "memory_store_id">
+		},
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"memory_stores", "getMemory">>, CheckfuSdkError>
+	retrieve(
+		memoryId: PathParam<"memory_stores", "getMemory", "memory_id">,
+		params: {
+			readonly memory_store_id: PathParam<"memory_stores", "getMemory", "memory_store_id">
+		},
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"memory_stores", "getMemory">, CheckfuSdkError>
+	retrieve(
 		memoryStoreId: PathParam<"memory_stores", "getMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "getMemory", "memory_id">,
 		options: WithResponseRequestOptions<never>,
@@ -3316,14 +3338,19 @@ export class EffectMemoryStoresMemoriesResource {
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "getMemory">, CheckfuSdkError>
 	retrieve(
-		memoryStoreId: PathParam<"memory_stores", "getMemory", "memory_store_id">,
-		memoryId: PathParam<"memory_stores", "getMemory", "memory_id">,
+		firstId: PathParam<"memory_stores", "getMemory", "memory_id">,
+		ownerOrChild:
+			| PathParam<"memory_stores", "getMemory", "memory_id">
+			| { readonly memory_store_id: PathParam<"memory_stores", "getMemory", "memory_store_id"> },
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "getMemory">
 		| WithResponse<EndpointSuccess<"memory_stores", "getMemory">>,
 		CheckfuSdkError
 	> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const memoryStoreId = legacy ? firstId : ownerOrChild.memory_store_id
+		const memoryId = legacy ? ownerOrChild : firstId
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
@@ -3352,6 +3379,20 @@ export class EffectMemoryStoresMemoriesResource {
 
 	/** Replace a memory's content, optionally only if it is unchanged since it was read */
 	update(
+		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
+		params: {
+			readonly memory_store_id: PathParam<"memory_stores", "updateMemory", "memory_store_id">
+		} & RequestBody<"memory_stores", "updateMemory">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"memory_stores", "updateMemory">>, CheckfuSdkError>
+	update(
+		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
+		params: {
+			readonly memory_store_id: PathParam<"memory_stores", "updateMemory", "memory_store_id">
+		} & RequestBody<"memory_stores", "updateMemory">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"memory_stores", "updateMemory">, CheckfuSdkError>
+	update(
 		memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
 		params: RelaxOptionalProps<EndpointBody<"memory_stores", "updateMemory">>,
@@ -3364,15 +3405,30 @@ export class EffectMemoryStoresMemoriesResource {
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "updateMemory">, CheckfuSdkError>
 	update(
-		memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
-		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "updateMemory">>,
-		options?: AnyRequestOptions<never>,
+		...args:
+			| [
+					memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
+					memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
+					params: RequestBody<"memory_stores", "updateMemory">,
+					options?: AnyRequestOptions<never> | undefined,
+			  ]
+			| [
+					memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
+					params: {
+						readonly memory_store_id: PathParam<"memory_stores", "updateMemory", "memory_store_id">
+					} & RequestBody<"memory_stores", "updateMemory">,
+					options?: AnyRequestOptions<never> | undefined,
+			  ]
 	): Effect<
 		| EndpointSuccess<"memory_stores", "updateMemory">
 		| WithResponse<EndpointSuccess<"memory_stores", "updateMemory">>,
 		CheckfuSdkError
 	> {
+		const legacy = hasPositionalChild(args)
+		const memoryStoreId = legacy ? args[0] : args[1].memory_store_id
+		const memoryId = legacy ? args[1] : args[0]
+		const params = legacy ? args[2] : omit(args[1], ["memory_store_id"])
+		let options = legacy ? args[3] : args[2]
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
@@ -4140,29 +4196,41 @@ export class EffectSessionsResourcesResource {
 		this.#runtime = runtime
 	}
 
-	/** List what is mounted in a session's workspace */
+	/** List workspace mounts in the session's stored order. Omit limit to return all remaining mounts. */
 	list(
 		sessionId: PathParam<"sessions", "listResources", "session_id">,
+		params:
+			| (RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> & AnyRequestOptions<never>)
+			| undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "listResources">>, CheckfuSdkError>
 	list(
 		sessionId: PathParam<"sessions", "listResources", "session_id">,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> &
+			WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "listResources">>, CheckfuSdkError>
+	list(
+		sessionId: PathParam<"sessions", "listResources", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> & RequestOptions<never>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "listResources">, CheckfuSdkError>
 	list(
 		sessionId: PathParam<"sessions", "listResources", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> &
+			AnyRequestOptions<never>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"sessions", "listResources">
 		| WithResponse<EndpointSuccess<"sessions", "listResources">>,
 		CheckfuSdkError
 	> {
+		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("sessions", "listResources", { session_id: sessionId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("sessions.resources.list", options), () =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.resources.list", options, params), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.sessions.resources.list",
@@ -4171,6 +4239,10 @@ export class EffectSessionsResourcesResource {
 							() =>
 								this.#runtime.raw.sessions.listResources({
 									params: pathParams,
+									query: {
+										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
+										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
+									},
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -4180,7 +4252,57 @@ export class EffectSessionsResourcesResource {
 		)
 	}
 
+	/** Auto-paginate pages for List workspace mounts in the session's stored order. Omit limit to return all remaining mounts. */
+	listPages(
+		sessionId: PathParam<"sessions", "listResources", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">>,
+		options?: RequestOptions<never>,
+	): Stream<EndpointSuccess<"sessions", "listResources">, CheckfuSdkError> {
+		return executePaginatedPagesEffect(
+			(page) =>
+				this.list(
+					sessionId,
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					options,
+				),
+			params?.page,
+		)
+	}
+
+	/** Auto-paginate items for List workspace mounts in the session's stored order. Omit limit to return all remaining mounts. */
+	listStream(
+		sessionId: PathParam<"sessions", "listResources", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">>,
+		options?: RequestOptions<never>,
+	): Stream<ItemOf<EndpointSuccess<"sessions", "listResources">>, CheckfuSdkError> {
+		return executePaginatedStreamEffect(
+			(page) =>
+				this.list(
+					sessionId,
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					options,
+				),
+			params?.page,
+		)
+	}
+
 	/** Retrieve one resource mounted in a session's workspace */
+	retrieve(
+		resourceId: PathParam<"sessions", "getResource", "resource_id">,
+		params: { readonly session_id: PathParam<"sessions", "getResource", "session_id"> },
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "getResource">>, CheckfuSdkError>
+	retrieve(
+		resourceId: PathParam<"sessions", "getResource", "resource_id">,
+		params: { readonly session_id: PathParam<"sessions", "getResource", "session_id"> },
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "getResource">, CheckfuSdkError>
 	retrieve(
 		sessionId: PathParam<"sessions", "getResource", "session_id">,
 		resourceId: PathParam<"sessions", "getResource", "resource_id">,
@@ -4192,14 +4314,19 @@ export class EffectSessionsResourcesResource {
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "getResource">, CheckfuSdkError>
 	retrieve(
-		sessionId: PathParam<"sessions", "getResource", "session_id">,
-		resourceId: PathParam<"sessions", "getResource", "resource_id">,
+		firstId: PathParam<"sessions", "getResource", "resource_id">,
+		ownerOrChild:
+			| PathParam<"sessions", "getResource", "resource_id">
+			| { readonly session_id: PathParam<"sessions", "getResource", "session_id"> },
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"sessions", "getResource">
 		| WithResponse<EndpointSuccess<"sessions", "getResource">>,
 		CheckfuSdkError
 	> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const sessionId = legacy ? firstId : ownerOrChild.session_id
+		const resourceId = legacy ? ownerOrChild : firstId
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
@@ -4228,6 +4355,20 @@ export class EffectSessionsResourcesResource {
 
 	/** Replace the GitHub token a mounted repository clones and pushes with */
 	update(
+		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
+		params: {
+			readonly session_id: PathParam<"sessions", "updateResource", "session_id">
+		} & RequestBody<"sessions", "updateResource">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "updateResource">>, CheckfuSdkError>
+	update(
+		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
+		params: {
+			readonly session_id: PathParam<"sessions", "updateResource", "session_id">
+		} & RequestBody<"sessions", "updateResource">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "updateResource">, CheckfuSdkError>
+	update(
 		sessionId: PathParam<"sessions", "updateResource", "session_id">,
 		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
 		params: RelaxOptionalProps<EndpointBody<"sessions", "updateResource">>,
@@ -4240,15 +4381,30 @@ export class EffectSessionsResourcesResource {
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "updateResource">, CheckfuSdkError>
 	update(
-		sessionId: PathParam<"sessions", "updateResource", "session_id">,
-		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
-		params: RelaxOptionalProps<EndpointBody<"sessions", "updateResource">>,
-		options?: AnyRequestOptions<never>,
+		...args:
+			| [
+					sessionId: PathParam<"sessions", "updateResource", "session_id">,
+					resourceId: PathParam<"sessions", "updateResource", "resource_id">,
+					params: RequestBody<"sessions", "updateResource">,
+					options?: AnyRequestOptions<never> | undefined,
+			  ]
+			| [
+					resourceId: PathParam<"sessions", "updateResource", "resource_id">,
+					params: {
+						readonly session_id: PathParam<"sessions", "updateResource", "session_id">
+					} & RequestBody<"sessions", "updateResource">,
+					options?: AnyRequestOptions<never> | undefined,
+			  ]
 	): Effect<
 		| EndpointSuccess<"sessions", "updateResource">
 		| WithResponse<EndpointSuccess<"sessions", "updateResource">>,
 		CheckfuSdkError
 	> {
+		const legacy = hasPositionalChild(args)
+		const sessionId = legacy ? args[0] : args[1].session_id
+		const resourceId = legacy ? args[1] : args[0]
+		const params = legacy ? args[2] : omit(args[1], ["session_id"])
+		let options = legacy ? args[3] : args[2]
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
@@ -4373,7 +4529,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** List sessions in creation order, oldest first by default. Archived sessions are left out unless include_archived is true. */
+	/** List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true. */
 	list(
 		params:
 			| (RelaxOptionalProps<EndpointQuery<"sessions", "list">> & AnyRequestOptions<never>)
@@ -4409,6 +4565,28 @@ export class EffectSessionsResource {
 								? {}
 								: { include_archived: params["include_archived"] }),
 							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
+							...(params?.["agent_version"] === undefined
+								? {}
+								: { agent_version: params["agent_version"] }),
+							...(params?.["deployment_id"] === undefined
+								? {}
+								: { deployment_id: params["deployment_id"] }),
+							...(params?.["memory_store_id"] === undefined
+								? {}
+								: { memory_store_id: params["memory_store_id"] }),
+							...(params?.["statuses"] === undefined ? {} : { statuses: params["statuses"] }),
+							...(params?.["created_at[gt]"] === undefined
+								? {}
+								: { "created_at[gt]": params["created_at[gt]"] }),
+							...(params?.["created_at[gte]"] === undefined
+								? {}
+								: { "created_at[gte]": params["created_at[gte]"] }),
+							...(params?.["created_at[lt]"] === undefined
+								? {}
+								: { "created_at[lt]": params["created_at[lt]"] }),
+							...(params?.["created_at[lte]"] === undefined
+								? {}
+								: { "created_at[lte]": params["created_at[lte]"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),
@@ -4418,7 +4596,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List sessions in creation order, oldest first by default. Archived sessions are left out unless include_archived is true. */
+	/** Auto-paginate pages for List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "list">>,
 		options?: RequestOptions<never>,
@@ -4436,7 +4614,7 @@ export class EffectSessionsResource {
 		)
 	}
 
-	/** Auto-paginate items for List sessions in creation order, oldest first by default. Archived sessions are left out unless include_archived is true. */
+	/** Auto-paginate items for List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "list">>,
 		options?: RequestOptions<never>,
@@ -4503,6 +4681,16 @@ export class EffectVaultsCredentialsResource {
 
 	/** Archive a credential. A 200 means storage confirmed its secret gone (custody: erased). A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Read the credential again until archived_at is set and custody is erased. */
 	archive(
+		credentialId: PathParam<"vaults", "archiveCredential", "credential_id">,
+		params: { readonly vault_id: PathParam<"vaults", "archiveCredential", "vault_id"> },
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"vaults", "archiveCredential">>, CheckfuSdkError>
+	archive(
+		credentialId: PathParam<"vaults", "archiveCredential", "credential_id">,
+		params: { readonly vault_id: PathParam<"vaults", "archiveCredential", "vault_id"> },
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"vaults", "archiveCredential">, CheckfuSdkError>
+	archive(
 		vaultId: PathParam<"vaults", "archiveCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "archiveCredential", "credential_id">,
 		options: WithResponseRequestOptions<never>,
@@ -4513,14 +4701,19 @@ export class EffectVaultsCredentialsResource {
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "archiveCredential">, CheckfuSdkError>
 	archive(
-		vaultId: PathParam<"vaults", "archiveCredential", "vault_id">,
-		credentialId: PathParam<"vaults", "archiveCredential", "credential_id">,
+		firstId: PathParam<"vaults", "archiveCredential", "credential_id">,
+		ownerOrChild:
+			| PathParam<"vaults", "archiveCredential", "credential_id">
+			| { readonly vault_id: PathParam<"vaults", "archiveCredential", "vault_id"> },
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"vaults", "archiveCredential">
 		| WithResponse<EndpointSuccess<"vaults", "archiveCredential">>,
 		CheckfuSdkError
 	> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const vaultId = legacy ? firstId : ownerOrChild.vault_id
+		const credentialId = legacy ? ownerOrChild : firstId
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
@@ -4602,6 +4795,16 @@ export class EffectVaultsCredentialsResource {
 
 	/** Delete a credential. A 200 (custody: erased) means storage confirmed its secret gone. A 202 (custody: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again returns the current state. */
 	delete(
+		credentialId: PathParam<"vaults", "deleteCredential", "credential_id">,
+		params: { readonly vault_id: PathParam<"vaults", "deleteCredential", "vault_id"> },
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"vaults", "deleteCredential">>, CheckfuSdkError>
+	delete(
+		credentialId: PathParam<"vaults", "deleteCredential", "credential_id">,
+		params: { readonly vault_id: PathParam<"vaults", "deleteCredential", "vault_id"> },
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"vaults", "deleteCredential">, CheckfuSdkError>
+	delete(
 		vaultId: PathParam<"vaults", "deleteCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "deleteCredential", "credential_id">,
 		options: WithResponseRequestOptions<never>,
@@ -4612,14 +4815,19 @@ export class EffectVaultsCredentialsResource {
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "deleteCredential">, CheckfuSdkError>
 	delete(
-		vaultId: PathParam<"vaults", "deleteCredential", "vault_id">,
-		credentialId: PathParam<"vaults", "deleteCredential", "credential_id">,
+		firstId: PathParam<"vaults", "deleteCredential", "credential_id">,
+		ownerOrChild:
+			| PathParam<"vaults", "deleteCredential", "credential_id">
+			| { readonly vault_id: PathParam<"vaults", "deleteCredential", "vault_id"> },
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"vaults", "deleteCredential">
 		| WithResponse<EndpointSuccess<"vaults", "deleteCredential">>,
 		CheckfuSdkError
 	> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const vaultId = legacy ? firstId : ownerOrChild.vault_id
+		const credentialId = legacy ? ownerOrChild : firstId
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
@@ -4751,6 +4959,16 @@ export class EffectVaultsCredentialsResource {
 
 	/** Retrieve a credential by ID. Its secret is never returned. */
 	retrieve(
+		credentialId: PathParam<"vaults", "getCredential", "credential_id">,
+		params: { readonly vault_id: PathParam<"vaults", "getCredential", "vault_id"> },
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"vaults", "getCredential">>, CheckfuSdkError>
+	retrieve(
+		credentialId: PathParam<"vaults", "getCredential", "credential_id">,
+		params: { readonly vault_id: PathParam<"vaults", "getCredential", "vault_id"> },
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"vaults", "getCredential">, CheckfuSdkError>
+	retrieve(
 		vaultId: PathParam<"vaults", "getCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "getCredential", "credential_id">,
 		options: WithResponseRequestOptions<never>,
@@ -4761,14 +4979,19 @@ export class EffectVaultsCredentialsResource {
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "getCredential">, CheckfuSdkError>
 	retrieve(
-		vaultId: PathParam<"vaults", "getCredential", "vault_id">,
-		credentialId: PathParam<"vaults", "getCredential", "credential_id">,
+		firstId: PathParam<"vaults", "getCredential", "credential_id">,
+		ownerOrChild:
+			| PathParam<"vaults", "getCredential", "credential_id">
+			| { readonly vault_id: PathParam<"vaults", "getCredential", "vault_id"> },
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"vaults", "getCredential">
 		| WithResponse<EndpointSuccess<"vaults", "getCredential">>,
 		CheckfuSdkError
 	> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const vaultId = legacy ? firstId : ownerOrChild.vault_id
+		const credentialId = legacy ? ownerOrChild : firstId
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
@@ -4797,6 +5020,20 @@ export class EffectVaultsCredentialsResource {
 
 	/** Rename a credential or replace its secret */
 	update(
+		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
+		params: {
+			readonly vault_id: PathParam<"vaults", "updateCredential", "vault_id">
+		} & RequestBody<"vaults", "updateCredential">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"vaults", "updateCredential">>, CheckfuSdkError>
+	update(
+		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
+		params: {
+			readonly vault_id: PathParam<"vaults", "updateCredential", "vault_id">
+		} & RequestBody<"vaults", "updateCredential">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"vaults", "updateCredential">, CheckfuSdkError>
+	update(
 		vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
 		params: RelaxOptionalProps<EndpointBody<"vaults", "updateCredential">>,
@@ -4809,15 +5046,30 @@ export class EffectVaultsCredentialsResource {
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "updateCredential">, CheckfuSdkError>
 	update(
-		vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
-		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
-		params: RelaxOptionalProps<EndpointBody<"vaults", "updateCredential">>,
-		options?: AnyRequestOptions<never>,
+		...args:
+			| [
+					vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
+					credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
+					params: RequestBody<"vaults", "updateCredential">,
+					options?: AnyRequestOptions<never> | undefined,
+			  ]
+			| [
+					credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
+					params: {
+						readonly vault_id: PathParam<"vaults", "updateCredential", "vault_id">
+					} & RequestBody<"vaults", "updateCredential">,
+					options?: AnyRequestOptions<never> | undefined,
+			  ]
 	): Effect<
 		| EndpointSuccess<"vaults", "updateCredential">
 		| WithResponse<EndpointSuccess<"vaults", "updateCredential">>,
 		CheckfuSdkError
 	> {
+		const legacy = hasPositionalChild(args)
+		const vaultId = legacy ? args[0] : args[1].vault_id
+		const credentialId = legacy ? args[1] : args[0]
+		const params = legacy ? args[2] : omit(args[1], ["vault_id"])
+		let options = legacy ? args[3] : args[2]
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
@@ -6572,10 +6824,27 @@ export class MemoryStoresMemoriesResource {
 
 	/** Retrieve a memory with its content */
 	retrieve(
+		memoryId: PathParam<"memory_stores", "getMemory", "memory_id">,
+		params: {
+			readonly memory_store_id: PathParam<"memory_stores", "getMemory", "memory_store_id">
+		},
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"memory_stores", "getMemory">>
+	retrieve(
 		memoryStoreId: PathParam<"memory_stores", "getMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "getMemory", "memory_id">,
 		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"memory_stores", "getMemory">>
+	retrieve(
+		firstId: PathParam<"memory_stores", "getMemory", "memory_id">,
+		ownerOrChild:
+			| PathParam<"memory_stores", "getMemory", "memory_id">
+			| { readonly memory_store_id: PathParam<"memory_stores", "getMemory", "memory_store_id"> },
+		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"memory_stores", "getMemory">> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const memoryStoreId = legacy ? firstId : ownerOrChild.memory_store_id
+		const memoryId = legacy ? ownerOrChild : firstId
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresMemoriesResource(effectRuntime).retrieve(memoryStoreId, memoryId, {
 				...effectOpts,
@@ -6586,11 +6855,39 @@ export class MemoryStoresMemoriesResource {
 
 	/** Replace a memory's content, optionally only if it is unchanged since it was read */
 	update(
+		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
+		params: {
+			readonly memory_store_id: PathParam<"memory_stores", "updateMemory", "memory_store_id">
+		} & RequestBody<"memory_stores", "updateMemory">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"memory_stores", "updateMemory">>
+	update(
 		memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
 		params: RequestBody<"memory_stores", "updateMemory">,
 		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"memory_stores", "updateMemory">>
+	update(
+		...args:
+			| [
+					memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
+					memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
+					params: RequestBody<"memory_stores", "updateMemory">,
+					options?: PromiseRequestOptions<never> | undefined,
+			  ]
+			| [
+					memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
+					params: {
+						readonly memory_store_id: PathParam<"memory_stores", "updateMemory", "memory_store_id">
+					} & RequestBody<"memory_stores", "updateMemory">,
+					options?: PromiseRequestOptions<never> | undefined,
+			  ]
 	): APIPromise<EndpointJsonSuccess<"memory_stores", "updateMemory">> {
+		const legacy = hasPositionalChild(args)
+		const memoryStoreId = legacy ? args[0] : args[1].memory_store_id
+		const memoryId = legacy ? args[1] : args[0]
+		const params = legacy ? args[2] : omit(args[1], ["memory_store_id"])
+		const options = legacy ? args[3] : args[2]
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresMemoriesResource(effectRuntime).update(
 				memoryStoreId,
@@ -6858,25 +7155,53 @@ export class SessionsResourcesResource {
 		this.#runtime = runtime
 	}
 
-	/** List what is mounted in a session's workspace */
+	/** List workspace mounts in the session's stored order. Omit limit to return all remaining mounts. */
 	list(
 		sessionId: PathParam<"sessions", "listResources", "session_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> &
+			PromiseRequestOptions<never>,
 		options?: PromiseRequestOptions<never>,
-	): APIPromise<EndpointJsonSuccess<"sessions", "listResources">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectSessionsResourcesResource(effectRuntime).list(sessionId, {
-				...effectOpts,
-				withResponse: true,
-			}),
+	): PagePromise<
+		CursorPage<ItemOf<EndpointJsonSuccess<"sessions", "listResources">>>,
+		ItemOf<EndpointJsonSuccess<"sessions", "listResources">>
+	> {
+		return executePaginatedPromise(
+			this.#runtime,
+			params?.page,
+			options ?? params,
+			(effectRuntime, page, effectOpts) =>
+				new EffectSessionsResourcesResource(effectRuntime).list(
+					sessionId,
+					{
+						...params,
+						...(page === undefined ? {} : { page }),
+					},
+					{ ...effectOpts, withResponse: true },
+				),
 		)
 	}
 
 	/** Retrieve one resource mounted in a session's workspace */
 	retrieve(
+		resourceId: PathParam<"sessions", "getResource", "resource_id">,
+		params: { readonly session_id: PathParam<"sessions", "getResource", "session_id"> },
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"sessions", "getResource">>
+	retrieve(
 		sessionId: PathParam<"sessions", "getResource", "session_id">,
 		resourceId: PathParam<"sessions", "getResource", "resource_id">,
 		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"sessions", "getResource">>
+	retrieve(
+		firstId: PathParam<"sessions", "getResource", "resource_id">,
+		ownerOrChild:
+			| PathParam<"sessions", "getResource", "resource_id">
+			| { readonly session_id: PathParam<"sessions", "getResource", "session_id"> },
+		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"sessions", "getResource">> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const sessionId = legacy ? firstId : ownerOrChild.session_id
+		const resourceId = legacy ? ownerOrChild : firstId
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResourcesResource(effectRuntime).retrieve(sessionId, resourceId, {
 				...effectOpts,
@@ -6887,11 +7212,39 @@ export class SessionsResourcesResource {
 
 	/** Replace the GitHub token a mounted repository clones and pushes with */
 	update(
+		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
+		params: {
+			readonly session_id: PathParam<"sessions", "updateResource", "session_id">
+		} & RequestBody<"sessions", "updateResource">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"sessions", "updateResource">>
+	update(
 		sessionId: PathParam<"sessions", "updateResource", "session_id">,
 		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
 		params: RequestBody<"sessions", "updateResource">,
 		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"sessions", "updateResource">>
+	update(
+		...args:
+			| [
+					sessionId: PathParam<"sessions", "updateResource", "session_id">,
+					resourceId: PathParam<"sessions", "updateResource", "resource_id">,
+					params: RequestBody<"sessions", "updateResource">,
+					options?: PromiseRequestOptions<never> | undefined,
+			  ]
+			| [
+					resourceId: PathParam<"sessions", "updateResource", "resource_id">,
+					params: {
+						readonly session_id: PathParam<"sessions", "updateResource", "session_id">
+					} & RequestBody<"sessions", "updateResource">,
+					options?: PromiseRequestOptions<never> | undefined,
+			  ]
 	): APIPromise<EndpointJsonSuccess<"sessions", "updateResource">> {
+		const legacy = hasPositionalChild(args)
+		const sessionId = legacy ? args[0] : args[1].session_id
+		const resourceId = legacy ? args[1] : args[0]
+		const params = legacy ? args[2] : omit(args[1], ["session_id"])
+		const options = legacy ? args[3] : args[2]
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResourcesResource(effectRuntime).update(sessionId, resourceId, params, {
 				...effectOpts,
@@ -6940,7 +7293,7 @@ export class SessionsResource {
 		)
 	}
 
-	/** List sessions in creation order, oldest first by default. Archived sessions are left out unless include_archived is true. */
+	/** List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "list">>,
 		options?: PromiseRequestOptions<never>,
@@ -6986,10 +7339,25 @@ export class VaultsCredentialsResource {
 
 	/** Archive a credential. A 200 means storage confirmed its secret gone (custody: erased). A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Read the credential again until archived_at is set and custody is erased. */
 	archive(
+		credentialId: PathParam<"vaults", "archiveCredential", "credential_id">,
+		params: { readonly vault_id: PathParam<"vaults", "archiveCredential", "vault_id"> },
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"vaults", "archiveCredential">>
+	archive(
 		vaultId: PathParam<"vaults", "archiveCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "archiveCredential", "credential_id">,
 		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"vaults", "archiveCredential">>
+	archive(
+		firstId: PathParam<"vaults", "archiveCredential", "credential_id">,
+		ownerOrChild:
+			| PathParam<"vaults", "archiveCredential", "credential_id">
+			| { readonly vault_id: PathParam<"vaults", "archiveCredential", "vault_id"> },
+		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"vaults", "archiveCredential">> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const vaultId = legacy ? firstId : ownerOrChild.vault_id
+		const credentialId = legacy ? ownerOrChild : firstId
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsCredentialsResource(effectRuntime).archive(vaultId, credentialId, {
 				...effectOpts,
@@ -7014,10 +7382,25 @@ export class VaultsCredentialsResource {
 
 	/** Delete a credential. A 200 (custody: erased) means storage confirmed its secret gone. A 202 (custody: erasing) means the delete is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Sending the delete again returns the current state. */
 	delete(
+		credentialId: PathParam<"vaults", "deleteCredential", "credential_id">,
+		params: { readonly vault_id: PathParam<"vaults", "deleteCredential", "vault_id"> },
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"vaults", "deleteCredential">>
+	delete(
 		vaultId: PathParam<"vaults", "deleteCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "deleteCredential", "credential_id">,
 		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"vaults", "deleteCredential">>
+	delete(
+		firstId: PathParam<"vaults", "deleteCredential", "credential_id">,
+		ownerOrChild:
+			| PathParam<"vaults", "deleteCredential", "credential_id">
+			| { readonly vault_id: PathParam<"vaults", "deleteCredential", "vault_id"> },
+		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"vaults", "deleteCredential">> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const vaultId = legacy ? firstId : ownerOrChild.vault_id
+		const credentialId = legacy ? ownerOrChild : firstId
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsCredentialsResource(effectRuntime).delete(vaultId, credentialId, {
 				...effectOpts,
@@ -7053,10 +7436,25 @@ export class VaultsCredentialsResource {
 
 	/** Retrieve a credential by ID. Its secret is never returned. */
 	retrieve(
+		credentialId: PathParam<"vaults", "getCredential", "credential_id">,
+		params: { readonly vault_id: PathParam<"vaults", "getCredential", "vault_id"> },
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"vaults", "getCredential">>
+	retrieve(
 		vaultId: PathParam<"vaults", "getCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "getCredential", "credential_id">,
 		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"vaults", "getCredential">>
+	retrieve(
+		firstId: PathParam<"vaults", "getCredential", "credential_id">,
+		ownerOrChild:
+			| PathParam<"vaults", "getCredential", "credential_id">
+			| { readonly vault_id: PathParam<"vaults", "getCredential", "vault_id"> },
+		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"vaults", "getCredential">> {
+		const legacy = typeof ownerOrChild !== "object" || ownerOrChild === null
+		const vaultId = legacy ? firstId : ownerOrChild.vault_id
+		const credentialId = legacy ? ownerOrChild : firstId
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsCredentialsResource(effectRuntime).retrieve(vaultId, credentialId, {
 				...effectOpts,
@@ -7067,11 +7465,39 @@ export class VaultsCredentialsResource {
 
 	/** Rename a credential or replace its secret */
 	update(
+		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
+		params: {
+			readonly vault_id: PathParam<"vaults", "updateCredential", "vault_id">
+		} & RequestBody<"vaults", "updateCredential">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"vaults", "updateCredential">>
+	update(
 		vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
 		params: RequestBody<"vaults", "updateCredential">,
 		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"vaults", "updateCredential">>
+	update(
+		...args:
+			| [
+					vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
+					credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
+					params: RequestBody<"vaults", "updateCredential">,
+					options?: PromiseRequestOptions<never> | undefined,
+			  ]
+			| [
+					credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
+					params: {
+						readonly vault_id: PathParam<"vaults", "updateCredential", "vault_id">
+					} & RequestBody<"vaults", "updateCredential">,
+					options?: PromiseRequestOptions<never> | undefined,
+			  ]
 	): APIPromise<EndpointJsonSuccess<"vaults", "updateCredential">> {
+		const legacy = hasPositionalChild(args)
+		const vaultId = legacy ? args[0] : args[1].vault_id
+		const credentialId = legacy ? args[1] : args[0]
+		const params = legacy ? args[2] : omit(args[1], ["vault_id"])
+		const options = legacy ? args[3] : args[2]
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsCredentialsResource(effectRuntime).update(vaultId, credentialId, params, {
 				...effectOpts,

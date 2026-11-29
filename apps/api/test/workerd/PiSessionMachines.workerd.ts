@@ -687,7 +687,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				agent: agentId,
 				environment_id: environmentId,
 				resources: [
-					{ type: "file", file_id: sales.id, mount_path: "data/q3.csv" },
+					{ type: "file", file_id: sales.id, mount_path: "/data/q3.csv" },
 					{ type: "file", file_id: notes.id },
 				],
 			})

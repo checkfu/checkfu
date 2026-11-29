@@ -1,4 +1,4 @@
-export const POSTGRES_LISTING_SCHEMA: ReadonlyArray<string> = [
+export const POSTGRES_LISTING_SCHEMA = [
 	`CREATE TABLE IF NOT EXISTS listing (
 	kind TEXT NOT NULL,
 	id TEXT COLLATE "C" NOT NULL,
@@ -11,4 +11,19 @@ export const POSTGRES_LISTING_SCHEMA: ReadonlyArray<string> = [
 	"CREATE INDEX IF NOT EXISTS listing_live_by_agent ON listing (kind, agent_id, created_at, id) WHERE status = 0",
 	"CREATE INDEX IF NOT EXISTS listing_kept ON listing (kind, created_at, id) WHERE status <= 1",
 	"CREATE INDEX IF NOT EXISTS listing_kept_by_agent ON listing (kind, agent_id, created_at, id) WHERE status <= 1",
-]
+	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS session_agent_version INTEGER",
+	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS deployment_id TEXT",
+	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS session_status TEXT",
+	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS session_status_seq BIGINT",
+	`CREATE INDEX IF NOT EXISTS listing_sessions_by_agent_version
+	ON listing (agent_id, session_agent_version, created_at, id) WHERE kind = 'session' AND status <= 1`,
+	`CREATE INDEX IF NOT EXISTS listing_sessions_by_deployment
+	ON listing (deployment_id, created_at, id) WHERE kind = 'session' AND status <= 1`,
+	`CREATE INDEX IF NOT EXISTS listing_sessions_by_status
+	ON listing (session_status, created_at, id) WHERE kind = 'session' AND status <= 1`,
+	`CREATE TABLE IF NOT EXISTS session_listing_memory (
+	session_id TEXT NOT NULL,
+	memory_store_id TEXT NOT NULL,
+	PRIMARY KEY (memory_store_id, session_id)
+)`,
+] as const

@@ -262,6 +262,7 @@ export class APIPromise<T> extends Promise<T> {
 export class CursorPage<Item> implements AsyncIterable<Item> {
 	readonly data: ReadonlyArray<Item>
 	readonly next_page: string | null
+	declare readonly prev_page?: string | null
 	readonly #fetchNext: (page: string) => Promise<CursorPage<Item>>
 	readonly #requestedPage: string | undefined
 
@@ -272,6 +273,9 @@ export class CursorPage<Item> implements AsyncIterable<Item> {
 	) {
 		this.data = body.data
 		this.next_page = body.next_page
+		if (body.prev_page !== undefined) {
+			this.prev_page = body.prev_page
+		}
 		this.#fetchNext = fetchNext
 		this.#requestedPage = requestedPage
 	}

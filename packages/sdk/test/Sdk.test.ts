@@ -2112,6 +2112,28 @@ describe("@checkfu/sdk", () => {
 	})
 
 	describe("error guard parity & generated operation bindings", () => {
+		it("keeps the request-options argument and accepts an unpaged session resource response", async () => {
+			const client = new Checkfu({
+				apiKey: "ck_test",
+				baseUrl: "http://localhost:1337",
+				fetch: async (input, init) => {
+					const request = new Request(input, init)
+					expect(new URL(request.url).pathname).toBe("/v1/sessions/sess_1/resources")
+					expect(request.headers.get("x-caller")).toBe("legacy")
+					return Response.json({ data: [] })
+				},
+			})
+			try {
+				const result = await client.sessions.resources.list("sess_1", {
+					headers: { "x-caller": "legacy" },
+				})
+				expect(result.data).toEqual([])
+				expect(result.hasNextPage()).toBe(false)
+			} finally {
+				await client.close()
+			}
+		})
+
 		it("checks APIConnectionError instanceof CheckfuError without matching APIError", () => {
 			const conn = new APIConnectionError({ message: "offline" })
 			expect(conn).toBeInstanceOf(CheckfuError)
@@ -3625,6 +3647,7 @@ describe("@checkfu/sdk", () => {
 			Effect.gen(function* () {
 				let storePolls = 0
 				let memoryPolls = 0
+				const edits: Array<unknown> = []
 				const store = {
 					id: "memstore_1",
 					type: "memory_store",
@@ -3673,6 +3696,14 @@ describe("@checkfu/sdk", () => {
 							? jsonResponse(apiErrorBody("not_found_error", "not found"), 404)
 							: jsonResponse(memory)
 					}
+					if (
+						req.method === "POST" &&
+						url.pathname === "/v1/memory_stores/memstore_1/memories/mem_1"
+					) {
+						edits.push(await req.json())
+						expect(req.headers.get("x-edit")).toBe("notes")
+						return jsonResponse(memory)
+					}
 					return jsonResponse(apiErrorBody("not_found_error", "not found"), 404)
 				}) as typeof globalThis.fetch
 				const pollOpts = {
@@ -3696,6 +3727,12 @@ describe("@checkfu/sdk", () => {
 						pollOpts,
 					)
 					expect(written).toMatchObject({ id: "mem_1", content: "A." })
+					const edit = yield* client.memoryStores.memories.update(
+						"mem_1",
+						{ memory_store_id: "memstore_1", content: "New." },
+						{ withResponse: true, headers: { "x-edit": "notes" } },
+					)
+					expect(edit.data.id).toBe("mem_1")
 				}).pipe(Effect.provide(makeEffectLayer(memoryFetch, { maxRetries: 0 })))
 
 				storePolls = 0
@@ -3722,6 +3759,20 @@ describe("@checkfu/sdk", () => {
 						)
 						expect(written.content).toBe("A.")
 						expect(memoryPolls).toBe(3)
+						expect(
+							(
+								await promiseClient.memoryStores.memories.retrieve("mem_1", {
+									memory_store_id: "memstore_1",
+								})
+							).id,
+						).toBe("mem_1")
+						await promiseClient.memoryStores.memories.update(
+							"memstore_1",
+							"mem_1",
+							{ content: "New." },
+							{ headers: { "x-edit": "notes" } },
+						)
+						expect(edits).toEqual([{ content: "New." }, { content: "New." }])
 					} finally {
 						await promiseClient.close()
 					}
