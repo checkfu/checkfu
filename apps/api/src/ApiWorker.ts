@@ -48,7 +48,7 @@ import { PiDurableHarnessLive, PiTurnExecutor } from "./Pi/PiDurableHarness.ts"
 import { harnessCall } from "./HarnessCall.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./Pi/PiHarness.ts"
 import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
-import { WebhookDelivererLive, WebhookDeliveryStoreDo } from "./Webhooks/WebhookDeliverer.do.ts"
+import { WebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
@@ -186,14 +186,11 @@ const WebhookListingLive = WebhookListingQueryLive.pipe(Layer.provide(WebhooksLi
 
 const WebhookMasterKeyLive = WebhookSigningMasterKeyLive
 
-const WebhookDeliveriesLive = WebhookDeliveryStoreDo.pipe(
-	Layer.provide(
-		WebhookDelivererLive.pipe(
-			Layer.provide(WebhooksLive),
-			Layer.provide(WebhookMasterKeyLive),
-			Layer.provide(Mac.layerWebCrypto),
-		),
-	),
+const WebhookDeliveriesLive = WebhookDeliveryStoreObjects.pipe(
+	Layer.provide(WebhooksLive),
+	Layer.provide(WebhookMasterKeyLive),
+	Layer.provide(Mac.layerWebCrypto),
+	Layer.provide(PlacedObjectHost),
 )
 
 const WebhookFanoutRuntimeLive = WebhookFanoutContinuationObjects.pipe(

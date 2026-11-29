@@ -19,10 +19,7 @@ import type { CheckfuPiDocSpec } from "../../src/Pi/PiDocRegistry.ts"
 import { PiHarnessCalls } from "../../src/Pi/PiTurn.ts"
 import { CANCELLED_OPS_TABLE } from "../../src/Pi/TurnFence.ts"
 import { WEBHOOK_FANOUT_PAYLOADS } from "../../src/Webhooks/FanoutPayloads.ts"
-import {
-	WEBHOOK_DELIVERIES_TABLE,
-	WEBHOOK_HEALTH_OUTCOMES_TABLE,
-} from "../../src/Webhooks/WebhookDeliveryEngine.ts"
+import { StoredDelivery, StoredHealthOutcome } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
 import { TURN_CALLS_TABLE } from "../../src/Pi/PiTurnCalls.ts"
 
 export type PersistedSchema = Schema.Codec<unknown, unknown, never, never>
@@ -40,7 +37,7 @@ export type PersistedKind =
 	| "pi-doc"
 	| "harness-call"
 	| "session-table"
-	| "webhook-table"
+	| "webhook-record"
 	| "webhook-callback"
 	| "vault-table"
 	| "artifact-data-table"
@@ -70,8 +67,8 @@ export const RULES: Readonly<Record<PersistedKind, string>> = {
 		"Check the current Pi document's schema, scope, family and version against its runtime registration. Replace the pre-release baseline after reviewing an intentional shape change.",
 	"session-table":
 		"The table already exists in every session object, and `CREATE TABLE IF NOT EXISTS` leaves an existing table as it is. Add a column with a separate `ALTER TABLE` step, or use a new table.",
-	"webhook-table":
-		"The table already exists in every webhook deliverer object, and `CREATE TABLE IF NOT EXISTS` leaves an existing table as it is. Add a column with a separate `ALTER TABLE` step, or use a new table.",
+	"webhook-record":
+		"Every webhook deliverer object keeps its deliveries and pending health outcomes in these shapes, under keys that index them by due time and creation time. Keep stored records readable: add a field as optional, and never narrow one.",
 	"webhook-callback":
 		"Webhook fan-out callbacks are routed by shard and callback name. Subscriber enqueue retries stop after fourteen days. Cleanup is due twenty-four hours after the scan and retries settle. Unacknowledged alarms can remain scheduled beyond either deadline. Keep names and payloads readable while those jobs can still run.",
 	"vault-table":
@@ -378,16 +375,16 @@ const SESSION_TABLES: ReadonlyArray<PersistedShape> = [
 	},
 ]
 
-const WEBHOOK_TABLES: ReadonlyArray<PersistedShape> = [
+const WEBHOOK_RECORDS: ReadonlyArray<PersistedShape> = [
 	{
-		id: "webhook-table:webhook_deliveries",
-		kind: "webhook-table",
-		schema: Schema.Literal(WEBHOOK_DELIVERIES_TABLE),
+		id: "webhook-record:delivery",
+		kind: "webhook-record",
+		schema: StoredDelivery,
 	},
 	{
-		id: "webhook-table:webhook_health_outcomes",
-		kind: "webhook-table",
-		schema: Schema.Literal(WEBHOOK_HEALTH_OUTCOMES_TABLE),
+		id: "webhook-record:health_outcome",
+		kind: "webhook-record",
+		schema: StoredHealthOutcome,
 	},
 ]
 
@@ -446,7 +443,7 @@ export const persistedShapes: ReadonlyArray<PersistedShape> = [
 	...PI_DOCS,
 	...HARNESS_CALLS,
 	...SESSION_TABLES,
-	...WEBHOOK_TABLES,
+	...WEBHOOK_RECORDS,
 	...WEBHOOK_CALLBACKS,
 	...VAULT_TABLES,
 	...ARTIFACT_DATA_TABLES,
@@ -486,7 +483,7 @@ export const registryProblems = (
 		"pi-doc",
 		"harness-call",
 		"session-table",
-		"webhook-table",
+		"webhook-record",
 		"webhook-callback",
 		"vault-table",
 		"artifact-data-table",

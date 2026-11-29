@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite"
 import { RecordWebhookOutcome } from "@checkfu/domain/Webhook/RecordWebhookOutcome.command"
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import { WebhookId } from "@checkfu/sdk/Schemas"
@@ -6,42 +5,21 @@ import * as Clock from "effect/Clock"
 import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { WebhookDeliveryEngine } from "./WebhookDeliveryEngine.ts"
+import { makeMemoryObjectStorage } from "../MemoryObjectStorage.ts"
+import { WEBHOOK_DELIVERY_KEY_PREFIX, makeWebhookDeliveryEngine } from "./WebhookDeliveryEngine.ts"
 import type {
+	WebhookDeliveryEngine,
 	WebhookHttpRequest,
 	WebhookHttpResult,
 	WebhookHttpSender,
-	WebhookSqlStorage,
 } from "./WebhookDeliveryEngine.ts"
-import { WebhookDeliveryStore, WebhookDeliveryStoreError } from "./WebhookDeliveryStore.ts"
-import type { EnqueueWebhookDeliveryInput, WebhookDeliveryRecord } from "./WebhookDeliveryStore.ts"
+import { WebhookDeliveryStore } from "./WebhookDeliveryStore.ts"
+import type {
+	EnqueueWebhookDeliveryInput,
+	WebhookDeliveryRecord,
+	WebhookDeliveryStoreError,
+} from "./WebhookDeliveryStore.ts"
 import { WebhookSigningMasterKey } from "./WebhookSigning.ts"
-
-const sqliteStorage = (db: DatabaseSync): WebhookSqlStorage => ({
-	exec: (query, ...bindings) => {
-		const stmt = db.prepare(query)
-		const trimmed = query.trimStart().toUpperCase()
-		if (trimmed.startsWith("SELECT")) {
-			const rows = stmt.all(...bindings)
-			return { toArray: () => rows }
-		}
-		stmt.run(...bindings)
-		return { toArray: () => [] }
-	},
-	transaction: (fn) => {
-		db.exec("BEGIN IMMEDIATE")
-		try {
-			const result = fn()
-			db.exec("COMMIT")
-			return result
-		} catch (error) {
-			db.exec("ROLLBACK")
-			throw error
-		}
-	},
-})
-
-const storeError = (cause: unknown) => new WebhookDeliveryStoreError({ cause })
 
 export interface MemoryWebhookDeliveryOptions {
 	readonly sender?: WebhookHttpSender
@@ -49,16 +27,12 @@ export interface MemoryWebhookDeliveryOptions {
 }
 
 interface EndpointEngineEntry {
-	readonly db: DatabaseSync
+	readonly storage: ReturnType<typeof makeMemoryObjectStorage>
 	readonly engine: WebhookDeliveryEngine
 }
 
-const pendingRowCount = (entry: EndpointEngineEntry): number => {
-	const row = entry.db
-		.prepare("SELECT COUNT(*) AS count FROM webhook_deliveries WHERE status = 'pending'")
-		.get() as { readonly count?: number } | undefined
-	return Number(row?.count ?? 0)
-}
+const pendingRowCount = (entry: EndpointEngineEntry): number =>
+	entry.storage.peek<number>(`${WEBHOOK_DELIVERY_KEY_PREFIX}n/pending`) ?? 0
 
 export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOptions = {}) => {
 	const engines = new Map<string, EndpointEngineEntry>()
@@ -73,9 +47,9 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 		if (existing !== undefined) {
 			return existing
 		}
-		const db = new DatabaseSync(":memory:")
-		const engine = new WebhookDeliveryEngine(webhookId, sqliteStorage(db))
-		const entry = { db, engine }
+		const storage = makeMemoryObjectStorage()
+		const engine = makeWebhookDeliveryEngine(webhookId, storage)
+		const entry = { storage, engine }
 		engines.set(webhookId, entry)
 		return entry
 	}
@@ -99,27 +73,28 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 			if (entry === undefined) {
 				return 0
 			}
-			const result = yield* entry.engine.drainDue({
-				readEndpoint: webhooks.get(webhookId),
-				recordOutcome: (input) =>
-					Effect.andThen(
-						webhooks.send(
-							new RecordWebhookOutcome({
-								webhook_id: webhookId,
-								definition_revision: input.definition_revision,
-								outcome: input.outcome,
-								observed_at: input.observed_at,
-							}),
-							{ commandId: `webhook-health:${input.outcome_id}` },
+			const result = yield* entry.engine
+				.drainDue({
+					readEndpoint: webhooks.get(webhookId),
+					recordOutcome: (input) =>
+						Effect.andThen(
+							webhooks.send(
+								new RecordWebhookOutcome({
+									webhook_id: webhookId,
+									definition_revision: input.definition_revision,
+									outcome: input.outcome,
+									observed_at: input.observed_at,
+								}),
+								{ commandId: `webhook-health:${input.outcome_id}` },
+							),
+							webhooks.get(webhookId),
 						),
-						webhooks.get(webhookId),
-					),
-				mac,
-				masterKey: masterKeyService.key,
-				sender: recordingSender,
-			})
+					mac,
+					masterKey: masterKeyService.key,
+					sender: recordingSender,
+				})
+				.pipe(Effect.orDie)
 			if (result.purged) {
-				entry.db.close()
 				engines.delete(webhookId)
 			}
 			return result.processed
@@ -135,15 +110,14 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 		Effect.gen(function* () {
 			const nowMillis = yield* Clock.currentTimeMillis
 			const { engine } = entryFor(webhookId)
-			const { record } = yield* Effect.try({
-				try: () => engine.enqueue(input, nowMillis),
-				catch: storeError,
-			})
+			const { record } = yield* engine.enqueue(input, nowMillis)
 			if (autoDrain) {
 				yield* drainEndpoint(webhookId, webhooks, mac, masterKeyService)
 			}
-			const latest = engines.get(webhookId)?.engine.getDelivery(record.id, nowMillis)
-			return latest ?? record
+			const latest = engines.get(webhookId)?.engine
+			return latest === undefined
+				? record
+				: ((yield* latest.getDelivery(record.id, nowMillis)) ?? record)
 		})
 
 	const layer = Layer.effect(
@@ -162,10 +136,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 							return { data: [], next_page: null }
 						}
 						const nowMillis = yield* Clock.currentTimeMillis
-						return yield* Effect.try({
-							try: () => entry.engine.listDeliveries(query, nowMillis),
-							catch: storeError,
-						})
+						return yield* entry.engine.listDeliveries(query, nowMillis)
 					}),
 				getDelivery: (webhookId, deliveryId) =>
 					Effect.gen(function* () {
@@ -174,10 +145,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 							return null
 						}
 						const nowMillis = yield* Clock.currentTimeMillis
-						return yield* Effect.try({
-							try: () => entry.engine.getDelivery(deliveryId, nowMillis),
-							catch: storeError,
-						})
+						return yield* entry.engine.getDelivery(deliveryId, nowMillis)
 					}),
 				redeliver: (webhookId, deliveryId, newDeliveryId) =>
 					Effect.gen(function* () {
@@ -186,28 +154,23 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 							return null
 						}
 						const nowMillis = yield* Clock.currentTimeMillis
-						const res = yield* Effect.try({
-							try: () => entry.engine.redeliver(deliveryId, newDeliveryId, nowMillis),
-							catch: storeError,
-						})
+						const res = yield* entry.engine.redeliver(deliveryId, newDeliveryId, nowMillis)
 						if (res === null) {
 							return null
 						}
 						if (autoDrain) {
 							yield* drainEndpoint(webhookId, webhooks, mac, masterKeyService)
 						}
-						return (
-							engines.get(webhookId)?.engine.getDelivery(res.record.id, nowMillis) ?? res.record
-						)
+						const latest = engines.get(webhookId)?.engine
+						return latest === undefined
+							? res.record
+							: ((yield* latest.getDelivery(res.record.id, nowMillis)) ?? res.record)
 					}),
 				purge: (webhookId) =>
-					Effect.sync(() => {
+					Effect.suspend(() => {
 						const entry = engines.get(webhookId)
-						if (entry !== undefined) {
-							entry.engine.purge()
-							entry.db.close()
-							engines.delete(webhookId)
-						}
+						engines.delete(webhookId)
+						return entry === undefined ? Effect.void : entry.engine.purge
 					}),
 			}
 		}),
@@ -250,7 +213,7 @@ export const makeWebhookDeliveryStoreMemory = (options: MemoryWebhookDeliveryOpt
 		},
 		nextAlarmAt: (webhookId: WebhookId): number | null => {
 			const entry = engines.get(webhookId)
-			return entry === undefined ? null : entry.engine.nextAlarmAt()
+			return entry === undefined ? null : Effect.runSync(Effect.orDie(entry.engine.nextAlarmAt))
 		},
 	}
 }
