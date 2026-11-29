@@ -44,8 +44,6 @@ export default PiHarnessWorker.make(
 			runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
 			abortTurn: (conversation, operationId) =>
 				Effect.orDie(piSession(conversation).abortTurn(operationId)),
-			runNativeWorkspaceTurn: (session, request) =>
-				Effect.orDie(workspace(session).runNativeTurn(request)),
 			enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),
 			runHarnessWorkspaceTool: (session, call, token, taskId) =>
 				Effect.orDie(workspace(session).runTool(call, token, taskId)),

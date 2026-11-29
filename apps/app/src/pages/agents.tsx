@@ -44,8 +44,6 @@ const isAgentHarness = (value: string): value is AgentHarness =>
 const harnessLabels = {
 	pi: "Pi",
 	opencode: "OpenCode",
-	codex: "Codex",
-	"claude-code": "Claude Code",
 	deepseek: "DeepSeek",
 } satisfies Record<AgentHarness, string>
 
