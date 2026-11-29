@@ -4,7 +4,7 @@ import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs"
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import * as Schema from "effect/Schema"
-import { candidateRecordInput, verifyQualifiedPackages } from "./Build.ts"
+import { candidateRecordInput, QUALIFIED_RECORD, verifyQualifiedPackages } from "./Build.ts"
 import {
 	Evidence,
 	browserBuildCommand,
@@ -115,20 +115,28 @@ const run = async (group: Group, directory: string, full: boolean) => {
 	return evidence
 }
 
-const checkRelease = async (directory: string | undefined, integrity: string | undefined) => {
+const prepareRelease = async (directory: string | undefined, integrity: string | undefined) => {
 	if (directory === undefined || integrity === undefined) {
 		throw new Error(
 			"Usage: bun run verify release <qualified-directory> <integrity> <evidence.json ...>",
 		)
 	}
-	const [, sdk] = await verifyQualifiedPackages(resolve(directory), integrity)
-	const { comparePackedContract } = await import("./Contract.ts")
-	return { integrity, contract: await comparePackedContract(root, sdk.bytes) }
+	const qualified = resolve(directory)
+	const packages = await verifyQualifiedPackages(qualified, integrity)
+	return {
+		integrity,
+		sdk: packages[1].bytes,
+		inputs: [
+			join(qualified, QUALIFIED_RECORD),
+			...packages.map(({ metadata }) => join(qualified, metadata.filename)),
+		],
+	}
 }
 
 const [action = "all", ...inputs] = process.argv.slice(2)
 const importing = action === "report" || action === "release"
-const release = action === "release" ? await checkRelease(inputs[0], inputs[1]) : undefined
+const candidate = action === "release" ? await prepareRelease(inputs[0], inputs[1]) : undefined
+const evidenceInputs = action === "release" ? inputs.slice(2) : importing ? inputs : []
 const selected = importing ? [] : groupNames.filter((group) => group === action || action === "all")
 const full =
 	inputs.length === 1 &&
@@ -143,28 +151,34 @@ if (!importing && selected.length === 0) {
 		`Usage: bun run verify [all|${groupNames.join("|")}|report|release] [evidence.json ...]`,
 	)
 }
-const directory = prepareEvidenceDirectory(
+const { directory, githubSummary } = prepareEvidenceDirectory(
 	root,
-	resolve(
-		process.env["CHECKFU_VERIFICATION_DIR"] ??
-			join(
-				root,
-				".checkfu",
-				"verification",
-				`${git("rev-parse", "HEAD")}-${Date.now()}-${process.pid}`,
-			),
-	),
+	process.env["CHECKFU_VERIFICATION_DIR"] ??
+		join(
+			root,
+			".checkfu",
+			"verification",
+			`${git("rev-parse", "HEAD")}-${Date.now()}-${process.pid}`,
+		),
 	[
 		"matrix.json",
 		"summary.md",
 		...selected.flatMap((group) => [`${group}.json`, `${group}.vitest.json`]),
 	],
 	process.env["GITHUB_STEP_SUMMARY"],
+	[...evidenceInputs, ...(candidate?.inputs ?? [])],
 )
+const release =
+	candidate === undefined
+		? undefined
+		: {
+				integrity: candidate.integrity,
+				contract: await (await import("./Contract.ts")).comparePackedContract(root, candidate.sdk),
+			}
 await mkdir(directory, { recursive: true })
 const evidence: Array<Evidence> = []
 if (importing) {
-	for (const file of action === "release" ? inputs.slice(2) : inputs) {
+	for (const file of evidenceInputs) {
 		evidence.push(Schema.decodeSync(Schema.fromJsonString(Evidence))(await readFile(file, "utf8")))
 	}
 } else {
@@ -205,7 +219,6 @@ lines.push(
 )
 const summary = `${lines.join("\n")}\n`
 await writeFile(join(directory, "summary.md"), summary)
-const githubSummary = process.env["GITHUB_STEP_SUMMARY"]
 if (githubSummary !== undefined) {
 	await writeFile(githubSummary, summary, { flag: "a" })
 }
