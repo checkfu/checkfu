@@ -650,6 +650,13 @@ const gaps = [
 		source: "tools/release/ReleasedClients.ts",
 	},
 	{
+		id: "model-usage-other-harnesses",
+		status: "product gap",
+		reason:
+			"Per-request usage recording is wired to the default harness. Additional harnesses still require dispatch admission and immutable receipt hooks; turn totals do not establish per-request accounting.",
+		source: "apps/api/src/Pi/PiSession.do.ts",
+	},
+	{
 		id: "mcp-oauth-refresh",
 		status: "product gap",
 		reason:
