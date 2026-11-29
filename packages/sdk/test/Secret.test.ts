@@ -7,7 +7,11 @@ const credential = {
 	type: "vault_credential",
 	vault_id: "vlt_0123456789abcdef0123456789abcdef",
 	display_name: "GitHub",
-	auth: { type: "static_bearer", mcp_server_url: "https://api.githubcopilot.com/mcp/" },
+	auth: {
+		type: "static_secret",
+		scope: { match: "exact", targets: ["https://api.githubcopilot.com/mcp/"] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+	},
 	custody: "held",
 	created_at: "2026-11-28T00:00:00.000Z",
 	updated_at: "2026-11-28T00:00:00.000Z",
@@ -36,9 +40,10 @@ describe("secret()", () => {
 		const created = await client.vaults.credentials.create(credential.vault_id, {
 			display_name: "GitHub",
 			auth: {
-				type: "static_bearer",
+				type: "static_secret",
+				scope: { match: "exact", targets: ["https://api.githubcopilot.com/mcp/"] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				token: secret("ghp_example_token_value"),
-				mcp_server_url: "https://api.githubcopilot.com/mcp/",
 			},
 		})
 		expect(bodies[0]).toMatchObject({ auth: { token: "ghp_example_token_value" } })

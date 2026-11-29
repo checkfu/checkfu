@@ -62,8 +62,8 @@ export default PiHarnessWorker.make(
 			fetch: yield* sandboxEgress((sessionId, request) =>
 				Effect.orDie(workspace(sessionId).fetch(request)),
 			),
-			putSecret: (vaultId, credentialId, secret, target, mode) =>
-				Effect.orDie(connection(vaultId).putSecret(credentialId, secret, target, mode)),
+			putSecret: (vaultId, credentialId, secret, mode) =>
+				Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
 			eraseSecret: (vaultId, credentialId) =>
 				Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
 			sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),

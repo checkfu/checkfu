@@ -1,6 +1,12 @@
 import { DatabaseSync } from "node:sqlite"
 import type { SQLInputValue } from "node:sqlite"
-import type { CustodySql } from "../../src/Connection/SecretCustody.ts"
+import { BEARER_SEND } from "@checkfu/sdk/CredentialTarget"
+import type { CustodySql, HeldSecret } from "../../src/Connection/SecretCustody.ts"
+
+export const exactToken = (token: string, target: string): HeldSecret => ({
+	token,
+	auth: { type: "static_secret", scope: { match: "exact", targets: [target] }, send: BEARER_SEND },
+})
 
 export interface CustodyRows {
 	readonly secrets: ReadonlyArray<string>

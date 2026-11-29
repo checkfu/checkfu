@@ -864,9 +864,10 @@ describe("Webhooks HTTP API", () => {
 						body: {
 							display_name: "GitHub MCP",
 							auth: {
-								type: "static_bearer",
+								type: "static_secret",
+								scope: { match: "exact", targets: ["https://mcp.example.com/github"] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 								token: "tok_secret_never_in_webhook_12345",
-								mcp_server_url: "https://mcp.example.com/github",
 							},
 						},
 					})

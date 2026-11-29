@@ -3,12 +3,19 @@ import { CredentialSnapshot } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { Credential } from "./Credential.aggregate.ts"
 
-export { CredentialSnapshot }
+import { CredentialAuthText } from "./VaultTypes.ts"
+
+const CredentialViewSnapshot = CredentialSnapshot.mapFields((fields) => ({
+	...fields,
+	auth: CredentialAuthText,
+}))
+export type CredentialViewSnapshot = typeof CredentialViewSnapshot.Type
 
 export class CredentialView extends Domain.View("CredentialView", {
 	from: [Credential],
 	key: Credential,
-	state: Schema.NullOr(CredentialSnapshot),
+	version: 1,
+	state: Schema.NullOr(CredentialViewSnapshot),
 	initial: null,
 	evolve: {
 		"vault_credential.created": (state, e, ctx) =>

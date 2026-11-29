@@ -868,7 +868,14 @@ describe("Automations API", () => {
 					apiFetch,
 					"POST",
 					`/v1/vaults/${vault.body.id}/credentials`,
-					{ auth: { type: "static_bearer", token: "docs-token", mcp_server_url: docs } },
+					{
+						auth: {
+							type: "static_secret",
+							token: "docs-token",
+							scope: { match: "exact", targets: [docs] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						},
+					},
 				)
 				expect(credential.status).toBe(201)
 				const fields = {
@@ -962,6 +969,81 @@ describe("Automations API", () => {
 					`/v1/sessions/${first.body.data[0]?.session_id}`,
 				)
 				expect(earlier.body.resources).toHaveLength(2)
+			}),
+		))
+
+	it("binds a prefix credential only when named for an in-scope Automation MCP server", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const agent = yield* call<{ id: string }>(apiFetch, "POST", "/v1/agents", {
+					name: "Reporter",
+					model: "gpt-4o-mini",
+					mcp_servers: [
+						{ type: "url", name: "docs", url: "https://docs.example.com/team/mcp" },
+						{ type: "url", name: "other", url: "https://docs.example.com/teams/mcp" },
+					],
+				})
+				const environment = yield* call<{ id: string }>(apiFetch, "POST", "/v1/environments", {
+					name: "Open",
+				})
+				const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+					display_name: "Reports",
+				})
+				const credential = yield* call<{ id: string }>(
+					apiFetch,
+					"POST",
+					`/v1/vaults/${vault.body.id}/credentials`,
+					{
+						auth: {
+							type: "static_secret",
+							token: "reports-token",
+							scope: { match: "prefix", targets: ["https://docs.example.com/team"] },
+							send: { type: "header", name: "X-API-Key", value: "{token}" },
+						},
+					},
+				)
+				expect(credential.status).toBe(201)
+
+				const input = {
+					name: "Daily report",
+					agent: agent.body.id,
+					environment_id: environment.body.id,
+					initial_events: message("Summarize the docs."),
+					schedule: weekdayMornings,
+					vault_ids: [vault.body.id],
+				}
+				const frozen = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", input)
+				expect(frozen.status).toBe(201)
+				const path = `/v1/automations/${frozen.body.id}`
+				const binding = { credential_id: credential.body.id, mcp_server_name: "docs" }
+				const rejected = yield* call<ErrorBody>(apiFetch, "POST", path, {
+					mcp_server_credentials: [{ ...binding, mcp_server_name: "other" }],
+				})
+				expect(rejected.status).toBe(400)
+				expect(rejected.body.error.code).toBe("mcp_server_credential_invalid")
+
+				type SessionBody = { readonly mcp_server_credentials: ReadonlyArray<unknown> }
+				const runSession = (count: number) =>
+					Effect.gen(function* () {
+						yield* call(apiFetch, "POST", `${path}/run`)
+						const runs = yield* settledRuns(apiFetch, frozen.body.id, count)
+						const started = runs.body.data[count - 1]
+						expect(started?.status).toBe("started")
+						const session = yield* call<SessionBody>(
+							apiFetch,
+							"GET",
+							`/v1/sessions/${started?.session_id}`,
+						)
+						expect(session.status).toBe(200)
+						return session.body.mcp_server_credentials
+					})
+
+				expect(yield* runSession(1)).toEqual([])
+				const chosen = yield* call(apiFetch, "POST", path, {
+					mcp_server_credentials: [binding],
+				})
+				expect(chosen.status).toBe(200)
+				expect(yield* runSession(2)).toEqual([{ ...binding, vault_id: vault.body.id }])
 			}),
 		))
 

@@ -2,10 +2,11 @@ import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { shortId, timeAgo } from "@checkfu/ui/format"
-import { Input } from "@checkfu/ui/input"
+import { Input, Select, Textarea } from "@checkfu/ui/input"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
 import { DataTable } from "@checkfu/ui/table"
 import type { JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
+import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTargetUrl"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	useQuery,
@@ -305,8 +306,15 @@ export function VaultView({ vault: given }: { readonly vault: JsonVault }): Reac
 						},
 						{
 							key: "server",
-							header: "MCP server",
-							cell: (credential) => credential.auth.mcp_server_url,
+							header: "Sent to",
+							cell: (credential) => (
+								<div className="space-y-0.5">
+									{credential.auth.scope.targets.map((target) => (
+										<div key={target}>{target}</div>
+									))}
+									<div className="text-muted-foreground">{sendRuleOf(credential)}</div>
+								</div>
+							),
 							className: "font-mono text-xs",
 						},
 						{
@@ -401,7 +409,7 @@ function SecretInput({
 	readonly label: string
 }): React.JSX.Element {
 	return (
-		<Field label={label} description="Sent to the MCP server as a bearer token. Never shown again.">
+		<Field label={label} description="Sent using the credential's rule. Never shown again.">
 			<Input
 				ref={ref}
 				type="password"
@@ -415,27 +423,74 @@ function SecretInput({
 	)
 }
 
+export const sendRuleOf = (credential: JsonVaultCredential): string => {
+	const { send } = credential.auth
+	return send.type === "header"
+		? `${send.name}: ${send.value}`
+		: `Basic auth, user ${send.username === "" ? "(empty)" : send.username}`
+}
+
+type CredentialScope = "exact" | "prefix"
+
+const linesOf = (text: string): ReadonlyArray<string> =>
+	text
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line !== "")
+
 function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX.Element {
 	const client = useQueryClient()
+	const [scope, setScope] = useState<CredentialScope>("exact")
 	const [name, setName] = useState("")
 	const [url, setUrl] = useState("")
+	const [targets, setTargets] = useState("")
+	const [sendType, setSendType] = useState<"header" | "basic">("header")
+	const [headerName, setHeaderName] = useState("Authorization")
+	const [headerValue, setHeaderValue] = useState(`Bearer ${TOKEN_PLACEHOLDER}`)
+	const [username, setUsername] = useState(TOKEN_PLACEHOLDER)
+	const [password, setPassword] = useState("X")
 	const { ref: tokenRef, ...secret } = useSecretField()
 	const createKey = useSubmissionKey()
 	const unsure = useRef(new Set<string>())
 	const create = useAction(
 		async () => {
 			const token = secret.read()
-			const described = {
-				mcp_server_url: url.trim(),
-				display_name: name.trim() === "" ? null : name.trim(),
-			}
-			const pair = `${vaultId} ${canonicalUrl(described.mcp_server_url)}`
+			const display_name = name.trim() === "" ? null : name.trim()
+			const described =
+				scope === "exact"
+					? { scope, mcp_server_url: url.trim(), display_name }
+					: {
+							scope,
+							targets: linesOf(targets),
+							send:
+								sendType === "header"
+									? { type: "header" as const, name: headerName.trim(), value: headerValue }
+									: { type: "basic" as const, username, password },
+							display_name,
+						}
+			const pair =
+				described.scope === "exact"
+					? `${vaultId} ${canonicalUrl(described.mcp_server_url)}`
+					: `${vaultId} ${described.targets.join(" ")}`
 			const credential = await checkfu.vaults.credentials
 				.create(
 					vaultId,
 					{
-						auth: { type: "static_bearer", token, mcp_server_url: described.mcp_server_url },
-						display_name: described.display_name,
+						auth:
+							described.scope === "exact"
+								? {
+										type: "static_secret",
+										token,
+										scope: { match: "exact", targets: [described.mcp_server_url] },
+										send: BEARER_SEND,
+									}
+								: {
+										type: "static_secret",
+										token,
+										scope: { match: "prefix", targets: described.targets },
+										send: described.send,
+									},
+						display_name,
 					},
 					createKey.keyFor({ vaultId, ...described, token: secret.edits }),
 					secret.clear,
@@ -459,9 +514,14 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 				secret.clear()
 				setName("")
 				setUrl("")
+				setTargets("")
 			},
 		},
 	)
+	const ready =
+		scope === "exact"
+			? url.trim() !== ""
+			: linesOf(targets).length > 0 && (sendType === "basic" || headerName.trim() !== "")
 	return (
 		<form
 			className="max-w-2xl rounded-lg border p-4"
@@ -476,6 +536,7 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 					secret.clear()
 					setName("")
 					setUrl("")
+					setTargets("")
 					createKey.settle()
 					await client.invalidateQueries({ queryKey: credentialPages(vaultId).queryKey })
 					await create.confirmReceipt()
@@ -486,24 +547,118 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 				<Field label="Name">
 					<Input value={name} onChange={(event) => setName(event.target.value)} />
 				</Field>
-				<Field
-					label="MCP server URL"
-					description="The token is only ever sent to this URL. A vault holds one credential per server."
-				>
-					<Input
-						required
-						type="url"
-						placeholder="https://mcp.example.com/mcp"
-						value={url}
-						onChange={(event) => setUrl(event.target.value)}
-						className="font-mono"
-					/>
+				<Field label="Scope">
+					<Select
+						value={scope}
+						onChange={(event) => setScope(event.target.value === "prefix" ? "prefix" : "exact")}
+					>
+						<option value="exact">Exact MCP server URL</option>
+						<option value="prefix">MCP server URL prefixes</option>
+					</Select>
 				</Field>
+				{scope === "exact" ? (
+					<Field
+						label="MCP server URL"
+						description="The token is only ever sent to this URL. A vault holds one credential per server."
+					>
+						<Input
+							required
+							type="url"
+							placeholder="https://mcp.example.com/mcp"
+							value={url}
+							onChange={(event) => setUrl(event.target.value)}
+							className="font-mono"
+						/>
+					</Field>
+				) : (
+					<>
+						<Field
+							label="Send to"
+							description="Enter up to 8 HTTPS prefixes, one per line. Select this credential for a named MCP server. Requests must match the origin and path prefix."
+						>
+							<Textarea
+								required
+								rows={3}
+								placeholder="https://api.example.com"
+								value={targets}
+								onChange={(event) => setTargets(event.target.value)}
+								className="font-mono"
+							/>
+						</Field>
+						<Field label="Send it as">
+							<Select
+								value={sendType}
+								onChange={(event) =>
+									setSendType(event.target.value === "basic" ? "basic" : "header")
+								}
+							>
+								<option value="header">A request header</option>
+								<option value="basic">HTTP Basic auth</option>
+							</Select>
+						</Field>
+						{sendType === "header" ? (
+							<>
+								<Field label="Header name">
+									<Input
+										required
+										value={headerName}
+										onChange={(event) => setHeaderName(event.target.value)}
+										className="font-mono"
+									/>
+								</Field>
+								<Field
+									label="Header value"
+									description={`${TOKEN_PLACEHOLDER} is replaced with the token.`}
+								>
+									<Input
+										required
+										value={headerValue}
+										onChange={(event) => setHeaderValue(event.target.value)}
+										className="font-mono"
+									/>
+								</Field>
+							</>
+						) : (
+							<>
+								<p className="text-muted-foreground text-xs">
+									Put {TOKEN_PLACEHOLDER} in exactly one of the two. The token is the only secret:
+									the other value is stored and shown as written.
+								</p>
+								<Field
+									label={
+										username.includes(TOKEN_PLACEHOLDER)
+											? "Username"
+											: "Username (not secret, stored as shown)"
+									}
+								>
+									<Input
+										value={username}
+										onChange={(event) => setUsername(event.target.value)}
+										className="font-mono"
+									/>
+								</Field>
+								<Field
+									label={
+										password.includes(TOKEN_PLACEHOLDER)
+											? "Password"
+											: "Password (not secret, stored as shown)"
+									}
+								>
+									<Input
+										value={password}
+										onChange={(event) => setPassword(event.target.value)}
+										className="font-mono"
+									/>
+								</Field>
+							</>
+						)}
+					</>
+				)}
 				<SecretInput label="Token" ref={tokenRef} onInput={secret.onInput} />
 				{create.error === undefined || create.receipt !== undefined ? null : (
 					<Callout tone="error">{create.error}</Callout>
 				)}
-				<Button type="submit" disabled={create.blocked || url.trim() === "" || !secret.filled}>
+				<Button type="submit" disabled={create.blocked || !ready || !secret.filled}>
 					Save credential
 				</Button>
 			</fieldset>
@@ -532,7 +687,7 @@ function CredentialActions({
 			checkfu.vaults.credentials.update(
 				vaultId,
 				credential.id,
-				{ auth: { type: "static_bearer", token: secret.read() } },
+				{ token: secret.read() },
 				credential,
 				secret.clear,
 			),

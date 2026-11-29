@@ -99,7 +99,7 @@ export class Vaults extends Domain.Model("Vaults", {
 					return [
 						view.state.id === credential.id,
 						view.state.vault_id === credential.state.vault_id,
-						view.state.auth.mcp_server_url === credential.state.mcp_server_url,
+						view.state.auth === credential.state.auth,
 						view.state.custody === credential.state.custody,
 						!!view.state.archived_at === (credential.state.status === "archived"),
 					].every((ok) => ok)

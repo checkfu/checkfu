@@ -50,7 +50,12 @@ describe("CLI help, errors, and resource commands", () => {
 				const token = "fixture-vault-token"
 				const created = yield* cli.run(["vaults:credentials", "create", "--vault-id", vaultId], {
 					stdin: JSON.stringify({
-						auth: { type: "static_bearer", token, mcp_server_url: "https://tools.example.com/mcp" },
+						auth: {
+							type: "static_secret",
+							scope: { match: "exact", targets: ["https://tools.example.com/mcp"] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							token,
+						},
 					}),
 				})
 				expect(created.stderr).toBe("")
@@ -62,7 +67,7 @@ describe("CLI help, errors, and resource commands", () => {
 				const replacement = "fixture-replacement-token"
 				const updated = yield* cli.run(
 					["vaults:credentials", "update", "--vault-id", vaultId, "--credential-id", credentialId],
-					{ stdin: JSON.stringify({ auth: { type: "static_bearer", token: replacement } }) },
+					{ stdin: JSON.stringify({ token: replacement }) },
 				)
 				expect(updated.stderr).toBe("")
 				expect(updated.exitCode).toBe(0)

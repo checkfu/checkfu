@@ -4434,7 +4434,7 @@ const vaultsCredentialsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsCredentialsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Rename a credential or replace its secret (accepts flags and/or JSON/YAML on stdin; auth is read only from stdin because it carries a secret)",
+		"Rename a credential or replace its secret (accepts flags and/or JSON/YAML on stdin; token is read only from stdin because it carries a secret)",
 	),
 )
 

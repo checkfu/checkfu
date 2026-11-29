@@ -229,9 +229,10 @@ await listed(["vaults", "list"], vault.id)
 const credential = await run(["vaults:credentials", "create", ...vaultId], {
 	display_name: "Example credential",
 	auth: {
-		type: "static_bearer",
+		type: "static_secret",
 		token: "private_test_token_123",
-		mcp_server_url: "https://mcp.example.com/mcp",
+		scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 	},
 })
 const credentialId = [...vaultId, "--credential-id", credential.id]

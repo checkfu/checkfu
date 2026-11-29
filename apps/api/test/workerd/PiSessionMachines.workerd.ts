@@ -1172,9 +1172,10 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			`/v1/vaults/${vault.id}/credentials`,
 			{
 				auth: {
-					type: "static_bearer",
+					type: "static_secret",
+					scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 					token,
-					mcp_server_url: "https://mcp.example.com/mcp",
 				},
 			},
 		)
@@ -1182,7 +1183,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const rotate = () =>
 			apiJson<{ readonly error?: { readonly message: string } }>(path, {
 				method: "POST",
-				body: { auth: { type: "static_bearer", token: replacement } },
+				body: { token: replacement },
 			})
 
 		expect((await rotate()).status).toBe(200)
@@ -1191,12 +1192,26 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const longest = `${prefix}${"a".repeat(2048 - prefix.length)}`
 		const long = await apiJson<{ readonly id: string }>(`/v1/vaults/${vault.id}/credentials`, {
 			method: "POST",
-			body: { auth: { type: "static_bearer", token, mcp_server_url: longest } },
+			body: {
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: [longest] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			},
 		})
 		expect(long.status).toBe(201)
 		const repeated = await apiJson(`/v1/vaults/${vault.id}/credentials`, {
 			method: "POST",
-			body: { auth: { type: "static_bearer", token, mcp_server_url: longest } },
+			body: {
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: [longest] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			},
 		})
 		expect(repeated.status).toBe(409)
 
@@ -1289,8 +1304,13 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		const second = await vault()
 		const collection = `/v1/vaults/${first.id}/credentials`
 		const token = `synthetic-${first.id}`
-		const payload = (mcp_server_url: string) => ({
-			auth: { type: "static_bearer", mcp_server_url, token },
+		const payload = (url: string) => ({
+			auth: {
+				type: "static_secret",
+				scope: { match: "exact", targets: [url] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				token,
+			},
 		})
 		const credential = await createResource<{ readonly id: string }>(collection, payload(alternate))
 		const other = await createResource<{ readonly id: string }>(
@@ -2603,7 +2623,12 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				const credentials = await Promise.all(
 					vaults.map((vault) =>
 						createResource<{ readonly id: string }>(`/v1/vaults/${vault.id}/credentials`, {
-							auth: { type: "static_bearer", token, mcp_server_url: secure.url },
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: [secure.url] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token,
+							},
 						}),
 					),
 				)
@@ -2764,7 +2789,14 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					})
 					const credential = await createResource<{ readonly id: string }>(
 						`/v1/vaults/${vault.id}/credentials`,
-						{ auth: { type: "static_bearer", token, mcp_server_url: secure.url } },
+						{
+							auth: {
+								type: "static_secret",
+								scope: { match: "exact", targets: [secure.url] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+								token,
+							},
+						},
 					)
 					const session = await createResource<SessionResource>("/v1/sessions", {
 						agent: agent.id,
