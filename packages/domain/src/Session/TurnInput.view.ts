@@ -57,6 +57,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 						resources: e.resources,
 						turn: 0,
 						input: [],
+						turn_system_context: null,
 						unsent: [],
 						last_reply_turn: 0,
 						segment: 1,
@@ -73,10 +74,11 @@ export class TurnInput extends Domain.View("TurnInput", {
 			}
 		},
 		"user.message": (state, event) => {
+			if (state === null) {
+				return null
+			}
 			const text = event.content.map((block) => block.text).join("\n")
-			return state === null || text.length === 0
-				? state
-				: { ...state, unsent: [...state.unsent, text] }
+			return { ...state, unsent: [...state.unsent, text] }
 		},
 		"session.status_running": (state, e) =>
 			state === null

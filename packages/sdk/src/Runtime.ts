@@ -28,6 +28,7 @@ import type {
 	EndpointSseEvent,
 	EndpointSuccess,
 	IsoDateTimes,
+	RelaxOptionalBody,
 	RelaxOptionalProps,
 	SchemaTypeOrNever,
 } from "./Boundary.ts"
@@ -102,7 +103,7 @@ export type EndpointBody<G extends ApiGroupName, E extends ApiEndpointName<G>> =
 	EndpointProp<ApiEndpoint<G, E>, "~Payload">
 >
 
-export type RequestBody<G extends ApiGroupName, E extends ApiEndpointName<G>> = RelaxOptionalProps<
+export type RequestBody<G extends ApiGroupName, E extends ApiEndpointName<G>> = RelaxOptionalBody<
 	EndpointBody<G, E>
 >
 

@@ -1961,7 +1961,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		}
 	})
 
-	it("replays a committed event under a fresh Idempotency-Key after the session has ended", async () => {
+	it("preserves live message blocks in history and replays only the same ordered content", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
 			makeAssistantReply(model, null, `ok:${extractLastUserText(context)}`, 4, 2),
 		)
@@ -1970,17 +1970,28 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
 					const session = yield* createIdleSession(apiFetch)
-					const send = (key: string, id: string, text: string) =>
+					const send = (key: string, id: string, blocks: ReadonlyArray<string>) =>
 						sendRequest(apiFetch, {
 							method: "POST",
 							path: `/v1/sessions/${session.id}/events`,
 							headers: { ...AUTH_HEADERS, "idempotency-key": key },
-							body: { events: [{ id, type: "user.message", content: [{ type: "text", text }] }] },
+							body: {
+								events: [{ id, type: "user.message", content: blocks.flatMap(messageContent) }],
+							},
 						})
 
-					const first = yield* send("batch-1", "evt-1", "hello")
+					expect((yield* send("batch-empty", "evt-empty", [""])).status).toBe(400)
+					const blocks = ["", "hello", "again"]
+					const content = blocks.flatMap(messageContent)
+					const first = yield* send("batch-1", "evt-1", blocks)
 					expect(first.status).toBe(200)
 					const accepted = (yield* Effect.promise(() => first.json())) as unknown
+					expect(accepted).toMatchObject({ data: [{ type: "user.message", content }] })
+					const repartitioned = yield* send("batch-layout", "evt-1", [blocks.join("\n")])
+					expect(repartitioned.status).toBe(409)
+					expect(yield* Effect.promise(() => repartitioned.text())).toContain(
+						"Event id was already used for a different event.",
+					)
 					const archived = yield* sendRequest(apiFetch, {
 						method: "POST",
 						path: `/v1/sessions/${session.id}/archive`,
@@ -1988,11 +1999,22 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					})
 					expect(archived.status).toBe(200)
 
-					const replay = yield* send("batch-2", "evt-1", "hello")
+					const replay = yield* send("batch-2", "evt-1", blocks)
 					expect(replay.status).toBe(200)
 					expect(yield* Effect.promise(() => replay.json())).toEqual(accepted)
 
-					const fresh = yield* send("batch-3", "evt-2", "again")
+					const history = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events`,
+						headers: AUTH_HEADERS,
+					})
+					expect(history.status).toBe(200)
+					expect(yield* Effect.promise(() => history.json())).toMatchObject({
+						data: expect.arrayContaining([
+							expect.objectContaining({ type: "user.message", content }),
+						]),
+					})
+					const fresh = yield* send("batch-3", "evt-2", ["again"])
 					expect(fresh.status).toBe(409)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
@@ -4154,7 +4176,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 								Effect.tap((receipt) =>
 									Effect.sync(() => {
 										if (command._tag === "SendUserMessage") {
-											sentUserMessages.push(command.text)
+											sentUserMessages.push(command.content.map(({ text }) => text).join("\n"))
 											lastUserMessageCommit = receipt.commits[0]
 										}
 									}),

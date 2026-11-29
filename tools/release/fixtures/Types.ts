@@ -1,13 +1,22 @@
 import Checkfu, { CheckfuClient, NotFoundError } from "@checkfu/sdk"
-import type { BodyOf, JsonAgent, Op } from "@checkfu/sdk"
+import type { BodyOf, JsonAgent, JsonSession, JsonSessionEvent, Op } from "@checkfu/sdk"
 import { CheckfuApi } from "@checkfu/sdk/Api"
+import { ArtifactId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 import * as Stream from "effect/Stream"
 
 const body: BodyOf<Op<"agents.create">> = { name: "Published SDK", model: "gpt-4o-mini" }
 const client = new Checkfu({ apiKey: "type-check", baseUrl: "https://example.com" })
 const created = async (): Promise<JsonAgent> =>
 	client.waitForPending(await client.agents.create(body))
+const sessionHistory = async (
+	sessionId: string,
+): Promise<{ readonly session: JsonSession; readonly events: ReadonlyArray<JsonSessionEvent> }> => {
+	const session = await client.sessions.retrieve(sessionId)
+	const history = await client.sessions.events.list(session.id)
+	return { session, events: history.data }
+}
 const error = new NotFoundError({ status: 404, message: "Missing" })
 const yielded: Effect.Effect<never, NotFoundError> = error
 type PromiseRedeliveryOptions = NonNullable<
@@ -46,6 +55,47 @@ const program = Effect.gen(function* () {
 	})
 	yield* effectClient.agents.create(body, { idempotencyKey: "type-check" })
 	return { id: delivery.data.id, status: delivery.status }
+})
+
+type StartSession = BodyOf<Op<"sessions.create">>
+type ArtifactMount = Extract<
+	NonNullable<StartSession["resources"]>[number],
+	{ readonly type: "artifact" }
+>
+const rejectsMissingId: Omit<ArtifactMount, "artifact_id"> extends ArtifactMount ? true : false =
+	false
+const keepsDiscriminator: ArtifactMount["type"] = "artifact"
+const keepsResponseId: Record<never, never> extends Pick<JsonSession, "id"> ? true : false = false
+type CredentialToken = NonNullable<BodyOf<Op<"vaults.credentials.update">>["token"]>
+const rejectsPlainSecret: string extends CredentialToken ? true : false = false
+const sessionDraft = (
+	mountPath: string | undefined,
+	version: number | undefined,
+): StartSession => ({
+	agent: { type: "agent", id: "agent_fixture", version },
+	environment_id: "env_fixture",
+	resources: [
+		{ type: "artifact", artifact_id: ArtifactId.make("art_fixture"), mount_path: mountPath },
+	] as const,
+	initial_events: undefined,
+	title: null,
+})
+const promiseNestedOptions = async (path: string | undefined): Promise<string> => {
+	const session = await client.waitForPending(
+		await client.sessions.create(sessionDraft(path, undefined)),
+	)
+	await client.vaults.credentials.update("vlt_fixture", "vcrd_fixture", {
+		token: undefined,
+	})
+	return session.id
+}
+const effectNestedOptions = Effect.gen(function* () {
+	const sdk = yield* CheckfuClient
+	const result = yield* sdk.sessions.create(sessionDraft(undefined, undefined))
+	yield* sdk.vaults.credentials.update("vlt_fixture", "vcrd_fixture", {
+		token: Redacted.make("secret-value"),
+	})
+	return result.id
 })
 const promiseWaits = async (sessionId: string) => {
 	for await (const event of await client.sessions.events.stream(sessionId)) {
@@ -110,6 +160,7 @@ const credentialErased = async (vaultId: string, credentialId: string): Promise<
 export {
 	CheckfuApi,
 	created,
+	sessionHistory,
 	yielded,
 	program,
 	promiseWaits,
@@ -121,4 +172,10 @@ export {
 	artifactBytes,
 	vaultErased,
 	credentialErased,
+	rejectsMissingId,
+	keepsDiscriminator,
+	keepsResponseId,
+	rejectsPlainSecret,
+	promiseNestedOptions,
+	effectNestedOptions,
 }

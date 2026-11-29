@@ -23,6 +23,7 @@ import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint"
 import * as HttpApiGroup from "effect/http-api/HttpApiGroup"
 import * as OpenApi from "effect/http-api/OpenApi"
 import * as Schema from "effect/Schema"
+import { generateApplySchemas } from "../src/ApplySchemas.ts"
 import { generateCliFiles } from "../src/CliTransformer.ts"
 import { REPO_ROOT, runGenerate, runGenerateCommand } from "../src/Generate.ts"
 import { exportDeterministicOpenApiJson } from "../src/OpenApiExport.ts"
@@ -30,6 +31,14 @@ import { generateSdkFiles } from "../src/SdkTransformer.ts"
 import { buildSurfaceCatalog } from "../src/SurfaceCatalog.ts"
 
 describe("Cloudflare Forge pipeline", () => {
+	it("generates the Automation project mount schema", () => {
+		const automation = generateApplySchemas().find(({ relativePath }) =>
+			relativePath.endsWith("/automation.json"),
+		)
+		expect(automation?.content).toContain('"memory_store_id":')
+		expect(automation?.content).not.toContain('"authorization_token":')
+	})
+
 	it("exports a deterministic OpenAPI document that Forge resolves cleanly with no beta prefix", () => {
 		const openApiJson = exportDeterministicOpenApiJson()
 		const forge = parse(openApiJson)
@@ -404,6 +413,18 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/resources/{resource_id}",
+			},
+			{
+				group: "sessions:usage",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/usage",
+			},
+			{
+				group: "sessions:usage:requests",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/usage/requests",
 			},
 			{
 				group: "vaults",

@@ -482,10 +482,12 @@ const admissionsOf = (backend: PiDurableBackend) => {
 	return created
 }
 
+type PiTurnAdmission = boolean | "missing_key" | "turn_conflict"
+
 const admitPiTurn = (
 	backend: PiDurableBackend,
 	request: PiTurnRequest,
-): Effect.Effect<boolean | "missing_key"> =>
+): Effect.Effect<PiTurnAdmission> =>
 	Effect.acquireUseRelease(
 		Effect.sync(() => {
 			const done = Deferred.makeUnsafe<void>()
@@ -513,7 +515,7 @@ const admitPiTurn = (
 const admitPiTurnUnderWay = (
 	backend: PiDurableBackend,
 	request: PiTurnRequest,
-): Effect.Effect<boolean | "missing_key"> => {
+): Effect.Effect<PiTurnAdmission> => {
 	const operationId = request.operationId
 	const system = request.systemContext
 	const agent: AgentChange = {
@@ -532,18 +534,21 @@ const admitPiTurnUnderWay = (
 			const admitted = yield* backend.withLock(
 				Effect.promise(async () => {
 					const pi = await backend.pi()
-					if ((await submissionOf(pi, operationId)) !== undefined) {
-						return true
-					}
-					if (backend.isCancelled(operationId)) {
-						return false
-					}
-					if (!backend.hasApiKey(request.provider)) {
-						return "missing_key"
+					const submitted = (await submissionOf(pi, operationId)) !== undefined
+					if (!submitted) {
+						if (backend.isCancelled(operationId)) {
+							return false
+						}
+						if (!backend.hasApiKey(request.provider)) {
+							return "missing_key"
+						}
 					}
 					const savedTurn = await operationTurn(pi, operationId)
 					if (savedTurn !== undefined && savedTurn !== request.turn) {
-						return false
+						return "turn_conflict" as const
+					}
+					if (submitted) {
+						return true
 					}
 					const hasRoot =
 						(await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)) !== undefined
@@ -554,9 +559,18 @@ const admitPiTurnUnderWay = (
 						return false
 					}
 					while (true) {
-						const turnState = await beginTurnUsage(pi, operationId, request.turn, finalizedPrevious)
+						const turnState = await beginTurnUsage(
+							pi,
+							operationId,
+							request.turn,
+							savedTurn,
+							finalizedPrevious,
+						)
 						if (turnState.status === "stale") {
 							return false
+						}
+						if (turnState.status === "conflict") {
+							return "turn_conflict" as const
 						}
 						if (turnState.status === "waiting") {
 							return { waitingFor: turnState.operationId }
@@ -790,6 +804,17 @@ export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 	}
 	if (!admitted) {
 		return { ok: false, error: { _tag: "TurnInterrupted" } }
+	}
+	if (admitted === "turn_conflict") {
+		return {
+			ok: false,
+			error: {
+				_tag: "TurnFailed",
+				error_type: "turn_operation_conflict",
+				message: "Each turn has one operation. Retry using the original turn and operation ID.",
+				terminal: true,
+			},
+		}
 	}
 
 	return yield* observeAdmittedPiTurn(backend, operationId, request.provider)

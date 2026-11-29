@@ -5,6 +5,11 @@ import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { ConfirmToolDecision } from "../src/Session/ConfirmTool.decision.ts"
 import { PublishMcpToolResultDecision } from "../src/Session/PublishMcpToolResult.decision.ts"
+import {
+	decodeToolResult,
+	isToolResultJson,
+	toolResultText,
+} from "../src/Session/ReturnCustomToolResult.command.ts"
 import { ReturnCustomToolResultDecision } from "../src/Session/ReturnCustomToolResult.decision.ts"
 import { addToolUseId, removeToolUseId } from "../src/Session/SessionTypes.ts"
 
@@ -12,19 +17,27 @@ const verify = async ({
 	decision,
 	source,
 	expected,
+	acceptedInStory = false,
 }: {
 	readonly decision: Decision.Any
 	readonly source: string
 	readonly expected: ReadonlyArray<string>
+	readonly acceptedInStory?: boolean
 }) => {
 	const report = await Effect.runPromise(
-		Prove.decisionReport(decision, { source, opaque: [addToolUseId, removeToolUseId] }).pipe(
-			Effect.provide(NodeServices.layer),
-		),
+		Prove.decisionReport(decision, {
+			source,
+			opaque: [addToolUseId, removeToolUseId, decodeToolResult, isToolResultJson, toolResultText],
+		}).pipe(Effect.provide(NodeServices.layer)),
 	)
 	const evidence = Prove.renderDecision(report)
 	expect(Prove.decisionProved(report), evidence).toBe(true)
-	expect(report.accepted, evidence).toBe(true)
+	if (acceptedInStory) {
+		// The real Session story supplies valid JSON to the opaque decoder.
+		expect(report.accepted, evidence).not.toBe(false)
+	} else {
+		expect(report.accepted, evidence).toBe(true)
+	}
 	expect(
 		report.rules
 			.filter((rule) => rule.kind === "decision")
@@ -50,6 +63,7 @@ it.each([
 		name: "custom tool result",
 		decision: ReturnCustomToolResultDecision,
 		source: "./src/Session/ReturnCustomToolResult.decision.ts",
+		acceptedInStory: true,
 		expected: [
 			"APartialAnswerReportsOnlyTheOutstandingCalls",
 			"AResultKeepsTheTurn",

@@ -104,15 +104,12 @@ export const agentDefinitionYaml = ({
 
 const agentDefinitionMarkdown = (body: CreateAgentBody): string => {
 	const { system } = body
-	if (
-		system === undefined ||
-		system === null ||
-		system === "" ||
-		normalizeProse(system) !== system
-	) {
-		return `---\n${agentDefinitionYaml(body)}---\n`
-	}
-	return `---\n${agentDefinitionYaml({ ...body, system: null })}---\n\n${system}\n`
+	const inline =
+		system === undefined || system === null || system === "" || normalizeProse(system) !== system
+	const markdown = inline
+		? `---\n${agentDefinitionYaml(body)}---\n`
+		: `---\n${agentDefinitionYaml({ ...body, system: null })}---\n\n${system}\n`
+	return /\p{Surrogate}/u.test(markdown) ? `---\n${JSON.stringify(body)}\n---\n` : markdown
 }
 
 const nameStem = (name: string, fallback: string): string =>

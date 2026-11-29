@@ -6827,6 +6827,38 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "sessions_getUsage",
+		title: "Retrieve recorded model usage and cost",
+		description:
+			"Known model cost subtotal since recording began. Pending and unpriced requests are excluded; unknown cost is never treated as free. Earlier session usage is not repriced.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/usage",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						session_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Session ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["session_id"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "sessions_listEvents",
 		title: "List session events",
 		description:
@@ -7128,10 +7160,64 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "sessions_listUsageRequests",
+		title: "List recorded model requests",
+		description:
+			"Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/usage/requests",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						session_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Session ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["session_id"],
+					additionalProperties: false,
+				},
+				query: {
+					type: "object",
+					properties: {
+						page: {
+							type: "string",
+							pattern: "^\\d{1,15}$",
+							description: "Opaque pagination cursor from the previous response's next_page.",
+						},
+						limit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 10,
+							description: "Maximum number of model requests to return (1-10, default 10)",
+						},
+						order: {
+							type: "string",
+							enum: ["asc", "desc"],
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "sessions_sendSessionEvents",
 		title: "Send session events",
 		description:
-			"Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message allows up to 16384 UTF-16 code units after joining blocks with newlines.",
+			"Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines.",
 		method: "POST",
 		path: "/v1/sessions/{session_id}/events",
 		readOnly: false,
@@ -7185,7 +7271,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 														},
 														text: {
 															type: "string",
-															minLength: 1,
 														},
 													},
 													required: ["type", "text"],

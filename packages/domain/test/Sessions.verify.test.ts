@@ -1,3 +1,8 @@
+import {
+	decodeToolResult,
+	isToolResultJson,
+	toolResultText,
+} from "../src/Session/ReturnCustomToolResult.command.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
 import * as Verify from "@alchemy.run/domain/Verify"
 import {
@@ -36,6 +41,9 @@ describe("Sessions Z3 formal verification", () => {
 						addToolUseId,
 						removeToolUseId,
 						decodeSystemMessage,
+						decodeToolResult,
+						isToolResultJson,
+						toolResultText,
 					],
 					lock: "./Sessions.verify.lock.json",
 					require: { proved: PROVED },

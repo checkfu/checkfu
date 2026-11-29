@@ -5,6 +5,7 @@ import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harnes
 import {
 	ModelReplyBlockLengths,
 	ModelUsage,
+	PositiveInt,
 	ToolEvent,
 	Unattended,
 } from "@checkfu/domain/Session/SessionTypes"
@@ -34,10 +35,11 @@ export type McpTurn = typeof McpTurn.Type
 
 export const MCP_TURN_KEY = "mcp-turn"
 
+/** Use one operation ID per numbered turn and reuse it when retrying that turn. */
 export const PiTurnRequest = Schema.Struct({
 	harness: Schema.optionalKey(NonEmptyString),
 	operationId: Schema.String,
-	turn: Schema.Finite,
+	turn: PositiveInt,
 	provider: Schema.String.check(Schema.isMinLength(1)),
 	modelId: Schema.String,
 	system: Schema.NullOr(Schema.String),

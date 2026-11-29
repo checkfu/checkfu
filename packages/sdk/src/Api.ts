@@ -21,6 +21,25 @@ import {
 } from "./CredentialRepresentation.ts"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as Struct from "effect/Struct"
+import { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
+export { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
+import {
+	MAX_MODEL_USAGE_PAGE_SIZE,
+	MAX_EVENTS_BODY_BYTES,
+	MAX_MESSAGE_TEXT_LENGTH,
+	MAX_ARTIFACT_COLLECTION_DOCUMENTS,
+	MAX_ARTIFACT_DATABASE_BYTES,
+	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
+	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,
+	MAX_ARTIFACT_DOCUMENT_PAGE_BYTES,
+	MAX_ARTIFACT_DOCUMENT_BYTES,
+	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
+	MAX_SESSION_BODY_BYTES,
+	MAX_SESSION_EVENTS_PER_BATCH,
+	MAX_SESSION_INITIAL_MESSAGES_BYTES,
+	MAX_QUERY_INTEGER,
+	MAX_OUTPUT_HISTORY_PAGE_SIZE,
+} from "./Limits.ts"
 import {
 	AgentDescription,
 	AgentId,
@@ -114,6 +133,7 @@ import {
 	SessionStatus,
 	SessionResourceId,
 	SessionSnapshot,
+	SessionStatus,
 	SessionTitle,
 	Sha256Hex,
 	SystemMessageContent,
@@ -1094,9 +1114,7 @@ export const SendSessionEventsBody = Schema.Struct({
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("user.message"),
-				content: Schema.Array(
-					Schema.Struct({ type: Schema.Literal("text"), text: NonEmptyString }),
-				).check(Schema.isMinLength(1)),
+				content: TextBlocks,
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -1128,7 +1146,7 @@ export const SendSessionEventsBody = Schema.Struct({
 				custom_tool_use_id: ToolUseEventId.annotate({
 					description: "The agent.custom_tool_use event this result answers",
 				}),
-				content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }))
+				content: SessionEventFields["user.custom_tool_result"].content
 					.check(Schema.isMaxLength(64))
 					.annotate({
 						description: `The result the model reads; at most ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters in all`,
@@ -2013,7 +2031,7 @@ export const UserCustomToolResultEventReceipt = Schema.Struct({
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
 	custom_tool_use_id: ToolUseEventId,
-	content: Schema.optionalKey(TextBlocks),
+	content: Schema.optionalKey(SessionEventFields["user.custom_tool_result"].content),
 	is_error: Schema.optionalKey(Schema.Boolean),
 })
 export type UserCustomToolResultEventReceipt = typeof UserCustomToolResultEventReceipt.Type
@@ -2403,6 +2421,22 @@ const resourceListCli = {
 		limit: { min: 1, max: 100, metavar: "N" },
 	},
 }
+
+const sessionCreationBound = (description: string) =>
+	Schema.optionalKey(
+		Schema.String.annotate({ description, format: "date-time" }).check(
+			Schema.isPattern(
+				/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u,
+			),
+			Schema.makeFilter(
+				(value) => {
+					const date = value.slice(0, 10)
+					return new Date(`${date}T00:00:00Z`).toJSON()?.startsWith(date) === true
+				},
+				{ expected: "an ISO 8601 date and time with a valid calendar date" },
+			),
+		),
+	)
 
 const agentParams = { agent_id: AgentId.annotate({ description: "Agent ID" }) }
 const environmentParams = {
@@ -2948,7 +2982,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			.annotate(OpenApi.Summary, "Send session events")
 			.annotate(
 				OpenApi.Description,
-				`Send events to start, resume, follow up, or interrupt. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. Each user message allows up to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after joining blocks with newlines.`,
+				`Send events to start, resume, follow up, or interrupt. Send up to ${MAX_SESSION_EVENTS_PER_BATCH} events and ${MAX_EVENTS_BODY_BYTES} UTF-8 JSON bytes. Each user message must contain 1 to ${MAX_MESSAGE_TEXT_LENGTH} UTF-16 code units after joining blocks with newlines.`,
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "sessions.events",
@@ -3078,6 +3112,53 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "sessions_getOutputs" },
 				"x-checkfu-cli": {
 					groupDescription: "Retrieve the files a session saved from its outputs directory",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("getUsage", "/v1/sessions/:session_id/usage", {
+			params: sessionParams,
+			success: SessionUsage,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Retrieve recorded model usage and cost")
+			.annotate(
+				OpenApi.Description,
+				"Known model cost subtotal since recording began. Pending and unpriced requests are excluded; unknown cost is never treated as free. Earlier session usage is not repriced.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.usage",
+				"x-forge-method-name": "retrieve",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "getUsage" },
+				"x-checkfu-mcp": { name: "sessions_getUsage" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listUsageRequests", "/v1/sessions/:session_id/usage/requests", {
+			params: sessionParams,
+			query: {
+				page: Schema.optionalKey(EventListPage),
+				limit: Schema.optionalKey(ModelUsageLimitFromString),
+				order: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+			},
+			success: Schema.Struct({
+				data: Schema.Array(ModelRequestUsage),
+				next_page: Schema.NullOr(Schema.String),
+			}),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List recorded model requests")
+			.annotate(
+				OpenApi.Description,
+				"Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.usage.requests",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listUsageRequests" },
+				"x-checkfu-mcp": { name: "sessions_listUsageRequests" },
+				"x-checkfu-cli": {
+					intQueryParams: { limit: { min: 1, max: MAX_MODEL_USAGE_PAGE_SIZE, metavar: "N" } },
 				},
 			}),
 	)

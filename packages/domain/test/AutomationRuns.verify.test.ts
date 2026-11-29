@@ -21,6 +21,11 @@ import {
 	decodeMcpServerCredentials,
 	decodeMcpServers,
 } from "../src/Mcp/McpServers.ts"
+import {
+	decodeToolResult,
+	isToolResultJson,
+	toolResultText,
+} from "../src/Session/ReturnCustomToolResult.command.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
 import { addToolUseId, removeToolUseId } from "../src/Session/SessionTypes.ts"
 
@@ -212,6 +217,9 @@ describe("Automation runs Z3 formal verification", () => {
 						addToolUseId,
 						removeToolUseId,
 						decodeSystemMessage,
+						decodeToolResult,
+						isToolResultJson,
+						toolResultText,
 					],
 					allow: { skipped: ["EnsureAutomationRunStarted"] },
 					lock: "./AutomationRuns.verify.lock.json",
