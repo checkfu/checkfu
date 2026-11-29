@@ -3,11 +3,23 @@ import { tmpdir } from "node:os"
 import { join, relative, resolve, sep } from "node:path"
 import { brotliCompressSync } from "node:zlib"
 import { build } from "vite"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
 const COLD_ENTRY_JS = 150_000
 const ROUTE_JS = 50_000
 const FIRST_VIEW_CSS = 20_000
+
+// These editor chunks render as soon as a workspace with an Agent and Environment opens the form.
+const CREATE_FORM_CHUNKS = [
+	"src/pages/resource-editor.tsx",
+	"src/pages/session-bindings.tsx",
+	"src/file-upload.tsx",
+] as const
+
+const INITIAL_DYNAMIC_CHUNKS = new Map<string, ReadonlyArray<string>>([
+	["src/routes/_app/automations/new.tsx", CREATE_FORM_CHUNKS],
+	["src/routes/_app/sessions/new.tsx", CREATE_FORM_CHUNKS],
+])
 
 interface Chunk {
 	readonly file: string
@@ -21,17 +33,21 @@ const outDir = mkdtempSync(join(tmpdir(), "checkfu-app-build-"))
 let manifest: Record<string, Chunk> = {}
 
 beforeAll(async () => {
-	await build({
-		root,
-		mode: "production",
-		logLevel: "silent",
-		define: { "process.env.NODE_ENV": JSON.stringify("production") },
-		build: { outDir, manifest: true, emptyOutDir: true },
-	})
+	// The build resolves production package exports before applying source definitions.
+	vi.stubEnv("NODE_ENV", "production")
+	try {
+		await build({
+			root,
+			mode: "production",
+			logLevel: "silent",
+			build: { outDir, manifest: true, emptyOutDir: true },
+		})
+	} finally {
+		vi.unstubAllEnvs()
+	}
 	manifest = JSON.parse(
 		readFileSync(join(outDir, ".vite", "manifest.json"), "utf8"),
 	) as typeof manifest
-	// Compression is shared build work, not a route assertion. Measure each emitted asset once.
 	for (const chunk of Object.values(manifest)) {
 		for (const file of [chunk.file, ...(chunk.css ?? [])]) {
 			brotliOf(file)
@@ -92,6 +108,27 @@ const ROUTES = readdirSync(join(root, "src/routes"), { recursive: true, withFile
 	.filter(isScreenRoute)
 	.sort()
 
+function expectWithinBudget(route: string, name: string, initialDynamic: ReadonlyArray<string>) {
+	const entry = closure(Object.keys(manifest).filter((key) => manifest[key]?.isEntry))
+	const own = chunksOf(route)
+	expect(own.length, `No manifest chunks for ${route}`).toBeGreaterThan(0)
+	const layouts = route.startsWith("src/routes/_app/") ? chunksOf("src/routes/_app.tsx") : []
+	for (const chunk of initialDynamic) {
+		expect(manifest[chunk], `No manifest chunk for ${chunk}`).toBeDefined()
+	}
+	const cold = closure([...entry, ...own, ...layouts, ...initialDynamic])
+	const specific = [...cold].filter((key) => !entry.has(key))
+	expect
+		.soft(brotli(jsOf(cold)), `${name} cold JavaScript (Brotli bytes)`)
+		.toBeLessThanOrEqual(COLD_ENTRY_JS)
+	expect
+		.soft(brotli(jsOf(specific)), `${name} route JavaScript (Brotli bytes)`)
+		.toBeLessThanOrEqual(ROUTE_JS)
+	expect
+		.soft(brotli(cssOf(cold)), `${name} cold CSS (Brotli bytes)`)
+		.toBeLessThanOrEqual(FIRST_VIEW_CSS)
+}
+
 describe("first view", () => {
 	it("measures every screen in the production manifest", () => {
 		const compiled = Object.keys(manifest)
@@ -101,21 +138,12 @@ describe("first view", () => {
 	})
 
 	it.each(ROUTES)("keeps a cold load of %s within budget", (route) => {
-		const entry = closure(Object.keys(manifest).filter((key) => manifest[key]?.isEntry))
-		const own = chunksOf(route)
-		expect(own.length, `No manifest chunks for ${route}`).toBeGreaterThan(0)
-		const layouts = route.startsWith("src/routes/_app/") ? chunksOf("src/routes/_app.tsx") : []
-		const routeChunks = [...own, ...layouts]
-		const cold = closure([...entry, ...routeChunks])
-		const specific = [...cold].filter((key) => !entry.has(key))
-		expect
-			.soft(brotli(jsOf(cold)), `${route} cold JavaScript (Brotli bytes)`)
-			.toBeLessThanOrEqual(COLD_ENTRY_JS)
-		expect
-			.soft(brotli(jsOf(specific)), `${route} route JavaScript (Brotli bytes)`)
-			.toBeLessThanOrEqual(ROUTE_JS)
-		expect
-			.soft(brotli(cssOf(cold)), `${route} cold CSS (Brotli bytes)`)
-			.toBeLessThanOrEqual(FIRST_VIEW_CSS)
+		expectWithinBudget(route, route, INITIAL_DYNAMIC_CHUNKS.get(route) ?? [])
+	})
+
+	it("keeps the form opened from a session within budget", () => {
+		expectWithinBudget("src/routes/_app/automations/new.tsx", "Session scheduling form", [
+			"src/session-schedule.ts",
+		])
 	})
 })
