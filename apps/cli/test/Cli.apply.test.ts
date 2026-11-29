@@ -1,7 +1,11 @@
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
-import { agentProjectFiles, automationProjectFiles } from "@checkfu/authoring/document"
-import type { JsonAutomation } from "@checkfu/sdk/client"
+import {
+	agentProjectFiles,
+	automationProjectFiles,
+	parseProjectDocument,
+} from "@checkfu/authoring/document"
+import type { JsonAutomation, JsonEnvironment } from "@checkfu/sdk/client"
 import { ProjectLockfile, formatProjectLockfile } from "@checkfu/authoring/lockfile"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { describe, expect, it } from "@effect/vitest"
@@ -10,6 +14,8 @@ import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
+import { stringify } from "yaml"
+import { fingerprint } from "../src/Project/Resources.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunResult } from "./helpers/CliHarness.ts"
 
@@ -175,6 +181,109 @@ describe("YAML projects", () => {
 			),
 		)
 	})
+
+	it("qualifies a saved Environment definition with its exact network policy and deployment binding", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const baseUrl = "http://localhost:1337"
+					const limited = {
+						type: "limited",
+						allowed_hosts: ["tools.example.test", "api.example.test"],
+						allow_mcp_servers: true,
+						allow_package_managers: false,
+					} as const
+					const policies = [
+						limited,
+						{ ...limited, allowed_hosts: [], allow_mcp_servers: false },
+						{ type: "unrestricted" },
+					] as const
+					for (const networking of policies) {
+						const created = yield* cli.run(["environments", "create"], {
+							stdin: JSON.stringify({
+								name: "Cloud",
+								config: { type: "cloud", networking },
+							}),
+						})
+						expect(created.exitCode, created.stderr).toBe(0)
+						const saved = JSON.parse(created.stdout) as JsonEnvironment
+						expect(saved.config.networking).toEqual(networking)
+						const body = { name: saved.name, description: saved.description, config: saved.config }
+						const definition = { kind: "environment", body }
+						const file = `environments/cloud--${saved.id}.yaml`
+						const encoded = stringify({ type: definition.kind, ...body }, { lineWidth: 0 })
+						expect(parseProjectDocument(encoded, "mapping").body).toEqual(body)
+						const root = yield* fs.makeTempDirectoryScoped()
+						yield* fs.makeDirectory(path.join(root, "environments"))
+						yield* fs.writeFileString(path.join(root, file), encoded)
+						const lock = path.join(root, "checkfu-lock.json")
+						yield* fs.writeFileString(
+							lock,
+							formatProjectLockfile({
+								version: 1,
+								base_url: baseUrl,
+								resources: {
+									[`./${file}`]: {
+										kind: "environment",
+										id: saved.id,
+										hash: fingerprint(definition),
+									},
+								},
+							}),
+						)
+						const requests: Array<string> = []
+						const options = {
+							fileSystem: NodeFileSystem.layer,
+							interceptFetch: (next: (request: Request) => Promise<Response>, request: Request) => {
+								requests.push(`${request.method} ${new URL(request.url).pathname}`)
+								return next(request)
+							},
+						}
+						const apply = ["apply", "--lock-file", lock, "--dry-run", root]
+						expect(plan(yield* cli.run(apply, options))).toMatchObject([
+							{ file: `./${file}`, id: saved.id, action: "unchanged" },
+						])
+						expect(requests).toEqual([`GET /v1/environments/${saved.id}`])
+						if (networking === limited) {
+							const changed = yield* cli.run(
+								["environments", "update", "--environment-id", saved.id],
+								{
+									stdin: JSON.stringify({
+										version: saved.version,
+										config: {
+											type: "cloud",
+											networking: { ...limited, allow_package_managers: true },
+										},
+									}),
+								},
+							)
+							expect(changed.exitCode, changed.stderr).toBe(0)
+							requests.length = 0
+							expect(plan(yield* cli.run(apply, options))).toMatchObject([
+								{
+									file: `./${file}`,
+									id: saved.id,
+									action: "blocked",
+									reason: expect.stringContaining("Remote configuration changed"),
+								},
+							])
+							expect(requests).toEqual([`GET /v1/environments/${saved.id}`])
+							requests.length = 0
+							const foreign = yield* cli.run(
+								["--base-url", "https://alternate.example.test", ...apply],
+								options,
+							)
+							expect(foreign.exitCode).toBe(USAGE_EXIT_CODE)
+							expect(foreign.stderr).toContain(`belongs to ${baseUrl}`)
+							expect(requests).toEqual([])
+						}
+					}
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
 
 	it("validates locally, creates dependencies first, and reconciles the same resource IDs", async () => {
 		await Effect.runPromise(
