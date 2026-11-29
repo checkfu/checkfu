@@ -24,6 +24,7 @@ const SOURCES = [
 	{ name: "SessionView", version: 7, from: ["Session"] },
 	{ name: "SessionTurnCompletion", version: 1, from: ["Session"] },
 	{ name: "SessionOutputHistory", version: 1, from: ["SessionOutputs"] },
+	{ name: "ModelUsageHistory", version: 1, from: ["SessionUsage"] },
 	{ name: "TurnInput", version: 3, from: ["Session"] },
 	{ name: "TurnInput", version: 4, from: ["Session"] },
 	{ name: "TurnInput", version: 5, from: ["Session"] },

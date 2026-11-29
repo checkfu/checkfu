@@ -1,0 +1,7 @@
+{
+	"before": "c6f6d418d8b0561ce043f5ab4cfee78689f8d1a5d4ffdf0e4b35b321237a7636",
+	"after": "c55f7bb93966c4b40bcdee9dbdc34f3a88bd443e3b0e4554690188a71b06f5b0",
+	"change": "Add recorded model usage and request history reads through HTTP, SDK, CLI and MCP. Each request retains its admitted price snapshot; known cost is a subtotal, pending and unpriced requests are explicit, and earlier session tokens are never repriced. SDK adds named usage and pricing types.",
+	"compatibility": "Existing operations and event unions are unchanged by usage recording. Older clients keep their current operations; the new reads require the candidate client or direct HTTP/MCP. Records cover only instrumented requests since recorded_since. Prices describe model usage, with provider-reported totals identified separately; infrastructure and tool costs are excluded.",
+	"evidence": "Production source decision proofs and concurrent actual-handler receipt tests; native Worker tool-loop accounting and independent persisted reads; HTTP and source SDK pagination, ownership and unknown-cost checks; UI display and recovery checks; independent MCP protocol reads. Installed candidate SDK/CLI and final integrated proof qualification remain pending before publication."
+}

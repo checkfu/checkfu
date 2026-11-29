@@ -48,6 +48,8 @@ import { DEFAULT_MIN_CONTEXT_WINDOW, DEFAULT_SYNTHESIZED_MAX_TOKENS, ownProperty
 import type { ProviderAuthSpec, ProviderRuntimeConfig, ProviderSpec, WireFormat } from "./Types.ts"
 import { createWireFormatStreams } from "./WireFormats.ts"
 import type { WireFormatOptions } from "./WireFormats.ts"
+export { modelPriceEvidence } from "./Pricing.ts"
+export type { ModelPriceEvidence } from "./Pricing.ts"
 
 export {
 	CUSTOM_PROVIDERS_ENV,
