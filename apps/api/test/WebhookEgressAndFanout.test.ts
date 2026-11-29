@@ -236,6 +236,24 @@ describe("Webhook egress", () => {
 		}
 	})
 
+	it.effect("refuses delivery in a runtime that requires an unconfigured proxy", () =>
+		Effect.gen(function* () {
+			const sender = makeConfiguredWebhookHttpSender(
+				HttpClient.make(() => Effect.die(new Error("Unexpected outbound request."))),
+				{ egressUrl: null, egressToken: null, localRuntime: false },
+				{ requireProxy: true },
+			)
+			expect(
+				yield* sender.send({
+					url: "https://checkfu-cluster.invalid/hook",
+					headers: {},
+					body: "{}",
+					timeoutMs: 50,
+				}),
+			).toMatchObject({ kind: "egress_unconfigured" })
+		}),
+	)
+
 	it("fails closed without local egress and keeps the relay request and failure contract", async () => {
 		const target = "https://hooks.example.com/hook"
 		const seen: Array<{
