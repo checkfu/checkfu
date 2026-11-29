@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
 import { Agent } from "./Agent.aggregate.ts"
 import { AgentVersionId } from "./AgentVersion.id.ts"
 import { AgentAlreadyExists, AgentCreated, CreateAgent } from "./CreateAgent.command.ts"
