@@ -1,5 +1,5 @@
 import { RepositoryCheckout } from "@checkfu/domain/Session/SessionResource"
-import { RepositoryAccess } from "@checkfu/sdk/Schemas"
+import { EnvironmentConfig, RepositoryAccess } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 
 export const TurnToken = Schema.Struct({ turn: Schema.Finite })
@@ -15,8 +15,27 @@ export const RepositoryMount = Schema.Struct({
 })
 export type RepositoryMount = typeof RepositoryMount.Type
 
+export interface WorkspaceEnvironment {
+	readonly turn: number
+	readonly hosts: ReadonlyArray<string> | null
+	readonly config?: EnvironmentConfig | null
+}
+
+export const pinWorkspaceEnvironment = (
+	previous: WorkspaceEnvironment | undefined,
+	token: TurnToken,
+	hosts: ReadonlyArray<string> | null,
+	config: EnvironmentConfig | null | undefined,
+): WorkspaceEnvironment =>
+	previous?.turn === token.turn
+		? previous
+		: { turn: token.turn, hosts, ...(config === undefined ? {} : { config }) }
+
 export const WorkspacePreparation = Schema.Union([
-	Schema.Struct({ ok: Schema.Literal(true) }),
+	Schema.Struct({
+		ok: Schema.Literal(true),
+		environment_config: Schema.optionalKey(Schema.NullOr(EnvironmentConfig)),
+	}),
 	Schema.Struct({ ok: Schema.Literal(false), resource_id: Schema.String, message: Schema.String }),
 	Schema.Struct({ ok: Schema.Literal(false), interrupted: Schema.Literal(true) }),
 ])

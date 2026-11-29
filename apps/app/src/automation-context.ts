@@ -2,7 +2,7 @@ import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
 import type { ResourceDraftRow } from "./pages/resource-checks.ts"
-import { resourceIdentity } from "./session-resources.ts"
+import { resourceBody } from "./session-resources.ts"
 import type { ResourceDraft } from "./session-resources.ts"
 
 type ResourceInput = NonNullable<CreateAutomationBody["resources"]>[number]
@@ -90,7 +90,7 @@ const resourceOf = (row: AutomationResourceDraft): ResourceInput => {
 	) {
 		return original.body
 	}
-	const body = resourceIdentity(draft)
+	const body = resourceBody(draft.type === "github_repository" ? { ...draft, token: "" } : draft)
 	if (
 		draft.type === "memory_store" &&
 		body.type === "memory_store" &&

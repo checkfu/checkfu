@@ -6,6 +6,7 @@ import * as Predicate from "effect/Predicate"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { SandboxError } from "../../src/Sandbox/Sandboxes.ts"
 import type { Sandbox } from "../../src/Sandbox/Sandboxes.ts"
+import { SETUP_DRIVER, runSetup } from "../../src/Workspace/MachineSetup.ts"
 import { cloneCommand } from "../../src/Workspace/Repositories.ts"
 import type { RepositoryMount } from "../../src/Workspace/WorkspaceShapes.ts"
 import { WRITE_FILE } from "../../src/Sandbox/WriteFile.ts"
@@ -214,6 +215,108 @@ describe("a session's machine, in a container of its image", () => {
 		}
 	}, 60_000)
 
+	it("stops setup at the deadline and returns the last output from the Linux machine", async () => {
+		const started = Date.now()
+		const result = await Effect.runPromise(
+			runSetup(
+				sandbox,
+				{
+					script: [
+						String.raw`printf "%0100000d\n" 0`,
+						"echo last setup output",
+						'(trap "" TERM; echo $BASHPID > /tmp/checkfu-setup-test.pid; exec sleep 123) & wait',
+					].join("\n"),
+				},
+				{ seconds: 2, now: Date.now },
+			),
+		)
+		expect(Date.now() - started).toBeLessThan(10_000)
+		expect(result).toMatchObject({ ok: false, step: "script" })
+		if (result === undefined || result.ok) {
+			throw new Error("Expected the setup to exceed its deadline")
+		}
+		expect(result.tail).toContain("Setup stopped at its limit of 2 seconds.")
+		expect(result.tail).toContain("last setup output")
+		expect(result.tail.length).toBeLessThan(2100)
+		const processState = await sh(
+			'pid=$(cat /tmp/checkfu-setup-test.pid); rm -f /tmp/checkfu-setup-test.pid; if [ -r "/proc/$pid/stat" ]; then cut -d " " -f 3 "/proc/$pid/stat"; fi',
+		)
+		expect(["", "Z"]).toContain(processState.trim())
+	}, 15_000)
+
+	it("interrupts a running setup process inside the Linux machine", async () => {
+		const turn = new AbortController()
+		const setup = Effect.runPromise(
+			runSetup(
+				sandbox,
+				{
+					script:
+						'(trap "" TERM; echo $BASHPID > /tmp/checkfu-setup-interrupt.pid; exec sleep 123) & wait',
+				},
+				{ seconds: 30, now: Date.now, signal: turn.signal },
+			),
+		)
+		try {
+			await expect
+				.poll(() => sh("test -s /tmp/checkfu-setup-interrupt.pid && echo ready"), {
+					timeout: 8000,
+					interval: 100,
+				})
+				.toBe("ready\n")
+		} finally {
+			turn.abort()
+		}
+		const started = Date.now()
+		const result = await setup
+		expect(Date.now() - started).toBeLessThan(10_000)
+		expect(result).toBeUndefined()
+		const processState = await sh(
+			'pid=$(cat /tmp/checkfu-setup-interrupt.pid); rm -f /tmp/checkfu-setup-interrupt.pid; if [ -r "/proc/$pid/stat" ]; then cut -d " " -f 3 "/proc/$pid/stat"; fi',
+		)
+		expect(["", "Z"]).toContain(processState.trim())
+	}, 15_000)
+
+	it("keeps setup eligible when an interrupt reaches the machine before its command", async () => {
+		const queued = Promise.withResolvers<void>()
+		const proceed = Promise.withResolvers<void>()
+		const stopped = Promise.withResolvers<void>()
+		const delayed: Sandbox = {
+			...sandbox,
+			exec: (command, options) => {
+				const sent = sandbox.exec(command, options)
+				if (typeof command === "string") {
+					return sent
+				}
+				if (command.includes(SETUP_DRIVER)) {
+					return Effect.promise(() => {
+						queued.resolve()
+						return proceed.promise
+					}).pipe(Effect.andThen(sent))
+				}
+				return command[2]?.includes(': >"$call.stop"')
+					? sent.pipe(Effect.tap(() => Effect.sync(stopped.resolve)))
+					: sent
+			},
+		}
+		const turn = new AbortController()
+		const setup = Effect.runPromise(
+			runSetup(
+				delayed,
+				{ script: "touch /tmp/checkfu-reordered-setup" },
+				{ now: Date.now, signal: turn.signal },
+			),
+		)
+		try {
+			await queued.promise
+			turn.abort()
+			await stopped.promise
+		} finally {
+			proceed.resolve()
+		}
+		expect(await setup).toBeUndefined()
+		expect(await sh("test ! -e /tmp/checkfu-reordered-setup && echo absent")).toBe("absent\n")
+	}, 15_000)
+
 	it("copies a stored directory in whole: nested, empty, executable, linked, and larger than one part", async () => {
 		const large = patterned(9 * 1024 * 1024 + 5)
 		const tree = new Map<string, Stored>([
@@ -262,7 +365,7 @@ describe("a session's machine, in a container of its image", () => {
 		)
 		expect(await sh("cd /workspace/repo && readlink latest && ./latest")).toBe("bin/run.sh\nran\n")
 		expect(await sh("sha256sum < /workspace/large.bin | cut -d' ' -f1")).toBe(`${sha256(large)}\n`)
-		expect(await sh("ls /tmp | grep -c checkfu- || true")).toBe("0\n")
+		expect(await sh("ls /tmp | grep checkfu- | grep -vc '^checkfu-calls$' || true")).toBe("0\n")
 	}, 120_000)
 
 	it("saves a directory of the machine and unpacks it as it was, in a machine that has nothing", async () => {

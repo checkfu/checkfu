@@ -1,10 +1,15 @@
 import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
+import { withCallSignal } from "../src/Workspace/CallSignal.ts"
+import { SETUP_DRIVER, SETUP_STATE } from "../src/Workspace/MachineSetup.ts"
 import type { Archive, SavedDisk } from "../src/Workspace/SavedDisk.ts"
+import { CLONE, cloneRepository } from "../src/Workspace/Repositories.ts"
 import { makeSandboxMount } from "../src/Workspace/SandboxMount.ts"
 import { makeWorkspaceMachine } from "../src/Workspace/WorkspaceMachine.ts"
 import type { StoredFiles } from "../src/Workspace/WorkspaceMachine.ts"
+import type { WorkspaceToolResult } from "../src/Workspace/WorkspaceTools.ts"
+import type { RepositoryMount } from "../src/Workspace/WorkspaceShapes.ts"
 
 const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
 const bytesOf = (value: string | Uint8Array): Uint8Array =>
@@ -26,6 +31,8 @@ const makePlatform = () => {
 		removed: 0,
 		commands: [] as Array<ReadonlyArray<string>>,
 		stopped: [] as Array<string>,
+		onStop: (): void => {},
+		onWrite: (): void => {},
 		answer: (): Promise<ExecResult> => Promise.resolve({ exitCode: 0, stdout: "", stderr: "0" }),
 		failOpen: false,
 		failRemove: false,
@@ -56,7 +63,7 @@ const makePlatform = () => {
 					}
 					if (command[0] === "rm") {
 						for (const path of disk.staged.keys()) {
-							if (path.startsWith(`${command.at(-1)}/`)) {
+							if (path === command.at(-1) || path.startsWith(`${command.at(-1)}/`)) {
 								disk.staged.delete(path)
 							}
 						}
@@ -80,6 +87,7 @@ const makePlatform = () => {
 					}
 					if (script.includes(': >"$call.stop"')) {
 						state.stopped.push(args[0] ?? "")
+						state.onStop()
 						return done()
 					}
 					state.commands.push(command)
@@ -89,6 +97,7 @@ const makePlatform = () => {
 			readTextFile: (path) => alive(() => text(disk.staged.get(path) ?? new Uint8Array())),
 			writeFile: (path, content) =>
 				alive(async () => {
+					state.onWrite()
 					await state.writing
 					if (state.failWrite) {
 						throw new Error("staging write failed")
@@ -182,7 +191,10 @@ const deferred = () => {
 	return { held, release }
 }
 
-const makeMachine = (source?: StoredFiles) => {
+const makeMachine = (
+	source?: StoredFiles,
+	extra: Partial<Parameters<typeof makeWorkspaceMachine>[0]> = {},
+) => {
 	const platform = makePlatform()
 	const kept = new Map<string, unknown>()
 	const { tree, stored } = makeStored()
@@ -248,6 +260,7 @@ const makeMachine = (source?: StoredFiles) => {
 		touched: () => {
 			touches += 1
 		},
+		...extra,
 	}
 	const content = (machine: ReturnType<typeof makeWorkspaceMachine>) =>
 		machine.inMachine((sandbox) =>
@@ -266,6 +279,225 @@ const makeMachine = (source?: StoredFiles) => {
 		again: () => makeWorkspaceMachine(options),
 	}
 }
+
+describe("machine setup", () => {
+	const SETUP = { packages: { npm: ["@scope/cli@1.2.3"] }, script: "cd /workspace/repo" }
+	const REPOSITORY: RepositoryMount = {
+		id: "repo_1",
+		url: "https://github.com/acme/repo",
+		mount_path: "/workspace/repo",
+		checkout: null,
+		access: "read_write",
+	}
+	const isSetup = (command: ReadonlyArray<string>) => command.includes(SETUP_DRIVER)
+	const isClone = (command: ReadonlyArray<string>) => command.includes(CLONE)
+	const textOf = (result: WorkspaceToolResult) =>
+		result.content.map((item) => (item.type === "text" ? item.text : "")).join("\n")
+	const run = (
+		machine: ReturnType<typeof makeWorkspaceMachine>,
+		argv: ReadonlyArray<string>,
+		signal?: AbortSignal,
+	) => machine.command(argv, { cwd: "/workspace", seconds: 5 }, signal)
+	const ok = { exitCode: 0, stdout: "", stderr: "0" }
+	const withRepository = (state: ReturnType<typeof makeMachine>["state"]) => {
+		let cloned = false
+		state.answer = () => {
+			const last = state.commands.at(-1) ?? []
+			if (isClone(last)) {
+				cloned = true
+			}
+			if (isSetup(last) && !cloned) {
+				return Promise.resolve({
+					exitCode: 1,
+					stdout:
+						"checkfu-setup-step script\nno such directory: /workspace/repo\n\ncheckfu-setup-failed script 1\n",
+					stderr: "",
+				})
+			}
+			return Promise.resolve(ok)
+		}
+	}
+
+	it("runs setup after prepare has cloned the repositories, before the agent's first command", async () => {
+		const { machine, state } = makeMachine(undefined, { setup: () => SETUP })
+		withRepository(state)
+		const cloned = await cloneRepository(machine, REPOSITORY, undefined)
+		expect(textOf(cloned)).not.toContain("setup")
+		const first = await run(machine, ["gh", "--version"])
+		expect(
+			state.commands.map((command) =>
+				isClone(command) ? "clone" : isSetup(command) ? "setup" : command.at(-1),
+			),
+		).toEqual(["clone", "setup", "--version"])
+		expect(textOf(first)).toContain("setup finished")
+		expect(textOf(await run(machine, ["true"]))).not.toContain("setup")
+		expect(state.commands.filter(isSetup)).toHaveLength(1)
+	})
+
+	it("leaves the notice for the agent's command when an internal command runs first", async () => {
+		const { machine, state } = makeMachine(undefined, { setup: () => SETUP })
+		const internal = await machine.command(
+			["true"],
+			{ cwd: "/", seconds: 5, internal: true },
+			undefined,
+		)
+		expect(textOf(internal)).not.toContain("setup")
+		expect(state.commands.filter(isSetup)).toHaveLength(0)
+		expect(textOf(await run(machine, ["true"]))).toContain("setup finished")
+		expect(
+			textOf(await machine.command(["true"], { cwd: "/", seconds: 5, internal: true }, undefined)),
+		).not.toContain("setup")
+	})
+
+	it("runs setup again on the machine that replaces a slept one, and not while putting it to sleep", async () => {
+		const { machine, state } = makeMachine(undefined, { setup: () => SETUP })
+		await run(machine, ["true"])
+		await machine.sleep()
+		expect(state.commands.filter(isSetup)).toHaveLength(1)
+		await run(machine, ["true"])
+		expect(state.commands.filter(isSetup)).toHaveLength(2)
+	})
+
+	it("tells the agent when setup failed, and still runs the command", async () => {
+		const { machine, state } = makeMachine(undefined, { setup: () => SETUP })
+		state.answer = () => {
+			const last = state.commands.at(-1) ?? []
+			return Promise.resolve(
+				isSetup(last)
+					? {
+							exitCode: 1,
+							stdout:
+								"checkfu-setup-step npm\nnpm ERR! 404 @scope/cli\n\ncheckfu-setup-failed npm 1\n",
+							stderr: "",
+						}
+					: ok,
+			)
+		}
+		const result = await run(machine, ["gh", "--version"])
+		expect(textOf(result)).toContain("setup failed at the npm packages")
+		expect(textOf(result)).toContain("npm ERR! 404 @scope/cli")
+		expect(state.commands.at(-1)?.slice(-2)).toEqual(["gh", "--version"])
+	})
+
+	it("runs an interrupted setup again on the next command, and not again once one completed", async () => {
+		const { machine, state } = makeMachine(undefined, { setup: () => SETUP })
+		const started = deferred()
+		const installing = deferred()
+		state.onStop = installing.release
+		let installs = 0
+		state.answer = async () => {
+			const last = state.commands.at(-1) ?? []
+			if (last[0] === "sh" && last.includes(SETUP_STATE)) {
+				return { ...ok, stdout: "checkfu-setup-step npm\ninstalling package" }
+			}
+			if (!isSetup(last)) {
+				return ok
+			}
+			installs += 1
+			if (installs > 1) {
+				return ok
+			}
+			started.release()
+			await installing.held
+			return { exitCode: 143, stdout: "", stderr: "0 0" }
+		}
+		const turn = new AbortController()
+		const interrupted = run(machine, ["gh", "--version"], turn.signal)
+		await started.held
+		turn.abort()
+		const stopped = textOf(await interrupted)
+		expect(stopped).toContain("interrupted")
+		expect(stopped).not.toContain("setup")
+		const next = await run(machine, ["gh", "--version"])
+		expect(installs).toBe(2)
+		expect(textOf(next)).toContain("setup finished")
+		expect(textOf(await run(machine, ["true"]))).not.toContain("setup")
+		expect(installs).toBe(2)
+	})
+
+	it("runs setup for the next command, not for a file operation that wakes a sleeping machine", async () => {
+		const { machine, state, content } = makeMachine(undefined, { setup: () => SETUP })
+		await run(machine, ["true"])
+		expect(await machine.sleep()).toBe(true)
+		expect(await content(machine)).toBe(SEEDED)
+		expect(state.commands.filter(isSetup)).toHaveLength(1)
+		expect(textOf(await run(machine, ["true"]))).toContain("setup finished")
+		expect(state.commands.filter(isSetup)).toHaveLength(2)
+	})
+
+	it("cleans up canceled script staging and runs setup on the next command", async () => {
+		const { machine, state } = makeMachine(undefined, { setup: () => SETUP })
+		await machine.inMachine(() => Effect.void, undefined, { internal: true })
+		const staging = deferred()
+		const release = deferred()
+		state.onWrite = staging.release
+		state.writing = release.held
+		const turn = new AbortController()
+		const interrupted = run(machine, ["true"], turn.signal)
+		await staging.held
+		turn.abort()
+		release.release()
+		expect(textOf(await interrupted)).toContain("interrupted")
+		expect(state.commands.filter(isSetup)).toHaveLength(0)
+		expect(
+			[...(state.disk?.staged.keys() ?? [])].some((path) => path.includes("checkfu-setup-")),
+		).toBe(false)
+		expect(textOf(await run(machine, ["true"]))).toContain("setup finished")
+		expect(state.commands.filter(isSetup)).toHaveLength(1)
+	})
+
+	it("lets a canceled tool leave setup running for other requests in its turn", async () => {
+		const { machine, state } = makeMachine(undefined, { setup: () => SETUP })
+		const started = deferred()
+		const release = deferred()
+		state.answer = async () => {
+			if (isSetup(state.commands.at(-1) ?? [])) {
+				started.release()
+				await release.held
+			}
+			return ok
+		}
+		const turn = new AbortController()
+		const tool = new AbortController()
+		const interrupted = withCallSignal(
+			tool.signal,
+			() => run(machine, ["true"], tool.signal),
+			turn.signal,
+		)
+		await started.held
+		tool.abort()
+		try {
+			expect(textOf(await interrupted)).toContain("interrupted")
+			expect(state.stopped).toEqual([])
+		} finally {
+			release.release()
+		}
+		await machine.settledSetup()
+		expect(textOf(await run(machine, ["true"]))).toContain("setup finished")
+		expect(state.commands.filter(isSetup)).toHaveLength(1)
+	})
+
+	it("runs nothing for an environment without setup", async () => {
+		const { machine, state } = makeMachine(undefined, { setup: () => null })
+		expect(textOf(await run(machine, ["true"]))).not.toContain("setup")
+		expect(state.commands.filter(isSetup)).toHaveLength(0)
+	})
+
+	it("waits for a successful setup attachment before launching a command", async () => {
+		const { machine, state } = makeMachine(undefined, { setup: () => SETUP })
+		let attempts = 0
+		Object.defineProperty(state, "opening", {
+			get: () => {
+				state.failOpen = ++attempts === 1
+				return Promise.resolve()
+			},
+		})
+		await expect(run(machine, ["true"])).rejects.toThrow("no machine to be had")
+		expect(state.commands).toHaveLength(0)
+		expect(textOf(await run(machine, ["true"]))).toContain("setup finished")
+		expect(state.commands.filter(isSetup)).toHaveLength(1)
+	})
+})
 
 describe("workspace machine", () => {
 	it("starts one machine at the first call and fills it from what the session stored", async () => {

@@ -8,6 +8,7 @@ export { EnvironmentSnapshot }
 export class EnvironmentView extends Domain.View("EnvironmentView", {
 	from: [Environment],
 	key: Environment,
+	version: 1,
 	state: Schema.NullOr(EnvironmentSnapshot),
 	initial: null,
 	evolve: {

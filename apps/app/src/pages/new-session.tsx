@@ -19,6 +19,7 @@ import {
 	resourceBody,
 	resourceIdentity,
 } from "../session-resources.ts"
+import type { CreateSessionRequest } from "../session-resources.ts"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
 
@@ -44,6 +45,12 @@ const FileUpload = lazy(async () => ({ default: (await import("../file-upload.ts
 
 const NO_VAULTS: ReadonlyArray<string> = []
 const NO_CREDENTIALS: ExplicitCredentials = {}
+
+interface SessionSubmission {
+	readonly intent: string
+	readonly body: CreateSessionRequest
+	readonly key: string
+}
 
 export function NewSessionPage({
 	fileId,
@@ -108,7 +115,7 @@ export function NewSessionPage({
 		readonly vaultIds: ReadonlyArray<string>
 		readonly explicit: ExplicitCredentials
 	}>({ agentId: "", vaultIds: NO_VAULTS, explicit: NO_CREDENTIALS })
-	const mine = picked.agentId === agentId ? picked : undefined
+	const mine = picked.agentId === (chosenAgent ?? agentId) ? picked : undefined
 	const vaultIds = mine?.vaultIds ?? NO_VAULTS
 	const explicit = mine?.explicit ?? NO_CREDENTIALS
 	const setVaultIds = (ids: ReadonlyArray<string>) =>
@@ -124,44 +131,41 @@ export function NewSessionPage({
 	const choices = useSessionChoices(servers, vaultList.items, chosenVaults, chosenCredentials)
 	const blocked = hasGoneSelection(choices.gone)
 	const unchecked = hasFailedLookup(choices.failed)
-	const canStart = ready && !blocked && !unchecked && !choices.checking && !uploadBlocked
+	const submittedTask = task.trim() === "" ? undefined : task
+	const submittedTitle = title.trim() === "" ? null : title.trim()
+	const intent = JSON.stringify({
+		agentId: chosenAgent ?? agentId,
+		environmentId: chosenEnvironment ?? environmentId,
+		task: submittedTask,
+		title: submittedTitle,
+		resources: resources.map(resourceIdentity),
+		vaultIds,
+		explicit,
+	})
+	const [interrupted, setInterrupted] = useState<SessionSubmission>()
+	const retry = interrupted?.intent === intent ? interrupted : undefined
+	const canStart =
+		!uploadBlocked &&
+		(retry !== undefined || (ready && !blocked && !unchecked && !choices.checking))
 	const startKey = useSubmissionKey()
 	const start = useAction(
-		async () => {
-			if (!canStart) {
-				return undefined
-			}
-			const body = {
-				agent:
-					shown === undefined
-						? agentId
-						: { type: "agent" as const, id: shown.id, version: shown.version },
-				environment_id: environmentId,
-				title: title.trim() === "" ? null : title.trim(),
-				...(task.trim() === ""
-					? {}
-					: {
-							initial_events: [
-								{ type: "user.message" as const, content: [{ type: "text" as const, text: task }] },
-							],
-						}),
-				...(resources.length === 0 ? {} : { resources: resources.map(resourceBody) }),
-				...bindingsOf(servers, chosenVaults, chosenCredentials, choices.credentials),
-			}
-			const identity = {
-				...body,
-				...(resources.length === 0 ? {} : { resources: resources.map(resourceIdentity) }),
-			}
+		async (submission: SessionSubmission) => {
 			try {
-				const session = await checkfu.sessions.create(body, startKey.keyFor(identity))
+				const session = await checkfu.sessions.create(submission.body, submission.key)
 				startKey.settle()
+				setInterrupted(undefined)
 				return session
 			} catch (error) {
+				if (!(error instanceof ApiError) || error.status >= 500) {
+					setInterrupted(submission)
+				}
 				if (error instanceof ApiError && error.status === 404) {
-					for (const resource of resources) {
+					setInterrupted((current) => (current?.key === submission.key ? undefined : current))
+					startKey.settle()
+					for (const resource of submission.body.resources ?? []) {
 						if (resource.type === "file") {
 							void queryClient.invalidateQueries({
-								queryKey: fileQuery(resource.fileId).queryKey,
+								queryKey: fileQuery(resource.file_id).queryKey,
 								exact: true,
 							})
 						}
@@ -172,13 +176,36 @@ export function NewSessionPage({
 		},
 		{
 			invalidates: [["sessions"]],
-			then: (session) => {
-				if (session !== undefined) {
-					void navigate({ to: "/sessions/$sessionId", params: { sessionId: session.id } })
-				}
-			},
+			then: (session) =>
+				void navigate({ to: "/sessions/$sessionId", params: { sessionId: session.id } }),
 		},
 	)
+	const submit = () => {
+		if (!canStart || start.blocked) {
+			return
+		}
+		const mounts = resources.length === 0 ? {} : { resources: resources.map(resourceBody) }
+		if (retry !== undefined) {
+			start.run({ ...retry, body: { ...retry.body, ...mounts } })
+			return
+		}
+		const body: SessionSubmission["body"] = {
+			agent:
+				shown === undefined ? agentId : { type: "agent", id: shown.id, version: shown.version },
+			environment_id: environmentId,
+			title: submittedTitle,
+			...(submittedTask === undefined
+				? {}
+				: {
+						initial_events: [
+							{ type: "user.message", content: [{ type: "text", text: submittedTask }] },
+						],
+					}),
+			...mounts,
+			...bindingsOf(servers, chosenVaults, chosenCredentials, choices.credentials),
+		}
+		start.run({ intent, body, key: startKey.keyFor(intent) })
+	}
 	const startError = placeError(
 		start.receipt === undefined ? start.error : undefined,
 		start.errorCode,
@@ -202,12 +229,15 @@ export function NewSessionPage({
 					/>
 				</Field>
 			</div>
-			{(agents.length === 0 && agentOptions.more === null) ||
-			(environments.length === 0 && environmentOptions.more === null) ? (
+			{retry === undefined &&
+			((agents.length === 0 && agentOptions.more === null) ||
+				(environments.length === 0 && environmentOptions.more === null)) ? (
 				<Suspense fallback={<p role="status">Loading session setup…</p>}>
 					<SessionSetup
 						agent={agents.length === 0 && agentOptions.more === null}
 						environment={environments.length === 0 && environmentOptions.more === null}
+						onAgentCreated={setAgentId}
+						onEnvironmentCreated={setEnvironmentId}
 					/>
 				</Suspense>
 			) : (
@@ -215,9 +245,7 @@ export function NewSessionPage({
 					className="max-w-2xl"
 					onSubmit={(event) => {
 						event.preventDefault()
-						if (canStart) {
-							start.run()
-						}
+						submit()
 					}}
 				>
 					<fieldset disabled={start.blocked} className="min-w-0 space-y-4">

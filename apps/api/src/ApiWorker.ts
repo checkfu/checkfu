@@ -92,10 +92,10 @@ const SessionWorkspacesLive = Layer.effect(
 	Effect.gen(function* () {
 		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
 		return {
-			prepareWorkspace: (sessionId, token, repositories, allowedHosts) =>
+			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
 				harnessCall(
 					Effect.suspend(() =>
-						harness.prepareWorkspace(sessionId, token, repositories, allowedHosts),
+						harness.prepareWorkspace(sessionId, token, repositories, hosts, config),
 					),
 				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
