@@ -1,6 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import { BEARER_SEND, credentialBinding } from "@checkfu/sdk/CredentialTarget"
+import * as Schema from "effect/Schema"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
+import { PiHarnessCalls, scopedSecretCall } from "../src/Pi/PiTurn.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 
 const TARGET = "https://docs.mcp.example/mcp"
@@ -153,5 +155,95 @@ describe("What a held secret is sent to", () => {
 			"replace",
 		)
 		expect(custody.read("vcrd_api")).toEqual({ auth, token: "token-api-two" })
+	})
+})
+
+describe("Opening a vault with the retained secrets table", () => {
+	it("reads and rotates a retained bearer credential at its recorded exact URL", () => {
+		const { sql, close } = makeCustodyDatabase()
+		const target = TARGET + "?account=reports"
+		try {
+			sql.exec(
+				"CREATE TABLE secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
+			)
+			sql.exec(
+				"INSERT INTO secrets (credential_id, secret, target) VALUES (?, ?, ?)",
+				"vcrd_old",
+				JSON.stringify({ type: "static_bearer", token: "original-token" }),
+				target,
+			)
+			const custody = makeSecretCustody(sql)
+			expect(custody.read("vcrd_old")).toEqual(exactToken("original-token", target))
+			expect(custody.put("vcrd_old", secret("rotated-token"), "replace")).toEqual({
+				refused: null,
+			})
+			expect(custody.read("vcrd_old")).toEqual(exactToken("rotated-token", target))
+			expect([...sql.exec("SELECT secret, target FROM secrets")]).toEqual([
+				{ secret: JSON.stringify({ type: "static_bearer", token: "rotated-token" }), target },
+			])
+			custody.erase("vcrd_old")
+			expect(custody.read("vcrd_old")).toBeNull()
+		} finally {
+			close()
+		}
+	})
+
+	it("stores a scoped token in the retained table and reads it after reopening", () => {
+		const { sql, close } = makeCustodyDatabase()
+		try {
+			sql.exec(
+				"CREATE TABLE secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
+			)
+			const scoped = {
+				auth: {
+					type: "static_secret",
+					scope: { match: "prefix", targets: ["https://api.example.com/reports"] },
+					send: { type: "header", name: "X-Key", value: "{token}" },
+				},
+				token: "scoped-token",
+			} as const
+			const custody = makeSecretCustody(sql)
+			expect(custody.put("vcrd_scoped", scoped, "create")).toEqual({ refused: null })
+			expect(makeSecretCustody(sql).read("vcrd_scoped")).toEqual(scoped)
+			custody.seal()
+			expect(makeSecretCustody(sql).read("vcrd_scoped")).toBeNull()
+		} finally {
+			close()
+		}
+	})
+})
+
+describe("Vault custody calls between Worker versions", () => {
+	const decode = Schema.decodeUnknownSync(PiHarnessCalls.putSecret.args)
+
+	it("adapts the previous put call and keeps the exact target and custody mode", () => {
+		const target = TARGET + "?account=reports"
+		expect(
+			scopedSecretCall(
+				decode([
+					"vault_test",
+					"vcrd_old",
+					{ type: "static_bearer", token: "retained-token" },
+					target,
+					"replace",
+				]),
+			),
+		).toEqual(["vault_test", "vcrd_old", exactToken("retained-token", target), "replace"])
+	})
+
+	it("passes through scoped calls and rejects an invalid retained target", () => {
+		const current = ["vault_test", "vcrd_scoped", secret("scoped-token"), "create"]
+		expect(scopedSecretCall(decode(current))).toEqual(current)
+		expect(() =>
+			scopedSecretCall(
+				decode([
+					"vault_test",
+					"vcrd_old",
+					{ type: "static_bearer", token: "retained-token" },
+					"invalid",
+					"create",
+				]),
+			),
+		).toThrow()
 	})
 })

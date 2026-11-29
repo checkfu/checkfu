@@ -1,3 +1,4 @@
+import { MachineCredentialAccess } from "../MachineCredentialAccess.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
 import {
 	AgentVersionByNumberView,
@@ -306,6 +307,7 @@ export const PiDurableHarnessLive = boundedHarness(
 		const workspaces = yield* SessionWorkspaces
 		const customProviders = yield* configuredApiCustomProviders
 		const sessions = yield* Session
+		const machineCredentialsOf = yield* MachineCredentialAccess
 		const sessionViews = yield* SessionView
 		const confirmations = yield* ToolConfirmation
 		const requestAction = yield* RequestToolActionDecision
@@ -504,20 +506,27 @@ export const PiDurableHarnessLive = boundedHarness(
 					if (!prepared.ok && "interrupted" in prepared) {
 						return yield* Effect.fail<TurnInterrupted>({ _tag: "TurnInterrupted" })
 					}
-					if (!prepared.ok && "credentials_unavailable" in prepared) {
-						return yield* Effect.fail<TurnFailed>({
-							_tag: "TurnFailed",
-							error_type: "machine_credentials_unavailable",
-							message: "The session's machine credentials could not be read. Retry the turn.",
-							terminal: false,
-						})
-					}
-					if (!prepared.ok) {
+					if (!prepared.ok && "resource_id" in prepared) {
 						const failed = repositories.find(({ id }) => id === prepared.resource_id)
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "repository_unavailable",
 							message: `Could not clone ${failed?.url ?? prepared.resource_id}: ${prepared.message}`,
+							terminal: false,
+						})
+					}
+					// A workspace from an earlier build omits bindings from its reply.
+					const machineCredentials = prepared.ok
+						? (prepared.machine_credentials ??
+							(yield* machineCredentialsOf(args.session_id).pipe(
+								Effect.catchDefect(() => Effect.succeed(null)),
+							)))
+						: null
+					if (!prepared.ok || machineCredentials === null) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "machine_credentials_unavailable",
+							message: "The session's machine credentials could not be read. Retry the turn.",
 							terminal: false,
 						})
 					}
@@ -543,7 +552,7 @@ export const PiDurableHarnessLive = boundedHarness(
 						files,
 						stores.length < attachedStores.length,
 					)
-					const machine = describeMachineCredentials(prepared.machine_credentials)
+					const machine = describeMachineCredentials(machineCredentials)
 					const systemContext = [mounts, machine, args.system_context].filter(Boolean).join("\n\n")
 
 					const mcp =
