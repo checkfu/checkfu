@@ -60,153 +60,166 @@ const HarnessStubLayer = Harness.toLayer(
 )
 
 describe("PublishWebhookEvents policy", () => {
-	it.live("replays retained Agent and Environment facts through new views and webhook delivery", () => {
-		const published: Array<WebhookEventPublication> = []
-		const ready = Deferred.makeUnsafe<void>()
-		const views = new Map<string, ViewStore>()
-		const aggregates = new Map<string, AggregateStore>()
-		let publisher: PolicyStore | undefined
-		const retainedAgent = Agent.ref("agent_retained")
-		const retainedEnvironment = Environment.ref("env_retained")
-		const at = Date.parse("2026-01-01T00:00:00Z")
-		const config = {
-			type: "cloud",
-			networking: {
-				type: "limited",
-				allow_mcp_servers: false,
-				allow_package_managers: false,
-				allowed_hosts: [],
-			},
-			setup: { script: "printf ready" },
-		} as const
-		const retained = [
-			{
-				id: retainedAgent.id,
-				origin: "Agent",
-				view: "AgentView",
-				event: {
-					_tag: "agent.created",
-					version: 1,
-					version_id: "aver_retained",
-					name: "Earlier Agent",
-					model: { id: "gpt-4o-mini" },
-					system: null,
-					description: null,
-					mcp_servers: "[]",
-					tools: "[]",
+	it.live(
+		"replays retained Agent and Environment facts through new views and webhook delivery",
+		() => {
+			const published: Array<WebhookEventPublication> = []
+			const ready = Deferred.makeUnsafe<void>()
+			const views = new Map<string, ViewStore>()
+			const aggregates = new Map<string, AggregateStore>()
+			let publisher: PolicyStore | undefined
+			const retainedAgent = Agent.ref("agent_retained")
+			const retainedEnvironment = Environment.ref("env_retained")
+			const at = Date.parse("2026-01-01T00:00:00Z")
+			const config = {
+				type: "cloud",
+				networking: {
+					type: "limited",
+					allow_mcp_servers: false,
+					allow_package_managers: false,
+					allowed_hosts: [],
 				},
-			},
-			{
-				id: retainedEnvironment.id,
-				origin: "Environment",
-				view: "EnvironmentView",
-				event: {
-					_tag: "environment.created",
-					version: 1,
-					name: "Earlier Environment",
-					description: null,
-					config,
+				setup: { script: "printf ready" },
+			} as const
+			const retained = [
+				{
+					id: retainedAgent.id,
+					origin: "Agent",
+					view: "AgentView",
+					event: {
+						_tag: "agent.created",
+						version: 1,
+						version_id: "aver_retained",
+						name: "Earlier Agent",
+						model: { id: "gpt-4o-mini" },
+						system: null,
+						description: null,
+						mcp_servers: "[]",
+						tools: "[]",
+					},
 				},
-			},
-		] as const
-		const platform = Layer.effect(
-			Domain.Platform,
-			Effect.map(Domain.Platform, (native) =>
-				Domain.Platform.of({
-					...native,
-					model: (model) =>
-						Effect.map(native.model(model), (host) => ({
-							...host,
-							aggregate: (aggregate, kit) =>
-								Effect.tap(host.aggregate(aggregate, kit), (store) =>
-									Effect.sync(() => aggregates.set(aggregate.aggregateName, store)),
-								),
-							view: (view, kit) =>
-								Effect.tap(host.view(view, kit), (store) =>
-									Effect.sync(() => views.set(view.viewName, store)),
-								),
-							policy: (policy, kit) =>
-								Effect.tap(host.policy(policy, kit), (store) =>
-									Effect.sync(() => {
-										if (policy === PublishWebhookEvents) publisher = store
-									}),
-								),
-						})),
-				}),
-			),
-		).pipe(Layer.provideMerge(Domain.InMemory))
-		const layer = Checkfu.layer(
-			CheckfuHandlersLive.pipe(
-				Layer.provide([
-					ArtifactBytesKept,
-					FileBytesKept,
-					OutputsUnsaved,
-					SessionInputsUnresolved,
-					HarnessStubLayer,
-					ListingStore.memory,
-					Layer.succeed(WebhookEvents, {
-						publish: (event) =>
-							Effect.gen(function* () {
-								published.push(event)
-								if (published.length === retained.length) yield* Deferred.succeed(ready, undefined)
-							}),
+				{
+					id: retainedEnvironment.id,
+					origin: "Environment",
+					view: "EnvironmentView",
+					event: {
+						_tag: "environment.created",
+						version: 1,
+						name: "Earlier Environment",
+						description: null,
+						config,
+					},
+				},
+			] as const
+			const platform = Layer.effect(
+				Domain.Platform,
+				Effect.map(Domain.Platform, (native) =>
+					Domain.Platform.of({
+						...native,
+						model: (model) =>
+							Effect.map(native.model(model), (host) => ({
+								...host,
+								aggregate: (aggregate, kit) =>
+									Effect.tap(host.aggregate(aggregate, kit), (store) =>
+										Effect.sync(() => aggregates.set(aggregate.aggregateName, store)),
+									),
+								view: (view, kit) =>
+									Effect.tap(host.view(view, kit), (store) =>
+										Effect.sync(() => views.set(view.viewName, store)),
+									),
+								policy: (policy, kit) =>
+									Effect.tap(host.policy(policy, kit), (store) =>
+										Effect.sync(() => {
+											if (policy === PublishWebhookEvents) {
+												publisher = store
+											}
+										}),
+									),
+							})),
 					}),
-				]),
-			),
-		).pipe(Layer.provide(platform))
-		return Effect.gen(function* () {
-			const policy = publisher
-			if (policy === undefined) return yield* Effect.die("Webhook policy is missing")
-			for (const { event, id, origin, view } of retained) {
-				const projection = views.get(view)
-				if (projection === undefined) return yield* Effect.die(`View ${view} is missing`)
-				const seed = aggregates.get(origin)?.seed
-				if (seed === undefined) return yield* Effect.die(`History for ${origin} is missing`)
-				const stream = `${origin}/${id}`
-				const envelope = { id, stream, seq: 1, at, commandId: "retained-create" }
-				const delivery = { source: stream, seq: 1, origin, envelope, tag: event._tag, event }
-				yield* projection.receive(id, [
-					{ ...delivery, target: { kind: "view", name: view }, key: id, history: true },
-				])
-				yield* seed(id, [event])
-				yield* policy.receive({
-					...delivery,
-					target: { kind: "policy", name: "PublishWebhookEvents" },
-					key: stream,
-				})
-			}
-			const agents = yield* AgentView
-			const environments = yield* EnvironmentView
-			const agent = yield* agents.get(retainedAgent, {
-				atLeast: { stream: `Agent/${retainedAgent.id}`, version: 1 },
-				timeout: "5 seconds",
-			})
-			const environment = yield* environments.get(retainedEnvironment, {
-				atLeast: { stream: `Environment/${retainedEnvironment.id}`, version: 1 },
-				timeout: "5 seconds",
-			})
-			expect(Option.getOrThrow(agent)).toMatchObject({
-				name: "Earlier Agent",
-				metadata: "{}",
-			})
-			expect(Option.getOrThrow(environment)).toMatchObject({
-				config,
-				metadata: "{}",
-			})
-			yield* Deferred.await(ready).pipe(Effect.timeout("5 seconds"))
-			expect(published).toEqual(
-				expect.arrayContaining(
-					retained.map(({ id, origin, event }) => ({
-						event_id: `evt_${origin.toLowerCase()}_${id}_1`,
-						event_type: event._tag,
-						resource_type: origin.toLowerCase(),
-						resource_id: id,
-						occurred_at: at,
-					})),
 				),
-			)
-		}).pipe(Effect.provide(layer))
-	})
+			).pipe(Layer.provideMerge(Domain.InMemory))
+			const layer = Checkfu.layer(
+				CheckfuHandlersLive.pipe(
+					Layer.provide([
+						ArtifactBytesKept,
+						FileBytesKept,
+						OutputsUnsaved,
+						SessionInputsUnresolved,
+						HarnessStubLayer,
+						ListingStore.memory,
+						Layer.succeed(WebhookEvents, {
+							publish: (event) =>
+								Effect.gen(function* () {
+									published.push(event)
+									if (published.length === retained.length) {
+										yield* Deferred.succeed(ready, undefined)
+									}
+								}),
+						}),
+					]),
+				),
+			).pipe(Layer.provide(platform))
+			return Effect.gen(function* () {
+				const policy = publisher
+				if (policy === undefined) {
+					return yield* Effect.die("Webhook policy is missing")
+				}
+				for (const { event, id, origin, view } of retained) {
+					const projection = views.get(view)
+					if (projection === undefined) {
+						return yield* Effect.die(`View ${view} is missing`)
+					}
+					const seed = aggregates.get(origin)?.seed
+					if (seed === undefined) {
+						return yield* Effect.die(`History for ${origin} is missing`)
+					}
+					const stream = `${origin}/${id}`
+					const envelope = { id, stream, seq: 1, at, commandId: "retained-create" }
+					const delivery = { source: stream, seq: 1, origin, envelope, tag: event._tag, event }
+					yield* projection.receive(id, [
+						{ ...delivery, target: { kind: "view", name: view }, key: id, history: true },
+					])
+					yield* seed(id, [event])
+					yield* policy.receive({
+						...delivery,
+						target: { kind: "policy", name: "PublishWebhookEvents" },
+						key: stream,
+					})
+				}
+				const agents = yield* AgentView
+				const environments = yield* EnvironmentView
+				const agent = yield* agents.get(retainedAgent, {
+					atLeast: { stream: `Agent/${retainedAgent.id}`, version: 1 },
+					timeout: "5 seconds",
+				})
+				const environment = yield* environments.get(retainedEnvironment, {
+					atLeast: { stream: `Environment/${retainedEnvironment.id}`, version: 1 },
+					timeout: "5 seconds",
+				})
+				expect(Option.getOrThrow(agent)).toMatchObject({
+					name: "Earlier Agent",
+					metadata: "{}",
+				})
+				expect(Option.getOrThrow(environment)).toMatchObject({
+					config,
+					metadata: "{}",
+				})
+				yield* Deferred.await(ready).pipe(Effect.timeout("5 seconds"))
+				expect(published).toEqual(
+					expect.arrayContaining(
+						retained.map(({ id, origin, event }) => ({
+							event_id: `evt_${origin.toLowerCase()}_${id}_1`,
+							event_type: event._tag,
+							resource_type: origin.toLowerCase(),
+							resource_id: id,
+							occurred_at: at,
+						})),
+					),
+				)
+			}).pipe(Effect.provide(layer))
+		},
+	)
 
 	it("covers the documented types together with vault publishing and the test-delivery endpoint", () => {
 		const produced = PublishWebhookEvents.definition.on.map(({ tag }) => {
