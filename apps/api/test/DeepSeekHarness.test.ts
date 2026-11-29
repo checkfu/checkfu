@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest"
 import { openDeepSeek } from "../src/Harness/DeepSeek/DeepSeek.ts"
+import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
 import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
 import type { PiTurnRequest } from "../src/Pi/PiTurn.ts"
 import { startScriptedMessagesServer } from "./workerd/ScriptedMessagesServer.ts"
@@ -23,6 +24,10 @@ const fixture = async (
 	put: (value: unknown) => void = () => {},
 	setAlarm = async () => {},
 	sync = async () => {},
+	tools: HarnessToolHost = {
+		list: async () => [],
+		call: async () => ({ kind: "result", result: { content: [], isError: false }, managed: false }),
+	},
 ) => {
 	const rows = new Map<string, unknown>()
 	const storage = {
@@ -42,10 +47,9 @@ const fixture = async (
 		openDeepSeek({
 			ctx: { storage },
 			first,
-			workspaceTools: [],
+			tools,
 			apiKey: "fixture",
 			baseUrl,
-			execute: async () => ({ content: [], isError: false }),
 		})
 	return { driver: await reopen(), reopen, rows }
 }
@@ -174,6 +178,180 @@ it("omits an unpublished DeepSeek turn after reopening the stored transcript", a
 		expect(restored).toContain(next.text)
 		expect(restored).not.toContain(failed.text)
 		expect(restored).not.toContain(failed.systemContext)
+	} finally {
+		await provider.close()
+	}
+})
+
+const approvalCases = [
+	{ mode: "allow", awaits: "confirmation", text: "Approved host result.", isError: false },
+	{ mode: "deny", awaits: "confirmation", text: "Tool denied.", isError: true },
+	{ mode: "result", awaits: "result", text: "Owner supplied the result.", isError: false },
+] as const
+
+it.each(approvalCases)("resumes a DeepSeek $mode tool after cold recovery", async (scenario) => {
+	const providerId = "toolu_checkfu_approval"
+	const provider = await startScriptedMessagesServer(({ body }) =>
+		body.includes(`"tool_use_id":"${providerId}"`)
+			? { text: "Continued from the result." }
+			: { tool: "approval_fixture", id: providerId, input: {} },
+	)
+	let answered = false
+	let executions = 0
+	let durableResult: Awaited<ReturnType<HarnessToolHost["call"]>> | undefined
+	const action = {
+		tool_use_id: "tool_1_1",
+		awaits: scenario.awaits,
+		name: "approval_fixture",
+		mcp_server_name: "fixture",
+		input: {},
+	}
+	const call = vi.fn<HarnessToolHost["call"]>(async (_request, workspaceCall) => {
+		expect(workspaceCall).toEqual({ id: providerId, name: "approval_fixture", arguments: {} })
+		if (!answered) {
+			return { kind: "paused", action }
+		}
+		if (durableResult === undefined) {
+			executions += scenario.mode === "allow" ? 1 : 0
+			durableResult = {
+				kind: "result",
+				managed: true,
+				result: { content: [{ type: "text", text: scenario.text }], isError: scenario.isError },
+			}
+		}
+		return durableResult
+	})
+	let failWrite = scenario.mode === "result"
+	try {
+		const { driver, reopen } = await fixture(
+			provider.baseUrl,
+			(value) => {
+				if (failWrite && answered && isEvent(value, "tool/result")) {
+					failWrite = false
+					throw new Error("Interrupted while installing the resolved tool result.")
+				}
+			},
+			undefined,
+			undefined,
+			{
+				list: async () => [
+					{
+						name: "approval_fixture",
+						description: "A Checkfu-managed tool.",
+						parameters: { type: "object", properties: {} },
+					},
+				],
+				call,
+			},
+		)
+		const { signal } = new AbortController()
+		await driver.submit(first, signal)
+		const paused = await driver.settle(first, signal)
+		expect(paused).toMatchObject({
+			ok: "paused",
+			calls: [action],
+			model_usage: { input_tokens: 19, output_tokens: 7 },
+		})
+		expect(executions).toBe(0)
+		expect(provider.calls).toHaveLength(1)
+
+		let resumed = await reopen()
+		await resumed.submit(first, signal)
+		await expect(resumed.settle(first, signal)).resolves.toEqual(paused)
+		expect(provider.calls).toHaveLength(1)
+		answered = true
+		if (scenario.mode === "result") {
+			await expect(resumed.submit(first, signal)).rejects.toThrow(
+				"DeepSeek session event write failed",
+			)
+			expect(provider.calls).toHaveLength(1)
+			resumed = await reopen()
+		}
+		await resumed.submit(first, signal)
+		const result = await resumed.settle(first, signal)
+		expect(result).toMatchObject({
+			ok: true,
+			reply: { text: "Continued from the result.", input_tokens: 19, output_tokens: 7 },
+		})
+		expect(executions).toBe(scenario.mode === "allow" ? 1 : 0)
+		expect(provider.calls).toHaveLength(2)
+		expect(provider.calls[1]?.body).toContain(`"id":"${providerId}"`)
+		expect(provider.calls[1]?.body).toContain(`"tool_use_id":"${providerId}"`)
+		expect(provider.calls[1]?.body).toContain(`"is_error":${String(scenario.isError)}`)
+		expect(provider.calls[1]?.body).toContain(scenario.text)
+		expect(provider.calls[1]?.body).not.toContain("Waiting for the Checkfu tool result.")
+		const reread = await reopen()
+		await reread.submit(first, signal)
+		await expect(reread.settle(first, signal)).resolves.toEqual(result)
+		expect(provider.calls).toHaveLength(2)
+	} finally {
+		await provider.close()
+	}
+})
+
+it("omits a failed resumed DeepSeek turn and its resolved result from later prompts", async () => {
+	const providerId = "toolu_unpublished_resolution"
+	const discardedResult = "The approved result is unpublished."
+	const followUp = "Resuming after the failed tool turn."
+	const provider = await startScriptedMessagesServer(({ body }) => {
+		if (body.includes(followUp)) {
+			return { text: "A new reply." }
+		}
+		return body.includes(`"tool_use_id":"${providerId}"`)
+			? { redirect: "http://127.0.0.1:1/v1/messages" }
+			: { tool: "approval_fixture", id: providerId, input: {} }
+	})
+	let answered = false
+	try {
+		const { driver, reopen } = await fixture(provider.baseUrl, undefined, undefined, undefined, {
+			list: async () => [
+				{
+					name: "approval_fixture",
+					description: "Checkfu-managed tool.",
+					parameters: { type: "object", properties: {} },
+				},
+			],
+			call: async () =>
+				answered
+					? {
+							kind: "result",
+							managed: true,
+							result: { content: [{ type: "text", text: discardedResult }], isError: false },
+						}
+					: {
+							kind: "paused",
+							action: {
+								tool_use_id: "tool_1_1",
+								awaits: "result",
+								name: "approval_fixture",
+								mcp_server_name: "",
+								input: {},
+							},
+						},
+		})
+		const { signal } = new AbortController()
+		await driver.submit(first, signal)
+		await expect(driver.settle(first, signal)).resolves.toMatchObject({ ok: "paused" })
+		answered = true
+		await driver.submit(first, signal)
+		await expect(driver.settle(first, signal)).resolves.toMatchObject({ ok: false })
+		expect(provider.calls[1]?.body).toContain(discardedResult)
+
+		const next = {
+			...first,
+			turn: 2,
+			operationId: "turn:2",
+			text: followUp,
+			unpublishedOperationIds: [first.operationId],
+		}
+		const resumed = await reopen()
+		await resumed.submit(next, signal)
+		await expect(resumed.settle(next, signal)).resolves.toMatchObject({ ok: true })
+		const continued = provider.calls[2]?.body
+		expect(continued).toContain(followUp)
+		expect(continued).not.toContain(first.text)
+		expect(continued).not.toContain(providerId)
+		expect(continued).not.toContain(discardedResult)
 	} finally {
 		await provider.close()
 	}

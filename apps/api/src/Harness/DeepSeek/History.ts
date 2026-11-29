@@ -2,19 +2,35 @@ import { createSystemMessage } from "@deepseek-ai/dsh-llm"
 import type { MessageId } from "@deepseek-ai/dsh-llm"
 import type { Session, SessionEvent, SessionSeq } from "@deepseek-ai/dsh-session"
 
-// Older operation receipts contain only their log offset.
-export type DeepSeekOperation = number | { readonly start: number; readonly messageId: MessageId }
+export interface DeepSeekSegment {
+	readonly start: number
+	readonly messageId: MessageId
+	readonly preparing?: true
+}
+
+// A Checkfu turn may span native DeepSeek turns when a tool parks the loop.
+export type DeepSeekOperation =
+	| number
+	| (DeepSeekSegment & {
+			readonly continuations?: ReadonlyArray<DeepSeekSegment>
+	  })
+
+export const latestSegment = (operation: DeepSeekOperation): number | DeepSeekSegment =>
+	typeof operation === "number" ? operation : (operation.continuations?.at(-1) ?? operation)
 
 export const operationStart = (operation: DeepSeekOperation): number =>
 	typeof operation === "number" ? operation : operation.start
 
-export const operationEvents = (
+export const segmentEvents = (
 	events: ReadonlyArray<SessionEvent>,
 	offset: number,
-	operation: DeepSeekOperation,
+	operation: number | DeepSeekSegment,
 ): ReadonlyArray<SessionEvent> => {
 	const start = operationStart(operation) - offset
 	const messageId = typeof operation === "number" ? undefined : operation.messageId
+	// Outcome replacements are appended before the continuation wakes the loop.
+	// Keep those rows even when a cancelled continuation has no native input.
+	let nativeStart = start
 	let started = false
 	for (let index = start; index < events.length; index++) {
 		const event = events[index]
@@ -28,6 +44,7 @@ export const operationEvents = (
 			if (started) {
 				return events.slice(start, index)
 			}
+			nativeStart = index
 			started = true
 		}
 		if (
@@ -37,10 +54,26 @@ export const operationEvents = (
 			event.data.id !== messageId
 		) {
 			// A later turn can reuse the log offset of an operation whose first write failed.
-			return []
+			return events.slice(start, nativeStart)
 		}
 	}
 	return events.slice(start)
+}
+
+const operationEvents = (
+	events: ReadonlyArray<SessionEvent>,
+	offset: number,
+	operation: DeepSeekOperation,
+): ReadonlyArray<SessionEvent> => {
+	const first = segmentEvents(events, offset, operation)
+	return typeof operation === "number"
+		? first
+		: [
+				...first,
+				...(operation.continuations ?? []).flatMap((segment) =>
+					segmentEvents(events, offset, segment),
+				),
+			]
 }
 
 type Step = { readonly turn: number; readonly step: number }
