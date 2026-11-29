@@ -18,4 +18,6 @@ Agents can prepare proposed changes and their evidence in a draft PR. Show the o
 
 The owner must explicitly approve the proposed behavior and the final revision before an agent treats the change as ready to merge. Record that approval separately from the automated check and decision file, including when an agent operates through the owner's account. Changes to the review rules, baseline, comparison and fixtures follow the same review process.
 
+Before merging, verify that required checks ran on the reviewed head against the current base. Recheck the candidate if the base advances.
+
 Public event, cursor, retry, and default changes also need runtime fixtures for behavior that shape extraction cannot observe. A new member of a closed union can affect older SDKs and requires the same review.
