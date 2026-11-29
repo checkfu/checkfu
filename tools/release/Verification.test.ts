@@ -596,6 +596,66 @@ it("qualifies workspace data receipts through their native harness journey", () 
 	expect(matrix(source, []).blockers.some((blocker) => blocker.id === id)).toBe(true)
 })
 
+it("reports the Chrome task-start result alongside the remaining Dashboard coverage", () => {
+	const base = execution()
+	const test = base.runner?.testResults[0]?.assertionResults[0]
+	if (test === undefined) {
+		throw new Error("Expected a runner assertion.")
+	}
+	const browser: Evidence = {
+		...base,
+		group: "browser",
+		command: command("browser"),
+		preparation: { command: browserBuildCommand, exitCode: 0 },
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: "/checkout/apps/app/test/browser-agent-journey.test.ts",
+					assertionResults: [{ ...test, tags: ["acceptance", "browser-task-start"] }],
+				},
+			],
+		},
+	}
+	const skipped: Evidence = {
+		...browser,
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: "/checkout/apps/app/test/browser-agent-journey.test.ts",
+					assertionResults: [
+						{ ...test, status: "skipped", tags: ["acceptance", "browser-task-start"] },
+					],
+				},
+			],
+		},
+	}
+	const stale = { ...browser, finishedSource: { ...source, fingerprint: "other source" } }
+	const failedBuild = { ...browser, preparation: { command: browserBuildCommand, exitCode: 1 } }
+	for (const [evidence, status] of [
+		[[browser], "passed"],
+		[[], "unverified"],
+		[[skipped], "unverified"],
+		[[stale], "unverified"],
+		[[failedBuild], "unverified"],
+	] as const) {
+		const result = matrix(source, evidence)
+		expect(result.cases.find(({ id }) => id === "browser-task-start")).toMatchObject({
+			status,
+			boundary: expect.stringContaining("bounded echo runtime"),
+		})
+		expect(result.blockers.some(({ id }) => id === "browser-task-start")).toBe(status !== "passed")
+		expect(result.gaps.find(({ id }) => id === "other-browser-journeys")).toMatchObject({
+			status: "unverified",
+			reason:
+				"Correcting a refused Session has DOM evidence. This path still needs browser coverage.",
+		})
+		expect(result.blockers.some(({ id }) => id === "other-browser-journeys")).toBe(true)
+		expect(result.releaseQualified).toBe(false)
+	}
+})
+
 it("credits the project interfaces only for the actions each performs", () => {
 	const template = execution().runner?.testResults[0]?.assertionResults[0]
 	expect(template).toBeDefined()
