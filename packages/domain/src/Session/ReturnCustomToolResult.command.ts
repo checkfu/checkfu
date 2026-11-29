@@ -49,8 +49,7 @@ export class ReturnCustomToolResult extends Domain.Command("ReturnCustomToolResu
 		session_id: SessionId,
 		confirmation_id: ToolConfirmationId,
 		custom_tool_use_id: ResourceId,
-		text: ToolResultText,
-		content: Schema.optionalKey(SessionEventFields["user.custom_tool_result"].content),
+		content_json: Schema.String.check(Schema.isMinLength(2)),
 		is_error: Schema.Boolean,
 	},
 	events: [
@@ -60,5 +59,10 @@ export class ReturnCustomToolResult extends Domain.Command("ReturnCustomToolResu
 		SessionStatusRunning,
 		TurnContinued,
 	],
-	rejects: [SessionNotFound, SessionTerminated, ToolConfirmationNotPending],
+	rejects: [
+		SessionNotFound,
+		SessionTerminated,
+		ToolConfirmationNotPending,
+		InvalidToolResultContent,
+	],
 }) {}
