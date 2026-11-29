@@ -50,7 +50,8 @@ import { putSecretArguments } from "./Pi/PiTurn.ts"
 import { harnessCall } from "./HarnessCall.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./Pi/PiHarness.ts"
 import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
-import { WebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
+import { readRetainedWebhookRows } from "./Webhooks/RetainedWebhookSql.ts"
+import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
@@ -190,7 +191,13 @@ const WebhookListingLive = WebhookListingQueryLive.pipe(Layer.provide(WebhooksLi
 
 const WebhookMasterKeyLive = WebhookSigningMasterKeyLive
 
-const WebhookDeliveriesLive = WebhookDeliveryStoreObjects.pipe(
+const WebhookDeliveriesLive = makeWebhookDeliveryStoreObjects(
+	Effect.map(Effect.serviceOption(Cloudflare.DurableObjectState), (native) =>
+		Option.getOrUndefined(
+			Option.map(native, (state) => () => readRetainedWebhookRows(state.raw.storage.sql)),
+		),
+	),
+).pipe(
 	Layer.provide(WebhooksLive),
 	Layer.provide(WebhookMasterKeyLive),
 	Layer.provide(Mac.layerWebCrypto),

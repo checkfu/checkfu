@@ -1,3 +1,4 @@
+import { sameJson } from "@alchemy.run/domain/Platform"
 import {
 	WEBHOOK_MAX_ATTEMPTS,
 	queueDelivery,
@@ -26,6 +27,7 @@ import type * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import type { ObjectStorage } from "alchemy/Workers/ObjectHost"
+import type { RetainedWebhookRows } from "./RetainedWebhookSql.ts"
 import * as Schema from "effect/Schema"
 import type {
 	EnqueueWebhookDeliveryInput,
@@ -299,6 +301,10 @@ const minTimestamp = (...values: ReadonlyArray<number | null>): number | null =>
 }
 
 export const WEBHOOK_DELIVERY_KEY_PREFIX = "wd/"
+// Keep the completion marker when purging a deleted endpoint's delivery keys.
+const RETAINED_QUEUE_RESTORED = "webhook/retained-sql-restored"
+export const RetainedWebhookQueueRestored = Schema.Literal(true)
+const isRetainedQueueRestored = Schema.is(RetainedWebhookQueueRestored)
 
 const DELETE_CHUNK = 128
 
@@ -337,6 +343,10 @@ const gone = (endpoint: WebhookEndpointState) =>
 	endpoint.status === "" || endpoint.status === "deleted"
 
 export interface WebhookDeliveryEngine {
+	readonly restoreRetained: <R>(
+		read: () => RetainedWebhookRows,
+		arm: (nextAlarmAt: number | null) => Effect.Effect<void, never, R>,
+	) => Effect.Effect<void, WebhookDeliveryStoreError, R>
 	readonly nextAlarmAt: Effect.Effect<number | null, WebhookDeliveryStoreError>
 	readonly enqueue: (
 		input: EnqueueWebhookDeliveryInput,
@@ -585,6 +595,41 @@ export const makeWebhookDeliveryEngine = (
 			yield* storage.put(keys.health(outcome), outcome)
 			yield* storage.put(keys.healthIndex(outcome.outcome_id), keys.health(outcome))
 		})
+
+	const restoreRetained: WebhookDeliveryEngine["restoreRetained"] = (read, arm) =>
+		storage.transaction(
+			Effect.gen(function* () {
+				if (isRetainedQueueRestored(yield* storage.get(RETAINED_QUEUE_RESTORED))) {
+					return
+				}
+				const retained = read()
+				for (const raw of retained.deliveries) {
+					const row = yield* Effect.mapError(decodeRow(raw), () =>
+						malformed("Invalid retained webhook delivery"),
+					)
+					const current = yield* readRow(row.delivery_id)
+					const dedupe = yield* storage.get<string>(keys.dedupe(row.dedupe_key))
+					if (current === undefined && dedupe === undefined) {
+						yield* writeRow(undefined, row)
+					} else if (dedupe !== row.delivery_id || !sameJson(current, row)) {
+						return yield* malformed("Retained webhook delivery conflicts with object storage")
+					}
+				}
+				for (const raw of retained.healthOutcomes) {
+					const outcome = yield* Effect.mapError(decodeHealthOutcome(raw), () =>
+						malformed("Invalid retained webhook health outcome"),
+					)
+					const key = yield* storage.get<string>(keys.healthIndex(outcome.outcome_id))
+					if (key === undefined) {
+						yield* recordPendingHealthOutcome(outcome)
+					} else if (!sameJson(yield* storage.get(key), outcome)) {
+						return yield* malformed("Retained webhook health outcome conflicts with object storage")
+					}
+				}
+				yield* storage.put(RETAINED_QUEUE_RESTORED, true)
+				yield* arm(yield* nextAlarmAt)
+			}),
+		)
 
 	const deletePendingHealthOutcome = (outcomeId: string) =>
 		storage.transaction(
@@ -859,6 +904,7 @@ export const makeWebhookDeliveryEngine = (
 		})
 
 	return {
+		restoreRetained,
 		nextAlarmAt,
 		enqueue,
 		getDelivery,
