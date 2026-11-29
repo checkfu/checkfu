@@ -3,15 +3,18 @@ import {
 	supportsDeclaredTools,
 	supportsHarnessModel,
 } from "../Harness/AgentHarnessAdmission.ts"
-import { AgentHarness } from "@checkfu/sdk/Schemas"
-import * as Schema from "effect/Schema"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	ArchiveAgentIfCurrent,
 	ArchiveAgentIfCurrentDecision,
 } from "@checkfu/domain/Automation/GuardedArchives"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
-import { normalizeAgentCreateBody, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
+import {
+	isAgentHarness,
+	normalizeAgentCreateBody,
+	normalizeAgentModel,
+} from "@checkfu/sdk/AgentInput"
 import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi-providers/catalog"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
 import { resourceMetadataFields, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
@@ -91,8 +94,6 @@ const unsupportedModel = (model: AgentModel, emptyCreate = false) =>
 
 const versionPage = (id: AgentId, version: number): string =>
 	`page_${encodeURIComponent(id)}:${version}`
-
-const decodeAgentHarness = Schema.decodeUnknownSync(AgentHarness)
 
 const declaredMcpServers = (servers: ReadonlyArray<McpServer>) =>
 	Effect.gen(function* () {
@@ -503,7 +504,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						(server) => server.name,
 					)
 					const savedTools = decodeAgentTools(head.tools)
-					const harness = named.harness ?? decodeAgentHarness(head.harness)
+					const harness = named.harness ?? head.harness
+					if (!isAgentHarness(harness)) {
+						return yield* reject(400, "Choose an available harness to update this agent.")
+					}
 					const model =
 						modelInput === undefined ? { id: head.model_id } : normalizeAgentModel(modelInput)
 					if (
@@ -547,7 +551,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								: named.description,
 						mcp_servers: declared?.text ?? head.mcp_servers,
 						tools: tools?.text ?? head.tools,
-						metadata,
+						metadata:
+							metadataPatch === undefined
+								? head.metadata
+								: yield* applyMetadataPatch(head.metadata, metadataPatch),
 					}
 					const receipt = yield* updateAgent.send(
 						new UpdateAgent({

@@ -29,7 +29,12 @@ import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { conversationName } from "../src/Pi/PiDurableHarness.ts"
 import { MAX_PUBLIC_TOOL_NAME_LENGTH, assignToolNames } from "../src/Pi/PiToolNames.ts"
-import { AUTH_HEADERS, makePiDurableTestLayer, sendRequest } from "./helpers/ApiHarness.ts"
+import {
+	AUTH_HEADERS,
+	makePiDurableTestLayer,
+	readSseUntil,
+	sendRequest,
+} from "./helpers/ApiHarness.ts"
 import type { TestMcpTool } from "./helpers/ApiHarness.ts"
 
 const DOCS = { type: "url", name: "docs", url: "https://docs.mcp.example/mcp" }
@@ -91,6 +96,7 @@ const resultsSinceUser = (context: TranscriptContext): ReadonlyArray<string> => 
 }
 
 const BIG = "x".repeat(20_000)
+const CAPPED_BLOCK = "x".repeat(16_382)
 
 const LONG_TOOL = `publish_${"very_".repeat(60)}long`
 const LONG_TOOL_NAMES = assignToolNames([{ prefix: "mcp__docs__", name: LONG_TOOL }])[0]!
@@ -128,6 +134,28 @@ const script = async (model: Model<Api>, context: TranscriptContext) => {
 				],
 				"toolUse",
 			)
+		case "mixed":
+			return answer(
+				model,
+				[
+					call("c1", "lookup_order", { order: 42 }),
+					call("c2", "mcp__docs__deploy", { target: "a" }),
+				],
+				"toolUse",
+			)
+		case "output blocks":
+			return answer(
+				model,
+				[
+					{ type: "text", text: CAPPED_BLOCK },
+					{ type: "thinking", thinking: "internal" },
+					{ type: "text", text: "🙂tail" },
+				],
+				"stop",
+			)
+		case "output cap":
+			await held
+			return answer(model, [{ type: "text", text: "Partial answer" }], "length")
 		case "same":
 			return answer(model, [call("same-id", "mcp__docs__deploy", { target: "x" })], "toolUse")
 		case "search":
@@ -185,6 +213,7 @@ const LOOKUP = {
 
 interface Ev {
 	readonly id: string
+	readonly seq: number
 	readonly type: string
 	readonly rejected?: string
 	readonly tool_use_id: string
@@ -223,6 +252,7 @@ const world = async <A>(
 	body: (
 		call: Call,
 		harness: ReturnType<typeof makePiDurableTestLayer>,
+		apiFetch: Effect.Success<typeof makeApiHandler>["fetch"],
 	) => Effect.Effect<A, never, Hosted | Scope.Scope>,
 	build: (
 		make: typeof makeApiHandler,
@@ -248,6 +278,7 @@ const world = async <A>(
 							return { status: res.status, body: text.length === 0 ? null : JSON.parse(text) }
 						}),
 					harness,
+					apiFetch,
 				)
 			}).pipe(Effect.scoped, Effect.provide(harness.layer)),
 		)
@@ -304,7 +335,7 @@ const ended = (all: ReadonlyArray<Ev>) =>
 const lastMessage = (all: ReadonlyArray<Ev>): string | undefined =>
 	all.findLast((e) => e.type === "agent.message")?.content[0]?.text
 
-const confirm = (tool_use_id: string, result: "allow" | "deny", deny_message?: string) => ({
+const confirm = (tool_use_id: string, result: "allow" | "deny", deny_message?: string | null) => ({
 	type: "user.tool_confirmation",
 	tool_use_id,
 	result,
@@ -314,6 +345,106 @@ const confirm = (tool_use_id: string, result: "allow" | "deny", deny_message?: s
 const ANSWER_RUNS = Number(
 	process.env["PI_PROPERTY_RUNS"] ?? (process.env["CI"] === undefined ? 20 : 5),
 )
+
+it("preserves user message blocks on send, history, and retries", async () => {
+	await world((call, _harness, apiFetch) =>
+		Effect.gen(function* () {
+			const id = yield* session(call)
+			const path = `/v1/sessions/${id}/events`
+			const stream = yield* sendRequest(apiFetch, {
+				method: "GET",
+				path: `${path}/stream`,
+				headers: AUTH_HEADERS,
+			})
+			const content = [
+				{ type: "text", text: "first" },
+				{ type: "text", text: "second" },
+			]
+			const original = { type: "user.message", id: "two-blocks", content }
+			const submitted = yield* send(call, id, [original])
+			expect(submitted.status).toBe(200)
+			expect(submitted.body.data[0].content).toEqual(content)
+			const frames = yield* Effect.promise(() =>
+				readSseUntil(stream, (event) => event.type === "user.message"),
+			)
+			expect(frames.at(-1)?.data).toMatchObject({ id: submitted.body.data[0].id, content })
+			const all = yield* until(call, id, ended, "turn did not end")
+			expect(find(all, "user.message").content).toEqual(content)
+			expect(lastMessage(all)).toBe("echo first\nsecond")
+			const retried = yield* send(call, id, [{ ...message("first\nsecond"), id: original.id }])
+			expect(retried.status).toBe(200)
+			expect(retried.body.data).toEqual(submitted.body.data)
+
+			const legacy = yield* send(call, id, [{ ...message("third\nfourth"), id: "joined" }])
+			expect(legacy.status).toBe(200)
+			const legacyRetry = yield* send(call, id, [
+				{
+					type: "user.message",
+					id: "joined",
+					content: [
+						{ type: "text", text: "third" },
+						{ type: "text", text: "fourth" },
+					],
+				},
+			])
+			expect(legacyRetry.status).toBe(200)
+			expect(legacyRetry.body.data).toEqual(legacy.body.data)
+		}),
+	)
+}, 30_000)
+
+it("publishes each assistant text block through the reply size limit", async () => {
+	await world((call, _harness, apiFetch) =>
+		Effect.gen(function* () {
+			const id = yield* session(call)
+			const stream = yield* sendRequest(apiFetch, {
+				method: "GET",
+				path: `/v1/sessions/${id}/events/stream`,
+				headers: AUTH_HEADERS,
+			})
+			yield* send(call, id, [message("output blocks")])
+			const frames = yield* Effect.promise(() =>
+				readSseUntil(stream, (event) => event.type === "session.status_idle"),
+			)
+			const reply = find(yield* events(call, id), "agent.message")
+			expect(reply.content.map(({ text }) => [text.length, text.slice(-2)])).toEqual([
+				[CAPPED_BLOCK.length, "xx"],
+				[2, "🙂"],
+			])
+			expect(reply.truncated).toBe(true)
+			expect(frames.find(({ event }) => event === "agent.message")?.data).toEqual(reply)
+		}),
+	)
+}, 30_000)
+
+it("marks provider output truncation and starts the queued turn", async () => {
+	const gate = Promise.withResolvers<void>()
+	held = gate.promise
+	try {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				yield* send(call, id, [message("output cap")])
+				const queued = yield* send(call, id, [message("next prompt")])
+				expect(queued.body.data[0]).toMatchObject({ queued: true, turn: 2 })
+				gate.resolve()
+				const all = yield* until(call, id, (e) => idles(e).length >= 2, "queued turn did not end")
+				expect(idles(all).map(({ stop_reason }) => stop_reason.type)).toEqual([
+					"end_turn",
+					"end_turn",
+				])
+				expect(find(all, "agent.message")).toMatchObject({
+					content: [{ type: "text", text: "Partial answer" }],
+					truncated: true,
+				})
+				expect(lastMessage(all)).toBe("echo next prompt")
+			}),
+		)
+	} finally {
+		gate.resolve()
+		held = Promise.resolve()
+	}
+}, 30_000)
 
 it("keeps the SDK event fold aligned with session resources after generated input sequences", async () => {
 	const steps = fc.constantFrom("send", "ask", "allow", "deny", "interrupt", "archive")
@@ -543,7 +674,7 @@ describe("tool calls that wait on an answer", () => {
 				expect(ran).toEqual([])
 				const [pausedNotification] = yield* deliveries(1)
 
-				const answered = yield* send(call, id, [confirm(use.id, "allow")])
+				const answered = yield* send(call, id, [confirm(use.id, "allow", null)])
 				expect(answered.status).toBe(200)
 				expect(answered.body.data).toEqual([
 					{
@@ -729,7 +860,7 @@ describe("tool calls that wait on an answer", () => {
 	}, 30_000)
 
 	it("waits for both calls of a round, answered one at a time, before the turn goes on", async () => {
-		await world((call) =>
+		await world((call, _harness, apiFetch) =>
 			Effect.gen(function* () {
 				const id = yield* session(call)
 				yield* send(call, id, [message("two")])
@@ -738,16 +869,30 @@ describe("tool calls that wait on an answer", () => {
 				expect(uses).toHaveLength(2)
 				const byId = (a: string, b: string) => a.localeCompare(b)
 				expect(idles(paused).at(-1)?.stop_reason.event_ids.toSorted(byId)).toEqual(
-					uses.map((e) => e.tool_use_id).toSorted(byId),
+					uses.map((e) => e.id).toSorted(byId),
 				)
-				yield* send(call, id, [confirm(uses[0]!.tool_use_id, "allow")])
-				yield* Effect.sleep("150 millis")
-				const between = yield* events(call, id)
+				yield* send(call, id, [confirm(uses[0]!.id, "allow")])
+				const between = yield* until(call, id, waiting(2), "no refreshed pending calls")
+				expect(idles(between).at(-1)?.stop_reason).toEqual({
+					type: "requires_action",
+					event_ids: [uses[1]!.id],
+				})
+				expect(between.at(-2)?.type).toBe("user.tool_confirmation")
+				const resumed = yield* sendRequest(apiFetch, {
+					method: "GET",
+					path: `/v1/sessions/${id}/events/stream`,
+					headers: { ...AUTH_HEADERS, "last-event-id": String(idles(paused).at(-1)!.seq) },
+				})
+				const frames = yield* Effect.promise(() =>
+					readSseUntil(resumed, (event) => event.type === "session.status_idle"),
+				)
+				expect(frames.map(({ data }) => data)).toEqual(between.slice(-2))
 				expect(between.filter((e) => e.type === "session.status_running")).toHaveLength(1)
 				expect(ran).toEqual([])
-				yield* send(call, id, [confirm(uses[1]!.tool_use_id, "deny")])
+				yield* send(call, id, [confirm(uses[1]!.id, "deny")])
 				const all = yield* until(call, id, ended, "turn did not end")
 				expect(ran).toEqual(["a"])
+				expect(waiting(3)(all)).toBe(false)
 				expect(lastMessage(all)).toMatch(
 					/^saw ok:deployed a \| error:.*The user denied this call\./su,
 				)
@@ -771,10 +916,11 @@ describe("tool calls that wait on an answer", () => {
 				expect((yield* send(call, id, [{ type: "user.interrupt" }])).status).toBe(200)
 				const all = yield* until(call, id, ended, "turn did not end")
 				expect(idles(all).at(-1)).toMatchObject({
-					stop_reason: { type: "interrupted" },
+					stop_reason: { type: "end_turn" },
 					turn: 1,
 					cancelled_event_ids: [use.id],
 				})
+				expect(find(all, "user.interrupt").seq).toBeLessThan(idles(all).at(-1)!.seq)
 				const late = yield* send(call, id, [confirm(use.tool_use_id, "allow")])
 				expect(late.status).toBe(409)
 				expect(late.body.error.code).toBeUndefined()
@@ -827,7 +973,7 @@ describe("tool calls that wait on an answer", () => {
 				expect(interrupts).toBeGreaterThan(0)
 				expect(idles(all)).toHaveLength(1)
 				expect(idles(all)[0]).toMatchObject({
-					stop_reason: { type: "interrupted" },
+					stop_reason: { type: "end_turn" },
 					turn: 1,
 					cancelled_event_ids: [use.id],
 				})
@@ -857,7 +1003,7 @@ describe("tool calls that wait on an answer", () => {
 				const all = yield* until(call, id, (e) => idles(e).length >= 3, "queued turn did not end")
 				expect(idles(all).map((e) => [e.stop_reason.type, e.turn])).toEqual([
 					["requires_action", 1],
-					["interrupted", 1],
+					["end_turn", 1],
 					["end_turn", 2],
 				])
 				expect(idles(all)[1]?.cancelled_event_ids).toEqual([use.tool_use_id])
@@ -1020,6 +1166,35 @@ describe("tool calls that wait on an answer", () => {
 })
 
 describe("custom tools", () => {
+	it("refreshes the remaining confirmation after a custom tool result", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				yield* send(call, id, [message("mixed")])
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const custom = find(paused, "agent.custom_tool_use")
+				const mcp = find(paused, "agent.mcp_tool_use")
+				const result = {
+					type: "user.custom_tool_result",
+					custom_tool_use_id: custom.id,
+					content: [{ type: "text", text: "shipped" }],
+				}
+				expect((yield* send(call, id, [result])).status).toBe(200)
+				const between = yield* until(call, id, waiting(2), "no refreshed pending calls")
+				expect(idles(between).at(-1)?.stop_reason).toEqual({
+					type: "requires_action",
+					event_ids: [mcp.id],
+				})
+				expect(between.at(-2)?.type).toBe("user.custom_tool_result")
+				expect((yield* send(call, id, [result])).status).toBe(409)
+				expect((yield* send(call, id, [confirm(mcp.tool_use_id, "allow")])).status).toBe(200)
+				const all = yield* until(call, id, ended, "turn did not end")
+				expect(waiting(3)(all)).toBe(false)
+				expect(lastMessage(all)).toBe("saw ok:shipped | ok:deployed a")
+			}),
+		)
+	}, 30_000)
+
 	it("hands the application the call with its arguments as Pi checked them, and gives the model its result", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
@@ -1029,11 +1204,16 @@ describe("custom tools", () => {
 				const use = find(paused, "agent.custom_tool_use")
 				expect(use).toMatchObject({ name: "lookup_order", input: { order: 42 } })
 				expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(409)
+				const content = [
+					{ type: "text", text: "shipped" },
+					{ type: "text", text: "Tuesday" },
+				]
 				const answered = yield* send(call, id, [
 					{
 						type: "user.custom_tool_result",
+						id: "custom-result",
 						custom_tool_use_id: use.id,
-						content: [{ type: "text", text: "shipped" }],
+						content,
 					},
 				])
 				expect(answered.status).toBe(200)
@@ -1043,15 +1223,26 @@ describe("custom tools", () => {
 						type: "user.custom_tool_result",
 						processed_at: expect.any(String),
 						custom_tool_use_id: use.tool_use_id,
-						content: [{ type: "text", text: "shipped" }],
+						content,
 					},
 				])
+				const retried = yield* send(call, id, [
+					{
+						type: "user.custom_tool_result",
+						id: "custom-result",
+						custom_tool_use_id: use.id,
+						content: [{ type: "text", text: "shipped\nTuesday" }],
+					},
+				])
+				expect(retried.status).toBe(200)
+				expect(retried.body.data).toEqual(answered.body.data)
 				const all = yield* until(call, id, ended, "turn did not end")
 				expect(find(all, "user.custom_tool_result")).toMatchObject({
 					id: answered.body.data[0].id,
 					processed_at: answered.body.data[0].processed_at,
+					content,
 				})
-				expect(lastMessage(all)).toBe("saw ok:shipped")
+				expect(lastMessage(all)).toBe("saw ok:shipped\nTuesday")
 				expect(all.filter((e) => e.type === "agent.custom_tool_use")).toHaveLength(1)
 			}),
 		)
@@ -1161,7 +1352,7 @@ describe("custom tools", () => {
 				Effect.gen(function* () {
 					const digest = yield* Digest.Digest
 					const key = { "idempotency-key": "agent-default-1" }
-					const named = { name: "Researcher", model: "gpt-4o-mini" }
+					const named = { name: "Researcher", model: "anthropic/claude-sonnet-5-5" }
 					const created = yield* call("POST", "/v1/agents", named, key)
 					expect(created.status).toBe(201)
 					const empty = yield* call("POST", "/v1/agents", { ...named, tools: [] }, key)
@@ -1172,13 +1363,13 @@ describe("custom tools", () => {
 						"create",
 						"agent",
 						"agent-default-1",
-						'{"description":null,"harness":"pi","model":{"id":"gpt-4o-mini"},"name":"Researcher","system":null}',
+						'{"description":null,"harness":"pi","model":{"id":"anthropic/claude-sonnet-5-5"},"name":"Researcher","system":null}',
 					])
 					expect(sent).toEqual([canonical, canonical, canonical])
 					const differentHarness = yield* call(
 						"POST",
 						"/v1/agents",
-						{ ...named, harness: "codex" },
+						{ ...named, harness: "opencode" },
 						key,
 					)
 					expect(differentHarness.status).toBe(409)

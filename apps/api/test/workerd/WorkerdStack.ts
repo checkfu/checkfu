@@ -39,10 +39,12 @@ export interface SessionEventItem {
 	readonly name?: string
 	readonly input?: Schema.JsonObject
 	readonly model_usage?: { readonly input_tokens: number; readonly output_tokens: number }
+	readonly start_event_id?: string
 	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
 }
 
 interface ApiRequestOptions {
+	readonly signal?: AbortSignal | undefined
 	readonly method?: string
 	readonly body?: unknown
 	readonly headers?: Readonly<Record<string, string>>
@@ -622,6 +624,7 @@ export const apiAt = (baseUrl: () => string) => {
 		}
 		return fetch(`${baseUrl()}${path}`, {
 			method: init?.method ?? "GET",
+			...(init?.signal === undefined ? {} : { signal: init.signal }),
 			headers,
 			...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
 		})

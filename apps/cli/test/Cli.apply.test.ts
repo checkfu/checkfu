@@ -612,6 +612,77 @@ describe("YAML projects", () => {
 		)
 	})
 
+	it("preserves Environment networking when a project leaves it unspecified", () =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const file = path.join(root, "cloud.yaml")
+					const lock = path.join(root, "checkfu-lock.json")
+					const apply = (...flags: Array<string>) =>
+						cli.run(["apply", "--lock-file", lock, ...flags, file], {
+							fileSystem: NodeFileSystem.layer,
+						})
+					const write = (name: string, config?: Schema.JsonObject) =>
+						fs.writeFileString(file, stringify({ type: "environment", name, config }))
+					const networking = {
+						type: "limited",
+						allowed_hosts: ["docs.example.test"],
+						allow_mcp_servers: false,
+						allow_package_managers: false,
+					}
+					const limited = { type: "cloud", networking }
+					const setup = { script: "printf ready" }
+					yield* write("Cloud", limited)
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "create" }])
+					const listed = yield* cli.run(["environments", "list"])
+					expect(listed.exitCode, listed.stderr).toBe(0)
+					const { data } = JSON.parse(listed.stdout) as { data: ReadonlyArray<JsonEnvironment> }
+					const environment = data[0]
+					if (environment === undefined) {
+						throw new Error("The applied Environment is missing.")
+					}
+					const read = () =>
+						Effect.gen(function* () {
+							const result = yield* cli.run([
+								"environments",
+								"retrieve",
+								"--environment-id",
+								environment.id,
+							])
+							expect(result.exitCode, result.stderr).toBe(0)
+							return JSON.parse(result.stdout) as JsonEnvironment
+						})
+
+					yield* write("Cloud", { type: "cloud", setup })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{
+							action: "update",
+							fields: ["config"],
+							changes: { config: { to: { ...limited, setup } } },
+						},
+					])
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
+					expect((yield* read()).config).toEqual({ ...limited, setup })
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([{ action: "unchanged" }])
+
+					yield* write("Renamed Cloud")
+					expect(plan(yield* apply("--yes"))).toMatchObject([
+						{ action: "update", fields: ["name"] },
+					])
+					expect((yield* read()).config).toEqual({ ...limited, setup })
+
+					const replacement = { type: "cloud", networking: { type: "unrestricted" } }
+					yield* write("Renamed Cloud", replacement)
+					expect(plan(yield* apply("--yes"))).toMatchObject([{ action: "update" }])
+					expect((yield* read()).config).toEqual(replacement)
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		))
+
 	it("qualifies a saved Environment definition with its exact network policy and deployment binding", () =>
 		Effect.runPromise(
 			Effect.scoped(
@@ -892,6 +963,25 @@ describe("YAML projects", () => {
 					})
 					expect(JSON.parse((yield* getEnvironment()).stdout)).not.toHaveProperty("metadata")
 					const automationId = unchanged[2]?.id ?? ""
+					const priorLock = yield* fs.readFileString(lockFile)
+					const priorSource = yield* fs.readFileString(automationFile)
+					yield* fs.writeFileString(
+						automationFile,
+						priorSource.replace(/^---\n/u, "---\ntype: deployment\n"),
+					)
+					expect(plan(yield* apply("--yes", automationFile))).toEqual(unchanged)
+					expect(yield* fs.readFileString(lockFile)).toBe(priorLock)
+					const deployment = yield* cli.run([
+						"deployments",
+						"retrieve",
+						"--deployment-id",
+						automationId,
+					])
+					expect(deployment.exitCode).toBe(0)
+					expect(JSON.parse(deployment.stdout)).toMatchObject({
+						id: automationId,
+						type: "deployment",
+					})
 					const automation = yield* cli.run([
 						"automations",
 						"retrieve",
@@ -1079,6 +1169,76 @@ describe("YAML projects", () => {
 						tools,
 					})
 					expect(agentV2.metadata).not.toHaveProperty("queue")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
+	it("applies an on-demand deployment and edits its schedule under the same lock", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lockFile = path.join(root, "checkfu-lock.json")
+					const deployment = path.join(root, "deployment.yaml")
+					const fileSystem = NodeFileSystem.layer
+					const apply = (...flags: ReadonlyArray<string>) =>
+						cli.run(["apply", "--lock-file", lockFile, ...flags, root], { fileSystem })
+					yield* fs.writeFileString(
+						path.join(root, "agent.yaml"),
+						"name: Reporter\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(path.join(root, "environment.yaml"), "name: Cloud\n")
+					const descriptor =
+						[
+							"type: deployment",
+							"name: Report",
+							"agent: ./agent.yaml",
+							"environment_id: ./environment.yaml",
+							"initial_events: [{type: user.message, content: [{type: text, text: Draft a report.}]}]",
+						].join("\n") + "\n"
+					yield* fs.writeFileString(deployment, descriptor)
+					const created = plan(yield* apply("--yes")).find(
+						({ file }) => file === "./deployment.yaml",
+					)
+					expect(created?.action).toBe("create")
+					const id = created!.id!
+					const firstLock = yield* fs.readFileString(lockFile)
+					const read = () => cli.run(["deployments", "retrieve", "--deployment-id", id])
+					expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+						id,
+						schedule: null,
+						revision: 1,
+					})
+					yield* fs.writeFileString(deployment, descriptor + "schedule: null\n")
+					expect(
+						plan(yield* apply("--yes")).find(({ id: current }) => current === id)?.action,
+					).toBe("unchanged")
+					expect(yield* fs.readFileString(lockFile)).toBe(firstLock)
+					yield* fs.writeFileString(
+						deployment,
+						descriptor + "schedule: {type: cron, expression: '0 9 * * *', timezone: UTC}\n",
+					)
+					expect(
+						plan(yield* apply("--yes")).find(({ id: current }) => current === id)?.action,
+					).toBe("update")
+					expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+						id,
+						schedule: { type: "cron", timezone: "UTC" },
+						revision: 2,
+					})
+					yield* fs.writeFileString(deployment, descriptor)
+					expect(
+						plan(yield* apply("--yes")).find(({ id: current }) => current === id)?.action,
+					).toBe("update")
+					expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+						id,
+						schedule: null,
+						revision: 3,
+					})
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)

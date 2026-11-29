@@ -1,6 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
 import type * as Policy from "@alchemy.run/domain/Policy"
-import type { WebhookEventType } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
@@ -41,7 +40,7 @@ import { SessionStatusIdle } from "../Session/CommitModelReply.command.ts"
 import { SessionStatusRunning } from "../Session/SendUserMessage.command.ts"
 import { Session } from "../Session/Session.aggregate.ts"
 import { WebhookEvents } from "./WebhookEvents.external.ts"
-import type { WebhookResourceType } from "./WebhookEvents.external.ts"
+import type { WebhookPublicationEventType, WebhookResourceType } from "./WebhookEvents.external.ts"
 
 export class PublishWebhookEvents extends Domain.Policy(
 	"PublishWebhookEvents",
@@ -85,7 +84,7 @@ export class PublishWebhookEvents extends Domain.Policy(
 ) {}
 
 interface WebhookNotification {
-	readonly event_type: WebhookEventType
+	readonly event_type: WebhookPublicationEventType
 	readonly resource_type: WebhookResourceType
 	readonly resource_id: string
 	readonly automation_id?: string

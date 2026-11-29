@@ -159,13 +159,13 @@ The URL must be public HTTPS. A Webhook only receives events that happen after i
 
 ## Events
 
-Subscribe to specific types, or pass `["*"]` for all of them.
+Subscribe to specific event types. An existing `["*"]` subscription receives every event under the original event names.
 
 A wildcard subscription also receives new event types as they are added. Use the [receiver example](/guides/receive-webhooks) to verify every delivery and dispatch the types you handle. If your code uses the SDK's typed decoder, list the event types it handles in `event_types`. You can update the event types of an existing Webhook in place.
 
 - **Session:** `session.status_run_started`, `session.status_idled`, `session.status_terminated`, `session.outputs_recorded`
-- **Automation:** `automation.created`, `automation.updated`, `automation.paused`, `automation.unpaused`, `automation.archived`
-- **Automation run** (scheduled runs only): `automation_run.started`, `automation_run.succeeded`, `automation_run.failed`
+- **Deployment:** `deployment.created`, `deployment.updated`, `deployment.paused`, `deployment.unpaused`, `deployment.archived`
+- **Deployment run** (scheduled runs only): `deployment_run.started`, `deployment_run.succeeded`, `deployment_run.failed`
 - **Artifact:** `artifact.created`, `artifact.version_added`, `artifact.published`, `artifact.unpublished`, `artifact.deleted`
 - **Agent:** `agent.created`, `agent.updated`, `agent.archived`
 - **Environment:** `environment.created`, `environment.updated`, `environment.archived`, `environment.deleted`
@@ -174,13 +174,17 @@ A wildcard subscription also receives new event types as they are added. Use the
 - **Memory store:** `memory_store.created`, `memory_store.archived`, `memory_store.deleted`
 - **Webhook:** `webhook.test` (sent only by the test endpoint)
 
-`automation_run.succeeded` means the scheduled run created a Session. A `session.status_idled` notification signals either a pause for input or the end of a turn. Read the Session's `session.status_idle` events to check `turn` and `stop_reason`. A `requires_action` stop waits for a tool response or approval. An `end_turn` stop records normal completion. See [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls) for how to resume a paused turn.
+To receive `deployment.*` or `deployment_run.*` names, list the desired event types explicitly. The corresponding `automation.*` and `automation_run.*` names stay available to existing subscriptions. Selecting both names for the same transition delivers one event using the Deployment name and the same logical event ID.
+
+`deployment_run.succeeded` means the scheduled run opened a Session. A `session.status_idled` notification signals either a pause for input or the end of a turn. Read the Session's `session.status_idle` events to check `turn` and `stop_reason`. A `requires_action` stop waits for a tool response or approval. An `end_turn` stop records normal completion. See [Handle tool calls](/guides/add-an-agent-to-your-app#handle-tool-calls) for how to resume a paused turn.
 
 Webhooks can arrive out of order. Read the turn number from the Session history. For work that depends on a particular turn completing, find its `end_turn` event and record the Session ID and turn so you can process it once.
 
-A `session.outputs_recorded` notification means that turn's [outputs](/concepts/files#files-from-session-outputs) were saved or skipped.
+An endpoint must be active and subscribed at the event's recorded timestamp. If several subscription changes share a timestamp, the latest change in that endpoint's history takes effect. Before posting, Checkfu reads the current subscription again and skips pending attempts for endpoints that are paused or unsubscribed.
 
-Each payload identifies what happened and which resource changed, plus the parent ID for nested resources (`vault_id` on `vault_credential.*`, `automation_id` on `automation_run.*`). Fetch the resource from the API for full details:
+A `session.outputs_recorded` notification means an [output capture](/concepts/files#files-from-session-outputs) was saved or skipped. Use the event ID for deduplication and the Session ID in `data.id` to refresh the latest record. A delayed delivery can arrive after a newer capture. Check `turn` and `status`, and use output history to find an earlier capture.
+
+Each payload identifies what happened and which resource changed. Nested resources also carry their parent ID, including `deployment_id` on `deployment_run.*`, `automation_id` on `automation_run.*`, and `vault_id` on `vault_credential.*`. Fetch the resource from the API for full details.
 
 ```json
 {

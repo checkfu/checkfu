@@ -10,7 +10,7 @@
 		},
 		"harness": {
 			"type": "string",
-			"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"],
+			"enum": ["pi", "deepseek", "opencode"],
 			"description": "Agent harness. Defaults to pi."
 		},
 		"model": {
@@ -405,7 +405,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Applies to operations without their own configuration. Operations require confirmation by default."
+								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
 							},
 							"configs": {
 								"type": "array",
@@ -504,7 +504,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Applies to operations without their own configuration. Operations require confirmation by default."
+								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
 							},
 							"configs": {
 								"type": "array",
@@ -607,7 +607,7 @@
 									}
 								},
 								"additionalProperties": false,
-								"description": "Applies to operations without their own configuration. Operations require confirmation by default."
+								"description": "Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default."
 							},
 							"configs": {
 								"type": "array",

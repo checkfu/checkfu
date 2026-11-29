@@ -1,3 +1,4 @@
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import { UpdateAutomation } from "../src/Automation/UpdateAutomation.command.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
@@ -118,6 +119,7 @@ describe("Automation alarms", () => {
 			const automations = yield* Automation
 			const settle = platform.control.drain
 			yield* domain.CreateAgent({
+				metadata: EMPTY_RESOURCE_METADATA,
 				harness: "pi",
 				mcp_servers: NO_MCP_SERVERS,
 				tools: NO_AGENT_TOOLS,
@@ -167,6 +169,32 @@ describe("Automation alarms", () => {
 				automations.unschedule(id, nextFiringKey(0, Date.parse("2026-01-01T09:00:00.000Z"))),
 			)
 			expect(cancelled._tag).toBe("AlreadyCancelled")
+
+			yield* domain.ResumeAutomation({ automation_id: id })
+			yield* settle
+			const scheduled = yield* automations.get(id)
+			yield* (yield* UpdateAutomationDecision).send(
+				new UpdateAutomation({
+					automation_id: id,
+					expected_revision: 2,
+					content_changed: false,
+					name: "Morning report",
+					description: null,
+					agent_id: BoundedAgentId.make("agent_alarm"),
+					agent_version: 1,
+					environment_id: BoundedEnvironmentId.make("env_alarm"),
+					text: "Write the morning report.",
+					schedule: null,
+				}),
+			)
+			yield* settle
+			const alarm = nextFiringKey(scheduled.activation, Date.parse("2026-01-01T12:00:00.000Z"))
+			expect((yield* Effect.flip(automations.unschedule(id, alarm)))._tag).toBe("AlreadyCancelled")
+			expect(yield* automations.get(id)).toMatchObject({
+				status: "active",
+				schedule_expression: "",
+				runs: 0,
+			})
 		}).pipe(
 			Effect.scoped,
 			Effect.provide(

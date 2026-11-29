@@ -212,7 +212,7 @@
 			},
 			"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": {
 				"kind": "transition",
-				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"FireAutomation\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\tafter.runs === before.runs + 1,\n\t\t\t\tafter.last_scheduled_at === command.scheduled_at,\n\t\t\t].every((ok) => ok)\n\t\t}"
+				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"FireAutomation\") {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tbefore.status === \"active\",\n\t\t\t\tcommand.activation === before.activation,\n\t\t\t\tcommand.scheduled_at > before.last_scheduled_at,\n\t\t\t\tbefore.schedule_expression !== \"\",\n\t\t\t\tafter.runs === before.runs + 1,\n\t\t\t\tafter.last_scheduled_at === command.scheduled_at,\n\t\t\t].every((ok) => ok)\n\t\t}"
 			},
 			"Automation.EveryResumeStartsANewActivation": {
 				"kind": "transition",
@@ -316,7 +316,7 @@
 			},
 			"UpdateAutomation.OnlyANewScheduleOnAnActiveAutomationRestartsIt": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.activation ===\n\t\t\t([\n\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\tcommand.schedule.expression !== before.automation.schedule_expression ||\n\t\t\t\t\tcommand.schedule.timezone !== before.automation.schedule_timezone,\n\t\t\t\tafter.automation.revision > before.automation.revision,\n\t\t\t].every((ok) => ok)\n\t\t\t\t? before.automation.activation + 1\n\t\t\t\t: before.automation.activation)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.activation ===\n\t\t\t([\n\t\t\t\tbefore.automation.status === \"active\",\n\t\t\t\tchangesSchedule(command.schedule, before.automation),\n\t\t\t\tafter.automation.revision > before.automation.revision,\n\t\t\t].every((ok) => ok)\n\t\t\t\t? before.automation.activation + 1\n\t\t\t\t: before.automation.activation)"
 			},
 			"Automation.AnUpdateLeavesRunsAlone": {
 				"kind": "transition",
@@ -728,7 +728,7 @@
 			},
 			"AdmitAutomation.AnAdmittedAutomationHasAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ command }) =>\n\t\t\tisUsableSchedule(command.schedule.expression, command.schedule.timezone)"
+				"source": "({ command }) =>\n\t\t\tcommand.schedule === null ||\n\t\t\tisUsableSchedule(command.schedule.expression, command.schedule.timezone)"
 			},
 			"UpdateAutomation.AChangedAgentIsActiveAndHasThePinnedVersion": {
 				"kind": "transition",
@@ -740,7 +740,7 @@
 			},
 			"UpdateAutomation.AnUpdateStoresOnlyAUsableSchedule": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tisUsableSchedule(command.schedule.expression, command.schedule.timezone)"
+				"source": "({ before, after, command }) =>\n\t\t\tafter.automation.revision === before.automation.revision ||\n\t\t\tcommand.schedule === null ||\n\t\t\tisUsableSchedule(command.schedule.expression, command.schedule.timezone)"
 			},
 			"Checkfu.ASessionGetsAReply": {
 				"kind": "sometimes",
@@ -874,9 +874,9 @@
 				"kind": "transition",
 				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UnpublishArtifact\" || command.if_current === undefined) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\tbefore.publication_token === command.if_current,\n\t\t\t].some((ok) => ok)\n\t\t}"
 			},
-			"Session.ATruncatedReplyNeverEndsTheTurnAsFinished": {
+			"Session.ATruncatedReplyKeepsItsStopReasonAndFlag": {
 				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tcommand.truncated !== true ||\n\t\t\tevents.every(\n\t\t\t\t(event) => event._tag !== \"session.status_idle\" || event.stop_reason.type !== \"end_turn\",\n\t\t\t)"
+				"source": "({ command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tcommand.truncated !== true ||\n\t\t\tevents.length === 0 ||\n\t\t\t(events.some((event) => event._tag === \"agent.message\" && event.truncated === true) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === command.stop_reason.type,\n\t\t\t\t))"
 			},
 			"WriteMemory.AnExclusivePreconditionNeverOverwrites": {
 				"kind": "transition",
@@ -898,17 +898,25 @@
 				"kind": "transition",
 				"source": "({ before, after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t[\n\t\t\t\tbefore.call.mcp_result_published === false,\n\t\t\t\tbefore.call.session_id === command.session_id,\n\t\t\t\tbefore.call.tool_use_id === command.result.tool_use_id,\n\t\t\t\tbefore.call.turn === command.turn,\n\t\t\t\tbefore.call.awaits === \"confirmation\",\n\t\t\t\tbefore.call.status === \"allowed\" || before.call.status === \"denied\",\n\t\t\t\tcommand.result.mcp === true,\n\t\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t\t\tbefore.session.open_model_request_id === command.model_request_start_id &&\n\t\t\t\t\tbefore.session.turn === command.turn,\n\t\t\t\tafter.call.mcp_result_published === true,\n\t\t\t].every((ok) => ok)"
 			},
+			"ConfirmTool.APartialAnswerReportsOnlyTheOutstandingCalls": {
+				"kind": "transition",
+				"source": "({ before, after, events }) => {\n\t\t\tconst refreshed = events.find((event) => event._tag === \"turn.pending_tool_answers_changed\")\n\t\t\tif (\n\t\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t\t!before.session.paused ||\n\t\t\t\tbefore.session.awaiting_calls <= 1\n\t\t\t) {\n\t\t\t\treturn refreshed === undefined\n\t\t\t}\n\t\t\treturn (\n\t\t\t\trefreshed !== undefined &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.session.paused &&\n\t\t\t\trefreshed.turn === after.session.turn &&\n\t\t\t\trefreshed.event_ids === after.session.awaiting_ids\n\t\t\t)\n\t\t}"
+			},
+			"ReturnCustomToolResult.APartialAnswerReportsOnlyTheOutstandingCalls": {
+				"kind": "transition",
+				"source": "({ before, after, events }) => {\n\t\t\tconst refreshed = events.find((event) => event._tag === \"turn.pending_tool_answers_changed\")\n\t\t\tif (\n\t\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t\t!before.session.paused ||\n\t\t\t\tbefore.session.awaiting_calls <= 1\n\t\t\t) {\n\t\t\t\treturn refreshed === undefined\n\t\t\t}\n\t\t\treturn (\n\t\t\t\trefreshed !== undefined &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.session.paused &&\n\t\t\t\trefreshed.turn === after.session.turn &&\n\t\t\t\trefreshed.event_ids === after.session.awaiting_ids\n\t\t\t)\n\t\t}"
+			},
+			"Session.AUserInterruptMarksItsSettledTurn": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"session.status_idle\" ||\n\t\t\t\t\t(event.interrupted_by_user === true) ===\n\t\t\t\t\t\t(event.stop_reason.type === \"interrupted\" &&\n\t\t\t\t\t\t\tbefore._tag === \"Running\" &&\n\t\t\t\t\t\t\t(before.interrupted || events.some((entry) => entry._tag === \"user.interrupt\"))),\n\t\t\t)"
+			},
 			"Automation.StaleAlarmSuspensionLeavesStatus": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
 			},
-			"Agent.HarnessIsKnown": {
-				"kind": "invariant",
-				"source": "(s) => AGENT_HARNESSES.some((harness) => s.harness === harness)"
-			},
 			"CreateAgent.NewAgentKeepsItsMetadata": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" ||\n\t\t\tafter.agent.metadata === (command.metadata ?? EMPTY_RESOURCE_METADATA)"
+				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.metadata === command.metadata"
 			},
 			"MemoryStore.StaleConfigurationCannotChangeIt": {
 				"kind": "transition",
@@ -917,6 +925,14 @@
 			"MemoryStore.OnlyAConfigurationUpdateAdvancesItsVersion": {
 				"kind": "transition",
 				"source": "({ before, after, command, events }) =>\n\t\t\tafter.configuration_version ===\n\t\t\tbefore.configuration_version +\n\t\t\t\t(command._tag === \"UpdateMemoryStore\" && events.length > 0 ? 1 : 0)"
+			},
+			"Agent.HarnessIsNamed": {
+				"kind": "invariant",
+				"source": "(s) => s.harness.length > 0"
+			},
+			"Agent.VersionChangesUseAnAvailableHarness": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.version === after.version,\n\t\t\t\tAGENT_HARNESSES.some((name) => name === after.harness),\n\t\t\t].some((ok) => ok)"
 			}
 		}
 	}

@@ -3,7 +3,7 @@ title: "Files"
 description: "Upload bytes for agents to read, and download the files Sessions produce."
 ---
 
-A File is an immutable upload or session output with a filename and content type. Once created, its contents never change.
+A File is an immutable upload or session output. Retrieve its filename, `mime_type`, `size_bytes`, and SHA-256 digest with `files.retrieve(fileId)`.
 
 <CodeGroup>
 
@@ -18,17 +18,23 @@ curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/files?filename=report.pdf" \
   -H "Content-Type: application/octet-stream" \
   --data-binary @report.pdf
 
+curl --fail-with-body "$CHECKFU_BASE_URL/v1/files" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -F "file=@report.pdf;type=application/pdf"
+
 curl --fail-with-body -o report.pdf "$CHECKFU_BASE_URL/v1/files/$FILE_ID/content" \
   -H "Authorization: Bearer $CHECKFU_API_KEY"
 ```
 
 </CodeGroup>
 
+The API accepts a raw octet stream up to 100 MiB or a multipart request with one `file` part up to 16 MiB. To retry an upload safely, reuse the idempotency key with the same filename, media type, and bytes.
+
 Use the HTTP commands above with the registry packages `@checkfu/sdk@0.0.1` or `checkfu@0.0.2`. File metadata and byte transfer commands are available in checkout builds on deployments that serve the File endpoints.
 
 ## Transfer bytes with a checkout build
 
-A candidate package built from this checkout provides `files.upload` and `files.content` on both SDK clients. Install the candidate tarball from the checkout you are running.
+A candidate package built from this checkout provides `files.upload` and `files.download` on both SDK clients. Install the candidate tarball from the checkout you are running.
 
 ```ts
 import Checkfu from "@checkfu/sdk"
@@ -41,11 +47,13 @@ try {
 		content_type: "application/pdf",
 		body: await readFile("report.pdf"),
 	})
-	await writeFile("downloaded-report.pdf", await client.files.content(file.id))
+	await writeFile("downloaded-report.pdf", await client.files.download(file.id))
 } finally {
 	await client.close()
 }
 ```
+
+The download endpoint sends an ETag based on the content digest. A matching `If-None-Match` returns HTTP 304 with an empty body. Use `Range` for partial downloads and `If-Range` to receive the full file when the validator is stale. The SDK returns the bytes and can expose the HTTP status and headers.
 
 The signed-in dashboard downloads saved Files from the Files panel of the session that captured them.
 
@@ -62,24 +70,38 @@ const session = await client.waitForPending(
 	await client.sessions.create({
 		agent: agent.id,
 		environment_id: environment.id,
-		resources: [{ type: "file", file_id: FileId.make(file.id), mount_path: "q3/report.pdf" }],
+		resources: [{ type: "file", file_id: FileId.make(file.id), mount_path: "/q3/report.pdf" }],
 	}),
 )
 ```
 
-The agent reads it at `/mnt/session/uploads/q3/report.pdf`. Its file tools can read uploads directly, while `bash` cannot, so the agent copies a File into `/workspace` if it needs to pass it to a shell command.
+The agent reads it at `/mnt/session/uploads/q3/report.pdf`. A leading slash starts at the uploads directory. `q3/report.pdf` resolves to the same file path. Omit `mount_path` to use the filename, or pass `null` to use the file ID.
+
+The agent's file tools can read uploads directly. To pass an upload to `bash`, the agent first copies it into `/workspace`.
 
 To reuse a saved File in the dashboard, choose **Use in new session** in the source session’s Files panel. Review the read-only mount and start the new session when you are ready. The new session references the same File.
 
 ## Files from Session outputs
 
-When a turn ends with `end_turn`, `budget_reached`, or `refusal`, Checkfu saves each file the agent wrote to `/mnt/session/outputs` as a File (subject to [Session output limits](/reference/limits#session-outputs)). Read the File list with a checkout-built SDK:
+When a turn ends with `end_turn`, `budget_reached`, or `refusal`, Checkfu captures `/mnt/session/outputs` after the Session goes idle, subject to [Session output limits](/reference/limits#session-outputs). Other stop reasons produce no capture. The latest output record includes the turn and status of the most recent capture attempt.
 
 ```ts
+const wantedTurn = 4
 const outputs = await client.sessions.outputs.retrieve(session.id)
-for (const file of outputs.files) console.log(file.id, file.filename)
+if (outputs.turn === wantedTurn && outputs.status === "saved") {
+	for (const file of outputs.files) console.log(file.id, file.filename)
+} else if (outputs.turn === wantedTurn && outputs.status === "skipped") {
+	console.log("Capture skipped", outputs.reason)
+}
 ```
 
-Every turn that ends with one of those stop reasons records an outcome, `saved` or `skipped`, shortly after the Session goes idle; other turns record nothing. The outputs belong to turn `n` once `outputs.turn` is at least `n`. To be told instead of polling, subscribe a [Webhook](/concepts/webhooks) to `session.outputs_recorded`.
+- A lower `outputs.turn` means the latest capture attempt precedes the turn you want. Check the turn's stop reason before waiting for a capture.
+- A matching turn with status `saved` lists the currently available Files from that turn's capture. Unchanged files can retain their IDs. The `skipped` array lists individual paths omitted during the capture.
+- A matching turn with status `skipped` has a `reason` for the whole capture. Its File list shows the currently available Files from the last successful capture.
+- A higher `outputs.turn` means the latest record has advanced. Use the Session's output history to find the earlier capture.
+
+Call `client.sessions.outputs.history(session.id, { order: "desc" })` to list captures from newest to oldest. Follow `next_page` until you find the requested `turn` or reach the end. A skipped history entry has a `reason` and an empty File list. The latest record and history both omit Files deleted after capture.
+
+To refresh when an outcome is recorded, subscribe a [Webhook](/concepts/webhooks) to `session.outputs_recorded`.
 
 For results too large to save as session outputs, have the agent save an [Artifact](/concepts/artifacts) with `save_artifact`.

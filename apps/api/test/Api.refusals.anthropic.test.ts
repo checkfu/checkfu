@@ -294,9 +294,10 @@ describe("Anthropic Messages refusals and stream errors", () => {
 						{ type: "text", text: DEFAULT_REFUSAL_TEXT },
 					])
 					expect(JSON.stringify(turn1Frames)).not.toContain("Safety policy refusal.")
-					expect(
-						turn1Frames.find((f) => f.event === "session.status_idle")?.data.stop_reason,
-					).toEqual({ type: "refusal" })
+					expect(turn1Frames.find((f) => f.event === "session.status_idle")?.data).toMatchObject({
+						stop_reason: { type: "refusal" },
+						stop_details: null,
+					})
 					expect(fetchCalls).toBe(1)
 
 					const stream2Res = yield* sendRequest(apiFetch, {
