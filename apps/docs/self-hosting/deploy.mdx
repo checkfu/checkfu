@@ -43,6 +43,8 @@ Keep the package and source revision of your last compatible server. Check the n
 
 To restore an earlier revision, use a checkout-built CLI for a revision that can read the data written by the current server. If the [source journal](#inspect-the-recorded-source) shows a pending candidate, finish that apply with its matching CLI first. Then use the compatible CLI to run `checkfu deploy --stage <stage>` from the same Checkfu configuration directory. Check the recorded source and verify existing records and clients after the apply.
 
+Once a Worker has written Webhook deliveries to ObjectHost storage, use a rollback revision that reads those delivery records. Keep the earlier SQLite tables until delivery history and pending retries have been verified on the updated stage.
+
 ## Stages
 
 ```sh
