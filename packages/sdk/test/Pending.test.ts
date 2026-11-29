@@ -291,6 +291,7 @@ describe("waitForPending", () => {
 					resources: [],
 					vault_ids: [],
 					mcp_server_credentials: [],
+					machine_credentials: [],
 					custom_tools: "refuse",
 					run_count: 0,
 					last_run_at: null,
