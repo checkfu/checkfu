@@ -5,16 +5,16 @@
 	"baselines": [
 		{
 			"label": "pre-release-configuration",
-			"cut_at": "2026-11-29T15:22:35.796Z",
+			"cut_at": "2026-11-29T15:36:35.667Z",
 			"schemas": {
-				"state:Checkfu.Agent": "dc0ce2fe856dd70312ef330e7441c00553e0735c98eaa2b0a20a7444fb0d83a1",
+				"state:Checkfu.Agent": "781b4b8bacc0a1198bc8b175acefb22c4673a424c06d7c9c8cda9947b7500614",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
-				"event:Checkfu.Agent/agent.created": "d4551e5a05ccbc54b33d4b5efc632d39bee9aed5c8b1d5b9596865958e8be326",
-				"event:Checkfu.Agent/agent.updated": "27e25cb82969256a7def6da89051e86cb95ba5876065777f717a14caab65b861",
+				"event:Checkfu.Agent/agent.created": "30e8d97ad4eb2f2343a1062557b641fa54c6f58d69bdc4bf0cdf1b01054e8007",
+				"event:Checkfu.Agent/agent.updated": "42be83542a8c31d7de1d2e832719c4621197aadd6b0f9ad02d21f87a63acb41f",
 				"command-reply:Checkfu/ArchiveAgent": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"state:Checkfu.Environment": "0be4ba08588d55d23fb8cf3d7d89da6841e52c5fc10b79fef83af36840df086f",
-				"event:Checkfu.Environment/environment.created": "8d3bdd9d7444fadf11f3c67122a2af459b4a48df9a09ba6827cd80b7a5c939e4",
-				"event:Checkfu.Environment/environment.updated": "e9f72f7738d315399b25704b77760c4a349a3d4aef38e13d01d8e36cdcaf3ae0",
+				"state:Checkfu.Environment": "1052f7482abfdd16c7fcd8aab592e6a9f9ac9602809009e5598d3d9958d24997",
+				"event:Checkfu.Environment/environment.created": "9c2d8a64f83823ebae83a40a568c84fbc37f6f5214f085043af90b0d3f74a5a3",
+				"event:Checkfu.Environment/environment.updated": "47ebbdf6b6b2a1c8a07872f7ba1805b1a394fcb9d4d5fb332df64e469f1c3758",
 				"event:Checkfu.Environment/environment.archived": "cc40307a097fb02a89b0665b3b30d55b529c5c22181145057e4c8342f0bb7e76",
 				"event:Checkfu.Environment/environment.deleted": "d8cc5c454e7e4a7da5915e355883b5e36af2c92eced63ec03032fd4f5e663a45",
 				"command-reply:Checkfu/CreateEnvironment": "10e48fa01759f910250d262f57fbc7db43e63b384b33b800c7ce34fbc37e0983",
@@ -168,9 +168,9 @@
 				"command-reply:Checkfu/WriteMemory": "010c37d5d6f817f241c5e10e1ec6eedb66edb39506f331c24b65bdaa916bc24a",
 				"command-reply:Checkfu/DeleteMemory": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Checkfu.SessionOutputHistory@v1": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"view:Checkfu.AgentView@v4": "fb3675283b27286b82b620186dc4dd8f06bb31d98c71330ef92ca568e15a469e",
-				"view:Checkfu.AgentVersionByNumberView@v5": "22125219266a4353ceea644300e36bc3bfe08537fefe88b9ace2fd44f80083e6",
-				"view:Checkfu.EnvironmentView@v1": "ab252cb1b2680689abc6d5ebfc8519d62dd6b148f15e6c7ab98ccb298e73af24",
+				"view:Checkfu.AgentView@v5": "54eb869ee999673157d6a7e31709c8b8378ff48f0cb5bc02ae0d9643f6fa4741",
+				"view:Checkfu.AgentVersionByNumberView@v6": "36af39cd2ca7f0ed79f77518b105ccc8e648c167b0e1e6c13815cd7a9c4cebd8",
+				"view:Checkfu.EnvironmentView@v2": "66e553b95d49e5d047cbf7e6b5c9eb003d8840f558a63ec94acf21ac41a66723",
 				"view:Checkfu.SessionView@v8": "ebc505a9adc4a63268726adb5747063f9f630a7563a8be407bdef1f89ec59115",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
 				"view:Checkfu.TurnInput@v7": "d84df090d5982a73712b7bb91c9701779f95295f3be064b25f9546f83e7fa16b",
@@ -194,13 +194,13 @@
 				"policy-delivery:Checkfu.ReleaseArtifactBytes/Artifact": "0477bfb7e6de3eb5c7426bbf46219105ac0b0628d2a4718a3b68eabceefa927b",
 				"policy-delivery:Checkfu.ExpireFileReservations/File": "d951fbd467e214195ff7deae09aa0b6f98712dd79d1c84ce4eeecf0ffadb932d",
 				"policy-delivery:Checkfu.ReleaseFileBytes/File": "961c35cf6b9d19dcd8802f695f23e10c0892d5678bcd9df446d57ebba4e1842e",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
-				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
-				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "e3dbe53f3f1527d3e38d10c8f7c55a39f455f92fda82d8123b23edf07203040e",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "e3dbe53f3f1527d3e38d10c8f7c55a39f455f92fda82d8123b23edf07203040e",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "e3dbe53f3f1527d3e38d10c8f7c55a39f455f92fda82d8123b23edf07203040e",
+				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "e3dbe53f3f1527d3e38d10c8f7c55a39f455f92fda82d8123b23edf07203040e",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "e3dbe53f3f1527d3e38d10c8f7c55a39f455f92fda82d8123b23edf07203040e",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "e3dbe53f3f1527d3e38d10c8f7c55a39f455f92fda82d8123b23edf07203040e",
+				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "e3dbe53f3f1527d3e38d10c8f7c55a39f455f92fda82d8123b23edf07203040e",
 				"saga-input:Checkfu.RunTurn": "d14b5b1613b269e782386dbc0f869509363ff0aa496b33c4b4d7ac8d6ce8f884",
 				"saga-result:Checkfu.RunTurn": "3c8df7c46d31b2029d9557c40023bb9bf6be699ae73785730604c586d7d56d4d",
 				"state:Webhooks.WebhookEndpoint": "42513e12ece950579289bf9adcc879b8311c0c23eeaa1e49b2ed254ea30df2bb",
@@ -379,7 +379,7 @@
 			"shapes": {
 				"state:Checkfu.Agent": [
 					{
-						"schema_version": 2,
+						"schema_version": 3,
 						"state": {
 							"status": "active",
 							"version": 66,
@@ -392,11 +392,12 @@
 							"has_description": true,
 							"description": "prototype",
 							"mcp_servers": "\ud800",
-							"tools": "XYU|I#o3+w"
+							"tools": "XYU|I#o3+w",
+							"metadata": "toString"
 						}
 					},
 					{
-						"schema_version": 2,
+						"schema_version": 3,
 						"state": {
 							"status": "active",
 							"version": 6,
@@ -409,11 +410,12 @@
 							"has_description": true,
 							"description": "😀",
 							"mcp_servers": "prototype",
-							"tools": ""
+							"tools": "",
+							"metadata": ""
 						}
 					},
 					{
-						"schema_version": 2,
+						"schema_version": 3,
 						"state": {
 							"status": "active",
 							"version": 3,
@@ -426,11 +428,12 @@
 							"has_description": true,
 							"description": "dS/c",
 							"mcp_servers": "-1",
-							"tools": "0"
+							"tools": "0",
+							"metadata": " "
 						}
 					},
 					{
-						"schema_version": 2,
+						"schema_version": 3,
 						"state": {
 							"status": "active",
 							"version": 60,
@@ -443,11 +446,12 @@
 							"has_description": true,
 							"description": "-1",
 							"mcp_servers": "toString",
-							"tools": ""
+							"tools": "",
+							"metadata": "\"@|t2y:<:x"
 						}
 					},
 					{
-						"schema_version": 2,
+						"schema_version": 3,
 						"state": {
 							"status": "",
 							"version": 4,
@@ -460,11 +464,12 @@
 							"has_description": false,
 							"description": "4294967295",
 							"mcp_servers": "toString",
-							"tools": "Rqo6~UV'X&"
+							"tools": "Rqo6~UV'X&",
+							"metadata": ""
 						}
 					},
 					{
-						"schema_version": 2,
+						"schema_version": 3,
 						"state": {
 							"status": "archived",
 							"version": 40,
@@ -477,11 +482,12 @@
 							"has_description": true,
 							"description": "\ud800",
 							"mcp_servers": "__proto__",
-							"tools": ""
+							"tools": "",
+							"metadata": "sezEQMH('J"
 						}
 					},
 					{
-						"schema_version": 2,
+						"schema_version": 3,
 						"state": {
 							"status": "active",
 							"version": 90,
@@ -494,11 +500,12 @@
 							"has_description": true,
 							"description": "^oxT:Ss[M;",
 							"mcp_servers": "",
-							"tools": "ac'N#7E3"
+							"tools": "ac'N#7E3",
+							"metadata": "\ud800"
 						}
 					},
 					{
-						"schema_version": 2,
+						"schema_version": 3,
 						"state": {
 							"status": "active",
 							"version": 38,
@@ -511,7 +518,8 @@
 							"has_description": true,
 							"description": "😀",
 							"mcp_servers": "\u0000",
-							"tools": ""
+							"tools": "",
+							"metadata": "😀"
 						}
 					}
 				],
@@ -554,7 +562,8 @@
 						"system": "",
 						"description": null,
 						"mcp_servers": "~G~3ng#<F%",
-						"tools": "\t"
+						"tools": "\t",
+						"metadata": "\t"
 					},
 					{
 						"_tag": "agent.created",
@@ -568,7 +577,8 @@
 						"system": null,
 						"description": null,
 						"mcp_servers": "\t",
-						"tools": "\t"
+						"tools": "\t",
+						"metadata": "__proto__"
 					},
 					{
 						"_tag": "agent.created",
@@ -582,7 +592,8 @@
 						"system": "",
 						"description": "Iuk5!?+`C`",
 						"mcp_servers": "4294967295",
-						"tools": "__proto__"
+						"tools": "__proto__",
+						"metadata": ")p]Yv"
 					},
 					{
 						"_tag": "agent.created",
@@ -596,7 +607,8 @@
 						"system": "Z/o%E2h,H",
 						"description": null,
 						"mcp_servers": "0",
-						"tools": "-1"
+						"tools": "-1",
+						"metadata": ""
 					},
 					{
 						"_tag": "agent.created",
@@ -610,7 +622,8 @@
 						"system": ";s",
 						"description": null,
 						"mcp_servers": "",
-						"tools": "\udc00"
+						"tools": "\udc00",
+						"metadata": "L!HyfjY;Gi"
 					},
 					{
 						"_tag": "agent.created",
@@ -624,7 +637,8 @@
 						"system": "",
 						"description": "",
 						"mcp_servers": "toString",
-						"tools": "0"
+						"tools": "0",
+						"metadata": ""
 					},
 					{
 						"_tag": "agent.created",
@@ -638,7 +652,8 @@
 						"system": "򇊻􆀮󣆵",
 						"description": null,
 						"mcp_servers": "tw",
-						"tools": "RmUai2"
+						"tools": "RmUai2",
+						"metadata": "0"
 					},
 					{
 						"_tag": "agent.created",
@@ -652,7 +667,8 @@
 						"system": null,
 						"description": null,
 						"mcp_servers": "hy=etbuz3b",
-						"tools": "\ud800"
+						"tools": "\ud800",
+						"metadata": "+I"
 					}
 				],
 				"event:Checkfu.Agent/agent.updated": [
@@ -668,7 +684,8 @@
 						"system": "*",
 						"description": null,
 						"mcp_servers": "prototype",
-						"tools": "\t"
+						"tools": "\t",
+						"metadata": "__proto__"
 					},
 					{
 						"_tag": "agent.updated",
@@ -682,7 +699,8 @@
 						"system": ",h~\\J",
 						"description": "6z){k?<kLu",
 						"mcp_servers": "0v94d[ cv5",
-						"tools": "[d<"
+						"tools": "[d<",
+						"metadata": "\n"
 					},
 					{
 						"_tag": "agent.updated",
@@ -696,7 +714,8 @@
 						"system": ")+m:_:E;~*",
 						"description": "󌵭񔷦񓗬񪦔",
 						"mcp_servers": "-1",
-						"tools": ">\"c}QOF[R2"
+						"tools": ">\"c}QOF[R2",
+						"metadata": "^-M~,l|oy "
 					},
 					{
 						"_tag": "agent.updated",
@@ -710,7 +729,8 @@
 						"system": null,
 						"description": ":􈐧^(񔭻",
 						"mcp_servers": "\udc00",
-						"tools": ""
+						"tools": "",
+						"metadata": "DH6EFtqucx"
 					},
 					{
 						"_tag": "agent.updated",
@@ -724,7 +744,8 @@
 						"system": "🻪",
 						"description": "BM)S8󂼄m񉁧",
 						"mcp_servers": "a@wfUteO-C",
-						"tools": "`PGv j3"
+						"tools": "`PGv j3",
+						"metadata": "}7tBdg!}dW"
 					},
 					{
 						"_tag": "agent.updated",
@@ -738,7 +759,8 @@
 						"system": "\\3*xTC.PC(",
 						"description": null,
 						"mcp_servers": "__proto__",
-						"tools": ","
+						"tools": ",",
+						"metadata": "toString"
 					},
 					{
 						"_tag": "agent.updated",
@@ -752,7 +774,8 @@
 						"system": "5m&2CU8\".&",
 						"description": "",
 						"mcp_servers": "&$<`|+6dE",
-						"tools": "RKa)i^^^-,"
+						"tools": "RKa)i^^^-,",
+						"metadata": " "
 					},
 					{
 						"_tag": "agent.updated",
@@ -766,7 +789,8 @@
 						"system": "",
 						"description": "󕲍󌡷󕲪򇂕񅚺",
 						"mcp_servers": "8imtZ",
-						"tools": "\n"
+						"tools": "\n",
+						"metadata": " svU'Z7(50"
 					}
 				],
 				"command-reply:Checkfu/ArchiveAgent": [
@@ -787,7 +811,8 @@
 							"version": 2,
 							"name": "4294967295",
 							"description": null,
-							"config": null
+							"config": null,
+							"metadata": "\udc00"
 						}
 					},
 					{
@@ -819,7 +844,8 @@
 								"setup": {
 									"script": "q]413{Ce"
 								}
-							}
+							},
+							"metadata": "prototype"
 						}
 					},
 					{
@@ -847,7 +873,8 @@
 										"7{KQWx"
 									]
 								}
-							}
+							},
+							"metadata": "\n"
 						}
 					},
 					{
@@ -865,7 +892,8 @@
 									"allow_package_managers": false,
 									"allowed_hosts": []
 								}
-							}
+							},
+							"metadata": "0"
 						}
 					},
 					{
@@ -880,7 +908,8 @@
 								"networking": {
 									"type": "unrestricted"
 								}
-							}
+							},
+							"metadata": ""
 						}
 					},
 					{
@@ -890,7 +919,8 @@
 							"version": 100,
 							"name": "\udc00",
 							"description": "",
-							"config": null
+							"config": null,
+							"metadata": "<;v|Re}R7"
 						}
 					},
 					{
@@ -900,7 +930,8 @@
 							"version": 4,
 							"name": "toString",
 							"description": "prototype",
-							"config": null
+							"config": null,
+							"metadata": "\ud800"
 						}
 					},
 					{
@@ -915,7 +946,8 @@
 								"networking": {
 									"type": "unrestricted"
 								}
-							}
+							},
+							"metadata": "Z/7-tmC+iK"
 						}
 					}
 				],
@@ -934,7 +966,8 @@
 								"allowed_hosts": []
 							},
 							"setup": {}
-						}
+						},
+						"metadata": "OaA&+u"
 					},
 					{
 						"_tag": "environment.created",
@@ -946,7 +979,8 @@
 							"networking": {
 								"type": "unrestricted"
 							}
-						}
+						},
+						"metadata": ")b.v,9iGvv"
 					},
 					{
 						"_tag": "environment.created",
@@ -961,7 +995,8 @@
 							"setup": {
 								"script": "4294967295"
 							}
-						}
+						},
+						"metadata": "4294967295"
 					},
 					{
 						"_tag": "environment.created",
@@ -974,7 +1009,8 @@
 								"type": "unrestricted"
 							},
 							"setup": {}
-						}
+						},
+						"metadata": "\ud800"
 					},
 					{
 						"_tag": "environment.created",
@@ -1003,7 +1039,8 @@
 								"packages": {},
 								"script": "\t"
 							}
-						}
+						},
+						"metadata": "hf,w2K*+"
 					},
 					{
 						"_tag": "environment.created",
@@ -1044,7 +1081,8 @@
 								},
 								"script": "4294967295"
 							}
-						}
+						},
+						"metadata": "\udc00"
 					},
 					{
 						"_tag": "environment.created",
@@ -1064,7 +1102,8 @@
 									"prototype"
 								]
 							}
-						}
+						},
+						"metadata": "Xo52@InTgQ"
 					},
 					{
 						"_tag": "environment.created",
@@ -1076,7 +1115,8 @@
 							"networking": {
 								"type": "unrestricted"
 							}
-						}
+						},
+						"metadata": "\u0000"
 					}
 				],
 				"event:Checkfu.Environment/environment.updated": [
@@ -1090,7 +1130,8 @@
 							"networking": {
 								"type": "unrestricted"
 							}
-						}
+						},
+						"metadata": ">\\ U&)XLZ6"
 					},
 					{
 						"_tag": "environment.updated",
@@ -1116,7 +1157,8 @@
 									"\" e_u}o"
 								]
 							}
-						}
+						},
+						"metadata": "'+cG'Qp"
 					},
 					{
 						"_tag": "environment.updated",
@@ -1142,7 +1184,8 @@
 									"7"
 								]
 							}
-						}
+						},
+						"metadata": "\n"
 					},
 					{
 						"_tag": "environment.updated",
@@ -1154,7 +1197,8 @@
 							"networking": {
 								"type": "unrestricted"
 							}
-						}
+						},
+						"metadata": "\u0000"
 					},
 					{
 						"_tag": "environment.updated",
@@ -1186,7 +1230,8 @@
 								},
 								"script": "4294967295"
 							}
-						}
+						},
+						"metadata": "L"
 					},
 					{
 						"_tag": "environment.updated",
@@ -1198,7 +1243,8 @@
 							"networking": {
 								"type": "unrestricted"
 							}
-						}
+						},
+						"metadata": "prototype"
 					},
 					{
 						"_tag": "environment.updated",
@@ -1211,7 +1257,8 @@
 								"type": "unrestricted"
 							},
 							"setup": {}
-						}
+						},
+						"metadata": "😀"
 					},
 					{
 						"_tag": "environment.updated",
@@ -1223,7 +1270,8 @@
 							"networking": {
 								"type": "unrestricted"
 							}
-						}
+						},
+						"metadata": ""
 					}
 				],
 				"event:Checkfu.Environment/environment.archived": [
@@ -8282,288 +8330,421 @@
 					null,
 					null
 				],
-				"view:Checkfu.AgentView@v4": [
-					null,
-					null,
-					{
-						"id": "7msR#8&BV5",
-						"type": "agent",
-						"version": 2,
-						"current_version_id": "s",
-						"name": "󷰢",
-						"harness": "opencode",
-						"model": {
-							"id": "ZE"
-						},
-						"system": null,
-						"description": null,
-						"mcp_servers": [],
-						"tools": [],
-						"created_at": "1969-12-31T23:59:59.987Z",
-						"updated_at": "+017340-09-27T07:58:18.486Z",
-						"archived_at": null
-					},
-					null,
+				"view:Checkfu.AgentView@v5": [
 					null,
 					{
-						"id": "qU9,k,&TKk",
+						"id": "|t",
 						"type": "agent",
-						"version": 6,
-						"current_version_id": "J",
-						"name": "n$8J",
-						"harness": "pi",
+						"version": 49,
+						"current_version_id": "\n",
+						"name": "/",
+						"harness": "deepseek",
 						"model": {
-							"id": "7Th3/J+"
+							"id": "'%!2!0aDNG"
 						},
-						"system": "yJA5",
-						"description": null,
+						"system": "%-'",
+						"description": "ZP򚧩X5󴨛񵻺",
 						"mcp_servers": [
 							{
 								"type": "url",
-								"name": "cmULT_D_K",
-								"url": "LMj6N\"Yf8"
+								"name": "-Af_l_c_Fx",
+								"url": "w"
 							},
 							{
 								"type": "url",
-								"name": "J_A",
-								"url": "6Do"
+								"name": "l_vy",
+								"url": "prototype"
 							},
 							{
 								"type": "url",
-								"name": "C",
-								"url": ">K-w|"
+								"name": "ThilQ_JsaH",
+								"url": "\udc00"
 							},
 							{
 								"type": "url",
-								"name": "O_NQXx",
-								"url": "6jLlF)7f"
+								"name": "9gz7Al_i_e",
+								"url": "😀"
 							},
 							{
 								"type": "url",
-								"name": "wwh2xIlM_O",
-								"url": "R"
+								"name": "S",
+								"url": " "
 							},
 							{
 								"type": "url",
-								"name": "OQL_Y",
-								"url": "0"
+								"name": "t",
+								"url": "\u0000"
 							},
 							{
 								"type": "url",
-								"name": "e_0",
-								"url": "\t"
+								"name": "5_18SIb",
+								"url": "\u0000"
+							},
+							{
+								"type": "url",
+								"name": "GXsuHois9a",
+								"url": "\ud800"
+							},
+							{
+								"type": "url",
+								"name": "l6TZ",
+								"url": "`E"
+							},
+							{
+								"type": "url",
+								"name": "c",
+								"url": "__proto__"
+							}
+						],
+						"tools": [],
+						"metadata": "9ZNtSM",
+						"created_at": "+275760-09-12T23:59:59.981Z",
+						"updated_at": "-271821-04-20T00:00:00.019Z",
+						"archived_at": "+185942-10-27T08:50:25.909Z"
+					},
+					null,
+					null,
+					null,
+					null,
+					{
+						"id": " dm4;):)Yv",
+						"type": "agent",
+						"version": 85,
+						"current_version_id": "KJ|FMq3UYh",
+						"name": "@sxhJh,",
+						"harness": "opencode",
+						"model": {
+							"id": "*3%]2/>}Fg"
+						},
+						"system": null,
+						"description": "N򾚿!/",
+						"mcp_servers": [
+							{
+								"type": "url",
+								"name": "i_0_4",
+								"url": "rtEOn"
+							},
+							{
+								"type": "url",
+								"name": "5",
+								"url": "\u0000"
+							},
+							{
+								"type": "url",
+								"name": "g",
+								"url": "_6D\\&pK)"
+							},
+							{
+								"type": "url",
+								"name": "hi_3R",
+								"url": "__proto__"
+							},
+							{
+								"type": "url",
+								"name": "-c_jsb_b_q",
+								"url": "b4CC"
+							},
+							{
+								"type": "url",
+								"name": "zmdOFe",
+								"url": "XSQl\\RT"
+							},
+							{
+								"type": "url",
+								"name": "vTIV_o",
+								"url": "J.~gN^RrE@"
+							},
+							{
+								"type": "url",
+								"name": "w_lFm",
+								"url": "w{k,_GR"
 							}
 						],
 						"tools": [
 							{
 								"type": "mcp_toolset",
-								"mcp_server_name": "Ky8U_H-"
+								"mcp_server_name": "yhFKY_5-0x"
+							},
+							{
+								"type": "mcp_toolset",
+								"mcp_server_name": "qt3j_bW",
+								"default_config": {
+									"enabled": false,
+									"permission_policy": {
+										"type": "always_allow"
+									}
+								},
+								"configs": [
+									{
+										"name": "\udc00"
+									},
+									{
+										"name": "\ud800",
+										"enabled": true,
+										"permission_policy": {
+											"type": "always_allow"
+										}
+									},
+									{
+										"name": "O57bBV",
+										"enabled": false,
+										"permission_policy": {
+											"type": "always_allow"
+										}
+									},
+									{
+										"name": "\udc00",
+										"enabled": true
+									},
+									{
+										"name": "4294967295",
+										"enabled": false
+									},
+									{
+										"name": "4294967295",
+										"permission_policy": {
+											"type": "always_allow"
+										}
+									},
+									{
+										"name": "avFL^Qa",
+										"enabled": false
+									},
+									{
+										"name": "~",
+										"enabled": true,
+										"permission_policy": {
+											"type": "always_allow"
+										}
+									},
+									{
+										"name": "\"N@3s8W;2B",
+										"enabled": false
+									}
+								]
+							},
+							{
+								"type": "custom",
+								"name": "K",
+								"description": "L",
+								"input_schema": {
+									"\udc00": [
+										{},
+										9.4e-323,
+										null,
+										"\n",
+										2.6163657770478295e-104,
+										false,
+										{},
+										1.7976931348623131e+308,
+										true,
+										"hi"
+									],
+									"|": [],
+									"Xq2VA~": "AkEfc3",
+									"q": null,
+									"\t": "&'"
+								}
+							},
+							{
+								"type": "mcp_toolset",
+								"mcp_server_name": "j_OD"
+							},
+							{
+								"type": "custom",
+								"name": "2",
+								"description": "/",
+								"input_schema": {
+									"4294967295": -1e-323
+								}
+							},
+							{
+								"type": "custom",
+								"name": "0",
+								"description": "d",
+								"input_schema": {}
 							}
 						],
-						"created_at": "1969-12-31T23:59:59.963Z",
-						"updated_at": "1970-01-01T00:00:00.007Z",
-						"archived_at": "1969-12-31T23:59:59.952Z"
+						"metadata": "",
+						"created_at": "+265615-09-14T14:55:58.439Z",
+						"updated_at": "-270714-07-11T10:25:14.799Z",
+						"archived_at": null
 					},
-					null,
 					null
 				],
-				"view:Checkfu.AgentVersionByNumberView@v5": [
+				"view:Checkfu.AgentVersionByNumberView@v6": [
+					null,
+					null,
 					{
-						"id": "\n",
-						"agent_id": "toString",
+						"id": "Y",
+						"agent_id": "__proto__",
 						"type": "agent",
-						"version": 7,
-						"name": "dR",
-						"harness": "pi",
+						"version": 54,
+						"name": "T",
+						"harness": "deepseek",
 						"model": {
-							"id": "\n"
+							"id": "me$a\\l$629"
 						},
-						"system": "41eLM5wt]H",
-						"description": "X7 %6D:tUp",
+						"system": "(\\G+^mBTuQ",
+						"description": "",
 						"mcp_servers": [
 							{
 								"type": "url",
-								"name": "9-_o8_-_c",
-								"url": "\ud800"
+								"name": "5R",
+								"url": "0"
 							},
 							{
 								"type": "url",
-								"name": "PBWE9e_Q_z",
+								"name": "v_h_BR_GZ2",
+								"url": "L"
+							},
+							{
+								"type": "url",
+								"name": "1uKcX_TiDY",
+								"url": "1N}w@%dZ{d"
+							},
+							{
+								"type": "url",
+								"name": "K",
+								"url": "\n"
+							},
+							{
+								"type": "url",
+								"name": "6JYsE_IC",
 								"url": "\udc00"
 							},
 							{
 								"type": "url",
-								"name": "X_R_5_M_H",
-								"url": "\u0000"
+								"name": "kAMs_LTK",
+								"url": "0"
 							},
 							{
 								"type": "url",
-								"name": "n_T",
-								"url": "😀"
+								"name": "kLgtqRdmIm",
+								"url": "toString"
 							},
 							{
 								"type": "url",
-								"name": "csu",
-								"url": "or:"
+								"name": "4P_pS",
+								"url": "Nf<\"=4!sM"
 							},
 							{
 								"type": "url",
-								"name": "wm_x",
-								"url": "4294967295"
+								"name": "O5WFN1f8_5",
+								"url": "_2UsDjR^Pu"
 							},
 							{
 								"type": "url",
-								"name": "gsjiE-2_wX",
-								"url": "T"
-							},
-							{
-								"type": "url",
-								"name": "7",
-								"url": " "
-							},
-							{
-								"type": "url",
-								"name": "n_p_llk2",
-								"url": "0a6ofWmv;H"
-							},
-							{
-								"type": "url",
-								"name": "M4Ig_E",
-								"url": "Pq_,6B,"
+								"name": "PlvL",
+								"url": "VoIQN!%'"
 							}
 						],
 						"tools": [],
-						"created_at": "-018394-05-20T08:26:31.432Z"
+						"metadata": "toString",
+						"created_at": "1970-01-01T00:00:00.025Z"
 					},
 					null,
 					null,
-					null,
-					{
-						"id": "toString",
-						"agent_id": "N",
-						"type": "agent",
-						"version": 9,
-						"name": "򋮇o􌎌򃕄-8R",
-						"harness": "deepseek",
-						"model": {
-							"id": "tKk ,l %14"
-						},
-						"system": null,
-						"description": "󙖍񲛮Hw:aK",
-						"mcp_servers": [
-							{
-								"type": "url",
-								"name": "w3_q",
-								"url": ">)1EHv"
-							},
-							{
-								"type": "url",
-								"name": "ODZkd8WDqF",
-								"url": ";qH5nKV"
-							},
-							{
-								"type": "url",
-								"name": "UsR",
-								"url": "=hIaY$Ns&>"
-							},
-							{
-								"type": "url",
-								"name": "utg5Z_9",
-								"url": "v"
-							},
-							{
-								"type": "url",
-								"name": "hB",
-								"url": "-1"
-							},
-							{
-								"type": "url",
-								"name": "WYf_9hyD3",
-								"url": "o%8a"
-							},
-							{
-								"type": "url",
-								"name": "etR",
-								"url": "tr0;|_r$]"
-							},
-							{
-								"type": "url",
-								"name": "lMv_M_m_V",
-								"url": "Z("
-							},
-							{
-								"type": "url",
-								"name": "q",
-								"url": "N[ImzJ*@"
-							}
-						],
-						"tools": [],
-						"created_at": "1970-01-01T00:00:00.052Z"
-					},
 					null,
 					null,
 					null
 				],
-				"view:Checkfu.EnvironmentView@v1": [
+				"view:Checkfu.EnvironmentView@v2": [
+					null,
+					null,
+					null,
 					{
-						"id": "5+Ea,",
+						"id": "\t",
 						"type": "environment",
-						"version": 3,
-						"name": "r7-",
+						"version": 2,
+						"name": "8`H8}7",
+						"description": null,
+						"config": {
+							"type": "cloud",
+							"networking": {
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"c",
+									"98=vbC:4$)",
+									"\udc00",
+									"+z)",
+									"Up>CS1^kz<",
+									"ob?u",
+									"H4y_J",
+									"4294967295",
+									"\ud800",
+									"\ud800"
+								]
+							},
+							"setup": {
+								"packages": {
+									"npm": []
+								},
+								"script": "\udc00"
+							}
+						},
+						"metadata": "__proto__",
+						"created_at": "-026534-10-17T02:47:02.571Z",
+						"updated_at": "+193423-07-24T05:45:04.057Z",
+						"archived_at": "1969-12-31T23:59:59.963Z"
+					},
+					{
+						"id": "K}oOe",
+						"type": "environment",
+						"version": 101,
+						"name": "q",
 						"description": null,
 						"config": {
 							"type": "cloud",
 							"networking": {
 								"type": "unrestricted"
-							},
-							"setup": {
-								"script": "*K"
 							}
 						},
-						"created_at": "+144097-12-30T21:15:49.981Z",
-						"updated_at": "1970-01-01T00:00:00.037Z",
+						"metadata": "(<=%\"}~\"Ts",
+						"created_at": "1970-01-01T00:00:00.011Z",
+						"updated_at": "-037442-01-24T22:06:00.241Z",
 						"archived_at": null
 					},
 					null,
-					null,
-					null,
 					{
-						"id": "I",
+						"id": "D)0LLv!+i^",
 						"type": "environment",
-						"version": 91,
-						"name": "\"^{z;#",
-						"description": null,
+						"version": 96,
+						"name": "Jmr/A1{>RL",
+						"description": "",
 						"config": {
 							"type": "cloud",
 							"networking": {
 								"type": "unrestricted"
-							},
-							"setup": {
-								"script": "gk;N5_o!N["
 							}
 						},
-						"created_at": "-271821-04-20T00:00:00.036Z",
-						"updated_at": "-241478-09-07T02:48:18.147Z",
-						"archived_at": "-215701-07-29T20:50:19.923Z"
+						"metadata": "4294967295",
+						"created_at": "+193354-05-14T21:20:25.531Z",
+						"updated_at": "-153986-07-14T04:24:00.940Z",
+						"archived_at": null
 					},
 					{
 						"id": "toString",
 						"type": "environment",
-						"version": 84,
-						"name": "𔶦H򸌾H=򪗘h",
-						"description": null,
+						"version": 50,
+						"name": "xVUL)ENL]y",
+						"description": "KkY4@L𱕌@",
 						"config": {
 							"type": "cloud",
 							"networking": {
 								"type": "unrestricted"
+							},
+							"setup": {
+								"script": "\n"
 							}
 						},
-						"created_at": "1969-12-31T23:59:59.956Z",
-						"updated_at": "1970-01-01T00:00:00.012Z",
-						"archived_at": "1970-01-01T00:00:00.025Z"
-					},
-					null,
-					null
+						"metadata": "PPnDds7QlS",
+						"created_at": "+205936-10-06T15:50:06.149Z",
+						"updated_at": "+239699-05-16T22:55:42.586Z",
+						"archived_at": "-036736-12-08T08:45:56.353Z"
+					}
 				],
 				"view:Checkfu.SessionView@v8": [
 					{
@@ -10517,7 +10698,8 @@
 									"\u0000"
 								]
 							}
-						}
+						},
+						"metadata": "7\""
 					},
 					{
 						"_tag": "environment.archived"
@@ -10545,7 +10727,8 @@
 									"4294967295"
 								]
 							}
-						}
+						},
+						"metadata": "\n"
 					}
 				],
 				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": [
@@ -10574,7 +10757,8 @@
 						"system": null,
 						"description": null,
 						"mcp_servers": "",
-						"tools": "'v\"bh_V"
+						"tools": "'v\"bh_V",
+						"metadata": "4294967295"
 					},
 					{
 						"_tag": "artifact.unpublished"
@@ -10620,7 +10804,8 @@
 									"\n"
 								]
 							}
-						}
+						},
+						"metadata": ""
 					}
 				],
 				"policy-delivery:Checkfu.PublishWebhookEvents/Session": [
@@ -10652,7 +10837,8 @@
 									"~IRWV_+["
 								]
 							}
-						}
+						},
+						"metadata": ""
 					},
 					{
 						"_tag": "memory_store.archived"
@@ -10678,7 +10864,8 @@
 						"system": "K}j>)\"\"al'",
 						"description": null,
 						"mcp_servers": " ",
-						"tools": "K0z^.PmbN>"
+						"tools": "K0z^.PmbN>",
+						"metadata": "\t"
 					},
 					{
 						"_tag": "environment.archived"
@@ -10707,7 +10894,8 @@
 							"networking": {
 								"type": "unrestricted"
 							}
-						}
+						},
+						"metadata": "0"
 					},
 					{
 						"_tag": "automation.unpaused",
@@ -10831,7 +11019,8 @@
 								"packages": {},
 								"script": "W"
 							}
-						}
+						},
+						"metadata": "{:)R+S1DH|"
 					},
 					{
 						"_tag": "memory_store.deleted"
@@ -10912,7 +11101,8 @@
 						"system": "󍧶𚅼􎻝",
 						"description": "",
 						"mcp_servers": "",
-						"tools": ".{+=pl"
+						"tools": ".{+=pl",
+						"metadata": "\n"
 					},
 					{
 						"_tag": "agent.updated",
@@ -10926,7 +11116,8 @@
 						"system": "_󰯴򅚇񀪄H󽊮",
 						"description": null,
 						"mcp_servers": "",
-						"tools": "toString"
+						"tools": "toString",
+						"metadata": "]E?S=%7!a\\"
 					},
 					{
 						"_tag": "artifact.published",
