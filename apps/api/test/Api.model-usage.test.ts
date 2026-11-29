@@ -1,6 +1,6 @@
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
-import { SendUserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
+import { messageContent, SendUserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
 import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
 import {
 	BeginModelUsageDecision,
@@ -68,7 +68,9 @@ it(
 							recorded_since: null,
 						})
 						const sessions = yield* Session
-						yield* sessions.send(new SendUserMessage({ session_id, text: "Review the source" }))
+						yield* sessions.send(
+							new SendUserMessage({ session_id, content: messageContent("Review the source") }),
+						)
 						yield* Effect.promise(() => entered.promise)
 						const begin = yield* BeginModelUsageDecision
 						const settle = yield* SettleModelUsageDecision

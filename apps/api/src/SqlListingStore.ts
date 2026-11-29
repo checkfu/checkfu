@@ -16,8 +16,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
 
-// Above twelve rows, the eight bound columns exceed the D1 parameter limit.
-const ROWS_PER_STATEMENT = 12
+const ROWS_PER_STATEMENT = 20
 
 interface Row {
 	readonly id: string

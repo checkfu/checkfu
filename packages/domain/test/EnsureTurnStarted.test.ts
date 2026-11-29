@@ -265,11 +265,17 @@ describe("EnsureTurnStarted", () => {
 								content_json: encodeSystemMessage([{ type: "text", text }]),
 							})
 						yield* context("First instructions")
-						yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+						yield* domain.SendUserMessage({
+							session_id: sessionId,
+							content: messageContent("first"),
+						})
 						yield* settle(platform)
 						expect(calls).toEqual([])
 						yield* context("New instructions")
-						yield* domain.SendUserMessage({ session_id: sessionId, text: "second" })
+						yield* domain.SendUserMessage({
+							session_id: sessionId,
+							content: messageContent("second"),
+						})
 						yield* Deferred.succeed(delayEnsure, undefined)
 						yield* settle(platform)
 						expect(contexts).toEqual([
@@ -337,7 +343,10 @@ describe("EnsureTurnStarted", () => {
 					(platform) =>
 						Effect.gen(function* () {
 							const domain = yield* CheckfuDomainApi.clientInProcess
-							yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+							yield* domain.SendUserMessage({
+								session_id: sessionId,
+								content: messageContent("first"),
+							})
 							yield* settle(platform)
 							yield* domain.SendSystemMessage({
 								session_id: sessionId,
@@ -347,7 +356,10 @@ describe("EnsureTurnStarted", () => {
 							expect(calls).toEqual([])
 							yield* Deferred.succeed(delayEnsure, undefined)
 							yield* settle(platform)
-							yield* domain.SendUserMessage({ session_id: sessionId, text: "second" })
+							yield* domain.SendUserMessage({
+								session_id: sessionId,
+								content: messageContent("second"),
+							})
 							yield* settle(platform)
 							expect(calls).toEqual(["run:1", "reply:1", "run:2", "reply:2"])
 							expect(contexts).toEqual([undefined, "Use metric units."])

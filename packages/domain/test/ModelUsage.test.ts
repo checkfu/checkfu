@@ -20,7 +20,7 @@ import { AdmitSessionDecision } from "../src/Session/AdmitSession.decision.ts"
 import { ArchiveSession } from "../src/Session/ArchiveSession.command.ts"
 import { Session } from "../src/Session/Session.aggregate.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
-import { SendUserMessage } from "../src/Session/SendUserMessage.command.ts"
+import { messageContent, SendUserMessage } from "../src/Session/SendUserMessage.command.ts"
 import { SendUserInterrupt } from "../src/Session/SendUserInterrupt.command.ts"
 import { ModelRequest } from "../src/Usage/ModelRequest.aggregate.ts"
 import { BeginModelUsage, SettleModelUsage } from "../src/Usage/RecordModelUsage.command.ts"
@@ -92,7 +92,9 @@ it.effect(
 						resources: [],
 					}),
 				)
-				yield* sessions.send(new SendUserMessage({ session_id, text: "Review the source." }))
+				yield* sessions.send(
+					new SendUserMessage({ session_id, content: messageContent("Review the source.") }),
+				)
 			}
 			const initial = {
 				session_id: owner,

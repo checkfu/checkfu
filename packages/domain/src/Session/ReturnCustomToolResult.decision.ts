@@ -1,6 +1,13 @@
 import * as Domain from "@alchemy.run/domain"
 import { PendingToolAnswersChanged, TurnContinued } from "./PauseTurn.command.ts"
-import { ReturnCustomToolResult, UserCustomToolResult } from "./ReturnCustomToolResult.command.ts"
+import {
+	decodeToolResult,
+	InvalidToolResultContent,
+	isToolResultJson,
+	ReturnCustomToolResult,
+	toolResultText,
+	UserCustomToolResult,
+} from "./ReturnCustomToolResult.command.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { Session, sessionWasAdmitted } from "./Session.aggregate.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
@@ -45,7 +52,7 @@ export class ReturnCustomToolResultDecision extends Domain.Decision(ReturnCustom
 				new UserCustomToolResult({
 					processed_at: now,
 					custom_tool_use_id: cmd.custom_tool_use_id,
-					content: cmd.content ?? [{ type: "text", text: cmd.text }],
+					content,
 					...(cmd.is_error ? { is_error: true } : {}),
 				}),
 			),
