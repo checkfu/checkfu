@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { vi } from "vitest"
 import * as Effect from "effect/Effect"
 import * as OpenApi from "effect/http-api/OpenApi"
 import * as Option from "effect/Option"
@@ -478,5 +479,208 @@ describe("waitForPending", () => {
 		)
 		expect(conflict._tag).toBe("ConflictError")
 		expect(rotatedCalls).toBe(1)
+	})
+})
+
+const pollStart = Date.parse("2026-01-01T00:00:00.000Z")
+const pendingEnvironment = { id: "env_waiting", type: "environment", pending: true } as const
+const settledEnvironment = {
+	id: pendingEnvironment.id,
+	type: pendingEnvironment.type,
+	name: "Ready",
+	description: null,
+	version: 2,
+	config: { type: "cloud", networking: { type: "unrestricted" } },
+	created_at: new Date(pollStart).toISOString(),
+	updated_at: new Date(pollStart).toISOString(),
+	archived_at: null,
+}
+
+const pendingReadFailure = (status: number, headers?: HeadersInit): Response =>
+	Response.json(
+		{ type: "error", error: { type: "api_error", message: "Fixture response" } },
+		{ status, ...(headers === undefined ? {} : { headers }) },
+	)
+
+interface PollDelayCase {
+	readonly name: string
+	readonly replies: ReadonlyArray<() => Response>
+	readonly calls: ReadonlyArray<number>
+	readonly timeout: number
+	readonly retries?: number
+	readonly error?: string
+}
+
+const delayCases: ReadonlyArray<PollDelayCase> = [
+	{
+		name: "Retry-After seconds",
+		replies: [() => pendingReadFailure(429, { "retry-after": "1" })],
+		calls: [0, 1000],
+		timeout: 2000,
+	},
+	{
+		name: "Retry-After milliseconds",
+		replies: [() => pendingReadFailure(503, { "retry-after-ms": "60" })],
+		calls: [0, 60],
+		timeout: 100,
+	},
+	{
+		name: "Retry-After seconds with a blank millisecond header",
+		replies: [() => pendingReadFailure(503, { "retry-after-ms": " ", "retry-after": "1" })],
+		calls: [0, 1000],
+		timeout: 2000,
+	},
+	{
+		name: "an HTTP-date",
+		replies: [
+			() => pendingReadFailure(503, { "retry-after": new Date(pollStart + 2000).toUTCString() }),
+		],
+		calls: [0, 2000],
+		timeout: 3000,
+	},
+	{
+		name: "the 60 second cap",
+		replies: [() => pendingReadFailure(429, { "retry-after": "120" })],
+		calls: [0, 60_000],
+		timeout: 65_000,
+	},
+	{
+		name: "the overall deadline",
+		replies: [() => pendingReadFailure(429, { "retry-after": "30" })],
+		calls: [0],
+		timeout: 100,
+		error: "APIConnectionTimeoutError",
+	},
+	{
+		name: "local cadence for a malformed header",
+		replies: [() => pendingReadFailure(429, { "retry-after": "later" })],
+		calls: [0, 10],
+		timeout: 100,
+	},
+	{
+		name: "local cadence when a response has no usable hint",
+		replies: [
+			() => pendingReadFailure(503),
+			() =>
+				Response.json({ ...settledEnvironment, version: 1 }, { headers: { "retry-after": "30" } }),
+		],
+		calls: [0, 10, 30],
+		timeout: 100,
+	},
+	{
+		name: "one delay per failure after unary retries",
+		replies: [
+			() => pendingReadFailure(503, { "retry-after-ms": "20" }),
+			() => pendingReadFailure(503, { "retry-after-ms": "60" }),
+		],
+		calls: [0, 20, 80],
+		timeout: 100,
+		retries: 1,
+	},
+	{
+		name: "a terminal read error",
+		replies: [() => pendingReadFailure(400, { "retry-after": "30" })],
+		calls: [0],
+		timeout: 100,
+		error: "BadRequestError",
+	},
+]
+
+describe.each(["Promise", "Effect"] as const)("%s pending resource polling delays", (facade) => {
+	const wait = async (
+		fetch: typeof globalThis.fetch,
+		options: { readonly timeout: number; readonly retries?: number },
+		signal?: AbortSignal,
+	) => {
+		const config = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch }
+		const waiting = {
+			until: (environment: { readonly version: number }) => environment.version >= 2,
+			timeout: options.timeout,
+			initialDelay: 10,
+			maxDelay: 20,
+			requestOptions: { maxRetries: options.retries ?? 0 },
+		}
+		if (facade === "Promise") {
+			const client = new Checkfu(config)
+			try {
+				return await client.waitForPending(pendingEnvironment, {
+					...waiting,
+					...(signal === undefined ? {} : { signal }),
+				})
+			} finally {
+				await client.close()
+			}
+		}
+		return Effect.runPromise(
+			Effect.flatMap(CheckfuClient, (client) =>
+				client.waitForPending(pendingEnvironment, waiting),
+			).pipe(Effect.provide(CheckfuClient.layerFetch(config))),
+			signal === undefined ? undefined : { signal },
+		)
+	}
+
+	it.each(delayCases)(
+		"honors $name",
+		async ({ replies, calls, timeout, retries, error: expectedError }) => {
+			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+			vi.setSystemTime(pollStart)
+			try {
+				const observed: Array<number> = []
+				const fetch: typeof globalThis.fetch = async (input, init) => {
+					const request = new Request(input, init)
+					expect(request.method).toBe("GET")
+					expect(new URL(request.url).pathname).toBe("/v1/environments/env_waiting")
+					const reply = replies[observed.length]
+					observed.push(Date.now() - pollStart)
+					return reply === undefined ? Response.json(settledEnvironment) : reply()
+				}
+				const outcome = wait(fetch, {
+					timeout,
+					...(retries === undefined ? {} : { retries }),
+				}).then(
+					(value) => ({ value }),
+					(error: unknown) => ({ failure: error }),
+				)
+				await vi.advanceTimersByTimeAsync(timeout)
+				expect(observed).toEqual(calls)
+				if (expectedError === undefined) {
+					expect(await outcome).toMatchObject({ value: { id: pendingEnvironment.id, version: 2 } })
+				} else {
+					expect(await outcome).toMatchObject({ failure: { _tag: expectedError } })
+				}
+			} finally {
+				vi.useRealTimers()
+			}
+		},
+	)
+
+	it("cancels a server delay without another request", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+		vi.setSystemTime(pollStart)
+		try {
+			const controller = new AbortController()
+			let calls = 0
+			const fetch: typeof globalThis.fetch = async () => {
+				calls += 1
+				return pendingReadFailure(429, { "retry-after": "30" })
+			}
+			const outcome = wait(fetch, { timeout: 40_000 }, controller.signal).then(
+				() => ({ settled: true }),
+				(error: unknown) => ({ settled: false, failure: error }),
+			)
+			await vi.advanceTimersByTimeAsync(100)
+			expect(calls).toBe(1)
+			controller.abort()
+			await vi.advanceTimersByTimeAsync(0)
+			expect(await outcome).toMatchObject(
+				facade === "Promise"
+					? { settled: false, failure: { _tag: "APIUserAbortError" } }
+					: { settled: false },
+			)
+			await vi.advanceTimersByTimeAsync(40_000)
+			expect(calls).toBe(1)
+		} finally {
+			vi.useRealTimers()
+		}
 	})
 })

@@ -190,7 +190,7 @@ describe(
 			expect(await f.stage()).toBe(true)
 			f.claim()
 			expect(f.attempts.complete("attempt", credential, epoch, tokens)).toBe(true)
-			expect(f.claim()).toEqual({ type: "complete" })
+			expect(f.claim()).toEqual({ type: "complete", credential })
 			expect(
 				f.attempts.complete("attempt", credential, epoch, {
 					...tokens,

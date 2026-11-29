@@ -29,6 +29,7 @@ const model = { harness: "pi", provider: "scripted", modelId: "scripted-dialogue
 
 const piExecutor: ExecutorFactory = {
 	model,
+	resumedUsage: { input: 1, output: 1 },
 	make: (script) =>
 		Effect.gen(function* () {
 			let calls = 0

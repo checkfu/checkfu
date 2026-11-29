@@ -1,28 +1,51 @@
+import type { JsonAgent, JsonEnvironment } from "@checkfu/sdk/client"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { Input } from "@checkfu/ui/input"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import type * as React from "react"
 import { ActionReceipt } from "./action-receipt.tsx"
-import { checkfu } from "./api.ts"
+import { ApiError, checkfu } from "./api.ts"
 import { ModelField } from "./model-field.tsx"
 import { useAction, useSubmissionKey } from "./use-action.ts"
 
+const refused = (error: unknown): boolean =>
+	error instanceof ApiError && [400, 401, 403, 404, 422].includes(error.status)
+
 function CreateAgent({
+	onStart,
+	onRefused,
 	onCreated,
+	onUseExisting,
 }: {
-	readonly onCreated: (id: string) => void
+	readonly onStart: () => void
+	readonly onRefused: () => void
+	readonly onCreated: (resource: JsonAgent) => void
+	readonly onUseExisting: (() => void) | undefined
 }): React.JSX.Element {
 	const [name, setName] = useState("Assistant")
 	const [model, setModel] = useState("")
 	const key = useSubmissionKey()
+	const choseExisting = useRef(false)
 	const create = useAction(
 		async () => {
+			onStart()
 			const body = { name: name.trim(), model: { id: model.trim() } }
-			const agent = await checkfu.agents.create(body, key.keyFor(body))
-			key.settle()
-			onCreated(agent.id)
+			const complete = (agent: JsonAgent) => {
+				key.settle()
+				if (!choseExisting.current) {
+					onCreated(agent)
+				}
+			}
+			try {
+				complete(await checkfu.agents.create(body, key.keyFor(body), complete))
+			} catch (error) {
+				if (refused(error)) {
+					onRefused()
+				}
+				throw error
+			}
 		},
 		{ invalidates: [["agents"]] },
 	)
@@ -35,16 +58,19 @@ function CreateAgent({
 			}}
 		>
 			<h2 className="text-sm font-medium">Create your first agent</h2>
-			<ActionReceipt
-				receipt={create.receipt}
-				onVisible={async () => {
-					if (create.receipt !== undefined) {
-						key.settle()
-						onCreated(create.receipt.id)
-						await create.confirmReceipt()
-					}
-				}}
-			/>
+			<ActionReceipt receipt={create.receipt} onVisible={create.confirmReceipt} />
+			{create.receipt === undefined || onUseExisting === undefined ? null : (
+				<Button
+					type="button"
+					variant="outline"
+					onClick={() => {
+						choseExisting.current = true
+						onUseExisting()
+					}}
+				>
+					Use another agent
+				</Button>
+			)}
 			<fieldset disabled={create.blocked} className="space-y-3">
 				<Field label="Agent name">
 					<Input required value={name} onChange={(event) => setName(event.target.value)} />
@@ -63,18 +89,37 @@ function CreateAgent({
 }
 
 function CreateEnvironment({
+	onStart,
+	onRefused,
 	onCreated,
+	onUseExisting,
 }: {
-	readonly onCreated: (id: string) => void
+	readonly onStart: () => void
+	readonly onRefused: () => void
+	readonly onCreated: (resource: JsonEnvironment) => void
+	readonly onUseExisting: (() => void) | undefined
 }): React.JSX.Element {
 	const [name, setName] = useState("Workspace")
 	const key = useSubmissionKey()
+	const choseExisting = useRef(false)
 	const create = useAction(
 		async () => {
+			onStart()
 			const body = { name: name.trim() }
-			const environment = await checkfu.environments.create(body, key.keyFor(body))
-			key.settle()
-			onCreated(environment.id)
+			const complete = (environment: JsonEnvironment) => {
+				key.settle()
+				if (!choseExisting.current) {
+					onCreated(environment)
+				}
+			}
+			try {
+				complete(await checkfu.environments.create(body, key.keyFor(body), complete))
+			} catch (error) {
+				if (refused(error)) {
+					onRefused()
+				}
+				throw error
+			}
 		},
 		{ invalidates: [["environments"]] },
 	)
@@ -87,16 +132,19 @@ function CreateEnvironment({
 			}}
 		>
 			<h2 className="text-sm font-medium">Create your first environment</h2>
-			<ActionReceipt
-				receipt={create.receipt}
-				onVisible={async () => {
-					if (create.receipt !== undefined) {
-						key.settle()
-						onCreated(create.receipt.id)
-						await create.confirmReceipt()
-					}
-				}}
-			/>
+			<ActionReceipt receipt={create.receipt} onVisible={create.confirmReceipt} />
+			{create.receipt === undefined || onUseExisting === undefined ? null : (
+				<Button
+					type="button"
+					variant="outline"
+					onClick={() => {
+						choseExisting.current = true
+						onUseExisting()
+					}}
+				>
+					Use another environment
+				</Button>
+			)}
 			<fieldset disabled={create.blocked} className="space-y-3">
 				<Field label="Environment name">
 					<Input required value={name} onChange={(event) => setName(event.target.value)} />
@@ -113,18 +161,44 @@ function CreateEnvironment({
 export function SessionSetup({
 	agent,
 	environment,
+	onStartAgent,
+	onStartEnvironment,
+	onAgentRefused,
+	onEnvironmentRefused,
 	onAgentCreated,
 	onEnvironmentCreated,
+	onUseAgent,
+	onUseEnvironment,
 }: {
 	readonly agent: boolean
 	readonly environment: boolean
-	readonly onAgentCreated: (id: string) => void
-	readonly onEnvironmentCreated: (id: string) => void
+	readonly onStartAgent: () => void
+	readonly onStartEnvironment: () => void
+	readonly onAgentRefused: () => void
+	readonly onEnvironmentRefused: () => void
+	readonly onAgentCreated: (resource: JsonAgent) => void
+	readonly onEnvironmentCreated: (resource: JsonEnvironment) => void
+	readonly onUseAgent: (() => void) | undefined
+	readonly onUseEnvironment: (() => void) | undefined
 }): React.JSX.Element {
 	return (
 		<div className="max-w-2xl space-y-4">
-			{agent ? <CreateAgent onCreated={onAgentCreated} /> : null}
-			{environment ? <CreateEnvironment onCreated={onEnvironmentCreated} /> : null}
+			{agent ? (
+				<CreateAgent
+					onStart={onStartAgent}
+					onRefused={onAgentRefused}
+					onCreated={onAgentCreated}
+					onUseExisting={onUseAgent}
+				/>
+			) : null}
+			{environment ? (
+				<CreateEnvironment
+					onStart={onStartEnvironment}
+					onRefused={onEnvironmentRefused}
+					onCreated={onEnvironmentCreated}
+					onUseExisting={onUseEnvironment}
+				/>
+			) : null}
 		</div>
 	)
 }

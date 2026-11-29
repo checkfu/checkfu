@@ -67,6 +67,10 @@ export const makeOAuthCredentials = (
 					mayDispatch: async () =>
 						(await options.live(credentialId)) && owns(credentialId, epoch, "refreshing"),
 				})
+				if (!(await options.live(credentialId))) {
+					grants.lose(credentialId, epoch)
+					return false
+				}
 				return grants.commitRefresh(credentialId, epoch, tokens)
 			} catch {
 				grants.lose(credentialId, epoch)

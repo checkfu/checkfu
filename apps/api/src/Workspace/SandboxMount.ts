@@ -433,7 +433,14 @@ def list_outputs(root, limit, max_path):
     walk(root, "", None)
     print(json.dumps(entries, ensure_ascii=True))
 
-def read_output(root, path, limit):
+def check_output_state(before, after):
+    if (before.st_size != after.st_size
+        or before.st_mtime_ns != after.st_mtime_ns
+        or before.st_ctime_ns != after.st_ctime_ns
+        or after.st_nlink != 1):
+        sys.exit(${OUTPUT_CHANGED})
+
+def read_output(root, path, limit, inspect):
     handle = under(root, path, os.O_PATH | os.O_CLOEXEC, beneath | no_symlinks | no_xdev)
     try:
         before = os.fstat(handle)
@@ -441,6 +448,10 @@ def read_output(root, path, limit):
             sys.exit(${WRONG_KIND})
         fd = os.open("/proc/self/fd/" + str(handle), os.O_RDONLY | os.O_CLOEXEC)
         try:
+            if inspect and before.st_size > limit:
+                check_output_state(before, os.fstat(fd))
+                print("too_large", end="")
+                return
             content = bytearray()
             while len(content) < limit:
                 chunk = os.read(fd, limit - len(content))
@@ -448,12 +459,9 @@ def read_output(root, path, limit):
                     break
                 content.extend(chunk)
             after = os.fstat(fd)
-            if (len(content) != min(before.st_size, limit)
-                or before.st_size != after.st_size
-                or before.st_mtime_ns != after.st_mtime_ns
-                or before.st_ctime_ns != after.st_ctime_ns
-                or after.st_nlink != 1):
+            if len(content) != min(before.st_size, limit):
                 sys.exit(${OUTPUT_CHANGED})
+            check_output_state(before, after)
             sys.stdout.buffer.write(base64.b64encode(content))
         finally:
             os.close(fd)
@@ -478,7 +486,7 @@ try:
     if mode == "list":
         list_outputs(root, int(limit), int(arg))
     else:
-        read_output(root, arg, int(limit))
+        read_output(root, arg, int(limit), mode == "inspect")
 except OSError as error:
     if error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EXDEV, errno.EAGAIN):
         sys.exit(${OUTPUT_CHANGED})
@@ -488,7 +496,7 @@ finally:
 `
 
 export const makeSandboxOutputFiles = (root: string, inSandbox: InSandbox): OutputFiles => {
-	const capture = async (mode: "list" | "read", limit: number, argument: string) => {
+	const capture = async (mode: "list" | "read" | "inspect", limit: number, argument: string) => {
 		const { exitCode, stdout, stderr } = await inSandbox((sandbox) =>
 			sandbox.exec([
 				"/usr/bin/python3",
@@ -518,5 +526,9 @@ export const makeSandboxOutputFiles = (root: string, inSandbox: InSandbox): Outp
 		list: async (limit) =>
 			decodeOutputs(await capture("list", limit, String(MAX_ARTIFACT_PATH_LENGTH))),
 		read: async (path, limit) => fromBase64(await capture("read", limit, path)),
+		inspect: async (path, limit) => {
+			const result = await capture("inspect", limit, path)
+			return result === "too_large" ? result : fromBase64(result)
+		},
 	}
 }

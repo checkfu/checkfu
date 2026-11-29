@@ -412,6 +412,10 @@ it("keeps the declared Vault list current on refresh", async () => {
 			await queryClient.invalidateQueries({ queryKey: automationQuery(automation.id).queryKey })
 		})
 		await waitFor(() => expect(declaredVaults()).toEqual(["vlt_other"]))
+	} finally {
+		page.unmount()
+	}
+}, 30_000)
 
 it("shows guidance for the recorded pause reason and follows the current server status", async () => {
 	const queryClient = newQueryClient()

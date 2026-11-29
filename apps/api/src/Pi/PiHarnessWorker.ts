@@ -44,8 +44,8 @@ export const piHarnessImplementation = Effect.gen(function* () {
 		mcpAuthorizationStatus: (vaultId, credentialId) =>
 			Effect.orDie(connection(vaultId).mcpAuthorizationStatus(credentialId)),
 		watchPreviews: (conversation) => piSession(conversation).watchPreviews(conversation),
-		recoverTurn: (conversation, operationId) =>
-			Effect.orDie(piSession(conversation).recoverTurn(operationId)),
+		recoverTurn: (conversation, operationId, segment) =>
+			Effect.orDie(piSession(conversation).recoverTurn(operationId, segment)),
 		closeUnsubmittedTurn: (conversation, operationId) =>
 			Effect.orDie(piSession(conversation).closeUnsubmittedTurn(operationId)),
 		mcpList: (vault, ...args) => Effect.orDie(connection(vault).mcpList(...args)),
@@ -63,8 +63,8 @@ export const piHarnessImplementation = Effect.gen(function* () {
 		listOutputs: (sessionId, turn) => Effect.orDie(workspace(sessionId).listOutputs(turn)),
 		readOutputs: (sessionId, turn, files) =>
 			Effect.orDie(workspace(sessionId).readOutputs(turn, files)),
-		pauseUsage: (conversation, operationId, pause) =>
-			Effect.orDie(piSession(conversation).pauseUsage(operationId, pause)),
+		pauseUsage: (conversation, operationId, pause, segment) =>
+			Effect.orDie(piSession(conversation).pauseUsage(operationId, pause, segment)),
 		answerCall: (conversation, toolUseId, answer) =>
 			Effect.orDie(piSession(conversation).answerCall(toolUseId, answer)),
 		customToolFaults: (tools, taken) => Effect.sync(() => customToolFaults(tools, taken)),

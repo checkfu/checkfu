@@ -221,6 +221,39 @@ it("requires every distinct case of a registered journey to pass", () => {
 	expect(status(run("passed", true))).toBe("unverified")
 })
 
+it("requires the exact set of harness contract clauses independently of test titles", () => {
+	const journey = journeys.find(({ id }) => id === "deepseek-turn-executor")!
+	const clauses = journey.requiredClauses!
+	const status = (reported: ReadonlyArray<string | undefined>) => {
+		const run: Evidence = {
+			...execution(),
+			group: journey.group,
+			command: command(journey.group),
+			runner: {
+				success: true,
+				testResults: [
+					{
+						name: `/checkout/${journey.file}`,
+						assertionResults: reported.map((clause, index) => ({
+							title: `renamed case ${index}`,
+							fullName: `distinct renamed case ${index}`,
+							status: "passed",
+							tags: ["acceptance", journey.id],
+							failureMessages: [],
+							meta: clause === undefined ? {} : { contractClause: clause },
+						})),
+					},
+				],
+			},
+		}
+		return matrix(source, [run]).cases.find(({ id }) => id === journey.id)?.status
+	}
+	expect(status([...clauses].reverse())).toBe("passed")
+	expect(status([...clauses.slice(1), clauses[1]])).toBe("unverified")
+	expect(status([...clauses.slice(1), "unexpected"])).toBe("unverified")
+	expect(status([...clauses.slice(1), undefined])).toBe("unverified")
+})
+
 it("combines only the independently executed coding drivers into their feature's surface cells", () => {
 	const coding = journeys.filter(({ feature }) => feature === "coding-task")
 	const runs = (
@@ -340,7 +373,7 @@ it("requires every OAuth dispatch case with distinct identities, matching source
 		}
 		return matrix(source, [input]).cases.find(({ id }) => id === "oauth-request-dispatch")?.status
 	}
-	const names = Array.from({ length: 31 }, (_, i) => `case ${i}`)
+	const names = Array.from({ length: 32 }, (_, i) => `case ${i}`)
 	expect(run(names)).toBe("passed")
 	expect(run(names.slice(1))).toBe("unverified")
 	expect(run([...names, "extra"])).toBe("unverified")
@@ -563,6 +596,66 @@ it("qualifies workspace data receipts through their native harness journey", () 
 	expect(matrix(source, []).blockers.some((blocker) => blocker.id === id)).toBe(true)
 })
 
+it("reports the Chrome task-start result alongside the remaining Dashboard coverage", () => {
+	const base = execution()
+	const test = base.runner?.testResults[0]?.assertionResults[0]
+	if (test === undefined) {
+		throw new Error("Expected a runner assertion.")
+	}
+	const browser: Evidence = {
+		...base,
+		group: "browser",
+		command: command("browser"),
+		preparation: { command: browserBuildCommand, exitCode: 0 },
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: "/checkout/apps/app/test/browser-agent-journey.test.ts",
+					assertionResults: [{ ...test, tags: ["acceptance", "browser-task-start"] }],
+				},
+			],
+		},
+	}
+	const skipped: Evidence = {
+		...browser,
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: "/checkout/apps/app/test/browser-agent-journey.test.ts",
+					assertionResults: [
+						{ ...test, status: "skipped", tags: ["acceptance", "browser-task-start"] },
+					],
+				},
+			],
+		},
+	}
+	const stale = { ...browser, finishedSource: { ...source, fingerprint: "other source" } }
+	const failedBuild = { ...browser, preparation: { command: browserBuildCommand, exitCode: 1 } }
+	for (const [evidence, status] of [
+		[[browser], "passed"],
+		[[], "unverified"],
+		[[skipped], "unverified"],
+		[[stale], "unverified"],
+		[[failedBuild], "unverified"],
+	] as const) {
+		const result = matrix(source, evidence)
+		expect(result.cases.find(({ id }) => id === "browser-task-start")).toMatchObject({
+			status,
+			boundary: expect.stringContaining("bounded echo runtime"),
+		})
+		expect(result.blockers.some(({ id }) => id === "browser-task-start")).toBe(status !== "passed")
+		expect(result.gaps.find(({ id }) => id === "other-browser-journeys")).toMatchObject({
+			status: "unverified",
+			reason:
+				"Correcting a refused Session has DOM evidence. This path still needs browser coverage.",
+		})
+		expect(result.blockers.some(({ id }) => id === "other-browser-journeys")).toBe(true)
+		expect(result.releaseQualified).toBe(false)
+	}
+})
+
 it("credits the project interfaces only for the actions each performs", () => {
 	const template = execution().runner?.testResults[0]?.assertionResults[0]
 	expect(template).toBeDefined()
@@ -588,6 +681,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
 		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
+		{ id: "private-rpc-roles", surfaces: [], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
 		{ id: "model-usage-clients", surfaces: ["yaml", "cli", "sdk", "mcp"], status: "unverified" },
 		{ id: "authored-project-cli", surfaces: ["yaml", "cli"], status: "passed" },
@@ -603,7 +697,15 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
 	expect(
 		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
-	).toEqual(["unverified", "unverified", "unverified", "unverified", "unverified", "unverified"])
+	).toEqual([
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+	])
 })
 
 it("ignores untagged assertions in a full run but still requires the runner to succeed", () => {

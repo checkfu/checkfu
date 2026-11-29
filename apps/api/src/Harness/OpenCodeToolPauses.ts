@@ -6,7 +6,10 @@ import type { HarnessToolHost } from "./HarnessTools.ts"
 import { nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessParkedOutcome } from "./HarnessTurn.ts"
 
-type Storage = DurableObjectState["Service"]["raw"]["storage"]
+type DurableStorage = DurableObjectState["Service"]["raw"]["storage"]
+type Storage = Pick<DurableStorage, "transactionSync"> & {
+	readonly kv: Pick<DurableStorage["kv"], "get" | "put">
+}
 
 type ToolCheckpoint = {
 	readonly operation: string
@@ -33,6 +36,24 @@ const markerKey = (marker: string) => `checkfu/opencode/marker:${marker}`
 const nativeId = (operation: string, number: number) =>
 	number === 1 ? nativeOperationId(operation) : `${nativeOperationId(operation)}-segment-${number}`
 const resumeInput = "Resume the previous managed tool exchange."
+
+export const openCodeOperationOf = (messageId: string | undefined) => {
+	const turn = messageId?.match(/^msg_turn-([1-9][0-9]*)(?:-segment-[1-9][0-9]*)?$/u)?.[1]
+	return turn === undefined ? undefined : `turn:${turn}`
+}
+
+export const openCodeRequestOperation = ({ messages }: Pick<SessionRequest, "messages">) =>
+	openCodeOperationOf(
+		messages.findLast(({ role, id }) => role === "user" && openCodeOperationOf(id) !== undefined)
+			?.id,
+	)
+
+export const cancelOpenCodeOperation = (storage: Storage, operation: string) => {
+	const key = segmentKey(operation)
+	const number = storage.kv.get<Segment>(key)?.number ?? 1
+	storage.kv.put<Segment>(key, { status: "cancelled", number })
+	return nativeId(operation, number)
+}
 const waitForNativeStop = () => new Promise<never>(() => {})
 
 const textOf = (result: WorkspaceToolResult) =>
@@ -65,10 +86,15 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 		}
 		return gate
 	}
-	const protect = async (request: SessionRequest) => {
+	const protect = async (request: Pick<SessionRequest, "messages">) => {
 		const operation = active()
-		const current = operation === undefined ? undefined : segment(operation)
-		if (current?.status === "paused" || current?.status === "cancelled") {
+		const origin = openCodeRequestOperation(request)
+		const owner = origin ?? operation
+		const current = owner === undefined ? undefined : segment(owner)
+		if (current?.status === "cancelled") {
+			throw new Error("OpenCode attempted to wake a cancelled operation.")
+		}
+		if (current?.status === "paused") {
 			return waitForNativeStop()
 		}
 		const pending = new Set<string>()
@@ -171,11 +197,7 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 			})
 			return outcome
 		},
-		cancel: (operation: string) => {
-			const number = segment(operation)?.number ?? 1
-			storage.kv.put<Segment>(segmentKey(operation), { status: "cancelled", number })
-			return nativeId(operation, number)
-		},
+		cancel: (operation: string) => cancelOpenCodeOperation(storage, operation),
 		prepare: async (
 			request: PiTurnRequest,
 			signal: AbortSignal,

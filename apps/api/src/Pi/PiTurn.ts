@@ -1,10 +1,12 @@
-import { NonEmptyString, EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import { EnvironmentConfig, MAX_THINKING_TEXT_LENGTH, NonEmptyString } from "@checkfu/sdk/Schemas"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
 import { AgentToolsText, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
 import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harness.external"
 import {
 	ModelReplyBlockLengths,
 	ModelUsage,
+	PositiveInt,
 	ToolEvent,
 	Unattended,
 } from "@checkfu/domain/Session/SessionTypes"
@@ -54,9 +56,9 @@ export type PiTurnRequest = typeof PiTurnRequest.Type
 
 export const PiTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),
-	thinking: Schema.NullOr(Schema.String),
+	thinking: Schema.NullOr(Schema.String.check(Schema.isMaxLength(MAX_THINKING_TEXT_LENGTH))),
 	truncated: Schema.optionalKey(Schema.Literal(true)),
-	text: Schema.String,
+	text: Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
 	text_block_lengths: Schema.optionalKey(ModelReplyBlockLengths),
 	...ModelUsage.fields,
 	stop_reason: ModelStopReason,
@@ -78,7 +80,14 @@ export const PiParkedCall = Schema.Struct({
 })
 export type PiParkedCall = typeof PiParkedCall.Type
 
-export const PiTurnOutcome = Schema.Union([
+export const PiPausedTurn = Schema.Struct({
+	ok: Schema.Literal("paused"),
+	calls: Schema.Array(PiParkedCall),
+	pause_usage: Schema.optionalKey(ModelUsage),
+	tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
+})
+
+export const PiSettledTurn = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
 		reply: PiTurnReply,
@@ -89,12 +98,8 @@ export const PiTurnOutcome = Schema.Union([
 		error: Schema.Union([PiTurnFailed, TurnInterrupted]),
 		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
 	}),
-	Schema.Struct({
-		ok: Schema.Literal("paused"),
-		calls: Schema.Array(PiParkedCall),
-		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
-	}),
 ])
+export const PiTurnOutcome = Schema.Union([...PiSettledTurn.members, PiPausedTurn])
 export type PiTurnOutcome = typeof PiTurnOutcome.Type
 
 export const PiActionAnswer = Schema.Union([
@@ -137,7 +142,10 @@ export const scopedSecretCall = (args: typeof PutSecretCall.Type): typeof Scoped
 
 export const PiHarnessCalls = {
 	...OAuthHarnessCalls,
-	recoverTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: PiRecoveredTurn },
+	recoverTurn: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.optionalKey(PositiveInt)]),
+		result: PiRecoveredTurn,
+	},
 	closeUnsubmittedTurn: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: Schema.Boolean,
@@ -153,7 +161,12 @@ export const PiHarnessCalls = {
 		result: Schema.NullOr(Schema.Array(OutputBytes)),
 	},
 	pauseUsage: {
-		args: Schema.Tuple([Schema.String, Schema.String, Schema.String]),
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			Schema.optionalKey(PositiveInt),
+		]),
 		result: ModelUsage,
 	},
 	answerCall: {

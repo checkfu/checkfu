@@ -543,9 +543,9 @@ export const parseRetryAfterMs = (
 	if (headers === undefined) {
 		return undefined
 	}
-	const retryAfterMsRaw = headers["retry-after-ms"]
-	if (retryAfterMsRaw !== undefined) {
-		const parsedMs = Number(retryAfterMsRaw.trim())
+	const retryAfterMsRaw = headers["retry-after-ms"]?.trim()
+	if (retryAfterMsRaw) {
+		const parsedMs = Number(retryAfterMsRaw)
 		if (Number.isFinite(parsedMs) && parsedMs >= 0) {
 			return Math.min(parsedMs, MAX_RETRY_AFTER_MS)
 		}

@@ -3,7 +3,12 @@ import * as Schema from "effect/Schema"
 import type { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
-import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
+import {
+	restartedApprovalCall,
+	restartedApprovalPrompt,
+	restartedApprovalTool,
+	startScriptedCustomHarnessServer,
+} from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
@@ -23,6 +28,15 @@ const catalogBefore = "Try the catalog before MCP is ready."
 const catalogAfter = "Use the newly available MCP tool."
 const refreshedTool = "mcp__rising__echo"
 const refreshedCall = "toolu_refreshed_echo"
+const catalogSystem = "Keep the catalog marker in system context."
+const modelRequest = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Struct({ system: Schema.Unknown, messages: Schema.Unknown })),
+)
+const expectCatalogSystem = (body: string) => {
+	const request = modelRequest(body)
+	expect(JSON.stringify(request.system).split(catalogSystem)).toHaveLength(2)
+	expect(JSON.stringify(request.messages)).not.toContain(catalogSystem)
+}
 
 const declaredTools = Schema.decodeUnknownSync(
 	Schema.fromJsonString(
@@ -115,6 +129,14 @@ beforeAll(async () => {
 		}
 		if (body.includes(catalogBefore)) {
 			return { text: "The first catalog was offered." }
+		}
+		if (
+			body.includes(restartedApprovalPrompt("deepseek")) &&
+			offersTool(body, restartedApprovalTool)
+		) {
+			return body.includes(`"tool_use_id":"${restartedApprovalCall}"`)
+				? { text: body.includes("echo:deepseek") ? "Approved echo:deepseek" : "Incorrect result." }
+				: { tool: restartedApprovalTool, id: restartedApprovalCall, input: { text: "deepseek" } }
 		}
 		if (body.includes("Fetch test order 42.") && offersTool(body, "lookup_order")) {
 			return body.includes('"tool_use_id":"toolu_lookup_order"')
@@ -311,7 +333,10 @@ it(
 					await apiJson(path, {
 						method: "POST",
 						body: {
-							events: [{ type: "user.message", content: [{ type: "text", text: catalogAfter }] }],
+							events: [
+								{ type: "system.message", content: [{ type: "text", text: catalogSystem }] },
+								{ type: "user.message", content: [{ type: "text", text: catalogAfter }] },
+							],
 						},
 					})
 				).status,
@@ -324,6 +349,7 @@ it(
 			const after = provider.calls.find(({ body }) => body.includes(catalogAfter))
 			expect(after?.body).toContain("The first catalog was offered.")
 			expect(offersTool(after?.body ?? "{}", refreshedTool)).toBe(true)
+			expectCatalogSystem(after?.body ?? "{}")
 			expect(mcp.tokens.length).toBeGreaterThan(failedDiscovery)
 			const pending = (await listAllEvents(session.id)).find(
 				({ type, name }) => type === "agent.mcp_tool_use" && name === "echo",
@@ -365,6 +391,7 @@ it(
 				body.includes("echo:catalog recovered"),
 			)
 			expect(offersTool(continuation?.body ?? "{}", refreshedTool)).toBe(true)
+			expectCatalogSystem(continuation?.body ?? "{}")
 			expect(continuation?.body).toContain("The first catalog was offered.")
 			expect(continuation?.body).toContain(`"tool_use_id":"${refreshedCall}"`)
 		} finally {
@@ -836,5 +863,95 @@ it(
 				.filter(({ input }) => input === "Ask before loading the order.")
 				.map(({ step }) => step),
 		).toEqual([1, 2])
+	},
+)
+
+it(
+	"executes each approved DeepSeek and custom Connection call once after a restart",
+	{ tags: ["acceptance", "alternate-approved-after-restart"], timeout: 480_000 },
+	async () => {
+		const mcp = await startFakeMcpServer(null, { modern: true })
+		try {
+			const { createResource, apiJson, listAllEvents, waitForSession } = helpers()
+			const environment = await createResource("/v1/environments", { name: "Restart approvals" })
+			const agents = [
+				{ harness: "deepseek", model: "deepseek-flash" },
+				{ harness: "custom", model: "research-v1" },
+			]
+			const pending = []
+			for (const spec of agents) {
+				const agent = await createResource("/v1/agents", {
+					name: "Restart approvals",
+					...spec,
+					mcp_servers: [{ type: "url", name: "restart", url: mcp.url }],
+				})
+				const session = await createResource("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+				})
+				const path = `/v1/sessions/${session.id}/events`
+				const sent = await apiJson(path, {
+					method: "POST",
+					body: {
+						events: [
+							{
+								type: "user.message",
+								content: [{ type: "text", text: restartedApprovalPrompt(spec.harness) }],
+							},
+						],
+					},
+				})
+				expect(sent.status).toBe(200)
+				await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
+				const events = await listAllEvents(session.id)
+				const call = events.find(
+					({ type, name }) => type === "agent.mcp_tool_use" && name === "echo",
+				)
+				if (call?.tool_use_id === undefined) {
+					throw new Error(`The ${spec.harness} output has no pending approval.`)
+				}
+				pending.push({ ...spec, path, sessionId: session.id, action: call.tool_use_id })
+			}
+			expect(mcp.calls).toEqual([])
+			const stage = worker.stage
+			await worker.halt()
+			worker = await startHarnesses(stage)
+			expect(mcp.calls).toEqual([])
+			for (const [index, entry] of pending.entries()) {
+				const accepted = await apiJson(entry.path, {
+					method: "POST",
+					body: {
+						events: [
+							{
+								type: "user.tool_confirmation",
+								tool_use_id: entry.action,
+								result: "allow",
+							},
+						],
+					},
+				})
+				expect(accepted.status).toBe(200)
+				await expect
+					.poll(
+						async () =>
+							(await listAllEvents(entry.sessionId)).findLast(
+								({ type }) => type === "agent.message",
+							)?.content?.[0]?.text,
+						{ timeout: 60_000 },
+					)
+					.toBe(`Approved echo:${entry.harness}`)
+				const events = await listAllEvents(entry.sessionId)
+				expect(events.filter(({ type }) => type === "agent.mcp_tool_result")).toMatchObject([
+					{ tool_use_id: entry.action, is_error: false },
+				])
+				expect(mcp.calls).toHaveLength(index + 1)
+			}
+			expect(mcp.calls.map(({ tool, arguments: args }) => ({ tool, args }))).toEqual([
+				{ tool: "echo", args: { text: "deepseek" } },
+				{ tool: "echo", args: { text: "custom" } },
+			])
+		} finally {
+			await mcp.close()
+		}
 	},
 )

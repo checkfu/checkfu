@@ -48,6 +48,7 @@ export interface OutputFiles {
 	readonly list: (limit: number) => Promise<ReadonlyArray<typeof OutputEntry.Type>>
 	/** Read at most this many bytes from a regular file, relative to the output directory. */
 	readonly read: (path: string, limit: number) => Promise<Uint8Array<ArrayBuffer>>
+	readonly inspect?: (path: string, limit: number) => Promise<Uint8Array<ArrayBuffer> | "too_large">
 }
 
 const isArtifactPath = Schema.is(ArtifactPath)
@@ -68,6 +69,32 @@ export const makeStoredOutputFiles = (
 			path += `/${part}`
 			directory(path)
 		}
+	}
+	const locateOutput = (path: string) => {
+		if (!isArtifactPath(path)) {
+			throw new Error("Invalid output path.")
+		}
+		// The checks and bounded range read run synchronously on the local SQLite store.
+		outputRoot()
+		const parts = path.split("/")
+		let parent = root
+		for (const part of parts.slice(0, -1)) {
+			parent += `/${part}`
+			directory(parent)
+		}
+		const file = `${root}/${path}`
+		const stat = provider.lstatSync(file)
+		if (!stat.isFile() || stat.nlink !== 1) {
+			throw Object.assign(new Error("Expected a regular output file."), { code: "EAGAIN" })
+		}
+		return { file, size: stat.size }
+	}
+	const readOutput = ({ file, size }: ReturnType<typeof locateOutput>, limit: number) => {
+		const bytes = provider.readRangeSync(file, 0, limit)
+		if (bytes.byteLength !== Math.min(size, limit)) {
+			throw Object.assign(new Error("Output size changed during capture."), { code: "EAGAIN" })
+		}
+		return Uint8Array.from(bytes)
 	}
 	return {
 		list: async (limit) => {
@@ -102,28 +129,10 @@ export const makeStoredOutputFiles = (
 			walk("")
 			return entries
 		},
-		read: async (path, limit) => {
-			if (!isArtifactPath(path)) {
-				throw new Error("Invalid output path.")
-			}
-			// The checks and bounded range read run synchronously on the local SQLite store.
-			outputRoot()
-			const parts = path.split("/")
-			let parent = root
-			for (const part of parts.slice(0, -1)) {
-				parent += `/${part}`
-				directory(parent)
-			}
-			const file = `${root}/${path}`
-			const stat = provider.lstatSync(file)
-			if (!stat.isFile() || stat.nlink !== 1) {
-				throw Object.assign(new Error("Expected a regular output file."), { code: "EAGAIN" })
-			}
-			const bytes = provider.readRangeSync(file, 0, limit)
-			if (bytes.byteLength !== Math.min(stat.size, limit)) {
-				throw Object.assign(new Error("Output size changed during capture."), { code: "EAGAIN" })
-			}
-			return Uint8Array.from(bytes)
+		read: async (path, limit) => readOutput(locateOutput(path), limit),
+		inspect: async (path, limit) => {
+			const output = locateOutput(path)
+			return output.size > limit ? "too_large" : readOutput(output, limit)
 		},
 	}
 }
@@ -157,6 +166,7 @@ export const makeSessionOutputs = (files: {
 		limit: number,
 	) => Promise<ReadonlyArray<Pick<typeof OutputEntry.Type, "path" | "type">>>
 	readonly read: OutputFiles["read"]
+	readonly inspect?: OutputFiles["inspect"]
 }) => ({
 	list: async (): Promise<OutputsListing> => {
 		const entries = await files.list(MAX_OUTPUT_ENTRIES + 1).catch((error: unknown) => {
@@ -207,15 +217,17 @@ export const makeSessionOutputs = (files: {
 		let remaining = MAX_OUTPUT_TOTAL_BYTES
 		for (const path of paths.toSorted()) {
 			const limit = Math.min(MAX_OUTPUT_FILE_BYTES, remaining)
-			const bytes = await files.read(path, limit + 1).catch((error: unknown) => {
-				if (changedDuringCapture(error)) {
-					return null
-				}
-				throw error
-			})
+			const bytes = await (files.inspect?.(path, limit) ?? files.read(path, limit + 1)).catch(
+				(error: unknown) => {
+					if (changedDuringCapture(error)) {
+						return null
+					}
+					throw error
+				},
+			)
 			if (bytes === null) {
 				skipped.push({ path, reason: "Changed while it was being read." })
-			} else if (bytes.byteLength > limit) {
+			} else if (bytes === "too_large" || bytes.byteLength > limit) {
 				skipped.push({
 					path,
 					reason:

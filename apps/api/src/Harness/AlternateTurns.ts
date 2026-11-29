@@ -1,13 +1,13 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import * as Schema from "effect/Schema"
-import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import { toolUseOf } from "@checkfu/domain/Session/ToolEventBounds"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
-import { addModelUsage } from "@checkfu/sdk/Schemas"
-import { PiTurnRequest, turnOperationId } from "../Pi/PiTurn.ts"
+import { ModelUsage, PositiveInt, addModelUsage } from "@checkfu/sdk/Schemas"
+import { PiPausedTurn, PiSettledTurn, PiTurnRequest, turnOperationId } from "../Pi/PiTurn.ts"
 import type { PiActionAnswer, PiTurnOutcome } from "../Pi/PiTurn.ts"
 import type { makeHarnessToolActions } from "./ToolActions.ts"
 import type { SqliteTurnFence } from "../Pi/TurnFence.ts"
+import { readHarnessRecord } from "./StoredHarnessRecord.ts"
 import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
 import type { AlternateHarness, HarnessTurnDriver, HarnessTurnOutcome } from "./HarnessTurn.ts"
 
@@ -16,20 +16,34 @@ const requestKey = (id: string) => `harness-operation:${id}`
 const outcomeKey = (id: string) => `harness-outcome:${id}`
 const pauseKey = (id: string) => `harness-paused:${id}`
 const eventKey = (id: string) => `harness-reported-tools:${id}`
-const usageKey = (id: string, pause: string) => `harness-pause-usage:${id}:${pause}`
+const legacyUsageKey = (id: string, pause: string) => `harness-pause-usage:${id}:${pause}`
+const usageKey = (id: string, segment: number) => `harness-span-usage:${id}:${segment}`
 const zeroUsage: ModelUsage = { input_tokens: 0, output_tokens: 0 }
 type Paused = Extract<PiTurnOutcome, { readonly ok: "paused" }>
-type Pause = {
-	readonly outcome: Paused
-	readonly usage: ModelUsage
-	readonly charged: boolean
-}
+export const HarnessPauseRow = Schema.Struct({
+	outcome: PiPausedTurn,
+	usage: ModelUsage,
+	charged: Schema.Boolean,
+	sealedSegment: Schema.optionalKey(PositiveInt),
+})
+type Pause = typeof HarnessPauseRow.Type
+const readPause = readHarnessRecord(HarnessPauseRow)
+const readOutcome = readHarnessRecord(PiSettledTurn)
+const readUsage = readHarnessRecord(ModelUsage)
+const readReported = readHarnessRecord(Schema.Array(Schema.String))
 
 type AlternateTurnRequest = PiTurnRequest & { readonly harness: AlternateHarness }
 type DurableStorage = DurableObjectState["Service"]["raw"]["storage"]
 type TurnStorage = Pick<DurableStorage, "transactionSync"> & {
 	readonly kv: Pick<DurableStorage["kv"], "get" | "put">
 }
+interface RuntimeStop {
+	readonly graceMs: number
+	readonly markNativeCancelled: (request: AlternateTurnRequest) => void
+	readonly reset: () => Promise<void>
+	readonly keepAlive: (work: Promise<unknown>) => void
+}
+
 type TurnCancellation = {
 	readonly controller: AbortController
 	submission?: Promise<void>
@@ -45,6 +59,7 @@ export const makeAlternateTurns = (
 	enterWorkspace: (turn: number) => Promise<boolean>,
 	open: (request: AlternateTurnRequest) => Promise<HarnessTurnDriver>,
 	actions: Pick<ReturnType<typeof makeHarnessToolActions>, "ready" | "events" | "answerCall">,
+	stop: RuntimeStop,
 ) => {
 	const active = new Map<
 		string,
@@ -73,11 +88,16 @@ export const makeAlternateTurns = (
 		const selected = harness()
 		return selected === undefined || selected === value.harness
 	}
-	const receipt = (id: string) => storage.kv.get<PiTurnOutcome>(outcomeKey(id))
+	const receipt = (id: string) => readOutcome(storage.kv, outcomeKey(id))
 	const storedRequest = (id: string) => storage.kv.get<unknown>(requestKey(id))
 	const request = (id: string) => {
 		const pending = storedRequest(id)
-		return isTurnRequest(pending) && admits(pending) ? pending : undefined
+		return isTurnRequest(pending) &&
+			admits(pending) &&
+			pending.operationId === id &&
+			turnOperationId(pending.turn) === id
+			? pending
+			: undefined
 	}
 	const history = (input: PiTurnRequest) => {
 		const exchanges: Array<{ user: string; assistant: string }> = []
@@ -98,9 +118,8 @@ export const makeAlternateTurns = (
 		}
 		return exchanges.reverse()
 	}
-	const storedPause = (id: string) => storage.kv.get<Pause>(pauseKey(id))
-	const reported = (id: string) =>
-		new Set(storage.kv.get<ReadonlyArray<string>>(eventKey(id)) ?? [])
+	const storedPause = (id: string) => readPause(storage.kv, pauseKey(id))
+	const reported = (id: string) => new Set(readReported(storage.kv, eventKey(id)) ?? [])
 	const confirmEvents = (id: string, pause: Pause): Pause => {
 		const { tool_events, ...outcome } = pause.outcome
 		if (tool_events === undefined) {
@@ -131,31 +150,62 @@ export const makeAlternateTurns = (
 			return delivered
 		})
 	const pendingPause = (id: string): Paused | undefined => {
-		const pause = storedPause(id)?.outcome
-		if (pause === undefined) {
+		const entry = storedPause(id)
+		if (entry === undefined) {
 			return undefined
 		}
-		const calls = pause.calls.filter(({ tool_use_id }) => !actions.ready(tool_use_id))
-		return calls.length === 0 ? undefined : { ...pause, calls }
+		if (entry.sealedSegment !== undefined && !entry.charged) {
+			const usage = readUsage(storage.kv, usageKey(id, entry.sealedSegment))
+			if (usage === undefined) {
+				throw new Error("The alternate harness lost a sealed usage receipt.")
+			}
+			// Answers can arrive during a recovery of the preceding span. Only admission
+			// of the successor can let either a caller or a native alarm continue the turn.
+			return { ok: "paused", calls: [], pause_usage: usage }
+		}
+		const { outcome } = entry
+		const calls = outcome.calls.filter(({ tool_use_id }) => !actions.ready(tool_use_id))
+		return calls.length === 0 ? undefined : { ...outcome, calls }
 	}
-	const pauseUsage = (id: string, pause: string): ModelUsage =>
+	const pauseUsage = (id: string, pause: string, segment?: number): ModelUsage =>
 		storage.transactionSync(() => {
-			const key = usageKey(id, pause)
-			const saved = storage.kv.get<ModelUsage>(key)
+			const key = segment === undefined ? legacyUsageKey(id, pause) : usageKey(id, segment)
+			const saved = readUsage(storage.kv, key)
 			if (saved !== undefined) {
 				return saved
 			}
 			const entry = storedPause(id)
-			const issued = new Set(entry?.outcome.calls.map(({ tool_use_id }) => tool_use_id))
+			if (entry === undefined) {
+				return zeroUsage
+			}
+			const issued = new Set(entry.outcome.calls.map(({ tool_use_id }) => tool_use_id))
 			if (!pause.split(",").every((call) => issued.has(call))) {
 				return zeroUsage
 			}
-			const usage = entry?.charged === false ? entry.usage : zeroUsage
-			if (entry !== undefined && !entry.charged) {
-				storage.kv.put(pauseKey(id), { ...confirmEvents(id, entry), charged: true })
+			const legacy = readUsage(storage.kv, legacyUsageKey(id, pause))
+			if (entry.sealedSegment !== undefined) {
+				return zeroUsage
 			}
+			const usage = legacy ?? (entry.charged ? zeroUsage : entry.usage)
+			storage.kv.put(pauseKey(id), {
+				...confirmEvents(id, entry),
+				...(segment === undefined ? { charged: true } : { sealedSegment: segment }),
+			})
 			storage.kv.put(key, usage)
 			return usage
+		})
+	const enterSegment = (id: string, segment: number) =>
+		storage.transactionSync(() => {
+			const saved = readUsage(storage.kv, usageKey(id, segment))
+			if (saved !== undefined) {
+				return saved
+			}
+			const paused = storedPause(id)
+			if (segment > 1 && paused?.sealedSegment === segment - 1 && !paused.charged) {
+				// A successor Session span is admitted only after its predecessor's pause commits.
+				storage.kv.put(pauseKey(id), { ...paused, charged: true })
+			}
+			return undefined
 		})
 	const finalize = (id: string, outcome: HarnessTurnOutcome): PiTurnOutcome =>
 		storage.transactionSync(() => {
@@ -198,20 +248,47 @@ export const makeAlternateTurns = (
 		if (previous !== undefined) {
 			return previous
 		}
-		fence.markCancelled(id)
+		const pending = request(id)
+		storage.transactionSync(() => {
+			fence.markCancelled(id)
+			if (pending !== undefined) {
+				stop.markNativeCancelled(pending)
+			}
+		})
 		const cancellation = active.get(id)?.cancellation
 		cancellation?.controller.abort()
-		const stopping = (async () => {
+		const nativeStop = (async () => {
 			// A submission whose acknowledgement failed may still have been admitted.
 			await cancellation?.submission?.catch(() => undefined)
-			const pending = request(id)
 			if (pending !== undefined) {
-				await (await getDriver(pending)).abort(id)
+				const engine = await getDriver(pending)
+				await engine.abort(id).catch(() => engine.abort(id))
 			}
-			finalize(id, interruptedTurn)
-			return true
-		})().finally(() => aborting.delete(id))
+		})()
+		const stopping = (async () => {
+			let timer: ReturnType<typeof setTimeout> | undefined
+			try {
+				const graceful = await Promise.race([
+					nativeStop.then(
+						() => true,
+						() => false,
+					),
+					new Promise<boolean>((resolve) => {
+						timer = setTimeout(() => resolve(false), stop.graceMs)
+					}),
+				])
+				finalize(id, interruptedTurn)
+				if (!graceful) {
+					await stop.reset()
+				}
+				return true
+			} finally {
+				clearTimeout(timer)
+				aborting.delete(id)
+			}
+		})()
 		aborting.set(id, stopping)
+		stop.keepAlive(stopping.catch(() => undefined))
 		return stopping
 	}
 	const cancelledOutcome = async (id: string): Promise<PiTurnOutcome> => {
@@ -223,6 +300,13 @@ export const makeAlternateTurns = (
 			return failedHarnessTurn("invalid_turn", "A Session turn must be a positive integer.", true)
 		}
 		const id = input.operationId
+		if (id !== turnOperationId(input.turn)) {
+			return failedHarnessTurn(
+				"invalid_operation",
+				"The operation ID must identify its Session turn.",
+				true,
+			)
+		}
 		const existing = receipt(id)
 		if (existing !== undefined) {
 			return existing
@@ -233,6 +317,18 @@ export const makeAlternateTurns = (
 		if (!admits(input)) {
 			return mismatch()
 		}
+		// A forced reset evicts the whole isolate, so no successor may enter while stop is pending.
+		while (aborting.size > 0) {
+			await Promise.all(aborting.values())
+		}
+		const latest = receipt(id)
+		if (latest !== undefined) {
+			return latest
+		}
+		if (fence.isCancelled(id)) {
+			return cancelledOutcome(id)
+		}
+		const already = reported(id)
 		const paused = pendingPause(id)
 		if (paused !== undefined) {
 			return paused
@@ -243,7 +339,13 @@ export const makeAlternateTurns = (
 		}
 		const stored = storedRequest(id)
 		const pending = stored === undefined ? input : stored
-		if (!isTurnRequest(pending) || !admits(pending) || pending.harness !== input.harness) {
+		if (
+			!isTurnRequest(pending) ||
+			!admits(pending) ||
+			pending.harness !== input.harness ||
+			pending.operationId !== id ||
+			pending.turn !== input.turn
+		) {
 			return mismatch()
 		}
 		storage.transactionSync(() => {
@@ -261,16 +363,21 @@ export const makeAlternateTurns = (
 					return finalize(id, interruptedTurn)
 				}
 				const engine = await getDriver(pending)
+				while (aborting.size > 0) {
+					await Promise.all(aborting.values())
+				}
 				signal.throwIfAborted()
-				cancellation.submission = Promise.resolve().then(() => engine.submit(pending, signal))
-				await cancellation.submission
+				const submission = Promise.withResolvers<void>()
+				cancellation.submission = submission.promise
+				const submit = async () => engine.submit(pending, signal)
+				void submit().then(submission.resolve, submission.reject)
+				await submission.promise
 				signal.throwIfAborted()
 				const outcome = await engine.settle(pending, signal)
 				signal.throwIfAborted()
 				const settled =
 					outcome ??
 					failedHarnessTurn("missing_operation", "The harness lost the submitted operation.")
-				const already = reported(id)
 				const events = [...(settled.tool_events ?? []), ...actions.events(pending, already)].filter(
 					(event) => !already.has(event.tool_use_id),
 				)
@@ -305,7 +412,15 @@ export const makeAlternateTurns = (
 			fence.markCancelled(id)
 			return true
 		},
-		recover: (id: string) => {
+		recover: (id: string, segment?: number): Promise<PiTurnOutcome | null> => {
+			const usage = segment === undefined ? undefined : enterSegment(id, segment)
+			if (usage !== undefined) {
+				return Promise.resolve({
+					ok: "paused",
+					calls: [],
+					pause_usage: usage,
+				} satisfies PiTurnOutcome)
+			}
 			const existing = receipt(id)
 			if (existing !== undefined) {
 				return Promise.resolve(existing)
@@ -321,16 +436,15 @@ export const makeAlternateTurns = (
 			const id = storage.kv.get<string>("harness-last-operation")
 			const pending = id === undefined ? undefined : request(id)
 			if (pending !== undefined) {
-				if (
-					!fence.isCancelled(pending.operationId) &&
-					pendingPause(pending.operationId) !== undefined
-				) {
+				reported(pending.operationId)
+				if (fence.isCancelled(pending.operationId)) {
+					await abort(pending.operationId)
+					return
+				}
+				if (pendingPause(pending.operationId) !== undefined) {
 					return
 				}
 				if (pending.harness === "opencode") {
-					if (fence.isCancelled(pending.operationId)) {
-						await abort(pending.operationId)
-					}
 					await (await getDriver(pending)).alarm()
 				} else {
 					await run(pending)

@@ -14,9 +14,6 @@
 		"apps/cli": {
 			"entry": ["scripts/*.ts"]
 		},
-		"apps/cluster": {
-			"entry": ["alchemy.run.ts", "test/*.integ.ts", "test/fixtures/*.stack.ts"]
-		},
 		"packages/pi-providers": {
 			"entry": ["scripts/*.ts"]
 		},
