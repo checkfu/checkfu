@@ -109,6 +109,33 @@ const mountCheck = <T,>(
 		: { ...status, retry, signedOut: isSignedOut(query.error) }
 }
 
+const useFileChecks = (drafts: ReadonlyArray<ResourceDraftRow>) => {
+	const fileIds = [
+		...new Set(drafts.flatMap((draft) => (draft.type === "file" ? [draft.fileId] : []))),
+	]
+	return useQueries({
+		queries: fileIds.map((id) => ({ ...fileQuery(id), retry: false })),
+		combine: (queries) =>
+			new Map(
+				queries.flatMap((query, index) => {
+					const id = fileIds[index]
+					return id === undefined
+						? []
+						: [
+								[
+									id,
+									mountCheck(
+										query,
+										(value) => value.filename,
+										(value) => value.id === id,
+									),
+								] as const,
+							]
+				}),
+			),
+	})
+}
+
 const useMountChecks = (drafts: ReadonlyArray<ResourceDraftRow>) => {
 	const storeIds = [
 		...new Set(
@@ -144,26 +171,16 @@ const useMountChecks = (drafts: ReadonlyArray<ResourceDraftRow>) => {
 				mountCheck(query, (artifact) => `${artifact.name} (v${artifact.version})`),
 			),
 	})
-	const fileIds = [
-		...new Set(drafts.flatMap((draft) => (draft.type === "file" ? [draft.fileId] : []))),
-	]
-	const files = useQueries({ queries: fileIds.map((id) => ({ ...fileQuery(id), retry: false })) })
+	const files = useFileChecks(drafts)
 	const checks = new Map<string, MountCheck>()
 	for (const draft of drafts) {
-		const file = draft.type === "file" ? files[fileIds.indexOf(draft.fileId)] : undefined
 		const result =
 			draft.type === "memory_store"
 				? stores[storeIds.indexOf(draft.memoryStoreId)]
 				: draft.type === "github_repository"
 					? undefined
 					: draft.type === "file"
-						? file === undefined
-							? undefined
-							: mountCheck(
-									file,
-									(value) => value.filename,
-									(value) => value.id === draft.fileId,
-								)
+						? files.get(draft.fileId)
 						: artifacts[artifactIds.indexOf(draft.artifactId)]
 		if (result !== undefined) {
 			checks.set(draft.key, result)
