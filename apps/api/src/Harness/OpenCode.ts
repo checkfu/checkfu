@@ -9,7 +9,7 @@ import type { PiTurnRequest } from "../Pi/PiTurn.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
-import { openCodeToolPauses } from "./OpenCodeToolPauses.ts"
+import { openCodeOperationOf, openCodeToolPauses } from "./OpenCodeToolPauses.ts"
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
@@ -157,11 +157,9 @@ export const openOpenCode = async (options: {
 												index < 1
 													? undefined
 													: messages.slice(0, index).findLast(({ type }) => type === "user")
-											const turnId = user?.id.match(
-												/^msg_turn-([1-9][0-9]*)(?:-segment-[1-9][0-9]*)?$/u,
-											)?.[1]
+											const operation = openCodeOperationOf(user?.id)
 											const request =
-												turnId === undefined ? undefined : options.readRequest(`turn:${turnId}`)
+												operation === undefined ? undefined : options.readRequest(operation)
 											if (request === undefined) {
 												throw new Error(
 													"Checkfu could not identify the turn issuing this tool call.",

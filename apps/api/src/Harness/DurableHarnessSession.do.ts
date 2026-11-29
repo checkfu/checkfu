@@ -16,6 +16,7 @@ import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { makeAlternateTurns } from "./AlternateTurns.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { failedHarnessTurn } from "./HarnessTurn.ts"
+import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
 
 export interface DurableHarnessSessionShape {
 	readonly runTurn: (request: PiTurnRequest) => Effect.Effect<PiTurnOutcome>
@@ -171,6 +172,19 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 						}
 					},
 					actions,
+					{
+						graceMs: 10_000,
+						markNativeCancelled: (request) => {
+							if (request.harness === "opencode") {
+								cancelOpenCodeOperation(storage, request.operationId)
+							}
+						},
+						reset: async () => {
+							await storage.sync()
+							raw.abort("The native harness did not stop after the Session cancelled its turn.")
+						},
+						keepAlive: (work) => raw.waitUntil(work),
+					},
 				)
 				return {
 					runTurn: (request: PiTurnRequest) => Effect.promise(() => alternate.run(request)),
