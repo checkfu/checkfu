@@ -49,7 +49,13 @@ describe("Sessions Z3 formal verification, replayed", () => {
 						decodeSystemMessage,
 					],
 					require: { proved: PROVED },
-				})
+				}).pipe(
+					Effect.tapErrorTag("NotVerified", ({ report }) =>
+						Effect.logError("Session replay verification details", {
+							unread: report.explored?.unread,
+						}),
+					),
+				)
 				expect(Object.fromEntries(report.rules.map((rule) => [rule.name, rule.standing]))).toEqual(
 					STANDING,
 				)
