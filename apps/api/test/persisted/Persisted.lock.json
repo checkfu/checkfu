@@ -5,7 +5,7 @@
 	"baselines": [
 		{
 			"label": "current-schema",
-			"cut_at": "2026-11-29T20:49:53.355Z",
+			"cut_at": "2026-11-29T21:28:56.115Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",

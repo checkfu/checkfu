@@ -11,7 +11,9 @@ import type { HarnessToolHost, HarnessToolOutcome } from "./HarnessTools.ts"
 import { toolError } from "./ToolActions.ts"
 import type { ManagedTool, makeHarnessToolActions } from "./ToolActions.ts"
 
-const parametersOf = (schema: Schema.JsonObject): WorkspaceTool["parameters"] => ({
+const parametersOf = (schema: {
+	readonly [key: string]: Schema.Json
+}): WorkspaceTool["parameters"] => ({
 	...schema,
 	type: "object",
 })
