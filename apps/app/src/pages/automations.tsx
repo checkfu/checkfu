@@ -261,6 +261,29 @@ export function AutomationView({
 	)
 }
 
+const pauseGuidance = (reason: string | null): string | undefined => {
+	switch (reason) {
+		case "manual":
+			return undefined
+		case "agent_unavailable":
+			return "The selected agent or version is unavailable. Choose an available agent version, then resume the automation."
+		case "environment_unavailable":
+			return "The selected environment is unavailable. Choose an available environment, then resume the automation."
+		case "resource_unavailable":
+			return "An input required to start the session is unavailable. Check the failed run for details, correct the input, then resume the automation."
+		case "schedule_exhausted":
+			return "The schedule has no upcoming runs. Update the schedule, then resume the automation."
+		case null:
+			return "This automation is paused. Check its latest run for details before resuming."
+		default:
+			return (
+				"This automation is paused (" +
+				reason +
+				"). Check its latest run for details before resuming."
+			)
+	}
+}
+
 function AutomationDetails({
 	automation,
 	repin,
@@ -269,14 +292,11 @@ function AutomationDetails({
 	readonly repin?: React.ReactNode
 }): React.JSX.Element {
 	const zone = automation.schedule.timezone
+	const guidance =
+		automation.status === "paused" ? pauseGuidance(automation.pause_reason) : undefined
 	return (
 		<>
-			{automation.status === "paused" && automation.pause_reason !== "manual" ? (
-				<Callout>
-					This automation paused itself ({automation.pause_reason}). Fix its agent or environment,
-					then resume it.
-				</Callout>
-			) : null}
+			{guidance === undefined ? null : <Callout>{guidance}</Callout>}
 			<DescriptionList>
 				<Description label="Agent">
 					<Link
