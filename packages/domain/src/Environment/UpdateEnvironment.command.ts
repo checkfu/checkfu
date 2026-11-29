@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import {
 	EnvironmentConfig,
 	EnvironmentDescription,
@@ -15,6 +16,7 @@ export class EnvironmentUpdated extends Domain.Event("environment.updated", {
 	name: EnvironmentName,
 	description: Schema.NullOr(EnvironmentDescription),
 	config: EnvironmentConfig,
+	metadata: StoredResourceMetadata,
 }) {}
 
 export class EnvironmentVersionConflict extends Domain.Rejection(
@@ -35,6 +37,7 @@ export class UpdateEnvironment extends Domain.Command("UpdateEnvironment", {
 			name: Schema.optionalKey(EnvironmentName),
 			description: Schema.optionalKey(Schema.NullOr(EnvironmentDescription)),
 			config: Schema.optionalKey(EnvironmentConfig),
+			metadata: Schema.optionalKey(Schema.String),
 		}),
 	},
 	events: [EnvironmentUpdated],

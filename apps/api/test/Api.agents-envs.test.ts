@@ -143,6 +143,153 @@ class SessionAdmissionStorage extends Domain.Model("SessionAdmissionStorage", {
 }) {}
 
 describe("Agent and environment lifecycle, versioning, and projection consistency", () => {
+	it("commits metadata patches under the version guard and keeps historical maps", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const agents = "/v1/agents"
+					const request = (path: string, body?: Schema.JsonObject) =>
+						sendRequest(fetch, {
+							method: body === undefined ? "GET" : "POST",
+							path,
+							headers: AUTH_HEADERS,
+							...(body === undefined ? {} : { body }),
+						})
+					const initial = { name: "Support", model: "gpt-4o-mini" }
+					for (const key of ["", "x".repeat(65)]) {
+						const invalid = yield* request(agents, {
+							...initial,
+							metadata: { [key]: "value" },
+						})
+						expect(invalid.status).toBe(400)
+					}
+					const original = { team: "support", queue: "inbox" }
+					const created = yield* request(agents, { ...initial, metadata: original })
+					expect(created.status).toBe(201)
+					const agent = yield* Effect.promise(() => created.json() as Promise<{ id: string }>)
+					expect(agent).toMatchObject({ version: 1, metadata: original })
+					const path = `${agents}/${agent.id}`
+					const changed = yield* request(path, {
+						version: 1,
+						metadata: { team: "operations", queue: null, region: "eu" },
+					})
+					expect(changed.status).toBe(200)
+					const current = { team: "operations", region: "eu" }
+					expect(yield* Effect.promise(() => changed.json())).toMatchObject({
+						version: 2,
+						metadata: current,
+					})
+					const stale = yield* request(path, { version: 1, metadata: { region: "us" } })
+					expect(stale.status).toBe(409)
+					const tooMany = yield* request(path, {
+						metadata: Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`key${i}`, "v"])),
+					})
+					expect(tooMany.status).toBe(400)
+					const noChange = yield* request(path, {
+						metadata: { region: "eu", never_present: null },
+					})
+					expect(yield* Effect.promise(() => noChange.json())).toMatchObject({
+						version: 2,
+						metadata: current,
+					})
+					const renamed = yield* request(path, { name: "Operations" })
+					expect(yield* Effect.promise(() => renamed.json())).toMatchObject({
+						version: 3,
+						metadata: current,
+					})
+					const cleared = yield* request(path, { version: 3, metadata: null })
+					const updated = yield* Effect.promise(() => cleared.json() as Promise<object>)
+					expect(updated).toMatchObject({ version: 4 })
+					expect(updated).not.toHaveProperty("metadata")
+					const head = yield* request(path)
+					expect(yield* Effect.promise(() => head.json())).not.toHaveProperty("metadata")
+					const v1 = yield* request(`${path}?version=1`)
+					expect(yield* Effect.promise(() => v1.json())).toMatchObject({ metadata: original })
+					const v2 = yield* request(`${path}?version=2`)
+					expect(yield* Effect.promise(() => v2.json())).toMatchObject({ metadata: current })
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("accepts minimal cloud configuration while materializing and preserving networking", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const path = "/v1/environments"
+					const post = (path: string, body: Schema.JsonObject) =>
+						sendRequest(fetch, {
+							method: "POST",
+							path,
+							headers: AUTH_HEADERS,
+							body,
+						})
+					const created = yield* post(path, {
+						name: "Cloud",
+						config: { type: "cloud" },
+						metadata: { team: "support", blank: "" },
+					})
+					expect(created.status).toBe(201)
+					const environment = yield* Effect.promise(() => created.json() as Promise<{ id: string }>)
+					expect(environment).toMatchObject({
+						version: 1,
+						metadata: { team: "support" },
+						config: { type: "cloud", networking: { type: "unrestricted" } },
+					})
+					const network = {
+						type: "limited",
+						allow_mcp_servers: false,
+						allow_package_managers: false,
+						allowed_hosts: ["docs.example.test"],
+					}
+					const updatePath = `${path}/${environment.id}`
+					const invalidMetadata = yield* post(updatePath, { version: 1, metadata: { "": null } })
+					expect(invalidMetadata.status).toBe(400)
+					const limited = yield* post(updatePath, {
+						version: 1,
+						metadata: { team: "", region: "west" },
+						config: { type: "cloud", networking: network },
+					})
+					expect(limited.status).toBe(200)
+					const retained = yield* post(updatePath, {
+						version: 2,
+						name: "Restricted Cloud",
+						config: { type: "cloud" },
+					})
+					expect(retained.status).toBe(200)
+					const body = yield* Effect.promise(
+						() => retained.json() as Promise<{ metadata?: unknown }>,
+					)
+					expect(body).toMatchObject({
+						name: "Restricted Cloud",
+						version: 3,
+						config: { type: "cloud", networking: network },
+					})
+					expect(body.metadata).toEqual({ region: "west" })
+					const invalid = yield* post(updatePath, {
+						version: 3,
+						config: { type: "cloud", networking: null },
+					})
+					expect(invalid.status).toBe(400)
+					const stale = yield* post(updatePath, { version: 2, metadata: { region: null } })
+					expect(stale.status).toBe(409)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
 	it("uses one network policy for workspace preparation and MCP until the next turn", async () => {
 		const preparing = Deferred.makeUnsafe<void>()
 		const release = Deferred.makeUnsafe<void>()

@@ -20,6 +20,18 @@
 			],
 			"description": "Environment description"
 		},
+		"metadata": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "string",
+				"maxLength": 512
+			},
+			"propertyNames": {
+				"minLength": 1,
+				"maxLength": 64
+			},
+			"maxProperties": 16
+		},
 		"config": {
 			"type": "object",
 			"properties": {
@@ -67,9 +79,9 @@
 					]
 				}
 			},
-			"required": ["type", "networking"],
+			"required": ["type"],
 			"additionalProperties": false,
-			"description": "Environment configuration object"
+			"description": "Environment configuration. Omitted networking uses the default policy."
 		},
 		"type": {
 			"type": "string",

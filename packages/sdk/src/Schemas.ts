@@ -147,6 +147,10 @@ export const MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH = 4096
 export const MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH = 16_384
 
 const PermissionConfig = Schema.Struct({
+	enabled: Schema.optionalKey(Schema.Boolean).annotate({
+		description:
+			"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+	}),
 	permission_policy: Schema.optionalKey(Schema.Struct({ type: PermissionPolicy })),
 })
 
@@ -155,7 +159,7 @@ export const McpToolset = Schema.Struct({
 	mcp_server_name: McpServerName,
 	default_config: Schema.optionalKey(PermissionConfig).annotate({
 		description:
-			"Applies to tools without their own configuration. MCP tools require confirmation by default.",
+			"Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default.",
 	}),
 	configs: Schema.optionalKey(
 		Schema.Array(
@@ -192,6 +196,33 @@ export const AgentTools = Schema.Array(AgentTool).check(
 	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS),
 )
 
+export const MAX_METADATA_PAIRS = 16
+export const MAX_METADATA_KEY_LENGTH = 64
+export const MAX_METADATA_VALUE_LENGTH = 512
+
+const isMetadataKey = Schema.is(
+	Schema.String.check(Schema.isMinCodePoints(1), Schema.isMaxCodePoints(MAX_METADATA_KEY_LENGTH)),
+)
+const MetadataKeys = Schema.makeFilter(
+	(metadata: Readonly<Record<string, string | null>>) => Object.keys(metadata).every(isMetadataKey),
+	{
+		expected: "metadata keys between 1 and 64 characters",
+		toJsonSchema: () => ({ propertyNames: { minLength: 1, maxLength: MAX_METADATA_KEY_LENGTH } }),
+	},
+)
+const MetadataValue = Schema.String.check(Schema.isMaxCodePoints(MAX_METADATA_VALUE_LENGTH))
+
+export const ResourceMetadata = Schema.Record(Schema.String, MetadataValue).check(
+	MetadataKeys,
+	Schema.isMaxProperties(MAX_METADATA_PAIRS),
+)
+export type ResourceMetadata = typeof ResourceMetadata.Type
+
+export const ResourceMetadataPatch = Schema.Record(
+	Schema.String,
+	Schema.NullOr(MetadataValue),
+).check(MetadataKeys, Schema.isMaxProperties(2 * MAX_METADATA_PAIRS))
+
 export const AgentSnapshot = Schema.Struct({
 	id: AgentId,
 	type: Schema.Literal("agent"),
@@ -203,6 +234,7 @@ export const AgentSnapshot = Schema.Struct({
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServers,
 	tools: AgentTools,
+	metadata: Schema.optionalKey(ResourceMetadata),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -230,6 +262,12 @@ export const EnvironmentNetworking = Schema.Union([
 ])
 export type EnvironmentNetworking = typeof EnvironmentNetworking.Type
 
+export const EnvironmentConfigInput = Schema.Struct({
+	type: Schema.Literal("cloud"),
+	networking: Schema.optionalKey(EnvironmentNetworking),
+})
+export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
+
 export const EnvironmentConfig = Schema.Struct({
 	type: Schema.Literal("cloud"),
 	networking: EnvironmentNetworking,
@@ -243,6 +281,7 @@ export const EnvironmentSnapshot = Schema.Struct({
 	name: EnvironmentName,
 	description: Schema.NullOr(EnvironmentDescription),
 	config: EnvironmentConfig,
+	metadata: Schema.optionalKey(ResourceMetadata),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),

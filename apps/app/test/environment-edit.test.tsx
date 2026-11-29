@@ -97,7 +97,16 @@ const editor = async (initial = environment) => {
 					body: { error: { type: "conflict_error", message: "The environment changed." } },
 				}
 			}
-			current = { ...current, ...body, version: current.version + 1 }
+			const { config, metadata: _metadata, ...changes } = body
+			current = {
+				...current,
+				...changes,
+				config:
+					config?.networking === undefined
+						? current.config
+						: { type: config.type, networking: config.networking },
+				version: current.version + 1,
+			}
 			return { body: current }
 		}
 		if (request.path === endpoint) {

@@ -14,7 +14,8 @@ import {
 	canonicalProjectJson,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
-import { DEFAULT_ENVIRONMENT_CONFIG } from "@checkfu/sdk/EnvironmentDefaults"
+import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
+import type { ResourceMetadata } from "@checkfu/sdk/Schemas"
 import { AgentId, AutomationId, EnvironmentId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as HttpClientError from "effect/http/HttpClientError"
@@ -43,7 +44,15 @@ export const remoteBody = (resource: Resource): Definition => {
 		case "agent":
 			return agentProjectDefinition(resource)
 		case "environment":
-			return { kind: "environment", body: { name, description, config: resource.config } }
+			return {
+				kind: "environment",
+				body: {
+					name,
+					description,
+					config: resource.config,
+					...(resource.metadata === undefined ? {} : { metadata: resource.metadata }),
+				},
+			}
 		case "automation":
 			return savedAutomationDefinition(resource)
 	}
@@ -55,12 +64,14 @@ export const desiredBody = (definition: Definition): Definition => {
 			return agentProjectDefinition(definition.body)
 		case "environment": {
 			const { name, description, config } = definition.body
+			const metadata = environmentMetadata(definition.body.metadata)
 			return {
 				kind: "environment",
 				body: {
 					name,
 					description: description ?? null,
-					config: config ?? DEFAULT_ENVIRONMENT_CONFIG,
+					config: materializeEnvironmentConfig(config),
+					...(Object.keys(metadata).length === 0 ? {} : { metadata }),
 				},
 			}
 		}
@@ -71,10 +82,12 @@ export const desiredBody = (definition: Definition): Definition => {
 
 export const configurationFields = (kind: ResourceKind, body: Definition["body"]) =>
 	kind === "agent"
-		? { mcp_servers: [], tools: [], ...body }
-		: kind === "automation"
-			? { ...automationSessionDefaults, ...body }
-			: body
+		? { mcp_servers: [], tools: [], metadata: {}, ...body }
+		: kind === "environment"
+			? { metadata: {}, ...body }
+			: kind === "automation"
+				? { ...automationSessionDefaults, ...body }
+				: body
 
 export const configurationChanges = (
 	current: Resource,
@@ -248,6 +261,17 @@ export const createResource = (
 	}
 }
 
+const projectMetadataPatch = (
+	current: ResourceMetadata | undefined,
+	desired: ResourceMetadata = {},
+) =>
+	Object.fromEntries<string | null>([
+		...Object.keys(current ?? {})
+			.filter((key) => !Object.hasOwn(desired, key))
+			.map((key) => [key, null] as const),
+		...Object.entries(desired),
+	])
+
 export const updateResource = (
 	api: CheckfuClient["api"],
 	definition: Definition,
@@ -255,9 +279,17 @@ export const updateResource = (
 ): Effect.Effect<Resource | PendingResource, CliFailure> => {
 	const changes = configurationChanges(current, definition.body)
 	switch (current.type) {
-		case "agent":
+		case "agent": {
 			return Schema.decodeEffect(UpdateAgentBody)({
 				...changes,
+				...(changes.metadata === undefined
+					? {}
+					: {
+							metadata: projectMetadataPatch(
+								current.metadata,
+								definition.kind === "agent" ? definition.body.metadata : undefined,
+							),
+						}),
 				version: current.version,
 			}).pipe(
 				Effect.flatMap((payload) =>
@@ -265,9 +297,18 @@ export const updateResource = (
 				),
 				Effect.mapError(formatClientError),
 			)
+		}
 		case "environment":
 			return Schema.decodeEffect(UpdateEnvironmentBody)({
 				...changes,
+				...(changes.metadata === undefined
+					? {}
+					: {
+							metadata: projectMetadataPatch(
+								current.metadata,
+								definition.kind === "environment" ? definition.body.metadata : undefined,
+							),
+						}),
 				version: current.version,
 			}).pipe(
 				Effect.flatMap((payload) =>

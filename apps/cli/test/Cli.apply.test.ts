@@ -433,6 +433,7 @@ describe("YAML projects", () => {
 							action,
 						})),
 					).toMatchObject(preview.map(({ file, action }) => ({ file, action })))
+					yield* fs.writeFileString(envFile, "name: Cloud\nconfig: {type: cloud}\n")
 					const unchanged = plan(yield* apply())
 					expect(unchanged.map(({ action }) => action)).toEqual([
 						"unchanged",
@@ -441,6 +442,25 @@ describe("YAML projects", () => {
 					])
 					const agentId = unchanged[0]?.id ?? ""
 					const environmentId = unchanged[1]?.id ?? ""
+					yield* fs.writeFileString(
+						envFile,
+						"name: Cloud\nconfig: {type: cloud}\nmetadata: {site: west, unused: ''}\n",
+					)
+					expect(plan(yield* apply("--yes", envFile))[0]).toMatchObject({
+						action: "update",
+						id: environmentId,
+					})
+					const getEnvironment = () =>
+						cli.run(["environments", "retrieve", "--environment-id", environmentId])
+					const updatedEnvironment = JSON.parse((yield* getEnvironment()).stdout)
+					expect(updatedEnvironment.version).toBe(2)
+					expect(updatedEnvironment.metadata).toEqual({ site: "west" })
+					yield* fs.writeFileString(envFile, "name: Cloud\nconfig: {type: cloud}\n")
+					expect(plan(yield* apply("--yes", envFile))[0]).toMatchObject({
+						action: "update",
+						id: environmentId,
+					})
+					expect(JSON.parse((yield* getEnvironment()).stdout)).not.toHaveProperty("metadata")
 					const automationId = unchanged[2]?.id ?? ""
 					const automation = yield* cli.run([
 						"automations",
@@ -556,8 +576,16 @@ describe("YAML projects", () => {
 					const fs = yield* FileSystem.FileSystem
 					const path = yield* Path.Path
 					const root = yield* fs.makeTempDirectoryScoped()
+					const metadata = { team: "reports", queue: "nightly" }
 					const mcpServers = [{ type: "url", name: "reports", url: "https://reports.example/mcp" }]
-					const tools = [{ type: "mcp_toolset", mcp_server_name: "reports" }]
+					const tools = [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "reports",
+							default_config: { enabled: false },
+							configs: [{ name: "summary", enabled: true }],
+						},
+					]
 					const made = yield* cli.run([
 						"agents",
 						"create",
@@ -567,6 +595,8 @@ describe("YAML projects", () => {
 						"fixture-model",
 						"--system",
 						"Write the report.\nCite sources.",
+						"--metadata",
+						JSON.stringify(metadata),
 						"--mcp-servers",
 						JSON.stringify(mcpServers),
 						"--tools",
@@ -603,17 +633,22 @@ describe("YAML projects", () => {
 					})
 					yield* fs.writeFileString(
 						source,
-						markdown.replace("Write the report.\nCite sources.", "Answer briefly."),
+						markdown
+							.replace("Write the report.\nCite sources.", "Answer briefly.")
+							.replace("  queue: nightly", "  region: eu"),
 					)
 					expect(plan(yield* apply("--yes"))[0]).toMatchObject({ action: "update", id: agent.id })
 					const updated = yield* cli.run(["agents", "retrieve", "--agent-id", agent.id])
-					expect(JSON.parse(updated.stdout)).toMatchObject({
+					const agentV2 = JSON.parse(updated.stdout)
+					expect(agentV2).toMatchObject({
 						id: agent.id,
 						version: 2,
 						system: "Answer briefly.",
+						metadata: { team: "reports", region: "eu" },
 						mcp_servers: mcpServers,
 						tools,
 					})
+					expect(agentV2.metadata).not.toHaveProperty("queue")
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)

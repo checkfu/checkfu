@@ -21,6 +21,8 @@ import {
 	AgentId,
 	AgentModel,
 	AgentName,
+	ResourceMetadata,
+	ResourceMetadataPatch,
 	AgentSnapshot,
 	AgentSystem,
 	ArtifactAccessLevel,
@@ -54,7 +56,7 @@ import {
 	CredentialId,
 	CredentialSecret,
 	CredentialSnapshot,
-	EnvironmentConfig,
+	EnvironmentConfigInput,
 	EnvironmentDescription,
 	EnvironmentId,
 	EnvironmentName,
@@ -560,6 +562,9 @@ export const CreateAgentBody = Schema.Struct({
 	description: Schema.optionalKey(
 		Schema.NullOr(AgentDescription).annotate({ description: "Agent description" }),
 	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Up to 16 string key/value pairs" }),
+	),
 	mcp_servers: Schema.optionalKey(
 		McpServersInput.annotate({
 			description:
@@ -595,6 +600,12 @@ export const UpdateAgentBody = Schema.Struct({
 			description: "Updated agent description",
 		}),
 	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description:
+				"Set or update keys. A null value removes a key and a null map clears all keys. The resulting map may contain up to 16 pairs.",
+		}),
+	),
 	mcp_servers: Schema.optionalKey(
 		McpServersInput.annotate({ description: "Replacement list of the agent's MCP servers" }),
 	),
@@ -611,9 +622,10 @@ export const CreateEnvironmentBody = Schema.Struct({
 			description: "Environment description",
 		}),
 	),
+	metadata: Schema.optionalKey(ResourceMetadata),
 	config: Schema.optionalKey(
-		EnvironmentConfig.annotate({
-			description: "Environment configuration object",
+		EnvironmentConfigInput.annotate({
+			description: "Environment configuration. Omitted networking uses the default policy.",
 		}),
 	),
 })
@@ -629,9 +641,15 @@ export const UpdateEnvironmentBody = Schema.Struct({
 			description: "Updated environment description",
 		}),
 	),
+	metadata: Schema.optionalKey(
+		ResourceMetadataPatch.annotate({
+			description: "Set or update keys. A null or empty value removes a key.",
+		}),
+	),
 	config: Schema.optionalKey(
-		EnvironmentConfig.annotate({
-			description: "Updated environment configuration object",
+		EnvironmentConfigInput.annotate({
+			description:
+				"Updated environment configuration. Omitted networking retains the current policy.",
 		}),
 	),
 })

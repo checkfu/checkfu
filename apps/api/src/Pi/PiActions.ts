@@ -55,16 +55,20 @@ export const mcpPermission = (
 	tools: ReadonlyArray<AgentTool>,
 	server: string,
 	tool: { readonly name: string },
-): Permission => {
+): Permission | null => {
 	const toolset = tools.find(
 		(declared) => declared.type === "mcp_toolset" && declared.mcp_server_name === server,
 	)
-	const named =
-		toolset?.type === "mcp_toolset"
-			? (toolset.configs?.find((config) => config.name === tool.name)?.permission_policy?.type ??
-				toolset.default_config?.permission_policy?.type)
-			: undefined
-	return named === "always_allow" ? "allow" : "ask"
+	if (toolset?.type !== "mcp_toolset") {
+		return "ask"
+	}
+	const named = toolset.configs?.find((config) => config.name === tool.name)
+	const defaults = toolset.default_config
+	if ((named?.enabled ?? defaults?.enabled) === false) {
+		return null
+	}
+	const policy = named?.permission_policy?.type ?? defaults?.permission_policy?.type
+	return policy === "always_allow" ? "allow" : "ask"
 }
 
 const publishable = Schema.is(ResourceId)

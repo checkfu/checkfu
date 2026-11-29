@@ -1,6 +1,16 @@
-import type { EnvironmentConfig } from "./Schemas.ts"
+import type { EnvironmentConfig, EnvironmentConfigInput, ResourceMetadata } from "./Schemas.ts"
 
 export const DEFAULT_ENVIRONMENT_CONFIG: EnvironmentConfig = {
 	type: "cloud",
 	networking: { type: "unrestricted" },
 }
+
+export const materializeEnvironmentConfig = (
+	config?: EnvironmentConfigInput,
+): EnvironmentConfig => ({
+	type: "cloud",
+	networking: config?.networking ?? DEFAULT_ENVIRONMENT_CONFIG.networking,
+})
+
+export const environmentMetadata = (metadata: ResourceMetadata | undefined): ResourceMetadata =>
+	Object.fromEntries(Object.entries(metadata ?? {}).filter(([, value]) => value !== ""))

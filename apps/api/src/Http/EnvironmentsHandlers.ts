@@ -3,14 +3,21 @@ import {
 	ArchiveEnvironmentIfCurrentDecision,
 } from "@checkfu/domain/Automation/GuardedArchives"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
-import { DEFAULT_ENVIRONMENT_CONFIG } from "@checkfu/sdk/EnvironmentDefaults"
+import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import { ArchiveEnvironment } from "@checkfu/domain/Environment/ArchiveEnvironment.command"
 import { CreateEnvironment } from "@checkfu/domain/Environment/CreateEnvironment.command"
 import { DeleteEnvironment } from "@checkfu/domain/Environment/DeleteEnvironment.command"
 import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
+import { EnvironmentArchivedError } from "@checkfu/domain/Environment/EnvironmentArchived.rejection"
+import { EnvironmentNotFound } from "@checkfu/domain/Environment/EnvironmentNotFound.rejection"
+import { encodeResourceMetadata, resourceMetadataFields } from "@checkfu/domain/ResourceMetadata"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
+import type { EnvironmentSnapshot } from "@checkfu/domain/Environment/EnvironmentView.view"
 import { EnvironmentView } from "@checkfu/domain/Environment/EnvironmentView.view"
-import { UpdateEnvironment } from "@checkfu/domain/Environment/UpdateEnvironment.command"
+import {
+	EnvironmentVersionConflict,
+	UpdateEnvironment,
+} from "@checkfu/domain/Environment/UpdateEnvironment.command"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -19,6 +26,7 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import { CheckfuApi } from "./Api.ts"
+import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeLister } from "./Listing.ts"
 import {
 	reusedKey,
@@ -37,6 +45,11 @@ export const EnvironmentReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/EnvironmentReadWaitTimeout",
 	{ defaultValue: () => "5 seconds" },
 )
+
+const publicEnvironment = ({ metadata, ...environment }: EnvironmentSnapshot) => ({
+	...environment,
+	...resourceMetadataFields(metadata),
+})
 
 export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments", (handlers) =>
 	Effect.gen(function* () {
@@ -84,7 +97,11 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 
 		const archive = (id: EnvironmentId, version?: number) =>
 			archiveAndRead(id, "environment", "Environment", archiveCommit(id, version), (commit) =>
-				environmentViews.get(Environment.ref(id), commit === undefined ? {} : { atLeast: commit }),
+				environmentViews
+					.get(Environment.ref(id), commit === undefined ? {} : { atLeast: commit })
+					.pipe(
+						Effect.map(Option.map((state) => (state === null ? null : publicEnvironment(state)))),
+					),
 			).pipe(handled)
 
 		return handlers
@@ -92,12 +109,14 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				Effect.gen(function* () {
 					const idempotencyKey = headers["idempotency-key"]
 					const description = payload.description ?? null
-					const config = payload.config ?? DEFAULT_ENVIRONMENT_CONFIG
+					const config = materializeEnvironmentConfig(payload.config)
+					const metadata = encodeResourceMetadata(environmentMetadata(payload.metadata))
+					const metadataFields = resourceMetadataFields(metadata)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "environment",
 						prefix: "env",
 						key: idempotencyKey,
-						body: { name: payload.name, description, config },
+						body: { name: payload.name, description, config, ...metadataFields },
 					})
 					const id = EnvironmentId.make(identity.id)
 					const sendOptions = identity.options
@@ -108,6 +127,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 								name: payload.name,
 								description,
 								config,
+								metadata,
 							}),
 							sendOptions,
 						)
@@ -121,7 +141,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const head = Option.getOrNull(result)
 					if (head !== null) {
 						if (head.version === receipt.reply.version && head.archived_at === null) {
-							return head
+							return publicEnvironment(head)
 						}
 						return {
 							id,
@@ -130,6 +150,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 							name: payload.name,
 							description,
 							config,
+							...metadataFields,
 							created_at: head.created_at,
 							updated_at: head.created_at,
 							archived_at: null,
@@ -146,19 +167,20 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 							}
 							const created = page.entries[0]
 							if (created !== undefined && created.event._tag === "environment.created") {
-								return (
-									created.state ?? {
-										id,
-										type: "environment" as const,
-										version: receipt.reply.version,
-										name: payload.name,
-										description,
-										config,
-										created_at: created.envelope.at,
-										updated_at: created.envelope.at,
-										archived_at: null,
-									}
-								)
+								return created.state !== null
+									? publicEnvironment(created.state)
+									: {
+											id,
+											type: "environment" as const,
+											version: receipt.reply.version,
+											name: payload.name,
+											description,
+											config,
+											...metadataFields,
+											created_at: created.envelope.at,
+											updated_at: created.envelope.at,
+											archived_at: null,
+										}
 							}
 							return yield* reject(500, "Failed to load created environment.")
 						}
@@ -168,18 +190,46 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list("environment", query, (id) => retrieve(EnvironmentId.make(id))).pipe(handled),
+				list("environment", query, (id) =>
+					retrieve(EnvironmentId.make(id)).pipe(Effect.map(publicEnvironment)),
+				).pipe(handled),
 			)
-			.handle("get", ({ params }) => retrieve(params.environment_id).pipe(handled))
+			.handle("get", ({ params }) =>
+				retrieve(params.environment_id).pipe(Effect.map(publicEnvironment), handled),
+			)
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const id = params.environment_id
-					const { version, ...changes } = payload
+					const { version, config, metadata: patch, ...changes } = payload
+					let metadata: string | undefined
+					if (patch !== undefined) {
+						const head = yield* environments.get(id)
+						if (head.status === "" || head.status === "deleted") {
+							return yield* new EnvironmentNotFound({ environment_id: id })
+						}
+						if (head.status !== "active") {
+							return yield* new EnvironmentArchivedError({ environment_id: id })
+						}
+						if (head.version !== version) {
+							return yield* new EnvironmentVersionConflict({
+								environment_id: id,
+								expected_version: version,
+								current_version: head.version,
+							})
+						}
+						metadata = yield* applyMetadataPatch(head.metadata, patch, { deleteEmpty: true })
+					}
 					const receipt = yield* environments.send(
 						new UpdateEnvironment({
 							environment_id: id,
 							expected_version: version,
-							changes,
+							changes: {
+								...changes,
+								...(metadata === undefined ? {} : { metadata }),
+								...(config?.networking === undefined
+									? {}
+									: { config: materializeEnvironmentConfig(config) }),
+							},
 						}),
 					)
 					const result = yield* environmentViews
@@ -196,7 +246,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 							: yield* reject(500, "Failed to load updated environment.")
 					}
 					if (head.version === receipt.reply.version && head.archived_at === null) {
-						return head
+						return publicEnvironment(head)
 					}
 					return { id, type: "environment" as const, pending: true as const }
 				}).pipe(handled),

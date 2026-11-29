@@ -37,6 +37,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 		const mcpServers =
 			cmd.changes.mcp_servers === undefined ? head.mcp_servers : cmd.changes.mcp_servers
 		const tools = cmd.changes.tools === undefined ? head.tools : cmd.changes.tools
+		const metadata = cmd.changes.metadata ?? head.metadata
 		if (
 			[
 				name === head.name,
@@ -47,6 +48,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 				description === head.description,
 				mcpServers === head.mcp_servers,
 				tools === head.tools,
+				metadata === head.metadata,
 			].every((same) => same)
 		) {
 			return []
@@ -59,6 +61,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 			description: hasDescription ? description : null,
 			mcp_servers: mcpServers,
 			tools,
+			metadata,
 		}
 		return [
 			agent.record(
@@ -95,6 +98,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 					? before.agent.mcp_servers
 					: command.changes.mcp_servers
 			const tools = command.changes.tools === undefined ? before.agent.tools : command.changes.tools
+			const metadata = command.changes.metadata ?? before.agent.metadata
 			const unchanged = [
 				name === before.agent.name,
 				modelId === before.agent.model_id,
@@ -104,6 +108,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 				description === before.agent.description,
 				mcpServers === before.agent.mcp_servers,
 				tools === before.agent.tools,
+				metadata === before.agent.metadata,
 			].every((same) => same)
 			return [
 				before.agent.status === "active",
@@ -126,6 +131,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 						after.agent.description === description,
 						after.agent.mcp_servers === mcpServers,
 						after.agent.tools === tools,
+						after.agent.metadata === metadata,
 					].every((ok) => ok),
 				].some((ok) => ok),
 			].every((ok) => ok)
@@ -153,6 +159,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 					? before.agent.mcp_servers
 					: command.changes.mcp_servers
 			const tools = command.changes.tools === undefined ? before.agent.tools : command.changes.tools
+			const metadata = command.changes.metadata ?? before.agent.metadata
 			return [
 				before.agent.status !== "active",
 				name !== before.agent.name,
@@ -163,6 +170,7 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 				description !== before.agent.description,
 				mcpServers !== before.agent.mcp_servers,
 				tools !== before.agent.tools,
+				metadata !== before.agent.metadata,
 				[
 					after.agent.status === "active",
 					after.agent.version === before.agent.version,
