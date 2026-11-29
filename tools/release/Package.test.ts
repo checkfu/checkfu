@@ -270,7 +270,10 @@ it(
 	},
 )
 
-const withTestApi = (use: (url: string) => Promise<void>) =>
+const withTestApi = (
+	use: (url: string) => Promise<void>,
+	observe?: (request: Request) => Promise<void>,
+) =>
 	Effect.runPromise(
 		Effect.gen(function* () {
 			const api = yield* makeTestServer
@@ -288,14 +291,16 @@ const withTestApi = (use: (url: string) => Promise<void>) =>
 							headers.set(key, Array.isArray(value) ? value.join(", ") : value)
 						}
 					}
-					const result = await api.apiFetch(
-						new Request(`http://127.0.0.1${request.url}`, {
-							method: request.method ?? "GET",
-							headers,
-							signal: abort.signal,
-							...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
-						}),
-					)
+					const forwarded = new Request(`http://127.0.0.1${request.url}`, {
+						method: request.method ?? "GET",
+						headers,
+						signal: abort.signal,
+						...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
+					})
+					if (observe !== undefined) {
+						await observe(forwarded)
+					}
+					const result = await api.apiFetch(forwarded)
 					response.writeHead(result.status, Object.fromEntries(result.headers))
 					response.flushHeaders()
 					const reader = result.body?.getReader()
@@ -353,7 +358,9 @@ it(
 			candidateRecord: JSON.parse(await readFile(recordPath, "utf8")),
 			candidateIntegrity: recordIntegrity,
 		})
-		await withTestApi(async (url) => {
+		const dashboardRequests: Array<{ method: string; path: string; body: unknown }> = []
+		let trackDashboard = false
+		const exercise = async (url: string) => {
 			const config = join(scratch, "config")
 			const hostile = join(scratch, "hostile")
 			await mkdir(hostile)
@@ -439,6 +446,68 @@ it(
 				{ cwd: consumer, env: env(), timeout: 30_000 },
 			)
 			expect(JSON.parse(sdk.stdout)).toMatchObject({ versions: [2, 1] })
+			const dashboardExample = guide.split("```ts dashboard.mts\n")[1]?.split("\n```")[0]
+			if (dashboardExample === undefined) {
+				throw new Error("Expected a named dashboard.mts example.")
+			}
+			const dashboardProject = join(consumer, "dashboard-example")
+			const templatePath = "packages/domain/src/Artifact/types/dashboard"
+			const templateFiles = ["index.html", "artifact.json", "README.md"]
+			const templateDirectory = join(dashboardProject, "checkfu", templatePath)
+			await mkdir(templateDirectory, { recursive: true })
+			await writeFile(
+				join(dashboardProject, "package.json"),
+				'{"name":"dashboard-example","private":true}',
+			)
+			for (const name of templateFiles) {
+				await copyFile(join(repoRoot, templatePath, name), join(templateDirectory, name))
+			}
+			await writeFile(join(dashboardProject, "dashboard.mts"), dashboardExample)
+			trackDashboard = true
+			const dashboard = await execute(
+				consumerNode,
+				[fileURLToPath(import.meta.resolve("tsx/cli")), "dashboard.mts"],
+				{
+					cwd: dashboardProject,
+					env: env({ CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_BASE_URL: url }),
+					timeout: 20_000,
+				},
+			).finally(() => {
+				trackDashboard = false
+			})
+			expect(dashboard.stdout.trim()).toMatch(/^https?:\/\//u)
+			expect(dashboardRequests).toHaveLength(5)
+			expect(dashboardRequests[0]).toMatchObject({
+				method: "POST",
+				path: "/v1/artifacts",
+				body: {
+					name: "dashboard",
+					files: templateFiles.map((path) => ({ path, content: expect.any(String) })),
+				},
+			})
+			expect(dashboardRequests[1]).toMatchObject({
+				method: "POST",
+				path: "/v1/artifacts",
+				body: {
+					name: "Weekly numbers",
+					made_from: { artifact_id: expect.stringMatching(/^art_/u), version: 1 },
+				},
+			})
+			const dashboardPath = dashboardRequests[2]?.path.split("/data/")[0]
+			expect(dashboardPath).toMatch(/^\/v1\/artifacts\/art_/u)
+			expect(dashboardRequests.slice(2)).toEqual([
+				{
+					method: "PUT",
+					path: `${dashboardPath}/data/numbers/title`,
+					body: { data: "Weekly numbers" },
+				},
+				{
+					method: "PUT",
+					path: `${dashboardPath}/data/numbers/revenue`,
+					body: { data: { label: "Revenue", value: 1200, unit: "USD" } },
+				},
+				{ method: "POST", path: `${dashboardPath}/publication`, body: { access: "read" } },
+			])
 			const journey = await execute(
 				consumerNode,
 				[join(consumer, "Cli.mjs"), cli, url, TEST_API_KEY, hostile],
@@ -461,7 +530,17 @@ it(
 			})
 			await run(["logout"])
 			await expect(run(["agents", "list"])).rejects.toMatchObject({ code: 2 })
-		})
+		}
+		const observeDashboard = async (request: Request) => {
+			if (trackDashboard) {
+				dashboardRequests.push({
+					method: request.method,
+					path: new URL(request.url).pathname,
+					body: request.body === null ? undefined : await request.clone().json(),
+				})
+			}
+		}
+		await withTestApi(exercise, observeDashboard)
 	},
 )
 
