@@ -2,9 +2,13 @@ import type * as View from "@alchemy.run/domain/View"
 import { describe, expect, it } from "@effect/vitest"
 import { Checkfu } from "../src/Checkfu.model.ts"
 
-const TWINS = new Map([["StartTurn", "EnsureTurnStarted"]])
+const TWINS = new Map([
+	["StartTurn", "EnsureTurnStarted"],
+	["ArmAutomation", "EnsureAutomationAlarm"],
+	["StartAutomationRun", "EnsureAutomationRunStarted"],
+])
 
-const SHIPPED_VERSIONS = { AutomationView: 5 }
+const SHIPPED_VERSIONS = {}
 
 const WHY =
 	"A policy fed by a view skips every event the view reads while it rebuilds, and a new version rebuilds it, " +
