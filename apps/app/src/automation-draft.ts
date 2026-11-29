@@ -255,7 +255,16 @@ export const scheduledBody = (
 	seed?: SessionScheduleSeed,
 ): CreateAutomationBody => {
 	const body = createBodyOf(draft)
-	return seed !== undefined && draft.message === seed.draft.message
-		? { ...body, initial_events: seed.startingEvents }
-		: body
+	const event = seed?.startingEvents[0]
+	if (seed === undefined || event === undefined || draft.message !== seed.draft.message) {
+		return body
+	}
+	return {
+		...body,
+		initial_events: [
+			event.content.every((block) => block.text.length > 0)
+				? event
+				: { type: "user.message", content: [{ type: "text", text: draft.message }] },
+		],
+	}
 }

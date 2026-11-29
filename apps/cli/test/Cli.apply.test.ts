@@ -274,12 +274,33 @@ describe("YAML projects", () => {
 					const environment = yield* cli.run(["environments", "create", "--name", "Cloud"])
 					expect(environment.exitCode).toBe(0)
 					const { id: environmentId } = JSON.parse(environment.stdout) as { id: string }
+					const vault = yield* cli.run(["vaults", "create", "--display-name", "Reports"])
+					expect(vault.exitCode).toBe(0)
+					const { id: vaultId } = JSON.parse(vault.stdout) as { id: string }
+					const token = "fixture-report-machine-token"
+					const credential = yield* cli.run(
+						["vaults:credentials", "create", "--vault-id", vaultId],
+						{
+							stdin: JSON.stringify({
+								auth: {
+									type: "static_secret",
+									scope: { match: "prefix", targets: ["https://reports.example.com/api/"] },
+									send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+									token,
+								},
+							}),
+						},
+					)
+					expect(credential.exitCode).toBe(0)
+					const { id: credentialId } = JSON.parse(credential.stdout) as { id: string }
 					const text = '  Report: "Open, please."\nKeep both lines.  \n'
 					const created = yield* cli.run(["automations", "create"], {
 						stdin: JSON.stringify({
 							name: "Morning report",
 							agent: agentId,
 							environment_id: environmentId,
+							vault_ids: [vaultId],
+							machine_credentials: [{ credential_id: credentialId, env: "REPORT_TOKEN" }],
 							initial_events: [{ type: "user.message", content: [{ type: "text", text }] }],
 							schedule: { type: "cron", expression: "0 9 * * *", timezone: "UTC" },
 						}),
@@ -309,6 +330,9 @@ describe("YAML projects", () => {
 					const definition = project.files[project.definitionFile] ?? ""
 					expect(definition).toContain("version: 1")
 					expect(definition).toContain(`id: ${agentId}`)
+					expect(definition).toContain(`credential_id: ${credentialId}`)
+					expect(definition).toContain("env: REPORT_TOKEN")
+					expect(definition).not.toContain(token)
 					yield* fs.makeDirectory(path.join(root, "automations"))
 					for (const [file, content] of Object.entries(project.files)) {
 						yield* fs.writeFileString(path.join(root, file), content)
@@ -328,7 +352,12 @@ describe("YAML projects", () => {
 					expect(requests).toEqual([`GET /v1/automations/${snapshot.id}`])
 
 					const file = path.join(root, project.definitionFile)
-					yield* fs.writeFileString(file, definition.replace("Morning report", "Updated report"))
+					yield* fs.writeFileString(
+						file,
+						definition
+							.replace("Morning report", "Updated report")
+							.replace("REPORT_TOKEN", "REPORT_API_TOKEN"),
+					)
 					expect(plan(yield* cli.run([...apply, "--yes", file], options))).toMatchObject([
 						{ file: `./${project.definitionFile}`, id: snapshot.id, action: "update" },
 					])
@@ -343,7 +372,29 @@ describe("YAML projects", () => {
 						name: "Updated report",
 						agent: { id: agentId, version: 1 },
 						initial_events: snapshot.initial_events,
+						vault_ids: [vaultId],
+						machine_credentials: [{ credential_id: credentialId, env: "REPORT_API_TOKEN" }],
 					})
+
+					const updated = parseProjectDocument(yield* fs.readFileString(file), "mapping")
+					yield* fs.writeFileString(
+						file,
+						stringify({ type: "automation", ...updated.body, machine_credentials: [] }),
+					)
+					expect(plan(yield* cli.run([...apply, "--yes", file], options))).toMatchObject([
+						{ file: `./${project.definitionFile}`, id: snapshot.id, action: "update" },
+					])
+					const cleared = yield* cli.run([
+						"automations",
+						"retrieve",
+						"--automation-id",
+						snapshot.id,
+					])
+					expect(cleared.exitCode).toBe(0)
+					expect(JSON.parse(cleared.stdout)).toMatchObject({ machine_credentials: [] })
+					expect(plan(yield* cli.run([...apply, "--dry-run", file], options))).toMatchObject([
+						{ file: `./${project.definitionFile}`, id: snapshot.id, action: "unchanged" },
+					])
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)
