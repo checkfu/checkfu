@@ -358,8 +358,7 @@ export const isValidHeaderValue = (value: string): boolean => {
 
 const SENDABLE_BEARER_TOKEN_PATTERN = /^[!-~]+$/
 
-export const isSendableBearerToken = (value: string): boolean =>
-	SENDABLE_BEARER_TOKEN_PATTERN.test(value)
+const isSendableBearerToken = (value: string): boolean => SENDABLE_BEARER_TOKEN_PATTERN.test(value)
 
 export interface CustomProviderCredentialsValidationResult {
 	readonly ok: boolean
