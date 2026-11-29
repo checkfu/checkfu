@@ -151,18 +151,6 @@
 								"maxLength": 1024,
 								"pattern": "^https:\\/\\/github\\.com\\/[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?\\/[A-Za-z0-9._-]+$"
 							},
-							"authorization_token": {
-								"type": "string",
-								"format": "password",
-								"allOf": [
-									{
-										"minLength": 1,
-										"x-forge-sensitive": true
-									}
-								],
-								"maxLength": 4096,
-								"description": "GitHub token used to clone and fetch, and to push when access is read_write. Never returned."
-							},
 							"access": {
 								"type": "string",
 								"enum": ["read_write", "read_only"],
@@ -351,7 +339,8 @@
 					}
 				]
 			},
-			"maxItems": 72
+			"maxItems": 72,
+			"description": "Resources to mount for each run. Use a Vault for repository authorization."
 		},
 		"vault_ids": {
 			"type": "array",

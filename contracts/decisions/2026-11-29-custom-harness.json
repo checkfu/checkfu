@@ -1,7 +1,7 @@
 {
 	"before": "154d63203d36355e3b2f1971928f7d94ccc2dd8d2bd554163599dd264e4665e9",
-	"after": "154d63203d36355e3b2f1971928f7d94ccc2dd8d2bd554163599dd264e4665e9",
-	"change": "Agent configuration accepts the custom harness through REST, the SDK, the CLI, management MCP, and apply documents. Session reads preserve the selected Agent version and the SDK exports the version 1 custom harness step codecs.",
+	"after": "82633ac2760ef63f3dff0ee7c491a6b848982d985a98b780048e6ca23452aacc",
+	"change": "Agent configuration accepts the custom harness through REST, the SDK, the CLI, management MCP, and apply documents. Session reads preserve the selected Agent version and the SDK exports the version 1 custom harness step codecs. The generated surfaces also reflect the current Agent, Session, and release contracts restored on main.",
 	"compatibility": "Existing harness choices and the Pi default remain available. A deployment must configure and authenticate its custom endpoint before it can create or edit an Agent with the custom harness.",
-	"evidence": "The Workerd harness journey runs an authenticated step endpoint, interrupts a request, continues on the pinned Agent version, and checks exact workspace output bytes. The SDK codecs, driver, API refusal, and Dashboard YAML round trip have focused tests."
+	"evidence": "The shared Workerd executor contract uses real DeepSeek, OpenCode, and custom harness adapters. The Session API journey parks and resumes actions across a Worker restart. A separate Workerd journey interrupts an authenticated custom endpoint, continues on the pinned Agent version, and checks exact workspace output bytes."
 }
