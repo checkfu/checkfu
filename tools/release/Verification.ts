@@ -64,6 +64,7 @@ interface Journey {
 	readonly boundary: string
 	readonly notApplicable?: string
 	readonly expectedCases?: number
+	readonly usesPackageCandidates?: true
 }
 
 // Only surfaces that perform the promised action belong here. Reading another
@@ -82,6 +83,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-sdk",
+		usesPackageCandidates: true,
 		feature: "coding-task",
 		group: "coding-sdk-mcp",
 		file: suite.codingClients,
@@ -93,6 +95,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-cli",
+		usesPackageCandidates: true,
 		feature: "coding-task",
 		group: "coding-cli-yaml",
 		file: suite.codingClients,
@@ -104,6 +107,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-yaml",
+		usesPackageCandidates: true,
 		feature: "coding-task",
 		group: "coding-cli-yaml",
 		file: suite.codingClients,
@@ -115,6 +119,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-mcp",
+		usesPackageCandidates: true,
 		feature: "coding-task",
 		group: "coding-sdk-mcp",
 		file: suite.codingClients,
@@ -194,6 +199,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "runnable-integration-examples",
+		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
 		promise:
@@ -301,6 +307,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "model-usage-clients",
+		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
 		promise:
@@ -333,6 +340,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "installed-entrypoints",
+		usesPackageCandidates: true,
 		notApplicable: "Only the CLI and SDK distribute npm consumer entry points",
 		group: "clients",
 		file: suite.clients,
@@ -343,6 +351,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "package-integrity",
+		usesPackageCandidates: true,
 		notApplicable: "Only the CLI and SDK are distributed as npm tarballs",
 		group: "clients",
 		file: suite.clients,
@@ -352,6 +361,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "installed-journeys",
+		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
 		promise:
@@ -362,6 +372,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "installed-file-downloads",
+		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
 		promise:
@@ -372,7 +383,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey exercises the two installed SDK interfaces for file transfers",
 	},
 	{
+		id: "released-client-journey",
+		usesPackageCandidates: true,
+		group: "clients",
+		file: suite.clients,
+		promise: "Use released clients to create and read a session against the candidate server",
+		surfaces: ["cli", "sdk"],
+		boundary:
+			"integrity-pinned registry tarballs; production HTTP/domain with a bounded echo runtime",
+	},
+	{
 		id: "deployment-source",
+		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
 		promise: "Deploy the server revision built with the installed CLI",
@@ -382,6 +404,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "managed-launcher-protocol",
+		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
 		promise: "Check the launcher protocol before fetching the pinned managed runtime",
@@ -500,6 +523,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "authored-project-cli",
+		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
 		promise:
@@ -510,6 +534,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "authored-project-mcp",
+		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
 		promise:
@@ -611,6 +636,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "output-history-clients",
+		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
 		promise: "Inspect a completed session's saved capture through SDK, installed CLI and MCP",
@@ -823,13 +849,6 @@ const expectedFile = (journey: Journey, run: Evidence | undefined): string | und
 	return `${cwd}/${journey.file.slice(runner.cwd.length + 1)}`
 }
 
-const installedPackageGroups: ReadonlySet<Group> = new Set([
-	"clients",
-	"coding-cli-yaml",
-	"coding-sdk-mcp",
-	"project",
-])
-
 interface CheckedRelease {
 	readonly integrity: string
 	readonly contract: Awaited<ReturnType<typeof comparePackedContract>>
@@ -869,6 +888,10 @@ export const matrix = (
 					assertion.tags.includes("acceptance") &&
 					normalizedPath(assertion.file) === expectedFile(journey, run),
 			)
+		const installedCandidate =
+			candidateIntegrity === undefined ||
+			journey.usesPackageCandidates !== true ||
+			assertions.every(({ meta }) => meta["candidateIntegrity"] === candidateIntegrity)
 		const status = !registered
 			? "unverified"
 			: assertions.some(({ status }) => status === "failed")
