@@ -113,6 +113,7 @@ it.skipIf(process.platform === "win32")(
 				"VerifyDirectory.ts",
 				"Verification.ts",
 				"VerifySource.ts",
+				"ReleaseSource.ts",
 			]) {
 				await copyFile(join(import.meta.dirname, file), join(releaseTools, file))
 			}

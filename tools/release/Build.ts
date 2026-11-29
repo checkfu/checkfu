@@ -9,6 +9,7 @@ import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
 import { prepareCandidateDirectory, validateCandidateDestination } from "./CandidateDirectory.ts"
+import { checkoutReleaseSource, isDirtyCheckout, releaseGit } from "./ReleaseSource.ts"
 
 export const repoRoot = fileURLToPath(new URL("../../", import.meta.url))
 export const releaseRoot = join(repoRoot, "dist", "npm")
@@ -31,6 +32,7 @@ type Candidate = typeof Candidate.Type
 const Candidates = Schema.fromJsonString(
 	Schema.Struct({
 		commit: Schema.String,
+		source: Schema.Literals(["commit", "working-tree"]),
 		packages: Schema.Tuple([Candidate, Candidate]),
 	}),
 )
@@ -52,15 +54,15 @@ const WorkspaceManifest = Schema.fromJsonString(
 		workspaces: Schema.Struct({ catalog: Schema.Struct({ effect: Schema.String }) }),
 	}),
 )
-const manifest = async (path: string) =>
-	Schema.decodeSync(SourceManifest)(await readFile(join(repoRoot, path, "package.json"), "utf8"))
+const manifest = async (path: string, sourceRoot = repoRoot) =>
+	Schema.decodeSync(SourceManifest)(await readFile(join(sourceRoot, path, "package.json"), "utf8"))
 
-const prepare = async (root: string, name: string, source: string) => {
+const prepare = async (root: string, name: string, source: string, sourceRoot: string) => {
 	const directory = join(root, name)
 	await rm(directory, { recursive: true, force: true })
 	await mkdir(directory, { recursive: true })
-	await copyFile(join(repoRoot, "LICENSE"), join(directory, "LICENSE"))
-	await copyFile(join(repoRoot, source, "README.md"), join(directory, "README.md"))
+	await copyFile(join(sourceRoot, "LICENSE"), join(directory, "LICENSE"))
+	await copyFile(join(sourceRoot, source, "README.md"), join(directory, "README.md"))
 	return directory
 }
 
@@ -75,13 +77,13 @@ const metadata = (name: string, version: string, directory: string) => ({
 	publishConfig: { access: "public" },
 })
 
-const bundleNotices = async (directory: string, metafile: string) => {
+const bundleNotices = async (directory: string, metafile: string, sourceRoot: string) => {
 	const metadata = Schema.decodeSync(
 		Schema.fromJsonString(Schema.Struct({ inputs: Schema.Record(Schema.String, Schema.Unknown) })),
 	)(await readFile(metafile, "utf8"))
 	const roots = new Set<string>()
 	for (const input of Object.keys(metadata.inputs)) {
-		const match = resolve(repoRoot, input)
+		const match = resolve(sourceRoot, input)
 			.replaceAll("\\", "/")
 			.match(/^(.*\/node_modules\/)((?:@[^/]+\/)?[^/]+)/)
 		if (match !== null && match[1] !== undefined && match[2] !== undefined) {
@@ -97,7 +99,9 @@ const bundleNotices = async (directory: string, metafile: string) => {
 			join(root, name),
 		)
 		if (dependency.name === "@earendil-works/pi-ai") {
-			candidates.push(join(repoRoot, `tools/release/licenses/pi-ai-${dependency.version}.LICENSE`))
+			candidates.push(
+				join(sourceRoot, `tools/release/licenses/pi-ai-${dependency.version}.LICENSE`),
+			)
 		}
 		const license = candidates.find(existsSync)
 		if (license === undefined) {
@@ -112,10 +116,11 @@ const bundleNotices = async (directory: string, metafile: string) => {
 export const buildCliPackage = async (
 	root = releaseRoot,
 	commit = currentCommit(),
+	sourceRoot = repoRoot,
 ): Promise<string> => {
 	const source = "apps/cli"
-	const { version } = await manifest(source)
-	const directory = await prepare(root, "checkfu", source)
+	const { version } = await manifest(source, sourceRoot)
+	const directory = await prepare(root, "checkfu", source, sourceRoot)
 	const metafile = join(directory, "inputs.json")
 	await mkdir(join(directory, "bin"))
 	execFileSync(
@@ -130,14 +135,14 @@ export const buildCliPackage = async (
 			`CHECKFU_DEPLOY_REVISION=${JSON.stringify(commit)}`,
 			"--banner",
 			"#!/usr/bin/env node",
-			join(repoRoot, source, "src/Node.ts"),
+			join(sourceRoot, source, "src/Node.ts"),
 			"--outfile",
 			join(directory, "bin/checkfu.mjs"),
 			`--metafile=${metafile}`,
 		],
-		{ cwd: repoRoot, stdio: "pipe", timeout: 60_000 },
+		{ cwd: sourceRoot, stdio: "pipe", timeout: 60_000 },
 	)
-	await bundleNotices(directory, metafile)
+	await bundleNotices(directory, metafile, sourceRoot)
 	await chmod(join(directory, "bin/checkfu.mjs"), 0o755)
 	await writeFile(
 		join(directory, "package.json"),
@@ -156,13 +161,16 @@ export const buildCliPackage = async (
 	return directory
 }
 
-export const buildSdkPackage = async (root = releaseRoot): Promise<string> => {
+export const buildSdkPackage = async (
+	root = releaseRoot,
+	sourceRoot = repoRoot,
+): Promise<string> => {
 	const source = "packages/sdk"
-	const { version, exports: sourceExports } = await manifest(source)
+	const { version, exports: sourceExports } = await manifest(source, sourceRoot)
 	const workspace = Schema.decodeSync(WorkspaceManifest)(
-		await readFile(join(repoRoot, "package.json"), "utf8"),
+		await readFile(join(sourceRoot, "package.json"), "utf8"),
 	)
-	const directory = await prepare(root, "sdk", source)
+	const directory = await prepare(root, "sdk", source, sourceRoot)
 	execFileSync(
 		"bun",
 		[
@@ -170,11 +178,11 @@ export const buildSdkPackage = async (root = releaseRoot): Promise<string> => {
 			"effect-tsgo",
 			"tsc",
 			"-p",
-			join(repoRoot, source, "tsconfig.build.json"),
+			join(sourceRoot, source, "tsconfig.build.json"),
 			"--outDir",
 			join(directory, "dist"),
 		],
-		{ cwd: repoRoot, stdio: "pipe", timeout: 120_000 },
+		{ cwd: sourceRoot, stdio: "pipe", timeout: 120_000 },
 	)
 	const exports = Object.fromEntries(
 		Object.entries(sourceExports)
@@ -207,10 +215,7 @@ export const buildSdkPackage = async (root = releaseRoot): Promise<string> => {
 	return directory
 }
 
-const git = (...args: ReadonlyArray<string>): string =>
-	execFileSync("git", args, { cwd: repoRoot, encoding: "utf8" }).trim()
-
-const currentCommit = () => git("rev-parse", "HEAD")
+const currentCommit = () => releaseGit(repoRoot, "rev-parse", "HEAD").trim()
 
 const pack = (sourceDirectory: string, destination: string): string => {
 	const [packed] = decodePackOutput(
@@ -278,12 +283,19 @@ const checkPackage = async (directory: string, expected: Candidate, name: Candid
 	return found
 }
 
-export const qualifiedPackages = async (recordPath: string, recordIntegrity?: string) => {
+export const qualifiedPackages = async (
+	recordPath: string,
+	recordIntegrity?: string,
+	source?: Candidates["source"],
+) => {
 	const encoded = await readFile(recordPath)
 	if (recordIntegrity !== undefined && integrityOf(encoded) !== recordIntegrity) {
 		throw new Error("The candidate record changed during qualification.")
 	}
 	const record = decodeCandidates(encoded.toString("utf8"))
+	if (source !== undefined && record.source !== source) {
+		throw new Error("Release qualification requires packages built from committed source.")
+	}
 	if (record.commit !== currentCommit()) {
 		throw new Error("The candidate source commit differs from this checkout.")
 	}
@@ -293,30 +305,39 @@ export const qualifiedPackages = async (recordPath: string, recordIntegrity?: st
 	return [cli, sdk] as const
 }
 
-export const packBuiltPackages = async (
+const packBuiltPackages = async (
 	directories: readonly [string, string],
 	destination: string,
-	commit = currentCommit(),
+	provenance: Pick<Candidates, "commit" | "source">,
 ) => {
 	const [cli, sdk] = await Promise.all([
 		packedPackage(pack(directories[0], destination)),
 		packedPackage(pack(directories[1], destination)),
 	])
-	const record: Candidates = { commit, packages: [cli.metadata, sdk.metadata] }
+	const record: Candidates = { ...provenance, packages: [cli.metadata, sdk.metadata] }
 	const recordPath = join(destination, CANDIDATE_RECORD)
 	const encoded = JSON.stringify(record, null, 2) + "\n"
 	await writeFile(recordPath, encoded, { flag: "wx" })
 	return { recordPath, integrity: integrityOf(encoded) }
 }
 
-const buildCandidates = async (directory: string, commit: string) => {
+const buildCandidates = async (directory: string, commit: string, source: Candidates["source"]) => {
 	const scratch = await mkdtemp(join(tmpdir(), "checkfu-release-build-"))
 	const previous = process.env["CHECKFU_API_KEY"]
 	try {
 		process.env["CHECKFU_API_KEY"] = BUILD_CREDENTIAL_SENTINEL
-		const cli = await buildCliPackage(scratch, commit)
-		const sdk = await buildSdkPackage(scratch)
-		return await packBuiltPackages([cli, sdk], directory, commit)
+		let sourceRoot = repoRoot
+		if (source === "commit") {
+			sourceRoot = await checkoutReleaseSource(repoRoot, commit, scratch)
+			execFileSync("bun", ["install", "--frozen-lockfile", "--ignore-scripts"], {
+				cwd: sourceRoot,
+				stdio: "pipe",
+				timeout: 120_000,
+			})
+		}
+		const cli = await buildCliPackage(scratch, commit, sourceRoot)
+		const sdk = await buildSdkPackage(scratch, sourceRoot)
+		return await packBuiltPackages([cli, sdk], directory, { commit, source })
 	} finally {
 		if (previous === undefined) {
 			delete process.env["CHECKFU_API_KEY"]
@@ -328,7 +349,7 @@ const buildCandidates = async (directory: string, commit: string) => {
 }
 
 const requireCleanCheckout = () => {
-	if (git("status", "--porcelain") !== "") {
+	if (isDirtyCheckout(repoRoot)) {
 		throw new Error("Qualify packages from a clean source commit.")
 	}
 	return currentCommit()
@@ -345,7 +366,7 @@ const prepareCandidate = async (directory: string, qualify = false) => {
 			record: CANDIDATE_RECORD,
 			...(qualify ? { qualificationRecord: QUALIFIED_RECORD } : {}),
 		},
-		(staging) => buildCandidates(staging, commit),
+		(staging) => buildCandidates(staging, commit, "commit"),
 		() => {
 			if (requireCleanCheckout() !== commit) {
 				throw new Error("The checkout changed during package preparation.")
@@ -358,19 +379,19 @@ const qualifyPrepared = async (destination: string, integrity: string) => {
 	const commit = requireCleanCheckout()
 	const directory = validateCandidateDestination(repoRoot, destination, [QUALIFIED_RECORD])
 	const recordPath = join(directory, CANDIDATE_RECORD)
-	await qualifiedPackages(recordPath, integrity)
+	await qualifiedPackages(recordPath, integrity, "commit")
 	execFileSync("bun", ["run", "--cwd", "tools/release", "test"], {
 		cwd: repoRoot,
 		env: { ...process.env, [CANDIDATE_ENV]: recordPath, [CANDIDATE_INTEGRITY_ENV]: integrity },
 		stdio: "inherit",
 		timeout: 6 * 60_000,
 	})
-	const packages = await qualifiedPackages(recordPath, integrity)
+	const packages = await qualifiedPackages(recordPath, integrity, "commit")
 	if (requireCleanCheckout() !== commit) {
 		throw new Error("The checkout changed during package qualification.")
 	}
 	const [cli, sdk] = packages
-	const record: Candidates = { commit, packages: [cli.metadata, sdk.metadata] }
+	const record: Candidates = { commit, source: "commit", packages: [cli.metadata, sdk.metadata] }
 	await writeFile(join(directory, QUALIFIED_RECORD), JSON.stringify(record, null, 2) + "\n", {
 		flag: "wx",
 	})
@@ -400,7 +421,8 @@ export const candidateRecordInput = () => {
 
 export const stageVerificationPackages = async (directory: string) => {
 	await mkdir(directory)
-	const input = candidateRecordInput() ?? (await buildCandidates(directory, currentCommit()))
+	const input =
+		candidateRecordInput() ?? (await buildCandidates(directory, currentCommit(), "working-tree"))
 	const candidate = { recordPath: resolve(input.recordPath), integrity: input.integrity }
 	const packages = await qualifiedPackages(candidate.recordPath, candidate.integrity)
 	const accepted = join(directory, "verified")
@@ -415,7 +437,7 @@ export const stageVerificationPackages = async (directory: string) => {
 }
 
 export const verifyQualifiedPackages = (directory: string, integrity?: string) =>
-	qualifiedPackages(join(directory, QUALIFIED_RECORD), integrity)
+	qualifiedPackages(join(directory, QUALIFIED_RECORD), integrity, "commit")
 
 if (process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])) {
 	const [command, destination, integrity, ...extra] = process.argv.slice(2)

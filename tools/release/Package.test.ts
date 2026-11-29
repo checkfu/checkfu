@@ -18,6 +18,7 @@ import {
 	qualifiedPackages,
 	repoRoot,
 	stageVerificationPackages,
+	verifyQualifiedPackages,
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
@@ -386,21 +387,28 @@ it(
 	"refuses candidates whose bytes, names, or versions disagree with the record",
 	{ timeout: 30_000, tags: ["acceptance", "package-integrity"] },
 	async () => {
-		const { commit } = Schema.decodeSync(
-			Schema.fromJsonString(Schema.Struct({ commit: Schema.String })),
+		const { commit, source } = Schema.decodeSync(
+			Schema.fromJsonString(Schema.Struct({ commit: Schema.String, source: Schema.String })),
 		)(await readFile(recordPath, "utf8"))
 		const [cli, sdk] = await qualifiedPackages(recordPath, recordIntegrity)
 		const altered = join(scratch, "altered")
 		await mkdir(altered)
 		const alteredRecord = join(altered, "candidates.json")
-		const writeRecord = (packages = [cli.metadata, sdk.metadata], source = commit) =>
-			writeFile(alteredRecord, JSON.stringify({ commit: source, packages }))
+		const writeRecord = (packages = [cli.metadata, sdk.metadata], sourceCommit = commit) =>
+			writeFile(alteredRecord, JSON.stringify({ commit: sourceCommit, source, packages }))
 		await writeRecord()
 		const pinned = integrityOf(await readFile(alteredRecord))
 		await expect(qualifiedPackages(alteredRecord, pinned)).rejects.toMatchObject({ code: "ENOENT" })
 		await writeFile(join(altered, cli.metadata.filename), cli.bytes)
 		await writeFile(join(altered, sdk.metadata.filename), sdk.bytes)
 		await expect(qualifiedPackages(alteredRecord, pinned)).resolves.toHaveLength(2)
+		await writeFile(
+			join(altered, "qualified.json"),
+			JSON.stringify({ commit, source: "working-tree", packages: [cli.metadata, sdk.metadata] }),
+		)
+		await expect(verifyQualifiedPackages(altered)).rejects.toThrow(
+			"Release qualification requires packages built from committed source.",
+		)
 		await writeRecord(undefined, "0000000000000000000000000000000000000000")
 		const foreignIntegrity = integrityOf(await readFile(alteredRecord))
 		await expect(qualifiedPackages(alteredRecord, foreignIntegrity)).rejects.toThrow(
