@@ -5,6 +5,7 @@ import {
 	conflictsOf,
 	createBodyOf,
 	draftOf,
+	emptyDraft,
 	firingLabel,
 	rebaseDraft,
 	showsChanges,
@@ -35,6 +36,114 @@ const automation: JsonAutomation = {
 	updated_at: "2026-01-05T12:00:00.000Z",
 	archived_at: null,
 }
+
+const contextual: JsonAutomation = {
+	...automation,
+	resources: [
+		{ type: "file", file_id: "file_input", mount_path: "input.ts" },
+		{
+			type: "memory_store",
+			memory_store_id: "mstr_source",
+			access: "read_only",
+			instructions: "  Keep this indentation.\n",
+		},
+		{
+			type: "github_repository",
+			url: "https://github.com/acme/parser",
+			checkout: null,
+			access: "read_only",
+		},
+	],
+	vault_ids: ["vlt_tools"],
+	mcp_server_credentials: [{ mcp_server_name: "tools", credential_id: "cred_saved" }],
+	custom_tools: "wait",
+}
+
+it("keeps saved context and the agent pin out of an unrelated name edit", () => {
+	const opened = draftOf(contextual)
+	expect(changesOf(opened, { ...opened, name: "Review parser" })).toEqual({ name: "Review parser" })
+	expect(createBodyOf(opened)).toMatchObject({
+		agent: { type: "agent", id: contextual.agent.id, version: contextual.agent.version },
+		resources: contextual.resources,
+		vault_ids: contextual.vault_ids,
+		mcp_server_credentials: contextual.mcp_server_credentials,
+		custom_tools: "wait",
+	})
+})
+
+it("rebases a mount edit without replacing another editor's new vault and credential binding", () => {
+	const opened = draftOf(contextual)
+	const edited = {
+		...opened,
+		context: {
+			...opened.context,
+			resources: opened.context.resources.map((row) =>
+				row.type === "file" ? { ...row, mountPath: "parser.ts" } : row,
+			),
+		},
+	}
+	const newest: JsonAutomation = {
+		...contextual,
+		vault_ids: ["vlt_new"],
+		mcp_server_credentials: [{ mcp_server_name: "tools", credential_id: "cred_new" }],
+		revision: 2,
+	}
+	const latest = draftOf(newest)
+	const rebased = rebaseDraft(opened, edited, latest)
+	expect(rebased.context.vaultIds).toEqual(newest.vault_ids)
+	expect(rebased.context.bindings).toEqual(newest.mcp_server_credentials)
+	expect(changesOf(latest, rebased)).toEqual({
+		resources: [
+			{ type: "file", file_id: "file_input", mount_path: "parser.ts" },
+			...contextual.resources.slice(1),
+		],
+	})
+	expect(conflictsOf(contextual, newest, changesOf(opened, edited))).toEqual([])
+})
+
+it("preserves untouched instruction bytes when another field of that memory mount changes", () => {
+	const opened = draftOf(contextual)
+	const edited = {
+		...opened,
+		context: {
+			...opened.context,
+			resources: opened.context.resources.map((row) =>
+				row.type === "memory_store" ? { ...row, memoryStoreId: "mstr_replacement" } : row,
+			),
+		},
+	}
+	expect(changesOf(opened, edited).resources?.[1]).toEqual({
+		type: "memory_store",
+		memory_store_id: "mstr_replacement",
+		access: "read_only",
+		instructions: "  Keep this indentation.\n",
+	})
+})
+
+it("clears each saved input explicitly when the user removes it", () => {
+	const opened = draftOf(contextual)
+	expect(
+		changesOf(opened, {
+			...opened,
+			context: { resources: [], vaultIds: [], bindings: [], customTools: "refuse" },
+		}),
+	).toEqual({
+		resources: [],
+		vault_ids: [],
+		mcp_server_credentials: [],
+		custom_tools: "refuse",
+	})
+})
+
+it("confirms saved context independently of JSON member order and refuses a missing binding", () => {
+	const changes = {
+		resources: [{ mount_path: "input.ts", file_id: "file_input", type: "file" as const }],
+		mcp_server_credentials: contextual.mcp_server_credentials,
+	}
+	const saved: JsonAutomation = { ...contextual, resources: [contextual.resources[0]!] }
+	expect(showsChanges(saved, changes)).toBe(true)
+	expect(showsChanges({ ...saved, mcp_server_credentials: [] }, changes)).toBe(false)
+})
 
 describe("editing an automation", () => {
 	it("sends nothing when nothing changed, so the server keeps every field as it is", () => {
@@ -177,6 +286,7 @@ describe("creating an automation", () => {
 	it("builds the create body from the form, trimming what the user typed", () => {
 		expect(
 			createBodyOf({
+				...emptyDraft("UTC"),
 				name: " Report ",
 				description: "",
 				agentId: "agent_1",

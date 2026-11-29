@@ -1,5 +1,8 @@
 import type { CreateAutomationBody, UpdateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
+import { canonicalProjectJson } from "@checkfu/authoring/project"
+import { contextBody, contextOf, emptyContext } from "./automation-context.ts"
+import type { AutomationContext } from "./automation-context.ts"
 
 export interface AutomationDraft {
 	readonly name: string
@@ -9,6 +12,8 @@ export interface AutomationDraft {
 	readonly message: string
 	readonly expression: string
 	readonly timezone: string
+	readonly agentPin: JsonAutomation["agent"] | undefined
+	readonly context: AutomationContext
 }
 
 export const localTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -21,6 +26,8 @@ export const emptyDraft = (timezone: string): AutomationDraft => ({
 	message: "",
 	expression: "0 9 * * 1-5",
 	timezone,
+	agentPin: undefined,
+	context: emptyContext(),
 })
 
 export const messageOf = (automation: JsonAutomation): string =>
@@ -37,6 +44,8 @@ export const draftOf = (automation: JsonAutomation): AutomationDraft => ({
 	message: messageOf(automation),
 	expression: automation.schedule.expression,
 	timezone: automation.schedule.timezone,
+	agentPin: automation.agent,
+	context: contextOf(automation),
 })
 
 const initialEvents = (message: string) => [
@@ -52,28 +61,58 @@ const schedule = (draft: AutomationDraft) => ({
 const descriptionOf = (draft: AutomationDraft): string | null =>
 	draft.description.trim() === "" ? null : draft.description.trim()
 
+const agentOf = (draft: AutomationDraft) =>
+	draft.agentPin?.id === draft.agentId
+		? { type: "agent" as const, id: draft.agentPin.id, version: draft.agentPin.version }
+		: draft.agentId
+
+type TextField = Exclude<keyof AutomationDraft, "context" | "agentPin">
+
+const contextChanges = (base: AutomationContext, draft: AutomationContext) => {
+	const before = contextBody(base)
+	const after = contextBody(draft)
+	const edited = (field: keyof typeof before) =>
+		canonicalProjectJson(before[field]) !== canonicalProjectJson(after[field])
+	return {
+		...(edited("resources") ? { resources: after.resources } : {}),
+		...(edited("vault_ids") ? { vault_ids: after.vault_ids } : {}),
+		...(edited("mcp_server_credentials")
+			? { mcp_server_credentials: after.mcp_server_credentials }
+			: {}),
+		...(edited("custom_tools") ? { custom_tools: after.custom_tools } : {}),
+	}
+}
+
 export const createBodyOf = (draft: AutomationDraft): CreateAutomationBody => ({
 	name: draft.name.trim(),
 	description: descriptionOf(draft),
-	agent: draft.agentId,
+	agent: agentOf(draft),
 	environment_id: draft.environmentId,
 	initial_events: initialEvents(draft.message),
 	schedule: schedule(draft),
+	...(draft.context.resources.length === 0
+		? {}
+		: { resources: contextBody(draft.context).resources }),
+	...(draft.context.vaultIds.length === 0 ? {} : { vault_ids: draft.context.vaultIds }),
+	...(draft.context.bindings.length === 0
+		? {}
+		: { mcp_server_credentials: contextBody(draft.context).mcp_server_credentials }),
+	...(draft.context.customTools === "refuse" ? {} : { custom_tools: draft.context.customTools }),
 })
 
-const fieldEdited = (
-	base: AutomationDraft,
-	draft: AutomationDraft,
-	field: keyof AutomationDraft,
-): boolean => draft[field] !== base[field] && draft[field].trim() !== base[field]
+const fieldEdited = (base: AutomationDraft, draft: AutomationDraft, field: TextField): boolean =>
+	draft[field] !== base[field] && draft[field].trim() !== base[field]
 
 export const changesOf = (base: AutomationDraft, draft: AutomationDraft): UpdateAutomationBody => {
 	const next = createBodyOf(draft)
-	const edited = (field: keyof AutomationDraft) => fieldEdited(base, draft, field)
+	const edited = (field: TextField) => fieldEdited(base, draft, field)
 	return {
 		...(edited("name") ? { name: next.name } : {}),
 		...(edited("description") ? { description: next.description ?? null } : {}),
-		...(edited("agentId") ? { agent: draft.agentId } : {}),
+		...(canonicalProjectJson(agentOf(base)) === canonicalProjectJson(agentOf(draft))
+			? {}
+			: { agent: next.agent }),
+		...contextChanges(base.context, draft.context),
 		...(edited("environmentId") ? { environment_id: draft.environmentId } : {}),
 		...(edited("message") ? { initial_events: next.initial_events } : {}),
 		...(edited("expression") || edited("timezone")
@@ -107,6 +146,25 @@ export const conflictsOf = (
 			current.schedule.expression,
 		],
 		["Timezone", changes.schedule?.timezone, base.schedule.timezone, current.schedule.timezone],
+		[
+			"Resources",
+			changes.resources,
+			canonicalProjectJson(base.resources),
+			canonicalProjectJson(current.resources),
+		],
+		[
+			"Vaults",
+			changes.vault_ids,
+			canonicalProjectJson(base.vault_ids),
+			canonicalProjectJson(current.vault_ids),
+		],
+		[
+			"Credentials",
+			changes.mcp_server_credentials,
+			canonicalProjectJson(base.mcp_server_credentials),
+			canonicalProjectJson(current.mcp_server_credentials),
+		],
+		["Application tools", changes.custom_tools, base.custom_tools, current.custom_tools],
 	] as const
 	return fields.flatMap(([label, edit, opened, newest]) =>
 		edit !== undefined && opened !== newest ? [{ label, value: newest }] : [],
@@ -118,16 +176,30 @@ export const rebaseDraft = (
 	draft: AutomationDraft,
 	latest: AutomationDraft,
 ): AutomationDraft => {
-	const valueOf = (field: keyof AutomationDraft) =>
+	const valueOf = (field: TextField) =>
 		fieldEdited(base, draft, field) ? draft[field] : latest[field]
+	const inputs = contextChanges(base.context, draft.context)
+	const agentEdited = canonicalProjectJson(agentOf(base)) !== canonicalProjectJson(agentOf(draft))
 	return {
 		name: valueOf("name"),
 		description: valueOf("description"),
-		agentId: valueOf("agentId"),
+		agentId: agentEdited ? draft.agentId : latest.agentId,
+		agentPin: agentEdited ? draft.agentPin : latest.agentPin,
 		environmentId: valueOf("environmentId"),
 		message: valueOf("message"),
 		expression: valueOf("expression"),
 		timezone: valueOf("timezone"),
+		context: {
+			resources:
+				inputs.resources === undefined ? latest.context.resources : draft.context.resources,
+			vaultIds: inputs.vault_ids === undefined ? latest.context.vaultIds : draft.context.vaultIds,
+			bindings:
+				inputs.mcp_server_credentials === undefined
+					? latest.context.bindings
+					: draft.context.bindings,
+			customTools:
+				inputs.custom_tools === undefined ? latest.context.customTools : draft.context.customTools,
+		},
 	}
 }
 
@@ -143,11 +215,20 @@ export const showsChanges = (automation: JsonAutomation, changes: UpdateAutomati
 						automation.agent.version === changes.agent.version)),
 		changes.environment_id === undefined || automation.environment_id === changes.environment_id,
 		changes.initial_events === undefined ||
-			JSON.stringify(automation.initial_events) === JSON.stringify(changes.initial_events),
+			canonicalProjectJson(automation.initial_events) ===
+				canonicalProjectJson(changes.initial_events),
 		changes.schedule?.expression === undefined ||
 			automation.schedule.expression === changes.schedule.expression,
 		changes.schedule?.timezone === undefined ||
 			automation.schedule.timezone === changes.schedule.timezone,
+		changes.resources === undefined ||
+			canonicalProjectJson(automation.resources) === canonicalProjectJson(changes.resources),
+		changes.vault_ids === undefined ||
+			canonicalProjectJson(automation.vault_ids) === canonicalProjectJson(changes.vault_ids),
+		changes.mcp_server_credentials === undefined ||
+			canonicalProjectJson(automation.mcp_server_credentials) ===
+				canonicalProjectJson(changes.mcp_server_credentials),
+		changes.custom_tools === undefined || automation.custom_tools === changes.custom_tools,
 	].every(Boolean)
 
 const firingFormat = (timeZone: string, withYear: boolean) =>
