@@ -271,7 +271,7 @@ export const verificationTags = [
 	...journeys.map(({ id }) => ({ name: id })),
 ]
 
-export const gaps = [
+const gaps = [
 	{
 		id: "mcp-oauth-refresh",
 		status: "product gap",
@@ -334,7 +334,7 @@ export const Evidence = Schema.Struct({
 })
 export type Evidence = typeof Evidence.Type
 
-export const sameSource = (left: Source, right: Source) =>
+const sameSource = (left: Source, right: Source) =>
 	left.commit === right.commit &&
 	left.fingerprint === right.fingerprint &&
 	left.dirty === right.dirty

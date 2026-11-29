@@ -6,13 +6,13 @@ export interface GeneratedFile {
 	readonly content: string
 }
 
-export interface EndpointRef {
+interface EndpointRef {
 	readonly group: string
 	readonly endpoint: string
 }
 
-export type SurfaceOperationKind = "unary" | "paginated" | "sse"
-export type SurfaceRetrySafety = "idempotent" | "pre-commit-only" | "idempotency-key-gated"
+type SurfaceOperationKind = "unary" | "paginated" | "sse"
+type SurfaceRetrySafety = "idempotent" | "pre-commit-only" | "idempotency-key-gated"
 
 export interface SurfaceParam {
 	readonly wireName: string
@@ -22,7 +22,7 @@ export interface SurfaceParam {
 	readonly type: Type
 }
 
-export interface SurfaceSseSpec {
+interface SurfaceSseSpec {
 	readonly cursorParam: string | undefined
 	readonly cursorType: "number" | "string"
 }
@@ -102,7 +102,7 @@ export const isJsonRecord = (value: Json | undefined): value is Readonly<Record<
 export const isJsonArray = (value: Json | undefined): value is ReadonlyArray<Json> =>
 	Array.isArray(value)
 
-export const readEndpointRef = (method: Method): EndpointRef => {
+const readEndpointRef = (method: Method): EndpointRef => {
 	const ext = method.extension("x-checkfu-endpoint")
 	if (
 		isJsonRecord(ext) &&
@@ -117,7 +117,7 @@ export const readEndpointRef = (method: Method): EndpointRef => {
 	}
 }
 
-export const unwrapNullableType = (ty: Type): Type => {
+const unwrapNullableType = (ty: Type): Type => {
 	if (ty.kind === "union") {
 		const nonNull = ty.members.filter(
 			(member) => !(member.kind === "scalar" && member.scalar === "null"),
@@ -171,7 +171,7 @@ export const isIntegerScalar = (ty: Type): boolean => {
 	return false
 }
 
-export const isNumberScalar = (ty: Type): boolean => {
+const isNumberScalar = (ty: Type): boolean => {
 	const unwrapped = unwrapNullableType(ty)
 	return unwrapped.kind === "scalar" && unwrapped.scalar === "number"
 }
@@ -222,7 +222,7 @@ export const isAnyJson = (ty: Type): boolean => {
 const isSseMethod = (method: Method): boolean =>
 	method.responses.some((res) => res.contents.some((c) => c.mediaType === "text/event-stream"))
 
-export const splitInlineTypeImports = (content: string): string =>
+const splitInlineTypeImports = (content: string): string =>
 	content.replaceAll(
 		/^import\s*\{([^}]+)\}\s*from\s*("[^"]+")/gm,
 		(fullMatch, specifiers: string, source: string) => {
@@ -251,7 +251,7 @@ export const splitInlineTypeImports = (content: string): string =>
 		},
 	)
 
-export const rewriteRelativeJsToTsImports = (content: string): string =>
+const rewriteRelativeJsToTsImports = (content: string): string =>
 	content.replaceAll(
 		/(^import(?:\s+type)?\s+(?:\{[^}]*\}|[^\n]*?)\s+from\s+["']\.{1,2}\/[^"'\n]+)\.js(["'])/gm,
 		"$1.ts$2",

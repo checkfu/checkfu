@@ -9,7 +9,7 @@ import { placedStub } from "../../src/Placement.ts"
 import { MAX_TOOL_ARTIFACT_FILES } from "../../src/Workspace/SessionArtifactTool.ts"
 import { MAX_OUTPUT_ENTRIES, makeStoredOutputFiles } from "../../src/Workspace/SessionOutputs.ts"
 
-export const captureLimits = [MAX_OUTPUT_ENTRIES + 1, 8 * MAX_TOOL_ARTIFACT_FILES + 1]
+const captureLimits = [MAX_OUTPUT_ENTRIES + 1, 8 * MAX_TOOL_ARTIFACT_FILES + 1]
 
 const measure = async (
 	storage: Context.Service.Shape<typeof Cloudflare.DurableObjectState>["raw"]["storage"],

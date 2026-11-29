@@ -237,7 +237,7 @@ export const makeScriptedPiModels = (
 	})
 }
 
-export interface PauseHook {
+interface PauseHook {
 	before?: (conversation: string) => Effect.Effect<void>
 }
 

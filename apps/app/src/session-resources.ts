@@ -35,7 +35,7 @@ export type ResourceDraft =
 
 export type ResourceType = ResourceDraft["type"]
 
-export type CreateSessionRequest = typeof CreateSessionBody.Encoded
+type CreateSessionRequest = typeof CreateSessionBody.Encoded
 
 export type ResourceBody = NonNullable<CreateSessionRequest["resources"]>[number]
 

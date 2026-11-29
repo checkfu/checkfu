@@ -1,0 +1,37 @@
+{
+	"$schema": "https://unpkg.com/knip@6/schema.json",
+	"workspaces": {
+		".": {
+			"entry": ["alchemy.run.ts"]
+		},
+		"apps/api": {
+			"entry": ["test/workerd/*.stack.ts", "test/helpers/RequireProviderFetchTests.ts"]
+		},
+		"apps/app": {
+			"entry": ["test/profile-transcript-browser.ts"]
+		},
+		"apps/cli": {
+			"entry": ["scripts/*.ts"]
+		},
+		"apps/cluster": {
+			"entry": ["alchemy.run.ts", "test/*.integ.ts"]
+		},
+		"packages/pi-providers": {
+			"entry": ["scripts/*.ts"]
+		},
+		"packages/ui": {
+			"ignoreDependencies": ["tailwindcss"]
+		},
+		"tools/release": {
+			"ignoreDependencies": ["@checkfu/cli", "@checkfu/mcp", "@effect/platform-node"]
+		}
+	},
+	"ignoreDependencies": ["@effect/language-service", "@cloudflare/forge", "lefthook"],
+	"ignoreBinaries": ["checkfu"],
+	"ignoreUnresolved": ["apps/cli/src/main.ts"],
+	"ignoreIssues": {
+		"packages/sdk/src/Checkfu.ts": ["duplicates"],
+		"apps/cli/src/Errors.ts": ["duplicates"],
+		"packages/pi-providers/src/Refusals.ts": ["duplicates"]
+	}
+}

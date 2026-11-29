@@ -6,7 +6,7 @@ import * as Schedule from "effect/Schedule"
 import { Sandboxes, TIMED_OUT } from "../src/Sandbox/Sandboxes.ts"
 import type { ExecResult, Sandbox, SandboxError } from "../src/Sandbox/Sandboxes.ts"
 
-export class ContractBroken extends Data.TaggedError("ContractBroken")<{
+class ContractBroken extends Data.TaggedError("ContractBroken")<{
 	readonly message: string
 }> {}
 
