@@ -24,6 +24,23 @@ When editing the contract collector, regenerate the baseline with the candidate 
 
 Add a decision for each nonempty comparison using its printed digests. Review the base collector’s public changes first, then review the measurement changes for new coverage, lost coverage, or a revised fingerprint. Include evidence for any observable product changes in either comparison. After rebasing, regenerate the baseline and update the decisions using the new comparison outputs.
 
+## Inspect a changed entry
+
+Use the entry name to narrow the source diff between the pull request base and its merge candidate. For an HTTP schema, extract the named component from both generated OpenAPI documents. This example shows the changed fields and alternatives in the Webhook envelope.
+
+```bash
+(
+  set -euo pipefail
+  base=$(git merge-base HEAD origin/main)
+  git show "${base}:openapi.json" | jq -S '.components.schemas.WebhookEventEnvelope'
+  git show HEAD:openapi.json | jq -S '.components.schemas.WebhookEventEnvelope'
+)
+```
+
+For an SDK declaration, inspect the named source module and check the installed package fixture when the change affects caller types. For example, a change to the request body alias in `Runtime.d.ts` can be followed through `packages/sdk/src/Runtime.ts` and the generated resource methods. The packed SDK check resolves those declarations from the same entry points an application imports.
+
+Use the focused runtime fixture to verify effects such as retry, ordering, or error handling. When the base revision is unavailable locally, use the pull request's source diff and the entry names printed by its required check.
+
 ## Retained data
 
 Run `bun run persisted:check` to test the current readers against the stored formats. If a format changes, keep every existing baseline and run `bun run persisted:cut` to append the current format. The PR check compares the retained baselines using the validator on the base revision.
