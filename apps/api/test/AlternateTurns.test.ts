@@ -184,6 +184,7 @@ it.each([true, false])(
 			mcp_server_name: "",
 			input: {},
 		} as const
+		const secondCall = { ...pendingCall, tool_use_id: "tu_1_3" }
 		const toolEvents = [
 			{
 				type: "tool_use",
@@ -200,16 +201,16 @@ it.each([true, false])(
 		] as const
 		const paused: PiTurnOutcome = {
 			ok: "paused",
-			calls: [pendingCall],
+			calls: [pendingCall, secondCall],
 			tool_events: toolEvents,
 		}
 		const usage = { input_tokens: 3, output_tokens: 2 }
-		let answered = false
+		const answers = new Set<string>()
 		const actions: Parameters<typeof makeAlternateTurns>[4] = {
-			ready: () => answered,
+			ready: (id) => answers.has(id),
 			events: () => toolEvents,
-			answerCall: () => {
-				answered = true
+			answerCall: (id) => {
+				answers.add(id)
 				return "delivered"
 			},
 		}
@@ -217,7 +218,7 @@ it.each([true, false])(
 		const open = vi.fn(async (): Promise<HarnessTurnDriver> => ({
 			submit,
 			settle: async () =>
-				answered
+				answers.size === 2
 					? {
 							ok: true,
 							reply: {
@@ -245,8 +246,8 @@ it.each([true, false])(
 				input_tokens: 0,
 				output_tokens: 0,
 			})
-			expect(restarted.pauseUsage(request.operationId, pendingCall.tool_use_id)).toEqual(usage)
-			expect(restarted.pauseUsage(request.operationId, pendingCall.tool_use_id)).toEqual(usage)
+			const batch = `${pendingCall.tool_use_id},${secondCall.tool_use_id}`
+			expect(restarted.pauseUsage(request.operationId, batch, 1)).toEqual(usage)
 		}
 		expect(
 			restarted.answerCall(pendingCall.tool_use_id, {
@@ -255,7 +256,22 @@ it.each([true, false])(
 				is_error: false,
 			}),
 		).toBe("delivered")
-		const reply = await restarted.recover(request.operationId)
+		if (separateSegment) {
+			expect(restarted.pauseUsage(request.operationId, secondCall.tool_use_id, 1)).toEqual(usage)
+			expect(await restarted.recover(request.operationId, 1)).toEqual({
+				ok: "paused",
+				calls: [],
+				pause_usage: usage,
+			})
+		}
+		expect(
+			restarted.answerCall(secondCall.tool_use_id, {
+				type: "result",
+				text: "Also ready.",
+				is_error: false,
+			}),
+		).toBe("delivered")
+		const reply = await restarted.recover(request.operationId, separateSegment ? 2 : 1)
 		expect(reply).toMatchObject({
 			ok: true,
 			reply: {

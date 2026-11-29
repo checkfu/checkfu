@@ -16,13 +16,15 @@ const requestKey = (id: string) => `harness-operation:${id}`
 const outcomeKey = (id: string) => `harness-outcome:${id}`
 const pauseKey = (id: string) => `harness-paused:${id}`
 const eventKey = (id: string) => `harness-reported-tools:${id}`
-const usageKey = (id: string, pause: string) => `harness-pause-usage:${id}:${pause}`
+const legacyUsageKey = (id: string, pause: string) => `harness-pause-usage:${id}:${pause}`
+const usageKey = (id: string, segment: number) => `harness-span-usage:${id}:${segment}`
 const zeroUsage: ModelUsage = { input_tokens: 0, output_tokens: 0 }
 type Paused = Extract<PiTurnOutcome, { readonly ok: "paused" }>
 type Pause = {
 	readonly outcome: Paused
 	readonly usage: ModelUsage
 	readonly charged: boolean
+	readonly sealedSegment?: number
 }
 
 type AlternateTurnRequest = PiTurnRequest & { readonly harness: AlternateHarness }
@@ -138,24 +140,45 @@ export const makeAlternateTurns = (
 		const calls = pause.calls.filter(({ tool_use_id }) => !actions.ready(tool_use_id))
 		return calls.length === 0 ? undefined : { ...pause, calls }
 	}
-	const pauseUsage = (id: string, pause: string): ModelUsage =>
+	const pauseUsage = (id: string, pause: string, segment?: number): ModelUsage =>
 		storage.transactionSync(() => {
-			const key = usageKey(id, pause)
+			const key = segment === undefined ? legacyUsageKey(id, pause) : usageKey(id, segment)
 			const saved = storage.kv.get<ModelUsage>(key)
 			if (saved !== undefined) {
 				return saved
 			}
 			const entry = storedPause(id)
-			const issued = new Set(entry?.outcome.calls.map(({ tool_use_id }) => tool_use_id))
+			if (entry === undefined) {
+				return zeroUsage
+			}
+			const issued = new Set(entry.outcome.calls.map(({ tool_use_id }) => tool_use_id))
 			if (!pause.split(",").every((call) => issued.has(call))) {
 				return zeroUsage
 			}
-			const usage = entry?.charged === false ? entry.usage : zeroUsage
-			if (entry !== undefined && !entry.charged) {
-				storage.kv.put(pauseKey(id), { ...confirmEvents(id, entry), charged: true })
+			const legacy = storage.kv.get<ModelUsage>(legacyUsageKey(id, pause))
+			if (entry.sealedSegment !== undefined && segment !== undefined) {
+				return zeroUsage
 			}
+			const usage = legacy ?? (entry.charged ? zeroUsage : entry.usage)
+			storage.kv.put(pauseKey(id), {
+				...confirmEvents(id, entry),
+				...(segment === undefined ? { charged: true } : { sealedSegment: segment }),
+			})
 			storage.kv.put(key, usage)
 			return usage
+		})
+	const enterSegment = (id: string, segment: number) =>
+		storage.transactionSync(() => {
+			const saved = storage.kv.get<ModelUsage>(usageKey(id, segment))
+			if (saved !== undefined) {
+				return saved
+			}
+			const paused = storedPause(id)
+			if (segment > 1 && paused?.sealedSegment === segment - 1 && !paused.charged) {
+				// A successor Session span is admitted only after its predecessor's pause commits.
+				storage.kv.put(pauseKey(id), { ...paused, charged: true })
+			}
+			return undefined
 		})
 	const finalize = (id: string, outcome: HarnessTurnOutcome): PiTurnOutcome =>
 		storage.transactionSync(() => {
@@ -305,7 +328,15 @@ export const makeAlternateTurns = (
 			fence.markCancelled(id)
 			return true
 		},
-		recover: (id: string) => {
+		recover: (id: string, segment?: number): Promise<PiTurnOutcome | null> => {
+			const usage = segment === undefined ? undefined : enterSegment(id, segment)
+			if (usage !== undefined) {
+				return Promise.resolve({
+					ok: "paused",
+					calls: [],
+					pause_usage: usage,
+				} satisfies PiTurnOutcome)
+			}
 			const existing = receipt(id)
 			if (existing !== undefined) {
 				return Promise.resolve(existing)

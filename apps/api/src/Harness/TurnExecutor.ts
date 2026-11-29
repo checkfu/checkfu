@@ -26,6 +26,7 @@ export interface TurnExecutorService {
 		conversation: string,
 		operationId: string,
 		route: TurnControlRoute | null,
+		segment?: number,
 	) => Effect.Effect<RecoveredTurn | null, HarnessCallFailed>
 	readonly abortTurn: (
 		conversation: string,
@@ -37,6 +38,7 @@ export interface TurnExecutorService {
 		operationId: string,
 		pause: string,
 		route: TurnControlRoute,
+		segment?: number,
 	) => Effect.Effect<ModelUsage, HarnessCallFailed>
 	readonly answerCall: (
 		conversation: string,
@@ -72,9 +74,9 @@ export const makeTurnExecutor = (
 				Effect.withSpan("TurnExecutor.runTurn"),
 			)
 		},
-		recoverTurn: (conversation, operationId, route) => {
+		recoverTurn: (conversation, operationId, route, segment) => {
 			const recover = (worker: AlternateHarnessShape) =>
-				harnessCall(Effect.suspend(() => worker.recoverTurn(conversation, operationId)))
+				harnessCall(Effect.suspend(() => worker.recoverTurn(conversation, operationId, segment)))
 			const inspect = (runtime: TurnRuntime) =>
 				Effect.result(Effect.map(recover(runtimes[runtime]), (receipt) => ({ runtime, receipt })))
 			const work =
@@ -130,9 +132,9 @@ export const makeTurnExecutor = (
 					: abort(owner(harness)).pipe(Effect.asVoid)
 			return work.pipe(Effect.withSpan("TurnExecutor.abortTurn"))
 		},
-		pauseUsage: (conversation, operationId, pause, route) =>
+		pauseUsage: (conversation, operationId, pause, route, segment) =>
 			harnessCall(
-				Effect.suspend(() => owner(route).pauseUsage(conversation, operationId, pause)),
+				Effect.suspend(() => owner(route).pauseUsage(conversation, operationId, pause, segment)),
 			).pipe(Effect.withSpan("TurnExecutor.pauseUsage")),
 		answerCall: (conversation, toolUseId, answer, route) =>
 			harnessCall(

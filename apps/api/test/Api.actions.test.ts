@@ -26,6 +26,7 @@ import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
 import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
+import { HarnessCallFailed } from "../src/HarnessCall.ts"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { conversationName } from "../src/Pi/PiDurableHarness.ts"
@@ -900,6 +901,43 @@ describe("tool calls that wait on an answer", () => {
 				expect(lastMessage(all)).toMatch(
 					/^saw ok:deployed a \| error:.*The user denied this call\./su,
 				)
+			}),
+		)
+	}, 30_000)
+
+	it("recovers sealed pause usage after lost responses and an early approval", async () => {
+		await world((call, harness) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				let losses = 0
+				harness.pausing.before = () =>
+					Effect.gen(function* () {
+						if (losses++ === 0) {
+							const current = yield* events(call, id)
+							expect(idles(current)).toHaveLength(0)
+							const use = find(current, "agent.mcp_tool_use")
+							expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(200)
+							expect(ran).toEqual([])
+						}
+						return yield* new HarnessCallFailed({ cause: "pause receipt response lost" })
+					})
+				expect((yield* send(call, id, [message("deploy")])).status).toBe(200)
+				const all = yield* until(call, id, ended, "turn did not end")
+				expect(losses).toBeGreaterThan(1)
+				expect(lastMessage(all)).toBe("saw ok:deployed prod")
+				expect(ran).toEqual(["prod"])
+				expect(
+					all
+						.filter(({ type }) => type === "span.model_request_end")
+						.map(({ model_usage }) => model_usage),
+				).toEqual([
+					{ input_tokens: 3, output_tokens: 2 },
+					{ input_tokens: 3, output_tokens: 2 },
+				])
+				expect((yield* call("GET", `/v1/sessions/${id}`)).body.usage).toEqual({
+					input_tokens: 6,
+					output_tokens: 4,
+				})
 			}),
 		)
 	}, 30_000)
