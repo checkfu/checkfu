@@ -173,6 +173,7 @@ export type ItemOf<R> = R extends { readonly data: ReadonlyArray<infer T> }
 export interface PageEnvelope<Item> {
 	readonly data: ReadonlyArray<Item>
 	readonly next_page: string | null
+	readonly prev_page?: string | null
 }
 
 export interface RequestOptions<Key extends string = string> {

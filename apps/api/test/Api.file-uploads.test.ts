@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { MAX_FILE_BYTES, MAX_MULTIPART_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import { describe, expect, it } from "vitest"
 import * as Deferred from "effect/Deferred"
@@ -27,7 +27,9 @@ interface FileBody {
 	readonly type: string
 	readonly filename: string
 	readonly content_type: string
+	readonly mime_type: string
 	readonly size: number
+	readonly size_bytes: number
 	readonly sha256: string
 	readonly origin: { readonly type: string }
 	readonly created_at: string
@@ -57,7 +59,7 @@ const withFiles = <A>(
 		readonly transfers: ReadonlyArray<{ readonly range: ByteRange | undefined; size: number }>
 		readonly upload: (
 			query: string,
-			body: Uint8Array | ReadableStream<Uint8Array>,
+			body: Uint8Array | ReadableStream<Uint8Array> | FormData,
 			headers?: Record<string, string>,
 		) => Effect.Effect<Response>
 	}) => Effect.Effect<A>,
@@ -95,9 +97,10 @@ const withFiles = <A>(
 				call: (method, path, headers) =>
 					sendRequest(apiFetch, { method, path, headers: { ...AUTH_HEADERS, ...headers } }),
 				upload: (query, body, headers) => {
+					const isFormData = Object.prototype.toString.call(body) === "[object FormData]"
 					const requestHeaders = new Headers({
 						...AUTH_HEADERS,
-						"content-type": "application/octet-stream",
+						...(isFormData ? {} : { "content-type": "application/octet-stream" }),
 						...headers,
 					})
 					const isBytes = ArrayBuffer.isView(body)
@@ -129,6 +132,48 @@ const withFiles = <A>(
 }
 
 describe("Files API", () => {
+	it("admits one multipart file through the same guarded upload path", () =>
+		withFiles(({ upload, call }) =>
+			Effect.gen(function* () {
+				const bytes = bytesOf(80_000)
+				const form = new FormData()
+				form.append("file", new Blob([bytes], { type: "application/pdf" }), "report.pdf")
+				const key = { "idempotency-key": "same-file" }
+				const response = yield* upload("", form, key)
+				expect(response.status).toBe(201)
+				const file = yield* json<FileBody>(response)
+				expect(file).toMatchObject({
+					filename: "report.pdf",
+					content_type: "application/pdf",
+					mime_type: "application/pdf",
+					size: bytes.length,
+					size_bytes: bytes.length,
+					sha256: sha256(bytes),
+				})
+				const retried = yield* upload("filename=report.pdf", bytes, key)
+				expect(retried.status).toBe(201)
+				expect(yield* json<FileBody>(retried)).toEqual(file)
+				const downloaded = yield* call("GET", `/v1/files/${file.id}/content`)
+				expect(new Uint8Array(yield* Effect.promise(() => downloaded.arrayBuffer()))).toEqual(bytes)
+
+				const extra = new FormData()
+				extra.append("file", new Blob([bytes]), "first.bin")
+				extra.append("file", new Blob([bytes]), "second.bin")
+				expect((yield* upload("", extra)).status).toBe(400)
+				const oversized = new FormData()
+				oversized.append(
+					"file",
+					new Blob([new Uint8Array(MAX_MULTIPART_FILE_BYTES + 1)]),
+					"large.bin",
+				)
+				expect((yield* upload("", oversized)).status).toBe(413)
+				const listed = yield* json<{ data: ReadonlyArray<FileBody> }>(
+					yield* call("GET", "/v1/files"),
+				)
+				expect(listed.data).toEqual([file])
+			}),
+		))
+
 	it("passes a single file range to storage and checks request conditions first", () =>
 		withFiles(({ upload, call, transfers }) =>
 			Effect.gen(function* () {
@@ -206,7 +251,9 @@ describe("Files API", () => {
 					type: "file",
 					filename: "report.pdf",
 					content_type: "application/pdf",
+					mime_type: "application/pdf",
 					size: 70_000,
+					size_bytes: 70_000,
 					sha256: sha256(data),
 					origin: { type: "upload" },
 					created_at: expect.any(String),

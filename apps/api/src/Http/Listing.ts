@@ -23,6 +23,12 @@ export interface ListQuery {
 	readonly order?: ListingOrder
 	readonly include_archived?: boolean
 	readonly agent_id?: string
+	readonly created_from?: number
+	readonly created_through?: number
+	readonly agent_version?: ListingFilter["agent_version"]
+	readonly deployment_id?: ListingFilter["deployment_id"]
+	readonly memory_store_id?: ListingFilter["memory_store_id"]
+	readonly statuses?: ListingFilter["statuses"]
 }
 
 export const listPage = <Item>(data: ReadonlyArray<Item>, cursor: string | number | null) => ({
@@ -203,7 +209,22 @@ const listWith =
 		Effect.gen(function* () {
 			const include_archived = input.include_archived ?? false
 			const page = yield* pageOf(
-				{ kind, include_archived, agent_id: input.agent_id ?? null, order: input.order ?? "asc" },
+				{
+					kind,
+					include_archived,
+					agent_id: input.agent_id ?? null,
+					order: input.order ?? "asc",
+					...(input.agent_version === undefined ? {} : { agent_version: input.agent_version }),
+					...(input.deployment_id === undefined ? {} : { deployment_id: input.deployment_id }),
+					...(input.memory_store_id === undefined
+						? {}
+						: { memory_store_id: input.memory_store_id }),
+					...(input.statuses === undefined ? {} : { statuses: input.statuses }),
+					...(input.created_from === undefined ? {} : { created_from: input.created_from }),
+					...(input.created_through === undefined
+						? {}
+						: { created_through: input.created_through }),
+				},
 				{ take: input.limit ?? 50, after: input.page },
 			)
 			return yield* hydrateListingPage(page, input, retrieve, ownedBy)
@@ -214,13 +235,11 @@ export const makeLister = Effect.gen(function* () {
 	if (query === undefined) {
 		return yield* Effect.die(new Error("ListResources is not hosted by the model."))
 	}
-	return listWith(({ kind, include_archived, agent_id, order }, { take, after }) =>
-		Effect.orDie(
-			query.run(
-				{ kind, include_archived, agent_id, order },
-				{ take, ...(after === undefined ? {} : { after }) },
-			),
-		).pipe(Effect.flatMap(decodePage), Effect.orDie),
+	return listWith((filter, { take, after }) =>
+		Effect.orDie(query.run(filter, { take, ...(after === undefined ? {} : { after }) })).pipe(
+			Effect.flatMap(decodePage),
+			Effect.orDie,
+		),
 	)
 })
 

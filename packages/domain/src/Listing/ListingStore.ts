@@ -1,4 +1,5 @@
 import type * as Query from "@alchemy.run/domain/Query"
+import type { SessionStatus } from "@checkfu/sdk/Schemas"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -33,6 +34,10 @@ export interface ListingChange {
 	readonly created_at: number
 	readonly agent_id: string | null
 	readonly status: ListingStatus
+	readonly session_agent_version?: number
+	readonly deployment_id?: string
+	readonly memory_store_ids?: ReadonlyArray<string>
+	readonly session_status?: { readonly value: SessionStatus; readonly seq: number }
 }
 
 export interface ListingFilter {
@@ -40,7 +45,20 @@ export interface ListingFilter {
 	readonly include_archived: boolean
 	readonly agent_id: string | null
 	readonly order: ListingOrder
+	readonly created_from?: number
+	readonly created_through?: number
+	readonly agent_version?: number
+	readonly deployment_id?: string
+	readonly memory_store_id?: string
+	readonly statuses?: readonly [SessionStatus, ...Array<SessionStatus>]
 }
+
+export const containsListingTime = (
+	time: number,
+	{ created_from, created_through }: Pick<ListingFilter, "created_from" | "created_through">,
+): boolean =>
+	(created_from === undefined || time >= created_from) &&
+	(created_through === undefined || time <= created_through)
 
 export const ListingEntry = Schema.Struct({ id: Schema.String, created_at: Schema.Int })
 export type ListingEntry = typeof ListingEntry.Type
@@ -75,6 +93,17 @@ const compareIds = (a: string, b: string): number => {
 const compareRows = (a: ListingPosition, b: ListingPosition): number =>
 	a.created_at - b.created_at || compareIds(a.id, b.id)
 
+export const mergeListingChange = (row: ListingChange, change: ListingChange): ListingChange => ({
+	...row,
+	...change,
+	created_at: change.session_agent_version === undefined ? row.created_at : change.created_at,
+	agent_id: change.agent_id ?? row.agent_id,
+	status: change.status > row.status ? change.status : row.status,
+	...(row.session_status !== undefined && row.session_status.seq > (change.session_status?.seq ?? 0)
+		? { session_status: row.session_status }
+		: {}),
+})
+
 export const makeListingStoreMemory = () => {
 	const rows = new Map<string, ListingChange>()
 	const record = (changes: ReadonlyArray<ListingChange>): Effect.Effect<void> =>
@@ -82,16 +111,7 @@ export const makeListingStoreMemory = () => {
 			for (const change of changes) {
 				const key = `${change.kind}/${change.id}`
 				const row = rows.get(key)
-				rows.set(
-					key,
-					row === undefined
-						? change
-						: {
-								...row,
-								agent_id: change.agent_id ?? row.agent_id,
-								status: change.status > row.status ? change.status : row.status,
-							},
-				)
+				rows.set(key, row === undefined ? change : mergeListingChange(row, change))
 			}
 		})
 	const page = (
@@ -107,6 +127,15 @@ export const makeListingStoreMemory = () => {
 						row.kind === filter.kind &&
 						row.status <= (filter.include_archived ? ARCHIVED : LISTED) &&
 						(filter.agent_id === null || row.agent_id === filter.agent_id) &&
+						(filter.agent_version === undefined ||
+							row.session_agent_version === filter.agent_version) &&
+						(filter.deployment_id === undefined || row.deployment_id === filter.deployment_id) &&
+						(filter.memory_store_id === undefined ||
+							row.memory_store_ids?.includes(filter.memory_store_id) === true) &&
+						(filter.statuses === undefined ||
+							(row.session_status !== undefined &&
+								filter.statuses.includes(row.session_status.value))) &&
+						containsListingTime(row.created_at, filter) &&
 						(cursor === undefined || compareRows(row, cursor) * direction > 0),
 				)
 				.sort((a, b) => compareRows(a, b) * direction)

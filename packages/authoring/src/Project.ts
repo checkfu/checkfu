@@ -1,5 +1,6 @@
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import type { CreateAgentBody, CreateAutomationBody } from "@checkfu/sdk/Api"
+import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 
 import type { JsonAutomation } from "@checkfu/sdk/client"
 
@@ -108,7 +109,13 @@ export const automationProjectDefinition = ({
 			},
 		],
 		schedule,
-		...(resources === undefined ? {} : { resources }),
+		...(resources === undefined
+			? {}
+			: {
+					resources: resources.map((resource) =>
+						resource.type === "file" ? normalizeFileMount(resource) : resource,
+					),
+				}),
 		...(vault_ids === undefined ? {} : { vault_ids }),
 		...(mcp_server_credentials === undefined ? {} : { mcp_server_credentials }),
 		...unlessEmpty("machine_credentials", machine_credentials),

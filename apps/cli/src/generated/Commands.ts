@@ -3511,6 +3511,72 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "agentVersion",
+			flagName: "agent-version",
+			wireName: "agent_version",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+		},
+		{
+			propName: "deploymentId",
+			flagName: "deployment-id",
+			wireName: "deployment_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "memoryStoreId",
+			flagName: "memory-store-id",
+			wireName: "memory_store_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "statuses",
+			flagName: "status",
+			wireName: "statuses",
+			location: "query",
+			kind: "repeat-query",
+			required: false,
+			min: 0,
+		},
+		{
+			propName: "createdAtGt",
+			flagName: "created-at-gt",
+			wireName: "created_at[gt]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtGte",
+			flagName: "created-at-gte",
+			wireName: "created_at[gte]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtLt",
+			flagName: "created-at-lt",
+			wireName: "created_at[lt]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtLte",
+			flagName: "created-at-lte",
+			wireName: "created_at[lte]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -3518,7 +3584,9 @@ const sessionsListCommand = CommandMake(
 	"list",
 	{
 		page: FlagString("page").pipe(
-			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagWithDescription(
+				"Opaque cursor from a previous response's next_page or prev_page. Omit order or keep the cursor's order. Date filters must still include the cursor position.",
+			),
 			FlagOptional,
 		),
 		limit: FlagInt("limit").pipe(
@@ -3527,7 +3595,9 @@ const sessionsListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription(
+				"Sort by creation time, asc for oldest first or desc for newest first (default).",
+			),
 			FlagOptional,
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
@@ -3539,11 +3609,50 @@ const sessionsListCommand = CommandMake(
 			FlagWithDescription("Only sessions created with this agent"),
 			FlagOptional,
 		),
+		agentVersion: FlagInt("agent-version").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription(
+				"Expected version. The archive is refused if the resource changed or a live automation uses it.",
+			),
+			FlagOptional,
+		),
+		deploymentId: FlagString("deployment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only sessions created by this deployment."),
+			FlagOptional,
+		),
+		memoryStoreId: FlagString("memory-store-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only sessions that mount this memory store."),
+			FlagOptional,
+		),
+		statuses: FlagString("status").pipe(
+			FlagWithDescription(
+				"Only sessions in any of these statuses. Repeat to include more than one status.",
+			),
+			FlagAtLeast(0),
+		),
+		createdAtGt: FlagString("created-at-gt").pipe(
+			FlagWithDescription("Query parameter created_at[gt]"),
+			FlagOptional,
+		),
+		createdAtGte: FlagString("created-at-gte").pipe(
+			FlagWithDescription("Query parameter created_at[gte]"),
+			FlagOptional,
+		),
+		createdAtLt: FlagString("created-at-lt").pipe(
+			FlagWithDescription("Query parameter created_at[lt]"),
+			FlagOptional,
+		),
+		createdAtLte: FlagString("created-at-lte").pipe(
+			FlagWithDescription("Query parameter created_at[lte]"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List sessions in creation order, oldest first by default. Archived sessions are left out unless include_archived is true.",
+		"List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true.",
 	),
 )
 
@@ -3965,6 +4074,22 @@ const sessionsResourcesListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: true,
 		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -3975,9 +4100,23 @@ const sessionsResourcesListCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Session ID"),
 		),
+		limit: FlagString("limit").pipe(
+			FlagWithDescription(
+				"Maximum resources to return (1–1000). Omit to return all remaining resources.",
+			),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque cursor from the previous response's next_page."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsResourcesListCommandSpec, flags),
-).pipe(CommandWithDescription("List what is mounted in a session's workspace"))
+).pipe(
+	CommandWithDescription(
+		"List workspace mounts in the session's stored order. Omit limit to return all remaining mounts.",
+	),
+)
 
 const sessionsResourcesRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:resources retrieve",

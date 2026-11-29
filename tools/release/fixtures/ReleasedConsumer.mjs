@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { setTimeout as wait } from "node:timers/promises"
 import Checkfu from "@checkfu/sdk"
 
 const [baseUrl, apiKey, agentId] = process.argv.slice(2)
@@ -32,4 +33,17 @@ try {
 }
 const history = await client.sessions.events.list(session.id)
 assert.deepEqual(history.data.find((event) => event.type === "user.message")?.content, content)
+const secondSession = await client.waitForPending(
+	await client.sessions.create({ agent: agent.id, environment_id: environment.id }),
+)
+let firstPage = await client.sessions.list({ agent_id: agent.id, limit: 1 })
+for (let attempt = 0; !firstPage.hasNextPage() && attempt < 40; attempt++) {
+	await wait(25)
+	firstPage = await client.sessions.list({ agent_id: agent.id, limit: 1 })
+}
+const nextPage = await firstPage.getNextPage()
+assert.deepEqual(
+	new Set([...firstPage.data, ...nextPage.data].map(({ id }) => id)),
+	new Set([session.id, secondSession.id]),
+)
 process.stdout.write(JSON.stringify({ agentId, sessionId: session.id }))

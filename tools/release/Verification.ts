@@ -146,6 +146,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"installed candidate tarballs; production HTTP/domain; bounded echo runtime, not agent execution",
 	},
 	{
+		id: "installed-file-downloads",
+		group: "clients",
+		file: suite.clients,
+		promise:
+			"Retry a buffered file upload across SDK clients and download bytes by range and by validator",
+		surfaces: ["sdk"],
+		boundary:
+			"installed Promise and Effect SDK; production HTTP/domain with in-memory file storage",
+		notApplicable: "This journey exercises the two installed SDK interfaces for file transfers",
+	},
+	{
 		id: "released-client-journey",
 		group: "clients",
 		file: suite.clients,
@@ -296,7 +307,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Refuse stale mount identities and inactive resources at admission commit while allowing a valid older pin",
 		surfaces: ["api"],
 		boundary:
-			"authenticated production HTTP/domain; lifecycle changes injected at admission commit in idle, start and queue modes; in-memory stores, not Worker/storage atomicity",
+			"authenticated production HTTP/domain; lifecycle races in idle, start and queue modes; every file position at the supported cap; in-memory stores, not Worker/storage atomicity",
 	},
 	{
 		id: "artifact-mount",

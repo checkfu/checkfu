@@ -4,6 +4,7 @@ import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { statusOf } from "@checkfu/sdk/Api"
 import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { ApiError } from "@checkfu/sdk/Api"
+import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
@@ -340,7 +341,8 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (file.status !== "ready") {
 				return yield* reject(404, `File ${resource.file_id} not found.`)
 			}
-			const mount_path = fileMountPath(resource.mount_path ?? file.filename)
+			const path = relativeFileMountPath(resource.file_id, resource.mount_path)
+			const mount_path = fileMountPath(path ?? file.filename)
 			if (!isFileMountPath(mount_path)) {
 				return yield* reject(400, `File ${resource.file_id} cannot be placed at ${mount_path}.`)
 			}

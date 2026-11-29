@@ -10457,11 +10457,24 @@
 															"description": "File to place in the session's uploads directory, read-only"
 														},
 														"mount_path": {
-															"type": "string",
-															"minLength": 1,
-															"maxLength": 512,
-															"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
-															"description": "Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name."
+															"anyOf": [
+																{
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 512,
+																	"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$"
+																},
+																{
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 1004,
+																	"pattern": "^\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$"
+																},
+																{
+																	"type": "null"
+																}
+															],
+															"description": "Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID."
 														}
 													},
 													"required": ["type", "file_id"],
@@ -10515,7 +10528,7 @@
 						"schema": {
 							"type": "string",
 							"pattern": "^\\d{1,15}:[^/\\\\]+$",
-							"description": "Opaque page token from the previous response's next_page."
+							"description": "Opaque cursor from a previous response's next_page or prev_page. Omit order or keep the cursor's order. Date filters must still include the cursor position."
 						},
 						"required": false
 					},
@@ -10535,7 +10548,7 @@
 						"schema": {
 							"type": "string",
 							"enum": ["asc", "desc"],
-							"description": "Sort order by creation: asc (oldest first, the default) or desc"
+							"description": "Sort by creation time, asc for oldest first or desc for newest first (default)."
 						},
 						"required": false
 					},
@@ -10557,6 +10570,91 @@
 							"minLength": 1,
 							"maxLength": 256,
 							"description": "Only sessions created with this agent"
+						},
+						"required": false
+					},
+					{
+						"name": "agent_version",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^[1-9]\\d{0,14}$",
+							"description": "Expected version. The archive is refused if the resource changed or a live automation uses it."
+						},
+						"required": false
+					},
+					{
+						"name": "deployment_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 128,
+							"description": "Only sessions created by this deployment."
+						},
+						"required": false
+					},
+					{
+						"name": "memory_store_id",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Only sessions that mount this memory store."
+						},
+						"required": false
+					},
+					{
+						"name": "statuses",
+						"in": "query",
+						"schema": {
+							"type": "array",
+							"prefixItems": [
+								{
+									"type": "string",
+									"enum": ["idle", "running", "terminated"]
+								}
+							],
+							"minItems": 1,
+							"items": {
+								"type": "string",
+								"enum": ["idle", "running", "terminated"]
+							},
+							"maxItems": 12,
+							"description": "Only sessions in any of these statuses. Repeat to include more than one status."
+						},
+						"required": false
+					},
+					{
+						"name": "created_at[gt]",
+						"in": "query",
+						"schema": {
+							"type": "string"
+						},
+						"required": false
+					},
+					{
+						"name": "created_at[gte]",
+						"in": "query",
+						"schema": {
+							"type": "string"
+						},
+						"required": false
+					},
+					{
+						"name": "created_at[lt]",
+						"in": "query",
+						"schema": {
+							"type": "string"
+						},
+						"required": false
+					},
+					{
+						"name": "created_at[lte]",
+						"in": "query",
+						"schema": {
+							"type": "string"
 						},
 						"required": false
 					}
@@ -11300,6 +11398,17 @@
 												}
 											],
 											"description": "Token for the next page, or null when there are no more results."
+										},
+										"prev_page": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											],
+											"description": "Token for the preceding page, or null on the first page."
 										}
 									},
 									"required": ["data", "next_page"],
@@ -11645,7 +11754,7 @@
 						}
 					}
 				},
-				"description": "List sessions in creation order, oldest first by default. Archived sessions are left out unless include_archived is true.",
+				"description": "List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true.",
 				"summary": "List sessions",
 				"x-forge-group-name": "sessions",
 				"x-forge-method-name": "list",
@@ -11662,7 +11771,15 @@
 							"min": 1,
 							"max": 100,
 							"metavar": "N"
+						},
+						"agent_version": {
+							"min": 1,
+							"metavar": "N"
 						}
+					},
+					"repeatArrayField": {
+						"field": "statuses",
+						"flag": "status"
 					}
 				}
 			}
@@ -15712,11 +15829,19 @@
 													"content_type": {
 														"type": "string"
 													},
+													"mime_type": {
+														"type": "string"
+													},
 													"size": {
 														"type": "integer",
 														"minimum": 0,
 														"maximum": 9007199254740991,
 														"description": "Size in bytes"
+													},
+													"size_bytes": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991
 													},
 													"sha256": {
 														"type": "string",
@@ -16295,11 +16420,19 @@
 																"content_type": {
 																	"type": "string"
 																},
+																"mime_type": {
+																	"type": "string"
+																},
 																"size": {
 																	"type": "integer",
 																	"minimum": 0,
 																	"maximum": 9007199254740991,
 																	"description": "Size in bytes"
+																},
+																"size_bytes": {
+																	"type": "integer",
+																	"minimum": 0,
+																	"maximum": 9007199254740991
 																},
 																"sha256": {
 																	"type": "string",
@@ -16790,6 +16923,27 @@
 							"description": "Session ID"
 						},
 						"required": true
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^(?:[1-9]\\d{0,2}|1000)$",
+							"description": "Maximum resources to return (1–1000). Omit to return all remaining resources."
+						},
+						"required": false
+					},
+					{
+						"name": "page",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Opaque cursor from the previous response's next_page."
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -17152,6 +17306,16 @@
 													}
 												]
 											}
+										},
+										"next_page": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											]
 										}
 									},
 									"required": ["data"],
@@ -17497,7 +17661,7 @@
 						}
 					}
 				},
-				"description": "List what is mounted in a session's workspace",
+				"description": "List workspace mounts in the session's stored order. Omit limit to return all remaining mounts.",
 				"summary": "List session resources",
 				"x-forge-group-name": "sessions.resources",
 				"x-forge-method-name": "list",
@@ -20330,11 +20494,24 @@
 															"description": "File to place in the session's uploads directory, read-only"
 														},
 														"mount_path": {
-															"type": "string",
-															"minLength": 1,
-															"maxLength": 512,
-															"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
-															"description": "Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name."
+															"anyOf": [
+																{
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 512,
+																	"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$"
+																},
+																{
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 1004,
+																	"pattern": "^\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$"
+																},
+																{
+																	"type": "null"
+																}
+															],
+															"description": "Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID."
 														}
 													},
 													"required": ["type", "file_id"],
@@ -23373,11 +23550,24 @@
 															"description": "File to place in the session's uploads directory, read-only"
 														},
 														"mount_path": {
-															"type": "string",
-															"minLength": 1,
-															"maxLength": 512,
-															"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$",
-															"description": "Path relative to /mnt/session/uploads, up to 1003 UTF-16 code units. Defaults to the file's name."
+															"anyOf": [
+																{
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 512,
+																	"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$"
+																},
+																{
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 1004,
+																	"pattern": "^\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$"
+																},
+																{
+																	"type": "null"
+																}
+															],
+															"description": "Path under /mnt/session/uploads, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID."
 														}
 													},
 													"required": ["type", "file_id"],
@@ -37420,9 +37610,9 @@
 							"minLength": 1,
 							"maxLength": 255,
 							"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)$",
-							"description": "Name of the file, for example report.pdf; one name, not a path"
+							"description": "Required for raw uploads. A single name, such as report.pdf."
 						},
-						"required": true
+						"required": false
 					},
 					{
 						"name": "content_type",
@@ -37439,8 +37629,8 @@
 					{
 						"name": "Content-Length",
 						"in": "header",
-						"required": true,
-						"description": "Exact byte length of the raw request body. Clients using a fixed-size body can let their HTTP transport set this header.",
+						"required": false,
+						"description": "Required for raw uploads. Exact byte length of the request body. Clients using a fixed-size body can let their HTTP transport set this header.",
 						"schema": {
 							"type": "integer",
 							"minimum": 0,
@@ -37481,11 +37671,19 @@
 										"content_type": {
 											"type": "string"
 										},
+										"mime_type": {
+											"type": "string"
+										},
 										"size": {
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 9007199254740991,
 											"description": "Size in bytes"
+										},
+										"size_bytes": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 9007199254740991
 										},
 										"sha256": {
 											"type": "string",
@@ -37986,7 +38184,7 @@
 						}
 					}
 				},
-				"description": "Upload one file as the raw request body, with a Content-Length header. A file never changes after it is uploaded; to change its content, upload another. At most 100 MiB.",
+				"description": "Upload one file as a raw body (up to 100 MiB) or as the file part of multipart/form-data (up to 16 MiB). A raw upload requires filename and Content-Length. An uploaded file is immutable.",
 				"summary": "Upload a file",
 				"requestBody": {
 					"content": {
@@ -37994,6 +38192,18 @@
 							"schema": {
 								"type": "string",
 								"format": "binary"
+							}
+						},
+						"multipart/form-data": {
+							"schema": {
+								"type": "object",
+								"required": ["file"],
+								"properties": {
+									"file": {
+										"type": "string",
+										"format": "binary"
+									}
+								}
 							}
 						}
 					},
@@ -38078,11 +38288,19 @@
 													"content_type": {
 														"type": "string"
 													},
+													"mime_type": {
+														"type": "string"
+													},
 													"size": {
 														"type": "integer",
 														"minimum": 0,
 														"maximum": 9007199254740991,
 														"description": "Size in bytes"
+													},
+													"size_bytes": {
+														"type": "integer",
+														"minimum": 0,
+														"maximum": 9007199254740991
 													},
 													"sha256": {
 														"type": "string",
@@ -38574,11 +38792,19 @@
 										"content_type": {
 											"type": "string"
 										},
+										"mime_type": {
+											"type": "string"
+										},
 										"size": {
 											"type": "integer",
 											"minimum": 0,
 											"maximum": 9007199254740991,
 											"description": "Size in bytes"
+										},
+										"size_bytes": {
+											"type": "integer",
+											"minimum": 0,
+											"maximum": 9007199254740991
 										},
 										"sha256": {
 											"type": "string",

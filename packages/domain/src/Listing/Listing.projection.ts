@@ -20,7 +20,10 @@ import { EnvironmentArchived } from "../Environment/ArchiveEnvironment.command.t
 import { EnvironmentCreated } from "../Environment/CreateEnvironment.command.ts"
 import { EnvironmentDeleted } from "../Environment/DeleteEnvironment.command.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
-import { SessionArchived } from "../Session/ArchiveSession.command.ts"
+import { SessionArchived, SessionStatusTerminated } from "../Session/ArchiveSession.command.ts"
+import { SessionStatusIdle } from "../Session/CommitModelReply.command.ts"
+import { SessionStatusRunning } from "../Session/SendUserMessage.command.ts"
+import { memoryStoresOf } from "../Session/SessionResource.ts"
 import { SessionCreated } from "../Session/CreateSession.command.ts"
 import { MemoryStoreArchived } from "../Memory/ArchiveMemoryStore.command.ts"
 import { MemoryStoreCreated } from "../Memory/CreateMemoryStore.command.ts"
@@ -52,6 +55,9 @@ export class Listing extends Domain.Projection(
 			EnvironmentDeleted,
 			SessionCreated,
 			SessionArchived,
+			SessionStatusRunning,
+			SessionStatusIdle,
+			SessionStatusTerminated,
 			AutomationCreated,
 			AutomationUpdated,
 			AutomationArchived,
@@ -88,7 +94,38 @@ const changeOf = ({
 		case "environment.deleted":
 			return { kind: "environment", id, created_at, agent_id: null, status: DELETED }
 		case "session.created":
-			return { kind: "session", id, created_at, agent_id: event.agent_id, status: LISTED }
+			return {
+				kind: "session",
+				id,
+				created_at,
+				agent_id: event.agent_id,
+				status: LISTED,
+				session_agent_version: event.agent_version,
+				...(event.automation_id === undefined ? {} : { deployment_id: event.automation_id }),
+				memory_store_ids: memoryStoresOf(event.resources).map(
+					({ memory_store_id }) => memory_store_id,
+				),
+				session_status: { value: "idle", seq: envelope.seq },
+			}
+		case "session.status_running":
+		case "session.status_idle":
+		case "session.status_terminated":
+			return {
+				kind: "session",
+				id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+				session_status: {
+					value:
+						event._tag === "session.status_running"
+							? "running"
+							: event._tag === "session.status_idle"
+								? "idle"
+								: "terminated",
+					seq: envelope.seq,
+				},
+			}
 		case "session.archived":
 			return { kind: "session", id, created_at, agent_id: null, status: ARCHIVED }
 		case "automation.created":
@@ -114,7 +151,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 4
+export const LISTING_VERSION = 5
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

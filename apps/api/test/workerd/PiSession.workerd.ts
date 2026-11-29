@@ -801,13 +801,21 @@ describe("PiSession real Durable Object under workerd", () => {
 		}
 		const data = Uint8Array.from({ length: 300_000 }, (_, index) => (index * 29 + 3) % 256)
 		const key = { "idempotency-key": `file-${crypto.randomUUID()}` }
-		const created = await uploadFile("filename=report.pdf", data, key)
+		const form = new FormData()
+		form.append("file", new Blob([data], { type: "application/pdf" }), "report.pdf")
+		const created = await fetch(`${baseUrl}/v1/files`, {
+			method: "POST",
+			headers: { ...AUTH_HEADERS, ...key },
+			body: form,
+		})
 		expect(created.status, await created.clone().text()).toBe(201)
 		const file = (await created.json()) as StoredFile
 		expect(file).toMatchObject({
 			filename: "report.pdf",
 			content_type: "application/pdf",
+			mime_type: "application/pdf",
 			size: data.byteLength,
+			size_bytes: data.byteLength,
 			sha256: createHash("sha256").update(data).digest("hex"),
 		})
 		const bucket = artifactBucketName(workerStage)
