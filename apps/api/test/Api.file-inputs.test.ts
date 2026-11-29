@@ -243,7 +243,14 @@ describe("Files in a session", () => {
 					])).status,
 				).toBe(400)
 				expect((yield* createSession([{ ...mount, mount_path: "../escape.txt" }])).status).toBe(400)
-				expect((yield* createSession([{ ...mount, mount_path: "/absolute.txt" }])).status).toBe(400)
+				expect((yield* createSession([{ ...mount, mount_path: "/../escape.txt" }])).status).toBe(
+					400,
+				)
+				const rooted = yield* createSession([{ ...mount, mount_path: "/absolute.txt" }])
+				expect(rooted.status).toBe(201)
+				expect((yield* json<SessionBody>(rooted)).resources[0]?.mount_path).toBe(
+					`${UPLOADS}/absolute.txt`,
+				)
 				expect(
 					(yield* createSession([{ ...mount, mount_path: "\u{1F600}".repeat(512) }])).status,
 				).toBe(400)
