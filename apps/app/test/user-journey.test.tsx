@@ -1108,9 +1108,16 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 			headers: { authorization: `Bearer ${TEST_API_KEY}` },
 		})
 		expect(await content.text()).toBe(bytes)
-		expect(page.container.querySelector('[aria-label="Run context"]')?.textContent).toContain(
-			"input/total.ts",
+		const context = page.container.querySelector<HTMLDetailsElement>(
+			'details[aria-label="Run context"]',
 		)
+		const summary = context?.querySelector("summary")
+		if (summary === undefined || summary === null) {
+			throw new Error("No declared Session inputs disclosure")
+		}
+		await click(summary)
+		expect(context?.open).toBe(true)
+		expect(context?.textContent).toContain("input/total.ts")
 		expect(page.container.textContent).not.toContain("fixture-docs-secret")
 		await click(button(page.container, "Edit"))
 		await waitFor(() => expect(page.container.textContent).toContain("Runs use agent v1."))

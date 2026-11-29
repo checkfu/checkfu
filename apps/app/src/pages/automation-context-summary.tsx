@@ -1,5 +1,4 @@
 import type { JsonAutomation } from "@checkfu/sdk/client"
-import { shortId } from "@checkfu/ui/format"
 import { Description, DescriptionList } from "@checkfu/ui/page-header"
 import { Link } from "@tanstack/react-router"
 import type * as React from "react"
@@ -63,7 +62,7 @@ function MemorySummary({
 				params={{ memoryStoreId: resource.memory_store_id }}
 				className="hover:underline"
 			>
-				Memory {shortId(resource.memory_store_id)}
+				Memory {resource.memory_store_id}
 			</Link>
 			<span>
 				{" · "}
@@ -85,7 +84,7 @@ function FileSummary({
 }): React.JSX.Element {
 	return (
 		<>
-			<span>File {shortId(resource.file_id)}</span>
+			<span>File {resource.file_id}</span>
 			<span>
 				{" · read-only"}
 				{resource.mount_path === undefined ? "" : ` · ${resource.mount_path}`}
@@ -106,12 +105,12 @@ function ArtifactSummary({
 				params={{ artifactId: resource.artifact_id }}
 				className="hover:underline"
 			>
-				{resource.type === "skill" ? "Skill" : "Artifact"} {shortId(resource.artifact_id)}
+				{resource.type === "skill" ? "Skill" : "Artifact"} {resource.artifact_id}
 			</Link>
 			<span>
 				{resource.version === undefined
-					? " · latest version at each run"
-					: ` · v${resource.version}`}
+					? " · current version when the run starts"
+					: ` · pinned to v${resource.version}`}
 			</span>
 			{resource.type === "artifact" && resource.mount_path !== undefined ? (
 				<span>
@@ -143,8 +142,13 @@ export function AutomationContextSummary({
 	readonly automation: JsonAutomation
 }): React.JSX.Element {
 	return (
-		<section aria-label="Run context" className="space-y-2">
-			<h2 className="text-sm font-medium">Run context</h2>
+		<details aria-label="Run context" className="space-y-3 rounded-lg border px-4 py-3">
+			<summary className="cursor-pointer text-sm font-medium">Declared session inputs</summary>
+			<p className="text-sm text-muted-foreground">
+				{automation.status === "archived"
+					? "Inputs saved for this archived Automation."
+					: "Each new run uses these settings. Open a past run’s Session to see what it used."}
+			</p>
 			<DescriptionList>
 				<Description label="Resources">
 					{automation.resources.length === 0 ? (
@@ -164,10 +168,10 @@ export function AutomationContextSummary({
 						"None"
 					) : (
 						<ul>
-							{automation.vault_ids.map((id) => (
-								<li key={id}>
+							{[...new Set(automation.vault_ids)].map((id) => (
+								<li key={id} className="break-all">
 									<Link to="/vaults/$vaultId" params={{ vaultId: id }} className="hover:underline">
-										{shortId(id)}
+										{id}
 									</Link>
 								</li>
 							))}
@@ -176,14 +180,14 @@ export function AutomationContextSummary({
 				</Description>
 				<Description label="MCP credentials">
 					{automation.mcp_server_credentials.length === 0 ? (
-						"Match from the chosen vaults"
+						"No explicit bindings. Match from the chosen Vaults."
 					) : (
 						<ul>
 							{automation.mcp_server_credentials.map((binding) => (
-								<li key={binding.mcp_server_name}>
+								<li key={binding.mcp_server_name} className="break-words">
 									{binding.mcp_server_name}
 									{" · "}
-									{shortId(binding.credential_id)}
+									{binding.credential_id}
 								</li>
 							))}
 						</ul>
@@ -195,8 +199,8 @@ export function AutomationContextSummary({
 					) : (
 						<ul>
 							{automation.machine_credentials.map((binding) => (
-								<li key={binding.credential_id}>
-									{shortId(binding.credential_id)}
+								<li key={binding.credential_id} className="break-words">
+									{binding.credential_id}
 									{binding.env === undefined ? null : <> · ${binding.env}</>}
 								</li>
 							))}
@@ -205,10 +209,10 @@ export function AutomationContextSummary({
 				</Description>
 				<Description label="Application tools">
 					{automation.custom_tools === "wait"
-						? "Wait for the application to respond"
-						: "Refuse tools that need an application response"}
+						? "Wait for the application to return a custom tool result."
+						: "Refuse custom tool calls that need an application response."}
 				</Description>
 			</DescriptionList>
-		</section>
+		</details>
 	)
 }
