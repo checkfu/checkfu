@@ -711,7 +711,11 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			await waitFor(() =>
 				expect(page.container.querySelector("h1")?.textContent).toBe("Review source"),
 			)
-			await waitFor(() => expect(page.container.textContent).toContain("No files saved yet."))
+			await waitFor(() =>
+				expect(link(page.container, "Schedule this session").getAttribute("href")).toBe(
+					`/automations/new?from_session=${source.id}`,
+				),
+			)
 			await clickAndNavigate(page, link(page.container, "Schedule this session"))
 			await waitFor(() =>
 				expect(page.container.querySelector("h1")?.textContent).toBe("New automation"),
