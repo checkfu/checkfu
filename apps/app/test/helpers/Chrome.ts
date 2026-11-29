@@ -30,7 +30,21 @@ interface ProtocolResult {
 	readonly exceptionDetails?: { readonly text: string }
 }
 
+interface DownloadProgress {
+	readonly guid: string
+	readonly state: "inProgress" | "completed" | "canceled"
+}
+const isDownloadProgress = (value: unknown): value is DownloadProgress =>
+	typeof value === "object" &&
+	value !== null &&
+	"guid" in value &&
+	typeof value.guid === "string" &&
+	"state" in value &&
+	(value.state === "inProgress" || value.state === "completed" || value.state === "canceled")
+
 interface ProtocolReply {
+	readonly method?: string
+	readonly params?: unknown
 	readonly id?: number
 	readonly result?: ProtocolResult
 	readonly error?: { readonly message: string }
@@ -67,9 +81,16 @@ export const openDevtools = async (url: string) => {
 		number,
 		ReturnType<typeof Promise.withResolvers<ProtocolResult | undefined>>
 	>()
+	const listeners = new Set<(progress: DownloadProgress) => void>()
+
 	socket.addEventListener("message", (event) => {
 		const frame = JSON.parse(String(event.data)) as ProtocolReply
 		if (frame.id === undefined) {
+			if (frame.method === "Browser.downloadProgress" && isDownloadProgress(frame.params)) {
+				for (const listener of listeners) {
+					listener(frame.params)
+				}
+			}
 			return
 		}
 		const pending = replies.get(frame.id)
@@ -106,6 +127,10 @@ export const openDevtools = async (url: string) => {
 		}
 	}
 	return {
+		onDownloadProgress: (listener: (progress: DownloadProgress) => void) => {
+			listeners.add(listener)
+			return () => listeners.delete(listener)
+		},
 		send,
 		evaluate: async <A>(expression: string): Promise<A> => {
 			const value = await send("Runtime.evaluate", {
