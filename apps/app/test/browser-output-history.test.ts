@@ -95,7 +95,7 @@ it.skipIf(!required && !chrome)(
 							await withDashboard(
 								apiFetch,
 								(origin) =>
-									withChrome(chrome, async ({ send, evaluate }) => {
+									withChrome(chrome, async ({ send, evaluate, onDownloadProgress }) => {
 										const contains = (text: string) =>
 											until(
 												() =>
@@ -141,17 +141,23 @@ it.skipIf(!required && !chrome)(
 										expect(
 											await evaluate<string>(`${old}.querySelector('a').getAttribute('href')`),
 										).toBe("/sessions/new?file=" + file.id)
+										let complete = false
+										const stopListening = onDownloadProgress((params) => {
+											if (params["state"] === "completed") {
+												complete = true
+											}
+										})
 										await send("Browser.setDownloadBehavior", {
 											behavior: "allow",
+											eventsEnabled: true,
 											downloadPath: directory,
 										})
 										await evaluate(
 											`${old}.querySelector('[aria-label="Download result.html"]').click()`,
 										)
-										const downloaded = await until(
-											() => readFile(join(directory, "result.html"), "utf8").catch(() => undefined),
-											"the original output download",
-										)
+										await until(() => complete, "Chrome to finish writing the original output")
+										stopListening()
+										const downloaded = await readFile(join(directory, "result.html"), "utf8")
 										expect(downloaded).toBe(original)
 										expect(Buffer.from(await owner.files.content(file.id)).toString()).toBe(
 											original,
