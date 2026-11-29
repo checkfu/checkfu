@@ -1,7 +1,9 @@
+import * as Schema from "effect/Schema"
 import { afterEach, describe, expect, it } from "vitest"
 import { makeOAuthOwner } from "../src/Connection/OAuthOwner.ts"
 import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.ts"
+import { OAuthHarnessCalls } from "../src/Connection/OAuthCalls.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
 import type { CredentialAccess } from "../src/Api.ts"
@@ -44,6 +46,7 @@ const fixture = (
 	settings: {
 		readonly token?: () => Promise<Response>
 		readonly access?: () => Promise<CredentialAccess>
+		readonly requiresClient?: boolean
 	} = {},
 ) => {
 	const db = makeCustodyDatabase()
@@ -105,7 +108,7 @@ const fixture = (
 			response_types_supported: ["code"],
 			code_challenge_methods_supported: ["S256"],
 			token_endpoint_auth_methods_supported: ["none"],
-			client_id_metadata_document_supported: true,
+			client_id_metadata_document_supported: !settings.requiresClient,
 			authorization_response_iss_parameter_supported: true,
 		})
 	}
@@ -156,6 +159,18 @@ const fixture = (
 		retained,
 	}
 }
+
+it("keeps the registration callback in a client-required authorization result", async () => {
+	const f = fixture({ requiresClient: true })
+	const result = OAuthHarnessCalls.startMcpAuthorization.result
+	const encoded = Schema.encodeSync(result)(await f.begin())
+	expect(Schema.decodeSync(result)(encoded)).toEqual({
+		type: "refused",
+		reason: "client_required",
+		redirect_uri: request.origin + "/connections/callback",
+	})
+	expect(f.custody.read(credential)).toBeNull()
+})
 
 describe(
 	"owner authorization through production custody and protocol",
