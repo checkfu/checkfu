@@ -117,6 +117,7 @@ export interface HarnessReply extends ModelUsage {
 	readonly thinking: string | null
 	readonly text: string
 	readonly stop_reason: ModelStopReason
+	readonly truncated?: true
 }
 
 export const usageOf = (reply: ModelUsage): ModelUsage =>
@@ -129,9 +130,7 @@ const EMPTY_REPLY_ERROR: TurnFailed = {
 	terminal: false,
 }
 
-export const clampHarnessReply = (
-	reply: HarnessReply,
-): Effect.Effect<HarnessReply & { readonly truncated?: true }, TurnFailed> => {
+export const clampHarnessReply = (reply: HarnessReply): Effect.Effect<HarnessReply, TurnFailed> => {
 	if (reply.text.length === 0) {
 		return Effect.fail({
 			...EMPTY_REPLY_ERROR,
