@@ -469,7 +469,7 @@ it(
 	"resumes a custom result and an OpenAPI approval on every alternate after a Worker restart",
 	{ tags: ["acceptance", "managed-harness-tools"], timeout: 480_000 },
 	async () => {
-		const { createResource, apiJson, listAllEvents, waitForSession } = helpers()
+		const { createResource, apiJson, listAllEvents } = helpers()
 		const environment = await createResource("/v1/environments", { name: "Durable tool actions" })
 		const models = [
 			{ harness: "deepseek", model: "deepseek-flash" },
@@ -485,6 +485,7 @@ it(
 			harness: string
 			event: (typeof cases)[number]["event"]
 			action: string
+			parkedAt: number
 		}> = []
 		for (const model of models) {
 			const agent = await createResource("/v1/agents", {
@@ -531,19 +532,15 @@ it(
 					},
 				})
 				expect(sent.status).toBe(200)
-				await waitForSession(
-					session.id,
-					(value) => value.status === "idle" && value.stop_reason?.type === "requires_action",
-					45_000,
-				)
 				const waiting = () => listAllEvents(session.id)
+				const parked = async () =>
+					(await waiting()).findLast(({ type }) => type === "session.status_idle")
 				await expect
-					.poll(async () => (await waiting()).some(({ type }) => type === entry.event), {
-						timeout: 45_000,
-					})
-					.toBe(true)
+					.poll(async () => (await parked())?.stop_reason?.type, { timeout: 45_000 })
+					.toBe("requires_action")
 				const pending = (await waiting()).find(({ type }) => type === entry.event)
-				if (pending?.tool_use_id === undefined) {
+				const pause = await parked()
+				if (pending?.tool_use_id === undefined || pause === undefined) {
 					throw new Error(`Missing tool action from ${model.harness}.`)
 				}
 				expect((await waiting()).filter(({ type }) => type === "agent.message")).toEqual([])
@@ -552,6 +549,7 @@ it(
 					harness: model.harness,
 					event: entry.event,
 					action: pending.tool_use_id,
+					parkedAt: pause.seq,
 				})
 			}
 		}
@@ -578,14 +576,18 @@ it(
 				body: { events: [answer] },
 			})
 			expect(accepted.status).toBe(200)
-			await waitForSession(
-				session.id,
-				(value) =>
-					value.status === "idle" &&
-					value.turn === 1 &&
-					value.stop_reason?.type !== "requires_action",
-				90_000,
-			)
+			await expect
+				.poll(
+					async () =>
+						(await listAllEvents(session.id)).some(
+							({ type, seq, stop_reason }) =>
+								type === "session.status_idle" &&
+								seq > session.parkedAt &&
+								stop_reason?.type === "end_turn",
+						),
+					{ timeout: 90_000 },
+				)
+				.toBe(true)
 			const events = await listAllEvents(session.id)
 			expect(
 				events.filter(({ type }) => type === "session.error"),
