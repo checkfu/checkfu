@@ -63,11 +63,12 @@ export const withMcpDeadline = <A>(
 	request: (signal: AbortSignal) => Promise<A>,
 	signal: AbortSignal | undefined,
 	ms = MCP_LIST_TIMEOUT_MS,
+	timedOut = mcpTimedOut(ms),
 ): Promise<A | McpFailure> =>
 	Effect.runPromise(
 		Effect.promise((deadline) =>
 			request(signal === undefined ? deadline : AbortSignal.any([signal, deadline])),
-		).pipe(Effect.timeoutOption(ms), Effect.map(Option.getOrElse(() => mcpTimedOut(ms)))),
+		).pipe(Effect.timeoutOption(ms), Effect.map(Option.getOrElse(() => timedOut))),
 	)
 
 export const MAX_MCP_RESPONSE_BYTES = 4 * 1024 * 1024

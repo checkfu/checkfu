@@ -23,12 +23,12 @@ import {
 	SessionEventPreview,
 	SessionStatusRunningEvent,
 } from "../src/Api.ts"
-import { MAX_SESSION_BODY_BYTES, MAX_SESSION_INITIAL_MESSAGES_BYTES } from "../src/Limits.ts"
 import {
 	MAX_MESSAGE_TEXT_LENGTH,
-	MAX_SESSION_INITIAL_EVENTS,
-	PublicationAddress,
-} from "../src/Schemas.ts"
+	MAX_SESSION_BODY_BYTES,
+	MAX_SESSION_INITIAL_MESSAGES_BYTES,
+} from "../src/Limits.ts"
+import { MAX_SESSION_INITIAL_EVENTS, PublicationAddress } from "../src/Schemas.ts"
 import { INTERNAL_EFFECT_RUNTIME } from "../src/Client.ts"
 import {
 	executePaginatedPromise,
