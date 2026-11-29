@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
@@ -16,6 +17,10 @@ const followUpInput = "VERIFY_HISTORY_MARKER"
 const publishedTool = "toolu_published_history"
 const abandonedTool = "toolu_abandoned_history"
 const abandonedPath = "/workspace/abandoned-history-trace.txt"
+const catalogBefore = "Try the catalog before MCP is ready."
+const catalogAfter = "Use the newly available MCP tool."
+const refreshedTool = "mcp__rising__echo"
+const refreshedCall = "toolu_refreshed_echo"
 
 const declaredTools = Schema.decodeUnknownSync(
 	Schema.fromJsonString(
@@ -44,6 +49,17 @@ const startHarnesses = (stage?: string) =>
 beforeAll(async () => {
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(({ body, model }) => {
+		if (body.includes(catalogAfter)) {
+			if (!offersTool(body, refreshedTool)) {
+				return { text: "The tool is still unavailable." }
+			}
+			return body.includes(`"tool_use_id":"${refreshedCall}"`)
+				? { text: body.includes("echo:catalog recovered") ? "Tool confirmed." : "Wrong result." }
+				: { tool: refreshedTool, id: refreshedCall, input: { text: "catalog recovered" } }
+		}
+		if (body.includes(catalogBefore)) {
+			return { text: "The first catalog was offered." }
+		}
 		if (body.includes("Fetch test order 42.") && offersTool(body, "lookup_order")) {
 			return body.includes('"tool_use_id":"toolu_lookup_order"')
 				? {
@@ -202,6 +218,101 @@ it(
 		expect(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(3)
+	},
+)
+
+it(
+	"refreshes a warm OpenCode tool catalog and executes its approved call once after restart",
+	{ tags: ["acceptance", "opencode-catalog"], timeout: 480_000 },
+	async () => {
+		const mcp = await startFakeMcpServer([], { modern: true })
+		try {
+			const { createResource, apiJson, replyAfterTurn, listAllEvents, waitForSession } = helpers()
+			const agent = await createResource("/v1/agents", {
+				name: "OpenCode refreshing catalog",
+				harness: "opencode",
+				model: "anthropic/claude-sonnet-5-5",
+				mcp_servers: [{ type: "url", name: "rising", url: mcp.url }],
+			})
+			const environment = await createResource("/v1/environments", { name: "Catalog retry" })
+			const session = await createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+			})
+			expect(await replyAfterTurn(session.id, catalogBefore, 1)).toBe(
+				"The first catalog was offered.",
+			)
+			const before = provider.calls.find(({ body }) => body.includes(catalogBefore))
+			expect(before).toBeDefined()
+			expect(offersTool(before?.body ?? "{}", refreshedTool)).toBe(false)
+			const failedDiscovery = mcp.tokens.length
+			expect(failedDiscovery).toBeGreaterThan(0)
+			mcp.accept(null)
+			const path = `/v1/sessions/${session.id}/events`
+			expect(
+				(
+					await apiJson(path, {
+						method: "POST",
+						body: {
+							events: [{ type: "user.message", content: [{ type: "text", text: catalogAfter }] }],
+						},
+					})
+				).status,
+			).toBe(200)
+			const current = await waitForSession(
+				session.id,
+				(state) => state.status === "idle" && state.turn === 2,
+			)
+			expect(current).toBeDefined()
+			const after = provider.calls.find(({ body }) => body.includes(catalogAfter))
+			expect(after?.body).toContain("The first catalog was offered.")
+			expect(offersTool(after?.body ?? "{}", refreshedTool)).toBe(true)
+			expect(mcp.tokens.length).toBeGreaterThan(failedDiscovery)
+			const pending = (await listAllEvents(session.id)).find(
+				({ type, name }) => type === "agent.mcp_tool_use" && name === "echo",
+			)
+			if (pending?.tool_use_id === undefined) {
+				throw new Error("The offered call did not request approval.")
+			}
+			expect(mcp.calls).toEqual([])
+
+			const stage = worker.stage
+			await worker.halt()
+			worker = await startHarnesses(stage)
+			expect(
+				(
+					await apiJson(path, {
+						method: "POST",
+						body: {
+							events: [
+								{
+									type: "user.tool_confirmation",
+									tool_use_id: pending.tool_use_id,
+									result: "allow",
+								},
+							],
+						},
+					})
+				).status,
+			).toBe(200)
+			await expect
+				.poll(
+					async () =>
+						(await listAllEvents(session.id)).findLast(({ type }) => type === "agent.message")
+							?.content?.[0]?.text,
+					{ timeout: 60_000 },
+				)
+				.toBe("Tool confirmed.")
+			expect(mcp.calls).toMatchObject([{ tool: "echo", arguments: { text: "catalog recovered" } }])
+			const continuation = provider.calls.find(({ body }) =>
+				body.includes("echo:catalog recovered"),
+			)
+			expect(offersTool(continuation?.body ?? "{}", refreshedTool)).toBe(true)
+			expect(continuation?.body).toContain("The first catalog was offered.")
+			expect(continuation?.body).toContain(`"tool_use_id":"${refreshedCall}"`)
+		} finally {
+			await mcp.close()
+		}
 	},
 )
 

@@ -544,6 +544,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; real Alchemy Workers, OpenCode on Durable Object SQLite, workspace and R2; scripted Anthropic protocol",
 	},
 	{
+		id: "opencode-catalog",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Refresh OpenCode tool discovery in a warm Session and run the approved call once after restart",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, same-stage Workerd restart, captured model tool declarations and a counted MCP endpoint",
+	},
+	{
 		id: "opencode-history",
 		group: "harnesses",
 		file: suite.harnesses,
