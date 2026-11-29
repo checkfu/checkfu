@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema"
+import type { comparePackedContract } from "./Contract.ts"
 
 export const surfaces = ["api", "mcp", "sdk", "yaml", "ui", "cli"] as const
 type Surface = (typeof surfaces)[number]
@@ -829,11 +830,17 @@ const installedPackageGroups: ReadonlySet<Group> = new Set([
 	"project",
 ])
 
+interface CheckedRelease {
+	readonly integrity: string
+	readonly contract: Awaited<ReturnType<typeof comparePackedContract>>
+}
+
 export const matrix = (
 	source: Source,
 	evidence: ReadonlyArray<Evidence>,
-	candidateIntegrity?: string,
+	release?: CheckedRelease,
 ) => {
+	const candidateIntegrity = release?.integrity
 	const cases = journeys.map((journey) => {
 		const runs = evidence.filter((run) => run.group === journey.group)
 		const run = runs[0]
@@ -954,10 +961,19 @@ export const matrix = (
 		...(candidateIntegrity === undefined
 			? [{ id: "release-package-record", reason: "No qualified package record was verified" }]
 			: []),
+		...(release !== undefined && release.contract.differences.length > 0
+			? [
+					{
+						id: "release-public-contract",
+						reason: "The candidate differs from the protected public contract",
+					},
+				]
+			: []),
 	]
 	return {
 		source,
 		candidateIntegrity,
+		contract: release?.contract,
 		scope:
 			"Registered release-critical journeys, not an inventory of every public capability. Unregistered surface paths remain unverified.",
 		cells,
