@@ -11,6 +11,7 @@
 		"./client": "./src/Checkfu.ts",
 		"./api": "./src/Api.ts",
 		"./Api": "./src/Api.ts",
+		"./CustomHarness": "./src/CustomHarness.ts",
 		"./Schemas": "./src/Schemas.ts",
 		"./Errors": "./src/Errors.ts",
 		"./MachineCredentialEnv": "./src/MachineCredentialEnv.ts",
