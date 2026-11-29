@@ -212,6 +212,56 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/automations/{automation_id}/runs/{run}",
 			},
 			{
+				group: "deployment-runs",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/deployment_runs",
+			},
+			{
+				group: "deployment-runs",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/deployment_runs/{deployment_run_id}",
+			},
+			{
+				group: "deployments",
+				name: "archive",
+				httpMethod: "POST",
+				path: "/v1/deployments/{deployment_id}/archive",
+			},
+			{ group: "deployments", name: "create", httpMethod: "POST", path: "/v1/deployments" },
+			{ group: "deployments", name: "list", httpMethod: "GET", path: "/v1/deployments" },
+			{
+				group: "deployments",
+				name: "pause",
+				httpMethod: "POST",
+				path: "/v1/deployments/{deployment_id}/pause",
+			},
+			{
+				group: "deployments",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/deployments/{deployment_id}",
+			},
+			{
+				group: "deployments",
+				name: "run",
+				httpMethod: "POST",
+				path: "/v1/deployments/{deployment_id}/run",
+			},
+			{
+				group: "deployments",
+				name: "unpause",
+				httpMethod: "POST",
+				path: "/v1/deployments/{deployment_id}/unpause",
+			},
+			{
+				group: "deployments",
+				name: "update",
+				httpMethod: "POST",
+				path: "/v1/deployments/{deployment_id}",
+			},
+			{
 				group: "environments",
 				name: "archive",
 				httpMethod: "POST",
@@ -363,6 +413,18 @@ describe("Cloudflare Forge pipeline", () => {
 				name: "update",
 				httpMethod: "POST",
 				path: "/v1/sessions/{session_id}/resources/{resource_id}",
+			},
+			{
+				group: "sessions:usage",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/usage",
+			},
+			{
+				group: "sessions:usage:requests",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/usage/requests",
 			},
 			{
 				group: "vaults",
@@ -520,11 +582,14 @@ describe("Cloudflare Forge pipeline", () => {
 			uploadParams.find((parameter) => parameter.name.toLowerCase() === "content-length"),
 		).toMatchObject({
 			in: "header",
-			required: true,
+			required: false,
 			schema: { type: "integer", minimum: 0, maximum: MAX_FILE_BYTES },
 		})
 		expect(upload?.["x-forge-skip"]).toBe(true)
-		expect(upload?.["requestBody"]).toMatchObject({ content: { "application/octet-stream": {} } })
+		expect(upload?.["description"]).toContain("A raw upload requires filename and Content-Length.")
+		expect(upload?.["requestBody"]).toMatchObject({
+			content: { "application/octet-stream": {}, "multipart/form-data": {} },
+		})
 		const agentsPost = spec.paths["/v1/agents"]?.["post"]
 		expect(agentsPost?.["description"]).toBe(
 			"Create a reusable agent configuration with a model and an optional system prompt.",
@@ -576,8 +641,8 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(createSessionCommand).not.toContain('FlagString("resources")')
 		expect(
 			cliCommands.match(/"flagName":"resources","wireName":"resources","location":"body"/gu),
-		).toHaveLength(2)
-		expect(cliCommands.match(/FlagString\("resources"\)/gu)).toHaveLength(2)
+		).toHaveLength(4)
+		expect(cliCommands.match(/FlagString\("resources"\)/gu)).toHaveLength(4)
 
 		expect(cliCommands).not.toContain('FlagString("token")')
 		const token = { format: "password", writeOnly: true, "x-forge-sensitive": true }
@@ -588,7 +653,10 @@ describe("Cloudflare Forge pipeline", () => {
 					schema: {
 						properties: {
 							auth: {
-								properties: { type: { enum: ["static_secret"] }, token },
+								anyOf: [
+									{ properties: { type: { enum: ["static_secret"] }, token } },
+									{ properties: { type: { enum: ["static_bearer"] }, token } },
+								],
 							},
 						},
 					},
@@ -1063,7 +1131,7 @@ describe("Cloudflare Forge pipeline", () => {
 			group: ReadonlyArray<string>
 			name: string
 		}>
-		expect(inspectedMethods.length).toBe(90)
+		expect(inspectedMethods.length).toBe(100)
 
 		const scratch = mkdtempSync(join(tmpdir(), "checkfu-forge-sdk-"))
 		try {

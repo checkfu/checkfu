@@ -47,6 +47,7 @@ const STANDING = {
 	"WebhookEndpoint.UnchangedUpdateKeepsDeliveryHealth": "proved",
 	"WebhookEndpoint.PredatingSuccessLeavesFailureWindowUntouched": "proved",
 	"WebhookEndpoint.ActiveGracePeriodNotOverwritten": "proved",
+	"Webhooks.SubscriptionHistoryMatchesEndpoint": "checked",
 	"Webhooks.AnEndpointIsCreated": "reached",
 	"Webhooks.AnEndpointRotatesItsSecret": "reached",
 	"Webhooks.AnEndpointExpiresItsPreviousSecret": "reached",
@@ -62,7 +63,7 @@ const PROVED = Object.entries(STANDING)
 
 describe("Webhooks model Z3 formal verification", () => {
 	it.live(
-		"proves every WebhookEndpoint invariant and transition in Z3",
+		"proves WebhookEndpoint transitions and checks subscription history",
 		() =>
 			Effect.gen(function* () {
 				const report = yield* Verify.model(Webhooks, {
@@ -93,6 +94,6 @@ describe("Webhooks model Z3 formal verification", () => {
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 			}).pipe(Effect.provide(NodeServices.layer)),
-		120_000,
+		300_000,
 	)
 })

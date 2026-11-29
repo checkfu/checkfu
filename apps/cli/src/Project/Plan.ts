@@ -278,8 +278,12 @@ export const planProject = (
 			}
 			for (const [file, pending] of Object.entries(state.pending_creates ?? {})) {
 				if (!selected.has(file) && pending.kind === "automation") {
-					const { agent, environment_id } = pending.dependencies
-					checkDependencies(file, [agent.id, environment_id.id])
+					const { agent, environment_id, attachments } = pending.dependencies
+					checkDependencies(file, [
+						agent.id,
+						environment_id.id,
+						...Object.values(attachments ?? {}),
+					])
 				}
 			}
 		}

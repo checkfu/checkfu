@@ -1,5 +1,5 @@
 import type * as Query from "@alchemy.run/domain/Query"
-import type { AutomationId, MemoryStoreId } from "@checkfu/sdk/Schemas"
+import type { AutomationTrigger, SessionStatus } from "@checkfu/sdk/Schemas"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -11,6 +11,7 @@ export const ListingKind = Schema.Literals([
 	"environment",
 	"session",
 	"automation",
+	"deployment_run",
 	"artifact",
 	"vault",
 	"vault_credential",
@@ -35,8 +36,11 @@ export interface ListingChange {
 	readonly agent_id: string | null
 	readonly status: ListingStatus
 	readonly session_agent_version?: number
-	readonly session_automation_id?: string
-	readonly session_memory_store_ids?: ReadonlyArray<string>
+	readonly deployment_id?: string
+	readonly memory_store_ids?: ReadonlyArray<string>
+	readonly run_trigger?: AutomationTrigger
+	readonly run_has_error?: boolean
+	readonly session_status?: { readonly value: SessionStatus; readonly seq: number }
 }
 
 export interface ListingFilter {
@@ -47,9 +51,19 @@ export interface ListingFilter {
 	readonly created_from?: number
 	readonly created_through?: number
 	readonly agent_version?: number
-	readonly automation_id?: AutomationId
-	readonly memory_store_id?: MemoryStoreId
+	readonly deployment_id?: string
+	readonly memory_store_id?: string
+	readonly trigger_type?: AutomationTrigger
+	readonly has_error?: boolean
+	readonly statuses?: readonly [SessionStatus, ...Array<SessionStatus>]
 }
+
+export const containsListingTime = (
+	time: number,
+	{ created_from, created_through }: Pick<ListingFilter, "created_from" | "created_through">,
+): boolean =>
+	(created_from === undefined || time >= created_from) &&
+	(created_through === undefined || time <= created_through)
 
 export const ListingEntry = Schema.Struct({ id: Schema.String, created_at: Schema.Int })
 export type ListingEntry = typeof ListingEntry.Type
@@ -87,9 +101,12 @@ const compareRows = (a: ListingPosition, b: ListingPosition): number =>
 export const mergeListingChange = (row: ListingChange, change: ListingChange): ListingChange => ({
 	...row,
 	...change,
-	created_at: row.created_at,
+	created_at: change.session_agent_version === undefined ? row.created_at : change.created_at,
 	agent_id: change.agent_id ?? row.agent_id,
 	status: change.status > row.status ? change.status : row.status,
+	...(row.session_status !== undefined && row.session_status.seq > (change.session_status?.seq ?? 0)
+		? { session_status: row.session_status }
+		: {}),
 })
 
 export const makeListingStoreMemory = () => {
@@ -115,14 +132,17 @@ export const makeListingStoreMemory = () => {
 						row.kind === filter.kind &&
 						row.status <= (filter.include_archived ? ARCHIVED : LISTED) &&
 						(filter.agent_id === null || row.agent_id === filter.agent_id) &&
-						(filter.created_from === undefined || row.created_at >= filter.created_from) &&
-						(filter.created_through === undefined || row.created_at <= filter.created_through) &&
 						(filter.agent_version === undefined ||
 							row.session_agent_version === filter.agent_version) &&
-						(filter.automation_id === undefined ||
-							row.session_automation_id === filter.automation_id) &&
+						(filter.deployment_id === undefined || row.deployment_id === filter.deployment_id) &&
+						(filter.trigger_type === undefined || row.run_trigger === filter.trigger_type) &&
+						(filter.has_error === undefined || row.run_has_error === filter.has_error) &&
 						(filter.memory_store_id === undefined ||
-							row.session_memory_store_ids?.includes(filter.memory_store_id) === true) &&
+							row.memory_store_ids?.includes(filter.memory_store_id) === true) &&
+						(filter.statuses === undefined ||
+							(row.session_status !== undefined &&
+								filter.statuses.includes(row.session_status.value))) &&
+						containsListingTime(row.created_at, filter) &&
 						(cursor === undefined || compareRows(row, cursor) * direction > 0),
 				)
 				.sort((a, b) => compareRows(a, b) * direction)

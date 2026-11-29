@@ -19,7 +19,7 @@ export class AutomationCreated extends Domain.Event("automation.created", {
 	agent_version: PositiveInt,
 	environment_id: ResourceId,
 	text: MessageText,
-	schedule: AutomationSchedule,
+	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 }) {}
 
@@ -38,7 +38,7 @@ export class CreateAutomation extends Domain.Command("CreateAutomation", {
 		agent_version: PositiveInt,
 		environment_id: ResourceId,
 		text: MessageText,
-		schedule: AutomationSchedule,
+		schedule: Schema.NullOr(AutomationSchedule),
 		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	},
 	events: [AutomationCreated],

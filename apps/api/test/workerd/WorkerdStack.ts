@@ -39,6 +39,7 @@ export interface SessionEventItem {
 	readonly name?: string
 	readonly input?: Schema.JsonObject
 	readonly model_usage?: { readonly input_tokens: number; readonly output_tokens: number }
+	readonly start_event_id?: string
 	readonly stop_reason?: { readonly type: string; readonly event_ids?: ReadonlyArray<string> }
 }
 

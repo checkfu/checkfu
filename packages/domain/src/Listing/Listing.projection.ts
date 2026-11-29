@@ -8,6 +8,9 @@ import { AgentArchived } from "../Agent/ArchiveAgent.command.ts"
 import { AgentCreated } from "../Agent/CreateAgent.command.ts"
 import { AutomationArchived } from "../Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../Automation/Automation.aggregate.ts"
+import { automationRunId } from "../Automation/Automation.id.ts"
+import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
+import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
 import { AutomationCreated } from "../Automation/CreateAutomation.command.ts"
 import { AutomationUpdated } from "../Automation/UpdateAutomation.command.ts"
 import { Artifact } from "../Artifact/Artifact.aggregate.ts"
@@ -20,7 +23,10 @@ import { EnvironmentArchived } from "../Environment/ArchiveEnvironment.command.t
 import { EnvironmentCreated } from "../Environment/CreateEnvironment.command.ts"
 import { EnvironmentDeleted } from "../Environment/DeleteEnvironment.command.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
-import { SessionArchived } from "../Session/ArchiveSession.command.ts"
+import { SessionArchived, SessionStatusTerminated } from "../Session/ArchiveSession.command.ts"
+import { SessionStatusIdle } from "../Session/CommitModelReply.command.ts"
+import { SessionStatusRunning } from "../Session/SendUserMessage.command.ts"
+import { memoryStoresOf } from "../Session/SessionResource.ts"
 import { SessionCreated } from "../Session/CreateSession.command.ts"
 import { memoryStoresOf } from "../Session/SessionResource.ts"
 import { MemoryStoreArchived } from "../Memory/ArchiveMemoryStore.command.ts"
@@ -53,9 +59,14 @@ export class Listing extends Domain.Projection(
 			EnvironmentDeleted,
 			SessionCreated,
 			SessionArchived,
+			SessionStatusRunning,
+			SessionStatusIdle,
+			SessionStatusTerminated,
 			AutomationCreated,
 			AutomationUpdated,
 			AutomationArchived,
+			AutomationRunStarted,
+			AutomationRunFailed,
 			ArtifactCreated,
 			ArtifactDeleted,
 			FileCreated,
@@ -66,8 +77,7 @@ export class Listing extends Domain.Projection(
 		],
 	},
 	{
-		description:
-			"Every agent, environment, session, automation, artifact and memory store, in creation order, with its status.",
+		description: "Indexes resource creation, status and settled deployment runs for listing.",
 	},
 ) {}
 
@@ -96,12 +106,30 @@ const changeOf = ({
 				agent_id: event.agent_id,
 				status: LISTED,
 				session_agent_version: event.agent_version,
-				...(event.automation_id === undefined
-					? {}
-					: { session_automation_id: event.automation_id }),
-				session_memory_store_ids: memoryStoresOf(event.resources).map(
+				...(event.automation_id === undefined ? {} : { deployment_id: event.automation_id }),
+				memory_store_ids: memoryStoresOf(event.resources).map(
 					({ memory_store_id }) => memory_store_id,
 				),
+				session_status: { value: "idle", seq: envelope.seq },
+			}
+		case "session.status_running":
+		case "session.status_idle":
+		case "session.status_terminated":
+			return {
+				kind: "session",
+				id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+				session_status: {
+					value:
+						event._tag === "session.status_running"
+							? "running"
+							: event._tag === "session.status_idle"
+								? "idle"
+								: "terminated",
+					seq: envelope.seq,
+				},
 			}
 		case "session.archived":
 			return { kind: "session", id, created_at, agent_id: null, status: ARCHIVED }
@@ -109,6 +137,18 @@ const changeOf = ({
 			return { kind: "automation", id, created_at, agent_id: event.agent_id, status: LISTED }
 		case "automation.updated":
 			return { kind: "automation", id, created_at, agent_id: event.agent_id, status: LISTED }
+		case "automation.run_started":
+		case "automation.run_failed":
+			return {
+				kind: "deployment_run",
+				id: automationRunId(id, event.run),
+				created_at,
+				agent_id: event.agent_id,
+				status: LISTED,
+				deployment_id: id,
+				run_trigger: event.trigger,
+				run_has_error: event._tag === "automation.run_failed",
+			}
 		case "automation.archived":
 			return { kind: "automation", id, created_at, agent_id: null, status: ARCHIVED }
 		case "artifact.created":
@@ -128,7 +168,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 5
+export const LISTING_VERSION = 6
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

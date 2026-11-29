@@ -41,6 +41,45 @@ const SECRET_A = `whsec_${btoa("checkfu-webhook-test-secret-alpha-01")}`
 const SECRET_B = `whsec_${btoa("checkfu-webhook-test-secret-beta-002")}`
 
 describe("SDK WebhookVerification", () => {
+	it("can preserve a signed future event without relaxing known event validation", async () => {
+		const now = 1_770_000_000
+		const future = {
+			type: "event",
+			id: "evt_future_1",
+			created_at: "2026-02-02T00:00:00.000Z",
+			data: { type: "session.future_update", id: "sess_1", details: { total: 2 } },
+			extra: "preserved",
+		}
+		const body = JSON.stringify(future)
+		const headers = {
+			"webhook-id": future.id,
+			"webhook-timestamp": String(now),
+			"webhook-signature": await sign(SECRET_A, future.id, now, body),
+		}
+		const verify = { secret: SECRET_A, nowSeconds: now }
+		const tolerant = { ...verify, allowUnknownEventTypes: true }
+		await expect(unwrapWebhookEvent(body, headers, verify)).rejects.toThrow()
+		await expect(unwrapWebhookEvent(body, headers, tolerant)).resolves.toEqual({
+			type: "unknown_event",
+			id: future.id,
+			created_at: future.created_at,
+			event_type: future.data.type,
+			raw: future,
+		})
+		await expect(unwrapWebhookEvent(`${body} `, headers, tolerant)).rejects.toThrow(/signature/)
+		const malformedKnown = JSON.stringify({ ...future, data: { type: "webhook.test" } })
+		await expect(
+			unwrapWebhookEvent(
+				malformedKnown,
+				{
+					...headers,
+					"webhook-signature": await sign(SECRET_A, future.id, now, malformedKnown),
+				},
+				tolerant,
+			),
+		).rejects.toThrow()
+	})
+
 	it("verifies and unwraps valid Standard Webhooks payloads including vault_id and automation_id", async () => {
 		const now = 1_770_000_000
 		const body = JSON.stringify({

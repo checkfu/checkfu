@@ -300,6 +300,16 @@ const outputHistory = await run([
 ])
 assert.deepEqual(outputHistory, { data: [], next_page: null })
 await fails(["sessions:outputs", "history", ...sessionId, "--limit", "11"], 2, /limit/)
+const usage = await run(["sessions:usage", "retrieve", ...sessionId])
+assert.equal(usage.scope, "recorded_requests")
+assert.equal(usage.requests_started, 0)
+assert.equal(usage.known_cost_micro_usd, null)
+assert.equal(usage.recorded_since, null)
+assert.deepEqual(await run(["sessions:usage:requests", "list", ...sessionId, "--limit", "1"]), {
+	data: [],
+	next_page: null,
+})
+await fails(["sessions:usage:requests", "list", ...sessionId, "--limit", "11"], 2, /limit/)
 
 const automation = await run(["automations", "create"], {
 	name: "CLI report",
@@ -337,6 +347,38 @@ assert.equal(
 	automation.id,
 )
 await run(["automations", "archive", ...automationId])
+
+const deployment = await run(["deployments", "create"], {
+	name: "CLI on-demand report",
+	agent: agent.id,
+	environment_id: environment.id,
+	initial_events: [
+		{ type: "user.message", content: [{ type: "text", text: "Deploy the report" }] },
+	],
+})
+assert.equal(deployment.schedule, null)
+const deploymentId = ["--deployment-id", deployment.id]
+await listed(["deployments", "list"], deployment.id)
+const schedule = { type: "cron", expression: "0 9 * * *", timezone: "UTC" }
+const scheduled = await run(["deployments", "update", ...deploymentId], { schedule })
+assert.equal(scheduled.schedule.expression, schedule.expression)
+assert.equal((await run(["deployments", "pause", ...deploymentId])).status, "paused")
+assert.equal((await run(["deployments", "unpause", ...deploymentId])).status, "active")
+const onDemand = await run(["deployments", "update", ...deploymentId], { schedule: null })
+assert.equal(onDemand.schedule, null)
+assert.deepEqual(await run(["deployments", "retrieve", ...deploymentId]), onDemand)
+const manual = await run(["deployments", "run", ...deploymentId])
+const manualRuns = await listed(
+	["deployment-runs", "list", ...deploymentId, "--trigger-type", "manual"],
+	manual.id,
+)
+const recorded = await run(["deployment-runs", "retrieve", "--deployment-run-id", manual.id])
+assert.deepEqual(manualRuns.data, [recorded])
+assert.equal(recorded.deployment_id, deployment.id)
+assert.equal(recorded.error, null)
+assert.deepEqual(recorded.trigger_context, { type: "manual" })
+assert.ok(recorded.session_id)
+assert.ok((await run(["deployments", "archive", ...deploymentId])).archived_at)
 
 const webhook = await run(["webhooks", "create"], {
 	url: "https://hooks.example.com/checkfu",

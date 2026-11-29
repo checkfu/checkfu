@@ -11,6 +11,7 @@ import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
+import * as DateTime from "effect/DateTime"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Predicate from "effect/Predicate"
@@ -28,6 +29,38 @@ export interface ListQuery extends Partial<
 	readonly order?: ListingOrder
 	readonly include_archived?: boolean
 	readonly agent_id?: string
+	readonly created_from?: number
+	readonly created_through?: number
+	readonly agent_version?: ListingFilter["agent_version"]
+	readonly deployment_id?: ListingFilter["deployment_id"]
+	readonly memory_store_id?: ListingFilter["memory_store_id"]
+	readonly statuses?: ListingFilter["statuses"]
+	readonly trigger_type?: ListingFilter["trigger_type"]
+	readonly has_error?: ListingFilter["has_error"]
+}
+
+export const creationTimeRange = (query: {
+	readonly "created_at[gt]"?: DateTime.Utc
+	readonly "created_at[gte]"?: DateTime.Utc
+	readonly "created_at[lt]"?: DateTime.Utc
+	readonly "created_at[lte]"?: DateTime.Utc
+}) => {
+	const gt = query["created_at[gt]"]
+	const gte = query["created_at[gte]"]
+	const lt = query["created_at[lt]"]
+	const lte = query["created_at[lte]"]
+	const from = Math.max(
+		gt === undefined ? -Infinity : DateTime.toEpochMillis(gt) + 1,
+		gte === undefined ? -Infinity : DateTime.toEpochMillis(gte),
+	)
+	const through = Math.min(
+		lt === undefined ? Infinity : DateTime.toEpochMillis(lt) - 1,
+		lte === undefined ? Infinity : DateTime.toEpochMillis(lte),
+	)
+	return {
+		...(from === -Infinity ? {} : { created_from: from }),
+		...(through === Infinity ? {} : { created_through: through }),
+	}
 }
 
 export const listPage = <Item>(data: ReadonlyArray<Item>, cursor: string | number | null) => ({
@@ -212,13 +245,24 @@ const listWith =
 			const { page: after, limit: take, ...filters } = input
 			const page = yield* pageOf(
 				{
-					...filters,
 					kind,
-					include_archived: filters.include_archived ?? false,
-					agent_id: filters.agent_id ?? null,
-					order: filters.order ?? "asc",
+					include_archived,
+					agent_id: input.agent_id ?? null,
+					order: input.order ?? "asc",
+					...(input.agent_version === undefined ? {} : { agent_version: input.agent_version }),
+					...(input.deployment_id === undefined ? {} : { deployment_id: input.deployment_id }),
+					...(input.memory_store_id === undefined
+						? {}
+						: { memory_store_id: input.memory_store_id }),
+					...(input.statuses === undefined ? {} : { statuses: input.statuses }),
+					...(input.trigger_type === undefined ? {} : { trigger_type: input.trigger_type }),
+					...(input.has_error === undefined ? {} : { has_error: input.has_error }),
+					...(input.created_from === undefined ? {} : { created_from: input.created_from }),
+					...(input.created_through === undefined
+						? {}
+						: { created_through: input.created_through }),
 				},
-				{ take: take ?? 50, after },
+				{ take: input.limit ?? 50, after: input.page },
 			)
 			return yield* hydrateListingPage(page, input, retrieve, ownedBy, include)
 		})
@@ -228,8 +272,8 @@ export const makeLister = Effect.gen(function* () {
 	if (query === undefined) {
 		return yield* Effect.die(new Error("ListResources is not hosted by the model."))
 	}
-	return listWith((filters, { take, after }) =>
-		Effect.orDie(query.run(filters, { take, ...(after === undefined ? {} : { after }) })).pipe(
+	return listWith((filter, { take, after }) =>
+		Effect.orDie(query.run(filter, { take, ...(after === undefined ? {} : { after }) })).pipe(
 			Effect.flatMap(decodePage),
 			Effect.orDie,
 		),

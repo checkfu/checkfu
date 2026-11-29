@@ -1,12 +1,18 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { AutomationId, MemoryStoreId, PositiveInt, ResourceListCursor } from "@checkfu/sdk/Schemas"
+import {
+	AutomationTrigger,
+	PositiveInt,
+	ResourceListCursor,
+	SessionStatus,
+} from "@checkfu/sdk/Schemas"
 import { InvalidListingCursor } from "./InvalidListingCursor.rejection.ts"
 import { Listing } from "./Listing.projection.ts"
 import { ListingEntry, ListingKind, ListingOrder, ListingStore } from "./ListingStore.ts"
 
 export const LIST_PAGE_MAX = 100
+const MAX_INDEX_PAGE_SIZE = 1000
 
 export class ListResources extends Domain.Query(
 	"ListResources",
@@ -19,8 +25,13 @@ export class ListResources extends Domain.Query(
 			created_from: Schema.optionalKey(Schema.Int),
 			created_through: Schema.optionalKey(Schema.Int),
 			agent_version: Schema.optionalKey(PositiveInt),
-			automation_id: Schema.optionalKey(AutomationId),
-			memory_store_id: Schema.optionalKey(MemoryStoreId),
+			deployment_id: Schema.optionalKey(Schema.String),
+			memory_store_id: Schema.optionalKey(Schema.String),
+			trigger_type: Schema.optionalKey(AutomationTrigger),
+			has_error: Schema.optionalKey(Schema.Boolean),
+			statuses: Schema.optionalKey(
+				Schema.NonEmptyArray(SessionStatus).check(Schema.isMaxLength(12)),
+			),
 		},
 		success: ListingEntry,
 		paged: true,
@@ -42,5 +53,5 @@ export const ListResourcesLive = ListResources.toLayer(
 				? store.page(input, page)
 				: Effect.fail(new InvalidListingCursor({ cursor: page.after }))
 	}),
-	{ take: { default: 50, max: LIST_PAGE_MAX } },
+	{ take: { default: 50, max: MAX_INDEX_PAGE_SIZE } },
 )

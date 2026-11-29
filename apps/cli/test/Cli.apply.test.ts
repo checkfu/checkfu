@@ -36,7 +36,7 @@ describe("YAML projects", () => {
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
-					const cli = yield* makeProjectTestServer(true)
+					const cli = yield* makeProjectTestServer()
 					const fs = yield* FileSystem.FileSystem
 					const path = yield* Path.Path
 					const root = yield* fs.makeTempDirectoryScoped()
@@ -44,18 +44,8 @@ describe("YAML projects", () => {
 					const storeFile = path.join(root, "memory_store.yaml")
 					const vaultFile = path.join(root, "vault.yaml")
 					const fileSystem = NodeFileSystem.layer
-					const pendingWrites: Array<string> = []
 					const apply = (...flags: ReadonlyArray<string>) =>
-						cli.run(["apply", "--lock-file", lockFile, ...flags, root], {
-							fileSystem,
-							interceptFetch: async (next, request) => {
-								const response = await next(request)
-								if (request.method === "POST" && response.status === 202) {
-									pendingWrites.push(new URL(request.url).pathname)
-								}
-								return response
-							},
-						})
+						cli.run(["apply", "--lock-file", lockFile, ...flags, root], { fileSystem })
 
 					yield* fs.writeFileString(
 						storeFile,
@@ -90,12 +80,6 @@ describe("YAML projects", () => {
 					expect(plan(yield* apply("--yes")).map(({ action }) => action)).toEqual([
 						"update",
 						"update",
-					])
-					expect(pendingWrites.toSorted()).toEqual([
-						"/v1/memory_stores",
-						`/v1/memory_stores/${store.id}`,
-						"/v1/vaults",
-						`/v1/vaults/${vault.id}`,
 					])
 					const stale = yield* cli.run([
 						"memory-stores",
@@ -199,39 +183,17 @@ describe("YAML projects", () => {
 						resources: [{ type: "memory_store", memory_store_id: store.id }],
 					})
 					yield* fs.remove(vaultFile)
-					yield* fs.remove(storeFile)
-					yield* fs.remove(automationFile)
-					const blocked = yield* apply("--prune", "--force", "--yes")
-					expect(blocked.exitCode).not.toBe(0)
-					expect(blocked.stderr).toContain("Archive the resource explicitly")
-					const activeVault = yield* cli.run(["vaults", "retrieve", "--vault-id", vault.id])
-					expect(JSON.parse(activeVault.stdout)).toMatchObject({ archived_at: null })
-					const activeStore = yield* cli.run([
-						"memory-stores",
-						"retrieve",
-						"--memory-store-id",
-						store.id,
-					])
-					expect(JSON.parse(activeStore.stdout)).toMatchObject({ archived_at: null })
-					const archivedVault = yield* cli.run(["vaults", "archive", "--vault-id", vault.id])
-					expect(archivedVault.exitCode, archivedVault.stderr).toBe(0)
-					const archivedStore = yield* cli.run([
-						"memory-stores",
-						"archive",
-						"--memory-store-id",
-						store.id,
-					])
-					expect(archivedStore.exitCode, archivedStore.stderr).toBe(0)
-					expect(plan(yield* apply("--prune", "--yes"))).toEqual(
-						expect.arrayContaining([
-							expect.objectContaining({ file: "./vault.yaml", id: vault.id, action: "forget" }),
-							expect.objectContaining({
-								file: "./memory_store.yaml",
-								id: store.id,
-								action: "forget",
-							}),
-						]),
+					const blocked = yield* cli.run(
+						["apply", "--lock-file", lockFile, "--dry-run", "--prune", vaultFile],
+						{ fileSystem },
 					)
+					expect(blocked.stdout).toContain("Automation dependencies")
+					yield* fs.remove(automationFile)
+					expect(plan(yield* apply("--prune", "--yes"))).toContainEqual(
+						expect.objectContaining({ file: "./vault.yaml", id: vault.id, action: "archive" }),
+					)
+					const archived = yield* cli.run(["vaults", "retrieve", "--vault-id", vault.id])
+					expect(JSON.parse(archived.stdout)).toMatchObject({ archived_at: expect.any(String) })
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)
@@ -1001,6 +963,25 @@ describe("YAML projects", () => {
 					})
 					expect(JSON.parse((yield* getEnvironment()).stdout)).not.toHaveProperty("metadata")
 					const automationId = unchanged[2]?.id ?? ""
+					const priorLock = yield* fs.readFileString(lockFile)
+					const priorSource = yield* fs.readFileString(automationFile)
+					yield* fs.writeFileString(
+						automationFile,
+						priorSource.replace(/^---\n/u, "---\ntype: deployment\n"),
+					)
+					expect(plan(yield* apply("--yes", automationFile))).toEqual(unchanged)
+					expect(yield* fs.readFileString(lockFile)).toBe(priorLock)
+					const deployment = yield* cli.run([
+						"deployments",
+						"retrieve",
+						"--deployment-id",
+						automationId,
+					])
+					expect(deployment.exitCode).toBe(0)
+					expect(JSON.parse(deployment.stdout)).toMatchObject({
+						id: automationId,
+						type: "deployment",
+					})
 					const automation = yield* cli.run([
 						"automations",
 						"retrieve",
@@ -1188,6 +1169,76 @@ describe("YAML projects", () => {
 						tools,
 					})
 					expect(agentV2.metadata).not.toHaveProperty("queue")
+				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			),
+		)
+	})
+
+	it("applies an on-demand deployment and edits its schedule under the same lock", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer()
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lockFile = path.join(root, "checkfu-lock.json")
+					const deployment = path.join(root, "deployment.yaml")
+					const fileSystem = NodeFileSystem.layer
+					const apply = (...flags: ReadonlyArray<string>) =>
+						cli.run(["apply", "--lock-file", lockFile, ...flags, root], { fileSystem })
+					yield* fs.writeFileString(
+						path.join(root, "agent.yaml"),
+						"name: Reporter\nmodel: fixture-model\n",
+					)
+					yield* fs.writeFileString(path.join(root, "environment.yaml"), "name: Cloud\n")
+					const descriptor =
+						[
+							"type: deployment",
+							"name: Report",
+							"agent: ./agent.yaml",
+							"environment_id: ./environment.yaml",
+							"initial_events: [{type: user.message, content: [{type: text, text: Draft a report.}]}]",
+						].join("\n") + "\n"
+					yield* fs.writeFileString(deployment, descriptor)
+					const created = plan(yield* apply("--yes")).find(
+						({ file }) => file === "./deployment.yaml",
+					)
+					expect(created?.action).toBe("create")
+					const id = created!.id!
+					const firstLock = yield* fs.readFileString(lockFile)
+					const read = () => cli.run(["deployments", "retrieve", "--deployment-id", id])
+					expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+						id,
+						schedule: null,
+						revision: 1,
+					})
+					yield* fs.writeFileString(deployment, descriptor + "schedule: null\n")
+					expect(
+						plan(yield* apply("--yes")).find(({ id: current }) => current === id)?.action,
+					).toBe("unchanged")
+					expect(yield* fs.readFileString(lockFile)).toBe(firstLock)
+					yield* fs.writeFileString(
+						deployment,
+						descriptor + "schedule: {type: cron, expression: '0 9 * * *', timezone: UTC}\n",
+					)
+					expect(
+						plan(yield* apply("--yes")).find(({ id: current }) => current === id)?.action,
+					).toBe("update")
+					expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+						id,
+						schedule: { type: "cron", timezone: "UTC" },
+						revision: 2,
+					})
+					yield* fs.writeFileString(deployment, descriptor)
+					expect(
+						plan(yield* apply("--yes")).find(({ id: current }) => current === id)?.action,
+					).toBe("update")
+					expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+						id,
+						schedule: null,
+						revision: 3,
+					})
 				}).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			),
 		)
