@@ -1,3 +1,4 @@
+import { showsChanges } from "../src/automation-receipt.ts"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { describe, expect, it } from "vitest"
 import {
@@ -8,7 +9,6 @@ import {
 	emptyDraft,
 	firingLabel,
 	rebaseDraft,
-	showsChanges,
 } from "../src/automation-draft.ts"
 
 const automation: JsonAutomation = {

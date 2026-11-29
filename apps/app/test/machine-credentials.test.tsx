@@ -6,10 +6,12 @@ import { mount } from "./dom.tsx"
 import {
 	MachineCredentialFields,
 	SessionMachineCredentials,
+} from "../src/pages/machine-credentials.tsx"
+import {
 	envProblem,
 	hasMachineProblem,
 	machineCredentialsOf,
-} from "../src/pages/machine-credentials.tsx"
+} from "../src/pages/session-machine-choices.ts"
 
 const AT = "2026-11-28T00:00:00.000Z"
 
