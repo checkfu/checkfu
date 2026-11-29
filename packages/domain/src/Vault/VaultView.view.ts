@@ -11,7 +11,7 @@ export const VaultSnapshot = Schema.Struct({
 export type VaultSnapshot = typeof VaultSnapshot.Type
 
 export class VaultView extends Domain.View("VaultView", {
-	version: 1,
+	version: 2,
 	from: [Vault],
 	key: Vault,
 	state: Schema.NullOr(VaultSnapshot),

@@ -255,7 +255,7 @@ describe("EnsureTurnStarted", () => {
 		return Effect.flatMap(Deferred.make<void>(), (delayEnsure) =>
 			run(
 				handlersOf({ missStartTurn: true, delayEnsure }),
-				harnessOf(calls, undefined, { recordContext: (context) => contexts.push(context) }),
+				harnessOf(calls, undefined, { contexts }),
 				(platform) =>
 					Effect.gen(function* () {
 						const domain = yield* CheckfuDomainApi.clientInProcess
