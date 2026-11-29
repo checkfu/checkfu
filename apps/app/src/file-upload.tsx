@@ -20,7 +20,7 @@ const isUploadedFile = (value: unknown): value is UploadedFile =>
 	"filename" in value &&
 	typeof value.filename === "string"
 
-export async function uploadFile(file: File, idempotencyKey: string): Promise<UploadedFile> {
+async function uploadFile(file: File, idempotencyKey: string): Promise<UploadedFile> {
 	if (file.size > MAX_FILE_BYTES) {
 		throw new Error(`A file may be at most ${MAX_FILE_BYTES / 1024 / 1024} MiB.`)
 	}
