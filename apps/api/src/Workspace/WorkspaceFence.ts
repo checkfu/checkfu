@@ -81,7 +81,7 @@ export const makeTurnFence = <TaskResult = never>(store: FenceStore) => {
 			token: TurnToken,
 			taskId: WorkspaceTaskId,
 			caller: AbortSignal,
-			work: (signal: AbortSignal) => Promise<TaskResult>,
+			work: (signal: AbortSignal, turn: AbortSignal) => Promise<TaskResult>,
 		): Promise<TaskResult | undefined> => {
 			if (caller.aborted || !admits(token)) {
 				return Promise.resolve(undefined)
@@ -95,7 +95,7 @@ export const makeTurnFence = <TaskResult = never>(store: FenceStore) => {
 			const ended = run(token, (turn) =>
 				Promise.resolve().then(() => {
 					const signal = AbortSignal.any([caller, controller.signal, turn])
-					return signal.aborted ? undefined : work(signal)
+					return signal.aborted ? undefined : work(signal, turn)
 				}),
 			).finally(() => {
 				if (tasks.get(key)?.ended === ended) {

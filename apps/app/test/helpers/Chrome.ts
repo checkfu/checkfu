@@ -24,6 +24,8 @@ export const until = async <A>(
 }
 
 interface ProtocolResult {
+	readonly root?: { readonly nodeId: number }
+	readonly nodeId?: number
 	readonly result?: { readonly value?: unknown }
 	readonly exceptionDetails?: { readonly text: string }
 }
@@ -84,7 +86,10 @@ export const openDevtools = async (url: string) => {
 		}
 		replies.clear()
 	})
-	const send = async (method: string, params: Record<string, string | number | boolean> = {}) => {
+	const send = async (
+		method: string,
+		params: Record<string, string | number | boolean | ReadonlyArray<string>> = {},
+	) => {
 		const id = ++nextId
 		const pending = Promise.withResolvers<ProtocolResult | undefined>()
 		const timeout = setTimeout(

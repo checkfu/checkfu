@@ -14,11 +14,13 @@ import {
 import { VaultId } from "./Vault.id.ts"
 import { CredentialRotated } from "./RotateCredential.command.ts"
 import { CredentialRenamed } from "./UpdateCredential.command.ts"
+import { MAX_CREDENTIAL_AUTH_TEXT_LENGTH } from "./VaultTypes.ts"
 
 export const CredentialState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived", "deleted"]),
 	vault_id: Schema.String,
-	mcp_server_url: Schema.String,
+	url_claim: Schema.String,
+	auth: Schema.String.check(Schema.isMaxLength(MAX_CREDENTIAL_AUTH_TEXT_LENGTH)),
 	previous: Schema.String,
 	custody: Schema.Literals(["", "storing", "held", "erasing", "erased"]),
 })
@@ -37,7 +39,8 @@ export class Credential extends Domain.Aggregate("Credential", {
 	initial: {
 		status: "",
 		vault_id: "",
-		mcp_server_url: "",
+		url_claim: "",
+		auth: "",
 		previous: "",
 		custody: "",
 	},
@@ -69,11 +72,12 @@ export class Credential extends Domain.Aggregate("Credential", {
 			].some((ok) => ok),
 		OwnedExactlyWhenCreated: (s) =>
 			[
-				[s.status === "", s.vault_id === "", s.mcp_server_url === "", s.previous === ""].every(
+				[s.status === "", s.vault_id === "", s.url_claim === "", s.previous === ""].every(
 					(ok) => ok,
 				),
-				[s.status !== "", s.vault_id !== "", s.mcp_server_url !== ""].every((ok) => ok),
+				[s.status !== "", s.vault_id !== "", s.url_claim !== ""].every((ok) => ok),
 			].some((ok) => ok),
+		AuthorizedExactlyWhenCreated: (s) => (s.status === "") === (s.auth === ""),
 		ASecretIsHeldExactlyWhileActive: (s) =>
 			[
 				(s.status === "active") ===
@@ -88,8 +92,10 @@ export class Credential extends Domain.Aggregate("Credential", {
 			[before.status === "", after.vault_id === before.vault_id].some((ok) => ok),
 		CredentialNeverChangesTheOneBeforeIt: ({ before, after }) =>
 			[before.status === "", after.previous === before.previous].some((ok) => ok),
-		CredentialNeverChangesUrl: ({ before, after }) =>
-			[before.status === "", after.mcp_server_url === before.mcp_server_url].some((ok) => ok),
+		CredentialNeverChangesClaim: ({ before, after }) =>
+			[before.status === "", after.url_claim === before.url_claim].some((ok) => ok),
+		CredentialNeverChangesAuthorization: ({ before, after }) =>
+			before.status === "" || after.auth === before.auth,
 		ArchivedNeverReactivates: ({ before, after }) =>
 			[before.status !== "archived", after.status === "archived", after.status === "deleted"].some(
 				(ok) => ok,
@@ -124,7 +130,8 @@ export class Credential extends Domain.Aggregate("Credential", {
 				? {
 						status: "active" as const,
 						vault_id: e.vault_id,
-						mcp_server_url: e.auth.mcp_server_url,
+						url_claim: e.url_claim,
+						auth: e.auth,
 						previous: e.previous,
 						custody: "storing" as const,
 					}

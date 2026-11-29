@@ -11,6 +11,7 @@ import {
 	placeError,
 	SessionBindings,
 	SessionCredentialFields,
+	suggestedTokens,
 } from "../src/pages/session-bindings.tsx"
 import type { VaultList } from "../src/pages/session-bindings.tsx"
 import { credentialsQuery, vaultQuery } from "../src/queries.ts"
@@ -54,7 +55,11 @@ const credential = (id: string, vaultId: string, url: string): JsonVaultCredenti
 	type: "vault_credential",
 	vault_id: vaultId,
 	display_name: `Credential ${id}`,
-	auth: { type: "static_bearer", mcp_server_url: url },
+	auth: {
+		type: "static_secret",
+		scope: { match: "exact", targets: [url] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+	},
 	custody: "held",
 	created_at: AT,
 	updated_at: AT,
@@ -251,5 +256,41 @@ describe("session credential bindings", () => {
 				<SessionBindings session={{ ...session, mcp_server_credentials: [] }} />,
 			),
 		).toBe("")
+	})
+})
+
+describe("an API token that matches a server", () => {
+	const token: JsonVaultCredential = {
+		...credential("vcrd_token", "vlt_a", "https://unused.example/"),
+		auth: {
+			type: "static_secret",
+			scope: { match: "prefix", targets: ["https://mcp.linear.app"] },
+			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+		},
+	}
+	const linearServer = servers[1]
+
+	it("is suggested, never named for the session unless chosen", () => {
+		expect(linearServer === undefined ? [] : suggestedTokens(linearServer, [token])).toEqual([
+			token,
+		])
+		expect(bindingsOf(servers, ["vlt_a"], {}, [token])).toEqual({ vault_ids: ["vlt_a"] })
+		expect(
+			bindingsOf(
+				servers,
+				["vlt_a"],
+				{ linear: { credential_id: "vcrd_token", vault_id: "vlt_a" } },
+				[token],
+			),
+		).toEqual({
+			vault_ids: ["vlt_a"],
+			mcp_server_credentials: [{ mcp_server_name: "linear", credential_id: "vcrd_token" }],
+		})
+	})
+
+	it("is not suggested beside an MCP server token that the vault matches by itself", () => {
+		expect(
+			linearServer === undefined ? [token] : suggestedTokens(linearServer, [token, linear]),
+		).toEqual([])
 	})
 })

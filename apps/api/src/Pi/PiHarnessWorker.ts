@@ -52,8 +52,8 @@ export default PiHarnessWorker.make(
 			answerCall: (conversation, toolUseId, answer) =>
 				Effect.orDie(piSession(conversation).answerCall(toolUseId, answer)),
 			customToolFaults: (tools, taken) => Effect.sync(() => customToolFaults(tools, taken)),
-			prepareWorkspace: (sessionId, token, repositories, allowedHosts) =>
-				Effect.orDie(workspace(sessionId).prepare(token, repositories, allowedHosts)),
+			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
+				Effect.orDie(workspace(sessionId).prepare(token, repositories, hosts, config)),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
 				Effect.orDie(workspace(sessionId).storeRepositoryToken(resourceId, token, replace)),
 			interruptWorkspace: (sessionId, token) => Effect.orDie(workspace(sessionId).interrupt(token)),
@@ -62,8 +62,8 @@ export default PiHarnessWorker.make(
 			fetch: yield* sandboxEgress((sessionId, request) =>
 				Effect.orDie(workspace(sessionId).fetch(request)),
 			),
-			putSecret: (vaultId, credentialId, secret, target, mode) =>
-				Effect.orDie(connection(vaultId).putSecret(credentialId, secret, target, mode)),
+			putSecret: (vaultId, credentialId, secret, mode) =>
+				Effect.orDie(connection(vaultId).putSecret(credentialId, secret, mode)),
 			eraseSecret: (vaultId, credentialId) =>
 				Effect.orDie(connection(vaultId).eraseSecret(credentialId)),
 			sealVault: (vaultId) => Effect.orDie(connection(vaultId).seal()),

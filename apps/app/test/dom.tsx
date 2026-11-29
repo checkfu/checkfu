@@ -97,6 +97,16 @@ export const type = async (
 	})
 }
 
+export const choose = async (element: HTMLSelectElement | null, value: string): Promise<void> => {
+	if (element === null) {
+		throw new Error("No such field.")
+	}
+	await act(async () => {
+		Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")?.set?.call(element, value)
+		element.dispatchEvent(new Event("change", { bubbles: true }))
+	})
+}
+
 export const button = (container: HTMLElement, text: string): HTMLButtonElement => {
 	const found = [...container.querySelectorAll("button")].find(
 		(candidate) => candidate.textContent?.trim() === text,

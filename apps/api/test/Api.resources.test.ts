@@ -473,8 +473,8 @@ describe("Session resources", () => {
 
 					yield* sendAndSettle(apiFetch, session.id, ["second"], 2)
 					expect(preparedWorkspaces).toEqual([
-						{ sessionId: session.id, repositories: [mount], allowedHosts: null },
-						{ sessionId: session.id, repositories: [mount], allowedHosts: null },
+						{ sessionId: session.id, repositories: [mount], allowedHosts: null, setup: null },
+						{ sessionId: session.id, repositories: [mount], allowedHosts: null, setup: null },
 					])
 					expect(systems).toHaveLength(1)
 					expect(systems[0]).toContain("Be brief.")
@@ -491,6 +491,7 @@ describe("Session resources", () => {
 						sessionId: plain.id,
 						repositories: [],
 						allowedHosts: null,
+						setup: null,
 					})
 					expect(systems[1]).not.toContain("Repositories mounted")
 

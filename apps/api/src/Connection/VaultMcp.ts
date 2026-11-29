@@ -13,6 +13,12 @@ import type {
 	McpListOutcome,
 	McpToolDescriptor,
 } from "../Pi/PiMcpTypes.ts"
+import {
+	credentialBinding,
+	matchesBinding,
+	sendHeaders,
+	sentSecrets,
+} from "@checkfu/sdk/CredentialTarget"
 import { scrubValue } from "./Scrub.ts"
 import type { HeldSecret, PutMode, PutOutcome, SecretCustody } from "./SecretCustody.ts"
 
@@ -48,9 +54,14 @@ export const makeVaultMcp = (
 					refused: custody.ended(credentialId) ? MCP_CREDENTIAL_ENDED : MCP_CREDENTIAL_EMPTY,
 				}
 			}
-			return held.target === url
-				? { token: held.secret.token }
-				: { refused: "This connection is for a different MCP server." }
+			const binding = credentialBinding(held.auth)
+			if (!matchesBinding(binding, url)) {
+				return { refused: "This credential is not for this address." }
+			}
+			return {
+				headers: sendHeaders(binding.send, held.token),
+				secrets: sentSecrets(binding.send, held.token),
+			}
 		}
 
 	const answered = async (
@@ -79,14 +90,19 @@ export const makeVaultMcp = (
 			outcome =
 				"refused" in refusal
 					? { ok: false, message: refusal.refused }
-					: await ask(await loaded(), `${sessionKey}\n${credentialId}`, { url, exit }, scope)
+					: await ask(
+							await loaded(),
+							`${sessionKey}\n${credentialId}\n${url}`,
+							{ url, exit },
+							scope,
+						)
 		} catch (error) {
 			outcome = { ok: false, message: `The MCP server request failed: ${String(error)}` }
 		} finally {
 			running.delete(callId)
 		}
 		const held = custody.read(credentialId)
-		return scrubValue([...scope.sent, ...(held === null ? [] : [held.secret.token])])(outcome)
+		return scrubValue([...scope.sent, ...(held === null ? [] : [held.token])])(outcome)
 	}
 
 	return {
@@ -131,7 +147,7 @@ export const makeVaultMcp = (
 			}
 		},
 		drop: async (credentialId?: string): Promise<void> => {
-			await caller?.drop((key) => credentialId === undefined || key.endsWith(`\n${credentialId}`))
+			await caller?.drop((key) => credentialId === undefined || key.split("\n")[1] === credentialId)
 		},
 	}
 }
@@ -139,13 +155,8 @@ export const makeVaultMcp = (
 export type VaultMcp = ReturnType<typeof makeVaultMcp>
 
 export const makeVaultConnection = (custody: SecretCustody, mcp: VaultMcp) => ({
-	put: async (
-		credentialId: string,
-		secret: HeldSecret,
-		target: string,
-		mode: PutMode,
-	): Promise<PutOutcome> => {
-		const outcome = custody.put(credentialId, secret, target, mode)
+	put: async (credentialId: string, secret: HeldSecret, mode: PutMode): Promise<PutOutcome> => {
+		const outcome = custody.put(credentialId, secret, mode)
 		if (mode === "replace" && outcome.refused === null) {
 			await mcp.drop(credentialId)
 		}

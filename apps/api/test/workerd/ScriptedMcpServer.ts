@@ -6,6 +6,7 @@ export interface ScriptedMcpServer {
 	readonly url: string
 	readonly methods: ReadonlyArray<string>
 	readonly tokens: ReadonlyArray<string | undefined>
+	readonly authorizations: ReadonlyArray<string | undefined>
 	readonly streamedRequests: ReadonlyArray<string | number>
 	readonly closedStreams: ReadonlyArray<string | number>
 	readonly cancellations: ReadonlyArray<string | number>
@@ -51,6 +52,7 @@ export const startScriptedMcpServer = async (
 ): Promise<ScriptedMcpServer> => {
 	const methods: Array<string> = []
 	const tokens: Array<string | undefined> = []
+	const authorizations: Array<string | undefined> = []
 	const streamedRequests: Array<string | number> = []
 	const closedStreams: Array<string | number> = []
 	const cancellations: Array<string | number> = []
@@ -186,6 +188,7 @@ export const startScriptedMcpServer = async (
 			const authorization = request.headers.authorization
 			const token = authorization?.startsWith("Bearer ") === true ? authorization.slice(7) : ""
 			tokens.push(authorization === undefined ? undefined : token)
+			authorizations.push(authorization)
 			const message = JSON.parse(await readBody(request)) as Message
 			if (message.method === undefined) {
 				answers.get(String(message.id))?.()
@@ -275,6 +278,7 @@ export const startScriptedMcpServer = async (
 		url: `http://127.0.0.1:${address.port}/mcp`,
 		methods,
 		tokens,
+		authorizations,
 		streamedRequests,
 		closedStreams,
 		cancellations,

@@ -1,4 +1,5 @@
 import { statusOf } from "@checkfu/sdk/Api"
+import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { ApiError } from "@checkfu/sdk/Api"
 import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -67,6 +68,7 @@ import {
 } from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
 import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
+import { decodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -114,13 +116,19 @@ export const makeSessionInputs = Effect.gen(function* () {
 	const placeOf = (credentialId: string) =>
 		Effect.gen(function* () {
 			const credential = yield* credentials.get(CredentialId.make(credentialId))
-			if (credential.status !== "active") {
-				return { vault_id: null, target: null }
+			if (credential.status !== "active" || credential.auth === "") {
+				return { vault_id: null, match: "exact" as const, targets: null }
 			}
 			const vault = yield* vaults.get(VaultId.make(credential.vault_id))
-			return vault.status === "active"
-				? { vault_id: credential.vault_id, target: credential.mcp_server_url }
-				: { vault_id: null, target: null }
+			if (vault.status !== "active") {
+				return { vault_id: null, match: "exact" as const, targets: null }
+			}
+			const auth = Option.getOrNull(decodeCredentialAuth(credential.auth))
+			if (auth === null) {
+				return yield* reject(503, "The credential authorization could not be read.")
+			}
+			const binding = credentialBinding(auth)
+			return { vault_id: credential.vault_id, match: binding.match, targets: binding.targets }
 		})
 
 	const credentialsFor = (
