@@ -13,8 +13,8 @@ import { PiActionAnswer, PiTurnRequest } from "../../src/Pi/PiTurn.ts"
 const operationFields = {
 	conversation: Schema.String,
 	operation: Schema.String,
-	harness: Schema.NullOr(AgentHarness),
 }
+const Route = Schema.Union([AgentHarness, Schema.Literal("alternate")])
 
 const TurnProbe = Schema.Union([
 	Schema.Struct({
@@ -22,13 +22,26 @@ const TurnProbe = Schema.Union([
 		conversation: Schema.String,
 		request: PiTurnRequest,
 	}),
-	Schema.Struct({ kind: Schema.Literal("recover"), ...operationFields }),
-	Schema.Struct({ kind: Schema.Literal("abort"), ...operationFields }),
-	Schema.Struct({ kind: Schema.Literal("pauseUsage"), ...operationFields, pause: Schema.String }),
+	Schema.Struct({
+		kind: Schema.Literal("recover"),
+		...operationFields,
+		harness: Schema.NullOr(Route),
+	}),
+	Schema.Struct({
+		kind: Schema.Literal("abort"),
+		...operationFields,
+		harness: Schema.NullOr(AgentHarness),
+	}),
+	Schema.Struct({
+		kind: Schema.Literal("pauseUsage"),
+		...operationFields,
+		harness: Route,
+		pause: Schema.String,
+	}),
 	Schema.Struct({
 		kind: Schema.Literal("answer"),
 		conversation: Schema.String,
-		harness: Schema.NullOr(AgentHarness),
+		harness: Route,
 		toolUseId: Schema.String,
 		answer: PiActionAnswer,
 	}),

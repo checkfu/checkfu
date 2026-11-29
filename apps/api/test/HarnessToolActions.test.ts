@@ -118,6 +118,16 @@ it("returns a denial and discards answers to interrupted calls", async () => {
 		},
 	})
 	expect(execute).not.toHaveBeenCalled()
+	expect(open().events(request)).toEqual([
+		{
+			type: "tool_result",
+			tool_use_id: "tu_1_1",
+			mcp: true,
+			is_error: true,
+			rejected: "blocked",
+			content: [{ type: "text", text: "The user denied this call: Restricted." }],
+		},
+	])
 	await actions.invoke(request, { ...call, id: "another" }, tool, signal())
 	cancelled.add(request.operationId)
 	expect(open().answerCall("tu_1_2", confirmation)).toBe("gone")
@@ -136,13 +146,46 @@ it("refuses to resend an approved remote call whose outcome is unknown", async (
 	const old = open()
 	await old.invoke(request, call, tool, signal())
 	expect(old.answerCall("tu_1_1", confirmation)).toBe("delivered")
-	const inFlight = old.invoke(request, call, tool, signal())
+	void old.invoke(request, call, tool, signal())
 	await invoked.promise
-	await expect(open().invoke(request, call, tool, signal())).resolves.toMatchObject({
+	const reopened = open()
+	const unknown = await reopened.invoke(request, call, tool, signal())
+	expect(unknown).toMatchObject({
 		kind: "result",
 		result: { isError: true },
 	})
+	expect(open().events(request)).toEqual([
+		{
+			type: "tool_result",
+			tool_use_id: "tu_1_1",
+			mcp: true,
+			is_error: true,
+			content: [
+				{ type: "text", text: "The tool was already attempted. Its result is unavailable." },
+			],
+		},
+	])
+	await expect(open().invoke(request, call, tool, signal())).resolves.toEqual(unknown)
 	expect(execute).toHaveBeenCalledTimes(1)
+})
+
+it("joins concurrent retries of the same live approved tool execution", async () => {
+	const { open } = fixture()
+	const invoked = Promise.withResolvers<void>()
+	const held = Promise.withResolvers<typeof result>()
+	const execute = vi.fn(() => {
+		invoked.resolve()
+		return held.promise
+	})
+	const tool = { name: "lookup", server: "orders", awaits: "confirmation" as const, execute }
+	const actions = open()
+	await actions.invoke(request, call, tool, signal())
+	expect(actions.answerCall("tu_1_1", confirmation)).toBe("delivered")
+	const first = actions.invoke(request, call, tool, signal())
+	await invoked.promise
+	const retry = actions.invoke(request, call, tool, signal())
 	held.resolve(result)
-	await inFlight
+	await expect(first).resolves.toMatchObject({ kind: "result", result })
+	await expect(retry).resolves.toMatchObject({ kind: "result", result })
+	expect(execute).toHaveBeenCalledTimes(1)
 })
