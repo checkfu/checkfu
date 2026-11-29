@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { File } from "@checkfu/domain/File/File.aggregate"
 import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { describe, expect, it } from "@effect/vitest"
@@ -6,7 +7,9 @@ import type * as Duration from "effect/Duration"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
+import * as TestClock from "effect/testing/TestClock"
 import { FileStoreError } from "../src/Files/FileStore.ts"
 import { OutputsSaveTimeout, makeOutputsSaver } from "../src/Files/OutputsSaverLive.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -423,6 +426,121 @@ describe("A session's outputs", () => {
 				}),
 		))
 
+	it("bounds delayed metadata reads without rereading saved output bodies", () =>
+		withSessions(
+			(
+				_apiFetch,
+				{ createSession, executorLayer, workspaceFiles, outputReads, fileStore, outputs },
+			) =>
+				Effect.gen(function* () {
+					const session = yield* createSession
+					const args = { session_id: SessionId.make(session.id), turn: 1 }
+					const workspace = workspaceFiles(session.id)
+					const names = Array.from(
+						{ length: MAX_OUTPUT_FILES },
+						(_, index) => `file-${String(index).padStart(2, "0")}.txt`,
+					)
+					for (const name of names) {
+						workspace.set(`${OUTPUTS}/${name}`, name)
+					}
+					const initial = yield* makeOutputsSaver.pipe(Effect.provide(executorLayer))
+					yield* initial.save(args)
+					const first = yield* outputs(session.id)
+					expect(first.files.map(({ filename }) => filename)).toEqual(names)
+					const bodyReads = outputReads.length
+					const writes = fileStore.writes()
+
+					const owners = yield* File
+					let active = 0
+					let peak = 0
+					let entered = 0
+					let stall = false
+					const delayed = yield* makeOutputsSaver.pipe(
+						Effect.provide(executorLayer),
+						Effect.provideService(File, {
+							...owners,
+							get: (id) =>
+								Effect.acquireUseRelease(
+									Effect.sync(() => {
+										entered += 1
+										active += 1
+										peak = Math.max(peak, active)
+									}),
+									() =>
+										Effect.andThen(
+											stall ? Effect.never : Effect.sleep("2 seconds"),
+											owners.get(id),
+										),
+									() =>
+										Effect.sync(() => {
+											active -= 1
+										}),
+								),
+						}),
+					)
+					const waitForLookups = (count: number) =>
+						TestClock.withLive(
+							Effect.gen(function* () {
+								while (entered < count) {
+									yield* Effect.sleep("1 millis")
+								}
+							}).pipe(Effect.timeout("4 seconds"), Effect.orDie),
+						)
+					yield* Effect.gen(function* () {
+						const capture = yield* Effect.forkChild(delayed.save({ ...args, turn: 2 }))
+						for (let expected = 8; expected <= MAX_OUTPUT_FILES; expected += 8) {
+							yield* waitForLookups(expected)
+							expect(outputReads).toHaveLength(bodyReads)
+							expect(fileStore.writes()).toBe(writes)
+							yield* TestClock.adjust("2 seconds")
+						}
+						yield* TestClock.withLive(
+							Fiber.join(capture).pipe(Effect.timeout("4 seconds"), Effect.orDie),
+						)
+					}).pipe(Effect.provide(TestClock.layer()))
+					expect({ entered, active, peak }).toEqual({
+						entered: MAX_OUTPUT_FILES,
+						active: 0,
+						peak: 8,
+					})
+					expect(yield* outputs(session.id)).toMatchObject({
+						turn: 2,
+						files: first.files,
+						skipped: [],
+					})
+					expect(outputReads).toHaveLength(bodyReads)
+					expect(fileStore.writes()).toBe(writes)
+
+					stall = true
+					yield* Effect.gen(function* () {
+						const capture = yield* Effect.forkChild(delayed.save({ ...args, turn: 3 }))
+						yield* waitForLookups(MAX_OUTPUT_FILES + 8)
+						yield* TestClock.adjust("30 seconds")
+						yield* TestClock.withLive(
+							Fiber.join(capture).pipe(Effect.timeout("4 seconds"), Effect.orDie),
+						)
+					}).pipe(Effect.provide(TestClock.layer()))
+					expect(active).toBe(0)
+					expect(yield* outputs(session.id)).toMatchObject({
+						turn: 3,
+						status: "skipped",
+						reason: "Saving the outputs took too long.",
+					})
+					expect(outputReads).toHaveLength(bodyReads)
+					expect(fileStore.writes()).toBe(writes)
+
+					yield* Effect.gen(function* () {
+						const capture = yield* Effect.forkChild(delayed.save({ ...args, turn: 4 }))
+						yield* waitForLookups(MAX_OUTPUT_FILES + 16)
+						yield* Fiber.interrupt(capture)
+					}).pipe(Effect.provide(TestClock.layer()))
+					expect(active).toBe(0)
+					expect(yield* outputs(session.id)).toMatchObject({ turn: 3 })
+					expect(outputReads).toHaveLength(bodyReads)
+					expect(fileStore.writes()).toBe(writes)
+				}),
+		))
+
 	it("checks the final skip count before storing any files", () =>
 		withSessions(
 			(
@@ -747,9 +865,16 @@ describe("A session's outputs", () => {
 					})
 					expect(fileStore.writes()).toBe(2)
 
-					onTurn(() => void files.set(`${OUTPUTS}/a.txt`, "one again"))
+					onTurn(() => {
+						files.set(`${OUTPUTS}/a.txt`, "one again")
+						files.set(`${OUTPUTS}/invalid\u0001.txt`, "ignore")
+					})
 					yield* replyAndSave(session.id, ["Change it."], 3)
-					expect((yield* outputs(session.id)).files.map((file) => file.origin)).toEqual([
+					const third = yield* outputs(session.id)
+					expect(third.skipped).toEqual([
+						{ path: "invalid?.txt", reason: "This path is not allowed." },
+					])
+					expect(third.files.map((file) => file.origin)).toEqual([
 						{ type: "session", session_id: session.id, turn: 3, path: "a.txt" },
 						{ type: "session", session_id: session.id, turn: 1, path: "b.txt" },
 					])
