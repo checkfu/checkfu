@@ -788,12 +788,34 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							: (yield* recordInitialMessages(sessions, id, created.initial_messages.messages)).at(
 									-1,
 								)
+					const ref = Session.ref(id)
+					if (
+						created.initial_messages !== undefined &&
+						finished?.events.some(
+							(event) => event._tag === "session.status_running" && event.turn === 1,
+						) !== true
+					) {
+						const archived = yield* sessionViews
+							.waitFor(
+								ref,
+								{ status: "terminated", turn: 0, archived_at: { not: null } },
+								{ timeout: yield* SessionReadWaitTimeout },
+							)
+							.pipe(orPending(id, "session"))
+						if (isPending(archived)) {
+							return archived
+						}
+						if (archived === null) {
+							return yield* reject(500, "Failed to load archived session.")
+						}
+						return serializeSession(archived, pinnedReady)
+					}
 					const sessionCommit = commitForStream(
 						finished?.commits ?? receipt.commits,
 						`Session/${id}`,
 					)
 					const result = yield* sessionViews
-						.get(Session.ref(id), sessionCommit === undefined ? {} : { atLeast: sessionCommit })
+						.get(ref, sessionCommit === undefined ? {} : { atLeast: sessionCommit })
 						.pipe(orPending(id, "session"))
 					if (isPending(result)) {
 						return result
