@@ -1,15 +1,15 @@
-import { Button } from "@checkfu/ui/button"
-import { Callout } from "@checkfu/ui/callout"
 import { shortId } from "@checkfu/ui/format"
 import { Field } from "@checkfu/ui/field"
 import { Input } from "@checkfu/ui/input"
 import { Description, DescriptionList } from "@checkfu/ui/page-header"
 import type { JsonSession, JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { MAX_MACHINE_CREDENTIALS } from "@checkfu/sdk/Limits"
+import { Button } from "@checkfu/ui/button"
+import { Callout } from "@checkfu/ui/callout"
 import { Link } from "@tanstack/react-router"
 import type * as React from "react"
 
-import { envProblem, forMachine } from "./session-machine-choices.ts"
+import { forMachine, goneMachine, problemsOf, shownMachine } from "./session-machine-choices.ts"
 import type { MachineChoices } from "./session-machine-choices.ts"
 
 export function MachineCredentialFields({
@@ -17,16 +17,22 @@ export function MachineCredentialFields({
 	vaults,
 	machine,
 	onMachine,
-	unavailable = [],
+	checking = false,
+	requireAvailable = false,
 }: {
 	readonly credentials: ReadonlyArray<JsonVaultCredential>
 	readonly vaults: ReadonlyArray<JsonVault>
 	readonly machine: MachineChoices
-	readonly unavailable?: ReadonlyArray<string>
 	readonly onMachine: (next: MachineChoices) => void
+	readonly checking?: boolean
+	readonly requireAvailable?: boolean
 }): React.JSX.Element {
-	const full = Object.keys(machine).length >= MAX_MACHINE_CREDENTIALS
+	const shown = shownMachine(machine, credentials)
+	const full = Object.keys(shown).length >= MAX_MACHINE_CREDENTIALS
 	const usable = forMachine(credentials)
+	const problems = problemsOf(shown)
+	const without = (id: string): MachineChoices =>
+		Object.fromEntries(Object.entries(machine).filter(([chosen]) => chosen !== id))
 	return (
 		<fieldset className="space-y-2">
 			<legend className="text-control font-medium">Credentials for the machine</legend>
@@ -34,22 +40,6 @@ export function MachineCredentialFields({
 				Requests from the session&apos;s command line tools to a credential&apos;s addresses are
 				sent with that credential. The token is added outside the machine and never enters it.
 			</p>
-			{unavailable.map((id) => (
-				<Callout key={id} tone="error">
-					Machine credential {id} is unavailable in the selected vaults. Select its vault or remove
-					the binding.
-					<Button
-						type="button"
-						size="sm"
-						variant="ghost"
-						onClick={() => {
-							onMachine(Object.fromEntries(Object.entries(machine).filter(([key]) => key !== id)))
-						}}
-					>
-						Remove machine binding
-					</Button>
-				</Callout>
-			))}
 			{usable.length === 0 ? (
 				<p className="text-control text-muted-foreground">
 					{credentials.length === 0
@@ -61,7 +51,7 @@ export function MachineCredentialFields({
 					const env = machine[credential.id]
 					const checked = env !== undefined
 					const vault = vaults.find((candidate) => candidate.id === credential.vault_id)
-					const problem = env === undefined ? undefined : envProblem(env.trim())
+					const problem = problems[credential.id]
 					return (
 						<div key={credential.id} className="space-y-1">
 							<label className="flex items-center gap-2 text-control">
@@ -103,6 +93,24 @@ export function MachineCredentialFields({
 					)
 				})
 			)}
+			{checking
+				? null
+				: goneMachine(machine, credentials).map((id) => (
+						<Callout key={id} tone="error">
+							Credential {shortId(id)} is unavailable in the selected vaults.{" "}
+							{requireAvailable
+								? "Select its vault or remove the credential."
+								: "It won't be sent."}
+							<Button
+								type="button"
+								size="sm"
+								variant="ghost"
+								onClick={() => onMachine(without(id))}
+							>
+								Remove credential
+							</Button>
+						</Callout>
+					))}
 			{full ? (
 				<p className="text-control text-muted-foreground">
 					A session&apos;s machine takes at most {MAX_MACHINE_CREDENTIALS} credentials.
