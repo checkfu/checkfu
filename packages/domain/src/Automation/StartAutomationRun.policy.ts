@@ -1,6 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Effect from "effect/Effect"
 import { BoundedAgentId, BoundedEnvironmentId } from "../Session/AdmitSession.command.ts"
+import { messageContent } from "../Session/SendUserMessage.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { AutomationView } from "./AutomationView.view.ts"
 import { OpenAutomationSession } from "./OpenAutomationSession.command.ts"
@@ -73,7 +74,7 @@ export const StartAutomationRunLive = StartAutomationRun.toLayer(
 								agent_version: state.agent_version,
 								environment_id: BoundedEnvironmentId.make(state.environment_id),
 								title: state.name,
-								text: state.text,
+								content: messageContent(state.text),
 							}),
 							{ commandId: event.session_id },
 						)

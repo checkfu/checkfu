@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -12,18 +13,19 @@ import { waitForDocker } from "./WorkerdStack.ts"
 const IMAGE = fileURLToPath(new URL("../../src/Sandbox/image", import.meta.url))
 
 describe("a platform's sandboxes keep the sandbox contract through layerPlatform", () => {
+	const owner = randomUUID()
 	let layer: Layer.Layer<Sandboxes> | undefined
 
 	beforeAll(async () => {
 		await waitForDocker()
 		const image = await Effect.runPromise(buildImage(IMAGE))
-		layer = layerPlatform(Effect.succeed(dockerSandboxPlatform(image))).pipe(
+		layer = layerPlatform(Effect.succeed(dockerSandboxPlatform(image, owner))).pipe(
 			Layer.provide(TestRuntimeContext),
 		)
 	}, 300_000)
 
 	afterAll(async () => {
-		await Effect.runPromise(removeContainers)
+		await Effect.runPromise(removeContainers(owner))
 	}, 60_000)
 
 	it.each([
@@ -66,9 +68,7 @@ describe("a platform's sandboxes keep the sandbox contract through layerPlatform
 			if (layer === undefined) {
 				throw new Error("The image did not build.")
 			}
-			await Effect.runPromise(
-				clause.check(`contract-${index}-${Date.now().toString(36)}`).pipe(Effect.provide(layer)),
-			)
+			await Effect.runPromise(clause.check(`contract-${index}`).pipe(Effect.provide(layer)))
 		},
 		120_000,
 	)

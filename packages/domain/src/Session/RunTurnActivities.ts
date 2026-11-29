@@ -10,6 +10,7 @@ import {
 	ModelUsage,
 	NonNegativeInt,
 	ThinkingText,
+	TextBlocks,
 } from "./SessionTypes.ts"
 
 export const StepOutcome = Schema.Struct({
@@ -22,6 +23,7 @@ export const TurnOutcome = Schema.Union([
 		response_started_at: Schema.optionalKey(NonNegativeInt),
 		thinking: Schema.NullOr(ThinkingText),
 		text: MessageText,
+		content: Schema.optionalKey(TextBlocks),
 		truncated: Schema.optional(Schema.Literal(true)),
 		...ModelUsage.fields,
 		stop_reason: ModelStopReason,

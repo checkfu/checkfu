@@ -25,7 +25,7 @@ const OWNED = [
 		message:
 			"Host models on PlacedDurableObjects and objects on PlacedObjectHost from apps/api/src/PlacedDurableObjects.ts so CHECKFU_JURISDICTION and CHECKFU_LOCATION_HINT apply to their Durable Objects.",
 		imports: [{ name: "@alchemy.run/domain/Cloudflare", importNames: ["layerDurableObjects"] }],
-		properties: ["layerDurableObjects", "layerObjectHost"],
+		properties: ["layerDurableObjects", { object: "Cloudflare", property: "layerObjectHost" }],
 	},
 	{
 		owner: "apps/api/src/Placement.ts",
@@ -87,7 +87,9 @@ const confined = ({
 		"no-restricted-properties": [
 			"error",
 			...enforced.flatMap(({ message, properties }) =>
-				properties.map((property) => ({ property, message })),
+				properties.map((property) =>
+					typeof property === "string" ? { property, message } : { ...property, message },
+				),
 			),
 		],
 	}

@@ -1,7 +1,12 @@
 import { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
 import { AgentToolsText, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
 import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harness.external"
-import { ModelUsage, ToolEvent, Unattended } from "@checkfu/domain/Session/SessionTypes"
+import {
+	ModelReplyBlockLengths,
+	ModelUsage,
+	ToolEvent,
+	Unattended,
+} from "@checkfu/domain/Session/SessionTypes"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
 import { HeldSecret, PutMode, PutOutcome } from "../Connection/SecretCustody.ts"
@@ -39,6 +44,7 @@ export const PiTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),
 	thinking: Schema.NullOr(Schema.String),
 	text: Schema.String,
+	text_block_lengths: Schema.optionalKey(ModelReplyBlockLengths),
 	truncated: Schema.optionalKey(Schema.Literal(true)),
 	...ModelUsage.fields,
 	stop_reason: ModelStopReason,

@@ -441,7 +441,7 @@ const renderConnectEvent = (
 				break
 			}
 			case "agent.message": {
-				const text = event.content.map((block) => block.text).join("\n")
+				const text = event.content.map((block) => block.text).join("")
 				if (!rawStructuredMode && text.length > 0) {
 					yield* writeStdoutLine(escapeTerminalControlCharacters(text))
 				}

@@ -46,6 +46,24 @@ const events: ReadonlyArray<JsonSessionEvent> = [
 ] as ReadonlyArray<JsonSessionEvent>
 
 describe("the session's tool calls", () => {
+	it("renders user text blocks with line breaks and joins assistant reply chunks", () => {
+		const message = (type: "user.message" | "agent.message", seq: number): JsonSessionEvent => ({
+			id: `evt_${seq}`,
+			seq,
+			created_at: at,
+			processed_at: at,
+			type,
+			content: [
+				{ type: "text", text: "first" },
+				{ type: "text", text: "last" },
+			],
+		})
+		const html = renderToStaticMarkup(
+			<Transcript events={[message("user.message", 1), message("agent.message", 2)]} />,
+		)
+		expect(html).toContain("first\nlast")
+		expect(html).toContain("firstlast")
+	})
 	it("fold the history once for the transcript, the waiting calls and the calls still to find", () => {
 		folds.count = 0
 		const calls = sessionCallsOf(events)

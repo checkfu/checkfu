@@ -257,7 +257,7 @@ const opened = (
 			environment_id: environment.id,
 			title: name,
 			automation_id: automation.id,
-			...(custom_tools === undefined ? {} : { unattended: { custom_tools } }),
+			unattended: { custom_tools: custom_tools ?? "refuse" },
 			resources: resources ?? [],
 			...(resources === undefined ? {} : { mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS }),
 		}),
@@ -809,7 +809,7 @@ describe("Checkfu automations", () => {
 						title: config.name,
 						mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS,
 						resources: [memoryMount, repositoryMount],
-						initial: { type: "start", text: config.text },
+						initial: { type: "start", content: [{ type: "text", text: config.text }] },
 					}),
 				),
 				...opened(1, 1, config, {

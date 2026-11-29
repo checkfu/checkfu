@@ -60,6 +60,7 @@ import {
 } from "@checkfu/domain/Session/AdmitMountedSession.decision"
 import { AdmitSessionWithMessages } from "@checkfu/domain/Session/AdmitSession.command"
 import { AdmitSessionWithMessagesDecision } from "@checkfu/domain/Session/AdmitSessionWithMessages.decision"
+import { messageContent } from "@checkfu/domain/Session/SendUserMessage.command"
 import { encodeInitialMessages } from "@checkfu/domain/Session/InitialMessages"
 import {
 	RecordInitialMessages,
@@ -3444,7 +3445,7 @@ describe("Agent and environment field length limits", () => {
 						const encoder = new TextEncoder()
 						for (const { label, messages, mounted } of samples) {
 							const session_id = SessionId.make(`sess_initial_messages_${label}`)
-							const encoded = encodeInitialMessages(messages)
+							const encoded = encodeInitialMessages(messages.map(messageContent))
 							const before = writes.length
 							const input = {
 								session_id,

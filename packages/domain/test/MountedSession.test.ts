@@ -3,10 +3,14 @@ import * as DateTime from "effect/DateTime"
 import { AgentId } from "../src/Agent/Agent.id.ts"
 import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { MemoryStoreId } from "../src/Memory/MemoryStore.id.ts"
+import { OpenAutomationSession } from "../src/Automation/OpenAutomationSession.command.ts"
+import { AdmitSessionWithMessages } from "../src/Session/AdmitSession.command.ts"
 import {
 	AdmitMountedSession,
 	AdmitMountedSessionDecision,
 } from "../src/Session/AdmitMountedSession.decision.ts"
+import { encodeInitialMessages } from "../src/Session/InitialMessages.ts"
+import { MAX_MESSAGE_TEXT_LENGTH } from "../src/Session/SessionTypes.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 import {
 	SessionResourceId,
@@ -58,9 +62,61 @@ const agent = { id: AgentId.make("agent_mounted"), state: { status: "active", ve
 const environment = { id: EnvironmentId.make("env_mounted"), state: { status: "active" } }
 const initialModes = [
 	{ type: "idle" },
-	{ type: "start", text: "Q" },
-	{ type: "queue", plan: { count: 2, messages: '["Q","R"]' } },
+	{ type: "start", content: [{ type: "text", text: "Q" }] },
+	{ type: "queue", plan: { count: 2, messages: '[["Q"],["R"]]' } },
 ] as const
+
+it("rejects initial content that would exceed the joined turn input bound before admission", () => {
+	const full = "x".repeat(MAX_MESSAGE_TEXT_LENGTH)
+	const content = [
+		{ type: "text", text: full },
+		{ type: "text", text: "" },
+	] as const
+	const messages = JSON.stringify([[full, ""]])
+	const admission = {
+		session_id: session.id,
+		agent_id: agent.id,
+		agent_version: null,
+		environment_id: environment.id,
+		mcp_server_credentials: "[]",
+		title: null,
+		resources: [],
+	}
+	expect(() => encodeInitialMessages([content])).toThrow()
+	expect(
+		() => new AdmitSessionWithMessages({ ...admission, initial_messages: { count: 1, messages } }),
+	).toThrow()
+	expect(
+		() =>
+			new AdmitMountedSession({
+				...admission,
+				initial: { type: "queue", plan: { count: 1, messages } },
+			}),
+	).toThrow()
+	expect(() => new OpenAutomationSession({ ...admission, content })).toThrow()
+	expect(
+		() => new AdmitMountedSession({ ...admission, initial: { type: "start", content } }),
+	).toThrow()
+	const bounded = [
+		{ type: "text", text: full.slice(1) },
+		{ type: "text", text: "" },
+	] as const
+	const encoded = encodeInitialMessages([bounded])
+	expect(
+		() =>
+			new AdmitSessionWithMessages({
+				...admission,
+				initial_messages: { count: 1, messages: encoded },
+			}),
+	).not.toThrow()
+	expect(
+		() =>
+			new AdmitSessionWithMessages({
+				...admission,
+				initial_messages: { count: 2, messages: encoded },
+			}),
+	).toThrow()
+})
 
 it("checks the file and artifact predicates against the production decision in every admission mode", () => {
 	const files = [fileMount("file_a", 7), fileMount("file_b", 11)] as const

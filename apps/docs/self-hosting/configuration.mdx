@@ -4,7 +4,7 @@ sidebarTitle: "Configuration"
 description: "The settings a Checkfu deployment reads, and how to change them."
 ---
 
-Export settings in your shell, then deploy. To change a provider key or deployment option later, export the new value and run `checkfu deploy` again; existing data and the stage's API key stay intact.
+Export settings in your shell, then deploy. To change a provider key or deployment option later, export the new value and run `checkfu deploy` again for the same stage. The stage keeps its API key. Managed deploy checks the changes before applying them and stops if it would delete or replace existing resources.
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-...

@@ -12,6 +12,7 @@ import {
 	PositiveInt,
 	SessionEventFields,
 	StopReason,
+	TextBlocks,
 	ThinkingText,
 	ToolUseIdsText,
 } from "./SessionTypes.ts"
@@ -49,6 +50,7 @@ export class CommitModelReply extends Domain.Command("CommitModelReply", {
 		thinking: Schema.NullOr(ThinkingText),
 		response_started_at: Schema.optionalKey(NonNegativeInt),
 		text: MessageText,
+		content: Schema.optionalKey(TextBlocks),
 		truncated: Schema.optional(Schema.Literal(true)),
 		model_usage: ModelUsage,
 		stop_reason: StopReason,

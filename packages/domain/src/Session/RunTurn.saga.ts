@@ -22,11 +22,29 @@ import { Session } from "./Session.aggregate.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionResources } from "./SessionResource.ts"
 import { MessageText, NonNegativeInt, PositiveInt, ResourceId, Unattended } from "./SessionTypes.ts"
+import type { TextBlock } from "./SessionTypes.ts"
 
 export { TurnOutcome, RUN_TURN_ACTIVITIES, StepOutcome }
 
 export const TurnId = Schema.String.check(Schema.isMinLength(1)).pipe(Schema.brand("TurnId"))
 export type TurnId = typeof TurnId.Type
+
+const replyBlocks = (text: string, lengths: ReadonlyArray<number> | undefined) => {
+	if (lengths === undefined) {
+		return undefined
+	}
+	const content: Array<TextBlock> = []
+	let offset = 0
+	for (const length of lengths) {
+		if (offset >= text.length) {
+			break
+		}
+		const end = offset + length
+		content.push({ type: "text", text: text.slice(offset, end) })
+		offset = end
+	}
+	return offset >= text.length && content.length > 1 ? content : undefined
+}
 
 export const turnKey = (session_id: SessionId, turn: number): TurnId =>
 	TurnId.make(`${session_id}:turn:${turn}`)
@@ -117,17 +135,21 @@ export const RunTurnLive = RunTurn.toLayer(
 						segment,
 					})
 					.pipe(
-						Effect.map((reply) => ({
-							ok: true as const,
-							thinking: reply.thinking,
-							...(reply.response_started_at === undefined
-								? {}
-								: { response_started_at: reply.response_started_at }),
-							text: reply.text,
-							truncated: reply.truncated,
-							...usageOf(reply),
-							stop_reason: reply.stop_reason,
-						})),
+						Effect.map((reply) => {
+							const content = replyBlocks(reply.text, reply.text_block_lengths)
+							return {
+								ok: true as const,
+								...(content === undefined ? {} : { content }),
+								thinking: reply.thinking,
+								...(reply.response_started_at === undefined
+									? {}
+									: { response_started_at: reply.response_started_at }),
+								text: reply.text,
+								truncated: reply.truncated,
+								...usageOf(reply),
+								stop_reason: reply.stop_reason,
+							}
+						}),
 						Effect.catchTag(
 							["TurnFailed", "HarnessUnavailable", "TurnInterrupted", "TurnPaused"],
 							(err): Effect.Effect<typeof TurnOutcome.Type> => {
@@ -264,6 +286,7 @@ export const RunTurnLive = RunTurn.toLayer(
 								? {}
 								: { response_started_at: generated.response_started_at }),
 							text: generated.text,
+							...(generated.content === undefined ? {} : { content: generated.content }),
 							truncated: generated.truncated,
 							model_usage: usageOf(generated),
 							stop_reason: generated.stop_reason,

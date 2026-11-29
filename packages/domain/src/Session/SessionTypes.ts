@@ -1,4 +1,11 @@
-import { McpServerName, ResourceId, TextBlock, ToolRejection } from "@checkfu/sdk/Schemas"
+import {
+	MAX_MESSAGE_TEXT_LENGTH,
+	McpServerName,
+	PositiveInt,
+	ResourceId,
+	TextBlock,
+	ToolRejection,
+} from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
 
@@ -39,6 +46,11 @@ export {
 	addModelUsage,
 	totalModelTokens,
 } from "@checkfu/sdk/Schemas"
+
+export const ModelReplyBlockLengths = Schema.Array(PositiveInt).check(
+	Schema.isMinLength(2),
+	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH),
+)
 
 export const MAX_TOOL_INPUT_JSON_LENGTH = 16_384
 export const MAX_ACTION_INPUT_JSON_LENGTH = 65_536

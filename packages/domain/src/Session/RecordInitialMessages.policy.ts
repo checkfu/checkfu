@@ -14,9 +14,9 @@ export const recordInitialMessages = (
 ) =>
 	Effect.gen(function* () {
 		const messages = decodeInitialMessages(encoded)
-		return yield* Effect.forEach(messages, (text, index) =>
+		return yield* Effect.forEach(messages, (content, index) =>
 			sessions.send(
-				new RecordInitialMessage({ session_id, text, remaining: messages.length - index }),
+				new RecordInitialMessage({ session_id, content, remaining: messages.length - index }),
 				{ commandId: `initial-message:${index}` },
 			),
 		)

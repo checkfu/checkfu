@@ -24,7 +24,10 @@ import {
 	SendSystemMessage,
 } from "@checkfu/domain/Session/SendSystemMessage.command"
 import { SendUserInterrupt } from "@checkfu/domain/Session/SendUserInterrupt.command"
-import { SendUserMessage } from "@checkfu/domain/Session/SendUserMessage.command"
+import {
+	SendUserMessage,
+	UserMessageContent,
+} from "@checkfu/domain/Session/SendUserMessage.command"
 import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import {
 	SessionId,
@@ -582,7 +585,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const messages = yield* Effect.forEach(
 						payload.initial_events ?? [],
 						({ content }, index) =>
-							Schema.decodeEffect(MessageText)(content.map(({ text }) => text).join("\n")).pipe(
+							Schema.decodeEffect(UserMessageContent)(content).pipe(
 								Effect.catch(() =>
 									reject(
 										400,
@@ -701,7 +704,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											? { type: "queue", plan: initialPlan }
 											: initialMessage === undefined
 												? { type: "idle" }
-												: { type: "start", text: initialMessage },
+												: { type: "start", content: initialMessage },
 								}),
 								sendOptions,
 							)
@@ -713,7 +716,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							: initialMessage === undefined
 								? admitSession.send(new AdmitSession(admission), sendOptions)
 								: startSession.send(
-										new OpenAutomationSession({ ...admission, text: initialMessage }),
+										new OpenAutomationSession({ ...admission, content: initialMessage }),
 										sendOptions,
 									)
 					const receipt = yield* Unify.unify(send).pipe(

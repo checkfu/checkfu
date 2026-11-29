@@ -110,7 +110,7 @@ it("rejects invalid token counts on the harness reply wire", () => {
 	expect(validReply({ ...reply, output_tokens: 1.5 })).toBe(false)
 })
 
-it("decodes turn results with or without an explicit truncation flag", () => {
+it("decodes turn results with or without reply metadata", () => {
 	const reply = {
 		thinking: null,
 		text: "Partial reply",
@@ -119,7 +119,7 @@ it("decodes turn results with or without an explicit truncation flag", () => {
 		stop_reason: { type: "end_turn" },
 	}
 	const previous = { ok: true, reply }
-	const truncated = { ok: true, reply: { ...reply, truncated: true } }
+	const truncated = { ok: true, reply: { ...reply, truncated: true, text_block_lengths: [8, 5] } }
 	for (const call of [PiHarnessCalls.runTurn, PiHarnessCalls.recoverTurn]) {
 		const decode = Schema.decodeUnknownSync(call.result)
 		expect(decode(previous)).toEqual(previous)
