@@ -4,13 +4,13 @@
 	"reviewed": {},
 	"baselines": [
 		{
-			"label": "versioned-agent-harnesses",
-			"cut_at": "2026-11-29T14:12:47.034Z",
+			"label": "pre-release-configuration",
+			"cut_at": "2026-11-29T15:22:35.796Z",
 			"schemas": {
-				"state:Checkfu.Agent": "2ee0af1a8d40fb714b1740305eba2977b7353a580e5e3779465443a3ba1755df",
+				"state:Checkfu.Agent": "dc0ce2fe856dd70312ef330e7441c00553e0735c98eaa2b0a20a7444fb0d83a1",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
-				"event:Checkfu.Agent/agent.created": "738425e8b1a010ff3c7619f696804435e43593788810f4d043024c6d0f96ff1b",
-				"event:Checkfu.Agent/agent.updated": "16615da54dea04509c5964cf949169c5c5a87d1f47b560149d273056e2cba64a",
+				"event:Checkfu.Agent/agent.created": "d4551e5a05ccbc54b33d4b5efc632d39bee9aed5c8b1d5b9596865958e8be326",
+				"event:Checkfu.Agent/agent.updated": "27e25cb82969256a7def6da89051e86cb95ba5876065777f717a14caab65b861",
 				"command-reply:Checkfu/ArchiveAgent": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"state:Checkfu.Environment": "0be4ba08588d55d23fb8cf3d7d89da6841e52c5fc10b79fef83af36840df086f",
 				"event:Checkfu.Environment/environment.created": "8d3bdd9d7444fadf11f3c67122a2af459b4a48df9a09ba6827cd80b7a5c939e4",
@@ -168,8 +168,8 @@
 				"command-reply:Checkfu/WriteMemory": "010c37d5d6f817f241c5e10e1ec6eedb66edb39506f331c24b65bdaa916bc24a",
 				"command-reply:Checkfu/DeleteMemory": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Checkfu.SessionOutputHistory@v1": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"view:Checkfu.AgentView@v4": "17148665f3a61df6e73e538f20e8faa08ae7f68e4f7fd1604a51bbfac19be4f3",
-				"view:Checkfu.AgentVersionByNumberView@v5": "f5091362add3e8c6a88e62cfde9680f63cafc327071bbb6855c342d761f4abe8",
+				"view:Checkfu.AgentView@v4": "fb3675283b27286b82b620186dc4dd8f06bb31d98c71330ef92ca568e15a469e",
+				"view:Checkfu.AgentVersionByNumberView@v5": "22125219266a4353ceea644300e36bc3bfe08537fefe88b9ace2fd44f80083e6",
 				"view:Checkfu.EnvironmentView@v1": "ab252cb1b2680689abc6d5ebfc8519d62dd6b148f15e6c7ab98ccb298e73af24",
 				"view:Checkfu.SessionView@v8": "ebc505a9adc4a63268726adb5747063f9f630a7563a8be407bdef1f89ec59115",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
@@ -194,13 +194,13 @@
 				"policy-delivery:Checkfu.ReleaseArtifactBytes/Artifact": "0477bfb7e6de3eb5c7426bbf46219105ac0b0628d2a4718a3b68eabceefa927b",
 				"policy-delivery:Checkfu.ExpireFileReservations/File": "d951fbd467e214195ff7deae09aa0b6f98712dd79d1c84ce4eeecf0ffadb932d",
 				"policy-delivery:Checkfu.ReleaseFileBytes/File": "961c35cf6b9d19dcd8802f695f23e10c0892d5678bcd9df446d57ebba4e1842e",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "5bd9ec314cac3e44c94c6ae1344018975153508b59b90208a3af215129f66844",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "5bd9ec314cac3e44c94c6ae1344018975153508b59b90208a3af215129f66844",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "5bd9ec314cac3e44c94c6ae1344018975153508b59b90208a3af215129f66844",
-				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "5bd9ec314cac3e44c94c6ae1344018975153508b59b90208a3af215129f66844",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "5bd9ec314cac3e44c94c6ae1344018975153508b59b90208a3af215129f66844",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "5bd9ec314cac3e44c94c6ae1344018975153508b59b90208a3af215129f66844",
-				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "5bd9ec314cac3e44c94c6ae1344018975153508b59b90208a3af215129f66844",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
+				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
+				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "bbff53702097003790f0630d7dbd8bf19d73197ca9b2dcd8a0ba752487ac6d46",
 				"saga-input:Checkfu.RunTurn": "d14b5b1613b269e782386dbc0f869509363ff0aa496b33c4b4d7ac8d6ce8f884",
 				"saga-result:Checkfu.RunTurn": "3c8df7c46d31b2029d9557c40023bb9bf6be699ae73785730604c586d7d56d4d",
 				"state:Webhooks.WebhookEndpoint": "42513e12ece950579289bf9adcc879b8311c0c23eeaa1e49b2ed254ea30df2bb",
@@ -291,7 +291,7 @@
 				"harness-call:PiHarness.recoverTurn/result": "8b1ec1ac8cf2f01e8ab686daefbf8e2ef65ebbebd0f923a668713c715d2393c1",
 				"harness-call:PiHarness.closeUnsubmittedTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.closeUnsubmittedTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
-				"harness-call:PiHarness.runTurn/args": "8afc7903f6358a0964ab70762085d1ba8e2d6557d9e797493786f86dfc5a22d6",
+				"harness-call:PiHarness.runTurn/args": "dae76933a95b52eda2d896091aa57006664a6dce0d6b7eb335c34f3825462330",
 				"harness-call:PiHarness.runTurn/result": "de63ccc191c4bf9fc4c89c35f7f76a1a6771920dc034e29221c452b8712e85ac",
 				"harness-call:PiHarness.abortTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.abortTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
@@ -453,7 +453,7 @@
 							"version": 4,
 							"current_version_id": "prototype",
 							"name": "prototype",
-							"harness": "codex",
+							"harness": "pi",
 							"model_id": "-1",
 							"has_system": false,
 							"system": "toString",
@@ -561,7 +561,7 @@
 						"version": 35,
 						"version_id": "-1",
 						"name": "wHy)-",
-						"harness": "codex",
+						"harness": "pi",
 						"model": {
 							"id": "j[G"
 						},
@@ -589,7 +589,7 @@
 						"version": 100,
 						"version_id": "\u0000",
 						"name": "񿠓",
-						"harness": "claude-code",
+						"harness": "deepseek",
 						"model": {
 							"id": "q9;Qk"
 						},
@@ -631,7 +631,7 @@
 						"version": 6,
 						"version_id": "w[$A>5%CLs",
 						"name": "L#SiUX`Ub;",
-						"harness": "claude-code",
+						"harness": "deepseek",
 						"model": {
 							"id": "N(\\XdNX~"
 						},
@@ -703,7 +703,7 @@
 						"version": 39,
 						"version_id": "\udc00",
 						"name": "/󔹀󣌈:F}&a",
-						"harness": "deepseek",
+						"harness": "opencode",
 						"model": {
 							"id": "9[;o"
 						},
@@ -731,7 +731,7 @@
 						"version": 95,
 						"version_id": "aIoC?07E",
 						"name": "o󹚚",
-						"harness": "deepseek",
+						"harness": "opencode",
 						"model": {
 							"id": "lt%P>&/"
 						},
@@ -745,7 +745,7 @@
 						"version": 100,
 						"version_id": "}}=",
 						"name": "򍏤",
-						"harness": "claude-code",
+						"harness": "deepseek",
 						"model": {
 							"id": "c_Q{K-]2~)"
 						},
@@ -8311,7 +8311,7 @@
 						"version": 6,
 						"current_version_id": "J",
 						"name": "n$8J",
-						"harness": "codex",
+						"harness": "pi",
 						"model": {
 							"id": "7Th3/J+"
 						},
@@ -8444,7 +8444,7 @@
 						"type": "agent",
 						"version": 9,
 						"name": "򋮇o􌎌򃕄-8R",
-						"harness": "codex",
+						"harness": "deepseek",
 						"model": {
 							"id": "tKk ,l %14"
 						},
@@ -10567,7 +10567,7 @@
 						"version": 1,
 						"version_id": "aV0lpvh>:b",
 						"name": "E,/TD7k2Gg",
-						"harness": "claude-code",
+						"harness": "deepseek",
 						"model": {
 							"id": "|N,cS0v%Nt"
 						},
@@ -10671,7 +10671,7 @@
 						"version": 26,
 						"version_id": ">WT|a~P5N'",
 						"name": "\"jA𖣲Fw",
-						"harness": "claude-code",
+						"harness": "deepseek",
 						"model": {
 							"id": "0"
 						},
@@ -10919,7 +10919,7 @@
 						"version": 3,
 						"version_id": "|<tBDf<d4\"",
 						"name": "0",
-						"harness": "claude-code",
+						"harness": "deepseek",
 						"model": {
 							"id": "("
 						},
@@ -14840,7 +14840,7 @@
 					[
 						"xE#%YR",
 						{
-							"harness": "claude-code",
+							"harness": "deepseek",
 							"operationId": " ",
 							"turn": -1.1731398300807543e-269,
 							"provider": "toString",
