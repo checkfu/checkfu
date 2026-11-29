@@ -3829,7 +3829,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								required: ["mcp_server_name", "credential_id"],
 								additionalProperties: false,
 							},
-							maxItems: 20,
+							maxItems: 40,
 							description: "Explicit credentials for later runs, replacing the whole list.",
 						},
 						machine_credentials: {
@@ -4392,7 +4392,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								required: ["mcp_server_name", "credential_id"],
 								additionalProperties: false,
 							},
-							maxItems: 20,
+							maxItems: 40,
 							description:
 								"Explicit credentials for named servers. An explicit binding wins over vault matching.",
 						},

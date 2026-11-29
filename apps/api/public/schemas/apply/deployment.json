@@ -422,7 +422,7 @@
 				"required": ["mcp_server_name", "credential_id"],
 				"additionalProperties": false
 			},
-			"maxItems": 20,
+			"maxItems": 40,
 			"description": "Explicit credentials for named servers. An explicit binding wins over vault matching."
 		},
 		"machine_credentials": {
