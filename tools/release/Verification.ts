@@ -204,8 +204,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
-		promise:
-			"Execute generated SDK, CLI and HTTP examples and retain the exact task and agent version",
+		promise: "Run the SDK quickstart and generated integration examples with the installed clients",
 		surfaces: ["sdk", "cli", "api"],
 		boundary:
 			"installed candidate packages and curl; production HTTP/domain with a bounded echo runtime",

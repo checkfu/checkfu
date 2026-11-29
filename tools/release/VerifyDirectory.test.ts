@@ -13,11 +13,9 @@ import {
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
 import { fileURLToPath } from "node:url"
-import { gzipSync } from "node:zlib"
-import * as Schema from "effect/Schema"
-import { packTar } from "modern-tar"
 import { expect, it } from "vitest"
-import { integrityOf, QUALIFIED_RECORD, repoRoot } from "./Build.ts"
+import { repoRoot } from "./Build.ts"
+import { createQualifiedEvidence } from "./QualifiedEvidence.fixture.ts"
 import { prepareEvidenceDirectory } from "./VerifyDirectory.ts"
 import type { Evidence } from "./Verification.ts"
 
@@ -112,44 +110,10 @@ it("keeps imported evidence and existing output bytes when report paths overlap"
 	const original = JSON.stringify(evidence)
 	const qualified = join(scratch, "qualified")
 	try {
-		mkdirSync(qualified)
-		const decodeVersion = Schema.decodeSync(
-			Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
+		const { record, recordPath, candidateIntegrity } = await createQualifiedEvidence(
+			qualified,
+			repoRoot,
 		)
-		const packages = await Promise.all(
-			(
-				[
-					["checkfu", "checkfu", "apps/cli"],
-					["@checkfu/sdk", "checkfu-sdk", "packages/sdk"],
-				] as const
-			).map(async ([name, stem, sourceDirectory]) => {
-				const { version } = decodeVersion(
-					readFileSync(join(repoRoot, sourceDirectory, "package.json"), "utf8"),
-				)
-				const body = JSON.stringify({ name, version })
-				const bytes = gzipSync(
-					await packTar([
-						{
-							header: { name: "package/package.json", type: "file", size: Buffer.byteLength(body) },
-							body,
-						},
-					]),
-				)
-				const filename = `${stem}-${version}.tgz`
-				writeFileSync(join(qualified, filename), bytes)
-				return { name, version, filename, size: bytes.byteLength, integrity: integrityOf(bytes) }
-			}),
-		)
-		const recordPath = join(qualified, QUALIFIED_RECORD)
-		const record = JSON.stringify({
-			commit: execFileSync("git", ["rev-parse", "HEAD"], {
-				cwd: repoRoot,
-				encoding: "utf8",
-			}).trim(),
-			packages,
-		})
-		writeFileSync(recordPath, record)
-		const candidateIntegrity = integrityOf(record)
 		const run = (action: "report" | "release", input: string, output: string, summary: string) => {
 			const arguments_ = action === "release" ? [qualified, candidateIntegrity, input] : [input]
 			const result = spawnSync("bun", [importer, action, ...arguments_], {
