@@ -700,6 +700,18 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			expect(field(page.container, "Message").value).toBe(
 				task.content.map((block) => block.text).join("\n"),
 			)
+			const review = button(page.container, "Resources and credentials")
+			expect(review.getAttribute("aria-expanded")).toBe("false")
+			expect(page.container.textContent).not.toContain("File mount path")
+			await waitFor(() =>
+				expect(page.container.textContent).toContain(
+					"Review resources and credentials to continue.",
+				),
+			)
+			expect(button(page.container, "Create automation").disabled).toBe(true)
+			await click(review)
+			expect(review.isConnected).toBe(false)
+			expect(document.activeElement?.getAttribute("aria-label")).toBe("Resources and credentials")
 			await waitFor(() =>
 				expect(field(page.container, "File mount path").value).toBe("input/source.ts"),
 			)
@@ -909,8 +921,9 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 	}
 	const page = await open(interrupted, "/automations/new")
 	const exerciseRepositoryEditor = async (submitLabel: string) => {
-		await click(button(page.container, "Repository"))
-		await type(field(page.container, "URL"), "https://github.com/example/source")
+		await click(await waitFor(() => button(page.container, "Repository")))
+		const url = await waitFor(() => field(page.container, "URL"))
+		await type(url, "https://github.com/example/source")
 		await choose(page.container, "Checkout", "Branch")
 		expect(field(page.container, "Branch name").value).toBe("")
 		expect(button(page.container, submitLabel).disabled).toBe(true)
@@ -1189,7 +1202,11 @@ const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 			action.focus()
 			expect(document.activeElement).toBe(action)
 			await clickAndNavigate(page, action)
-			await waitFor(() => expect(page.container.textContent).toContain("source.bin · read-only"))
+			await waitFor(() => {
+				expect(page.container.textContent).toContain("source.bin · read-only")
+				expect(page.container.querySelector('input[type="file"]')).not.toBeNull()
+				expect(page.container.textContent).not.toContain("Loading credential choices")
+			})
 			expect(page.router.state.location.pathname).toBe("/sessions/new")
 			expect(
 				browserRequests.filter(
@@ -1203,6 +1220,7 @@ const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 			await clickAndNavigate(page, button(page.container, "Start session"))
 			await waitFor(() => {
 				expect(page.container.querySelector("h1")?.textContent).toBe("Uses saved File")
+				expect(page.container.textContent).toContain("No files saved yet.")
 				expect(page.router.state.location.pathname).toMatch(/^\/sessions\/sess_/u)
 				expect(page.router.state.location.pathname).not.toBe(path)
 			})
