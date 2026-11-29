@@ -111,6 +111,15 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Only the CLI deploys Checkfu",
 	},
 	{
+		id: "managed-launcher-protocol",
+		group: "clients",
+		file: suite.clients,
+		promise: "Check the launcher protocol before fetching the pinned managed runtime",
+		surfaces: ["cli"],
+		boundary: "installed candidate CLI; recorded runtime archive request",
+		notApplicable: "Only the CLI deploys Checkfu",
+	},
+	{
 		id: "ui-session-admission",
 		group: "ui",
 		file: suite.ui,
