@@ -35,6 +35,8 @@ const requiresContextValidation = (saved: AutomationDraft | undefined, draft: Au
 	saved.environmentId !== draft.environmentId ||
 	canonicalProjectJson(saved.context) !== canonicalProjectJson(draft.context)
 
+const focusContext = (section: HTMLElement | null) => section?.focus()
+
 function SelectedAgentStatus({
 	retry,
 	selectedAgent,
@@ -97,7 +99,12 @@ export function AutomationForm({
 	const shown = selectedAgent.data
 	const context = useAutomationContext(draft.context, shown)
 	const [uploadBlocked, setUploadBlocked] = useState(false)
+	const [contextRevealed, setContextRevealed] = useState(false)
+	const showContext = seedReferences === undefined || contextRevealed
 	const needsContext = requiresContextValidation(saved, draft)
+	const contextChecking =
+		context.choices.checking ||
+		[...context.checks.values()].some((check) => check.state === "pending")
 	const canSubmit =
 		!pending &&
 		!uploadBlocked &&
@@ -174,16 +181,43 @@ export function AutomationForm({
 					describe={(option) => option.label}
 				/>
 				<SelectedAgentStatus retry={retry} selectedAgent={selectedAgent} />
-				<AutomationContextFields
-					context={draft.context}
-					onChange={(update) =>
-						onChange((current) => ({ ...current, context: update(current.context) }))
-					}
-					agent={shown}
-					state={context}
-					onUploadBlocked={setUploadBlocked}
-					error={error}
-				/>
+				{showContext ? null : (
+					<div>
+						<Button
+							type="button"
+							variant="ghost"
+							aria-expanded={false}
+							onClick={() => setContextRevealed(true)}
+						>
+							Resources and credentials
+						</Button>
+						{retry !== undefined || context.ready ? null : (
+							<p role="status" className="text-sm text-muted-foreground">
+								{contextChecking
+									? "Checking copied resources and credentials…"
+									: "Review resources and credentials to continue."}
+							</p>
+						)}
+					</div>
+				)}
+				{showContext ? (
+					<section
+						aria-label={contextRevealed ? "Resources and credentials" : undefined}
+						tabIndex={contextRevealed ? -1 : undefined}
+						ref={contextRevealed ? focusContext : undefined}
+					>
+						<AutomationContextFields
+							context={draft.context}
+							onChange={(update) =>
+								onChange((current) => ({ ...current, context: update(current.context) }))
+							}
+							agent={shown}
+							state={context}
+							onUploadBlocked={setUploadBlocked}
+							error={error}
+						/>
+					</section>
+				) : null}
 				<Field label="Message" description="What each run's session starts with.">
 					<Textarea
 						required
