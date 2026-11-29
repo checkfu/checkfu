@@ -490,15 +490,15 @@ export const PiSessionLive = PiSession.make(
 				}
 
 				const ownerKey = "checkfu-session-harness"
-				const alternateOwnsSession = () => {
-					const owner = rawCtx.storage.kv.get(ownerKey)
-					return owner !== undefined && owner !== "pi"
-				}
 				const owner = {
 					read: () => rawCtx.storage.kv.get<string>(ownerKey),
 					write: (harness: NonNullable<PiTurnRequest["harness"]>) => {
 						rawCtx.storage.kv.put(ownerKey, harness)
 					},
+				}
+				const alternateOwnsSession = () => {
+					const harness = owner.read()
+					return harness !== undefined && harness !== "pi"
 				}
 
 				return {
