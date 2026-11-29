@@ -3,24 +3,21 @@ import { once } from "node:events"
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { gzipSync } from "node:zlib"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { packTar } from "modern-tar"
-import { afterAll, beforeAll, expect, it } from "vitest"
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../apps/mcp/test/helpers/McpHarness.ts"
 import {
 	BUILD_CREDENTIAL_SENTINEL,
-	buildCliPackage,
-	buildSdkPackage,
-	candidateRecordInput,
-	packBuiltPackages,
 	integrityOf,
 	qualifiedPackages,
 	repoRoot,
+	stageVerificationPackages,
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
@@ -113,41 +110,12 @@ beforeAll(async () => {
 		join(consumer, "package.json"),
 		'{"name":"checkfu-package-user","private":true,"type":"module"}',
 	)
-	const candidate = candidateRecordInput()
-	if (candidate === undefined) {
-		const previous = process.env["CHECKFU_API_KEY"]
-		try {
-			process.env["CHECKFU_API_KEY"] = BUILD_CREDENTIAL_SENTINEL
-			const buildDirectory = join(scratch, "packages")
-			const cli = await buildCliPackage(buildDirectory)
-			const sdk = await buildSdkPackage(buildDirectory)
-			const packed = await packBuiltPackages([cli, sdk], scratch)
-			recordPath = packed.recordPath
-			recordIntegrity = packed.integrity
-		} finally {
-			if (previous === undefined) {
-				delete process.env["CHECKFU_API_KEY"]
-			} else {
-				process.env["CHECKFU_API_KEY"] = previous
-			}
-		}
-	} else {
-		recordPath = resolve(candidate.recordPath)
-		recordIntegrity = candidate.integrity
-	}
-	const accepted = join(scratch, "accepted")
-	await mkdir(accepted)
-	const packages = await qualifiedPackages(recordPath, recordIntegrity)
+	const { candidate, packages, paths } = await stageVerificationPackages(join(scratch, "packages"))
+	recordPath = candidate.recordPath
+	recordIntegrity = candidate.integrity
 	cliVersion = packages[0].metadata.version
 	sdkVersion = packages[1].metadata.version
-	const artifacts = await Promise.all(
-		packages.map(async ({ bytes, metadata }) => {
-			const destination = join(accepted, metadata.filename)
-			await writeFile(destination, bytes, { flag: "wx" })
-			return destination
-		}),
-	)
-	installTarballs(consumer, artifacts)
+	installTarballs(consumer, paths)
 	cli = join(consumer, "node_modules", "checkfu", "bin", "checkfu.mjs")
 	await copyFile(
 		fileURLToPath(new URL("fixtures/Types.ts", import.meta.url)),
@@ -183,6 +151,10 @@ afterAll(async () => {
 	if (scratch !== undefined) {
 		await rm(scratch, { recursive: true, force: true })
 	}
+})
+
+beforeEach(({ task }) => {
+	Object.assign(task.meta, { candidateIntegrity: recordIntegrity })
 })
 
 it(
@@ -543,7 +515,6 @@ it(
 	async ({ task }) => {
 		Object.assign(task.meta, {
 			candidateRecord: JSON.parse(await readFile(recordPath, "utf8")),
-			candidateIntegrity: recordIntegrity,
 		})
 		await withTestApi(async (url) => {
 			const observer = new Checkfu({
@@ -603,7 +574,6 @@ it(
 		)
 		Object.assign(task.meta, {
 			candidateRecord: JSON.parse(await readFile(recordPath, "utf8")),
-			candidateIntegrity: recordIntegrity,
 		})
 		const dashboardRequests: Array<{ method: string; path: string; body: unknown }> = []
 		let trackDashboard = false

@@ -10,7 +10,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import * as Schema from "effect/Schema"
 import { expect } from "vitest"
-import { buildCliPackage } from "../../../../tools/release/Build.ts"
+import { stageVerificationPackages } from "../../../../tools/release/Build.ts"
 import { cliProcessEnv } from "../../../cli/test/helpers/ProcessEnv.ts"
 
 const execute = promisify(execFile)
@@ -74,27 +74,12 @@ export const authoredProjectJourney = async (options: {
 			JSON.stringify({ url: options.baseUrl, api_key: options.apiKey }),
 			{ mode: 0o600 },
 		)
-		const distribution = await buildCliPackage(join(scratch, "distribution"))
-		const packed = await execute(
-			"npm",
-			["pack", distribution, "--pack-destination", scratch, "--ignore-scripts", "--json"],
-			{ cwd: scratch, timeout: 30_000 },
-		)
-		const [{ filename }] = Schema.decodeSync(
-			Schema.fromJsonString(Schema.Tuple([Schema.Struct({ filename: Schema.String })])),
-		)(packed.stdout)
+		const { candidate, paths } = await stageVerificationPackages(join(scratch, "distribution"))
 		await mkdir(consumer)
 		await writeFile(join(consumer, "package.json"), '{"name":"installed-cli-user","private":true}')
 		await execute(
 			"npm",
-			[
-				"install",
-				join(scratch, filename),
-				"--ignore-scripts",
-				"--offline",
-				"--no-audit",
-				"--no-fund",
-			],
+			["install", paths[0], "--ignore-scripts", "--offline", "--no-audit", "--no-fund"],
 			{ cwd: consumer, timeout: 30_000 },
 		)
 
@@ -374,6 +359,7 @@ export const authoredProjectJourney = async (options: {
 			turn: 1,
 			path: "report.csv",
 		})
+		return candidate.integrity
 	} finally {
 		try {
 			await Promise.all([mcp.close(), sdk.close()])

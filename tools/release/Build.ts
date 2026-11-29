@@ -389,6 +389,25 @@ export const candidateRecordInput = () => {
 	return { recordPath, integrity }
 }
 
+export const stageVerificationPackages = async (directory: string) => {
+	await mkdir(directory)
+	const input = candidateRecordInput() ?? (await buildCandidates(directory, currentCommit()))
+	const candidate = { recordPath: resolve(input.recordPath), integrity: input.integrity }
+	const packages = await qualifiedPackages(candidate.recordPath, candidate.integrity)
+	const accepted = join(directory, "verified")
+	await mkdir(accepted)
+	const stage = async ({ bytes, metadata }: (typeof packages)[number]) => {
+		const destination = join(accepted, metadata.filename)
+		await writeFile(destination, bytes, { flag: "wx" })
+		return destination
+	}
+	const paths = await Promise.all([stage(packages[0]), stage(packages[1])])
+	return { candidate, packages, paths }
+}
+
+export const verifyQualifiedPackages = (directory: string, integrity?: string) =>
+	qualifiedPackages(join(directory, QUALIFIED_RECORD), integrity)
+
 if (process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])) {
 	const [command, destination, integrity, ...extra] = process.argv.slice(2)
 	if (extra.length > 0) {
@@ -411,7 +430,7 @@ if (process.argv[1] !== undefined && import.meta.filename === resolve(process.ar
 		process.stdout.write(`Qualified packages recorded in ${join(directory, QUALIFIED_RECORD)}\n`)
 	} else if (command === "--verify" && destination !== undefined) {
 		const directory = resolve(destination)
-		printPackages(directory, await qualifiedPackages(join(directory, QUALIFIED_RECORD), integrity))
+		printPackages(directory, await verifyQualifiedPackages(directory, integrity))
 	} else if ((command === undefined || command === "--cli-only") && destination === undefined) {
 		await buildCliPackage()
 		if (command !== "--cli-only") {

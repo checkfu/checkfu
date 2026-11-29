@@ -230,6 +230,20 @@ bun run dev
 - `bun run release:build --qualify <directory>`: Build and qualify `checkfu` and `@checkfu/sdk` release tarballs
 - `bun run release:build --verify <directory>`: Verify the digests of qualified release tarballs
 
+For a release, run the installed-client journeys against the same tarballs that passed package qualification. Use an absolute package directory and keep the integrity printed by `--prepare`.
+
+```sh
+bun run release:build --prepare "$packages"
+bun run release:build --qualify-prepared "$packages" "$integrity"
+CHECKFU_RELEASE_CANDIDATES="$packages/candidates.json" \
+  CHECKFU_RELEASE_CANDIDATES_INTEGRITY="$integrity" \
+  CHECKFU_VERIFICATION_DIR="$evidence" bun run verify all
+bun run verify release "$packages" "$integrity" \
+  "$evidence"/{clients,ui,browser,mcp,api,project,machines,harnesses,coding-sdk-mcp,coding-cli-yaml,domain}.json
+```
+
+The release command verifies the qualified record and both tarballs before importing results. The matrix requires the independently run journeys to use that record and the same clean source commit.
+
 ### Layout
 
 - [`apps/api`](apps/api): HTTP/SSE API, domain host, Pi harness, workspaces, connections, webhooks, content Worker
