@@ -23,7 +23,7 @@ import { encodeAgentTools, encodeMcpServers } from "@checkfu/domain/Mcp/McpServe
 import { AbandonTurn } from "@checkfu/domain/Session/AbandonTurn.command"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
-import { emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
+import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -31,6 +31,7 @@ import { conversationName } from "../src/Pi/PiDurableHarness.ts"
 import { MAX_PUBLIC_TOOL_NAME_LENGTH, assignToolNames } from "../src/Pi/PiToolNames.ts"
 import {
 	AUTH_HEADERS,
+	TEST_API_KEY,
 	makePiDurableTestLayer,
 	readSseUntil,
 	sendRequest,
@@ -1202,7 +1203,7 @@ describe("custom tools", () => {
 	])(
 		"records the submitted tool result blocks $blocks and resumes with their text",
 		async ({ blocks }) => {
-			await world((call) =>
+			await world((call, _harness, apiFetch) =>
 				Effect.gen(function* () {
 					const id = yield* session(call)
 					yield* send(call, id, [message("custom")])
@@ -1210,10 +1211,10 @@ describe("custom tools", () => {
 					const use = find(paused, "agent.custom_tool_use")
 					expect(use).toMatchObject({ name: "lookup_order", input: { order: 42 } })
 					expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(409)
-					const content = blocks.map((text) => ({ type: "text", text }))
+					const content = blocks.map((text) => ({ type: "text" as const, text }))
 					const result = {
 						id: "tool-answer",
-						type: "user.custom_tool_result",
+						type: "user.custom_tool_result" as const,
 						custom_tool_use_id: use.id,
 						content,
 					}
@@ -1228,6 +1229,33 @@ describe("custom tools", () => {
 							content,
 						},
 					])
+					const services = yield* Effect.context<never>()
+					const runWithApi = Effect.runPromiseWith(services)
+					const sdkReplay = yield* Effect.promise(async () => {
+						const sdk = new Checkfu({
+							baseUrl: "http://localhost",
+							apiKey: TEST_API_KEY,
+							maxRetries: 0,
+							fetch: async (input, init) => {
+								const request = new Request(input, init)
+								const url = new URL(request.url)
+								return runWithApi(
+									sendRequest(apiFetch, {
+										method: request.method,
+										path: url.pathname + url.search,
+										headers: Object.fromEntries(request.headers),
+										rawBody: await request.text(),
+									}),
+								)
+							},
+						})
+						try {
+							return await sdk.sessions.events.send(id, { events: [result] })
+						} finally {
+							await sdk.close()
+						}
+					})
+					expect(sdkReplay.data).toEqual(answered.body.data)
 					const all = yield* until(call, id, ended, "turn did not end")
 					expect(find(all, "user.custom_tool_result")).toMatchObject({
 						id: answered.body.data[0].id,
@@ -1243,6 +1271,7 @@ describe("custom tools", () => {
 					expect(changed.status).toBe(409)
 					expect(lastMessage(all)).toBe(`saw ok:${blocks.join("\n")}`)
 					expect(all.filter((e) => e.type === "agent.custom_tool_use")).toHaveLength(1)
+					expect(all.filter((e) => e.type === "user.custom_tool_result")).toHaveLength(1)
 				}),
 			)
 		},
