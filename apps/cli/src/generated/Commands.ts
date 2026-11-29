@@ -3755,6 +3755,77 @@ const sessionsEventsStreamCommand = CommandMake(
 	]),
 )
 
+const sessionsOutputsHistoryCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:outputs history",
+	apiGroup: "sessions",
+	apiEndpoint: "listOutputHistory",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 10,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const sessionsOutputsHistoryCommand = CommandMake(
+	"history",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of captures to return (1-10, default 10)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Query parameter order"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsOutputsHistoryCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null.",
+	),
+)
+
 const sessionsOutputsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:outputs retrieve",
 	apiGroup: "sessions",
@@ -5208,6 +5279,7 @@ export const buildGeneratedResourceCommands = <
 		CommandMake("sessions:outputs").pipe(
 			CommandWithDescription("Retrieve the files a session saved from its outputs directory"),
 			CommandWithSubcommands([
+				sessionsOutputsHistoryCommand,
 				sessionsOutputsRetrieveCommand,
 				...(extras?.["sessions:outputs"] ?? ([] as const)),
 			]),

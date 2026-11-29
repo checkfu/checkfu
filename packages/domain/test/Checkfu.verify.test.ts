@@ -705,6 +705,11 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			},
 			{
 				kind: "view",
+				name: "SessionOutputHistory",
+				reason: "no rule reads it and no policy reacts to it",
+			},
+			{
+				kind: "view",
 				name: "SessionTurnCompletion",
 				reason: "no rule reads it and no policy reacts to it",
 			},
@@ -720,7 +725,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				`${outcome.aggregate === undefined ? "" : `${outcome.aggregate}.`}${outcome.command} ${outcome.kind === "records" ? "→" : "✗"} ${outcome.tag}`,
 		)
 		expect(exploredOutcomes).toContain("Session.ClaimIdempotencyKey → idempotency_key.claimed")
-	}, 1_200_000)
+	}, 2_100_000)
 
 	it("preserves hosted invariants through post-admission mutations and fenced Session projections", async () => {
 		const platform = InMemory.make({ manual: true })

@@ -289,6 +289,17 @@ assert.match(stream.stdout, /Final message without newline/)
 const outputs = await run(["sessions:outputs", "retrieve", ...sessionId])
 assert.equal(outputs.type, "session_outputs")
 assert.deepEqual(outputs.files, [])
+const outputHistory = await run([
+	"sessions:outputs",
+	"history",
+	...sessionId,
+	"--order",
+	"desc",
+	"--limit",
+	"1",
+])
+assert.deepEqual(outputHistory, { data: [], next_page: null })
+await fails(["sessions:outputs", "history", ...sessionId, "--limit", "11"], 2, /limit/)
 
 const automation = await run(["automations", "create"], {
 	name: "CLI report",

@@ -46,6 +46,7 @@ import {
 import { File } from "./File/File.aggregate.ts"
 import { ReleaseFileBytes, ReleaseFileBytesLive } from "./File/ReleaseFileBytes.policy.ts"
 import { SessionOutputs } from "./Outputs/SessionOutputs.aggregate.ts"
+import { SessionOutputHistory } from "./Outputs/SessionOutputHistory.view.ts"
 import { Environment } from "./Environment/Environment.aggregate.ts"
 import { EnvironmentView } from "./Environment/EnvironmentView.view.ts"
 import { Listing, ListingLive } from "./Listing/Listing.projection.ts"
@@ -120,6 +121,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		DeleteMemoryDecision,
 	],
 	views: [
+		SessionOutputHistory,
 		AgentView,
 		AgentVersionByNumberView,
 		EnvironmentView,

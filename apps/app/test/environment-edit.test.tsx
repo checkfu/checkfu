@@ -488,3 +488,72 @@ it("refreshes the environment after a stale archive and settles an explicit retr
 		page.unmount()
 	}
 })
+
+const setupField = (container: HTMLElement, label: string) => {
+	const control = container.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)
+	if (control === null) {
+		throw new Error(`Expected the ${label} field.`)
+	}
+	return control
+}
+
+it("creates an environment with packages and a setup script, one package per line", async () => {
+	const sent = stubApi(() => ({ body: environment }))
+	const page = await mount(<NewEnvironmentPage />)
+	try {
+		await type(text(page.container, "Name"), "Tools")
+		await type(setupField(page.container, "npm packages"), "@scope/cli@1.2.3\n\n  typescript  ")
+		await type(setupField(page.container, "pip packages"), "httpie==3.2.4")
+		await type(setupField(page.container, "Setup script"), "cli --version")
+		await submit(page.container.querySelector("form"))
+		const created = sent.find(
+			({ method, path }) => method === "POST" && path === "/v1/environments",
+		)
+		expect(created?.body).toEqual({
+			name: "Tools",
+			description: null,
+			config: {
+				type: "cloud",
+				networking: { type: "unrestricted" },
+				setup: {
+					packages: { npm: ["@scope/cli@1.2.3", "typescript"], pip: ["httpie==3.2.4"] },
+					script: "cli --version",
+				},
+			},
+		})
+	} finally {
+		page.unmount()
+	}
+})
+
+it("sends the setup with the unchanged network when only a package is added", async () => {
+	const page = await editor()
+	try {
+		await type(setupField(page.container, "apt packages"), "ripgrep")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes().map(({ body }) => body)).toEqual([
+			{
+				version: 1,
+				config: {
+					type: "cloud",
+					networking: environment.config.networking,
+					setup: { packages: { apt: ["ripgrep"] } },
+				},
+			},
+		])
+	} finally {
+		page.unmount()
+	}
+})
+
+it("warns when the network blocks the package managers the setup needs", async () => {
+	const page = await editor()
+	try {
+		expect(page.container.textContent).not.toContain("cannot install")
+		await type(setupField(page.container, "pip packages"), "httpie")
+		await click(field(page.container, "Allow package managers"))
+		expect(page.container.textContent).toContain("these packages cannot install")
+	} finally {
+		page.unmount()
+	}
+})

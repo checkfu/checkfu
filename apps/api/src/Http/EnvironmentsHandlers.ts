@@ -11,6 +11,7 @@ import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { EnvironmentView } from "@checkfu/domain/Environment/EnvironmentView.view"
 import { UpdateEnvironment } from "@checkfu/domain/Environment/UpdateEnvironment.command"
+import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -19,6 +20,7 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import { CheckfuApi } from "./Api.ts"
+import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { makeLister } from "./Listing.ts"
 import {
 	reusedKey,
@@ -32,6 +34,11 @@ import {
 	readExisting,
 	reject,
 } from "./HttpHelpers.ts"
+
+const refuseUnreachableSetup = (config: EnvironmentConfig) => {
+	const problem = setupNetworkingProblem(config)
+	return problem === undefined ? Effect.void : reject(400, problem)
+}
 
 export const EnvironmentReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/EnvironmentReadWaitTimeout",
@@ -93,6 +100,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const idempotencyKey = headers["idempotency-key"]
 					const description = payload.description ?? null
 					const config = payload.config ?? DEFAULT_ENVIRONMENT_CONFIG
+					yield* refuseUnreachableSetup(config)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "environment",
 						prefix: "env",
@@ -175,6 +183,9 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 				Effect.gen(function* () {
 					const id = params.environment_id
 					const { version, ...changes } = payload
+					if (changes.config !== undefined) {
+						yield* refuseUnreachableSetup(changes.config)
+					}
 					const receipt = yield* environments.send(
 						new UpdateEnvironment({
 							environment_id: id,
