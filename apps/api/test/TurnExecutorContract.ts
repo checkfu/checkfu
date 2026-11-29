@@ -241,9 +241,13 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 		name: "aborting a running turn ends it as interrupted",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
-				const under = yield* make(() => ({ hold: true }))
+				const input = "wait"
+				// Hold the main turn while auxiliary requests such as session titles finish normally.
+				const under = yield* make(({ prompt }) =>
+					prompt === input ? { hold: true } : { reply: "Fixture auxiliary reply." },
+				)
 				const running = yield* Effect.forkScoped(
-					under.executor.runTurn(conversation, turnOf(model, 1, "wait")),
+					under.executor.runTurn(conversation, turnOf(model, 1, input)),
 				)
 				yield* until(under.holding).pipe(Effect.timeout("10 seconds"))
 				yield* under.executor
