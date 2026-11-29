@@ -64,6 +64,37 @@ export const journeys: ReadonlyArray<Journey> = [
 			"native Workers, Durable Object schedules, R2 and machine workspace; scripted model and local authenticated MCP server",
 	},
 	{
+		id: "runnable-integration-examples",
+		group: "clients",
+		file: suite.clients,
+		promise:
+			"Execute generated SDK, CLI and HTTP examples and retain the exact task and agent version",
+		surfaces: ["sdk", "cli", "api"],
+		boundary:
+			"installed candidate packages and curl; production HTTP/domain with a bounded echo runtime",
+	},
+	{
+		id: "ui-integration-examples",
+		group: "ui",
+		file: suite.ui,
+		promise: "Copy examples for the selected deployment, environment and saved agent version",
+		surfaces: ["ui"],
+		boundary:
+			"happy-dom; production dashboard Worker and HTTP/domain; clipboard adapter, not native browser",
+		notApplicable: "Only the dashboard offers the interactive example chooser",
+	},
+	{
+		id: "browser-integration-examples",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Open saved-agent integration examples in Chrome with the actual deployment and environment",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome; production dashboard build, signed-cookie Worker and HTTP/domain; clipboard is covered separately by the DOM adapter",
+		notApplicable: "Only the dashboard renders the example chooser",
+	},
+	{
 		id: "installed-entrypoints",
 		notApplicable: "Only the CLI and SDK distribute npm consumer entry points",
 		group: "clients",

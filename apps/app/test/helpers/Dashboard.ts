@@ -56,6 +56,7 @@ export const withDashboard = async <A>(
 			})
 			const response = await dashboard.fetch(request, {
 				CHECKFU_API_KEY: apiKey,
+				CHECKFU_PUBLIC_API_URL: "https://api.test",
 				API: { fetch: apiFetch },
 				ASSETS: { fetch: assets },
 			})
