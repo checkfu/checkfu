@@ -69,6 +69,16 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 			const vaultId = state.raw.id.name
 			return vaultId === undefined ? "ended" : run(ownerApi.credentialAccess(vaultId, credentialId))
 		}
+		const scheduleExpiry = async () => {
+			const due = attempts().nextExpiry()
+			if (due === null) {
+				return
+			}
+			const alarm = await storage.getAlarm()
+			if (alarm === null || alarm > due) {
+				await storage.setAlarm(due)
+			}
+		}
 		let credentialsMade: ReturnType<typeof makeOAuthCredentials> | undefined
 		const credentials = () =>
 			(credentialsMade ??= makeOAuthCredentials(custody(), grants(), {
@@ -87,19 +97,17 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 				fetch: network,
 				now: Date.now,
 				access: credentialAccess,
+				reserve: (write) =>
+					storage.transaction(async () => {
+						const reserved = write()
+						if (reserved) {
+							await scheduleExpiry()
+						}
+						return reserved
+					}),
 				changed,
 				retain: (promise) => state.raw.waitUntil(promise),
 			}))
-		const scheduleExpiry = async () => {
-			const due = attempts().nextExpiry()
-			if (due === null) {
-				return
-			}
-			const alarm = await storage.getAlarm()
-			if (alarm === null || alarm > due) {
-				await storage.setAlarm(due)
-			}
-		}
 		let mcpMade: ReturnType<typeof makeVaultMcp> | undefined
 		const mcp = () => (mcpMade ??= makeVaultMcp(custody(), network, credentials().resolve))
 		let connectionMade: ReturnType<typeof makeVaultConnection> | undefined
@@ -111,13 +119,7 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 		const api = () => (apiMade ??= makeVaultApi(custody(), network, credentials().resolve))
 		return Effect.succeed({
 			startMcpAuthorization: (request: OAuthConnectionStart) =>
-				Effect.promise(async () => {
-					const result = await owner().begin(request)
-					if (result.type === "redirect") {
-						await scheduleExpiry()
-					}
-					return result
-				}),
+				Effect.promise(() => owner().begin(request)),
 			stageMcpAuthorization: (
 				id: string,
 				nonce: string,
