@@ -1,25 +1,72 @@
+import { refreshMissingFiles } from "../automation-file-refresh.ts"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { Input, Textarea } from "@checkfu/ui/input"
-import { Link } from "@tanstack/react-router"
+import { PageHeader } from "@checkfu/ui/page-header"
+import { useQueryClient } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 import type * as React from "react"
-import { errorMessage } from "../api.ts"
+import { checkfu, errorMessage } from "../api.ts"
+import { emptyDraft, localTimezone, scheduledBody } from "../automation-draft.ts"
 import type { AutomationDraft } from "../automation-draft.ts"
 import { OptionPicker } from "../option-picker.tsx"
 import type { Choices } from "../option-picker.tsx"
+import { agentChoices, environmentChoices } from "../queries.ts"
 import { useAutomationOptions } from "./automation-options.ts"
+import { ActionReceipt } from "../action-receipt.tsx"
+import { useAction, useSubmissionKey } from "../use-action.ts"
+import type { SessionScheduleSeed } from "../session-schedule.ts"
 import { AutomationContextFields } from "./automation-context-fields.tsx"
 import { useAutomationContext } from "./automation-context-state.ts"
-import { shownMachine } from "./machine-credentials.tsx"
+import { shownMachine } from "./session-machine-choices.ts"
 
 const unavailable = (options: Choices<{ readonly id: string }>) =>
 	options.items.length === 0 &&
 	options.more === null &&
 	!options.pending &&
 	options.error === undefined
+
+const requiresContextValidation = (saved: AutomationDraft | undefined, draft: AutomationDraft) =>
+	saved === undefined ||
+	saved.agentId !== draft.agentId ||
+	saved.agentPin?.version !== draft.agentPin?.version ||
+	saved.environmentId !== draft.environmentId ||
+	canonicalProjectJson(saved.context) !== canonicalProjectJson(draft.context)
+
+function SelectedAgentStatus({
+	retry,
+	selectedAgent,
+}: {
+	readonly retry: AutomationDraft | undefined
+	readonly selectedAgent: ReturnType<typeof useAutomationOptions>["selectedAgent"]
+}) {
+	if (retry?.agentPin !== undefined) {
+		return (
+			<p className="text-sm text-muted-foreground">
+				Retry uses agent v{retry.agentPin.version} from the original request.
+			</p>
+		)
+	}
+	if (selectedAgent.isError) {
+		return (
+			<Callout tone="error">
+				The agent could not be loaded: {errorMessage(selectedAgent.error)}
+				<Button type="button" variant="ghost" onClick={() => void selectedAgent.refetch()}>
+					Retry
+				</Button>
+			</Callout>
+		)
+	}
+	if (selectedAgent.data === undefined) {
+		return <p role="status">Loading agent configuration…</p>
+	}
+	return (
+		<p className="text-sm text-muted-foreground">Runs use agent v{selectedAgent.data.version}.</p>
+	)
+}
 
 export function AutomationForm({
 	draft,
@@ -30,6 +77,7 @@ export function AutomationForm({
 	onSubmit,
 	onCancel,
 	saved,
+	seedReferences,
 	retry,
 }: {
 	readonly draft: AutomationDraft
@@ -40,21 +88,17 @@ export function AutomationForm({
 	readonly onSubmit: (draft: AutomationDraft) => void
 	readonly onCancel?: () => void
 	readonly saved?: AutomationDraft
+	readonly seedReferences?: Pick<AutomationDraft, "agentId" | "environmentId"> | undefined
 	readonly retry?: AutomationDraft | undefined
 }): React.JSX.Element {
 	const { agentOptions, environmentOptions, agent, environment, selectedAgent } =
-		useAutomationOptions(retry ?? draft, saved ?? retry)
+		useAutomationOptions(retry ?? draft, saved ?? retry ?? seedReferences)
 	const set = (changes: Partial<AutomationDraft>) =>
 		onChange((current) => ({ ...current, ...changes }))
 	const shown = selectedAgent.data
-	const context = useAutomationContext(draft.context, shown)
+	const context = useAutomationContext(draft.context, shown, seedReferences !== undefined)
 	const [uploadBlocked, setUploadBlocked] = useState(false)
-	const needsContext =
-		saved === undefined ||
-		saved.agentId !== draft.agentId ||
-		saved.agentPin?.version !== draft.agentPin?.version ||
-		saved.environmentId !== draft.environmentId ||
-		canonicalProjectJson(saved.context) !== canonicalProjectJson(draft.context)
+	const needsContext = requiresContextValidation(saved, draft)
 	const canSubmit =
 		!pending &&
 		!uploadBlocked &&
@@ -134,22 +178,7 @@ export function AutomationForm({
 					onChange={(environmentId) => set({ environmentId })}
 					describe={(option) => option.label}
 				/>
-				{retry?.agentPin !== undefined ? (
-					<p className="text-sm text-muted-foreground">
-						Retry uses agent v{retry.agentPin.version} from the original request.
-					</p>
-				) : selectedAgent.isError ? (
-					<Callout tone="error">
-						The agent could not be loaded: {errorMessage(selectedAgent.error)}
-						<Button type="button" variant="ghost" onClick={() => void selectedAgent.refetch()}>
-							Retry
-						</Button>
-					</Callout>
-				) : shown === undefined ? (
-					<p role="status">Loading agent configuration…</p>
-				) : (
-					<p className="text-sm text-muted-foreground">Runs use agent v{shown.version}.</p>
-				)}
+				<SelectedAgentStatus retry={retry} selectedAgent={selectedAgent} />
 				<AutomationContextFields
 					context={draft.context}
 					onChange={(update) =>
@@ -200,5 +229,101 @@ export function AutomationForm({
 				</div>
 			</fieldset>
 		</form>
+	)
+}
+
+export function NewAutomationPage({
+	seed,
+}: {
+	readonly seed?: SessionScheduleSeed | undefined
+}): React.JSX.Element {
+	const navigate = useNavigate()
+	const queryClient = useQueryClient()
+	const [draft, setDraft] = useState(
+		() =>
+			seed?.draft ?? {
+				...emptyDraft(localTimezone()),
+				agentId: queryClient.getQueryData(agentChoices.queryKey)?.pages[0]?.data[0]?.id ?? "",
+				environmentId:
+					queryClient.getQueryData(environmentChoices.queryKey)?.pages[0]?.data[0]?.id ?? "",
+			},
+	)
+	const createKey = useSubmissionKey()
+	const [lastSubmission, setLastSubmission] = useState<{
+		readonly intent: string
+		readonly submitted: AutomationDraft
+		readonly body: ReturnType<typeof scheduledBody>
+	}>()
+	const intent = canonicalProjectJson(draft)
+	const retry = lastSubmission?.intent === intent ? lastSubmission : undefined
+	const create = useAction(
+		async (submitted: AutomationDraft, body: ReturnType<typeof scheduledBody>) => {
+			const automation = await checkfu.automations
+				.create(body, createKey.keyFor(body))
+				.catch(async (error: unknown) => {
+					await refreshMissingFiles(error, submitted, queryClient)
+					throw error
+				})
+			createKey.settle()
+			return automation
+		},
+		{
+			invalidates: [["automations"]],
+			then: (automation) =>
+				void navigate({
+					to: "/automations/$automationId",
+					params: { automationId: automation.id },
+				}),
+		},
+	)
+	return (
+		<>
+			<PageHeader title="New automation" breadcrumb={<Link to="/automations">Automations</Link>} />
+			{seed === undefined ? null : (
+				<Callout className="mb-4 max-w-2xl">
+					<p>
+						Starting from{" "}
+						<Link
+							to="/sessions/$sessionId"
+							params={{ sessionId: seed.sessionId }}
+							className="underline"
+						>
+							{seed.title}
+						</Link>
+						. Each run starts a new workspace. Review the task copied from the first message.
+					</p>
+					{seed.hasMachineCredentials ? (
+						<p className="mt-2">
+							Machine credential bindings were copied. Select their vaults below to authorize
+							scheduled runs; selected vaults may also supply matching MCP credentials.
+						</p>
+					) : null}
+					{seed.hasRepositories ? (
+						<p className="mt-2">
+							Repository credentials are not copied. Scheduled runs currently support public
+							repositories.
+						</p>
+					) : null}
+				</Callout>
+			)}
+			<ActionReceipt
+				receipt={create.receipt}
+				href={(id) => `/automations/${encodeURIComponent(id)}`}
+			/>
+			<AutomationForm
+				seedReferences={seed?.draft}
+				draft={draft}
+				onChange={setDraft}
+				submitLabel="Create automation"
+				pending={create.blocked}
+				error={create.receipt === undefined ? create.error : undefined}
+				retry={retry?.submitted}
+				onSubmit={(submitted) => {
+					const submission = retry ?? { intent, submitted, body: scheduledBody(submitted, seed) }
+					setLastSubmission(submission)
+					create.run(submission.submitted, submission.body)
+				}}
+			/>
+		</>
 	)
 }

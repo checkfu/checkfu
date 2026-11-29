@@ -1,11 +1,10 @@
 import {
-	MachineCredentialFields,
 	NO_MACHINE_CREDENTIALS,
 	hasMachineProblem,
 	machineCredentialsInVaults,
 	machineCredentialsOf,
-} from "./machine-credentials.tsx"
-import type { MachineChoices } from "./machine-credentials.tsx"
+} from "./session-machine-choices.ts"
+import type { MachineChoices } from "./session-machine-choices.ts"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -36,14 +35,24 @@ import {
 	hasFailedLookup,
 	hasGoneSelection,
 	placeError,
-	SessionCredentialFields,
 	useSessionChoices,
-} from "./session-bindings.tsx"
-import type { ExplicitCredentials } from "./session-bindings.tsx"
+} from "./session-credential-choices.ts"
+import type { ExplicitCredentials } from "./session-credential-choices.ts"
 
 import { artifactMountErrors, useMountChecks } from "./resource-checks.ts"
 import type { ResourceDraftRow } from "./resource-checks.ts"
-import { ResourcesEditor } from "./resource-editor.tsx"
+
+const MachineCredentialFields = lazy(async () => ({
+	default: (await import("./machine-credentials.tsx")).MachineCredentialFields,
+}))
+
+const ResourcesEditor = lazy(async () => ({
+	default: (await import("./resource-editor.tsx")).ResourcesEditor,
+}))
+
+const SessionCredentialFields = lazy(async () => ({
+	default: (await import("./session-bindings.tsx")).SessionCredentialFields,
+}))
 
 const SessionSetup = lazy(async () => ({
 	default: (await import("../session-setup.tsx")).SessionSetup,
@@ -304,12 +313,14 @@ export function NewSessionPage({
 						<Field label="Title">
 							<Input value={title} onChange={(event) => setTitle(event.target.value)} />
 						</Field>
-						<ResourcesEditor
-							drafts={resources}
-							checks={mountChecks}
-							mountErrors={mountErrors}
-							onChange={setResources}
-						/>
+						<Suspense fallback={<p role="status">Loading resource editor…</p>}>
+							<ResourcesEditor
+								drafts={resources}
+								checks={mountChecks}
+								mountErrors={mountErrors}
+								onChange={setResources}
+							/>
+						</Suspense>
 						<Suspense fallback={<p role="status">Loading file upload…</p>}>
 							<FileUpload
 								onBlockedChange={setUploadBlocked}
@@ -334,24 +345,28 @@ export function NewSessionPage({
 							/>
 							Use vault credentials from the session&apos;s machine (command line tools)
 						</label>
-						<SessionCredentialFields
-							agent={agents.find((option) => option.id === agentId)}
-							vaultList={vaultList}
-							vaultIds={chosenVaults}
-							onVaults={setVaultIds}
-							explicit={chosenCredentials}
-							onExplicit={setExplicit}
-							error={startError}
-							forMachine={forMachine}
-						/>
-						{forMachine ? (
-							<MachineCredentialFields
-								credentials={machineCredentials}
-								vaults={vaultList.items}
-								machine={machine}
-								onMachine={setMachine}
-								checking={choices.checking}
+						<Suspense fallback={<p role="status">Loading credential choices…</p>}>
+							<SessionCredentialFields
+								agent={agents.find((option) => option.id === agentId)}
+								vaultList={vaultList}
+								vaultIds={chosenVaults}
+								onVaults={setVaultIds}
+								explicit={chosenCredentials}
+								onExplicit={setExplicit}
+								error={startError}
+								forMachine={forMachine}
 							/>
+						</Suspense>
+						{forMachine ? (
+							<Suspense fallback={<p role="status">Loading machine credentials…</p>}>
+								<MachineCredentialFields
+									credentials={machineCredentials}
+									vaults={vaultList.items}
+									machine={machine}
+									checking={choices.checking}
+									onMachine={setMachine}
+								/>
+							</Suspense>
 						) : null}
 						{startError.server !== undefined || startError.message === undefined ? null : (
 							<Callout tone="error">{startError.message}</Callout>

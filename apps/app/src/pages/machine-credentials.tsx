@@ -4,94 +4,13 @@ import { Input } from "@checkfu/ui/input"
 import { Description, DescriptionList } from "@checkfu/ui/page-header"
 import type { JsonSession, JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { MAX_MACHINE_CREDENTIALS } from "@checkfu/sdk/Limits"
-import {
-	MACHINE_ENV_NAME,
-	MAX_MACHINE_CREDENTIAL_ENV_LENGTH,
-	isReservedMachineEnv,
-} from "@checkfu/sdk/MachineCredentialEnv"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Link } from "@tanstack/react-router"
 import type * as React from "react"
 
-export type MachineChoices = Readonly<Record<string, string>>
-
-export const NO_MACHINE_CREDENTIALS: MachineChoices = {}
-
-export const envProblem = (name: string): string | undefined => {
-	if (name === "") {
-		return undefined
-	}
-	if (name.length > MAX_MACHINE_CREDENTIAL_ENV_LENGTH) {
-		return `Use at most ${MAX_MACHINE_CREDENTIAL_ENV_LENGTH} characters.`
-	}
-	if (!MACHINE_ENV_NAME.test(name)) {
-		return "Use capitals, digits and underscores, starting with a letter or underscore."
-	}
-	return isReservedMachineEnv(name)
-		? `${name} is set by the machine itself. Choose another name.`
-		: undefined
-}
-
-const forMachine = (credentials: ReadonlyArray<JsonVaultCredential>) =>
-	credentials.filter((credential) => credential.auth.scope.match === "prefix")
-
-export const machineCredentialsInVaults = (
-	credentials: ReadonlyArray<JsonVaultCredential>,
-	vaultIds: ReadonlyArray<string>,
-) => credentials.filter((credential) => vaultIds.includes(credential.vault_id))
-
-export const shownMachine = (
-	machine: MachineChoices,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-): MachineChoices => {
-	const available = new Set(forMachine(credentials).map((credential) => credential.id))
-	return Object.fromEntries(Object.entries(machine).filter(([id]) => available.has(id)))
-}
-
-export const goneMachine = (
-	machine: MachineChoices,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-): ReadonlyArray<string> => {
-	const shown = shownMachine(machine, credentials)
-	return Object.keys(machine).filter((id) => !(id in shown))
-}
-
-const problemsOf = (machine: MachineChoices): Readonly<Record<string, string | undefined>> => {
-	const names = Object.values(machine).map((env) => env.trim())
-	return Object.fromEntries(
-		Object.entries(machine).map(([id, env]) => {
-			const name = env.trim()
-			const twice = name !== "" && names.filter((other) => other === name).length > 1
-			return [
-				id,
-				envProblem(name) ?? (twice ? `${name} is set for another credential.` : undefined),
-			]
-		}),
-	)
-}
-
-export const machineCredentialsOf = (
-	machine: MachineChoices,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-) => {
-	const chosen = Object.entries(shownMachine(machine, credentials)).map(([credential_id, env]) => ({
-		credential_id,
-		...(env.trim() === "" ? {} : { env: env.trim() }),
-	}))
-	return chosen.length === 0 ? {} : { machine_credentials: chosen }
-}
-
-export const hasMachineProblem = (
-	machine: MachineChoices,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-): boolean => {
-	const shown = shownMachine(machine, credentials)
-	return (
-		Object.keys(shown).length > MAX_MACHINE_CREDENTIALS ||
-		Object.values(problemsOf(shown)).some((problem) => problem !== undefined)
-	)
-}
+import { forMachine, goneMachine, problemsOf, shownMachine } from "./session-machine-choices.ts"
+import type { MachineChoices } from "./session-machine-choices.ts"
 
 export function MachineCredentialFields({
 	credentials,
@@ -99,12 +18,14 @@ export function MachineCredentialFields({
 	machine,
 	onMachine,
 	checking = false,
+	requireAvailable = false,
 }: {
 	readonly credentials: ReadonlyArray<JsonVaultCredential>
 	readonly vaults: ReadonlyArray<JsonVault>
 	readonly machine: MachineChoices
 	readonly onMachine: (next: MachineChoices) => void
 	readonly checking?: boolean
+	readonly requireAvailable?: boolean
 }): React.JSX.Element {
 	const shown = shownMachine(machine, credentials)
 	const full = Object.keys(shown).length >= MAX_MACHINE_CREDENTIALS
@@ -176,8 +97,10 @@ export function MachineCredentialFields({
 				? null
 				: goneMachine(machine, credentials).map((id) => (
 						<Callout key={id} tone="error">
-							Credential {shortId(id)} is no longer in the chosen vaults, or was archived, and
-							won&apos;t be sent.
+							Credential {shortId(id)} is unavailable in the selected vaults.{" "}
+							{requireAvailable
+								? "Select its vault or remove the credential."
+								: "It won't be sent."}
 							<Button
 								type="button"
 								size="sm"

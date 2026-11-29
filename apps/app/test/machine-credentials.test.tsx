@@ -9,10 +9,12 @@ import { click, mount } from "./dom.tsx"
 import {
 	MachineCredentialFields,
 	SessionMachineCredentials,
+} from "../src/pages/machine-credentials.tsx"
+import {
 	envProblem,
 	hasMachineProblem,
 	machineCredentialsOf,
-} from "../src/pages/machine-credentials.tsx"
+} from "../src/pages/session-machine-choices.ts"
 
 const AT = "2026-11-28T00:00:00.000Z"
 
@@ -102,7 +104,7 @@ describe("credentials for the session's machine", () => {
 		try {
 			const box = page.container.querySelector<HTMLInputElement>('input[type="checkbox"]')
 			expect(box?.disabled).toBe(false)
-			expect(page.container.textContent).toContain("is no longer in the chosen vaults")
+			expect(page.container.textContent).toContain("is unavailable in the selected vaults")
 			const remove = [...page.container.querySelectorAll("button")].find(
 				(button) => button.textContent === "Remove credential",
 			)
@@ -123,7 +125,7 @@ describe("credentials for the session's machine", () => {
 				checking
 			/>,
 		)
-		expect(waiting).not.toContain("no longer in the chosen vaults")
+		expect(waiting).not.toContain("unavailable in the selected vaults")
 	})
 
 	it("lists each credential with its addresses and, once chosen, a variable field", () => {

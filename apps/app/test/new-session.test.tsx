@@ -1,4 +1,10 @@
 // @vitest-environment happy-dom
+// DOM checks load editors up front; the native browser journey covers cold chunk loading.
+import "../src/pages/resource-editor.tsx"
+import "../src/pages/saved-file-fields.tsx"
+import "../src/pages/session-bindings.tsx"
+import "../src/pages/machine-credentials.tsx"
+import "../src/file-upload.tsx"
 import type {
 	JsonAgent,
 	JsonArtifact,
@@ -218,12 +224,15 @@ const selectAttachment = async (container: HTMLElement): Promise<void> => {
 }
 
 const check = async (container: HTMLElement, label: string): Promise<void> => {
-	const box = [...container.querySelectorAll("label")]
-		.find((candidate) => candidate.textContent?.includes(label) === true)
-		?.querySelector("input")
-	if (box === null || box === undefined) {
-		throw new Error(`No checkbox "${label}".`)
-	}
+	const box = await vi.waitFor(() => {
+		const field = [...container.querySelectorAll("label")]
+			.find((candidate) => candidate.textContent?.includes(label) === true)
+			?.querySelector("input")
+		if (field === null || field === undefined) {
+			throw new Error(`No checkbox "${label}".`)
+		}
+		return field
+	})
 	await click(box)
 }
 

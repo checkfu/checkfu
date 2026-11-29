@@ -1,13 +1,25 @@
 import type { JsonAgent } from "@checkfu/sdk/client"
 import type { AutomationContext } from "../automation-context.ts"
 import { useVaultList } from "../vault-list.ts"
-import { hasMachineProblem, machineCredentialsInVaults } from "./machine-credentials.tsx"
+import {
+	goneMachine,
+	hasMachineProblem,
+	machineCredentialsInVaults,
+} from "./session-machine-choices.ts"
 import { checkoutError, fileMountError, namesResource } from "../session-resources.ts"
 import { artifactMountErrors, useMountChecks } from "./resource-checks.ts"
-import { hasFailedLookup, hasGoneSelection, useSessionChoices } from "./session-bindings.tsx"
-import type { ExplicitCredentials } from "./session-bindings.tsx"
+import {
+	hasFailedLookup,
+	hasGoneSelection,
+	useSessionChoices,
+} from "./session-credential-choices.ts"
+import type { ExplicitCredentials } from "./session-credential-choices.ts"
 
-export function useAutomationContext(context: AutomationContext, agent: JsonAgent | undefined) {
+export function useAutomationContext(
+	context: AutomationContext,
+	agent: JsonAgent | undefined,
+	requiresMachineReview: boolean,
+) {
 	const checks = useMountChecks(context.resources)
 	const errors = artifactMountErrors(context.resources)
 	const servers = agent?.mcp_servers ?? []
@@ -23,14 +35,17 @@ export function useAutomationContext(context: AutomationContext, agent: JsonAgen
 	const usesVaults = servers.length > 0 || context.vaultIds.length > 0 || context.forMachine
 	const vaultList = useVaultList(usesVaults)
 	const choices = useSessionChoices(servers, vaultList.items, context.vaultIds, explicit)
-	const machineCredentials = machineCredentialsInVaults(choices.credentials, context.vaultIds)
 	const unused =
 		agent === undefined
 			? []
 			: context.bindings.filter(
 					(binding) => !servers.some((server) => server.name === binding.mcp_server_name),
 				)
+	const machineCredentials = machineCredentialsInVaults(choices.credentials, context.vaultIds)
 	const ready =
+		(!requiresMachineReview ||
+			!context.forMachine ||
+			goneMachine(context.machine, machineCredentials).length === 0) &&
 		errors.size === 0 &&
 		unused.length === 0 &&
 		context.resources.every(
@@ -46,5 +61,15 @@ export function useAutomationContext(context: AutomationContext, agent: JsonAgen
 		!hasGoneSelection(choices.gone) &&
 		!hasFailedLookup(choices.failed) &&
 		!choices.checking
-	return { checks, errors, explicit, vaultList, choices, machineCredentials, unused, ready }
+	return {
+		checks,
+		errors,
+		explicit,
+		vaultList,
+		choices,
+		machineCredentials,
+		requiresMachineReview,
+		unused,
+		ready,
+	}
 }

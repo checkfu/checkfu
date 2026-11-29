@@ -1,3 +1,4 @@
+import { showsChanges } from "../src/automation-receipt.ts"
 import type { JsonAutomation, JsonVaultCredential } from "@checkfu/sdk/client"
 import { describe, expect, it } from "vitest"
 import {
@@ -8,9 +9,8 @@ import {
 	emptyDraft,
 	firingLabel,
 	rebaseDraft,
-	showsChanges,
 } from "../src/automation-draft.ts"
-import { goneMachine, shownMachine } from "../src/pages/machine-credentials.tsx"
+import { goneMachine, shownMachine } from "../src/pages/session-machine-choices.ts"
 
 const automation: JsonAutomation = {
 	id: "auto_1",
