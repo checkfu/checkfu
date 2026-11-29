@@ -23,7 +23,7 @@ import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
-import { PiTurnReply } from "../src/Pi/PiTurn.ts"
+import { PiHarnessCalls, PiTurnReply } from "../src/Pi/PiTurn.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
@@ -108,6 +108,23 @@ it("rejects invalid token counts on the harness reply wire", () => {
 	expect(validReply(reply)).toBe(true)
 	expect(validReply({ ...reply, input_tokens: -1 })).toBe(false)
 	expect(validReply({ ...reply, output_tokens: 1.5 })).toBe(false)
+})
+
+it("decodes turn results with or without an explicit truncation flag", () => {
+	const reply = {
+		thinking: null,
+		text: "Partial reply",
+		input_tokens: 1,
+		output_tokens: 2,
+		stop_reason: { type: "end_turn" },
+	}
+	const previous = { ok: true, reply }
+	const truncated = { ok: true, reply: { ...reply, truncated: true } }
+	for (const call of [PiHarnessCalls.runTurn, PiHarnessCalls.recoverTurn]) {
+		const decode = Schema.decodeUnknownSync(call.result)
+		expect(decode(previous)).toEqual(previous)
+		expect(decode(truncated)).toEqual(truncated)
+	}
 })
 
 describe("PiDurableEngine storage, compaction, and provider error classification", () => {
