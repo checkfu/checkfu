@@ -335,6 +335,10 @@ export class PagePromise<
 	}
 }
 
+const completedEventRead = () => ({ value: undefined, done: true as const })
+
+const eventStreamAborted = () => new APIUserAbortError({ message: "Event stream was aborted." })
+
 export class EventStream<T> implements AsyncIterable<T> {
 	readonly controller: AbortController
 	readonly #nextItem: () => Promise<IteratorResult<T, undefined>>
@@ -369,16 +373,46 @@ export class EventStream<T> implements AsyncIterable<T> {
 	}
 
 	tee(): readonly [EventStream<T>, EventStream<T>] {
+		type Result = IteratorResult<T, undefined>
+		type Outcome =
+			| { readonly kind: "result"; readonly result: Result }
+			| { readonly kind: "error"; readonly error: unknown }
+		type Waiter = (outcome: Outcome) => void
+		type Step = { readonly subscribe: (waiter: Waiter) => () => void }
+
 		const source = this[Symbol.asyncIterator]()
 		const controller = this.controller
-		const leftQueue: Array<Promise<IteratorResult<T, undefined>>> = []
-		const rightQueue: Array<Promise<IteratorResult<T, undefined>>> = []
+		const leftQueue: Array<Step> = []
+		const rightQueue: Array<Step> = []
 		let leftClosed = false
 		let rightClosed = false
 
 		const pullIntoBoth = (): void => {
-			const step = source.next()
-			void step.catch(() => undefined)
+			let outcome: Outcome | undefined
+			const waiters = new Set<Waiter>()
+			const publish = (value: Outcome): void => {
+				outcome = value
+				for (const waiter of waiters) {
+					waiter(value)
+				}
+				waiters.clear()
+			}
+			const step: Step = {
+				subscribe(waiter) {
+					if (outcome === undefined) {
+						waiters.add(waiter)
+					} else {
+						waiter(outcome)
+					}
+					return () => {
+						waiters.delete(waiter)
+					}
+				},
+			}
+			void source.next().then(
+				(result) => publish({ kind: "result", result }),
+				(error: unknown) => publish({ kind: "error", error }),
+			)
 			if (!leftClosed) {
 				leftQueue.push(step)
 			}
@@ -387,33 +421,53 @@ export class EventStream<T> implements AsyncIterable<T> {
 			}
 		}
 
-		const makeBranch = (
-			queue: Array<Promise<IteratorResult<T, undefined>>>,
-			isLeft: boolean,
-		): EventStream<T> => {
+		const makeBranch = (queue: Array<Step>, isLeft: boolean): EventStream<T> => {
 			let branchClosed = false
-			const nextBranch = async (): Promise<IteratorResult<T, undefined>> => {
+			const pending = new Set<() => void>()
+
+			const nextBranch = async (): Promise<Result> => {
 				if (branchClosed) {
-					return { value: undefined, done: true }
+					return completedEventRead()
 				}
 				if (controller.signal.aborted) {
 					queue.length = 0
-					throw new APIUserAbortError({ message: "Event stream was aborted." })
+					throw eventStreamAborted()
 				}
 				if (queue.length === 0) {
 					pullIntoBoth()
 				}
 				const head = queue.shift()
 				if (head === undefined) {
-					return { value: undefined, done: true }
+					return completedEventRead()
 				}
-				const result = await head
+				const result = await new Promise<Result>((resolve, reject) => {
+					const closeRead = () => {
+						unsubscribe()
+						if (controller.signal.aborted) {
+							reject(eventStreamAborted())
+						} else {
+							resolve(completedEventRead())
+						}
+					}
+					pending.add(closeRead)
+					const unsubscribe = head.subscribe((outcome) => {
+						pending.delete(closeRead)
+						if (controller.signal.aborted) {
+							queue.length = 0
+							reject(eventStreamAborted())
+						} else if (outcome.kind === "error") {
+							reject(outcome.error)
+						} else {
+							resolve(outcome.result)
+						}
+					})
+				})
 				if (branchClosed) {
-					return { value: undefined, done: true }
+					return completedEventRead()
 				}
 				if (controller.signal.aborted) {
 					queue.length = 0
-					throw new APIUserAbortError({ message: "Event stream was aborted." })
+					throw eventStreamAborted()
 				}
 				return result
 			}
@@ -422,12 +476,16 @@ export class EventStream<T> implements AsyncIterable<T> {
 					return
 				}
 				branchClosed = true
+				// Settle only this branch's reads. The other queue keeps its shared steps.
+				for (const closeRead of pending) {
+					closeRead()
+				}
+				pending.clear()
+				queue.length = 0
 				if (isLeft) {
 					leftClosed = true
-					leftQueue.length = 0
 				} else {
 					rightClosed = true
-					rightQueue.length = 0
 				}
 				if (leftClosed && rightClosed) {
 					await source.return?.()
@@ -655,7 +713,7 @@ export const executeSseStreamPromise = <Event>(
 						)
 					}
 					if (Cause.hasInterruptsOnly(exit.cause)) {
-						const abortErr = new APIUserAbortError({ message: "Event stream was aborted." })
+						const abortErr = eventStreamAborted()
 						return Deferred.fail(opened, abortErr).pipe(
 							Effect.andThen(Queue.fail(queue, abortErr)),
 							Effect.ignore,
@@ -677,7 +735,7 @@ export const executeSseStreamPromise = <Event>(
 			}
 			interrupted = true
 			cleanup()
-			const abortErr = new APIUserAbortError({ message: "Event stream was aborted." })
+			const abortErr = eventStreamAborted()
 			runtime.runFork(() =>
 				Deferred.fail(opened, abortErr).pipe(
 					Effect.andThen(Queue.failCause(queue, Cause.fail(abortErr))),
@@ -727,7 +785,7 @@ export const executeSseStreamPromise = <Event>(
 			if (controller.signal.aborted) {
 				cleanup()
 				controller.signal.removeEventListener("abort", abortStream)
-				throw new APIUserAbortError({ message: "Event stream was aborted." })
+				throw eventStreamAborted()
 			}
 			const takeExit = await runtime.runPromiseExit(Queue.take(queue))
 			if (closedByConsumer) {
@@ -738,7 +796,7 @@ export const executeSseStreamPromise = <Event>(
 			if (controller.signal.aborted) {
 				cleanup()
 				controller.signal.removeEventListener("abort", abortStream)
-				throw new APIUserAbortError({ message: "Event stream was aborted." })
+				throw eventStreamAborted()
 			}
 			if (Exit.isSuccess(takeExit)) {
 				return { value: toIsoJson(takeExit.value), done: false }
@@ -749,7 +807,7 @@ export const executeSseStreamPromise = <Event>(
 				return { value: undefined, done: true }
 			}
 			if (controller.signal.aborted) {
-				throw new APIUserAbortError({ message: "Event stream was aborted." })
+				throw eventStreamAborted()
 			}
 			const err = Cause.findErrorOption(takeExit.cause)
 			if (Option.isSome(err)) {

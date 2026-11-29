@@ -2841,6 +2841,138 @@ describe("@checkfu/sdk", () => {
 			}
 		})
 
+		it.each([
+			["left", "cancel"],
+			["right", "eof"],
+			["left", "error"],
+			["right", "abort"],
+		] as const)("closes a waiting tee branch (%s) while its peer sees %s", async (side, ending) => {
+			const pullStarted = Promise.withResolvers<void>()
+			const opened = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+			const encoder = new TextEncoder()
+			let cancellations = 0
+			let requests = 0
+			const body = new ReadableStream<Uint8Array>(
+				{
+					start: (source) => opened.resolve(source),
+					pull: () => pullStarted.resolve(),
+					cancel: () => {
+						cancellations += 1
+					},
+				},
+				{ highWaterMark: 0 },
+			)
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseUrl: "http://localhost:1337",
+				fetch: async () => {
+					requests += 1
+					return new Response(body, { headers: { "content-type": "text/event-stream" } })
+				},
+			})
+
+			try {
+				const stream = await client.sessions.events.stream(
+					"sess_quiet",
+					{},
+					{ maxReconnectAttempts: 0 },
+				)
+				const [left, right] = stream.tee()
+				const closing = (side === "left" ? left : right)[Symbol.asyncIterator]()
+				const surviving = (side === "left" ? right : left)[Symbol.asyncIterator]()
+				const pending = Promise.all([closing.next(), closing.next()])
+				await pullStarted.promise
+				await closing.return?.()
+				let timer: ReturnType<typeof setTimeout> | undefined
+				try {
+					expect(
+						await Promise.race([
+							pending,
+							new Promise<never>((_, reject) => {
+								timer = setTimeout(
+									() => reject(new Error("The quiet branch still has a waiter.")),
+									2000,
+								)
+							}),
+						]),
+					).toEqual([
+						{ done: true, value: undefined },
+						{ done: true, value: undefined },
+					])
+				} finally {
+					clearTimeout(timer)
+				}
+				const completed = await closing.next()
+				Reflect.set(completed, "done", false)
+				expect(await closing.next()).toEqual({ done: true, value: undefined })
+				expect(cancellations).toBe(0)
+				expect(stream.controller.signal.aborted).toBe(false)
+
+				const source = await opened.promise
+				const following = surviving.next()
+				source.enqueue(encoder.encode(sseFrame(sampleUserMessageEvent(1))))
+				expect((await following).value?.seq).toBe(1)
+				const last = surviving.next()
+				switch (ending) {
+					case "cancel":
+						await surviving.return?.()
+						expect(await last).toEqual({ done: true, value: undefined })
+						expect(cancellations).toBe(1)
+						break
+					case "eof":
+						source.enqueue(encoder.encode(sseFrame(sampleArchivedEvent(2))))
+						source.close()
+						expect((await last).value?.seq).toBe(2)
+						expect(await surviving.next()).toEqual({ done: true, value: undefined })
+						break
+					case "error":
+						source.error(new Error("response body could not be read"))
+						await expect(last).rejects.toBeInstanceOf(APIConnectionError)
+						break
+					case "abort":
+						stream.controller.abort()
+						await expect(last).rejects.toBeInstanceOf(APIUserAbortError)
+						expect(await closing.next()).toEqual({ done: true, value: undefined })
+						break
+				}
+				expect(requests).toBe(1)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it.each(["aborted", "closed"] as const)(
+			"checks for a %s tee read before delivering a buffered event",
+			async (action) => {
+				const client = new Checkfu({
+					apiKey: "ck_test_key",
+					baseUrl: "http://localhost:1337",
+					fetch: async () =>
+						eventStreamResponse(
+							sseFrame(sampleUserMessageEvent(1)) + sseFrame(sampleArchivedEvent(2)),
+						),
+				})
+				try {
+					const stream = await client.sessions.events.stream("sess_buffered")
+					const [fastBranch, slowBranch] = stream.tee()
+					const fast = fastBranch[Symbol.asyncIterator]()
+					const slow = slowBranch[Symbol.asyncIterator]()
+					expect((await fast.next()).value?.seq).toBe(1)
+					const buffered = slow.next()
+					if (action === "closed") {
+						await slow.return?.()
+						expect(await buffered).toEqual({ done: true, value: undefined })
+						expect((await fast.next()).value?.seq).toBe(2)
+					} else {
+						stream.controller.abort()
+						await expect(buffered).rejects.toBeInstanceOf(APIUserAbortError)
+					}
+				} finally {
+					await client.close()
+				}
+			},
+		)
+
 		it("stops buffering closed tee() branches while the surviving branch drains", async () => {
 			const encoder = new TextEncoder()
 			let bodyCanceled = false
