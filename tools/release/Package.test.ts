@@ -475,6 +475,22 @@ const withTestApi = (
 		}).pipe(Effect.scoped),
 	)
 
+it(
+	"preserves ranges and conditional responses through both installed SDK clients",
+	{ timeout: 30_000, tags: ["acceptance", "installed-file-downloads"] },
+	async () => {
+		const fixture = join(consumer, "FileDownloads.mjs")
+		await copyFile(fileURLToPath(new URL("fixtures/FileDownloads.mjs", import.meta.url)), fixture)
+		await withTestApi(async (url) => {
+			await execute(consumerNode, [fixture, url, TEST_API_KEY], {
+				cwd: consumer,
+				env: env(),
+				timeout: 20_000,
+			})
+		})
+	},
+)
+
 const runIntegrationExamples = async (
 	directory: string,
 	input: Parameters<typeof integrationExamples>[0],
@@ -558,22 +574,6 @@ it(
 			} finally {
 				await observer.close()
 			}
-		})
-	},
-)
-
-it(
-	"preserves ranges and conditional responses through both installed SDK clients",
-	{ timeout: 30_000, tags: ["acceptance", "installed-file-downloads"] },
-	async () => {
-		const fixture = join(consumer, "FileDownloads.mjs")
-		await copyFile(fileURLToPath(new URL("fixtures/FileDownloads.mjs", import.meta.url)), fixture)
-		await withTestApi(async (url) => {
-			await execute(consumerNode, [fixture, url, TEST_API_KEY], {
-				cwd: consumer,
-				env: env(),
-				timeout: 20_000,
-			})
 		})
 	},
 )
