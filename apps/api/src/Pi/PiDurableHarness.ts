@@ -1,4 +1,3 @@
-import { MachineCredentialAccess } from "../MachineCredentialAccess.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
 import {
 	AgentVersionByNumberView,
@@ -308,7 +307,6 @@ export const PiDurableHarnessLive = boundedHarness(
 		const customProviders = yield* configuredApiCustomProviders
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
-		const machineCredentialsOf = yield* MachineCredentialAccess
 		const confirmations = yield* ToolConfirmation
 		const requestAction = yield* RequestToolActionDecision
 		const publishMcpResult = yield* PublishMcpToolResultDecision
@@ -506,6 +504,14 @@ export const PiDurableHarnessLive = boundedHarness(
 					if (!prepared.ok && "interrupted" in prepared) {
 						return yield* Effect.fail<TurnInterrupted>({ _tag: "TurnInterrupted" })
 					}
+					if (!prepared.ok && "credentials_unavailable" in prepared) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "machine_credentials_unavailable",
+							message: "The session's machine credentials could not be read. Retry the turn.",
+							terminal: false,
+						})
+					}
 					if (!prepared.ok) {
 						const failed = repositories.find(({ id }) => id === prepared.resource_id)
 						return yield* Effect.fail<TurnFailed>({
@@ -537,9 +543,7 @@ export const PiDurableHarnessLive = boundedHarness(
 						files,
 						stores.length < attachedStores.length,
 					)
-					const machine = describeMachineCredentials(
-						yield* machineCredentialsOf(args.session_id, { wait: false }),
-					)
+					const machine = describeMachineCredentials(prepared.machine_credentials)
 					const systemContext = [mounts, machine, args.system_context].filter(Boolean).join("\n\n")
 
 					const mcp =
@@ -670,7 +674,7 @@ export const PiDurableHarnessLive = boundedHarness(
 
 const NO_WORKSPACES: SessionWorkspacesService = {
 	prepareWorkspace: (_sessionId, _token, _repositories, _hosts, config) =>
-		Effect.succeed({ ok: true, environment_config: config ?? null }),
+		Effect.succeed({ ok: true, environment_config: config ?? null, machine_credentials: [] }),
 	storeRepositoryToken: () => Effect.void,
 	interruptWorkspace: () => Effect.void,
 	listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),

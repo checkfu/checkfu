@@ -474,6 +474,21 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect(events.data.at(-1)?.stop_reason).toEqual({ type: "interrupted" })
 					expect(events.data.some(({ type }) => type === "session.error")).toBe(false)
 					expect(modelCalls).toBe(1)
+
+					preparations.push({ ok: false, credentials_unavailable: true })
+					yield* sendAndSettle(apiFetch, session.id, ["Try again."], 3)
+					const unavailable = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events`,
+						headers: AUTH_HEADERS,
+					})
+					const result = (yield* Effect.promise(() => unavailable.json())) as {
+						data: ReadonlyArray<{ type: string; error?: unknown }>
+					}
+					expect(result.data.filter(({ type }) => type === "session.error")).toMatchObject([
+						{ error: { type: "machine_credentials_unavailable" } },
+					])
+					expect(modelCalls).toBe(1)
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
