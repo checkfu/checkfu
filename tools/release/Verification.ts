@@ -583,7 +583,7 @@ const gaps = [
 		id: "other-browser-journeys",
 		status: "unverified",
 		reason:
-			"Browser evidence covers a signed-in agent edit and navigation. Session admission, memory editing and other dashboard paths have DOM evidence only.",
+			"Native Chrome covers task admission and reload, agent edit conflicts, diagnostics downloads, scheduling and automation edits, attachments, and output history. Memory editing, vault management, and other dashboard paths still have DOM evidence only.",
 		source: "apps/app/test/user-journey.test.tsx",
 	},
 	{

@@ -13,6 +13,7 @@ const dollars = new Intl.NumberFormat("en-US", {
 })
 const usd = (micro: number) => dollars.format(micro / 1_000_000)
 type Receipt = Awaited<ReturnType<typeof checkfu.sessions.usageRequests>>["data"][number]
+type RecordedUsage = Awaited<ReturnType<typeof checkfu.sessions.usage>>
 
 export function SessionUsage({
 	session,
@@ -43,16 +44,7 @@ export function SessionUsage({
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<div>
 					<h2 className="font-medium">Model usage</h2>
-					{data === undefined ? (
-						<p role="status">{summary.isPending ? "Loading usage…" : "Usage unavailable."}</p>
-					) : (
-						<p>
-							{data.known_cost_micro_usd === null
-								? "Cost unavailable"
-								: `Known subtotal ${usd(data.known_cost_micro_usd)}`}
-							{` · ${data.requests_started} recorded requests`}
-						</p>
-					)}
+					<UsageTotal data={data} pending={summary.isPending} />
 				</div>
 				<div className="flex gap-2">
 					<Button
@@ -78,25 +70,11 @@ export function SessionUsage({
 					</Button>
 				</div>
 			</div>
-			{data === undefined ? null : (
-				<p className="text-xs text-muted-foreground">
-					{data.requests_started === 0
-						? "No model requests have been recorded for this session."
-						: `Recording since ${data.recorded_since ?? "the first recorded request"}. ${data.requests_started - data.requests_settled} pending; ${data.unpriced_requests} unpriced; ${data.unreported_usage_requests} without reported token usage.`}{" "}
-					The subtotal excludes pending and unpriced requests, earlier usage, infrastructure and
-					tool charges. Estimates use the price saved with each request.
-				</p>
-			)}
+			{data === undefined ? null : <RecordingScope data={data} />}
 			{error === null ? null : <Callout tone="error">{errorMessage(error)}</Callout>}
 			{!expanded ? null : (
 				<div className="space-y-3">
-					{history.isPending ? (
-						<p role="status">Loading requests…</p>
-					) : requests.length === 0 ? (
-						<p>No recorded requests.</p>
-					) : (
-						requests.map((request) => <RequestDetails key={request.id} request={request} />)
-					)}
+					<RequestList requests={requests} pending={history.isPending} />
 					{history.hasNextPage ? (
 						<Button
 							variant="outline"
@@ -110,6 +88,54 @@ export function SessionUsage({
 				</div>
 			)}
 		</section>
+	)
+}
+
+function RequestList({
+	requests,
+	pending,
+}: {
+	readonly requests: ReadonlyArray<Receipt>
+	readonly pending: boolean
+}) {
+	if (pending) {
+		return <p role="status">Loading requests…</p>
+	}
+	if (requests.length === 0) {
+		return <p>No recorded requests.</p>
+	}
+	return requests.map((request) => <RequestDetails key={request.id} request={request} />)
+}
+
+function UsageTotal({
+	data,
+	pending,
+}: {
+	readonly data: RecordedUsage | undefined
+	readonly pending: boolean
+}) {
+	if (data === undefined) {
+		return <p role="status">{pending ? "Loading usage…" : "Usage unavailable."}</p>
+	}
+	return (
+		<p>
+			{data.known_cost_micro_usd === null
+				? "Cost unavailable"
+				: `Known subtotal ${usd(data.known_cost_micro_usd)}`}
+			{` · ${data.requests_started} recorded requests`}
+		</p>
+	)
+}
+
+function RecordingScope({ data }: { readonly data: RecordedUsage }) {
+	return (
+		<p className="text-xs text-muted-foreground">
+			{data.requests_started === 0
+				? "No model requests have been recorded for this session."
+				: `Recording since ${data.recorded_since ?? "the first recorded request"}. ${data.requests_started - data.requests_settled} pending; ${data.unpriced_requests} unpriced; ${data.unreported_usage_requests} without reported token usage.`}{" "}
+			The subtotal excludes pending and unpriced requests, earlier usage, infrastructure and tool
+			charges. Estimates use the price saved with each request.
+		</p>
 	)
 }
 
