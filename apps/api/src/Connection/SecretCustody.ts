@@ -1,4 +1,6 @@
-import { CredentialAuth } from "@checkfu/sdk/Schemas"
+import { BEARER_SEND } from "@checkfu/sdk/CredentialTarget"
+import { parsedUrl } from "@checkfu/sdk/CredentialTargetUrl"
+import { CredentialAuth, McpServerUrl } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 
@@ -29,6 +31,26 @@ const SecretRow = Schema.Struct({
 })
 const decodeSecretRow = Schema.decodeUnknownOption(SecretRow)
 
+export const LegacyHeldSecret = Schema.Struct({
+	type: Schema.Literal("static_bearer"),
+	token: Schema.String,
+})
+
+export const RetainedBearerTarget = McpServerUrl.check(
+	Schema.makeFilter((target) => parsedUrl(target, true) !== undefined || "a valid MCP endpoint"),
+)
+
+export const retainedBearer = (token: string, target: string): HeldSecret => ({
+	auth: { type: "static_secret", scope: { match: "exact", targets: [target] }, send: BEARER_SEND },
+	token,
+})
+
+const LegacyHeldSecretJson = Schema.fromJsonString(LegacyHeldSecret)
+const encodeLegacyHeld = Schema.encodeSync(LegacyHeldSecretJson)
+const decodeLegacyRow = Schema.decodeUnknownOption(
+	Schema.Struct({ secret: LegacyHeldSecretJson, target: RetainedBearerTarget }),
+)
+
 export interface CustodySql {
 	readonly exec: (
 		query: string,
@@ -41,6 +63,10 @@ export const makeSecretCustody = (sql: CustodySql) => {
 	for (const table of Object.values(CUSTODY_TABLES)) {
 		sql.exec(table)
 	}
+	// Existing connection objects can still have a required target column.
+	const hasLegacyTarget = Array.from(sql.exec("PRAGMA table_info(secrets)")).some(
+		(column) => "name" in column && column.name === "target",
+	)
 	const first = (query: string, ...bindings: ReadonlyArray<string>) => {
 		for (const row of sql.exec(query, ...bindings)) {
 			return row
@@ -50,10 +76,28 @@ export const makeSecretCustody = (sql: CustodySql) => {
 	const gone = (credentialId: string): boolean =>
 		first("SELECT 1 FROM vault WHERE sealed = 1") !== undefined ||
 		first("SELECT 1 FROM tombstones WHERE credential_id = ?", credentialId) !== undefined
-	const held = (credentialId: string) =>
-		Option.getOrNull(
-			decodeSecretRow(first("SELECT secret FROM secrets WHERE credential_id = ?", credentialId)),
+	const held = (
+		credentialId: string,
+	): { readonly secret: HeldSecret; readonly legacyTarget?: string } | null => {
+		const raw = first(
+			hasLegacyTarget
+				? "SELECT secret, target FROM secrets WHERE credential_id = ?"
+				: "SELECT secret FROM secrets WHERE credential_id = ?",
+			credentialId,
 		)
+		const scoped = Option.getOrNull(decodeSecretRow(raw))
+		if (scoped !== null) {
+			return scoped
+		}
+		const legacy = Option.getOrNull(decodeLegacyRow(raw))
+		if (legacy === null) {
+			return null
+		}
+		return {
+			legacyTarget: legacy.target,
+			secret: retainedBearer(legacy.secret.token, legacy.target),
+		}
+	}
 	const read = (credentialId: string): HeldSecret | null => {
 		const row = gone(credentialId) ? null : held(credentialId)
 		return row?.secret ?? null
@@ -64,22 +108,31 @@ export const makeSecretCustody = (sql: CustodySql) => {
 				if (gone(credentialId)) {
 					return { refused: "erased" }
 				}
-				if (mode === "replace") {
-					const auth = held(credentialId)?.secret.auth ?? secret.auth
+				const previous = mode === "replace" ? held(credentialId) : null
+				const conflict =
+					mode === "replace" ? "DO UPDATE SET secret = excluded.secret" : "DO NOTHING"
+				// Keep the credential's original representation when rotating a legacy row.
+				const legacyTarget = previous?.legacyTarget
+				const encoded =
+					legacyTarget === undefined
+						? encodeHeld({ auth: previous?.secret.auth ?? secret.auth, token: secret.token })
+						: encodeLegacyHeld({ type: "static_bearer", token: secret.token })
+				if (hasLegacyTarget) {
 					sql.exec(
-						"INSERT INTO secrets (credential_id, secret) VALUES (?, ?) ON CONFLICT (credential_id) DO UPDATE SET secret = excluded.secret",
+						`INSERT INTO secrets (credential_id, secret, target) VALUES (?, ?, ?) ON CONFLICT (credential_id) ${conflict}`,
 						credentialId,
-						encodeHeld({ auth, token: secret.token }),
+						encoded,
+						legacyTarget ?? "",
 					)
 				} else {
 					sql.exec(
-						"INSERT INTO secrets (credential_id, secret) VALUES (?, ?) ON CONFLICT (credential_id) DO NOTHING",
+						`INSERT INTO secrets (credential_id, secret) VALUES (?, ?) ON CONFLICT (credential_id) ${conflict}`,
 						credentialId,
-						encodeHeld(secret),
+						encoded,
 					)
-					if (held(credentialId) === null) {
-						throw new Error("The stored credential could not be read.")
-					}
+				}
+				if (mode === "create" && held(credentialId) === null) {
+					throw new Error("The stored credential could not be read.")
 				}
 				return { refused: null }
 			}),
