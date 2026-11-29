@@ -61,7 +61,7 @@ The agent's file tools can read every mount path. `bash` sees only `/workspace` 
 
 Sessions are listed by creation time, newest first by default. Pass `next_page` or `prev_page` from a response as the next request's `page` value. A cursor keeps its original order. You can change the page size and filters, and a creation-time filter must still include the cursor's position.
 
-Filter by agent ID, agent version, deployment, mounted Memory Store, status, or creation time. The agent version filter applies when you also supply an agent ID. Creation-time filters (`created_at[gt]`, `created_at[gte]`, `created_at[lt]`, `created_at[lte]`) accept ISO 8601 timestamps with a time zone and up to millisecond precision.
+Filter by agent ID, agent version, deployment, mounted Memory Store, status, or creation time. The agent version filter requires an agent ID; a request with only `agent_version` returns a 400 error. Creation-time filters (`created_at[gt]`, `created_at[gte]`, `created_at[lt]`, `created_at[lte]`) accept ISO 8601 timestamps with a time zone and up to millisecond precision.
 
 ## Resources
 
