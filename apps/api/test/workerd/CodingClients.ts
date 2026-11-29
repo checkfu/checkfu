@@ -40,7 +40,7 @@ export const installCodingClients = async () => {
 			[
 				"install",
 				"--ignore-scripts",
-				"--offline",
+				"--prefer-offline",
 				"--no-audit",
 				"--no-fund",
 				...(await qualifiedPackages(candidates.recordPath, candidates.integrity)).map(
