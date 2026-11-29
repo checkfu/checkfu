@@ -862,6 +862,10 @@ export const matrix = (
 					assertion.tags.includes("acceptance") &&
 					normalizedPath(assertion.file) === expectedFile(journey, run),
 			)
+		const installedCandidate =
+			candidateIntegrity === undefined ||
+			!installedPackageGroups.has(journey.group) ||
+			assertions.every(({ meta }) => meta["candidateIntegrity"] === candidateIntegrity)
 		const status = !registered
 			? "unverified"
 			: assertions.some(({ status }) => status === "failed")
