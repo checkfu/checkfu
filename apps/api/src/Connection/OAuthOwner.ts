@@ -9,6 +9,7 @@ import {
 } from "./OAuthAuthorization.ts"
 import { makeOAuthAuthorizations } from "./OAuthAuthorizations.ts"
 import { makeOAuthGrantStore } from "./OAuthGrantStore.ts"
+import type { CredentialAccess } from "../Api.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
 import type { CustodySql, SecretCustody } from "./SecretCustody.ts"
 
@@ -29,7 +30,7 @@ export const makeOAuthOwner = (
 	options: {
 		readonly fetch: typeof fetch
 		readonly now: () => number
-		readonly live: (credential: string) => Promise<boolean>
+		readonly access: (credential: string) => Promise<CredentialAccess>
 		readonly changed: (credential: string) => void
 		readonly retain: (promise: Promise<void>) => void
 	},
@@ -72,7 +73,7 @@ export const makeOAuthOwner = (
 					binding.send.name.toLowerCase() !== BEARER_SEND.name.toLowerCase() ||
 					binding.send.value.toLowerCase() !== BEARER_SEND.value.toLowerCase() ||
 					custody.ended(request.credential) ||
-					!(await options.live(request.credential))
+					(await options.access(request.credential)) === "ended"
 				) {
 					return refused("unavailable")
 				}
@@ -85,7 +86,7 @@ export const makeOAuthOwner = (
 				})
 				const redirect = prepared.redirect
 				const start = await startOAuthAuthorization(prepared, request.state, redirect)
-				if (!(await options.live(request.credential))) {
+				if ((await options.access(request.credential)) === "ended") {
 					return refused("unavailable")
 				}
 				const epoch = sql.transaction(() => {
@@ -169,7 +170,10 @@ export const makeOAuthOwner = (
 				attempts.expire()
 				const claim = attempts.claim(id, nonce, browser)
 				if (claim.type === "complete") {
-					return { type: "connected" }
+					return (await options.access(claim.credential)) === "held" &&
+						attempts.completed(id, nonce, browser, claim.credential)
+						? { type: "connected" }
+						: refused("unavailable")
 				}
 				if (claim.type === "claimed") {
 					const active = flights.get(id)
@@ -190,9 +194,13 @@ export const makeOAuthOwner = (
 							now: options.now,
 							signal: abort.signal,
 							mayDispatch: async () =>
-								(await options.live(claim.credential)) &&
+								(await options.access(claim.credential)) === "held" &&
 								attempts.mayDispatch(id, claim.credential, claim.epoch),
 						})
+						if ((await options.access(claim.credential)) !== "held") {
+							attempts.fail(id)
+							return refused("unavailable")
+						}
 						if (!attempts.complete(id, claim.credential, claim.epoch, tokens)) {
 							attempts.fail(id)
 							return refused("reconnect")

@@ -7,6 +7,7 @@ import type * as Schema from "effect/Schema"
 import type { McpToolDescriptor } from "../Pi/PiMcpTypes.ts"
 import type { ApiRequest } from "../OpenApi/OpenApiCall.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
+import type { CredentialAccess } from "../Api.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
 import { makeVaultApi } from "./VaultApi.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
@@ -64,18 +65,16 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 		let attemptsMade: ReturnType<typeof makeOAuthAuthorizations> | undefined
 		const attempts = (): ReturnType<typeof makeOAuthAuthorizations> =>
 			(attemptsMade ??= makeOAuthAuthorizations(sql, grants(), Date.now))
+		const credentialAccess = async (credentialId: string): Promise<CredentialAccess> => {
+			const vaultId = state.raw.id.name
+			return vaultId === undefined ? "ended" : run(ownerApi.credentialAccess(vaultId, credentialId))
+		}
 		let credentialsMade: ReturnType<typeof makeOAuthCredentials> | undefined
 		const credentials = () =>
 			(credentialsMade ??= makeOAuthCredentials(custody(), grants(), {
 				fetch: network,
 				now: Date.now,
-				live: async (credentialId) => {
-					const vaultId = state.raw.id.name
-					return (
-						vaultId !== undefined &&
-						(await run(ownerApi.credentialAccess(vaultId, credentialId))) === "held"
-					)
-				},
+				live: async (credentialId) => (await credentialAccess(credentialId)) === "held",
 				retain: (promise) => state.raw.waitUntil(promise),
 			}))
 		let ownerMade: ReturnType<typeof makeOAuthOwner> | undefined
@@ -87,13 +86,7 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 			(ownerMade ??= makeOAuthOwner(sql, custody(), grants(), attempts(), {
 				fetch: network,
 				now: Date.now,
-				live: async (credentialId) => {
-					const vaultId = state.raw.id.name
-					return (
-						vaultId !== undefined &&
-						(await run(ownerApi.credentialAccess(vaultId, credentialId))) !== "ended"
-					)
-				},
+				access: credentialAccess,
 				changed,
 				retain: (promise) => state.raw.waitUntil(promise),
 			}))
