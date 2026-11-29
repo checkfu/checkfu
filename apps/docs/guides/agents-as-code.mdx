@@ -74,7 +74,7 @@ A Deployment can mount a Memory Store and attach a Vault by relative path, as sh
 
 For Memory Stores and Vaults, the file describes the desired metadata map. Removing a key removes it from the resource. Omit the map or supply `{}` to clear it. Direct API updates treat metadata as a patch. Omission preserves it, a null value removes a key, and a null map clears all metadata.
 
-The lock tracks each resource's ID and a configuration fingerprint. Apply checks that configuration again before changing a Memory Store or Vault. If the server configuration changed, the operation reports a conflict. Review the current resource and rerun the preview.
+The lock tracks each resource's ID and a configuration fingerprint. Apply checks that configuration again before changing a Memory Store or Vault. If the server configuration changed, the operation reports a conflict. Review the current resource and rerun the preview. Archive these resources explicitly when they are no longer needed.
 
 ## Validate and edit
 

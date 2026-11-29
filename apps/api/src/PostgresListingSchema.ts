@@ -11,7 +11,7 @@ export const POSTGRES_LISTING_SCHEMA = [
 	"CREATE INDEX IF NOT EXISTS listing_live_by_agent ON listing (kind, agent_id, created_at, id) WHERE status = 0",
 	"CREATE INDEX IF NOT EXISTS listing_kept ON listing (kind, created_at, id) WHERE status <= 1",
 	"CREATE INDEX IF NOT EXISTS listing_kept_by_agent ON listing (kind, agent_id, created_at, id) WHERE status <= 1",
-	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS session_agent_version INTEGER",
+	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS session_agent_version BIGINT",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS deployment_id TEXT",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS session_status TEXT",
 	"ALTER TABLE listing ADD COLUMN IF NOT EXISTS session_status_seq BIGINT",
