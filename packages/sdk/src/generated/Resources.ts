@@ -331,7 +331,7 @@ export interface CheckfuOperations {
 	readonly "deploymentRuns.list": OperationShape<
 		EndpointParams<"automations", "listDeploymentRuns">,
 		RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">>,
-		EndpointBody<"automations", "listDeploymentRuns">,
+		RequestBody<"automations", "listDeploymentRuns">,
 		EndpointSuccess<"automations", "listDeploymentRuns">,
 		EndpointJsonSuccess<"automations", "listDeploymentRuns">,
 		EndpointJsonBody<"automations", "listDeploymentRuns">
@@ -339,7 +339,7 @@ export interface CheckfuOperations {
 	readonly "deploymentRuns.retrieve": OperationShape<
 		EndpointParams<"automations", "getDeploymentRun">,
 		EndpointQuery<"automations", "getDeploymentRun">,
-		EndpointBody<"automations", "getDeploymentRun">,
+		RequestBody<"automations", "getDeploymentRun">,
 		EndpointSuccess<"automations", "getDeploymentRun">,
 		EndpointJsonSuccess<"automations", "getDeploymentRun">,
 		EndpointJsonBody<"automations", "getDeploymentRun">
@@ -347,7 +347,7 @@ export interface CheckfuOperations {
 	readonly "deployments.archive": OperationShape<
 		EndpointParams<"automations", "archiveDeployment">,
 		RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">>,
-		EndpointBody<"automations", "archiveDeployment">,
+		RequestBody<"automations", "archiveDeployment">,
 		EndpointSuccess<"automations", "archiveDeployment">,
 		EndpointJsonSuccess<"automations", "archiveDeployment">,
 		EndpointJsonBody<"automations", "archiveDeployment">
@@ -355,7 +355,7 @@ export interface CheckfuOperations {
 	readonly "deployments.create": OperationShape<
 		EndpointParams<"automations", "createDeployment">,
 		EndpointQuery<"automations", "createDeployment">,
-		EndpointBody<"automations", "createDeployment">,
+		RequestBody<"automations", "createDeployment">,
 		EndpointSuccess<"automations", "createDeployment">,
 		EndpointJsonSuccess<"automations", "createDeployment">,
 		EndpointJsonBody<"automations", "createDeployment">
@@ -363,7 +363,7 @@ export interface CheckfuOperations {
 	readonly "deployments.list": OperationShape<
 		EndpointParams<"automations", "listDeployments">,
 		RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">>,
-		EndpointBody<"automations", "listDeployments">,
+		RequestBody<"automations", "listDeployments">,
 		EndpointSuccess<"automations", "listDeployments">,
 		EndpointJsonSuccess<"automations", "listDeployments">,
 		EndpointJsonBody<"automations", "listDeployments">
@@ -371,7 +371,7 @@ export interface CheckfuOperations {
 	readonly "deployments.pause": OperationShape<
 		EndpointParams<"automations", "pauseDeployment">,
 		EndpointQuery<"automations", "pauseDeployment">,
-		EndpointBody<"automations", "pauseDeployment">,
+		RequestBody<"automations", "pauseDeployment">,
 		EndpointSuccess<"automations", "pauseDeployment">,
 		EndpointJsonSuccess<"automations", "pauseDeployment">,
 		EndpointJsonBody<"automations", "pauseDeployment">
@@ -379,7 +379,7 @@ export interface CheckfuOperations {
 	readonly "deployments.retrieve": OperationShape<
 		EndpointParams<"automations", "getDeployment">,
 		EndpointQuery<"automations", "getDeployment">,
-		EndpointBody<"automations", "getDeployment">,
+		RequestBody<"automations", "getDeployment">,
 		EndpointSuccess<"automations", "getDeployment">,
 		EndpointJsonSuccess<"automations", "getDeployment">,
 		EndpointJsonBody<"automations", "getDeployment">
@@ -387,7 +387,7 @@ export interface CheckfuOperations {
 	readonly "deployments.run": OperationShape<
 		EndpointParams<"automations", "runDeployment">,
 		EndpointQuery<"automations", "runDeployment">,
-		EndpointBody<"automations", "runDeployment">,
+		RequestBody<"automations", "runDeployment">,
 		EndpointSuccess<"automations", "runDeployment">,
 		EndpointJsonSuccess<"automations", "runDeployment">,
 		EndpointJsonBody<"automations", "runDeployment">
@@ -395,7 +395,7 @@ export interface CheckfuOperations {
 	readonly "deployments.unpause": OperationShape<
 		EndpointParams<"automations", "unpauseDeployment">,
 		EndpointQuery<"automations", "unpauseDeployment">,
-		EndpointBody<"automations", "unpauseDeployment">,
+		RequestBody<"automations", "unpauseDeployment">,
 		EndpointSuccess<"automations", "unpauseDeployment">,
 		EndpointJsonSuccess<"automations", "unpauseDeployment">,
 		EndpointJsonBody<"automations", "unpauseDeployment">
@@ -403,7 +403,7 @@ export interface CheckfuOperations {
 	readonly "deployments.update": OperationShape<
 		EndpointParams<"automations", "updateDeployment">,
 		EndpointQuery<"automations", "updateDeployment">,
-		EndpointBody<"automations", "updateDeployment">,
+		RequestBody<"automations", "updateDeployment">,
 		EndpointSuccess<"automations", "updateDeployment">,
 		EndpointJsonSuccess<"automations", "updateDeployment">,
 		EndpointJsonBody<"automations", "updateDeployment">
@@ -483,7 +483,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.archive": OperationShape<
 		EndpointParams<"memory_stores", "archive">,
 		RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
-		EndpointBody<"memory_stores", "archive">,
+		RequestBody<"memory_stores", "archive">,
 		EndpointSuccess<"memory_stores", "archive">,
 		EndpointJsonSuccess<"memory_stores", "archive">,
 		EndpointJsonBody<"memory_stores", "archive">
@@ -651,7 +651,7 @@ export interface CheckfuOperations {
 	readonly "sessions.resources.list": OperationShape<
 		EndpointParams<"sessions", "listResources">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listResources">>,
-		EndpointBody<"sessions", "listResources">,
+		RequestBody<"sessions", "listResources">,
 		EndpointSuccess<"sessions", "listResources">,
 		EndpointJsonSuccess<"sessions", "listResources">,
 		EndpointJsonBody<"sessions", "listResources">
@@ -675,7 +675,7 @@ export interface CheckfuOperations {
 	readonly "sessions.usage.retrieve": OperationShape<
 		EndpointParams<"sessions", "getUsage">,
 		EndpointQuery<"sessions", "getUsage">,
-		EndpointBody<"sessions", "getUsage">,
+		RequestBody<"sessions", "getUsage">,
 		EndpointSuccess<"sessions", "getUsage">,
 		EndpointJsonSuccess<"sessions", "getUsage">,
 		EndpointJsonBody<"sessions", "getUsage">
@@ -683,7 +683,7 @@ export interface CheckfuOperations {
 	readonly "sessions.usage.requests.list": OperationShape<
 		EndpointParams<"sessions", "listUsageRequests">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">>,
-		EndpointBody<"sessions", "listUsageRequests">,
+		RequestBody<"sessions", "listUsageRequests">,
 		EndpointSuccess<"sessions", "listUsageRequests">,
 		EndpointJsonSuccess<"sessions", "listUsageRequests">,
 		EndpointJsonBody<"sessions", "listUsageRequests">
@@ -691,7 +691,7 @@ export interface CheckfuOperations {
 	readonly "vaults.archive": OperationShape<
 		EndpointParams<"vaults", "archive">,
 		RelaxOptionalProps<EndpointQuery<"vaults", "archive">>,
-		EndpointBody<"vaults", "archive">,
+		RequestBody<"vaults", "archive">,
 		EndpointSuccess<"vaults", "archive">,
 		EndpointJsonSuccess<"vaults", "archive">,
 		EndpointJsonBody<"vaults", "archive">
@@ -2947,15 +2947,15 @@ export class EffectDeploymentsResource {
 
 	/** Create a deployment */
 	create(
-		params: RelaxOptionalProps<EndpointBody<"automations", "createDeployment">>,
+		params: RequestBody<"automations", "createDeployment">,
 		options: WithResponseRequestOptions & { readonly idempotencyKey: string },
 	): Effect<WithResponse<EndpointSuccess<"automations", "createDeployment">>, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"automations", "createDeployment">>,
+		params: RequestBody<"automations", "createDeployment">,
 		options: RequestOptions & { readonly idempotencyKey: string },
 	): Effect<EndpointSuccess<"automations", "createDeployment">, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"automations", "createDeployment">>,
+		params: RequestBody<"automations", "createDeployment">,
 		options: AnyRequestOptions & { readonly idempotencyKey: string },
 	): Effect<
 		| EndpointSuccess<"automations", "createDeployment">
@@ -3244,17 +3244,17 @@ export class EffectDeploymentsResource {
 	/** Update a deployment */
 	update(
 		deploymentId: PathParam<"automations", "updateDeployment", "deployment_id">,
-		params: RelaxOptionalProps<EndpointBody<"automations", "updateDeployment">>,
+		params: RequestBody<"automations", "updateDeployment">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "updateDeployment">>, CheckfuSdkError>
 	update(
 		deploymentId: PathParam<"automations", "updateDeployment", "deployment_id">,
-		params: RelaxOptionalProps<EndpointBody<"automations", "updateDeployment">>,
+		params: RequestBody<"automations", "updateDeployment">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "updateDeployment">, CheckfuSdkError>
 	update(
 		deploymentId: PathParam<"automations", "updateDeployment", "deployment_id">,
-		params: RelaxOptionalProps<EndpointBody<"automations", "updateDeployment">>,
+		params: RequestBody<"automations", "updateDeployment">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "updateDeployment">
