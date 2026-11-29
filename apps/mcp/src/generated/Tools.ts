@@ -479,7 +479,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -582,7 +582,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -690,7 +690,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -1355,7 +1355,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -1458,7 +1458,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -1566,7 +1566,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to operations without their own configuration. Operations require confirmation by default.",
+													"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -5580,7 +5580,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							required: ["type"],
 							additionalProperties: false,
 							description:
-								"Updated environment configuration. Omitted networking retains the current policy.",
+								"A setup-only update uses the saved networking policy. An update with networking replaces the configuration, including its optional setup.",
 						},
 					},
 					required: ["version"],

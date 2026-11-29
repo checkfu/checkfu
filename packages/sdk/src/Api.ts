@@ -753,7 +753,7 @@ export const UpdateEnvironmentBody = Schema.Struct({
 	config: Schema.optionalKey(
 		EnvironmentConfigInput.annotate({
 			description:
-				"Updated environment configuration. Omitted networking retains the current policy.",
+				"A setup-only update uses the saved networking policy. An update with networking replaces the configuration, including its optional setup.",
 		}),
 	),
 })

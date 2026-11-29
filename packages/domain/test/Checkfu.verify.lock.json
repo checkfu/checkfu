@@ -916,7 +916,7 @@
 			},
 			"CreateAgent.NewAgentKeepsItsMetadata": {
 				"kind": "transition",
-				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" ||\n\t\t\tafter.agent.metadata === (command.metadata ?? EMPTY_RESOURCE_METADATA)"
+				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" || after.agent.metadata === command.metadata"
 			},
 			"MemoryStore.StaleConfigurationCannotChangeIt": {
 				"kind": "transition",

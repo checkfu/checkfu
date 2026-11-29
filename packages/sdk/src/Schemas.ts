@@ -367,7 +367,7 @@ export const OpenApiToolset = Schema.Struct({
 	),
 	default_config: McpToolset.fields.default_config.annotate({
 		description:
-			"Applies to operations without their own configuration. Operations require confirmation by default.",
+			"Defaults for this API’s operations. Named configs can override enabled and permission_policy independently. Operations are enabled and require confirmation by default.",
 	}),
 	configs: McpToolset.fields.configs,
 })

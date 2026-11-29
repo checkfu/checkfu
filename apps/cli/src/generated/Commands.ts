@@ -3434,7 +3434,7 @@ const environmentsUpdateCommand = CommandMake(
 		config: FlagString("config").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Updated environment configuration. Omitted networking retains the current policy. (JSON, YAML, or @file)",
+				"A setup-only update uses the saved networking policy. An update with networking replaces the configuration, including its optional setup. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

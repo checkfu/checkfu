@@ -2,7 +2,7 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/Schemas"
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
-import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
+import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { NonEmptyString, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
@@ -23,7 +23,7 @@ export const AgentState = Schema.Struct({
 	description: Schema.String,
 	mcp_servers: Schema.String,
 	tools: Schema.String,
-	metadata: Schema.String,
+	metadata: StoredResourceMetadata,
 })
 export type AgentState = typeof AgentState.Type
 

@@ -172,19 +172,29 @@ export const remoteBody = (resource: Resource) => {
 	}
 }
 
-export const desiredBody = (definition: Definition): Definition => {
+export const desiredBody = (
+	definition: Definition,
+	current: Resource | null = null,
+): Definition => {
 	switch (definition.kind) {
 		case "agent":
 			return agentProjectDefinition(definition.body)
 		case "environment": {
 			const { name, description, config } = definition.body
 			const metadata = environmentMetadata(definition.body.metadata)
+			const currentConfig = current?.type === "environment" ? current.config : undefined
+			const effectiveConfig =
+				currentConfig === undefined || config?.networking !== undefined
+					? materializeEnvironmentConfig(config)
+					: config?.setup === undefined
+						? currentConfig
+						: { ...currentConfig, setup: config.setup }
 			return {
 				kind: "environment",
 				body: {
 					name,
 					description: description ?? null,
-					config: materializeEnvironmentConfig(config),
+					config: effectiveConfig,
 					...(Object.keys(metadata).length === 0 ? {} : { metadata }),
 				},
 			}

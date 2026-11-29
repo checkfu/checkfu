@@ -96,12 +96,12 @@ describe("Agents", () => {
 			expect(Schema.encodeSync(codec)(versioned)).toEqual({ schema_version: 3, state: versioned })
 		}
 		expect(() => Schema.decodeSync(codec)({ schema_version: 2, state: retained })).toThrow()
-		expect(() =>
+		expect(
 			Schema.decodeSync(codec)({
 				schema_version: 3,
 				state: { ...retained, harness: "pi" },
 			}),
-		).toThrow()
+		).toEqual({ ...retained, harness: "pi", metadata: EMPTY_RESOURCE_METADATA })
 	})
 
 	it("round-trips retained harness labels and refuses empty ones in snapshots", () => {
@@ -128,10 +128,14 @@ describe("Agents", () => {
 			const decodeSnapshot = Schema.decodeUnknownSync(AgentStateSnapshot)
 			const { metadata: _metadata, ...versionTwo } = snapshot
 			expect(decodeSnapshot({ schema_version: 2, state: versionTwo })).toEqual(snapshot)
-			const { harness: _harness, ...beforeHarnesses } = versionTwo
-			expect(decodeSnapshot({ schema_version: 1, state: beforeHarnesses })).toMatchObject({
+			const { harness: _harness, ...versionOne } = versionTwo
+			expect(decodeSnapshot({ schema_version: 1, state: versionOne })).toEqual({
+				...snapshot,
 				harness: "pi",
+				metadata: EMPTY_RESOURCE_METADATA,
 			})
+			const currentSnapshot = { ...snapshot, metadata: '{"purpose":"retention"}' }
+			expect(decodeSnapshot({ schema_version: 3, state: currentSnapshot })).toEqual(currentSnapshot)
 			const { harness: _originalHarness, ...oldConfiguration } = config
 			expect(
 				Schema.decodeSync(AgentCreated)({

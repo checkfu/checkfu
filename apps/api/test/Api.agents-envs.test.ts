@@ -276,8 +276,25 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						config: { type: "cloud", networking: network },
 					})
 					expect(body.metadata).toEqual({ region: "west" })
-					const invalid = yield* post(updatePath, {
+					const setup = { script: "printf ready" }
+					const setupOnly = yield* post(updatePath, {
 						version: 3,
+						config: { type: "cloud", setup },
+					})
+					expect(setupOnly.status).toBe(200)
+					expect(yield* Effect.promise(() => setupOnly.json())).toMatchObject({
+						version: 4,
+						config: { type: "cloud", networking: network, setup },
+					})
+					const config = { type: "cloud", networking: { type: "unrestricted" } }
+					const replaced = yield* post(updatePath, { version: 4, config })
+					expect(replaced.status).toBe(200)
+					const result = yield* Effect.promise(
+						() => replaced.json() as Promise<{ config: unknown }>,
+					)
+					expect(result.config).toEqual(config)
+					const invalid = yield* post(updatePath, {
+						version: 5,
 						config: { type: "cloud", networking: null },
 					})
 					expect(invalid.status).toBe(400)

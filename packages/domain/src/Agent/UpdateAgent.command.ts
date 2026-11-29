@@ -1,6 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
-import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { agentConfigurationFields, agentEventConfigurationFields } from "./AgentConfiguration.ts"
 import { PositiveInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
@@ -12,7 +11,6 @@ export class AgentUpdated extends Domain.Event("agent.updated", {
 	version: PositiveInt,
 	version_id: AgentVersionId,
 	...agentEventConfigurationFields,
-	metadata: StoredResourceMetadata,
 }) {}
 
 export class AgentVersionConflict extends Domain.Rejection(
@@ -30,7 +28,7 @@ export class UpdateAgent extends Domain.Command("UpdateAgent", {
 		agent_id: AgentId,
 		expected_version: PositiveInt,
 		next_version_id: AgentVersionId,
-		configuration: Schema.Struct({ ...agentConfigurationFields, metadata: Schema.String }),
+		configuration: Schema.Struct(agentConfigurationFields),
 	},
 	events: [AgentUpdated],
 	rejects: [AgentNotFound, AgentArchivedError, AgentVersionConflict],

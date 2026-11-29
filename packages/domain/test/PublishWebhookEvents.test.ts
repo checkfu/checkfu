@@ -1,8 +1,8 @@
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { encodeCredentialAuth } from "../src/Vault/VaultTypes.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import * as Domain from "@alchemy.run/domain"
 import type { AggregateStore, PolicyStore, ViewStore } from "@alchemy.run/domain/Platform"
-import { WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
 import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
@@ -41,7 +41,10 @@ import { CredentialId } from "../src/Vault/Credential.id.ts"
 import { VaultId } from "../src/Vault/Vault.id.ts"
 import { Vaults, VaultsApi, VaultsHandlersLive } from "../src/Vaults.model.ts"
 import { PublishWebhookEvents, notificationOf } from "../src/Webhook/PublishWebhookEvents.policy.ts"
-import { WebhookEvents } from "../src/Webhook/WebhookEvents.external.ts"
+import {
+	WebhookEvents,
+	WebhookPublicationEventType,
+} from "../src/Webhook/WebhookEvents.external.ts"
 import type { WebhookEventPublication } from "../src/Webhook/WebhookEvents.external.ts"
 import { urlClaimOf } from "./UrlClaim.ts"
 
@@ -244,7 +247,7 @@ describe("PublishWebhookEvents policy", () => {
 		},
 	)
 
-	it("covers the documented types together with vault publishing and the test-delivery endpoint", () => {
+	it("covers the domain publication types together with vault publishing and the test-delivery endpoint", () => {
 		const produced = PublishWebhookEvents.definition.on.map(({ tag }) => {
 			const event =
 				tag === "automation.fired" ||
@@ -267,7 +270,7 @@ describe("PublishWebhookEvents policy", () => {
 				"vault_credential.deleted",
 				"webhook.test",
 			]),
-		).toEqual(new Set(WEBHOOK_EVENT_TYPES))
+		).toEqual(new Set(WebhookPublicationEventType.literals))
 	})
 
 	it.effect(
@@ -304,6 +307,7 @@ describe("PublishWebhookEvents policy", () => {
 				const automations = yield* Automation
 
 				yield* domain.CreateAgent({
+					metadata: EMPTY_RESOURCE_METADATA,
 					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,

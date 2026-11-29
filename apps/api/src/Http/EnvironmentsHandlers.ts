@@ -117,9 +117,9 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const idempotencyKey = headers["idempotency-key"]
 					const description = payload.description ?? null
 					const config = materializeEnvironmentConfig(payload.config)
+					yield* refuseUnreachableSetup(config)
 					const metadata = encodeResourceMetadata(environmentMetadata(payload.metadata))
 					const metadataFields = resourceMetadataFields(metadata)
-					yield* refuseUnreachableSetup(config)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "environment",
 						prefix: "env",
