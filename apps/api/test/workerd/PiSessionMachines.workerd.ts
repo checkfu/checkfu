@@ -1423,7 +1423,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 		const idleEvents = events.filter((e) => e.type === "session.status_idle")
 		expect(idleEvents.map((e) => e.stop_reason)).toEqual([
-			{ type: "interrupted" },
+			{ type: "end_turn" },
 			{ type: "end_turn" },
 		])
 		expect(events.find((e) => e.type === "agent.message")?.content).toEqual([
