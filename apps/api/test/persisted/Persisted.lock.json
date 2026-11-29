@@ -5,7 +5,7 @@
 	"baselines": [
 		{
 			"label": "current-schema",
-			"cut_at": "2026-11-29T20:20:02.037Z",
+			"cut_at": "2026-11-29T20:51:55.280Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -23,7 +23,7 @@
 				"command-reply:Checkfu/DeleteEnvironment": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"state:Checkfu.Session": "10a54f6c91ddbb78542382328014f725f8bef188879a728c68c29337fe07b4bb",
 				"event:Checkfu.Session/session.created": "57df3c48498c96ecccd0362073ce653e466b58a06772217c9e4cc6d7b81b896c",
-				"event:Checkfu.Session/user.message": "ec4080d2e69895646e99fea2685e2c5a9c2dac45b0cffa96f5b917a5ac7c5f02",
+				"event:Checkfu.Session/user.message": "8acb25bab543d7fe8e9fc00c54cedffa55a861351a9cd75d7293705c1256ee29",
 				"event:Checkfu.Session/session.status_running": "e21faf22832d22a1f53bf056047e7854d74c78473edf4420e7713b1f23eab41c",
 				"event:Checkfu.Session/user.interrupt": "5095a65a285c0b731ad562c6360a3fc23cc816c5bec2b1abe997a34697a42987",
 				"event:Checkfu.Session/session.status_idle": "245117290e50f651838e109d47a9d326674a90aec50e17faf7ae869e92344d57",
@@ -51,7 +51,7 @@
 				"command-reply:Checkfu/CreateSession": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"command-reply:Checkfu/SendUserMessage": "6d54d32b85d5867b2c440e7022b0fd1709ed0fd0b6e622e3ed8471f524f731a7",
 				"command-reply:Checkfu/RecordInitialMessage": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"scheduled-command:Checkfu.Session/RecordInitialMessage": "0f30c3a77da1808f7707f077543c735a0a5e47d7de949a90106463f39232caf8",
+				"scheduled-command:Checkfu.Session/RecordInitialMessage": "b2a43c7fcb8c6aec4bad7e577ad384e10fa87caa1180d29ad925cf84013c6e49",
 				"command-reply:Checkfu/SendUserInterrupt": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"command-reply:Checkfu/RecordModelRequestStart": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"command-reply:Checkfu/RecordToolCall": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
@@ -183,7 +183,7 @@
 				"view:Checkfu.EnvironmentView@v3": "b71a2d13cbe1e6c33f769850d3a3df3410f97bb0e01ba0f169b67401207a33b0",
 				"view:Checkfu.SessionView@v8": "ebc505a9adc4a63268726adb5747063f9f630a7563a8be407bdef1f89ec59115",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
-				"view:Checkfu.TurnInput@v9": "304baf5783aaef240f6ddb0bda97e647c134ffb1f6edfc44b91efc691a46a42b",
+				"view:Checkfu.TurnInput@v10": "7182e0e73e71162d6d8df6469f952644ed3d089112f2871fff3f807ae6ec1831",
 				"view:Checkfu.AutomationView@v7": "a7e4d63b4ca29564f854c134c2e4609eacc591e7a9c4b6a8568f959dcb4b2194",
 				"view:Checkfu.AutomationRunView@v1": "9ff80023b8cad6cc0d152e39941175de90e124d4bf705b5e1edfdbc476045ec1",
 				"view:Checkfu.ArtifactVersionView@v3": "004176d152111d1dd6465baf5ac7786eb8ab6ac8cc4edd74457bada157f151f7",
@@ -191,7 +191,7 @@
 				"view:Checkfu.MemoryView@v1": "91f90bea5f24bb78c97ee9c5ec3825652172d4cec5fb35637d1a0f907988ac72",
 				"view:Checkfu.MemoryIndex@v1": "ba2280164859cd2bfc80e0ac47a1d95b65755bb503f630b8eb08f1df359c7081",
 				"policy-delivery:Checkfu.RecordInitialMessages/Session": "fe5214520807cbe0f9f5fd94d9d92432515433351d516f7b5c9fb492cba7987f",
-				"policy-delivery:Checkfu.StartTurn/TurnInput": "304baf5783aaef240f6ddb0bda97e647c134ffb1f6edfc44b91efc691a46a42b",
+				"policy-delivery:Checkfu.StartTurn/TurnInput": "7182e0e73e71162d6d8df6469f952644ed3d089112f2871fff3f807ae6ec1831",
 				"policy-delivery:Checkfu.EnsureTurnStarted/Session": "75ef63f1ac76c7b263149d848ae73ced238b777853dffea3e896f6b685c1d948",
 				"policy-delivery:Checkfu.EnsureTurnStopped/Session": "911b839d3899639da37f5bcf3c7ed546b53b02bfab24fd197879d4fce48fdb8c",
 				"policy-delivery:Checkfu.ArmAutomation/AutomationView": "a7e4d63b4ca29564f854c134c2e4609eacc591e7a9c4b6a8568f959dcb4b2194",
@@ -302,7 +302,7 @@
 				"harness-call:PiHarness.recoverTurn/result": "8b1ec1ac8cf2f01e8ab686daefbf8e2ef65ebbebd0f923a668713c715d2393c1",
 				"harness-call:PiHarness.closeUnsubmittedTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.closeUnsubmittedTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
-				"harness-call:PiHarness.runTurn/args": "a7efbdce8e994c803f112f145a09a7517307777879b92df27a40a57c9ce5a179",
+				"harness-call:PiHarness.runTurn/args": "d9882fb40a76123d629bd38e5281c7eb8f4b3f0a5bfb938ea6487ce2d0f6cc9f",
 				"harness-call:PiHarness.runTurn/result": "de63ccc191c4bf9fc4c89c35f7f76a1a6771920dc034e29221c452b8712e85ac",
 				"harness-call:PiHarness.abortTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.abortTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
@@ -1562,7 +1562,11 @@
 						"content": [
 							{
 								"type": "text",
-								"text": "0"
+								"text": " "
+							},
+							{
+								"type": "text",
+								"text": "\udc00"
 							},
 							{
 								"type": "text",
@@ -1571,6 +1575,14 @@
 							{
 								"type": "text",
 								"text": "P/XrMLa7"
+							},
+							{
+								"type": "text",
+								"text": "[&1h"
+							},
+							{
+								"type": "text",
+								"text": "0"
 							}
 						]
 					},
@@ -1579,11 +1591,19 @@
 						"content": [
 							{
 								"type": "text",
-								"text": "\u0000"
+								"text": ""
 							},
 							{
 								"type": "text",
 								"text": "Gt"
+							},
+							{
+								"type": "text",
+								"text": " "
+							},
+							{
+								"type": "text",
+								"text": "toString"
 							}
 						]
 					},
@@ -1592,11 +1612,11 @@
 						"content": [
 							{
 								"type": "text",
-								"text": "😀"
+								"text": "\t"
 							},
 							{
 								"type": "text",
-								"text": "__proto__"
+								"text": ""
 							},
 							{
 								"type": "text",
@@ -1618,22 +1638,58 @@
 					},
 					{
 						"_tag": "user.message",
-						"turn": 4,
+						"turn": 97,
 						"content": [
 							{
 								"type": "text",
-								"text": "\\I;hUb$2g"
+								"text": "I;hUb$"
 							}
 						]
 					},
 					{
 						"_tag": "user.message",
 						"initial": true,
-						"turn": 2,
+						"turn": 3,
 						"content": [
 							{
 								"type": "text",
-								"text": "Bms`AU/yw)"
+								"text": "ms`"
+							},
+							{
+								"type": "text",
+								"text": "4294967295"
+							},
+							{
+								"type": "text",
+								"text": "😀"
+							},
+							{
+								"type": "text",
+								"text": "045/fx4.d6"
+							},
+							{
+								"type": "text",
+								"text": ""
+							},
+							{
+								"type": "text",
+								"text": ""
+							},
+							{
+								"type": "text",
+								"text": "\t"
+							},
+							{
+								"type": "text",
+								"text": "\t"
+							},
+							{
+								"type": "text",
+								"text": "\t"
+							},
+							{
+								"type": "text",
+								"text": "\ud800"
 							}
 						]
 					},
@@ -1642,7 +1698,31 @@
 						"content": [
 							{
 								"type": "text",
-								"text": "CL0_.Z#A&g"
+								"text": "prototype"
+							},
+							{
+								"type": "text",
+								"text": "toString"
+							},
+							{
+								"type": "text",
+								"text": "-1"
+							},
+							{
+								"type": "text",
+								"text": "prototype"
+							},
+							{
+								"type": "text",
+								"text": "__proto__"
+							},
+							{
+								"type": "text",
+								"text": "\u0000"
+							},
+							{
+								"type": "text",
+								"text": "toString"
 							},
 							{
 								"type": "text",
@@ -1661,57 +1741,56 @@
 					{
 						"_tag": "user.message",
 						"initial": true,
+						"turn": 54,
 						"content": [
 							{
 								"type": "text",
-								"text": "😀"
+								"text": "\u0000"
 							},
 							{
 								"type": "text",
-								"text": "0"
+								"text": "\udc00"
 							},
 							{
 								"type": "text",
-								"text": "UY^oUiZK'B"
+								"text": "{0VC&]A]s"
+							},
+							{
+								"type": "text",
+								"text": "ubG "
+							},
+							{
+								"type": "text",
+								"text": "\n"
+							},
+							{
+								"type": "text",
+								"text": "!#XV>&"
+							},
+							{
+								"type": "text",
+								"text": "\n"
+							},
+							{
+								"type": "text",
+								"text": "vQ-8v"
+							},
+							{
+								"type": "text",
+								"text": "\t"
 							},
 							{
 								"type": "text",
 								"text": ""
-							},
-							{
-								"type": "text",
-								"text": "\ud800"
-							},
-							{
-								"type": "text",
-								"text": "-1"
-							},
-							{
-								"type": "text",
-								"text": ""
-							},
-							{
-								"type": "text",
-								"text": " "
-							},
-							{
-								"type": "text",
-								"text": "BgZ|q=Q/h"
-							},
-							{
-								"type": "text",
-								"text": "NVDoMvGU]x"
 							}
 						]
 					},
 					{
 						"_tag": "user.message",
-						"initial": true,
-						"turn": 36,
 						"content": [
 							{
 								"type": "text",
-								"text": "Fszlq{0VC&"
+								"text": "MlNV~:lozr"
 							}
 						]
 					}
@@ -3914,7 +3993,7 @@
 						"content": [
 							{
 								"type": "text",
-								"text": "__proto__"
+								"text": "?Sgs;<4tK>"
 							}
 						]
 					},
@@ -3925,7 +4004,43 @@
 						"content": [
 							{
 								"type": "text",
-								"text": "\ud800"
+								"text": "}jcK~"
+							},
+							{
+								"type": "text",
+								"text": ""
+							},
+							{
+								"type": "text",
+								"text": "0"
+							},
+							{
+								"type": "text",
+								"text": "'=HM`"
+							},
+							{
+								"type": "text",
+								"text": "\"6KVyKe{f^"
+							},
+							{
+								"type": "text",
+								"text": "J\"HE"
+							},
+							{
+								"type": "text",
+								"text": "f.AME~A"
+							},
+							{
+								"type": "text",
+								"text": "__proto__"
+							},
+							{
+								"type": "text",
+								"text": "z1K"
+							},
+							{
+								"type": "text",
+								"text": ""
 							}
 						]
 					},
@@ -3936,18 +4051,7 @@
 						"content": [
 							{
 								"type": "text",
-								"text": "ALX81t)i"
-							}
-						]
-					},
-					{
-						"_tag": "RecordInitialMessage",
-						"session_id": "69",
-						"remaining": 77,
-						"content": [
-							{
-								"type": "text",
-								"text": "L"
+								"text": "LX8"
 							}
 						]
 					},
@@ -3958,58 +4062,11 @@
 						"content": [
 							{
 								"type": "text",
-								"text": "L68M|B]Nev"
+								"text": "\udc00"
 							},
-							{
-								"type": "text",
-								"text": "prototype"
-							},
-							{
-								"type": "text",
-								"text": ""
-							},
-							{
-								"type": "text",
-								"text": "8RZ hW<u "
-							},
-							{
-								"type": "text",
-								"text": "\u0000"
-							},
-							{
-								"type": "text",
-								"text": ""
-							},
-							{
-								"type": "text",
-								"text": "6,bkhXt=Y-"
-							},
-							{
-								"type": "text",
-								"text": "dS]85-"
-							},
-							{
-								"type": "text",
-								"text": ""
-							},
-							{
-								"type": "text",
-								"text": ""
-							}
-						]
-					},
-					{
-						"_tag": "RecordInitialMessage",
-						"session_id": "\n",
-						"remaining": 98,
-						"content": [
 							{
 								"type": "text",
 								"text": "0"
-							},
-							{
-								"type": "text",
-								"text": "\udc00"
 							}
 						]
 					},
@@ -4020,7 +4077,7 @@
 						"content": [
 							{
 								"type": "text",
-								"text": "prototype"
+								"text": "T {7"
 							}
 						]
 					},
@@ -4031,7 +4088,113 @@
 						"content": [
 							{
 								"type": "text",
-								"text": "*"
+								"text": "-1"
+							},
+							{
+								"type": "text",
+								"text": "😀"
+							},
+							{
+								"type": "text",
+								"text": ""
+							},
+							{
+								"type": "text",
+								"text": ""
+							},
+							{
+								"type": "text",
+								"text": ""
+							},
+							{
+								"type": "text",
+								"text": " 5my"
+							},
+							{
+								"type": "text",
+								"text": ""
+							},
+							{
+								"type": "text",
+								"text": "\n"
+							},
+							{
+								"type": "text",
+								"text": "-1"
+							},
+							{
+								"type": "text",
+								"text": "F~:CZ2U*|}"
+							}
+						]
+					},
+					{
+						"_tag": "RecordInitialMessage",
+						"session_id": "e",
+						"remaining": 11,
+						"content": [
+							{
+								"type": "text",
+								"text": "zpo^5Xt0"
+							},
+							{
+								"type": "text",
+								"text": "toString"
+							},
+							{
+								"type": "text",
+								"text": "\t"
+							},
+							{
+								"type": "text",
+								"text": ".&9i"
+							},
+							{
+								"type": "text",
+								"text": "I:v`"
+							},
+							{
+								"type": "text",
+								"text": "V-g"
+							},
+							{
+								"type": "text",
+								"text": "4294967295"
+							},
+							{
+								"type": "text",
+								"text": " "
+							}
+						]
+					},
+					{
+						"_tag": "RecordInitialMessage",
+						"session_id": "R",
+						"remaining": 83,
+						"content": [
+							{
+								"type": "text",
+								"text": "\n"
+							},
+							{
+								"type": "text",
+								"text": "__proto__"
+							},
+							{
+								"type": "text",
+								"text": "__proto__"
+							},
+							{
+								"type": "text",
+								"text": "\"E"
+							},
+							{
+								"type": "text",
+								"text": ""
+							},
+							{
+								"type": "text",
+								"text": "X?S"
 							}
 						]
 					}
@@ -9489,68 +9652,56 @@
 					null,
 					null
 				],
-				"view:Checkfu.TurnInput@v9": [
+				"view:Checkfu.TurnInput@v10": [
 					null,
 					null,
 					{
-						"agent_id": "Y",
-						"agent_version": 92,
-						"environment_id": "/",
+						"agent_id": "\ud800",
+						"agent_version": 2,
+						"environment_id": "s7x7a9",
 						"resources": [],
-						"turn": 72,
+						"turn": 3,
 						"input": [
-							"bH]Z",
-							"0",
-							"W&RwU,\\P;Z",
-							"😀",
-							"\\Y^{y~6|M",
-							"3",
-							"'",
-							"Z",
-							"X4]}<",
-							"\n"
+							"S%-&mAeQ3=",
+							"2y?o*",
+							"prototype",
+							"\u0000",
+							"M",
+							"UwDU]1iYY<",
+							"4Q.<J:2#47",
+							"e",
+							"\ud800",
+							"__proto__"
 						],
-						"turn_system_context": null,
+						"turn_system_context": "4294967295",
 						"unsent": [],
-						"last_reply_turn": 80,
-						"segment": 85
+						"last_reply_turn": 6,
+						"segment": 52
 					},
-					null,
-					null,
 					{
-						"agent_id": "toString",
-						"agent_version": 23,
+						"agent_id": "?u+",
+						"agent_version": 3,
 						"environment_id": "0",
 						"resources": [],
-						"turn": 64,
+						"turn": 97,
 						"input": [
-							"-1",
-							"4294967295",
-							"2aOQ0K",
+							"nrdr",
+							"\n",
+							"6dc/Dq%Bx ",
+							"P;",
+							"😀",
+							" ",
+							"8",
 							"\ud800",
-							"\udc00",
-							"toString",
-							"6",
-							"B?`V>).",
-							"prototype",
-							"\u0000"
+							"-1",
+							"-1"
 						],
-						"turn_system_context": null,
-						"unsent": [
-							"aa:G_9%",
-							".A,FaL8$hN",
-							"j{q?C&k?gc",
-							"4294967295",
-							"ow",
-							"prototype",
-							"6",
-							"6nSz[\\qDy#",
-							"4294967295",
-							"V_YZMF`{dK"
-						],
-						"last_reply_turn": 58,
-						"segment": 56
+						"unsent": [],
+						"last_reply_turn": 14,
+						"segment": 17
 					},
+					null,
+					null,
 					null,
 					null
 				],
@@ -10228,36 +10379,63 @@
 				],
 				"policy-delivery:Checkfu.StartTurn/TurnInput": [
 					{
-						"agent_id": "j=M n]HP1",
-						"agent_version": 7,
-						"environment_id": "prototype",
-						"resources": [],
-						"turn": 95,
+						"agent_id": "KRdrD|zs",
+						"agent_version": 4,
+						"environment_id": "Ah>DQ$,X}u",
+						"resources": [
+							{
+								"id": "\n",
+								"type": "file",
+								"file_id": "4294967295",
+								"size": 50,
+								"sha256": "😀",
+								"mount_path": "/mnt/session/uploads/l"
+							}
+						],
+						"turn": 51,
 						"input": [
-							"iRxLc+WJ",
-							"T{e)X@7rZ",
-							">UDJb/OwxK",
-							"toString",
-							"\udc00"
+							"\t",
+							"\t",
+							"-1",
+							"w",
+							"\u0000",
+							"\n",
+							"yvinx),Za'",
+							"6xBC",
+							"iP]mu&",
+							"\t"
 						],
-						"turn_system_context": null,
-						"unsent": [
-							"-",
-							"😀",
-							" ",
-							"WaJ;8Wt]Tb",
-							"Q#;Wop^8",
-							"*M\"{",
-							"[J",
-							"__proto__",
-							"%+*OuI>`~f"
-						],
-						"last_reply_turn": 2,
-						"segment": 4
+						"unsent": [],
+						"last_reply_turn": 5,
+						"segment": 43
 					},
 					null,
 					null,
-					null,
+					{
+						"agent_id": "!",
+						"agent_version": 75,
+						"environment_id": "__proto__",
+						"resources": [],
+						"turn": 94,
+						"input": [
+							"g#; N",
+							"-v>X3k_|&m",
+							"\n",
+							"`1",
+							"sQ4@9cA]}8"
+						],
+						"unattended": {
+							"custom_tools": "wait"
+						},
+						"unsent": [
+							"!",
+							"X",
+							"😀",
+							"-} %_J& `<"
+						],
+						"last_reply_turn": 5,
+						"segment": 5
+					},
 					null,
 					null,
 					null,
@@ -15342,8 +15520,8 @@
 						"",
 						{
 							"operationId": "\ud800",
-							"turn": 33,
-							"provider": "V)",
+							"turn": -6.36727660488272e-86,
+							"provider": ")",
 							"modelId": "prototype",
 							"system": null,
 							"unattended": {
@@ -15369,7 +15547,7 @@
 						"o|2!'dE6",
 						{
 							"operationId": " ",
-							"turn": 2,
+							"turn": -1.5e-323,
 							"provider": "\t",
 							"modelId": "",
 							"system": "\n",
@@ -15394,19 +15572,19 @@
 						"😀",
 						{
 							"operationId": "\n",
-							"turn": 6,
-							"provider": "-\\.6s",
-							"modelId": "m>",
+							"turn": 4.4e-323,
+							"provider": "prototype",
+							"modelId": "\n",
 							"system": null,
-							"text": "]{2q/[VKa?",
+							"text": "m>",
 							"unpublishedOperationIds": [
-								"0",
+								"{2q/[VK",
+								"",
+								"",
 								"",
 								"+caFK0=XWz",
 								" ",
-								" ",
-								"",
-								"\udc00"
+								" "
 							]
 						}
 					],
@@ -15414,78 +15592,60 @@
 						"\udc00",
 						{
 							"operationId": "toString",
-							"turn": 28,
-							"provider": "bmNH'29",
-							"modelId": "\t",
-							"system": "\u0000",
-							"text": "EcWq",
-							"unpublishedOperationIds": [
-								"?~=TXn&Y;R"
-							],
+							"turn": -6.873648458369519e-34,
+							"provider": "mNH'299",
+							"modelId": "\n",
+							"system": "prototype",
+							"text": "cWqu,]\")?~",
+							"unpublishedOperationIds": [],
 							"mcp": {
 								"servers": [
 									{
-										"name": "S3yH1_r_4d",
-										"url": ":!]_#]}p9B",
+										"name": "V",
+										"url": "P!L='n}6<X",
+										"credential_id": "q",
+										"vault_id": null
+									},
+									{
+										"name": "Z",
+										"url": "\udc00",
+										"credential_id": "prototype",
+										"vault_id": null
+									},
+									{
+										"name": "q",
+										"url": "0",
 										"credential_id": "-1",
-										"vault_id": null
-									},
-									{
-										"name": "vk_9_A_L_w",
-										"url": "-1",
-										"credential_id": "3)k",
-										"vault_id": null
-									},
-									{
-										"name": "OBi7zScQQ9",
-										"url": "+r",
-										"credential_id": "\t",
-										"vault_id": null
-									},
-									{
-										"name": "v",
-										"url": "\ud800",
-										"credential_id": "'OyYV^peeX",
-										"vault_id": "8)c"
-									},
-									{
-										"name": "KS0",
-										"url": " ",
-										"credential_id": null,
-										"vault_id": "q"
-									},
-									{
-										"name": "j_h_D_k_z",
-										"url": "\u0000",
-										"credential_id": null,
 										"vault_id": null
 									}
 								],
-								"networking": null
+								"networking": {
+									"type": "unrestricted"
+								}
 							},
-							"tools": "prototype"
+							"tools": ""
 						}
 					],
 					[
 						"",
 						{
 							"operationId": "0",
-							"turn": 80,
-							"provider": "0",
-							"modelId": " ",
-							"system": "toString",
-							"text": "\n",
+							"turn": 1.6221032209555692e+49,
+							"provider": "4294967295",
+							"modelId": "0",
+							"system": "j~]WC)I\"pm",
+							"text": "😀",
 							"unpublishedOperationIds": [
-								")I\"p",
-								"",
-								"prototype",
 								"",
 								"\n",
 								"I#>^-rKh\\8",
 								"\"Njn",
 								"kN=DCH5#8H",
 								"__proto__",
-								"tt0VXC4w3S"
+								"tt0VXC4w3S",
+								"\n",
+								"\u0000",
+								"toString"
 							]
 						}
 					],
@@ -15494,22 +15654,23 @@
 						{
 							"harness": " ",
 							"operationId": " ",
-							"turn": 48,
-							"provider": "KGn}{!?ih5",
-							"modelId": "4294967295",
-							"system": "jyRLl=Gy",
+							"turn": -1.1731398300807543e-269,
+							"provider": "toString",
+							"modelId": "0",
+							"system": null,
 							"unattended": {
 								"custom_tools": "refuse"
 							},
-							"text": "!]z",
+							"text": "",
 							"unpublishedOperationIds": [
 								"",
+								"tkjyRLl=Gy",
+								"!]z",
+								"0LaEwr",
 								"",
-								"YZx<",
-								"toString",
-								"4294967295",
-								"\"'}(Ce",
-								"",
+								"8e:",
+								"\\\"'}(Cek",
+								"\ud800",
 								"@/G[&O*8pZ",
 								"!0WzV'LC "
 							]
@@ -15519,7 +15680,7 @@
 						"SMKXII9M2d",
 						{
 							"operationId": "iAZ",
-							"turn": 1,
+							"turn": -5.4e-323,
 							"provider": "😀",
 							"modelId": "\t",
 							"system": "K0g?u]?_8^",
@@ -15532,22 +15693,18 @@
 						"",
 						{
 							"operationId": "",
-							"turn": 5,
-							"provider": "q",
-							"modelId": "-1",
+							"turn": -1e-323,
+							"provider": "O^!PK",
+							"modelId": "8UQ^[FY!M<",
 							"system": null,
-							"text": "4294967295",
+							"text": "q\" 1[DS,g",
 							"unpublishedOperationIds": [
-								"4294967295",
-								"4294967295",
-								"FY!M<t",
-								"q\" 1[DS,g",
-								":v;;OS1.h:",
-								" ",
-								"__proto__",
-								"prototype",
-								"Cw|z,b-6",
-								"4294967295"
+								"",
+								"\u0000",
+								".",
+								"",
+								"0",
+								"XbfCw|z,b-"
 							]
 						}
 					]
