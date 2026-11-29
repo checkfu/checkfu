@@ -49,7 +49,7 @@ it("combines only the independently executed coding drivers into their feature's
 		options: { omit?: string; wrongFile?: string; failed?: string; duplicate?: string } = {},
 	) => {
 		const evidence: Array<Evidence> = []
-		for (const group of ["machines", "browser"] as const) {
+		for (const group of ["machines", "coding", "browser"] as const) {
 			const results: Array<NonNullable<Evidence["runner"]>["testResults"][number]> = []
 			const run: Evidence = {
 				...execution(),

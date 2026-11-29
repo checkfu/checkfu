@@ -188,6 +188,8 @@ jobs:
             evidence: machines
           - name: harnesses
             evidence: harnesses
+          - name: coding-clients
+            evidence: coding
           - name: sandboxes
             evidence: ""
             args: >-
@@ -202,6 +204,7 @@ jobs:
             args: >-
               --exclude test/workerd/PiSession.workerd.ts
               --exclude test/workerd/PiSessionMachines.workerd.ts
+              --exclude test/workerd/CodingClients.workerd.ts
               --exclude test/workerd/Harnesses.workerd.ts
               --exclude test/workerd/Sandboxes.workerd.ts
               --exclude test/workerd/PlatformSandboxes.workerd.ts
@@ -325,7 +328,7 @@ jobs:
       - name: Derive the feature matrix from executed cases
         shell: bash
         run: |
-          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|domain)\.json' | sort)
+          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|coding|domain)\.json' | sort)
           bun run verify report "${reports[@]}"
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification

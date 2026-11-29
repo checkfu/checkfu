@@ -11,6 +11,7 @@ const groupRunners = {
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
+	coding: { cwd: "apps/api", script: "test:workerd" },
 	domain: { cwd: "packages/domain", script: "test" },
 } as const
 export type Group = keyof typeof groupRunners
@@ -74,7 +75,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "coding-task-sdk",
 		feature: "coding-task",
-		group: "machines",
+		group: "coding",
 		file: suite.codingClients,
 		promise:
 			"Fix a mounted coding project, follow up and independently execute both saved versions through sdk",
@@ -85,7 +86,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "coding-task-cli",
 		feature: "coding-task",
-		group: "machines",
+		group: "coding",
 		file: suite.codingClients,
 		promise:
 			"Fix a mounted coding project, follow up and independently execute both saved versions through cli",
@@ -96,7 +97,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "coding-task-yaml",
 		feature: "coding-task",
-		group: "machines",
+		group: "coding",
 		file: suite.codingClients,
 		promise:
 			"Fix a mounted coding project, follow up and independently execute both saved versions through yaml",
@@ -107,7 +108,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "coding-task-mcp",
 		feature: "coding-task",
-		group: "machines",
+		group: "coding",
 		file: suite.codingClients,
 		promise:
 			"Fix a mounted coding project, follow up and independently execute both saved versions through mcp",
