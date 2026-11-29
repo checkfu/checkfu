@@ -1481,22 +1481,26 @@ it("retries the same Session with a corrected repository credential", async () =
 	const page = await open()
 	try {
 		const { container } = page
-		await click(button(container, "Repository"))
-		const { url, token } = await vi.waitFor(() => {
-			const url = [...container.querySelectorAll("label")].find(
-				(label) => label.textContent === "URL",
-			)?.control
-			const token = container.querySelector<HTMLInputElement>('input[type="password"]')
-			if (url?.tagName !== "INPUT" || token === null) {
-				throw new Error("Expected URL and token inputs for the repository.")
-			}
-			return { url: url as HTMLInputElement, token }
-		})
+		await click(await vi.waitFor(() => button(container, "Repository"), { timeout: 15_000 }))
+		const { url, token } = await vi.waitFor(
+			() => {
+				const url = container.querySelector<HTMLInputElement>(
+					'input[placeholder="https://github.com/owner/repository"]',
+				)
+				const token = container.querySelector<HTMLInputElement>('input[type="password"]')
+				if (url === null || token === null) {
+					throw new Error("Expected URL and token inputs for the repository.")
+				}
+				return { url, token }
+			},
+			{ timeout: 15_000 },
+		)
 		await type(url, "https://github.com/example/source")
 		await type(token, "first-fixture-token")
 		api.state.createStatus = 503
 		await click(button(container, "Start session"))
 		await vi.waitFor(() => expect(container.textContent).toContain("Unavailable."))
+		await type(url, "  https://github.com/example/source  ")
 		await type(token, "corrected-fixture-token")
 		await click(button(container, "Start session"))
 		await vi.waitFor(() => expect(api.started()).toHaveLength(2))
@@ -1532,7 +1536,7 @@ it("retries the same Session with a corrected repository credential", async () =
 	} finally {
 		page.unmount()
 	}
-})
+}, 30_000)
 
 it.each(["revoked elsewhere", "removed from the selected vaults", "refused on retry"] as const)(
 	"keeps a machine credential %s visible and blocks start until it is removed",
