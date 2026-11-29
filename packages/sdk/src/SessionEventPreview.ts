@@ -5,6 +5,7 @@ import type { TextBlock } from "./Schemas.ts"
 export interface SessionMessagePreview {
 	readonly id: string
 	readonly type: "agent.message"
+	readonly settled?: true
 	readonly content: Readonly<Record<number, TextBlock | undefined>>
 }
 
@@ -21,7 +22,15 @@ export const accumulateSessionEvent = (
 		case "event_delta":
 			return appendDelta(preview, event)
 		case "agent.message":
-			return { id: event.id, type: event.type, content: event.content }
+			return { id: event.id, type: event.type, content: event.content, settled: true }
+		case "span.model_request_end":
+			return event.is_error !== true || preview?.settled === true ? preview : undefined
+		case "user.interrupt":
+		case "session.error":
+		case "session.status_idle":
+		case "session.status_terminated":
+		case "session.archived":
+			return preview?.settled === true ? preview : undefined
 		default:
 			return preview
 	}
@@ -31,7 +40,7 @@ const appendDelta = (
 	preview: SessionMessagePreview | undefined,
 	event: Extract<SessionEventPreview, { readonly type: "event_delta" }>,
 ): SessionMessagePreview | undefined => {
-	if (preview?.id !== event.event_id) {
+	if (preview?.id !== event.event_id || preview.settled === true) {
 		return preview
 	}
 	const { index, content } = event.delta

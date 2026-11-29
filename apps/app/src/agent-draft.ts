@@ -1,6 +1,10 @@
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
-import { DEFAULT_AGENT_HARNESS, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
+import {
+	DEFAULT_AGENT_HARNESS,
+	isAgentHarness,
+	normalizeAgentCreateBody,
+} from "@checkfu/sdk/AgentInput"
 import type { CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { parseJsonObject } from "./json-boundary.ts"
@@ -50,7 +54,7 @@ export interface CustomToolDraft {
 
 export interface AgentDraft {
 	readonly name: string
-	readonly harness: AgentHarness
+	readonly harness: AgentHarness | ""
 	readonly model: string
 	readonly system: string | null
 	readonly description: string | null
@@ -125,11 +129,14 @@ export const withoutServer = (draft: AgentDraft, row: string): AgentDraft => ({
 	servers: draft.servers.filter((server) => server.row !== row),
 })
 
-export const draftOf = (input: CreateAgentBody): AgentDraft => {
+export const draftOf = ({
+	harness = DEFAULT_AGENT_HARNESS,
+	...input
+}: Omit<CreateAgentBody, "harness"> & { readonly harness?: string | undefined }): AgentDraft => {
 	const agent = normalizeAgentCreateBody(input)
 	return {
 		name: agent.name,
-		harness: agent.harness,
+		harness: isAgentHarness(harness) ? harness : "",
 		model: agent.model.id,
 		savedName: agent.name,
 		savedModel: agent.model.id,
@@ -290,7 +297,9 @@ const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {
 
 export const bodyOf = (draft: AgentDraft) => ({
 	name: draft.name.trim(),
-	...(draft.harness === DEFAULT_AGENT_HARNESS ? {} : { harness: draft.harness }),
+	...(draft.harness === "" || draft.harness === DEFAULT_AGENT_HARNESS
+		? {}
+		: { harness: draft.harness }),
 	model: draft.model.trim(),
 	system: draft.system,
 	description: draft.description,
@@ -301,7 +310,9 @@ export const bodyOf = (draft: AgentDraft) => ({
 export const editSourceBody = (draft: AgentDraft) =>
 	({
 		name: exactOrTrimmed(draft.name, draft.savedName),
-		...(draft.harness === DEFAULT_AGENT_HARNESS ? {} : { harness: draft.harness }),
+		...(draft.harness === "" || draft.harness === DEFAULT_AGENT_HARNESS
+			? {}
+			: { harness: draft.harness }),
 		model: exactOrTrimmed(draft.model, draft.savedModel),
 		system: draft.system,
 		description: draft.description,

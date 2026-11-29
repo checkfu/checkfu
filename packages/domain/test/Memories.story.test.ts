@@ -25,7 +25,11 @@ import { MemoryStoreNotFound } from "../src/Memory/MemoryStoreNotFound.rejection
 import { MemoryStoreView } from "../src/Memory/MemoryStoreView.view.ts"
 import { MAX_MEMORIES_PER_STORE } from "../src/Memory/MemoryTypes.ts"
 import { MemoryView } from "../src/Memory/MemoryView.view.ts"
-import { MemoryStoreUpdated, UpdateMemoryStore } from "../src/Memory/UpdateMemoryStore.command.ts"
+import {
+	MemoryStoreConfigurationConflict,
+	MemoryStoreUpdated,
+	UpdateMemoryStore,
+} from "../src/Memory/UpdateMemoryStore.command.ts"
 import {
 	MemoryAdded,
 	MemoryLayoutChanged,
@@ -134,9 +138,28 @@ describe("Memories", () => {
 
 			Story.clock(t1),
 			Story.when(
-				new UpdateMemoryStore({ memory_store_id: store.id, changes: { name: "Preferences" } }),
+				new UpdateMemoryStore({
+					memory_store_id: store.id,
+					expected_configuration_version: 0,
+					changes: { name: "Preferences" },
+				}),
 			),
 			Story.then(store, new MemoryStoreUpdated({ name: "Preferences", description: "Per user." })),
+			Story.when(
+				new UpdateMemoryStore({
+					memory_store_id: store.id,
+					expected_configuration_version: 0,
+					changes: { description: "Stale" },
+				}),
+			),
+			Story.rejected(new MemoryStoreConfigurationConflict({ memory_store_id: store.id })),
+			Story.when(
+				new ArchiveMemoryStore({
+					memory_store_id: store.id,
+					expected_configuration_version: 0,
+				}),
+			),
+			Story.rejected(new MemoryStoreConfigurationConflict({ memory_store_id: store.id })),
 			Story.when(
 				new UpdateMemoryStore({ memory_store_id: store.id, changes: { description: "" } }),
 			),

@@ -2,11 +2,15 @@ import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { encodeCredentialAuth } from "../src/Vault/VaultTypes.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import * as Domain from "@alchemy.run/domain"
-import { WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
+import type { AggregateStore, PolicyStore, ViewStore } from "@alchemy.run/domain/Platform"
 import { describe, expect, it } from "@effect/vitest"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
+import { Agent } from "../src/Agent/Agent.aggregate.ts"
 import { AgentId } from "../src/Agent/Agent.id.ts"
+import { AgentView } from "../src/Agent/AgentView.view.ts"
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
 import { ArtifactId } from "../src/Artifact/Artifact.id.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
@@ -20,8 +24,12 @@ import { RecordSessionOutputs } from "../src/Outputs/RecordSessionOutputs.comman
 import { SessionOutputs } from "../src/Outputs/SessionOutputs.aggregate.ts"
 import { SkipSessionOutputs } from "../src/Outputs/SkipSessionOutputs.command.ts"
 import { Checkfu, CheckfuDomainApi, CheckfuHandlersLive } from "../src/Checkfu.model.ts"
+import { Environment } from "../src/Environment/Environment.aggregate.ts"
 import { EnvironmentId } from "../src/Environment/Environment.id.ts"
+import { EnvironmentView } from "../src/Environment/EnvironmentView.view.ts"
 import { ListingStore } from "../src/Listing/ListingStore.ts"
+import { MemoryStore } from "../src/Memory/MemoryStore.aggregate.ts"
+import { MemoryStoreView } from "../src/Memory/MemoryStoreView.view.ts"
 import { MemoryStoreId } from "../src/Memory/MemoryStore.id.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../src/Session/AdmitSession.command.ts"
 import { Harness } from "../src/Session/Harness.external.ts"
@@ -33,7 +41,10 @@ import { CredentialId } from "../src/Vault/Credential.id.ts"
 import { VaultId } from "../src/Vault/Vault.id.ts"
 import { Vaults, VaultsApi, VaultsHandlersLive } from "../src/Vaults.model.ts"
 import { PublishWebhookEvents, notificationOf } from "../src/Webhook/PublishWebhookEvents.policy.ts"
-import { WebhookEvents } from "../src/Webhook/WebhookEvents.external.ts"
+import {
+	WebhookEvents,
+	WebhookPublicationEventType,
+} from "../src/Webhook/WebhookEvents.external.ts"
 import type { WebhookEventPublication } from "../src/Webhook/WebhookEvents.external.ts"
 import { urlClaimOf } from "./UrlClaim.ts"
 
@@ -54,7 +65,189 @@ const HarnessStubLayer = Harness.toLayer(
 )
 
 describe("PublishWebhookEvents policy", () => {
-	it("covers the documented types together with vault publishing and the test-delivery endpoint", () => {
+	it.live(
+		"replays retained Agent, Environment and Memory Store facts through new views and webhook delivery",
+		() => {
+			const published: Array<WebhookEventPublication> = []
+			const ready = Deferred.makeUnsafe<void>()
+			const views = new Map<string, ViewStore>()
+			const aggregates = new Map<string, AggregateStore>()
+			let publisher: PolicyStore | undefined
+			const retainedAgent = Agent.ref("agent_retained")
+			const retainedEnvironment = Environment.ref("env_retained")
+			const retainedMemory = MemoryStore.ref("memst_retained")
+			const at = Date.parse("2026-01-01T00:00:00Z")
+			const config = {
+				type: "cloud",
+				networking: {
+					type: "limited",
+					allow_mcp_servers: false,
+					allow_package_managers: false,
+					allowed_hosts: [],
+				},
+				setup: { script: "printf ready" },
+			} as const
+			const retained = [
+				{
+					id: retainedAgent.id,
+					origin: "Agent",
+					view: "AgentView",
+					event: {
+						_tag: "agent.created",
+						version: 1,
+						version_id: "aver_retained",
+						name: "Earlier Agent",
+						model: { id: "gpt-4o-mini" },
+						system: null,
+						description: null,
+						mcp_servers: "[]",
+						tools: "[]",
+					},
+				},
+				{
+					id: retainedEnvironment.id,
+					origin: "Environment",
+					view: "EnvironmentView",
+					event: {
+						_tag: "environment.created",
+						version: 1,
+						name: "Earlier Environment",
+						description: null,
+						config,
+					},
+				},
+				{
+					id: retainedMemory.id,
+					origin: "MemoryStore",
+					view: "MemoryStoreView",
+					event: {
+						_tag: "memory_store.created",
+						name: "Earlier Memory Store",
+						description: "Retained notes",
+					},
+				},
+			] as const
+			const platform = Layer.effect(
+				Domain.Platform,
+				Effect.map(Domain.Platform, (native) =>
+					Domain.Platform.of({
+						...native,
+						model: (model) =>
+							Effect.map(native.model(model), (host) => ({
+								...host,
+								aggregate: (aggregate, kit) =>
+									Effect.tap(host.aggregate(aggregate, kit), (store) =>
+										Effect.sync(() => aggregates.set(aggregate.aggregateName, store)),
+									),
+								view: (view, kit) =>
+									Effect.tap(host.view(view, kit), (store) =>
+										Effect.sync(() => views.set(view.viewName, store)),
+									),
+								policy: (policy, kit) =>
+									Effect.tap(host.policy(policy, kit), (store) =>
+										Effect.sync(() => {
+											if (policy === PublishWebhookEvents) {
+												publisher = store
+											}
+										}),
+									),
+							})),
+					}),
+				),
+			).pipe(Layer.provideMerge(Domain.InMemory))
+			const layer = Checkfu.layer(
+				CheckfuHandlersLive.pipe(
+					Layer.provide([
+						ArtifactBytesKept,
+						FileBytesKept,
+						OutputsUnsaved,
+						SessionInputsUnresolved,
+						HarnessStubLayer,
+						ListingStore.memory,
+						Layer.succeed(WebhookEvents, {
+							publish: (event) =>
+								Effect.gen(function* () {
+									published.push(event)
+									if (published.length === retained.length) {
+										yield* Deferred.succeed(ready, undefined)
+									}
+								}),
+						}),
+					]),
+				),
+			).pipe(Layer.provide(platform))
+			return Effect.gen(function* () {
+				const policy = publisher
+				if (policy === undefined) {
+					return yield* Effect.die("Webhook policy is missing")
+				}
+				for (const { event, id, origin, view } of retained) {
+					const projection = views.get(view)
+					if (projection === undefined) {
+						return yield* Effect.die(`View ${view} is missing`)
+					}
+					const seed = aggregates.get(origin)?.seed
+					if (seed === undefined) {
+						return yield* Effect.die(`History for ${origin} is missing`)
+					}
+					const stream = `${origin}/${id}`
+					const envelope = { id, stream, seq: 1, at, commandId: "retained-create" }
+					const delivery = { source: stream, seq: 1, origin, envelope, tag: event._tag, event }
+					yield* projection.receive(id, [
+						{ ...delivery, target: { kind: "view", name: view }, key: id, history: true },
+					])
+					yield* seed(id, [event])
+					yield* policy.receive({
+						...delivery,
+						target: { kind: "policy", name: "PublishWebhookEvents" },
+						key: stream,
+					})
+				}
+				const agents = yield* AgentView
+				const environments = yield* EnvironmentView
+				const agent = yield* agents.get(retainedAgent, {
+					atLeast: { stream: `Agent/${retainedAgent.id}`, version: 1 },
+					timeout: "5 seconds",
+				})
+				const environment = yield* environments.get(retainedEnvironment, {
+					atLeast: { stream: `Environment/${retainedEnvironment.id}`, version: 1 },
+					timeout: "5 seconds",
+				})
+				const memory = yield* (yield* MemoryStoreView).get(retainedMemory, {
+					atLeast: { stream: `MemoryStore/${retainedMemory.id}`, version: 1 },
+					timeout: "5 seconds",
+				})
+				expect(Option.getOrThrow(memory)).toMatchObject({
+					id: retainedMemory.id,
+					name: "Earlier Memory Store",
+					description: "Retained notes",
+					metadata: "{}",
+				})
+				expect(Option.getOrThrow(agent)).toMatchObject({
+					name: "Earlier Agent",
+					metadata: "{}",
+				})
+				expect(Option.getOrThrow(environment)).toMatchObject({
+					config,
+					metadata: "{}",
+				})
+				yield* Deferred.await(ready).pipe(Effect.timeout("5 seconds"))
+				expect(published).toEqual(
+					expect.arrayContaining(
+						retained.map(({ id, event }) => ({
+							event_id: `evt_${event._tag.split(".")[0]}_${id}_1`,
+							event_type: event._tag,
+							resource_type: event._tag.split(".")[0],
+							resource_id: id,
+							occurred_at: at,
+						})),
+					),
+				)
+			}).pipe(Effect.provide(layer))
+		},
+	)
+
+	it("covers the domain publication types together with vault publishing and the test-delivery endpoint", () => {
 		const produced = PublishWebhookEvents.definition.on.map(({ tag }) => {
 			const event =
 				tag === "automation.fired" ||
@@ -77,7 +270,7 @@ describe("PublishWebhookEvents policy", () => {
 				"vault_credential.deleted",
 				"webhook.test",
 			]),
-		).toEqual(new Set(WEBHOOK_EVENT_TYPES))
+		).toEqual(new Set(WebhookPublicationEventType.literals))
 	})
 
 	it.effect(

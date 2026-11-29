@@ -1204,29 +1204,36 @@ it("keeps nested project definitions out of the parent discovery scope", () =>
 		),
 	))
 
-it("blocks pruning a dependency used by an automation outside the project", () =>
+it("blocks pruning a dependency used by an on-demand automation outside the project", () =>
 	Effect.runPromise(
 		testProject((project) =>
 			Effect.gen(function* () {
-				const { apply, write, file, run, fs } = project
+				const { apply, file, run, fs } = project
 				yield* standardProject(project)
 				const dependencies = rows(yield* apply([reporter, cloud]))
 				const agent = idOf(dependencies, reporter)
 				const environment = idOf(dependencies, cloud)
-				const other = `separate/${report}`
-				yield* write(other, reportSource("Separate", agent, environment))
-				const external = idOf(
-					rows(
-						yield* run([
-							"apply",
-							"--lock-file",
-							file("separate/checkfu-lock.json"),
-							"--yes",
-							file(other),
-						]),
-					),
-					report,
-				)
+				const created = yield* run([
+					"deployments",
+					"create",
+					"--idempotency-key",
+					"external-on-demand",
+					"--name",
+					"Separate",
+					"--agent",
+					agent,
+					"--environment-id",
+					environment,
+					"--initial-events",
+					JSON.stringify([
+						{ type: "user.message", content: [{ type: "text", text: "Write the report." }] },
+					]),
+				])
+				expect(created.stderr).toBe("")
+				expect(created.exitCode).toBe(0)
+				const { id: external } = yield* Schema.decodeEffect(
+					Schema.fromJsonString(Schema.Struct({ id: Schema.String, schedule: Schema.Null })),
+				)(created.stdout)
 				yield* fs.remove(file(reporter))
 				yield* fs.remove(file(cloud))
 				const cursors: Array<string | null> = []
@@ -1234,7 +1241,7 @@ it("blocks pruning a dependency used by an automation outside the project", () =
 					interceptFetch: (next, request) => {
 						expect(request.method).toBe("GET")
 						const url = new URL(request.url)
-						if (url.pathname !== "/v1/automations") {
+						if (url.pathname !== "/v1/deployments") {
 							return next(request)
 						}
 						const cursor = url.searchParams.get("page")
@@ -1254,7 +1261,7 @@ it("blocks pruning a dependency used by an automation outside the project", () =
 				let listings = 0
 				const late = yield* apply([reporter], ["--yes", "--prune"], {
 					interceptFetch: async (next, request) => {
-						if (new URL(request.url).pathname === "/v1/automations") {
+						if (new URL(request.url).pathname === "/v1/deployments") {
 							listings++
 							return Response.json({ data: [], next_page: null })
 						}

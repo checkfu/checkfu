@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it } from "@effect/vitest"
 import * as Schema from "effect/Schema"
-import { ClientEventId } from "../src/Api.ts"
+import { vi } from "vitest"
+import { ClientEventId, ERRORS, UserMessageEventReceipt } from "../src/Api.ts"
 import { CheckfuFetchError, createFetchClient, operationUrl } from "../src/Fetch.ts"
 import type {
 	FetchInput,
@@ -12,6 +13,11 @@ import type {
 } from "../src/Fetch.ts"
 import { SDK_OPERATION_BINDINGS } from "../src/generated/OperationBindings.ts"
 import { isClientEventId } from "../src/IdempotencyKey.ts"
+import {
+	MAX_EVENTS_BODY_BYTES,
+	MAX_MESSAGE_TEXT_LENGTH,
+	MAX_SESSION_EVENTS_PER_BATCH,
+} from "../src/Limits.ts"
 
 interface Sent {
 	readonly url: string
@@ -21,7 +27,7 @@ interface Sent {
 	readonly body: string | null
 }
 
-const recording = (status: number, body: string) => {
+const recording = (status: number, body: string, headers?: HeadersInit) => {
 	const sent: Array<Sent> = []
 	const fetch: typeof globalThis.fetch = async (url, init) => {
 		sent.push({
@@ -31,7 +37,7 @@ const recording = (status: number, body: string) => {
 			headers: new Headers(init?.headers),
 			body: typeof init?.body === "string" ? init.body : null,
 		})
-		return new Response(body, { status })
+		return new Response(body, { status, ...(headers === undefined ? {} : { headers }) })
 	}
 	return { sent, fetch }
 }
@@ -70,6 +76,32 @@ const untyped = (request: ReturnType<typeof createFetchClient>) =>
 	request as unknown as (operationId: string, input?: LooseInput) => Promise<void>
 
 describe("the fetch client", () => {
+	it("requests full credential data only on the supported Vault operations", async () => {
+		const { sent, fetch } = recording(200, "{}")
+		const request = createFetchClient({ fetch })
+		const vault = { vault_id: "vault_1" }
+		const credential = { ...vault, credential_id: "cred_1" }
+		await request("vaults.credentials.list", { path: vault })
+		await request("vaults.credentials.retrieve", { path: credential })
+		await request("vaults.credentials.archive", { path: credential })
+		await request("vaults.credentials.delete", { path: credential })
+		await request("vaults.retrieve", { path: vault })
+		const explicit = createFetchClient({
+			fetch,
+			headers: { "Checkfu-Credential-Format": "bearer" },
+		})
+		await explicit("vaults.credentials.retrieve", { path: credential })
+
+		expect(sent.map(({ headers }) => headers.get("checkfu-credential-format"))).toEqual([
+			"scoped",
+			"scoped",
+			"scoped",
+			null,
+			null,
+			"bearer",
+		])
+	})
+
 	it("addresses the API on the page's own origin, filling and encoding each path parameter", () => {
 		expect(
 			operationUrl("automations.runs.retrieve", {
@@ -414,6 +446,201 @@ describe("the fetch client", () => {
 				body: { name: "x" },
 			}),
 		).rejects.toMatchObject({ accepted, failedIndex: 1, unconfirmedIndex: undefined })
+	})
+
+	it.each([401, 503])(
+		"returns a known HTTP error %s before a stalled diagnostic body and cancel finish",
+		async (status) => {
+			vi.useFakeTimers()
+			const started = Promise.withResolvers<void>()
+			const cleanup = Promise.withResolvers<void>()
+			let pulls = 0
+			let cancelled = false
+			let calls = 0
+			const body = new ReadableStream<Uint8Array>(
+				{
+					pull(controller) {
+						if (pulls++ === 0) {
+							controller.enqueue(new TextEncoder().encode('{"error":'))
+						} else {
+							started.resolve()
+							return cleanup.promise
+						}
+					},
+					cancel() {
+						cancelled = true
+						return cleanup.promise
+					},
+				},
+				{ highWaterMark: 0 },
+			)
+			const request = createFetchClient({
+				fetch: async () => {
+					calls += 1
+					return new Response(body, {
+						status,
+						headers:
+							status === 401
+								? { "request-id": "req_deadline" }
+								: { "x-request-id": "req_deadline" },
+					})
+				},
+			})
+			let observed: unknown
+			try {
+				const attempt =
+					status === 401
+						? request("agents.list")
+						: request("agents.create", {
+								idempotencyKey: "one-write",
+								body: { name: "New Agent", model: "fixture-model" },
+							})
+				void attempt.catch((error: unknown) => {
+					observed = error
+				})
+				await started.promise
+				await vi.advanceTimersByTimeAsync(1999)
+				expect(observed).toBeUndefined()
+				await vi.advanceTimersByTimeAsync(1)
+				expect(observed).toBeInstanceOf(CheckfuFetchError)
+				expect(observed).toMatchObject({
+					status,
+					requestId: "req_deadline",
+					accepted: undefined,
+					message: `Request failed with status ${status}.`,
+				})
+				expect(calls).toBe(1)
+				expect(cancelled).toBe(true)
+				expect(body.locked).toBe(false)
+			} finally {
+				cleanup.resolve()
+				vi.useRealTimers()
+			}
+		},
+	)
+
+	it("lets the browser service other timers during an endless series of empty diagnostic chunks", async () => {
+		let pulls = 0
+		const body = new ReadableStream({
+			pull(controller) {
+				pulls += 1
+				controller.enqueue(new Uint8Array())
+			},
+		})
+		const request = createFetchClient({
+			fetch: async () =>
+				new Response(body, { status: 503, headers: { "request-id": "req_empty" } }),
+		})
+		const settled = expect(request("agents.list")).rejects.toMatchObject({
+			status: 503,
+			requestId: "req_empty",
+		})
+		const earlyPulls = await new Promise<number>((resolve) => {
+			setTimeout(() => resolve(pulls), 0)
+		})
+		expect(earlyPulls).toBeGreaterThan(0)
+		expect(earlyPulls).toBeLessThanOrEqual(128)
+		await settled
+		expect(body.locked).toBe(false)
+	})
+
+	it.each([400, 500] as const)(
+		"retains a full-size partial batch and its request ID for status %s",
+		async (status) => {
+			const accepted = Array.from({ length: MAX_SESSION_EVENTS_PER_BATCH - 1 }, (_, index) => ({
+				id: `evt_${index}`,
+				type: "user.message" as const,
+				turn: index + 1,
+				queued: index > 0,
+				processed_at: index === 0 ? "2026-01-02T03:04:05.000Z" : null,
+				content: [{ type: "text" as const, text: "\u0000".repeat(MAX_MESSAGE_TEXT_LENGTH) }],
+			}))
+			const partial =
+				status === 400 ? { failed_index: accepted.length } : { unconfirmed_index: accepted.length }
+			const envelope = {
+				type: "error",
+				error: {
+					type: status === 400 ? "invalid_request_error" : "internal_error",
+					code: "idempotency_key_reused",
+					message: "Event was refused.",
+				},
+				request_id: "req_body",
+				accepted,
+				...partial,
+			}
+			const text = JSON.stringify(envelope)
+			expect(() =>
+				Schema.decodeSync(Schema.fromJsonString(Schema.toCodecJson(ERRORS[status])))(text),
+			).not.toThrow()
+			expect(() =>
+				Schema.decodeSync(
+					Schema.fromJsonString(Schema.toCodecJson(Schema.Array(UserMessageEventReceipt))),
+				)(JSON.stringify(accepted)),
+			).not.toThrow()
+			const bytes = new TextEncoder().encode(text).byteLength
+			expect(bytes).toBeGreaterThan(16 * 1024)
+			// The eight-entry request cap allows seven accepted messages plus one failing message.
+			// Each JSON-escaped control code takes six bytes before adding generated metadata.
+			expect(bytes - accepted.length * MAX_MESSAGE_TEXT_LENGTH * 6).toBeLessThan(64 * 1024)
+			expect(bytes).toBeLessThanOrEqual(MAX_EVENTS_BODY_BYTES + 64 * 1024)
+			const fixture = recording(status, text, { "request-id": "req_header" })
+			await expect(
+				createFetchClient({ fetch: fixture.fetch })("sessions.events.send", {
+					path: { session_id: "sess_1" },
+					body: {
+						events: [
+							...accepted.map(({ type, content }) => ({ type, content })),
+							{ type: "user.message", content: [{ type: "text", text: "Final input" }] },
+						],
+					},
+				}),
+			).rejects.toMatchObject({
+				status,
+				code: "idempotency_key_reused",
+				requestId: "req_body",
+				accepted,
+				failedIndex: status === 400 ? accepted.length : undefined,
+				unconfirmedIndex: status === 500 ? accepted.length : undefined,
+			})
+			expect(fixture.sent).toHaveLength(1)
+		},
+	)
+
+	it("measures diagnostic bytes across split Unicode and leaves successful JSON reads alone", async () => {
+		const encoder = new TextEncoder()
+		const small = encoder.encode(
+			JSON.stringify({ error: { type: "api_error", message: "Résumé" } }),
+		)
+		const boundary = 16 * 1024
+		for (const size of [boundary, boundary + 1]) {
+			const bytes = new Uint8Array(size).fill(32)
+			bytes.set(small)
+			const split = small.indexOf(195) + 1
+			const stream = new ReadableStream<Uint8Array>({
+				start(controller) {
+					controller.enqueue(bytes.slice(0, split))
+					controller.enqueue(bytes.slice(split))
+					controller.close()
+				},
+			})
+			const request = createFetchClient({
+				fetch: async () =>
+					new Response(stream, { status: 503, headers: { "content-length": "1" } }),
+			})
+			await expect(request("agents.list")).rejects.toMatchObject({
+				status: 503,
+				message: size === boundary ? "Résumé" : "Request failed with status 503.",
+			})
+			expect(stream.locked).toBe(false)
+		}
+		const success = { data: [], note: "a".repeat(32 * 1024) }
+		const large = createFetchClient({ fetch: async () => Response.json(success) })
+		expect(await large("agents.list")).toEqual(success)
+		const empty = createFetchClient({ fetch: async () => new Response(null, { status: 502 }) })
+		await expect(empty("agents.list")).rejects.toMatchObject({
+			status: 502,
+			message: "Request failed with status 502.",
+		})
 	})
 
 	it("validates and sends the same query values, read once from each declared field", () => {

@@ -189,6 +189,8 @@ Both examples return control when the stream reports an idle or terminated sessi
 
 Other idle stop reasons settle the turn, including an interrupt. A `session.error` event reports a failure or a retry, with details in `error.retry_status`. A terminal failure emits `session.status_terminated` and may leave the stream open. For an archived session the stream closes after any remaining events. If the cursor already covers those events, it closes immediately.
 
+Pass `{ allowUnknownEventTypes: true }` as the third argument to `sessions.events.stream` to preserve new event types from a newer server. An unrecognized event has `type: "unknown_event"`, its original `event_type`, and its full payload under `raw`. The stream advances using the event's `seq` when reconnecting.
+
 ## Sending session events
 
 `sessions.events.send` accepts up to 8 events in a single JSON request of at most 802,816 UTF-8 bytes. Measure the encoded body including the `events` wrapper, field names, and JSON escaping. Each user message accepts up to 16,384 UTF-16 code units after joining its text blocks with a newline.
@@ -225,6 +227,8 @@ if (event.data.type === "session.status_idled") {
 	const session = await client.sessions.retrieve(event.data.id)
 }
 ```
+
+Set `allowUnknownEventTypes: true` to receive signed events from a newer server as `type: "unknown_event"`. Use `event_type` to identify the new event and `raw` to inspect its full payload.
 
 It throws on a bad signature or a timestamp older than five minutes. The body is `{ type: "event", id, created_at, data: { type, id, vault_id?, automation_id? } }`, also published as `webhooks.event` in `openapi.json`. See [Receive webhooks](https://docs.checkfu.com/guides/receive-webhooks).
 

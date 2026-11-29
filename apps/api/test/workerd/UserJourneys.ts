@@ -10,7 +10,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import * as Schema from "effect/Schema"
 import { expect } from "vitest"
-import { buildCliPackage } from "../../../../tools/release/Build.ts"
+import { stageVerificationPackages } from "../../../../tools/release/Build.ts"
 import { cliProcessEnv } from "../../../cli/test/helpers/ProcessEnv.ts"
 
 const execute = promisify(execFile)
@@ -74,27 +74,12 @@ export const authoredProjectJourney = async (options: {
 			JSON.stringify({ url: options.baseUrl, api_key: options.apiKey }),
 			{ mode: 0o600 },
 		)
-		const distribution = await buildCliPackage(join(scratch, "distribution"))
-		const packed = await execute(
-			"npm",
-			["pack", distribution, "--pack-destination", scratch, "--ignore-scripts", "--json"],
-			{ cwd: scratch, timeout: 30_000 },
-		)
-		const [{ filename }] = Schema.decodeSync(
-			Schema.fromJsonString(Schema.Tuple([Schema.Struct({ filename: Schema.String })])),
-		)(packed.stdout)
+		const { candidate, paths } = await stageVerificationPackages(join(scratch, "distribution"))
 		await mkdir(consumer)
 		await writeFile(join(consumer, "package.json"), '{"name":"installed-cli-user","private":true}')
 		await execute(
 			"npm",
-			[
-				"install",
-				join(scratch, filename),
-				"--ignore-scripts",
-				"--offline",
-				"--no-audit",
-				"--no-fund",
-			],
+			["install", paths[0], "--ignore-scripts", "--offline", "--no-audit", "--no-fund"],
 			{ cwd: consumer, timeout: 30_000 },
 		)
 
@@ -239,6 +224,46 @@ export const authoredProjectJourney = async (options: {
 				arguments: { path: { session_id: sessionId } },
 			}),
 		).toEqual(outputHistory)
+		const usage = await sdk.sessions.usage.retrieve(sessionId)
+		expect(usage).toMatchObject({
+			requests_started: 2,
+			requests_settled: 2,
+			unpriced_requests: 0,
+			unreported_usage_requests: 0,
+			known_cost_micro_usd: 12,
+			recorded_usage: { input_tokens: 24, output_tokens: 12 },
+		})
+		expect(await cli("sessions:usage", "retrieve", "--session-id", sessionId)).toEqual(usage)
+		expect(
+			await call({ name: "sessions_getUsage", arguments: { path: { session_id: sessionId } } }),
+		).toEqual(usage)
+		await expect
+			.poll(async () => (await sdk.sessions.usage.requests.list(sessionId)).data.length, {
+				timeout: 10_000,
+			})
+			.toBe(2)
+		const requestHistory = await sdk.sessions.usage.requests.list(sessionId)
+		expect(requestHistory.data).toHaveLength(2)
+		for (const request of requestHistory.data) {
+			expect(request.turn).toBe(1)
+			expect(request.status).toBe("settled")
+			expect(request.pricing).toMatchObject({
+				per_million_tokens: { input: 0.15, output: 0.6 },
+			})
+			expect(request.cost).toEqual({ type: "catalog_estimate", micro_usd: 6 })
+		}
+		const cliRequests = await cli<{ readonly data: unknown; readonly next_page: string | null }>(
+			"sessions:usage:requests",
+			"list",
+			"--session-id",
+			sessionId,
+		)
+		expect(cliRequests.data).toEqual(requestHistory.data)
+		const mcpRequests = await call({
+			name: "sessions_listUsageRequests",
+			arguments: { path: { session_id: sessionId } },
+		})
+		expect(mcpRequests).toEqual({ data: requestHistory.data, next_page: requestHistory.next_page })
 		await writeFile(agentFile, definition("Use the new report instructions."))
 		await cli("apply", "--yes")
 		const updated = decodeAutomation(
@@ -334,6 +359,7 @@ export const authoredProjectJourney = async (options: {
 			turn: 1,
 			path: "report.csv",
 		})
+		return candidate.integrity
 	} finally {
 		try {
 			await Promise.all([mcp.close(), sdk.close()])

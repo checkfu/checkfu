@@ -3,11 +3,12 @@ import type * as DateTime from "effect/DateTime"
 import type * as Effect from "effect/Effect"
 import type * as HttpApiClient from "effect/http-api/HttpApiClient"
 import type * as HttpClientResponse from "effect/http/HttpClientResponse"
+import type * as Redacted from "effect/Redacted"
 import type * as Schema from "effect/Schema"
 import type * as Stream from "effect/Stream"
 import type { CheckfuApi, CheckfuHttpApiClient, SessionStreamEvent } from "./Api.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
-import type { ApiSseError } from "./Sse.ts"
+import type { ApiSseError, UnknownSessionEvent } from "./Sse.ts"
 
 export type IsoDateTimes<T> = T extends DateTime.Utc
 	? string
@@ -43,6 +44,30 @@ export type RelaxOptionalProps<T> = [T] extends [never]
 			}
 		: T
 
+type OpaqueBodyValue =
+	| DateTime.DateTime
+	| Redacted.Redacted<unknown>
+	| ArrayBufferView
+	| ArrayBuffer
+	| Date
+	| URL
+
+export type RelaxOptionalBody<T> = T extends Brand.Brand<infer _Keys> | OpaqueBodyValue
+	? T
+	: Schema.Json extends T
+		? T
+		: T extends ReadonlyArray<unknown>
+			? { [K in keyof T]: RelaxOptionalBody<T[K]> }
+			: T extends object
+				? string extends keyof T
+					? T
+					: number extends keyof T
+						? T
+						: { readonly [K in RequiredKeysOf<T>]: RelaxOptionalBody<T[K]> } & {
+								readonly [K in OptionalKeysOf<T>]?: RelaxOptionalBody<T[K]> | undefined
+							}
+				: T
+
 const isPlainObject = <T extends object>(value: T): boolean => {
 	const proto = Reflect.getPrototypeOf(value)
 	return proto === Object.prototype || proto === null
@@ -66,7 +91,7 @@ const withoutUndefinedKeys = <T>(value: T): T => {
 	) as T
 }
 
-export const dropUndefinedKeys = <T>(body: RelaxOptionalProps<T>): T =>
+export const dropUndefinedKeys = <T>(body: RelaxOptionalBody<T>): T =>
 	withoutUndefinedKeys(body) as T
 
 export type ApiGroupName = keyof (typeof CheckfuApi)["groups"]
@@ -96,10 +121,9 @@ export type EndpointSuccess<
 	E extends ApiEndpointName<G>,
 > = HttpApiClient.SuccessType<EndpointProp<ApiEndpoint<G, E>, "~Success">>
 
-export type EndpointSseEvent<
-	G extends ApiGroupName,
-	E extends ApiEndpointName<G>,
-> = UnwrapStreamElement<EndpointSuccess<G, E>>
+export type EndpointSseEvent<G extends ApiGroupName, E extends ApiEndpointName<G>> =
+	| UnwrapStreamElement<EndpointSuccess<G, E>>
+	| (G extends "sessions" ? (E extends "streamEvents" ? UnknownSessionEvent : never) : never)
 
 export type RawSseMethod = (request: {
 	readonly params?: unknown
@@ -139,7 +163,7 @@ export const lookupRawSseMethod = (
 }
 
 export const asEndpointSseStream = <G extends ApiGroupName, E extends ApiEndpointName<G>>(
-	stream: Stream.Stream<SessionStreamEvent, CheckfuSdkError>,
+	stream: Stream.Stream<SessionStreamEvent | UnknownSessionEvent, CheckfuSdkError>,
 ): Stream.Stream<EndpointSseEvent<G, E>, CheckfuSdkError> =>
 	stream as Stream.Stream<EndpointSseEvent<G, E>, CheckfuSdkError>
 

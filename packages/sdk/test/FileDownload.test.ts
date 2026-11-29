@@ -62,7 +62,7 @@ describe("conditional file downloads", () => {
 			const client = new Checkfu({ ...common, fetch })
 			try {
 				const { data, response, requestId } = await client.files
-					.content(id, { headers })
+					.download(id, { headers })
 					.withResponse()
 				expect([
 					response.status,
@@ -79,7 +79,7 @@ describe("conditional file downloads", () => {
 			}
 
 			const effect = await effectContent(fetch, (client) =>
-				client.files.content(id, { headers, withResponse: true }),
+				client.files.download(id, { headers, withResponse: true }),
 			)
 			expect([
 				effect.status,
