@@ -9,106 +9,59 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 	reads: { agent: Agent },
 	keyOf: (cmd) => ({ agent: cmd.agent_id }),
 	decide: ({ agent }, cmd) => {
-		if (agent.state.status === "") {
+		const head = agent.state
+		if (head.status === "") {
 			return new AgentNotFound({ agent_id: agent.id })
 		}
-		if (agent.state.status !== "active") {
+		if (head.status !== "active") {
 			return new AgentArchivedError({ agent_id: agent.id })
 		}
-		const head = agent.state
-		if (cmd.expected_version !== undefined && cmd.expected_version !== head.version) {
+		if (cmd.expected_version !== head.version) {
 			return new AgentVersionConflict({
 				agent_id: agent.id,
 				expected_version: cmd.expected_version,
 				current_version: head.version,
 			})
 		}
-		const name = cmd.changes.name === undefined ? head.name : cmd.changes.name
-		const modelId = cmd.changes.model === undefined ? head.model_id : cmd.changes.model.id
-		const hasSystem =
-			cmd.changes.system === undefined ? head.has_system : cmd.changes.system !== null
-		const system = cmd.changes.system === undefined ? head.system : (cmd.changes.system ?? "")
-		const hasDescription =
-			cmd.changes.description === undefined
-				? head.has_description
-				: cmd.changes.description !== null
-		const description =
-			cmd.changes.description === undefined ? head.description : (cmd.changes.description ?? "")
-		const mcpServers =
-			cmd.changes.mcp_servers === undefined ? head.mcp_servers : cmd.changes.mcp_servers
-		const tools = cmd.changes.tools === undefined ? head.tools : cmd.changes.tools
-		const metadata = cmd.changes.metadata ?? head.metadata
+		const configuration = cmd.configuration
 		if (
 			[
-				name === head.name,
-				modelId === head.model_id,
-				hasSystem === head.has_system,
-				system === head.system,
-				hasDescription === head.has_description,
-				description === head.description,
-				mcpServers === head.mcp_servers,
-				tools === head.tools,
-				metadata === head.metadata,
+				configuration.name === head.name,
+				configuration.harness === head.harness,
+				configuration.model.id === head.model_id,
+				configuration.system === (head.has_system ? head.system : null),
+				configuration.description === (head.has_description ? head.description : null),
+				configuration.mcp_servers === head.mcp_servers,
+				configuration.tools === head.tools,
+				configuration.metadata === head.metadata,
 			].every((same) => same)
 		) {
 			return []
 		}
-		const nextVersion = head.version + 1
-		const next = {
-			name,
-			model: { id: modelId },
-			system: hasSystem ? system : null,
-			description: hasDescription ? description : null,
-			mcp_servers: mcpServers,
-			tools,
-			metadata,
-		}
 		return [
 			agent.record(
-				new AgentUpdated({ version: nextVersion, version_id: cmd.next_version_id, ...next }),
+				new AgentUpdated({
+					version: head.version + 1,
+					version_id: cmd.next_version_id,
+					...configuration,
+				}),
 			),
 		]
 	},
 	transitions: {
 		AnExpectedVersionIsTheHeadVersion: ({ before, command }) =>
-			[
-				command.expected_version === undefined,
-				before.agent.version === command.expected_version,
-			].some((ok) => ok),
+			before.agent.version === command.expected_version,
 		ChangeMintsNextVersionOrNoOps: ({ before, after, command }) => {
-			const name = command.changes.name === undefined ? before.agent.name : command.changes.name
-			const modelId =
-				command.changes.model === undefined ? before.agent.model_id : command.changes.model.id
-			const hasSystem =
-				command.changes.system === undefined
-					? before.agent.has_system
-					: command.changes.system !== null
-			const system =
-				command.changes.system === undefined ? before.agent.system : (command.changes.system ?? "")
-			const hasDescription =
-				command.changes.description === undefined
-					? before.agent.has_description
-					: command.changes.description !== null
-			const description =
-				command.changes.description === undefined
-					? before.agent.description
-					: (command.changes.description ?? "")
-			const mcpServers =
-				command.changes.mcp_servers === undefined
-					? before.agent.mcp_servers
-					: command.changes.mcp_servers
-			const tools = command.changes.tools === undefined ? before.agent.tools : command.changes.tools
-			const metadata = command.changes.metadata ?? before.agent.metadata
+			const config = command.configuration
 			const unchanged = [
-				name === before.agent.name,
-				modelId === before.agent.model_id,
-				hasSystem === before.agent.has_system,
-				system === before.agent.system,
-				hasDescription === before.agent.has_description,
-				description === before.agent.description,
-				mcpServers === before.agent.mcp_servers,
-				tools === before.agent.tools,
-				metadata === before.agent.metadata,
+				config.name === before.agent.name,
+				config.harness === before.agent.harness,
+				config.model.id === before.agent.model_id,
+				config.system === (before.agent.has_system ? before.agent.system : null),
+				config.description === (before.agent.has_description ? before.agent.description : null),
+				config.mcp_servers === before.agent.mcp_servers,
+				config.tools === before.agent.tools,
+				config.metadata === before.agent.metadata,
 			].every((same) => same)
 			return [
 				before.agent.status === "active",
@@ -123,54 +76,32 @@ export class UpdateAgentDecision extends Domain.Decision(UpdateAgent, {
 						!unchanged,
 						after.agent.version === before.agent.version + 1,
 						after.agent.current_version_id === command.next_version_id,
-						after.agent.name === name,
-						after.agent.model_id === modelId,
-						after.agent.has_system === hasSystem,
-						after.agent.system === system,
-						after.agent.has_description === hasDescription,
-						after.agent.description === description,
-						after.agent.mcp_servers === mcpServers,
-						after.agent.tools === tools,
-						after.agent.metadata === metadata,
+						after.agent.name === config.name,
+						after.agent.harness === config.harness,
+						after.agent.model_id === config.model.id,
+						after.agent.has_system === (config.system !== null),
+						after.agent.system === (config.system ?? ""),
+						after.agent.has_description === (config.description !== null),
+						after.agent.description === (config.description ?? ""),
+						after.agent.mcp_servers === config.mcp_servers,
+						after.agent.tools === config.tools,
+						after.agent.metadata === config.metadata,
 					].every((ok) => ok),
 				].some((ok) => ok),
 			].every((ok) => ok)
 		},
 		UnchangedConfigMintsNothing: ({ before, after, command }) => {
-			const name = command.changes.name === undefined ? before.agent.name : command.changes.name
-			const modelId =
-				command.changes.model === undefined ? before.agent.model_id : command.changes.model.id
-			const hasSystem =
-				command.changes.system === undefined
-					? before.agent.has_system
-					: command.changes.system !== null
-			const system =
-				command.changes.system === undefined ? before.agent.system : (command.changes.system ?? "")
-			const hasDescription =
-				command.changes.description === undefined
-					? before.agent.has_description
-					: command.changes.description !== null
-			const description =
-				command.changes.description === undefined
-					? before.agent.description
-					: (command.changes.description ?? "")
-			const mcpServers =
-				command.changes.mcp_servers === undefined
-					? before.agent.mcp_servers
-					: command.changes.mcp_servers
-			const tools = command.changes.tools === undefined ? before.agent.tools : command.changes.tools
-			const metadata = command.changes.metadata ?? before.agent.metadata
+			const config = command.configuration
 			return [
 				before.agent.status !== "active",
-				name !== before.agent.name,
-				modelId !== before.agent.model_id,
-				hasSystem !== before.agent.has_system,
-				system !== before.agent.system,
-				hasDescription !== before.agent.has_description,
-				description !== before.agent.description,
-				mcpServers !== before.agent.mcp_servers,
-				tools !== before.agent.tools,
-				metadata !== before.agent.metadata,
+				config.name !== before.agent.name,
+				config.harness !== before.agent.harness,
+				config.model.id !== before.agent.model_id,
+				config.system !== (before.agent.has_system ? before.agent.system : null),
+				config.description !== (before.agent.has_description ? before.agent.description : null),
+				config.mcp_servers !== before.agent.mcp_servers,
+				config.tools !== before.agent.tools,
+				config.metadata !== before.agent.metadata,
 				[
 					after.agent.status === "active",
 					after.agent.version === before.agent.version,

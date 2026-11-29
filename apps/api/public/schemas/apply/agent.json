@@ -8,6 +8,11 @@
 			"maxLength": 256,
 			"description": "Human-readable agent name"
 		},
+		"harness": {
+			"type": "string",
+			"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"],
+			"description": "Agent harness. Defaults to pi."
+		},
 		"model": {
 			"anyOf": [
 				{

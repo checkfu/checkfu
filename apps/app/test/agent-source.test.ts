@@ -9,6 +9,7 @@ import { readAgentSource } from "../src/agent-source.ts"
 
 const agent: JsonAgent = {
 	type: "agent",
+	harness: "pi",
 	id: "agent_1",
 	name: " Padded ",
 	version: 3,

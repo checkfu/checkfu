@@ -26,6 +26,8 @@ export const choicesOf = <T,>(query: {
 	more: query.hasNextPage ? () => void query.fetchNextPage() : null,
 })
 
+const displayText = (text: string): string => text.replaceAll(/[\t\n\f\r ]+/gu, " ").trim()
+
 export function OptionPicker<T extends { readonly id: string }>({
 	label,
 	noun,
@@ -34,6 +36,7 @@ export function OptionPicker<T extends { readonly id: string }>({
 	value,
 	onChange,
 	describe,
+	showIdsForMatchingLabels = false,
 }: {
 	readonly label: string
 	readonly noun: string
@@ -42,7 +45,34 @@ export function OptionPicker<T extends { readonly id: string }>({
 	readonly value: Selection
 	readonly onChange: (id: string) => void
 	readonly describe: (option: T) => string
+	readonly showIdsForMatchingLabels?: boolean
 }): React.JSX.Element {
+	const choices = options.items.map((option) => ({ id: option.id, text: describe(option) }))
+	const matching = new Set<string>()
+	const reserved = new Map<string, string>()
+	if (showIdsForMatchingLabels) {
+		for (const { id, text } of choices) {
+			const label = displayText(text)
+			const existing = reserved.get(label)
+			if (existing === undefined) {
+				reserved.set(label, id)
+			} else if (existing !== id) {
+				matching.add(label)
+			}
+		}
+	}
+	const labelFor = ({ id, text }: { readonly id: string; readonly text: string }) => {
+		const label = displayText(text)
+		if (!matching.has(label)) {
+			return text
+		}
+		const suffix = ` · ${id}`
+		let described = displayText(label + suffix)
+		while (reserved.has(described)) {
+			described += suffix
+		}
+		return described
+	}
 	return (
 		<div className="space-y-2">
 			<Field
@@ -59,9 +89,9 @@ export function OptionPicker<T extends { readonly id: string }>({
 							{placeholder}
 						</option>
 					) : null}
-					{options.items.map((option) => (
+					{choices.map((option) => (
 						<option key={option.id} value={option.id}>
-							{describe(option)}
+							{labelFor(option)}
 						</option>
 					))}
 				</Select>

@@ -80,6 +80,7 @@ export const parseAgentDefinition = (text: string): CreateAgentBody => {
 
 export const agentDefinitionYaml = ({
 	name,
+	harness,
 	model,
 	description,
 	metadata,
@@ -90,6 +91,7 @@ export const agentDefinitionYaml = ({
 	YAML.stringify(
 		{
 			name,
+			...(harness === undefined || harness === "pi" ? {} : { harness }),
 			model: typeof model === "string" ? model : model.id,
 			...(description === undefined || description === null ? {} : { description }),
 			...(system === undefined || system === null ? {} : { system }),

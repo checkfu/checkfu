@@ -20,6 +20,7 @@ import * as Struct from "effect/Struct"
 import {
 	AgentDescription,
 	AgentId,
+	AgentHarness,
 	AgentModel,
 	AgentName,
 	AgentSnapshot,
@@ -638,6 +639,9 @@ const ModelInput = Schema.Union([NonEmptyString, AgentModel])
 
 export const CreateAgentBody = Schema.Struct({
 	name: AgentName.annotate({ description: "Human-readable agent name" }),
+	harness: Schema.optionalKey(
+		AgentHarness.annotate({ description: "Agent harness. Defaults to pi." }),
+	),
 	model: ModelInput.annotate({
 		description: "Model ID string or model object ({id})",
 	}),
@@ -672,6 +676,9 @@ export const UpdateAgentBody = Schema.Struct({
 		}),
 	),
 	name: Schema.optionalKey(AgentName.annotate({ description: "Updated agent name" })),
+	harness: Schema.optionalKey(
+		AgentHarness.annotate({ description: "Agent harness for the new version" }),
+	),
 	model: Schema.optionalKey(
 		ModelInput.annotate({
 			description: "Updated model ID string or model object ({id})",
@@ -1233,6 +1240,7 @@ export const SessionResource = Schema.Struct({
 			"type",
 			"version",
 			"name",
+			"harness",
 			"model",
 			"system",
 			"description",

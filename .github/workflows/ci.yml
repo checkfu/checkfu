@@ -170,10 +170,9 @@ jobs:
         run: git diff --exit-code
 
   # Builds the image of the sessions' machines and runs them under the runner's Docker.
-  # Each PiSession file starts one Alchemy stack for its tests and runs on a runner of its own,
-  # and so does the sandbox contract, which starts a machine for each clause, on Cloudflare's
-  # containers and on plain Docker through the platform adapter.
-  # Every other workerd file shares one more.
+  # The PiSession and harness suites each start an Alchemy stack and run on dedicated runners.
+  # The sandbox contract starts a machine for each clause, on Cloudflare's containers and on plain
+  # Docker through the platform adapter. Other workerd files share one runner.
   workerd-tests:
     name: workerd (${{ matrix.leg.name }})
     needs: static
@@ -187,12 +186,28 @@ jobs:
             evidence: project
           - name: pi-session-machines
             evidence: machines
+          - name: harnesses
+            evidence: harnesses
           - name: sandboxes
             evidence: ""
-            args: test/workerd/Sandboxes.workerd.ts test/workerd/PlatformSandboxes.workerd.ts
+            args: >-
+              test/workerd/Sandboxes.workerd.ts
+              test/workerd/PlatformSandboxes.workerd.ts
+              test/workerd/SandboxMount.workerd.ts
+          - name: api-fixtures
+            evidence: ""
+            args: test/workerd/ApiRoles.workerd.ts test/workerd/SessionAdmission.workerd.ts
           - name: rest
             evidence: ""
-            args: --exclude test/workerd/PiSession.workerd.ts --exclude test/workerd/PiSessionMachines.workerd.ts --exclude test/workerd/Sandboxes.workerd.ts --exclude test/workerd/PlatformSandboxes.workerd.ts
+            args: >-
+              --exclude test/workerd/PiSession.workerd.ts
+              --exclude test/workerd/PiSessionMachines.workerd.ts
+              --exclude test/workerd/Harnesses.workerd.ts
+              --exclude test/workerd/Sandboxes.workerd.ts
+              --exclude test/workerd/PlatformSandboxes.workerd.ts
+              --exclude test/workerd/SandboxMount.workerd.ts
+              --exclude test/workerd/ApiRoles.workerd.ts
+              --exclude test/workerd/SessionAdmission.workerd.ts
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -310,7 +325,7 @@ jobs:
       - name: Derive the feature matrix from executed cases
         shell: bash
         run: |
-          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|domain)\.json' | sort)
+          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|domain)\.json' | sort)
           bun run verify report "${reports[@]}"
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification

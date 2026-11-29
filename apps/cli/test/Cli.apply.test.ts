@@ -837,7 +837,7 @@ describe("YAML projects", () => {
 
 					yield* fs.writeFileString(
 						agentFile,
-						"---\nname: Legacy\nmodel: fixture-model\nharness: pi\n---\n",
+						"---\nname: Invalid harness\nmodel: fixture-model\nharness: unknown\n---\n",
 					)
 					const invalid = yield* apply("--yes", automationFile)
 					expect(invalid.exitCode).toBe(USAGE_EXIT_CODE)

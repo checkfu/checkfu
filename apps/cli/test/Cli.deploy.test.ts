@@ -350,6 +350,29 @@ describe("checkfu deploy", () => {
 		}),
 	)
 
+	it.live("uses a DeepSeek key and suggests the matching harness", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const files = virtualFiles(checkout)
+			const result = yield* cli.run(["deploy", "--yes"], {
+				checkout: { managed: true, readyWithin: "10 seconds" },
+				env: {
+					CHECKFU_CONFIG_DIR: "/config",
+					CHECKFU_API_KEY: TEST_API_KEY,
+					DEEPSEEK_API_KEY: "sk-deepseek-test",
+				},
+				files,
+				spawn: fakeAlchemy([]),
+			})
+			expect(result.exitCode).toBe(0)
+			expect(files[ENV_FILE]).toContain("DEEPSEEK_API_KEY=sk-deepseek-test")
+			expect(result.stderr).toContain(
+				"agents create --name Assistant --harness deepseek --model deepseek-flash",
+			)
+			expect(result.stderr).not.toContain("sk-deepseek-test")
+		}),
+	)
+
 	it.live("generates an API key at a terminal and keeps an exported one otherwise", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
@@ -417,7 +440,7 @@ describe("checkfu deploy", () => {
 					files: checkout,
 					env: { CHECKFU_CONFIG_DIR: "/config", CHECKFU_API_KEY: TEST_API_KEY },
 					message:
-						"ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, or CLOUDFLARE_GATEWAY_ID",
+						"ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, or CLOUDFLARE_GATEWAY_ID",
 				},
 				{
 					files: {

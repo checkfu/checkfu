@@ -14,6 +14,7 @@ const story = Story.make(Agents)
 
 const STANDING = {
 	"Agent.StatusIsKnown": "proved",
+	"Agent.HarnessIsKnown": "proved",
 	"Agent.CreatedExactlyWhenVersioned": "proved",
 	"Agent.ConfigurationIsStableWithinAVersion": "proved",
 	"Agent.CreatedAgentNeverReturnsToUninitialized": "proved",

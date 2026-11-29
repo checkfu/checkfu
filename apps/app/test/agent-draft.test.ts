@@ -21,6 +21,7 @@ const agent = (
 	fields: Partial<Pick<JsonAgent, "name" | "system" | "description" | "mcp_servers" | "tools">>,
 ): JsonAgent => ({
 	type: "agent",
+	harness: "pi",
 	id: "agent_1",
 	version,
 	name: " Padded ",
