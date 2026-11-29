@@ -20,6 +20,7 @@ const suite = {
 	ui: "apps/app/test/user-journey.test.tsx",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
+	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
@@ -225,6 +226,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard build, real Worker handler and API domain, loopback origin",
+	},
+	{
+		id: "browser-memory-conflict",
+		group: "browser",
+		file: suite.browserMemory,
+		promise: "Keep a memory draft through a stale save and confirm an overwrite in Chrome",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard and HTTP/domain; independent SDK reads verify identity, versions and content hashes",
+		notApplicable: "The editable draft and overwrite confirmation are dashboard controls",
 	},
 	{
 		id: "browser-file-upload",
@@ -524,7 +535,7 @@ const gaps = [
 		id: "other-browser-journeys",
 		status: "unverified",
 		reason:
-			"Browser evidence covers a signed-in agent edit and navigation. Session admission, memory editing and other dashboard paths have DOM evidence only.",
+			"Registered Chrome cases cover sign-in, editing conflicts, Session admission, uploads, output history, diagnostics and scheduling. Dashboard paths outside the registered cases still need browser evidence.",
 		source: "apps/app/test/user-journey.test.tsx",
 	},
 	{

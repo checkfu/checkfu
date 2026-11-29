@@ -48,6 +48,12 @@ const run = async (group: Group, directory: string, full: boolean) => {
 	const spec = groups(group)
 	const before = source()
 	const startedAt = new Date().toISOString()
+	if (group === "browser") {
+		execFileSync("bun", ["run", "--cwd", join(root, spec.cwd), "build"], {
+			cwd: root,
+			stdio: "inherit",
+		})
+	}
 	const raw = join(directory, `${group}.vitest.json`)
 	await rm(raw, { force: true })
 	const args = [
