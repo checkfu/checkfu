@@ -9,6 +9,7 @@ import {
 	resolveMcpServerCredentials,
 } from "../src/Mcp/McpServers.ts"
 import type { CredentialRequest } from "../src/Mcp/McpServers.ts"
+import { MAX_MCP_SERVERS, MAX_OPENAPI_TOOLSETS } from "@checkfu/sdk/Schemas"
 
 const url = (n: number) => `https://s${n}.mcp.example/mcp`
 
@@ -165,11 +166,11 @@ describe("The credential each MCP server gets", () => {
 		)
 		expect(decodeMcpServerCredentials("not json")).toEqual([])
 		expect(decodeMcpServerCredentials(undefined)).toEqual([])
-		expect(
-			encodeMcpServerCredentials(
-				Array.from({ length: 21 }, (_, i) => ({ mcp_server_name: `s${i}`, credential_id: "c" })),
-			),
-		).toBeUndefined()
+		const bindings = (length: number) =>
+			Array.from({ length }, (_, i) => ({ mcp_server_name: `s${i}`, credential_id: "c" }))
+		const cap = MAX_MCP_SERVERS + MAX_OPENAPI_TOOLSETS
+		expect(encodeMcpServerCredentials(bindings(cap))).toBeDefined()
+		expect(encodeMcpServerCredentials(bindings(cap + 1))).toBeUndefined()
 	})
 
 	it("lets a host through only when the environment's rules do", () => {

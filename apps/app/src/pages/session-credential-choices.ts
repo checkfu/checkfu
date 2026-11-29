@@ -7,7 +7,21 @@ import { credentialQuery, credentialsQuery, lookup, vaultQuery } from "../querie
 import type { Lookup } from "../queries.ts"
 import { reconcile } from "../selection.ts"
 
-type Server = JsonAgent["mcp_servers"][number]
+type Server =
+	| JsonAgent["mcp_servers"][number]
+	| { readonly type: "openapi"; readonly name: string; readonly url: string }
+
+export const credentialServers = (agent: JsonAgent | undefined): ReadonlyArray<Server> =>
+	agent === undefined
+		? []
+		: [
+				...agent.mcp_servers,
+				...agent.tools.flatMap((tool) =>
+					tool.type === "openapi_toolset"
+						? [{ type: "openapi" as const, name: tool.name, url: tool.base_url }]
+						: [],
+				),
+			]
 
 interface ExplicitCredential {
 	readonly credential_id: string
@@ -17,6 +31,7 @@ interface ExplicitCredential {
 export type ExplicitCredentials = Readonly<Record<string, ExplicitCredential>>
 
 const isFor = (credential: JsonVaultCredential, server: Server): boolean =>
+	(server.type !== "openapi" || credential.auth.scope.match === "prefix") &&
 	matchesBinding(credential.auth.scope, server.url)
 
 const usable = (credential: JsonVaultCredential): boolean => credential.custody === "held"
