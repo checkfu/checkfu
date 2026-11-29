@@ -3,11 +3,12 @@ import { unpackTar } from "modern-tar"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync } from "node:fs"
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { gunzipSync } from "node:zlib"
+import { prepareCandidateDirectory, validateCandidateDestination } from "./CandidateDirectory.ts"
 
 export const repoRoot = fileURLToPath(new URL("../../", import.meta.url))
 export const releaseRoot = join(repoRoot, "dist", "npm")
@@ -333,21 +334,29 @@ const requireCleanCheckout = () => {
 	return currentCommit()
 }
 
-const prepareCandidate = async (directory: string) => {
+const prepareCandidate = async (directory: string, qualify = false) => {
 	const commit = requireCleanCheckout()
-	await mkdir(directory, { recursive: true })
-	if ((await readdir(directory)).length !== 0) {
-		throw new Error("Choose an empty candidate directory.")
-	}
-	const candidate = await buildCandidates(directory, commit)
-	if (requireCleanCheckout() !== commit) {
-		throw new Error("The checkout changed during package preparation.")
-	}
-	return candidate
+	const [cli, sdk] = await Promise.all([manifest("apps/cli"), manifest("packages/sdk")])
+	return prepareCandidateDirectory(
+		{
+			root: repoRoot,
+			destination: directory,
+			artifacts: [`checkfu-${cli.version}.tgz`, `checkfu-sdk-${sdk.version}.tgz`],
+			record: CANDIDATE_RECORD,
+			...(qualify ? { qualificationRecord: QUALIFIED_RECORD } : {}),
+		},
+		(staging) => buildCandidates(staging, commit),
+		() => {
+			if (requireCleanCheckout() !== commit) {
+				throw new Error("The checkout changed during package preparation.")
+			}
+		},
+	)
 }
 
-const qualifyPrepared = async (directory: string, integrity: string) => {
+const qualifyPrepared = async (destination: string, integrity: string) => {
 	const commit = requireCleanCheckout()
+	const directory = validateCandidateDestination(repoRoot, destination, [QUALIFIED_RECORD])
 	const recordPath = join(directory, CANDIDATE_RECORD)
 	await qualifiedPackages(recordPath, integrity)
 	execFileSync("bun", ["run", "--cwd", "tools/release", "test"], {
@@ -425,7 +434,7 @@ if (process.argv[1] !== undefined && import.meta.filename === resolve(process.ar
 		printPackages(directory, await qualifyPrepared(directory, integrity))
 	} else if (command === "--qualify" && destination !== undefined && integrity === undefined) {
 		const directory = resolve(destination)
-		const candidate = await prepareCandidate(directory)
+		const candidate = await prepareCandidate(directory, true)
 		await qualifyPrepared(directory, candidate.integrity)
 		process.stdout.write(`Qualified packages recorded in ${join(directory, QUALIFIED_RECORD)}\n`)
 	} else if (command === "--verify" && destination !== undefined) {
