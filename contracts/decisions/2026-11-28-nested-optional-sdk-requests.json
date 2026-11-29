@@ -1,0 +1,7 @@
+{
+	"before": "9ec1d231354c579d940cda4611d4863e2f7fa1c26364305746a202fd4ca98a4f",
+	"after": "0376c02cd54b704580ff417626be3c5d16ce45e58b954e5e99d9a6fbae4c0982",
+	"change": "Promise and Effect SDK methods accept explicitly undefined optional fields within request objects and arrays. The SDK omits those fields from the encoded request.",
+	"compatibility": "This widens SDK request inputs. Required fields, explicit nulls, and the HTTP request schema retain their meaning.",
+	"evidence": "The SDK transport fixture checks encoded nested bodies from both facades. The installed-package declaration fixture checks exact optional property types, required fields, and nullable and opaque values. The contract snapshot changes only the SDK Boundary, Runtime, and generated Resources declarations."
+}

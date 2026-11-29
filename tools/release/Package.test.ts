@@ -326,11 +326,22 @@ it(
 		expect(
 			Object.values(sdk.dependencies).some((value) => /^(workspace|catalog|file):/.test(value)),
 		).toBe(false)
-		execFileSync("bun", ["x", "effect-tsgo", "tsc", "-p", join(consumer, "tsconfig.json")], {
-			cwd: repoRoot,
-			stdio: "inherit",
-			timeout: 30_000,
-		})
+		execFileSync(
+			"bun",
+			[
+				"x",
+				"effect-tsgo",
+				"tsc",
+				"--exactOptionalPropertyTypes",
+				"-p",
+				join(consumer, "tsconfig.json"),
+			],
+			{
+				cwd: repoRoot,
+				stdio: "inherit",
+				timeout: 30_000,
+			},
+		)
 		const { stdout } = await execute(join(consumer, "node_modules/.bin/checkfu"), ["--version"], {
 			cwd: consumer,
 			env: env(),
