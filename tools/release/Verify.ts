@@ -1,6 +1,4 @@
 import { spawn, execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import { lstatSync, readFileSync, readlinkSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
@@ -17,36 +15,14 @@ import {
 	matrix,
 	surfaces,
 } from "./Verification.ts"
-import type { Group, Source } from "./Verification.ts"
+import type { Group } from "./Verification.ts"
 import { prepareEvidenceDirectory, reserveOutput } from "./VerifyDirectory.ts"
+import { verifySource } from "./VerifySource.ts"
 
 const root = resolve(import.meta.dirname, "../..")
 const git = (...args: Array<string>) =>
 	execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim()
-const source = (): Source => {
-	const hash = createHash("sha256")
-	for (const file of git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-		.split("\0")
-		.filter(Boolean)
-		.sort()) {
-		hash.update(file).update("\0")
-		const path = join(root, file)
-		const entry = lstatSync(path, { throwIfNoEntry: false })
-		const link = entry?.isSymbolicLink() === true
-		const kind = link ? "link" : entry === undefined ? "missing" : "file"
-		const bytes = link
-			? readlinkSync(path, { encoding: "buffer" })
-			: entry === undefined
-				? Buffer.alloc(0)
-				: readFileSync(path)
-		hash.update(kind).update("\0").update(String(bytes.length)).update("\0").update(bytes)
-	}
-	return {
-		commit: git("rev-parse", "HEAD"),
-		fingerprint: hash.digest("hex"),
-		dirty: git("status", "--porcelain").length > 0,
-	}
-}
+const source = () => verifySource(root)
 
 const run = async (
 	group: Group,

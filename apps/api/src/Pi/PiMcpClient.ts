@@ -78,7 +78,10 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 				body !== undefined &&
 				Option.isSome(decodeCancellation(body))
 			const call = cancelling ? { ...scope, signal: undefined } : scope
-			const pass = exit(target, call)
+			const pass = yield* Effect.tryPromise({
+				try: async () => exit(target, call),
+				catch: () => refuse("The connection could not be authorized."),
+			})
 			if ("refused" in pass) {
 				return yield* refuse(pass.refused)
 			}
@@ -93,15 +96,25 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 				call.sent.add(secret)
 			}
 			const response = yield* Effect.tryPromise({
-				try: () =>
-					fetchFn(target, {
+				try: () => {
+					call.signal?.throwIfAborted()
+					if (pass.valid?.() === false) {
+						throw new Error("The connection changed before this request.")
+					}
+					return fetchFn(target, {
 						method: request.method,
 						headers,
 						...(body === undefined ? {} : { body }),
 						redirect: "manual",
 						signal:
 							call.signal === undefined ? interrupted : AbortSignal.any([interrupted, call.signal]),
-					}),
+					}).then((response) => {
+						if (response.status === 401) {
+							pass.rejected?.()
+						}
+						return response
+					})
+				},
 				catch: (cause) => refuse(`The MCP server request failed: ${String(cause)}`),
 			})
 			return HttpClientResponse.fromWeb(request, metered(response, call.budget))

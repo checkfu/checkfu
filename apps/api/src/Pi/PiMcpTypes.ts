@@ -94,8 +94,13 @@ export const McpCall = Context.Reference<McpCallScope>("checkfu/McpCall", {
 export interface McpPass {
 	readonly headers: ReadonlyArray<readonly [string, string]>
 	readonly secrets: ReadonlyArray<string>
+	readonly valid?: () => boolean
+	readonly rejected?: () => void
 }
 
 export const NO_CREDENTIAL: McpPass = { headers: [], secrets: [] }
 
-export type McpExit = (url: string, scope: McpCallScope) => McpPass | { readonly refused: string }
+export type McpExit = (
+	url: string,
+	scope: McpCallScope,
+) => McpPass | { readonly refused: string } | Promise<McpPass | { readonly refused: string }>

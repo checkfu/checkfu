@@ -15,7 +15,9 @@ const reply = (text: string): CustomHarnessResponse => ({
 	text,
 })
 
-export const startScriptedCustomHarnessServer = async () => {
+export const startScriptedCustomHarnessServer = async (
+	script?: (request: CustomHarnessRequest) => CustomHarnessResponse | undefined,
+) => {
 	const calls: Array<CustomHarnessRequest> = []
 	const aborted = new Set<string>()
 	const serve = async (request: IncomingMessage, response: ServerResponse) => {
@@ -42,6 +44,13 @@ export const startScriptedCustomHarnessServer = async () => {
 				response.once("close", () => {
 					aborted.add(step.operation_id)
 				})
+				return
+			}
+			const scripted = script?.(step)
+			if (scripted !== undefined) {
+				response
+					.writeHead(200, { "content-type": "application/json" })
+					.end(JSON.stringify(scripted))
 				return
 			}
 			let result: CustomHarnessResponse

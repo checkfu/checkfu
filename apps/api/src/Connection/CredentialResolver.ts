@@ -1,0 +1,44 @@
+import { credentialBinding, matchesBinding } from "@checkfu/sdk/CredentialTarget"
+import type { HeldSecret, SecretCustody } from "./SecretCustody.ts"
+
+export interface CredentialLease {
+	readonly held: HeldSecret
+	readonly valid: () => boolean
+	readonly rejected?: () => void
+}
+
+export type CredentialResolution = CredentialLease | { readonly refused: string }
+
+export type CredentialResolver = (
+	credentialId: string,
+	url: string,
+	signal?: AbortSignal,
+) => Promise<CredentialResolution>
+
+export const staticCredential = (
+	custody: Pick<SecretCustody, "read" | "ended">,
+	credentialId: string,
+	url: string,
+): CredentialResolution => {
+	const held = custody.read(credentialId)
+	if (held === null) {
+		return {
+			refused: custody.ended(credentialId)
+				? "The credential or its vault is no longer available."
+				: "The credential holds no token. Update it with a token before trying again.",
+		}
+	}
+	if (!matchesBinding(credentialBinding(held.auth), url)) {
+		return { refused: "This credential is not for this address." }
+	}
+	const auth = JSON.stringify(held.auth)
+	return {
+		held,
+		valid: () => {
+			const current = custody.read(credentialId)
+			return (
+				current !== null && current.token === held.token && JSON.stringify(current.auth) === auth
+			)
+		},
+	}
+}
