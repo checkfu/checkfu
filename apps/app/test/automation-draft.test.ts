@@ -1,4 +1,4 @@
-import type { JsonAutomation } from "@checkfu/sdk/client"
+import type { JsonAutomation, JsonVaultCredential } from "@checkfu/sdk/client"
 import { describe, expect, it } from "vitest"
 import {
 	changesOf,
@@ -10,6 +10,7 @@ import {
 	rebaseDraft,
 	showsChanges,
 } from "../src/automation-draft.ts"
+import { goneMachine, shownMachine } from "../src/pages/machine-credentials.tsx"
 
 const automation: JsonAutomation = {
 	id: "auto_1",
@@ -351,5 +352,95 @@ describe("firing times", () => {
 		const label = firingLabel("2026-01-05T14:00:00.000Z", "America/New_York")
 		expect(label).toContain("9:00")
 		expect(label).not.toContain("2:00")
+	})
+})
+
+describe("an automation's machine credentials", () => {
+	const at = "2026-01-05T12:00:00.000Z"
+	const credentialIn = (id: string, vault_id: string): JsonVaultCredential => ({
+		id,
+		type: "vault_credential",
+		vault_id,
+		display_name: id,
+		auth: {
+			type: "static_secret",
+			scope: { match: "prefix", targets: ["https://api.github.com/"] },
+			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+		},
+		custody: "held",
+		created_at: at,
+		updated_at: at,
+		archived_at: null,
+	})
+	const kept = credentialIn("vcrd_kept", "vlt_a")
+	const elsewhere = credentialIn("vcrd_elsewhere", "vlt_b")
+	const sent = (draft: ReturnType<typeof draftOf>, listed: ReadonlyArray<JsonVaultCredential>) => ({
+		...draft,
+		context: { ...draft.context, machine: shownMachine(draft.context.machine, listed) },
+	})
+
+	it("creates with only the credentials of the chosen vaults", () => {
+		const draft = emptyDraft("UTC")
+		const chosen = {
+			...draft,
+			context: {
+				...draft.context,
+				vaultIds: ["vlt_a"],
+				forMachine: true,
+				machine: { vcrd_kept: "GH_TOKEN", vcrd_elsewhere: "" },
+			},
+		}
+		expect(createBodyOf(sent(chosen, [kept])).machine_credentials).toEqual([
+			{ credential_id: "vcrd_kept", env: "GH_TOKEN" },
+		])
+	})
+
+	it("drops a credential whose vault was deselected", () => {
+		const saved = draftOf({
+			...automation,
+			vault_ids: ["vlt_a", "vlt_b"],
+			machine_credentials: [{ credential_id: "vcrd_elsewhere" }],
+		})
+		const deselected = { ...saved, context: { ...saved.context, vaultIds: ["vlt_a"] } }
+		expect(goneMachine(deselected.context.machine, [kept])).toEqual(["vcrd_elsewhere"])
+		expect(changesOf(saved, sent(deselected, [kept]))).toEqual({
+			vault_ids: ["vlt_a"],
+			machine_credentials: [],
+		})
+	})
+
+	it("edits past a saved credential that was since archived, and knows when the edit shows", () => {
+		const opened = draftOf({
+			...automation,
+			vault_ids: ["vlt_a"],
+			machine_credentials: [
+				{ credential_id: "vcrd_kept", env: "GH_TOKEN" },
+				{ credential_id: "vcrd_archived" },
+			],
+		})
+		expect(goneMachine(opened.context.machine, [kept])).toEqual(["vcrd_archived"])
+		const edited = { ...opened, context: { ...opened.context, customTools: "wait" as const } }
+		const changes = changesOf(opened, sent(edited, [kept, elsewhere]))
+		expect(changes).toEqual({
+			machine_credentials: [{ credential_id: "vcrd_kept", env: "GH_TOKEN" }],
+			custom_tools: "wait",
+		})
+		const saved = (machine_credentials: JsonAutomation["machine_credentials"]) => ({
+			...automation,
+			custom_tools: "wait" as const,
+			machine_credentials,
+		})
+		expect(showsChanges(saved([{ credential_id: "vcrd_kept", env: "GH_TOKEN" }]), changes)).toBe(
+			true,
+		)
+		expect(
+			showsChanges(
+				saved([
+					{ credential_id: "vcrd_kept", env: "GH_TOKEN" },
+					{ credential_id: "vcrd_archived" },
+				]),
+				changes,
+			),
+		).toBe(false)
 	})
 })

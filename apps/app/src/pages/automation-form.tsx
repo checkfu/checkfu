@@ -13,6 +13,7 @@ import type { Choices } from "../option-picker.tsx"
 import { useAutomationOptions } from "./automation-options.ts"
 import { AutomationContextFields } from "./automation-context-fields.tsx"
 import { useAutomationContext } from "./automation-context-state.ts"
+import { shownMachine } from "./machine-credentials.tsx"
 
 const unavailable = (options: Choices<{ readonly id: string }>) =>
 	options.items.length === 0 &&
@@ -90,6 +91,10 @@ export function AutomationForm({
 				} else if (shown !== undefined) {
 					onSubmit({
 						...draft,
+						context: {
+							...draft.context,
+							machine: shownMachine(draft.context.machine, context.choices.credentials),
+						},
 						agentId: agent.id,
 						agentPin: { id: shown.id, version: shown.version },
 						environmentId: environment.id,

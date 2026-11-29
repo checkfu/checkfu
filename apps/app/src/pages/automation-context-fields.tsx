@@ -90,6 +90,7 @@ export function AutomationContextFields({
 					vaults={state.vaultList.items}
 					machine={context.machine}
 					onMachine={(machine) => onChange((current) => ({ ...current, machine }))}
+					checking={state.choices.checking}
 				/>
 			) : null}
 			{state.unused.map((binding) => (

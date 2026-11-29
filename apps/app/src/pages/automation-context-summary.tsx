@@ -197,7 +197,7 @@ export function AutomationContextSummary({
 							{automation.machine_credentials.map((binding) => (
 								<li key={binding.credential_id}>
 									{shortId(binding.credential_id)}
-									{binding.env === null ? null : <> · ${binding.env}</>}
+									{binding.env === undefined ? null : <> · ${binding.env}</>}
 								</li>
 							))}
 						</ul>

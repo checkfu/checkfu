@@ -41,7 +41,7 @@ export function useAutomationContext(context: AutomationContext, agent: JsonAgen
 					? resource.token === ""
 					: checks.get(resource.key)?.state === "active"),
 		) &&
-		!(context.forMachine && hasMachineProblem(context.machine)) &&
+		!(context.forMachine && hasMachineProblem(context.machine, choices.credentials)) &&
 		!hasGoneSelection(choices.gone) &&
 		!hasFailedLookup(choices.failed) &&
 		!choices.checking

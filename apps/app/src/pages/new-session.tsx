@@ -171,7 +171,7 @@ export function NewSessionPage({
 		forMachine,
 		machine,
 	})
-	const machineProblem = forMachine && hasMachineProblem(machine)
+	const machineProblem = forMachine && hasMachineProblem(machine, choices.credentials)
 	const [interrupted, setInterrupted] = useState<SessionSubmission>()
 	const retry = interrupted?.intent === intent ? interrupted : undefined
 	const canStart =
@@ -348,6 +348,7 @@ export function NewSessionPage({
 								vaults={vaultList.items}
 								machine={machine}
 								onMachine={setMachine}
+								checking={choices.checking}
 							/>
 						) : null}
 						{startError.server !== undefined || startError.message === undefined ? null : (

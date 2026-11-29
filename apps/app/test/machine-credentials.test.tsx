@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import type { JsonSession, JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { renderToStaticMarkup } from "react-dom/server"
+import { MachineCredentialEnv } from "@checkfu/sdk/Schemas"
+import { MAX_MACHINE_CREDENTIALS } from "@checkfu/sdk/Limits"
+import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
-import { mount } from "./dom.tsx"
+import { click, mount } from "./dom.tsx"
 import {
 	MachineCredentialFields,
 	SessionMachineCredentials,
@@ -54,8 +57,73 @@ describe("credentials for the session's machine", () => {
 		expect(envProblem("GH_TOKEN")).toBeUndefined()
 		expect(envProblem("")).toBeUndefined()
 		expect(envProblem("gh-token")).toBeDefined()
-		expect(hasMachineProblem({ vcrd_github: "1BAD" })).toBe(true)
-		expect(hasMachineProblem({ vcrd_github: "GOOD" })).toBe(false)
+		expect(envProblem("GIT_TOKEN")).toContain("set by the machine")
+		expect(envProblem("PATH")).toContain("set by the machine")
+		expect(envProblem("LD_PRELOAD")).toContain("set by the machine")
+		expect(envProblem("A".repeat(65))).toContain("64")
+		expect(Schema.is(MachineCredentialEnv)("GIT_TOKEN")).toBe(false)
+		expect(hasMachineProblem({ vcrd_github: "1BAD" }, [github])).toBe(true)
+		expect(hasMachineProblem({ vcrd_github: "GOOD" }, [github])).toBe(false)
+	})
+
+	it("flags one variable set for two credentials, and ignores choices no longer shown", () => {
+		const second = { ...github, id: "vcrd_second" }
+		expect(
+			hasMachineProblem({ vcrd_github: "TOKEN", vcrd_second: "TOKEN" }, [github, second]),
+		).toBe(true)
+		expect(hasMachineProblem({ vcrd_github: "TOKEN", vcrd_second: "TOKEN" }, [github])).toBe(false)
+		expect(hasMachineProblem({ vcrd_github: "GOOD", vcrd_gone: "1BAD" }, [github])).toBe(false)
+		const twice = renderToStaticMarkup(
+			<MachineCredentialFields
+				credentials={[github, second]}
+				vaults={[vault]}
+				machine={{ vcrd_github: "TOKEN", vcrd_second: "TOKEN" }}
+				onMachine={() => {}}
+			/>,
+		)
+		expect(twice).toContain("TOKEN is set for another credential")
+	})
+
+	it("shows a saved choice that is no longer in the chosen vaults as gone, and removes it", async () => {
+		const hidden = Object.fromEntries(
+			Array.from({ length: MAX_MACHINE_CREDENTIALS }, (_, index) => [`vcrd_hidden${index}`, ""]),
+		)
+		let next: Record<string, string> | undefined
+		const page = await mount(
+			<MachineCredentialFields
+				credentials={[github]}
+				vaults={[vault]}
+				machine={hidden}
+				onMachine={(machine) => {
+					next = { ...machine }
+				}}
+			/>,
+		)
+		try {
+			const box = page.container.querySelector<HTMLInputElement>('input[type="checkbox"]')
+			expect(box?.disabled).toBe(false)
+			expect(page.container.textContent).toContain("is no longer in the chosen vaults")
+			const remove = [...page.container.querySelectorAll("button")].find(
+				(button) => button.textContent === "Remove credential",
+			)
+			if (remove === undefined) {
+				throw new Error("No remove control.")
+			}
+			await click(remove)
+			expect(Object.keys(next ?? {})).toHaveLength(MAX_MACHINE_CREDENTIALS - 1)
+		} finally {
+			page.unmount()
+		}
+		const waiting = renderToStaticMarkup(
+			<MachineCredentialFields
+				credentials={[github]}
+				vaults={[vault]}
+				machine={{ vcrd_gone: "" }}
+				onMachine={() => {}}
+				checking
+			/>,
+		)
+		expect(waiting).not.toContain("no longer in the chosen vaults")
 	})
 
 	it("lists each credential with its addresses and, once chosen, a variable field", () => {

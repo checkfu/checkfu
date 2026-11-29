@@ -2,6 +2,11 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
+import {
+	MACHINE_ENV_NAME,
+	MAX_MACHINE_CREDENTIAL_ENV_LENGTH,
+	isReservedMachineEnv,
+} from "./MachineCredentialEnv.ts"
 
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 
@@ -141,39 +146,16 @@ export const McpServerCredentials = Schema.Array(McpServerCredential).check(
 	Schema.isMaxLength(MAX_MCP_SERVERS),
 )
 
-export const MAX_MACHINE_CREDENTIAL_ENV_LENGTH = 64
-
-const RESERVED_MACHINE_ENV = new Set([
-	"PATH",
-	"HOME",
-	"USER",
-	"SHELL",
-	"PWD",
-	"IFS",
-	"NODE_EXTRA_CA_CERTS",
-	"SSL_CERT_FILE",
-	"SSL_CERT_DIR",
-	"REQUESTS_CA_BUNDLE",
-	"CURL_CA_BUNDLE",
-	"HTTP_PROXY",
-	"HTTPS_PROXY",
-	"NO_PROXY",
-	"ALL_PROXY",
-	"BASH_ENV",
-	"ENV",
-])
+export { MAX_MACHINE_CREDENTIAL_ENV_LENGTH }
 
 export const MachineCredentialEnv = Schema.String.check(
 	Schema.isMaxLength(MAX_MACHINE_CREDENTIAL_ENV_LENGTH),
-	Schema.isPattern(/^[A-Z_][A-Z0-9_]*$/u, {
+	Schema.isPattern(MACHINE_ENV_NAME, {
 		expected: "an environment variable name in capitals, digits and underscores",
 	}),
 	Schema.makeFilter(
 		(name: string) =>
-			(!RESERVED_MACHINE_ENV.has(name) &&
-				!name.startsWith("LD_") &&
-				!name.startsWith("GIT_") &&
-				!name.startsWith("BASH_FUNC_")) ||
+			!isReservedMachineEnv(name) ||
 			`${name} is set by the machine itself; choose another variable name`,
 	),
 ).annotate({

@@ -242,12 +242,8 @@ export const showsChanges = (automation: JsonAutomation, changes: UpdateAutomati
 			canonicalProjectJson(automation.mcp_server_credentials) ===
 				canonicalProjectJson(changes.mcp_server_credentials),
 		changes.machine_credentials === undefined ||
-			canonicalProjectJson(
-				automation.machine_credentials.map(({ credential_id, env }) => ({
-					credential_id,
-					...(env === null ? {} : { env }),
-				})),
-			) === canonicalProjectJson(changes.machine_credentials),
+			canonicalProjectJson(automation.machine_credentials) ===
+				canonicalProjectJson(changes.machine_credentials),
 		changes.custom_tools === undefined || automation.custom_tools === changes.custom_tools,
 	].every(Boolean)
 
