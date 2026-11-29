@@ -489,6 +489,12 @@ export const makePiDurableTestLayer = (
 	const unreachable = new Set<string>()
 	const pausing: PauseHook = {}
 	const actionDelivery: ActionDeliveryHooks = {}
+	interface AnswerHook {
+		override?: (
+			deliver: Effect.Effect<"delivered" | "gone", HarnessCallFailed>,
+		) => Effect.Effect<"delivered" | "gone", HarnessCallFailed>
+	}
+	const answering: AnswerHook = {}
 	const conversations: Array<string> = []
 	const discardedWorkspaces: Array<string> = []
 	const workspaces = new Map<string, Map<string, string>>()
@@ -760,13 +766,16 @@ export const makePiDurableTestLayer = (
 				Effect.suspend(() =>
 					unreachable.has(conversation)
 						? Effect.fail(new HarnessCallFailed({ cause: "unreachable in test" }))
-						: (actionDelivery.onAnswer ?? Effect.void).pipe(
-								Effect.andThen(
-									onObject(conversation, (backend) =>
-										answerPiDurableCall(backend, toolUseId, answer),
+						: (() => {
+								const deliver = (actionDelivery.onAnswer ?? Effect.void).pipe(
+									Effect.andThen(
+										onObject(conversation, (backend) =>
+											answerPiDurableCall(backend, toolUseId, answer),
+										),
 									),
-								),
-							),
+								)
+								return answering.override?.(deliver) ?? deliver
+							})(),
 				),
 			abortTurn: (conversation, operationId) =>
 				Effect.suspend(() =>
@@ -1037,6 +1046,7 @@ export const makePiDurableTestLayer = (
 		unreachable,
 		pausing,
 		actionDelivery,
+		answering,
 		conversations,
 		resets,
 		artifactStore,
