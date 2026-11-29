@@ -6,6 +6,12 @@ import { setTimeout as delay } from "node:timers/promises"
 
 const BROWSER_START_MS = 60_000
 
+// Chrome rejects an evaluation that is in flight when the page navigates; the next attempt reads the new page.
+const NAVIGATION_RACES = [
+	"Inspected target navigated or closed",
+	"Cannot find context with specified id",
+]
+
 export const until = async <A>(
 	attempt: () => A | Promise<A>,
 	label: string,
@@ -13,7 +19,17 @@ export const until = async <A>(
 ): Promise<NonNullable<A>> => {
 	const stop = performance.now() + within
 	while (performance.now() < stop) {
-		const value = await attempt()
+		const value = await Promise.resolve()
+			.then(attempt)
+			.catch((error: unknown) => {
+				if (
+					error instanceof Error &&
+					NAVIGATION_RACES.some((text) => error.message.includes(text))
+				) {
+					return undefined
+				}
+				throw error
+			})
 		if (value !== null && value !== undefined && value !== false) {
 			return value
 		}
