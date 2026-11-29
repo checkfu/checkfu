@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import { AgentDescription, AgentModel, AgentName, AgentSystem, PositiveInt } from "./AgentTypes.ts"
 import { AgentToolsText, McpServersText } from "../Mcp/McpServers.ts"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentVersionId } from "./AgentVersion.id.ts"
 
@@ -14,6 +15,7 @@ export class AgentCreated extends Domain.Event("agent.created", {
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServersText,
 	tools: AgentToolsText,
+	metadata: StoredResourceMetadata,
 }) {}
 
 export class AgentAlreadyExists extends Domain.Rejection(
@@ -32,6 +34,7 @@ export class CreateAgent extends Domain.Command("CreateAgent", {
 		description: Schema.NullOr(AgentDescription),
 		mcp_servers: McpServersText,
 		tools: AgentToolsText,
+		metadata: Schema.optionalKey(Schema.String),
 	},
 	events: [AgentCreated],
 	rejects: [AgentAlreadyExists],

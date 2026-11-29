@@ -402,7 +402,7 @@ export interface CheckfuOperations {
 	>
 	readonly "memoryStores.archive": OperationShape<
 		EndpointParams<"memory_stores", "archive">,
-		EndpointQuery<"memory_stores", "archive">,
+		RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
 		EndpointBody<"memory_stores", "archive">,
 		EndpointSuccess<"memory_stores", "archive">,
 		EndpointJsonSuccess<"memory_stores", "archive">,
@@ -594,7 +594,7 @@ export interface CheckfuOperations {
 	>
 	readonly "vaults.archive": OperationShape<
 		EndpointParams<"vaults", "archive">,
-		EndpointQuery<"vaults", "archive">,
+		RelaxOptionalProps<EndpointQuery<"vaults", "archive">>,
 		EndpointBody<"vaults", "archive">,
 		EndpointSuccess<"vaults", "archive">,
 		EndpointJsonSuccess<"vaults", "archive">,
@@ -3473,26 +3473,38 @@ export class EffectMemoryStoresResource {
 	/** Make a memory store read-only and stop new sessions from attaching it */
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
+		params:
+			| (RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> & AnyRequestOptions<never>)
+			| undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "archive">>, CheckfuSdkError>
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
+		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> &
+			WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"memory_stores", "archive">>, CheckfuSdkError>
+	archive(
+		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> & RequestOptions<never>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "archive">, CheckfuSdkError>
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> &
+			AnyRequestOptions<never>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "archive">
 		| WithResponse<EndpointSuccess<"memory_stores", "archive">>,
 		CheckfuSdkError
 	> {
+		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("memory_stores", "archive", { memory_store_id: memoryStoreId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("memoryStores.archive", options), () =>
+					EffectFlatMap(forbidIdempotencyKey("memoryStores.archive", options, params), () =>
 						withPendingReadiness(
 							executeWithRetries(
 								this.#runtime,
@@ -3502,6 +3514,10 @@ export class EffectMemoryStoresResource {
 								() =>
 									this.#runtime.raw.memory_stores.archive({
 										params: pathParams,
+										query:
+											params?.["configuration_sha256"] === undefined
+												? {}
+												: { configuration_sha256: params?.["configuration_sha256"] },
 										responseMode: "decoded-and-response",
 									}),
 							),
@@ -5113,25 +5129,36 @@ export class EffectVaultsResource {
 	/** Archive a vault and its credentials. A 200 means the vault's storage confirmed every secret gone; custody.erasing counts the credentials whose records have not caught up yet. A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Resend the archive to check for a 200 confirmation. Reading the vault shows the archived_at timestamp and outstanding credential records. */
 	archive(
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
+		params:
+			| (RelaxOptionalProps<EndpointQuery<"vaults", "archive">> & AnyRequestOptions<never>)
+			| undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "archive">>, CheckfuSdkError>
 	archive(
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
+		params: RelaxOptionalProps<EndpointQuery<"vaults", "archive">> &
+			WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"vaults", "archive">>, CheckfuSdkError>
+	archive(
+		vaultId: PathParam<"vaults", "archive", "vault_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">> & RequestOptions<never>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "archive">, CheckfuSdkError>
 	archive(
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">> & AnyRequestOptions<never>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"vaults", "archive"> | WithResponse<EndpointSuccess<"vaults", "archive">>,
 		CheckfuSdkError
 	> {
+		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("vaults", "archive", { vault_id: vaultId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("vaults.archive", options), () =>
+					EffectFlatMap(forbidIdempotencyKey("vaults.archive", options, params), () =>
 						withPendingReadiness(
 							executeWithRetries(
 								this.#runtime,
@@ -5141,6 +5168,10 @@ export class EffectVaultsResource {
 								() =>
 									this.#runtime.raw.vaults.archive({
 										params: pathParams,
+										query:
+											params?.["configuration_sha256"] === undefined
+												? {}
+												: { configuration_sha256: params?.["configuration_sha256"] },
 										responseMode: "decoded-and-response",
 									}),
 							),
@@ -6911,10 +6942,12 @@ export class MemoryStoresResource {
 	/** Make a memory store read-only and stop new sessions from attaching it */
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> &
+			PromiseRequestOptions<never>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"memory_stores", "archive">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectMemoryStoresResource(effectRuntime).archive(memoryStoreId, {
+		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+			new EffectMemoryStoresResource(effectRuntime).archive(memoryStoreId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),
@@ -7519,10 +7552,11 @@ export class VaultsResource {
 	/** Archive a vault and its credentials. A 200 means the vault's storage confirmed every secret gone; custody.erasing counts the credentials whose records have not caught up yet. A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Resend the archive to check for a 200 confirmation. Reading the vault shows the archived_at timestamp and outstanding credential records. */
 	archive(
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
+		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">> & PromiseRequestOptions<never>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"vaults", "archive">> {
-		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
-			new EffectVaultsResource(effectRuntime).archive(vaultId, {
+		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+			new EffectVaultsResource(effectRuntime).archive(vaultId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

@@ -58,7 +58,11 @@ import { DeleteVault, VaultDeleted } from "../src/Vault/DeleteVault.command.ts"
 import { CredentialReleased, RetireCredential } from "../src/Vault/RetireCredential.command.ts"
 import { CredentialRotated, RotateCredential } from "../src/Vault/RotateCredential.command.ts"
 import { CredentialRenamed, UpdateCredential } from "../src/Vault/UpdateCredential.command.ts"
-import { UpdateVault, VaultRenamed } from "../src/Vault/UpdateVault.command.ts"
+import {
+	UpdateVault,
+	VaultConfigurationConflict,
+	VaultRenamed,
+} from "../src/Vault/UpdateVault.command.ts"
 import { Vault } from "../src/Vault/Vault.aggregate.ts"
 import { VaultId } from "../src/Vault/Vault.id.ts"
 import { VaultArchivedError } from "../src/Vault/VaultArchived.rejection.ts"
@@ -256,8 +260,24 @@ describe("Vaults", () => {
 			Story.clock(t1),
 			Story.when(new UpdateVault({ vault_id: vault.id, changes: {} })),
 			Story.then(vault),
-			Story.when(new UpdateVault({ vault_id: vault.id, changes: { display_name: "Alice B" } })),
+			Story.when(
+				new UpdateVault({
+					vault_id: vault.id,
+					expected_configuration_version: 0,
+					changes: { display_name: "Alice B" },
+				}),
+			),
 			Story.then(vault, new VaultRenamed({ display_name: "Alice B" })),
+			Story.when(
+				new UpdateVault({
+					vault_id: vault.id,
+					expected_configuration_version: 0,
+					changes: { display_name: "Stale" },
+				}),
+			),
+			Story.rejected(new VaultConfigurationConflict({ vault_id: vault.id })),
+			Story.when(new ArchiveVault({ vault_id: vault.id, expected_configuration_version: 0 })),
+			Story.rejected(new VaultConfigurationConflict({ vault_id: vault.id })),
 			Story.view(VaultView, vault, { display_name: "Alice B", created_at: t0, updated_at: t1 }),
 			Story.clock(t2),
 			Story.when(new ArchiveVault({ vault_id: vault.id })),

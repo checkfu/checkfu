@@ -7,6 +7,7 @@ import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { normalizeAgentCreateBody, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi-providers/catalog"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
+import { resourceMetadataFields, encodeResourceMetadata } from "@checkfu/domain/ResourceMetadata"
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
 import {
@@ -42,6 +43,7 @@ import * as Option from "effect/Option"
 import * as Struct from "effect/Struct"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
+import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { hydratePage, listPage, makeLister } from "./Listing.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
 import {
@@ -133,6 +135,11 @@ const declaredTools = (tools: ReadonlyArray<AgentTool>, servers: ReadonlyArray<s
 		return { tools, text }
 	})
 
+const publicAgent = ({ metadata, current_version_id: _versionId, ...agent }: AgentSnapshot) => ({
+	...agent,
+	...resourceMetadataFields(metadata),
+})
+
 export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) =>
 	Effect.gen(function* () {
 		const agents = yield* Agent
@@ -183,7 +190,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					return yield* reject(503, `Agent ${id} version ${version} projection is not ready.`)
 				}
 				return {
-					...Struct.omit(head, ["current_version_id"]),
+					...Struct.omit(head, ["current_version_id", "metadata"]),
 					version,
 					name: snapshot.name,
 					model: snapshot.model,
@@ -191,6 +198,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					description: snapshot.description,
 					mcp_servers: snapshot.mcp_servers,
 					tools: snapshot.tools,
+					...resourceMetadataFields(snapshot.metadata),
 					updated_at: snapshot.created_at,
 				}
 			})
@@ -267,6 +275,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					description: minted.description,
 					mcp_servers: minted.mcp_servers,
 					tools: minted.tools,
+					...resourceMetadataFields(minted.metadata),
 					created_at: head.created_at,
 					updated_at: minted.created_at,
 					archived_at: null,
@@ -293,7 +302,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 
 		const archive = (id: AgentId, version?: number) =>
 			archiveAndRead(id, "agent", "Agent", archiveCommit(id, version), (commit) =>
-				agentViews.get(Agent.ref(id), commit === undefined ? {} : { atLeast: commit }),
+				agentViews
+					.get(Agent.ref(id), commit === undefined ? {} : { atLeast: commit })
+					.pipe(Effect.map(Option.map((agent) => (agent === null ? null : publicAgent(agent))))),
 			).pipe(handled)
 
 		return handlers
@@ -305,6 +316,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						model,
 						system,
 						description,
+						metadata,
 						mcp_servers,
 						tools: toolInput,
 					} = normalizeAgentCreateBody(payload)
@@ -324,6 +336,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							description,
 							mcp_servers: mcpServers.servers,
 							tools: tools.tools,
+							...(metadata === undefined ? {} : { metadata }),
 						},
 					})
 					const id = AgentId.make(identity.id)
@@ -352,6 +365,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								description,
 								mcp_servers: mcpServers.text,
 								tools: tools.text,
+								...(metadata === undefined ? {} : { metadata: encodeResourceMetadata(metadata) }),
 							}),
 							sendOptions,
 						)
@@ -365,11 +379,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				}).pipe(handled),
 			)
 			.handle("list", ({ query }) =>
-				list("agent", query, (id) => retrieve(AgentId.make(id))).pipe(handled),
+				list("agent", query, (id) => retrieve(AgentId.make(id)).pipe(Effect.map(publicAgent))).pipe(
+					handled,
+				),
 			)
 			.handle("get", ({ params, query }) =>
 				(query.version === undefined
-					? retrieve(params.agent_id)
+					? retrieve(params.agent_id).pipe(Effect.map(publicAgent))
 					: retrieveVersion(params.agent_id, query.version)
 				).pipe(handled),
 			)
@@ -408,6 +424,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						model: modelInput,
 						mcp_servers: servers,
 						tools: toolsInput,
+						metadata: metadataPatch,
 						...named
 					} = payload
 					const model = modelInput === undefined ? undefined : normalizeAgentModel(modelInput)
@@ -416,7 +433,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					}
 					const declared = servers === undefined ? undefined : yield* declaredMcpServers(servers)
 					const head =
-						servers === undefined && toolsInput === undefined ? undefined : yield* agents.get(id)
+						servers === undefined && toolsInput === undefined && metadataPatch === undefined
+							? undefined
+							: yield* agents.get(id)
 					if (head !== undefined) {
 						if (head.status === "") {
 							return yield* new AgentNotFound({ agent_id: id })
@@ -437,11 +456,16 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					).map((server) => server.name)
 					const tools =
 						toolsInput === undefined ? undefined : yield* declaredTools(toolsInput, serverNames)
-					if (toolsInput === undefined && head !== undefined) {
+					if (toolsInput === undefined && servers !== undefined && head !== undefined) {
 						yield* toolsetsNameServers(decodeAgentTools(head.tools), serverNames)
 					}
+					const metadata =
+						metadataPatch === undefined
+							? undefined
+							: yield* applyMetadataPatch(head?.metadata, metadataPatch)
 					const fields = {
 						...named,
+						...(metadata === undefined ? {} : { metadata }),
 						...(declared === undefined ? {} : { mcp_servers: declared.text }),
 						...(tools === undefined ? {} : { tools: tools.text }),
 					}

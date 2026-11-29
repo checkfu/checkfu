@@ -20,6 +20,18 @@
 			],
 			"description": "Environment description"
 		},
+		"metadata": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "string",
+				"maxLength": 512
+			},
+			"propertyNames": {
+				"minLength": 1,
+				"maxLength": 64
+			},
+			"maxProperties": 16
+		},
 		"config": {
 			"type": "object",
 			"properties": {
@@ -116,9 +128,9 @@
 					"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 				}
 			},
-			"required": ["type", "networking"],
+			"required": ["type"],
 			"additionalProperties": false,
-			"description": "Environment configuration object"
+			"description": "Environment configuration. Omitted networking uses the default policy."
 		},
 		"type": {
 			"type": "string",

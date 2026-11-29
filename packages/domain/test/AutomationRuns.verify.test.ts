@@ -112,6 +112,7 @@ const STANDING = {
 	"AutomationCapacity.SlotsChangeOneAtATime": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredServers": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredTools": "proved",
+	"CreateAgent.NewAgentKeepsItsMetadata": "proved",
 	"CreateAgent.NewAgentStartsAtVersionOne": "proved",
 	"Environment.ArchivedNeverReactivates": "proved",
 	"Environment.ConfiguredExactlyWhenCreated": "proved",

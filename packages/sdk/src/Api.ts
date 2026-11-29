@@ -56,7 +56,7 @@ import {
 	CredentialAuth,
 	CredentialSecret,
 	CredentialSnapshot,
-	EnvironmentConfig,
+	EnvironmentConfigInput,
 	EnvironmentDescription,
 	EnvironmentId,
 	EnvironmentName,
@@ -96,6 +96,8 @@ import {
 	MemoryStoreId,
 	MemoryStoreName,
 	MemoryStoreSnapshot,
+	ResourceMetadata,
+	ResourceMetadataPatch,
 	NonEmptyString,
 	PositiveInt,
 	PublicationAddress,
@@ -567,6 +569,9 @@ export const CreateAgentBody = Schema.Struct({
 	description: Schema.optionalKey(
 		Schema.NullOr(AgentDescription).annotate({ description: "Agent description" }),
 	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Up to 16 string key/value pairs" }),
+	),
 	mcp_servers: Schema.optionalKey(
 		McpServersInput.annotate({
 			description:
@@ -602,6 +607,12 @@ export const UpdateAgentBody = Schema.Struct({
 			description: "Updated agent description",
 		}),
 	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description:
+				"Set or update keys. A null value removes a key and a null map clears all keys. The resulting map may contain up to 16 pairs.",
+		}),
+	),
 	mcp_servers: Schema.optionalKey(
 		McpServersInput.annotate({ description: "Replacement list of the agent's MCP servers" }),
 	),
@@ -618,9 +629,10 @@ export const CreateEnvironmentBody = Schema.Struct({
 			description: "Environment description",
 		}),
 	),
+	metadata: Schema.optionalKey(ResourceMetadata),
 	config: Schema.optionalKey(
-		EnvironmentConfig.annotate({
-			description: "Environment configuration object",
+		EnvironmentConfigInput.annotate({
+			description: "Environment configuration. Omitted networking uses the default policy.",
 		}),
 	),
 })
@@ -636,9 +648,15 @@ export const UpdateEnvironmentBody = Schema.Struct({
 			description: "Updated environment description",
 		}),
 	),
+	metadata: Schema.optionalKey(
+		ResourceMetadataPatch.annotate({
+			description: "Set or update keys. A null or empty value removes a key.",
+		}),
+	),
 	config: Schema.optionalKey(
-		EnvironmentConfig.annotate({
-			description: "Updated environment configuration object",
+		EnvironmentConfigInput.annotate({
+			description:
+				"Updated environment configuration. Omitted networking retains the current policy.",
 		}),
 	),
 })
@@ -703,12 +721,28 @@ export const CreateMemoryStoreBody = Schema.Struct({
 			description: "What the store holds. Shown to the agent.",
 		}),
 	),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the store." }),
+	),
 })
 
+const ConfigurationPrecondition = Schema.optionalKey(
+	Schema.Struct({
+		type: Schema.Literal("configuration_sha256"),
+		configuration_sha256: Sha256Hex,
+	}).annotate({ description: "Apply only if the current configuration has this SHA-256." }),
+)
+
 export const UpdateMemoryStoreBody = Schema.Struct({
+	precondition: ConfigurationPrecondition,
 	name: Schema.optionalKey(MemoryStoreName.annotate({ description: "New name" })),
 	description: Schema.optionalKey(
 		MemoryStoreDescription.annotate({ description: "New description" }),
+	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
 	),
 })
 
@@ -735,7 +769,7 @@ export const MemoryListItem = Schema.Struct({
 	memory_store_id: MemoryStoreId,
 })
 
-const CreateSessionResource = Schema.Union([
+export const CreateSessionResource = Schema.Union([
 	GitHubRepositoryParams,
 	MemoryStoreParams,
 	ArtifactMountParams,
@@ -1005,12 +1039,21 @@ export type EnvironmentDeleted = typeof EnvironmentDeleted.Type
 
 export const CreateVaultBody = Schema.Struct({
 	display_name: VaultDisplayName.annotate({ description: "Human-readable vault name" }),
+	metadata: Schema.optionalKey(
+		ResourceMetadata.annotate({ description: "Key-value metadata for the vault." }),
+	),
 })
 export type CreateVaultBody = typeof CreateVaultBody.Type
 
 export const UpdateVaultBody = Schema.Struct({
+	precondition: ConfigurationPrecondition,
 	display_name: Schema.optionalKey(
 		Schema.NullOr(VaultDisplayName).annotate({ description: "Updated vault name" }),
+	),
+	metadata: Schema.optionalKey(
+		Schema.NullOr(ResourceMetadataPatch).annotate({
+			description: "Patch metadata. Null values remove keys. A null map clears metadata.",
+		}),
 	),
 })
 export type UpdateVaultBody = typeof UpdateVaultBody.Type
@@ -3745,6 +3788,13 @@ const Vaults = HttpApiGroup.make("vaults")
 	.add(
 		HttpApiEndpoint.post("archive", "/v1/vaults/:vault_id/archive", {
 			params: vaultParams,
+			query: {
+				configuration_sha256: Schema.optionalKey(
+					Sha256Hex.annotate({
+						description: "Archive only if the current configuration has this SHA-256.",
+					}),
+				),
+			},
 			success: [VaultResource, PendingVault],
 			error: HandlerErrors,
 		})
@@ -3962,6 +4012,13 @@ const MemoryStores = HttpApiGroup.make("memory_stores")
 	.add(
 		HttpApiEndpoint.post("archive", "/v1/memory_stores/:memory_store_id/archive", {
 			params: memoryStoreParams,
+			query: {
+				configuration_sha256: Schema.optionalKey(
+					Sha256Hex.annotate({
+						description: "Archive only if the current configuration has this SHA-256.",
+					}),
+				),
+			},
 			success: [MemoryStoreSnapshot, PendingMemoryStore],
 			error: HandlerErrors,
 		})

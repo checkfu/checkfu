@@ -9,6 +9,7 @@ export const normalizeAgentCreateBody = ({
 	model,
 	system,
 	description,
+	metadata,
 	mcp_servers,
 	tools,
 }: CreateAgentBody) => ({
@@ -16,6 +17,7 @@ export const normalizeAgentCreateBody = ({
 	model: normalizeAgentModel(model),
 	system: system ?? null,
 	description: description ?? null,
+	...(metadata && Object.keys(metadata).length > 0 ? { metadata } : {}),
 	...(mcp_servers?.length ? { mcp_servers } : {}),
 	...(tools?.length ? { tools } : {}),
 })

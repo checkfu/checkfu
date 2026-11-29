@@ -289,6 +289,7 @@ const STANDING = {
 	"AutomationCapacity.ReservedSlotsStayWithinTheLimit": "proved",
 	"AutomationCapacity.SlotsChangeOneAtATime": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredServers": "proved",
+	"CreateAgent.NewAgentKeepsItsMetadata": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredTools": "proved",
 	"MemoryStore.StatusIsKnown": "proved",
 	"MemoryStore.NamedExactlyWhenCreated": "proved",
@@ -301,6 +302,8 @@ const STANDING = {
 	"MemoryStore.CountMovesByAtMostOne": "proved",
 	"MemoryStore.TheLayoutChangesExactlyWhenTheCountDoes": "proved",
 	"MemoryStore.UpdateKeepsWhatItDoesNotName": "proved",
+	"MemoryStore.StaleConfigurationCannotChangeIt": "proved",
+	"MemoryStore.OnlyAConfigurationUpdateAdvancesItsVersion": "proved",
 	"Memory.StatusIsKnown": "proved",
 	"Memory.PlacedExactlyWhenWritten": "proved",
 	"Memory.AMemoryNeverLeavesItsPlace": "proved",
@@ -1447,6 +1450,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		for (const tamper of [
 			{ system: "Tampered system prompt" },
 			{ model: { id: "tampered-model" } },
+			{ metadata: '{"owner":"tampered"}' },
 			{ id: AgentVersionId.make("aver_tampered") },
 		]) {
 			expect(

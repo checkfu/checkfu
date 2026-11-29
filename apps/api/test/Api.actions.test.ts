@@ -737,6 +737,81 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
+	it("only runs MCP tools enabled by their effective configuration", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const id = yield* session(call, [
+					{
+						type: "mcp_toolset",
+						mcp_server_name: "docs",
+						default_config: { enabled: false, permission_policy: { type: "always_allow" } },
+						configs: [
+							{ name: "deploy", enabled: false },
+							{ name: "search", enabled: true },
+						],
+					},
+				])
+				yield* send(call, id, [message("deploy")])
+				const blocked = yield* until(call, id, ended, "disabled tool turn did not end")
+				expect(ran).toEqual([])
+				expect(blocked.some((event) => event.type === "agent.mcp_tool_use")).toBe(false)
+				const attempted = find(blocked, "agent.tool_result")
+				expect(attempted).toMatchObject({ is_error: true, rejected: "unavailable" })
+
+				yield* send(call, id, [message("search")])
+				const all = yield* until(
+					call,
+					id,
+					(events) => idles(events).length >= 2,
+					"enabled tool turn did not end",
+				)
+				expect(lastMessage(all)).toBe("saw ok:found")
+				expect(all.filter((event) => event.type === "agent.mcp_tool_use")).toHaveLength(1)
+
+				const pinned = (yield* call("GET", `/v1/sessions/${id}`)).body
+				const agentPath = `/v1/agents/${pinned.agent.id}`
+				const updated = yield* call("POST", agentPath, {
+					version: 1,
+					tools: [
+						{
+							type: "mcp_toolset",
+							mcp_server_name: "docs",
+							default_config: { enabled: false, permission_policy: { type: "always_allow" } },
+							configs: [{ name: "deploy", enabled: true }],
+						},
+					],
+				})
+				expect(updated.status).toBe(200)
+				expect(updated.body.version).toBe(2)
+				const historical = yield* call("GET", `${agentPath}?version=1`)
+				expect(historical.body.tools[0].configs[0]).toEqual({ name: "deploy", enabled: false })
+
+				yield* send(call, id, [message("deploy")])
+				const stillPinned = yield* until(
+					call,
+					id,
+					(events) => idles(events).length >= 3,
+					"pinned turn did not end",
+				)
+				expect(stillPinned.filter((event) => event.type === "agent.mcp_tool_use")).toHaveLength(1)
+				expect(ran).toEqual([])
+
+				const created = yield* call("POST", "/v1/sessions", {
+					agent: { type: "agent", id: pinned.agent.id, version: 2 },
+					environment_id: pinned.environment_id,
+				})
+				expect(created.status).toBe(201)
+				yield* send(call, created.body.id, [message("deploy")])
+				const newer = yield* until(call, created.body.id, ended, "updated tool turn did not end")
+				expect(find(newer, "agent.mcp_tool_use")).toMatchObject({
+					name: "deploy",
+					evaluated_permission: "allow",
+				})
+				expect(ran).toEqual(["prod"])
+			}),
+		)
+	}, 30_000)
+
 	it("asks before running a read-only tool and honors an explicit always_allow policy", async () => {
 		await world((call) =>
 			Effect.gen(function* () {

@@ -1,14 +1,19 @@
 import * as Domain from "@alchemy.run/domain"
-import { EnvironmentSnapshot } from "@checkfu/sdk/Schemas"
+import { EnvironmentSnapshot as PublicEnvironmentSnapshot } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { Environment } from "./Environment.aggregate.ts"
 
-export { EnvironmentSnapshot }
+export const EnvironmentSnapshot = Schema.Struct({
+	...PublicEnvironmentSnapshot.fields,
+	metadata: StoredResourceMetadata,
+})
+export type EnvironmentSnapshot = typeof EnvironmentSnapshot.Type
 
 export class EnvironmentView extends Domain.View("EnvironmentView", {
 	from: [Environment],
 	key: Environment,
-	version: 1,
+	version: 2,
 	state: Schema.NullOr(EnvironmentSnapshot),
 	initial: null,
 	evolve: {
@@ -22,6 +27,7 @@ export class EnvironmentView extends Domain.View("EnvironmentView", {
 						name: e.name,
 						description: e.description,
 						config: e.config,
+						metadata: e.metadata,
 						created_at: ctx.at,
 						updated_at: ctx.at,
 						archived_at: null,
@@ -35,6 +41,7 @@ export class EnvironmentView extends Domain.View("EnvironmentView", {
 						name: e.name,
 						description: e.description,
 						config: e.config,
+						metadata: e.metadata,
 						updated_at: ctx.at,
 					},
 		"environment.archived": (state, _e, ctx) =>

@@ -115,6 +115,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							],
 							description: "Agent description",
 						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+							description: "Up to 16 string key/value pairs",
+						},
 						mcp_servers: {
 							type: "array",
 							items: {
@@ -164,6 +177,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											default_config: {
 												type: "object",
 												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
 													permission_policy: {
 														type: "object",
 														properties: {
@@ -178,7 +196,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to tools without their own configuration. MCP tools require confirmation by default.",
+													"Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -189,6 +207,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "string",
 															minLength: 1,
 															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
 														},
 														permission_policy: {
 															type: "object",
@@ -479,6 +502,34 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							],
 							description: "Updated agent description",
 						},
+						metadata: {
+							anyOf: [
+								{
+									type: "object",
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												maxLength: 512,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+									propertyNames: {
+										minLength: 1,
+										maxLength: 64,
+									},
+									maxProperties: 32,
+								},
+								{
+									type: "null",
+								},
+							],
+							description:
+								"Set or update keys. A null value removes a key and a null map clears all keys. The resulting map may contain up to 16 pairs.",
+						},
 						mcp_servers: {
 							type: "array",
 							items: {
@@ -527,6 +578,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											default_config: {
 												type: "object",
 												properties: {
+													enabled: {
+														type: "boolean",
+														description:
+															"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
+													},
 													permission_policy: {
 														type: "object",
 														properties: {
@@ -541,7 +597,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												additionalProperties: false,
 												description:
-													"Applies to tools without their own configuration. MCP tools require confirmation by default.",
+													"Defaults for this server's tools. Named configs can override enabled and permission_policy independently. MCP tools are enabled and require confirmation by default.",
 											},
 											configs: {
 												type: "array",
@@ -552,6 +608,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 															type: "string",
 															minLength: 1,
 															maxLength: 128,
+														},
+														enabled: {
+															type: "boolean",
+															description:
+																"Set false to keep the tool out of the session. Unspecified tools are enabled by default.",
 														},
 														permission_policy: {
 															type: "object",
@@ -2943,6 +3004,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							],
 							description: "Environment description",
 						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+						},
 						config: {
 							type: "object",
 							properties: {
@@ -3047,9 +3120,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
 								},
 							},
-							required: ["type", "networking"],
+							required: ["type"],
 							additionalProperties: false,
-							description: "Environment configuration object",
+							description: "Environment configuration. Omitted networking uses the default policy.",
 						},
 					},
 					required: ["name"],
@@ -3226,6 +3299,26 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							],
 							description: "Updated environment description",
 						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								anyOf: [
+									{
+										type: "string",
+										maxLength: 512,
+									},
+									{
+										type: "null",
+									},
+								],
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 32,
+							description: "Set or update keys. A null or empty value removes a key.",
+						},
 						config: {
 							type: "object",
 							properties: {
@@ -3330,9 +3423,10 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
 								},
 							},
-							required: ["type", "networking"],
+							required: ["type"],
 							additionalProperties: false,
-							description: "Updated environment configuration object",
+							description:
+								"Updated environment configuration. Omitted networking retains the current policy.",
 						},
 					},
 					required: ["version"],
@@ -3470,6 +3564,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					required: ["memory_store_id"],
 					additionalProperties: false,
 				},
+				query: {
+					type: "object",
+					properties: {
+						configuration_sha256: {
+							type: "string",
+							pattern: "^[0-9a-f]{64}$",
+							description: "Archive only if the current configuration has this SHA-256.",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
 			},
 			required: ["path"],
 			additionalProperties: false,
@@ -3550,6 +3656,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							maxLength: 1024,
 							description: "What the store holds. Shown to the agent.",
+						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+							description: "Key-value metadata for the store.",
 						},
 					},
 					required: ["name"],
@@ -3923,6 +4042,22 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				body: {
 					type: "object",
 					properties: {
+						precondition: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["configuration_sha256"],
+								},
+								configuration_sha256: {
+									type: "string",
+									pattern: "^[0-9a-f]{64}$",
+								},
+							},
+							required: ["type", "configuration_sha256"],
+							additionalProperties: false,
+							description: "Apply only if the current configuration has this SHA-256.",
+						},
 						name: {
 							type: "string",
 							minLength: 1,
@@ -3933,6 +4068,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							maxLength: 1024,
 							description: "New description",
+						},
+						metadata: {
+							anyOf: [
+								{
+									type: "object",
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												maxLength: 512,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+									propertyNames: {
+										minLength: 1,
+										maxLength: 64,
+									},
+									maxProperties: 32,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Patch metadata. Null values remove keys. A null map clears metadata.",
 						},
 					},
 					additionalProperties: false,
@@ -5107,6 +5269,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					required: ["vault_id"],
 					additionalProperties: false,
 				},
+				query: {
+					type: "object",
+					properties: {
+						configuration_sha256: {
+							type: "string",
+							pattern: "^[0-9a-f]{64}$",
+							description: "Archive only if the current configuration has this SHA-256.",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
 			},
 			required: ["path"],
 			additionalProperties: false,
@@ -5132,6 +5306,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							minLength: 1,
 							maxLength: 255,
 							description: "Human-readable vault name",
+						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+							description: "Key-value metadata for the vault.",
 						},
 					},
 					required: ["display_name"],
@@ -5415,6 +5602,22 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				body: {
 					type: "object",
 					properties: {
+						precondition: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["configuration_sha256"],
+								},
+								configuration_sha256: {
+									type: "string",
+									pattern: "^[0-9a-f]{64}$",
+								},
+							},
+							required: ["type", "configuration_sha256"],
+							additionalProperties: false,
+							description: "Apply only if the current configuration has this SHA-256.",
+						},
 						display_name: {
 							anyOf: [
 								{
@@ -5427,6 +5630,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description: "Updated vault name",
+						},
+						metadata: {
+							anyOf: [
+								{
+									type: "object",
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												maxLength: 512,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+									propertyNames: {
+										minLength: 1,
+										maxLength: 64,
+									},
+									maxProperties: 32,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Patch metadata. Null values remove keys. A null map clears metadata.",
 						},
 					},
 					additionalProperties: false,

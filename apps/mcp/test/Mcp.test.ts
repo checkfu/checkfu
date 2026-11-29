@@ -375,6 +375,43 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 		).toEqual([])
 	})
 
+	it.live("round-trips Agent tool settings and resource metadata", () =>
+		Effect.gen(function* () {
+			const server = yield* makeTestServer
+			const client = yield* server.connect()
+			const tools = [
+				{
+					type: "mcp_toolset",
+					mcp_server_name: "docs",
+					default_config: { enabled: false },
+					configs: [{ name: "search", enabled: true, permission_policy: { type: "always_allow" } }],
+				},
+			]
+			const agent = yield* callOk(client, "agents_createAgent", {
+				body: {
+					name: "Documentation",
+					model: "gpt-6.2-sol",
+					mcp_servers: [{ type: "url", name: "docs", url: "https://docs.example/mcp" }],
+					metadata: { team: "docs" },
+					tools,
+				},
+			})
+			expect(agent["tools"]).toEqual(tools)
+			const saved = yield* callOk(client, "agents_getAgent", { path: { agent_id: agent["id"] } })
+			expect(saved["tools"]).toEqual(tools)
+			expect(saved["metadata"]).toEqual({ team: "docs" })
+
+			const environment = yield* callOk(client, "environments_createEnvironment", {
+				body: { name: "Cloud", config: { type: "cloud" }, metadata: { team: "docs" } },
+			})
+			const updated = yield* callOk(client, "environments_updateEnvironment", {
+				path: { environment_id: environment["id"] },
+				body: { version: 1, metadata: { team: null, region: "west" } },
+			})
+			expect(updated["metadata"]).toEqual({ region: "west" })
+		}).pipe(Effect.scoped),
+	)
+
 	it.live("runs a conversation end to end through tools", () =>
 		Effect.gen(function* () {
 			const server = yield* makeTestServer

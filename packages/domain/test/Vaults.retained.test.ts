@@ -114,12 +114,13 @@ it("reads a retained credential view with its original timestamps", () => {
 })
 
 it.live(
-	"replays retained credential facts and delivers a queued webhook with the original ID",
+	"replays retained Vault and credential facts and delivers queued webhooks with their original IDs",
 	() => {
 		const stores = new Map<string, AggregateStore>()
 		let credentialViewStore: ViewStore | undefined
 		let webhookPolicyStore: PolicyStore | undefined
-		const publication = Deferred.makeUnsafe<WebhookEventPublication>()
+		const publications: Array<WebhookEventPublication> = []
+		const published = Deferred.makeUnsafe<void>()
 		const platform = Layer.effect(
 			Domain.Platform,
 			Effect.map(Domain.Platform, (native) =>
@@ -159,7 +160,13 @@ it.live(
 				Layer.provide([
 					ListingStore.memory,
 					Layer.succeed(WebhookEvents, {
-						publish: (event) => Effect.asVoid(Deferred.succeed(publication, event)),
+						publish: (event) =>
+							Effect.gen(function* () {
+								publications.push(event)
+								if (publications.length === 2) {
+									yield* Deferred.succeed(published, undefined)
+								}
+							}),
 					}),
 				]),
 				Layer.provide(
@@ -208,8 +215,10 @@ it.live(
 					envelope: { ...envelope, seq: 2, commandId: "retained-confirm" },
 				},
 			])
+			const vaultCreation = { _tag: "vault.created", display_name: "Retained vault" }
 			yield* seedVault(vault.id, [
-				{ _tag: "vault.created", display_name: "Retained vault" },
+				vaultCreation,
+				{ _tag: "vault.renamed", display_name: "Retained vault renamed" },
 				{ _tag: "vault.credential_attached", credential_id: credential.id },
 				{ _tag: "vault.credential_storage_counted", credential_id: credential.id },
 			])
@@ -217,6 +226,11 @@ it.live(
 				{ _tag: "vault_credential_url.claimed", credential_id: credential.id },
 			])
 			yield* seed(credential.id, [creation, held])
+			expect(yield* (yield* Vault).get(vault)).toMatchObject({
+				display_name: "Retained vault renamed",
+				metadata: "{}",
+				configuration_version: 1,
+			})
 			const state = yield* (yield* Credential).get(credential)
 			const view = yield* (yield* CredentialView).get(credential, {
 				atLeast: { stream, version: 2 },
@@ -235,13 +249,38 @@ it.live(
 				tag: creation._tag,
 				event: creation,
 			})
-			expect(yield* Deferred.await(publication).pipe(Effect.timeout("5 seconds"))).toMatchObject({
-				event_id: `evt_vault_credential_${credential.id}_1`,
-				event_type: creation._tag,
-				occurred_at: envelope.at,
-				resource_id: credential.id,
-				vault_id: vault.id,
+			const vaultStream = `Vault/${vault.id}`
+			yield* policy.receive({
+				source: vaultStream,
+				seq: 1,
+				origin: "Vault",
+				envelope: { ...envelope, id: vault.id, stream: vaultStream },
+				target: { kind: "policy", name: "PublishVaultWebhookEvents" },
+				key: vaultStream,
+				tag: vaultCreation._tag,
+				event: vaultCreation,
 			})
+			yield* Deferred.await(published).pipe(Effect.timeout("5 seconds"))
+			expect(publications).toHaveLength(2)
+			expect(publications).toEqual(
+				expect.arrayContaining([
+					{
+						event_id: `evt_vault_credential_${credential.id}_1`,
+						event_type: creation._tag,
+						occurred_at: envelope.at,
+						resource_type: "vault_credential",
+						resource_id: credential.id,
+						vault_id: vault.id,
+					},
+					{
+						event_id: `evt_vault_${vault.id}_1`,
+						event_type: vaultCreation._tag,
+						occurred_at: envelope.at,
+						resource_type: "vault",
+						resource_id: vault.id,
+					},
+				]),
+			)
 
 			const archive = yield* ArchiveCredentialDecision
 			const command = { vault_id: vault.id, credential_id: credential.id }

@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
 import { NonNegativeInt } from "./AgentTypes.ts"
+import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
 import { AgentArchived, ArchiveAgent } from "./ArchiveAgent.command.ts"
@@ -20,6 +21,7 @@ export const AgentState = Schema.Struct({
 	description: Schema.String,
 	mcp_servers: Schema.String,
 	tools: Schema.String,
+	metadata: StoredResourceMetadata,
 })
 export type AgentState = typeof AgentState.Type
 
@@ -45,6 +47,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 		description: "",
 		mcp_servers: "",
 		tools: "",
+		metadata: EMPTY_RESOURCE_METADATA,
 	},
 	commands: [ArchiveAgent],
 	events: [AgentCreated, AgentUpdated],
@@ -91,6 +94,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					after.description === before.description,
 					after.mcp_servers === before.mcp_servers,
 					after.tools === before.tools,
+					after.metadata === before.metadata,
 				].every((ok) => ok),
 			].some((ok) => ok),
 		CreatedAgentNeverReturnsToUninitialized: ({ before, after }) =>
@@ -152,6 +156,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 						description: e.description ?? "",
 						mcp_servers: e.mcp_servers,
 						tools: e.tools,
+						metadata: e.metadata,
 					}
 				: state,
 		"agent.updated": (state, e) =>
@@ -168,6 +173,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 						description: e.description ?? "",
 						mcp_servers: e.mcp_servers,
 						tools: e.tools,
+						metadata: e.metadata,
 					}
 				: state,
 		"agent.archived": (state) =>

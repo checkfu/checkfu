@@ -134,11 +134,16 @@ export const mcpRegistry = (
 	servers: ReadonlyArray<{ readonly binding: McpServerBinding; readonly tools: McpServerTools }>,
 	agentTools: ReadonlyArray<AgentTool> = [],
 ) => {
-	const offered = servers.flatMap(({ binding, tools }) =>
-		tools.status === "listed"
-			? tools.tools.map((tool) => ({ binding, tool, prefix: mcpToolPrefix(binding.name) }))
-			: [],
-	)
+	const offered = servers.flatMap(({ binding, tools }) => {
+		if (tools.status !== "listed") {
+			return []
+		}
+		const prefix = mcpToolPrefix(binding.name)
+		return tools.tools.flatMap((tool) => {
+			const permission = mcpPermission(agentTools, binding.name, tool)
+			return permission === null ? [] : [{ binding, tool, prefix, permission }]
+		})
+	})
 	const offeredAs = new Map<string, Map<string, (typeof offered)[number]>>()
 	for (const entry of offered) {
 		const ofServer = offeredAs.get(entry.prefix) ?? new Map<string, (typeof offered)[number]>()
@@ -160,7 +165,7 @@ export const mcpRegistry = (
 				binding: entry.binding,
 				tool: entry.tool,
 				names,
-				permission: mcpPermission(agentTools, entry.binding.name, entry.tool),
+				permission: entry.permission,
 			})
 		}
 	}

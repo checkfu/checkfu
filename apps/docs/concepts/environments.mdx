@@ -34,7 +34,7 @@ checkfu environments create --name default
 
 </CodeGroup>
 
-If you leave out `config`, the Environment defaults to unrestricted networking.
+On create, omitting `config` or passing `config: { type: "cloud" }` selects the existing unrestricted networking default. On update, omitting `networking` keeps the current policy. Responses always include the effective networking policy.
 
 ## Networking
 

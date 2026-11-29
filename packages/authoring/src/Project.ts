@@ -4,7 +4,13 @@ import { normalizeFileMount } from "@checkfu/sdk/PathSegment"
 
 import type { JsonAutomation } from "@checkfu/sdk/client"
 
-export const resourceKinds = ["agent", "environment", "automation"] as const
+export const resourceKinds = [
+	"agent",
+	"environment",
+	"automation",
+	"memory_store",
+	"vault",
+] as const
 export type ResourceKind = (typeof resourceKinds)[number]
 
 export const maxProjectSourceBytes = 2 * 1024 * 1024

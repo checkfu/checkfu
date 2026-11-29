@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import { AgentDescription, AgentModel, AgentName, AgentSystem, PositiveInt } from "./AgentTypes.ts"
 import { AgentToolsText, McpServersText } from "../Mcp/McpServers.ts"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentArchivedError } from "./AgentArchived.rejection.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
@@ -16,6 +17,7 @@ export class AgentUpdated extends Domain.Event("agent.updated", {
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServersText,
 	tools: AgentToolsText,
+	metadata: StoredResourceMetadata,
 }) {}
 
 export class AgentVersionConflict extends Domain.Rejection(
@@ -40,6 +42,7 @@ export class UpdateAgent extends Domain.Command("UpdateAgent", {
 			description: Schema.optionalKey(Schema.NullOr(AgentDescription)),
 			mcp_servers: Schema.optionalKey(McpServersText),
 			tools: Schema.optionalKey(AgentToolsText),
+			metadata: Schema.optionalKey(Schema.String),
 		}),
 	},
 	events: [AgentUpdated],
