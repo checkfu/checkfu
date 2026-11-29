@@ -1011,7 +1011,7 @@ const BILLING = {
 }
 
 describe("OpenAPI toolsets on agents", () => {
-	it("validates harness support before importing a toolset and keeps the committed version on refusal", async () => {
+	it("validates the harness model before importing a toolset and keeps the committed version on refusal", async () => {
 		const tools = [
 			{
 				type: "openapi_toolset",
@@ -1026,7 +1026,8 @@ describe("OpenAPI toolsets on agents", () => {
 					const alternate = { harness: "opencode", model: "anthropic/claude-sonnet-5-5" }
 					const unsupported = yield* call("POST", "/v1/agents", {
 						name: "Billing",
-						...alternate,
+						harness: "opencode",
+						model: "gpt-4o-mini",
 						tools,
 					})
 					expect(unsupported.status).toBe(400)
@@ -1038,13 +1039,14 @@ describe("OpenAPI toolsets on agents", () => {
 					})
 					expect(created.status).toBe(201)
 					const agent = `/v1/agents/${created.body.id}`
-					const incompatible = yield* call("POST", agent, { ...alternate, version: 1 })
-					expect(incompatible.status).toBe(400)
-					const edited = yield* call("POST", agent, { ...alternate, version: 1, tools: [] })
-					expect(edited.body).toMatchObject({ version: 2, harness: "opencode", tools: [] })
-					const rejected = yield* call("POST", agent, { version: 2, tools })
+					const edited = yield* call("POST", agent, { ...alternate, version: 1 })
+					expect(edited.body).toMatchObject({ version: 2, harness: "opencode" })
+					expect(edited.body.tools).toHaveLength(1)
+					const rejected = yield* call("POST", agent, { version: 2, model: "gpt-4o-mini", tools })
 					expect(rejected.status).toBe(400)
 					expect(imports).toBe(1)
+					const current = yield* call("GET", agent)
+					expect(current.body).toMatchObject({ version: 2, harness: "opencode" })
 				}),
 			undefined,
 			async () => {
