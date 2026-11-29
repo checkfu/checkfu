@@ -18,6 +18,7 @@ export const TurnInputState = Schema.Struct({
 	turn: NonNegativeInt,
 	input: Schema.Array(MessageText),
 	system_context: Schema.optionalKey(Schema.String),
+	system_context_at_start: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	turn_system_context: Schema.optionalKey(Schema.NullOr(Schema.String)),
 	unattended: Schema.optionalKey(Unattended),
 	unsent: Schema.Array(MessageText),
@@ -26,14 +27,16 @@ export const TurnInputState = Schema.Struct({
 })
 export type TurnInputState = typeof TurnInputState.Type
 
-export const systemContextForSegment = (state: TurnInputState): string | undefined =>
-	// Older deliveries carried the context in system_context.
-	state.turn_system_context === undefined
-		? state.system_context
-		: (state.turn_system_context ?? undefined)
+export const systemContextForSegment = (state: TurnInputState): string | undefined => {
+	const captured =
+		state.turn_system_context === undefined
+			? state.system_context_at_start
+			: state.turn_system_context
+	return captured === undefined ? state.system_context : (captured ?? undefined)
+}
 
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 10,
+	version: 11,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),

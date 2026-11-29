@@ -192,6 +192,14 @@ describe("Sessions", () => {
 			segment: 1,
 		}
 		expect(systemContextForSegment(decode(delivery))).toBe("Older stored context")
+		const segmentDelivery = { ...delivery, system_context_at_start: "At segment start" }
+		expect(systemContextForSegment(decode(segmentDelivery))).toBe("At segment start")
+		expect(
+			systemContextForSegment(decode({ ...delivery, system_context_at_start: null })),
+		).toBeUndefined()
+		expect(
+			systemContextForSegment(decode({ ...segmentDelivery, turn_system_context: null })),
+		).toBeUndefined()
 		expect(
 			systemContextForSegment(decode({ ...delivery, turn_system_context: null })),
 		).toBeUndefined()
