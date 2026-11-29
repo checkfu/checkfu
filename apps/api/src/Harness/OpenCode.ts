@@ -56,7 +56,9 @@ export const openOpenCode = async (options: {
 	const providerID = Provider.ID.make(PROVIDER)
 	const modelID = Model.ID.make(options.first.modelId)
 	const pauses = openCodeToolPauses(options.ctx.storage, options.tools)
-	const tools = await options.tools.list(options.first)
+	let tools = await options.tools.list(options.first)
+	let catalogOperation = options.first.operationId
+	let reloadTools: (() => Promise<void>) | undefined
 	const harness = new OpenCodeHarness({
 		defaults: { model: { providerID, id: modelID } },
 		opencode: ({ storage }: { readonly storage: typeof options.ctx.storage }) =>
@@ -118,6 +120,7 @@ export const openOpenCode = async (options: {
 						setup: async (context) => {
 							await context.session.hook("context", pauses.protect)
 							await context.session.hook("compaction", pauses.protect)
+							reloadTools = () => context.tool.reload()
 							await context.tool.transform((editor) => {
 								for (const existing of editor.list()) {
 									editor.remove(existing.id)
@@ -239,6 +242,29 @@ export const openOpenCode = async (options: {
 				return
 			}
 		})
+	const assertActive = (request: PiTurnRequest, signal: AbortSignal) => {
+		signal.throwIfAborted()
+		if (pauses.active() !== request.operationId) {
+			throw new Error("OpenCode's active operation changed before submission.")
+		}
+	}
+	const refreshTools = async (request: PiTurnRequest, signal: AbortSignal) => {
+		if (catalogOperation === request.operationId) {
+			return
+		}
+		const declarations = await options.tools.list(request, signal)
+		assertActive(request, signal)
+		await harness.use(async () => {
+			assertActive(request, signal)
+			if (reloadTools === undefined) {
+				throw new Error("OpenCode did not initialize the Checkfu tool registry.")
+			}
+			tools = declarations
+			await reloadTools()
+		})
+		assertActive(request, signal)
+		catalogOperation = request.operationId
+	}
 	return {
 		submit: async (request, signal) => {
 			signal.throwIfAborted()
@@ -251,10 +277,11 @@ export const openOpenCode = async (options: {
 			if (operation === undefined) {
 				return
 			}
+			await refreshTools(request, signal)
 			if (operation.first && request.unpublishedOperationIds.length > 0) {
 				await discardUnpublished(request.unpublishedOperationIds, signal)
 			}
-			signal.throwIfAborted()
+			assertActive(request, signal)
 			const text =
 				!operation.first || request.systemContext === undefined
 					? operation.text
