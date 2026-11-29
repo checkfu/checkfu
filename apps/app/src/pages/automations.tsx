@@ -19,7 +19,6 @@ import type * as React from "react"
 import { ApiError, checkfu, errorMessage, isSignedOut, saveAutomationEdit } from "../api.ts"
 import type { AutomationEditReview, JsonAutomationRun } from "../api.ts"
 import {
-	createBodyOf,
 	draftOf,
 	emptyDraft,
 	firingLabel,
@@ -44,6 +43,8 @@ import { useAutomationOptions } from "./automation-options.ts"
 import { Status } from "../status.tsx"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
+import { scheduledBody } from "../session-schedule.ts"
+import type { SessionScheduleSeed } from "../session-schedule.ts"
 import { AutomationContextFields } from "./automation-context-fields.tsx"
 import { useAutomationContext } from "./automation-context-state.ts"
 import { AutomationContextSummary } from "./automation-context-summary.tsx"
@@ -285,22 +286,29 @@ function AutomationForm({
 	)
 }
 
-export function NewAutomationPage(): React.JSX.Element {
+export function NewAutomationPage({
+	seed,
+}: {
+	readonly seed?: SessionScheduleSeed | undefined
+}): React.JSX.Element {
 	const navigate = useNavigate()
 	const queryClient = useQueryClient()
 	const agents = useSuspenseInfiniteQuery(agentChoices).data.pages.flatMap((page) => page.data)
 	const environments = useSuspenseInfiniteQuery(environmentChoices).data.pages.flatMap(
 		(page) => page.data,
 	)
-	const [draft, setDraft] = useState(() => ({
-		...emptyDraft(localTimezone()),
-		agentId: agents[0]?.id ?? "",
-		environmentId: environments[0]?.id ?? "",
-	}))
+	const [draft, setDraft] = useState(
+		() =>
+			seed?.draft ?? {
+				...emptyDraft(localTimezone()),
+				agentId: agents[0]?.id ?? "",
+				environmentId: environments[0]?.id ?? "",
+			},
+	)
 	const createKey = useSubmissionKey()
 	const create = useAction(
 		async (submitted: AutomationDraft) => {
-			const body = createBodyOf(submitted)
+			const body = scheduledBody(submitted, seed)
 			const automation = await checkfu.automations
 				.create(body, createKey.keyFor(body))
 				.catch(async (error: unknown) => {
@@ -322,11 +330,35 @@ export function NewAutomationPage(): React.JSX.Element {
 	return (
 		<>
 			<PageHeader title="New automation" breadcrumb={<Link to="/automations">Automations</Link>} />
+			{seed === undefined ? null : (
+				<Callout className="mb-4 max-w-2xl">
+					<p>
+						Starting from{" "}
+						<Link
+							to="/sessions/$sessionId"
+							params={{ sessionId: seed.sessionId }}
+							className="underline"
+						>
+							{seed.title}
+						</Link>
+						. Each run starts a new workspace. Review the task copied from the first message.
+					</p>
+					{seed.hasRepositories ? (
+						<p className="mt-2">
+							Repository credentials are not copied. Scheduled runs currently support public
+							repositories.
+						</p>
+					) : null}
+				</Callout>
+			)}
 			<ActionReceipt
 				receipt={create.receipt}
 				href={(id) => `/automations/${encodeURIComponent(id)}`}
 			/>
 			<AutomationForm
+				{...(seed === undefined
+					? {}
+					: { saved: { agentId: seed.draft.agentId, environmentId: seed.draft.environmentId } })}
 				draft={draft}
 				onChange={setDraft}
 				submitLabel="Create automation"

@@ -41,6 +41,16 @@ interface Journey {
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
 	{
+		id: "ui-schedule-session",
+		group: "ui",
+		file: suite.ui,
+		promise:
+			"Schedule the first task from a session while retaining admitted resource and agent versions, paths and exact credentials",
+		surfaces: ["ui"],
+		boundary:
+			"dashboard DOM, production dashboard Worker and HTTP/domain handlers; independently read saved automation and unchanged source session",
+	},
+	{
 		id: "ui-automation-context",
 		group: "ui",
 		file: suite.ui,
