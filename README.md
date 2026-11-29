@@ -141,13 +141,14 @@ Choose a harness when creating or updating an agent in the dashboard, CLI, API, 
 | :--- | :--- | :--- | :--- |
 | `pi` (default) | `gpt-5.4` | Model provider key | Durable Object |
 | `opencode` | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY` | Durable Object |
+| `custom` | Chosen by your harness | Custom harness bearer token | Operator-configured HTTPS service |
 | `deepseek` | `deepseek-flash` | `DEEPSEEK_API_KEY` | Durable Object |
 
 ```sh
 checkfu agents create --name Reviewer --harness opencode --model anthropic/claude-sonnet-5-5
 ```
 
-Harnesses run in Durable Objects and call the workspace through Checkfu’s tools. Shell commands and repository checkouts start a Linux workspace. Sessions can mount Files, Artifacts, Skills, and Memory Stores and save files under `/mnt/session/outputs`. The default harness also supports configured MCP servers, approvals, and custom tools.
+Built-in harnesses run in Durable Objects. Custom harnesses use an operator-configured HTTPS service. All harnesses call the workspace through Checkfu’s tools. Shell commands and repository checkouts start a Linux workspace. Sessions can mount Files, Artifacts, Skills, and Memory Stores and save files under `/mnt/session/outputs`. The default harness also supports configured MCP servers, approvals, and custom tools. See the [custom harness guide](apps/docs/guides/bring-a-custom-harness.mdx) for setup and an example Worker.
 
 Run the harness acceptance suite with local workerd and scripted model endpoints.
 

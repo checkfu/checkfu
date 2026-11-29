@@ -49,6 +49,21 @@ describe("dashboard agent definitions", () => {
 		expect(JSON.stringify(normalizeAgentCreateBody(source))).toBe(identity)
 	})
 
+	it("round-trips a custom harness and its model between an Agent, form and YAML", () => {
+		const saved = {
+			...agent,
+			harness: "custom" as const,
+			model: { id: "research-v1" },
+			mcp_servers: [],
+			tools: [],
+		}
+		const draft = draftOf(saved)
+		expect(bodyOf(draft)).toMatchObject({ harness: "custom", model: "research-v1" })
+		const source = codec.parseAgentDefinition(codec.agentDefinitionYaml(editSourceBody(draft)))
+		expect(source).toMatchObject({ harness: "custom", model: "research-v1" })
+		expect(changesFromSource(saved, source)).toEqual({})
+	})
+
 	it("rejects YAML streams before a second definition can be lost", () => {
 		const first = "name: First\nmodel: fixture-model\n"
 		const second = "name: Second\nmodel: fixture-model\n"

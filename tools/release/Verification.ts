@@ -418,6 +418,24 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; actual DeepSeek loop, Durable Object SQLite, scripted DeepSeek Messages provider",
 	},
 	{
+		id: "deepseek-redirect",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Refuse DeepSeek provider redirects without forwarding credentials",
+		surfaces: ["api"],
+		boundary: "authenticated HTTP; Workerd with separate scripted provider and redirect target",
+	},
+	{
+		id: "custom-harness-session",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Run a registered custom harness, retain the Agent pin and published history after interruption, and save exact workspace output bytes",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP; real Alchemy Workers and Durable Objects, scripted versioned harness endpoint, workspace and R2",
+	},
+	{
 		id: "file-mount",
 		group: "machines",
 		file: suite.machines,

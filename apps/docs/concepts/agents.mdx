@@ -3,7 +3,7 @@ title: "Agents"
 description: "An Agent is a model, a system prompt, and tools. Every change saves a new version."
 ---
 
-An Agent bundles a model, a system prompt, and the tools it can use.
+An Agent bundles a harness, a model, a system prompt, and the tools it can use.
 
 <CodeGroup>
 
@@ -38,7 +38,20 @@ checkfu agents create --name Support --model claude-sonnet-5-5 --system @system.
 
 </CodeGroup>
 
-Only `name` and `model` are required (see the [Create an agent](/api-reference/agents/create-an-agent) endpoint for optional fields). Add `mcp_servers` and `tools` to give the agent more to work with; see [Tools](/concepts/tools).
+Only `name` and `model` are required. See the [Create an agent](/api-reference/agents/create-an-agent) endpoint for optional fields.
+
+## Harnesses
+
+The harness runs the Agent's turn loop. Choose a harness when you create or update an Agent.
+
+| Harness               | Model example                 | Model credentials         |
+| --------------------- | ----------------------------- | ------------------------- |
+| Pi (`pi`, default)    | `gpt-5.4`                     | Configured model provider |
+| DeepSeek (`deepseek`) | `deepseek-flash`              | `DEEPSEEK_API_KEY`        |
+| OpenCode (`opencode`) | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY`       |
+| Custom (`custom`)     | Defined by the endpoint       | Held by your harness      |
+
+Pi, DeepSeek, and OpenCode run in Durable Objects. Custom harnesses run at an endpoint configured by the deployment operator. Every harness can use Checkfu workspace tools. Pi supports declared MCP servers, OpenAPI tools, custom tools, and approvals. [Bring a custom harness](/guides/bring-a-custom-harness) · [Tools](/concepts/tools)
 
 ## Versions
 

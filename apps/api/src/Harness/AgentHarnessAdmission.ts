@@ -6,6 +6,7 @@ export const supportsHarnessModel = (
 	model: ResolvedModelSpecifier | null,
 ): boolean =>
 	harness === "pi" ||
+	(harness === "custom" && model?.provider === "custom") ||
 	(harness === "opencode" && model?.provider === "anthropic") ||
 	(harness === "deepseek" && model?.provider === "deepseek")
 
@@ -16,6 +17,9 @@ export const resolveHarnessModel = (
 	id: string,
 	catalog: ResolvedModelSpecifier | null,
 ): ResolvedModelSpecifier | null => {
+	if (harness === "custom") {
+		return id.trim().length === 0 ? null : { provider: "custom", modelId: id, cataloged: false }
+	}
 	if (harness !== "deepseek") {
 		return catalog
 	}

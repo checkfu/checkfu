@@ -43,6 +43,7 @@ const harnessLabels = {
 	pi: "Pi",
 	opencode: "OpenCode",
 	deepseek: "DeepSeek",
+	custom: "Custom",
 } satisfies Record<AgentHarness, string>
 
 const list = getRouteApi("/_app/agents/")
@@ -258,7 +259,16 @@ function AgentForm<Saved>({
 								))}
 							</Select>
 						</Field>
-						<ModelField value={draft.model} onChange={set("model")} />
+						{draft.harness === "custom" ? (
+							<Field
+								label="Model"
+								description="Enter a model ID accepted by the deployment’s custom harness."
+							>
+								<Input required value={draft.model} onChange={set("model")} />
+							</Field>
+						) : (
+							<ModelField value={draft.model} onChange={set("model")} />
+						)}
 						<Field label="System prompt">
 							<Textarea rows={8} value={draft.system ?? ""} onChange={set("system")} />
 						</Field>

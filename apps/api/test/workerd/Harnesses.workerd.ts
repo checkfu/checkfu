@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let redirectTarget: Awaited<ReturnType<typeof startScriptedMessagesServer>>
+let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 
 const helpers = () =>
@@ -55,9 +57,11 @@ beforeAll(async () => {
 				: "OpenCode remembered indigo.",
 		}
 	})
+	custom = await startScriptedCustomHarnessServer()
 	worker = await startAlchemyDev("http://127.0.0.1:1", provider.baseUrl, undefined, {
 		anthropicBaseUrl: provider.baseUrl,
 		deepSeekBaseUrl: provider.baseUrl,
+		customHarness: custom.registration,
 	})
 }, 480_000)
 
@@ -65,7 +69,7 @@ afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
-		await Promise.all([provider?.close(), redirectTarget?.close()])
+		await Promise.all([provider?.close(), redirectTarget?.close(), custom?.close()])
 	}
 }, 60_000)
 
@@ -176,7 +180,7 @@ it(
 
 it(
 	"refuses a DeepSeek provider redirect without forwarding the request or credential",
-	{ tags: ["acceptance", "deepseek-session"], timeout: 300_000 },
+	{ tags: ["acceptance", "deepseek-redirect"], timeout: 300_000 },
 	async () => {
 		const { createResource, replyAfterTurn, listAllEvents } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -198,5 +202,99 @@ it(
 			expect.objectContaining({ model: "deepseek-flash", apiKey: "deepseek-test-key" }),
 		)
 		expect(redirectTarget.calls).toEqual([])
+	},
+)
+
+it(
+	"runs a custom harness with a pinned Agent, fenced workspace, and interruptible steps",
+	{ tags: ["acceptance", "custom-harness-session"], timeout: 300_000 },
+	async () => {
+		const {
+			createResource,
+			apiJson,
+			replyAfterTurn,
+			outputsAt,
+			fileBytes,
+			listAllEvents,
+			waitForSession,
+		} = helpers()
+		const agent = await createResource<{ id: string; harness: string }>("/v1/agents", {
+			name: "Custom research",
+			harness: "custom",
+			model: "research-v1",
+			system: "Remember the user's animal.",
+		})
+		expect(agent.harness).toBe("custom")
+		const environment = await createResource<{ id: string }>("/v1/environments", {
+			name: "Custom harness workspace",
+		})
+		const session = await createResource<{ id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		expect(await replyAfterTurn(session.id, "Remember the marten.", 1)).toBe(
+			"I will remember the marten.",
+		)
+		const edited = await apiJson(`/v1/agents/${agent.id}`, {
+			method: "POST",
+			body: { harness: "pi", model: "gpt-5.4" },
+		})
+		expect(edited.status).toBe(200)
+		expect(edited.body).toMatchObject({ harness: "pi", version: 2 })
+		expect((await apiJson(`/v1/sessions/${session.id}`)).body).toMatchObject({
+			agent: { harness: "custom", version: 1 },
+		})
+
+		const events = `/v1/sessions/${session.id}/events`
+		const held = await apiJson(events, {
+			method: "POST",
+			body: {
+				events: [
+					{
+						type: "user.message",
+						content: [{ type: "text", text: "Do not keep this interrupted marker." }],
+					},
+				],
+			},
+		})
+		expect(held.status).toBe(200)
+		await expect
+			.poll(() => custom.calls.some(({ operation_id }) => operation_id === "turn:2"), {
+				timeout: 20_000,
+			})
+			.toBe(true)
+		const interrupted = await apiJson(events, {
+			method: "POST",
+			body: { events: [{ type: "user.interrupt" }] },
+		})
+		expect(interrupted.status).toBe(200)
+		await waitForSession(session.id, (value) => value.status === "idle" && value.turn === 2)
+		await expect.poll(() => custom.aborted.has("turn:2"), { timeout: 20_000 }).toBe(true)
+		expect(await replyAfterTurn(session.id, "Which animal?", 3)).toBe("The animal was a marten.")
+		const continued = custom.calls.find(({ operation_id }) => operation_id === "turn:3")
+		expect(continued).toMatchObject({
+			model: "research-v1",
+			system: "Remember the user's animal.",
+			history: [{ user: "Remember the marten.", assistant: "I will remember the marten." }],
+		})
+
+		expect(await replyAfterTurn(session.id, "Save the animal.", 4)).toBe("I saved it.")
+		const saved = await outputsAt(session.id, 4)
+		expect(saved.files.map(({ origin }) => origin.path)).toEqual(["custom.txt"])
+		const file = saved.files[0]
+		if (file === undefined) {
+			throw new Error("The custom harness did not save its workspace output.")
+		}
+		expect(await fileBytes(file.id)).toEqual(Buffer.from("marten\n"))
+		const steps = custom.calls.filter(({ operation_id }) => operation_id === "turn:4")
+		expect(steps.map(({ step }) => step)).toEqual([1, 2])
+		expect(steps[1]?.tool_results).toMatchObject([{ id: "save-animal", is_error: false }])
+		expect(steps[1]?.history.map(({ user }) => user)).toEqual([
+			"Remember the marten.",
+			"Which animal?",
+		])
+		expect(
+			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
+		).toHaveLength(3)
 	},
 )

@@ -43,6 +43,7 @@ import { D1ListingStore } from "./D1ListingStore.ts"
 import { ViewEventsOverObjectSockets } from "./Http/ObjectSocketEvents.ts"
 import { WebhookListingQueryLive, vaultListingQueriesFrom } from "./Http/Listing.ts"
 import { HealthTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
+import { apiCustomHarnessEnv } from "./Harness/CustomHarnessDeployment.ts"
 import { apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
 import { CustomToolFaults } from "./Http/ToolSchemas.ts"
 import { PiDurableHarnessLive, PiTurnExecutor } from "./Pi/PiDurableHarness.ts"
@@ -329,6 +330,7 @@ export default ApiWorker.make(
 		)
 		const webhookEgressProps = yield* apiWorkerWebhookEgressProps
 		const mergedEnv = {
+			...(yield* apiCustomHarnessEnv),
 			...customCatalogProps.env,
 			...webhookEgressProps.env,
 		}

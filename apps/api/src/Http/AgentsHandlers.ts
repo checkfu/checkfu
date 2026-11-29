@@ -3,6 +3,7 @@ import {
 	supportsDeclaredTools,
 	supportsHarnessModel,
 } from "../Harness/AgentHarnessAdmission.ts"
+import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
@@ -167,6 +168,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
 		const customProviders = yield* configuredApiCustomProviders
+		const hasCustomHarness = yield* customHarnessEnabled
 		const providedIsSupportedModel = yield* IsSupportedAgentModel
 		const isSupportedModel =
 			providedIsSupportedModel === defaultIsSupportedModel
@@ -253,7 +255,13 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					model.id,
 					resolveCatalogModel(model.id, customProviders),
 				)
-				const supportsModel = harness === "deepseek" ? target !== null : isSupportedModel(model.id)
+				if (harness === "custom" && !hasCustomHarness) {
+					return yield* reject(400, "The custom harness is not configured for this deployment.")
+				}
+				const supportsModel =
+					harness === "deepseek" || harness === "custom"
+						? target !== null
+						: isSupportedModel(model.id)
 				if (model.id.length > MAX_MODEL_ID_LENGTH || !supportsModel) {
 					return yield* unsupportedModel(model, emptyCreate)
 				}

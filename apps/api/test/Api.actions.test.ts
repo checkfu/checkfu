@@ -1345,6 +1345,20 @@ describe("custom tools", () => {
 		)
 	}, 30_000)
 
+	it("refuses custom harness selection while the deployment has no registration", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const result = yield* call("POST", "/v1/agents", {
+					name: "Custom research",
+					harness: "custom",
+					model: "research-v1",
+				})
+				expect(result.status).toBe(400)
+				expect(JSON.stringify(result.body)).toContain("The custom harness is not configured")
+			}),
+		)
+	})
+
 	it("keys agent creation by its resolved harness and canonical tool schema", async () => {
 		const sent: Array<string | undefined> = []
 		await world(

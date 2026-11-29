@@ -1,6 +1,7 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import * as Schema from "effect/Schema"
-import { PiTurnRequest } from "../Pi/PiTurn.ts"
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
+import { PiTurnRequest, turnOperationId } from "../Pi/PiTurn.ts"
 import type { PiTurnOutcome } from "../Pi/PiTurn.ts"
 import type { SqliteTurnFence } from "../Pi/TurnFence.ts"
 import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
@@ -44,7 +45,8 @@ export const makeAlternateTurns = (
 	}
 	const harness = () => storage.kv.get<unknown>(HARNESS)
 	const admits = (value: PiTurnRequest): value is AlternateTurnRequest => {
-		if (value.harness !== "opencode" && value.harness !== "deepseek") {
+		const { harness: requested } = value
+		if (requested === undefined || requested === "pi" || !AGENT_HARNESSES.includes(requested)) {
 			return false
 		}
 		const selected = harness()
@@ -55,6 +57,25 @@ export const makeAlternateTurns = (
 	const request = (id: string) => {
 		const pending = storedRequest(id)
 		return isTurnRequest(pending) && admits(pending) ? pending : undefined
+	}
+	const history = (input: PiTurnRequest) => {
+		const exchanges: Array<{ user: string; assistant: string }> = []
+		const unpublished = new Set(input.unpublishedOperationIds)
+		for (let turn = input.turn - 1; turn >= Math.max(1, input.turn - 16); turn--) {
+			const id = turnOperationId(turn)
+			const prior = request(id)
+			if (prior === undefined) {
+				continue
+			}
+			const outcome = receipt(id)
+			if (!unpublished.has(id) && outcome?.ok === true && !fence.isCancelled(id)) {
+				exchanges.push({ user: prior.text, assistant: outcome.reply.text })
+			}
+			for (const omitted of prior.unpublishedOperationIds) {
+				unpublished.add(omitted)
+			}
+		}
+		return exchanges.reverse()
 	}
 	const finalize = (id: string, outcome: PiTurnOutcome) => {
 		const result = receipt(id) ?? (fence.isCancelled(id) ? interruptedTurn : outcome)
@@ -151,6 +172,7 @@ export const makeAlternateTurns = (
 	return {
 		harness,
 		request,
+		history,
 		run,
 		closeUnsubmitted: (id: string) => {
 			if (storedRequest(id) !== undefined) {
@@ -175,13 +197,13 @@ export const makeAlternateTurns = (
 			const id = storage.kv.get<string>("harness-last-operation")
 			const pending = id === undefined ? undefined : request(id)
 			if (pending !== undefined) {
-				if (pending.harness === "deepseek") {
-					await run(pending)
-				} else {
+				if (pending.harness === "opencode") {
 					if (fence.isCancelled(pending.operationId)) {
 						await abort(pending.operationId)
 					}
 					await (await getDriver(pending)).alarm()
+				} else {
+					await run(pending)
 				}
 			}
 		},

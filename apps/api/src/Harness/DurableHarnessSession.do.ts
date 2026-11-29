@@ -10,6 +10,8 @@ import { turnCallLog } from "../Pi/PiTurnCalls.ts"
 import { SqliteTurnFence } from "../Pi/TurnFence.ts"
 import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { makeAlternateTurns } from "./AlternateTurns.ts"
+import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
+import { failedHarnessTurn } from "./HarnessTurn.ts"
 
 export interface DurableHarnessSessionShape {
 	readonly runTurn: (request: PiTurnRequest) => Effect.Effect<PiTurnOutcome>
@@ -38,6 +40,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 				if (session === undefined) {
 					return yield* Effect.die(new Error("A session id is required."))
 				}
+				const custom = yield* customHarnessRegistration
 				const run = Effect.runPromiseWith(yield* Effect.context<never>())
 				const storage = raw.storage
 				const sql = {
@@ -104,21 +107,47 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 								)
 							},
 						}
-						if (first.harness === "deepseek") {
-							const { openDeepSeek } = await import("./DeepSeek/DeepSeek.ts")
-							return openDeepSeek({
-								...host,
-								apiKey: deepSeekKey === null ? null : Redacted.value(deepSeekKey),
-								baseUrl: deepSeekBaseUrl,
-							})
+						switch (first.harness) {
+							case "deepseek": {
+								const { openDeepSeek } = await import("./DeepSeek/DeepSeek.ts")
+								return openDeepSeek({
+									...host,
+									apiKey: deepSeekKey === null ? null : Redacted.value(deepSeekKey),
+									baseUrl: deepSeekBaseUrl,
+								})
+							}
+							case "opencode": {
+								const { openOpenCode } = await import("./OpenCode.ts")
+								return openOpenCode({
+									...host,
+									apiKey: anthropic === null ? null : Redacted.value(anthropic),
+									baseUrl,
+									readRequest: (id) => alternate.request(id),
+								})
+							}
+							case "custom": {
+								if (custom === null) {
+									return {
+										submit: async () => {},
+										settle: async () =>
+											failedHarnessTurn(
+												"custom_harness_unavailable",
+												"The custom harness is not configured for this deployment.",
+												true,
+											),
+										abort: async () => true,
+										alarm: async () => {},
+									}
+								}
+								const { openCustomHarness } = await import("./CustomHarness.ts")
+								return openCustomHarness({
+									...host,
+									endpoint: custom.endpoint,
+									token: Redacted.value(custom.token),
+									history: (request) => alternate.history(request),
+								})
+							}
 						}
-						const { openOpenCode } = await import("./OpenCode.ts")
-						return openOpenCode({
-							...host,
-							apiKey: anthropic === null ? null : Redacted.value(anthropic),
-							baseUrl,
-							readRequest: (id) => alternate.request(id),
-						})
 					},
 				)
 				return {
