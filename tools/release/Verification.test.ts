@@ -50,6 +50,51 @@ const execution = (
 const retry = (runs: ReadonlyArray<Evidence>) =>
 	matrix(source, runs).cases.find((row) => row.id === "mcp-uncertain-create")
 
+it("requires installed-client journeys to use the exact qualified package record", () => {
+	const installedGroups = ["clients", "coding-sdk-mcp", "coding-cli-yaml", "project"] as const
+	const integrity = "sha512-qualified"
+	for (const group of installedGroups) {
+		const journey = journeys.find((entry) => entry.group === group)!
+		const run = (observedIntegrity?: string): Evidence => ({
+			...execution(),
+			group,
+			command: command(group),
+			runner: {
+				success: true,
+				testResults: [
+					{
+						name: `/checkout/${journey.file}`,
+						assertionResults: [
+							{
+								title: journey.id,
+								fullName: journey.id,
+								status: "passed",
+								tags: ["acceptance", journey.id],
+								failureMessages: [],
+								meta: { candidateIntegrity: observedIntegrity },
+							},
+						],
+					},
+				],
+			},
+		})
+		const result = (report: ReturnType<typeof matrix>) =>
+			report.cases.find(({ id }) => id === journey.id)
+		const diagnostic = matrix(source, [run()])
+		expect(result(diagnostic)?.status).toBe("passed")
+		expect(diagnostic.blockers).toContainEqual(
+			expect.objectContaining({ id: "release-package-record" }),
+		)
+		expect(result(matrix(source, [run(integrity)], integrity))?.status).toBe("passed")
+		for (const report of [run(), run("sha512-rebuilt-from-the-same-commit")]) {
+			expect(result(matrix(source, [report], integrity))).toMatchObject({
+				status: "unverified",
+				reason: "Installed package evidence does not match the qualified release record",
+			})
+		}
+	}
+})
+
 it("combines only the independently executed coding drivers into their feature's surface cells", () => {
 	const coding = journeys.filter(({ feature }) => feature === "coding-task")
 	const runs = (

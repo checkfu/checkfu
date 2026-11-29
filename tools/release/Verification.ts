@@ -688,7 +688,18 @@ const expectedFile = (journey: Journey, run: Evidence | undefined): string | und
 	return `${cwd}/${journey.file.slice(runner.cwd.length + 1)}`
 }
 
-export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
+const installedPackageGroups: ReadonlySet<Group> = new Set([
+	"clients",
+	"coding-cli-yaml",
+	"coding-sdk-mcp",
+	"project",
+])
+
+export const matrix = (
+	source: Source,
+	evidence: ReadonlyArray<Evidence>,
+	candidateIntegrity?: string,
+) => {
 	const cases = journeys.map((journey) => {
 		const runs = evidence.filter((run) => run.group === journey.group)
 		const run = runs[0]
@@ -714,12 +725,17 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 			assertion !== undefined &&
 			assertion.tags.includes("acceptance") &&
 			normalizedPath(assertion.file) === expectedFile(journey, run)
+		const installedCandidate =
+			candidateIntegrity === undefined ||
+			!installedPackageGroups.has(journey.group) ||
+			assertion?.meta["candidateIntegrity"] === candidateIntegrity
 		const status = !registered
 			? "unverified"
 			: assertion.status === "failed"
 				? "failed"
 				: assertion.status === "passed" &&
 					  prepared &&
+					  installedCandidate &&
 					  run?.exitCode === 0 &&
 					  run.runner?.success === true
 					? "passed"
@@ -734,9 +750,11 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 					? "Required case missing, duplicated or in the wrong file"
 					: !prepared
 						? "Browser execution requires a successful build of the current dashboard"
-						: status === "unverified"
-							? "Case skipped, incomplete or runner failed"
-							: null,
+						: !installedCandidate
+							? "Installed package evidence does not match the qualified release record"
+							: status === "unverified"
+								? "Case skipped, incomplete or runner failed"
+								: null,
 		}
 	})
 	const cellGroups = new Map<string, typeof cases>()
@@ -800,9 +818,13 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 				: [],
 		),
 		...(source.dirty ? [{ id: "dirty-source", reason: "Execution used uncommitted source" }] : []),
+		...(candidateIntegrity === undefined
+			? [{ id: "release-package-record", reason: "No qualified package record was verified" }]
+			: []),
 	]
 	return {
 		source,
+		candidateIntegrity,
 		scope:
 			"Registered release-critical journeys, not an inventory of every public capability. Unregistered surface paths remain unverified.",
 		cells,

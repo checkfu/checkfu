@@ -104,7 +104,7 @@ describe("PiSession real Durable Object under workerd", () => {
 				"output-history-clients",
 			],
 		},
-		async () => {
+		async ({ task }) => {
 			const deadline = Date.now() + 15_000
 			let mcpUrl: string | undefined
 			while (mcpUrl === undefined && Date.now() < deadline) {
@@ -131,11 +131,12 @@ describe("PiSession real Durable Object under workerd", () => {
 					: { kind: "reply", text: "The report is ready." },
 			)
 			try {
-				await authoredProjectJourney({
+				const candidateIntegrity = await authoredProjectJourney({
 					baseUrl,
 					mcpUrl: `${mcpUrl}/mcp`,
 					apiKey: TEST_API_KEY,
 				})
+				Object.assign(task.meta, { candidateIntegrity })
 			} finally {
 				fakeOpenAI.setHandler((req) => ({
 					kind: "reply",
