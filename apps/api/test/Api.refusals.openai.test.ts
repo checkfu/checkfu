@@ -1623,7 +1623,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 
 					for (let turn = 1; turn <= 2; turn++) {
 						const part = "u".repeat(14_000)
-						yield* sendAndSettle(apiFetch, session.id, [`turn-${turn}:${part}`, part, part], turn)
+						yield* sendAndSettle(apiFetch, session.id, [`turn-${turn}:${part}`], turn)
 					}
 					yield* sendAndSettle(apiFetch, session.id, ["trigger-compaction-refusal"], 3)
 

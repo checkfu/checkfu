@@ -66,6 +66,7 @@ export class Vaults extends Domain.Model("Vaults", {
 					return [
 						view.state.id === vault.id,
 						view.state.display_name === vault.state.display_name,
+						view.state.metadata === vault.state.metadata,
 						view.state.custody.storing === vault.state.storing,
 						view.state.custody.held === vault.state.held,
 						view.state.custody.erasing === vault.state.erasing,

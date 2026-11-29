@@ -5,8 +5,13 @@ import type { ListingEntry, ListingFilter } from "@checkfu/domain/Listing/Listin
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import { WebhookEvents } from "@checkfu/domain/Webhook/WebhookEvents.external"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
-import { matchesWebhookSubscription } from "@checkfu/domain/Webhook/WebhookTypes"
+import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
+import {
+	decodeWebhookEventTypes,
+	matchesWebhookSubscription,
+} from "@checkfu/domain/Webhook/WebhookTypes"
 import { WebhookDeliveryId, WebhookEventId, WebhookId } from "@checkfu/sdk/Schemas"
+import type { WebhookEventType } from "@checkfu/sdk/Schemas"
 import { RuntimeContext } from "alchemy/RuntimeContext"
 import * as Cause from "effect/Cause"
 import * as Context from "effect/Context"
@@ -59,6 +64,7 @@ export type ReadWebhookListingPage = (
 
 export interface FanoutWebhookPageDeps {
 	readonly webhooks: WebhookEndpoint["Service"]
+	readonly subscriptions: WebhookSubscriptionHistory["Service"]
 	readonly deliveries: WebhookDeliveryStore["Service"]
 	readonly digest: Digest.Digest["Service"]
 }
@@ -75,10 +81,18 @@ export const WEBHOOK_FANOUT_LISTING_FILTER: ListingFilter = {
 	order: "asc",
 }
 
-/**
- * Enqueues a single event for one subscriber, enforcing the event-time registration
- * bound (`endpoint.created_at <= event.occurred_at`), active status, and subscription filter.
- */
+const deploymentWebhookAliases: Readonly<Partial<Record<WebhookEventType, WebhookEventType>>> = {
+	"automation.created": "deployment.created",
+	"automation.updated": "deployment.updated",
+	"automation.archived": "deployment.archived",
+	"automation.paused": "deployment.paused",
+	"automation.unpaused": "deployment.unpaused",
+	"automation_run.started": "deployment_run.started",
+	"automation_run.succeeded": "deployment_run.succeeded",
+	"automation_run.failed": "deployment_run.failed",
+}
+
+/** Enqueues a single event using its occurrence-time subscription and current opt-out state. */
 export const enqueueWebhookSubscriber = (
 	event: WebhookEventPublication,
 	webhookId: WebhookId,
@@ -87,20 +101,65 @@ export const enqueueWebhookSubscriber = (
 ): Effect.Effect<void, WebhookDeliveryStoreError> =>
 	Effect.gen(function* () {
 		const endpoint = yield* deps.webhooks.get(webhookId)
+		const alias = deploymentWebhookAliases[event.event_type]
 		if (
 			endpoint.status !== "active" ||
 			endpoint.created_at > event.occurred_at ||
-			!matchesWebhookSubscription(endpoint.event_types, event.event_type)
+			!(
+				matchesWebhookSubscription(endpoint.event_types, event.event_type) ||
+				(alias !== undefined && matchesWebhookSubscription(endpoint.event_types, alias))
+			)
 		) {
 			return
 		}
+		const ref = WebhookEndpoint.ref(webhookId)
+		const latest = yield* deps.subscriptions
+			.snapshot(ref)
+			.pipe(Effect.mapError((cause) => new WebhookDeliveryStoreError({ cause })))
+		if (
+			latest.state === null ||
+			latest.state.definition_revision !== endpoint.definition_revision ||
+			!latest.state.active
+		) {
+			return yield* new WebhookDeliveryStoreError({
+				cause: "Subscription history is behind the endpoint.",
+			})
+		}
+		const {
+			entries: [subscription],
+		} = yield* deps.subscriptions.list(ref, {
+			where: { occurred_at: { lte: event.occurred_at } },
+			order: "desc",
+			take: 1,
+		})
+		if (subscription === undefined || !subscription.event.active) {
+			return
+		}
+		const subscribed = decodeWebhookEventTypes(subscription.event.event_types)
+		// An explicit deployment subscription selects the deployment name. Existing wildcard subscriptions keep their wire format.
+		const event_type = alias !== undefined && subscribed.includes(alias) ? alias : event.event_type
+		if (
+			!matchesWebhookSubscription(subscribed, event_type) ||
+			!matchesWebhookSubscription(endpoint.event_types, event_type)
+		) {
+			return
+		}
+		const { automation_id, ...publication } = event
+		const payload_json =
+			event_type === event.event_type
+				? payloadJson
+				: buildWebhookEventEnvelopeJson({
+						...publication,
+						event_type,
+						...(automation_id === undefined ? {} : { deployment_id: automation_id }),
+					})
 		const deliveryId = yield* deterministicDeliveryId(deps.digest, webhookId, event.event_id)
 		yield* deps.deliveries.enqueue(webhookId, {
 			delivery_id: deliveryId,
 			event_id: WebhookEventId.make(event.event_id),
-			event_type: event.event_type,
+			event_type,
 			dedupe_key: event.event_id,
-			payload_json: payloadJson,
+			payload_json,
 		})
 	})
 
@@ -164,9 +223,10 @@ export const makeInlineWebhookFanoutContinuation = (
 		WebhookFanoutContinuation,
 		Effect.gen(function* () {
 			const webhooks = yield* WebhookEndpoint
+			const subscriptions = yield* WebhookSubscriptionHistory
 			const deliveries = yield* WebhookDeliveryStore
 			const digest = yield* Digest.Digest
-			const deps: FanoutWebhookPageDeps = { webhooks, deliveries, digest }
+			const deps: FanoutWebhookPageDeps = { webhooks, subscriptions, deliveries, digest }
 			return {
 				continueFanout: (event, work) =>
 					Effect.gen(function* () {
@@ -220,10 +280,11 @@ export const makeWebhookEventsLive = (
 		WebhookEvents,
 		Effect.gen(function* () {
 			const webhooks = yield* WebhookEndpoint
+			const subscriptions = yield* WebhookSubscriptionHistory
 			const deliveries = yield* WebhookDeliveryStore
 			const digest = yield* Digest.Digest
 			const continuation = yield* WebhookFanoutContinuation
-			const deps: FanoutWebhookPageDeps = { webhooks, deliveries, digest }
+			const deps: FanoutWebhookPageDeps = { webhooks, subscriptions, deliveries, digest }
 			return {
 				publish: (event) =>
 					Effect.gen(function* () {

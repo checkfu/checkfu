@@ -1,6 +1,9 @@
 import * as Domain from "@alchemy.run/domain"
-import { AutomationSnapshot as PublicAutomationSnapshot } from "@checkfu/sdk/Schemas"
-import { AutomationSessionInputsText } from "./AutomationTypes.ts"
+import {
+	AutomationSchedule,
+	AutomationSnapshot as PublicAutomationSnapshot,
+} from "@checkfu/sdk/Schemas"
+import { AutomationSessionInputsText, NonNegativeInt } from "./AutomationTypes.ts"
 import * as DateTime from "effect/DateTime"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
@@ -15,12 +18,27 @@ import { AutomationUpdated } from "./UpdateAutomation.command.ts"
 
 export const AutomationViewState = Schema.Struct({
 	...PublicAutomationSnapshot.fields,
+	schedule: Schema.NullOr(AutomationSchedule),
+	last_scheduled_run_at: Schema.optionalKey(Schema.DateTimeUtc),
+	replaced_firing: Schema.optionalKey(
+		Schema.Struct({ activation: NonNegativeInt, scheduled_at: NonNegativeInt }),
+	),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 })
 export type AutomationSnapshot = typeof AutomationViewState.Type
 
+const upcomingAfter = (schedule: AutomationSnapshot["schedule"], at: DateTime.Utc) =>
+	schedule === null
+		? []
+		: upcomingOccurrences(
+				schedule.expression,
+				schedule.timezone,
+				DateTime.toEpochMillis(at),
+				UPCOMING_FIRINGS,
+			)
+
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 5,
+	version: 7,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),
@@ -53,12 +71,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						runs: 0,
 						activation: 0,
 						revision: 1,
-						upcoming: upcomingOccurrences(
-							e.schedule.expression,
-							e.schedule.timezone,
-							DateTime.toEpochMillis(ctx.at),
-							UPCOMING_FIRINGS,
-						),
+						upcoming: upcomingAfter(e.schedule, ctx.at),
 						last_run_at: null,
 						created_at: ctx.at,
 						updated_at: ctx.at,
@@ -76,12 +89,7 @@ export class AutomationView extends Domain.View("AutomationView", {
 						status: "active" as const,
 						pause_reason: null,
 						activation: e.activation,
-						upcoming: upcomingOccurrences(
-							state.schedule.expression,
-							state.schedule.timezone,
-							DateTime.toEpochMillis(ctx.at),
-							UPCOMING_FIRINGS,
-						),
+						upcoming: upcomingAfter(state.schedule, ctx.at),
 						updated_at: ctx.at,
 					},
 		"automation.updated": (state, e, ctx) =>
@@ -99,14 +107,15 @@ export class AutomationView extends Domain.View("AutomationView", {
 						schedule: e.schedule,
 						activation: e.activation,
 						revision: e.revision,
-						upcoming: e.rescheduled
-							? upcomingOccurrences(
-									e.schedule.expression,
-									e.schedule.timezone,
-									DateTime.toEpochMillis(ctx.at),
-									UPCOMING_FIRINGS,
-								)
-							: state.upcoming,
+						...(e.rescheduled && state.upcoming[0] !== undefined
+							? {
+									replaced_firing: {
+										activation: state.activation,
+										scheduled_at: state.upcoming[0],
+									},
+								}
+							: {}),
+						upcoming: e.rescheduled ? upcomingAfter(e.schedule, ctx.at) : state.upcoming,
 						updated_at: ctx.at,
 					},
 		"automation.archived": (state, _e, ctx) =>
@@ -126,15 +135,9 @@ export class AutomationView extends Domain.View("AutomationView", {
 						...state,
 						runs: e.run,
 						upcoming:
-							e.trigger === "schedule"
-								? upcomingOccurrences(
-										state.schedule.expression,
-										state.schedule.timezone,
-										DateTime.toEpochMillis(ctx.at),
-										UPCOMING_FIRINGS,
-									)
-								: state.upcoming,
+							e.trigger === "schedule" ? upcomingAfter(state.schedule, ctx.at) : state.upcoming,
 						last_run_at: ctx.at,
+						...(e.trigger === "schedule" ? { last_scheduled_run_at: ctx.at } : {}),
 						updated_at: ctx.at,
 					},
 		"automation.run_started": (state) => state,

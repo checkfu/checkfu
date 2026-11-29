@@ -3,17 +3,20 @@ import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Effect from "effect/Effect"
 import * as Hex from "effect/encoding/Hex"
 import * as Schema from "effect/Schema"
+import { hash } from "fast-sha256"
 import type { CredentialAuth } from "./VaultTypes.ts"
 import { NonEmptyString } from "./VaultTypes.ts"
 
 export const CredentialUrlClaimId = NonEmptyString.pipe(Schema.brand("CredentialUrlClaimId"))
 export type CredentialUrlClaimId = typeof CredentialUrlClaimId.Type
 
-export const credentialUrlClaimId = (vaultId: string, mcpServerUrl: string) =>
-	Effect.map(
-		Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(mcpServerUrl))),
-		(digest) => CredentialUrlClaimId.make(`${vaultId}/${Hex.encode(new Uint8Array(digest))}`),
+export const credentialUrlClaimIdSync = (vaultId: string, mcpServerUrl: string) =>
+	CredentialUrlClaimId.make(
+		`${vaultId}/${Hex.encode(hash(new TextEncoder().encode(mcpServerUrl)))}`,
 	)
+
+export const credentialUrlClaimId = (vaultId: string, mcpServerUrl: string) =>
+	Effect.sync(() => credentialUrlClaimIdSync(vaultId, mcpServerUrl))
 
 export const credentialClaimId = (vaultId: string, credentialId: string, auth: CredentialAuth) =>
 	auth.scope.match === "exact"

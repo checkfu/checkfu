@@ -67,6 +67,7 @@ export {
 	PendingArtifact,
 	PendingArtifactVersion,
 	PendingAutomation,
+	PendingDeploymentRun,
 	PendingEnvironment,
 	PendingResource,
 	PendingSession,
@@ -95,6 +96,7 @@ export type {
 	Automation,
 	AutomationRun,
 	CheckfuHttpApiClient,
+	DeploymentRun,
 	Environment,
 	PendingResourceType,
 	Session,
@@ -114,13 +116,19 @@ export {
 	unwrapWebhookEvent,
 	verifyWebhookSignature,
 } from "./WebhookVerification.ts"
-export type { VerifyWebhookOptions, WebhookHeaderBag } from "./WebhookVerification.ts"
+export type {
+	UnknownWebhookEventEnvelope,
+	UnwrapWebhookOptions,
+	VerifyWebhookOptions,
+	WebhookHeaderBag,
+} from "./WebhookVerification.ts"
 export { streamApiSse, streamSessionEvents } from "./Sse.ts"
 export type {
 	ApiSseError,
 	ApiSseStreamConfig,
 	StreamSessionEventsOptions,
 	StreamSseOptions,
+	UnknownSessionEvent,
 } from "./Sse.ts"
 export {
 	DEFAULT_API_URL,

@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema"
 import { createServer } from "node:http"
 import { expect, it } from "vitest"
 import { WEBHOOK_FANOUT_PAGE_SIZE } from "../../src/Webhooks/WebhookEventsLive.ts"
@@ -11,6 +12,10 @@ import {
 	startAlchemyDev,
 	apiAt,
 } from "./WorkerdStack.ts"
+
+const decodeEnvelope = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Struct({ id: Schema.String, data: Schema.Unknown })),
+)
 
 it("retries one failed enqueue after the durable fan-out scan completes", async () => {
 	const unusedProvider = "http://127.0.0.1:1"
@@ -42,6 +47,15 @@ it("retries one failed enqueue after the durable fan-out scan completes", async 
 		expect(
 			pending.deliveries.some(({ webhookId }) => webhookId === pending.retrySubscriberId),
 		).toBe(false)
+		expect(
+			pending.deliveries.every((delivery) => delivery.eventType === "automation_run.succeeded"),
+		).toBe(true)
+		const legacy = decodeEnvelope(pending.deliveries[0]?.payload)
+		expect(legacy.data).toEqual({
+			type: "automation_run.succeeded",
+			id: "arun_auto_fanout_retry_fixture_1",
+			automation_id: "auto_fanout_retry_fixture",
+		})
 		await send("/release")
 		await expect.poll(status, { timeout: 15_000 }).toMatchObject({ jobs: [] })
 		const settled = await status()
@@ -50,6 +64,14 @@ it("retries one failed enqueue after the durable fan-out scan completes", async 
 		)
 		expect(retried).toHaveLength(2)
 		expect(retried[1]).toEqual(retried[0])
+		expect(retried[0]?.eventType).toBe("deployment_run.succeeded")
+		const canonical = decodeEnvelope(retried[0]?.payload)
+		expect(canonical.id).toBe(legacy.id)
+		expect(canonical.data).toEqual({
+			type: "deployment_run.succeeded",
+			id: "arun_auto_fanout_retry_fixture_1",
+			deployment_id: "auto_fanout_retry_fixture",
+		})
 		expect(
 			settled.attempts.filter(({ webhookId }) => webhookId !== settled.retrySubscriberId),
 		).toEqual(pending.deliveries)
