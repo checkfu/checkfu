@@ -152,6 +152,7 @@ describe("Checkfu unified hosted model stories", () => {
 						agent_id: agentId,
 						version_id: AgentVersionId.make("aver_seed_batch"),
 						name: "Seed Agent",
+						harness: "pi",
 						model: { id: "fixture" },
 						system: null,
 						description: null,
