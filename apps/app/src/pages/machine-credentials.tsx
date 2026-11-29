@@ -36,6 +36,11 @@ export const envProblem = (name: string): string | undefined => {
 const forMachine = (credentials: ReadonlyArray<JsonVaultCredential>) =>
 	credentials.filter((credential) => credential.auth.scope.match === "prefix")
 
+export const machineCredentialsInVaults = (
+	credentials: ReadonlyArray<JsonVaultCredential>,
+	vaultIds: ReadonlyArray<string>,
+) => credentials.filter((credential) => vaultIds.includes(credential.vault_id))
+
 export const shownMachine = (
 	machine: MachineChoices,
 	credentials: ReadonlyArray<JsonVaultCredential>,
@@ -80,10 +85,13 @@ export const machineCredentialsOf = (
 export const hasMachineProblem = (
 	machine: MachineChoices,
 	credentials: ReadonlyArray<JsonVaultCredential>,
-): boolean =>
-	Object.values(problemsOf(shownMachine(machine, credentials))).some(
-		(problem) => problem !== undefined,
+): boolean => {
+	const shown = shownMachine(machine, credentials)
+	return (
+		Object.keys(shown).length > MAX_MACHINE_CREDENTIALS ||
+		Object.values(problemsOf(shown)).some((problem) => problem !== undefined)
 	)
+}
 
 export function MachineCredentialFields({
 	credentials,

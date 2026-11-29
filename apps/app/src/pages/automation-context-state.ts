@@ -1,7 +1,7 @@
 import type { JsonAgent } from "@checkfu/sdk/client"
 import type { AutomationContext } from "../automation-context.ts"
 import { useVaultList } from "../vault-list.ts"
-import { hasMachineProblem } from "./machine-credentials.tsx"
+import { hasMachineProblem, machineCredentialsInVaults } from "./machine-credentials.tsx"
 import { checkoutError, fileMountError, namesResource } from "../session-resources.ts"
 import { artifactMountErrors, useMountChecks } from "./resource-checks.ts"
 import { hasFailedLookup, hasGoneSelection, useSessionChoices } from "./session-bindings.tsx"
@@ -23,6 +23,7 @@ export function useAutomationContext(context: AutomationContext, agent: JsonAgen
 	const usesVaults = servers.length > 0 || context.vaultIds.length > 0 || context.forMachine
 	const vaultList = useVaultList(usesVaults)
 	const choices = useSessionChoices(servers, vaultList.items, context.vaultIds, explicit)
+	const machineCredentials = machineCredentialsInVaults(choices.credentials, context.vaultIds)
 	const unused =
 		agent === undefined
 			? []
@@ -41,9 +42,9 @@ export function useAutomationContext(context: AutomationContext, agent: JsonAgen
 					? resource.token === ""
 					: checks.get(resource.key)?.state === "active"),
 		) &&
-		!(context.forMachine && hasMachineProblem(context.machine, choices.credentials)) &&
+		!(context.forMachine && hasMachineProblem(context.machine, machineCredentials)) &&
 		!hasGoneSelection(choices.gone) &&
 		!hasFailedLookup(choices.failed) &&
 		!choices.checking
-	return { checks, errors, explicit, vaultList, choices, unused, ready }
+	return { checks, errors, explicit, vaultList, choices, machineCredentials, unused, ready }
 }

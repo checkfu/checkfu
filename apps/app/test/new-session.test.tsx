@@ -6,7 +6,7 @@ import type {
 	JsonVault,
 	JsonVaultCredential,
 } from "@checkfu/sdk/client"
-import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
+import { MAX_MACHINE_CREDENTIALS, MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import { onlineManager } from "@tanstack/react-query"
 import { act, Suspense } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -410,6 +410,81 @@ describe("choosing vaults for a session", () => {
 		await check(mounted.container, many[0]?.display_name ?? "")
 		expect(boxOf(last?.display_name ?? "")?.disabled).toBe(false)
 		mounted.unmount()
+	})
+})
+
+describe("choosing credentials for the machine", () => {
+	const prefixCredential = (id: string, vaultId: string): JsonVaultCredential => {
+		const base = credential(id, vaultId)
+		return {
+			...base,
+			auth: { ...base.auth, scope: { match: "prefix", targets: ["https://mcp.github.com/"] } },
+		}
+	}
+
+	it("keeps the explicit MCP binding after removing its vault without sending a machine grant", async () => {
+		const { state, started } = server()
+		const work = prefixCredential("vcrd_work", "vlt_work")
+		state.credentials.set(work.vault_id, [work])
+		state.existing.credentials = [work]
+		const { container, unmount } = await open()
+		try {
+			await check(container, "Use vault credentials from the session")
+			await check(container, "Vault vlt_work")
+			await choose(credentialSelect(container), work.id)
+			await check(container, "Credential vcrd_work")
+			await check(container, "Vault vlt_work")
+			await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+			expect(credentialSelect(container).value).toBe(work.id)
+			expect(container.textContent).toContain("won't be sent")
+			await submit(container.querySelector("form"))
+			expect(started().map(({ body }) => body)).toEqual([
+				{
+					agent: { type: "agent", id: "agent_1", version: 1 },
+					environment_id: "env_1",
+					title: null,
+					mcp_server_credentials: [{ mcp_server_name: "github", credential_id: work.id }],
+				},
+			])
+		} finally {
+			unmount()
+		}
+	})
+
+	it("blocks an over-limit selection when a previously selected vault is restored", async () => {
+		const { state, started } = server()
+		const work = Array.from({ length: MAX_MACHINE_CREDENTIALS }, (_, index) =>
+			prefixCredential(`vcrd_work_${String(index).padStart(2, "0")}`, "vlt_work"),
+		)
+		const personal = prefixCredential("vcrd_personal", "vlt_personal")
+		state.credentials.set("vlt_work", work)
+		state.credentials.set("vlt_personal", [personal])
+		const { container, unmount } = await open()
+		try {
+			await check(container, "Use vault credentials from the session")
+			await check(container, "Vault vlt_work")
+			for (const selected of work) {
+				await check(container, `Credential ${selected.id}`)
+			}
+			await check(container, "Vault vlt_work")
+			await check(container, "Vault vlt_personal")
+			await check(container, `Credential ${personal.id}`)
+			await check(container, "Vault vlt_work")
+			await vi.waitFor(() =>
+				expect(container.textContent).toContain(`at most ${MAX_MACHINE_CREDENTIALS} credentials`),
+			)
+			expect(button(container, START).disabled).toBe(true)
+			await submit(container.querySelector("form"))
+			expect(started()).toEqual([])
+			await check(container, `Credential ${personal.id}`)
+			await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+			await submit(container.querySelector("form"))
+			expect(started()[0]?.body).toMatchObject({
+				machine_credentials: work.map(({ id }) => ({ credential_id: id })),
+			})
+		} finally {
+			unmount()
+		}
 	})
 })
 

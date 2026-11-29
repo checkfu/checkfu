@@ -2,6 +2,7 @@ import {
 	MachineCredentialFields,
 	NO_MACHINE_CREDENTIALS,
 	hasMachineProblem,
+	machineCredentialsInVaults,
 	machineCredentialsOf,
 } from "./machine-credentials.tsx"
 import type { MachineChoices } from "./machine-credentials.tsx"
@@ -156,6 +157,7 @@ export function NewSessionPage({
 	const chosenVaults = usesVaults ? vaultIds : NO_VAULTS
 	const chosenCredentials = usesVaults ? explicit : NO_CREDENTIALS
 	const choices = useSessionChoices(servers, vaultList.items, chosenVaults, chosenCredentials)
+	const machineCredentials = machineCredentialsInVaults(choices.credentials, chosenVaults)
 	const blocked = hasGoneSelection(choices.gone)
 	const unchecked = hasFailedLookup(choices.failed)
 	const submittedTask = task.trim() === "" ? undefined : task
@@ -171,13 +173,13 @@ export function NewSessionPage({
 		forMachine,
 		machine,
 	})
-	const machineProblem = forMachine && hasMachineProblem(machine, choices.credentials)
+	const machineProblem = forMachine && hasMachineProblem(machine, machineCredentials)
 	const [interrupted, setInterrupted] = useState<SessionSubmission>()
 	const retry = interrupted?.intent === intent ? interrupted : undefined
 	const canStart =
 		!uploadBlocked &&
-		!machineProblem &&
-		(retry !== undefined || (ready && !blocked && !unchecked && !choices.checking))
+		(retry !== undefined ||
+			(ready && !machineProblem && !blocked && !unchecked && !choices.checking))
 	const startKey = useSubmissionKey()
 	const start = useAction(
 		async (submission: SessionSubmission) => {
@@ -234,7 +236,7 @@ export function NewSessionPage({
 					}),
 			...mounts,
 			...bindingsOf(servers, chosenVaults, chosenCredentials, choices.credentials),
-			...(forMachine ? machineCredentialsOf(machine, choices.credentials) : {}),
+			...(forMachine ? machineCredentialsOf(machine, machineCredentials) : {}),
 		}
 		start.run({ intent, body, key: startKey.keyFor(intent) })
 	}
@@ -344,7 +346,7 @@ export function NewSessionPage({
 						/>
 						{forMachine ? (
 							<MachineCredentialFields
-								credentials={choices.credentials}
+								credentials={machineCredentials}
 								vaults={vaultList.items}
 								machine={machine}
 								onMachine={setMachine}

@@ -86,7 +86,7 @@ export function AutomationContextFields({
 			/>
 			{context.forMachine ? (
 				<MachineCredentialFields
-					credentials={state.choices.credentials}
+					credentials={state.machineCredentials}
 					vaults={state.vaultList.items}
 					machine={context.machine}
 					onMachine={(machine) => onChange((current) => ({ ...current, machine }))}

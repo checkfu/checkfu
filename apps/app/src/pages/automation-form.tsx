@@ -93,7 +93,7 @@ export function AutomationForm({
 						...draft,
 						context: {
 							...draft.context,
-							machine: shownMachine(draft.context.machine, context.choices.credentials),
+							machine: shownMachine(draft.context.machine, context.machineCredentials),
 						},
 						agentId: agent.id,
 						agentPin: { id: shown.id, version: shown.version },
