@@ -77,10 +77,10 @@ describe("Agents", () => {
 			name: "Retained Agent",
 			model_id: "gpt-5.4",
 		}
-		const state = Schema.decodeUnknownSync(codec)({ schema_version: 1, state: retained })
+		const state = Schema.decodeSync(codec)({ schema_version: 1, state: retained })
 		expect(state).toEqual({ ...retained, harness: "pi" })
 		expect(Schema.encodeSync(codec)(state)).toEqual({ schema_version: 2, state })
-		expect(() => Schema.decodeUnknownSync(codec)({ schema_version: 2, state: retained })).toThrow()
+		expect(() => Schema.decodeSync(codec)({ schema_version: 2, state: retained })).toThrow()
 	})
 
 	it("round-trips known harnesses and refuses unknown persisted harness values", () => {
