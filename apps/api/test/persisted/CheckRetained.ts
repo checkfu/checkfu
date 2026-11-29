@@ -11,8 +11,9 @@ const verifyRetained = Effect.gen(function* () {
 	const archived = yield* Schema.decodeEffect(PersistedLockJson)(archiveText)
 	const current = yield* readLockFile
 	const problems = yield* lockProblems({
-		...current,
-		baselines: archived.baselines,
+		...archived,
+		retired: { ...archived.retired, ...current.retired },
+		reviewed: { ...archived.reviewed, ...current.reviewed },
 	})
 	if (problems.length > 0) {
 		yield* Console.error(`Historical persisted compatibility failed:\n${problems.join("\n")}`)

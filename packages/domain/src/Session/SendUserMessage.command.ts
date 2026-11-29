@@ -20,21 +20,28 @@ const MessageBlock = Schema.Struct({
 	text: Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
 })
 
+const joinedMessageLength = Schema.makeFilter(
+	(blocks: ReadonlyArray<typeof MessageBlock.Type>) =>
+		isMessageLength(blocks.reduce((length, block) => length + block.text.length + 1, -1)),
+	{
+		expected: `text blocks joined by newlines totaling 1 to ${MAX_MESSAGE_TEXT_LENGTH} characters`,
+	},
+)
+
+// Keep the storage schema for committed messages and already queued initial messages stable.
+export const StoredUserMessageContent = Schema.Array(MessageBlock).check(
+	Schema.isMinLength(1),
+	Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
+	joinedMessageLength,
+)
+
 export const UserMessageContent = Schema.Union([
 	Schema.Tuple([Schema.Struct({ ...MessageBlock.fields, text: MessageText })]),
 	Schema.Array(MessageBlock).check(
 		Schema.isMinLength(2),
 		Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH + 1),
 	),
-]).check(
-	Schema.makeFilter(
-		(blocks) =>
-			isMessageLength(blocks.reduce((length, block) => length + block.text.length + 1, -1)),
-		{
-			expected: `text blocks joined by newlines totaling 1 to ${MAX_MESSAGE_TEXT_LENGTH} characters`,
-		},
-	),
-)
+]).check(joinedMessageLength)
 export type UserMessageContent = typeof UserMessageContent.Type
 
 export const messageContent = (text: string): UserMessageContent => [{ type: "text", text }]
@@ -42,7 +49,7 @@ export const messageContent = (text: string): UserMessageContent => [{ type: "te
 export class UserMessage extends Domain.Event("user.message", {
 	initial: Schema.optionalKey(Schema.Literal(true)),
 	turn: Schema.optionalKey(PositiveInt),
-	content: UserMessageContent,
+	content: StoredUserMessageContent,
 }) {}
 
 export class SessionStatusRunning extends Domain.Event(
