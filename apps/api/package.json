@@ -55,6 +55,7 @@
 		"@modelcontextprotocol/client": "catalog:",
 		"@modelcontextprotocol/server": "catalog:",
 		"fast-check": "catalog:",
-		"vitest": "catalog:"
+		"vitest": "catalog:",
+		"yaml": "catalog:"
 	}
 }
