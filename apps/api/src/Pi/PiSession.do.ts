@@ -170,11 +170,18 @@ export const makePiHarnessBackend = (
 export interface PiSessionShape {
 	readonly watchPreviews: (sessionId: string) => Stream.Stream<PreviewPacket>
 	readonly alarm: (info?: Cloudflare.AlarmInvocationInfo) => Effect.Effect<void>
-	readonly recoverTurn: (operationId: string) => Effect.Effect<PiTurnOutcome | null>
+	readonly recoverTurn: (
+		operationId: string,
+		segment?: number,
+	) => Effect.Effect<PiTurnOutcome | null>
 	readonly closeUnsubmittedTurn: (operationId: string) => Effect.Effect<boolean>
 	readonly runTurn: (request: PiTurnRequest) => Effect.Effect<PiTurnOutcome>
 	readonly abortTurn: (operationId: string) => Effect.Effect<boolean>
-	readonly pauseUsage: (operationId: string, pause: string) => Effect.Effect<ModelUsage>
+	readonly pauseUsage: (
+		operationId: string,
+		pause: string,
+		segment?: number,
+	) => Effect.Effect<ModelUsage>
 	readonly answerCall: (
 		toolUseId: string,
 		answer: typeof PiActionAnswer.Type,
@@ -463,12 +470,14 @@ export const PiSessionLive = PiSession.make(
 					watchPreviews: (askedSessionId) =>
 						askedSessionId === sessionId ? Stream.fromPubSub(previews) : Stream.empty,
 					alarm: () => Effect.promise(() => lifecycle.alarm()),
-					recoverTurn: (operationId) => recoverPiDurableTurn(backend, operationId),
+					recoverTurn: (operationId, segment) =>
+						recoverPiDurableTurn(backend, operationId, segment),
 					closeUnsubmittedTurn: (operationId) =>
 						closeUnsubmittedPiDurableTurn(backend, operationId, (id) => fence.markCancelled(id)),
 					runTurn: (request) => runPiSessionTurn(request, backend),
 					abortTurn: (operationId) => abortPiDurableTurn(backend, operationId),
-					pauseUsage: (operationId, pause) => pausePiDurableTurn(backend, operationId, pause),
+					pauseUsage: (operationId, pause, segment) =>
+						pausePiDurableTurn(backend, operationId, pause, segment),
 					answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),
 				}
 			}),

@@ -38,7 +38,12 @@ import type { ActionAnswer, ParkedAction } from "./PiActions.ts"
 import { mapAssistantMessageToOutcome, mapUnansweredToError } from "./PiRefusals.ts"
 import { OperationTurn, SessionSystemContext } from "./PiDocRegistry.ts"
 import { rejectionIn } from "./PiRejection.ts"
-import { beginTurnUsage, pauseTurnUsage, settleTurnUsage } from "./PiTurnUsage.ts"
+import {
+	beginTurnUsage,
+	enterTurnUsageSegment,
+	pauseTurnUsage,
+	settleTurnUsage,
+} from "./PiTurnUsage.ts"
 import type { PiTurnOutcome, PiTurnRequest } from "./PiTurn.ts"
 
 export interface PiDurableBackend {
@@ -437,9 +442,10 @@ export const pausePiDurableTurn = (
 	backend: PiDurableBackend,
 	operationId: string,
 	pause: string,
+	segment?: number,
 ): Effect.Effect<ModelUsage> =>
 	backend.withLock(
-		Effect.promise(async () => pauseTurnUsage(await backend.pi(), operationId, pause)),
+		Effect.promise(async () => pauseTurnUsage(await backend.pi(), operationId, pause, segment)),
 	)
 
 export const answerPiDurableCall = (
@@ -756,6 +762,7 @@ export const closeUnsubmittedPiDurableTurn = Effect.fn("PiDurableEngine.closeUns
 export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(function* (
 	backend: PiDurableBackend,
 	operationId: string,
+	segment?: number,
 ): Effect.fn.Return<PiTurnOutcome | null> {
 	let underWay = admissionsOf(backend).get(operationId)
 	while (underWay !== undefined && underWay.size > 0) {
@@ -764,12 +771,22 @@ export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(fun
 	}
 	const probe = yield* backend.withLock(
 		Effect.promise(async () => {
-			if ((await submissionOf(await backend.pi(), operationId)) !== undefined) {
+			const pi = await backend.pi()
+			if (segment !== undefined) {
+				const usage = await enterTurnUsageSegment(pi, operationId, segment)
+				if (usage !== undefined) {
+					return usage
+				}
+			}
+			if ((await submissionOf(pi, operationId)) !== undefined) {
 				return "submitted" as const
 			}
 			return backend.isCancelled(operationId) ? ("cancelled" as const) : ("absent" as const)
 		}),
 	)
+	if (typeof probe === "object") {
+		return { ok: "paused", calls: [], pause_usage: probe }
+	}
 	if (probe === "absent") {
 		return null
 	}

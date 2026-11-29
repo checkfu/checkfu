@@ -8,11 +8,12 @@ import {
 	ActiveUsageState,
 	CHECKFU_PI_DOCS,
 	OperationTurn,
+	PausedUsage,
 	SETTLED_USAGE_DOC_VERSION,
 	SettledUsage,
 	SettledUsageState,
 } from "./PiDocRegistry.ts"
-import type { CheckfuPiDocSpec } from "./PiDocRegistry.ts"
+import type { CheckfuPiDocSpec, UsageCounters } from "./PiDocRegistry.ts"
 
 export {
 	ACTIVE_USAGE_DOC_VERSION,
@@ -23,15 +24,6 @@ export {
 	SETTLED_USAGE_DOC_VERSION,
 	SettledUsage,
 	SettledUsageState,
-}
-
-interface UsageCounters {
-	readonly input_tokens: number
-	readonly output_tokens: number
-	readonly cache_read_input_tokens: number
-	readonly cache_creation_input_tokens: number
-	readonly cache_creation_5m_input_tokens: number
-	readonly cache_creation_1h_input_tokens: number
 }
 
 const buildModelUsage = (counts: UsageCounters): ModelUsage => ({
@@ -97,13 +89,8 @@ const totalUsage = async (tx: Tx): Promise<UsageCounters> => {
 	}
 }
 
-const closeUsage = async (
-	tx: Tx,
-	operation: string,
-	start: UsageCounters,
-	end: UsageCounters,
-): Promise<ModelUsage> => {
-	const delta = buildModelUsage({
+const usageSince = (start: UsageCounters, end: UsageCounters): ModelUsage =>
+	buildModelUsage({
 		input_tokens: Math.max(0, end.input_tokens - start.input_tokens),
 		output_tokens: Math.max(0, end.output_tokens - start.output_tokens),
 		cache_read_input_tokens: Math.max(
@@ -123,7 +110,14 @@ const closeUsage = async (
 			end.cache_creation_1h_input_tokens - start.cache_creation_1h_input_tokens,
 		),
 	})
-	const usage = await tx.doc(SettledUsage, operation, delta)
+
+const closeUsage = async (
+	tx: Tx,
+	operation: string,
+	start: UsageCounters,
+	end: UsageCounters,
+): Promise<ModelUsage> => {
+	const usage = await tx.doc(SettledUsage, operation, usageSince(start, end))
 	return copyModelUsage(usage)
 }
 
@@ -221,25 +215,97 @@ export const settleTurnUsage = async (pi: Harness, operation: string): Promise<M
 	return copyModelUsage(saved)
 }
 
+const pauseKey = (operation: string, segment: number) => `${operation}:segment:${segment}`
+
 export const pauseTurnUsage = async (
 	pi: Harness,
 	operation: string,
 	pause: string,
+	segment?: number,
 ): Promise<ModelUsage> => {
-	const key = `${operation}:pause:${pause}`
-	const saved = await pi.snapshot(SettledUsage, key, BACKGROUND_CONTEXT)
+	// An older caller also resumes without a segment. Its receipt used a read-and-debit protocol.
+	const legacyKey = `${operation}:pause:${pause}`
+	const legacy = await pi.snapshot(SettledUsage, legacyKey, BACKGROUND_CONTEXT)
+	if (legacy !== undefined) {
+		return copyModelUsage(legacy)
+	}
+	if (segment === undefined) {
+		const recorded = await pi.commit(async (tx) => {
+			const active = await tx.doc(ActiveUsage)
+			if (active.operation !== operation) {
+				return undefined
+			}
+			const total = await totalUsage(tx)
+			const usage = await closeUsage(tx, legacyKey, active, total)
+			setActiveCounters(active, total)
+			return usage
+		}, BACKGROUND_CONTEXT)
+		return recorded ?? { input_tokens: 0, output_tokens: 0 }
+	}
+	const key = pauseKey(operation, segment)
+	const saved = await pi.snapshot(PausedUsage, key, BACKGROUND_CONTEXT)
 	if (saved !== undefined) {
-		return copyModelUsage(saved)
+		return copyModelUsage(saved.usage)
 	}
 	const recorded = await pi.commit(async (tx) => {
 		const active = await tx.doc(ActiveUsage)
 		if (active.operation !== operation) {
 			return undefined
 		}
-		const total = await totalUsage(tx)
-		const usage = await closeUsage(tx, key, active, total)
-		setActiveCounters(active, total)
-		return usage
+		const watermark = await totalUsage(tx)
+		const { usage } = await tx.doc(PausedUsage, key, {
+			usage: usageSince(active, watermark),
+			watermark,
+		})
+		return copyModelUsage(usage)
 	}, BACKGROUND_CONTEXT)
 	return recorded ?? { input_tokens: 0, output_tokens: 0 }
+}
+
+export const enterTurnUsageSegment = async (
+	pi: Harness,
+	operation: string,
+	segment: number,
+): Promise<ModelUsage | undefined> => {
+	const existing = await pi.snapshot(PausedUsage, pauseKey(operation, segment), BACKGROUND_CONTEXT)
+	if (existing !== undefined) {
+		return copyModelUsage(existing.usage)
+	}
+	if (segment <= 1) {
+		return undefined
+	}
+	// The Session starts a successor segment only after it commits the preceding pause.
+	const previous = await pi.snapshot(
+		PausedUsage,
+		pauseKey(operation, segment - 1),
+		BACKGROUND_CONTEXT,
+	)
+	if (previous !== undefined) {
+		await pi.commit(async (tx) => {
+			const active = await tx.doc(ActiveUsage)
+			if (active.operation !== operation) {
+				return
+			}
+			const { watermark } = previous
+			active.input_tokens = Math.max(active.input_tokens, watermark.input_tokens)
+			active.output_tokens = Math.max(active.output_tokens, watermark.output_tokens)
+			active.cache_read_input_tokens = Math.max(
+				active.cache_read_input_tokens,
+				watermark.cache_read_input_tokens,
+			)
+			active.cache_creation_input_tokens = Math.max(
+				active.cache_creation_input_tokens,
+				watermark.cache_creation_input_tokens,
+			)
+			active.cache_creation_5m_input_tokens = Math.max(
+				active.cache_creation_5m_input_tokens,
+				watermark.cache_creation_5m_input_tokens,
+			)
+			active.cache_creation_1h_input_tokens = Math.max(
+				active.cache_creation_1h_input_tokens,
+				watermark.cache_creation_1h_input_tokens,
+			)
+		}, BACKGROUND_CONTEXT)
+	}
+	return undefined
 }

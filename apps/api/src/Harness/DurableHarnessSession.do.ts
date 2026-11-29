@@ -19,10 +19,14 @@ import { failedHarnessTurn } from "./HarnessTurn.ts"
 
 export interface DurableHarnessSessionShape {
 	readonly runTurn: (request: PiTurnRequest) => Effect.Effect<PiTurnOutcome>
-	readonly recoverTurn: (operation: string) => Effect.Effect<PiTurnOutcome | null>
+	readonly recoverTurn: (operation: string, segment?: number) => Effect.Effect<PiTurnOutcome | null>
 	readonly abortTurn: (operation: string) => Effect.Effect<boolean>
 	readonly closeUnsubmittedTurn: (operation: string) => Effect.Effect<boolean>
-	readonly pauseUsage: (operation: string, pause: string) => Effect.Effect<ModelUsage>
+	readonly pauseUsage: (
+		operation: string,
+		pause: string,
+		segment?: number,
+	) => Effect.Effect<ModelUsage>
 	readonly answerCall: (
 		toolUseId: string,
 		answer: typeof PiActionAnswer.Type,
@@ -170,10 +174,11 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 				)
 				return {
 					runTurn: (request: PiTurnRequest) => Effect.promise(() => alternate.run(request)),
-					recoverTurn: (operation: string) => Effect.promise(() => alternate.recover(operation)),
+					recoverTurn: (operation: string, segment?: number) =>
+						Effect.promise(() => alternate.recover(operation, segment)),
 					abortTurn: (operation: string) => Effect.promise(() => alternate.abort(operation)),
-					pauseUsage: (operation: string, pause: string) =>
-						Effect.sync(() => alternate.pauseUsage(operation, pause)),
+					pauseUsage: (operation: string, pause: string, segment?: number) =>
+						Effect.sync(() => alternate.pauseUsage(operation, pause, segment)),
 					answerCall: (toolUseId: string, answer: typeof PiActionAnswer.Type) =>
 						Effect.sync(() => alternate.answerCall(toolUseId, answer)),
 					closeUnsubmittedTurn: (operation: string) =>

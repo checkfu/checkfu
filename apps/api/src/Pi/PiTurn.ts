@@ -5,6 +5,7 @@ import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harnes
 import {
 	ModelReplyBlockLengths,
 	ModelUsage,
+	PositiveInt,
 	ToolEvent,
 	Unattended,
 } from "@checkfu/domain/Session/SessionTypes"
@@ -92,6 +93,7 @@ export const PiTurnOutcome = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal("paused"),
 		calls: Schema.Array(PiParkedCall),
+		pause_usage: Schema.optionalKey(ModelUsage),
 		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
 	}),
 ])
@@ -137,7 +139,10 @@ export const scopedSecretCall = (args: typeof PutSecretCall.Type): typeof Scoped
 
 export const PiHarnessCalls = {
 	...OAuthHarnessCalls,
-	recoverTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: PiRecoveredTurn },
+	recoverTurn: {
+		args: Schema.Tuple([Schema.String, Schema.String, Schema.optionalKey(PositiveInt)]),
+		result: PiRecoveredTurn,
+	},
 	closeUnsubmittedTurn: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: Schema.Boolean,
@@ -153,7 +158,12 @@ export const PiHarnessCalls = {
 		result: Schema.NullOr(Schema.Array(OutputBytes)),
 	},
 	pauseUsage: {
-		args: Schema.Tuple([Schema.String, Schema.String, Schema.String]),
+		args: Schema.Tuple([
+			Schema.String,
+			Schema.String,
+			Schema.String,
+			Schema.optionalKey(PositiveInt),
+		]),
 		result: ModelUsage,
 	},
 	answerCall: {
