@@ -34,10 +34,17 @@ it.each([
 			'export const ArtifactId = {}, PublicationAddress = {}; export default class { constructor() { console.log("SDK constructed"); process.exit(42) } }',
 		)
 		writeFileSync(join(directory, example.name), example.source)
+		const connection = join(directory, "config.json")
+		writeFileSync(
+			connection,
+			JSON.stringify({ url: "https://fixture.example.test", api_key: "ck_fixture" }),
+			{ mode: 0o600 },
+		)
 		for (const manifest of [{ name: "docs-consumer" }, { name: "docs-consumer", type: "module" }]) {
 			writeFileSync(join(directory, "package.json"), JSON.stringify(manifest))
 			const result = spawnSync(process.execPath, [tsx, example.name], {
 				cwd: directory,
+				env: { ...process.env, CHECKFU_CONNECTION_FILE: connection },
 				encoding: "utf8",
 				timeout: 10_000,
 			})

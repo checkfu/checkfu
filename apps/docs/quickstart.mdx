@@ -5,7 +5,7 @@ description: "Deploy Checkfu to your Cloudflare account, create an Agent, and ta
 
 In about five minutes you will deploy Checkfu, create an Agent, and talk to it from the CLI and from TypeScript.
 
-You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabled, and an API key for Anthropic, OpenAI, or OpenRouter. To try Checkfu without Cloudflare, [run it locally](https://github.com/checkfu/checkfu#development) and skip to step 2.
+You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabled, and an API key for Anthropic, OpenAI, or OpenRouter. To try Checkfu without Cloudflare, [start it locally](https://github.com/checkfu/checkfu#development). From the checkout, run `bun run checkfu --base-url http://127.0.0.1:1337 login` with your local API key, then skip to step 2. Use `bun run checkfu` for the remaining CLI commands.
 
 <Steps>
   <Step title="Deploy Checkfu">
@@ -15,12 +15,12 @@ You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabl
     checkfu deploy
     ```
 
-    `deploy` signs you in to Cloudflare, asks for your model provider key, and deploys the server. It saves the API URL and a new API key in `~/.config/checkfu/config.json` (or `$XDG_CONFIG_HOME/checkfu/config.json` if `XDG_CONFIG_HOME` is set), and the CLI uses them from now on.
+    `deploy` signs you in to Cloudflare, asks for your model provider key, and deploys the server. It saves the API URL and a new API key in the configuration directory you selected. The CLI uses that connection for subsequent commands. The example below shows an illustrative path.
 
     ```text
     Checkfu is live at https://<api-worker>.workers.dev
 
-      API key    saved to ~/.config/checkfu/config.json
+      API key    saved to /path/to/checkfu/config.json
       API docs   https://<api-worker>.workers.dev/openapi.json
       Dashboard  https://<app-worker>.workers.dev
       MCP        https://<mcp-worker>.workers.dev/mcp
@@ -52,21 +52,45 @@ You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabl
 
   </Step>
   <Step title="Do the same from TypeScript">
-    Install the SDK and export the saved URL and key.
+    Install the SDK and set `CHECKFU_CONNECTION_FILE` to the saved `config.json` path printed by `checkfu deploy` or `checkfu login`.
 
     ```sh
     npm install @checkfu/sdk@0.0.1
-    export CHECKFU_BASE_URL=$(jq -r .url ~/.config/checkfu/config.json)
-    export CHECKFU_API_KEY=$(jq -r .api_key ~/.config/checkfu/config.json)
+    export CHECKFU_CONNECTION_FILE='/path/to/checkfu/config.json'
     ```
 
     Save this as `quickstart.mts` and run `npx tsx quickstart.mts` to create a Session, send a message, and stream the reply.
 
     ```ts quickstart.mts
     import Checkfu from "@checkfu/sdk"
+    import { readFile } from "node:fs/promises"
 
-    // Reads CHECKFU_API_KEY and CHECKFU_BASE_URL from the environment.
-    const client = new Checkfu()
+    async function readConnection() {
+      try {
+        const file = process.env.CHECKFU_CONNECTION_FILE
+        if (file === undefined) throw new Error()
+        const saved: unknown = JSON.parse(await readFile(file, "utf8"))
+        if (
+          typeof saved === "object" && saved !== null &&
+          "url" in saved && typeof saved.url === "string" &&
+          "api_key" in saved && typeof saved.api_key === "string" &&
+          saved.api_key.length > 0 && !/[^!-~]/u.test(saved.api_key)
+        ) {
+          const url = new URL(saved.url)
+          if (
+            (url.protocol === "http:" || url.protocol === "https:") &&
+            !url.username && !url.password && !url.search && !url.hash
+          ) {
+            return { baseUrl: saved.url, apiKey: saved.api_key }
+          }
+        }
+      } catch {
+        // Report one message for unreadable or invalid records.
+      }
+      throw new Error("Set CHECKFU_CONNECTION_FILE to the config.json path printed by checkfu deploy or checkfu login.")
+    }
+
+    const client = new Checkfu(await readConnection())
 
     const agent = await client.waitForPending(
       await client.agents.create({ name: "Assistant", model: process.env.CHECKFU_MODEL_ID! }),

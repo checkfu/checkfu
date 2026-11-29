@@ -128,12 +128,16 @@ export const makeArtifactMount = (
 			const offset = Math.min(options?.range?.offset ?? 0, file.size)
 			const end = offset + Math.min(options?.range?.length ?? file.size, file.size - offset)
 			const mountPath = `${root}/${at.name}`
-			if (
-				verifyEmptyReads &&
-				offset === end &&
-				(await artifacts.read(mountPath, at.path, offset, 0)) === null
-			) {
-				return null
+			const wrongLength = (expected: number, received: number) =>
+				failure("EIO", `Expected ${expected} bytes from ${rel}, received ${received}.`)
+			if (verifyEmptyReads && offset === end) {
+				const empty = await artifacts.read(mountPath, at.path, offset, 0)
+				if (empty === null) {
+					return null
+				}
+				if (empty.byteLength !== 0) {
+					throw wrongLength(0, empty.byteLength)
+				}
 			}
 			let next = offset
 			return {
@@ -148,6 +152,10 @@ export const makeArtifactMount = (
 						const bytes = await artifacts.read(mountPath, at.path, next, length)
 						if (bytes === null) {
 							controller.error(failure("EIO", `No longer available: ${rel}`))
+							return
+						}
+						if (bytes.byteLength !== length) {
+							controller.error(wrongLength(length, bytes.byteLength))
 							return
 						}
 						next += length
