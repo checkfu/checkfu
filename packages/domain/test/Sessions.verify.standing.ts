@@ -64,6 +64,7 @@ export const STANDING = {
 	"ReturnCustomToolResult.AResultMatchesItsSessionAndCall": "proved",
 	"Sessions.SessionViewMatchesSession": "checked",
 	"Sessions.TurnInputMatchesSession": "checked",
+	"Sessions.TurnCompletionMatchesTerminalEvents": "checked",
 	"Sessions.ASessionCompletesATurn": "reached",
 	"Sessions.ASessionGetsAReply": "reached",
 	"Sessions.ASessionTerminates": "reached",

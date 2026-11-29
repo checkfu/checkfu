@@ -100,6 +100,8 @@ import {
 } from "../src/Session/SessionTypes.ts"
 import type { SessionId } from "../src/Session/Session.id.ts"
 import type { ToolCall } from "../src/Session/SessionTypes.ts"
+import { SessionTurnCompletion, sessionTurnKey } from "../src/Session/SessionTurnCompletion.view.ts"
+import { PauseTurn, TurnAwaiting } from "../src/Session/PauseTurn.command.ts"
 import { SessionView } from "../src/Session/SessionView.view.ts"
 import { StaleTurn } from "../src/Session/StaleTurn.rejection.ts"
 import { StartTurn, StartTurnLive } from "../src/Session/StartTurn.policy.ts"
@@ -168,6 +170,106 @@ const createdEvent = new SessionCreated({
 })
 
 describe("Sessions", () => {
+	it.effect("keeps completion timestamps scoped to each settled turn and ignores pauses", () => {
+		const done = Session.ref("sess_completion_done")
+		const waiting = Session.ref("sess_completion_waiting")
+		const request = "req_completion"
+		const doneKey = sessionTurnKey(done.id, 1)
+		const waitingKey = sessionTurnKey(waiting.id, 1)
+		const t0 = DateTime.makeUnsafe("2026-01-01T00:00:00Z")
+		const t1 = DateTime.makeUnsafe("2026-01-01T00:01:00Z")
+		const t2 = DateTime.makeUnsafe("2026-01-01T00:02:00Z")
+		const t3 = DateTime.makeUnsafe("2026-01-01T00:03:00Z")
+		const started = [
+			createdEvent,
+			new UserMessage({ content: [{ type: "text", text: "Go" }] }),
+			new SessionStatusRunning({ turn: 1 }),
+			new SpanModelRequestStart({ model_request_start_id: request }),
+		]
+		const usage = { input_tokens: 1, output_tokens: 1 }
+		const pending = JSON.stringify(["tool_waiting"])
+		return story(
+			Story.clock(t0),
+			Story.given(done, ...started),
+			Story.given(
+				waiting,
+				...started,
+				new AgentMcpToolUse({
+					tool_use_id: "tool_waiting",
+					mcp_server_name: "docs",
+					name: "search",
+					input: {},
+					evaluated_permission: "ask",
+				}),
+			),
+			Story.clock(t1),
+			Story.when(
+				new CommitModelReply({
+					session_id: done.id,
+					turn: 1,
+					request_seq: 1,
+					model_request_start_id: request,
+					thinking: null,
+					text: "Done",
+					model_usage: usage,
+					stop_reason: { type: "end_turn" },
+				}),
+			),
+			Story.then(
+				done,
+				new AgentMessage({ content: [{ type: "text", text: "Done" }] }),
+				new SpanModelRequestEnd({
+					model_request_start_id: request,
+					model_usage: usage,
+					is_error: false,
+				}),
+				new SessionStatusIdle({ turn: 1, stop_reason: { type: "end_turn" }, event_ids: "[]" }),
+			),
+			Story.view(SessionTurnCompletion, doneKey, (value) => expect(value).toEqual(t1)),
+			Story.when(
+				new PauseTurn({
+					session_id: waiting.id,
+					turn: 1,
+					request_seq: 1,
+					model_request_start_id: request,
+					model_usage: usage,
+				}),
+			),
+			Story.then(
+				waiting,
+				new SpanModelRequestEnd({
+					model_request_start_id: request,
+					model_usage: usage,
+					is_error: false,
+				}),
+				new TurnAwaiting({ turn: 1 }),
+				new SessionStatusIdle({
+					turn: 1,
+					stop_reason: { type: "requires_action" },
+					event_ids: pending,
+				}),
+			),
+			Story.view(SessionTurnCompletion, waitingKey, Story.none),
+			Story.clock(t2),
+			Story.when(new ArchiveSession({ session_id: waiting.id })),
+			Story.then(
+				waiting,
+				new SessionStatusTerminated({ running_turn: 1, event_ids: pending }),
+				new SessionArchived(),
+			),
+			Story.view(SessionTurnCompletion, waitingKey, (value) => expect(value).toEqual(t2)),
+			Story.clock(t3),
+			Story.when(new ArchiveSession({ session_id: done.id })),
+			Story.then(
+				done,
+				new SessionStatusTerminated({ running_turn: null, event_ids: "[]" }),
+				new SessionArchived(),
+			),
+			Story.view(SessionTurnCompletion, doneKey, (value) => expect(value).toEqual(t1)),
+			Story.view(SessionTurnCompletion, waitingKey, (value) => expect(value).toEqual(t2)),
+		)
+	})
+
 	it.effect("is well defined", () =>
 		Effect.scoped(Layer.build(Sessions.layer(SessionsHandlersLive))).pipe(
 			Effect.provide([Domain.InMemory, HarnessNoopLayer, OutputsUnsaved]),

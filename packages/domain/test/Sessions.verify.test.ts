@@ -52,13 +52,7 @@ describe("Sessions Z3 formal verification", () => {
 				expect(report.explored.sagas).toEqual(["RunTurn"])
 				expect(report.explored.unstarted).toEqual([])
 				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([])
-				expect(report.explored.aside).toEqual([
-					{
-						kind: "view",
-						name: "SessionTurnCompletion",
-						reason: "no rule reads it and no policy reacts to it",
-					},
-				])
+				expect(report.explored.aside).toEqual([])
 				expect(report.explored.truncated).toBe(false)
 				expect(report.explored.complete).toBe(1)
 				expect(report.explored.walks.count).toBe(RERUN_WALKS)

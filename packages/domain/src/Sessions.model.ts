@@ -17,6 +17,13 @@ import { StartTurn, StartTurnLive } from "./Session/StartTurn.policy.ts"
 import { ToolConfirmation } from "./Session/ToolConfirmation.aggregate.ts"
 import { TurnInput } from "./Session/TurnInput.view.ts"
 
+const settledTurnOf = (event: Domain.Aggregate.EventOf<typeof Session>) => {
+	if (event._tag === "session.status_idle" && event.stop_reason.type !== "requires_action") {
+		return event.turn
+	}
+	return event._tag === "session.status_terminated" ? event.running_turn : null
+}
+
 export class Sessions extends Domain.Model("Sessions", {
 	aggregates: [Session, ToolConfirmation, SystemContext],
 	decisions: [
@@ -30,6 +37,29 @@ export class Sessions extends Domain.Model("Sessions", {
 	policies: [StartTurn, EnsureTurnStopped, SaveSessionOutputs],
 	sagas: [RunTurn],
 	invariants: {
+		TurnCompletionMatchesTerminalEvents: (m) =>
+			m.Session.every((session) =>
+				session.events.every((event) => {
+					const turn = settledTurnOf(event)
+					return (
+						turn === null ||
+						m.SessionTurnCompletion.some(
+							(completion) =>
+								completion.id === `${session.id}:${turn}` && completion.state !== null,
+						)
+					)
+				}),
+			) &&
+			m.SessionTurnCompletion.every(
+				(completion) =>
+					completion.state === null ||
+					m.Session.some((session) =>
+						session.events.some((event) => {
+							const turn = settledTurnOf(event)
+							return turn !== null && completion.id === `${session.id}:${turn}`
+						}),
+					),
+			),
 		SessionViewMatchesSession: (m) =>
 			[
 				m.Session.every((s) => {
