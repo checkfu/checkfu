@@ -37,6 +37,7 @@ import {
 	APIConnectionTimeoutError,
 	BadRequestError,
 	CheckfuConfigError,
+	makeApiStatusError,
 	PaginationCursorCycleError,
 	isAPIError,
 	mapRawClientError,
@@ -454,12 +455,22 @@ export const executeWithRetries = <A, E, ReplayError = never>(
 				return attempt.pipe(
 					Effect.timeoutOrElse({
 						duration: effectiveTimeout,
-						orElse: () =>
-							Effect.fail(
+						orElse: (): Effect.Effect<never, CheckfuSdkError> => {
+							const received = lastResponse
+							if (received !== undefined && (received.status < 200 || received.status >= 300)) {
+								return Effect.fail(
+									makeApiStatusError(received.status, `HTTP ${received.status}`, {
+										headers: received.headers,
+										requestId: received.headers["request-id"] ?? received.headers["x-request-id"],
+									}),
+								)
+							}
+							return Effect.fail(
 								new APIConnectionTimeoutError({
 									message: `Request timed out after ${Duration.format(effectiveTimeout)}.`,
 								}),
-							),
+							)
+						},
 					}),
 				)
 			})

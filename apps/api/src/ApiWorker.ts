@@ -30,6 +30,7 @@ import {
 	credentialAccessInVault,
 } from "./Connection/CredentialCustody.ts"
 import { ApiWorker, calledBy } from "./Api.ts"
+import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import type { ApiCaller } from "./Api.ts"
 import { customDomains } from "./CustomDomain.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
@@ -357,7 +358,16 @@ export default ApiWorker.make(
 				calledBy(caller)(call).pipe(Effect.provideService(RuntimeContext, runtime))
 		const fromHarness = from("harness")
 		const fromContent = from("content")
+		const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
 		return ApiWorker.of({
+			startMcpAuthorization: (request) =>
+				from("app")(oauth.startMcpAuthorization(request).pipe(Effect.provide(services))),
+			stageMcpAuthorization: (...args) =>
+				from("app")(oauth.stageMcpAuthorization(...args).pipe(Effect.provide(services))),
+			confirmMcpAuthorization: (...args) =>
+				from("app")(oauth.confirmMcpAuthorization(...args).pipe(Effect.provide(services))),
+			mcpAuthorizationStatus: (...args) =>
+				from("app")(oauth.mcpAuthorizationStatus(...args).pipe(Effect.provide(services))),
 			...handler,
 			beginModelUsage: (input) =>
 				fromHarness(
