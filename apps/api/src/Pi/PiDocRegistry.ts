@@ -18,15 +18,20 @@ export interface CheckfuPiDocSpec {
 }
 
 export const ACTIVE_USAGE_DOC_VERSION = 1 as const
-export const ActiveUsageState = Schema.Struct({
-	operation: Schema.NullOr(Schema.String),
-	turn: NonNegativeInt,
+const UsageCounters = Schema.Struct({
 	input_tokens: NonNegativeInt,
 	output_tokens: NonNegativeInt,
 	cache_read_input_tokens: NonNegativeInt,
 	cache_creation_input_tokens: NonNegativeInt,
 	cache_creation_5m_input_tokens: NonNegativeInt,
 	cache_creation_1h_input_tokens: NonNegativeInt,
+})
+export type UsageCounters = typeof UsageCounters.Type
+
+export const ActiveUsageState = Schema.Struct({
+	operation: Schema.NullOr(Schema.String),
+	turn: NonNegativeInt,
+	...UsageCounters.fields,
 })
 export type ActiveUsageState = typeof ActiveUsageState.Type
 
@@ -60,6 +65,18 @@ export const SettledUsage = defineDocFamily<SettledUsageState, SettledUsageState
 	initial: (usage: SettledUsageState): SettledUsageState => ({ ...usage }),
 })
 
+const PausedUsageState = Schema.Struct({ usage: ModelUsage, watermark: UsageCounters })
+type PausedUsageState = typeof PausedUsageState.Type
+
+export const PausedUsage = defineDocFamily<PausedUsageState, PausedUsageState>({
+	kind: "checkfu.paused-usage",
+	version: 1,
+	checkpointWhen: () => true,
+	scope: "session",
+	family: true,
+	initial: (receipt) => ({ ...receipt }),
+})
+
 const OperationTurnState = Schema.Struct({ turn: NonNegativeInt })
 type OperationTurnState = typeof OperationTurnState.Type
 
@@ -86,6 +103,7 @@ export const SessionSystemContext = defineDoc<SystemContextState>({
 export const CHECKFU_PI_DOCS: ReadonlyArray<CheckfuPiDocSpec> = Object.freeze([
 	{ token: ActiveUsage, schema: ActiveUsageState },
 	{ token: SettledUsage, schema: SettledUsageState },
+	{ token: PausedUsage, schema: PausedUsageState },
 	{ token: OperationTurn, schema: OperationTurnState },
 	{ token: SessionSystemContext, schema: SystemContextState },
 ])

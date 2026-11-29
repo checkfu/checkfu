@@ -350,6 +350,35 @@ describe(
 			expect(f.grants.read(credential)).toEqual({ type: "unavailable" })
 		})
 
+		it("discards a late refresh after revocation commits before custody is erased", async () => {
+			let live = true
+			const dispatched = deferred<void>()
+			const response = deferred<Response>()
+			const f = fixture({
+				live: async () => live,
+				fetch: () => {
+					dispatched.resolve()
+					return response.promise
+				},
+			})
+			const pending = f.credentials.resolve(credential, server)
+			await dispatched.promise
+			live = false
+			response.resolve(Response.json(reply))
+			expect(await pending).toHaveProperty("refused")
+			expect(f.custody.read(credential)).not.toBeNull()
+			expect(f.grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: {
+					lifecycle: { phase: "reauthorize" },
+					profile: null,
+					access_token: null,
+					refresh_token: null,
+				},
+			})
+			expect(f.sent).toHaveLength(1)
+		})
+
 		it.each([false, true])(
 			"does not resurrect a rotating token when a late refresh reply follows static replacement (retained table: %s)",
 			async (legacy) => {

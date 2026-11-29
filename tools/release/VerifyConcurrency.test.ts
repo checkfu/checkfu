@@ -113,6 +113,7 @@ it.skipIf(process.platform === "win32")(
 				"VerifyDirectory.ts",
 				"Verification.ts",
 				"VerifySource.ts",
+				"ReleaseSource.ts",
 			]) {
 				await copyFile(join(import.meta.dirname, file), join(releaseTools, file))
 			}
@@ -173,13 +174,14 @@ writeFileSync(file, JSON.stringify({
 	success: status === "passed",
 	testResults: names.map((name) => ({
 		name: join(process.cwd(), name),
-		assertionResults: registered.filter((journey) => journey.file === name).flatMap((journey) =>
-			Array.from({ length: journey.expectedCases ?? 1 }, (_, index) => ({
-				title: id, fullName: id + " " + journey.id + " " + (index + 1),
-				status, tags: ["acceptance", journey.id],
-				failureMessages: status === "failed" ? ["fixture failure"] : [], meta: {},
-			})),
-		),
+		assertionResults: registered.filter((journey) => journey.file === name).flatMap((journey) => {
+			const clauses = journey.requiredClauses ?? Array(journey.expectedCases ?? 1).fill(undefined);
+			return clauses.map((clause, index) => ({
+				title: id, fullName: id + " " + journey.id + " " + index, status, tags: ["acceptance", journey.id],
+				failureMessages: status === "failed" ? ["fixture failure"] : [],
+				meta: clause === undefined ? {} : { contractClause: clause },
+			}));
+		}),
 	})),
 }));
 writeFileSync(join(path, id + ".ready"), file);
@@ -241,7 +243,8 @@ const timer = setInterval(() => {
 			expect((await start("independent", ["mcp"], independent).result).code).toBe(0)
 			expect(await output(join(independent, "mcp.json"))).toContain('"title": "independent"')
 			await release("owner")
-			expect((await owner.result).code).toBe(0)
+			const owned = await owner.result
+			expect(owned.code, owned.stdout + owned.stderr).toBe(0)
 
 			const inspect = async (id: string, status: "passed" | "failed") => {
 				const receipt = decodeEvidence(await output(join(directory, "ui.json")))

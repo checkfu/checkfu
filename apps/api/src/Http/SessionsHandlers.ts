@@ -530,7 +530,14 @@ const askedResource = (resource: CreateSessionResource) => {
 				file_id: resource.file_id,
 				mount_path: relativeFileMountPath(resource.file_id, resource.mount_path) ?? null,
 			}
-		default:
+		case "artifact":
+			return {
+				type: resource.type,
+				artifact_id: resource.artifact_id,
+				version: resource.version ?? null,
+				mount_path: resource.mount_path ?? null,
+			}
+		case "skill":
 			return {
 				type: resource.type,
 				artifact_id: resource.artifact_id,
@@ -1621,7 +1628,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const offsets = new Map<string, number>()
 					const finished = new Set<string>()
 					const previews = Stream.suspend(() => {
-						return watchPreviews(id).pipe(
+						const pinned = head.state
+						const source =
+							pinned === null
+								? Stream.empty
+								: Stream.unwrap(
+										resolvePinnedAgent(pinned.agent_id, pinned.agent_version).pipe(
+											Effect.map((version) =>
+												version.harness === "pi" ? watchPreviews(id) : Stream.empty,
+											),
+										),
+									)
+						return source.pipe(
 							Stream.catchCause(() => Stream.empty),
 							Stream.filter(({ event, offset }) => {
 								if (!caughtUp) {

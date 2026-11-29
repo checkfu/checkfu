@@ -579,6 +579,87 @@ describe("list cursors", () => {
 				expect(seen).toEqual(["a%2F", "a:b", "agent.v2", "x y", "\u00fc", "\uE000", "\u{10000}"])
 			}).pipe(Effect.provide([store, RuntimeContext.phantom])),
 	)
+	it.effect.each(Object.entries(stores))(
+		"qualifies host-supplied resource IDs at the storage boundary (%s)",
+		([backend, store]) =>
+			Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const generated = "agent_1234"
+				const supplementary = "agent_" + String.fromCodePoint(65_536)
+				const replacement = "agent_" + String.fromCodePoint(65_533)
+				const unpaired = "agent_" + String.fromCharCode(55_296)
+				const embeddedNul = "agent_" + String.fromCharCode(0) + "_end"
+				expect(
+					[generated, supplementary, replacement, unpaired, embeddedNul].every(Schema.is(AgentId)),
+				).toBe(true)
+				yield* listing.record(
+					[generated, supplementary, replacement].map((id) => row("agent", id, 7)),
+				)
+				for (const order of ["asc", "desc"] as const) {
+					const expected = [generated, replacement, supplementary]
+					if (order === "desc") {
+						expected.reverse()
+					}
+					let after: string | undefined
+					for (const id of expected) {
+						const next = yield* listing.page(filter({ kind: "agent", order }), { after, take: 1 })
+						expect(next.entries).toEqual([{ id, created_at: 7 }])
+						after = next.cursor ?? undefined
+					}
+					expect(after).toBeUndefined()
+				}
+				for (const id of [generated, supplementary, replacement]) {
+					expect(yield* listing.get("agent", id)).toEqual({ id, created_at: 7 })
+				}
+				yield* listing.record([row("agent", replacement, 7, ARCHIVED)])
+				expect(yield* listing.get("agent", replacement)).toBeNull()
+				expect(yield* listing.get("agent", supplementary)).toEqual({
+					id: supplementary,
+					created_at: 7,
+				})
+
+				const nul = yield* Effect.exit(listing.record([row("agent", embeddedNul, 8)]))
+				// PostgreSQL's text encoding rejects NUL. The SQLite adapter here is
+				// a native SQLite fixture behind the D1 interface, as used above.
+				if (backend === "postgres") {
+					expect(Exit.isFailure(nul)).toBe(true)
+				} else {
+					expect(Exit.isSuccess(nul)).toBe(true)
+					expect(yield* listing.get("agent", embeddedNul)).toEqual({
+						id: embeddedNul,
+						created_at: 8,
+					})
+				}
+				yield* listing.record([row("agent", unpaired, 9)])
+				const returned = yield* listing.get("agent", unpaired)
+				if (backend === "memory") {
+					expect(returned).toEqual({ id: unpaired, created_at: 9 })
+				} else {
+					expect(returned).toBeNull()
+					const includingArchived = yield* listing.page(
+						filter({ kind: "agent", include_archived: true }),
+						first,
+					)
+					expect(includingArchived.entries.filter(({ id }) => id === replacement)).toEqual([
+						{ id: replacement, created_at: 7 },
+					])
+				}
+				const uniqueUnpaired = `distinct_${unpaired}`
+				const uniqueReplacement = `distinct_${replacement}`
+				yield* listing.record([row("agent", uniqueUnpaired, 10)])
+				if (backend === "memory") {
+					expect(yield* listing.get("agent", uniqueUnpaired)).toEqual({
+						id: uniqueUnpaired,
+						created_at: 10,
+					})
+					expect(yield* listing.get("agent", uniqueReplacement)).toBeNull()
+				} else {
+					const stored = { id: uniqueReplacement, created_at: 10 }
+					expect(yield* listing.get("agent", uniqueUnpaired)).toEqual(stored)
+					expect(yield* listing.get("agent", uniqueReplacement)).toEqual(stored)
+				}
+			}).pipe(Effect.provide([store, RuntimeContext.phantom])),
+	)
 })
 
 describe("D1 listing queries", () => {

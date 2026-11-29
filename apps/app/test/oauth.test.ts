@@ -45,6 +45,7 @@ const fixture = (
 		fetch: provider.fetch,
 		now: Date.now,
 		live: async () => true,
+		access: async () => "held" as const,
 		changed: (id: string) => owner.changed(id),
 		retain: (_promise: Promise<void>) => {},
 	}

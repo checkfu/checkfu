@@ -5,13 +5,18 @@ import type { PiActionAnswer, PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.
 
 export type AlternateHarnessShape = {
 	readonly runTurn: (session: string, request: PiTurnRequest) => Effect.Effect<PiTurnOutcome>
-	readonly recoverTurn: (session: string, operation: string) => Effect.Effect<PiTurnOutcome | null>
+	readonly recoverTurn: (
+		session: string,
+		operation: string,
+		segment?: number,
+	) => Effect.Effect<PiTurnOutcome | null>
 	readonly abortTurn: (session: string, operation: string) => Effect.Effect<boolean>
 	readonly closeUnsubmittedTurn: (session: string, operation: string) => Effect.Effect<boolean>
 	readonly pauseUsage: (
 		session: string,
 		operation: string,
 		pause: string,
+		segment?: number,
 	) => Effect.Effect<ModelUsage>
 	readonly answerCall: (
 		session: string,

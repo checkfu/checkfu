@@ -2,16 +2,22 @@ import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import {
 	MAX_ACTION_INPUT_JSON_LENGTH,
 	MAX_TOOL_RESULT_TEXT_LENGTH,
+	MAX_TOOL_INPUT_JSON_LENGTH,
 	ResourceId,
 } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
-import { boundToolEvents, toolUseId } from "@checkfu/domain/Session/ToolEventBounds"
+import { boundToolEvents, toolUseId, toolUseOf } from "@checkfu/domain/Session/ToolEventBounds"
 import type { TurnCalls } from "@checkfu/domain/Session/ToolEventBounds"
 import type { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
+import { PositiveInt } from "@checkfu/sdk/Schemas"
+import * as Hex from "effect/encoding/Hex"
 import * as Schema from "effect/Schema"
-import type { PiActionAnswer, PiParkedCall, PiTurnRequest } from "../Pi/PiTurn.ts"
+import { PiActionAnswer, turnOperationId } from "../Pi/PiTurn.ts"
+import type { PiParkedCall, PiTurnRequest } from "../Pi/PiTurn.ts"
+import { workspaceOutputLimits } from "../Workspace/WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import type { HarnessToolOutcome } from "./HarnessTools.ts"
+import { readHarnessRecord } from "./StoredHarnessRecord.ts"
 
 type Storage = DurableObjectState["Service"]["raw"]["storage"]
 type ActionStorage = Pick<Storage, "sync" | "transactionSync"> & {
@@ -25,39 +31,66 @@ export interface ManagedTool {
 	readonly execute?: (
 		arguments_: Schema.JsonObject,
 		signal: AbortSignal,
+		taskId: number,
 	) => Promise<WorkspaceToolResult>
 }
 
-interface Action {
-	readonly operation: string
-	readonly providerName: string
-	readonly tool: Pick<ManagedTool, "name" | "server" | "awaits">
-	readonly input: Schema.JsonObject
-	readonly answer?: typeof PiActionAnswer.Type
+type ToolTarget = ManagedTool & { readonly workspace?: true }
+
+const Action = {
+	operation: Schema.String,
+	providerName: Schema.String,
+	tool: Schema.Struct({
+		name: Schema.String,
+		server: Schema.String,
+		awaits: Schema.NullOr(Schema.Literals(["confirmation", "result"])),
+		workspace: Schema.optionalKey(Schema.Literal(true)),
+	}),
+	input: Schema.JsonObject,
+	inputHash: Schema.optionalKey(Schema.String),
+	answer: Schema.optionalKey(PiActionAnswer),
 }
+const CapturedResult = Schema.Struct({
+	result: Schema.Struct({
+		content: Schema.mutable(
+			Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
+		),
+		isError: Schema.Boolean,
+	}),
+	truncated: Schema.optionalKey(Schema.Literal(true)),
+})
+type CapturedResult = typeof CapturedResult.Type
 
-type ActionRow =
-	| (Action & { readonly state: "pending" })
-	| (Action & { readonly state: "running" })
-	| (Action & { readonly state: "finished"; readonly result: WorkspaceToolResult })
+export const HarnessActionRow = Schema.Union([
+	Schema.Struct({ ...Action, state: Schema.Literal("pending") }),
+	Schema.Struct({ ...Action, state: Schema.Literal("running") }),
+	Schema.Struct({ ...Action, ...CapturedResult.fields, state: Schema.Literal("finished") }),
+])
+type ActionRow = typeof HarnessActionRow.Type
+const readActionRow = readHarnessRecord(HarnessActionRow)
+const readTaskSlot = readHarnessRecord(PositiveInt)
 
-export const toolError = (text: string): WorkspaceToolResult => ({
-	content: [{ type: "text", text }],
+export const toolError = (text: string) => ({
+	content: [{ type: "text" as const, text }],
 	isError: true,
 })
 
-const toolResult = (value: WorkspaceToolResult, taskId?: number): HarnessToolOutcome => ({
+const toolResult = (result: WorkspaceToolResult, truncated?: true): HarnessToolOutcome => ({
 	kind: "result",
-	result: value,
-	managed: true,
-	...(taskId === undefined ? {} : { taskId }),
+	result,
+	...(truncated === undefined ? {} : { truncated }),
 })
+
+const unknownResult = () => toolError("The tool was already attempted. Its result is unavailable.")
 
 const actionKey = (id: string) => `harness-action:${id}`
 const reservationKey = (operation: string, providerCallId: string) =>
 	`harness-tool:${JSON.stringify([operation, providerCallId])}`
 const validActionName = Schema.is(ResourceId)
 const isJsonObject = Schema.is(Schema.JsonObject)
+const encoder = new TextEncoder()
+const hashInput = async (input: string) =>
+	Hex.encode(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(input))))
 
 export const makeHarnessToolActions = (
 	storage: ActionStorage,
@@ -65,19 +98,43 @@ export const makeHarnessToolActions = (
 	callsFor: (turn: number) => TurnCalls,
 ) => {
 	const { kv } = storage
-	const action = (id: string) => kv.get<ActionRow>(actionKey(id))
-	const save = (id: string, row: ActionRow) => kv.put(actionKey(id), row)
-	const executing = new Map<string, Promise<WorkspaceToolResult>>()
-	const finish = (id: string, row: ActionRow, output: WorkspaceToolResult): WorkspaceToolResult => {
-		const text = output.content
-			.flatMap((part) => (part.type === "text" ? [part.text] : []))
-			.join("\n")
-		const bounded = {
-			content: [{ type: "text" as const, text: truncateText(text, MAX_TOOL_RESULT_TEXT_LENGTH) }],
-			isError: output.isError,
+	const action = (id: string) => {
+		const row = readActionRow(kv, actionKey(id))
+		const slot = toolUseOf(id)
+		if (
+			row !== undefined &&
+			(slot === undefined ||
+				turnOperationId(slot.turn) !== row.operation ||
+				(row.answer !== undefined && row.answer.type !== row.tool.awaits))
+		) {
+			throw new Error("A durable harness action has inconsistent ownership or answer kind.")
 		}
-		save(id, { ...row, state: "finished", result: bounded })
-		return bounded
+		return row
+	}
+	const save = (id: string, row: ActionRow) => kv.put(actionKey(id), row)
+	const executing = new Map<string, Promise<CapturedResult>>()
+	const finish = (
+		id: string,
+		row: ActionRow,
+		output: WorkspaceToolResult,
+		alreadyTruncated?: true,
+	): CapturedResult => {
+		const parts = output.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+		const text = parts.join("\n")
+		const limit = row.tool.workspace
+			? workspaceOutputLimits(row.tool.name).maxBytes
+			: MAX_TOOL_RESULT_TEXT_LENGTH
+		const bounded = truncateText(text, limit)
+		const captured: CapturedResult = {
+			result: { content: [{ type: "text", text: bounded }], isError: output.isError },
+			...(!alreadyTruncated &&
+			bounded.length === text.length &&
+			parts.length === output.content.length
+				? {}
+				: { truncated: true }),
+		}
+		save(id, { ...row, state: "finished", ...captured })
+		return captured
 	}
 
 	// Call inside the transaction that records admission, before any workspace or remote effect.
@@ -86,19 +143,56 @@ export const makeHarnessToolActions = (
 			return undefined
 		}
 		const key = reservationKey(request.operationId, providerCallId)
-		const existing = kv.get<number>(key)
+		const existing = readTaskSlot(kv, key)
 		if (existing !== undefined) {
 			return { taskId: existing, fresh: false }
 		}
 		const nextKey = `harness-next-task:${request.operationId}`
-		const taskId = (kv.get<number>(nextKey) ?? 0) + 1
-		if (!callsFor(request.turn).admit(taskId)) {
+		const taskId = (readTaskSlot(kv, nextKey) ?? 0) + 1
+		const calls = callsFor(request.turn)
+		if (
+			calls.admitted().includes(taskId) ||
+			action(toolUseId(request.turn, taskId)) !== undefined
+		) {
+			throw new Error("The durable harness tool counter tried to reuse a task slot.")
+		}
+		if (!calls.admit(taskId)) {
 			return undefined
 		}
 		kv.put(nextKey, taskId)
 		kv.put(key, taskId)
 		return { taskId, fresh: true }
 	}
+
+	const restoreWorkspace = (
+		request: PiTurnRequest,
+		taskId: number,
+		call: WorkspaceToolCall,
+		output: WorkspaceToolResult,
+		truncated?: true,
+	) =>
+		storage.transactionSync(() => {
+			const id = toolUseId(request.turn, taskId)
+			if (
+				action(id) !== undefined ||
+				readTaskSlot(kv, reservationKey(request.operationId, call.id)) !== taskId ||
+				!isJsonObject(call.arguments)
+			) {
+				return
+			}
+			finish(
+				id,
+				{
+					state: "running",
+					operation: request.operationId,
+					providerName: call.name,
+					tool: { name: call.name, server: "", awaits: null, workspace: true },
+					input: call.arguments,
+				},
+				output,
+				truncated,
+			)
+		})
 
 	// The turn coordinator records delivery and the previous event receipt together.
 	const answerCall = (id: string, answer: typeof PiActionAnswer.Type): "delivered" | "gone" => {
@@ -121,16 +215,17 @@ export const makeHarnessToolActions = (
 	const invoke = async (
 		request: PiTurnRequest,
 		call: WorkspaceToolCall,
-		tool: ManagedTool,
+		tool: ToolTarget,
 		signal: AbortSignal,
 	): Promise<HarnessToolOutcome> => {
 		const input = call.arguments
 		if (!isJsonObject(input)) {
 			return toolResult(toolError("Tool arguments must be a JSON object."))
 		}
+		const serialized = JSON.stringify(input)
 		if (
 			tool.awaits !== null &&
-			(!validActionName(tool.name) || JSON.stringify(input).length > MAX_ACTION_INPUT_JSON_LENGTH)
+			(!validActionName(tool.name) || serialized.length > MAX_ACTION_INPUT_JSON_LENGTH)
 		) {
 			return toolResult(toolError("The tool call is too large to ask a person about."))
 		}
@@ -145,6 +240,10 @@ export const makeHarnessToolActions = (
 			)
 		}
 
+		const inputHash =
+			tool.awaits === null && serialized.length > MAX_TOOL_INPUT_JSON_LENGTH
+				? await hashInput(serialized)
+				: undefined
 		signal.throwIfAborted()
 		const reserved = storage.transactionSync(() => {
 			const slot = reserve(request, call.id)
@@ -157,8 +256,14 @@ export const makeHarnessToolActions = (
 					state: "pending",
 					operation: request.operationId,
 					providerName: call.name,
-					tool: { name: tool.name, server: tool.server, awaits: tool.awaits },
-					input,
+					tool: {
+						name: tool.name,
+						server: tool.server,
+						awaits: tool.awaits,
+						...(tool.workspace ? { workspace: true } : {}),
+					},
+					input: inputHash === undefined ? input : {},
+					...(inputHash === undefined ? {} : { inputHash }),
 				})
 			}
 			const row = action(id)
@@ -169,7 +274,10 @@ export const makeHarnessToolActions = (
 				row.tool.name !== tool.name ||
 				row.tool.server !== tool.server ||
 				row.tool.awaits !== tool.awaits ||
-				JSON.stringify(row.input) !== JSON.stringify(input)
+				row.tool.workspace !== tool.workspace ||
+				(row.inputHash === undefined
+					? JSON.stringify(row.input) !== serialized
+					: row.inputHash !== inputHash)
 			) {
 				return undefined
 			}
@@ -180,15 +288,13 @@ export const makeHarnessToolActions = (
 		}
 		const { id, taskId, row } = reserved
 		if (row.state === "finished") {
-			return toolResult(row.result, taskId)
+			return toolResult(row.result, row.truncated)
 		}
 		if (row.state === "running") {
 			const running = executing.get(id)
-			const output =
-				running === undefined
-					? finish(id, row, toolError("The tool was already attempted. Its result is unavailable."))
-					: await running
-			return toolResult(output, taskId)
+			const { result, truncated } =
+				running === undefined ? finish(id, row, unknownResult()) : await running
+			return toolResult(result, truncated)
 		}
 		if (row.tool.awaits !== null && row.answer === undefined) {
 			return {
@@ -208,42 +314,46 @@ export const makeHarnessToolActions = (
 				content: [{ type: "text" as const, text: row.answer.text }],
 				isError: row.answer.is_error,
 			}
-			return toolResult(finish(id, row, output), taskId)
+			return toolResult(finish(id, row, output).result)
 		}
 		if (row.answer?.type === "confirmation" && !row.answer.allow) {
 			const message = row.answer.deny_message
 			const output = toolError(
 				message === "" ? "The user denied this call." : `The user denied this call: ${message}`,
 			)
-			return toolResult(finish(id, row, output), taskId)
+			return toolResult(finish(id, row, output).result)
 		}
 		const { execute } = tool
 		if (execute === undefined) {
-			return toolResult(finish(id, row, toolError("This tool is no longer available.")), taskId)
+			return toolResult(finish(id, row, toolError("This tool is no longer available.")).result)
 		}
 		save(id, { ...row, state: "running" })
-		const running = (async () => {
+		const running: Promise<CapturedResult> = (async () => {
 			await storage.sync()
 			signal.throwIfAborted()
 			if (isCancelled(request.operationId)) {
-				return toolError("The tool was interrupted before it ran.")
+				return { result: toolError("The tool was interrupted before it ran.") }
 			}
-			const output = await execute(row.input, signal).catch(() =>
-				toolError("The tool could not complete."),
+			const output = await execute(input, signal, taskId).catch(() =>
+				row.tool.workspace ? unknownResult() : toolError("The tool could not complete."),
 			)
 			return finish(id, row, output)
 		})().finally(() => executing.delete(id))
 		executing.set(id, running)
-		return toolResult(await running, taskId)
+		const { result, truncated } = await running
+		return toolResult(result, truncated)
 	}
 
-	const events = (request: PiTurnRequest): ReadonlyArray<ToolEvent> => {
+	const events = (
+		request: PiTurnRequest,
+		reported: ReadonlySet<string> = new Set(),
+	): ReadonlyArray<ToolEvent> => {
 		const calls = callsFor(request.turn)
 		const bounds = boundToolEvents(
 			request.turn,
 			(name) => {
 				const row = action(name)
-				return row === undefined
+				return row === undefined || row.tool.workspace
 					? undefined
 					: {
 							server: row.tool.server,
@@ -253,18 +363,34 @@ export const makeHarnessToolActions = (
 			},
 			calls,
 		)
-		for (const taskId of calls.admitted()) {
+		const admitted = calls.admitted()
+		// Previously published calls retain their place in the shared text budget.
+		const slots = new Map(admitted.map((taskId) => [toolUseId(request.turn, taskId), taskId]))
+		const ordered = [
+			...Array.from(reported).flatMap((id) => {
+				const task = slots.get(id)
+				return task === undefined ? [] : [task]
+			}),
+			...admitted.filter((taskId) => !reported.has(toolUseId(request.turn, taskId))),
+		]
+		for (const taskId of ordered) {
 			const id = toolUseId(request.turn, taskId)
 			const row = action(id)
 			if (row?.state !== "finished" || row.tool.awaits === "result") {
 				continue
 			}
-			bounds.use({ id, name: id, input: row.input })
+			bounds.use({
+				id,
+				name: row.tool.workspace ? row.tool.name : id,
+				input: row.input,
+				...(row.inputHash === undefined ? {} : { truncated: true }),
+			})
 			bounds.result({
 				id,
 				task_id: taskId,
 				content: row.result.content.flatMap((part) => (part.type === "text" ? [part] : [])),
 				is_error: row.result.isError,
+				...(row.truncated ? { truncated: true } : {}),
 				...(row.answer?.type === "confirmation" && !row.answer.allow
 					? { rejected: "blocked" as const }
 					: {}),
@@ -273,5 +399,5 @@ export const makeHarnessToolActions = (
 		}
 		return bounds.events()
 	}
-	return { reserve, invoke, answerCall, ready, events }
+	return { invoke, restoreWorkspace, answerCall, ready, events }
 }

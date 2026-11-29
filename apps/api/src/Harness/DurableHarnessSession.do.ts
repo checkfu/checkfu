@@ -2,7 +2,7 @@ import { ApiWorker, bindApiAs } from "../Api.ts"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { makeManagedToolHost } from "./ManagedToolHost.ts"
-import { makeHarnessToolActions, toolError } from "./ToolActions.ts"
+import { makeHarnessToolActions } from "./ToolActions.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
@@ -16,13 +16,18 @@ import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { makeAlternateTurns } from "./AlternateTurns.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { failedHarnessTurn } from "./HarnessTurn.ts"
+import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
 
 export interface DurableHarnessSessionShape {
 	readonly runTurn: (request: PiTurnRequest) => Effect.Effect<PiTurnOutcome>
-	readonly recoverTurn: (operation: string) => Effect.Effect<PiTurnOutcome | null>
+	readonly recoverTurn: (operation: string, segment?: number) => Effect.Effect<PiTurnOutcome | null>
 	readonly abortTurn: (operation: string) => Effect.Effect<boolean>
 	readonly closeUnsubmittedTurn: (operation: string) => Effect.Effect<boolean>
-	readonly pauseUsage: (operation: string, pause: string) => Effect.Effect<ModelUsage>
+	readonly pauseUsage: (
+		operation: string,
+		pause: string,
+		segment?: number,
+	) => Effect.Effect<ModelUsage>
 	readonly answerCall: (
 		toolUseId: string,
 		answer: typeof PiActionAnswer.Type,
@@ -63,32 +68,31 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					(id) => fence.isCancelled(id),
 					turnCallLog(sql),
 				)
-				const executeWorkspace: HarnessToolHost["call"] = async (request, call, signal) => {
-					signal.throwIfAborted()
-					const slot = storage.transactionSync(() => actions.reserve(request, call.id))
-					if (slot === undefined || !slot.fresh) {
-						return {
-							kind: "result",
-							managed: false,
-							result: toolError(
-								"This call was already attempted or the turn cannot accept more calls.",
-							),
-						}
-					}
-					const { taskId } = slot
-					const token = { turn: request.turn }
-					const result = await run(
-						workspace
-							.runHarnessWorkspaceTool(session, call, token, taskId)
-							.pipe(
-								Effect.onInterrupt(() =>
-									Effect.ignore(workspace.stopHarnessWorkspaceTask(session, token, taskId)),
-								),
-							),
-						{ signal },
+				const executeWorkspace: HarnessToolHost["call"] = (request, call, signal) =>
+					actions.invoke(
+						request,
+						call,
+						{
+							name: call.name,
+							server: "",
+							awaits: null,
+							workspace: true,
+							execute: (_arguments, active, taskId) => {
+								const token = { turn: request.turn }
+								return run(
+									workspace
+										.runHarnessWorkspaceTool(session, call, token, taskId)
+										.pipe(
+											Effect.onInterrupt(() =>
+												Effect.ignore(workspace.stopHarnessWorkspaceTask(session, token, taskId)),
+											),
+										),
+									{ signal: active },
+								)
+							},
+						},
+						signal,
 					)
-					return { kind: "result", managed: false, taskId, result }
-				}
 				const alternate = makeAlternateTurns(
 					storage,
 					fence,
@@ -162,18 +166,33 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									endpoint: custom.endpoint,
 									token: Redacted.value(custom.token),
 									history: (request) => alternate.history(request),
+									restoreWorkspace: actions.restoreWorkspace,
 								})
 							}
 						}
 					},
 					actions,
+					{
+						graceMs: 10_000,
+						markNativeCancelled: (request) => {
+							if (request.harness === "opencode") {
+								cancelOpenCodeOperation(storage, request.operationId)
+							}
+						},
+						reset: async () => {
+							await storage.sync()
+							raw.abort("The native harness did not stop after the Session cancelled its turn.")
+						},
+						keepAlive: (work) => raw.waitUntil(work),
+					},
 				)
 				return {
 					runTurn: (request: PiTurnRequest) => Effect.promise(() => alternate.run(request)),
-					recoverTurn: (operation: string) => Effect.promise(() => alternate.recover(operation)),
+					recoverTurn: (operation: string, segment?: number) =>
+						Effect.promise(() => alternate.recover(operation, segment)),
 					abortTurn: (operation: string) => Effect.promise(() => alternate.abort(operation)),
-					pauseUsage: (operation: string, pause: string) =>
-						Effect.sync(() => alternate.pauseUsage(operation, pause)),
+					pauseUsage: (operation: string, pause: string, segment?: number) =>
+						Effect.sync(() => alternate.pauseUsage(operation, pause, segment)),
 					answerCall: (toolUseId: string, answer: typeof PiActionAnswer.Type) =>
 						Effect.sync(() => alternate.answerCall(toolUseId, answer)),
 					closeUnsubmittedTurn: (operation: string) =>

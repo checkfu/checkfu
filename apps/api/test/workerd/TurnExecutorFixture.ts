@@ -4,6 +4,7 @@ import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { PositiveInt } from "@checkfu/domain/Session/SessionTypes"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
@@ -25,6 +26,7 @@ const TurnProbe = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literal("recover"),
 		...operationFields,
+		segment: Schema.optionalKey(PositiveInt),
 		harness: Schema.NullOr(Route),
 	}),
 	Schema.Struct({
@@ -37,6 +39,7 @@ const TurnProbe = Schema.Union([
 		...operationFields,
 		harness: Route,
 		pause: Schema.String,
+		segment: Schema.optionalKey(PositiveInt),
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("answer"),
@@ -89,7 +92,12 @@ export default TurnExecutorTestWorker.make(
 						)
 					case "recover":
 						return HttpServerResponse.jsonUnsafe(
-							yield* turns.recoverTurn(input.conversation, input.operation, input.harness),
+							yield* turns.recoverTurn(
+								input.conversation,
+								input.operation,
+								input.harness,
+								input.segment,
+							),
 						)
 					case "abort":
 						yield* turns.abortTurn(input.conversation, input.operation, input.harness)
@@ -101,6 +109,7 @@ export default TurnExecutorTestWorker.make(
 								input.operation,
 								input.pause,
 								input.harness,
+								input.segment,
 							),
 						)
 					case "answer":

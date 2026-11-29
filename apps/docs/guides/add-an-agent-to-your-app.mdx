@@ -103,7 +103,7 @@ type Results = {
 }
 
 export function createToolProcessor(
-	client: Pick<Checkfu, "sessions">,
+	client: Pick<Checkfu, "baseUrl" | "sessions">,
 	tools: Record<string, (input: Record<string, unknown>) => Promise<unknown>>,
 	results: Results,
 ) {
@@ -133,7 +133,7 @@ export function createToolProcessor(
 	const answer = async (sessionId: string, pause: Pause, call: CustomCall) => {
 		if (!(await stillWaiting(sessionId, pause, call.id))) return
 		const key = createHash("sha256")
-			.update(JSON.stringify([sessionId, call.id]))
+			.update(JSON.stringify([client.baseUrl, sessionId, call.id]))
 			.digest("hex")
 		let result = await results.read(key)
 		if (result === undefined) {
@@ -340,4 +340,4 @@ A pause arrives as `session.status_idle` with stop reason `requires_action`. Ans
 
 Tool result text can contain up to 16,384 UTF-16 code units after JSON serialization, including escape characters. Have tools return a bounded summary when their output can be large. If a serialized result exceeds the limit, the processor saves a short `is_error` result and submits it with the same stable ID on each retry. If the API rejects a tool processor request as invalid or too large, the processor logs the request ID and stops so you can investigate.
 
-The server owns one tool processor per Session, even with zero browsers connected. Browser streams only observe events. The processor checks that a replayed pause is still current and saves each result and its stable event ID before submitting it. A retry reuses the saved result. After a restart, supply the active Session IDs from your application and reuse the same private results directory. This example uses one server and a read-only lookup. For several servers, claim each call in a shared durable store. For a side-effecting tool, use the same call key with a downstream idempotency check or commit the application effect and result together. Reusing a Checkfu event ID only deduplicates the submitted answer. While paused, the Session waits without making any model requests. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).
+The server owns one tool processor per Session, even with zero browsers connected. Browser streams only observe events. The processor checks that a replayed pause is still current and saves each result and its stable event ID before submitting it. The result key hashes the SDK's normalized deployment URL, Session ID, and tool call ID. A retry in the same deployment reuses the saved result. After a restart, supply the active Session IDs from your application and reuse the same private results directory. This example uses one server and a read-only lookup. For several servers, claim each call in a shared durable store. For a side-effecting tool, use the same call key with a downstream idempotency check or commit the application effect and result together. Reusing a Checkfu event ID only deduplicates the submitted answer. While paused, the Session waits without making any model requests. See [Tools](/concepts/tools) and [Resume a stream](/guides/resume-a-stream).

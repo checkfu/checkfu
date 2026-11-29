@@ -26,13 +26,13 @@ const fixture = () => {
 	const data = new Map<string, unknown>()
 	const cancelled = new Set<string>()
 	const calls = turnCalls()
-	const open = () =>
+	const open = (state = data) =>
 		makeHarnessToolActions(
 			{
 				kv: {
-					get: <T>(key: string) => data.get(key) as T | undefined,
+					get: <T>(key: string) => state.get(key) as T | undefined,
 					put: (key, value) => {
-						data.set(key, value)
+						state.set(key, value)
 					},
 				},
 				transactionSync: (perform) => perform(),
@@ -41,7 +41,7 @@ const fixture = () => {
 			(operation) => cancelled.has(operation),
 			() => calls,
 		)
-	return { open, cancelled }
+	return { open, cancelled, calls, snapshot: () => structuredClone(data) }
 }
 
 it("parks for a customer result and keeps the first answer through a reopen", async () => {
@@ -65,8 +65,6 @@ it("parks for a customer result and keeps the first answer through a reopen", as
 	expect(reopened.ready("tu_1_1")).toBe(true)
 	await expect(open().invoke(request, call, resultTool, signal())).resolves.toEqual({
 		kind: "result",
-		managed: true,
-		taskId: 1,
 		result,
 	})
 	await expect(
@@ -95,7 +93,7 @@ it("runs an approved tool once and returns the same captured result after a reop
 		result,
 	})
 	expect(execute).toHaveBeenCalledTimes(1)
-	expect(execute).toHaveBeenCalledWith(call.arguments, expect.any(AbortSignal))
+	expect(execute).toHaveBeenCalledWith(call.arguments, expect.any(AbortSignal), 1)
 	expect(open().events(request)).toMatchObject([
 		{ type: "tool_result", tool_use_id: "tu_1_1", mcp: true, is_error: false },
 	])
@@ -188,4 +186,201 @@ it("joins concurrent retries of the same live approved tool execution", async ()
 	await expect(first).resolves.toMatchObject({ kind: "result", result })
 	await expect(retry).resolves.toMatchObject({ kind: "result", result })
 	expect(execute).toHaveBeenCalledTimes(1)
+})
+
+it("reopens a completed workspace receipt and bounds its public input and result", async () => {
+	const { open } = fixture()
+	const write = { id: "write-call", name: "write", arguments: { content: "x".repeat(19_000) } }
+	const large = { content: [{ type: "text" as const, text: "y".repeat(20_000) }], isError: false }
+	const execute = vi.fn(async () => large)
+	const tool = { name: "write", workspace: true as const, server: "", awaits: null, execute }
+	const first = await open().invoke(request, write, tool, signal())
+	expect(first).toEqual({ kind: "result", result: large })
+	expect(await open().invoke(request, write, tool, signal())).toEqual(first)
+	expect(execute).toHaveBeenCalledExactlyOnceWith(write.arguments, expect.any(AbortSignal), 1)
+	expect(
+		await open().invoke(
+			request,
+			{ ...write, arguments: { content: "z".repeat(19_000) } },
+			tool,
+			signal(),
+		),
+	).toMatchObject({
+		kind: "result",
+		result: { isError: true },
+	})
+	expect(open().events(request)).toEqual([
+		{ type: "tool_use", tool_use_id: "tu_1_1", name: "write", input: {}, truncated: true },
+		{
+			type: "tool_result",
+			tool_use_id: "tu_1_1",
+			content: [{ type: "text", text: large.content[0]?.text.slice(0, 16_384) }],
+			is_error: false,
+			truncated: true,
+		},
+	])
+})
+
+it("restores a previously reserved workspace result once under its original ID", () => {
+	const { open, calls } = fixture()
+	const state = new Map<string, unknown>([
+		[`harness-tool:${JSON.stringify([request.operationId, call.id])}`, 1],
+	])
+	expect(calls.admit(1)).toBe(true)
+	const actions = open(state)
+	actions.restoreWorkspace(request, 2, call, result, true)
+	expect(actions.events(request)).toEqual([])
+	actions.restoreWorkspace(request, 1, call, result, true)
+	open(state).restoreWorkspace(request, 1, call, { ...result, isError: true })
+	expect(open(state).events(request)).toEqual([
+		{ type: "tool_use", tool_use_id: "tu_1_1", name: "lookup", input: call.arguments },
+		{
+			type: "tool_result",
+			tool_use_id: "tu_1_1",
+			content: result.content,
+			is_error: false,
+			truncated: true,
+		},
+	])
+})
+
+it("will not repeat a workspace effect whose result was lost", async () => {
+	const { open, snapshot } = fixture()
+	const started = Promise.withResolvers<void>()
+	const completed = Promise.withResolvers<typeof result>()
+	const execute = vi.fn(() => {
+		started.resolve()
+		return completed.promise
+	})
+	const tool = { name: call.name, workspace: true as const, server: "", awaits: null, execute }
+	const former = open().invoke(request, call, tool, signal())
+	try {
+		await started.promise
+		const reopened = open(snapshot())
+		expect(reopened.events(request)).toEqual([])
+		const outcome = await reopened.invoke(request, call, tool, signal())
+		expect(outcome).toMatchObject({
+			kind: "result",
+			result: {
+				isError: true,
+				content: [{ type: "text", text: expect.stringContaining("unavailable") }],
+			},
+		})
+		expect(await reopened.invoke(request, call, tool, signal())).toEqual(outcome)
+		expect(execute).toHaveBeenCalledTimes(1)
+		expect(reopened.events(request)).toMatchObject([
+			{ type: "tool_use", tool_use_id: "tu_1_1" },
+			{ type: "tool_result", tool_use_id: "tu_1_1", is_error: true },
+		])
+	} finally {
+		completed.resolve(result)
+		await former
+	}
+})
+
+it.each(["confirmation", "result"] as const)(
+	"retains full arguments when a tool awaits %s",
+	async (awaits) => {
+		const { open } = fixture()
+		const args = { document: "a".repeat(20_000) }
+		const invoke = { ...call, arguments: args }
+		const tool = { name: call.name, server: "orders", awaits }
+		const expected = { kind: "paused", action: { tool_use_id: "tu_1_1", input: args } }
+		expect(await open().invoke(request, invoke, tool, signal())).toMatchObject(expected)
+		expect(await open().invoke(request, invoke, tool, signal())).toMatchObject(expected)
+	},
+)
+
+it("keeps published workspace results within the turn budget when an older action settles", async () => {
+	const { open, snapshot } = fixture()
+	const actions = open()
+	const block = { content: [{ type: "text" as const, text: "x".repeat(16_384) }], isError: false }
+	const approved = {
+		name: "lookup",
+		server: "orders",
+		awaits: "confirmation" as const,
+		execute: async () => block,
+	}
+	const workspace = {
+		name: "read",
+		server: "",
+		workspace: true as const,
+		awaits: null,
+		execute: async () => block,
+	}
+	expect(await actions.invoke(request, call, approved, signal())).toMatchObject({ kind: "paused" })
+	for (let index = 0; index < 8; index += 1) {
+		await actions.invoke(
+			request,
+			{ id: `read-${index}`, name: "read", arguments: {} },
+			workspace,
+			signal(),
+		)
+	}
+	const published = actions.events(request)
+	expect(published).toHaveLength(16)
+	const reported = new Set(published.map(({ tool_use_id }) => tool_use_id))
+	const resumed = open(snapshot())
+	expect(resumed.answerCall("tu_1_1", confirmation)).toBe("delivered")
+	await resumed.invoke(request, call, approved, signal())
+	expect(resumed.events(request, reported)).toEqual([
+		...published,
+		{
+			type: "tool_result",
+			tool_use_id: "tu_1_1",
+			mcp: true,
+			is_error: false,
+			content: [],
+			truncated: true,
+		},
+	])
+})
+
+it("keeps a rejected workspace RPC ambiguous across reopen", async () => {
+	const { open, snapshot } = fixture()
+	const execute = vi.fn(async () => {
+		throw new Error("The response was lost after the write.")
+	})
+	const tool = { name: "write", server: "", workspace: true as const, awaits: null, execute }
+	const write = { ...call, name: "write" }
+	const outcome = await open().invoke(request, write, tool, signal())
+	expect(outcome).toMatchObject({
+		kind: "result",
+		result: {
+			isError: true,
+			content: [{ type: "text", text: expect.stringContaining("unavailable") }],
+		},
+	})
+	expect(await open(snapshot()).invoke(request, write, tool, signal())).toEqual(outcome)
+	expect(execute).toHaveBeenCalledOnce()
+})
+
+it("refuses a corrupt retained result without invoking the workspace again", async () => {
+	const { open, snapshot } = fixture()
+	const execute = vi.fn(async () => result)
+	const tool = { name: call.name, server: "", awaits: null, workspace: true as const, execute }
+	await open().invoke(request, call, tool, signal())
+	const broken = snapshot()
+	broken.set("harness-action:tu_1_1", { state: "finished", operation: request.operationId })
+	const reopened = open(broken)
+	await expect(reopened.invoke(request, call, tool, signal())).rejects.toThrow(
+		"Invalid durable harness record",
+	)
+	expect(execute).toHaveBeenCalledOnce()
+})
+
+it("does not reuse a completed workspace task after a counter rewind", async () => {
+	const { open, snapshot } = fixture()
+	const execute = vi.fn(async () => result)
+	const tool = { name: call.name, server: "", awaits: null, workspace: true as const, execute }
+	await open().invoke(request, call, tool, signal())
+	const before = snapshot()
+	const corrupted = structuredClone(before)
+	corrupted.delete(`harness-next-task:${request.operationId}`)
+	const reopened = open(corrupted)
+	await expect(
+		reopened.invoke(request, { ...call, id: "another-call" }, tool, signal()),
+	).rejects.toThrow("reuse a task slot")
+	expect(execute).toHaveBeenCalledOnce()
+	expect(corrupted.get("harness-action:tu_1_1")).toEqual(before.get("harness-action:tu_1_1"))
 })

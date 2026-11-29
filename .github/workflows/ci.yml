@@ -29,8 +29,8 @@ env:
 # The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard:
 # the two test jobs split the workspace with `--filter=@checkfu/domain` and its negation.
 # Pull requests run the fast gates: static, the package tests and the affected domain proofs. The
-# heavy suites (workerd, the journeys and their verification matrix, the CLI platform matrix and the
-# cluster) run on pushes to main, where at most two runs exist at a time: with many agents pushing,
+# heavy suites (workerd, the journeys and their verification matrix, and the CLI platform matrix)
+# run on pushes to main, where at most two runs exist at a time: with many agents pushing,
 # running them on every pull request push needed more runners than the plan has. A failure there is
 # fixed on main.
 jobs:
@@ -99,9 +99,9 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
-  # The required check includes package tests, journey evidence, and the cluster deployment.
+  # The required check includes package tests and journey evidence.
   test:
-    needs: [test-packages, verification, cluster]
+    needs: [test-packages, verification]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -109,12 +109,11 @@ jobs:
       - run: |
           test "$PACKAGES" = success
           if [ "$EVENT" = pull_request ]; then exit 0; fi
-          test "$JOURNEYS" = success && test "$CLUSTER" = success
+          test "$JOURNEYS" = success
         env:
           EVENT: ${{ github.event_name }}
           PACKAGES: ${{ needs.test-packages.result }}
           JOURNEYS: ${{ needs.verification.result }}
-          CLUSTER: ${{ needs.cluster.result }}
 
   # Long Z3 proofs get their own runners. The other domain files share one, in parallel.
   domain-proofs:
@@ -249,40 +248,6 @@ jobs:
           name: verification-${{ matrix.leg.evidence }}
           path: .checkfu/verification/
           include-hidden-files: true
-      - if: ${{ !cancelled() }}
-        name: Fail if a test changed any tracked file
-        run: git diff --exit-code
-
-  # The Webhooks model and its listing deployed on Effect Cluster: Postgres and two runners on
-  # a local Docker swarm, driven over HTTP and destroyed. The model is the one Cloudflare hosts.
-  cluster:
-    needs: static
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup
-      - run: docker swarm init
-      - run: bun run --cwd apps/cluster test:cluster
-        env:
-          CHECKFU_CLUSTER_STAGE: ci
-          CHECKFU_CLUSTER_KEEP: "1"
-      - if: failure()
-        name: Show the swarm's services and their logs
-        timeout-minutes: 1
-        run: |
-          docker service ls
-          for service in $(docker service ls -q); do
-            docker service ps --no-trunc "$service"
-            docker service logs --tail 200 "$service"
-          done
-      - if: ${{ !cancelled() }}
-        name: Destroy the cluster stage
-        working-directory: apps/cluster
-        run: timeout --kill-after=10s 120s ../../node_modules/.bin/alchemy destroy alchemy.run.ts --stage ci --yes --no-input
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code

@@ -1,6 +1,5 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
-import { boundToolEvents } from "@checkfu/domain/Session/ToolEventBounds"
 import {
 	CUSTOM_HARNESS_VERSION,
 	CustomHarnessRequest,
@@ -21,6 +20,7 @@ import type { WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
+import type { makeHarnessToolActions } from "./ToolActions.ts"
 
 export const CUSTOM_HARNESS_STEP_TIMEOUT_MS = 60_000
 const RECOVERY_ALARM_DELAY_MS = 5000
@@ -32,12 +32,13 @@ type CustomHarnessStorage = Pick<RawObject["storage"], "setAlarm" | "sync"> & {
 }
 type History = CustomHarnessRequest["history"]
 type ToolCall = Extract<CustomHarnessResponse, { readonly type: "tool_call" }>
-type CompletedTool = { readonly wire: CustomHarnessToolResult; readonly taskId?: number }
 
 interface StepProgress {
 	readonly prompt: Omit<CustomHarnessRequest, "step" | "tool_results">
-	readonly results: ReadonlyArray<CompletedTool>
-	readonly eventOffset: number
+	readonly results: ReadonlyArray<{
+		readonly wire: CustomHarnessToolResult
+		readonly taskId?: number
+	}>
 }
 
 type Settled = { readonly status: "settled"; readonly outcome: PiTurnOutcome }
@@ -64,6 +65,7 @@ interface CustomHarnessOptions {
 	readonly endpoint: string
 	readonly token: string
 	readonly history: (request: PiTurnRequest) => History
+	readonly restoreWorkspace: ReturnType<typeof makeHarnessToolActions>["restoreWorkspace"]
 	readonly send?: typeof fetch
 }
 
@@ -113,24 +115,6 @@ const requestBody = (progress: StepProgress): string | null => {
 	return encoder.encode(body).byteLength > MAX_CUSTOM_HARNESS_REQUEST_BYTES ? null : body
 }
 
-const eventsOf = (turn: number, progress: StepProgress) => {
-	const events = boundToolEvents(turn)
-	for (const { wire, taskId } of progress.results.slice(progress.eventOffset)) {
-		if (taskId === undefined) {
-			continue
-		}
-		events.use({ id: wire.id, name: wire.name, input: wire.arguments })
-		events.result({
-			id: wire.id,
-			task_id: taskId,
-			content: [{ type: "text", text: wire.text }],
-			is_error: wire.is_error,
-			...(wire.truncated === undefined ? {} : { truncated: wire.truncated }),
-		})
-	}
-	return events.events()
-}
-
 const postStep = async (
 	options: Pick<CustomHarnessOptions, "endpoint" | "token" | "send">,
 	body: string,
@@ -173,7 +157,11 @@ const postStep = async (
 	}
 }
 
-const toolResult = (call: ToolCall, result: WorkspaceToolResult): CustomHarnessToolResult => {
+const toolResult = (
+	call: ToolCall,
+	result: WorkspaceToolResult,
+	truncated?: true,
+): CustomHarnessToolResult => {
 	const parts = result.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
 	const fullText = parts.join("\n")
 	const text = truncateText(fullText, MAX_CUSTOM_HARNESS_TOOL_RESULT_LENGTH)
@@ -183,7 +171,9 @@ const toolResult = (call: ToolCall, result: WorkspaceToolResult): CustomHarnessT
 		arguments: call.arguments,
 		text,
 		is_error: result.isError,
-		...(text === fullText && parts.length === result.content.length ? {} : { truncated: true }),
+		...(!truncated && text === fullText && parts.length === result.content.length
+			? {}
+			: { truncated: true }),
 	}
 }
 
@@ -207,15 +197,11 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 				storage.kv.put(key, state)
 				return state
 			}
-			const withEvents = (outcome: PiTurnOutcome, progress?: StepProgress): PiTurnOutcome => {
-				const events = progress === undefined ? [] : eventsOf(request.turn, progress)
-				return events.length === 0 ? outcome : { ...outcome, tool_events: events }
-			}
-			const finish = (outcome: PiTurnOutcome, progress?: StepProgress): PiTurnOutcome => {
+			const finish = (outcome: PiTurnOutcome): PiTurnOutcome => {
 				const current = read()
 				return current?.status === "settled"
 					? current.outcome
-					: write({ status: "settled", outcome: withEvents(outcome, progress) }).outcome
+					: write({ status: "settled", outcome }).outcome
 			}
 			const assertActive = () => {
 				signal.throwIfAborted()
@@ -225,13 +211,27 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 			}
 			const ready = (progress: StepProgress): Cursor => {
 				if (requestBody(progress) === null) {
-					return { status: "settled", outcome: finish(requestLimit, progress) }
+					return { status: "settled", outcome: finish(requestLimit) }
 				}
 				return write({ status: "ready", progress })
 			}
 			let cursor: Cursor | undefined = read()
 			try {
 				assertActive()
+				// Older custom cursors stored workspace results before the shared journal existed.
+				if (cursor !== undefined && "progress" in cursor) {
+					for (const { wire, taskId } of cursor.progress.results) {
+						if (taskId !== undefined) {
+							options.restoreWorkspace(
+								request,
+								taskId,
+								{ id: wire.id, name: wire.name, arguments: wire.arguments },
+								{ content: [{ type: "text", text: wire.text }], isError: wire.is_error },
+								wire.truncated,
+							)
+						}
+					}
+				}
 				if (cursor === undefined) {
 					await alarm()
 					assertActive()
@@ -256,7 +256,6 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 							})),
 						},
 						results: [],
-						eventOffset: 0,
 					})
 				}
 				for (;;) {
@@ -267,12 +266,12 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 							return finish(interruptedTurn)
 						case "sending":
 							// The HTTP attempt may have taken effect before its acknowledgement was lost.
-							return finish(interruptedTurn, cursor.progress)
+							return finish(interruptedTurn)
 						case "ready": {
 							const progress: StepProgress = cursor.progress
 							const body = requestBody(progress)
 							if (body === null) {
-								return finish(requestLimit, progress)
+								return finish(requestLimit)
 							}
 							await alarm()
 							assertActive()
@@ -282,7 +281,7 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 							const response = await postStep(options, body, signal)
 							assertActive()
 							if ("ok" in response) {
-								return finish(response, progress)
+								return finish(response)
 							}
 							if (response.type === "error") {
 								return finish(
@@ -290,24 +289,20 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 										"custom_harness_turn_failed",
 										"The custom harness could not complete the turn.",
 									),
-									progress,
 								)
 							}
 							if (response.type === "reply") {
-								return finish(
-									{
-										ok: true,
-										reply: {
-											thinking: null,
-											text: response.text,
-											input_tokens: 0,
-											output_tokens: 0,
-											...response.usage,
-											stop_reason: { type: "end_turn" },
-										},
+								return finish({
+									ok: true,
+									reply: {
+										thinking: null,
+										text: response.text,
+										input_tokens: 0,
+										output_tokens: 0,
+										...response.usage,
+										stop_reason: { type: "end_turn" },
 									},
-									progress,
-								)
+								})
 							}
 							if (progress.results.length >= MAX_CUSTOM_HARNESS_TOOL_CALLS) {
 								return finish(
@@ -315,7 +310,6 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 										"custom_harness_tool_limit",
 										"The custom harness reached its tool call limit.",
 									),
-									progress,
 								)
 							}
 							if (
@@ -327,7 +321,6 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 										"custom_harness_tool_denied",
 										"The custom harness requested an unavailable or repeated tool call.",
 									),
-									progress,
 								)
 							}
 							cursor = write({ status: "tool", progress, call: response })
@@ -356,7 +349,6 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 											"custom_harness_action_changed",
 											"The pending tool action could not be recovered.",
 										),
-										progress,
 									)
 								}
 								write({ status: "paused", progress, call, action })
@@ -364,20 +356,13 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 									ok: "paused" as const,
 									calls: [action],
 								}
-								return withEvents(paused, progress)
+								return paused
 							}
 							cursor = ready({
 								...progress,
-								eventOffset:
-									cursor.status === "paused" ? progress.results.length : progress.eventOffset,
 								results: [
 									...progress.results,
-									{
-										wire: toolResult(call, resolution.result),
-										...(resolution.managed || resolution.taskId === undefined
-											? {}
-											: { taskId: resolution.taskId }),
-									},
+									{ wire: toolResult(call, resolution.result, resolution.truncated) },
 								],
 							})
 							break
@@ -385,9 +370,7 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 					}
 				}
 			} catch {
-				return signal.aborted
-					? finish(interruptedTurn)
-					: finish(unavailable, cursor && "progress" in cursor ? cursor.progress : undefined)
+				return signal.aborted ? finish(interruptedTurn) : finish(unavailable)
 			}
 		},
 		abort: async (operationId) => {

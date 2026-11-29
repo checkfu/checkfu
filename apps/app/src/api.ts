@@ -1,6 +1,7 @@
 import { CheckfuFetchError, createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
 import { showsChanges } from "./automation-receipt.ts"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
 	CreateAgentBody,
@@ -68,12 +69,20 @@ const settled = async <T>(
 	result: NoInfer<T> | Pending,
 	done: (resource: T) => boolean = () => true,
 	onAccepted?: () => void,
+	onReceiptVisible?: (resource: T) => void,
 ): Promise<T> => {
 	onAccepted?.()
 	if (!isPending(result)) {
 		return result
 	}
-	const check = () => retrieve(result.id).then(done)
+	const check = () =>
+		retrieve(result.id).then((resource) => {
+			const visible = done(resource)
+			if (visible) {
+				onReceiptVisible?.(resource)
+			}
+			return visible
+		})
 	let cause: unknown
 	for (let attempt = 0; attempt <= 40; attempt++) {
 		try {
@@ -296,9 +305,10 @@ export const checkfu = {
 	},
 	webhooks,
 	models: {
-		list: (search: string, page?: string, signal?: AbortSignal) =>
+		list: (search: string, harness?: AgentHarness, page?: string, signal?: AbortSignal) =>
 			request("models.list", {
 				query: {
+					...(harness === undefined ? {} : { harness }),
 					...(search === "" ? {} : { search }),
 					...(page === undefined ? {} : { page }),
 				},
@@ -309,8 +319,18 @@ export const checkfu = {
 		list: (page?: string, signal?: AbortSignal) =>
 			request("agents.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: retrieveAgent,
-		create: async (body: CreateAgentBody, idempotencyKey: string) =>
-			settled(retrieveAgent, await request("agents.create", { body, idempotencyKey })),
+		create: async (
+			body: CreateAgentBody,
+			idempotencyKey: string,
+			onReceiptVisible?: (resource: JsonAgent) => void,
+		) =>
+			settled(
+				retrieveAgent,
+				await request("agents.create", { body, idempotencyKey }),
+				undefined,
+				undefined,
+				onReceiptVisible,
+			),
 		update: async (agent_id: string, body: UpdateAgentBody & { readonly version: number }) => {
 			const result = await request("agents.update", { path: { agent_id }, body })
 			return settled(retrieveAgent, result, (saved) => saved.version >= result.version)
@@ -329,8 +349,18 @@ export const checkfu = {
 		list: (page?: string, signal?: AbortSignal) =>
 			request("environments.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: retrieveEnvironment,
-		create: async (body: CreateEnvironmentBody, idempotencyKey: string) =>
-			settled(retrieveEnvironment, await request("environments.create", { body, idempotencyKey })),
+		create: async (
+			body: CreateEnvironmentBody,
+			idempotencyKey: string,
+			onReceiptVisible?: (resource: JsonEnvironment) => void,
+		) =>
+			settled(
+				retrieveEnvironment,
+				await request("environments.create", { body, idempotencyKey }),
+				undefined,
+				undefined,
+				onReceiptVisible,
+			),
 		update: async (environment_id: string, body: UpdateEnvironmentBody) =>
 			settled(
 				retrieveEnvironment,

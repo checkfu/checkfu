@@ -3,6 +3,7 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
@@ -15,6 +16,7 @@ import { isUint8Array } from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import * as TestClock from "effect/testing/TestClock"
 import {
 	AgentResource,
 	CreateSessionBody,
@@ -834,6 +836,147 @@ describe("@checkfu/sdk", () => {
 		})
 	})
 
+	it.each([
+		{
+			name: "a self-link",
+			transcript: [{ request: "10", received: 1, next: "10" }],
+			cycle: true,
+		},
+		{
+			name: "a cycle across two pages",
+			transcript: [
+				{ request: "10", received: 1, next: "11" },
+				{ request: "11", received: 2, next: "10" },
+			],
+			cycle: true,
+		},
+		{
+			name: "an ordinary last page",
+			transcript: [
+				{ request: null, received: 1, next: "11" },
+				{ request: "11", received: 2, next: null },
+			],
+			cycle: false,
+		},
+	])(
+		"keeps the same automatic pagination prefix for $name (cursor cycle)",
+		async ({ transcript, cycle }) => {
+			const fixture = () => {
+				const requests: Array<string | null> = []
+				const fetch: typeof globalThis.fetch = async (input, init) => {
+					const token = new URL(toWebRequest(input, init).url).searchParams.get("page")
+					const response = transcript[requests.length]
+					requests.push(token)
+					expect(token).toBe(response?.request)
+					if (response === undefined) {
+						throw new Error("The traversal requested an extra page.")
+					}
+					return jsonResponse({
+						data: [sampleUserMessageEvent(response.received)],
+						next_page: response.next,
+					})
+				}
+				return { requests, fetch }
+			}
+			const expectedItems = transcript.map(({ received }) => received)
+			const expectedRequests = transcript.map(({ request }) => request)
+			const params = { page: transcript[0]?.request ?? undefined }
+
+			for (const mode of ["pages", "items"] as const) {
+				const promised = fixture()
+				const client = new Checkfu({
+					apiKey: "ck_test_key",
+					baseUrl: "http://localhost:1337",
+					fetch: promised.fetch,
+				})
+				const delivered: Array<number> = []
+				try {
+					const page = await client.sessions.events.list("sess_1", params)
+					expect(page.data.map(({ seq }) => seq)).toEqual([expectedItems[0]])
+					expect(promised.requests).toEqual([expectedRequests[0]])
+					const consume = async () => {
+						if (mode === "pages") {
+							for await (const next of page.iterPages()) {
+								delivered.push(...next.data.map(({ seq }) => seq))
+							}
+						} else {
+							for await (const next of page) {
+								delivered.push(next.seq)
+							}
+						}
+					}
+					if (cycle) {
+						await expect(consume()).rejects.toBeInstanceOf(PaginationCursorCycleError)
+					} else {
+						await consume()
+					}
+					expect(delivered).toEqual(expectedItems)
+					expect(promised.requests).toEqual(expectedRequests)
+				} finally {
+					await client.close()
+				}
+
+				const effected = fixture()
+				const observed: Array<number> = []
+				const outcome = await Effect.runPromise(
+					Effect.gen(function* () {
+						const effect = yield* CheckfuClient
+						const stream =
+							mode === "pages"
+								? Stream.map(effect.sessions.events.listPages("sess_1", params), (page) =>
+										page.data.map(({ seq }) => seq),
+									)
+								: Stream.map(effect.sessions.events.listStream("sess_1", params), ({ seq }) => [
+										seq,
+									])
+						return yield* Effect.result(
+							Stream.runForEach(stream, (seqs) =>
+								Effect.sync(() => {
+									observed.push(...seqs)
+								}),
+							),
+						)
+					}).pipe(Effect.provide(makeEffectLayer(effected.fetch))),
+				)
+				if (cycle) {
+					expect(outcome._tag === "Failure" ? outcome.failure : null).toBeInstanceOf(
+						PaginationCursorCycleError,
+					)
+				} else {
+					expect(outcome._tag).toBe("Success")
+				}
+				expect(observed).toEqual(expectedItems)
+				expect(effected.requests).toEqual(expectedRequests)
+			}
+
+			const early = fixture()
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseUrl: "http://localhost:1337",
+				fetch: early.fetch,
+			})
+			try {
+				const seen: Array<number> = []
+				for await (const event of client.sessions.events.list("sess_1", params)) {
+					seen.push(event.seq)
+					break
+				}
+				expect(seen).toEqual([expectedItems[0]])
+				expect(early.requests).toEqual([expectedRequests[0]])
+			} finally {
+				await client.close()
+			}
+			const earlyEffect = fixture()
+			const first = await Effect.runPromise(
+				Effect.flatMap(CheckfuClient, (effect) =>
+					Stream.runCollect(Stream.take(effect.sessions.events.listStream("sess_1", params), 1)),
+				).pipe(Effect.provide(makeEffectLayer(earlyEffect.fetch))),
+			)
+			expect(first.map(({ seq }) => seq)).toEqual([expectedItems[0]])
+			expect(earlyEffect.requests).toEqual([expectedRequests[0]])
+		},
+	)
+
 	describe("Effect-native CheckfuClient", () => {
 		it.effect(
 			"supports full resource operations, DateTime.Utc decoding, headers, and withResponse",
@@ -1225,13 +1368,83 @@ describe("@checkfu/sdk", () => {
 				const err = yield* Effect.gen(function* () {
 					const client = yield* CheckfuClient
 					return yield* Effect.flip(
-						client.agents.retrieve("agent_1", { timeout: "20 millis", maxRetries: 0 }),
+						client.agents.retrieve("agent_1", undefined, { timeout: "20 millis", maxRetries: 0 }),
 					)
 				}).pipe(Effect.provide(makeEffectLayer(slowFetch)))
 
 				expect(err._tag).toBe("APIConnectionTimeoutError")
 				expect(err).toBeInstanceOf(APIConnectionTimeoutError)
 			}),
+		)
+
+		it.effect.each(["pages", "items"] as const)(
+			"retains pagination filters for each Effect %s subscription",
+			(mode) =>
+				Effect.gen(function* () {
+					const params = {
+						page: "1",
+						order: "asc" as "asc" | "desc",
+						limit: 1,
+						types: ["session.status_running"] as Array<JsonSessionEvent["type"]>,
+					}
+					const requests: Array<ReadonlyArray<readonly [string, string]>> = []
+					const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+						const query = new URL(toWebRequest(input, init).url).searchParams
+						requests.push(
+							[...query.entries()].sort(
+								([key, value], [otherKey, otherValue]) =>
+									key.localeCompare(otherKey) || value.localeCompare(otherValue),
+							),
+						)
+						if (query.get("page") === "10") {
+							params.page = "20"
+							params.order = "asc"
+							params.limit = 3
+							params.types.splice(0, 2, "agent.message")
+							return jsonResponse({ data: [sampleUserMessageEvent(1)], next_page: "11" })
+						}
+						return jsonResponse({ data: [sampleUserMessageEvent(2)], next_page: null })
+					}) as typeof globalThis.fetch
+					yield* Effect.gen(function* () {
+						const client = yield* CheckfuClient
+						const stream =
+							mode === "pages"
+								? Stream.map(client.sessions.events.listPages("sess_1", params), (page) =>
+										page.data.map((event) => event.seq),
+									)
+								: Stream.map(client.sessions.events.listStream("sess_1", params), (event) => [
+										event.seq,
+									])
+						params.page = "10"
+						params.order = "desc"
+						params.limit = 2
+						params.types.splice(0, 1, "user.message", "session.archived")
+						expect(yield* Stream.runCollect(stream)).toEqual([[1], [2]])
+						expect(yield* Stream.runCollect(stream)).toEqual([[2]])
+					}).pipe(Effect.provide(makeEffectLayer(mockFetch)))
+					expect(requests).toEqual([
+						[
+							["limit", "2"],
+							["order", "desc"],
+							["page", "10"],
+							["types", "session.archived"],
+							["types", "user.message"],
+						],
+						[
+							["limit", "2"],
+							["order", "desc"],
+							["page", "11"],
+							["types", "session.archived"],
+							["types", "user.message"],
+						],
+						[
+							["limit", "3"],
+							["order", "asc"],
+							["page", "20"],
+							["types", "agent.message"],
+						],
+					])
+				}),
 		)
 
 		it.live(
@@ -1261,7 +1474,9 @@ describe("@checkfu/sdk", () => {
 					})
 					try {
 						const failure = yield* Effect.promise(() =>
-							promise.agents.retrieve("agent_1", { timeout: 250 }).catch((error: unknown) => error),
+							promise.agents
+								.retrieve("agent_1", undefined, { timeout: 250 })
+								.catch((error: unknown) => error),
 						)
 						expect(failure).toBeInstanceOf(UnexpectedStatusError)
 						expect(failure).toMatchObject({ status: 412, requestId: "req_first" })
@@ -1270,7 +1485,7 @@ describe("@checkfu/sdk", () => {
 					}
 					const failure = yield* Effect.gen(function* () {
 						const sdk = yield* CheckfuClient
-						return yield* Effect.flip(sdk.agents.retrieve("agent_1", { timeout: 250 }))
+						return yield* Effect.flip(sdk.agents.retrieve("agent_1", undefined, { timeout: 250 }))
 					}).pipe(Effect.provide(makeEffectLayer(fetch, { maxRetries: 1 })))
 					expect(failure).toBeInstanceOf(UnexpectedStatusError)
 					expect(failure).toMatchObject({ status: 412, requestId: "req_first" })
@@ -1304,7 +1519,7 @@ describe("@checkfu/sdk", () => {
 						),
 				})
 				try {
-					const result = sdk.agents.retrieve("agent_1", {
+					const result = sdk.agents.retrieve("agent_1", undefined, {
 						signal: controller.signal,
 						timeout: status === 200 ? 150 : 2000,
 					})
@@ -1385,7 +1600,7 @@ describe("@checkfu/sdk", () => {
 					},
 				})
 				try {
-					const read = sdk.agents.retrieve("agent_1", { timeout: 250 })
+					const read = sdk.agents.retrieve("agent_1", undefined, { timeout: 250 })
 					if (next === "success") {
 						await expect(read).resolves.toMatchObject({ id: sampleAgent().id })
 					} else if (next === "no-retry") {
@@ -2055,14 +2270,121 @@ describe("@checkfu/sdk", () => {
 				const alreadyAborted = new AbortController()
 				alreadyAborted.abort()
 				await expect(
-					client.agents.retrieve("agent_1", { signal: alreadyAborted.signal }),
+					client.agents.retrieve("agent_1", undefined, { signal: alreadyAborted.signal }),
 				).rejects.toThrow(APIUserAbortError)
 				expect(fetchCalls).toBe(0)
 
 				const liveController = new AbortController()
-				const pending = client.agents.retrieve("agent_1", { signal: liveController.signal })
+				const pending = client.agents.retrieve("agent_1", undefined, {
+					signal: liveController.signal,
+				})
 				liveController.abort()
 				await expect(pending).rejects.toThrow(APIUserAbortError)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("retains pagination filters from each Promise call across overlapping traversals", async () => {
+			const seen: Array<{
+				session: string
+				page: string | null
+				order: string | null
+				limit: string | null
+				types: ReadonlyArray<string>
+			}> = []
+			const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+				const url = new URL(toWebRequest(input, init).url)
+				const query = url.searchParams
+				const page = query.get("page")
+				seen.push({
+					session: url.pathname.split("/")[3] ?? "",
+					page,
+					order: query.get("order"),
+					limit: query.get("limit"),
+					types: query.getAll("types"),
+				})
+				return jsonResponse({
+					data: [sampleUserMessageEvent(page === "11" || page === "21" ? 2 : 1)],
+					next_page: page === "10" ? "11" : page === "20" ? "21" : null,
+				})
+			}) as typeof globalThis.fetch
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseUrl: "http://localhost:1337",
+				fetch: mockFetch,
+			})
+
+			try {
+				const controller = new AbortController()
+				const params = {
+					page: "10" as string | undefined,
+					order: "asc" as "asc" | "desc",
+					limit: 1,
+					types: ["user.message"] as Array<JsonSessionEvent["type"]>,
+				}
+				const first = client.sessions.events.list("sess_original", params, {
+					signal: controller.signal,
+				})
+				params.page = "20"
+				params.order = "desc"
+				params.limit = 9
+				params.types.splice(0, 1, "agent.message", "session.archived")
+				const other = client.sessions.events.list("sess_other", params)
+				params.page = undefined
+				params.limit = 3
+				params.types.splice(0, 2, "session.status_running")
+				const page = await first
+				expect((await page.getNextPage()).data.map((event) => event.seq)).toEqual([2])
+				const traversed: Array<number> = []
+				for await (const event of other) {
+					traversed.push(event.seq)
+				}
+				expect(traversed).toEqual([1, 2])
+				expect((await client.sessions.events.list("sess_fresh", params)).hasNextPage()).toBe(false)
+				controller.abort()
+				await expect(page.getNextPage()).rejects.toThrow(APIUserAbortError)
+				expect(seen.filter(({ session }) => session === "sess_original")).toEqual([
+					{
+						session: "sess_original",
+						page: "10",
+						order: "asc",
+						limit: "1",
+						types: ["user.message"],
+					},
+					{
+						session: "sess_original",
+						page: "11",
+						order: "asc",
+						limit: "1",
+						types: ["user.message"],
+					},
+				])
+				expect(seen.filter(({ session }) => session === "sess_other")).toEqual([
+					{
+						session: "sess_other",
+						page: "20",
+						order: "desc",
+						limit: "9",
+						types: ["agent.message", "session.archived"],
+					},
+					{
+						session: "sess_other",
+						page: "21",
+						order: "desc",
+						limit: "9",
+						types: ["agent.message", "session.archived"],
+					},
+				])
+				expect(seen.filter(({ session }) => session === "sess_fresh")).toEqual([
+					{
+						session: "sess_fresh",
+						page: null,
+						order: "desc",
+						limit: "3",
+						types: ["session.status_running"],
+					},
+				])
 			} finally {
 				await client.close()
 			}
@@ -2305,26 +2627,45 @@ describe("@checkfu/sdk", () => {
 	})
 
 	describe("error guard parity & generated operation bindings", () => {
-		it("keeps the request-options argument and accepts an unpaged session resource response", async () => {
+		it("sends request options with a Session resource page", async () => {
 			const client = new Checkfu({
 				apiKey: "ck_test",
 				baseUrl: "http://localhost:1337",
 				fetch: async (input, init) => {
 					const request = new Request(input, init)
 					expect(new URL(request.url).pathname).toBe("/v1/sessions/sess_1/resources")
-					expect(request.headers.get("x-caller")).toBe("legacy")
-					return Response.json({ data: [] })
+					expect(request.headers.get("x-caller")).toBe("sdk-test")
+					return Response.json({ data: [], next_page: null })
 				},
 			})
 			try {
-				const result = await client.sessions.resources.list("sess_1", {
-					headers: { "x-caller": "legacy" },
+				const result = await client.sessions.resources.list("sess_1", undefined, {
+					headers: { "x-caller": "sdk-test" },
 				})
 				expect(result.data).toEqual([])
 				expect(result.hasNextPage()).toBe(false)
 			} finally {
 				await client.close()
 			}
+		})
+		it.effect("sends separate request options with an Effect Session resource page", () => {
+			const fetch: typeof globalThis.fetch = async (input, init) => {
+				const request = new Request(input, init)
+				const url = new URL(request.url)
+				expect(url.pathname).toBe("/v1/sessions/sess_1/resources")
+				expect(url.searchParams.get("limit")).toBe("2")
+				expect(request.headers.get("x-caller")).toBe("effect-test")
+				return Response.json({ data: [], next_page: null })
+			}
+			return Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				const result = yield* client.sessions.resources.list(
+					"sess_1",
+					{ limit: 2 },
+					{ withResponse: true, headers: { "x-caller": "effect-test" } },
+				)
+				expect(result.data).toMatchObject({ data: [], next_page: null })
+			}).pipe(Effect.provide(makeEffectLayer(fetch)))
 		})
 
 		it("checks APIConnectionError instanceof CheckfuError without matching APIError", () => {
@@ -2840,6 +3181,138 @@ describe("@checkfu/sdk", () => {
 				await client.close()
 			}
 		})
+
+		it.each([
+			["left", "cancel"],
+			["right", "eof"],
+			["left", "error"],
+			["right", "abort"],
+		] as const)("closes a waiting tee branch (%s) while its peer sees %s", async (side, ending) => {
+			const pullStarted = Promise.withResolvers<void>()
+			const opened = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+			const encoder = new TextEncoder()
+			let cancellations = 0
+			let requests = 0
+			const body = new ReadableStream<Uint8Array>(
+				{
+					start: (source) => opened.resolve(source),
+					pull: () => pullStarted.resolve(),
+					cancel: () => {
+						cancellations += 1
+					},
+				},
+				{ highWaterMark: 0 },
+			)
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseUrl: "http://localhost:1337",
+				fetch: async () => {
+					requests += 1
+					return new Response(body, { headers: { "content-type": "text/event-stream" } })
+				},
+			})
+
+			try {
+				const stream = await client.sessions.events.stream(
+					"sess_quiet",
+					{},
+					{ maxReconnectAttempts: 0 },
+				)
+				const [left, right] = stream.tee()
+				const closing = (side === "left" ? left : right)[Symbol.asyncIterator]()
+				const surviving = (side === "left" ? right : left)[Symbol.asyncIterator]()
+				const pending = Promise.all([closing.next(), closing.next()])
+				await pullStarted.promise
+				await closing.return?.()
+				let timer: ReturnType<typeof setTimeout> | undefined
+				try {
+					expect(
+						await Promise.race([
+							pending,
+							new Promise<never>((_, reject) => {
+								timer = setTimeout(
+									() => reject(new Error("The quiet branch still has a waiter.")),
+									2000,
+								)
+							}),
+						]),
+					).toEqual([
+						{ done: true, value: undefined },
+						{ done: true, value: undefined },
+					])
+				} finally {
+					clearTimeout(timer)
+				}
+				const completed = await closing.next()
+				Reflect.set(completed, "done", false)
+				expect(await closing.next()).toEqual({ done: true, value: undefined })
+				expect(cancellations).toBe(0)
+				expect(stream.controller.signal.aborted).toBe(false)
+
+				const source = await opened.promise
+				const following = surviving.next()
+				source.enqueue(encoder.encode(sseFrame(sampleUserMessageEvent(1))))
+				expect((await following).value?.seq).toBe(1)
+				const last = surviving.next()
+				switch (ending) {
+					case "cancel":
+						await surviving.return?.()
+						expect(await last).toEqual({ done: true, value: undefined })
+						expect(cancellations).toBe(1)
+						break
+					case "eof":
+						source.enqueue(encoder.encode(sseFrame(sampleArchivedEvent(2))))
+						source.close()
+						expect((await last).value?.seq).toBe(2)
+						expect(await surviving.next()).toEqual({ done: true, value: undefined })
+						break
+					case "error":
+						source.error(new Error("response body could not be read"))
+						await expect(last).rejects.toBeInstanceOf(APIConnectionError)
+						break
+					case "abort":
+						stream.controller.abort()
+						await expect(last).rejects.toBeInstanceOf(APIUserAbortError)
+						expect(await closing.next()).toEqual({ done: true, value: undefined })
+						break
+				}
+				expect(requests).toBe(1)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it.each(["aborted", "closed"] as const)(
+			"checks for a %s tee read before delivering a buffered event",
+			async (action) => {
+				const client = new Checkfu({
+					apiKey: "ck_test_key",
+					baseUrl: "http://localhost:1337",
+					fetch: async () =>
+						eventStreamResponse(
+							sseFrame(sampleUserMessageEvent(1)) + sseFrame(sampleArchivedEvent(2)),
+						),
+				})
+				try {
+					const stream = await client.sessions.events.stream("sess_buffered")
+					const [fastBranch, slowBranch] = stream.tee()
+					const fast = fastBranch[Symbol.asyncIterator]()
+					const slow = slowBranch[Symbol.asyncIterator]()
+					expect((await fast.next()).value?.seq).toBe(1)
+					const buffered = slow.next()
+					if (action === "closed") {
+						await slow.return?.()
+						expect(await buffered).toEqual({ done: true, value: undefined })
+						expect((await fast.next()).value?.seq).toBe(2)
+					} else {
+						stream.controller.abort()
+						await expect(buffered).rejects.toBeInstanceOf(APIUserAbortError)
+					}
+				} finally {
+					await client.close()
+				}
+			},
+		)
 
 		it("stops buffering closed tee() branches while the surviving branch drains", async () => {
 			const encoder = new TextEncoder()
@@ -3507,14 +3980,14 @@ describe("@checkfu/sdk", () => {
 						)
 						expect(failure).toMatchObject(unsupported)
 					}
-					const inline = yield* Effect.flip(
+					const keyedRead = yield* Effect.flip(
 						effect.agents.retrieve(
 							"agent_1",
-							{ ...looseKey, version: 1 },
-							{ headers: { "x-trace": "another" } },
+							{ version: 1 },
+							{ ...looseKey, headers: { "x-trace": "another" } },
 						),
 					)
-					expect(inline).toMatchObject(unsupported)
+					expect(keyedRead).toMatchObject(unsupported)
 					const stream = yield* Effect.flip(
 						Stream.runCollect(effect.sessions.events.stream("sess_1", undefined, keyedHeader)),
 					)
@@ -4589,37 +5062,62 @@ describe("@checkfu/sdk", () => {
 			}),
 		)
 
-		it.live("counts keepalive bytes as event stream activity", () =>
+		const keepalives = (finishWithEvent: boolean) =>
 			Effect.gen(function* () {
-				let opens = 0
 				const encoder = new TextEncoder()
-				const fetch: typeof globalThis.fetch = async () => {
-					opens += 1
-					let timer: ReturnType<typeof setInterval> | undefined
-					let keepalives = 0
+				const read = Array.from({ length: 4 }, () => Promise.withResolvers<void>())
+				const opened = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+				const signals: Array<AbortSignal> = []
+				let nextRead = 0
+				let cancellations = 0
+				const fetch: typeof globalThis.fetch = async (_input, init) => {
+					signals.push(transportSignal(init))
 					return eventStreamResponse(
-						new ReadableStream<Uint8Array>({
-							start(controller) {
-								timer = setInterval(() => {
-									if (keepalives < 8) {
-										keepalives += 1
-										controller.enqueue(encoder.encode(": keepalive\n\n"))
-									} else {
-										clearInterval(timer)
-										controller.enqueue(encoder.encode(sseFrame(sampleArchivedEvent(1))))
-										controller.close()
-									}
-								}, 10)
+						new ReadableStream<Uint8Array>(
+							{
+								start: (controller) => opened.resolve(controller),
+								pull: () => read[nextRead++]?.resolve(),
+								cancel: () => {
+									cancellations += 1
+								},
 							},
-							cancel: () => clearInterval(timer),
-						}),
+							{ highWaterMark: 0 },
+						),
 					)
 				}
-				const events = yield* collectEvents(fetch, { idleTimeoutMs: 40, maxReconnectAttempts: 0 })
-				expect(events.map(({ seq }) => seq)).toEqual([1])
-				expect(opens).toBe(1)
-			}),
-		)
+				const consuming = yield* Effect.forkChild(
+					collectEvents(fetch, { idleTimeoutMs: 40, maxReconnectAttempts: 0 }),
+					{ startImmediately: true },
+				)
+				const controller = yield* Effect.promise(() => opened.promise)
+				for (const pulled of read.slice(0, -1)) {
+					yield* Effect.promise(() => pulled.promise)
+					yield* TestClock.adjust("30 millis")
+					controller.enqueue(encoder.encode(": keepalive\n\n"))
+				}
+				yield* Effect.promise(() => read.at(-1)!.promise)
+
+				if (finishWithEvent) {
+					yield* TestClock.adjust("30 millis")
+					controller.enqueue(encoder.encode(sseFrame(sampleArchivedEvent(1))))
+					controller.close()
+					const events = yield* Fiber.join(consuming)
+					expect(events.map(({ seq }) => seq)).toEqual([1])
+				} else {
+					yield* TestClock.adjust("40 millis")
+					const error = yield* Effect.flip(Fiber.join(consuming))
+					expect(error).toMatchObject({
+						_tag: "APIConnectionTimeoutError",
+						message: "The event stream received no data for 40 ms.",
+					})
+					expect(cancellations).toBe(1)
+					expect(signals[0]?.aborted).toBe(true)
+				}
+				expect(signals).toHaveLength(1)
+			})
+
+		it.effect("counts keepalive bytes as event stream activity", () => keepalives(true))
+		it.effect("counts keepalive bytes before renewed silence times out", () => keepalives(false))
 
 		it.live(
 			"requires an explicit until predicate for copied or serialized pending receipts without readiness metadata",
@@ -4846,7 +5344,7 @@ describe("@checkfu/sdk", () => {
 				}
 
 				const agent = await executeUnaryPromise(spyRuntime, undefined, (effectRuntime, opts) =>
-					new EffectAgentsResource(effectRuntime).retrieve("agent_lazy", {
+					new EffectAgentsResource(effectRuntime).retrieve("agent_lazy", undefined, {
 						...opts,
 						withResponse: true,
 					}),
@@ -4874,7 +5372,7 @@ describe("@checkfu/sdk", () => {
 
 				const callsBefore = fetchCalls
 				const pendingUnary = executeUnaryPromise(spyRuntime, undefined, (effectRuntime, opts) =>
-					new EffectAgentsResource(effectRuntime).retrieve("agent_lazy", {
+					new EffectAgentsResource(effectRuntime).retrieve("agent_lazy", undefined, {
 						...opts,
 						withResponse: true,
 					}),

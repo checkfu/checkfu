@@ -2,6 +2,8 @@ import { SessionSystemContext } from "./PiDocRegistry.ts"
 import type { TurnFailed } from "@checkfu/domain/Session/Harness.external"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
+import { truncateText } from "@checkfu/domain/Session/TextBounds"
+import { MAX_THINKING_TEXT_LENGTH } from "@checkfu/sdk/Schemas"
 import {
 	DEFAULT_REFUSAL_TEXT,
 	isRefusalAssistantMessage,
@@ -110,12 +112,34 @@ export const createCheckfuRegistry = () => {
 	return registry
 }
 
+export const hasAssistantReply = (message: AssistantMessage): boolean =>
+	message.stopReason !== "error" &&
+	message.stopReason !== "aborted" &&
+	(message.content.some((block) => block.type === "text" && block.text.length > 0) ||
+		isRefusalAssistantMessage(message))
+
+interface BoundedParts {
+	readonly parts: Array<string>
+	size: number
+}
+
+const appendBounded = (target: BoundedParts, part: string, limit: number, separator = ""): void => {
+	if (part.length === 0 || target.size >= limit) {
+		return
+	}
+	if (separator !== "" && target.size !== 0) {
+		target.parts.push(separator)
+		target.size += separator.length
+	}
+	const prefix = part.slice(0, limit - target.size)
+	target.parts.push(prefix)
+	target.size += prefix.length
+}
+
 export const mapAssistantMessageToOutcome = (
 	message: AssistantMessage,
 	modelUsage: ModelUsage,
-): PiTurnOutcome => {
-	const refusal = isRefusalAssistantMessage(message)
-
+): Exclude<PiTurnOutcome, { readonly ok: "paused" }> => {
 	if (message.stopReason === "error") {
 		return {
 			ok: false,
@@ -132,18 +156,24 @@ export const mapAssistantMessageToOutcome = (
 		return { ok: false, error: { ...ABORTED_ERROR, model_usage: modelUsage } }
 	}
 
-	const thinkingParts: Array<string> = []
-	const textParts: Array<string> = []
+	const refusal = isRefusalAssistantMessage(message)
+	const textParts: BoundedParts = { parts: [], size: 0 }
+	const thinkingParts: BoundedParts = { parts: [], size: 0 }
+	// Keep one extra code unit so the shared bound handles overflow and surrogate pairs.
 	for (const block of message.content) {
-		if (block.type === "thinking" && block.thinking.length > 0) {
-			thinkingParts.push(block.thinking)
-		} else if (block.type === "text" && block.text.length > 0) {
-			textParts.push(block.text)
+		if (block.type === "thinking") {
+			appendBounded(thinkingParts, block.thinking, MAX_THINKING_TEXT_LENGTH + 1, "\n")
+		} else if (block.type === "text") {
+			appendBounded(textParts, block.text, MAX_MESSAGE_TEXT_LENGTH + 1)
 		}
 	}
 
-	const rawText = textParts.join("")
-	const text = rawText.length > 0 ? rawText : refusal ? refusalFallbackText(message) : ""
+	const text =
+		textParts.size > 0
+			? truncateText(textParts.parts.join(""), MAX_MESSAGE_TEXT_LENGTH)
+			: refusal
+				? refusalFallbackText(message)
+				: ""
 
 	if (text.length === 0) {
 		return {
@@ -158,8 +188,22 @@ export const mapAssistantMessageToOutcome = (
 		}
 	}
 
-	const thinking = thinkingParts.length > 0 ? thinkingParts.join("\n") : null
+	const thinking =
+		thinkingParts.size > 0
+			? truncateText(thinkingParts.parts.join(""), MAX_THINKING_TEXT_LENGTH)
+			: null
 	const stopReason = { type: refusal ? "refusal" : "end_turn" } as const
+	const truncated = textParts.size > MAX_MESSAGE_TEXT_LENGTH || message.stopReason === "length"
+	const textBlockLengths: Array<number> = []
+	let remaining = text.length
+	for (const part of textParts.parts) {
+		if (remaining === 0) {
+			break
+		}
+		const length = Math.min(remaining, part.length)
+		textBlockLengths.push(length)
+		remaining -= length
+	}
 
 	return {
 		ok: true,
@@ -168,14 +212,8 @@ export const mapAssistantMessageToOutcome = (
 			text,
 			...modelUsage,
 			stop_reason: stopReason,
-			...(message.stopReason === "length" ? { truncated: true as const } : {}),
-			...(textParts.length > 1
-				? {
-						text_block_lengths: textParts
-							.slice(0, MAX_MESSAGE_TEXT_LENGTH)
-							.map((part) => part.length),
-					}
-				: {}),
+			...(truncated ? { truncated: true as const } : {}),
+			...(textBlockLengths.length > 1 ? { text_block_lengths: textBlockLengths } : {}),
 		},
 	}
 }

@@ -7,6 +7,7 @@ import type {
 } from "@earendil-works/pi-ai"
 import { describe, expect, it } from "@effect/vitest"
 import * as Digest from "effect/crypto/Digest"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import fc from "fast-check"
@@ -25,8 +26,10 @@ import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
 import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
+import { HarnessCallFailed } from "../src/HarnessCall.ts"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import { conversationName } from "../src/Pi/PiDurableHarness.ts"
 import { MAX_PUBLIC_TOOL_NAME_LENGTH, assignToolNames } from "../src/Pi/PiToolNames.ts"
 import {
@@ -259,9 +262,10 @@ const world = async <A>(
 		make: typeof makeApiHandler,
 	) => Effect.Effect<Effect.Success<typeof makeApiHandler>, never, Hosted | Scope.Scope> = (make) =>
 		make,
+	options?: Pick<NonNullable<Parameters<typeof makePiDurableTestLayer>[1]>, "interruptTimeout">,
 ): Promise<A> => {
 	ran.length = 0
-	const harness = makePiDurableTestLayer(script, { mcpTools: MCP_TOOLS })
+	const harness = makePiDurableTestLayer(script, { mcpTools: MCP_TOOLS, ...options })
 	try {
 		return await Effect.runPromise(
 			Effect.gen(function* () {
@@ -602,6 +606,52 @@ describe("What a round of approved and denied calls publishes", () => {
 	}, 600_000)
 })
 
+it.each(["stuck", "advanced", "interrupted"] as const)(
+	"reconciles a gone tool answer once when runtime is %s",
+	async (runtime) => {
+		await world((call, harness) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				const executor = yield* Effect.provide(TurnExecutor, harness.executorLayer)
+				let attempts = 0
+				harness.answering.override = (deliver) => {
+					attempts += 1
+					if (runtime === "interrupted") {
+						return Effect.as(executor.abortTurn(conversationName(id), "turn:1", "pi"), "gone")
+					}
+					return runtime === "advanced"
+						? Effect.as(deliver, "gone" as const)
+						: Effect.succeed("gone")
+				}
+				expect((yield* send(call, id, [message("deploy")])).status).toBe(200)
+				const paused = yield* until(call, id, waiting(1), "no pause")
+				const use = find(paused, "agent.mcp_tool_use")
+				expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(200)
+				const all = yield* until(
+					call,
+					id,
+					(events) => idles(events).length > idles(paused).length,
+					"the rejected answer never settled",
+				)
+				expect(attempts).toBe(1)
+				if (runtime === "advanced") {
+					expect(ran).toEqual(["prod"])
+					expect(lastMessage(all)).toBe("saw ok:deployed prod")
+				} else {
+					expect(ran).toEqual([])
+					if (runtime === "interrupted") {
+						expect(idles(all).at(-1)?.stop_reason.type).toBe("interrupted")
+						expect(all.some(({ type }) => type === "session.error")).toBe(false)
+					} else {
+						expect(JSON.stringify(all)).toContain("harness_unavailable")
+					}
+				}
+			}),
+		)
+	},
+	30_000,
+)
+
 describe("tool calls that wait on an answer", () => {
 	it("asks about a tool whose name is longer than a call's name may be, under a name that fits, and runs it once allowed", async () => {
 		expect(LONG_TOOL.length).toBeGreaterThan(MAX_PUBLIC_TOOL_NAME_LENGTH)
@@ -902,6 +952,43 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
+	it("recovers sealed pause usage after lost responses and an early approval", async () => {
+		await world((call, harness) =>
+			Effect.gen(function* () {
+				const id = yield* session(call)
+				let losses = 0
+				harness.pausing.before = () =>
+					Effect.gen(function* () {
+						if (losses++ === 0) {
+							const current = yield* events(call, id)
+							expect(idles(current)).toHaveLength(0)
+							const use = find(current, "agent.mcp_tool_use")
+							expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(200)
+							expect(ran).toEqual([])
+						}
+						return yield* new HarnessCallFailed({ cause: "pause receipt response lost" })
+					})
+				expect((yield* send(call, id, [message("deploy")])).status).toBe(200)
+				const all = yield* until(call, id, ended, "turn did not end")
+				expect(losses).toBeGreaterThan(1)
+				expect(lastMessage(all)).toBe("saw ok:deployed prod")
+				expect(ran).toEqual(["prod"])
+				expect(
+					all
+						.filter(({ type }) => type === "span.model_request_end")
+						.map(({ model_usage }) => model_usage),
+				).toEqual([
+					{ input_tokens: 3, output_tokens: 2 },
+					{ input_tokens: 3, output_tokens: 2 },
+				])
+				expect((yield* call("GET", `/v1/sessions/${id}`)).body.usage).toEqual({
+					input_tokens: 6,
+					output_tokens: 4,
+				})
+			}),
+		)
+	}, 30_000)
+
 	it("refuses a message while the turn waits, and ends the waiting turn on interrupt", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
@@ -958,38 +1045,87 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
-	it("ends the turn when the interrupt commits just before the pause does", async () => {
-		await world((call, harness) =>
-			Effect.gen(function* () {
-				const id = yield* session(call)
-				let interrupts = 0
-				harness.pausing.before = () =>
-					Effect.suspend(() =>
-						interrupts++ > 0
-							? Effect.void
-							: Effect.asVoid(send(call, id, [{ type: "user.interrupt" }])),
-					)
-				yield* send(call, id, [message("deploy")])
-				const all = yield* until(call, id, ended, "turn did not end")
-				const use = find(all, "agent.mcp_tool_use")
-				expect(interrupts).toBeGreaterThan(0)
-				expect(idles(all)).toHaveLength(1)
-				expect(idles(all)[0]).toMatchObject({
-					stop_reason: { type: "end_turn" },
-					turn: 1,
-					cancelled_event_ids: [use.id],
-				})
-				expect(all.findIndex((e) => e.type === "user.interrupt")).toBeLessThan(
-					all.findIndex((e) => e.type === "session.status_idle"),
-				)
-				expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(409)
-				yield* send(call, id, [message("hello")])
-				const next = yield* until(call, id, (e) => idles(e).length >= 2, "next turn did not end")
-				expect(lastMessage(next)).toBe("echo hello")
-				expect(ran).toEqual([])
-			}),
-		)
-	}, 30_000)
+	it.each([
+		{ prompt: "deploy", type: "agent.mcp_tool_use" },
+		{ prompt: "custom", type: "agent.custom_tool_use" },
+	] as const)(
+		"fences a late $prompt answer while its runtime is still parked",
+		async ({ prompt, type }) => {
+			await world(
+				(call, harness) =>
+					Effect.gen(function* () {
+						const id = yield* session(call)
+						const enteredRead = yield* Deferred.make<void>()
+						const continueRead = yield* Deferred.make<void>()
+						const enteredAbort = yield* Deferred.make<void>()
+						const continueAbort = yield* Deferred.make<void>()
+						const runtime = yield* Deferred.make<"pause" | "answer">()
+						harness.actionDelivery.beforeRead = Deferred.succeed(enteredRead, undefined).pipe(
+							Effect.andThen(Deferred.await(continueRead)),
+						)
+						harness.actionDelivery.beforeAbort = Deferred.succeed(enteredAbort, undefined).pipe(
+							Effect.andThen(Deferred.await(continueAbort)),
+						)
+						harness.actionDelivery.onAnswer = Effect.asVoid(Deferred.succeed(runtime, "answer"))
+						harness.pausing.before = () => Effect.asVoid(Deferred.succeed(runtime, "pause"))
+						yield* Effect.gen(function* () {
+							expect((yield* send(call, id, [message(prompt)])).status).toBe(200)
+							yield* Deferred.await(enteredRead)
+							const action = find(yield* events(call, id), type)
+							expect((yield* send(call, id, [{ type: "user.interrupt" }])).status).toBe(200)
+							yield* Deferred.await(enteredAbort)
+							const during = yield* events(call, id)
+							find(during, "user.interrupt")
+							expect(idles(during)).toHaveLength(0)
+							const answer =
+								type === "agent.mcp_tool_use"
+									? confirm(action.tool_use_id, "allow")
+									: {
+											type: "user.custom_tool_result",
+											custom_tool_use_id: action.id,
+											content: [{ type: "text", text: "shipped" }],
+										}
+							const late = yield* send(call, id, [answer])
+							expect(idles(yield* events(call, id))).toHaveLength(0)
+							yield* Deferred.succeed(continueRead, undefined)
+							expect([late.status, yield* Deferred.await(runtime)]).toEqual([409, "pause"])
+						}).pipe(
+							Effect.ensuring(
+								Effect.all(
+									[
+										Deferred.succeed(continueRead, undefined),
+										Deferred.succeed(continueAbort, undefined),
+									],
+									{ discard: true },
+								),
+							),
+						)
+						const all = yield* until(call, id, ended, "turn did not end")
+						const use = find(all, type)
+						expect(all.map((event) => event.type)).not.toContain("user.tool_confirmation")
+						expect(all.map((event) => event.type)).not.toContain("user.custom_tool_result")
+						expect(idles(all)).toHaveLength(1)
+						expect(idles(all)[0]).toMatchObject({
+							stop_reason: { type: "end_turn" },
+							turn: 1,
+							cancelled_event_ids: [use.id],
+						})
+						expect(ran).toEqual([])
+						yield* send(call, id, [message("hello")])
+						const next = yield* until(
+							call,
+							id,
+							(e) => idles(e).length >= 2,
+							"next turn did not end",
+						)
+						expect(lastMessage(next)).toBe("echo hello")
+					}),
+				undefined,
+				{ interruptTimeout: "20 seconds" },
+			)
+		},
+		30_000,
+	)
 
 	it("runs the message queued behind a waiting turn once that turn is interrupted", async () => {
 		await world((call) =>

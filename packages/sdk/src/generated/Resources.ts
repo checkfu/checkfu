@@ -2,6 +2,7 @@
 
 import { flatMap as EffectFlatMap } from "effect/Effect"
 import type { Effect } from "effect/Effect"
+import { suspend as StreamSuspend } from "effect/Stream"
 import type { Stream } from "effect/Stream"
 import { omit } from "effect/Struct"
 import { decodeResponse } from "effect/http-api/HttpApiClient"
@@ -62,6 +63,22 @@ import type {
 	WithResponse,
 	WithResponseRequestOptions,
 } from "../Runtime.ts"
+
+const snapshotPaginationQuery = <Query extends object>(
+	query: Query | undefined,
+): Query | undefined => {
+	if (query === undefined) {
+		return undefined
+	}
+	const snapshot = { ...query }
+	for (const [key, value] of Object.entries(snapshot)) {
+		if (Array.isArray(value)) {
+			const array: ReadonlyArray<unknown> = value
+			Object.assign(snapshot, { [key]: array.slice() })
+		}
+	}
+	return snapshot
+}
 
 export interface CheckfuOperations {
 	readonly "agents.archive": OperationShape<
@@ -902,37 +919,29 @@ export class EffectAgentsVersionsResource {
 	/** List the published versions of an agent, newest first. */
 	list(
 		agentId: PathParam<"agents", "listVersions", "agent_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"agents", "listVersions">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"agents", "listVersions">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"agents", "listVersions">>, CheckfuSdkError>
 	list(
 		agentId: PathParam<"agents", "listVersions", "agent_id">,
-		params: RelaxOptionalProps<EndpointQuery<"agents", "listVersions">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"agents", "listVersions">>, CheckfuSdkError>
-	list(
-		agentId: PathParam<"agents", "listVersions", "agent_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"agents", "listVersions">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "listVersions">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"agents", "listVersions">, CheckfuSdkError>
 	list(
 		agentId: PathParam<"agents", "listVersions", "agent_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"agents", "listVersions">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "listVersions">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"agents", "listVersions">
 		| WithResponse<EndpointSuccess<"agents", "listVersions">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("agents", "listVersions", { agent_id: agentId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("agents.versions.list", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("agents.versions.list", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.agents.versions.list",
@@ -960,18 +969,14 @@ export class EffectAgentsVersionsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"agents", "listVersions">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"agents", "listVersions">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					agentId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(agentId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List the published versions of an agent, newest first. */
@@ -980,18 +985,14 @@ export class EffectAgentsVersionsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"agents", "listVersions">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"agents", "listVersions">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					agentId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(agentId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 }
 
@@ -1007,36 +1008,28 @@ export class EffectAgentsResource {
 	/** Archive an agent */
 	archive(
 		agentId: PathParam<"agents", "archive", "agent_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"agents", "archive">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"agents", "archive">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"agents", "archive">>, CheckfuSdkError>
 	archive(
 		agentId: PathParam<"agents", "archive", "agent_id">,
-		params: RelaxOptionalProps<EndpointQuery<"agents", "archive">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"agents", "archive">>, CheckfuSdkError>
-	archive(
-		agentId: PathParam<"agents", "archive", "agent_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"agents", "archive">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "archive">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"agents", "archive">, CheckfuSdkError>
 	archive(
 		agentId: PathParam<"agents", "archive", "agent_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"agents", "archive">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "archive">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"agents", "archive"> | WithResponse<EndpointSuccess<"agents", "archive">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("agents", "archive", { agent_id: agentId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("agents.archive", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("agents.archive", options), () =>
 						withPendingReadiness(
 							executeWithRetries(
 								this.#runtime,
@@ -1102,29 +1095,23 @@ export class EffectAgentsResource {
 
 	/** List agents in creation order, oldest first by default. Archived agents are left out unless include_archived is true. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"agents", "list">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"agents", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"agents", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"agents", "list">> & WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"agents", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"agents", "list">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"agents", "list">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"agents", "list">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"agents", "list"> | WithResponse<EndpointSuccess<"agents", "list">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("agents.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("agents.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.agents.list", "idempotent", options, () =>
 					this.#runtime.raw.agents.list({
 						query: {
@@ -1148,17 +1135,13 @@ export class EffectAgentsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"agents", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"agents", "list">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List agents in creation order, oldest first by default. Archived agents are left out unless include_archived is true. */
@@ -1166,49 +1149,38 @@ export class EffectAgentsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"agents", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"agents", "list">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve an agent by ID */
 	retrieve(
 		agentId: PathParam<"agents", "get", "agent_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"agents", "get">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"agents", "get">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"agents", "get">>, CheckfuSdkError>
 	retrieve(
 		agentId: PathParam<"agents", "get", "agent_id">,
-		params: RelaxOptionalProps<EndpointQuery<"agents", "get">> & WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"agents", "get">>, CheckfuSdkError>
-	retrieve(
-		agentId: PathParam<"agents", "get", "agent_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"agents", "get">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "get">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"agents", "get">, CheckfuSdkError>
 	retrieve(
 		agentId: PathParam<"agents", "get", "agent_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"agents", "get">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "get">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"agents", "get"> | WithResponse<EndpointSuccess<"agents", "get">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(decodeEndpointParams("agents", "get", { agent_id: agentId }), (pathParams) =>
-				EffectFlatMap(forbidIdempotencyKey("agents.retrieve", options, params), () =>
+				EffectFlatMap(forbidIdempotencyKey("agents.retrieve", options), () =>
 					executeWithRetries(this.#runtime, "checkfu.agents.retrieve", "idempotent", options, () =>
 						this.#runtime.raw.agents.get({
 							params: pathParams,
@@ -1418,37 +1390,25 @@ export class EffectArtifactsDataResource {
 	list(
 		artifactId: PathParam<"artifact_data", "listDocuments", "artifact_id">,
 		collection: PathParam<"artifact_data", "listDocuments", "collection">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">> &
-					AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"artifact_data", "listDocuments">>, CheckfuSdkError>
 	list(
 		artifactId: PathParam<"artifact_data", "listDocuments", "artifact_id">,
 		collection: PathParam<"artifact_data", "listDocuments", "collection">,
-		params: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"artifact_data", "listDocuments">>, CheckfuSdkError>
-	list(
-		artifactId: PathParam<"artifact_data", "listDocuments", "artifact_id">,
-		collection: PathParam<"artifact_data", "listDocuments", "collection">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">> &
-			RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"artifact_data", "listDocuments">, CheckfuSdkError>
 	list(
 		artifactId: PathParam<"artifact_data", "listDocuments", "artifact_id">,
 		collection: PathParam<"artifact_data", "listDocuments", "collection">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"artifact_data", "listDocuments">
 		| WithResponse<EndpointSuccess<"artifact_data", "listDocuments">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
@@ -1457,7 +1417,7 @@ export class EffectArtifactsDataResource {
 					collection,
 				}),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("artifacts.data.list", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("artifacts.data.list", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.artifacts.data.list",
@@ -1486,19 +1446,19 @@ export class EffectArtifactsDataResource {
 		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"artifact_data", "listDocuments">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					artifactId,
-					collection,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(
+						artifactId,
+						collection,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						options,
+					),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List documents oldest first. Pages hold up to 512 KiB of document bodies and can contain fewer than the requested limit. Continue until next_page is null. */
@@ -1508,19 +1468,19 @@ export class EffectArtifactsDataResource {
 		params?: RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"artifact_data", "listDocuments">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					artifactId,
-					collection,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(
+						artifactId,
+						collection,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						options,
+					),
+				query?.page,
+			)
+		})
 	}
 
 	/** Store a document under an id you choose, replacing the document already there. The raw JSON request body may be at most 163840 bytes. The stored data value may be at most 65536 bytes when encoded as JSON, with arrays and objects nested at most 32 levels deep. */
@@ -1914,30 +1874,23 @@ export class EffectArtifactsResource {
 
 	/** List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"artifacts", "list">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"artifacts", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"artifacts", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"artifacts", "list">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"artifacts", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "list">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"artifacts", "list">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "list">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"artifacts", "list"> | WithResponse<EndpointSuccess<"artifacts", "list">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("artifacts.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("artifacts.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.artifacts.list", "idempotent", options, () =>
 					this.#runtime.raw.artifacts.list({
 						query: {
@@ -1958,17 +1911,13 @@ export class EffectArtifactsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"artifacts", "list">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List artifacts in creation order, oldest first by default, each with the size of its latest version but not its files; retrieve an artifact for those. Deleted artifacts never appear. */
@@ -1976,17 +1925,13 @@ export class EffectArtifactsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"artifacts", "list">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Serve an artifact at a public address that anyone who has it can view. Publishing again changes the version served and keeps the address; after an unpublish, the next publish gets a new address. A retry with the same Idempotency-Key is not applied again, so it cannot undo a later unpublish; the same key with another version, or one used to unpublish, answers 409 */
@@ -2077,31 +2022,23 @@ export class EffectArtifactsResource {
 	/** Take down an artifact's public address and keep the artifact. Supply if_current to revoke a specific address. The request returns 409 if that address is no longer current. Retrying the same request with the same Idempotency-Key preserves any later publication. */
 	unpublish(
 		artifactId: PathParam<"artifacts", "unpublish", "artifact_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">> & AnyRequestOptions)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">> | undefined,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"artifacts", "unpublish">>, CheckfuSdkError>
 	unpublish(
 		artifactId: PathParam<"artifacts", "unpublish", "artifact_id">,
-		params: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">> &
-			WithResponseRequestOptions,
-	): Effect<WithResponse<EndpointSuccess<"artifacts", "unpublish">>, CheckfuSdkError>
-	unpublish(
-		artifactId: PathParam<"artifacts", "unpublish", "artifact_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">> & RequestOptions,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"artifacts", "unpublish">, CheckfuSdkError>
 	unpublish(
 		artifactId: PathParam<"artifacts", "unpublish", "artifact_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">> & AnyRequestOptions,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"artifacts", "unpublish">
 		| WithResponse<EndpointSuccess<"artifacts", "unpublish">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("artifacts", "unpublish", { artifact_id: artifactId }),
@@ -2191,38 +2128,29 @@ export class EffectAutomationsRunsResource {
 	/** List the runs of an automation that have started or failed, oldest first by default */
 	list(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"automations", "listRuns">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "listRuns">>, CheckfuSdkError>
 	list(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "listRuns">>, CheckfuSdkError>
-	list(
-		automationId: PathParam<"automations", "listRuns", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "listRuns">, CheckfuSdkError>
 	list(
 		automationId: PathParam<"automations", "listRuns", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "listRuns">
 		| WithResponse<EndpointSuccess<"automations", "listRuns">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("automations", "listRuns", { automation_id: automationId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.runs.list", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("automations.runs.list", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.automations.runs.list",
@@ -2251,18 +2179,14 @@ export class EffectAutomationsRunsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"automations", "listRuns">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					automationId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(automationId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List the runs of an automation that have started or failed, oldest first by default */
@@ -2271,18 +2195,14 @@ export class EffectAutomationsRunsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"automations", "listRuns">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					automationId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(automationId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Get a run by number. Returns 404 immediately until its result appears. */
@@ -2341,37 +2261,29 @@ export class EffectAutomationsResource {
 	/** Archive an automation so it never runs again */
 	archive(
 		automationId: PathParam<"automations", "archive", "automation_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"automations", "archive">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "archive">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "archive">>, CheckfuSdkError>
 	archive(
 		automationId: PathParam<"automations", "archive", "automation_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "archive">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "archive">>, CheckfuSdkError>
-	archive(
-		automationId: PathParam<"automations", "archive", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "archive">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "archive">, CheckfuSdkError>
 	archive(
 		automationId: PathParam<"automations", "archive", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "archive">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "archive">
 		| WithResponse<EndpointSuccess<"automations", "archive">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("automations", "archive", { automation_id: automationId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("automations.archive", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("automations.archive", options), () =>
 						withPendingReadiness(
 							executeWithRetries(
 								this.#runtime,
@@ -2438,30 +2350,23 @@ export class EffectAutomationsResource {
 
 	/** List automations in creation order, oldest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"automations", "list">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"automations", "list">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "list">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"automations", "list"> | WithResponse<EndpointSuccess<"automations", "list">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("automations.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("automations.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.automations.list", "idempotent", options, () =>
 					this.#runtime.raw.automations.list({
 						query: {
@@ -2486,17 +2391,13 @@ export class EffectAutomationsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"automations", "list">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List automations in creation order, oldest first by default. Archived automations are left out unless include_archived is true. The list catches up shortly after a create or archive, so an automation missing from it does not mean its create failed: to find out, resend the create with its original idempotency key, which returns the automation it created. */
@@ -2504,17 +2405,13 @@ export class EffectAutomationsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"automations", "list">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Pause scheduled runs. You can still run the automation manually, and sessions from earlier runs continue. */
@@ -2734,34 +2631,24 @@ export class EffectDeploymentRunsResource {
 
 	/** List recorded session opening results across deployments, newest first. A deployment ID narrows the list to that deployment. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">> &
-					AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "listDeploymentRuns">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "listDeploymentRuns">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">> &
-			RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "listDeploymentRuns">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "listDeploymentRuns">
 		| WithResponse<EndpointSuccess<"automations", "listDeploymentRuns">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("deploymentRuns.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("deploymentRuns.list", options), () =>
 				executeWithRetries(
 					this.#runtime,
 					"checkfu.deploymentRuns.list",
@@ -2805,17 +2692,13 @@ export class EffectDeploymentRunsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"automations", "listDeploymentRuns">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List recorded session opening results across deployments, newest first. A deployment ID narrows the list to that deployment. */
@@ -2823,17 +2706,13 @@ export class EffectDeploymentRunsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeploymentRuns">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"automations", "listDeploymentRuns">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve the recorded result of opening a session for a deployment. A run still opening a session returns retryable 503. */
@@ -2889,40 +2768,29 @@ export class EffectDeploymentsResource {
 	/** Archive a deployment */
 	archive(
 		deploymentId: PathParam<"automations", "archiveDeployment", "deployment_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> &
-					AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "archiveDeployment">>, CheckfuSdkError>
 	archive(
 		deploymentId: PathParam<"automations", "archiveDeployment", "deployment_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "archiveDeployment">>, CheckfuSdkError>
-	archive(
-		deploymentId: PathParam<"automations", "archiveDeployment", "deployment_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> &
-			RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "archiveDeployment">, CheckfuSdkError>
 	archive(
 		deploymentId: PathParam<"automations", "archiveDeployment", "deployment_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "archiveDeployment">
 		| WithResponse<EndpointSuccess<"automations", "archiveDeployment">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("automations", "archiveDeployment", { deployment_id: deploymentId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("deployments.archive", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("deployments.archive", options), () =>
 						withPendingReadiness(
 							executeWithRetries(
 								this.#runtime,
@@ -2989,34 +2857,24 @@ export class EffectDeploymentsResource {
 
 	/** List deployments in creation order. Archived deployments are excluded unless include_archived is true. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">> &
-					AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "listDeployments">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"automations", "listDeployments">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">> &
-			RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "listDeployments">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "listDeployments">
 		| WithResponse<EndpointSuccess<"automations", "listDeployments">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("deployments.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("deployments.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.deployments.list", "idempotent", options, () =>
 					this.#runtime.raw.automations.listDeployments({
 						query: {
@@ -3041,17 +2899,13 @@ export class EffectDeploymentsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"automations", "listDeployments">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List deployments in creation order. Archived deployments are excluded unless include_archived is true. */
@@ -3059,17 +2913,13 @@ export class EffectDeploymentsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listDeployments">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"automations", "listDeployments">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Pause a deployment's schedule */
@@ -3297,38 +3147,29 @@ export class EffectEnvironmentsResource {
 	/** Archive an environment */
 	archive(
 		environmentId: PathParam<"environments", "archive", "environment_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"environments", "archive">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"environments", "archive">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"environments", "archive">>, CheckfuSdkError>
 	archive(
 		environmentId: PathParam<"environments", "archive", "environment_id">,
-		params: RelaxOptionalProps<EndpointQuery<"environments", "archive">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"environments", "archive">>, CheckfuSdkError>
-	archive(
-		environmentId: PathParam<"environments", "archive", "environment_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"environments", "archive">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"environments", "archive">, CheckfuSdkError>
 	archive(
 		environmentId: PathParam<"environments", "archive", "environment_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"environments", "archive">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"environments", "archive">
 		| WithResponse<EndpointSuccess<"environments", "archive">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("environments", "archive", { environment_id: environmentId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("environments.archive", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("environments.archive", options), () =>
 						withPendingReadiness(
 							executeWithRetries(
 								this.#runtime,
@@ -3435,30 +3276,23 @@ export class EffectEnvironmentsResource {
 
 	/** List environments in creation order, oldest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"environments", "list">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"environments", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"environments", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"environments", "list">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"environments", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"environments", "list">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"environments", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"environments", "list">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"environments", "list">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"environments", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"environments", "list"> | WithResponse<EndpointSuccess<"environments", "list">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("environments.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("environments.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.environments.list", "idempotent", options, () =>
 					this.#runtime.raw.environments.list({
 						query: {
@@ -3482,17 +3316,13 @@ export class EffectEnvironmentsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"environments", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"environments", "list">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List environments in creation order, oldest first by default. Archived environments are left out unless include_archived is true; deleted ones never appear. */
@@ -3500,17 +3330,13 @@ export class EffectEnvironmentsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"environments", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"environments", "list">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve an environment by ID */
@@ -3641,29 +3467,23 @@ export class EffectFilesResource {
 
 	/** List files in creation order, oldest first by default. Deleted files never appear. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"files", "list">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"files", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"files", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"files", "list">> & WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"files", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"files", "list">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"files", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"files", "list">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"files", "list">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"files", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"files", "list"> | WithResponse<EndpointSuccess<"files", "list">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("files.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("files.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.files.list", "idempotent", options, () =>
 					this.#runtime.raw.files.list({
 						query: {
@@ -3684,17 +3504,13 @@ export class EffectFilesResource {
 		params?: RelaxOptionalProps<EndpointQuery<"files", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"files", "list">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List files in creation order, oldest first by default. Deleted files never appear. */
@@ -3702,17 +3518,13 @@ export class EffectFilesResource {
 		params?: RelaxOptionalProps<EndpointQuery<"files", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"files", "list">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve a file's name, type, size and sha256 */
@@ -3807,37 +3619,25 @@ export class EffectMemoryStoresMemoriesResource {
 	delete(
 		memoryStoreId: PathParam<"memory_stores", "deleteMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "deleteMemory", "memory_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">> &
-					AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "deleteMemory">>, CheckfuSdkError>
 	delete(
 		memoryStoreId: PathParam<"memory_stores", "deleteMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "deleteMemory", "memory_id">,
-		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"memory_stores", "deleteMemory">>, CheckfuSdkError>
-	delete(
-		memoryStoreId: PathParam<"memory_stores", "deleteMemory", "memory_store_id">,
-		memoryId: PathParam<"memory_stores", "deleteMemory", "memory_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">> &
-			RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "deleteMemory">, CheckfuSdkError>
 	delete(
 		memoryStoreId: PathParam<"memory_stores", "deleteMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "deleteMemory", "memory_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "deleteMemory">
 		| WithResponse<EndpointSuccess<"memory_stores", "deleteMemory">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
@@ -3846,7 +3646,7 @@ export class EffectMemoryStoresMemoriesResource {
 					memory_id: memoryId,
 				}),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("memoryStores.memories.delete", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("memoryStores.memories.delete", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.memoryStores.memories.delete",
@@ -3871,40 +3671,29 @@ export class EffectMemoryStoresMemoriesResource {
 	/** List memories by path, without their content. Follow next_page to continue. */
 	list(
 		memoryStoreId: PathParam<"memory_stores", "listMemories", "memory_store_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemories">> &
-					AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemories">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "listMemories">>, CheckfuSdkError>
 	list(
 		memoryStoreId: PathParam<"memory_stores", "listMemories", "memory_store_id">,
-		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemories">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"memory_stores", "listMemories">>, CheckfuSdkError>
-	list(
-		memoryStoreId: PathParam<"memory_stores", "listMemories", "memory_store_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemories">> &
-			RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemories">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "listMemories">, CheckfuSdkError>
 	list(
 		memoryStoreId: PathParam<"memory_stores", "listMemories", "memory_store_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemories">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemories">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "listMemories">
 		| WithResponse<EndpointSuccess<"memory_stores", "listMemories">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("memory_stores", "listMemories", { memory_store_id: memoryStoreId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("memoryStores.memories.list", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("memoryStores.memories.list", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.memoryStores.memories.list",
@@ -3936,18 +3725,14 @@ export class EffectMemoryStoresMemoriesResource {
 		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemories">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"memory_stores", "listMemories">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					memoryStoreId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(memoryStoreId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List memories by path, without their content. Follow next_page to continue. */
@@ -3956,18 +3741,14 @@ export class EffectMemoryStoresMemoriesResource {
 		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemories">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"memory_stores", "listMemories">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					memoryStoreId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(memoryStoreId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve a memory with its content */
@@ -4131,38 +3912,29 @@ export class EffectMemoryStoresResource {
 	/** Make a memory store read-only and stop new sessions from attaching it */
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "archive">>, CheckfuSdkError>
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
-		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"memory_stores", "archive">>, CheckfuSdkError>
-	archive(
-		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "archive">, CheckfuSdkError>
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "archive">
 		| WithResponse<EndpointSuccess<"memory_stores", "archive">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("memory_stores", "archive", { memory_store_id: memoryStoreId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("memoryStores.archive", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("memoryStores.archive", options), () =>
 						withPendingReadiness(
 							executeWithRetries(
 								this.#runtime,
@@ -4271,31 +4043,24 @@ export class EffectMemoryStoresResource {
 
 	/** List memory stores in creation order, oldest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"memory_stores", "list">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"memory_stores", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "list">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "list">
 		| WithResponse<EndpointSuccess<"memory_stores", "list">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("memoryStores.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("memoryStores.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.memoryStores.list", "idempotent", options, () =>
 					this.#runtime.raw.memory_stores.list({
 						query: {
@@ -4319,17 +4084,13 @@ export class EffectMemoryStoresResource {
 		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"memory_stores", "list">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List memory stores in creation order, oldest first by default. Archived stores are left out unless include_archived is true; deleted ones never appear. */
@@ -4337,17 +4098,13 @@ export class EffectMemoryStoresResource {
 		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"memory_stores", "list">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve a memory store by ID */
@@ -4444,34 +4201,29 @@ export class EffectModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results. */
+	/** List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"models", "list">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"models", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"models", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"models", "list">> & WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"models", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"models", "list">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"models", "list">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"models", "list">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"models", "list"> | WithResponse<EndpointSuccess<"models", "list">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("models.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("models.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.models.list", "idempotent", options, () =>
 					this.#runtime.raw.models.list({
 						query: {
+							...(params?.["harness"] === undefined ? {} : { harness: params["harness"] }),
 							...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 							...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 							...(params?.["search"] === undefined ? {} : { search: params["search"] }),
@@ -4484,40 +4236,32 @@ export class EffectModelsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results. */
+	/** Auto-paginate pages for List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"models", "list">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
-	/** Auto-paginate items for List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results. */
+	/** Auto-paginate items for List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"models", "list">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 }
 
@@ -4531,37 +4275,29 @@ export class EffectSessionsEventsResource {
 	/** List persisted events for a session. Large events can make a page shorter than the requested limit. Continue with next_page until it is null. */
 	list(
 		sessionId: PathParam<"sessions", "listEvents", "session_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "listEvents">>, CheckfuSdkError>
 	list(
 		sessionId: PathParam<"sessions", "listEvents", "session_id">,
-		params: RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"sessions", "listEvents">>, CheckfuSdkError>
-	list(
-		sessionId: PathParam<"sessions", "listEvents", "session_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "listEvents">, CheckfuSdkError>
 	list(
 		sessionId: PathParam<"sessions", "listEvents", "session_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"sessions", "listEvents">
 		| WithResponse<EndpointSuccess<"sessions", "listEvents">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("sessions", "listEvents", { session_id: sessionId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("sessions.events.list", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.events.list", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.sessions.events.list",
@@ -4603,18 +4339,14 @@ export class EffectSessionsEventsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"sessions", "listEvents">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					sessionId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List persisted events for a session. Large events can make a page shorter than the requested limit. Continue with next_page until it is null. */
@@ -4623,18 +4355,14 @@ export class EffectSessionsEventsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"sessions", "listEvents">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					sessionId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. */
@@ -4726,40 +4454,29 @@ export class EffectSessionsOutputsResource {
 	/** List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null. */
 	history(
 		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">> &
-					AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "listOutputHistory">>, CheckfuSdkError>
 	history(
 		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
-		params: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"sessions", "listOutputHistory">>, CheckfuSdkError>
-	history(
-		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">> &
-			RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "listOutputHistory">, CheckfuSdkError>
 	history(
 		sessionId: PathParam<"sessions", "listOutputHistory", "session_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"sessions", "listOutputHistory">
 		| WithResponse<EndpointSuccess<"sessions", "listOutputHistory">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("sessions", "listOutputHistory", { session_id: sessionId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("sessions.outputs.history", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.outputs.history", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.sessions.outputs.history",
@@ -4788,18 +4505,14 @@ export class EffectSessionsOutputsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"sessions", "listOutputHistory">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.history(
-					sessionId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.history(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null. */
@@ -4808,18 +4521,14 @@ export class EffectSessionsOutputsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"sessions", "listOutputHistory">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.history(
-					sessionId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.history(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory */
@@ -4873,38 +4582,29 @@ export class EffectSessionsResourcesResource {
 	/** List workspace mounts in the session's stored order. Omit limit to return all remaining mounts. */
 	list(
 		sessionId: PathParam<"sessions", "listResources", "session_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "listResources">>, CheckfuSdkError>
 	list(
 		sessionId: PathParam<"sessions", "listResources", "session_id">,
-		params: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"sessions", "listResources">>, CheckfuSdkError>
-	list(
-		sessionId: PathParam<"sessions", "listResources", "session_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "listResources">, CheckfuSdkError>
 	list(
 		sessionId: PathParam<"sessions", "listResources", "session_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"sessions", "listResources">
 		| WithResponse<EndpointSuccess<"sessions", "listResources">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("sessions", "listResources", { session_id: sessionId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("sessions.resources.list", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.resources.list", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.sessions.resources.list",
@@ -4932,18 +4632,14 @@ export class EffectSessionsResourcesResource {
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"sessions", "listResources">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					sessionId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List workspace mounts in the session's stored order. Omit limit to return all remaining mounts. */
@@ -4952,18 +4648,14 @@ export class EffectSessionsResourcesResource {
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"sessions", "listResources">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					sessionId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve one resource mounted in a session's workspace */
@@ -5117,40 +4809,29 @@ export class EffectSessionsUsageRequestsResource {
 	/** Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials. */
 	list(
 		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">> &
-					AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "listUsageRequests">>, CheckfuSdkError>
 	list(
 		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
-		params: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"sessions", "listUsageRequests">>, CheckfuSdkError>
-	list(
-		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">> &
-			RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "listUsageRequests">, CheckfuSdkError>
 	list(
 		sessionId: PathParam<"sessions", "listUsageRequests", "session_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"sessions", "listUsageRequests">
 		| WithResponse<EndpointSuccess<"sessions", "listUsageRequests">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("sessions", "listUsageRequests", { session_id: sessionId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("sessions.usage.requests.list", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.usage.requests.list", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.sessions.usage.requests.list",
@@ -5179,18 +4860,14 @@ export class EffectSessionsUsageRequestsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"sessions", "listUsageRequests">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					sessionId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials. */
@@ -5199,18 +4876,14 @@ export class EffectSessionsUsageRequestsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listUsageRequests">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"sessions", "listUsageRequests">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					sessionId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 }
 
@@ -5363,30 +5036,23 @@ export class EffectSessionsResource {
 
 	/** List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"sessions", "list">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"sessions", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"sessions", "list">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"sessions", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "list">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "list">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "list">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"sessions", "list"> | WithResponse<EndpointSuccess<"sessions", "list">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("sessions.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("sessions.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.sessions.list", "idempotent", options, () =>
 					this.#runtime.raw.sessions.list({
 						query: {
@@ -5433,17 +5099,13 @@ export class EffectSessionsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"sessions", "list">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true. */
@@ -5451,17 +5113,13 @@ export class EffectSessionsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"sessions", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"sessions", "list">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve a session by ID */
@@ -5693,38 +5351,29 @@ export class EffectVaultsCredentialsResource {
 	/** List a vault's credentials in creation order, oldest first by default. Archived credentials are left out unless include_archived is true. */
 	list(
 		vaultId: PathParam<"vaults", "listCredentials", "vault_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "listCredentials">>, CheckfuSdkError>
 	list(
 		vaultId: PathParam<"vaults", "listCredentials", "vault_id">,
-		params: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"vaults", "listCredentials">>, CheckfuSdkError>
-	list(
-		vaultId: PathParam<"vaults", "listCredentials", "vault_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "listCredentials">, CheckfuSdkError>
 	list(
 		vaultId: PathParam<"vaults", "listCredentials", "vault_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"vaults", "listCredentials">
 		| WithResponse<EndpointSuccess<"vaults", "listCredentials">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("vaults", "listCredentials", { vault_id: vaultId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("vaults.credentials.list", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("vaults.credentials.list", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.vaults.credentials.list",
@@ -5757,18 +5406,14 @@ export class EffectVaultsCredentialsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"vaults", "listCredentials">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					vaultId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(vaultId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List a vault's credentials in creation order, oldest first by default. Archived credentials are left out unless include_archived is true. */
@@ -5777,18 +5422,14 @@ export class EffectVaultsCredentialsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"vaults", "listCredentials">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					vaultId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(vaultId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve a credential by ID. Its secret is never returned. */
@@ -5949,36 +5590,28 @@ export class EffectVaultsResource {
 	/** Archive a vault and its credentials. A 200 means the vault's storage confirmed every secret gone; custody.erasing counts the credentials whose records have not caught up yet. A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Resend the archive to check for a 200 confirmation. Reading the vault shows the archived_at timestamp and outstanding credential records. */
 	archive(
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"vaults", "archive">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"vaults", "archive">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "archive">>, CheckfuSdkError>
 	archive(
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
-		params: RelaxOptionalProps<EndpointQuery<"vaults", "archive">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"vaults", "archive">>, CheckfuSdkError>
-	archive(
-		vaultId: PathParam<"vaults", "archive", "vault_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "archive">, CheckfuSdkError>
 	archive(
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"vaults", "archive"> | WithResponse<EndpointSuccess<"vaults", "archive">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("vaults", "archive", { vault_id: vaultId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("vaults.archive", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("vaults.archive", options), () =>
 						withPendingReadiness(
 							executeWithRetries(
 								this.#runtime,
@@ -6081,29 +5714,23 @@ export class EffectVaultsResource {
 
 	/** List vaults in creation order, oldest first by default. Archived vaults are left out unless include_archived is true. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"vaults", "list">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"vaults", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"vaults", "list">> & WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"vaults", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"vaults", "list">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"vaults", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "list">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"vaults", "list">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"vaults", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"vaults", "list"> | WithResponse<EndpointSuccess<"vaults", "list">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("vaults.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("vaults.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.vaults.list", "idempotent", options, () =>
 					this.#runtime.raw.vaults.list({
 						query: {
@@ -6127,17 +5754,13 @@ export class EffectVaultsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"vaults", "list">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List vaults in creation order, oldest first by default. Archived vaults are left out unless include_archived is true. */
@@ -6145,17 +5768,13 @@ export class EffectVaultsResource {
 		params?: RelaxOptionalProps<EndpointQuery<"vaults", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"vaults", "list">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Retrieve a vault by ID */
@@ -6245,39 +5864,29 @@ export class EffectWebhooksDeliveriesResource {
 	/** List recent delivery attempts for a webhook endpoint, newest first. */
 	list(
 		webhookId: PathParam<"webhooks", "listDeliveries", "webhook_id">,
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"webhooks", "listDeliveries">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"webhooks", "listDeliveries">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"webhooks", "listDeliveries">>, CheckfuSdkError>
 	list(
 		webhookId: PathParam<"webhooks", "listDeliveries", "webhook_id">,
-		params: RelaxOptionalProps<EndpointQuery<"webhooks", "listDeliveries">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"webhooks", "listDeliveries">>, CheckfuSdkError>
-	list(
-		webhookId: PathParam<"webhooks", "listDeliveries", "webhook_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "listDeliveries">> &
-			RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "listDeliveries">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"webhooks", "listDeliveries">, CheckfuSdkError>
 	list(
 		webhookId: PathParam<"webhooks", "listDeliveries", "webhook_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "listDeliveries">> &
-			AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "listDeliveries">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"webhooks", "listDeliveries">
 		| WithResponse<EndpointSuccess<"webhooks", "listDeliveries">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
 			EffectFlatMap(
 				decodeEndpointParams("webhooks", "listDeliveries", { webhook_id: webhookId }),
 				(pathParams) =>
-					EffectFlatMap(forbidIdempotencyKey("webhooks.deliveries.list", options, params), () =>
+					EffectFlatMap(forbidIdempotencyKey("webhooks.deliveries.list", options), () =>
 						executeWithRetries(
 							this.#runtime,
 							"checkfu.webhooks.deliveries.list",
@@ -6305,18 +5914,14 @@ export class EffectWebhooksDeliveriesResource {
 		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "listDeliveries">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"webhooks", "listDeliveries">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					webhookId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) =>
+					this.list(webhookId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List recent delivery attempts for a webhook endpoint, newest first. */
@@ -6325,18 +5930,14 @@ export class EffectWebhooksDeliveriesResource {
 		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "listDeliveries">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"webhooks", "listDeliveries">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					webhookId,
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) =>
+					this.list(webhookId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Queue a fresh delivery attempt for the payload of an existing webhook delivery. */
@@ -6523,30 +6124,23 @@ export class EffectWebhooksResource {
 
 	/** List webhook endpoints in creation order, oldest first by default. Deleted endpoints never appear. */
 	list(
-		params:
-			| (RelaxOptionalProps<EndpointQuery<"webhooks", "list">> & AnyRequestOptions<never>)
-			| undefined,
+		params: RelaxOptionalProps<EndpointQuery<"webhooks", "list">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"webhooks", "list">>, CheckfuSdkError>
 	list(
-		params: RelaxOptionalProps<EndpointQuery<"webhooks", "list">> &
-			WithResponseRequestOptions<never>,
-	): Effect<WithResponse<EndpointSuccess<"webhooks", "list">>, CheckfuSdkError>
-	list(
-		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "list">> & RequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "list">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"webhooks", "list">, CheckfuSdkError>
 	list(
-		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "list">> & AnyRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "list">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"webhooks", "list"> | WithResponse<EndpointSuccess<"webhooks", "list">>,
 		CheckfuSdkError
 	> {
-		options ??= params
 		options = snapshotRequestOptions(options)
 		return unwrapResponse(
-			EffectFlatMap(forbidIdempotencyKey("webhooks.list", options, params), () =>
+			EffectFlatMap(forbidIdempotencyKey("webhooks.list", options), () =>
 				executeWithRetries(this.#runtime, "checkfu.webhooks.list", "idempotent", options, () =>
 					this.#runtime.raw.webhooks.list({
 						query: {
@@ -6568,17 +6162,13 @@ export class EffectWebhooksResource {
 		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<EndpointSuccess<"webhooks", "list">, CheckfuSdkError> {
-		return executePaginatedPagesEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedPagesEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Auto-paginate items for List webhook endpoints in creation order, oldest first by default. Deleted endpoints never appear. */
@@ -6586,17 +6176,13 @@ export class EffectWebhooksResource {
 		params?: RelaxOptionalProps<EndpointQuery<"webhooks", "list">>,
 		options?: RequestOptions<never>,
 	): Stream<ItemOf<EndpointSuccess<"webhooks", "list">>, CheckfuSdkError> {
-		return executePaginatedStreamEffect(
-			(page) =>
-				this.list(
-					{
-						...params,
-						...(page === undefined ? {} : { page }),
-					},
-					options,
-				),
-			params?.page,
-		)
+		return StreamSuspend(() => {
+			const query = snapshotPaginationQuery(params)
+			return executePaginatedStreamEffect(
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				query?.page,
+			)
+		})
 	}
 
 	/** Pause deliveries to a webhook endpoint without deleting it. */
@@ -6882,15 +6468,16 @@ export class AgentsVersionsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"agents", "listVersions">>>,
 		ItemOf<EndpointJsonSuccess<"agents", "listVersions">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectAgentsVersionsResource(effectRuntime).list(
 					agentId,
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -6911,10 +6498,10 @@ export class AgentsResource {
 	/** Archive an agent */
 	archive(
 		agentId: PathParam<"agents", "archive", "agent_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"agents", "archive">> & PromiseRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "archive">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"agents", "archive">> {
-		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAgentsResource(effectRuntime).archive(agentId, params, {
 				...effectOpts,
 				withResponse: true,
@@ -6940,14 +6527,15 @@ export class AgentsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"agents", "list">>>,
 		ItemOf<EndpointJsonSuccess<"agents", "list">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectAgentsResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -6958,10 +6546,10 @@ export class AgentsResource {
 	/** Retrieve an agent by ID */
 	retrieve(
 		agentId: PathParam<"agents", "get", "agent_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"agents", "get">> & PromiseRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"agents", "get">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"agents", "get">> {
-		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAgentsResource(effectRuntime).retrieve(agentId, params, {
 				...effectOpts,
 				withResponse: true,
@@ -7044,16 +6632,17 @@ export class ArtifactsDataResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"artifact_data", "listDocuments">>>,
 		ItemOf<EndpointJsonSuccess<"artifact_data", "listDocuments">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectArtifactsDataResource(effectRuntime).list(
 					artifactId,
 					collection,
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -7207,14 +6796,15 @@ export class ArtifactsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"artifacts", "list">>>,
 		ItemOf<EndpointJsonSuccess<"artifacts", "list">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectArtifactsResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -7252,10 +6842,10 @@ export class ArtifactsResource {
 	/** Take down an artifact's public address and keep the artifact. Supply if_current to revoke a specific address. The request returns 409 if that address is no longer current. Retrying the same request with the same Idempotency-Key preserves any later publication. */
 	unpublish(
 		artifactId: PathParam<"artifacts", "unpublish", "artifact_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">> & PromiseRequestOptions,
+		params?: RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">>,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"artifacts", "unpublish">> {
-		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectArtifactsResource(effectRuntime).unpublish(artifactId, params, {
 				...effectOpts,
 				withResponse: true,
@@ -7301,15 +6891,16 @@ export class AutomationsRunsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"automations", "listRuns">>>,
 		ItemOf<EndpointJsonSuccess<"automations", "listRuns">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectAutomationsRunsResource(effectRuntime).list(
 					automationId,
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -7344,11 +6935,10 @@ export class AutomationsResource {
 	/** Archive an automation so it never runs again */
 	archive(
 		automationId: PathParam<"automations", "archive", "automation_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "archive">> &
-			PromiseRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"automations", "archive">> {
-		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationsResource(effectRuntime).archive(automationId, params, {
 				...effectOpts,
 				withResponse: true,
@@ -7378,14 +6968,15 @@ export class AutomationsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"automations", "list">>>,
 		ItemOf<EndpointJsonSuccess<"automations", "list">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectAutomationsResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -7475,14 +7066,15 @@ export class DeploymentRunsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"automations", "listDeploymentRuns">>>,
 		ItemOf<EndpointJsonSuccess<"automations", "listDeploymentRuns">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectDeploymentRunsResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -7514,11 +7106,10 @@ export class DeploymentsResource {
 	/** Archive a deployment */
 	archive(
 		deploymentId: PathParam<"automations", "archiveDeployment", "deployment_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">> &
-			PromiseRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "archiveDeployment">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"automations", "archiveDeployment">> {
-		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectDeploymentsResource(effectRuntime).archive(deploymentId, params, {
 				...effectOpts,
 				withResponse: true,
@@ -7548,14 +7139,15 @@ export class DeploymentsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"automations", "listDeployments">>>,
 		ItemOf<EndpointJsonSuccess<"automations", "listDeployments">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectDeploymentsResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -7640,11 +7232,10 @@ export class EnvironmentsResource {
 	/** Archive an environment */
 	archive(
 		environmentId: PathParam<"environments", "archive", "environment_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"environments", "archive">> &
-			PromiseRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"environments", "archive">> {
-		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectEnvironmentsResource(effectRuntime).archive(environmentId, params, {
 				...effectOpts,
 				withResponse: true,
@@ -7686,14 +7277,15 @@ export class EnvironmentsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"environments", "list">>>,
 		ItemOf<EndpointJsonSuccess<"environments", "list">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectEnvironmentsResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -7754,14 +7346,15 @@ export class FilesResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"files", "list">>>,
 		ItemOf<EndpointJsonSuccess<"files", "list">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectFilesResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -7808,11 +7401,10 @@ export class MemoryStoresMemoriesResource {
 	delete(
 		memoryStoreId: PathParam<"memory_stores", "deleteMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "deleteMemory", "memory_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">> &
-			PromiseRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"memory_stores", "deleteMemory">> {
-		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresMemoriesResource(effectRuntime).delete(
 				memoryStoreId,
 				memoryId,
@@ -7831,15 +7423,16 @@ export class MemoryStoresMemoriesResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"memory_stores", "listMemories">>>,
 		ItemOf<EndpointJsonSuccess<"memory_stores", "listMemories">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectMemoryStoresMemoriesResource(effectRuntime).list(
 					memoryStoreId,
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -7936,11 +7529,10 @@ export class MemoryStoresResource {
 	/** Make a memory store read-only and stop new sessions from attaching it */
 	archive(
 		memoryStoreId: PathParam<"memory_stores", "archive", "memory_store_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">> &
-			PromiseRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"memory_stores", "archive">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"memory_stores", "archive">> {
-		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectMemoryStoresResource(effectRuntime).archive(memoryStoreId, params, {
 				...effectOpts,
 				withResponse: true,
@@ -7982,14 +7574,15 @@ export class MemoryStoresResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"memory_stores", "list">>>,
 		ItemOf<EndpointJsonSuccess<"memory_stores", "list">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectMemoryStoresResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -8032,7 +7625,7 @@ export class ModelsResource {
 		this.#runtime = runtime
 	}
 
-	/** List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results. */
+	/** List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"models", "list">>,
 		options?: PromiseRequestOptions<never>,
@@ -8040,14 +7633,15 @@ export class ModelsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"models", "list">>>,
 		ItemOf<EndpointJsonSuccess<"models", "list">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectModelsResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -8072,15 +7666,16 @@ export class SessionsEventsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"sessions", "listEvents">>>,
 		ItemOf<EndpointJsonSuccess<"sessions", "listEvents">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectSessionsEventsResource(effectRuntime).list(
 					sessionId,
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -8145,15 +7740,16 @@ export class SessionsOutputsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"sessions", "listOutputHistory">>>,
 		ItemOf<EndpointJsonSuccess<"sessions", "listOutputHistory">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectSessionsOutputsResource(effectRuntime).history(
 					sessionId,
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -8185,22 +7781,22 @@ export class SessionsResourcesResource {
 	/** List workspace mounts in the session's stored order. Omit limit to return all remaining mounts. */
 	list(
 		sessionId: PathParam<"sessions", "listResources", "session_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">> &
-			PromiseRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"sessions", "listResources">>,
 		options?: PromiseRequestOptions<never>,
 	): PagePromise<
 		CursorPage<ItemOf<EndpointJsonSuccess<"sessions", "listResources">>>,
 		ItemOf<EndpointJsonSuccess<"sessions", "listResources">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
-			options ?? params,
+			query?.page,
+			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectSessionsResourcesResource(effectRuntime).list(
 					sessionId,
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -8297,15 +7893,16 @@ export class SessionsUsageRequestsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"sessions", "listUsageRequests">>>,
 		ItemOf<EndpointJsonSuccess<"sessions", "listUsageRequests">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectSessionsUsageRequestsResource(effectRuntime).list(
 					sessionId,
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -8386,14 +7983,15 @@ export class SessionsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"sessions", "list">>>,
 		ItemOf<EndpointJsonSuccess<"sessions", "list">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectSessionsResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -8503,15 +8101,16 @@ export class VaultsCredentialsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"vaults", "listCredentials">>>,
 		ItemOf<EndpointJsonSuccess<"vaults", "listCredentials">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectVaultsCredentialsResource(effectRuntime).list(
 					vaultId,
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -8604,10 +8203,10 @@ export class VaultsResource {
 	/** Archive a vault and its credentials. A 200 means the vault's storage confirmed every secret gone; custody.erasing counts the credentials whose records have not caught up yet. A 202 receipt means the archive is recorded but that confirmation is still to come; erasure continues in the background. Sessions cannot start new MCP requests using a revoked credential after the change is recorded. Resend the archive to check for a 200 confirmation. Reading the vault shows the archived_at timestamp and outstanding credential records. */
 	archive(
 		vaultId: PathParam<"vaults", "archive", "vault_id">,
-		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">> & PromiseRequestOptions<never>,
+		params?: RelaxOptionalProps<EndpointQuery<"vaults", "archive">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"vaults", "archive">> {
-		return executeUnaryPromise(this.#runtime, options ?? params, (effectRuntime, effectOpts) =>
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectVaultsResource(effectRuntime).archive(vaultId, params, {
 				...effectOpts,
 				withResponse: true,
@@ -8646,14 +8245,15 @@ export class VaultsResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"vaults", "list">>>,
 		ItemOf<EndpointJsonSuccess<"vaults", "list">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectVaultsResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -8705,15 +8305,16 @@ export class WebhooksDeliveriesResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"webhooks", "listDeliveries">>>,
 		ItemOf<EndpointJsonSuccess<"webhooks", "listDeliveries">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectWebhooksDeliveriesResource(effectRuntime).list(
 					webhookId,
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },
@@ -8793,14 +8394,15 @@ export class WebhooksResource {
 		CursorPage<ItemOf<EndpointJsonSuccess<"webhooks", "list">>>,
 		ItemOf<EndpointJsonSuccess<"webhooks", "list">>
 	> {
+		const query = snapshotPaginationQuery(params)
 		return executePaginatedPromise(
 			this.#runtime,
-			params?.page,
+			query?.page,
 			options,
 			(effectRuntime, page, effectOpts) =>
 				new EffectWebhooksResource(effectRuntime).list(
 					{
-						...params,
+						...query,
 						...(page === undefined ? {} : { page }),
 					},
 					{ ...effectOpts, withResponse: true },

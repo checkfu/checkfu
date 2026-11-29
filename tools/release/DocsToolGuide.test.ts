@@ -24,10 +24,13 @@ let failAfterCommit = false
 let failBeforeCommit = true
 let refused: Error | undefined
 let statusUnavailable = false
-type Submitted = { content: Array<{ text: string }>; is_error: boolean }
+type Submitted = { id: string; content: Array<{ text: string }>; is_error: boolean }
 const sends: Array<Submitted> = []
-const saved = new Map<string, object>()
+const saved = new Map<string, Submitted>()
+const deployment = (baseUrl: string, apiKey = "ck_test_key") => new Checkfu({ baseUrl, apiKey }).baseUrl
+const primary = deployment("https://primary.example.test")
 const client = {
+	baseUrl: primary,
 	sessions: {
 		retrieve: async () => {
 			assert.equal(statusUnavailable, false, "A definitive refusal needs no status read")
@@ -38,7 +41,7 @@ const client = {
 				(params.types.includes("agent.custom_tool_use") ? [confirmation, call].filter((record) => params.types.includes(record.type)) : accepted === undefined ? [current] : [accepted, current]),
 			send: async (_id: string, payload: { events: Array<Submitted> }) => {
 				const result = payload.events[0]!
-				assert.equal(saved.size, 1)
+				assert.deepEqual(saved.get(result.id.slice("result-".length)), result)
 				assert.ok(result.content.map((block) => block.text).join("\n").length <= textLimit, "The API refused too-long tool result text")
 				sends.push(result)
 				if (refused !== undefined) {
@@ -56,7 +59,7 @@ const client = {
 		},
 	},
 }
-const owner = () => createToolProcessor(client, {
+const owner = (baseUrl = primary) => createToolProcessor({ ...client, baseUrl }, {
 	lookup_order: async () => {
 		lookups += 1
 		return toolOutput
@@ -110,6 +113,36 @@ for (const length of [textLimit, textLimit + 1]) {
 	assert.equal(sent.is_error, length > textLimit)
 	assert.equal(sent.content[0]!.text, length === textLimit ? serialized : "Application tool result exceeds the text limit.")
 }
+
+const equivalentPrimary = deployment("https://PRIMARY.example.test:443/", "ck_rotated_key")
+const secondary = deployment("https://secondary.example.test")
+assert.equal(equivalentPrimary, primary)
+assert.notEqual(secondary, primary)
+saved.clear()
+accepted = undefined
+failBeforeCommit = true
+toolOutput = { order_id: "order-a" }
+const beforeDeployments = lookups
+const beforeDeploymentSends = sends.length
+await assert.rejects(owner()("sess_shared", pause), /Connection closed before reading the reply/)
+toolOutput = { order_id: "order-b" }
+await owner(equivalentPrimary)("sess_shared", pause)
+accepted = undefined
+await owner(secondary)("sess_shared", pause)
+accepted = undefined
+toolOutput = { order_id: "order-c" }
+await owner()("sess_other", pause)
+assert.equal(lookups, beforeDeployments + 3)
+const [lost, replayed, other, otherSession] = sends.slice(beforeDeploymentSends)
+assert.deepEqual(lost, replayed)
+assert.notEqual(replayed!.id, other!.id)
+assert.notEqual(replayed!.id, otherSession!.id)
+assert.notEqual(other!.id, otherSession!.id)
+assert.equal(replayed!.content[0]!.text, JSON.stringify({ order_id: "order-a" }))
+assert.equal(other!.content[0]!.text, JSON.stringify({ order_id: "order-b" }))
+assert.equal(otherSession!.content[0]!.text, JSON.stringify({ order_id: "order-c" }))
+assert.equal(saved.size, 3)
+assert.ok([...saved.keys()].every((key) => /^[0-9a-f]{64}$/.test(key)))
 
 for (const error of [
 	new Checkfu.BadRequestError({ status: 400, message: "Refused", requestId: "req_invalid" }),

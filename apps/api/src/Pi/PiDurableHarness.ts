@@ -419,6 +419,12 @@ export const PiDurableHarnessLive = boundedHarness(
 					yield* record(args, outcome.tool_events ?? [])
 					return yield* Effect.fail(outcome.error)
 				}
+				if (outcome.pause_usage !== undefined) {
+					return yield* Effect.fail<TurnPaused>({
+						_tag: "TurnPaused",
+						model_usage: outcome.pause_usage,
+					})
+				}
 				const route = outcome.runtime ?? args.route
 				if (route === null) {
 					return yield* Effect.fail<HarnessUnavailable>({ _tag: "HarnessUnavailable" })
@@ -426,18 +432,42 @@ export const PiDurableHarnessLive = boundedHarness(
 				yield* record(args, outcome.tool_events ?? [])
 				const answers = yield* waitOn(args, outcome.calls)
 				if (answers.length > 0) {
-					yield* Effect.forEach(
-						answers,
-						({ tool_use_id, answer }) =>
-							withRetry(executor.answerCall(args.conversation, tool_use_id, answer, route)),
-						{ discard: true },
+					const undelivered = yield* Effect.forEach(answers, ({ tool_use_id, answer }) =>
+						withRetry(executor.answerCall(args.conversation, tool_use_id, answer, route)).pipe(
+							Effect.map((delivery) => (delivery === "gone" ? tool_use_id : undefined)),
+						),
 					).pipe(Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })))
-					return yield* settled({ ...args, route }, yield* again(route), again)
+					const next = yield* again(route)
+					if (
+						next.ok === "paused" &&
+						next.calls.some(({ tool_use_id }) => undelivered.includes(tool_use_id))
+					) {
+						yield* record(args, next.tool_events ?? [])
+						yield* Effect.logError(
+							"Harness rejected a tool action it still requires",
+							args.conversation,
+						)
+						return yield* Effect.fail<HarnessUnavailable>({ _tag: "HarnessUnavailable" })
+					}
+					return yield* settled({ ...args, route }, next, again)
 				}
 				const pause = outcome.calls.map((call) => call.tool_use_id).join(",")
 				const model_usage = yield* withRetry(
-					executor.pauseUsage(args.conversation, args.operationId, pause, route),
-				).pipe(Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })))
+					executor.pauseUsage(args.conversation, args.operationId, pause, route, args.segment),
+				).pipe(
+					Effect.catchTag("HarnessCallFailed", (failure) =>
+						executor
+							.recoverTurn(args.conversation, args.operationId, route, args.segment)
+							.pipe(
+								Effect.flatMap((recovered) =>
+									recovered?.ok === "paused" && recovered.pause_usage !== undefined
+										? Effect.succeed(recovered.pause_usage)
+										: Effect.fail(failure),
+								),
+							),
+					),
+					Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
+				)
 				return yield* Effect.fail<TurnPaused>({ _tag: "TurnPaused", model_usage })
 			})
 
@@ -462,7 +492,7 @@ export const PiDurableHarnessLive = boundedHarness(
 					}
 
 					const recover = (route: TurnControlRoute | null) =>
-						withRetry(executor.recoverTurn(conversation, operationId, route)).pipe(
+						withRetry(executor.recoverTurn(conversation, operationId, route, args.segment)).pipe(
 							Effect.tapError((error) =>
 								Effect.logError("Harness unreachable", conversation, error.cause),
 							),
@@ -636,7 +666,7 @@ export const PiDurableHarnessLive = boundedHarness(
 							: Effect.fail(new HarnessCallFailed({ cause: "No submission attempts are allowed" }))
 					const outcome = yield* submitted.pipe(
 						Effect.catchTag("HarnessCallFailed", (failed) =>
-							executor.recoverTurn(conversation, operationId, harness).pipe(
+							executor.recoverTurn(conversation, operationId, harness, args.segment).pipe(
 								Effect.delay(baseDelay),
 								Effect.filterOrFail(
 									(recovered): recovered is PiTurnOutcome => recovered !== null,

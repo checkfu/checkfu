@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# Only the newest commit on a branch needs a contract verdict; superseded runs only hold runners.
+concurrency:
+  group: contract-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   contract:
     runs-on: ubuntu-latest

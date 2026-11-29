@@ -93,12 +93,21 @@ describe("session resources", () => {
 		})
 	})
 
-	it("sends a repository's token but leaves it out of what identifies the request", () => {
+	it("identifies whether a repository needs a token without recording its value", () => {
 		const first = repository({ token: "ghp_old" })
 		const replaced = repository({ token: "ghp_new" })
+		const missing = repository({ token: "" })
 		expect(resourceBody(first)).toMatchObject({ authorization_token: "ghp_old" })
 		expect(resourceIdentity(first)).toEqual(resourceIdentity(replaced))
+		expect(resourceIdentity(first)).toMatchObject({ requires_token: true })
+		expect(resourceIdentity(missing)).not.toHaveProperty("requires_token")
+		expect(resourceIdentity(missing)).toEqual(resourceIdentity(repository({ token: "" })))
+		expect(resourceIdentity(first)).not.toEqual(resourceIdentity(missing))
 		expect(resourceIdentity(first)).not.toHaveProperty("authorization_token")
+		expect(JSON.stringify(resourceIdentity(first))).not.toContain("ghp_old")
+		const incomplete = repository({ checkoutKind: "commit", checkout: "abc", token: "ghp_old" })
+		expect(resourceIdentity(incomplete)).toMatchObject({ checkout: "abc", requires_token: true })
+		expect(JSON.stringify(resourceIdentity(incomplete))).not.toContain("ghp_old")
 		expect(resourceIdentity(repository({ url: "https://github.com/acme/web" }))).not.toEqual(
 			resourceIdentity(first),
 		)
