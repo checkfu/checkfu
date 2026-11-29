@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import {
 	EnvironmentConfig,
 	EnvironmentDescription,
@@ -13,6 +14,7 @@ export class EnvironmentCreated extends Domain.Event("environment.created", {
 	name: EnvironmentName,
 	description: Schema.NullOr(EnvironmentDescription),
 	config: EnvironmentConfig,
+	metadata: StoredResourceMetadata,
 }) {}
 
 export class EnvironmentAlreadyExists extends Domain.Rejection(
@@ -27,6 +29,7 @@ export class CreateEnvironment extends Domain.Command("CreateEnvironment", {
 		name: EnvironmentName,
 		description: Schema.NullOr(EnvironmentDescription),
 		config: EnvironmentConfig,
+		metadata: Schema.optionalKey(Schema.String),
 	},
 	events: [EnvironmentCreated],
 	rejects: [EnvironmentAlreadyExists],

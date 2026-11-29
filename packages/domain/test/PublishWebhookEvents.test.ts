@@ -1,3 +1,4 @@
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { encodeCredentialAuth } from "../src/Vault/VaultTypes.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import * as Domain from "@alchemy.run/domain"
@@ -113,6 +114,7 @@ describe("PublishWebhookEvents policy", () => {
 				const automations = yield* Automation
 
 				yield* domain.CreateAgent({
+					metadata: EMPTY_RESOURCE_METADATA,
 					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,

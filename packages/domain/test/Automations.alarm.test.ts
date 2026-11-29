@@ -1,3 +1,4 @@
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import { UpdateAutomation } from "../src/Automation/UpdateAutomation.command.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
@@ -118,6 +119,7 @@ describe("Automation alarms", () => {
 			const automations = yield* Automation
 			const settle = platform.control.drain
 			yield* domain.CreateAgent({
+				metadata: EMPTY_RESOURCE_METADATA,
 				harness: "pi",
 				mcp_servers: NO_MCP_SERVERS,
 				tools: NO_AGENT_TOOLS,
