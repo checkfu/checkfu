@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
+import type * as Schema from "effect/Schema"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -8,6 +9,23 @@ import { it, expect } from "vitest"
 import { collectContract, diffContract } from "./Contract.ts"
 import { checkContractTransition, prepareContractSdk } from "./ContractTransition.ts"
 
+const retainedShape = "event:Checkfu.Session/session.created"
+const retainedBaseline = {
+	label: "first deployment",
+	cut_at: "2026-01-01T00:00:00.000Z",
+	schemas: { [retainedShape]: "fingerprint" },
+	shapes: { [retainedShape]: [{ agent_id: "agent_1" }] },
+}
+const writePersistedLock = (
+	root: string,
+	baselines: ReadonlyArray<typeof retainedBaseline>,
+	retired: Readonly<Record<string, string>> = {},
+) =>
+	writeFile(
+		join(root, "apps/api/test/persisted/Persisted.lock.json"),
+		JSON.stringify({ version: 1, baselines, retired, reviewed: {} }),
+	)
+
 const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => {
 	const root = await mkdtemp(join(tmpdir(), "checkfu-contract-test-"))
 	const sdk = join(root, "packed")
@@ -15,6 +33,7 @@ const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => 
 		await Promise.all(
 			[
 				"apps/api/public/schemas/apply",
+				"apps/api/test/persisted",
 				"apps/mcp/src",
 				"apps/cli/src/generated",
 				"packed/dist",
@@ -26,6 +45,7 @@ const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => 
 			writeFile(join(root, "apps/cli/src/generated/Commands.ts"), "export const name = 'list'"),
 			writeFile(join(sdk, "package.json"), '{"exports":{".":"./dist/index.js"}}'),
 			writeFile(join(sdk, "dist/index.d.ts"), "export declare const list: () => string[]"),
+			writePersistedLock(root, [retainedBaseline]),
 		])
 		await run(root, sdk)
 	} finally {
@@ -236,6 +256,38 @@ export async function collectContract(root) {
 			}
 			await expect(check()).resolves.toBeUndefined()
 			if (!product && measurement === "none") {
+				const next = { ...retainedBaseline, label: "second deployment" }
+				await writePersistedLock(root, [next])
+				commit("--amend", "--no-edit")
+				await expect(check()).rejects.toThrow('Keep persisted baseline "first deployment"')
+
+				const edited = { ...retainedBaseline, shapes: { [retainedShape]: [{ agent_id: "other" }] } }
+				await writePersistedLock(root, [edited, next])
+				commit("--amend", "--no-edit")
+				await expect(check()).rejects.toThrow('Keep persisted baseline "first deployment"')
+
+				await writePersistedLock(root, [retainedBaseline, next])
+				commit("--amend", "--no-edit")
+				await expect(check()).resolves.toBeUndefined()
+
+				const reason = "Every earlier stream cleared."
+				await writePersistedLock(root, [retainedBaseline, next], { [retainedShape]: reason })
+				commit("--amend", "--no-edit")
+				await expect(check()).rejects.toThrow(`to retire ${retainedShape}`)
+
+				const retirements = join(root, "contracts", "persisted-retirements")
+				await mkdir(retirements)
+				await writeFile(
+					join(retirements, "first.json"),
+					JSON.stringify({
+						id: retainedShape,
+						reason,
+						evidence: "Tested retained stream inventory.",
+					}),
+				)
+				commit("--amend", "--no-edit")
+				await expect(check()).resolves.toBeUndefined()
+
 				const exits = join(root, "exits.mjs")
 				await writeFile(exits, "export function collectContract() {}\nprocess.exit(0)\n")
 				await expect(
@@ -276,3 +328,134 @@ it("refuses a candidate SDK build that exits without producing anything", async 
 		)
 	})
 }, 30_000)
+it("records outbound operations separately from inbound routes and envelope schemas", () =>
+	withInputs(async (root, sdk) => {
+		const header = { in: "header", name: "webhook-id", required: true, schema: { type: "string" } }
+		const post = {
+			parameters: [header],
+			requestBody: {
+				content: { "application/json": { schema: { $ref: "#/components/schemas/Envelope" } } },
+			},
+			responses: { "204": { description: "Processed" } },
+		}
+		const response = (type: string, description = "Response header") => ({
+			headers: { description: { description, schema: { type } } },
+		})
+		const collision = {
+			parameters: { post: { responses: { "200": response("string") } } },
+			POST: { parameters: [header] },
+		}
+		const envelope = { type: "object", required: ["id"], properties: { id: { type: "string" } } }
+		const writeApi = (webhooks: Schema.JsonObject, schema = envelope) =>
+			writeFile(
+				join(root, "openapi.json"),
+				JSON.stringify({
+					paths: { event: { post } },
+					webhooks,
+					components: { schemas: { Envelope: schema } },
+				}),
+			)
+		await writeApi({
+			...collision,
+			event: { post },
+			referenced: { $ref: "#/components/pathItems/Delivery" },
+		})
+		const before = await collectContract(root, sdk)
+		expect(Object.keys(before.entries)).toEqual(
+			expect.arrayContaining([
+				"HTTP POST event",
+				"HTTP webhook operation POST event",
+				"HTTP webhook path $ref referenced",
+				"HTTP webhook operation POST parameters",
+				"HTTP webhook path parameters POST",
+				"HTTP component schemas/Envelope",
+			]),
+		)
+		const diff = async (webhooks: Schema.JsonObject, schema = envelope) => {
+			await writeApi(
+				Object.fromEntries([
+					["referenced", { $ref: "#/components/pathItems/Delivery" }],
+					...Object.entries(collision),
+					...Object.entries(webhooks),
+				]),
+				schema,
+			)
+			return diffContract(before, await collectContract(root, sdk))
+		}
+		for (const change of [
+			{ parameters: [{ ...header, required: false }] },
+			{ parameters: [{ ...header, name: "different-id" }] },
+			{
+				requestBody: {
+					content: { "application/json": { schema: { $ref: "#/components/schemas/Other" } } },
+				},
+			},
+			{ responses: { "202": { description: "Processed" } } },
+		]) {
+			expect(await diff({ event: { post: { ...post, ...change } } })).toEqual([
+				"~ HTTP webhook operation POST event",
+			])
+		}
+		expect(
+			await diff({
+				event: { post },
+				parameters: { post: { responses: { "201": response("string") } } },
+			}),
+		).toEqual(["~ HTTP webhook operation POST parameters"])
+		expect(
+			await diff({
+				event: { post },
+				parameters: { post: { responses: { "200": response("integer") } } },
+			}),
+		).toEqual(["~ HTTP webhook operation POST parameters"])
+		expect(
+			await diff({
+				event: { post },
+				parameters: { post: { responses: { "200": response("string", "Documentation only") } } },
+			}),
+		).toEqual([])
+		const inline = (required: string) => ({
+			requestBody: {
+				content: {
+					"application/json": {
+						schema: {
+							type: "object",
+							properties: {
+								description: { type: "string" },
+								id: { type: "string" },
+								date: { type: "string" },
+							},
+							dependentRequired: { description: [required] },
+							dependentSchemas: { description: { required: [required] } },
+						},
+					},
+				},
+			},
+			responses: post.responses,
+		})
+		await writeApi({ event: { post: inline("id") } })
+		const dependencies = await collectContract(root, sdk)
+		await writeApi({ event: { post: inline("date") } })
+		expect(diffContract(dependencies, await collectContract(root, sdk))).toEqual([
+			"~ HTTP webhook operation POST event",
+		])
+		expect(await diff({ event: { get: post, post } })).toEqual([
+			"+ HTTP webhook operation GET event",
+		])
+		expect(await diff({ event: {} })).toEqual(["- HTTP webhook operation POST event"])
+		expect(
+			await diff({
+				event: {
+					summary: "A delivery",
+					post: {
+						responses: { "204": { description: "Accepted" } },
+						requestBody: post.requestBody,
+						parameters: post.parameters,
+					},
+				},
+			}),
+		).toEqual([])
+		expect(await diff({ event: { post } }, { ...envelope, required: [] })).toEqual([
+			"~ HTTP component schemas/Envelope",
+		])
+	}))

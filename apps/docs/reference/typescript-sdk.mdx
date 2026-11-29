@@ -203,9 +203,12 @@ type JsonAgent = JsonResultOf<Op<"agents.retrieve">>
 
 Request bodies for Credential secrets expect `Redacted.make(...)` from `effect/Redacted`. A few request body/query IDs (`ArtifactId`, `FileId`, `VaultId`, `PublicationAddress`) are branded types exported from `@checkfu/sdk` with a `.make(value)` constructor when passing strings returned by the Promise client.
 
-| Helper                                          | What it does                                                                         |
-| :---------------------------------------------- | :----------------------------------------------------------------------------------- |
-| `unwrapWebhookEvent(body, headers, { secret })` | Verifies a [Webhook](/guides/receive-webhooks) signature and parses the event.       |
-| `foldSessionEvents`                             | Reduces a Session's events to its turn state.                                        |
-| `outstandingCalls`                              | Lists a Session's unanswered tool calls.                                             |
-| `accumulateSessionEvent`                        | Builds a live message preview. See [Live previews](/reference/events#live-previews). |
+| Helper                                              | What it does                                                                         |
+| :-------------------------------------------------- | :----------------------------------------------------------------------------------- |
+| `verifyWebhookSignature(body, headers, { secret })` | Verifies the signature and timestamp on the raw body.                                |
+| `unwrapWebhookEvent(body, headers, { secret })`     | Verifies the signature and decodes event types known to the installed SDK.           |
+| `foldSessionEvents`                                 | Reduces a Session's events to its turn state.                                        |
+| `outstandingCalls`                                  | Lists a Session's unanswered tool calls.                                             |
+| `accumulateSessionEvent`                            | Builds a live message preview. See [Live previews](/reference/events#live-previews). |
+
+For wildcard Webhooks, follow the [receiver example](/guides/receive-webhooks) to verify deliveries and dispatch the types you handle. Use `unwrapWebhookEvent` when your subscription selects specific types supported by the SDK you installed.

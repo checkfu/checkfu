@@ -1,6 +1,6 @@
 # Public contract
 
-The baseline records the HTTP operation and schema shapes, apply schemas, management MCP tool descriptors, packaged SDK declarations and export map, and generated CLI commands. It is independent of the persisted storage lock. Existing API, SDK, CLI, authoring and MCP journeys exercise runtime behavior alongside this shape check.
+The baseline records inbound HTTP operations, outbound Webhook operations, HTTP schema shapes, apply schemas, management MCP tool descriptors, packaged SDK declarations and export map, and generated CLI commands. It is independent of the persisted storage lock. Existing API, SDK, CLI, authoring and MCP journeys exercise runtime behavior alongside this shape check.
 
 Run `bun run contract:check` before submitting a change. For an approved public change, run `bun run contract:write`, inspect the changed entries, and add a new JSON decision under `contracts/decisions/`. The PR check prints the digests to put in the decision.
 
@@ -23,3 +23,9 @@ Review the decision against the candidate that will merge. Use focused runtime j
 When editing the contract collector, regenerate the baseline with the candidate collector. The pull request runs the transition validator from the base revision. It runs the candidate package builder and both collectors in separate processes and requires a package and a valid snapshot from each applicable step. The validator reads both baselines and the candidate decisions from fixed Git revisions before building the SDK. It checks that tracked files stay unchanged throughout collection. Both collectors measure the same candidate SDK and repository files. The workflow executes repository build and collector code, and the contract owner reviews changes to that code and its enforcement. The base collector checks the public changes it can see. It then runs the candidate collector against that same tree and checks changes in measurement. The workflow separately runs the candidate's baseline check, which is also used after merge.
 
 Add a decision for each nonempty comparison using its printed digests. Review the base collector’s public changes first, then review the measurement changes for new coverage, lost coverage, or a revised fingerprint. Include evidence for any observable product changes in either comparison. After rebasing, regenerate the baseline and update the decisions using the new comparison outputs.
+
+## Retained data
+
+Run `bun run persisted:check` to test the current readers against the stored formats. If a format changes, keep every existing baseline and run `bun run persisted:cut` to append the current format. The PR check compares the retained baselines using the validator on the base revision.
+
+To retire a stored format, add a new JSON decision under `contracts/persisted-retirements/`. Give it the exact shape `id`, the `reason` recorded under `retired` in the lock, and `evidence` that retained records, queues, and Workers no longer need that shape. The contract owner reviews the decision.
