@@ -17,9 +17,15 @@ import * as Layer from "effect/Layer"
 import * as TestClock from "effect/testing/TestClock"
 import { AgentId } from "../src/Agent/Agent.id.ts"
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
-import { ArmAutomationLive } from "../src/Automation/ArmAutomation.policy.ts"
+import {
+	ArmAutomationLive,
+	EnsureAutomationAlarmLive,
+} from "../src/Automation/ArmAutomation.policy.ts"
 import { FreeAutomationSlotLive } from "../src/Automation/FreeAutomationSlot.policy.ts"
-import { StartAutomationRunLive } from "../src/Automation/StartAutomationRun.policy.ts"
+import {
+	EnsureAutomationRunStartedLive,
+	StartAutomationRunLive,
+} from "../src/Automation/StartAutomationRun.policy.ts"
 import { Checkfu, CheckfuDomainApi, CheckfuHandlersLive } from "../src/Checkfu.model.ts"
 import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { ListingLive } from "../src/Listing/Listing.projection.ts"
@@ -146,7 +152,9 @@ const handlersOf =
 			SaveSessionOutputsLive,
 			RunTurnLive,
 			ArmAutomationLive,
+			EnsureAutomationAlarmLive,
 			StartAutomationRunLive,
+			EnsureAutomationRunStartedLive,
 			FreeAutomationSlotLive,
 			ExpireArtifactReservationsLive,
 			ReleaseArtifactBytesLive,

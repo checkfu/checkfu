@@ -271,6 +271,7 @@ const STANDING = {
 	"Automation.RunsGrowByOneOrNotAtAll": "proved",
 	"Automation.OnlyRunAndFireStartRuns": "proved",
 	"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": "proved",
+	"Automation.StaleAlarmSuspensionLeavesStatus": "proved",
 	"Automation.OnlyAResumeOrAnUpdateStartsANewActivation": "proved",
 	"Automation.EveryResumeStartsANewActivation": "proved",
 	"Automation.ScheduledInstantNeverGoesBack": "proved",
@@ -684,7 +685,9 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		])
 		expect(report.explored.idle.filter((policy) => policy !== INTERRUPT_POLICY)).toEqual([
 			"ArmAutomation",
+			"EnsureAutomationAlarm",
 			"StartAutomationRun",
+			"EnsureAutomationRunStarted",
 			"FreeAutomationSlot",
 			"ExpireArtifactReservations",
 			"ReleaseArtifactBytes",

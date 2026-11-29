@@ -19,6 +19,8 @@ import {
 	PrepareAutomationRunFixtureLive,
 } from "./AutomationRuns/PrepareAutomationRunFixture.policy.ts"
 import {
+	EnsureAutomationRunStarted,
+	EnsureAutomationRunStartedLive,
 	StartAutomationRun,
 	StartAutomationRunLive,
 } from "./Automation/StartAutomationRun.policy.ts"
@@ -29,7 +31,12 @@ export class AutomationRuns extends Domain.Model("AutomationRuns", {
 	aggregates: [AutomationRunSetup, Agent, Environment, Session, Automation, AutomationCapacity],
 	decisions: [CreateAgentDecision, AdmitAutomationDecision, OpenAutomationSessionDecision],
 	views: [AutomationView, AutomationRunView],
-	policies: [PrepareAutomationRunFixture, StartAutomationRun, FreeAutomationSlot],
+	policies: [
+		PrepareAutomationRunFixture,
+		StartAutomationRun,
+		EnsureAutomationRunStarted,
+		FreeAutomationSlot,
+	],
 	invariants: {
 		EveryRunReportMatchesItsFiring: (m) =>
 			m.Automation.every((automation) =>
@@ -141,5 +148,6 @@ export class AutomationRunsApi extends Domain.Api("AutomationRunsApi", {
 export const AutomationRunsHandlersLive = Layer.mergeAll(
 	PrepareAutomationRunFixtureLive,
 	StartAutomationRunLive,
+	EnsureAutomationRunStartedLive,
 	FreeAutomationSlotLive,
 )

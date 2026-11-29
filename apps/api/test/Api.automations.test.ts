@@ -457,9 +457,14 @@ it("rejects an overlapping set of resolved mounts when saving Automation inputs"
 		}),
 	))
 
-it.each([false, true])(
-	"recovers committed opening when the same automation firing is redelivered with mounts %s",
-	(mounted) => {
+it.each([
+	{ mounted: false, activePolicy: "StartAutomationRun" },
+	{ mounted: true, activePolicy: "StartAutomationRun" },
+	{ mounted: false, activePolicy: "EnsureAutomationRunStarted" },
+	{ mounted: true, activePolicy: "EnsureAutomationRunStarted" },
+])(
+	"recovers committed opening when $activePolicy is redelivered with mounts $mounted",
+	({ mounted, activePolicy }) => {
 		const runtime = InMemory.make({ now: () => Date.parse(NOW) })
 		const interrupted = Deferred.makeUnsafe<void>()
 		const redelivery = Deferred.makeUnsafe<Effect.Effect<void>>()
@@ -498,16 +503,24 @@ it.each([false, true])(
 										},
 							),
 						policy: (policy, kit) =>
-							Effect.map(host.policy(policy, kit), (store) =>
-								kit.name !== "StartAutomationRun"
-									? store
-									: {
-											receive: (delivery) => {
-												const receive = store.receive(delivery)
-												return Deferred.succeed(redelivery, receive).pipe(Effect.andThen(receive))
-											},
-										},
-							),
+							Effect.map(host.policy(policy, kit), (store) => {
+								if (
+									kit.name !== "StartAutomationRun" &&
+									kit.name !== "EnsureAutomationRunStarted"
+								) {
+									return store
+								}
+								if (kit.name !== activePolicy) {
+									return { ...store, receive: () => Effect.void }
+								}
+								return {
+									...store,
+									receive: (delivery) => {
+										const receive = store.receive(delivery)
+										return Deferred.succeed(redelivery, receive).pipe(Effect.andThen(receive))
+									},
+								}
+							}),
 					})),
 			})),
 		).pipe(Layer.provideMerge(runtime.layer))
@@ -616,6 +629,71 @@ it.each([false, true])(
 		)
 	},
 )
+
+it("opens a missed firing with the configuration captured when it fired", () => {
+	const runtime = InMemory.make({ now: () => Date.parse(NOW) })
+	const waiting = Deferred.makeUnsafe<Effect.Effect<void>>()
+	const layer = Layer.effect(
+		Platform,
+		Effect.map(Platform, (platform) => ({
+			...platform,
+			model: (model) =>
+				Effect.map(platform.model(model), (host) => ({
+					...host,
+					policy: (policy, kit) =>
+						Effect.map(host.policy(policy, kit), (store) => {
+							if (kit.name === "StartAutomationRun") {
+								return { ...store, receive: () => Effect.void }
+							}
+							if (kit.name !== "EnsureAutomationRunStarted") {
+								return store
+							}
+							return {
+								...store,
+								receive: (delivery) =>
+									Deferred.succeed(waiting, store.receive(delivery)).pipe(Effect.asVoid),
+							}
+						}),
+				})),
+		})),
+	).pipe(Layer.provideMerge(runtime.layer))
+
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Original report",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Original prompt."),
+					schedule: weekdayMornings,
+				})
+				expect(created.status).toBe(201)
+				const path = `/v1/automations/${created.body.id}`
+				const queued = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+				const delivery = yield* Deferred.await(waiting).pipe(
+					Effect.timeout("3 seconds"),
+					Effect.orDie,
+				)
+				const edited = yield* call<AutomationBody>(apiFetch, "POST", path, {
+					revision: created.body.revision,
+					initial_events: message("New prompt."),
+				})
+				expect(edited.status).toBe(200)
+				yield* delivery
+				const settled = yield* settledRuns(apiFetch, created.body.id, 1)
+				expect(settled.body.data[0]).toMatchObject({ run: 1, status: "started" })
+				const history = yield* call<{
+					data: ReadonlyArray<{ type: string; content?: ReadonlyArray<{ text: string }> }>
+				}>(apiFetch, "GET", `/v1/sessions/${queued.body.session_id}/events`)
+				expect(history.body.data.find((event) => event.type === "user.message")?.content).toEqual([
+					{ type: "text", text: "Original prompt." },
+				])
+			}),
+		{ ...runtime, layer },
+	)
+})
 
 describe("Automations API", () => {
 	it("guards dependency archives against a missed create or an automation repoint", () =>

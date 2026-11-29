@@ -9,7 +9,8 @@ import * as Verify from "@alchemy.run/domain/Verify"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { ArmAutomation } from "../src/Automation/ArmAutomation.policy.ts"
+import * as Layer from "effect/Layer"
+import { ArmAutomation, EnsureAutomationAlarm } from "../src/Automation/ArmAutomation.policy.ts"
 import { sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
 import { upcomingOccurrences } from "../src/Automation/Schedule.ts"
 import { Automations } from "../src/Automations.model.ts"
@@ -31,7 +32,10 @@ class AutomationsLifecycleApi extends Domain.Api("AutomationsLifecycleApi", {
 }) {}
 
 const story = Story.make(Automations, {
-	layer: ArmAutomation.toLayer(Effect.succeed(() => Effect.void)),
+	layer: Layer.merge(
+		ArmAutomation.toLayer(Effect.succeed(() => Effect.void)),
+		EnsureAutomationAlarm.toLayer(Effect.succeed(() => Effect.void)),
+	),
 })
 
 const STANDING = {
@@ -46,6 +50,7 @@ const STANDING = {
 	"Automation.RunsGrowByOneOrNotAtAll": "proved",
 	"Automation.OnlyRunAndFireStartRuns": "proved",
 	"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": "proved",
+	"Automation.StaleAlarmSuspensionLeavesStatus": "proved",
 	"Automation.OnlyAResumeOrAnUpdateStartsANewActivation": "proved",
 	"Automation.EveryResumeStartsANewActivation": "proved",
 	"Automation.ScheduledInstantNeverGoesBack": "proved",
@@ -77,7 +82,7 @@ describe("Automations Z3 formal verification", () => {
 					story,
 					instances: 1,
 					walks: { count: 50 },
-					allow: { skipped: ["ArmAutomation"] },
+					allow: { skipped: ["ArmAutomation", "EnsureAutomationAlarm"] },
 					opaque: [
 						sessionIdOfNextRun,
 						upcomingOccurrences,
@@ -98,7 +103,10 @@ describe("Automations Z3 formal verification", () => {
 				expect(report.explored.sagas).toEqual([])
 				expect(report.explored.unstarted).toEqual([])
 				expect(report.explored.aside).toEqual([])
-				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual(["ArmAutomation"])
+				expect(report.explored.skipped.map((skipped) => skipped.policy).toSorted()).toEqual([
+					"ArmAutomation",
+					"EnsureAutomationAlarm",
+				])
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 			}).pipe(Effect.provide(NodeServices.layer)),
