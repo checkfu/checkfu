@@ -1019,14 +1019,16 @@ describe("OpenAPI toolsets on agents", () => {
 				document_url: "https://billing.example.com/openapi.json",
 			},
 		]
+		const registeredTools = [{ type: "openapi_toolset", name: "billing" }]
 		let imports = 0
 		await world(
 			(call) =>
 				Effect.gen(function* () {
 					const alternate = { harness: "opencode", model: "anthropic/claude-sonnet-5-5" }
+					const unsupportedPair = { ...alternate, model: "gpt-4o-mini" }
 					const unsupported = yield* call("POST", "/v1/agents", {
 						name: "Billing",
-						...alternate,
+						...unsupportedPair,
 						tools,
 					})
 					expect(unsupported.status).toBe(400)
@@ -1038,13 +1040,19 @@ describe("OpenAPI toolsets on agents", () => {
 					})
 					expect(created.status).toBe(201)
 					const agent = `/v1/agents/${created.body.id}`
-					const incompatible = yield* call("POST", agent, { ...alternate, version: 1 })
+					const incompatible = yield* call("POST", agent, { ...unsupportedPair, version: 1, tools })
 					expect(incompatible.status).toBe(400)
-					const edited = yield* call("POST", agent, { ...alternate, version: 1, tools: [] })
-					expect(edited.body).toMatchObject({ version: 2, harness: "opencode", tools: [] })
-					const rejected = yield* call("POST", agent, { version: 2, tools })
-					expect(rejected.status).toBe(400)
 					expect(imports).toBe(1)
+					const retained = yield* call("GET", agent)
+					expect(retained.body).toMatchObject({ version: 1, harness: "pi", tools: registeredTools })
+					const edited = yield* call("POST", agent, { ...alternate, version: 1, tools })
+					expect(edited.status).toBe(200)
+					expect(edited.body).toMatchObject({
+						version: 2,
+						harness: alternate.harness,
+						tools: registeredTools,
+					})
+					expect(imports).toBe(2)
 				}),
 			undefined,
 			async () => {
