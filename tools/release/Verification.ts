@@ -145,6 +145,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"installed candidate tarballs; production HTTP/domain; bounded echo runtime, not agent execution",
 	},
 	{
+		id: "installed-file-downloads",
+		group: "clients",
+		file: suite.clients,
+		promise:
+			"Retry a buffered file upload across SDK clients and download bytes by range and by validator",
+		surfaces: ["sdk"],
+		boundary:
+			"installed Promise and Effect SDK; production HTTP/domain with in-memory file storage",
+		notApplicable: "This journey exercises the two installed SDK interfaces for file transfers",
+	},
+	{
 		id: "released-client-journey",
 		group: "clients",
 		file: suite.clients,
