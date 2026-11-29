@@ -22021,7 +22021,7 @@
 		},
 		{
 			"label": "model-request-usage",
-			"cut_at": "2026-11-29T10:22:27.177Z",
+			"cut_at": "2026-11-29T11:04:34.695Z",
 			"schemas": {
 				"state:Checkfu.Agent": "00f54801d7b688fb58570995145751835ab2bdd67ff31e88d778b352a33bd3f4",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -22038,7 +22038,7 @@
 				"command-reply:Checkfu/ArchiveEnvironment": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"command-reply:Checkfu/DeleteEnvironment": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"state:Checkfu.Session": "10a54f6c91ddbb78542382328014f725f8bef188879a728c68c29337fe07b4bb",
-				"event:Checkfu.Session/session.created": "f77a657aec4a03efdecadfa2ec18622fbf56d9e452a3320741aeb43b64836d0a",
+				"event:Checkfu.Session/session.created": "57df3c48498c96ecccd0362073ce653e466b58a06772217c9e4cc6d7b81b896c",
 				"event:Checkfu.Session/user.message": "8acb25bab543d7fe8e9fc00c54cedffa55a861351a9cd75d7293705c1256ee29",
 				"event:Checkfu.Session/session.status_running": "e21faf22832d22a1f53bf056047e7854d74c78473edf4420e7713b1f23eab41c",
 				"event:Checkfu.Session/user.interrupt": "5095a65a285c0b731ad562c6360a3fc23cc816c5bec2b1abe997a34697a42987",
@@ -22196,7 +22196,7 @@
 				"view:Checkfu.AgentView@v3": "118a2b6d8066032e89c7e47e1fc19a8e83c089f39cd5b063d9f682491f82329f",
 				"view:Checkfu.AgentVersionByNumberView@v4": "c0116151c98a3a04e724bac074a1757ca57cdaecba68f2439156c7fb54d06bf5",
 				"view:Checkfu.EnvironmentView@v1": "ab252cb1b2680689abc6d5ebfc8519d62dd6b148f15e6c7ab98ccb298e73af24",
-				"view:Checkfu.SessionView@v6": "dff0c79e18e1323cf00a7df5a4caac8342bede966889cad429bee66f99afdecb",
+				"view:Checkfu.SessionView@v7": "d79b9ea32138354a0d167cef26cf6eb0308a4f228d08bfb33c6d5b2a29af0ee8",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
 				"view:Checkfu.TurnInput@v7": "d84df090d5982a73712b7bb91c9701779f95295f3be064b25f9546f83e7fa16b",
 				"view:Checkfu.AutomationView@v5": "8c28a5d22fcda0193543139bb636c9bfd6a46b44dc0f6bfead2ac30cf5e0739d",
@@ -22205,7 +22205,7 @@
 				"view:Checkfu.MemoryStoreView@v1": "1a413cb8461d4b06191b81fd9177cd20637d37134764a5b52af45ecd379d0b8c",
 				"view:Checkfu.MemoryView@v1": "91f90bea5f24bb78c97ee9c5ec3825652172d4cec5fb35637d1a0f907988ac72",
 				"view:Checkfu.MemoryIndex@v1": "ba2280164859cd2bfc80e0ac47a1d95b65755bb503f630b8eb08f1df359c7081",
-				"policy-delivery:Checkfu.RecordInitialMessages/Session": "0ecd833c2836238d9a2e30fbc066b5fab3e7a1c5fcb812e1045ca3606103e18b",
+				"policy-delivery:Checkfu.RecordInitialMessages/Session": "fe5214520807cbe0f9f5fd94d9d92432515433351d516f7b5c9fb492cba7987f",
 				"policy-delivery:Checkfu.StartTurn/TurnInput": "d84df090d5982a73712b7bb91c9701779f95295f3be064b25f9546f83e7fa16b",
 				"policy-delivery:Checkfu.EnsureTurnStarted/Session": "50972129f5a82f0c6addbdd70138b0109343d0d440e79a9808c21e20f0d7c094",
 				"policy-delivery:Checkfu.EnsureTurnStopped/Session": "911b839d3899639da37f5bcf3c7ed546b53b02bfab24fd197879d4fce48fdb8c",
@@ -22369,6 +22369,8 @@
 				"api-call:Api.settleModelUsage/result": "c33a7e02f30d97fd090512be5fd7006b3dec73278cb8452d727cb57e90d46313",
 				"api-call:Api.credentialAccess/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"api-call:Api.credentialAccess/result": "69ebc61707c6549ecbca4a8155de1b261246b4cf87bb5485bc90ef961dd7c0ad",
+				"api-call:Api.machineCredentials/args": "b004d702513d177168fe50e40e987659d68efb65c89735f7cf7edf7abcdcc380",
+				"api-call:Api.machineCredentials/result": "ecceb172ce86549b01a22f6d1821a5cc0b5d4302df692b9d7b182f15ca256ef6",
 				"api-call:Api.resolveArtifactVersion/args": "42aedf4c2a50de3a59ca84dc04fdea89bd158d6447ecdd0422886a87a283944b",
 				"api-call:Api.resolveArtifactVersion/result": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
 				"api-call:Api.resolveArtifactVersion/error": "dea19cb7c26cdf15f483e9ac4a9021a7b30c42dadc6a6ac12edb9ca2592b99fd",
@@ -23409,15 +23411,6 @@
 				"event:Checkfu.Session/session.created": [
 					{
 						"_tag": "session.created",
-						"agent_id": "-1",
-						"agent_version": 6,
-						"environment_id": "-1",
-						"title": null,
-						"mcp_server_credentials": "0",
-						"resources": []
-					},
-					{
-						"_tag": "session.created",
 						"agent_id": "hb*LM)",
 						"agent_version": 99,
 						"environment_id": "q[';[Q3rH1",
@@ -23434,56 +23427,73 @@
 					},
 					{
 						"_tag": "session.created",
-						"agent_id": "#",
-						"agent_version": 5,
-						"environment_id": "&*Bd4H",
-						"unattended": {
-							"custom_tools": "wait"
-						},
-						"title": null,
+						"agent_id": ", 6^Y`}LFz",
+						"agent_version": 101,
+						"environment_id": "{w~v!Fd@TM",
+						"title": "\t",
+						"mcp_server_credentials": "4q~R> =h",
 						"resources": []
 					},
 					{
 						"_tag": "session.created",
-						"agent_id": "😀",
-						"agent_version": 64,
-						"environment_id": "xZCHtUZ}h-",
+						"agent_id": " ",
+						"agent_version": 83,
+						"environment_id": "d",
+						"automation_id": "-1",
+						"unattended": {
+							"custom_tools": "refuse"
+						},
+						"title": null,
+						"machine_credentials": "toString",
+						"resources": []
+					},
+					{
+						"_tag": "session.created",
+						"agent_id": " _q{h@n* .",
+						"agent_version": 42,
+						"environment_id": "pi,;ZLG",
+						"automation_id": "\t",
+						"title": null,
+						"mcp_server_credentials": "\udc00",
+						"resources": []
+					},
+					{
+						"_tag": "session.created",
+						"agent_id": "{7|",
+						"agent_version": 2,
+						"environment_id": "n=ryhC-78",
+						"title": null,
+						"mcp_server_credentials": "\n",
+						"resources": [
+							{
+								"id": "\"F*U&\"ZT ",
+								"type": "file",
+								"file_id": "iOIU",
+								"size": 87,
+								"sha256": "[",
+								"mount_path": "/mnt/session/uploads/洅"
+							}
+						]
+					},
+					{
+						"_tag": "session.created",
+						"agent_id": "v\\hR$ghYLx",
+						"agent_version": 20,
+						"environment_id": "wi%sj^<rZ*",
 						"automation_id": "prototype",
-						"unattended": {
-							"custom_tools": "wait"
-						},
-						"title": "😀",
-						"mcp_server_credentials": "4294967295",
-						"resources": []
-					},
-					{
-						"_tag": "session.created",
-						"agent_id": "{hkq",
-						"agent_version": 3,
-						"environment_id": "toString",
-						"automation_id": "Rq.q1",
 						"title": null,
+						"mcp_server_credentials": "qPaP`y",
 						"resources": []
 					},
 					{
 						"_tag": "session.created",
-						"agent_id": "😀",
-						"agent_version": 19,
-						"environment_id": "@o/",
+						"agent_id": "-1",
+						"agent_version": 85,
+						"environment_id": "\n",
 						"unattended": {
-							"custom_tools": "wait"
+							"custom_tools": "refuse"
 						},
 						"title": null,
-						"mcp_server_credentials": "\ud800",
-						"resources": []
-					},
-					{
-						"_tag": "session.created",
-						"agent_id": "ZR!~",
-						"agent_version": 94,
-						"environment_id": "77/qe`[%Bt",
-						"title": "😀",
-						"mcp_server_credentials": "\t",
 						"resources": []
 					}
 				],
@@ -31683,139 +31693,155 @@
 					null,
 					null
 				],
-				"view:Checkfu.SessionView@v6": [
-					{
-						"id": "V&#pT&",
-						"type": "session",
-						"status": "idle",
-						"agent_id": "__proto__",
-						"agent_version": 98,
-						"environment_id": "prototype",
-						"title": ">y</R(#JUP",
-						"resources": [],
-						"turn": 35,
-						"usage": {
-							"input_tokens": 15,
-							"output_tokens": 93,
-							"cache_read_input_tokens": 92,
-							"cache_creation_input_tokens": 18,
-							"cache_creation": {
-								"ephemeral_5m_input_tokens": 95,
-								"ephemeral_1h_input_tokens": 22
-							}
-						},
-						"mcp_server_credentials": [],
-						"created_at": "-131247-02-24T09:52:36.147Z",
-						"updated_at": "1970-01-01T00:00:00.037Z",
-						"archived_at": null
-					},
-					null,
-					{
-						"id": "4294967295",
-						"type": "session",
-						"status": "idle",
-						"agent_id": "\ud800",
-						"agent_version": 3,
-						"environment_id": "prototype",
-						"title": "",
-						"resources": [],
-						"turn": 24,
-						"usage": {
-							"input_tokens": 36,
-							"output_tokens": 1,
-							"cache_read_input_tokens": 100,
-							"cache_creation_input_tokens": 59
-						},
-						"mcp_server_credentials": [
-							{
-								"mcp_server_name": "u",
-								"credential_id": "\ud800"
-							},
-							{
-								"mcp_server_name": "N",
-								"credential_id": ")03;.\\,;nV",
-								"vault_id": "1|bS\"b7MN"
-							}
-						],
-						"created_at": "1970-01-01T00:00:00.033Z",
-						"updated_at": "1970-01-01T00:00:00.029Z",
-						"archived_at": "+053208-09-02T04:38:31.586Z"
-					},
+				"view:Checkfu.SessionView@v7": [
 					null,
 					null,
 					null,
 					null,
 					{
-						"id": "\t",
+						"id": "0",
 						"type": "session",
-						"status": "running",
-						"agent_id": "0",
+						"status": "terminated",
+						"agent_id": "'KM4O}Q",
 						"agent_version": 7,
-						"environment_id": "",
-						"title": "😀",
+						"environment_id": "0 gj![[",
+						"title": null,
 						"resources": [],
-						"turn": 3,
+						"turn": 100,
 						"usage": {
 							"input_tokens": 98,
-							"output_tokens": 99,
-							"cache_read_input_tokens": 98,
-							"cache_creation_input_tokens": 54,
+							"output_tokens": 0
+						},
+						"mcp_server_credentials": [],
+						"machine_credentials": [],
+						"created_at": "+073691-04-25T13:20:44.875Z",
+						"updated_at": "+111000-02-10T22:04:11.864Z",
+						"archived_at": "+220923-06-28T14:45:28.441Z"
+					},
+					{
+						"id": "toString",
+						"type": "session",
+						"status": "running",
+						"agent_id": "\t",
+						"agent_version": 63,
+						"environment_id": "\t",
+						"title": null,
+						"resources": [],
+						"turn": 65,
+						"usage": {
+							"input_tokens": 5,
+							"output_tokens": 6,
+							"cache_read_input_tokens": 95,
+							"cache_creation_input_tokens": 2,
 							"cache_creation": {
-								"ephemeral_5m_input_tokens": 100,
-								"ephemeral_1h_input_tokens": 89
+								"ephemeral_5m_input_tokens": 31,
+								"ephemeral_1h_input_tokens": 0
 							}
 						},
 						"mcp_server_credentials": [
 							{
-								"mcp_server_name": "qkbqJ4aL9z",
+								"mcp_server_name": "W",
+								"credential_id": "4294967295"
+							},
+							{
+								"mcp_server_name": "o",
+								"credential_id": "45M^5Bdl.v"
+							},
+							{
+								"mcp_server_name": "ol2jS_S_r",
+								"credential_id": "R",
+								"vault_id": "}+?L^q"
+							},
+							{
+								"mcp_server_name": "76ZSfOdVdx",
+								"credential_id": "😀"
+							},
+							{
+								"mcp_server_name": "a",
+								"credential_id": "3x.Mk2\""
+							},
+							{
+								"mcp_server_name": "pp_D_7td1",
 								"credential_id": "-1",
-								"vault_id": "\ud800"
+								"vault_id": "@"
 							},
 							{
-								"mcp_server_name": "wrP",
-								"credential_id": "\n"
+								"mcp_server_name": "EHn_Yd",
+								"credential_id": "\t",
+								"vault_id": "^"
 							},
 							{
-								"mcp_server_name": "BCz_jG",
-								"credential_id": "__proto__",
-								"vault_id": "gN"
+								"mcp_server_name": "T",
+								"credential_id": "*dsB"
 							},
 							{
-								"mcp_server_name": "k",
-								"credential_id": "\"oPa~}lW{W"
+								"mcp_server_name": "sF_VpUs8CS",
+								"credential_id": "toString",
+								"vault_id": "A<{"
 							},
 							{
-								"mcp_server_name": "X_RiI",
-								"credential_id": "G(dPy{[|;_",
-								"vault_id": "&vMPJ(tYG\\"
-							},
-							{
-								"mcp_server_name": "yr5_v",
-								"credential_id": "\ud800",
-								"vault_id": "9S93X>!8z:"
-							},
-							{
-								"mcp_server_name": "E",
-								"credential_id": "V.'li\\x|lv"
-							},
-							{
-								"mcp_server_name": "q",
-								"credential_id": "\ud800"
-							},
-							{
-								"mcp_server_name": "d_x",
-								"credential_id": "sp(2%\"c\"(.",
-								"vault_id": "😀"
-							},
-							{
-								"mcp_server_name": "cw",
-								"credential_id": "L7|"
+								"mcp_server_name": "AsJ-D_CYM",
+								"credential_id": "eWy<N)mF{L"
 							}
 						],
-						"created_at": "+242690-08-20T18:36:22.323Z",
-						"updated_at": "+024548-09-14T18:38:14.199Z",
+						"machine_credentials": [
+							{
+								"credential_id": " ",
+								"vault_id": "g",
+								"env": null
+							},
+							{
+								"credential_id": "`MTCoz])z",
+								"vault_id": "__proto__",
+								"env": "T2O1E7E"
+							},
+							{
+								"credential_id": "1IV\"!I",
+								"vault_id": "G",
+								"env": null
+							},
+							{
+								"credential_id": "\ud800",
+								"vault_id": "\t",
+								"env": "YTM3SCB29A"
+							},
+							{
+								"credential_id": "e+/z~\"XV-+",
+								"vault_id": "*V4H;/i(c",
+								"env": "U"
+							},
+							{
+								"credential_id": "4294967295",
+								"vault_id": "\udc00",
+								"env": "W"
+							},
+							{
+								"credential_id": "mpa7V;/<u9",
+								"vault_id": ",\"Wo7Jyn4*",
+								"env": null
+							},
+							{
+								"credential_id": "toString",
+								"vault_id": "0",
+								"env": "NL1YIE7F0X"
+							},
+							{
+								"credential_id": "\udc00",
+								"vault_id": "0",
+								"env": null
+							},
+							{
+								"credential_id": ".HO3",
+								"vault_id": "7:9M'O",
+								"env": null
+							}
+						],
+						"created_at": "-146789-08-27T11:56:32.952Z",
+						"updated_at": "+089885-07-19T02:20:31.941Z",
 						"archived_at": null
-					}
+					},
+					null,
+					null
 				],
 				"view:Checkfu.SessionTurnCompletion@v1": [
 					null,
@@ -32490,6 +32516,25 @@
 					},
 					{
 						"_tag": "session.created",
+						"agent_id": "\ud800",
+						"agent_version": 4,
+						"environment_id": "4294967295",
+						"title": "EtmM BB9T;",
+						"machine_credentials": "\u0000",
+						"resources": []
+					},
+					{
+						"_tag": "session.created",
+						"agent_id": " ",
+						"agent_version": 1,
+						"environment_id": "5FQ",
+						"automation_id": "n>5gck",
+						"title": "\n",
+						"mcp_server_credentials": "(wcQs>hSC%",
+						"resources": []
+					},
+					{
+						"_tag": "session.created",
 						"agent_id": "e",
 						"agent_version": 55,
 						"environment_id": "prototype",
@@ -32514,19 +32559,6 @@
 					},
 					{
 						"_tag": "session.created",
-						"agent_id": "-1",
-						"agent_version": 68,
-						"environment_id": "\u0000",
-						"automation_id": "%=c|zBhlI[",
-						"unattended": {
-							"custom_tools": "wait"
-						},
-						"title": null,
-						"mcp_server_credentials": "😀",
-						"resources": []
-					},
-					{
-						"_tag": "session.created",
 						"agent_id": "Olh]3PR{H#",
 						"agent_version": 25,
 						"environment_id": "4294967295",
@@ -32535,22 +32567,12 @@
 					},
 					{
 						"_tag": "session.created",
-						"agent_id": "prototype",
-						"agent_version": 81,
-						"environment_id": "qX%/Een8x;",
-						"unattended": {
-							"custom_tools": "wait"
-						},
+						"agent_id": "\t",
+						"agent_version": 19,
+						"environment_id": "😀",
+						"automation_id": "<V56v}z* ",
 						"title": null,
-						"mcp_server_credentials": " ",
-						"resources": []
-					},
-					{
-						"_tag": "session.created",
-						"agent_id": "`v",
-						"agent_version": 4,
-						"environment_id": "\udc00",
-						"title": "__proto__",
+						"machine_credentials": "0",
 						"resources": []
 					}
 				],
@@ -42110,6 +42132,666 @@
 					"ended",
 					"held",
 					"empty"
+				],
+				"api-call:Api.machineCredentials/args": [
+					[
+						"prototype"
+					],
+					[
+						""
+					],
+					[
+						"6d\\~XJ7R"
+					],
+					[
+						"s!YLK%k#Ob"
+					],
+					[
+						"toString"
+					],
+					[
+						"0"
+					],
+					[
+						"\ud800"
+					],
+					[
+						"*==p0P"
+					]
+				],
+				"api-call:Api.machineCredentials/result": [
+					[
+						{
+							"credential_id": "\udc00",
+							"vault_id": "\u0000",
+							"env": "",
+							"match": "prefix",
+							"targets": []
+						},
+						{
+							"credential_id": ">>I{?F;,x",
+							"vault_id": "\udc00",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"4294967295",
+								"]'u>g\\",
+								"0",
+								"\ud800",
+								"{JkAL8[*=n"
+							]
+						}
+					],
+					[],
+					[
+						{
+							"credential_id": "toString",
+							"vault_id": " ",
+							"env": "",
+							"match": "prefix",
+							"targets": [
+								"Q^U\"r.I",
+								"",
+								"q",
+								"",
+								"H>@itBD",
+								"\t",
+								"toString",
+								"__proto__",
+								"",
+								"[u34rnDV\\i"
+							]
+						},
+						{
+							"credential_id": "",
+							"vault_id": "4294967295",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"\ud800",
+								" ",
+								"q}#)'uSSZj"
+							]
+						},
+						{
+							"credential_id": "",
+							"vault_id": "",
+							"env": "0",
+							"match": "prefix",
+							"targets": []
+						},
+						{
+							"credential_id": "Txbum%FO",
+							"vault_id": "4294967295",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"_mMq$Ba#U(",
+								" ",
+								"K4;iOz&3R",
+								"GzNIw.Gk\\0",
+								""
+							]
+						},
+						{
+							"credential_id": "4294967295",
+							"vault_id": "\ud800",
+							"env": "T?RhO;`mi8",
+							"match": "prefix",
+							"targets": [
+								"",
+								"",
+								"\u0000",
+								"^1Y~a_]Fhs",
+								"-1"
+							]
+						},
+						{
+							"credential_id": "4294967295",
+							"vault_id": "",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"omM/O/L9Ip"
+							]
+						},
+						{
+							"credential_id": "p@O[Xu6^IE",
+							"vault_id": "+N3LLz,^cM",
+							"env": "",
+							"match": "prefix",
+							"targets": [
+								"toString",
+								"",
+								"B",
+								"",
+								"\t",
+								"zQwi{<f*[",
+								"",
+								" ",
+								"PbAayfpFY8",
+								""
+							]
+						},
+						{
+							"credential_id": "=ULC",
+							"vault_id": "^tVXRBl",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"-1",
+								"-1",
+								"😀",
+								"w",
+								"\udc00",
+								"\udc00"
+							]
+						},
+						{
+							"credential_id": "'r\\Q?\"M\"Y",
+							"vault_id": "FS",
+							"env": " ",
+							"match": "prefix",
+							"targets": [
+								"-1",
+								" ",
+								"",
+								">L] (p]~Ru"
+							]
+						},
+						{
+							"credential_id": "%y+'j",
+							"vault_id": "\udc00",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"\t",
+								"a\"f~YB-lZ5"
+							]
+						}
+					],
+					[
+						{
+							"credential_id": "vSa9$cD~P",
+							"vault_id": "\ud800",
+							"env": "",
+							"match": "prefix",
+							"targets": [
+								"",
+								"H"
+							]
+						},
+						{
+							"credential_id": "",
+							"vault_id": "😀",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"",
+								"\udc00",
+								"",
+								"x1uIs?\"!~K",
+								"",
+								"i!",
+								"}Q~$OE r",
+								"wn-A%I^gr;",
+								"G",
+								""
+							]
+						},
+						{
+							"credential_id": "\n",
+							"vault_id": "prototype",
+							"env": null,
+							"match": "prefix",
+							"targets": []
+						}
+					],
+					[
+						{
+							"credential_id": "",
+							"vault_id": "prototype",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"0\"xYHqsB",
+								"",
+								"nV2tg~l@&:"
+							]
+						},
+						{
+							"credential_id": "-1",
+							"vault_id": "toString",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"'P.i9#s",
+								"he^",
+								"",
+								"+2|C|ZUpO,",
+								"\t",
+								"-1",
+								"\udc00",
+								"",
+								"",
+								"}lqv~3\"^u2"
+							]
+						},
+						{
+							"credential_id": "toString",
+							"vault_id": "c%d2Q6Hs'C",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"snB_N~5I6e"
+							]
+						},
+						{
+							"credential_id": "prototype",
+							"vault_id": "\udc00",
+							"env": "mR=5w!",
+							"match": "prefix",
+							"targets": [
+								" ",
+								"-1",
+								"",
+								"4294967295",
+								"/",
+								"z",
+								"\u0000",
+								"\t",
+								"",
+								""
+							]
+						},
+						{
+							"credential_id": "~7|;l",
+							"vault_id": "4294967295",
+							"env": "-1",
+							"match": "prefix",
+							"targets": [
+								"",
+								"8#p(TCZE\\q",
+								"Msu,i{9^",
+								"4294967295",
+								"4294967295",
+								"4294967295",
+								"\u0000",
+								"~aBqz][fxZ",
+								"\ud800",
+								"0"
+							]
+						},
+						{
+							"credential_id": "tiy",
+							"vault_id": "NuwIjB+Im8",
+							"env": "\ud800",
+							"match": "prefix",
+							"targets": [
+								"__proto__",
+								"4294967295",
+								"4Fuv:%1OHN",
+								"",
+								"4294967295"
+							]
+						},
+						{
+							"credential_id": "8X@4`XE",
+							"vault_id": "8Z>-v1n1 J",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"+?",
+								"\n",
+								"/P<;[V~Wi-",
+								"Vde<8iC",
+								"\n"
+							]
+						},
+						{
+							"credential_id": "toString",
+							"vault_id": "}\\7*zV<5Y$",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"",
+								"\udc00",
+								"",
+								"prototype",
+								"h 1mr4F& 5",
+								"__proto__",
+								"\ud800",
+								"",
+								"4294967295",
+								"😀"
+							]
+						},
+						{
+							"credential_id": "",
+							"vault_id": "\u0000",
+							"env": "p\\{{Y;wZ94",
+							"match": "prefix",
+							"targets": [
+								")f*}Y4u!Sm",
+								"rj4sD.P`O%",
+								"mD65*",
+								"",
+								"`AI@JwXK",
+								"\t",
+								"",
+								"toString",
+								"",
+								""
+							]
+						},
+						{
+							"credential_id": "i-<I8-;1PE",
+							"vault_id": "\udc00",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								" ",
+								"\u0000",
+								"\udc00",
+								"prototype",
+								"?@e^E98NcK",
+								"",
+								"\u0000",
+								"y^6Rq$u,-",
+								" ",
+								""
+							]
+						}
+					],
+					[
+						{
+							"credential_id": "",
+							"vault_id": "\u0000",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"😀",
+								"yQG^{|h^V",
+								"\\IHj=[",
+								"",
+								"0",
+								"",
+								""
+							]
+						},
+						{
+							"credential_id": "-1",
+							"vault_id": "0",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"3j.|Hr7",
+								"\t",
+								"toString",
+								"\udc00"
+							]
+						},
+						{
+							"credential_id": "z>NzGmYzL~",
+							"vault_id": "\t",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"__proto__",
+								"toString",
+								"0",
+								"😀",
+								"|)f>9[mQyC",
+								"HY;a(Q%u",
+								"?q_w\\~.6a"
+							]
+						},
+						{
+							"credential_id": "_b4zM:",
+							"vault_id": "4294967295",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"0_Gx}{n:$ ",
+								"toString",
+								"",
+								"__proto__",
+								"\u0000",
+								"+[)F",
+								"^fE!1X\\,/0",
+								"",
+								"prototype",
+								"A~{F{nc"
+							]
+						},
+						{
+							"credential_id": "",
+							"vault_id": "JSJYKp*",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"EVlPi5Z]e%",
+								"",
+								"0",
+								"-1",
+								"fjr\"7v~_`",
+								"",
+								"",
+								"\udc00",
+								"",
+								"FY4E`C6F{{"
+							]
+						}
+					],
+					[
+						{
+							"credential_id": " ",
+							"vault_id": "",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"1r6w^]|>uq"
+							]
+						},
+						{
+							"credential_id": "",
+							"vault_id": "`^H#tud",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"😀",
+								"k1i(",
+								"\ud800",
+								"\t",
+								"-1",
+								"__proto__"
+							]
+						},
+						{
+							"credential_id": "\t",
+							"vault_id": "4294967295",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"-1",
+								"/'G#Y`!U",
+								"y-4z;]%<t-",
+								"&gdk",
+								"__proto__",
+								"😀",
+								"__proto__",
+								"!OC6zfdidb",
+								"4294967295",
+								"4294967295"
+							]
+						},
+						{
+							"credential_id": "8ss+2*M~69",
+							"vault_id": "D5",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"To*",
+								"",
+								"\n",
+								"-1",
+								" ",
+								"",
+								"",
+								"Z1cuM8@!~<",
+								"-1",
+								"\udc00"
+							]
+						},
+						{
+							"credential_id": "prototype",
+							"vault_id": "",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"",
+								" ",
+								"",
+								"^Mz-=!",
+								""
+							]
+						}
+					],
+					[
+						{
+							"credential_id": "O~:O5\\jM?'",
+							"vault_id": "prototype",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"prototype",
+								"toString",
+								"l#%D",
+								"\ud800",
+								"\udc00",
+								"!H>/C=MJ58",
+								"5`.k{_{+_B",
+								"@",
+								"4294967295"
+							]
+						},
+						{
+							"credential_id": "__proto__",
+							"vault_id": "d?]W",
+							"env": "",
+							"match": "prefix",
+							"targets": [
+								"COjUjE",
+								"<7,V ",
+								"U|f~53JW;6",
+								"\udc00",
+								"",
+								"__proto__",
+								"S",
+								"\t",
+								"4294967295",
+								"nrNl|\"8"
+							]
+						},
+						{
+							"credential_id": "1f9**",
+							"vault_id": "0",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"\udc00",
+								"\t",
+								"-1"
+							]
+						},
+						{
+							"credential_id": "",
+							"vault_id": "\n",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"__proto__",
+								"\\vIl!YeEg?",
+								"",
+								"\ud800"
+							]
+						},
+						{
+							"credential_id": "\udc00",
+							"vault_id": "",
+							"env": "toString",
+							"match": "prefix",
+							"targets": []
+						},
+						{
+							"credential_id": "\u0000",
+							"vault_id": ">|QPeOv/#`",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"\ud800",
+								"jnwgksAS?M",
+								":r/A+`pp&|"
+							]
+						},
+						{
+							"credential_id": "__proto__",
+							"vault_id": "prototype",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"",
+								"QhnI6&Y=",
+								"__proto__",
+								" ",
+								";E8trlGHP"
+							]
+						},
+						{
+							"credential_id": "\ud800",
+							"vault_id": "toString",
+							"env": "",
+							"match": "prefix",
+							"targets": [
+								"4294967295",
+								"-1",
+								"",
+								"I<.B",
+								""
+							]
+						},
+						{
+							"credential_id": "",
+							"vault_id": "",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"pw{]n/a",
+								"toString",
+								"6v80L5\"p$S",
+								"0",
+								"h\\"
+							]
+						},
+						{
+							"credential_id": " ZDW",
+							"vault_id": " ",
+							"env": null,
+							"match": "prefix",
+							"targets": [
+								"",
+								"\t",
+								"Y0TRg2f4&S",
+								"",
+								"-1",
+								"4294967295",
+								"😀",
+								"",
+								"",
+								"%5>m:V"
+							]
+						}
+					]
 				],
 				"api-call:Api.resolveArtifactVersion/args": [
 					[
