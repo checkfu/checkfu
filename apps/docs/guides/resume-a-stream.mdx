@@ -1,9 +1,9 @@
 ---
 title: "Resume a stream"
-description: "Reconnect to a Session's event stream without missing or repeating events."
+description: "Resume a Session's event stream from a saved checkpoint."
 ---
 
-Long-lived connections drop on deploys, network switches, and sleeping laptops, and the server closes every stream after about 4 minutes. Because each stored event carries a monotonic `seq`, reconnecting from the last `seq` you processed picks up cleanly with no gaps or duplicates.
+Long-lived connections drop on deploys, network switches, and sleeping laptops, and the server closes every stream after about 4 minutes. Each stored event carries a monotonic `seq`. Reconnect after the last processed sequence to receive later events.
 
 ```sh
 curl -N --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events/stream" \
@@ -18,27 +18,106 @@ Each SSE frame sets `id` to the event's `seq`. Stored events replay first, then 
 `client.sessions.events.stream` reconnects automatically and filters out events it already delivered. To survive a process restart, persist each `seq` as you handle it and pass it back as `after`:
 
 ```ts follow.mts
-import { readFile, writeFile } from "node:fs/promises"
+import { createHash, randomUUID } from "node:crypto"
+import { lstat, open, readFile, rename, rm } from "node:fs/promises"
+import { pathToFileURL } from "node:url"
 import Checkfu from "@checkfu/sdk"
 
-const client = new Checkfu()
-const sessionId = process.argv[2]!
-const cursorFile = `.cursor-${sessionId}`
-const saved = await readFile(cursorFile, "utf8").then(Number, () => undefined)
+const files = { lstat, open, readFile, rename, rm }
 
-const stream = await client.sessions.events.stream(
-	sessionId,
-	saved === undefined ? undefined : { after: saved },
-)
-for await (const event of stream) {
-	if (event.type === "agent.message") console.log(event.content.map((block) => block.text).join(""))
-	await writeFile(cursorFile, String(event.seq))
-	if (event.type === "session.status_terminated") break
-	if (event.type === "session.status_idle" && event.stop_reason.type !== "requires_action") break
+export async function follow(
+	client: Pick<Checkfu, "baseUrl" | "sessions">,
+	sessionId: string,
+	fs = files,
+) {
+	const identity = { base_url: client.baseUrl, session_id: sessionId }
+	const hash = createHash("sha256").update(JSON.stringify(identity)).digest("hex")
+	const cursorFile = `.checkfu-cursor-${hash}.json`
+	const invalid = () => new Error(`Invalid Session stream checkpoint in ${cursorFile}.`)
+	let after: number | undefined
+	const unreadable = (cause: unknown) =>
+		new Error(`Could not read Session stream checkpoint ${cursorFile}.`, { cause })
+	const existing = await fs.lstat(cursorFile).catch((error: unknown) => {
+		if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") {
+			return undefined
+		}
+		throw unreadable(error)
+	})
+	if (existing !== undefined) {
+		if (!existing.isFile()) throw invalid()
+		const raw = await fs.readFile(cursorFile, "utf8").catch((cause: unknown) => {
+			throw unreadable(cause)
+		})
+		let checkpoint: unknown
+		try {
+			checkpoint = JSON.parse(raw)
+		} catch {
+			throw invalid()
+		}
+		if (
+			typeof checkpoint !== "object" ||
+			checkpoint === null ||
+			!("base_url" in checkpoint) ||
+			checkpoint.base_url !== identity.base_url ||
+			!("session_id" in checkpoint) ||
+			checkpoint.session_id !== identity.session_id ||
+			!("seq" in checkpoint) ||
+			typeof checkpoint.seq !== "number" ||
+			!Number.isSafeInteger(checkpoint.seq) ||
+			checkpoint.seq < 0
+		) {
+			throw invalid()
+		}
+		after = checkpoint.seq
+	}
+
+	const stream = await client.sessions.events.stream(
+		sessionId,
+		after === undefined ? undefined : { after },
+	)
+	for await (const event of stream) {
+		if (event.type === "agent.message") {
+			const text = event.content.map((block) => block.text).join("")
+			await new Promise<void>((resolve, reject) => {
+				process.stdout.write(`${text}\n`, (error) => {
+					if (error) reject(error)
+					else resolve()
+				})
+			})
+		}
+		const temporary = `${cursorFile}.${randomUUID()}.tmp`
+		const handle = await fs.open(temporary, "wx", 0o600)
+		try {
+			try {
+				await handle.writeFile(JSON.stringify({ ...identity, seq: event.seq }))
+			} finally {
+				await handle.close()
+			}
+			await fs.rename(temporary, cursorFile)
+		} catch (error) {
+			await fs.rm(temporary, { force: true }).catch(() => undefined)
+			throw error
+		}
+		if (event.type === "session.status_terminated") break
+		if (event.type === "session.status_idle" && event.stop_reason.type !== "requires_action") break
+	}
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+	const sessionId = process.argv[2]
+	if (!sessionId) throw new Error("Pass a Session ID.")
+	const client = new Checkfu()
+	try {
+		await follow(client, sessionId)
+	} finally {
+		await client.close()
+	}
 }
 ```
 
-Run `npx tsx follow.mts "$SESSION_ID"`, stop it partway through a turn, and run it again. It resumes at the saved `seq`.
+Run `npx tsx follow.mts "$SESSION_ID"` from the same directory each time. The checkpoint belongs to a deployment and Session. Run one follower per checkpoint. A missing checkpoint starts the stream from the beginning. If an existing checkpoint is unreadable, incomplete, or belongs to another deployment or Session, the example stops before opening a stream.
+
+The follower checkpoints each event after handling it. If the process exits after an external effect and before the checkpoint is replaced, that event can replay. For duplicate suppression across restarts, use a durable idempotency key derived from the deployment, Session ID, and sequence, or commit the processing record and the external effect in one transaction.
 
 ## Catch up from history
 
