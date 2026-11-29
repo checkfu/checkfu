@@ -408,3 +408,62 @@ it("records outbound operations separately from inbound routes and envelope sche
 			"~ HTTP component schemas/Envelope",
 		])
 	}))
+
+it("tracks Node export condition and fallback order while sorting independent subpaths", () =>
+	withInputs(async (root, sdk) => {
+		const packageDir = join(root, "node_modules", "fixture-sdk")
+		await mkdir(packageDir, { recursive: true })
+		await Promise.all([
+			writeFile(join(packageDir, "first.js"), 'export default "first"'),
+			writeFile(join(packageDir, "second.js"), 'export default "second"'),
+		])
+		const shape = async (exports: Schema.JsonObject) => {
+			const manifest = JSON.stringify({ name: "fixture-sdk", type: "module", exports })
+			await Promise.all([
+				writeFile(join(packageDir, "package.json"), manifest),
+				writeFile(join(sdk, "package.json"), manifest),
+			])
+			return collectContract(root, sdk)
+		}
+		const load = (subpath: string) =>
+			execFileSync(
+				"node",
+				[
+					"--input-type=module",
+					"-e",
+					`process.stdout.write((await import(${JSON.stringify("fixture-sdk" + subpath)})).default)`,
+				],
+				{ cwd: root, encoding: "utf8", timeout: 10_000 },
+			)
+		const first = "./first.js"
+		const second = "./second.js"
+		const targets = {
+			".": { node: first, default: second },
+			"./nested": { node: { import: first, default: second }, default: second },
+			"./array": [first, second],
+			"./exact": second,
+			"./*": first,
+			"./blocked": null,
+		}
+		const before = await shape(targets)
+		expect([load(""), load("/nested"), load("/array"), load("/exact"), load("/matched")]).toEqual([
+			"first",
+			"first",
+			"first",
+			"second",
+			"first",
+		])
+		for (const [field, subpath, reordered] of [
+			[".", "", { default: second, node: first }],
+			["./nested", "/nested", { node: { default: second, import: first }, default: second }],
+			["./array", "/array", [second, first]],
+		] as const) {
+			expect(diffContract(before, await shape({ ...targets, [field]: reordered }))).toEqual([
+				"~ SDK exports",
+			])
+			expect(load(subpath)).toBe("second")
+		}
+		const reversed = await shape(Object.fromEntries(Object.entries(targets).toReversed()))
+		expect(diffContract(before, reversed)).toEqual([])
+		expect([load("/exact"), load("/matched")]).toEqual(["second", "first"])
+	}))

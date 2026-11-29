@@ -52,6 +52,7 @@ import type { FencedTurn, TurnToken, WorkspaceTaskId } from "./WorkspaceFence.ts
 import { makeSavedDisk } from "./SavedDisk.ts"
 import type { SavedDisk } from "./SavedDisk.ts"
 import { makeWorkspaceMachine } from "./WorkspaceMachine.ts"
+import { commandInputs } from "./CommandInputs.ts"
 import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
 import type {
 	RepositoryMount,
@@ -383,8 +384,18 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					setup: () => environmentConfig()?.setup ?? null,
 					environment: () => machineEnvironment(machineCredentials()),
 				})
-				const native = nativeWorkspaceTurns(storage, async (command, options, signal) => {
+				const prepareCommandInputs = commandInputs(
+					{
+						readdir: async (path) => (await workspace()).fs.readdir(path),
+						lstat: async (path) => (await workspace()).fs.lstat(path),
+						readlink: async (path) => (await workspace()).fs.readlink(path),
+						readFile: async (path) => (await workspace()).fs.readFile(path),
+					},
+					machine.inMachine,
+				)
+				const native = nativeWorkspaceTurns(storage, async (command, options, signal, turn) => {
 					await machine.setUp(signal)
+					await prepareCommandInputs(turn, signal)
 					signal.throwIfAborted()
 					return machine.inMachine((sandbox) => sandbox.exec(command, options), signal)
 				})
@@ -396,7 +407,6 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					codex: nativeOpenAIBase ?? "https://api.openai.com",
 					"claude-code": nativeAnthropicBase ?? "https://api.anthropic.com",
 				} as const
-
 				const mounted = (): ReadonlyArray<RepositoryMount> =>
 					storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
 				const egress = createMachineEgress({
@@ -513,6 +523,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 				const runBash = async (
 					input: unknown,
 					signal: AbortSignal,
+					turn: number,
 				): Promise<WorkspaceToolResult> => {
 					const decoded = decodeBashToolArguments(input)
 					if (Option.isNone(decoded)) {
@@ -521,6 +532,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						)
 					}
 					try {
+						await prepareCommandInputs(turn, signal)
 						return await machine.command(
 							["bash", "-c", decoded.value.command],
 							{
@@ -554,7 +566,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					taskId: number,
 				): Promise<WorkspaceToolResult> => {
 					if (call.name === BASH_TOOL.name) {
-						return runBash(call.arguments, signal)
+						return runBash(call.arguments, signal, turn)
 					}
 					const args = call.arguments
 					if (
