@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema"
 import {
 	AgentDescription,
 	AgentHarness,
-	AgentHarnessName,
+	NonEmptyString,
 	AgentModel,
 	AgentName,
 	AgentSystem,
@@ -22,5 +22,5 @@ export const agentConfigurationFields = {
 
 export const agentEventConfigurationFields = {
 	...agentConfigurationFields,
-	harness: AgentHarnessName.pipe(Schema.withDecodingDefaultKey(Effect.succeed("pi"))),
+	harness: NonEmptyString.pipe(Schema.withDecodingDefaultKey(Effect.succeed("pi"))),
 }

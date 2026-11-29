@@ -2,7 +2,7 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/Schemas"
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
-import { AgentHarnessName, NonNegativeInt } from "./AgentTypes.ts"
+import { NonEmptyString, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
 import { AgentArchived, ArchiveAgent } from "./ArchiveAgent.command.ts"
@@ -14,7 +14,7 @@ export const AgentState = Schema.Struct({
 	version: NonNegativeInt,
 	current_version_id: Schema.String,
 	name: Schema.String,
-	harness: AgentHarnessName,
+	harness: NonEmptyString,
 	model_id: Schema.String,
 	has_system: Schema.Boolean,
 	system: Schema.String,

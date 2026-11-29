@@ -1,7 +1,6 @@
 export {
 	AgentDescription,
 	AgentHarness,
-	AgentHarnessName,
 	AgentModel,
 	AgentName,
 	AgentSystem,
