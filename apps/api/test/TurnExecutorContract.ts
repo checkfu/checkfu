@@ -5,7 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import type * as Scope from "effect/Scope"
 import type { HarnessCallFailed } from "../src/HarnessCall.ts"
-import type { TurnExecutorService } from "../src/Pi/PiDurableHarness.ts"
+import type { TurnExecutorService } from "../src/Harness/TurnExecutor.ts"
 import type { PiTurnOutcome, PiTurnRequest } from "../src/Pi/PiTurn.ts"
 
 class ContractBroken extends Data.TaggedError("ContractBroken")<{
@@ -131,24 +131,24 @@ export const turnExecutorContract: ReadonlyArray<TurnExecutorClause> = [
 			Effect.gen(function* () {
 				const { executor } = yield* make(echo)
 				const ran = yield* executor.runTurn(conversation, turnOf(model, 1, "hello"))
-				const recovered = yield* executor.recoverTurn(conversation, "turn:1")
+				const recovered = yield* executor.recoverTurn(conversation, "turn:1", "pi")
 				yield* holds(
 					isDeepStrictEqual(recovered, ran),
 					`recovering turn:1 returned ${show(recovered)}, not what it ran: ${show(ran)}`,
 				)
 				const other = `${conversation}-other`
 				yield* holds(
-					(yield* executor.recoverTurn(other, "turn:1")) === null,
+					(yield* executor.recoverTurn(other, "turn:1", "pi")) === null,
 					"another conversation recovered a turn it did not run",
 				)
 				const otherOutcome = yield* executor.runTurn(other, turnOf(model, 1, "other"))
 				yield* replies(otherOutcome, "you said other")
 				yield* holds(
-					isDeepStrictEqual(yield* executor.recoverTurn(conversation, "turn:1"), ran) &&
-						isDeepStrictEqual(yield* executor.recoverTurn(other, "turn:1"), otherOutcome),
+					isDeepStrictEqual(yield* executor.recoverTurn(conversation, "turn:1", "pi"), ran) &&
+						isDeepStrictEqual(yield* executor.recoverTurn(other, "turn:1", "pi"), otherOutcome),
 					"equal operation IDs returned the wrong conversation's outcome",
 				)
-				const unknown = yield* executor.recoverTurn(conversation, "turn:9")
+				const unknown = yield* executor.recoverTurn(conversation, "turn:9", "pi")
 				yield* holds(unknown === null, `an unknown operation recovered as ${show(unknown)}`)
 			}),
 	},
@@ -188,7 +188,7 @@ export const turnExecutorContract: ReadonlyArray<TurnExecutorClause> = [
 					yield* executor.runTurn(conversation, turnOf(model, 2, "two")),
 					'earlier user said "one" and assistant said "you said one"',
 				)
-				const first = yield* executor.recoverTurn(conversation, "turn:1")
+				const first = yield* executor.recoverTurn(conversation, "turn:1", "pi")
 				yield* holds(
 					first?.ok === true && first.reply.text === "you said one",
 					`turn:1 no longer recovers as it finished: ${show(first)}`,
@@ -264,7 +264,9 @@ export const turnExecutorContract: ReadonlyArray<TurnExecutorClause> = [
 					under.executor.runTurn(conversation, turnOf(model, 1, "wait")),
 				)
 				yield* until(under.holding).pipe(Effect.timeout("10 seconds"))
-				yield* under.executor.abortTurn(conversation, "turn:1").pipe(Effect.timeout("10 seconds"))
+				yield* under.executor
+					.abortTurn(conversation, "turn:1", "pi")
+					.pipe(Effect.timeout("10 seconds"))
 				const outcome = yield* Fiber.join(running).pipe(Effect.timeout("10 seconds"))
 				yield* holds(
 					outcome.ok === false && outcome.error._tag === "TurnInterrupted",

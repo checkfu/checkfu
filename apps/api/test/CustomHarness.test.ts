@@ -87,9 +87,9 @@ it("sends admitted context and tool results and replays the settled receipt with
 			Response.json({ ...reply, usage: { input_tokens: 42, output_tokens: 6 } }),
 		)
 	const driver = open()
-	await driver.submit(input)
-	expect(send).not.toHaveBeenCalled()
 	const signal = new AbortController().signal
+	await driver.submit(input, signal)
+	expect(send).not.toHaveBeenCalled()
 	const outcome = await driver.settle(input, signal)
 	expect(outcome).toMatchObject({
 		ok: true,

@@ -1,5 +1,3 @@
-import { isAgentHarness } from "@checkfu/sdk/AgentInput"
-import { AlternateHarnessWorker } from "../Harness/AlternateHarness.ts"
 import { failedHarnessTurn, interruptedTurn } from "../Harness/HarnessTurn.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type {
@@ -195,16 +193,13 @@ const piSessionInit = Effect.gen(function* () {
 	const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 	const sandboxes = yield* codemodeSandboxes
 	const where = yield* Effect.orDie(placement)
-	const alternate = yield* Cloudflare.Workers.bindWorker(
-		Cloudflare.Worker.ref(AlternateHarnessWorker),
-	)
-	return { state, providerRuntime, workspaces, connections, api, sandboxes, where, alternate }
+	return { state, providerRuntime, workspaces, connections, api, sandboxes, where }
 })
 
 export const PiSessionLive = PiSession.make(
 	Effect.map(
 		piSessionInit,
-		({ state, providerRuntime, workspaces, connections, api, sandboxes, where, alternate }) =>
+		({ state, providerRuntime, workspaces, connections, api, sandboxes, where }) =>
 			Effect.gen(function* () {
 				const rawCtx = state.raw
 				const sessionId = rawCtx.id.name
@@ -426,29 +421,13 @@ export const PiSessionLive = PiSession.make(
 					mcpToolOf: (name) => mcp?.toolOf(name),
 				}
 
-				const ownerKey = "checkfu-session-harness"
-				const alternateOwnsSession = () => {
-					const owner = rawCtx.storage.kv.get(ownerKey)
-					return owner !== undefined && owner !== "pi"
-				}
 				const runTurn = (request: PiTurnRequest) =>
 					Effect.suspend(() => {
-						const harness = request.harness ?? "pi"
-						if (!isAgentHarness(harness)) {
-							return Effect.succeed(
-								failedHarnessTurn(
-									"unsupported_harness",
-									"The pinned agent revision uses a harness that is no longer available.",
-									true,
-								),
-							)
-						}
-						const owner = rawCtx.storage.kv.get<string>(ownerKey)
-						if (owner !== undefined && owner !== harness) {
+						if (request.harness !== undefined && request.harness !== "pi") {
 							return Effect.succeed(
 								failedHarnessTurn(
 									"harness_mismatch",
-									"The session is bound to a different harness.",
+									"The Pi runtime accepts only Pi turns.",
 									true,
 								),
 							)
@@ -456,29 +435,18 @@ export const PiSessionLive = PiSession.make(
 						if (fence.isCancelled(request.operationId)) {
 							return Effect.succeed(interruptedTurn)
 						}
-						rawCtx.storage.kv.put(ownerKey, harness)
-						return harness !== "pi"
-							? Effect.orDie(alternate.runTurn(sessionId, request))
-							: runPiDurableTurn(backend, request)
+						return runPiDurableTurn(backend, request)
 					})
 
 				return {
 					watchPreviews: (askedSessionId) =>
 						askedSessionId === sessionId ? Stream.fromPubSub(previews) : Stream.empty,
 					alarm: () => Effect.promise(() => lifecycle.alarm()),
-					recoverTurn: (operationId) =>
-						!alternateOwnsSession()
-							? recoverPiDurableTurn(backend, operationId)
-							: Effect.orDie(alternate.recoverTurn(sessionId, operationId)),
+					recoverTurn: (operationId) => recoverPiDurableTurn(backend, operationId),
 					closeUnsubmittedTurn: (operationId) =>
-						!alternateOwnsSession()
-							? closeUnsubmittedPiDurableTurn(backend, operationId, (id) => fence.markCancelled(id))
-							: Effect.orDie(alternate.closeUnsubmittedTurn(sessionId, operationId)),
+						closeUnsubmittedPiDurableTurn(backend, operationId, (id) => fence.markCancelled(id)),
 					runTurn,
-					abortTurn: (operationId) =>
-						!alternateOwnsSession()
-							? abortPiDurableTurn(backend, operationId)
-							: Effect.orDie(alternate.abortTurn(sessionId, operationId)),
+					abortTurn: (operationId) => abortPiDurableTurn(backend, operationId),
 					pauseUsage: (operationId, pause) => pausePiDurableTurn(backend, operationId, pause),
 					answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),
 				}

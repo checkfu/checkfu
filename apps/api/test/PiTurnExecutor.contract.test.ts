@@ -3,7 +3,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { CUSTOM_PROVIDERS_ENV, WIRE_FORMATS } from "@checkfu/pi-providers/catalog"
-import { PiTurnExecutor } from "../src/Pi/PiDurableHarness.ts"
+import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import { makeAssistantReply, makePiDurableTestLayer, TEST_API_KEY } from "./helpers/ApiHarness.ts"
 import { scriptedToolUsage, turnExecutorContract } from "./TurnExecutorContract.ts"
 import type { ExecutorFactory, ModelMove, Seen } from "./TurnExecutorContract.ts"
@@ -108,7 +108,7 @@ const piExecutor: ExecutorFactory = {
 			yield* Effect.addFinalizer(() => Effect.promise(() => pi.closeAll()))
 			const context = yield* Layer.build(pi.executorLayer)
 			return {
-				executor: Context.get(context, PiTurnExecutor),
+				executor: Context.get(context, TurnExecutor),
 				modelCalls: () => calls,
 				holding: () => holding,
 				holdReleased: () => holdReleased,

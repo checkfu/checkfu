@@ -46,7 +46,8 @@ import { HealthTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { apiCustomHarnessEnv } from "./Harness/CustomHarnessDeployment.ts"
 import { apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
 import { CustomToolFaults } from "./Http/ToolSchemas.ts"
-import { PiDurableHarnessLive, PiTurnExecutor } from "./Pi/PiDurableHarness.ts"
+import { PiDurableHarnessLive } from "./Pi/PiDurableHarness.ts"
+import { TurnExecutorLive } from "./Harness/TurnExecutor.ts"
 import { putSecretArguments } from "./Pi/PiTurn.ts"
 import { harnessCall } from "./HarnessCall.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./Pi/PiHarness.ts"
@@ -60,36 +61,6 @@ import { SessionArtifactAccess } from "./SessionArtifactAccess.ts"
 import { SessionMemoryAccess } from "./SessionMemoryAccess.ts"
 import { SkillReader } from "./Skills/SkillReader.ts"
 import { SessionWorkspaces } from "./Workspace/SessionWorkspaces.ts"
-
-const PiTurnExecutorLive = Layer.effect(
-	PiTurnExecutor,
-	Effect.gen(function* () {
-		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
-		return {
-			recoverTurn: (conversation, operationId) =>
-				harnessCall(Effect.suspend(() => harness.recoverTurn(conversation, operationId))).pipe(
-					Effect.withSpan("PiHarness.recoverTurn"),
-				),
-			runTurn: (conversation, request) =>
-				harnessCall(Effect.suspend(() => harness.runTurn(conversation, request))).pipe(
-					Effect.withSpan("PiHarness.runTurn"),
-				),
-			abortTurn: (conversation, operationId) =>
-				harnessCall(Effect.suspend(() => harness.abortTurn(conversation, operationId))).pipe(
-					Effect.asVoid,
-					Effect.withSpan("PiHarness.abortTurn"),
-				),
-			pauseUsage: (conversation, operationId, pause) =>
-				harnessCall(
-					Effect.suspend(() => harness.pauseUsage(conversation, operationId, pause)),
-				).pipe(Effect.withSpan("PiHarness.pauseUsage")),
-			answerCall: (conversation, toolUseId, answer) =>
-				harnessCall(Effect.suspend(() => harness.answerCall(conversation, toolUseId, answer))).pipe(
-					Effect.withSpan("PiHarness.answerCall"),
-				),
-		}
-	}),
-)
 
 const SessionWorkspacesLive = Layer.effect(
 	SessionWorkspaces,
@@ -260,7 +231,7 @@ const CheckfuLive = Checkfu.layer(
 	),
 	{ legacyData: false },
 ).pipe(
-	Layer.provide([PiTurnExecutorLive, SessionWorkspacesLive]),
+	Layer.provide([TurnExecutorLive, SessionWorkspacesLive]),
 	Layer.provide(PlacedDurableObjects),
 	Layer.provide(ArtifactStoreLive),
 	Layer.provide(ArtifactDatabaseLive),
@@ -268,7 +239,7 @@ const CheckfuLive = Checkfu.layer(
 )
 
 const HarnessLive = PiDurableHarnessLive.pipe(
-	Layer.provide([PiTurnExecutorLive, SessionWorkspacesLive]),
+	Layer.provide([TurnExecutorLive, SessionWorkspacesLive]),
 	Layer.provide(CheckfuLive),
 	Layer.provide(VaultsLive),
 )

@@ -1,6 +1,6 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import * as Schema from "effect/Schema"
-import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
+import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { PiTurnRequest, turnOperationId } from "../Pi/PiTurn.ts"
 import type { PiTurnOutcome } from "../Pi/PiTurn.ts"
 import type { SqliteTurnFence } from "../Pi/TurnFence.ts"
@@ -46,7 +46,7 @@ export const makeAlternateTurns = (
 	const harness = () => storage.kv.get<unknown>(HARNESS)
 	const admits = (value: PiTurnRequest): value is AlternateTurnRequest => {
 		const { harness: requested } = value
-		if (requested === undefined || requested === "pi" || !AGENT_HARNESSES.includes(requested)) {
+		if (requested === undefined || requested === "pi" || !isAgentHarness(requested)) {
 			return false
 		}
 		const selected = harness()

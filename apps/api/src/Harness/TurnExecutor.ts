@@ -1,0 +1,119 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
+import { DEFAULT_AGENT_HARNESS, isAgentHarness } from "@checkfu/sdk/AgentInput"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
+import * as Result from "effect/Result"
+import { HarnessCallFailed, harnessCall } from "../HarnessCall.ts"
+import { PiHarnessWorker } from "../Pi/PiHarness.ts"
+import type { PiActionAnswer, PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
+import { AlternateHarnessWorker } from "./AlternateHarness.ts"
+import { failedHarnessTurn } from "./HarnessTurn.ts"
+
+export interface TurnExecutorService {
+	readonly runTurn: (
+		conversation: string,
+		request: PiTurnRequest,
+	) => Effect.Effect<PiTurnOutcome, HarnessCallFailed>
+	readonly recoverTurn: (
+		conversation: string,
+		operationId: string,
+		harness: AgentHarness | null,
+	) => Effect.Effect<PiTurnOutcome | null, HarnessCallFailed>
+	readonly abortTurn: (
+		conversation: string,
+		operationId: string,
+		harness: AgentHarness | null,
+	) => Effect.Effect<void, HarnessCallFailed>
+	readonly pauseUsage: (
+		conversation: string,
+		operationId: string,
+		pause: string,
+	) => Effect.Effect<ModelUsage, HarnessCallFailed>
+	readonly answerCall: (
+		conversation: string,
+		toolUseId: string,
+		answer: typeof PiActionAnswer.Type,
+	) => Effect.Effect<"delivered" | "gone", HarnessCallFailed>
+}
+
+export class TurnExecutor extends Context.Service<TurnExecutor, TurnExecutorService>()(
+	"@checkfu/api/TurnExecutor",
+) {}
+
+export const TurnExecutorLive = Layer.effect(
+	TurnExecutor,
+	Effect.gen(function* () {
+		const pi = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		const alternate = yield* Cloudflare.Workers.bindWorker(
+			Cloudflare.Worker.ref(AlternateHarnessWorker),
+		)
+		const owner = (harness: AgentHarness) => (harness === DEFAULT_AGENT_HARNESS ? pi : alternate)
+		return {
+			runTurn: (conversation, request) => {
+				const harness = request.harness ?? DEFAULT_AGENT_HARNESS
+				if (!isAgentHarness(harness)) {
+					return Effect.succeed(
+						failedHarnessTurn(
+							"unsupported_harness",
+							"The pinned agent revision uses a harness that is no longer available.",
+							true,
+						),
+					)
+				}
+				return harnessCall(
+					Effect.suspend(() => owner(harness).runTurn(conversation, request)),
+				).pipe(Effect.withSpan("TurnExecutor.runTurn"))
+			},
+			recoverTurn: (conversation, operationId, harness) => {
+				const recover = (worker: typeof pi | typeof alternate) =>
+					harnessCall(Effect.suspend(() => worker.recoverTurn(conversation, operationId)))
+				const work =
+					harness === null
+						? Effect.gen(function* () {
+								// A completed turn must remain recoverable during a projection outage.
+								const inspections = yield* Effect.all(
+									[Effect.result(recover(pi)), Effect.result(recover(alternate))],
+									{ concurrency: "unbounded" },
+								)
+								const receipts = inspections.flatMap((inspection) =>
+									Result.isSuccess(inspection) && inspection.success !== null
+										? [inspection.success]
+										: [],
+								)
+								if (receipts.length > 1) {
+									return yield* new HarnessCallFailed({
+										cause: "Two runtimes own the same Session turn.",
+									})
+								}
+								if (receipts[0] !== undefined) {
+									return receipts[0]
+								}
+								const failed = inspections.find(Result.isFailure)
+								return failed === undefined ? null : yield* Effect.fail(failed.failure)
+							})
+						: recover(owner(harness))
+				return work.pipe(Effect.withSpan("TurnExecutor.recoverTurn"))
+			},
+			abortTurn: (conversation, operationId, harness) => {
+				const abort = (worker: typeof pi | typeof alternate) =>
+					harnessCall(Effect.suspend(() => worker.abortTurn(conversation, operationId)))
+				const work =
+					harness === null
+						? Effect.all([abort(pi), abort(alternate)], { concurrency: "unbounded", discard: true })
+						: abort(owner(harness)).pipe(Effect.asVoid)
+				return work.pipe(Effect.withSpan("TurnExecutor.abortTurn"))
+			},
+			pauseUsage: (conversation, operationId, pause) =>
+				harnessCall(Effect.suspend(() => pi.pauseUsage(conversation, operationId, pause))).pipe(
+					Effect.withSpan("TurnExecutor.pauseUsage"),
+				),
+			answerCall: (conversation, toolUseId, answer) =>
+				harnessCall(Effect.suspend(() => pi.answerCall(conversation, toolUseId, answer))).pipe(
+					Effect.withSpan("TurnExecutor.answerCall"),
+				),
+		}
+	}),
+)
