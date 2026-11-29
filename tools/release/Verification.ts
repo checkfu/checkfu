@@ -20,6 +20,7 @@ export type Group = keyof typeof groupRunners
 
 const suite = {
 	clients: "tools/release/Package.test.ts",
+	releasedClients: "tools/release/ReleasedPackage.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
@@ -381,6 +382,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"installed Promise and Effect SDK; production HTTP/domain with in-memory file storage",
 		notApplicable: "This journey exercises the two installed SDK interfaces for file transfers",
+	},
+	{
+		id: "released-client-journey",
+		usesPackageCandidates: true,
+		group: "clients",
+		file: suite.releasedClients,
+		promise: "Use released clients to create and read a session against the candidate server",
+		surfaces: ["cli", "sdk"],
+		boundary:
+			"integrity-pinned registry tarballs; production HTTP/domain with a bounded echo runtime",
 	},
 	{
 		id: "deployment-source",

@@ -1,17 +1,14 @@
 import { execFile, execFileSync } from "node:child_process"
-import { once } from "node:events"
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
-import { createServer } from "node:http"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { gzipSync } from "node:zlib"
-import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { packTar } from "modern-tar"
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
-import { makeTestServer, TEST_API_KEY } from "../../apps/mcp/test/helpers/McpHarness.ts"
+import { TEST_API_KEY } from "../../apps/mcp/test/helpers/McpHarness.ts"
 import {
 	BUILD_CREDENTIAL_SENTINEL,
 	integrityOf,
@@ -20,7 +17,13 @@ import {
 	stageVerificationPackages,
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
-import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
+import {
+	consumerNode,
+	consumerEnv as env,
+	installTarballs,
+	withTestApi,
+	runIntegrationExamples,
+} from "./PackageConsumer.ts"
 
 const decodeResourceId = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
@@ -34,7 +37,6 @@ const decodePublication = Schema.decodeUnknownSync(
 	}),
 )
 const execute = promisify(execFile)
-const consumerNode = process.env["CHECKFU_TEST_NODE"] ?? process.execPath
 let scratch: string
 let consumer: string
 let cli: string
@@ -42,23 +44,6 @@ let cliVersion: string
 let sdkVersion: string
 let recordPath: string
 let recordIntegrity: string
-const env = (extra: Readonly<Record<string, string>> = {}) => ({
-	...Object.fromEntries(
-		Object.entries(process.env).filter(
-			([key]) =>
-				!key.startsWith("CHECKFU_") && !["NODE_OPTIONS", "NODE_PATH", "BUN_OPTIONS"].includes(key),
-		),
-	),
-	PATH: [dirname(consumerNode), "/usr/bin", "/bin"].join(process.platform === "win32" ? ";" : ":"),
-	...extra,
-})
-
-const installTarballs = (directory: string, tarballs: ReadonlyArray<string>) =>
-	execFileSync(
-		"npm",
-		["install", "--prefer-offline", "--ignore-scripts", "--no-audit", "--no-fund", ...tarballs],
-		{ cwd: directory, stdio: "pipe", timeout: 60_000 },
-	)
 
 const revokeDocumentedAddress = async (
 	apiFetch: (request: Request) => Promise<Response>,
@@ -129,6 +114,10 @@ beforeAll(async () => {
 		fileURLToPath(new URL("fixtures/Cli.mjs", import.meta.url)),
 		join(consumer, "Cli.mjs"),
 	)
+	await copyFile(
+		fileURLToPath(new URL("fixtures/ReleasedTypes.ts", import.meta.url)),
+		join(consumer, "ReleasedTypes.ts"),
+	)
 	await writeFile(
 		join(consumer, "tsconfig.json"),
 		JSON.stringify({
@@ -142,7 +131,7 @@ beforeAll(async () => {
 				types: [],
 				skipLibCheck: false,
 			},
-			include: ["Types.ts"],
+			include: ["Types.ts", "ReleasedTypes.ts"],
 		}),
 	)
 }, 120_000)
@@ -395,84 +384,6 @@ it(
 	},
 )
 
-const withTestApi = (
-	use: (url: string) => Promise<void>,
-	forward?: (
-		request: Request,
-		apiFetch: (request: Request) => Promise<Response>,
-	) => Promise<Response>,
-) =>
-	Effect.runPromise(
-		Effect.gen(function* () {
-			const api = yield* makeTestServer
-			const listener = createServer((request, response) => {
-				const abort = new AbortController()
-				response.on("close", () => abort.abort())
-				const dispatch = async () => {
-					const chunks: Array<Buffer> = []
-					for await (const chunk of request) {
-						chunks.push(Buffer.from(chunk))
-					}
-					const headers = new Headers()
-					for (const [key, value] of Object.entries(request.headers)) {
-						if (value !== undefined) {
-							headers.set(key, Array.isArray(value) ? value.join(", ") : value)
-						}
-					}
-					const forwarded = new Request(`http://127.0.0.1${request.url}`, {
-						method: request.method ?? "GET",
-						headers,
-						signal: abort.signal,
-						...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
-					})
-					const result = await (forward === undefined
-						? api.apiFetch(forwarded)
-						: forward(forwarded, api.apiFetch))
-					response.writeHead(result.status, Object.fromEntries(result.headers))
-					response.flushHeaders()
-					const reader = result.body?.getReader()
-					if (reader !== undefined) {
-						for (;;) {
-							const next = await reader.read()
-							if (next.done) {
-								break
-							}
-							response.write(next.value)
-						}
-					}
-					response.end()
-				}
-				void dispatch().catch((error: unknown) =>
-					response.destroy(error instanceof Error ? error : new Error(String(error))),
-				)
-			})
-			yield* Effect.promise(async () => {
-				listener.listen(0, "127.0.0.1")
-				await once(listener, "listening")
-			})
-			yield* Effect.addFinalizer(() =>
-				Effect.promise(async () => {
-					listener.closeAllConnections()
-					await new Promise<void>((resolve, reject) => {
-						listener.close((error) => {
-							if (error) {
-								reject(error)
-							} else {
-								resolve()
-							}
-						})
-					})
-				}),
-			)
-			const address = listener.address()
-			if (address === null || typeof address === "string") {
-				throw new Error("No HTTP listener")
-			}
-			const url = `http://127.0.0.1:${address.port}`
-			yield* Effect.promise(() => use(url))
-		}).pipe(Effect.scoped),
-	)
-
 it(
 	"preserves ranges and conditional responses through both installed SDK clients",
 	{ timeout: 30_000, tags: ["acceptance", "installed-file-downloads"] },
@@ -488,37 +399,6 @@ it(
 		})
 	},
 )
-
-const runIntegrationExamples = async (
-	directory: string,
-	input: Parameters<typeof integrationExamples>[0],
-) => {
-	const examples = integrationExamples(input)
-	const script = join(directory, "start.mjs")
-	await writeFile(script, examples.TypeScript)
-	const options = {
-		cwd: directory,
-		env: env({
-			CHECKFU_API_KEY: TEST_API_KEY,
-			CHECKFU_CONFIG_DIR: join(directory, "example-config"),
-			PATH: [
-				join(directory, "node_modules", ".bin"),
-				dirname(consumerNode),
-				"/usr/bin",
-				"/bin",
-			].join(":"),
-		}),
-		timeout: 20_000,
-	}
-	const sdk = await execute(consumerNode, [script], options)
-	const ids = [sdk.stdout.trim()]
-	for (const language of ["HTTP", "CLI"] as const) {
-		const child = execute("/bin/sh", [], options)
-		child.child.stdin?.end(examples[language])
-		ids.push(decodeResourceId((await child).stdout).id)
-	}
-	return ids
-}
 
 it(
 	"runs the generated dashboard examples with installed SDK, CLI, and curl and preserves the task and agent pin",

@@ -10,5 +10,7 @@
 /tools/release/Verification.ts @andyrewlee
 /tools/release/Verify*.ts @andyrewlee
 /tools/release/fixtures/ @andyrewlee
+/tools/release/PackageConsumer.ts @andyrewlee
+/tools/release/ReleasedPackage.test.ts @andyrewlee
 /tools/release/package.json @andyrewlee
 /apps/api/test/persisted/ @andyrewlee
