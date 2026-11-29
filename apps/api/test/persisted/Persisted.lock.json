@@ -4,8 +4,8 @@
 	"reviewed": {},
 	"baselines": [
 		{
-			"label": "session-admission-fencing",
-			"cut_at": "2026-11-28T22:56:24.568Z",
+			"label": "outputs-recorded-webhook",
+			"cut_at": "2026-11-28T23:44:18.235Z",
 			"schemas": {
 				"state:Checkfu.Agent": "00f54801d7b688fb58570995145751835ab2bdd67ff31e88d778b352a33bd3f4",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -188,12 +188,13 @@
 				"policy-delivery:Checkfu.ReleaseArtifactBytes/Artifact": "0477bfb7e6de3eb5c7426bbf46219105ac0b0628d2a4718a3b68eabceefa927b",
 				"policy-delivery:Checkfu.ExpireFileReservations/File": "d951fbd467e214195ff7deae09aa0b6f98712dd79d1c84ce4eeecf0ffadb932d",
 				"policy-delivery:Checkfu.ReleaseFileBytes/File": "961c35cf6b9d19dcd8802f695f23e10c0892d5678bcd9df446d57ebba4e1842e",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "5b7a976041a546d615f59923356a5e3cf3f0274b4ed588f2783091ad8e3dbf06",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "5b7a976041a546d615f59923356a5e3cf3f0274b4ed588f2783091ad8e3dbf06",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "5b7a976041a546d615f59923356a5e3cf3f0274b4ed588f2783091ad8e3dbf06",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "5b7a976041a546d615f59923356a5e3cf3f0274b4ed588f2783091ad8e3dbf06",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "5b7a976041a546d615f59923356a5e3cf3f0274b4ed588f2783091ad8e3dbf06",
-				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "5b7a976041a546d615f59923356a5e3cf3f0274b4ed588f2783091ad8e3dbf06",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "b2156bb65f5070810f0bf33ed89c4445db9ea0b41fc5f6b9cdd5fa3a3f40226d",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "b2156bb65f5070810f0bf33ed89c4445db9ea0b41fc5f6b9cdd5fa3a3f40226d",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "b2156bb65f5070810f0bf33ed89c4445db9ea0b41fc5f6b9cdd5fa3a3f40226d",
+				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "b2156bb65f5070810f0bf33ed89c4445db9ea0b41fc5f6b9cdd5fa3a3f40226d",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "b2156bb65f5070810f0bf33ed89c4445db9ea0b41fc5f6b9cdd5fa3a3f40226d",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "b2156bb65f5070810f0bf33ed89c4445db9ea0b41fc5f6b9cdd5fa3a3f40226d",
+				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "b2156bb65f5070810f0bf33ed89c4445db9ea0b41fc5f6b9cdd5fa3a3f40226d",
 				"saga-input:Checkfu.RunTurn": "be6d5b2bc9abaad51b588b72f00272ade393111e2ff0c907edbb1deb761b84d7",
 				"saga-result:Checkfu.RunTurn": "3c8df7c46d31b2029d9557c40023bb9bf6be699ae73785730604c586d7d56d4d",
 				"state:Webhooks.WebhookEndpoint": "42513e12ece950579289bf9adcc879b8311c0c23eeaa1e49b2ed254ea30df2bb",
@@ -318,8 +319,8 @@
 				"session-table:checkfu_turn_calls": "cdfd2b569c5aefdfac5dfb98728440cd90e921087f3a3f93efd725108ded6150",
 				"webhook-table:webhook_deliveries": "1fbb780dd42b221427e5d2b7e566dc440a309db38a00aeb43aab1017b2c796cd",
 				"webhook-table:webhook_health_outcomes": "f723fb05c7e6677c59688828987fddf5c885e1b79ee6f64e573b2a8cdeb4d8bb",
-				"webhook-callback:WebhookFanout/fanoutPage": "05b3f08abdb21912a1874615ef07b39dfd3ba8d7978c8b794f0c9a670d68418f",
-				"webhook-callback:WebhookFanout/retrySubscriber": "552741f9eb90c3b02101f19fcf4ded3878640e78e82fdf4b6e81ae451903dbee",
+				"webhook-callback:WebhookFanout/fanoutPage": "0598fdb498efa3ca3da1b8ab932270ac49ce4c0525e52804c63bffcce7ce8556",
+				"webhook-callback:WebhookFanout/retrySubscriber": "6ba7d12b204ed957eaba7390da2457c401967157231e597af19fb0a28fca7d2b",
 				"vault-table:secrets": "d4894ded0eb2cb54ec3d3b25722abfee87e716d814f6fa2faa8756089a41a1f2",
 				"vault-table:tombstones": "ab80c9d97c0d9844420019544c8694a44a26f42b9bd7f957453864dd9f4b64f8",
 				"vault-table:vault": "c55afb704028078ad013361d49c793753f5f62b81a4e9460d41fd2963ecab18e",
@@ -10301,39 +10302,28 @@
 				],
 				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": [
 					{
-						"_tag": "automation.unpaused",
-						"activation": 56
+						"_tag": "automation.paused",
+						"reason": "Z"
 					},
 					{
-						"_tag": "automation.unpaused",
-						"activation": 62
+						"_tag": "automation.paused",
+						"reason": "0YU.&"
 					},
 					{
-						"_tag": "automation.created",
-						"capacity_id": "",
-						"name": "󋡉",
-						"description": "",
-						"agent_id": "\udc00",
-						"agent_version": 2,
-						"environment_id": "-1",
-						"text": "FJ|D[",
-						"schedule": {
-							"type": "cron",
-							"expression": "4294967295",
-							"timezone": "\u0000"
-						}
+						"_tag": "session_outputs.saved",
+						"turn": 15,
+						"files": "",
+						"skipped": "toString"
 					},
 					{
 						"_tag": "memory_store.archived"
 					},
 					{
-						"_tag": "automation.run_started",
+						"_tag": "automation.fired",
 						"run": 1,
 						"session_id": "-1",
 						"trigger": "schedule",
-						"scheduled_at": null,
-						"agent_id": "AN~DNg=ubn",
-						"agent_version": 101
+						"scheduled_at": null
 					},
 					{
 						"_tag": "environment.created",
@@ -10365,26 +10355,17 @@
 				],
 				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": [
 					{
-						"_tag": "memory_store.created",
-						"name": "<.wga142*0",
-						"description": "}+ADdsG9L"
+						"_tag": "artifact.deleted"
 					},
 					{
-						"_tag": "automation.created",
-						"name": "󸰨y𑖒u\"@4d",
-						"description": "",
-						"agent_id": "4294967295",
-						"agent_version": 5,
-						"environment_id": "`/5jvU`1,H",
-						"text": "4294967295",
-						"schedule": {
-							"type": "cron",
-							"expression": " [n",
-							"timezone": "\""
-						}
+						"_tag": "session_outputs.saved",
+						"turn": 100,
+						"files": "toString",
+						"skipped": "\udc00"
 					},
 					{
-						"_tag": "automation.archived"
+						"_tag": "automation.unpaused",
+						"activation": 99
 					},
 					{
 						"_tag": "agent.created",
@@ -10403,20 +10384,21 @@
 						"_tag": "artifact.unpublished"
 					},
 					{
-						"_tag": "automation.run_failed",
+						"_tag": "automation.run_started",
 						"run": 57,
-						"trigger": "manual",
-						"scheduled_at": 96,
-						"agent_id": "\u0000",
-						"agent_version": 101,
-						"error": {
-							"type": "\udc00",
-							"message": "-1"
-						}
+						"session_id": "y",
+						"trigger": "schedule",
+						"scheduled_at": 6,
+						"agent_id": "4",
+						"agent_version": 3
 					},
 					{
-						"_tag": "session.status_running",
-						"turn": 30
+						"_tag": "session.status_idle",
+						"stop_reason": {
+							"type": "refusal"
+						},
+						"turn": 101,
+						"event_ids": "\udc00"
 					},
 					{
 						"_tag": "environment.created",
@@ -10433,11 +10415,12 @@
 				],
 				"policy-delivery:Checkfu.PublishWebhookEvents/Session": [
 					{
-						"_tag": "automation.archived"
+						"_tag": "automation.unpaused",
+						"activation": 96
 					},
 					{
-						"_tag": "automation.unpaused",
-						"activation": 98
+						"_tag": "automation.paused",
+						"reason": "prototype"
 					},
 					{
 						"_tag": "environment.updated",
@@ -10480,58 +10463,127 @@
 						"_tag": "environment.archived"
 					},
 					{
-						"_tag": "artifact.created",
-						"version": 7,
-						"name": "vajM*Z,22<",
-						"manifest": "w}qBPrLFKL",
-						"file_count": 98,
-						"total_bytes": 74,
-						"capabilities": "",
-						"made_from": "😀",
-						"request": "M>7r]0lV9c"
+						"_tag": "automation.run_failed",
+						"run": 7,
+						"trigger": "manual",
+						"scheduled_at": 92,
+						"agent_id": "*Z,22",
+						"agent_version": 96,
+						"error": {
+							"type": "\udc00",
+							"message": "PrL"
+						}
 					}
 				],
-				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": [
+				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": [
 					{
-						"_tag": "automation.updated",
-						"name": "=-qoNq{VB(",
+						"_tag": "environment.created",
+						"version": 3,
+						"name": "CK_",
 						"description": null,
-						"text": "\udc00",
-						"schedule": {
-							"type": "cron",
-							"expression": "\ud800",
-							"timezone": "-1"
-						},
-						"agent_version": 22,
-						"agent_id": "#",
-						"environment_id": "gK[,`Xg<PE",
-						"revision": 7,
-						"activation": 22,
-						"rescheduled": false
+						"config": {
+							"type": "cloud",
+							"networking": {
+								"type": "unrestricted"
+							}
+						}
 					},
 					{
-						"_tag": "automation.updated",
-						"name": "7Y6wmsH`",
-						"description": null,
-						"text": "\udc00",
-						"schedule": {
-							"type": "cron",
-							"expression": "z!6_",
-							"timezone": "A"
-						},
-						"agent_version": 54,
-						"agent_id": "😀",
-						"environment_id": "prototype",
-						"revision": 44,
-						"activation": 74,
-						"rescheduled": false
+						"_tag": "automation.unpaused",
+						"activation": 96
 					},
 					{
 						"_tag": "artifact.deleted"
 					},
 					{
-						"_tag": "automation.paused",
-						"reason": "v[@7yq@/A"
+						"_tag": "session_outputs.saved",
+						"turn": 48,
+						"files": "\udc00",
+						"skipped": "\udc00"
+					},
+					{
+						"_tag": "session.status_idle",
+						"stop_reason": {
+							"type": "end_turn"
+						},
+						"turn": 1,
+						"event_ids": "\n"
+					},
+					{
+						"_tag": "automation.run_failed",
+						"run": 7,
+						"trigger": "schedule",
+						"scheduled_at": null,
+						"agent_id": "b+\\(-%9(Wb",
+						"agent_version": 75,
+						"error": {
+							"type": "\n",
+							"message": ""
+						}
+					},
+					{
+						"_tag": "artifact.unpublished"
+					},
+					{
+						"_tag": "artifact.version_added",
+						"version": 5,
+						"manifest": "\t",
+						"file_count": 4,
+						"total_bytes": 1,
+						"capabilities": "=dyCi\"",
+						"made_from": "7'DT/D+O",
+						"request": "<^LR/6V0zK"
+					}
+				],
+				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": [
+					{
+						"_tag": "automation.created",
+						"name": "Rq!OYr>;(Y",
+						"description": "X3",
+						"agent_id": "#",
+						"agent_version": 4,
+						"environment_id": "[,`Xg",
+						"text": "4294967295",
+						"schedule": {
+							"type": "cron",
+							"expression": "\u0000",
+							"timezone": "5zhK*hg}"
+						}
+					},
+					{
+						"_tag": "automation.created",
+						"capacity_id": "lrmz=G;{lB",
+						"name": "𣏣8󸠾w",
+						"description": "`'_C􄇼",
+						"agent_id": "\u0000",
+						"agent_version": 72,
+						"environment_id": "toString",
+						"text": "prototype",
+						"schedule": {
+							"type": "cron",
+							"expression": "(^fIqf,_2,",
+							"timezone": "0"
+						}
+					},
+					{
+						"_tag": "artifact.deleted"
+					},
+					{
+						"_tag": "automation.updated",
+						"name": "v@y@A33<T ",
+						"description": null,
+						"text": "4294967295",
+						"schedule": {
+							"type": "cron",
+							"expression": "X",
+							"timezone": ",U7@}"
+						},
+						"agent_version": 66,
+						"agent_id": "-1",
+						"environment_id": " ",
+						"revision": 54,
+						"activation": 1,
+						"rescheduled": true
 					},
 					{
 						"_tag": "session.status_running",
@@ -10567,103 +10619,66 @@
 						"_tag": "memory_store.deleted"
 					},
 					{
-						"_tag": "automation.fired",
-						"run": 3,
-						"session_id": "\u0000",
-						"trigger": "manual",
-						"scheduled_at": 5
+						"_tag": "automation.archived"
 					}
 				],
 				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": [
 					{
-						"_tag": "automation.updated",
-						"name": "enL",
-						"description": "\"g)",
-						"text": "{p dw7F",
+						"_tag": "automation.created",
+						"capacity_id": "prototype",
+						"name": "󌠜",
+						"description": null,
+						"agent_id": "]Bc1C\"/g)z",
+						"agent_version": 71,
+						"environment_id": "d",
+						"text": "\"",
 						"schedule": {
 							"type": "cron",
-							"expression": "-1",
-							"timezone": "GbGF5$ml0C"
-						},
-						"agent_version": 2,
-						"agent_id": "0",
-						"environment_id": "nw$*ue:4",
-						"revision": 98,
-						"activation": 81,
-						"rescheduled": false
-					},
-					{
-						"_tag": "environment.updated",
-						"version": 6,
-						"name": "񲹉",
-						"description": null,
-						"config": {
-							"type": "cloud",
-							"networking": {
-								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
-								"allowed_hosts": [
-									"\udc00",
-									"\udc00"
-								]
-							}
+							"expression": "toString",
+							"timezone": "\u0000"
 						}
 					},
 					{
-						"_tag": "artifact.created",
-						"version": 41,
-						"name": "__proto__",
-						"manifest": "4294967295",
-						"file_count": 100,
-						"total_bytes": 98,
-						"capabilities": "o",
-						"made_from": "|O+0R;/y5H",
-						"request": "toString"
+						"_tag": "environment.archived"
 					},
 					{
-						"_tag": "environment.updated",
-						"version": 100,
-						"name": "vX]%",
-						"description": null,
-						"config": {
-							"type": "cloud",
-							"networking": {
-								"type": "unrestricted"
-							}
+						"_tag": "automation.run_failed",
+						"run": 41,
+						"trigger": "schedule",
+						"scheduled_at": null,
+						"agent_id": "4294967295",
+						"agent_version": 100,
+						"error": {
+							"type": "\udc00",
+							"message": "-oXa~|"
 						}
 					},
 					{
-						"_tag": "automation.archived"
+						"_tag": "environment.archived"
 					},
 					{
-						"_tag": "session.status_idle",
-						"stop_reason": {
-							"type": "end_turn"
-						},
-						"turn": 35,
+						"_tag": "automation.unpaused",
+						"activation": 100
+					},
+					{
+						"_tag": "session.status_terminated",
+						"running_turn": 35,
 						"event_ids": "0"
 					},
 					{
-						"_tag": "artifact.published",
-						"token": "\ud800",
-						"pinned_version": 5,
-						"access": "write",
-						"grant": "9N.[\\{$615"
+						"_tag": "artifact.version_added",
+						"version": 98,
+						"manifest": "toString",
+						"file_count": 74,
+						"total_bytes": 1,
+						"capabilities": "\t",
+						"made_from": "$615;wW}yZ",
+						"request": ""
 					},
 					{
-						"_tag": "automation.created",
-						"name": "򃓱",
-						"description": null,
-						"agent_id": "\t",
-						"agent_version": 2,
-						"environment_id": "prototype",
-						"text": "<@:$RBF",
-						"schedule": {
-							"type": "cron",
-							"expression": "/=y9r",
-							"timezone": "':PL36wKh"
-						}
+						"_tag": "session_outputs.skipped",
+						"turn": 4,
+						"reason": "\t"
 					}
 				],
 				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": [
@@ -10681,7 +10696,7 @@
 						"tools": " "
 					},
 					{
-						"_tag": "agent.created",
+						"_tag": "agent.updated",
 						"version": 3,
 						"version_id": "|<tBDf<d4\"",
 						"name": "0",
@@ -10701,21 +10716,19 @@
 						"grant": "NJm{g1C"
 					},
 					{
-						"_tag": "automation.updated",
-						"name": "󳫨򉵣񪋴􍱁",
-						"description": null,
-						"text": "s?Kx;",
+						"_tag": "automation.created",
+						"capacity_id": "\n",
+						"name": "󳫨",
+						"description": "",
+						"agent_id": "😀",
+						"agent_version": 61,
+						"environment_id": "?",
+						"text": "😀",
 						"schedule": {
 							"type": "cron",
 							"expression": "-1",
-							"timezone": "."
-						},
-						"agent_version": 3,
-						"agent_id": ".l!2kR\\*-:",
-						"environment_id": " ",
-						"revision": 101,
-						"activation": 84,
-						"rescheduled": true
+							"timezone": "prototype"
+						}
 					},
 					{
 						"_tag": "automation.fired",
@@ -10725,38 +10738,31 @@
 						"scheduled_at": null
 					},
 					{
-						"_tag": "artifact.created",
-						"version": 43,
-						"name": "toString",
-						"manifest": "\n",
-						"file_count": 1,
-						"total_bytes": 3,
-						"capabilities": "O7~r>E7",
-						"made_from": "G]f(f%'g,F",
-						"request": ""
-					},
-					{
-						"_tag": "automation.created",
-						"name": "e񆺬:x^Bu",
-						"description": null,
-						"agent_id": "*@!\"T=hcs",
-						"agent_version": 2,
-						"environment_id": "-1",
-						"text": "prototype",
-						"schedule": {
-							"type": "cron",
-							"expression": "FK]M({^1Nu",
-							"timezone": "\udc00"
+						"_tag": "automation.run_failed",
+						"run": 43,
+						"trigger": "schedule",
+						"scheduled_at": null,
+						"agent_id": "\n",
+						"agent_version": 1,
+						"error": {
+							"type": "",
+							"message": "7~r>E"
 						}
 					},
 					{
-						"_tag": "artifact.version_added",
+						"_tag": "session_outputs.skipped",
+						"turn": 5,
+						"reason": "e"
+					},
+					{
+						"_tag": "artifact.created",
 						"version": 1,
-						"manifest": "-1",
-						"file_count": 89,
-						"total_bytes": 1,
-						"capabilities": "\udc00",
-						"made_from": "`szF)l~01w",
+						"name": "-1",
+						"manifest": "A:",
+						"file_count": 100,
+						"total_bytes": 4,
+						"capabilities": ")l~0",
+						"made_from": "\udc00",
 						"request": "4294967295"
 					}
 				],
@@ -17451,7 +17457,7 @@
 					{
 						"event": {
 							"event_id": "0",
-							"event_type": "vault_credential.deleted",
+							"event_type": "vault_credential.archived",
 							"resource_type": "agent",
 							"resource_id": "",
 							"occurred_at": 30,
@@ -17511,7 +17517,7 @@
 					{
 						"event": {
 							"event_id": "OIr7A/$#7w",
-							"event_type": "automation_run.started",
+							"event_type": "automation.archived",
 							"resource_type": "webhook",
 							"resource_id": "0",
 							"occurred_at": 6,
@@ -17523,7 +17529,7 @@
 					{
 						"event": {
 							"event_id": "",
-							"event_type": "automation_run.started",
+							"event_type": "automation.archived",
 							"resource_type": "automation_run",
 							"resource_id": "-1",
 							"occurred_at": 24
@@ -17592,7 +17598,7 @@
 					{
 						"event": {
 							"event_id": "}v~2_\")Ov#",
-							"event_type": "vault_credential.archived",
+							"event_type": "vault_credential.created",
 							"resource_type": "automation",
 							"resource_id": "4294967295",
 							"occurred_at": 99,

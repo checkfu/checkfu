@@ -59,6 +59,41 @@ describe("errors for a non-2xx response", () => {
 		}
 	})
 
+	it("keeps the server's message for a status the operation does not declare", async () => {
+		const envelope = {
+			type: "error",
+			error: { type: "invalid_request_error", message: "Repository access is not configured" },
+		}
+		const cases = [
+			{
+				response: () => Response.json(envelope, { status: 412 }),
+				status: 412,
+				message: envelope.error.message,
+			},
+			{
+				response: () => new Response("upstream error\n", { status: 502 }),
+				status: 502,
+				message: "HTTP 502: upstream error",
+			},
+		]
+		for (const entry of cases) {
+			const client = new Checkfu({
+				apiKey: "ck_test",
+				baseUrl: "http://localhost:1337",
+				maxRetries: 0,
+				fetch: async () => entry.response(),
+			})
+			try {
+				await expect(client.agents.list()).rejects.toMatchObject({
+					status: entry.status,
+					message: entry.message,
+				})
+			} finally {
+				await client.close()
+			}
+		}
+	})
+
 	it("says which statuses may succeed later, and exposes the request id and body", () => {
 		const errors = [
 			[new BadRequestError({ ...fields, status: 400 }), "BadRequestError", 400, false],

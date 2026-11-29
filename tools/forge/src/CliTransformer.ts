@@ -241,17 +241,29 @@ const formatCliFlagDescription = (base: string, kind: FlagSpec["kind"]): string 
 	}
 }
 
-const formatCliCommandDescription = (base: string, hasBody: boolean): string => {
+const formatCliCommandDescription = (
+	base: string,
+	hasBody: boolean,
+	stdinOnly: ReadonlyArray<string>,
+): string => {
 	if (!hasBody) {
 		return base
 	}
+	const secret =
+		stdinOnly.length === 0
+			? ""
+			: `; ${stdinOnly.join(", ")} ${stdinOnly.length === 1 ? "is" : "are"} read only from stdin because ${stdinOnly.length === 1 ? "it carries" : "they carry"} a secret`
 	if (base.endsWith(")")) {
-		return `${base.slice(0, -1)}; accepts flags and/or JSON/YAML on stdin)`
+		return `${base.slice(0, -1)}; accepts flags and/or JSON/YAML on stdin${secret})`
 	}
-	return `${base} (accepts flags and/or JSON/YAML on stdin)`
+	return `${base} (accepts flags and/or JSON/YAML on stdin${secret})`
 }
 
-const collectMethodFlags = (method: Method, cliExt: CliExtension): ReadonlyArray<FlagSpec> => {
+const collectMethodFlags = (
+	method: Method,
+	cliExt: CliExtension,
+	stdinOnly: Array<string> = [],
+): ReadonlyArray<FlagSpec> => {
 	const flags: Array<FlagSpec> = []
 	const seenFlagNames = new Set<string>()
 	const seenFieldNames = new Set<string>()
@@ -391,6 +403,7 @@ const collectMethodFlags = (method: Method, cliExt: CliExtension): ReadonlyArray
 
 	for (const field of bodyFields) {
 		if (field.sensitive || carriesSecret(field.type)) {
+			stdinOnly.push(field.wireName)
 			continue
 		}
 		const repeat = cliExt.repeatArrayField
@@ -564,7 +577,8 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 			if (!groupDescription && cliExt.groupDescription) {
 				groupDescription = cliExt.groupDescription
 			}
-			const flags = collectMethodFlags(method, cliExt)
+			const stdinOnly: Array<string> = []
+			const flags = collectMethodFlags(method, cliExt, stdinOnly)
 			const varName = methodVarName(group, method)
 			const streaming = sse !== undefined
 			const descriptorVar = `${varName}Spec`
@@ -683,6 +697,7 @@ export const generateCliFiles = (forge: Forge): ReadonlyArray<GeneratedFile> => 
 			const description = formatCliCommandDescription(
 				operation.description || operation.summary || cliCommand,
 				hasBody,
+				stdinOnly,
 			)
 			const examples = cliExt.examples ?? []
 			out(").pipe(")

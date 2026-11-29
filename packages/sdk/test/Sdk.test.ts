@@ -365,6 +365,30 @@ describe("Resource responses", () => {
 			readSession({ ...sampleSession(), mcp_server_credentials: bound }).mcp_server_credentials,
 		).toEqual(bound)
 	})
+	it("leaves out body fields set to undefined, as JSON does", async () => {
+		const bodies: Array<unknown> = []
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseUrl: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: async (input, init) => {
+				bodies.push(await toWebRequest(input, init).json())
+				return jsonResponse(sampleSession(), 201)
+			},
+		})
+		try {
+			await client.sessions.create({
+				agent: "agent_x",
+				environment_id: "env_x",
+				initial_events: undefined,
+				title: undefined,
+			})
+		} finally {
+			await client.close()
+		}
+		expect(bodies).toEqual([{ agent: "agent_x", environment_id: "env_x" }])
+	})
+
 	it("requires a turn number on a running status event", () => {
 		const read = Schema.decodeUnknownSync(Schema.toCodecJson(SessionStatusRunningEvent))
 		const event = {

@@ -22,6 +22,7 @@ import type {
 } from "../PromiseRuntime.ts"
 import {
 	decodeEndpointParams,
+	dropUndefinedKeys,
 	executeEndpointSseEffect,
 	executePaginatedPagesEffect,
 	executePaginatedStreamEffect,
@@ -50,6 +51,7 @@ import type {
 	OperationShape,
 	PathParam,
 	RelaxOptionalProps,
+	RequestBody,
 	RequestOptions,
 	SessionEventsStreamOptions,
 	WithResponse,
@@ -943,15 +945,15 @@ export class EffectAgentsResource {
 
 	/** Create a reusable agent configuration with a model and an optional system prompt. */
 	create(
-		params: EndpointBody<"agents", "create">,
+		params: RelaxOptionalProps<EndpointBody<"agents", "create">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"agents", "create">>, CheckfuSdkError>
 	create(
-		params: EndpointBody<"agents", "create">,
+		params: RelaxOptionalProps<EndpointBody<"agents", "create">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"agents", "create">, CheckfuSdkError>
 	create(
-		params: EndpointBody<"agents", "create">,
+		params: RelaxOptionalProps<EndpointBody<"agents", "create">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"agents", "create"> | WithResponse<EndpointSuccess<"agents", "create">>,
@@ -968,7 +970,7 @@ export class EffectAgentsResource {
 						() =>
 							this.#runtime.raw.agents.create({
 								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: params,
+								payload: dropUndefinedKeys<EndpointBody<"agents", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
 					),
@@ -1104,17 +1106,17 @@ export class EffectAgentsResource {
 	/** Update an agent's configuration. Changes create a new version for future sessions. */
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
-		params: EndpointBody<"agents", "update">,
+		params: RelaxOptionalProps<EndpointBody<"agents", "update">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"agents", "update">>, CheckfuSdkError>
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
-		params: EndpointBody<"agents", "update">,
+		params: RelaxOptionalProps<EndpointBody<"agents", "update">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"agents", "update">, CheckfuSdkError>
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
-		params: EndpointBody<"agents", "update">,
+		params: RelaxOptionalProps<EndpointBody<"agents", "update">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"agents", "update"> | WithResponse<EndpointSuccess<"agents", "update">>,
@@ -1132,7 +1134,7 @@ export class EffectAgentsResource {
 						() =>
 							this.#runtime.raw.agents.update({
 								params: pathParams,
-								payload: params,
+								payload: dropUndefinedKeys<EndpointBody<"agents", "update">>(params),
 								responseMode: "decoded-and-response",
 							}),
 					),
@@ -1154,19 +1156,19 @@ export class EffectArtifactsDataResource {
 	add(
 		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: EndpointBody<"artifact_data", "addDocument">,
+		params: RelaxOptionalProps<EndpointBody<"artifact_data", "addDocument">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"artifact_data", "addDocument">>, CheckfuSdkError>
 	add(
 		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: EndpointBody<"artifact_data", "addDocument">,
+		params: RelaxOptionalProps<EndpointBody<"artifact_data", "addDocument">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"artifact_data", "addDocument">, CheckfuSdkError>
 	add(
 		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: EndpointBody<"artifact_data", "addDocument">,
+		params: RelaxOptionalProps<EndpointBody<"artifact_data", "addDocument">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"artifact_data", "addDocument">
@@ -1190,7 +1192,7 @@ export class EffectArtifactsDataResource {
 								this.#runtime.raw.artifact_data.addDocument({
 									params: pathParams,
 									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: params,
+									payload: dropUndefinedKeys<EndpointBody<"artifact_data", "addDocument">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -1404,21 +1406,21 @@ export class EffectArtifactsDataResource {
 		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "putDocument", "collection">,
 		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: EndpointBody<"artifact_data", "putDocument">,
+		params: RelaxOptionalProps<EndpointBody<"artifact_data", "putDocument">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"artifact_data", "putDocument">>, CheckfuSdkError>
 	put(
 		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "putDocument", "collection">,
 		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: EndpointBody<"artifact_data", "putDocument">,
+		params: RelaxOptionalProps<EndpointBody<"artifact_data", "putDocument">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"artifact_data", "putDocument">, CheckfuSdkError>
 	put(
 		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "putDocument", "collection">,
 		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: EndpointBody<"artifact_data", "putDocument">,
+		params: RelaxOptionalProps<EndpointBody<"artifact_data", "putDocument">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"artifact_data", "putDocument">
@@ -1443,7 +1445,7 @@ export class EffectArtifactsDataResource {
 							() =>
 								this.#runtime.raw.artifact_data.putDocument({
 									params: pathParams,
-									payload: params,
+									payload: dropUndefinedKeys<EndpointBody<"artifact_data", "putDocument">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -1514,17 +1516,17 @@ export class EffectArtifactsVersionsResource {
 	/** Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		artifactId: PathParam<"artifacts", "createVersion", "artifact_id">,
-		params: EndpointBody<"artifacts", "createVersion">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "createVersion">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"artifacts", "createVersion">>, CheckfuSdkError>
 	create(
 		artifactId: PathParam<"artifacts", "createVersion", "artifact_id">,
-		params: EndpointBody<"artifacts", "createVersion">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "createVersion">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"artifacts", "createVersion">, CheckfuSdkError>
 	create(
 		artifactId: PathParam<"artifacts", "createVersion", "artifact_id">,
-		params: EndpointBody<"artifacts", "createVersion">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "createVersion">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"artifacts", "createVersion">
@@ -1546,7 +1548,7 @@ export class EffectArtifactsVersionsResource {
 								() =>
 									this.#runtime.raw.artifacts.createVersion({
 										params: pathParams,
-										payload: params,
+										payload: dropUndefinedKeys<EndpointBody<"artifacts", "createVersion">>(params),
 										responseMode: "decoded-and-response",
 									}),
 							),
@@ -1610,19 +1612,19 @@ export class EffectArtifactsVersionsResource {
 	link(
 		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
 		version: PathParam<"artifacts", "createLink", "version">,
-		params: EndpointBody<"artifacts", "createLink">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "createLink">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"artifacts", "createLink">>, CheckfuSdkError>
 	link(
 		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
 		version: PathParam<"artifacts", "createLink", "version">,
-		params: EndpointBody<"artifacts", "createLink">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "createLink">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"artifacts", "createLink">, CheckfuSdkError>
 	link(
 		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
 		version: PathParam<"artifacts", "createLink", "version">,
-		params: EndpointBody<"artifacts", "createLink">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "createLink">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"artifacts", "createLink">
@@ -1643,7 +1645,7 @@ export class EffectArtifactsVersionsResource {
 							() =>
 								this.#runtime.raw.artifacts.createLink({
 									params: pathParams,
-									payload: params,
+									payload: dropUndefinedKeys<EndpointBody<"artifacts", "createLink">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -1710,15 +1712,15 @@ export class EffectArtifactsResource {
 
 	/** Create an artifact from a set of files (version 1). An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
-		params: EndpointBody<"artifacts", "create">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "create">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"artifacts", "create">>, CheckfuSdkError>
 	create(
-		params: EndpointBody<"artifacts", "create">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "create">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"artifacts", "create">, CheckfuSdkError>
 	create(
-		params: EndpointBody<"artifacts", "create">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "create">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"artifacts", "create"> | WithResponse<EndpointSuccess<"artifacts", "create">>,
@@ -1735,7 +1737,7 @@ export class EffectArtifactsResource {
 						() =>
 							this.#runtime.raw.artifacts.create({
 								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: params,
+								payload: dropUndefinedKeys<EndpointBody<"artifacts", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
 					),
@@ -1865,17 +1867,17 @@ export class EffectArtifactsResource {
 	/** Serve an artifact at a public address that anyone who has it can view. Publishing again changes the version served and keeps the address; after an unpublish, the next publish gets a new address. A retry with the same Idempotency-Key is not applied again, so it cannot undo a later unpublish; the same key with another version, or one used to unpublish, answers 409 */
 	publish(
 		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: EndpointBody<"artifacts", "publish">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "publish">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"artifacts", "publish">>, CheckfuSdkError>
 	publish(
 		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: EndpointBody<"artifacts", "publish">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "publish">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"artifacts", "publish">, CheckfuSdkError>
 	publish(
 		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: EndpointBody<"artifacts", "publish">,
+		params: RelaxOptionalProps<EndpointBody<"artifacts", "publish">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"artifacts", "publish"> | WithResponse<EndpointSuccess<"artifacts", "publish">>,
@@ -1895,7 +1897,7 @@ export class EffectArtifactsResource {
 								this.#runtime.raw.artifacts.publish({
 									params: pathParams,
 									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: params,
+									payload: dropUndefinedKeys<EndpointBody<"artifacts", "publish">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -2263,15 +2265,15 @@ export class EffectAutomationsResource {
 
 	/** Create an automation that runs an agent on a cron schedule. Each run starts a new session in the configured environment and sends the initial events. */
 	create(
-		params: EndpointBody<"automations", "create">,
+		params: RelaxOptionalProps<EndpointBody<"automations", "create">>,
 		options: WithResponseRequestOptions & { readonly idempotencyKey: string },
 	): Effect<WithResponse<EndpointSuccess<"automations", "create">>, CheckfuSdkError>
 	create(
-		params: EndpointBody<"automations", "create">,
+		params: RelaxOptionalProps<EndpointBody<"automations", "create">>,
 		options: RequestOptions & { readonly idempotencyKey: string },
 	): Effect<EndpointSuccess<"automations", "create">, CheckfuSdkError>
 	create(
-		params: EndpointBody<"automations", "create">,
+		params: RelaxOptionalProps<EndpointBody<"automations", "create">>,
 		options: AnyRequestOptions & { readonly idempotencyKey: string },
 	): Effect<
 		| EndpointSuccess<"automations", "create">
@@ -2289,7 +2291,7 @@ export class EffectAutomationsResource {
 						() =>
 							this.#runtime.raw.automations.create({
 								headers: { "idempotency-key": key },
-								payload: params,
+								payload: dropUndefinedKeys<EndpointBody<"automations", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
 					),
@@ -2547,17 +2549,17 @@ export class EffectAutomationsResource {
 	/** Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. */
 	update(
 		automationId: PathParam<"automations", "update", "automation_id">,
-		params: EndpointBody<"automations", "update">,
+		params: RelaxOptionalProps<EndpointBody<"automations", "update">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "update">>, CheckfuSdkError>
 	update(
 		automationId: PathParam<"automations", "update", "automation_id">,
-		params: EndpointBody<"automations", "update">,
+		params: RelaxOptionalProps<EndpointBody<"automations", "update">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "update">, CheckfuSdkError>
 	update(
 		automationId: PathParam<"automations", "update", "automation_id">,
-		params: EndpointBody<"automations", "update">,
+		params: RelaxOptionalProps<EndpointBody<"automations", "update">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "update">
@@ -2578,7 +2580,7 @@ export class EffectAutomationsResource {
 							() =>
 								this.#runtime.raw.automations.update({
 									params: pathParams,
-									payload: params,
+									payload: dropUndefinedKeys<EndpointBody<"automations", "update">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -2655,15 +2657,15 @@ export class EffectEnvironmentsResource {
 
 	/** Create an environment that configures the cloud sandbox where sessions run. */
 	create(
-		params: EndpointBody<"environments", "create">,
+		params: RelaxOptionalProps<EndpointBody<"environments", "create">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"environments", "create">>, CheckfuSdkError>
 	create(
-		params: EndpointBody<"environments", "create">,
+		params: RelaxOptionalProps<EndpointBody<"environments", "create">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"environments", "create">, CheckfuSdkError>
 	create(
-		params: EndpointBody<"environments", "create">,
+		params: RelaxOptionalProps<EndpointBody<"environments", "create">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"environments", "create">
@@ -2681,7 +2683,7 @@ export class EffectEnvironmentsResource {
 						() =>
 							this.#runtime.raw.environments.create({
 								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: params,
+								payload: dropUndefinedKeys<EndpointBody<"environments", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
 					),
@@ -2854,17 +2856,17 @@ export class EffectEnvironmentsResource {
 	/** Update an environment. A session already running picks up the new configuration, network rules included, when its next turn starts. */
 	update(
 		environmentId: PathParam<"environments", "update", "environment_id">,
-		params: EndpointBody<"environments", "update">,
+		params: RelaxOptionalProps<EndpointBody<"environments", "update">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"environments", "update">>, CheckfuSdkError>
 	update(
 		environmentId: PathParam<"environments", "update", "environment_id">,
-		params: EndpointBody<"environments", "update">,
+		params: RelaxOptionalProps<EndpointBody<"environments", "update">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"environments", "update">, CheckfuSdkError>
 	update(
 		environmentId: PathParam<"environments", "update", "environment_id">,
-		params: EndpointBody<"environments", "update">,
+		params: RelaxOptionalProps<EndpointBody<"environments", "update">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"environments", "update">
@@ -2886,7 +2888,7 @@ export class EffectEnvironmentsResource {
 								() =>
 									this.#runtime.raw.environments.update({
 										params: pathParams,
-										payload: params,
+										payload: dropUndefinedKeys<EndpointBody<"environments", "update">>(params),
 										responseMode: "decoded-and-response",
 									}),
 							),
@@ -3057,17 +3059,17 @@ export class EffectMemoryStoresMemoriesResource {
 	/** Create a memory at a path. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409. */
 	create(
 		memoryStoreId: PathParam<"memory_stores", "createMemory", "memory_store_id">,
-		params: EndpointBody<"memory_stores", "createMemory">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "createMemory">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "createMemory">>, CheckfuSdkError>
 	create(
 		memoryStoreId: PathParam<"memory_stores", "createMemory", "memory_store_id">,
-		params: EndpointBody<"memory_stores", "createMemory">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "createMemory">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "createMemory">, CheckfuSdkError>
 	create(
 		memoryStoreId: PathParam<"memory_stores", "createMemory", "memory_store_id">,
-		params: EndpointBody<"memory_stores", "createMemory">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "createMemory">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "createMemory">
@@ -3089,7 +3091,8 @@ export class EffectMemoryStoresMemoriesResource {
 								() =>
 									this.#runtime.raw.memory_stores.createMemory({
 										params: pathParams,
-										payload: params,
+										payload:
+											dropUndefinedKeys<EndpointBody<"memory_stores", "createMemory">>(params),
 										responseMode: "decoded-and-response",
 									}),
 							),
@@ -3318,19 +3321,19 @@ export class EffectMemoryStoresMemoriesResource {
 	update(
 		memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
-		params: EndpointBody<"memory_stores", "updateMemory">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "updateMemory">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "updateMemory">>, CheckfuSdkError>
 	update(
 		memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
-		params: EndpointBody<"memory_stores", "updateMemory">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "updateMemory">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "updateMemory">, CheckfuSdkError>
 	update(
 		memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
-		params: EndpointBody<"memory_stores", "updateMemory">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "updateMemory">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "updateMemory">
@@ -3355,7 +3358,8 @@ export class EffectMemoryStoresMemoriesResource {
 								() =>
 									this.#runtime.raw.memory_stores.updateMemory({
 										params: pathParams,
-										payload: params,
+										payload:
+											dropUndefinedKeys<EndpointBody<"memory_stores", "updateMemory">>(params),
 										responseMode: "decoded-and-response",
 									}),
 							),
@@ -3422,15 +3426,15 @@ export class EffectMemoryStoresResource {
 
 	/** Create a store of memories that sessions can share */
 	create(
-		params: EndpointBody<"memory_stores", "create">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "create">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "create">>, CheckfuSdkError>
 	create(
-		params: EndpointBody<"memory_stores", "create">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "create">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"memory_stores", "create">, CheckfuSdkError>
 	create(
-		params: EndpointBody<"memory_stores", "create">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "create">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "create">
@@ -3448,7 +3452,7 @@ export class EffectMemoryStoresResource {
 						() =>
 							this.#runtime.raw.memory_stores.create({
 								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: params,
+								payload: dropUndefinedKeys<EndpointBody<"memory_stores", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
 					),
@@ -3622,17 +3626,17 @@ export class EffectMemoryStoresResource {
 	/** Rename a memory store or change its description */
 	update(
 		memoryStoreId: PathParam<"memory_stores", "update", "memory_store_id">,
-		params: EndpointBody<"memory_stores", "update">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "update">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "update">>, CheckfuSdkError>
 	update(
 		memoryStoreId: PathParam<"memory_stores", "update", "memory_store_id">,
-		params: EndpointBody<"memory_stores", "update">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "update">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "update">, CheckfuSdkError>
 	update(
 		memoryStoreId: PathParam<"memory_stores", "update", "memory_store_id">,
-		params: EndpointBody<"memory_stores", "update">,
+		params: RelaxOptionalProps<EndpointBody<"memory_stores", "update">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "update">
@@ -3654,7 +3658,7 @@ export class EffectMemoryStoresResource {
 								() =>
 									this.#runtime.raw.memory_stores.update({
 										params: pathParams,
-										payload: params,
+										payload: dropUndefinedKeys<EndpointBody<"memory_stores", "update">>(params),
 										responseMode: "decoded-and-response",
 									}),
 							),
@@ -3858,17 +3862,17 @@ export class EffectSessionsEventsResource {
 	/** Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message allows up to 16384 UTF-16 code units after joining blocks with newlines. */
 	send(
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
-		params: EndpointBody<"sessions", "sendEvents">,
+		params: RelaxOptionalProps<EndpointBody<"sessions", "sendEvents">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "sendEvents">>, CheckfuSdkError>
 	send(
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
-		params: EndpointBody<"sessions", "sendEvents">,
+		params: RelaxOptionalProps<EndpointBody<"sessions", "sendEvents">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "sendEvents">, CheckfuSdkError>
 	send(
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
-		params: EndpointBody<"sessions", "sendEvents">,
+		params: RelaxOptionalProps<EndpointBody<"sessions", "sendEvents">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "sendEvents">
@@ -3889,7 +3893,7 @@ export class EffectSessionsEventsResource {
 								this.#runtime.raw.sessions.sendEvents({
 									params: pathParams,
 									headers: key === undefined ? {} : { "idempotency-key": key },
-									payload: params,
+									payload: dropUndefinedKeys<EndpointBody<"sessions", "sendEvents">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -3933,7 +3937,7 @@ export class EffectSessionsOutputsResource {
 		this.#runtime = runtime
 	}
 
-	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After every reply the directory is saved file by file. The skipped list gives a reason for each skipped file or directory */
+	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory */
 	retrieve(
 		sessionId: PathParam<"sessions", "getOutputs", "session_id">,
 		options: WithResponseRequestOptions<never>,
@@ -4071,19 +4075,19 @@ export class EffectSessionsResourcesResource {
 	update(
 		sessionId: PathParam<"sessions", "updateResource", "session_id">,
 		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
-		params: EndpointBody<"sessions", "updateResource">,
+		params: RelaxOptionalProps<EndpointBody<"sessions", "updateResource">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "updateResource">>, CheckfuSdkError>
 	update(
 		sessionId: PathParam<"sessions", "updateResource", "session_id">,
 		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
-		params: EndpointBody<"sessions", "updateResource">,
+		params: RelaxOptionalProps<EndpointBody<"sessions", "updateResource">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "updateResource">, CheckfuSdkError>
 	update(
 		sessionId: PathParam<"sessions", "updateResource", "session_id">,
 		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
-		params: EndpointBody<"sessions", "updateResource">,
+		params: RelaxOptionalProps<EndpointBody<"sessions", "updateResource">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"sessions", "updateResource">
@@ -4107,7 +4111,7 @@ export class EffectSessionsResourcesResource {
 							() =>
 								this.#runtime.raw.sessions.updateResource({
 									params: pathParams,
-									payload: params,
+									payload: dropUndefinedKeys<EndpointBody<"sessions", "updateResource">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -4175,15 +4179,15 @@ export class EffectSessionsResource {
 
 	/** Create an agent instance in an environment. Include initial user messages to start work immediately. The whole request body can contain up to 2097152 UTF-8 bytes. */
 	create(
-		params: EndpointBody<"sessions", "create">,
+		params: RelaxOptionalProps<EndpointBody<"sessions", "create">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "create">>, CheckfuSdkError>
 	create(
-		params: EndpointBody<"sessions", "create">,
+		params: RelaxOptionalProps<EndpointBody<"sessions", "create">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "create">, CheckfuSdkError>
 	create(
-		params: EndpointBody<"sessions", "create">,
+		params: RelaxOptionalProps<EndpointBody<"sessions", "create">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"sessions", "create"> | WithResponse<EndpointSuccess<"sessions", "create">>,
@@ -4200,7 +4204,7 @@ export class EffectSessionsResource {
 						() =>
 							this.#runtime.raw.sessions.create({
 								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: params,
+								payload: dropUndefinedKeys<EndpointBody<"sessions", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
 					),
@@ -4391,17 +4395,17 @@ export class EffectVaultsCredentialsResource {
 	/** Store a credential in a vault. Its secret is never returned. */
 	create(
 		vaultId: PathParam<"vaults", "createCredential", "vault_id">,
-		params: EndpointBody<"vaults", "createCredential">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "createCredential">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "createCredential">>, CheckfuSdkError>
 	create(
 		vaultId: PathParam<"vaults", "createCredential", "vault_id">,
-		params: EndpointBody<"vaults", "createCredential">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "createCredential">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"vaults", "createCredential">, CheckfuSdkError>
 	create(
 		vaultId: PathParam<"vaults", "createCredential", "vault_id">,
-		params: EndpointBody<"vaults", "createCredential">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "createCredential">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"vaults", "createCredential">
@@ -4423,7 +4427,7 @@ export class EffectVaultsCredentialsResource {
 									this.#runtime.raw.vaults.createCredential({
 										params: pathParams,
 										headers: key === undefined ? {} : { "idempotency-key": key },
-										payload: params,
+										payload: dropUndefinedKeys<EndpointBody<"vaults", "createCredential">>(params),
 										responseMode: "decoded-and-response",
 									}),
 							),
@@ -4634,19 +4638,19 @@ export class EffectVaultsCredentialsResource {
 	update(
 		vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
-		params: EndpointBody<"vaults", "updateCredential">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "updateCredential">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "updateCredential">>, CheckfuSdkError>
 	update(
 		vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
-		params: EndpointBody<"vaults", "updateCredential">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "updateCredential">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "updateCredential">, CheckfuSdkError>
 	update(
 		vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
-		params: EndpointBody<"vaults", "updateCredential">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "updateCredential">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"vaults", "updateCredential">
@@ -4671,7 +4675,7 @@ export class EffectVaultsCredentialsResource {
 								() =>
 									this.#runtime.raw.vaults.updateCredential({
 										params: pathParams,
-										payload: params,
+										payload: dropUndefinedKeys<EndpointBody<"vaults", "updateCredential">>(params),
 										responseMode: "decoded-and-response",
 									}),
 							),
@@ -4737,15 +4741,15 @@ export class EffectVaultsResource {
 
 	/** Create a vault to hold credentials for agents to use */
 	create(
-		params: EndpointBody<"vaults", "create">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "create">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "create">>, CheckfuSdkError>
 	create(
-		params: EndpointBody<"vaults", "create">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "create">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"vaults", "create">, CheckfuSdkError>
 	create(
-		params: EndpointBody<"vaults", "create">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "create">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"vaults", "create"> | WithResponse<EndpointSuccess<"vaults", "create">>,
@@ -4762,7 +4766,7 @@ export class EffectVaultsResource {
 						() =>
 							this.#runtime.raw.vaults.create({
 								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: params,
+								payload: dropUndefinedKeys<EndpointBody<"vaults", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
 					),
@@ -4922,17 +4926,17 @@ export class EffectVaultsResource {
 	/** Rename a vault */
 	update(
 		vaultId: PathParam<"vaults", "update", "vault_id">,
-		params: EndpointBody<"vaults", "update">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "update">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "update">>, CheckfuSdkError>
 	update(
 		vaultId: PathParam<"vaults", "update", "vault_id">,
-		params: EndpointBody<"vaults", "update">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "update">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "update">, CheckfuSdkError>
 	update(
 		vaultId: PathParam<"vaults", "update", "vault_id">,
-		params: EndpointBody<"vaults", "update">,
+		params: RelaxOptionalProps<EndpointBody<"vaults", "update">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"vaults", "update"> | WithResponse<EndpointSuccess<"vaults", "update">>,
@@ -4951,7 +4955,7 @@ export class EffectVaultsResource {
 							() =>
 								this.#runtime.raw.vaults.update({
 									params: pathParams,
-									payload: params,
+									payload: dropUndefinedKeys<EndpointBody<"vaults", "update">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -5172,15 +5176,15 @@ export class EffectWebhooksResource {
 
 	/** Register an outbound HTTPS webhook endpoint and return its Standard Webhooks signing secret once. */
 	create(
-		params: EndpointBody<"webhooks", "create">,
+		params: RelaxOptionalProps<EndpointBody<"webhooks", "create">>,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"webhooks", "create">>, CheckfuSdkError>
 	create(
-		params: EndpointBody<"webhooks", "create">,
+		params: RelaxOptionalProps<EndpointBody<"webhooks", "create">>,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"webhooks", "create">, CheckfuSdkError>
 	create(
-		params: EndpointBody<"webhooks", "create">,
+		params: RelaxOptionalProps<EndpointBody<"webhooks", "create">>,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"webhooks", "create"> | WithResponse<EndpointSuccess<"webhooks", "create">>,
@@ -5197,7 +5201,7 @@ export class EffectWebhooksResource {
 						() =>
 							this.#runtime.raw.webhooks.create({
 								headers: key === undefined ? {} : { "idempotency-key": key },
-								payload: params,
+								payload: dropUndefinedKeys<EndpointBody<"webhooks", "create">>(params),
 								responseMode: "decoded-and-response",
 							}),
 					),
@@ -5519,17 +5523,17 @@ export class EffectWebhooksResource {
 	/** Update a webhook endpoint's URL, description, or subscribed event types, and optionally reactivate it. */
 	update(
 		webhookId: PathParam<"webhooks", "update", "webhook_id">,
-		params: EndpointBody<"webhooks", "update">,
+		params: RelaxOptionalProps<EndpointBody<"webhooks", "update">>,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"webhooks", "update">>, CheckfuSdkError>
 	update(
 		webhookId: PathParam<"webhooks", "update", "webhook_id">,
-		params: EndpointBody<"webhooks", "update">,
+		params: RelaxOptionalProps<EndpointBody<"webhooks", "update">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"webhooks", "update">, CheckfuSdkError>
 	update(
 		webhookId: PathParam<"webhooks", "update", "webhook_id">,
-		params: EndpointBody<"webhooks", "update">,
+		params: RelaxOptionalProps<EndpointBody<"webhooks", "update">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"webhooks", "update"> | WithResponse<EndpointSuccess<"webhooks", "update">>,
@@ -5549,7 +5553,7 @@ export class EffectWebhooksResource {
 							() =>
 								this.#runtime.raw.webhooks.update({
 									params: pathParams,
-									payload: params,
+									payload: dropUndefinedKeys<EndpointBody<"webhooks", "update">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -5646,7 +5650,7 @@ export class AgentsResource {
 
 	/** Create a reusable agent configuration with a model and an optional system prompt. */
 	create(
-		params: EndpointBody<"agents", "create">,
+		params: RequestBody<"agents", "create">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"agents", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -5694,7 +5698,7 @@ export class AgentsResource {
 	/** Update an agent's configuration. Changes create a new version for future sessions. */
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
-		params: EndpointBody<"agents", "update">,
+		params: RequestBody<"agents", "update">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"agents", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -5717,7 +5721,7 @@ export class ArtifactsDataResource {
 	add(
 		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: EndpointBody<"artifact_data", "addDocument">,
+		params: RequestBody<"artifact_data", "addDocument">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"artifact_data", "addDocument">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -5788,7 +5792,7 @@ export class ArtifactsDataResource {
 		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "putDocument", "collection">,
 		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: EndpointBody<"artifact_data", "putDocument">,
+		params: RequestBody<"artifact_data", "putDocument">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"artifact_data", "putDocument">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -5828,7 +5832,7 @@ export class ArtifactsVersionsResource {
 	/** Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		artifactId: PathParam<"artifacts", "createVersion", "artifact_id">,
-		params: EndpointBody<"artifacts", "createVersion">,
+		params: RequestBody<"artifacts", "createVersion">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"artifacts", "createVersion">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -5858,7 +5862,7 @@ export class ArtifactsVersionsResource {
 	link(
 		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
 		version: PathParam<"artifacts", "createLink", "version">,
-		params: EndpointBody<"artifacts", "createLink">,
+		params: RequestBody<"artifacts", "createLink">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"artifacts", "createLink">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -5897,7 +5901,7 @@ export class ArtifactsResource {
 
 	/** Create an artifact from a set of files (version 1). An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
-		params: EndpointBody<"artifacts", "create">,
+		params: RequestBody<"artifacts", "create">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"artifacts", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -5947,7 +5951,7 @@ export class ArtifactsResource {
 	/** Serve an artifact at a public address that anyone who has it can view. Publishing again changes the version served and keeps the address; after an unpublish, the next publish gets a new address. A retry with the same Idempotency-Key is not applied again, so it cannot undo a later unpublish; the same key with another version, or one used to unpublish, answers 409 */
 	publish(
 		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: EndpointBody<"artifacts", "publish">,
+		params: RequestBody<"artifacts", "publish">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"artifacts", "publish">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6080,7 +6084,7 @@ export class AutomationsResource {
 
 	/** Create an automation that runs an agent on a cron schedule. Each run starts a new session in the configured environment and sends the initial events. */
 	create(
-		params: EndpointBody<"automations", "create">,
+		params: RequestBody<"automations", "create">,
 		options: PromiseRequestOptions & { readonly idempotencyKey: string },
 	): APIPromise<EndpointJsonSuccess<"automations", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6170,7 +6174,7 @@ export class AutomationsResource {
 	/** Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. */
 	update(
 		automationId: PathParam<"automations", "update", "automation_id">,
-		params: EndpointBody<"automations", "update">,
+		params: RequestBody<"automations", "update">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"automations", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6206,7 +6210,7 @@ export class EnvironmentsResource {
 
 	/** Create an environment that configures the cloud sandbox where sessions run. */
 	create(
-		params: EndpointBody<"environments", "create">,
+		params: RequestBody<"environments", "create">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"environments", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6269,7 +6273,7 @@ export class EnvironmentsResource {
 	/** Update an environment. A session already running picks up the new configuration, network rules included, when its next turn starts. */
 	update(
 		environmentId: PathParam<"environments", "update", "environment_id">,
-		params: EndpointBody<"environments", "update">,
+		params: RequestBody<"environments", "update">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"environments", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6345,7 +6349,7 @@ export class MemoryStoresMemoriesResource {
 	/** Create a memory at a path. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409. */
 	create(
 		memoryStoreId: PathParam<"memory_stores", "createMemory", "memory_store_id">,
-		params: EndpointBody<"memory_stores", "createMemory">,
+		params: RequestBody<"memory_stores", "createMemory">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"memory_stores", "createMemory">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6417,7 +6421,7 @@ export class MemoryStoresMemoriesResource {
 	update(
 		memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
-		params: EndpointBody<"memory_stores", "updateMemory">,
+		params: RequestBody<"memory_stores", "updateMemory">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"memory_stores", "updateMemory">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6455,7 +6459,7 @@ export class MemoryStoresResource {
 
 	/** Create a store of memories that sessions can share */
 	create(
-		params: EndpointBody<"memory_stores", "create">,
+		params: RequestBody<"memory_stores", "create">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"memory_stores", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6518,7 +6522,7 @@ export class MemoryStoresResource {
 	/** Rename a memory store or change its description */
 	update(
 		memoryStoreId: PathParam<"memory_stores", "update", "memory_store_id">,
-		params: EndpointBody<"memory_stores", "update">,
+		params: RequestBody<"memory_stores", "update">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"memory_stores", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6596,7 +6600,7 @@ export class SessionsEventsResource {
 	/** Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message allows up to 16384 UTF-16 code units after joining blocks with newlines. */
 	send(
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
-		params: EndpointBody<"sessions", "sendEvents">,
+		params: RequestBody<"sessions", "sendEvents">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"sessions", "sendEvents">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6636,7 +6640,7 @@ export class SessionsOutputsResource {
 		this.#runtime = runtime
 	}
 
-	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After every reply the directory is saved file by file. The skipped list gives a reason for each skipped file or directory */
+	/** Retrieve the files a session left in its outputs directory, as of the latest turn that recorded them. Download each saved file on its own. After a turn ends with end_turn, budget_reached or refusal, the directory is saved file by file and the turn records saved or skipped, announced by the session.outputs_recorded webhook. The skipped list gives a reason for each skipped file or directory */
 	retrieve(
 		sessionId: PathParam<"sessions", "getOutputs", "session_id">,
 		options?: PromiseRequestOptions<never>,
@@ -6688,7 +6692,7 @@ export class SessionsResourcesResource {
 	update(
 		sessionId: PathParam<"sessions", "updateResource", "session_id">,
 		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
-		params: EndpointBody<"sessions", "updateResource">,
+		params: RequestBody<"sessions", "updateResource">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"sessions", "updateResource">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6728,7 +6732,7 @@ export class SessionsResource {
 
 	/** Create an agent instance in an environment. Include initial user messages to start work immediately. The whole request body can contain up to 2097152 UTF-8 bytes. */
 	create(
-		params: EndpointBody<"sessions", "create">,
+		params: RequestBody<"sessions", "create">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"sessions", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6800,7 +6804,7 @@ export class VaultsCredentialsResource {
 	/** Store a credential in a vault. Its secret is never returned. */
 	create(
 		vaultId: PathParam<"vaults", "createCredential", "vault_id">,
-		params: EndpointBody<"vaults", "createCredential">,
+		params: RequestBody<"vaults", "createCredential">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"vaults", "createCredential">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6868,7 +6872,7 @@ export class VaultsCredentialsResource {
 	update(
 		vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
-		params: EndpointBody<"vaults", "updateCredential">,
+		params: RequestBody<"vaults", "updateCredential">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"vaults", "updateCredential">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6904,7 +6908,7 @@ export class VaultsResource {
 
 	/** Create a vault to hold credentials for agents to use */
 	create(
-		params: EndpointBody<"vaults", "create">,
+		params: RequestBody<"vaults", "create">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"vaults", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -6964,7 +6968,7 @@ export class VaultsResource {
 	/** Rename a vault */
 	update(
 		vaultId: PathParam<"vaults", "update", "vault_id">,
-		params: EndpointBody<"vaults", "update">,
+		params: RequestBody<"vaults", "update">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"vaults", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -7048,7 +7052,7 @@ export class WebhooksResource {
 
 	/** Register an outbound HTTPS webhook endpoint and return its Standard Webhooks signing secret once. */
 	create(
-		params: EndpointBody<"webhooks", "create">,
+		params: RequestBody<"webhooks", "create">,
 		options?: PromiseRequestOptions,
 	): APIPromise<EndpointJsonSuccess<"webhooks", "create">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -7163,7 +7167,7 @@ export class WebhooksResource {
 	/** Update a webhook endpoint's URL, description, or subscribed event types, and optionally reactivate it. */
 	update(
 		webhookId: PathParam<"webhooks", "update", "webhook_id">,
-		params: EndpointBody<"webhooks", "update">,
+		params: RequestBody<"webhooks", "update">,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"webhooks", "update">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>

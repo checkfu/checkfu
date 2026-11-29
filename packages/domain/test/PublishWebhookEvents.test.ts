@@ -14,6 +14,9 @@ import { AUTOMATION_CAPACITY } from "../src/Automation/AutomationCapacity.id.ts"
 import { FireAutomation } from "../src/Automation/FireAutomation.command.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { MessageText } from "../src/Session/SessionTypes.ts"
+import { RecordSessionOutputs } from "../src/Outputs/RecordSessionOutputs.command.ts"
+import { SessionOutputs } from "../src/Outputs/SessionOutputs.aggregate.ts"
+import { SkipSessionOutputs } from "../src/Outputs/SkipSessionOutputs.command.ts"
 import { Checkfu, CheckfuDomainApi, CheckfuHandlersLive } from "../src/Checkfu.model.ts"
 import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { ListingStore } from "../src/Listing/ListingStore.ts"
@@ -197,6 +200,18 @@ describe("PublishWebhookEvents policy", () => {
 				yield* domain.ArchiveMemoryStore({ memory_store_id })
 				yield* domain.DeleteMemoryStore({ memory_store_id })
 
+				const outputs = yield* SessionOutputs
+				yield* outputs.send(
+					new RecordSessionOutputs({ session_id: sessionId, turn: 1, files: "", skipped: "" }),
+				)
+				yield* outputs.send(
+					new SkipSessionOutputs({
+						session_id: sessionId,
+						turn: 2,
+						reason: "Saving took too long.",
+					}),
+				)
+
 				// Allow asynchronous in-memory policy delivery to settle.
 				for (let i = 0; i < 10; i++) {
 					yield* Effect.yieldNow
@@ -231,6 +246,21 @@ describe("PublishWebhookEvents policy", () => {
 					{ event_type: "memory_store.archived", resource_id: memory_store_id },
 					{ event_type: "memory_store.deleted", resource_id: memory_store_id },
 				])
+
+				const recorded = published.filter(
+					(event) => event.event_type === "session.outputs_recorded",
+				)
+				expect(
+					recorded.map(({ resource_type, resource_id }) => [resource_type, resource_id]),
+				).toEqual([
+					["session", sessionId],
+					["session", sessionId],
+				])
+				const sessionEventIds = published.flatMap((event) =>
+					event.resource_type === "session" ? [event.event_id] : [],
+				)
+				expect(new Set(sessionEventIds).size).toBe(sessionEventIds.length)
+				expect(recorded[0]?.event_id).toBe(`evt_session_outputs_${sessionId}_1`)
 
 				const runEvents = published.filter((event) =>
 					event.event_type.startsWith("automation_run."),

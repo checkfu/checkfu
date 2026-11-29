@@ -15,11 +15,8 @@ import {
 	APIConnectionError,
 	APIConnectionTimeoutError,
 	BadRequestError,
-	decodeApiErrorEnvelope,
-	fromApiErrorEnvelope,
 	isApiErrorEnvelope,
 	isTransientHttpStatus,
-	makeApiStatusError,
 	mapRawClientError,
 } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
@@ -28,12 +25,12 @@ import {
 	CurrentRequestTransportMeta,
 	DEFAULT_TIMEOUT_MS,
 	cancelResponseBody,
+	decodeHttpErrorBody,
 	forbidIdempotencyKey,
 	snapshotHeaders,
 	lookupHeader,
 	mergeHeaderMaps,
 	parseRetryAfterMs,
-	readBoundedResponseText,
 	streamResponseBody,
 } from "./Transport.ts"
 import type { HeaderMap } from "./Transport.ts"
@@ -44,7 +41,6 @@ const DEFAULT_SSE_ERROR_BODY_TIMEOUT_MS = 2000
 const DEFAULT_SSE_HEALTHY_IDLE_DURATION_MS = 5000
 const DEFAULT_SSE_OPEN_TIMEOUT_MS = DEFAULT_TIMEOUT_MS
 const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000
-const MAX_SSE_ERROR_BODY_BYTES = 16 * 1024
 const MAX_SSE_NO_PROGRESS_DELAY_MS = 5000
 const MAX_SSE_ID_LINE_LENGTH = 10 * 1024 * 1024
 
@@ -118,7 +114,6 @@ class SseTimeoutError extends Data.TaggedError("SseTimeoutError")<{
 
 type SseConnectionError = ApiSseError | IncompleteSseFrameError | SseTimeoutError
 
-const decodeUnknownJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 const decodeCursorOption = Schema.decodeUnknownOption(CursorFromString)
 const decodeSessionEventFromJsonString = Schema.decodeUnknownEffect(
 	Schema.fromJsonString(Schema.toCodecJson(SessionStreamEvent)),
@@ -301,35 +296,6 @@ const makeSseFrameHealthTracker = (): SseFrameHealthTracker => {
 	}
 }
 
-const decodeBoundedHttpError = (
-	response: HttpClientResponse.HttpClientResponse,
-	errorBodyTimeoutMs: number,
-): Effect.Effect<CheckfuSdkError> =>
-	Effect.gen(function* () {
-		const bodyText = yield* readBoundedResponseText(
-			response,
-			MAX_SSE_ERROR_BODY_BYTES,
-			errorBodyTimeoutMs,
-		)
-		const parsed = Option.flatMap(decodeUnknownJson(bodyText), decodeApiErrorEnvelope)
-		if (Option.isSome(parsed)) {
-			return fromApiErrorEnvelope(parsed.value, {
-				status: response.status,
-				headers: response.headers,
-			})
-		}
-		const detail = bodyText.trim()
-		return makeApiStatusError(
-			response.status,
-			detail.length > 0 ? `HTTP ${response.status}: ${detail}` : `HTTP ${response.status}`,
-			{
-				headers: response.headers,
-				requestId: response.headers["request-id"] ?? response.headers["x-request-id"],
-				body: detail.length > 0 ? detail : undefined,
-			},
-		)
-	})
-
 const timeoutMs = (value: number): number => (Number.isFinite(value) ? Math.max(0, value) : 0)
 
 export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
@@ -447,7 +413,7 @@ export const streamApiSse = <Event, E extends ApiSseError = ApiSseError>(
 						loopState.pendingDelayMs = delayMs
 						return Stream.empty
 					}
-					return yield* yield* decodeBoundedHttpError(response, errorBodyTimeoutMs)
+					return yield* yield* decodeHttpErrorBody(response, errorBodyTimeoutMs)
 				}
 
 				const contentType =

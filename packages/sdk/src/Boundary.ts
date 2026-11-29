@@ -27,6 +27,48 @@ export type IsoDateTimes<T> = T extends DateTime.Utc
 						? { readonly [K in keyof T]: IsoDateTimes<T[K]> }
 						: T
 
+type RequiredKeysOf<T> = {
+	[K in keyof T]-?: Record<never, never> extends Pick<T, K> ? never : K
+}[keyof T]
+
+type OptionalKeysOf<T> = {
+	[K in keyof T]-?: Record<never, never> extends Pick<T, K> ? K : never
+}[keyof T]
+
+export type RelaxOptionalProps<T> = [T] extends [never]
+	? never
+	: T extends object
+		? { readonly [K in RequiredKeysOf<T>]: T[K] } & {
+				readonly [K in OptionalKeysOf<T>]?: T[K] | undefined
+			}
+		: T
+
+const isPlainObject = <T extends object>(value: T): boolean => {
+	const proto = Reflect.getPrototypeOf(value)
+	return proto === Object.prototype || proto === null
+}
+
+const withoutUndefinedKeys = <T>(value: T): T => {
+	if (typeof value !== "object" || value === null) {
+		return value
+	}
+	if (Array.isArray(value)) {
+		return value.map((item: T) => withoutUndefinedKeys(item)) as T
+	}
+	if (!isPlainObject(value)) {
+		return value
+	}
+	const entries: ReadonlyArray<readonly [string, T]> = Object.entries(value as Record<string, T>)
+	return Object.fromEntries(
+		entries.flatMap(([key, field]) =>
+			field === undefined ? [] : [[key, withoutUndefinedKeys(field)] as const],
+		),
+	) as T
+}
+
+export const dropUndefinedKeys = <T>(body: RelaxOptionalProps<T>): T =>
+	withoutUndefinedKeys(body) as T
+
 export type ApiGroupName = keyof (typeof CheckfuApi)["groups"]
 export type ApiEndpointName<G extends ApiGroupName> =
 	keyof (typeof CheckfuApi)["groups"][G]["endpoints"]
