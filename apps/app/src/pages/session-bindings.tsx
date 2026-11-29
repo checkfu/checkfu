@@ -263,6 +263,7 @@ export function SessionCredentialFields({
 	explicit,
 	onExplicit,
 	error,
+	forMachine = false,
 }: {
 	readonly agent: JsonAgent | undefined
 	readonly vaultList: VaultList
@@ -271,6 +272,7 @@ export function SessionCredentialFields({
 	readonly explicit: ExplicitCredentials
 	readonly onExplicit: (explicit: ExplicitCredentials) => void
 	readonly error: ReturnType<typeof placeError>
+	readonly forMachine?: boolean
 }): React.JSX.Element | null {
 	const servers = agent?.mcp_servers ?? []
 	const {
@@ -281,6 +283,7 @@ export function SessionCredentialFields({
 	} = useSessionChoices(servers, vaultList.items, vaultIds, explicit)
 	const moreVaults = vaultList.more
 	if (
+		!forMachine &&
 		active.length === 0 &&
 		servers.length === 0 &&
 		gone.vaults.length === 0 &&
@@ -295,9 +298,11 @@ export function SessionCredentialFields({
 		<>
 			<fieldset className="space-y-2">
 				<legend className="text-control font-medium">Vaults</legend>
-				<p className="text-control text-muted-foreground">
-					Each MCP server uses the one credential stored for its URL in these vaults.
-				</p>
+				{servers.length === 0 ? null : (
+					<p className="text-control text-muted-foreground">
+						Each MCP server uses the one credential stored for its URL in these vaults.
+					</p>
+				)}
 				{gone.vaults.map((id) => (
 					<div key={id} className="flex items-center gap-2 text-control">
 						<span className="text-destructive">

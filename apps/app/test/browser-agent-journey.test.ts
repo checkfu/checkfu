@@ -129,7 +129,7 @@ it.skipIf(!required && !chrome)(
 								await view(detail, "v3")
 								expect(
 									await evaluate<boolean>(
-										"document.body.innerText.includes(" + JSON.stringify(draft) + ")",
+										'(document.body?.innerText ?? "").includes(' + JSON.stringify(draft) + ")",
 									),
 								).toBe(true)
 								await send("Page.navigate", { url: origin + "/sessions/new" })

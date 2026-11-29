@@ -1,0 +1,91 @@
+import { credentialBinding, sendHeaders, sentSecrets } from "@checkfu/sdk/CredentialTarget"
+import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
+import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
+import { scrubValue } from "./Scrub.ts"
+import { scrubStream } from "./ScrubStream.ts"
+import type { SecretCustody } from "./SecretCustody.ts"
+
+const refused = (message: string): Response => new Response(message, { status: 403 })
+
+const DROPPED_HEADERS = [
+	CREDENTIAL_HEADER,
+	"authorization",
+	"proxy-authorization",
+	"host",
+	"forwarded",
+	"x-forwarded-host",
+	"x-forwarded-for",
+	"x-forwarded-proto",
+	"x-real-ip",
+	"range",
+	"if-range",
+]
+
+const COMPRESSED =
+	"The service answered with a compressed body, which can't be checked for the credential."
+
+export const makeMachineFetch =
+	(custody: Pick<SecretCustody, "read" | "ended">, fetchFn: typeof fetch = fetch) =>
+	async (request: Request): Promise<Response> => {
+		const credentialId = request.headers.get(CREDENTIAL_HEADER)
+		if (credentialId === null || credentialId === "") {
+			return refused("The request names no credential.")
+		}
+		const held = custody.read(credentialId)
+		if (held === null) {
+			return refused(
+				custody.ended(credentialId)
+					? `The credential ${credentialId} can't be used right now: it or its vault was archived or deleted.`
+					: `The credential ${credentialId} can't be used right now: it holds no token. Send its token again with an update to the credential.`,
+			)
+		}
+		const binding = credentialBinding(held.auth)
+		if (!matchesBinding(binding, request.url)) {
+			return refused(`The credential ${credentialId} is not for ${new URL(request.url).origin}.`)
+		}
+		const added = sendHeaders(binding.send, held.token)
+		const headers = new Headers(request.headers)
+		for (const name of [...DROPPED_HEADERS, ...added.map(([name]) => name)]) {
+			headers.delete(name)
+		}
+		for (const [name, value] of added) {
+			headers.set(name, value)
+		}
+		headers.set("accept-encoding", "identity")
+		const response = await fetchFn(new Request(request, { headers, redirect: "manual" })).catch(
+			() => null,
+		)
+		if (response === null) {
+			return new Response(
+				`The credential ${credentialId} was added, but ${new URL(request.url).origin} could not be reached.`,
+				{ status: 502 },
+			)
+		}
+		const encoding = response.headers.get("content-encoding")?.trim().toLowerCase() ?? ""
+		if (encoding !== "" && encoding !== "identity") {
+			await response.body?.cancel().catch(() => undefined)
+			return new Response(COMPRESSED, { status: 502 })
+		}
+		const secrets = sentSecrets(binding.send, held.token)
+		const scrub = scrubValue(secrets)
+		const clean = (value: string): string => {
+			const scrubbed = scrub(value)
+			return typeof scrubbed === "string" ? scrubbed : ""
+		}
+		const answered = new Headers()
+		for (const [name, value] of response.headers) {
+			if (name !== "content-length" && name !== "content-encoding") {
+				answered.append(name, clean(value))
+			}
+		}
+		const scrubber = scrubStream(secrets)
+		const body =
+			response.body === null || scrubber === null
+				? response.body
+				: response.body.pipeThrough(scrubber)
+		return new Response(body, {
+			status: response.status,
+			statusText: clean(response.statusText),
+			headers: answered,
+		})
+	}

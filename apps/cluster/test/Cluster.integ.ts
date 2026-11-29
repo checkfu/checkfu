@@ -32,15 +32,26 @@ const [url, method, body] = process.argv.slice(1);
 const response = await fetch(url, {
 	method,
 	headers: { "content-type": "application/json" },
-	body,
+	body: method === "GET" ? undefined : body,
 	signal: AbortSignal.timeout(5_000),
 });
-process.stdout.write(JSON.stringify({ status: response.status, body: await response.json() }));
+const text = await response.text();
+process.stdout.write(JSON.stringify({ status: response.status, body: text === "" ? null : JSON.parse(text) }));
 `
 
 interface Commit {
 	readonly stream: string
 	readonly version: number
+}
+
+interface Delivery {
+	readonly event_id: string
+	readonly event_type: string
+	readonly status: string
+	readonly attempt_count: number
+	readonly last_outcome: string | null
+	readonly last_attempt_at: number | null
+	readonly next_attempt_at: number | null
 }
 
 interface Answer {
@@ -50,10 +61,15 @@ interface Answer {
 		readonly entries?: ReadonlyArray<{ readonly id: string; readonly created_at: number }>
 		readonly cursor?: string | null
 		readonly _tag?: string
-	}
+		readonly data?: ReadonlyArray<Delivery>
+	} | null
 }
 
-const call = async (method: "POST" | "QUERY", path: string, body: unknown): Promise<Answer> => {
+const call = async (
+	method: "POST" | "QUERY" | "GET",
+	path: string,
+	body: unknown = null,
+): Promise<Answer> => {
 	const running = await docker([
 		"ps",
 		"--quiet",
@@ -79,11 +95,11 @@ const call = async (method: "POST" | "QUERY", path: string, body: unknown): Prom
 	return JSON.parse(reply.stdout) as Answer
 }
 
-const create = (id: string) =>
+const create = (id: string, url = `https://example.com/${id}`) =>
 	call("POST", "CreateWebhookEndpoint", {
 		input: {
 			webhook_id: id,
-			url: `https://example.com/${id}`,
+			url,
 			description: "",
 			event_types: "*",
 			secret_salt: `salt-${id}`,
@@ -95,7 +111,7 @@ const list = (order: "asc" | "desc", atLeast: ReadonlyArray<Commit>, page = {}) 
 
 const commitsOf = (answer: Answer) => {
 	expect(answer.status).toBe(200)
-	const commits = answer.body.commits
+	const commits = answer.body?.commits
 	if (commits === undefined || commits.length === 0) {
 		throw new Error("A successful Webhook mutation did not return its commit receipt.")
 	}
@@ -104,8 +120,8 @@ const commitsOf = (answer: Answer) => {
 
 const ids = (answer: Answer) => {
 	expect(answer.status).toBe(200)
-	expect(answer.body.entries).toBeDefined()
-	return answer.body.entries?.map((entry) => entry.id)
+	expect(answer.body?.entries).toBeDefined()
+	return answer.body?.entries?.map((entry) => entry.id)
 }
 
 const untilReady = async (deadline: number): Promise<void> => {
@@ -124,6 +140,21 @@ const untilReady = async (deadline: number): Promise<void> => {
 		setTimeout(resolve, 1000)
 	})
 	return untilReady(deadline)
+}
+
+const untilAttempted = async (webhookId: string, deadline: number): Promise<Delivery> => {
+	const page = await call("GET", `webhooks/${webhookId}/deliveries`)
+	const attempted = page.body?.data?.find((delivery) => delivery.attempt_count > 0)
+	if (attempted !== undefined) {
+		return attempted
+	}
+	if (Date.now() > deadline) {
+		throw new Error(`No delivery attempt was recorded: ${JSON.stringify(page)}`)
+	}
+	await new Promise<void>((resolve) => {
+		setTimeout(resolve, 1000)
+	})
+	return untilAttempted(webhookId, deadline)
 }
 
 describe("the Webhooks model on Effect Cluster, with its listing in the cluster's Postgres", () => {
@@ -146,7 +177,7 @@ describe("the Webhooks model on Effect Cluster, with its listing in the cluster'
 		]
 		const duplicate = await create("wh_b")
 		expect(duplicate.status).toBeGreaterThanOrEqual(400)
-		expect(duplicate.body._tag).toBe("WebhookAlreadyExists")
+		expect(duplicate.body?._tag).toBe("WebhookAlreadyExists")
 
 		const deleted = commitsOf(
 			await call("POST", "DeleteWebhookEndpoint", { input: { webhook_id: "wh_b" } }),
@@ -158,9 +189,33 @@ describe("the Webhooks model on Effect Cluster, with its listing in the cluster'
 
 		const head = await list("asc", seen, { take: 1 })
 		expect(ids(head)).toEqual(["wh_a"])
-		expect(head.body.cursor).toEqual(expect.any(String))
-		const tail = await list("asc", seen, { take: 1, after: head.body.cursor })
+		expect(head.body?.cursor).toEqual(expect.any(String))
+		const tail = await list("asc", seen, { take: 1, after: head.body?.cursor })
 		expect(ids(tail)).toEqual(["wh_c"])
-		expect(tail.body.cursor).toBeNull()
+		expect(tail.body?.cursor).toBeNull()
+	}, 120_000)
+
+	it("fans an event out to its subscriber and records the delivery attempt", async () => {
+		const subscribed = commitsOf(await create("wh_sink", "https://checkfu-cluster.invalid/hook"))
+		expect(ids(await list("asc", subscribed))).toContain("wh_sink")
+
+		const published = await call("POST", "events", {
+			event_id: "evt_cluster_1",
+			event_type: "agent.created",
+			resource_type: "agent",
+			resource_id: "agent_cluster_1",
+			occurred_at: Date.now(),
+		})
+		expect(published.status).toBe(202)
+
+		const attempted = await untilAttempted("wh_sink", Date.now() + 60_000)
+		expect(attempted).toMatchObject({
+			event_id: "evt_cluster_1",
+			event_type: "agent.created",
+			status: "pending",
+			attempt_count: 1,
+			last_outcome: "network_error",
+		})
+		expect(attempted.next_attempt_at).toBeGreaterThan(attempted.last_attempt_at ?? 0)
 	}, 120_000)
 })

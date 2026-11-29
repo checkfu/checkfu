@@ -270,6 +270,7 @@ export const makeWorkspaceMachine = (options: {
 	readonly touched: () => void
 	readonly setup?: () => EnvironmentSetup | null
 	readonly now?: () => number
+	readonly environment?: () => Readonly<Record<string, string>>
 }) => {
 	const extraDirectories = options.extraDirectories ?? []
 	const record = (): MachineLifecycle => {
@@ -437,6 +438,7 @@ export const makeWorkspaceMachine = (options: {
 						const outcome = hasSetup(setup)
 							? yield* runSetup(sandbox, setup, {
 									now: clock,
+									env: options.environment?.() ?? {},
 									...(lifetime === undefined ? {} : { signal: lifetime }),
 								})
 							: null
@@ -511,7 +513,8 @@ export const makeWorkspaceMachine = (options: {
 							root: options.directory,
 							bytes: COMMAND_OUTPUT_BYTES,
 							lines: COMMAND_OUTPUT_LINES,
-							env: IDENTITY,
+							env:
+								settings.internal === true ? IDENTITY : { ...options.environment?.(), ...IDENTITY },
 						},
 						signal,
 					),

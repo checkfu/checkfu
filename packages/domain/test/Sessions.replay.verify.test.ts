@@ -9,6 +9,7 @@ import {
 	decodeMcpServerCredentials,
 	decodeMcpServers,
 } from "../src/Mcp/McpServers.ts"
+import { decodeMachineCredentials } from "../src/Session/MachineCredentials.ts"
 import { Harness } from "../src/Session/Harness.external.ts"
 import { OutputsSaver } from "../src/Session/OutputsSaver.external.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
@@ -43,6 +44,7 @@ describe("Sessions Z3 formal verification, replayed", () => {
 					opaque: [
 						decodeMcpServers,
 						decodeMcpServerCredentials,
+						decodeMachineCredentials,
 						decodeAgentTools,
 						addToolUseId,
 						removeToolUseId,

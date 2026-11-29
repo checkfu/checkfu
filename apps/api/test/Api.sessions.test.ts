@@ -3336,6 +3336,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						id: sessionId,
 						type: "session" as const,
 						mcp_server_credentials: [],
+						machine_credentials: [],
 						status: "terminated" as const,
 						agent_id: "agent_1",
 						agent_version: 1,

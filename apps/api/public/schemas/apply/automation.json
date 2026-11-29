@@ -361,6 +361,27 @@
 			"maxItems": 20,
 			"description": "Explicit credentials for named servers. An explicit binding wins over vault matching."
 		},
+		"machine_credentials": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"properties": {
+					"credential_id": {
+						"type": "string",
+						"minLength": 1
+					},
+					"env": {
+						"type": "string",
+						"maxLength": 64,
+						"pattern": "^[A-Z_][A-Z0-9_]*$"
+					}
+				},
+				"required": ["credential_id"],
+				"additionalProperties": false
+			},
+			"maxItems": 16,
+			"description": "Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run."
+		},
 		"custom_tools": {
 			"type": "string",
 			"enum": ["refuse", "wait"],

@@ -308,6 +308,71 @@ describe("Session credentials", () => {
 		)
 	})
 
+	it("binds credentials from the session's vaults to its machine, and refuses ones it can't use", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const agent = yield* agentWith(call, [{ type: "url", name: "docs", url: DOCS }])
+				const env = yield* environment(call)
+				const vault = yield* call("POST", "/v1/vaults", { display_name: "Team" })
+				const elsewhere = yield* call("POST", "/v1/vaults", { display_name: "Elsewhere" })
+				const token = (vaultId: string) =>
+					call("POST", `/v1/vaults/${vaultId}/credentials`, {
+						auth: {
+							type: "static_secret",
+							scope: { match: "prefix", targets: ["https://api.github.com/"] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							token: TOKEN,
+						},
+					})
+				const cli = yield* token(vault.body.id)
+				const outside = yield* token(elsewhere.body.id)
+				const create = (machine_credentials: ReadonlyArray<Record<string, string>>) =>
+					call("POST", "/v1/sessions", {
+						agent: agent.id,
+						environment_id: env.id,
+						vault_ids: [vault.body.id],
+						machine_credentials,
+					})
+
+				const bound = yield* create([{ credential_id: cli.body.id, env: "GH_TOKEN" }])
+				expect(bound.status).toBe(201)
+				expect(bound.body.machine_credentials).toEqual([
+					{ credential_id: cli.body.id, vault_id: vault.body.id, env: "GH_TOKEN" },
+				])
+				expect(JSON.stringify(bound.body)).not.toContain(TOKEN)
+				const read = yield* call("GET", `/v1/sessions/${bound.body.id}`)
+				expect(read.body.machine_credentials).toEqual(bound.body.machine_credentials)
+
+				const server = yield* call("POST", `/v1/vaults/${vault.body.id}/credentials`, {
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: [DOCS] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: TOKEN,
+					},
+				})
+				const exact = yield* create([{ credential_id: server.body.id }])
+				expect(exact.status).toBe(400)
+				expect(exact.body.error.code).toBe("machine_credential_invalid")
+				expect(exact.body.error.message).toContain("needs a prefix scope")
+
+				const fromOtherVault = yield* create([{ credential_id: outside.body.id }])
+				expect(fromOtherVault.status).toBe(400)
+				expect(fromOtherVault.body.error.code).toBe("machine_credential_invalid")
+
+				const reservedVariable = yield* create([{ credential_id: cli.body.id, env: "PATH" }])
+				expect(reservedVariable.status).toBe(400)
+
+				const twice = yield* create([
+					{ credential_id: cli.body.id },
+					{ credential_id: cli.body.id },
+				])
+				expect(twice.status).toBe(400)
+				expect(twice.body.error.code).toBe("machine_credential_invalid")
+			}),
+		)
+	})
+
 	it("binds a server to the credential holding its URL while that credential's token is still being stored", async () => {
 		await world((call, vaults) =>
 			Effect.gen(function* () {

@@ -13,6 +13,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { parse } from "@cloudflare/forge"
 import type { Json } from "@cloudflare/forge"
@@ -1044,14 +1045,14 @@ describe("Cloudflare Forge pipeline", () => {
 
 	it("passes Cloudflare Forge CLI inspect and native TypeScript SDK generation", () => {
 		const openApiJson = exportDeterministicOpenApiJson()
-		const forgeBin = join(REPO_ROOT, "node_modules", ".bin", "forge")
+		const forgeBin = fileURLToPath(new URL("../node_modules/.bin/forge", import.meta.url))
 
 		const inspected = spawnSync(forgeBin, ["inspect", "methods", "-"], {
 			cwd: REPO_ROOT,
 			input: openApiJson,
 			encoding: "utf8",
 		})
-		expect(inspected.status).toBe(0)
+		expect(inspected.status, inspected.error?.message ?? inspected.stderr).toBe(0)
 		const inspectedMethods = JSON.parse(inspected.stdout) as Array<{
 			group: ReadonlyArray<string>
 			name: string
@@ -1065,7 +1066,7 @@ describe("Cloudflare Forge pipeline", () => {
 				input: openApiJson,
 				encoding: "utf8",
 			})
-			expect(sdkGen.status).toBe(0)
+			expect(sdkGen.status, sdkGen.error?.message ?? sdkGen.stderr).toBe(0)
 			expect(readdirSync(scratch).length).toBeGreaterThan(0)
 		} finally {
 			rmSync(scratch, { recursive: true, force: true })

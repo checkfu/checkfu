@@ -19,6 +19,7 @@
 		"@alchemy.run/sql": "catalog:",
 		"@checkfu/api": "workspace:*",
 		"@checkfu/domain": "workspace:*",
+		"@checkfu/sdk": "workspace:*",
 		"@effect/platform-bun": "catalog:",
 		"@effect/sql-pg": "catalog:",
 		"alchemy": "catalog:",

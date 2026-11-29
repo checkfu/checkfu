@@ -634,6 +634,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							initial_events: messages,
 							vault_ids: payload.vault_ids,
 							mcp_server_credentials: payload.mcp_server_credentials,
+							...(payload.machine_credentials === undefined
+								? {}
+								: { machine_credentials: payload.machine_credentials }),
 							...(asked.length === 0 ? {} : { resources: asked }),
 						},
 					})
@@ -652,7 +655,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						replay = sessionWasAdmitted(committed)
 					}
 					const given = replay
-						? { agent_version: agentVersion, text: NO_MCP_SERVER_CREDENTIALS }
+						? { agent_version: agentVersion, text: NO_MCP_SERVER_CREDENTIALS, machine: undefined }
 						: yield* credentialsFor(agentId, agentVersion, environmentId, payload).pipe(
 								Effect.catchTags(missing),
 							)
@@ -681,6 +684,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						agent_id: agentId,
 						agent_version: given.agent_version,
 						mcp_server_credentials: given.text,
+						...(given.machine === undefined ? {} : { machine_credentials: given.machine }),
 						environment_id: environmentId,
 						title,
 						resources,

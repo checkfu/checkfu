@@ -62,14 +62,20 @@ export interface RepositoryCredentials {
 	readonly fetch: (request: Request) => Promise<Response>
 }
 
+export const mountedRepository = <M extends Mounted>(
+	repositories: ReadonlyArray<M>,
+	target: string,
+): M | undefined => {
+	const wanted = repositoryOf(target)
+	return wanted === undefined
+		? undefined
+		: repositories.find(({ url }) => repositoryOf(url) === wanted)
+}
+
 export const withRepositoryCredentials =
 	(options: RepositoryCredentials) =>
 	(request: Request): Promise<Response> => {
-		const wanted = repositoryOf(request.url)
-		const repository =
-			wanted === undefined
-				? undefined
-				: options.repositories().find(({ url }) => repositoryOf(url) === wanted)
+		const repository = mountedRepository(options.repositories(), request.url)
 		if (repository === undefined) {
 			return options.fetch(request)
 		}

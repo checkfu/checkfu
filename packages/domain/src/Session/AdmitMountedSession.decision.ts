@@ -87,6 +87,9 @@ export class AdmitMountedSessionDecision extends Domain.Decision(AdmitMountedSes
 						}),
 				title: cmd.title,
 				mcp_server_credentials: cmd.mcp_server_credentials,
+				...(cmd.machine_credentials === undefined
+					? {}
+					: { machine_credentials: cmd.machine_credentials }),
 				resources: cmd.resources,
 				...(cmd.initial.type === "queue" ? { initial_messages: cmd.initial.plan } : {}),
 			}),
