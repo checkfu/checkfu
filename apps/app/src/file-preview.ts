@@ -65,7 +65,7 @@ export async function loadFilePreview(
 			if (part.done) {
 				break
 			}
-			const chunk = part.value.subarray(0, limit + 1 - size)
+			const chunk = part.value.slice(0, limit + 1 - size)
 			chunks.push(chunk)
 			size += chunk.length
 		}
