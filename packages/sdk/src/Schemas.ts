@@ -146,8 +146,6 @@ export const McpServerCredentials = Schema.Array(McpServerCredential).check(
 	Schema.isMaxLength(MAX_MCP_SERVERS),
 )
 
-export { MAX_MACHINE_CREDENTIAL_ENV_LENGTH }
-
 export const MachineCredentialEnv = Schema.String.check(
 	Schema.isMaxLength(MAX_MACHINE_CREDENTIAL_ENV_LENGTH),
 	Schema.isPattern(MACHINE_ENV_NAME, {

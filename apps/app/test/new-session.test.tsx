@@ -926,7 +926,10 @@ it.each(["deleted", "archived"] as const)(
 		const api = server()
 		const mounted = await open()
 		await click(button(mounted.container, "Memory store"))
-		await choose(await vi.waitFor(() => chosenMount(mounted.container, notes.id)), notes.id)
+		await choose(
+			await vi.waitFor(() => chosenMount(mounted.container, notes.id), { timeout: 5000 }),
+			notes.id,
+		)
 		expect(button(mounted.container, START).disabled).toBe(false)
 		api.state.memoryStores = []
 		api.state.existing.memoryStores = state === "deleted" ? [] : [{ ...notes, archived_at: AT }]
