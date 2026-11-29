@@ -3,7 +3,7 @@ import { Checkfu } from "@checkfu/sdk"
 import { File as HttpFile } from "node:buffer"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router"
-import { fireEvent, render, waitFor } from "@testing-library/react"
+import { fireEvent, getByRole, render, waitFor } from "@testing-library/react"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import { EventSource as HttpEventSource } from "eventsource"
@@ -11,7 +11,13 @@ import { act } from "react"
 import { Headers as HttpHeaders, Request as HttpRequest, Response as HttpResponse } from "undici"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { sessionOutputsQuery } from "../src/queries.ts"
+import {
+	agentChoices,
+	agentQuery,
+	environmentChoices,
+	fileQuery,
+	sessionOutputsQuery,
+} from "../src/queries.ts"
 import { queryClient, router as configuredRouter } from "../src/router.tsx"
 import dashboard from "../worker.ts"
 import { button, click, settle, type } from "./dom.tsx"
@@ -404,7 +410,15 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 			mcp_servers: [{ type: "url", name: "docs", url: "https://docs.example/mcp" }],
 		}),
 	)
-	await owner.waitForPending(await owner.environments.create({ name: "Review workspace" }))
+	const environment = await owner.waitForPending(
+		await owner.environments.create({ name: "Review workspace" }),
+	)
+	const spareAgent = await owner.waitForPending(
+		await owner.agents.create({ name: "Second reviewer", model: model.id }),
+	)
+	const spareEnvironment = await owner.waitForPending(
+		await owner.environments.create({ name: "Second workspace" }),
+	)
 	const memory = await owner.memoryStores.create({ name: "Review notes" })
 	const vault = await owner.waitForPending(
 		await owner.vaults.create({ display_name: "Review access" }),
@@ -421,11 +435,30 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 	)
 	const writes: Array<{ readonly key: string | null; readonly body: unknown }> = []
 	let loseOpeningReply = true
+	let choicesUnavailable = false
+	let reorderChoices = false
 	const uploadGate = Promise.withResolvers<void>()
 	let uploading = false
 	const interrupted: typeof globalThis.fetch = async (input, init) => {
 		const request =
 			typeof input === "object" && "method" in input ? input : new Request(input, init)
+		const path = new URL(request.url).pathname
+		if (request.method === "GET" && (path === "/v1/agents" || path === "/v1/environments")) {
+			if (choicesUnavailable) {
+				return Response.json({ data: [], next_page: null })
+			}
+			return Response.json({
+				data:
+					path === "/v1/agents"
+						? reorderChoices
+							? [spareAgent, agent]
+							: [agent, spareAgent]
+						: reorderChoices
+							? [spareEnvironment, environment]
+							: [environment, spareEnvironment],
+				next_page: null,
+			})
+		}
 		const create = request.method === "POST" && new URL(request.url).pathname === "/v1/automations"
 		if (create) {
 			writes.push({
@@ -446,6 +479,30 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		return response
 	}
 	const page = await open(interrupted, "/automations/new")
+	const exerciseRepositoryEditor = async (submitLabel: string) => {
+		await click(button(page.container, "Repository"))
+		await type(field(page.container, "URL"), "https://github.com/example/source")
+		await choose(page.container, "Checkout", "Branch")
+		expect(field(page.container, "Branch name").value).toBe("")
+		expect(button(page.container, submitLabel).disabled).toBe(true)
+		await type(field(page.container, "Branch name"), "report")
+		await click(getByRole(page.container, "button", { name: "Remove repository" }))
+	}
+	const refreshChoices = () =>
+		act(async () => {
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: agentChoices.queryKey }),
+				queryClient.invalidateQueries({ queryKey: environmentChoices.queryKey }),
+			])
+		})
+	const expectOriginalChoices = () => {
+		expect(getByRole<HTMLSelectElement>(page.container, "combobox", { name: "Agent" }).value).toBe(
+			agent.id,
+		)
+		expect(
+			getByRole<HTMLSelectElement>(page.container, "combobox", { name: "Environment" }).value,
+		).toBe(environment.id)
+	}
 	try {
 		await waitFor(() =>
 			expect(page.container.querySelector("h1")?.textContent).toBe("New automation"),
@@ -455,6 +512,17 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 			field(page.container, "Message"),
 			"Review the mounted source and retain useful notes.",
 		)
+		expectOriginalChoices()
+		reorderChoices = true
+		await refreshChoices()
+		expect(queryClient.getQueryData(agentChoices.queryKey)?.pages[0]?.data[0]?.id).toBe(
+			spareAgent.id,
+		)
+		expect(queryClient.getQueryData(environmentChoices.queryKey)?.pages[0]?.data[0]?.id).toBe(
+			spareEnvironment.id,
+		)
+		expectOriginalChoices()
+		await exerciseRepositoryEditor("Create automation")
 		await click(button(page.container, "Memory store"))
 		await choose(page.container, "Store", "Review notes")
 		const instructions = "  Keep exact code indentation.\n\n"
@@ -488,6 +556,31 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		await waitFor(() => expect(page.container.querySelector('[role="alert"]')).not.toBeNull())
 		expect((await owner.automations.list()).data).toHaveLength(1)
 		expect(field(page.container, "Name").value).toBe("Review source daily")
+		// The first write committed. The visible Agent advances before the same submission retries.
+		await owner.waitForPending(
+			await owner.agents.update(agent.id, {
+				version: 1,
+				name: "Source reviewer v2",
+				mcp_servers: [],
+			}),
+		)
+		await act(async () => {
+			await queryClient.invalidateQueries({
+				queryKey: agentQuery(agent.id).queryKey,
+				refetchType: "all",
+			})
+		})
+		await waitFor(() =>
+			expect(queryClient.getQueryData(agentQuery(agent.id).queryKey)?.version).toBe(2),
+		)
+		expectOriginalChoices()
+		choicesUnavailable = true
+		await refreshChoices()
+		expect(queryClient.getQueryData(agentChoices.queryKey)?.pages[0]?.data).toEqual([])
+		expect(queryClient.getQueryData(environmentChoices.queryKey)?.pages[0]?.data).toEqual([])
+		expect(page.container.textContent).toContain("Retry uses agent v1 from the original request.")
+		expectOriginalChoices()
+		expect(button(page.container, "Create automation").disabled).toBe(false)
 		await click(button(page.container, "Create automation"))
 		await waitFor(() =>
 			expect(page.container.querySelector("h1")?.textContent).toBe("Review source daily"),
@@ -495,6 +588,8 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		expect(writes).toHaveLength(2)
 		expect(writes[0]?.key).toBeTruthy()
 		expect(writes[1]).toEqual(writes[0])
+		choicesUnavailable = false
+		await refreshChoices()
 		const saved = (await owner.automations.list()).data[0]
 		if (saved === undefined) {
 			throw new Error("No saved automation")
@@ -526,14 +621,6 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 			"input/total.ts",
 		)
 		expect(page.container.textContent).not.toContain("fixture-docs-secret")
-		// An unrelated agent update must not repin the automation during a resource edit.
-		await owner.waitForPending(
-			await owner.agents.update(agent.id, {
-				version: 1,
-				name: "Source reviewer v2",
-				mcp_servers: [],
-			}),
-		)
 		await click(button(page.container, "Edit"))
 		await waitFor(() => expect(page.container.textContent).toContain("Runs use agent v1."))
 		const selected = [...page.container.querySelectorAll("label")].find(
@@ -546,6 +633,7 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 			`Source reviewer (${model.id})`,
 		)
 		await waitFor(() => expect(page.container.textContent).toContain("total.ts · read-only"))
+		await exerciseRepositoryEditor("Save")
 		await type(field(page.container, "File mount path"), "input/review.ts")
 		await owner.waitForPending(
 			await owner.automations.update(saved.id, {
@@ -566,17 +654,31 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 			saved.resources[0],
 			{ type: "file", file_id: uploaded.id, mount_path: "input/review.ts" },
 		])
-		// Refetch with no vault selected: a saved explicit binding must survive a rename.
+		// The domain accepts a rename even after an untouched mount disappears.
+		await owner.files.delete(uploaded.id)
+		await waitFor(
+			async () =>
+				await expect(owner.files.retrieve(uploaded.id)).rejects.toBeInstanceOf(
+					Checkfu.NotFoundError,
+				),
+		)
 		await click(button(page.container, "Edit"))
 		await waitFor(() => expect(page.container.textContent).toContain("Saved credential"))
+		await act(async () => {
+			await queryClient.invalidateQueries({ queryKey: fileQuery(uploaded.id).queryKey })
+		})
+		await waitFor(() =>
+			expect(queryClient.getQueryState(fileQuery(uploaded.id).queryKey)?.status).toBe("error"),
+		)
+		expect(button(page.container, "Save").disabled).toBe(false)
 		await type(field(page.container, "Name"), "Reviewed source daily")
 		await click(button(page.container, "Save"))
 		await waitFor(() =>
 			expect(page.container.querySelector("h1")?.textContent).toBe("Reviewed source daily"),
 		)
-		expect((await owner.automations.retrieve(saved.id)).mcp_server_credentials).toEqual(
-			saved.mcp_server_credentials,
-		)
+		const renamed = await owner.automations.retrieve(saved.id)
+		expect(renamed.mcp_server_credentials).toEqual(saved.mcp_server_credentials)
+		expect(renamed.resources).toEqual(changed.resources)
 	} finally {
 		uploadGate.resolve()
 		page.unmount()
