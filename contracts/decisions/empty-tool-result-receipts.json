@@ -1,0 +1,7 @@
+{
+	"before": "82633ac2760ef63f3dff0ee7c491a6b848982d985a98b780048e6ca23452aacc",
+	"after": "34205788fbfc28a67a0b9ec990df5819bbb729338c1e1c5b36110d92a9984c31",
+	"change": "Encode empty custom-tool result receipts by omitting their optional content field. Decode an omitted receipt content field as an empty array. Preserve every nonempty block and timestamp.",
+	"compatibility": "The published SDK 0.0.1 rejects a receipt containing content: [] but accepts an omitted content field. Requests and persisted event history continue accepting empty results. The current SDK receipt type now has normalized content rather than an optional content property.",
+	"evidence": "Api.actions.test.ts submits empty and multi-block custom-tool results through the real HTTP handler, resumes the agent, verifies persisted blocks, and repeats the keyed request without duplicate work. The released-client fixture exercises the integrity-pinned SDK transport against candidate-encoded receipts with timestamps. The previous empty-array wire response fails the same published transport probe."
+}

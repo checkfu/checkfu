@@ -73910,6 +73910,9 @@
 								"minLength": 1,
 								"maxLength": 523
 							},
+							"is_error": {
+								"type": "boolean"
+							},
 							"content": {
 								"type": "array",
 								"items": {
@@ -73925,10 +73928,8 @@
 									},
 									"required": ["type", "text"],
 									"additionalProperties": false
-								}
-							},
-							"is_error": {
-								"type": "boolean"
+								},
+								"minItems": 1
 							}
 						},
 						"required": ["type", "id", "processed_at", "custom_tool_use_id"],

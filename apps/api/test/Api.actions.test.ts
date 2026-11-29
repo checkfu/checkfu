@@ -24,7 +24,12 @@ import { AbandonTurn } from "@checkfu/domain/Session/AbandonTurn.command"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
 import { emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
-import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
+import {
+	ListWebhookDeliveriesResponse,
+	SendSessionEventsResponse,
+	SessionEvent,
+	SessionResource,
+} from "@checkfu/sdk/Api"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { conversationName } from "../src/Pi/PiDurableHarness.ts"
@@ -1225,9 +1230,13 @@ describe("custom tools", () => {
 							type: "user.custom_tool_result",
 							processed_at: expect.any(String),
 							custom_tool_use_id: use.tool_use_id,
-							content,
+							...(content.length === 0 ? {} : { content }),
 						},
 					])
+					const decoded = yield* Schema.decodeUnknownEffect(
+						Schema.toCodecJson(SendSessionEventsResponse),
+					)(answered.body)
+					expect(decoded.data[0]).toMatchObject({ content })
 					const all = yield* until(call, id, ended, "turn did not end")
 					expect(find(all, "user.custom_tool_result")).toMatchObject({
 						id: answered.body.data[0].id,

@@ -2009,14 +2009,34 @@ export const UserToolConfirmationEventReceipt = Schema.Struct({
 })
 export type UserToolConfirmationEventReceipt = typeof UserToolConfirmationEventReceipt.Type
 
-export const UserCustomToolResultEventReceipt = Schema.Struct({
+const UserCustomToolResultEventReceiptFields = {
 	type: Schema.Literal("user.custom_tool_result"),
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
 	custom_tool_use_id: ToolUseEventId,
-	content: Schema.optionalKey(SessionEventFields["user.custom_tool_result"].content),
 	is_error: Schema.optionalKey(Schema.Boolean),
-})
+}
+
+export const UserCustomToolResultEventReceipt = Schema.Struct({
+	...UserCustomToolResultEventReceiptFields,
+	content: Schema.optionalKey(TextBlocks),
+}).pipe(
+	Schema.decodeTo(
+		Schema.toType(
+			Schema.Struct({
+				...UserCustomToolResultEventReceiptFields,
+				content: SessionEventFields["user.custom_tool_result"].content,
+			}),
+		),
+		{
+			decode: SchemaGetter.transform((receipt) => ({ ...receipt, content: receipt.content ?? [] })),
+			encode: SchemaGetter.transform(({ content, ...receipt }) => ({
+				...receipt,
+				...(content.length === 0 ? {} : { content }),
+			})),
+		},
+	),
+)
 export type UserCustomToolResultEventReceipt = typeof UserCustomToolResultEventReceipt.Type
 
 export const SystemMessageEventReceipt = Schema.Struct({
