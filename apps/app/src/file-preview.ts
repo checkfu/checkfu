@@ -55,8 +55,9 @@ export async function loadFilePreview(
 					: "Could not load the preview. Try again.",
 		)
 	}
-	const chunks: Array<Uint8Array> = []
+	const bytes = new Uint8Array(limit + 1)
 	let size = 0
+	let emptyReads = 0
 	const reader = response.body?.getReader()
 	try {
 		while (reader !== undefined && size <= limit) {
@@ -65,30 +66,38 @@ export async function loadFilePreview(
 			if (part.done) {
 				break
 			}
-			const chunk = part.value.slice(0, limit + 1 - size)
-			chunks.push(chunk)
+			if (part.value.length === 0) {
+				emptyReads += 1
+				if (emptyReads === 32) {
+					throw new Error("The preview response stopped sending data. Try again.")
+				}
+				continue
+			}
+			emptyReads = 0
+			const chunk = part.value.subarray(0, limit + 1 - size)
+			bytes.set(chunk, size)
 			size += chunk.length
 		}
 	} finally {
-		await reader?.cancel().catch(() => undefined)
+		if (reader !== undefined) {
+			void reader.cancel().catch(() => undefined)
+			reader.releaseLock()
+		}
 	}
 	signal.throwIfAborted()
-	const bytes = new Uint8Array(size)
-	let offset = 0
-	for (const chunk of chunks) {
-		bytes.set(chunk, offset)
-		offset += chunk.length
-	}
 	if (kind === "image") {
 		if (size > limit) {
 			throw new Error("This image exceeds the 2 MiB preview limit. Download it to open it.")
 		}
-		return { kind, source: `data:${file.content_type.split(";")[0]};base64,${base64(bytes)}` }
+		return {
+			kind,
+			source: `data:${file.content_type.split(";")[0]};base64,${base64(bytes.subarray(0, size))}`,
+		}
 	}
 	const truncated = size > limit || file.size > limit
 	return {
 		kind,
-		text: new TextDecoder().decode(bytes.subarray(0, limit), { stream: truncated }),
+		text: new TextDecoder().decode(bytes.subarray(0, Math.min(size, limit)), { stream: truncated }),
 		truncated,
 	}
 }

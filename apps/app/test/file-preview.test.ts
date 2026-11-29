@@ -39,6 +39,46 @@ it("bounds the downloaded and retained preview when a server ignores Range", asy
 	expect(requests).toBe(1)
 })
 
+it("renders a bounded preview and releases the reader while the producer cancels", async () => {
+	const cancelling = Promise.withResolvers<void>()
+	const fetcher = globalThis.fetch
+	const body = new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(new Uint8Array(65_537).fill(97))
+		},
+		cancel() {
+			return cancelling.promise
+		},
+	})
+	try {
+		globalThis.fetch = async () => new Response(body)
+		const preview = await loadFilePreview(file, new AbortController().signal)
+		expect(preview).toEqual({ kind: "text", text: "a".repeat(65_536), truncated: true })
+		expect(body.locked).toBe(false)
+	} finally {
+		cancelling.resolve()
+		globalThis.fetch = fetcher
+	}
+}, 1000)
+
+it("rejects repeated reads that yield no bytes and releases the reader", async () => {
+	const fetcher = globalThis.fetch
+	const body = new ReadableStream<Uint8Array>({
+		pull(controller) {
+			controller.enqueue(new Uint8Array())
+		},
+	})
+	try {
+		globalThis.fetch = async () => new Response(body)
+		await expect(loadFilePreview(file, new AbortController().signal)).rejects.toThrow(
+			"preview response stopped sending data",
+		)
+		expect(body.locked).toBe(false)
+	} finally {
+		globalThis.fetch = fetcher
+	}
+}, 1000)
+
 it("shows no image preview for active content, unknown binary types, or oversized images", () => {
 	expect(previewKind({ ...file, content_type: "image/svg+xml" })).toBe("text")
 	expect(previewKind({ ...file, content_type: "text/html" })).toBe("text")
