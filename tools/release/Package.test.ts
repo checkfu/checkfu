@@ -946,12 +946,37 @@ it(
 					Schema.Struct({
 						agentId: Schema.String,
 						sessionId: Schema.String,
+						userEventId: Schema.String,
 						vaultId: Schema.String,
 						credentialId: Schema.String,
 					}),
 				),
 			)(result)
 			expect(parsed.agentId).toBe(agent.id)
+			const { stdout: history } = await run(releasedCli, [
+				"--base-url",
+				url,
+				"--format",
+				"json",
+				"sessions:events",
+				"list",
+				"--session-id",
+				parsed.sessionId,
+				"--type",
+				"user.message",
+			])
+			expect(JSON.parse(history)).toMatchObject({
+				data: [
+					{
+						id: parsed.userEventId,
+						type: "user.message",
+						content: [
+							{ type: "text", text: "Released client" },
+							{ type: "text", text: "message" },
+						],
+					},
+				],
+			})
 			const { stdout: credentialOutput } = await run(releasedCli, [
 				"--base-url",
 				url,
