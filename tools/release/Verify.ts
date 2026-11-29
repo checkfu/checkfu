@@ -176,7 +176,7 @@ const checkStorage = (...args: Array<string>) => {
 }
 
 const [action = "all", ...inputs] = process.argv.slice(2)
-const releaseSource = action === "release" ? source() : undefined
+const releaseCommit = action === "release" ? git("rev-parse", "HEAD") : undefined
 const importing = action === "report" || action === "release"
 const candidate = action === "release" ? await prepareRelease(inputs[0], inputs[1]) : undefined
 const evidenceInputs = action === "release" ? inputs.slice(2) : importing ? inputs : []
@@ -237,6 +237,10 @@ const requireOwner = () => {
 	}
 }
 try {
+	const releaseSource = candidate === undefined ? undefined : source()
+	if (releaseSource !== undefined && releaseSource.commit !== releaseCommit) {
+		throw new Error("The checkout changed during release verification.")
+	}
 	const release =
 		candidate === undefined
 			? undefined
