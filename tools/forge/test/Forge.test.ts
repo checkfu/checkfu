@@ -356,6 +356,18 @@ describe("Cloudflare Forge pipeline", () => {
 				path: "/v1/sessions/{session_id}/resources/{resource_id}",
 			},
 			{
+				group: "sessions:usage",
+				name: "retrieve",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/usage",
+			},
+			{
+				group: "sessions:usage:requests",
+				name: "list",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/usage/requests",
+			},
+			{
 				group: "vaults",
 				name: "archive",
 				httpMethod: "POST",
