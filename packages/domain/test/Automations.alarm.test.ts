@@ -118,6 +118,7 @@ describe("Automation alarms", () => {
 			const automations = yield* Automation
 			const settle = platform.control.drain
 			yield* domain.CreateAgent({
+				harness: "pi",
 				mcp_servers: NO_MCP_SERVERS,
 				tools: NO_AGENT_TOOLS,
 				agent_id: AgentId.make("agent_alarm"),

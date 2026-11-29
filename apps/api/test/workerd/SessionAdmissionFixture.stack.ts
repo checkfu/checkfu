@@ -3,11 +3,8 @@ import { providers as domainProviders } from "@alchemy.run/domain/Cloudflare"
 import * as Alchemy from "alchemy"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
-import ApiWorkerLive from "../../src/ApiWorker.ts"
-import ContentWorkerLive from "../../src/Content/ContentWorker.ts"
+import { checkfuApiWorkers, publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
-import PiHarnessWorkerLive from "../../src/Pi/PiHarnessWorker.ts"
 import SessionAdmissionTestWorkerLive, {
 	SessionAdmissionTestWorker,
 } from "./SessionAdmissionFixture.ts"
@@ -19,12 +16,7 @@ export default Alchemy.Stack(
 		state: Alchemy.localState(),
 	},
 	Effect.map(SessionAdmissionTestWorker, (worker) => ({ url: worker.url })).pipe(
-		Effect.provide([
-			SessionAdmissionTestWorkerLive,
-			ApiWorkerLive,
-			ContentWorkerLive,
-			PiHarnessWorkerLive,
-		]),
+		Effect.provide([SessionAdmissionTestWorkerLive, ...checkfuApiWorkers]),
 		publishDomainOnlyWhenRouted,
 		(stack) => Effect.andThen(customDomains, stack),
 	),

@@ -134,6 +134,7 @@ const REPOSITORY = {
 
 const STANDING = {
 	"Agent.StatusIsKnown": "proved",
+	"Agent.HarnessIsKnown": "proved",
 	"Agent.CreatedExactlyWhenVersioned": "proved",
 	"Agent.ConfigurationIsStableWithinAVersion": "proved",
 	"Agent.CreatedAgentNeverReturnsToUninitialized": "proved",
@@ -481,6 +482,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 
 					yield* agents.send(
 						new CreateAgent({
+							harness: "pi",
 							agent_id: agentId,
 							version_id: AgentVersionId.make("aver_seeded"),
 							name: "Seeded agent",
@@ -956,6 +958,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					yield* recordStep("initial")
 					yield* createAgent.send(
 						new CreateAgent({
+							harness: "pi",
 							mcp_servers: NO_MCP_SERVERS,
 							tools: NO_AGENT_TOOLS,
 							agent_id: agentRef.id,
@@ -992,7 +995,10 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 							agent_id: agentRef.id,
 							expected_version: 1,
 							next_version_id: v2Id,
-							changes: {
+							configuration: {
+								harness: "pi",
+								mcp_servers: NO_MCP_SERVERS,
+								tools: NO_AGENT_TOOLS,
 								name: "Post-Admission Agent v2",
 								model: { id: "gpt-5.4" },
 								system: null,
@@ -1006,7 +1012,10 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 							agent_id: agentRef.id,
 							expected_version: 2,
 							next_version_id: vNoopId,
-							changes: {
+							configuration: {
+								harness: "pi",
+								mcp_servers: NO_MCP_SERVERS,
+								tools: NO_AGENT_TOOLS,
 								name: "Post-Admission Agent v2",
 								model: { id: "gpt-5.4" },
 								system: null,

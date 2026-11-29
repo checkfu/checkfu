@@ -40,6 +40,7 @@ export const PrepareAutomationRunFixtureLive = PrepareAutomationRunFixture.toLay
 				)
 				yield* agents.send(
 					new CreateAgent({
+						harness: "pi",
 						agent_id: agentId,
 						version_id: AgentVersionId.make("aver_automation_run"),
 						name: "Run agent",

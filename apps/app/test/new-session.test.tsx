@@ -12,6 +12,7 @@ import {
 	MAX_SESSION_VAULTS,
 } from "@checkfu/sdk/Limits"
 import { onlineManager } from "@tanstack/react-query"
+import { within } from "@testing-library/react"
 import { act, Suspense } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { NewSessionPage } from "../src/pages/new-session.tsx"
@@ -21,6 +22,7 @@ const AT = "2026-11-24T00:00:00.000Z"
 
 const agent: JsonAgent = {
 	type: "agent",
+	harness: "pi",
 	id: "agent_1",
 	version: 1,
 	name: "Triage",
@@ -95,6 +97,7 @@ const server = () => {
 			["vlt_personal", [credential("vcrd_personal", "vlt_personal")]],
 		]),
 		agent,
+		paginateResources: false,
 		others: [] as ReadonlyArray<JsonAgent>,
 		failing: new Set<string>(),
 		failingLists: new Set<string>(),
@@ -209,7 +212,25 @@ const server = () => {
 			return state.vaultsDown ? down : { body: page(state.vaults) }
 		}
 		if (path.startsWith("/v1/environments")) {
+			if (state.paginateResources) {
+				return path.includes("page=next")
+					? {
+							body: page([
+								{ id: "env_other_sameend", name: "   Default   " },
+								{ id: "env_literal_label", name: "Default · env_first_sameend" },
+								{ id: "env_blank_one", name: " " },
+								{ id: "env_blank_two", name: "  " },
+								{ id: "env_blank_literal", name: "· env_blank_one" },
+							]),
+						}
+					: { body: { data: [{ id: "env_first_sameend", name: "Default" }], next_page: "next" } }
+			}
 			return { body: page([{ id: "env_1", type: "environment", name: "Default" }]) }
+		}
+		if (path.startsWith("/v1/agents") && state.paginateResources) {
+			return path.includes("page=next")
+				? { body: page(state.others) }
+				: { body: { data: [state.agent], next_page: "next" } }
 		}
 		return { body: page([state.agent, ...state.others]) }
 	})
@@ -300,6 +321,74 @@ describe("starting a session", () => {
 					environment_id: "env_1",
 					title: null,
 					initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
+				},
+			])
+		} finally {
+			mounted.unmount()
+		}
+	})
+
+	it("selects namesake resources after later pages load and pins the displayed Agent revision", async () => {
+		const api = server()
+		api.state.paginateResources = true
+		api.state.agent = { ...agent, id: "agent_first_sameend", mcp_servers: [] }
+		api.state.others = [
+			{ ...api.state.agent, id: "agent_other_sameend", version: 7 },
+			{ ...api.state.agent, id: "agent_unique", model: { id: "different-model" } },
+		]
+		const mounted = await open()
+		try {
+			const screen = within(mounted.container)
+			const agentPicker = screen.getByRole<HTMLSelectElement>("combobox", { name: "Agent" })
+			const envPicker = screen.getByRole<HTMLSelectElement>("combobox", { name: "Environment" })
+			const agentLabel = `Triage (${agent.model.id})`
+			expect(within(agentPicker).getByRole("option", { name: agentLabel })).toBeTruthy()
+			expect(within(envPicker).getByRole("option", { name: "Default" })).toBeTruthy()
+			await click(button(mounted.container, "Load more agents"))
+			await click(button(mounted.container, "Load more environments"))
+			expect(agentPicker.value).toBe("agent_first_sameend")
+			expect(envPicker.value).toBe("env_first_sameend")
+			expect(api.started()).toEqual([])
+			expect(
+				within(agentPicker).getByRole("option", { name: `${agentLabel} · agent_first_sameend` }),
+			).toBeTruthy()
+			expect(
+				within(agentPicker).getByRole("option", { name: "Triage (different-model)" }),
+			).toBeTruthy()
+			expect(
+				within(envPicker).getByRole("option", {
+					name: "Default · env_first_sameend · env_first_sameend",
+				}),
+			).toBeTruthy()
+			expect(
+				within(envPicker).getByRole<HTMLOptionElement>("option", {
+					name: "Default · env_first_sameend",
+				}).value,
+			).toBe("env_literal_label")
+			expect(
+				within(envPicker).getByRole<HTMLOptionElement>("option", {
+					name: "· env_blank_one · env_blank_one",
+				}).value,
+			).toBe("env_blank_one")
+			expect(
+				within(envPicker).getByRole<HTMLOptionElement>("option", {
+					name: "· env_blank_one",
+				}).value,
+			).toBe("env_blank_literal")
+			const otherAgent = within(agentPicker).getByRole<HTMLOptionElement>("option", {
+				name: `${agentLabel} · agent_other_sameend`,
+			})
+			const otherEnvironment = within(envPicker).getByRole<HTMLOptionElement>("option", {
+				name: "Default · env_other_sameend",
+			})
+			await choose(agentPicker, otherAgent.value)
+			await choose(envPicker, otherEnvironment.value)
+			await submit(mounted.container.querySelector("form"))
+			expect(api.started().map(({ body }) => body)).toEqual([
+				{
+					agent: { type: "agent", id: "agent_other_sameend", version: 7 },
+					environment_id: "env_other_sameend",
+					title: null,
 				},
 			])
 		} finally {
