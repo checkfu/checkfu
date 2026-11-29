@@ -1,0 +1,161 @@
+import assert from "node:assert/strict"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"uploads source files in Chrome and starts a session with both original file identities",
+	{ timeout: 75_000, tags: ["acceptance", "browser-file-upload"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
+		const directory = await mkdtemp(join(tmpdir(), "session-input-"))
+		const inputs = [
+			{
+				name: "sum.ts",
+				bytes: Buffer.from("export const sum = (a: number, b: number) => a + b\n// café\n"),
+			},
+			{ name: "sample.bin", bytes: Buffer.from([0, 1, 255, 128, 10]) },
+		]
+		try {
+			for (const input of inputs) {
+				await writeFile(join(directory, input.name), input.bytes)
+			}
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer.pipe(
+						Effect.provideService(IsSupportedAgentModel, () => true),
+					)
+					yield* Effect.promise(async () => {
+						const uploadKeys: Array<string | null> = []
+						let loseReply = true
+						const interrupted: typeof globalThis.fetch = async (input, init) => {
+							const request =
+								typeof input === "object" && "method" in input ? input : new Request(input, init)
+							const upload =
+								request.method === "POST" && new URL(request.url).pathname === "/v1/files"
+							if (upload) {
+								uploadKeys.push(request.headers.get("idempotency-key"))
+							}
+							const response = await apiFetch(input, init)
+							if (upload && loseReply) {
+								loseReply = false
+								await response.body?.cancel()
+								return new Response(null, { status: 503 })
+							}
+							return response
+						}
+						const owner = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						try {
+							await owner.waitForPending(
+								await owner.agents.create({ name: "Code reviewer", model: "fixture" }),
+							)
+							await owner.waitForPending(await owner.environments.create({ name: "Workspace" }))
+							await withDashboard(interrupted, (origin) =>
+								withChrome(chrome, async ({ send, evaluate }) => {
+									const contains = (value: string) =>
+										until(
+											() =>
+												evaluate<boolean>(
+													`document.body.innerText.includes(${JSON.stringify(value)})`,
+												),
+											value,
+										)
+									const click = (label: string) =>
+										until(
+											() =>
+												evaluate<boolean>(
+													`Array.from(document.querySelectorAll('button')).some(button => { if (button.textContent.trim() !== ${JSON.stringify(label)} || button.disabled) return false; button.click(); return true })`,
+												),
+											label,
+										)
+									await send("Page.navigate", { url: origin + "/sessions/new" })
+									await contains("Sign in")
+									await evaluate("document.querySelector('input[name=key]').focus()")
+									await send("Input.insertText", { text: TEST_API_KEY })
+									await click("Sign in")
+									await contains("New session")
+									await until(
+										() => evaluate<boolean>("document.querySelector('input[type=file]') !== null"),
+										"file attachment control",
+									)
+									for (const input of inputs) {
+										const document = await send("DOM.getDocument")
+										assert.ok(document?.root)
+										const field = await send("DOM.querySelector", {
+											nodeId: document.root.nodeId,
+											selector: "input[type=file]",
+										})
+										assert.ok(field?.nodeId)
+										await send("DOM.setFileInputFiles", {
+											nodeId: field.nodeId,
+											files: [join(directory, input.name)],
+										})
+										if (input === inputs[0]) {
+											await contains("The file could not be uploaded")
+											expect(
+												await evaluate<boolean>(
+													"Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Start session').disabled",
+												),
+											).toBe(true)
+											await click(`Retry ${input.name}`)
+										}
+										await contains(input.name + " · read-only")
+									}
+									await click("Start session")
+									const session = await until(
+										async () => (await owner.sessions.list()).data[0],
+										"the session created from uploads",
+									)
+									await until(
+										() =>
+											evaluate<boolean>(
+												`location.pathname === ${JSON.stringify("/sessions/" + session.id)}`,
+											),
+										"session navigation",
+									)
+									const saved = await owner.sessions.retrieve(session.id)
+									expect(saved.resources).toHaveLength(inputs.length)
+									const files = (await owner.files.list()).data
+									expect(files).toHaveLength(inputs.length)
+									expect(uploadKeys).toHaveLength(3)
+									expect(uploadKeys[0]).toBeTruthy()
+									expect(uploadKeys[1]).toBe(uploadKeys[0])
+									expect(uploadKeys[2]).not.toBe(uploadKeys[0])
+									for (const input of inputs) {
+										const resource = saved.resources.find(
+											(value) =>
+												value.type === "file" && value.mount_path.endsWith("/" + input.name),
+										)
+										assert.ok(resource?.type === "file")
+										const file = files.find((value) => value.id === resource.file_id)
+										assert.ok(file)
+										expect(file.filename).toBe(input.name)
+										expect(Buffer.from(await owner.files.content(file.id))).toEqual(input.bytes)
+									}
+								}),
+							)
+						} finally {
+							await owner.close()
+						}
+					})
+				}).pipe(Effect.scoped),
+			)
+		} finally {
+			await rm(directory, { recursive: true, force: true })
+		}
+	},
+)

@@ -7,7 +7,6 @@ import { PageHeader } from "@checkfu/ui/page-header"
 import {
 	useInfiniteQuery,
 	useQueries,
-	useQuery,
 	useQueryClient,
 	useSuspenseInfiniteQuery,
 } from "@tanstack/react-query"
@@ -59,6 +58,7 @@ const SessionSetup = lazy(async () => ({
 }))
 
 const SavedFileFields = lazy(() => import("./saved-file-fields.tsx"))
+const FileUpload = lazy(async () => ({ default: (await import("../file-upload.tsx")).FileUpload }))
 
 const NO_VAULTS: ReadonlyArray<string> = []
 const NO_CREDENTIALS: ExplicitCredentials = {}
@@ -149,21 +149,26 @@ const useMountChecks = (drafts: ReadonlyArray<ResourceDraftRow>) => {
 				mountCheck(query, (artifact) => `${artifact.name} (v${artifact.version})`),
 			),
 	})
-	const fileId = drafts.find((draft) => draft.type === "file")?.fileId
-	const file = useQuery({ ...fileQuery(fileId ?? ""), enabled: fileId !== undefined, retry: false })
+	const fileIds = [
+		...new Set(drafts.flatMap((draft) => (draft.type === "file" ? [draft.fileId] : []))),
+	]
+	const files = useQueries({ queries: fileIds.map((id) => ({ ...fileQuery(id), retry: false })) })
 	const checks = new Map<string, MountCheck>()
 	for (const draft of drafts) {
+		const file = draft.type === "file" ? files[fileIds.indexOf(draft.fileId)] : undefined
 		const result =
 			draft.type === "memory_store"
 				? stores[storeIds.indexOf(draft.memoryStoreId)]
 				: draft.type === "github_repository"
 					? undefined
 					: draft.type === "file"
-						? mountCheck(
-								file,
-								(value) => value.filename,
-								(value) => value.id === draft.fileId,
-							)
+						? file === undefined
+							? undefined
+							: mountCheck(
+									file,
+									(value) => value.filename,
+									(value) => value.id === draft.fileId,
+								)
 						: artifacts[artifactIds.indexOf(draft.artifactId)]
 		if (result !== undefined) {
 			checks.set(draft.key, result)
@@ -191,6 +196,7 @@ export function NewSessionPage({
 	const agentId = agent.id
 	const environmentId = environment.id
 	const [title, setTitle] = useState("")
+	const [uploadBlocked, setUploadBlocked] = useState(false)
 	const [otherDrafts, setOtherDrafts] = useState<ReadonlyArray<ResourceDraftRow>>([])
 	const [filePath, setFilePath] = useState<{ readonly fileId: string; readonly value: string }>()
 	const resources: ReadonlyArray<ResourceDraftRow> =
@@ -206,9 +212,9 @@ export function NewSessionPage({
 					},
 				]
 	const setResources = (drafts: ReadonlyArray<ResourceDraftRow>) => {
-		setOtherDrafts(drafts.filter((draft) => draft.type !== "file"))
-		const file = drafts.find((draft) => draft.type === "file")
-		if (file !== undefined) {
+		setOtherDrafts(drafts.filter((draft) => draft.type !== "file" || draft.fileId !== fileId))
+		const file = drafts.find((draft) => draft.type === "file" && draft.fileId === fileId)
+		if (file?.type === "file") {
 			setFilePath({ fileId: file.fileId, value: file.mountPath })
 		} else if (fileId !== undefined) {
 			setFilePath(undefined)
@@ -264,7 +270,7 @@ export function NewSessionPage({
 	const choices = useSessionChoices(servers, vaultList.items, chosenVaults, chosenCredentials)
 	const blocked = hasGoneSelection(choices.gone)
 	const unchecked = hasFailedLookup(choices.failed)
-	const canStart = ready && !blocked && !unchecked && !choices.checking
+	const canStart = ready && !blocked && !unchecked && !choices.checking && !uploadBlocked
 	const startKey = useSubmissionKey()
 	const start = useAction(
 		async () => {
@@ -379,6 +385,22 @@ export function NewSessionPage({
 							mountErrors={mountErrors}
 							onChange={setResources}
 						/>
+						<Suspense fallback={<p role="status">Loading file upload…</p>}>
+							<FileUpload
+								onBlockedChange={setUploadBlocked}
+								onUploaded={(file) =>
+									setOtherDrafts((drafts) => [
+										...drafts,
+										{
+											type: "file",
+											key: file.id,
+											fileId: file.id,
+											mountPath: file.filename,
+										},
+									])
+								}
+							/>
+						</Suspense>
 						<SessionCredentialFields
 							agent={agents.find((option) => option.id === agentId)}
 							vaultList={vaultList}
