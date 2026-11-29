@@ -184,6 +184,7 @@ it.each(["recover", "alarm"])(
 it.each([true, false])(
 	"reopens a parked turn and accounts for its pause exactly once (%s)",
 	async (separateSegment) => {
+		const deepSeek = { ...request, harness: "deepseek" } as const
 		const data = new Map<string, unknown>()
 		const pendingCall = {
 			tool_use_id: "tu_1_2",
@@ -242,7 +243,7 @@ it.each([true, false])(
 			alarm: async () => {},
 		}))
 		const initial = fixture(open, data, actions).turns
-		expect(await initial.run(request)).toMatchObject(paused)
+		expect(await initial.run(deepSeek)).toMatchObject(paused)
 		const restarted = fixture(open, data, actions).turns
 		expect(await restarted.recover(request.operationId)).toMatchObject(paused)
 		await restarted.alarm()
@@ -279,6 +280,12 @@ it.each([true, false])(
 				is_error: false,
 			}),
 		).toBe("delivered")
+		if (separateSegment) {
+			await restarted.alarm()
+			expect(submit).toHaveBeenCalledTimes(1)
+			expect(await restarted.run(deepSeek)).toMatchObject({ ok: "paused", pause_usage: usage })
+			expect(submit).toHaveBeenCalledTimes(1)
+		}
 		const reply = await restarted.recover(request.operationId, separateSegment ? 2 : 1)
 		expect(reply).toMatchObject({
 			ok: true,
