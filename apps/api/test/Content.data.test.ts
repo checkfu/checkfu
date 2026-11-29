@@ -17,6 +17,7 @@ import {
 	DataThrottle,
 	callerKey,
 	callerNetwork,
+	dataThrottleForWorker,
 } from "../src/ArtifactData/DataThrottle.ts"
 import type { DataThrottleService } from "../src/ArtifactData/DataThrottle.ts"
 import {
@@ -267,6 +268,48 @@ describe("A caller's network", () => {
 		expect(callerNetwork("not:an:address")).toBe("not:an:address")
 		expect(callerKey("art_1", "2001:db8:0:1::9")).toBe("art_1:2001:db8:0:1")
 	})
+})
+
+it("uses a separate deployment scope for visitor rate-limit keys", async () => {
+	const callerKeys: Array<string> = []
+	const artifactKeys: Array<string> = []
+	let admitCaller = true
+	let admitArtifact = true
+	const caller = (key: string) =>
+		Effect.sync(() => {
+			callerKeys.push(key)
+			return admitCaller
+		})
+	const artifact = (key: string) =>
+		Effect.sync(() => {
+			artifactKeys.push(key)
+			return admitArtifact
+		})
+	const primary = "checkfu-production-api"
+	const secondary = "checkfu-staging-api"
+	const first = dataThrottleForWorker(primary, caller, artifact)
+	const second = dataThrottleForWorker(secondary, caller, artifact)
+	const restarted = dataThrottleForWorker(primary, caller, artifact)
+	expect(await Effect.runPromise(first.admit("art_1", "2001:db8:0:1::1", "read"))).toBe(true)
+	expect(await Effect.runPromise(second.admit("art_1", "2001:db8:0:1::1", "read"))).toBe(true)
+	expect(await Effect.runPromise(restarted.admit("art_1", "2001:db8:0:1::2", "read"))).toBe(true)
+	expect(callerKeys).toEqual([
+		JSON.stringify([primary, "art_1:2001:db8:0:1"]),
+		JSON.stringify([secondary, "art_1:2001:db8:0:1"]),
+		JSON.stringify([primary, "art_1:2001:db8:0:1"]),
+	])
+	expect(artifactKeys).toEqual([
+		JSON.stringify([primary, "art_1:read"]),
+		JSON.stringify([secondary, "art_1:read"]),
+		JSON.stringify([primary, "art_1:read"]),
+	])
+	admitCaller = false
+	expect(await Effect.runPromise(first.admit("art_1", "203.0.113.1", "write"))).toBe(false)
+	expect(artifactKeys).toHaveLength(3)
+	admitCaller = true
+	admitArtifact = false
+	expect(await Effect.runPromise(first.admit("art_1", "203.0.113.1", "write"))).toBe(false)
+	expect(artifactKeys.at(-1)).toBe(JSON.stringify([primary, "art_1:write"]))
 })
 
 describe("A page reaching its artifact's data", () => {

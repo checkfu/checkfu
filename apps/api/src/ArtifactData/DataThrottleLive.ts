@@ -1,5 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import {
@@ -7,8 +8,7 @@ import {
 	DATA_CALLS_PER_MINUTE_PER_CALLER,
 	DATA_THROTTLE_PERIOD_SECONDS,
 	DataThrottle,
-	artifactKey,
-	callerKey,
+	dataThrottleForWorker,
 } from "./DataThrottle.ts"
 
 export const DataThrottleLive = Layer.effect(
@@ -31,10 +31,16 @@ export const DataThrottleLive = Layer.effect(
 				),
 				Effect.provideService(RuntimeContext, runtime),
 			)
+		// The provider supplies the Worker name when requests run.
+		const workerName = Config.NonEmptyString("ALCHEMY_WORKER_NAME").pipe(Effect.orDie)
 		return {
 			admit: (artifactId, caller, kind) =>
-				Effect.flatMap(within(perCaller, callerKey(artifactId, caller)), (admitted) =>
-					admitted ? within(perArtifact, artifactKey(artifactId, kind)) : Effect.succeed(false),
+				Effect.flatMap(workerName, (name) =>
+					dataThrottleForWorker(
+						name,
+						(key) => within(perCaller, key),
+						(key) => within(perArtifact, key),
+					).admit(artifactId, caller, kind),
 				),
 		}
 	}),
