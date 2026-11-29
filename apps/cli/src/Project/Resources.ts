@@ -31,6 +31,7 @@ import {
 	automationProjectDefinition,
 	automationSessionDefaults,
 	canonicalProjectJson,
+	resourceKinds,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
@@ -380,6 +381,8 @@ export const confirmCreateReplay = (
 		),
 	)
 
+const isProjectResourceKind = Schema.is(Schema.Literals(resourceKinds))
+
 export const awaitResource = (
 	api: CheckfuClient["api"],
 	result: Resource | PendingResource,
@@ -394,7 +397,7 @@ export const awaitResource = (
 					),
 				)
 	}
-	if (result.type !== "agent" && result.type !== "environment" && result.type !== "automation") {
+	if (!isProjectResourceKind(result.type)) {
 		return Effect.fail(networkFailure(`Unexpected pending resource ${result.type}.`))
 	}
 	return retrieve(api, result.type, result.id).pipe(

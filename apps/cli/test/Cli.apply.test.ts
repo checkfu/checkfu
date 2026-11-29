@@ -20,8 +20,8 @@ import { fingerprint } from "../src/Project/Resources.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunResult } from "./helpers/CliHarness.ts"
 
-const makeProjectTestServer = () =>
-	makeTestServer().pipe(
+const makeProjectTestServer = (pendingProjectWrites = false) =>
+	makeTestServer(undefined, { pendingProjectWrites }).pipe(
 		Effect.provideService(IsSupportedAgentModel, (id) => id === "fixture-model"),
 	)
 

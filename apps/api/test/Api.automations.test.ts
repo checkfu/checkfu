@@ -774,6 +774,13 @@ it.each([
 								.map((event) => event.content?.[0]?.text),
 						).toEqual([text])
 					}
+					const discovered = yield* call<{ data: ReadonlyArray<{ id: string }> }>(
+						apiFetch,
+						"GET",
+						`/v1/sessions?automation_id=${id}&statuses=idle`,
+					)
+					expect(discovered.status).toBe(200)
+					expect(discovered.body.data.map(({ id }) => id)).toEqual([firstSession, secondSession])
 				}),
 			{ ...runtime, layer },
 		)
