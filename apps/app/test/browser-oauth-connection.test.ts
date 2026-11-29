@@ -22,8 +22,9 @@ it.skipIf(!required && !chrome)(
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native owner authorization journey")
 		const phases: Array<{ readonly phase: string; readonly at: number }> = []
+		const logs: Array<string> = []
 		const progress = (phase: string) => phases.push({ phase, at: Date.now() })
-		Object.assign(task.meta, { phases })
+		Object.assign(task.meta, { phases, workerLogs: logs })
 		progress("start native Workers")
 		await withOAuthBrowser(async (fixture) => {
 			const outputCounts = new Map<string, number>()
@@ -53,6 +54,7 @@ it.skipIf(!required && !chrome)(
 			try {
 				worker = await startAlchemyDev(model.baseUrl, git.baseUrl, undefined, {
 					signal,
+					logs,
 					fixture: {
 						config: "apps/api/test/workerd/OAuthBrowser.stack.ts",
 						stack: "OAuthBrowser",
@@ -166,6 +168,7 @@ it.skipIf(!required && !chrome)(
 					},
 					{ arguments: fixture.browserArguments },
 				)
+				progress("owner authorization completed")
 				const listed = await api.apiJson<{
 					readonly data: ReadonlyArray<{ readonly id: string; readonly custody: string }>
 				}>(`/v1/vaults/${vault.id}/credentials`)
@@ -213,6 +216,7 @@ it.skipIf(!required && !chrome)(
 					}),
 				).toContain("echo:first-connection")
 				expect(first).toContain("[redacted]")
+				progress("first native tool turn completed")
 				const installed = await installCodingClients()
 				progress("candidate packages installed")
 				Object.assign(task.meta, {
