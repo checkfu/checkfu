@@ -28,6 +28,7 @@ const suite = {
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
+	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
 } as const
@@ -45,6 +46,46 @@ interface Journey {
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
+	{
+		id: "coding-task-sdk",
+		group: "machines",
+		file: suite.codingClients,
+		promise:
+			"Fix a mounted coding project, follow up and independently execute both saved versions through sdk",
+		surfaces: ["sdk"],
+		boundary:
+			"installed candidate npm packages outside the checkout, native Workers, Durable Objects, R2 and Linux machine; scripted provider HTTP, independent source and output execution",
+	},
+	{
+		id: "coding-task-cli",
+		group: "machines",
+		file: suite.codingClients,
+		promise:
+			"Fix a mounted coding project, follow up and independently execute both saved versions through cli",
+		surfaces: ["cli"],
+		boundary:
+			"installed candidate npm packages outside the checkout, native Workers, Durable Objects, R2 and Linux machine; scripted provider HTTP, independent source and output execution",
+	},
+	{
+		id: "coding-task-yaml",
+		group: "machines",
+		file: suite.codingClients,
+		promise:
+			"Fix a mounted coding project, follow up and independently execute both saved versions through yaml",
+		surfaces: ["yaml"],
+		boundary:
+			"YAML-authored session and event requests through the installed CLI; native Workers and machine, independent source and downloaded output checks",
+	},
+	{
+		id: "coding-task-mcp",
+		group: "machines",
+		file: suite.codingClients,
+		promise:
+			"Fix a mounted coding project, follow up and independently execute both saved versions through mcp",
+		surfaces: ["mcp"],
+		boundary:
+			"independent MCP client and real MCP Worker for session creation, follow-ups, output/history reads and cleanup; binary input/output bytes use HTTP, which MCP does not expose; native machine and scripted provider",
+	},
 	{
 		id: "coding-task-worker",
 		group: "machines",
