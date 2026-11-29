@@ -4,6 +4,7 @@ import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
+import type { AutomationId } from "@checkfu/domain/Automation/Automation.id"
 import { decodeSessionInputs } from "@checkfu/domain/Automation/AutomationTypes"
 import {
 	SessionInputs,
@@ -36,6 +37,7 @@ import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import {
+	NO_MCP_SERVER_CREDENTIALS,
 	decodeMcpServers,
 	encodeMcpServerCredentials,
 	mcpHostAllowed,
@@ -45,6 +47,7 @@ import type { CredentialRequest } from "@checkfu/domain/Mcp/McpServers"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
 import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
+import { Session, sessionWasAdmitted } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import {
 	ARTIFACT_MOUNT_ROOT,
@@ -348,28 +351,18 @@ export const makeSessionInputs = Effect.gen(function* () {
 		}
 	})
 
-	const checked = (
-		agentId: AgentId,
-		agentVersion: number | null,
-		environmentId: EnvironmentId,
-		inputs: AutomationSessionInputs,
-	) =>
-		Effect.all({
-			given: credentialsFor(agentId, agentVersion, environmentId, inputs),
-			resources: Effect.forEach(inputs.resources, requestedResource),
-		})
-
 	const resolve = (
-		sessionId: SessionId,
+		ownerId: SessionId | AutomationId,
 		agentId: AgentId,
 		agentVersion: number | null,
 		environmentId: EnvironmentId,
 		inputs: AutomationSessionInputs,
 	) =>
 		Effect.gen(function* () {
-			const { given, resources } = yield* checked(agentId, agentVersion, environmentId, inputs)
+			const given = yield* credentialsFor(agentId, agentVersion, environmentId, inputs)
+			const resources = yield* Effect.forEach(inputs.resources, requestedResource)
 			const placed = yield* Effect.forEach(resources, (resource, index) =>
-				Effect.map(idempotentId(digest, "sesrsc", ["automation", sessionId, index]), (id) => ({
+				Effect.map(idempotentId(digest, "sesrsc", ["automation", ownerId, index]), (id) => ({
 					id,
 					...resource,
 				})),
@@ -382,7 +375,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			}
 		})
 
-	return { credentialsFor, requestedResource, checked, resolve }
+	return { credentialsFor, requestedResource, resolve }
 })
 
 const refusal = (error_type: string, message: string, unrecoverable = true) =>
@@ -404,6 +397,7 @@ export const SessionInputsLive = SessionInputs.toLayer(
 	Effect.gen(function* () {
 		const inputs = yield* makeSessionInputs
 		const admit = yield* AdmitMountedSessionDecision
+		const sessions = yield* Session
 		return {
 			open: (args) =>
 				Effect.gen(function* () {
@@ -414,14 +408,26 @@ export const SessionInputsLive = SessionInputs.toLayer(
 							"The automation's stored session inputs cannot be read.",
 						)
 					}
-					const given = yield* inputs.resolve(
-						args.session_id,
-						AgentId.make(args.agent_id),
-						args.agent_version,
-						EnvironmentId.make(args.environment_id),
-						asked,
-					)
-					yield* admit.send(
+					const wasAdmitted = Effect.map(sessions.get(args.session_id), sessionWasAdmitted)
+					const replay = { mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS, resources: [] }
+					const given = (yield* wasAdmitted)
+						? replay
+						: yield* inputs
+								.resolve(
+									args.session_id,
+									AgentId.make(args.agent_id),
+									args.agent_version,
+									EnvironmentId.make(args.environment_id),
+									asked,
+								)
+								.pipe(
+									Effect.catch((error) =>
+										Effect.flatMap(wasAdmitted, (admitted) =>
+											admitted ? Effect.succeed(replay) : Effect.fail(error),
+										),
+									),
+								)
+					const receipt = yield* admit.send(
 						new AdmitMountedSession({
 							session_id: args.session_id,
 							automation_id: args.automation_id,
@@ -436,6 +442,14 @@ export const SessionInputsLive = SessionInputs.toLayer(
 						}),
 						{ commandId: args.session_id },
 					)
+					if (
+						!receipt.events.some(
+							(event) =>
+								event._tag === "session.created" && event.automation_id === args.automation_id,
+						)
+					) {
+						return yield* refusal(SESSION_CONFLICT, SESSION_CONFLICT_MESSAGE, false)
+					}
 				}).pipe(
 					Effect.catchTag(["AgentNotFound", "AgentArchivedError", "AgentVersionNotFound"], () =>
 						refusal(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE),

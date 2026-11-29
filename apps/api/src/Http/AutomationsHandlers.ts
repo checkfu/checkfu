@@ -43,12 +43,11 @@ import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { MAX_MESSAGE_TEXT_LENGTH, MessageText } from "@checkfu/domain/Session/SessionTypes"
 import {
+	AutomationSessionInputs,
 	NO_SESSION_INPUTS,
 	decodeSessionInputs,
 	encodeSessionInputs,
 } from "@checkfu/domain/Automation/AutomationTypes"
-import { VaultId } from "@checkfu/domain/Vault/Vault.id"
-import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -62,7 +61,7 @@ import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Schedule from "effect/Schedule"
 import { CheckfuApi } from "./Api.ts"
-import type { CreateSessionResource } from "./Api.ts"
+import type { UpdateAutomationBody } from "./Api.ts"
 import { makeSessionInputs } from "./SessionInputs.ts"
 import { listPage, makeLister } from "./Listing.ts"
 import {
@@ -177,27 +176,10 @@ const rejectUnavailableReference = (status: 404 | 409, description: string | und
 		code: ERROR_CODES.automationReferenceUnavailable,
 	})
 
-const REPOSITORY_TOKEN_REFUSED =
-	"An automation stores no secrets, so a repository resource cannot carry authorization_token. Leave it out for a public repository."
-
-const storedResource = (resource: CreateSessionResource) =>
-	Effect.gen(function* () {
-		if (resource.type !== "github_repository") {
-			return resource
-		}
-		const { authorization_token, ...repository } = resource
-		if (authorization_token !== undefined) {
-			return yield* reject(400, REPOSITORY_TOKEN_REFUSED)
-		}
-		return repository
-	})
-
-type SessionInputsPayload = {
-	readonly resources?: ReadonlyArray<CreateSessionResource>
-	readonly vault_ids?: ReadonlyArray<string>
-	readonly mcp_server_credentials?: AutomationSessionInputs["mcp_server_credentials"]
-	readonly custom_tools?: AutomationSessionInputs["custom_tools"]
-}
+type SessionInputsPayload = Pick<
+	UpdateAutomationBody,
+	"resources" | "vault_ids" | "mcp_server_credentials" | "custom_tools"
+>
 
 const givesSessionInputs = (payload: SessionInputsPayload) =>
 	[payload.resources, payload.vault_ids, payload.mcp_server_credentials, payload.custom_tools].some(
@@ -205,20 +187,12 @@ const givesSessionInputs = (payload: SessionInputsPayload) =>
 	)
 
 const sessionInputsOf = (payload: SessionInputsPayload, current: AutomationSessionInputs) =>
-	Effect.map(
-		payload.resources === undefined
-			? Effect.succeed(current.resources)
-			: Effect.forEach(payload.resources, storedResource),
-		(resources): AutomationSessionInputs => ({
-			resources,
-			vault_ids:
-				payload.vault_ids === undefined
-					? current.vault_ids
-					: payload.vault_ids.map((id) => VaultId.make(id)),
-			mcp_server_credentials: payload.mcp_server_credentials ?? current.mcp_server_credentials,
-			custom_tools: payload.custom_tools ?? current.custom_tools,
-		}),
-	)
+	Schema.decodeEffect(AutomationSessionInputs)({
+		resources: payload.resources ?? current.resources,
+		vault_ids: payload.vault_ids ?? current.vault_ids,
+		mcp_server_credentials: payload.mcp_server_credentials ?? current.mcp_server_credentials,
+		custom_tools: payload.custom_tools ?? current.custom_tools,
+	}).pipe(Effect.catchTag("SchemaError", (error) => reject(400, error.message)))
 
 const isDefaultSessionInputs = (inputs: AutomationSessionInputs) =>
 	inputs.resources.length === 0 &&
@@ -290,6 +264,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		}
 
 		const checkSessionInputs = (
+			id: AutomationId,
 			agent_id: AgentId,
 			agent_version: number | null,
 			environment_id: EnvironmentId,
@@ -298,7 +273,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			isDefaultSessionInputs(inputs)
 				? Effect.void
 				: sessionInputs
-						.checked(agent_id, agent_version, environment_id, inputs)
+						.resolve(id, agent_id, agent_version, environment_id, inputs)
 						.pipe(Effect.asVoid, Effect.catchTags(referenceRefusals))
 
 		const committed = (id: AutomationId) =>
@@ -409,7 +384,6 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const { agent_id, agent_version } = yield* agentOf(payload.agent)
 					const environment_id = yield* environmentOf(payload.environment_id)
 					const inputs = yield* sessionInputsOf(payload, NO_SESSION_INPUTS)
-					yield* checkSessionInputs(agent_id, agent_version, environment_id, inputs)
 					const command = {
 						// Keep the create receipt compatible when a deployment changes capacity assignment.
 						capacity_id: AUTOMATION_CAPACITY,
@@ -429,6 +403,19 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						body: command,
 					})
 					const id = AutomationId.make(identity.id)
+					const wasCreated =
+						identity.options === undefined
+							? Effect.succeed(false)
+							: Effect.map(automations.get(id), (state) => state.status !== "")
+					if (!(yield* wasCreated)) {
+						yield* checkSessionInputs(id, agent_id, agent_version, environment_id, inputs).pipe(
+							Effect.catch((error) =>
+								Effect.flatMap(wasCreated, (created) =>
+									created ? Effect.void : Effect.fail(error),
+								),
+							),
+						)
+					}
 					const { capacityId } = yield* AutomationCapacityScope
 					const receipt = yield* admission
 						.send(
@@ -514,6 +501,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							environment_id !== undefined
 						) {
 							yield* checkSessionInputs(
+								id,
 								AgentId.make(next.agent_id),
 								next.agent_version,
 								EnvironmentId.make(next.environment_id),
