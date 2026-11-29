@@ -359,15 +359,17 @@ describe("interrupted turns and turn recovery", () => {
 				),
 		})
 
-		let breakViews = false
+		let breakViews: false | "timeout" | "unreachable" = false
 		const BrokenVersionView = Layer.effect(
 			AgentVersionByNumberView,
 			Effect.map(AgentVersionByNumberView, (real) => ({
 				...real,
 				waitFor: (key, predicate, options) =>
-					breakViews
-						? Effect.fail(new Domain.WaitTimeout({ view: "AgentVersionByNumberView", key }))
-						: real.waitFor(key, predicate, options),
+					breakViews === "unreachable"
+						? Effect.die(new Error("Agent version view RPC is unavailable."))
+						: breakViews
+							? Effect.fail(new Domain.WaitTimeout({ view: "AgentVersionByNumberView", key }))
+							: real.waitFor(key, predicate, options),
 			})),
 		)
 		const CheckfuLive = Checkfu.layer(
@@ -480,25 +482,27 @@ describe("interrupted turns and turn recovery", () => {
 						),
 					)
 
-					breakViews = true
-					const replayed = yield* Harness.pipe(
-						Effect.flatMap((restarted) =>
-							restarted.runTurn({
-								last_reply_turn: 0,
-								segment: 1,
-								session_id: SessionId.make(session.id),
-								agent_id: agent.id,
-								agent_version: 1,
-								environment_id: env.id,
-								resources: [],
-								turn: 1,
-								input: ["before restart"],
-							}),
-						),
-						Effect.provide(restartedProviderLayer),
-					)
-					expect(replayed).toEqual(initialReply)
-					expect(modelCalls).toBe(1)
+					for (const failure of ["timeout", "unreachable"] as const) {
+						breakViews = failure
+						const replayed = yield* Harness.pipe(
+							Effect.flatMap((restarted) =>
+								restarted.runTurn({
+									last_reply_turn: 0,
+									segment: 1,
+									session_id: SessionId.make(session.id),
+									agent_id: agent.id,
+									agent_version: 1,
+									environment_id: env.id,
+									resources: [],
+									turn: 1,
+									input: ["before restart"],
+								}),
+							),
+							Effect.provide(restartedProviderLayer),
+						)
+						expect(replayed).toEqual(initialReply)
+						expect(modelCalls).toBe(1)
+					}
 
 					const brokenViewTurn2 = yield* Effect.flip(
 						Harness.pipe(

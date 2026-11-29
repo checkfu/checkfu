@@ -1,10 +1,31 @@
+import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
+let redirectTarget: Awaited<ReturnType<typeof startScriptedMessagesServer>>
+let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
+
+const publishedInput = "PUBLISHED_HISTORY_MARKER"
+const abandonedInput = "ABANDONED_HISTORY_MARKER"
+const followUpInput = "VERIFY_HISTORY_MARKER"
+const publishedTool = "toolu_published_history"
+const abandonedTool = "toolu_abandoned_history"
+const abandonedPath = "/workspace/abandoned-history-trace.txt"
+
+const declaredTools = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			tools: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String }))),
+		}),
+	),
+)
+const offersTool = (body: string, name: string) =>
+	declaredTools(body).tools?.some((tool) => tool.name === name) === true
 
 const helpers = () =>
 	piSessionHelpers({
@@ -13,9 +34,71 @@ const helpers = () =>
 		environmentId: () => "",
 	})
 
+const startHarnesses = (stage?: string) =>
+	startAlchemyDev("http://127.0.0.1:1", provider.baseUrl, stage, {
+		anthropicBaseUrl: provider.baseUrl,
+		deepSeekBaseUrl: provider.baseUrl,
+		customHarness: custom.registration,
+	})
+
 beforeAll(async () => {
+	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(({ body, model }) => {
+		if (body.includes("Fetch test order 42.") && offersTool(body, "lookup_order")) {
+			return body.includes('"tool_use_id":"toolu_lookup_order"')
+				? {
+						text: body.includes("shipped on Tuesday")
+							? "Order result: shipped on Tuesday"
+							: "Unexpected order result.",
+					}
+				: { tool: "lookup_order", id: "toolu_lookup_order", input: { order: "42" } }
+		}
+		if (body.includes("Ask before loading the order.") && offersTool(body, "mcp__orders__lookup")) {
+			return body.includes('"tool_use_id":"toolu_approve_order"')
+				? {
+						text: body.includes("Restricted by the owner.")
+							? "Order lookup denied."
+							: "Unexpected decision.",
+					}
+				: { tool: "mcp__orders__lookup", id: "toolu_approve_order", input: {} }
+		}
+		if (body.includes(followUpInput)) {
+			return { text: "I finished the follow-up." }
+		}
+		if (body.includes(abandonedInput)) {
+			return body.includes(`"tool_use_id":"${abandonedTool}"`)
+				? { hold: true }
+				: {
+						tool: "write",
+						id: abandonedTool,
+						input: { path: abandonedPath, content: "Abandoned tool trace.\n" },
+					}
+		}
+		if (body.includes(publishedInput)) {
+			return body.includes(`"tool_use_id":"${publishedTool}"`)
+				? { text: "I published the first reply." }
+				: {
+						tool: "write",
+						id: publishedTool,
+						input: { path: "/workspace/published-history.txt", content: "Published tool trace.\n" },
+					}
+		}
 		if (model === "deepseek-flash") {
+			if (body.includes("Check history after the failure.")) {
+				return { text: "History checked." }
+			}
+			if (body.includes("Unpublished DeepSeek history request.")) {
+				return body.includes('"tool_use_id":"toolu_deepseek_unpublished"')
+					? { redirect: `${redirectTarget.baseUrl}/v1/messages` }
+					: {
+							tool: "read",
+							id: "toolu_deepseek_unpublished",
+							input: { path: "/mnt/session/outputs/animal.txt" },
+						}
+			}
+			if (body.includes("Check the provider redirect.")) {
+				return { redirect: `${redirectTarget.baseUrl}/v1/messages` }
+			}
 			if (body.includes("Save the animal.")) {
 				return body.includes('"tool_use_id":"toolu_deepseek_write"')
 					? { text: "I saved the animal." }
@@ -50,17 +133,15 @@ beforeAll(async () => {
 				: "OpenCode remembered indigo.",
 		}
 	})
-	worker = await startAlchemyDev("http://127.0.0.1:1", provider.baseUrl, undefined, {
-		anthropicBaseUrl: provider.baseUrl,
-		deepSeekBaseUrl: provider.baseUrl,
-	})
+	custom = await startScriptedCustomHarnessServer()
+	worker = await startHarnesses()
 }, 480_000)
 
 afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
-		await provider?.close()
+		await Promise.all([provider?.close(), redirectTarget?.close(), custom?.close()])
 	}
 }, 60_000)
 
@@ -125,6 +206,62 @@ it(
 )
 
 it(
+	"keeps only published OpenCode turns in provider history after a Worker restart",
+	{ tags: ["acceptance", "opencode-history"], timeout: 480_000 },
+	async () => {
+		const { createResource, apiJson, replyAfterTurn, waitForSession, listAllEvents } = helpers()
+		const agent = await createResource<{ id: string }>("/v1/agents", {
+			name: "OpenCode history test agent",
+			harness: "opencode",
+			model: "anthropic/claude-sonnet-5-5",
+		})
+		const environment = await createResource<{ id: string }>("/v1/environments", {
+			name: "OpenCode history test",
+		})
+		const session = await createResource<{ id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		expect(await replyAfterTurn(session.id, publishedInput, 1)).toBe("I published the first reply.")
+		const events = `/v1/sessions/${session.id}/events`
+		const sent = await apiJson(events, {
+			method: "POST",
+			body: {
+				events: [{ type: "user.message", content: [{ type: "text", text: abandonedInput }] }],
+			},
+		})
+		expect(sent.status).toBe(200)
+		await expect
+			.poll(
+				() => provider.calls.some(({ body }) => body.includes(`"tool_use_id":"${abandonedTool}"`)),
+				{ timeout: 30_000 },
+			)
+			.toBe(true)
+		const interrupted = await apiJson(events, {
+			method: "POST",
+			body: { events: [{ type: "user.interrupt" }] },
+		})
+		expect(interrupted.status).toBe(200)
+		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 2, 45_000)
+		expect(
+			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
+		).toHaveLength(1)
+		const stage = worker.stage
+		await worker.halt()
+		worker = await startHarnesses(stage)
+		expect(await replyAfterTurn(session.id, followUpInput, 3)).toBe("I finished the follow-up.")
+		const followUps = provider.calls.filter(({ body }) => body.includes(followUpInput))
+		expect(followUps).toHaveLength(1)
+		const body = followUps[0]?.body ?? ""
+		expect(body).toContain(publishedInput)
+		expect(body).toContain(`"tool_use_id":"${publishedTool}"`)
+		expect(body).not.toContain(abandonedInput)
+		expect(body).not.toContain(abandonedTool)
+		expect(body).not.toContain(abandonedPath)
+	},
+)
+
+it(
 	"runs DeepSeek Harness on workerd and resumes its transcript",
 	{ tags: ["acceptance", "deepseek-session"], timeout: 300_000 },
 	async () => {
@@ -166,5 +303,321 @@ it(
 			throw new Error("Missing DeepSeek output.")
 		}
 		expect(await fileBytes(file.id)).toEqual(Buffer.from("otter\n"))
+	},
+)
+
+it(
+	"refuses a DeepSeek provider redirect without forwarding the request or credential",
+	{ tags: ["acceptance", "deepseek-redirect"], timeout: 300_000 },
+	async () => {
+		const { createResource, replyAfterTurn, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "DeepSeek redirect test",
+			harness: "deepseek",
+			model: "deepseek-flash",
+		})
+		const environment = await createResource("/v1/environments", { name: "DeepSeek redirect test" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const text = "Check the provider redirect."
+		expect(await replyAfterTurn(session.id, text, 1)).toBe("")
+		expect(await listAllEvents(session.id)).toContainEqual(
+			expect.objectContaining({ type: "session.error" }),
+		)
+		expect(provider.calls.filter(({ body }) => body.includes(text))).toContainEqual(
+			expect.objectContaining({ model: "deepseek-flash", apiKey: "deepseek-test-key" }),
+		)
+		expect(redirectTarget.calls).toEqual([])
+	},
+)
+
+it(
+	"runs a custom harness with a pinned Agent, fenced workspace, and interruptible steps",
+	{ tags: ["acceptance", "custom-harness-session"], timeout: 300_000 },
+	async () => {
+		const {
+			createResource,
+			apiJson,
+			replyAfterTurn,
+			outputsAt,
+			fileBytes,
+			listAllEvents,
+			waitForSession,
+		} = helpers()
+		const agent = await createResource<{ id: string; harness: string }>("/v1/agents", {
+			name: "Custom research",
+			harness: "custom",
+			model: "research-v1",
+			system: "Remember the user's animal.",
+		})
+		expect(agent.harness).toBe("custom")
+		const environment = await createResource<{ id: string }>("/v1/environments", {
+			name: "Custom harness workspace",
+		})
+		const session = await createResource<{ id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		expect(await replyAfterTurn(session.id, "Remember the marten.", 1)).toBe(
+			"I will remember the marten.",
+		)
+		const edited = await apiJson(`/v1/agents/${agent.id}`, {
+			method: "POST",
+			body: { harness: "pi", model: "gpt-5.4" },
+		})
+		expect(edited.status).toBe(200)
+		expect(edited.body).toMatchObject({ harness: "pi", version: 2 })
+		expect((await apiJson(`/v1/sessions/${session.id}`)).body).toMatchObject({
+			agent: { harness: "custom", version: 1 },
+		})
+
+		const events = `/v1/sessions/${session.id}/events`
+		const held = await apiJson(events, {
+			method: "POST",
+			body: {
+				events: [
+					{
+						type: "user.message",
+						content: [{ type: "text", text: "Do not keep this interrupted marker." }],
+					},
+				],
+			},
+		})
+		expect(held.status).toBe(200)
+		await expect
+			.poll(() => custom.calls.some(({ operation_id }) => operation_id === "turn:2"), {
+				timeout: 20_000,
+			})
+			.toBe(true)
+		const interrupted = await apiJson(events, {
+			method: "POST",
+			body: { events: [{ type: "user.interrupt" }] },
+		})
+		expect(interrupted.status).toBe(200)
+		await waitForSession(session.id, (value) => value.status === "idle" && value.turn === 2)
+		await expect.poll(() => custom.aborted.has("turn:2"), { timeout: 20_000 }).toBe(true)
+		expect(await replyAfterTurn(session.id, "Which animal?", 3)).toBe("The animal was a marten.")
+		const continued = custom.calls.find(({ operation_id }) => operation_id === "turn:3")
+		expect(continued).toMatchObject({
+			model: "research-v1",
+			system: "Remember the user's animal.",
+			history: [{ user: "Remember the marten.", assistant: "I will remember the marten." }],
+		})
+
+		expect(await replyAfterTurn(session.id, "Save the animal.", 4)).toBe("I saved it.")
+		const saved = await outputsAt(session.id, 4)
+		expect(saved.files.map(({ origin }) => origin.path)).toEqual(["custom.txt"])
+		const file = saved.files[0]
+		if (file === undefined) {
+			throw new Error("The custom harness did not save its workspace output.")
+		}
+		expect(await fileBytes(file.id)).toEqual(Buffer.from("marten\n"))
+		const steps = custom.calls.filter(({ operation_id }) => operation_id === "turn:4")
+		expect(steps.map(({ step }) => step)).toEqual([1, 2])
+		expect(steps[1]?.tool_results).toMatchObject([{ id: "save-animal", is_error: false }])
+		expect(steps[1]?.history.map(({ user }) => user)).toEqual([
+			"Remember the marten.",
+			"Which animal?",
+		])
+		expect(
+			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
+		).toHaveLength(3)
+	},
+)
+
+it(
+	"replays published DeepSeek tool history across a restart and omits the failed turn",
+	{ tags: ["acceptance", "deepseek-history"], timeout: 480_000 },
+	async () => {
+		const { createResource, replyAfterTurn, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "DeepSeek history test",
+			harness: "deepseek",
+			model: "deepseek-flash",
+		})
+		const environment = await createResource("/v1/environments", { name: "DeepSeek history test" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		expect(await replyAfterTurn(session.id, "Save the animal.", 1)).toBe("I saved the animal.")
+		const failed = "Unpublished DeepSeek history request."
+		await replyAfterTurn(session.id, failed, 2)
+		expect(await listAllEvents(session.id)).toContainEqual(
+			expect.objectContaining({ type: "session.error" }),
+		)
+		expect(provider.calls.findLast(({ body }) => body.includes(failed))?.body).toContain(
+			'"tool_use_id":"toolu_deepseek_unpublished"',
+		)
+
+		await worker.halt()
+		worker = await startHarnesses(worker.stage)
+		const followUp = "Check history after the failure."
+		expect(await replyAfterTurn(session.id, followUp, 3)).toBe("History checked.")
+		const next = provider.calls.find(({ body }) => body.includes(followUp))?.body
+		expect(next).toContain("Save the animal.")
+		expect(next).toContain('"id":"toolu_deepseek_write"')
+		expect(next).toContain('"tool_use_id":"toolu_deepseek_write"')
+		expect(next).not.toContain(failed)
+		expect(next).not.toContain("toolu_deepseek_unpublished")
+	},
+)
+
+it(
+	"resumes a custom result and an OpenAPI approval on every alternate after a Worker restart",
+	{ tags: ["acceptance", "managed-harness-tools"], timeout: 480_000 },
+	async () => {
+		const { createResource, apiJson, listAllEvents } = helpers()
+		const environment = await createResource("/v1/environments", { name: "Durable tool actions" })
+		const models = [
+			{ harness: "deepseek", model: "deepseek-flash" },
+			{ harness: "opencode", model: "anthropic/claude-sonnet-5-5" },
+			{ harness: "custom", model: "research-v1" },
+		]
+		const cases = [
+			{ prompt: "Fetch test order 42.", event: "agent.custom_tool_use" },
+			{ prompt: "Ask before loading the order.", event: "agent.mcp_tool_use" },
+		] as const
+		const sessions: Array<{
+			id: string
+			harness: string
+			event: (typeof cases)[number]["event"]
+			action: string
+			parkedAt: number
+		}> = []
+		for (const model of models) {
+			const agent = await createResource("/v1/agents", {
+				name: "Durable orders",
+				...model,
+				tools: [
+					{
+						type: "custom",
+						name: "lookup_order",
+						description: "Ask the owner to look up an order.",
+						input_schema: {
+							type: "object",
+							properties: { order: { type: "string" } },
+							required: ["order"],
+						},
+					},
+					{
+						type: "openapi_toolset",
+						name: "orders",
+						base_url: "https://orders.example.com",
+						default_config: { permission_policy: { type: "always_ask" } },
+						operations: [
+							{
+								name: "lookup",
+								description: "Look up the latest order.",
+								method: "get",
+								path: "/lookup",
+								parameters: [],
+								input_schema: { type: "object", properties: {}, additionalProperties: false },
+							},
+						],
+					},
+				],
+			})
+			for (const entry of cases) {
+				const session = await createResource("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+				})
+				const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+					method: "POST",
+					body: {
+						events: [{ type: "user.message", content: [{ type: "text", text: entry.prompt }] }],
+					},
+				})
+				expect(sent.status).toBe(200)
+				const waiting = () => listAllEvents(session.id)
+				const parked = async () =>
+					(await waiting()).findLast(({ type }) => type === "session.status_idle")
+				await expect
+					.poll(async () => (await parked())?.stop_reason?.type, { timeout: 45_000 })
+					.toBe("requires_action")
+				const pending = (await waiting()).find(({ type }) => type === entry.event)
+				const pause = await parked()
+				if (pending?.tool_use_id === undefined || pause === undefined) {
+					throw new Error(`Missing tool action from ${model.harness}.`)
+				}
+				expect((await waiting()).filter(({ type }) => type === "agent.message")).toEqual([])
+				sessions.push({
+					id: session.id,
+					harness: model.harness,
+					event: entry.event,
+					action: pending.tool_use_id,
+					parkedAt: pause.seq,
+				})
+			}
+		}
+
+		const stage = worker.stage
+		await worker.halt()
+		worker = await startHarnesses(stage)
+		for (const session of sessions) {
+			const customResult = session.event === "agent.custom_tool_use"
+			const answer = customResult
+				? {
+						type: "user.custom_tool_result",
+						custom_tool_use_id: session.action,
+						content: [{ type: "text", text: "shipped on Tuesday" }],
+					}
+				: {
+						type: "user.tool_confirmation",
+						tool_use_id: session.action,
+						result: "deny",
+						deny_message: "Restricted by the owner.",
+					}
+			const accepted = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [answer] },
+			})
+			expect(accepted.status).toBe(200)
+			await expect
+				.poll(
+					async () =>
+						(await listAllEvents(session.id)).some(
+							({ type, seq, stop_reason }) =>
+								type === "session.status_idle" &&
+								seq > session.parkedAt &&
+								stop_reason?.type === "end_turn",
+						),
+					{ timeout: 90_000 },
+				)
+				.toBe(true)
+			const events = await listAllEvents(session.id)
+			expect(
+				events.filter(({ type }) => type === "session.error"),
+				session.harness,
+			).toEqual([])
+			expect(events.filter(({ type }) => type === session.event)).toHaveLength(1)
+			expect(
+				events
+					.filter(({ type }) => type === "agent.message")
+					.map(({ content }) => content?.[0]?.text),
+			).toEqual([customResult ? "Order result: shipped on Tuesday" : "Order lookup denied."])
+		}
+		expect(
+			provider.calls.filter(
+				({ body }) => body.includes("Fetch test order 42.") && offersTool(body, "lookup_order"),
+			),
+		).toHaveLength(4)
+		expect(
+			provider.calls.filter(
+				({ body }) =>
+					body.includes("Ask before loading the order.") && offersTool(body, "mcp__orders__lookup"),
+			),
+		).toHaveLength(4)
+		expect(
+			custom.calls.filter(({ input }) => input === "Fetch test order 42.").map(({ step }) => step),
+		).toEqual([1, 2])
+		expect(
+			custom.calls
+				.filter(({ input }) => input === "Ask before loading the order.")
+				.map(({ step }) => step),
+		).toEqual([1, 2])
 	},
 )

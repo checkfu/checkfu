@@ -515,6 +515,7 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	"save_artifact",
 	"artifact_data",
 	"codemode",
+	"run_code",
 	"tool_search",
 ]
 
@@ -2418,18 +2419,20 @@ const resourceListCli = {
 
 const sessionCreationBound = (description: string) =>
 	Schema.optionalKey(
-		Schema.String.annotate({ description, format: "date-time" }).check(
-			Schema.isPattern(
-				/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u,
-			),
-			Schema.makeFilter(
-				(value) => {
-					const date = value.slice(0, 10)
-					return new Date(`${date}T00:00:00Z`).toJSON()?.startsWith(date) === true
-				},
-				{ expected: "an ISO 8601 date and time with a valid calendar date" },
-			),
-		).pipe(Schema.decodeTo(Schema.DateTimeUtcFromString)),
+		Schema.String.annotate({ description, format: "date-time" })
+			.check(
+				Schema.isPattern(
+					/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u,
+				),
+				Schema.makeFilter(
+					(value) => {
+						const date = value.slice(0, 10)
+						return new Date(`${date}T00:00:00Z`).toJSON()?.startsWith(date) === true
+					},
+					{ expected: "an ISO 8601 date and time with a valid calendar date" },
+				),
+			)
+			.pipe(Schema.decodeTo(Schema.DateTimeUtcFromString)),
 	)
 
 const agentParams = { agent_id: AgentId.annotate({ description: "Agent ID" }) }

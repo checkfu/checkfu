@@ -16,7 +16,10 @@ import {
 } from "@deepseek-ai/dsh-session-persistence"
 import type { SessionAccess, SessionHandle } from "@deepseek-ai/dsh-session-persistence"
 
-type Storage = DurableObjectState["Service"]["raw"]["storage"]
+type DurableStorage = DurableObjectState["Service"]["raw"]["storage"]
+type Storage = Pick<DurableStorage, "list" | "sync" | "transactionSync"> & {
+	readonly kv: Pick<DurableStorage["kv"], "get" | "put">
+}
 type LogHead = { readonly header: SessionHeader; readonly next: number }
 
 const key = (id: SessionId) => `dsh-log:${id}`
@@ -72,6 +75,7 @@ export const durableSessionLog = (storage: Storage) => {
 		const close = async () => {
 			if (!closed && access === "write") {
 				owners.delete(id)
+				writeFailures.delete(id)
 			}
 			closed = true
 		}

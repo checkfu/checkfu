@@ -65,7 +65,7 @@ const UNCHECKED_INPUT =
 	"The input schema this tool's server published could not be used, so arguments are sent to it unchecked."
 const TEXT_OUTPUT: Schema.JsonObject = { type: "string" }
 
-const declared = (tool: McpToolDescriptor) => {
+export const mcpToolDeclaration = (tool: McpToolDescriptor) => {
 	const checked = schemaFault(tool.inputSchema) === null
 	const outputSchema =
 		tool.outputSchema !== undefined && schemaFault(tool.outputSchema) === null
@@ -82,7 +82,7 @@ const utf8 = new TextEncoder()
 
 const catalogBytes = (server: string, tools: ReadonlyArray<McpToolDescriptor>): number =>
 	tools.reduce((total, tool) => {
-		const { description, parameters, outputSchema } = declared(tool)
+		const { description, parameters, outputSchema } = mcpToolDeclaration(tool)
 		const name = `${mcpToolPrefix(server)}${tool.name}`
 		const sample = renderToolSample({
 			name,
@@ -206,7 +206,7 @@ export const mcpExtension = (
 		if (owner.name !== binding.name) {
 			continue
 		}
-		const { description, parameters, outputSchema } = declared(tool)
+		const { description, parameters, outputSchema } = mcpToolDeclaration(tool)
 		registrations.push({
 			name,
 			description,

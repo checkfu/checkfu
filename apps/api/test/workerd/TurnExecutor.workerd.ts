@@ -1,0 +1,311 @@
+import { ModelUsage } from "@checkfu/sdk/Schemas"
+import { CustomHarnessRequest } from "@checkfu/sdk/CustomHarness"
+import type { CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { text as requestText } from "node:stream/consumers"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { HarnessCallFailed } from "../../src/HarnessCall.ts"
+import { PiTurnOutcome } from "../../src/Pi/PiTurn.ts"
+import {
+	seenInMessages,
+	turnExecutorLifecycleContract,
+	turnExecutorParkedToolContract,
+	turnOf,
+} from "../TurnExecutorContract.ts"
+import type { TurnExecutorService } from "../../src/Harness/TurnExecutor.ts"
+import type { ExecutorFactory, ModelMove, ModelScript, Seen } from "../TurnExecutorContract.ts"
+import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
+import type { TurnProbe } from "./TurnExecutorFixture.ts"
+import { apiAt, startAlchemyDev } from "./WorkerdStack.ts"
+
+const fixture = {
+	config: "apps/api/test/workerd/TurnExecutorFixture.stack.ts",
+	stack: "TurnExecutorFixture",
+	worker: "TurnExecutorTestWorker",
+}
+
+const customModel = {
+	harness: "custom",
+	provider: "custom",
+	modelId: "fixture-custom-model",
+} as const
+
+const models = [
+	{ harness: "deepseek", provider: "deepseek", modelId: "deepseek-flash" },
+	{ harness: "opencode", provider: "anthropic", modelId: "claude-sonnet-5-5" },
+	customModel,
+] satisfies ReadonlyArray<ExecutorFactory["model"]>
+
+interface ObservedScript {
+	readonly answer: ModelScript
+	calls: number
+	holding: boolean
+	released: boolean
+}
+
+const scripts = new Map<string, ObservedScript>()
+
+const answer = (model: string, seen: Seen) => {
+	const observer = scripts.get(model)
+	if (observer === undefined) {
+		throw new Error(`No turn contract script for model ${model}.`)
+	}
+	observer.calls += 1
+	const move: ModelMove = observer.answer(seen)
+	if ("hold" in move) {
+		observer.holding = true
+		return {
+			held: () => {
+				observer.released = true
+			},
+		}
+	}
+	return move
+}
+
+const messagesFor = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			messages: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.Unknown })),
+		}),
+	),
+)
+
+const nativeBlocks = Schema.decodeUnknownOption(
+	Schema.Array(
+		Schema.Struct({
+			type: Schema.String,
+			content: Schema.optionalKey(Schema.Unknown),
+		}),
+	),
+)
+const textBlocks = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ text: Schema.String })))
+const nativeResult = (content: unknown): string | null => {
+	const parts = nativeBlocks(content)
+	const tool =
+		parts._tag === "Some" ? parts.value.find(({ type }) => type === "tool_result") : undefined
+	if (typeof tool?.content === "string") {
+		return tool.content
+	}
+	const text = textBlocks(tool?.content)
+	return text._tag === "Some" ? text.value.map((part) => part.text).join("\n") : null
+}
+
+const messages = () =>
+	startScriptedMessagesServer(({ body, model }) => {
+		const { messages } = messagesFor(body)
+		const seen = seenInMessages(messages)
+		const move = answer(model, { ...seen, toolResult: nativeResult(messages.at(-1)?.content) })
+		if ("held" in move) {
+			return move
+		}
+		if ("call" in move) {
+			return { tool: move.call.name, id: move.call.id, input: move.call.input }
+		}
+		return { text: move.reply }
+	})
+
+const decodeStep = Schema.decodeUnknownSync(Schema.fromJsonString(CustomHarnessRequest), {
+	onExcessProperty: "error",
+})
+
+const customSteps = async () => {
+	const token = "fixture-turn-executor-auth"
+	const server = createServer((request, response) => {
+		void (async () => {
+			if (
+				request.method !== "POST" ||
+				request.url !== "/step" ||
+				request.headers.authorization !== `Bearer ${token}`
+			) {
+				response.writeHead(401).end()
+				return
+			}
+			const step = decodeStep(await requestText(request))
+			const move = answer(step.model, {
+				prompt: step.input,
+				dialogue: step.history.flatMap(({ user, assistant }) => [
+					{ role: "user", text: user },
+					{ role: "assistant", text: assistant },
+				]),
+				toolResult: step.tool_results.at(-1)?.text ?? null,
+			})
+			if ("held" in move) {
+				response.once("close", move.held)
+				return
+			}
+			const result: CustomHarnessResponse =
+				"call" in move
+					? {
+							version: 1,
+							type: "tool_call",
+							id: move.call.id,
+							name: move.call.name,
+							arguments: move.call.input,
+						}
+					: { version: 1, type: "reply", text: move.reply }
+			response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result))
+		})().catch(() => response.writeHead(400).end())
+	})
+	server.listen(0, "127.0.0.1")
+	await once(server, "listening")
+	const address = server.address()
+	if (address === null || typeof address === "string") {
+		throw new Error("The scripted custom harness has no address.")
+	}
+	return {
+		registration: { url: `http://127.0.0.1:${address.port}/step`, token },
+		close: () => {
+			server.closeAllConnections()
+			return new Promise<void>((resolve) => {
+				server.close(() => resolve())
+			})
+		},
+	}
+}
+
+let provider: Awaited<ReturnType<typeof messages>>
+let custom: Awaited<ReturnType<typeof customSteps>>
+let worker: Awaited<ReturnType<typeof startAlchemyDev>>
+
+beforeAll(async () => {
+	provider = await messages()
+	custom = await customSteps()
+	worker = await startAlchemyDev("http://127.0.0.1:1", "http://127.0.0.1:1", undefined, {
+		anthropicBaseUrl: provider.baseUrl,
+		deepSeekBaseUrl: provider.baseUrl,
+		customHarness: custom.registration,
+		fixture,
+	})
+}, 480_000)
+
+afterAll(async () => {
+	try {
+		await worker?.stop()
+	} finally {
+		await Promise.all([provider?.close(), custom?.close()])
+	}
+}, 60_000)
+
+const { apiFetch } = apiAt(() => worker.baseUrl)
+
+const execute = <A>(probe: TurnProbe, decode: (input: unknown) => A) =>
+	Effect.tryPromise({
+		try: async (signal) => {
+			const response = await apiFetch("/turn", {
+				method: "POST",
+				body: probe,
+				signal,
+			})
+			if (!response.ok) {
+				await response.body?.cancel()
+				throw new Error(`Turn executor Worker returned HTTP ${response.status}.`)
+			}
+			return decode(await response.json())
+		},
+		catch: (cause) => new HarnessCallFailed({ cause }),
+	})
+
+const decodeOutcome = Schema.decodeUnknownSync(PiTurnOutcome)
+const [Reply, Failure, Pause] = PiTurnOutcome.members
+const decodeRecovery = Schema.decodeUnknownSync(
+	Schema.NullOr(
+		Schema.Union([
+			Reply,
+			Failure,
+			Pause.mapFields((fields) => ({
+				...fields,
+				runtime: Schema.optionalKey(Schema.Literals(["pi", "alternate"])),
+			})),
+		]),
+	),
+)
+const decodeAborted = Schema.decodeUnknownSync(Schema.Literal(true))
+const decodeUsage = Schema.decodeUnknownSync(ModelUsage)
+const decodeDelivery = Schema.decodeUnknownSync(Schema.Literals(["delivered", "gone"]))
+
+const executor: TurnExecutorService = {
+	runTurn: (conversation, request) =>
+		execute({ kind: "run", conversation, request }, decodeOutcome),
+	recoverTurn: (conversation, operation, harness) =>
+		execute({ kind: "recover", conversation, operation, harness }, decodeRecovery),
+	abortTurn: (conversation, operation, harness) =>
+		Effect.asVoid(execute({ kind: "abort", conversation, operation, harness }, decodeAborted)),
+	pauseUsage: (conversation, operation, pause, harness) =>
+		execute({ kind: "pauseUsage", conversation, operation, pause, harness }, decodeUsage),
+	answerCall: (conversation, toolUseId, answer, harness) =>
+		execute({ kind: "answer", conversation, toolUseId, answer, harness }, decodeDelivery),
+}
+
+const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
+	model,
+	providerStartTimeout: "30 seconds",
+	parkedUsage: model.harness === "custom" ? { input: 0, output: 0 } : { input: 19, output: 7 },
+	make: (answer) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				const observed: ObservedScript = { answer, calls: 0, holding: false, released: false }
+				scripts.set(model.modelId, observed)
+				return {
+					executor,
+					modelCalls: () => observed.calls,
+					holding: () => observed.holding,
+					holdReleased: () => observed.released,
+				}
+			}),
+			() => Effect.sync(() => scripts.delete(model.modelId)),
+		),
+})
+
+for (const model of models) {
+	describe(`${model.harness} turn executor in Workerd`, () => {
+		for (const [index, check] of [
+			...turnExecutorLifecycleContract,
+			...turnExecutorParkedToolContract,
+		].entries()) {
+			it(
+				check.name,
+				{ tags: ["acceptance", `${model.harness}-turn-executor`], timeout: 60_000 },
+				() =>
+					Effect.runPromise(
+						Effect.scoped(check.check(backend(model), `sess_contract-${model.harness}-${index}`)),
+					),
+			)
+		}
+	})
+}
+
+it(
+	"recovers a fenced turn and preserves a completed receipt when the Agent pin is unavailable",
+	{ tags: ["acceptance", "turn-executor-pin-outage"], timeout: 60_000 },
+	() =>
+		Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const { executor, modelCalls } = yield* backend(customModel).make(({ prompt }) => ({
+						reply: prompt,
+					}))
+					const operation = turnOf(customModel, 1, "available reply")
+					const before = "sess_contract-before-submission"
+					const after = "sess_contract-after-completion"
+					const interrupted = { ok: false, error: { _tag: "TurnInterrupted" } }
+					expect(yield* executor.recoverTurn(before, operation.operationId, null)).toBeNull()
+					yield* executor.abortTurn(before, operation.operationId, null)
+					expect(yield* executor.recoverTurn(before, operation.operationId, null)).toEqual(
+						interrupted,
+					)
+					expect(yield* executor.runTurn(before, operation)).toEqual(interrupted)
+					expect(modelCalls()).toBe(0)
+
+					const completed = yield* executor.runTurn(after, operation)
+					expect(completed).toMatchObject({ ok: true, reply: { text: "available reply" } })
+					yield* executor.abortTurn(after, operation.operationId, null)
+					expect(yield* executor.recoverTurn(after, operation.operationId, null)).toEqual(completed)
+					expect(modelCalls()).toBe(1)
+				}),
+			),
+		),
+)

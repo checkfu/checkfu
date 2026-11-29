@@ -232,6 +232,10 @@ describe("PiProviderRuntime", () => {
 								pauseUsage: () => Effect.die(new Error("plan only")),
 								answerCall: () => Effect.succeed("gone" as const),
 								customToolFaults: () => Effect.succeed([]),
+								mcpList: () => Effect.die(new Error("Unexpected MCP discovery")),
+								mcpCall: () => Effect.die(new Error("Unexpected MCP call")),
+								mcpCancel: () => Effect.void,
+								apiCall: () => Effect.die(new Error("Unexpected OpenAPI call")),
 								readSkill: () => Effect.die(new Error("plan only")),
 							})
 						}).pipe(Effect.provide(providerLayer)),

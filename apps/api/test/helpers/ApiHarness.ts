@@ -77,7 +77,7 @@ import {
 } from "../../src/Webhooks/WebhookEventsLive.ts"
 import { WebhookListingQueryLive } from "../../src/Http/Listing.ts"
 import { WebhookSigningMasterKeyTest } from "../../src/Webhooks/WebhookSigning.ts"
-import type { PiTurnExecutor } from "../../src/Pi/PiDurableHarness.ts"
+import type { TurnExecutor } from "../../src/Harness/TurnExecutor.ts"
 import type { SessionWorkspaces } from "../../src/Workspace/SessionWorkspaces.ts"
 import { SessionArtifactAccess } from "../../src/SessionArtifactAccess.ts"
 import { SessionArtifactSaves } from "../../src/SessionArtifactSaves.ts"
@@ -257,7 +257,7 @@ export interface TestMcpTool {
 }
 
 export const checkfuWithHarness = <E, R>(
-	executor: Layer.Layer<PiTurnExecutor | SessionWorkspaces, E, R>,
+	executor: Layer.Layer<TurnExecutor | SessionWorkspaces, E, R>,
 	harness = PiDurableHarnessLive,
 ) => {
 	const hosted = Checkfu.layer(
