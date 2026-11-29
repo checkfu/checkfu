@@ -7,6 +7,7 @@ import { lazy, Suspense } from "react"
 import type * as React from "react"
 import type { AutomationContext } from "../automation-context.ts"
 import type { useAutomationContext } from "./automation-context-state.ts"
+import { MachineCredentialFields } from "./machine-credentials.tsx"
 import { ResourcesEditor } from "./resource-editor.tsx"
 import { placeError, SessionCredentialFields } from "./session-bindings.tsx"
 
@@ -50,7 +51,23 @@ export function AutomationContextFields({
 					}
 				/>
 			</Suspense>
+			<label className="flex items-center gap-2 text-control">
+				<input
+					type="checkbox"
+					checked={context.forMachine}
+					onChange={(event) => {
+						const forMachine = event.target.checked
+						onChange((current) => ({
+							...current,
+							forMachine,
+							machine: forMachine ? current.machine : {},
+						}))
+					}}
+				/>
+				Use vault credentials from each run&apos;s machine (command line tools)
+			</label>
 			<SessionCredentialFields
+				forMachine={context.forMachine}
 				agent={agent}
 				vaultList={state.vaultList}
 				vaultIds={context.vaultIds}
@@ -67,6 +84,14 @@ export function AutomationContextFields({
 				}
 				error={placeError(error, undefined, agent?.mcp_servers ?? [])}
 			/>
+			{context.forMachine ? (
+				<MachineCredentialFields
+					credentials={state.choices.credentials}
+					vaults={state.vaultList.items}
+					machine={context.machine}
+					onMachine={(machine) => onChange((current) => ({ ...current, machine }))}
+				/>
+			) : null}
 			{state.unused.map((binding) => (
 				<Callout key={binding.mcp_server_name} tone="error">
 					{binding.mcp_server_name} is not in the selected agent.

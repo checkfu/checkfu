@@ -90,7 +90,7 @@ it.skipIf(!required && !chrome)(
 										until(
 											() =>
 												evaluate<boolean>(
-													`document.body.innerText.includes(${JSON.stringify(value)})`,
+													`(document.body?.innerText ?? "").includes(${JSON.stringify(value)})`,
 												),
 											value,
 										)

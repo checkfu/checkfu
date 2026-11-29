@@ -81,6 +81,7 @@ const open = async (
 ) => {
 	await act(async () => {
 		await import("../src/pages/session-files.tsx")
+		await import("../src/pages/automation-form.tsx")
 	})
 	// The Worker runs in a server realm; a browser's Response hides Set-Cookie.
 	vi.stubGlobal("Request", HttpRequest)

@@ -20,6 +20,9 @@ import type { SendAnswer } from "./tool-call.tsx"
 import { Transcript } from "./transcript.tsx"
 import { useSessionEvents } from "./use-session-events.ts"
 
+const SessionMachineCredentials = lazy(async () => ({
+	default: (await import("./machine-credentials.tsx")).SessionMachineCredentials,
+}))
 const SessionBindings = lazy(async () => ({
 	default: (await import("./session-bindings.tsx")).SessionBindings,
 }))
@@ -173,6 +176,9 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 			<ActionReceipt receipt={archive.receipt} onVisible={archive.confirmReceipt} />
 			<Suspense fallback={null}>
 				<SessionBindings session={session} />
+				{session.machine_credentials.length === 0 ? null : (
+					<SessionMachineCredentials session={session} />
+				)}
 			</Suspense>
 			{earlier === null ? null : (
 				<div className="space-y-2">

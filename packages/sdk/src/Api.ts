@@ -73,6 +73,7 @@ import {
 	MAX_MCP_SERVERS,
 	MAX_MCP_SERVER_URL_LENGTH,
 	McpServer,
+	MachineCredentialRequests,
 	McpServerUrl,
 	DenyMessage,
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
@@ -747,6 +748,7 @@ const CreateSessionResources = Schema.Array(CreateSessionResource).check(
 const AutomationResourcesInput = Schema.toEncoded(AutomationSessionInputs.fields.resources)
 const AutomationVaultIdsInput = Schema.toEncoded(SessionVaultIds)
 const AutomationCredentialBindingsInput = Schema.toEncoded(McpServerCredentialBindings)
+const AutomationMachineCredentialsInput = Schema.toEncoded(MachineCredentialRequests)
 
 const automationSessionFields = {
 	resources: AutomationResourcesInput.annotate({
@@ -760,6 +762,10 @@ const automationSessionFields = {
 	mcp_server_credentials: AutomationCredentialBindingsInput.annotate({
 		description:
 			"Explicit credentials for named servers. An explicit binding wins over vault matching.",
+	}),
+	machine_credentials: AutomationMachineCredentialsInput.annotate({
+		description:
+			"Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run.",
 	}),
 	custom_tools: AutomationCustomTools.annotate({
 		description:
@@ -802,6 +808,12 @@ export const CreateSessionBody = Schema.Struct({
 				"Explicit credentials for named servers. An explicit binding wins over vault matching.",
 		}),
 	),
+	machine_credentials: Schema.optionalKey(
+		MachineCredentialRequests.annotate({
+			description:
+				"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. A mounted repository's requests keep the repository's own token.",
+		}),
+	),
 	resources: Schema.optionalKey(
 		CreateSessionResources.annotate({
 			description:
@@ -842,6 +854,7 @@ export const CreateAutomationBody = Schema.Struct({
 	resources: Schema.optionalKey(automationSessionFields.resources),
 	vault_ids: Schema.optionalKey(automationSessionFields.vault_ids),
 	mcp_server_credentials: Schema.optionalKey(automationSessionFields.mcp_server_credentials),
+	machine_credentials: Schema.optionalKey(automationSessionFields.machine_credentials),
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
 })
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
@@ -893,6 +906,11 @@ export const UpdateAutomationBody = Schema.Struct({
 	mcp_server_credentials: Schema.optionalKey(
 		AutomationCredentialBindingsInput.annotate({
 			description: "Explicit credentials for later runs, replacing the whole list.",
+		}),
+	),
+	machine_credentials: Schema.optionalKey(
+		AutomationMachineCredentialsInput.annotate({
+			description: "Machine credentials for later runs, replacing the whole list.",
 		}),
 	),
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
