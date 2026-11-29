@@ -300,6 +300,16 @@ const outputHistory = await run([
 ])
 assert.deepEqual(outputHistory, { data: [], next_page: null })
 await fails(["sessions:outputs", "history", ...sessionId, "--limit", "11"], 2, /limit/)
+const usage = await run(["sessions:usage", "retrieve", ...sessionId])
+assert.equal(usage.scope, "recorded_requests")
+assert.equal(usage.requests_started, 0)
+assert.equal(usage.known_cost_micro_usd, null)
+assert.equal(usage.recorded_since, null)
+assert.deepEqual(await run(["sessions:usage:requests", "list", ...sessionId, "--limit", "1"]), {
+	data: [],
+	next_page: null,
+})
+await fails(["sessions:usage:requests", "list", ...sessionId, "--limit", "11"], 2, /limit/)
 
 const automation = await run(["automations", "create"], {
 	name: "CLI report",

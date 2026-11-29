@@ -2,7 +2,7 @@ import { describe, it } from "@effect/vitest"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
-import { CUSTOM_PROVIDERS_ENV, WIRE_FORMATS } from "@checkfu/pi-providers/catalog"
+import { CUSTOM_PROVIDERS_ENV } from "@checkfu/pi-providers/catalog"
 import { PiTurnExecutor } from "../src/Pi/PiDurableHarness.ts"
 import { makeAssistantReply, makePiDurableTestLayer, TEST_API_KEY } from "./helpers/ApiHarness.ts"
 import { scriptedToolUsage, turnExecutorContract } from "./TurnExecutorContract.ts"
@@ -95,7 +95,7 @@ const piExecutor: ExecutorFactory = {
 						[CUSTOM_PROVIDERS_ENV]: JSON.stringify({
 							[model.provider]: {
 								name: "Scripted",
-								format: WIRE_FORMATS[0],
+								format: "anthropic-messages",
 								base_url: "https://model.example.test/v1",
 								api_key_env: "CHECKFU_PROVIDER_SECRET_SCRIPTED_API_KEY",
 								default_model: model.modelId,

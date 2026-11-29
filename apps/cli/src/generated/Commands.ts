@@ -4039,6 +4039,109 @@ const sessionsResourcesUpdateCommand = CommandMake(
 	),
 )
 
+const sessionsUsageRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:usage retrieve",
+	apiGroup: "sessions",
+	apiEndpoint: "getUsage",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsUsageRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsUsageRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Known model cost subtotal since recording began. Pending and unpriced requests are excluded; unknown cost is never treated as free. Earlier session usage is not repriced.",
+	),
+)
+
+const sessionsUsageRequestsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:usage:requests list",
+	apiGroup: "sessions",
+	apiEndpoint: "listUsageRequests",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 10,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const sessionsUsageRequestsListCommand = CommandMake(
+	"list",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of model requests to return (1-10, default 10)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Query parameter order"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsUsageRequestsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials.",
+	),
+)
+
 const vaultsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "vaults archive",
 	apiGroup: "vaults",
@@ -5169,6 +5272,8 @@ export const buildGeneratedResourceCommands = <
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsUsageExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsUsageRequestsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -5191,6 +5296,8 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:events"?: SessionsEventsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
+	readonly "sessions:usage"?: SessionsUsageExtras
+	readonly "sessions:usage:requests"?: SessionsUsageRequestsExtras
 	readonly vaults?: VaultsExtras
 	readonly "vaults:credentials"?: VaultsCredentialsExtras
 	readonly webhooks?: WebhooksExtras
@@ -5360,6 +5467,20 @@ export const buildGeneratedResourceCommands = <
 				sessionsResourcesRetrieveCommand,
 				sessionsResourcesUpdateCommand,
 				...(extras?.["sessions:resources"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:usage").pipe(
+			CommandWithDescription("Manage sessions:usage"),
+			CommandWithSubcommands([
+				sessionsUsageRetrieveCommand,
+				...(extras?.["sessions:usage"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:usage:requests").pipe(
+			CommandWithDescription("Manage sessions:usage:requests"),
+			CommandWithSubcommands([
+				sessionsUsageRequestsListCommand,
+				...(extras?.["sessions:usage:requests"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("vaults").pipe(
