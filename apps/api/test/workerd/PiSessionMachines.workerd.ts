@@ -1,3 +1,4 @@
+import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import { Checkfu, accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
@@ -697,7 +698,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				agent: agentId,
 				environment_id: environmentId,
 				resources: [
-					{ type: "file", file_id: sales.id, mount_path: "data/q3.csv" },
+					{ type: "file", file_id: sales.id, mount_path: "/data/q3.csv" },
 					{ type: "file", file_id: notes.id },
 					{ type: "file", file_id: renamable.id, mount_path: longName },
 					{ type: "file", file_id: tooLarge.id },
@@ -1692,7 +1693,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 		const idleEvents = events.filter((e) => e.type === "session.status_idle")
 		expect(idleEvents.map((e) => e.stop_reason)).toEqual([
-			{ type: "interrupted" },
+			{ type: "end_turn" },
 			{ type: "end_turn" },
 		])
 		expect(events.find((e) => e.type === "agent.message")?.content).toEqual([
@@ -2323,6 +2324,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 		const archived = await apiJson(`/v1/vaults/${vault.id}/credentials/${inScope.id}/archive`, {
 			method: "POST",
+			headers: { [CREDENTIAL_FORMAT_HEADER]: "scoped" },
 		})
 		expect(archived.status).toBe(200)
 		const refused = await turn("Reach the scope.")

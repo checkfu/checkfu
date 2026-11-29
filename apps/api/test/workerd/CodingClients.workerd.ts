@@ -35,6 +35,7 @@ describe("coding through real clients and native Workers", () => {
 		}
 		Object.assign(task.meta, {
 			packages: installed?.evidence,
+			candidateIntegrity: installed?.candidateIntegrity,
 			workerLogs: stack.worker.logs.join("").slice(-30_000),
 			workerLifecycle: stripAnsi(stack.worker.logs.join(""))
 				.split("\n")

@@ -53,6 +53,7 @@ it.each([
 		decision: ConfirmToolDecision,
 		source: "./src/Session/ConfirmTool.decision.ts",
 		expected: [
+			"APartialAnswerReportsOnlyTheOutstandingCalls",
 			"AnAnswerKeepsTheTurn",
 			"AnAnswerMatchesItsSessionAndCall",
 			"OnlyAPendingCallOfTheRunningTurnIsConfirmed",
@@ -64,6 +65,7 @@ it.each([
 		source: "./src/Session/ReturnCustomToolResult.decision.ts",
 		acceptedInStory: true,
 		expected: [
+			"APartialAnswerReportsOnlyTheOutstandingCalls",
 			"AResultKeepsTheTurn",
 			"AResultMatchesItsSessionAndCall",
 			"OnlyAPendingCallOfTheRunningTurnGetsAResult",

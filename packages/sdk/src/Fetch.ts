@@ -1,8 +1,10 @@
 import { parseJsonAs } from "./Boundary.ts"
 import type { IsoDateTimes } from "./Boundary.ts"
+import { CREDENTIAL_FORMAT_HEADER, hasCredentialFormat } from "./CredentialRepresentation.ts"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MESSAGE, isClientEventId } from "./IdempotencyKey.ts"
+import { MAX_EVENTS_BODY_BYTES } from "./Limits.ts"
 import { SDK_OPERATION_BINDINGS } from "./generated/OperationBindings.ts"
 import type { CheckfuOperations } from "./generated/Resources.ts"
 import { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./PathSegment.ts"
@@ -230,6 +232,58 @@ export const operationUrl = <Op extends OperationId>(
 	...[input]: UrlInputArgs<Op>
 ): string => urlOf(bindingOf(operationId), checkedOptions(operationId, input ?? {}, URL_OPTIONS))
 
+const ERROR_BODY_TIMEOUT_MS = 2000
+const MAX_ERROR_BODY_BYTES = 16 * 1024
+
+// Partial batch receipts echo accepted input and add event and error metadata.
+const MAX_BATCH_ERROR_BODY_BYTES = MAX_EVENTS_BODY_BYTES + 64 * 1024
+
+const readErrorEnvelope = async (body: Response["body"], byteLimit: number) => {
+	if (body === null || body.locked) {
+		return
+	}
+	const reader = body.getReader()
+	const decoder = new TextDecoder()
+	const expiresAt = performance.now() + ERROR_BODY_TIMEOUT_MS
+	const read = async () => {
+		let bytes = 0
+		let text = ""
+		for (let chunks = 1; ; chunks++) {
+			// A reader can return synchronously available chunks without yielding to timers.
+			if (chunks % 128 === 0) {
+				await new Promise<void>((resolve) => {
+					setTimeout(resolve)
+				})
+			}
+			const next = await reader.read()
+			if (performance.now() >= expiresAt) {
+				return
+			}
+			if (next.done) {
+				return parseJsonAs<ErrorEnvelope | null>(text + decoder.decode())
+			}
+			bytes += next.value.byteLength
+			if (bytes > byteLimit) {
+				return
+			}
+			text += decoder.decode(next.value, { stream: true })
+		}
+	}
+	let timer: ReturnType<typeof setTimeout> | undefined
+	const deadline = new Promise<void>((resolve) => {
+		timer = setTimeout(resolve, ERROR_BODY_TIMEOUT_MS)
+	})
+	try {
+		return await Promise.race([read(), deadline])
+	} catch {
+		return
+	} finally {
+		clearTimeout(timer)
+		void reader.cancel().catch(() => undefined)
+		reader.releaseLock()
+	}
+}
+
 export const createFetchClient = (options: FetchClientOptions = {}): FetchClient => {
 	const send: typeof globalThis.fetch =
 		options.fetch ?? ((input, init) => globalThis.fetch(input, init))
@@ -248,6 +302,12 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 		}
 		const fields = checkedOptions(operationId, input ?? {}, REQUEST_OPTIONS)
 		const headers = new Headers(defaults)
+		if (
+			!headers.has(CREDENTIAL_FORMAT_HEADER) &&
+			hasCredentialFormat(binding.httpMethod, binding.path)
+		) {
+			headers.set(CREDENTIAL_FORMAT_HEADER, "scoped")
+		}
 		if (fields.idempotencyKey !== undefined) {
 			if (!binding.supportsIdempotencyKey) {
 				throw new Error(
@@ -278,16 +338,16 @@ export const createFetchClient = (options: FetchClientOptions = {}): FetchClient
 			...(fields.body === undefined ? {} : { body: JSON.stringify(fields.body) }),
 		})
 		if (!response.ok) {
-			const envelope = await response
-				.text()
-				.then((text) => parseJsonAs<ErrorEnvelope | null>(text) ?? {})
-				.catch((): ErrorEnvelope => ({}))
+			const limit =
+				operationId === "sessions.events.send" ? MAX_BATCH_ERROR_BODY_BYTES : MAX_ERROR_BODY_BYTES
+			const envelope = (await readErrorEnvelope(response.body, limit)) ?? {}
+			const error = envelope.error
 			throw new CheckfuFetchError(
 				response.status,
-				stringOr(envelope.error?.type) ?? null,
-				stringOr(envelope.error?.message) ?? `Request failed with status ${response.status}.`,
+				stringOr(error?.type) ?? null,
+				stringOr(error?.message) ?? `Request failed with status ${response.status}.`,
 				{
-					code: Object.values(ERROR_CODES).find((code) => code === envelope.error?.code),
+					code: Object.values(ERROR_CODES).find((code) => code === error?.code),
 					requestId:
 						stringOr(envelope.request_id) ??
 						response.headers.get("request-id") ??

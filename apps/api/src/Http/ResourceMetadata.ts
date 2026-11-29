@@ -4,6 +4,8 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { reject } from "./HttpHelpers.ts"
 
+const isResourceMetadata = Schema.is(ResourceMetadata)
+
 export const applyMetadataPatch = (
 	text: string | undefined,
 	patch: Readonly<Record<string, string | null>> | null,
@@ -19,7 +21,7 @@ export const applyMetadataPatch = (
 		}
 	}
 	const metadata = Object.fromEntries(updated)
-	return Schema.is(ResourceMetadata)(metadata)
+	return isResourceMetadata(metadata)
 		? Effect.succeed(encodeResourceMetadata(metadata))
 		: reject(400, "Metadata may contain up to 16 key/value pairs.")
 }

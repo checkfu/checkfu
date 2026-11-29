@@ -43,16 +43,25 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 			return
 		}
 		const next = state.upcoming[0]
-		if (state.status !== "active") {
-			const unschedule = (key: string) =>
-				automations
-					.unschedule(source.id, key)
-					.pipe(
-						Effect.catchTag(
-							["AlreadyExecuted", "AlreadyCancelled", "NotScheduled"],
-							() => Effect.void,
-						),
-					)
+		const unschedule = (key: string) =>
+			automations
+				.unschedule(source.id, key)
+				.pipe(
+					Effect.catchTag(
+						["AlreadyExecuted", "AlreadyCancelled", "NotScheduled"],
+						() => Effect.void,
+					),
+				)
+		if (
+			event._tag === "automation.updated" &&
+			event.rescheduled &&
+			event.activation === state.activation &&
+			state.replaced_firing !== undefined
+		) {
+			const { activation, scheduled_at } = state.replaced_firing
+			yield* unschedule(nextFiringKey(activation, scheduled_at))
+		}
+		if (state.status !== "active" || state.schedule === null) {
 			yield* unschedule(NEXT_FIRING)
 			if (next !== undefined) {
 				yield* unschedule(nextFiringKey(state.activation, next))
@@ -66,7 +75,11 @@ const reconcileAutomationAlarm = Effect.gen(function* () {
 			return
 		}
 		const current = yield* automations.get(source.id)
-		if (current.status !== "active" || current.activation !== state.activation) {
+		if (
+			current.status !== "active" ||
+			current.schedule_expression === "" ||
+			current.activation !== state.activation
+		) {
 			return
 		}
 		if (next === undefined) {

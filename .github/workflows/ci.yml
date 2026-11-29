@@ -118,7 +118,7 @@ jobs:
   domain-proofs:
     name: domain (${{ matrix.shard.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: ${{ matrix.shard.name == 'sessions-replay' && 60 || 25 }}
     strategy:
       fail-fast: false
       matrix:

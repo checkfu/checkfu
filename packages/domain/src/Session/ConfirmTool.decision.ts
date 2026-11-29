@@ -1,10 +1,11 @@
 import * as Domain from "@alchemy.run/domain"
 import { ConfirmTool, UserToolConfirmation } from "./ConfirmTool.command.ts"
-import { TurnContinued } from "./PauseTurn.command.ts"
+import { PendingToolAnswersChanged, TurnContinued } from "./PauseTurn.command.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { Session, sessionWasAdmitted } from "./Session.aggregate.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionTerminated } from "./SessionTerminated.rejection.ts"
+import { removeToolUseId } from "./SessionTypes.ts"
 import { ToolConfirmation, ToolConfirmationAnswered } from "./ToolConfirmation.aggregate.ts"
 import { ToolConfirmationNotPending } from "./ToolConfirmationNotPending.rejection.ts"
 
@@ -47,6 +48,17 @@ export class ConfirmToolDecision extends Domain.Decision(ConfirmTool, {
 				}),
 			),
 		]
+		if (state.paused && state.awaiting_calls > 1) {
+			return [
+				...answered,
+				session.record(
+					new PendingToolAnswersChanged({
+						turn: state.turn,
+						event_ids: removeToolUseId(state.awaiting_ids, cmd.tool_use_id),
+					}),
+				),
+			]
+		}
 		return state.paused && state.awaiting_calls === 1
 			? [
 					...answered,
@@ -58,6 +70,23 @@ export class ConfirmToolDecision extends Domain.Decision(ConfirmTool, {
 			: answered
 	},
 	transitions: {
+		APartialAnswerReportsOnlyTheOutstandingCalls: ({ before, after, events }) => {
+			const refreshed = events.find((event) => event._tag === "turn.pending_tool_answers_changed")
+			if (
+				before.session._tag !== "Running" ||
+				!before.session.paused ||
+				before.session.awaiting_calls <= 1
+			) {
+				return refreshed === undefined
+			}
+			return (
+				refreshed !== undefined &&
+				after.session._tag === "Running" &&
+				after.session.paused &&
+				refreshed.turn === after.session.turn &&
+				refreshed.event_ids === after.session.awaiting_ids
+			)
+		},
 		AnAnswerMatchesItsSessionAndCall: ({ before, command }) =>
 			before.call.session_id === command.session_id &&
 			before.call.tool_use_id === command.tool_use_id,

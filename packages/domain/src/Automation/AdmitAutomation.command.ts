@@ -53,7 +53,7 @@ export class AdmitAutomation extends Domain.Command("AdmitAutomation", {
 		agent_version: Schema.NullOr(PositiveInt),
 		environment_id: BoundedEnvironmentId,
 		text: MessageText,
-		schedule: AutomationSchedule,
+		schedule: Schema.NullOr(AutomationSchedule),
 		session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 	},
 	events: [AutomationCreated, AutomationSlotReserved],

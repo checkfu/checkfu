@@ -2283,6 +2283,808 @@ const automationsRunsRetrieveCommand = CommandMake(
 	CommandWithDescription("Get a run by number. Returns 404 immediately until its result appears."),
 )
 
+const deploymentRunsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "deployment-runs list",
+	apiGroup: "automations",
+	apiEndpoint: "listDeploymentRuns",
+	hasBody: false,
+	flags: [
+		{
+			propName: "deploymentId",
+			flagName: "deployment-id",
+			wireName: "deployment_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 1000,
+		},
+		{
+			propName: "createdAtGt",
+			flagName: "created-at-gt",
+			wireName: "created_at[gt]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtGte",
+			flagName: "created-at-gte",
+			wireName: "created_at[gte]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtLt",
+			flagName: "created-at-lt",
+			wireName: "created_at[lt]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtLte",
+			flagName: "created-at-lte",
+			wireName: "created_at[lte]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "hasError",
+			flagName: "has-error",
+			wireName: "has_error",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "triggerType",
+			flagName: "trigger-type",
+			wireName: "trigger_type",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const deploymentRunsListCommand = CommandMake(
+	"list",
+	{
+		deploymentId: FlagString("deployment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Deployment ID"),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Deployment run page size"),
+			FlagOptional,
+		),
+		createdAtGt: FlagString("created-at-gt").pipe(
+			FlagWithDescription("Query parameter created_at[gt]"),
+			FlagOptional,
+		),
+		createdAtGte: FlagString("created-at-gte").pipe(
+			FlagWithDescription("Query parameter created_at[gte]"),
+			FlagOptional,
+		),
+		createdAtLt: FlagString("created-at-lt").pipe(
+			FlagWithDescription("Query parameter created_at[lt]"),
+			FlagOptional,
+		),
+		createdAtLte: FlagString("created-at-lte").pipe(
+			FlagWithDescription("Query parameter created_at[lte]"),
+			FlagOptional,
+		),
+		hasError: FlagLiterals("has-error", ["true", "false"]).pipe(
+			FlagWithDescription("Only successful runs when false, or failed runs when true."),
+			FlagOptional,
+		),
+		triggerType: FlagLiterals("trigger-type", ["manual", "schedule"]).pipe(
+			FlagWithDescription("Query parameter trigger_type"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(deploymentRunsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List recorded session opening results across deployments, newest first. A deployment ID narrows the list to that deployment.",
+	),
+)
+
+const deploymentRunsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "deployment-runs retrieve",
+	apiGroup: "automations",
+	apiEndpoint: "getDeploymentRun",
+	hasBody: false,
+	flags: [
+		{
+			propName: "deploymentRunId",
+			flagName: "deployment-run-id",
+			wireName: "deployment_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const deploymentRunsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		deploymentRunId: FlagString("deployment-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("deployment run id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(deploymentRunsRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Retrieve the recorded result of opening a session for a deployment. A run still opening a session returns retryable 503.",
+	),
+)
+
+const deploymentsArchiveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "deployments archive",
+	apiGroup: "automations",
+	apiEndpoint: "archiveDeployment",
+	hasBody: false,
+	flags: [
+		{
+			propName: "deploymentId",
+			flagName: "deployment-id",
+			wireName: "deployment_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "revision",
+			flagName: "revision",
+			wireName: "revision",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const deploymentsArchiveCommand = CommandMake(
+	"archive",
+	{
+		deploymentId: FlagString("deployment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Deployment ID"),
+		),
+		revision: FlagString("revision").pipe(
+			FlagWithDescription("Expected deployment revision"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(deploymentsArchiveCommandSpec, flags),
+).pipe(CommandWithDescription("Archive a deployment"))
+
+const deploymentsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "deployments create",
+	apiGroup: "automations",
+	apiEndpoint: "createDeployment",
+	hasBody: true,
+	flags: [
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "description",
+			flagName: "description",
+			wireName: "description",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agent",
+			flagName: "agent",
+			wireName: "agent",
+			location: "body",
+			kind: "text-or-object",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "initialEvents",
+			flagName: "initial-events",
+			wireName: "initial_events",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "schedule",
+			flagName: "schedule",
+			wireName: "schedule",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "resources",
+			flagName: "resources",
+			wireName: "resources",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "vaultIds",
+			flagName: "vault-ids",
+			wireName: "vault_ids",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "mcpServerCredentials",
+			flagName: "mcp-server-credentials",
+			wireName: "mcp_server_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "machineCredentials",
+			flagName: "machine-credentials",
+			wireName: "machine_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "customTools",
+			flagName: "custom-tools",
+			wireName: "custom_tools",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const deploymentsCreateCommand = CommandMake(
+	"create",
+	{
+		name: FlagString("name").pipe(
+			FlagWithDescription("Human-readable automation name"),
+			FlagOptional,
+		),
+		description: FlagString("description").pipe(
+			FlagWithDescription("What the automation is for, up to 2048 characters"),
+			FlagOptional,
+		),
+		agent: FlagString("agent").pipe(
+			FlagWithMetavar("VALUE|JSON|@FILE"),
+			FlagWithDescription(
+				'Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version. (accepts value, JSON/YAML object, or @file)',
+			),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Environment ID each run's session uses"),
+			FlagOptional,
+		),
+		initialEvents: FlagString("initial-events").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Initial events sent when each run creates a session. Supply one text user.message event of up to 16384 UTF-16 code units after its text blocks are joined with newlines. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		schedule: FlagString("schedule").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Recurring cron schedule. Omit it or send null to start this deployment only on demand. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		resources: FlagString("resources").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token. An artifact or skill without a version mounts the version that is current when the run starts. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		vaultIds: FlagString("vault-ids").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers when each run starts, so a rotated or added credential applies to the next run. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Explicit credentials for named servers. An explicit binding wins over vault matching. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		machineCredentials: FlagString("machine-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		customTools: FlagLiterals("custom-tools", ["refuse", "wait"]).pipe(
+			FlagWithDescription(
+				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+			),
+			FlagOptional,
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription(
+				"Idempotency-Key header. Required: resending the request with the same key returns the automation the first request created, so a lost response never leaves a second schedule running",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(deploymentsCreateCommandSpec, flags),
+).pipe(CommandWithDescription("Create a deployment (accepts flags and/or JSON/YAML on stdin)"))
+
+const deploymentsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "deployments list",
+	apiGroup: "automations",
+	apiEndpoint: "listDeployments",
+	hasBody: false,
+	flags: [
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 100,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "includeArchived",
+			flagName: "include-archived",
+			wireName: "include_archived",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "agentId",
+			flagName: "agent-id",
+			wireName: "agent_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const deploymentsListCommand = CommandMake(
+	"list",
+	{
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagOptional,
+		),
+		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
+			FlagWithDescription("Include archived results: true or false (default false)"),
+			FlagOptional,
+		),
+		agentId: FlagString("agent-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only deployments that use this agent."),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(deploymentsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"List deployments in creation order. Archived deployments are excluded unless include_archived is true.",
+	),
+)
+
+const deploymentsPauseCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "deployments pause",
+	apiGroup: "automations",
+	apiEndpoint: "pauseDeployment",
+	hasBody: false,
+	flags: [
+		{
+			propName: "deploymentId",
+			flagName: "deployment-id",
+			wireName: "deployment_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const deploymentsPauseCommand = CommandMake(
+	"pause",
+	{
+		deploymentId: FlagString("deployment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Deployment ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(deploymentsPauseCommandSpec, flags),
+).pipe(CommandWithDescription("Pause a deployment's schedule"))
+
+const deploymentsRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "deployments retrieve",
+	apiGroup: "automations",
+	apiEndpoint: "getDeployment",
+	hasBody: false,
+	flags: [
+		{
+			propName: "deploymentId",
+			flagName: "deployment-id",
+			wireName: "deployment_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const deploymentsRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		deploymentId: FlagString("deployment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Deployment ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(deploymentsRetrieveCommandSpec, flags),
+).pipe(CommandWithDescription("Retrieve a deployment"))
+
+const deploymentsRunCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "deployments run",
+	apiGroup: "automations",
+	apiEndpoint: "runDeployment",
+	hasBody: false,
+	flags: [
+		{
+			propName: "deploymentId",
+			flagName: "deployment-id",
+			wireName: "deployment_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "idempotencyKey",
+			flagName: "idempotency-key",
+			wireName: "idempotency-key",
+			location: "header",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const deploymentsRunCommand = CommandMake(
+	"run",
+	{
+		deploymentId: FlagString("deployment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Deployment ID"),
+		),
+		idempotencyKey: FlagString("idempotency-key").pipe(
+			FlagWithMetavar("KEY"),
+			FlagWithDescription("Optional Idempotency-Key header for safe retries"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(deploymentsRunCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Start an on-demand run and return its session or admission error. If the result is still pending, retrieve the run by ID.",
+	),
+)
+
+const deploymentsUnpauseCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "deployments unpause",
+	apiGroup: "automations",
+	apiEndpoint: "unpauseDeployment",
+	hasBody: false,
+	flags: [
+		{
+			propName: "deploymentId",
+			flagName: "deployment-id",
+			wireName: "deployment_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const deploymentsUnpauseCommand = CommandMake(
+	"unpause",
+	{
+		deploymentId: FlagString("deployment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Deployment ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(deploymentsUnpauseCommandSpec, flags),
+).pipe(CommandWithDescription("Resume a deployment's schedule"))
+
+const deploymentsUpdateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "deployments update",
+	apiGroup: "automations",
+	apiEndpoint: "updateDeployment",
+	hasBody: true,
+	flags: [
+		{
+			propName: "deploymentId",
+			flagName: "deployment-id",
+			wireName: "deployment_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "revision",
+			flagName: "revision",
+			wireName: "revision",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
+		{
+			propName: "name",
+			flagName: "name",
+			wireName: "name",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "description",
+			flagName: "description",
+			wireName: "description",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "agent",
+			flagName: "agent",
+			wireName: "agent",
+			location: "body",
+			kind: "text-or-object",
+			required: false,
+		},
+		{
+			propName: "environmentId",
+			flagName: "environment-id",
+			wireName: "environment_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "initialEvents",
+			flagName: "initial-events",
+			wireName: "initial_events",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "schedule",
+			flagName: "schedule",
+			wireName: "schedule",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "resources",
+			flagName: "resources",
+			wireName: "resources",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "vaultIds",
+			flagName: "vault-ids",
+			wireName: "vault_ids",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "mcpServerCredentials",
+			flagName: "mcp-server-credentials",
+			wireName: "mcp_server_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "machineCredentials",
+			flagName: "machine-credentials",
+			wireName: "machine_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "customTools",
+			flagName: "custom-tools",
+			wireName: "custom_tools",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const deploymentsUpdateCommand = CommandMake(
+	"update",
+	{
+		deploymentId: FlagString("deployment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Deployment ID"),
+		),
+		revision: FlagInt("revision").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription(
+				"Current automation revision. If supplied, the update fails when the revision has changed.",
+			),
+			FlagOptional,
+		),
+		name: FlagString("name").pipe(FlagWithDescription("New automation name"), FlagOptional),
+		description: FlagString("description").pipe(
+			FlagWithDescription(
+				"New description. To clear it, send null for description in a JSON or YAML body on stdin; the --description flag always sends text.",
+			),
+			FlagOptional,
+		),
+		agent: FlagString("agent").pipe(
+			FlagWithMetavar("VALUE|JSON|@FILE"),
+			FlagWithDescription(
+				'Agent to run in each session. Pass an ID to pin the latest version, or pass an object with type "agent", id, and version to pin a specific version. (accepts value, JSON/YAML object, or @file)',
+			),
+			FlagOptional,
+		),
+		environmentId: FlagString("environment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Environment ID later runs' sessions use"),
+			FlagOptional,
+		),
+		initialEvents: FlagString("initial-events").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Initial events for future runs. Supply one text user.message event. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		schedule: FlagString("schedule").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Replace the cron schedule, send null to remove it, or omit it to keep the current schedule. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		resources: FlagString("resources").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Resources for later runs' sessions, replacing the whole list. A run already started keeps its own. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		vaultIds: FlagString("vault-ids").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Vaults for later runs, replacing the whole list. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Explicit credentials for later runs, replacing the whole list. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		machineCredentials: FlagString("machine-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Machine credentials for later runs, replacing the whole list. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		customTools: FlagLiterals("custom-tools", ["refuse", "wait"]).pipe(
+			FlagWithDescription(
+				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+			),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(deploymentsUpdateCommandSpec, flags),
+).pipe(CommandWithDescription("Update a deployment (accepts flags and/or JSON/YAML on stdin)"))
+
 const environmentsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "environments archive",
 	apiGroup: "environments",
@@ -2767,6 +3569,14 @@ const memoryStoresArchiveCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: true,
 		},
+		{
+			propName: "configurationSha256",
+			flagName: "configuration-sha256",
+			wireName: "configuration_sha256",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -2776,6 +3586,10 @@ const memoryStoresArchiveCommand = CommandMake(
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Memory store ID"),
+		),
+		configurationSha256: FlagString("configuration-sha256").pipe(
+			FlagWithDescription("Archive only if the current configuration has this SHA-256."),
+			FlagOptional,
 		),
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresArchiveCommandSpec, flags),
@@ -2806,6 +3620,14 @@ const memoryStoresCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -2823,6 +3645,11 @@ const memoryStoresCreateCommand = CommandMake(
 		description: FlagString("description").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
 			FlagWithDescription("What the store holds. Shown to the agent. (supports @file)"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the store. (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -2987,6 +3814,14 @@ const memoryStoresUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "precondition",
+			flagName: "precondition",
+			wireName: "precondition",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "name",
 			flagName: "name",
 			wireName: "name",
@@ -3002,6 +3837,14 @@ const memoryStoresUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "file-text",
 			required: false,
 		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -3012,10 +3855,24 @@ const memoryStoresUpdateCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Memory store ID"),
 		),
+		precondition: FlagString("precondition").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Apply only if the current configuration has this SHA-256. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		name: FlagString("name").pipe(FlagWithDescription("New name"), FlagOptional),
 		description: FlagString("description").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
 			FlagWithDescription("New description (supports @file)"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},
@@ -3595,6 +4452,72 @@ const sessionsListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "agentVersion",
+			flagName: "agent-version",
+			wireName: "agent_version",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+		},
+		{
+			propName: "deploymentId",
+			flagName: "deployment-id",
+			wireName: "deployment_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "memoryStoreId",
+			flagName: "memory-store-id",
+			wireName: "memory_store_id",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "statuses",
+			flagName: "status",
+			wireName: "statuses",
+			location: "query",
+			kind: "repeat-query",
+			required: false,
+			min: 0,
+		},
+		{
+			propName: "createdAtGt",
+			flagName: "created-at-gt",
+			wireName: "created_at[gt]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtGte",
+			flagName: "created-at-gte",
+			wireName: "created_at[gte]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtLt",
+			flagName: "created-at-lt",
+			wireName: "created_at[lt]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtLte",
+			flagName: "created-at-lte",
+			wireName: "created_at[lte]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -3602,7 +4525,9 @@ const sessionsListCommand = CommandMake(
 	"list",
 	{
 		page: FlagString("page").pipe(
-			FlagWithDescription("Opaque page token from the previous response's next_page."),
+			FlagWithDescription(
+				"Opaque cursor from a previous response's next_page or prev_page. Omit order or keep the cursor's order. Date filters must still include the cursor position.",
+			),
 			FlagOptional,
 		),
 		limit: FlagInt("limit").pipe(
@@ -3611,7 +4536,9 @@ const sessionsListCommand = CommandMake(
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order by creation: asc (oldest first, the default) or desc"),
+			FlagWithDescription(
+				"Sort by creation time, asc for oldest first or desc for newest first (default).",
+			),
 			FlagOptional,
 		),
 		includeArchived: FlagLiterals("include-archived", ["true", "false"]).pipe(
@@ -3623,11 +4550,50 @@ const sessionsListCommand = CommandMake(
 			FlagWithDescription("Only sessions created with this agent"),
 			FlagOptional,
 		),
+		agentVersion: FlagInt("agent-version").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription(
+				"Expected version. The archive is refused if the resource changed or a live automation uses it.",
+			),
+			FlagOptional,
+		),
+		deploymentId: FlagString("deployment-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only sessions created by this deployment."),
+			FlagOptional,
+		),
+		memoryStoreId: FlagString("memory-store-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Only sessions that mount this memory store."),
+			FlagOptional,
+		),
+		statuses: FlagString("status").pipe(
+			FlagWithDescription(
+				"Only sessions in any of these statuses. Repeat to include more than one status.",
+			),
+			FlagAtLeast(0),
+		),
+		createdAtGt: FlagString("created-at-gt").pipe(
+			FlagWithDescription("Query parameter created_at[gt]"),
+			FlagOptional,
+		),
+		createdAtGte: FlagString("created-at-gte").pipe(
+			FlagWithDescription("Query parameter created_at[gte]"),
+			FlagOptional,
+		),
+		createdAtLt: FlagString("created-at-lt").pipe(
+			FlagWithDescription("Query parameter created_at[lt]"),
+			FlagOptional,
+		),
+		createdAtLte: FlagString("created-at-lte").pipe(
+			FlagWithDescription("Query parameter created_at[lte]"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List sessions in creation order, oldest first by default. Archived sessions are left out unless include_archived is true.",
+		"List sessions in creation order, newest first by default. Archived sessions are left out unless include_archived is true.",
 	),
 )
 
@@ -3701,6 +4667,38 @@ const sessionsEventsListCommandSpec: GeneratedOperationDescriptor = {
 			min: 0,
 		},
 		{
+			propName: "createdAtGt",
+			flagName: "created-at-gt",
+			wireName: "created_at[gt]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtGte",
+			flagName: "created-at-gte",
+			wireName: "created_at[gte]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtLt",
+			flagName: "created-at-lt",
+			wireName: "created_at[lt]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "createdAtLte",
+			flagName: "created-at-lte",
+			wireName: "created_at[lte]",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
 			propName: "order",
 			flagName: "order",
 			wireName: "order",
@@ -3731,8 +4729,24 @@ const sessionsEventsListCommand = CommandMake(
 			FlagWithDescription("Return events with one of these types."),
 			FlagAtLeast(0),
 		),
+		createdAtGt: FlagString("created-at-gt").pipe(
+			FlagWithDescription("Query parameter created_at[gt]"),
+			FlagOptional,
+		),
+		createdAtGte: FlagString("created-at-gte").pipe(
+			FlagWithDescription("Query parameter created_at[gte]"),
+			FlagOptional,
+		),
+		createdAtLt: FlagString("created-at-lt").pipe(
+			FlagWithDescription("Query parameter created_at[lt]"),
+			FlagOptional,
+		),
+		createdAtLte: FlagString("created-at-lte").pipe(
+			FlagWithDescription("Query parameter created_at[lte]"),
+			FlagOptional,
+		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(
-			FlagWithDescription("Sort order: asc or desc"),
+			FlagWithDescription("Order of the persisted event sequence: asc or desc"),
 			FlagOptional,
 		),
 	},
@@ -3799,7 +4813,7 @@ const sessionsEventsSendCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsEventsSendCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message allows up to 16384 UTF-16 code units after joining blocks with newlines. (accepts flags and/or JSON/YAML on stdin)",
+		"Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message must contain 1 to 16384 UTF-16 code units after joining blocks with newlines. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -4001,6 +5015,22 @@ const sessionsResourcesListCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: true,
 		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -4011,9 +5041,23 @@ const sessionsResourcesListCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Session ID"),
 		),
+		limit: FlagString("limit").pipe(
+			FlagWithDescription(
+				"Maximum resources to return (1–1000). Omit to return all remaining resources.",
+			),
+			FlagOptional,
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque cursor from the previous response's next_page."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(sessionsResourcesListCommandSpec, flags),
-).pipe(CommandWithDescription("List what is mounted in a session's workspace"))
+).pipe(
+	CommandWithDescription(
+		"List workspace mounts in the session's stored order. Omit limit to return all remaining mounts.",
+	),
+)
 
 const sessionsResourcesRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:resources retrieve",
@@ -4099,6 +5143,109 @@ const sessionsResourcesUpdateCommand = CommandMake(
 	),
 )
 
+const sessionsUsageRetrieveCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:usage retrieve",
+	apiGroup: "sessions",
+	apiEndpoint: "getUsage",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const sessionsUsageRetrieveCommand = CommandMake(
+	"retrieve",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsUsageRetrieveCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Known model cost subtotal since recording began. Pending and unpriced requests are excluded; unknown cost is never treated as free. Earlier session usage is not repriced.",
+	),
+)
+
+const sessionsUsageRequestsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions:usage:requests list",
+	apiGroup: "sessions",
+	apiEndpoint: "listUsageRequests",
+	hasBody: false,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "page",
+			flagName: "page",
+			wireName: "page",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "limit",
+			flagName: "limit",
+			wireName: "limit",
+			location: "query",
+			kind: "int",
+			required: false,
+			min: 1,
+			max: 10,
+		},
+		{
+			propName: "order",
+			flagName: "order",
+			wireName: "order",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+	],
+}
+
+const sessionsUsageRequestsListCommand = CommandMake(
+	"list",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		page: FlagString("page").pipe(
+			FlagWithDescription("Opaque pagination cursor from the previous response's next_page."),
+			FlagOptional,
+		),
+		limit: FlagInt("limit").pipe(
+			FlagWithMetavar("N"),
+			FlagWithDescription("Maximum number of model requests to return (1-10, default 10)"),
+			FlagOptional,
+		),
+		order: FlagLiterals("order", ["asc", "desc"]).pipe(
+			FlagWithDescription("Query parameter order"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsUsageRequestsListCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Paginate each recorded model request and its immutable pricing snapshot. Pending requests and unreported usage remain explicit. This endpoint does not expose prompts, completions or credentials.",
+	),
+)
+
 const vaultsArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "vaults archive",
 	apiGroup: "vaults",
@@ -4113,6 +5260,14 @@ const vaultsArchiveCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: true,
 		},
+		{
+			propName: "configurationSha256",
+			flagName: "configuration-sha256",
+			wireName: "configuration_sha256",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -4120,6 +5275,10 @@ const vaultsArchiveCommand = CommandMake(
 	"archive",
 	{
 		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		configurationSha256: FlagString("configuration-sha256").pipe(
+			FlagWithDescription("Archive only if the current configuration has this SHA-256."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(vaultsArchiveCommandSpec, flags),
 ).pipe(
@@ -4143,6 +5302,14 @@ const vaultsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -4158,6 +5325,11 @@ const vaultsCreateCommand = CommandMake(
 	{
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Human-readable vault name"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the vault. (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -4313,11 +5485,27 @@ const vaultsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "precondition",
+			flagName: "precondition",
+			wireName: "precondition",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "displayName",
 			flagName: "display-name",
 			wireName: "display_name",
 			location: "body",
 			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
 			required: false,
 		},
 	],
@@ -4327,8 +5515,22 @@ const vaultsUpdateCommand = CommandMake(
 	"update",
 	{
 		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		precondition: FlagString("precondition").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Apply only if the current configuration has this SHA-256. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Updated vault name"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},
@@ -4634,7 +5836,7 @@ const vaultsCredentialsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(vaultsCredentialsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Rename a credential or replace its secret (accepts flags and/or JSON/YAML on stdin; token is read only from stdin because it carries a secret)",
+		"Rename a credential or replace its secret (accepts flags and/or JSON/YAML on stdin; token, auth are read only from stdin because they carry a secret)",
 	),
 )
 
@@ -4695,7 +5897,7 @@ const webhooksCreateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Subscribed event types (or ["*"] to subscribe to all events). session.status_idled is sent when a turn ends or pauses for input, including tool approval. Scheduled runs emit automation_run.started when triggered, automation_run.succeeded when they create a session, and automation_run.failed when session creation fails. Manual runs do not emit automation_run events. (JSON, YAML, or @file)',
+				'Subscribed event types (or ["*"] for the default event names). Select deployment or deployment_run event names explicitly. A subscriber naming both forms receives one delivery for each occurrence, using the deployment form. Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -5054,7 +6256,7 @@ const webhooksUpdateCommand = CommandMake(
 		eventTypes: FlagString("event-types").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				'Subscribed event types (or ["*"] to subscribe to all events). session.status_idled is sent when a turn ends or pauses for input, including tool approval. Scheduled runs emit automation_run.started when triggered, automation_run.succeeded when they create a session, and automation_run.failed when session creation fails. Manual runs do not emit automation_run events. (JSON, YAML, or @file)',
+				'Subscribed event types (or ["*"] for the default event names). Select deployment or deployment_run event names explicitly. A subscriber naming both forms receives one delivery for each occurrence, using the deployment form. Scheduled runs emit started at the trigger, then succeeded or failed when the session opening is recorded. Manual runs do not send run notifications. session.status_idled is sent when a turn ends or pauses for input, including tool approval. (JSON, YAML, or @file)',
 			),
 			FlagOptional,
 		),
@@ -5220,6 +6422,8 @@ export const buildGeneratedResourceCommands = <
 	const AutomationRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AutomationsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const DeploymentRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const DeploymentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -5229,6 +6433,8 @@ export const buildGeneratedResourceCommands = <
 	const SessionsEventsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsOutputsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const SessionsResourcesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsUsageExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const SessionsUsageRequestsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const VaultsCredentialsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const WebhooksExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -5242,6 +6448,8 @@ export const buildGeneratedResourceCommands = <
 	readonly "automation-runs"?: AutomationRunsExtras
 	readonly automations?: AutomationsExtras
 	readonly "automations:runs"?: AutomationsRunsExtras
+	readonly "deployment-runs"?: DeploymentRunsExtras
+	readonly deployments?: DeploymentsExtras
 	readonly environments?: EnvironmentsExtras
 	readonly files?: FilesExtras
 	readonly "memory-stores"?: MemoryStoresExtras
@@ -5251,6 +6459,8 @@ export const buildGeneratedResourceCommands = <
 	readonly "sessions:events"?: SessionsEventsExtras
 	readonly "sessions:outputs"?: SessionsOutputsExtras
 	readonly "sessions:resources"?: SessionsResourcesExtras
+	readonly "sessions:usage"?: SessionsUsageExtras
+	readonly "sessions:usage:requests"?: SessionsUsageRequestsExtras
 	readonly vaults?: VaultsExtras
 	readonly "vaults:credentials"?: VaultsCredentialsExtras
 	readonly webhooks?: WebhooksExtras
@@ -5338,6 +6548,28 @@ export const buildGeneratedResourceCommands = <
 				...(extras?.["automations:runs"] ?? ([] as const)),
 			]),
 		),
+		CommandMake("deployment-runs").pipe(
+			CommandWithDescription("Manage deployment-runs"),
+			CommandWithSubcommands([
+				deploymentRunsListCommand,
+				deploymentRunsRetrieveCommand,
+				...(extras?.["deployment-runs"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("deployments").pipe(
+			CommandWithDescription("Manage deployments"),
+			CommandWithSubcommands([
+				deploymentsArchiveCommand,
+				deploymentsCreateCommand,
+				deploymentsListCommand,
+				deploymentsPauseCommand,
+				deploymentsRetrieveCommand,
+				deploymentsRunCommand,
+				deploymentsUnpauseCommand,
+				deploymentsUpdateCommand,
+				...(extras?.["deployments"] ?? ([] as const)),
+			]),
+		),
 		CommandMake("environments").pipe(
 			CommandWithDescription("Manage environments"),
 			CommandWithSubcommands([
@@ -5420,6 +6652,20 @@ export const buildGeneratedResourceCommands = <
 				sessionsResourcesRetrieveCommand,
 				sessionsResourcesUpdateCommand,
 				...(extras?.["sessions:resources"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:usage").pipe(
+			CommandWithDescription("Manage sessions:usage"),
+			CommandWithSubcommands([
+				sessionsUsageRetrieveCommand,
+				...(extras?.["sessions:usage"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("sessions:usage:requests").pipe(
+			CommandWithDescription("Manage sessions:usage:requests"),
+			CommandWithSubcommands([
+				sessionsUsageRequestsListCommand,
+				...(extras?.["sessions:usage:requests"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("vaults").pipe(

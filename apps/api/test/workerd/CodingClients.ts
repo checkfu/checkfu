@@ -8,12 +8,7 @@ import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
 import { expect } from "vitest"
-import {
-	buildCliPackage,
-	buildSdkPackage,
-	packBuiltPackages,
-	qualifiedPackages,
-} from "../../../../tools/release/Build.ts"
+import { stageVerificationPackages } from "../../../../tools/release/Build.ts"
 import { cliProcessEnv } from "../../../cli/test/helpers/ProcessEnv.ts"
 import type { CodingDriver } from "./CodingJourney.ts"
 import type { SavedOutputs } from "./PiSessionStack.ts"
@@ -26,10 +21,7 @@ const decodeBytes = Schema.decodeUnknownSync(Schema.Struct({ bytes: Schema.Strin
 export const installCodingClients = async () => {
 	const root = await mkdtemp(join(tmpdir(), "coding-clients-"))
 	try {
-		const distribution = join(root, "distribution")
-		const cli = await buildCliPackage(distribution)
-		const sdk = await buildSdkPackage(distribution)
-		const candidates = await packBuiltPackages([cli, sdk], distribution)
+		const { candidate, paths } = await stageVerificationPackages(join(root, "distribution"))
 		const consumer = join(root, "consumer")
 		const config = join(root, "config")
 		await mkdir(consumer)
@@ -37,16 +29,7 @@ export const installCodingClients = async () => {
 		await writeFile(join(consumer, "package.json"), '{"name":"coding-consumer","private":true}')
 		await execute(
 			"npm",
-			[
-				"install",
-				"--ignore-scripts",
-				"--prefer-offline",
-				"--no-audit",
-				"--no-fund",
-				...(await qualifiedPackages(candidates.recordPath, candidates.integrity)).map(
-					({ metadata }) => join(distribution, metadata.filename),
-				),
-			],
+			["install", "--ignore-scripts", "--prefer-offline", "--no-audit", "--no-fund", ...paths],
 			{ cwd: consumer, timeout: 60_000 },
 		)
 		expect((await lstat(join(consumer, "node_modules", "@checkfu", "sdk"))).isSymbolicLink()).toBe(
@@ -60,7 +43,8 @@ export const installCodingClients = async () => {
 		const binary = join(consumer, "node_modules", "checkfu", "bin", "checkfu.mjs")
 		return {
 			root,
-			evidence: JSON.parse(await readFile(candidates.recordPath, "utf8")) as unknown,
+			evidence: JSON.parse(await readFile(candidate.recordPath, "utf8")) as unknown,
+			candidateIntegrity: candidate.integrity,
 			close: () => rm(root, { recursive: true, force: true }),
 			connect: async (
 				baseUrl: string,

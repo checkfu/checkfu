@@ -1,6 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
-import { TurnContinued } from "./PauseTurn.command.ts"
+import { PendingToolAnswersChanged, TurnContinued } from "./PauseTurn.command.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
@@ -28,6 +28,12 @@ export class ConfirmTool extends Domain.Command("ConfirmTool", {
 		result: ToolConfirmationResult,
 		deny_message: DenyMessage,
 	},
-	events: [ToolConfirmationAnswered, UserToolConfirmation, SessionStatusRunning, TurnContinued],
+	events: [
+		ToolConfirmationAnswered,
+		UserToolConfirmation,
+		PendingToolAnswersChanged,
+		SessionStatusRunning,
+		TurnContinued,
+	],
 	rejects: [SessionNotFound, SessionTerminated, ToolConfirmationNotPending],
 }) {}

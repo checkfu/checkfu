@@ -1,0 +1,39 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"type": "object",
+	"properties": {
+		"name": {
+			"type": "string",
+			"minLength": 1,
+			"maxLength": 256,
+			"description": "Name shown to the agent"
+		},
+		"description": {
+			"type": "string",
+			"maxLength": 1024,
+			"description": "What the store holds. Shown to the agent."
+		},
+		"metadata": {
+			"type": "object",
+			"additionalProperties": {
+				"type": "string",
+				"maxLength": 512
+			},
+			"propertyNames": {
+				"minLength": 1,
+				"maxLength": 64
+			},
+			"maxProperties": 16,
+			"description": "Key-value metadata for the store."
+		},
+		"type": {
+			"type": "string",
+			"enum": ["memory_store"]
+		},
+		"$schema": {
+			"type": "string"
+		}
+	},
+	"required": ["name"],
+	"additionalProperties": false
+}

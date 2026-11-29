@@ -9,6 +9,19 @@ import { it, expect } from "vitest"
 import { collectContract, diffContract } from "./Contract.ts"
 import { checkContractTransition, prepareContractSdk } from "./ContractTransition.ts"
 
+const storedShape = "event:Checkfu.Session/session.created"
+const initialStorageBaseline = {
+	label: "initial schema",
+	cut_at: "2026-01-01T00:00:00.000Z",
+	schemas: { [storedShape]: "fingerprint" },
+	shapes: { [storedShape]: [{ agent_id: "agent_1" }] },
+}
+const writePersistedLock = (root: string, baseline: typeof initialStorageBaseline) =>
+	writeFile(
+		join(root, "apps/api/test/persisted/Persisted.lock.json"),
+		JSON.stringify({ version: 1, baselines: [baseline], retired: {}, reviewed: {} }),
+	)
+
 const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => {
 	const root = await mkdtemp(join(tmpdir(), "checkfu-contract-test-"))
 	const sdk = join(root, "packed")
@@ -16,6 +29,7 @@ const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => 
 		await Promise.all(
 			[
 				"apps/api/public/schemas/apply",
+				"apps/api/test/persisted",
 				"apps/mcp/src",
 				"apps/cli/src/generated",
 				"packed/dist",
@@ -27,6 +41,7 @@ const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => 
 			writeFile(join(root, "apps/cli/src/generated/Commands.ts"), "export const name = 'list'"),
 			writeFile(join(sdk, "package.json"), '{"exports":{".":"./dist/index.js"}}'),
 			writeFile(join(sdk, "dist/index.d.ts"), "export declare const list: () => string[]"),
+			writePersistedLock(root, initialStorageBaseline),
 		])
 		await run(root, sdk)
 	} finally {
@@ -237,6 +252,14 @@ export async function collectContract(root) {
 			}
 			await expect(check()).resolves.toBeUndefined()
 			if (!product && measurement === "none") {
+				await writePersistedLock(root, {
+					...initialStorageBaseline,
+					label: "current schema",
+					shapes: { [storedShape]: [{ agent_id: "agent_2" }] },
+				})
+				commit("--amend", "--no-edit")
+				await expect(check()).resolves.toBeUndefined()
+
 				const exits = join(root, "exits.mjs")
 				await writeFile(exits, "export function collectContract() {}\nprocess.exit(0)\n")
 				await expect(

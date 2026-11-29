@@ -24,7 +24,6 @@ import {
 	PROVED,
 	REQUIRED_REPLAY_OUTCOMES,
 	REQUIRED_REPLAY_RULES,
-	SESSIONS_PROOF_DEADLINE_MS,
 	STANDING,
 } from "./Sessions.verify.standing.ts"
 
@@ -43,7 +42,8 @@ describe("Sessions Z3 formal verification, replayed", () => {
 					story,
 					instances: 1,
 					depth: 2,
-					budget: 40_000,
+					// Complete both command levels with the retained text and explicit block paths.
+					budget: 150_000,
 					faults: { redeliver: true, reorder: true, rerun: false },
 					walks: { count: 0 },
 					opaque: [
@@ -109,6 +109,6 @@ describe("Sessions Z3 formal verification, replayed", () => {
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 			}).pipe(Effect.provide(NodeServices.layer)),
-		SESSIONS_PROOF_DEADLINE_MS,
+		55 * 60_000,
 	)
 })
