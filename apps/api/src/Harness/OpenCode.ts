@@ -1,6 +1,7 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { DEFAULT_ANTHROPIC_BASE_URL } from "@checkfu/pi-providers/catalog"
 import * as Schema from "effect/Schema"
+import type { SessionRequest } from "@opencode/plugin/promise/session"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
@@ -56,6 +57,19 @@ export const openOpenCode = async (options: {
 	const providerID = Provider.ID.make(PROVIDER)
 	const modelID = Model.ID.make(options.first.modelId)
 	const pauses = openCodeToolPauses(options.ctx.storage, options.tools)
+	const protect = (request: SessionRequest) => {
+		const operation = pauses.active()
+		const system =
+			operation === undefined ? undefined : options.readRequest(operation)?.systemContext
+		if (
+			system !== undefined &&
+			system !== "" &&
+			!request.system.some(({ text }) => text === system)
+		) {
+			request.system.push({ type: "text", text: system })
+		}
+		return pauses.protect(request)
+	}
 	let tools = await options.tools.list(options.first)
 	let catalogOperation = options.first.operationId
 	let reloadTools: (() => Promise<void>) | undefined
@@ -118,8 +132,8 @@ export const openOpenCode = async (options: {
 					{
 						id: "checkfu.workspace",
 						setup: async (context) => {
-							await context.session.hook("context", pauses.protect)
-							await context.session.hook("compaction", pauses.protect)
+							await context.session.hook("context", protect)
+							await context.session.hook("compaction", protect)
 							reloadTools = () => context.tool.reload()
 							await context.tool.transform((editor) => {
 								for (const existing of editor.list()) {
@@ -280,11 +294,7 @@ export const openOpenCode = async (options: {
 				await discardUnpublished(request.unpublishedOperationIds, signal)
 			}
 			assertActive(request, signal)
-			const text =
-				!operation.first || request.systemContext === undefined
-					? operation.text
-					: `${request.systemContext}\n\n${operation.text}`
-			await harness.submit(text, { operationId: operation.operation })
+			await harness.submit(operation.text, { operationId: operation.operation })
 		},
 		settle: async (request, signal) => {
 			if (options.apiKey === null) {
