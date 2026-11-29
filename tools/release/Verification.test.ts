@@ -311,6 +311,29 @@ it("combines only the independently executed coding drivers into their feature's
 	)
 })
 
+it("requires OAuth evidence on the surfaces each journey exercises", () => {
+	const report = matrix(source, [])
+	const owned = [
+		["browser-mcp-oauth", ["ui", "api"]],
+		["oauth-client-bindings", ["sdk", "cli", "yaml", "mcp"]],
+		["oauth-authored-automation", ["yaml", "cli"]],
+		["oauth-reservation-visibility", ["ui"]],
+		["oauth-dashboard-form", ["ui"]],
+	] as const
+	for (const [id, interfaces] of owned) {
+		const cell = report.cells.find((row) => row.id === id)
+		for (const surface of surfaces) {
+			expect(cell?.surfaces[surface]?.status).toBe(
+				interfaces.some((owner) => owner === surface) ? "unverified" : "not applicable",
+			)
+		}
+		expect(report.blockers.some((blocker) => blocker.id === id)).toBe(true)
+	}
+	expect(report.gaps.find((gap) => gap.id === "mcp-oauth-refresh")?.reason).toContain(
+		"Automatic cron delivery",
+	)
+})
+
 it("requires every OAuth dispatch case with distinct identities, matching source and the registered owning file", () => {
 	const template = execution()
 	const assertion = template.runner!.testResults[0]!.assertionResults[0]!

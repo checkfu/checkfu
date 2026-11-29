@@ -250,6 +250,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui", "api"],
 		boundary:
 			"Chrome across distinct HTTPS sites, native dashboard/API/harness/Connection Workers, durable SQLite and a real Linux workspace; dashboard runs in Vite dev mode, external authorization server and model are protocol fixtures",
+		notApplicable:
+			"Browser authorization uses the Dashboard, with direct HTTP evidence for tool execution",
 	},
 	{
 		id: "oauth-client-bindings",
@@ -261,6 +263,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["sdk", "cli", "yaml", "mcp"],
 		boundary:
 			"candidate archives installed outside the checkout, native API/management MCP/harness/Connection Workers and protocol authorization server; independent HTTP history observations; YAML covers CLI request bodies, project authoring and scheduled refresh require separate qualification",
+		notApplicable:
+			"This case exercises credential bindings through installed clients and management MCP",
 	},
 	{
 		id: "oauth-authored-automation",
@@ -272,6 +276,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["yaml", "cli"],
 		boundary:
 			"real project YAML, installed CLI archive, native automation/session/harness/Connection Workers; public HTTP run and event observations; manual trigger, not cron alarm delivery",
+		notApplicable: "Project authoring and the manual trigger use YAML and the installed CLI",
 	},
 	{
 		id: "oauth-dashboard-http",
@@ -295,6 +300,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"React vault view, real form submission, credential and vault queries; controlled dashboard setup refusal and fresh public API reads",
+		notApplicable: "The Dashboard shows the reserved credential and guides manual client setup",
 	},
 	{
 		id: "oauth-dashboard-form",
@@ -306,6 +312,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"React DOM, real form submission and controlled dashboard HTTP responses; browser authorization is a separate journey",
+		notApplicable: "The retry, callback display and secret field are Dashboard controls",
 	},
 	{
 		id: "coding-task-worker",

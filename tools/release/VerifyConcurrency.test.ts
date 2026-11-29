@@ -173,10 +173,12 @@ writeFileSync(file, JSON.stringify({
 	success: status === "passed",
 	testResults: names.map((name) => ({
 		name: join(process.cwd(), name),
-		assertionResults: registered.filter((journey) => journey.file === name).map((journey) => ({
-			title: id, fullName: id + " " + journey.id, status, tags: ["acceptance", journey.id],
-			failureMessages: status === "failed" ? ["fixture failure"] : [], meta: {},
-		})),
+		assertionResults: registered.filter((journey) => journey.file === name).flatMap((journey) =>
+			Array.from({ length: journey.expectedCases ?? 1 }, (_, index) => ({
+				title: id, fullName: id + " " + journey.id + " " + (index + 1),
+				status, tags: ["acceptance", journey.id],
+				failureMessages: status === "failed" ? ["fixture failure"] : [], meta: {},
+			}))),
 	})),
 }));
 writeFileSync(join(path, id + ".ready"), file);
@@ -238,7 +240,8 @@ const timer = setInterval(() => {
 			expect((await start("independent", ["mcp"], independent).result).code).toBe(0)
 			expect(await output(join(independent, "mcp.json"))).toContain('"title": "independent"')
 			await release("owner")
-			expect((await owner.result).code).toBe(0)
+			const completedOwner = await owner.result
+			expect(completedOwner.code, completedOwner.stderr).toBe(0)
 
 			const inspect = async (id: string, status: "passed" | "failed") => {
 				const receipt = decodeEvidence(await output(join(directory, "ui.json")))
