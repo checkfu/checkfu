@@ -60,6 +60,9 @@ import { ArchiveSession } from "../src/Session/ArchiveSession.command.ts"
 import { Harness } from "../src/Session/Harness.external.ts"
 import { SendUserMessage } from "../src/Session/SendUserMessage.command.ts"
 import { Session } from "../src/Session/Session.aggregate.ts"
+import { encodeInitialMessages } from "../src/Session/InitialMessages.ts"
+import { RecordInitialMessage } from "../src/Session/RecordInitialMessage.command.ts"
+import { AdmitSessionWithMessagesDecision } from "../src/Session/AdmitSessionWithMessages.decision.ts"
 import { addToolUseId, removeToolUseId } from "../src/Session/SessionTypes.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 import { SessionResourceId } from "../src/Session/SessionResource.ts"
@@ -67,6 +70,7 @@ import { SessionView } from "../src/Session/SessionView.view.ts"
 import { TurnInput } from "../src/Session/TurnInput.view.ts"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { Checkfu, CheckfuDomainApi, CheckfuHandlersLive } from "../src/Checkfu.model.ts"
@@ -79,6 +83,7 @@ import { MemoryStoreView } from "../src/Memory/MemoryStoreView.view.ts"
 import { MemoryView } from "../src/Memory/MemoryView.view.ts"
 import {
 	AdmitSession,
+	AdmitSessionWithMessages,
 	BoundedAgentId,
 	BoundedEnvironmentId,
 } from "../src/Session/AdmitSession.command.ts"
@@ -391,6 +396,157 @@ const evaluateCheckfuInvariants = (world: unknown): Record<string, boolean> =>
 	)
 
 describe("Checkfu unified hosted model Z3 formal verification", () => {
+	for (const { count, archive } of [
+		{ count: 10, archive: false },
+		{ count: 50, archive: false },
+		{ count: 10, archive: true },
+	]) {
+		it(`keeps seeded admission consistent after ${count - 1} of ${count} messages${archive ? " and an archive" : ""}`, async () => {
+			const platform = InMemory.make({ manual: true })
+			const release = Deferred.makeUnsafe<void>()
+			const ref = Session.ref(SessionId.make("sess_seeded"))
+			const agentId = AgentId.make("agent_seeded")
+			const environmentId = EnvironmentId.make("env_seeded")
+			const messages = Array.from({ length: count }, (_, index) => `Seed ${index + 1}`)
+			const layer = Checkfu.layer(
+				CheckfuHandlersLive.pipe(
+					Layer.provide([ArtifactBytesKept, FileBytesKept, OutputsUnsaved, WebhookEventsNoop]),
+					Layer.provide([HarnessStubLayer, ListingStore.memory]),
+				),
+			).pipe(
+				Layer.updateService(Domain.Platform, (base) =>
+					Domain.Platform.of({
+						...base,
+						model: (hosted) =>
+							Effect.map(base.model(hosted), (host) => ({
+								...host,
+								aggregate: (aggregate, kit) =>
+									Effect.map(host.aggregate(aggregate, kit), (store) => ({
+										...store,
+										send: (id, command, meta) => {
+											const sent = store.send(id, command, meta)
+											// Suspend the real policy before its last command reaches the owner.
+											return aggregate === Session &&
+												id === ref.id &&
+												meta.commandId === `initial-message:${count - 1}`
+												? platform.control
+														.suspended(Deferred.await(release))
+														.pipe(Effect.andThen(sent))
+												: sent
+										},
+									})),
+							})),
+					}),
+				),
+				Layer.provide(platform.layer),
+			)
+
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const internals = yield* Model.Internals
+					const agents = yield* CreateAgentDecision
+					const environments = yield* Environment
+					const sessions = yield* Session
+					const admission = yield* AdmitSessionWithMessagesDecision
+					const inputs = yield* TurnInput
+					const views = yield* SessionView
+					const owner = internals.aggregates.get(Session.aggregateName)
+					const readEvents = owner?.events
+					if (owner === undefined || readEvents === undefined) {
+						return yield* Effect.die(new Error("The hosted session has no event store."))
+					}
+					const committed = Effect.flatMap(readEvents(ref.id), (rows) =>
+						Effect.forEach(rows, (row) => internals.kernel.decodeEvent(row.event)),
+					).pipe(
+						Effect.map(
+							(events) => events as ReadonlyArray<Domain.Aggregate.EventOf<typeof Session>>,
+						),
+					)
+
+					yield* agents.send(
+						new CreateAgent({
+							agent_id: agentId,
+							version_id: AgentVersionId.make("aver_seeded"),
+							name: "Seeded agent",
+							model: { id: "test-model" },
+							system: null,
+							description: null,
+							mcp_servers: NO_MCP_SERVERS,
+							tools: NO_AGENT_TOOLS,
+						}),
+					)
+					yield* environments.send(
+						new CreateEnvironment({
+							environment_id: environmentId,
+							name: "Seeded environment",
+							description: null,
+							config: { type: "cloud", networking: { type: "unrestricted" } },
+						}),
+					)
+					yield* admission.send(
+						new AdmitSessionWithMessages({
+							session_id: ref.id,
+							agent_id: BoundedAgentId.make(agentId),
+							agent_version: 1,
+							environment_id: BoundedEnvironmentId.make(environmentId),
+							title: null,
+							mcp_server_credentials: "[]",
+							initial_messages: { count, messages: encodeInitialMessages(messages) },
+						}),
+					)
+					yield* platform.control.drain
+
+					const stored = yield* owner.state(ref.id)
+					const state = internals.kernel.decodeState(Session, stored.state)
+					const events = yield* committed
+					const input = (yield* inputs.snapshot(ref)).state
+					const view = (yield* views.snapshot(ref)).state
+					expect(state).toMatchObject({ _tag: "Idle", initial_messages_remaining: 1, turn: 0 })
+					expect(input?.unsent).toEqual(messages.slice(0, -1))
+					expect(view).toMatchObject({ status: "idle", turn: 0 })
+					expect(
+						Checkfu.invariants.HostedViewsMatchAggregates?.({
+							Agent: [],
+							AgentView: [],
+							AgentVersionByNumberView: [],
+							Environment: [],
+							EnvironmentView: [],
+							Session: [{ id: ref.id, state, events }],
+							SessionView: [{ id: ref.id, state: view }],
+							TurnInput: [{ id: ref.id, state: input }],
+						} as never),
+					).toBe(true)
+
+					yield* sessions.send(
+						new RecordInitialMessage({
+							session_id: ref.id,
+							remaining: count,
+							text: "Seed 1",
+						}),
+						{ commandId: "initial-message:0" },
+					)
+					expect(yield* committed).toEqual(events)
+					if (archive) {
+						yield* sessions.send(new ArchiveSession({ session_id: ref.id }))
+					}
+					yield* Deferred.succeed(release, undefined)
+					yield* platform.control.drain
+
+					const final = yield* committed
+					const recorded = final.flatMap((event) =>
+						event._tag === "user.message" ? event.content.map(({ text }) => text) : [],
+					)
+					expect(recorded).toEqual(archive ? messages.slice(0, -1) : messages)
+					expect(final.filter((event) => event._tag === "session.status_running")).toHaveLength(
+						archive ? 0 : 1,
+					)
+					expect((yield* views.snapshot(ref)).state?.status).toBe(archive ? "terminated" : "idle")
+					expect(platform.control.failures).toEqual([])
+				}).pipe(Effect.ensuring(Deferred.succeed(release, undefined)), Effect.provide(layer)),
+			)
+		})
+	}
+
 	it("proves every aggregate, decision, and relation in Z3 and checks cross-domain admission and turns", async () => {
 		const hostedCommands = CheckfuDomainApi.commands.map((command) => command.tag)
 		expect(hostedCommands).toEqual([
