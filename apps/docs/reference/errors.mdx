@@ -71,7 +71,7 @@ Retry `429`, `500`, `503`, and network errors with backoff. Retry a write only w
 | `APIConnectionError`         | Network failure, or a response that failed to decode                  | Network failures only |
 | `APIConnectionTimeoutError`  | Request, stream, or `waitForPending` timed out                        | Yes                   |
 | `APIUserAbortError`          | You aborted                                                           | No                    |
-| `PaginationCursorCycleError` | A list repeated a cursor                                              | No                    |
+| `PaginationCursorCycleError` | Automatic pagination tried to follow a cursor it already used         | No                    |
 | `CheckfuConfigError`         | Bad client options, such as a missing API key or invalid option usage | No                    |
 
 API errors carry `status`, `errorType`, `message`, `requestId`, `headers`, and `body`.
