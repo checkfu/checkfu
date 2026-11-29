@@ -715,8 +715,9 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		await owner.vaults.credentials.create(vault.id, {
 			display_name: "Docs access",
 			auth: {
-				type: "static_bearer",
-				mcp_server_url: "https://docs.example/mcp",
+				type: "static_secret",
+				scope: { match: "exact", targets: ["https://docs.example/mcp"] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				token: Redacted.make("fixture-docs-secret"),
 			},
 		}),
