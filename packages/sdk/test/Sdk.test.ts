@@ -3,6 +3,7 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
@@ -15,6 +16,7 @@ import { isUint8Array } from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import * as TestClock from "effect/testing/TestClock"
 import {
 	AgentResource,
 	CreateSessionBody,
@@ -4589,37 +4591,62 @@ describe("@checkfu/sdk", () => {
 			}),
 		)
 
-		it.live("counts keepalive bytes as event stream activity", () =>
+		const keepalives = (finishWithEvent: boolean) =>
 			Effect.gen(function* () {
-				let opens = 0
 				const encoder = new TextEncoder()
-				const fetch: typeof globalThis.fetch = async () => {
-					opens += 1
-					let timer: ReturnType<typeof setInterval> | undefined
-					let keepalives = 0
+				const read = Array.from({ length: 4 }, () => Promise.withResolvers<void>())
+				const opened = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+				const signals: Array<AbortSignal> = []
+				let nextRead = 0
+				let cancellations = 0
+				const fetch: typeof globalThis.fetch = async (_input, init) => {
+					signals.push(transportSignal(init))
 					return eventStreamResponse(
-						new ReadableStream<Uint8Array>({
-							start(controller) {
-								timer = setInterval(() => {
-									if (keepalives < 8) {
-										keepalives += 1
-										controller.enqueue(encoder.encode(": keepalive\n\n"))
-									} else {
-										clearInterval(timer)
-										controller.enqueue(encoder.encode(sseFrame(sampleArchivedEvent(1))))
-										controller.close()
-									}
-								}, 10)
+						new ReadableStream<Uint8Array>(
+							{
+								start: (controller) => opened.resolve(controller),
+								pull: () => read[nextRead++]?.resolve(),
+								cancel: () => {
+									cancellations += 1
+								},
 							},
-							cancel: () => clearInterval(timer),
-						}),
+							{ highWaterMark: 0 },
+						),
 					)
 				}
-				const events = yield* collectEvents(fetch, { idleTimeoutMs: 40, maxReconnectAttempts: 0 })
-				expect(events.map(({ seq }) => seq)).toEqual([1])
-				expect(opens).toBe(1)
-			}),
-		)
+				const consuming = yield* Effect.forkChild(
+					collectEvents(fetch, { idleTimeoutMs: 40, maxReconnectAttempts: 0 }),
+					{ startImmediately: true },
+				)
+				const controller = yield* Effect.promise(() => opened.promise)
+				for (const pulled of read.slice(0, -1)) {
+					yield* Effect.promise(() => pulled.promise)
+					yield* TestClock.adjust("30 millis")
+					controller.enqueue(encoder.encode(": keepalive\n\n"))
+				}
+				yield* Effect.promise(() => read.at(-1)!.promise)
+
+				if (finishWithEvent) {
+					yield* TestClock.adjust("30 millis")
+					controller.enqueue(encoder.encode(sseFrame(sampleArchivedEvent(1))))
+					controller.close()
+					const events = yield* Fiber.join(consuming)
+					expect(events.map(({ seq }) => seq)).toEqual([1])
+				} else {
+					yield* TestClock.adjust("40 millis")
+					const error = yield* Effect.flip(Fiber.join(consuming))
+					expect(error).toMatchObject({
+						_tag: "APIConnectionTimeoutError",
+						message: "The event stream received no data for 40 ms.",
+					})
+					expect(cancellations).toBe(1)
+					expect(signals[0]?.aborted).toBe(true)
+				}
+				expect(signals).toHaveLength(1)
+			})
+
+		it.effect("counts keepalive bytes as event stream activity", () => keepalives(true))
+		it.effect("counts keepalive bytes before renewed silence times out", () => keepalives(false))
 
 		it.live(
 			"requires an explicit until predicate for copied or serialized pending receipts without readiness metadata",
