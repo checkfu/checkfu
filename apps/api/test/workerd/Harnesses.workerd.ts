@@ -1,13 +1,10 @@
 import { afterAll, beforeAll, expect, it } from "vitest"
-import { startFakeAnthropicMessagesServer } from "./FakeAnthropicMessagesServer.ts"
-import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev, TEST_OPENAI_KEY } from "./WorkerdStack.ts"
+import { startAlchemyDev } from "./WorkerdStack.ts"
 
-let openai: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
-let provider: Awaited<ReturnType<typeof startFakeAnthropicMessagesServer>>
+let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
-let environment: { readonly id: string }
 
 const helpers = () =>
 	piSessionHelpers({
@@ -17,15 +14,7 @@ const helpers = () =>
 	})
 
 beforeAll(async () => {
-	openai = await startFakeOpenAIResponsesServer((request) => ({
-		kind: "reply",
-		text: request.lastUserText.includes("again")
-			? "Codex continued."
-			: "Codex ran in the workspace.",
-		inputTokens: 12,
-		outputTokens: 9,
-	}))
-	provider = await startFakeAnthropicMessagesServer(({ body, model }) => {
+	provider = await startScriptedMessagesServer(({ body, model }) => {
 		if (model === "deepseek-flash") {
 			if (body.includes("Save the animal.")) {
 				return body.includes('"tool_use_id":"toolu_deepseek_write"')
@@ -40,13 +29,6 @@ beforeAll(async () => {
 				text: body.includes("What was the animal?")
 					? "The animal was an otter."
 					: "I will remember the otter.",
-			}
-		}
-		if (body.includes("Remember the color cyan.")) {
-			return {
-				text: body.includes("Tell me the color again.")
-					? "Claude continued."
-					: "Claude ran in the workspace.",
 			}
 		}
 		if (body.includes("Save the phrase")) {
@@ -68,12 +50,9 @@ beforeAll(async () => {
 				: "OpenCode remembered indigo.",
 		}
 	})
-	worker = await startAlchemyDev(openai.baseUrl, provider.baseUrl, undefined, {
+	worker = await startAlchemyDev("http://127.0.0.1:1", provider.baseUrl, undefined, {
 		anthropicBaseUrl: provider.baseUrl,
 		deepSeekBaseUrl: provider.baseUrl,
-	})
-	environment = await helpers().createResource("/v1/environments", {
-		name: "Harness workerd tests",
 	})
 }, 480_000)
 
@@ -81,7 +60,7 @@ afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
-		await Promise.all([provider?.close(), openai?.close()])
+		await provider?.close()
 	}
 }, 60_000)
 
@@ -187,54 +166,5 @@ it(
 			throw new Error("Missing DeepSeek output.")
 		}
 		expect(await fileBytes(file.id)).toEqual(Buffer.from("otter\n"))
-	},
-)
-
-it(
-	"runs Codex and Claude Code in the workspace container and verifies their model calls",
-	{ tags: ["acceptance", "native-harness-sessions"], timeout: 600_000 },
-	async () => {
-		const { createResource, replyAfterTurn, listAllEvents } = helpers()
-		for (const [harness, model, expected, followup] of [
-			["codex", "openai/gpt-5.4", "Codex ran in the workspace.", "Codex continued."],
-			[
-				"claude-code",
-				"anthropic/claude-sonnet-5-5",
-				"Claude ran in the workspace.",
-				"Claude continued.",
-			],
-		] as const) {
-			const agent = await createResource<{ id: string; harness: string }>("/v1/agents", {
-				name: harness,
-				harness,
-				model,
-			})
-			expect(agent.harness).toBe(harness)
-			const session = await createResource<{ id: string }>("/v1/sessions", {
-				agent: agent.id,
-				environment_id: environment.id,
-			})
-			const first = await replyAfterTurn(session.id, "Remember the color cyan.", 1)
-			expect(
-				first,
-				JSON.stringify({
-					events: await listAllEvents(session.id),
-					providerCalls: provider.calls.map(({ model, path }) => ({ model, path })),
-				}),
-			).toBe(expected)
-			expect(await replyAfterTurn(session.id, "Tell me the color again.", 2)).toBe(followup)
-		}
-		expect(
-			provider.calls.some(
-				({ body: request }) =>
-					request.includes("Remember the color cyan.") &&
-					request.includes("Tell me the color again."),
-			),
-		).toBe(true)
-		expect(openai.requests.map(({ authorization }) => authorization)).toEqual([
-			`Bearer ${TEST_OPENAI_KEY}`,
-			`Bearer ${TEST_OPENAI_KEY}`,
-		])
-		expect(openai.requests[1]?.userTexts).toContain("Remember the color cyan.")
 	},
 )

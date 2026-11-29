@@ -87,8 +87,14 @@ export const codingJourney = async (options: {
 			[
 				tool("read", { path: `${uploads}/sum.mjs` }),
 				tool("write", { path: `${uploads}/sum.mjs`, content: fixed }),
+				tool("copy_file", { source: `${uploads}/sum.mjs`, path: `${workspace}/sum.mjs` }),
+				tool("copy_file", {
+					source: `${uploads}/sum.test.mjs`,
+					path: `${workspace}/sum.test.mjs`,
+				}),
+				tool("copy_file", { source: `${uploads}/sum.mjs`, path: `${workspace}/sum.mjs` }),
 				tool("bash", {
-					command: `mkdir -p ${workspace} && cp ${uploads}/*.mjs ${workspace}/ && node --test --test-reporter=tap ${workspace}/sum.test.mjs`,
+					command: `node --test --test-reporter=tap ${workspace}/sum.test.mjs`,
 				}),
 				tool("write", { path: `${workspace}/sum.mjs`, content: fixed }),
 				tool("bash", { command: runTests }),
@@ -105,7 +111,10 @@ export const codingJourney = async (options: {
 				tool("save_artifact", { name: "Fixed sum", directory: workspace }),
 			],
 		],
-		[afterDeletion, [tool("bash", { command: `cat ${uploads}/sum.mjs` })]],
+		[
+			afterDeletion,
+			[tool("copy_file", { source: `${uploads}/sum.mjs`, path: `${workspace}/recopied.mjs` })],
+		],
 	])
 	options.model.setHandler(
 		(request) =>
@@ -122,16 +131,16 @@ export const codingJourney = async (options: {
 					.length,
 			{ timeout: 10_000 },
 		)
-		.toBe(7)
+		.toBe(10)
 	const events = await listAllEvents(session.id)
 	const results = events.filter((event) => event.type === "agent.tool_result")
 	expect(
 		results.map(({ is_error }) => is_error),
 		JSON.stringify(results),
-	).toEqual([false, true, true, false, false, false, false])
+	).toEqual([false, true, false, false, true, true, false, false, false, false])
 	expect(results[0]?.content?.[0]?.text).toContain(broken.trimEnd())
-	expect(results[2]?.content?.[0]?.text).toContain("not ok")
-	expect(results[4]?.content?.[0]?.text).toContain("# fail 0")
+	expect(results[5]?.content?.[0]?.text).toContain("not ok")
+	expect(results[7]?.content?.[0]?.text).toContain("# fail 0")
 	for (const file of sourceFiles) {
 		expect((await fileBytes(file.id)).toString()).toBe(file.text)
 	}
@@ -187,7 +196,7 @@ export const codingJourney = async (options: {
 					.length,
 			{ timeout: 10_000 },
 		)
-		.toBe(11)
+		.toBe(14)
 	const allResults = (await listAllEvents(session.id)).filter(
 		(event) => event.type === "agent.tool_result",
 	)
@@ -227,7 +236,7 @@ export const codingJourney = async (options: {
 					.length,
 			{ timeout: 10_000 },
 		)
-		.toBe(12)
+		.toBe(15)
 	const refused = (await listAllEvents(session.id))
 		.filter((event) => event.type === "agent.tool_result")
 		.at(-1)

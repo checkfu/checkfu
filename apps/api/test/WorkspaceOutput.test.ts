@@ -155,10 +155,10 @@ describe("workspace tool output", () => {
 		expect(bash?.description).toMatch(
 			/deliverables[^.]*\/mnt\/session\/outputs\b[^.]*save them for the user/u,
 		)
-		expect(bash?.description).toMatch(/Uploaded files[^.]*snapshots for commands/u)
-		expect(bash?.description).toMatch(
-			/file tools for live memory stores and authoritative input reads/u,
-		)
+		expect(bash?.description).toContain("Use copy_file to bring a mounted File")
+		const copy = tools?.find(({ name }) => name === "copy_file")
+		expect(copy?.parameters).toMatchObject({ required: ["source", "path"] })
+		expect(copy?.description).toContain("leaves the original unchanged")
 	})
 
 	it("leaves a change that succeeded a success, for Pi to shorten, and caps an edit's diff to fit", () => {

@@ -43,7 +43,6 @@ const PlannedWorkspace = SessionWorkspace.make(
 		Effect.succeed({
 			fetch: planOnly(),
 			enter: planOnly,
-			runNativeTurn: planOnly,
 			interrupt: planOnly,
 			runTool: planOnly,
 			stopTask: planOnly,
@@ -206,8 +205,6 @@ describe("PiProviderRuntime", () => {
 							yield* PiSession
 							return PiHarnessWorker.of({
 								watchPreviews: () => Stream.empty,
-								runNativeWorkspaceTurn: () =>
-									Effect.succeed({ ok: false, error: { _tag: "TurnInterrupted" } }),
 								enterHarnessWorkspace: () => Effect.succeed(true),
 								runHarnessWorkspaceTool: () => Effect.succeed({ content: [], isError: false }),
 								stopHarnessWorkspaceTask: () => Effect.void,
