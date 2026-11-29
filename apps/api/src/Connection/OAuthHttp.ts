@@ -1,0 +1,145 @@
+import type { OAuthTokenPair, StoredOAuthGrant } from "./OAuthGrantStore.ts"
+import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
+
+const MAX_RESPONSE_BYTES = 128 * 1024
+const HTTP_TIMEOUT_MS = 10_000
+export const oauthEndpoint = (value: string): URL => {
+	const url = new URL(value)
+	const hostname = url.hostname.replace(/\.+$/u, "")
+	if (
+		url.protocol !== "https:" ||
+		url.username !== "" ||
+		url.password !== "" ||
+		value.includes("#") ||
+		isLocalOrPrivateHost(hostname) ||
+		hostname.startsWith("[") ||
+		/^\d+(?:\.\d+){3}$/u.test(hostname) ||
+		hostname.endsWith(".localdomain")
+	) {
+		throw new Error("OAuth requires an HTTPS server hostname.")
+	}
+	return url
+}
+
+const scopes = (value: string): ReadonlyArray<string> => {
+	if (value.length > 8192 || /[^\u0020\u0021\u0023-\u005B\u005D-\u007E]/u.test(value)) {
+		throw new Error("The authorization server returned invalid permissions.")
+	}
+	return [...new Set(value.split(" ").filter(Boolean))]
+}
+
+const bounded = async (response: Response): Promise<Response> => {
+	if (response.redirected || (response.status >= 300 && response.status < 400)) {
+		await response.body?.cancel()
+		throw new Error("The authorization server redirected its token request.")
+	}
+	if (response.body === null) {
+		return response
+	}
+	const reader = response.body.getReader()
+	const chunks: Array<Uint8Array> = []
+	let length = 0
+	try {
+		for (;;) {
+			const part = await reader.read()
+			if (part.done) {
+				break
+			}
+			length += part.value.byteLength
+			if (length > MAX_RESPONSE_BYTES) {
+				await reader.cancel()
+				throw new Error("The authorization server response was too large.")
+			}
+			chunks.push(part.value)
+		}
+	} finally {
+		reader.releaseLock()
+	}
+	const bytes = new Uint8Array(length)
+	let offset = 0
+	for (const chunk of chunks) {
+		bytes.set(chunk, offset)
+		offset += chunk.byteLength
+	}
+	return new Response(bytes, { status: response.status, headers: response.headers })
+}
+
+export const refreshOAuthTokens = async (
+	grant: StoredOAuthGrant,
+	options: {
+		readonly fetch: typeof fetch
+		readonly now: () => number
+		readonly signal: AbortSignal
+		readonly mayDispatch: () => Promise<boolean>
+	},
+): Promise<OAuthTokenPair> => {
+	const { profile } = grant
+	if (profile === null || grant.refresh_token === null) {
+		throw new Error("The connection needs authorization.")
+	}
+	const endpoint = oauthEndpoint(profile.token_endpoint)
+	oauthEndpoint(profile.issuer)
+	oauthEndpoint(profile.resource)
+	oauthEndpoint(profile.authorization_endpoint)
+	const approved = new Set(scopes(grant.scope))
+	const { refreshAuthorization } = await import("@modelcontextprotocol/client")
+	let sentAt = options.now()
+	let dispatched = false
+	const tokens = await refreshAuthorization(profile.issuer, {
+		metadata: {
+			issuer: profile.issuer,
+			authorization_endpoint: profile.authorization_endpoint,
+			token_endpoint: profile.token_endpoint,
+			response_types_supported: ["code"],
+			token_endpoint_auth_methods_supported: [profile.client_auth],
+		},
+		clientInformation: {
+			client_id: profile.client_id,
+			token_endpoint_auth_method: profile.client_auth,
+			...(profile.client_secret === null ? {} : { client_secret: profile.client_secret }),
+		},
+		refreshToken: grant.refresh_token,
+		resource: profile.resource,
+		scope: grant.scope,
+		fetchFn: async (input, init) => {
+			const url = oauthEndpoint(
+				typeof input === "object" && "url" in input && typeof input.url === "string"
+					? input.url
+					: String(input),
+			)
+			if (url.href !== endpoint.href || dispatched || !(await options.mayDispatch())) {
+				throw new Error("The connection changed before its token request.")
+			}
+			options.signal.throwIfAborted()
+			dispatched = true
+			sentAt = options.now()
+			return bounded(
+				await options.fetch(input, {
+					...init,
+					redirect: "manual",
+					signal: AbortSignal.any([options.signal, AbortSignal.timeout(HTTP_TIMEOUT_MS)]),
+				}),
+			)
+		},
+	})
+	if (
+		tokens.token_type.toLowerCase() !== "bearer" ||
+		scopes(tokens.scope ?? grant.scope).some((scope) => !approved.has(scope))
+	) {
+		throw new Error("The authorization server changed the approved grant.")
+	}
+	const expiresAt =
+		tokens.expires_in === undefined ? null : Math.floor(sentAt + tokens.expires_in * 1000)
+	if (
+		expiresAt !== null &&
+		(!Number.isSafeInteger(expiresAt) || expiresAt < sentAt || tokens.expires_in === 0)
+	) {
+		throw new Error("The authorization server returned an unusable expiry.")
+	}
+	return {
+		access_token: tokens.access_token,
+		refresh_token: tokens.refresh_token ?? grant.refresh_token,
+		expires_at: expiresAt,
+		scope: scopes(tokens.scope ?? grant.scope).join(" "),
+	}
+}

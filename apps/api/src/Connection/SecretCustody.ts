@@ -70,7 +70,13 @@ export interface CustodySql {
 	readonly transaction: <A>(run: () => A) => A
 }
 
-export const makeSecretCustody = (sql: CustodySql) => {
+export interface SecretCustodyChanges {
+	readonly replaced: (credentialId: string) => void
+	readonly erased: (credentialId: string) => void
+	readonly sealed: () => void
+}
+
+export const makeSecretCustody = (sql: CustodySql, changes?: SecretCustodyChanges) => {
 	for (const table of Object.values(CUSTODY_TABLES)) {
 		sql.exec(table)
 	}
@@ -138,6 +144,7 @@ export const makeSecretCustody = (sql: CustodySql) => {
 						encoded,
 						legacyTarget ?? "",
 					)
+					changes?.replaced(credentialId)
 				} else {
 					sql.exec(
 						`INSERT INTO secrets (credential_id, secret) VALUES (?, ?) ON CONFLICT (credential_id) ${conflict}`,
@@ -154,6 +161,7 @@ export const makeSecretCustody = (sql: CustodySql) => {
 			sql.transaction(() => {
 				sql.exec("DELETE FROM secrets WHERE credential_id = ?", credentialId)
 				sql.exec("INSERT OR IGNORE INTO tombstones (credential_id) VALUES (?)", credentialId)
+				changes?.erased(credentialId)
 			})
 		},
 		seal: (): void => {
@@ -163,6 +171,7 @@ export const makeSecretCustody = (sql: CustodySql) => {
 				sql.exec(
 					"INSERT INTO vault (id, sealed) VALUES (1, 1) ON CONFLICT (id) DO UPDATE SET sealed = 1",
 				)
+				changes?.sealed()
 			})
 		},
 		ended: gone,
