@@ -9,7 +9,11 @@ import type { PiTurnRequest } from "../Pi/PiTurn.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
-import { openCodeOperationOf, openCodeToolPauses } from "./OpenCodeToolPauses.ts"
+import {
+	openCodeOperationOf,
+	openCodeRequestOperation,
+	openCodeToolPauses,
+} from "./OpenCodeToolPauses.ts"
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
@@ -57,8 +61,11 @@ export const openOpenCode = async (options: {
 	const providerID = Provider.ID.make(PROVIDER)
 	const modelID = Model.ID.make(options.first.modelId)
 	const pauses = openCodeToolPauses(options.ctx.storage, options.tools)
-	const protect = (request: SessionRequest) => {
-		const operation = pauses.active()
+	const foregroundContext = (request: SessionRequest) => {
+		if (request.sessionID !== ROOT_SESSION) {
+			return
+		}
+		const operation = openCodeRequestOperation(request)
 		const system =
 			operation === undefined ? undefined : options.readRequest(operation)?.systemContext
 		if (
@@ -132,8 +139,8 @@ export const openOpenCode = async (options: {
 					{
 						id: "checkfu.workspace",
 						setup: async (context) => {
-							await context.session.hook("context", protect)
-							await context.session.hook("compaction", protect)
+							await context.session.hook("context", foregroundContext)
+							await context.session.hook("compaction", pauses.protect)
 							reloadTools = () => context.tool.reload()
 							await context.tool.transform((editor) => {
 								for (const existing of editor.list()) {
