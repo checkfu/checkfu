@@ -11,7 +11,7 @@ import type { JsonAgent } from "@checkfu/sdk/client"
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { DownloadIcon, PlusIcon } from "lucide-react"
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import type * as React from "react"
 import { Pager } from "../pager.tsx"
 import { checkfu, deploymentApiUrl } from "../api.ts"
@@ -40,6 +40,10 @@ import { AgentConfigurationView, AgentModeControl, AgentSourceFields } from "../
 
 const list = getRouteApi("/_app/agents/")
 const detail = getRouteApi("/_app/agents/$agentId")
+
+const AgentIntegration = lazy(async () => ({
+	default: (await import("./agent-integration.tsx")).AgentIntegration,
+}))
 
 export function AgentsPage(): React.JSX.Element {
 	const search = list.useSearch()
@@ -413,6 +417,7 @@ const exportSavedAgent = async (agent: JsonAgent): Promise<void> => {
 
 function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element {
 	const [edit, setEdit] = useState<Edit | null>(null)
+	const [integration, setIntegration] = useState(false)
 	const archive = useAction(checkfu.agents.archive, { invalidates: [["agents"]] })
 	const exportProject = useAction(exportSavedAgent)
 	const archived = agent.archived_at !== null
@@ -428,6 +433,14 @@ function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element 
 				actions={
 					archived || edit !== null ? undefined : (
 						<>
+							<Button
+								variant="outline"
+								size="sm"
+								aria-expanded={integration}
+								onClick={() => setIntegration((shown) => !shown)}
+							>
+								Use with code
+							</Button>
 							<Button
 								variant="outline"
 								size="sm"
@@ -461,6 +474,13 @@ function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element 
 			{exportProject.error === undefined ? null : (
 				<Callout tone="error">{exportProject.error}</Callout>
 			)}
+			{integration && edit === null && !archived ? (
+				<div className="mb-6">
+					<Suspense fallback={<p role="status">Loading examples…</p>}>
+						<AgentIntegration agent={agent} />
+					</Suspense>
+				</div>
+			) : null}
 			{edit === null ? (
 				<AgentConfiguration agent={agent} />
 			) : (
