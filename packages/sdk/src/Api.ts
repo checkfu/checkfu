@@ -78,7 +78,6 @@ import {
 	DenyMessage,
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
 	MAX_IDENTIFIER_LENGTH,
-	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_SESSION_INITIAL_EVENTS,
 	CancelledEventIds,
 	RequiresActionStopReason,
@@ -130,6 +129,13 @@ import {
 	CustomToolName,
 	McpToolset,
 	MAX_CUSTOM_TOOLS,
+	MAX_OPENAPI_TOOLSETS,
+	McpServerName,
+	OpenApiBaseUrl,
+	OpenApiSelection,
+	OpenApiOperation,
+	MAX_OPENAPI_OPERATIONS,
+	OpenApiToolset,
 	MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH,
 	GitHubRepositoryParams,
 	MemoryStoreParams,
@@ -144,9 +150,10 @@ import {
 	AutomationCustomTools,
 	AutomationSessionInputs,
 } from "./Schemas.ts"
-import type { AgentTool, SessionEventType } from "./Schemas.ts"
+import type { SessionEventType } from "./Schemas.ts"
 import {
 	MAX_EVENTS_BODY_BYTES,
+	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_ARTIFACT_COLLECTION_DOCUMENTS,
 	MAX_ARTIFACT_DATABASE_BYTES,
 	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
@@ -529,21 +536,95 @@ const CustomToolInput = Schema.Struct({
 	),
 })
 
-const AgentToolsInput = Schema.Array(Schema.Union([McpToolsetInput, CustomToolInput])).check(
+export const MAX_OPENAPI_DOCUMENT_BYTES = 4 * 1024 * 1024
+
+const openApiConfigs = Schema.optionalKey(
+	McpToolset.fields.configs.schema.check(
+		distinct(
+			(config: { readonly name: string }) => config.name,
+			(name) => `An openapi_toolset configures "${name}" twice.`,
+		),
+	),
+)
+
+const OpenApiImportFields = {
+	type: Schema.Literal("openapi_toolset"),
+	name: McpServerName,
+	base_url: Schema.optionalKey(
+		OpenApiBaseUrl.annotate({
+			description:
+				"Where the API is served. Defaults to the document's first https server without variables.",
+		}),
+	),
+	include: Schema.optionalKey(OpenApiSelection),
+	default_config: OpenApiToolset.fields.default_config,
+	configs: openApiConfigs,
+}
+
+const OpenApiToolsetInput = Schema.Union([
+	Schema.Struct({
+		...OpenApiToolset.fields,
+		operations: Schema.Array(
+			Schema.Struct({
+				...OpenApiOperation.fields,
+				input_schema: Schema.optionalKey(
+					Schema.JsonObject.annotate({
+						description:
+							"Types for the parameters and body. The stored input_schema is rebuilt from parameters and body, taking member types from here.",
+					}),
+				),
+			}),
+		).check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),
+			distinct(
+				(operation: { readonly name: string }) => operation.name,
+				(name) => `An openapi_toolset has two operations named "${name}".`,
+			),
+		),
+		configs: openApiConfigs,
+	}),
+	Schema.Struct({
+		...OpenApiImportFields,
+		document: Schema.JsonObject.annotate({
+			description: "The API's OpenAPI 3.0 or 3.1 document, read once when the version is created.",
+		}),
+	}),
+	Schema.Struct({
+		...OpenApiImportFields,
+		document_url: OpenApiBaseUrl.annotate({
+			description: `An https URL serving the API's OpenAPI 3.0 or 3.1 document as JSON, at most ${MAX_OPENAPI_DOCUMENT_BYTES} bytes. It is read once when the version is created.`,
+		}),
+	}),
+])
+
+export const AgentToolInput = Schema.Union([McpToolsetInput, CustomToolInput, OpenApiToolsetInput])
+export type AgentToolInput = typeof AgentToolInput.Type
+
+const AgentToolsInput = Schema.Array(AgentToolInput).check(
 	distinct(
-		(tool: AgentTool) => (tool.type === "mcp_toolset" ? tool.mcp_server_name : undefined),
+		(tool: AgentToolInput) => (tool.type === "mcp_toolset" ? tool.mcp_server_name : undefined),
 		(name) => `Two mcp_toolset entries name "${name}".`,
 	),
 	distinct(
-		(tool: AgentTool) => (tool.type === "custom" ? tool.name : undefined),
+		(tool: AgentToolInput) => (tool.type === "custom" ? tool.name : undefined),
 		(name) => `Two custom tools are named "${name}".`,
 	),
+	distinct(
+		(tool: AgentToolInput) => (tool.type === "openapi_toolset" ? tool.name : undefined),
+		(name) => `Two openapi_toolset entries are named "${name}".`,
+	),
 	Schema.makeFilter(
-		(tools: ReadonlyArray<AgentTool>) =>
+		(tools: ReadonlyArray<AgentToolInput>) =>
 			tools.filter((tool) => tool.type === "custom").length <= MAX_CUSTOM_TOOLS ||
 			`An agent has at most ${MAX_CUSTOM_TOOLS} custom tools.`,
 	),
-	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS),
+	Schema.makeFilter(
+		(tools: ReadonlyArray<AgentToolInput>) =>
+			tools.filter((tool) => tool.type === "openapi_toolset").length <= MAX_OPENAPI_TOOLSETS ||
+			`An agent has at most ${MAX_OPENAPI_TOOLSETS} openapi_toolset entries.`,
+	),
+	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS),
 )
 
 export class MemoryBodyLimit extends HttpApiMiddleware.Service<MemoryBodyLimit>()(
@@ -576,7 +657,7 @@ export const CreateAgentBody = Schema.Struct({
 	tools: Schema.optionalKey(
 		AgentToolsInput.annotate({
 			description:
-				"Permission policies for MCP servers' tools (mcp_toolset) and custom tools the caller's application runs (custom).",
+				"Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom).",
 		}),
 	),
 })

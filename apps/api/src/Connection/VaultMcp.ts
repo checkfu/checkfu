@@ -44,6 +44,23 @@ export const makeVaultMcp = (
 	}
 	const running = new Map<string, AbortController>()
 	const early = new Set<string>()
+	const withCall = async <A>(
+		callId: string,
+		perform: (signal: AbortSignal) => Promise<A>,
+	): Promise<A> => {
+		const abort = new AbortController()
+		if (early.delete(callId)) {
+			abort.abort()
+		}
+		running.set(callId, abort)
+		try {
+			return await perform(abort.signal)
+		} finally {
+			if (running.get(callId) === abort) {
+				running.delete(callId)
+			}
+		}
+	}
 
 	const exitOf =
 		(credentialId: string): McpExit =>
@@ -76,36 +93,31 @@ export const makeVaultMcp = (
 			peer: { readonly url: string; readonly exit: McpExit },
 			scope: McpCallScope,
 		) => Promise<McpListOutcome | McpCallOutcome>,
-	): Promise<Schema.Json> => {
-		const exit = exitOf(credentialId)
-		const abort = new AbortController()
-		if (early.delete(callId)) {
-			abort.abort()
-		}
-		const scope = mcpCallScope(0, limit, abort.signal)
-		running.set(callId, abort)
-		let outcome: McpListOutcome | McpCallOutcome
-		try {
-			const refusal = exit(URL.canParse(url) ? new URL(url).href : url, scope)
-			outcome =
-				"refused" in refusal
-					? { ok: false, message: refusal.refused }
-					: await ask(
-							await loaded(),
-							`${sessionKey}\n${credentialId}\n${url}`,
-							{ url, exit },
-							scope,
-						)
-		} catch (error) {
-			outcome = { ok: false, message: `The MCP server request failed: ${String(error)}` }
-		} finally {
-			running.delete(callId)
-		}
-		const held = custody.read(credentialId)
-		return scrubValue([...scope.sent, ...(held === null ? [] : [held.token])])(outcome)
-	}
+	): Promise<Schema.Json> =>
+		withCall(callId, async (signal) => {
+			const exit = exitOf(credentialId)
+			const scope = mcpCallScope(0, limit, signal)
+			let outcome: McpListOutcome | McpCallOutcome
+			try {
+				const refusal = exit(URL.canParse(url) ? new URL(url).href : url, scope)
+				outcome =
+					"refused" in refusal
+						? { ok: false, message: refusal.refused }
+						: await ask(
+								await loaded(),
+								`${sessionKey}\n${credentialId}\n${url}`,
+								{ url, exit },
+								scope,
+							)
+			} catch (error) {
+				outcome = { ok: false, message: `The MCP server request failed: ${String(error)}` }
+			}
+			const held = custody.read(credentialId)
+			return scrubValue([...scope.sent, ...(held === null ? [] : [held.token])])(outcome)
+		})
 
 	return {
+		withCall,
 		list: (
 			credentialId: string,
 			sessionKey: string,

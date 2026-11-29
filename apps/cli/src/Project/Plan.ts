@@ -4,6 +4,7 @@ import type { CheckfuClient } from "../Client.ts"
 import {
 	automationDependencyIds,
 	configurationChanges,
+	matchesConfiguration,
 	configurationFields,
 	desiredBody,
 	fingerprint,
@@ -115,7 +116,7 @@ export const planProject = (
 							id: entry.id,
 							reason: "Resource was archived or deleted. Use --force to replace it.",
 						}
-			} else if (deferredReferences.length === 0 && hashOf(current) === fingerprint(desired)) {
+			} else if (deferredReferences.length === 0 && matchesConfiguration(current, desired)) {
 				row = { file, action: "unchanged", id: current.id }
 			} else if (hashOf(current) !== entry.hash && !options.force) {
 				row = {
