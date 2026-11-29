@@ -126,7 +126,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserFiles,
 		promise:
-			"Upload text and binary files in Chrome and admit their exact stored identities into a session",
+			"Upload text and binary files in Chrome and retry a task session without duplicating its files or first message",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome file picker; production dashboard Worker and HTTP/domain; independent SDK byte download; not agent execution",
