@@ -23,6 +23,15 @@ const catalogBefore = "Try the catalog before MCP is ready."
 const catalogAfter = "Use the newly available MCP tool."
 const refreshedTool = "mcp__rising__echo"
 const refreshedCall = "toolu_refreshed_echo"
+const catalogSystem = "Keep the catalog marker in system context."
+const modelRequest = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.Struct({ system: Schema.Unknown, messages: Schema.Unknown })),
+)
+const expectCatalogSystem = (body: string) => {
+	const request = modelRequest(body)
+	expect(JSON.stringify(request.system).split(catalogSystem)).toHaveLength(2)
+	expect(JSON.stringify(request.messages)).not.toContain(catalogSystem)
+}
 
 const declaredTools = Schema.decodeUnknownSync(
 	Schema.fromJsonString(
@@ -311,7 +320,10 @@ it(
 					await apiJson(path, {
 						method: "POST",
 						body: {
-							events: [{ type: "user.message", content: [{ type: "text", text: catalogAfter }] }],
+							events: [
+								{ type: "system.message", content: [{ type: "text", text: catalogSystem }] },
+								{ type: "user.message", content: [{ type: "text", text: catalogAfter }] },
+							],
 						},
 					})
 				).status,
@@ -324,6 +336,7 @@ it(
 			const after = provider.calls.find(({ body }) => body.includes(catalogAfter))
 			expect(after?.body).toContain("The first catalog was offered.")
 			expect(offersTool(after?.body ?? "{}", refreshedTool)).toBe(true)
+			expectCatalogSystem(after?.body ?? "{}")
 			expect(mcp.tokens.length).toBeGreaterThan(failedDiscovery)
 			const pending = (await listAllEvents(session.id)).find(
 				({ type, name }) => type === "agent.mcp_tool_use" && name === "echo",
@@ -365,6 +378,7 @@ it(
 				body.includes("echo:catalog recovered"),
 			)
 			expect(offersTool(continuation?.body ?? "{}", refreshedTool)).toBe(true)
+			expectCatalogSystem(continuation?.body ?? "{}")
 			expect(continuation?.body).toContain("The first catalog was offered.")
 			expect(continuation?.body).toContain(`"tool_use_id":"${refreshedCall}"`)
 		} finally {
