@@ -1,4 +1,5 @@
-import { MAX_MESSAGE_TEXT_LENGTH, SessionId } from "@checkfu/sdk/Schemas"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import { SessionId } from "@checkfu/sdk/Schemas"
 import {
 	TOOL_REJECTIONS,
 	emptySessionFold,

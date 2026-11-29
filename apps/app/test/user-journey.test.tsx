@@ -458,7 +458,7 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 		apiKey: TEST_API_KEY,
 		fetch: apiFetch,
 	})
-	await otherUser.waitForPending(
+	const agent = await otherUser.waitForPending(
 		await otherUser.agents.create({ name: "Resource reader", model: "gpt-6.2-sol" }),
 	)
 	await otherUser.waitForPending(
@@ -485,6 +485,8 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 	try {
 		await waitFor(() => expect(page.container.querySelector("h1")?.textContent).toBe("New session"))
 		await type(field(page.container, "Title"), "Shared report")
+		const firstMessage = "  Read the mounted input and summarize it.\nKeep the original values. "
+		await type(field(page.container, "Task"), firstMessage)
 		await click(button(page.container, "Memory store"))
 		await choose(page.container, "Store", "Shared notes")
 		await click(button(page.container, "Artifact files"))
@@ -497,17 +499,29 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 		)
 		expect((await otherUser.sessions.list()).data).toHaveLength(0)
 		expect(field(page.container, "Title").value).toBe("Shared report")
+		expect(field(page.container, "Task").value).toBe(firstMessage)
 		await choose(page.container, "Skill", "Report skill")
 		await click(button(page.container, "Start session"))
-		await waitFor(() => {
-			expect(page.container.querySelector("h1")?.textContent).toBe("Shared report")
-			expect(page.container.textContent).toContain("No files saved yet.")
-		})
-		const session = (await otherUser.sessions.list()).data[0]
+		await waitFor(
+			() => {
+				expect(page.container.querySelector("h1")?.textContent).toBe("Shared report")
+				expect(page.container.textContent).toContain("Read the mounted input and summarize it.")
+				expect(page.container.textContent).toContain("No files saved yet.")
+			},
+			{ timeout: 10_000 },
+		)
+		const listed = (await otherUser.sessions.list()).data
+		expect(listed).toHaveLength(1)
+		const session = listed[0]
 		if (session === undefined) {
 			throw new Error("The corrected session was not persisted")
 		}
 		const saved = await otherUser.sessions.retrieve(session.id)
+		expect(saved.agent).toMatchObject({ id: agent.id, version: agent.version })
+		const history = await otherUser.sessions.events.list(session.id)
+		expect(history.data.filter(({ type }) => type === "user.message")).toEqual([
+			expect.objectContaining({ content: [{ type: "text", text: firstMessage }] }),
+		])
 		expect(saved.resources.map((resource) => resource.type)).toEqual([
 			"memory_store",
 			"artifact",
