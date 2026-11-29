@@ -1176,6 +1176,7 @@ describe("PiSession real Durable Object under workerd", () => {
 			"edit",
 			"delete",
 			"bash",
+			"copy_file",
 			"save_artifact",
 			"artifact_data",
 			"codemode",
