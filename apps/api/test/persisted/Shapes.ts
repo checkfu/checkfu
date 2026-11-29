@@ -409,7 +409,13 @@ const VAULT_TABLES: ReadonlyArray<PersistedShape> = Object.entries(CUSTODY_TABLE
 	([name, table]): PersistedShape => ({
 		id: `vault-table:${name}`,
 		kind: "vault-table",
-		schema: Schema.Literal(table),
+		schema:
+			name === "secrets"
+				? Schema.Literals([
+						table,
+						"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
+					])
+				: Schema.Literal(table),
 	}),
 )
 

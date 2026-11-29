@@ -52,6 +52,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"dashboard DOM, production dashboard Worker and HTTP/domain handlers; independently read saved automation and unchanged source session",
+		notApplicable: "Only the dashboard offers the session scheduling link",
 	},
 	{
 		id: "ui-automation-context",

@@ -1,4 +1,7 @@
-import { WebhookDeliveryStoreObjects } from "@checkfu/api/Webhooks/WebhookDeliverer"
+import {
+	WebhookDeliveryRequiresProxy,
+	WebhookDeliveryStoreObjects,
+} from "@checkfu/api/Webhooks/WebhookDeliverer"
 import { WebhookFanoutContinuationObjects } from "@checkfu/api/Webhooks/WebhookFanout"
 import { makeWebhookEventsLive } from "@checkfu/api/Webhooks/WebhookEventsLive"
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
@@ -26,7 +29,13 @@ export const hostWebhooks = <ROut, E, RIn>(platform: Layer.Layer<ROut, E, RIn>) 
 		legacyData: false,
 	})
 	const Deliveries = WebhookDeliveryStoreObjects.pipe(
-		Layer.provide([Model, ClusterSigningKey, Mac.layerWebCrypto, SecureRandom.layerWebCrypto]),
+		Layer.provide([
+			Model,
+			ClusterSigningKey,
+			Mac.layerWebCrypto,
+			SecureRandom.layerWebCrypto,
+			Layer.succeed(WebhookDeliveryRequiresProxy, true),
+		]),
 	)
 	const Fanout = WebhookFanoutContinuationObjects.pipe(
 		Layer.provide([PostgresListing, Model, Deliveries, Digest.layerWebCrypto]),

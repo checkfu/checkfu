@@ -25,6 +25,11 @@ import { WebhookSigningMasterKey } from "./WebhookSigning.ts"
 
 export const WEBHOOK_DELIVERER_CLASS = "WebhookDeliverer"
 
+export const WebhookDeliveryRequiresProxy = Context.Reference(
+	"@checkfu/api/Webhooks/DeliveryRequiresProxy",
+	{ defaultValue: () => false },
+)
+
 const storeError = (cause: unknown) => new WebhookDeliveryStoreError({ cause })
 
 const randomJitterFraction = (
@@ -55,9 +60,10 @@ const webhookDelivererObject = Effect.map(
 		const mac = yield* Mac.Mac
 		const random = yield* SecureRandom.SecureRandom
 		const masterKey = yield* WebhookSigningMasterKey
-		return { webhooks, mac, random, masterKey }
+		const requireProxy = yield* WebhookDeliveryRequiresProxy
+		return { webhooks, mac, random, masterKey, requireProxy }
 	}),
-	({ webhooks, mac, random, masterKey }) =>
+	({ webhooks, mac, random, masterKey, requireProxy }) =>
 		Effect.gen(function* () {
 			const { storage } = yield* ObjectState
 			const readRetained = yield* RetainedQueue
@@ -104,7 +110,9 @@ const webhookDelivererObject = Effect.map(
 					cachedEgressModule ??= import("./WebhookEgress.ts")
 					return cachedEgressModule
 				})
-				cachedSender = yield* mod.makeDefaultWebhookHttpSender(yield* mod.readWebhookEgressConfig)
+				cachedSender = yield* mod.makeDefaultWebhookHttpSender(yield* mod.readWebhookEgressConfig, {
+					requireProxy,
+				})
 				return cachedSender
 			})
 
