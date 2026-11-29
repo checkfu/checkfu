@@ -34,6 +34,7 @@ export const OutputsSaveTimeout = Context.Reference<Duration.Input>(
 )
 
 const OUTPUTS_READ_BATCH_BYTES = 2_000_000
+const OUTPUT_FILE_LOOKUP_CONCURRENCY = 8
 const DEFAULT_CONTENT_TYPE = "application/octet-stream"
 
 const SUPERSEDED = "A later turn started before the outputs were read."
@@ -137,19 +138,31 @@ export const makeOutputsSaver = Effect.gen(function* () {
 		const saved: Array<SavedOutput> = []
 		const skipped: Array<SkippedOutput> = [...listing.skipped]
 		const wanted: Array<OutputFile & { readonly id: FileId }> = []
-		for (const file of listing.files) {
-			const filename = file.path.slice(file.path.lastIndexOf("/") + 1)
-			if (!isFileName(filename)) {
+		const candidates = yield* Effect.forEach(
+			listing.files,
+			(file) =>
+				Effect.gen(function* () {
+					const filename = file.path.slice(file.path.lastIndexOf("/") + 1)
+					if (!isFileName(filename)) {
+						return { file, owner: undefined }
+					}
+					const id = yield* sessionFileId(
+						digest,
+						sessionId,
+						{ type: "output", path: file.path },
+						file.sha256,
+					)
+					const held = yield* files.get(id)
+					return { file, owner: { id, held } }
+				}),
+			{ concurrency: OUTPUT_FILE_LOOKUP_CONCURRENCY },
+		)
+		for (const { file, owner } of candidates) {
+			if (owner === undefined) {
 				skipped.push({ path: file.path, reason: "Its name is too long for a file." })
 				continue
 			}
-			const id = yield* sessionFileId(
-				digest,
-				sessionId,
-				{ type: "output", path: file.path },
-				file.sha256,
-			)
-			const held = yield* files.get(id)
+			const { id, held } = owner
 			if (held.status === "ready") {
 				saved.push({
 					path: file.path,
