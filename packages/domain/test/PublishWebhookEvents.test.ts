@@ -28,6 +28,8 @@ import { Environment } from "../src/Environment/Environment.aggregate.ts"
 import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { EnvironmentView } from "../src/Environment/EnvironmentView.view.ts"
 import { ListingStore } from "../src/Listing/ListingStore.ts"
+import { MemoryStore } from "../src/Memory/MemoryStore.aggregate.ts"
+import { MemoryStoreView } from "../src/Memory/MemoryStoreView.view.ts"
 import { MemoryStoreId } from "../src/Memory/MemoryStore.id.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../src/Session/AdmitSession.command.ts"
 import { Harness } from "../src/Session/Harness.external.ts"
@@ -61,7 +63,7 @@ const HarnessStubLayer = Harness.toLayer(
 
 describe("PublishWebhookEvents policy", () => {
 	it.live(
-		"replays retained Agent and Environment facts through new views and webhook delivery",
+		"replays retained Agent, Environment and Memory Store facts through new views and webhook delivery",
 		() => {
 			const published: Array<WebhookEventPublication> = []
 			const ready = Deferred.makeUnsafe<void>()
@@ -70,6 +72,7 @@ describe("PublishWebhookEvents policy", () => {
 			let publisher: PolicyStore | undefined
 			const retainedAgent = Agent.ref("agent_retained")
 			const retainedEnvironment = Environment.ref("env_retained")
+			const retainedMemory = MemoryStore.ref("memst_retained")
 			const at = Date.parse("2026-01-01T00:00:00Z")
 			const config = {
 				type: "cloud",
@@ -108,6 +111,16 @@ describe("PublishWebhookEvents policy", () => {
 						name: "Earlier Environment",
 						description: null,
 						config,
+					},
+				},
+				{
+					id: retainedMemory.id,
+					origin: "MemoryStore",
+					view: "MemoryStoreView",
+					event: {
+						_tag: "memory_store.created",
+						name: "Earlier Memory Store",
+						description: "Retained notes",
 					},
 				},
 			] as const
@@ -197,6 +210,16 @@ describe("PublishWebhookEvents policy", () => {
 					atLeast: { stream: `Environment/${retainedEnvironment.id}`, version: 1 },
 					timeout: "5 seconds",
 				})
+				const memory = yield* (yield* MemoryStoreView).get(retainedMemory, {
+					atLeast: { stream: `MemoryStore/${retainedMemory.id}`, version: 1 },
+					timeout: "5 seconds",
+				})
+				expect(Option.getOrThrow(memory)).toMatchObject({
+					id: retainedMemory.id,
+					name: "Earlier Memory Store",
+					description: "Retained notes",
+					metadata: "{}",
+				})
 				expect(Option.getOrThrow(agent)).toMatchObject({
 					name: "Earlier Agent",
 					metadata: "{}",
@@ -208,10 +231,10 @@ describe("PublishWebhookEvents policy", () => {
 				yield* Deferred.await(ready).pipe(Effect.timeout("5 seconds"))
 				expect(published).toEqual(
 					expect.arrayContaining(
-						retained.map(({ id, origin, event }) => ({
-							event_id: `evt_${origin.toLowerCase()}_${id}_1`,
+						retained.map(({ id, event }) => ({
+							event_id: `evt_${event._tag.split(".")[0]}_${id}_1`,
 							event_type: event._tag,
-							resource_type: origin.toLowerCase(),
+							resource_type: event._tag.split(".")[0],
 							resource_id: id,
 							occurred_at: at,
 						})),

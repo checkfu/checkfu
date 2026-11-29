@@ -3536,6 +3536,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					required: ["memory_store_id"],
 					additionalProperties: false,
 				},
+				query: {
+					type: "object",
+					properties: {
+						configuration_sha256: {
+							type: "string",
+							pattern: "^[0-9a-f]{64}$",
+							description: "Archive only if the current configuration has this SHA-256.",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
 			},
 			required: ["path"],
 			additionalProperties: false,
@@ -3616,6 +3628,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							maxLength: 1024,
 							description: "What the store holds. Shown to the agent.",
+						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+							description: "Key-value metadata for the store.",
 						},
 					},
 					required: ["name"],
@@ -3989,6 +4014,22 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				body: {
 					type: "object",
 					properties: {
+						precondition: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["configuration_sha256"],
+								},
+								configuration_sha256: {
+									type: "string",
+									pattern: "^[0-9a-f]{64}$",
+								},
+							},
+							required: ["type", "configuration_sha256"],
+							additionalProperties: false,
+							description: "Apply only if the current configuration has this SHA-256.",
+						},
 						name: {
 							type: "string",
 							minLength: 1,
@@ -3999,6 +4040,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							maxLength: 1024,
 							description: "New description",
+						},
+						metadata: {
+							anyOf: [
+								{
+									type: "object",
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												maxLength: 512,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+									propertyNames: {
+										minLength: 1,
+										maxLength: 64,
+									},
+									maxProperties: 32,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Patch metadata. Null values remove keys. A null map clears metadata.",
 						},
 					},
 					additionalProperties: false,
@@ -5067,6 +5135,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					required: ["vault_id"],
 					additionalProperties: false,
 				},
+				query: {
+					type: "object",
+					properties: {
+						configuration_sha256: {
+							type: "string",
+							pattern: "^[0-9a-f]{64}$",
+							description: "Archive only if the current configuration has this SHA-256.",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
 			},
 			required: ["path"],
 			additionalProperties: false,
@@ -5092,6 +5172,19 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							minLength: 1,
 							maxLength: 255,
 							description: "Human-readable vault name",
+						},
+						metadata: {
+							type: "object",
+							additionalProperties: {
+								type: "string",
+								maxLength: 512,
+							},
+							propertyNames: {
+								minLength: 1,
+								maxLength: 64,
+							},
+							maxProperties: 16,
+							description: "Key-value metadata for the vault.",
 						},
 					},
 					required: ["display_name"],
@@ -5375,6 +5468,22 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 				body: {
 					type: "object",
 					properties: {
+						precondition: {
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["configuration_sha256"],
+								},
+								configuration_sha256: {
+									type: "string",
+									pattern: "^[0-9a-f]{64}$",
+								},
+							},
+							required: ["type", "configuration_sha256"],
+							additionalProperties: false,
+							description: "Apply only if the current configuration has this SHA-256.",
+						},
 						display_name: {
 							anyOf: [
 								{
@@ -5387,6 +5496,33 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							],
 							description: "Updated vault name",
+						},
+						metadata: {
+							anyOf: [
+								{
+									type: "object",
+									additionalProperties: {
+										anyOf: [
+											{
+												type: "string",
+												maxLength: 512,
+											},
+											{
+												type: "null",
+											},
+										],
+									},
+									propertyNames: {
+										minLength: 1,
+										maxLength: 64,
+									},
+									maxProperties: 32,
+								},
+								{
+									type: "null",
+								},
+							],
+							description: "Patch metadata. Null values remove keys. A null map clears metadata.",
 						},
 					},
 					additionalProperties: false,

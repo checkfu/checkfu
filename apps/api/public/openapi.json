@@ -40557,6 +40557,19 @@
 										"minLength": 1,
 										"maxLength": 255,
 										"description": "Human-readable vault name"
+									},
+									"metadata": {
+										"type": "object",
+										"additionalProperties": {
+											"type": "string",
+											"maxLength": 512
+										},
+										"propertyNames": {
+											"minLength": 1,
+											"maxLength": 64
+										},
+										"maxProperties": 16,
+										"description": "Key-value metadata for the vault."
 									}
 								},
 								"required": ["display_name"],
@@ -41905,6 +41918,22 @@
 							"schema": {
 								"type": "object",
 								"properties": {
+									"precondition": {
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["configuration_sha256"]
+											},
+											"configuration_sha256": {
+												"type": "string",
+												"pattern": "^[0-9a-f]{64}$"
+											}
+										},
+										"required": ["type", "configuration_sha256"],
+										"additionalProperties": false,
+										"description": "Apply only if the current configuration has this SHA-256."
+									},
 									"display_name": {
 										"anyOf": [
 											{
@@ -41917,6 +41946,33 @@
 											}
 										],
 										"description": "Updated vault name"
+									},
+									"metadata": {
+										"anyOf": [
+											{
+												"type": "object",
+												"additionalProperties": {
+													"anyOf": [
+														{
+															"type": "string",
+															"maxLength": 512
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"propertyNames": {
+													"minLength": 1,
+													"maxLength": 64
+												},
+												"maxProperties": 32
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Patch metadata. Null values remove keys. A null map clears metadata."
 									}
 								},
 								"additionalProperties": false
@@ -42425,6 +42481,16 @@
 							"description": "Vault ID"
 						},
 						"required": true
+					},
+					{
+						"name": "configuration_sha256",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^[0-9a-f]{64}$",
+							"description": "Archive only if the current configuration has this SHA-256."
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -52177,6 +52243,18 @@
 											"type": "string",
 											"maxLength": 1024
 										},
+										"metadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string",
+												"maxLength": 512
+											},
+											"propertyNames": {
+												"minLength": 1,
+												"maxLength": 64
+											},
+											"maxProperties": 16
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -52684,6 +52762,19 @@
 										"type": "string",
 										"maxLength": 1024,
 										"description": "What the store holds. Shown to the agent."
+									},
+									"metadata": {
+										"type": "object",
+										"additionalProperties": {
+											"type": "string",
+											"maxLength": 512
+										},
+										"propertyNames": {
+											"minLength": 1,
+											"maxLength": 64
+										},
+										"maxProperties": 16,
+										"description": "Key-value metadata for the store."
 									}
 								},
 								"required": ["name"],
@@ -52796,6 +52887,18 @@
 													"description": {
 														"type": "string",
 														"maxLength": 1024
+													},
+													"metadata": {
+														"type": "object",
+														"additionalProperties": {
+															"type": "string",
+															"maxLength": 512
+														},
+														"propertyNames": {
+															"minLength": 1,
+															"maxLength": 64
+														},
+														"maxProperties": 16
 													},
 													"created_at": {
 														"type": "string"
@@ -53254,6 +53357,18 @@
 											"type": "string",
 											"maxLength": 1024
 										},
+										"metadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string",
+												"maxLength": 512
+											},
+											"propertyNames": {
+												"minLength": 1,
+												"maxLength": 64
+											},
+											"maxProperties": 16
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -53683,6 +53798,18 @@
 										"description": {
 											"type": "string",
 											"maxLength": 1024
+										},
+										"metadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string",
+												"maxLength": 512
+											},
+											"propertyNames": {
+												"minLength": 1,
+												"maxLength": 64
+											},
+											"maxProperties": 16
 										},
 										"created_at": {
 											"type": "string"
@@ -54181,6 +54308,22 @@
 							"schema": {
 								"type": "object",
 								"properties": {
+									"precondition": {
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["configuration_sha256"]
+											},
+											"configuration_sha256": {
+												"type": "string",
+												"pattern": "^[0-9a-f]{64}$"
+											}
+										},
+										"required": ["type", "configuration_sha256"],
+										"additionalProperties": false,
+										"description": "Apply only if the current configuration has this SHA-256."
+									},
 									"name": {
 										"type": "string",
 										"minLength": 1,
@@ -54191,6 +54334,33 @@
 										"type": "string",
 										"maxLength": 1024,
 										"description": "New description"
+									},
+									"metadata": {
+										"anyOf": [
+											{
+												"type": "object",
+												"additionalProperties": {
+													"anyOf": [
+														{
+															"type": "string",
+															"maxLength": 512
+														},
+														{
+															"type": "null"
+														}
+													]
+												},
+												"propertyNames": {
+													"minLength": 1,
+													"maxLength": 64
+												},
+												"maxProperties": 32
+											},
+											{
+												"type": "null"
+											}
+										],
+										"description": "Patch metadata. Null values remove keys. A null map clears metadata."
 									}
 								},
 								"additionalProperties": false
@@ -54623,6 +54793,16 @@
 							"description": "Memory store ID"
 						},
 						"required": true
+					},
+					{
+						"name": "configuration_sha256",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^[0-9a-f]{64}$",
+							"description": "Archive only if the current configuration has this SHA-256."
+						},
+						"required": false
 					}
 				],
 				"security": [
@@ -54658,6 +54838,18 @@
 										"description": {
 											"type": "string",
 											"maxLength": 1024
+										},
+										"metadata": {
+											"type": "object",
+											"additionalProperties": {
+												"type": "string",
+												"maxLength": 512
+											},
+											"propertyNames": {
+												"minLength": 1,
+												"maxLength": 64
+											},
+											"maxProperties": 16
 										},
 										"created_at": {
 											"type": "string"
@@ -57870,6 +58062,18 @@
 					"display_name": {
 						"type": "string",
 						"minLength": 1
+					},
+					"metadata": {
+						"type": "object",
+						"additionalProperties": {
+							"type": "string",
+							"maxLength": 512
+						},
+						"propertyNames": {
+							"minLength": 1,
+							"maxLength": 64
+						},
+						"maxProperties": 16
 					},
 					"custody": {
 						"type": "object",

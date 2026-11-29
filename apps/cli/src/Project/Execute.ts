@@ -44,6 +44,7 @@ const pendingCreate = Effect.fnUntraced(function* (
 	definition: Definition,
 	key: string,
 	hash: string,
+	lookup: (path: string) => AppliedReference | undefined,
 ): Effect.fn.Return<PendingCreate, ReturnType<typeof usageError>> {
 	if (definition.kind !== "automation") {
 		return { kind: definition.kind, key, hash }
@@ -54,11 +55,22 @@ const pendingCreate = Effect.fnUntraced(function* (
 	}
 	const agentPath = source.references.find(({ field }) => field === "agent")?.target
 	const environmentPath = source.references.find(({ field }) => field === "environment_id")?.target
+	const attachments: Record<string, string> = {}
+	for (const ref of source.references) {
+		if (ref.field === "resources" || ref.field === "vault_ids") {
+			const match = lookup(ref.target)
+			if (match === undefined) {
+				return yield* usageError(`An automation attachment has no applied ID for ${ref.target}.`)
+			}
+			attachments[ref.target] = match.id
+		}
+	}
 	return {
 		kind: "automation",
 		key,
 		hash,
 		dependencies: {
+			...(Object.keys(attachments).length > 0 ? { attachments } : {}),
 			agent: {
 				id: agent.id,
 				version: agent.version,
@@ -176,7 +188,13 @@ export const executePlan = (
 				const key = pending?.key ?? (yield* client.generateIdempotencyKey)
 				const requestHash = pending?.hash ?? hash
 				if (pending === undefined) {
-					pendingCreates[file] = yield* pendingCreate(source, requestBody, key, requestHash)
+					pendingCreates[file] = yield* pendingCreate(
+						source,
+						requestBody,
+						key,
+						requestHash,
+						(path) => applied.get(path),
+					)
 					yield* save
 				}
 				const clearPending = () => {
