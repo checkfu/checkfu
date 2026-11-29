@@ -1382,12 +1382,29 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 							fetch: apiFetch,
 						})
 						const writes: Array<{ readonly key: string | null; readonly body: string }> = []
+						const setupWrites: Array<{ readonly key: string | null; readonly body: string }> = []
+						let laggingChoices = true
+						let loseAgentReply = true
 						let loseReply = true
 						const interrupted: typeof globalThis.fetch = async (input, init) => {
 							const request =
 								typeof input === "object" && "method" in input ? input : new Request(input, init)
-							const opening =
-								request.method === "POST" && new URL(request.url).pathname === "/v1/sessions"
+							const pathname = new URL(request.url).pathname
+							if (
+								laggingChoices &&
+								request.method === "GET" &&
+								(pathname === "/v1/agents" || pathname === "/v1/environments")
+							) {
+								return Response.json({ data: [], next_page: null })
+							}
+							const opening = request.method === "POST" && pathname === "/v1/sessions"
+							const creatingAgent = request.method === "POST" && pathname === "/v1/agents"
+							if (creatingAgent) {
+								setupWrites.push({
+									key: request.headers.get("idempotency-key"),
+									body: await request.clone().text(),
+								})
+							}
 							if (opening) {
 								writes.push({
 									key: request.headers.get("idempotency-key"),
@@ -1395,6 +1412,12 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 								})
 							}
 							const response = await apiFetch(input, init)
+							if (creatingAgent && loseAgentReply) {
+								expect(response.ok).toBe(true)
+								loseAgentReply = false
+								await response.body?.cancel()
+								throw new TypeError("Connection interrupted after the agent was accepted.")
+							}
 							if (opening && loseReply) {
 								expect(response.ok).toBe(true)
 								loseReply = false
@@ -1402,6 +1425,21 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 								throw new TypeError("Connection interrupted after the session was accepted.")
 							}
 							return response
+						}
+						const doWrite = async (element: HTMLElement) => {
+							await act(async () => {
+								element.click()
+								const expires = performance.now() + 5000
+								while (queryClient.isMutating() !== 0) {
+									if (performance.now() >= expires) {
+										throw new Error("The Session setup write did not settle.")
+									}
+									await new Promise((resolve) => {
+										setTimeout(resolve, 5)
+									})
+								}
+							})
+							await settle()
 						}
 						await act(async () => {
 							await Promise.all([
@@ -1418,11 +1456,16 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 							await type(field(page.container, "Task"), task)
 							await waitFor(() => expect(button(page.container, "Create agent")).toBeDefined())
 							await type(field(page.container, "Model"), "gpt-6.2-sol")
-							await click(button(page.container, "Create agent"))
+							await doWrite(button(page.container, "Create agent"))
+							await waitFor(() => {
+								expect(loseAgentReply).toBe(false)
+								expect(page.container.querySelector('[role="alert"]')).not.toBeNull()
+							})
+							await doWrite(button(page.container, "Create agent"))
 							await waitFor(() =>
 								expect(page.container.textContent).not.toContain("Create your first agent"),
 							)
-							await click(button(page.container, "Create environment"))
+							await doWrite(button(page.container, "Create environment"))
 							await waitFor(() =>
 								expect(page.container.querySelector('input[type="file"]')).not.toBeNull(),
 							)
@@ -1441,6 +1484,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 								await other.waitForPending(
 									await other.environments.create({ name: "Another workspace" }),
 								)
+								laggingChoices = false
 								await Promise.all([
 									queryClient.invalidateQueries({ queryKey: agentChoices.queryKey }),
 									queryClient.invalidateQueries({ queryKey: environmentChoices.queryKey }),
@@ -1452,8 +1496,20 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 								)?.control
 							expect(selected("Agent")).toMatchObject({ value: agent.id })
 							expect(selected("Environment")).toMatchObject({ value: environment.id })
+							const peerEnvironment = (await other.environments.list()).data.find(
+								(item) => item.name === "Another workspace",
+							)
+							const picker = selected("Environment")
+							if (peerEnvironment === undefined || picker?.tagName !== "SELECT") {
+								throw new Error("The new Environment was not available in the picker.")
+							}
+							await act(async () => {
+								fireEvent.change(picker, { target: { value: peerEnvironment.id } })
+							})
+							await settle()
+							expect(selected("Environment")).toMatchObject({ value: peerEnvironment.id })
 							expect(field(page.container, "Task").value).toBe(task)
-							await click(button(page.container, "Start session"))
+							await doWrite(button(page.container, "Start session"))
 							await waitFor(() => expect(loseReply).toBe(false))
 							await waitFor(() =>
 								expect(page.container.querySelector('[role="alert"]')).not.toBeNull(),
@@ -1508,7 +1564,10 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 								expect(writes[1]).toEqual(writes[0])
 								const opened = await other.sessions.retrieve(session.id)
 								expect(opened.agent).toMatchObject({ id: agent.id, version: 1 })
-								expect(opened.environment_id).toBe(environment.id)
+								expect(opened.environment_id).toBe(peerEnvironment?.id)
+								expect(setupWrites).toHaveLength(2)
+								expect(setupWrites[0]?.key).toEqual(expect.any(String))
+								expect(setupWrites[1]).toEqual(setupWrites[0])
 								const messages = (await other.sessions.events.list(session.id)).data.filter(
 									(event) => event.type === "user.message",
 								)

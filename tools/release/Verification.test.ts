@@ -373,7 +373,7 @@ it("requires every OAuth dispatch case with distinct identities, matching source
 		}
 		return matrix(source, [input]).cases.find(({ id }) => id === "oauth-request-dispatch")?.status
 	}
-	const names = Array.from({ length: 31 }, (_, i) => `case ${i}`)
+	const names = Array.from({ length: 32 }, (_, i) => `case ${i}`)
 	expect(run(names)).toBe("passed")
 	expect(run(names.slice(1))).toBe("unverified")
 	expect(run([...names, "extra"])).toBe("unverified")
@@ -621,6 +621,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
 		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
+		{ id: "private-rpc-roles", surfaces: [], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
 		{ id: "model-usage-clients", surfaces: ["yaml", "cli", "sdk", "mcp"], status: "unverified" },
 		{ id: "authored-project-cli", surfaces: ["yaml", "cli"], status: "passed" },
@@ -636,7 +637,15 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
 	expect(
 		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
-	).toEqual(["unverified", "unverified", "unverified", "unverified", "unverified", "unverified"])
+	).toEqual([
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+	])
 })
 
 it("ignores untagged assertions in a full run but still requires the runner to succeed", () => {

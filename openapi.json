@@ -22528,10 +22528,11 @@
 												{
 													"type": "null"
 												}
-											]
+											],
+											"description": "Token for the next page, or null when there are no more results."
 										}
 									},
-									"required": ["data"],
+									"required": ["data", "next_page"],
 									"additionalProperties": false
 								}
 							}

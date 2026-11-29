@@ -136,6 +136,7 @@ const generateResourcesFile = (
 	const EffectType = effectMod.ident("Effect").ty()
 	const EffectFlatMap = effectMod.ident("flatMap").as("EffectFlatMap")
 	const StreamType = streamMod.ident("Stream").ty()
+	const StreamSuspend = streamMod.ident("suspend").as("StreamSuspend")
 
 	const CheckfuSdkError = errorsMod.ident("CheckfuSdkError").ty()
 
@@ -191,6 +192,29 @@ const generateResourcesFile = (
 	const executeUnaryPromise = promiseRuntimeMod.ident("executeUnaryPromise")
 
 	const out = file("Resources.ts")
+
+	out(
+		"const snapshotPaginationQuery = <Query extends object>(query: Query | undefined): Query | undefined => {",
+	)
+	out.indent(() => {
+		out("if (query === undefined) {")
+		out.indent(() => out("return undefined"))
+		out("}")
+		out("const snapshot = { ...query }")
+		out("for (const [key, value] of Object.entries(snapshot)) {")
+		out.indent(() => {
+			out("if (Array.isArray(value)) {")
+			out.indent(() => {
+				out("const array: ReadonlyArray<unknown> = value")
+				out("Object.assign(snapshot, { [key]: array.slice() })")
+			})
+			out("}")
+		})
+		out("}")
+		out("return snapshot")
+	})
+	out("}")
+	out()
 
 	out("export interface CheckfuOperations {")
 	out.indent(() => {
@@ -451,13 +475,9 @@ const generateResourcesFile = (
 		const hasQueryOnly = !op.hasBody && op.queryParams.length > 0
 		const hasBodyOnly = op.hasBody && op.queryParams.length === 0
 		const hasBodyAndQuery = op.hasBody && op.queryParams.length > 0
-		const acceptsOptionsWithQuery =
-			hasQueryOnly && !op.hasRequiredQuery && !op.requiresIdempotencyKey
-
 		const nested = nestedOwner(op)
 		const emitSignatureArgs = (
 			mode: "withResponse" | "default" | "impl",
-			inlineOptions = false,
 			childFirst = false,
 		): void => {
 			if (nested !== undefined && (childFirst || mode === "impl")) {
@@ -477,8 +497,7 @@ const generateResourcesFile = (
 				out("params", opt, ": ", RequestBody, "<", g, ", ", e, ">", undef, ",")
 			} else if (hasQueryOnly) {
 				const opt = !op.hasRequiredQuery && mode !== "withResponse" ? "?" : ""
-				const undef =
-					!op.hasRequiredQuery && mode === "withResponse" && !inlineOptions ? " | undefined" : ""
+				const undef = !op.hasRequiredQuery && mode === "withResponse" ? " | undefined" : ""
 				out(
 					"params",
 					opt,
@@ -491,17 +510,6 @@ const generateResourcesFile = (
 					", ",
 					e,
 					">>",
-					...(acceptsOptionsWithQuery
-						? [
-								" & ",
-								inlineOptions
-									? WithResponseRequestOptions
-									: mode === "default"
-										? RequestOptions
-										: AnyRequestOptions,
-								keyType,
-							]
-						: []),
 					undef,
 					",",
 				)
@@ -527,9 +535,6 @@ const generateResourcesFile = (
 					",",
 				)
 			}
-			if (inlineOptions) {
-				return
-			}
 			const keyed = op.requiresIdempotencyKey ? " & { readonly idempotencyKey: string }" : ""
 			if (mode === "withResponse") {
 				out("options: ", WithResponseRequestOptions, keyType, keyed, ",")
@@ -553,9 +558,9 @@ const generateResourcesFile = (
 		}
 
 		out("/** ", docText, " */")
-		const emitWithResponseSignature = (inlineOptions: boolean, childFirst = false): void => {
+		const emitWithResponseSignature = (childFirst = false): void => {
 			out(op.methodName, "(")
-			out.indent(() => emitSignatureArgs("withResponse", inlineOptions, childFirst))
+			out.indent(() => emitSignatureArgs("withResponse", childFirst))
 			out(
 				"): ",
 				EffectType,
@@ -573,15 +578,12 @@ const generateResourcesFile = (
 			)
 		}
 		if (nested !== undefined) {
-			emitWithResponseSignature(false, true)
+			emitWithResponseSignature(true)
 			out(op.methodName, "(")
-			out.indent(() => emitSignatureArgs("default", false, true))
+			out.indent(() => emitSignatureArgs("default", true))
 			out("): ", EffectType, "<", EndpointSuccess, "<", g, ", ", e, ">, ", CheckfuSdkError, ">")
 		}
-		emitWithResponseSignature(false)
-		if (acceptsOptionsWithQuery) {
-			emitWithResponseSignature(true)
-		}
+		emitWithResponseSignature()
 		out(op.methodName, "(")
 		out.indent(() => emitSignatureArgs("default"))
 		out("): ", EffectType, "<", EndpointSuccess, "<", g, ", ", e, ">, ", CheckfuSdkError, ">")
@@ -611,9 +613,6 @@ const generateResourcesFile = (
 		out.indent(() => {
 			if (nested !== undefined) {
 				normalizeNested(op, nested, true)
-			}
-			if (acceptsOptionsWithQuery) {
-				out("options ??= params")
 			}
 			if (!op.supportsIdempotencyKey) {
 				out("options = ", snapshotRequestOptions, "(options)")
@@ -762,7 +761,7 @@ const generateResourcesFile = (
 						forbidIdempotencyKey,
 						"(",
 						JSON.stringify(op.operationId),
-						acceptsOptionsWithQuery ? ", options, params), () =>" : ", options), () =>",
+						", options), () =>",
 					)
 					out.indent(() => emitInvoke())
 					out(")")
@@ -809,6 +808,31 @@ const generateResourcesFile = (
 		out()
 
 		if (op.kind === "paginated") {
+			const emitEffectTraversal = (execute: typeof executePaginatedPagesEffect): void => {
+				out("return ", StreamSuspend, "(() => {")
+				out.indent(() => {
+					out("const query = snapshotPaginationQuery(params)")
+					out("return ", execute, "(")
+					out.indent(() => {
+						out("(page) =>")
+						out.indent(() => {
+							out("this.", op.methodName, "(")
+							out.indent(() => {
+								for (const pa of pathArgs) {
+									out(pa.argName, ",")
+								}
+								out("{ ...query, ...(page === undefined ? {} : { page }) },")
+								out("options,")
+							})
+							out("),")
+						})
+						out("query?.page,")
+					})
+					out(")")
+				})
+				out("})")
+			}
+
 			out("/** Auto-paginate pages for ", docText, " */")
 			out(op.methodName, "Pages(")
 			out.indent(() => {
@@ -831,30 +855,7 @@ const generateResourcesFile = (
 				out("options?: ", RequestOptions, keyType, ",")
 			})
 			out("): ", StreamType, "<", EndpointSuccess, "<", g, ", ", e, ">, ", CheckfuSdkError, "> {")
-			out.indent(() => {
-				out("return ", executePaginatedPagesEffect, "(")
-				out.indent(() => {
-					out("(page) =>")
-					out.indent(() => {
-						out("this.", op.methodName, "(")
-						out.indent(() => {
-							for (const pa of pathArgs) {
-								out(pa.argName, ",")
-							}
-							out("{")
-							out.indent(() => {
-								out("...params,")
-								out("...(page === undefined ? {} : { page }),")
-							})
-							out("},")
-							out("options,")
-						})
-						out("),")
-					})
-					out("params?.page,")
-				})
-				out(")")
-			})
+			out.indent(() => emitEffectTraversal(executePaginatedPagesEffect))
 			out("}")
 			out()
 
@@ -894,30 +895,7 @@ const generateResourcesFile = (
 				CheckfuSdkError,
 				"> {",
 			)
-			out.indent(() => {
-				out("return ", executePaginatedStreamEffect, "(")
-				out.indent(() => {
-					out("(page) =>")
-					out.indent(() => {
-						out("this.", op.methodName, "(")
-						out.indent(() => {
-							for (const pa of pathArgs) {
-								out(pa.argName, ",")
-							}
-							out("{")
-							out.indent(() => {
-								out("...params,")
-								out("...(page === undefined ? {} : { page }),")
-							})
-							out("},")
-							out("options,")
-						})
-						out("),")
-					})
-					out("params?.page,")
-				})
-				out(")")
-			})
+			out.indent(() => emitEffectTraversal(executePaginatedStreamEffect))
 			out("}")
 			out()
 		}
@@ -1023,8 +1001,6 @@ const generateResourcesFile = (
 		}
 
 		if (op.kind === "paginated") {
-			// Session resources accepted request options as the second argument before adding paging.
-			const supportsInlineOptions = op.operationId === "sessions.resources.list"
 			out("/** ", docText, " */")
 			out(op.methodName, "(")
 			out.indent(() => {
@@ -1043,7 +1019,6 @@ const generateResourcesFile = (
 					", ",
 					e,
 					">>",
-					...(supportsInlineOptions ? [" & ", PromiseRequestOptions, keyType] : []),
 					",",
 				)
 				out("options?: ", PromiseRequestOptions, keyType, ",")
@@ -1072,11 +1047,12 @@ const generateResourcesFile = (
 				">>> {",
 			)
 			out.indent(() => {
+				out("const query = snapshotPaginationQuery(params)")
 				out("return ", executePaginatedPromise, "(")
 				out.indent(() => {
 					out("this.#runtime,")
-					out("params?.page,")
-					out(supportsInlineOptions ? "options ?? params," : "options,")
+					out("query?.page,")
+					out("options,")
 					out("(effectRuntime, page, effectOpts) =>")
 					out.indent(() => {
 						out("new ", effectClsName, "(effectRuntime).", op.methodName, "(")
@@ -1086,7 +1062,7 @@ const generateResourcesFile = (
 							}
 							out("{")
 							out.indent(() => {
-								out("...params,")
+								out("...query,")
 								out("...(page === undefined ? {} : { page }),")
 							})
 							out("},")
@@ -1105,8 +1081,6 @@ const generateResourcesFile = (
 		const hasQueryOnly = !op.hasBody && op.queryParams.length > 0
 		const hasBodyOnly = op.hasBody && op.queryParams.length === 0
 		const hasBodyAndQuery = op.hasBody && op.queryParams.length > 0
-		const acceptsOptionsWithQuery =
-			hasQueryOnly && !op.hasRequiredQuery && !op.requiresIdempotencyKey
 
 		const nested = nestedOwner(op)
 		const emitSignature = (form: "ownerOption" | "legacy" | "implementation") => {
@@ -1136,7 +1110,6 @@ const generateResourcesFile = (
 					", ",
 					e,
 					">>",
-					...(acceptsOptionsWithQuery ? [" & ", PromiseRequestOptions, keyType] : []),
 					",",
 				)
 			} else if (hasBodyAndQuery) {
@@ -1190,13 +1163,7 @@ const generateResourcesFile = (
 			if (nested !== undefined) {
 				normalizeNested(op, nested, false)
 			}
-			out(
-				"return ",
-				executeUnaryPromise,
-				"(this.#runtime, ",
-				acceptsOptionsWithQuery ? "options ?? params" : "options",
-				", (effectRuntime, effectOpts) =>",
-			)
+			out("return ", executeUnaryPromise, "(this.#runtime, options, (effectRuntime, effectOpts) =>")
 			out.indent(() => {
 				out("new ", effectClsName, "(effectRuntime).", op.methodName, "(")
 				out.indent(() => {

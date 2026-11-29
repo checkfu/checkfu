@@ -1,7 +1,7 @@
 import { expect, it } from "vitest"
 import { MAX_TOOL_ARTIFACT_FILES } from "../../src/Workspace/SessionArtifactTool.ts"
-import { MAX_OUTPUT_ENTRIES } from "../../src/Workspace/SessionOutputs.ts"
-import type { StoredCaptureSample } from "./StoredCaptureFixture.ts"
+import { MAX_OUTPUT_ENTRIES, MAX_OUTPUT_FILE_BYTES } from "../../src/Workspace/SessionOutputs.ts"
+import type { StoredBudgetSample, StoredCaptureSample } from "./StoredCaptureFixture.ts"
 import { parseResponseJson, startAlchemyDev } from "./WorkerdStack.ts"
 
 it.runIf(process.env.CHECKFU_MEASURE_STORED_CAPTURE === "1")(
@@ -65,3 +65,40 @@ it.runIf(process.env.CHECKFU_MEASURE_STORED_CAPTURE === "1")(
 	},
 	360_000,
 )
+
+it("skips stored files using their current size before transferring bytes", async () => {
+	const localOnly = "http://127.0.0.1:1"
+	const worker = await startAlchemyDev(localOnly, localOnly, undefined, {
+		fixture: {
+			config: "apps/api/test/workerd/StoredCaptureFixture.stack.ts",
+			stack: "StoredCaptureFixture",
+			worker: "StoredCaptureTestWorker",
+		},
+	})
+	try {
+		const path = "/output-budget"
+		const response = await fetch(worker.baseUrl + path)
+		const raw = await response.text()
+		expect(response.status, raw).toBe(200)
+		const result = parseResponseJson<StoredBudgetSample>("GET", path, response.status, raw)
+		expect(result.listing).toMatchObject({
+			ok: true,
+			files: [
+				{ path: "empty.txt", size: 0 },
+				{ path: "exact.txt", size: MAX_OUTPUT_FILE_BYTES },
+				{ path: "shrunk.txt", size: 5 },
+			],
+			skipped: [
+				{ path: "grown.txt", reason: "Larger than " + MAX_OUTPUT_FILE_BYTES + " bytes." },
+				{ path: "large.txt", reason: "Larger than " + MAX_OUTPUT_FILE_BYTES + " bytes." },
+			],
+		})
+		expect(result.reads).toEqual([
+			{ path: "/budget/empty.txt", bytes: 0 },
+			{ path: "/budget/exact.txt", bytes: MAX_OUTPUT_FILE_BYTES },
+			{ path: "/budget/shrunk.txt", bytes: 5 },
+		])
+	} finally {
+		await worker.stop()
+	}
+}, 240_000)

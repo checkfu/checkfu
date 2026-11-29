@@ -141,6 +141,8 @@ export function restoreEnvironmentArchive(client: Checkfu, savedReceipt: string)
 | `initialDelay`, `maxDelay` | 200 ms, growing to 2 seconds                        |
 | `until`                    | A predicate the resource must satisfy when provided |
 
+`maxDelay` caps the local polling delay. A retryable response can increase the next delay through `Retry-After` or `retry-after-ms`. The SDK caps the server hint at 60 seconds and applies the overall `timeout` to the entire wait, including those delays.
+
 ## Pagination
 
 ```ts
@@ -150,13 +152,13 @@ const page = await client.agents.list({ limit: 50 })
 if (page.hasNextPage()) await page.getNextPage()
 ```
 
-In Effect, paginated `list` methods return one page, `listPages` returns a `Stream` of pages, and `listStream` returns a `Stream` of items (`sessions.resources.list` is unpaginated and returns all resources at once).
+In Effect, paginated `list` methods return one page, `listPages` returns a `Stream` of pages, and `listStream` returns a `Stream` of items. For `sessions.resources.list`, omitting `limit` returns all remaining resources.
 
 ## Per-request options
 
 ```ts
 const { data, status, headers, requestId } = await client.agents.retrieve(agentId).withResponse()
-const result = yield * client.agents.retrieve(agentId, { withResponse: true }) // Effect
+const result = yield * client.agents.retrieve(agentId, undefined, { withResponse: true }) // Effect
 ```
 
 Unary and paginated methods accept `headers`, `timeout`, `maxRetries`, and (in the Promise client) `signal`. Endpoints that support `Idempotency-Key` also accept `idempotencyKey`; passing `idempotencyKey` to an endpoint that does not support it throws `CheckfuConfigError`.

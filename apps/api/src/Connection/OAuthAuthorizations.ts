@@ -204,7 +204,7 @@ export const makeOAuthAuthorizations = (
 					return { type: "unavailable" as const }
 				}
 				if (attempt.phase === "complete") {
-					return { type: "complete" as const }
+					return { type: "complete" as const, credential: attempt.credential }
 				}
 				const profile = pending(attempt)
 				if (profile === null) {
@@ -235,6 +235,14 @@ export const makeOAuthAuthorizations = (
 					},
 				}
 			}),
+		completed: (id: string, nonce: string, browser: string, credential: string): boolean => {
+			const attempt = read(id)
+			return (
+				belongs(attempt, nonce, browser) &&
+				attempt.phase === "complete" &&
+				attempt.credential === credential
+			)
+		},
 		mayDispatch: (id: string, credential: string, epoch: number): boolean => {
 			const attempt = read(id)
 			return (

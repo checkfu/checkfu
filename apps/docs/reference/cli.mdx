@@ -4,14 +4,17 @@ description: "Install the checkfu CLI, connect it to a deployment, and look up i
 sidebarTitle: "CLI"
 ---
 
+The commands and exit codes below describe the CLI built from this checkout. From the repository root, build and install it with Bun and Node.js 22.0.0 or later.
+
 ```sh
-npm install -g checkfu
+bun install --frozen-lockfile
+bun run release:build --prepare .checkfu/packages
+npm install -g ./.checkfu/packages/checkfu-[0-9]*.tgz
 checkfu --base-url "$CHECKFU_BASE_URL" login
-checkfu agents create --name Assistant --model claude-sonnet-5-5 --transform id -r
-checkfu sessions connect "$SESSION_ID"
+checkfu models list
 ```
 
-The CLI requires Node.js 22.0.0 or later. Run `checkfu <command> --help` to see any command's flags.
+Run `checkfu <command> --help` to see its flags.
 
 For a managed deployment, [install the CLI built from the server source](/self-hosting/deploy#install-the-cli).
 
@@ -47,7 +50,7 @@ checkfu agents create < agent.yaml
 checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 ```
 
-Writes that accept one take `--idempotency-key`. `sessions:events send` and `automations create` generate a key if omitted and print it to stderr (`files upload` also generates one automatically). Paginated list commands take `--limit` and `--page` (`sessions:resources list` is unpaginated).
+Writes that accept one take `--idempotency-key`. `sessions:events send` and `automations create` generate a key if omitted and print it to stderr (`files upload` also generates one automatically). Paginated list commands take `--limit` and `--page`. `sessions:resources list` returns all remaining resources when you omit `--limit`.
 
 ## Sessions
 
@@ -68,12 +71,15 @@ echo "Write a short status report." | checkfu sessions connect "$SESSION_ID"
 ## Files
 
 ```sh
-checkfu files upload ./report.pdf
-checkfu files download --file-id "$FILE_ID" -o ./report.pdf
-checkfu artifacts download --artifact-id "$ARTIFACT_ID" --file index.html -o ./index.html
+FILE_ID=$(checkfu --transform id -r files upload ./report.pdf) &&
+  checkfu files download --file-id "$FILE_ID" -o ./downloaded-report.pdf
 ```
 
-Downloads refuse to overwrite an existing file and verify size and SHA-256 before writing.
+```sh
+checkfu artifacts download --artifact-id "$ARTIFACT_ID" --file index.html -o ./downloaded-index.html
+```
+
+Downloads refuse to overwrite an existing file and verify size and SHA-256 before writing. For curl examples that run against the File endpoints, see [Files](/concepts/files).
 
 ## Agents as code and deploy
 

@@ -46,6 +46,7 @@ const suite = {
 	oauthStorage: "apps/api/test/OAuthGrantStore.test.ts",
 	oauthRecovery: "apps/api/test/OAuthCustody.qualification.test.ts",
 	oauthNative: "apps/api/test/workerd/OAuthCustody.workerd.ts",
+	privateRoles: "apps/api/test/workerd/ApiRoles.workerd.ts",
 	oauthDispatch: "apps/api/test/OAuthCredentials.test.ts",
 	oauthProof: "packages/domain/test/OAuthGrant.verify.test.ts",
 	oauthAuthorization: "apps/api/test/OAuthAuthorization.test.ts",
@@ -180,6 +181,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		expectedCases: 1,
 	},
 	{
+		id: "private-rpc-roles",
+		group: "project",
+		file: suite.privateRoles,
+		expectedCases: 1,
+		promise:
+			"Enforce each private API method's assigned Worker role, including app-only MCP authorization, and reject unprivileged callers",
+		surfaces: [],
+		boundary:
+			"native production API Worker and real service bindings from app, harness, content and an unprivileged Worker; unauthenticated HTTP is also refused",
+	},
+	{
 		id: "oauth-custody-recovery",
 		group: "api",
 		file: suite.oauthRecovery,
@@ -192,11 +204,11 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-request-dispatch",
-		expectedCases: 31,
+		expectedCases: 32,
 		group: "api",
 		file: suite.oauthDispatch,
 		promise:
-			"Share rotating refreshes, fence outgoing credentials after revocation and never replay an ambiguous tool call",
+			"Share rotating refreshes, discard late tokens after revocation and never replay an ambiguous tool call",
 		surfaces: [],
 		boundary:
 			"production grant resolver, actual MCP client and local HTTP server; pinned OAuth SDK with a controlled authorization-server HTTP boundary",
@@ -243,11 +255,11 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-owner-controller",
-		expectedCases: 7,
+		expectedCases: 9,
 		group: "api",
 		file: suite.oauthOwner,
 		promise:
-			"Reserve pending credentials atomically, bind confirmation to the original browser and refuse uncertain or late code exchanges",
+			"Reserve pending credentials atomically, bind confirmation to the original browser and refuse late exchanges and confirmation retries after revocation",
 		surfaces: [],
 		boundary:
 			"production owner controller, SDK protocol and SQLite custody with a PKCE-validating authorization server boundary",

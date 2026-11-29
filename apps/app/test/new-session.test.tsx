@@ -1601,3 +1601,426 @@ it.each(["revoked elsewhere", "removed from the selected vaults", "refused on re
 		}
 	},
 )
+
+const openSetup = async () => {
+	await act(async () => {
+		await Promise.all([import("../src/session-setup.tsx"), import("../src/file-upload.tsx")])
+	})
+	return open()
+}
+
+it(
+	"keeps inline creates selected while their choice lists catch up",
+	{ timeout: 30_000 },
+	async () => {
+		const createdAgent = {
+			...agent,
+			id: "agent_inline",
+			name: "Inline agent",
+			version: 2,
+			model: { id: "fixture-model" },
+			mcp_servers: [],
+		}
+		const createdEnvironment = {
+			type: "environment",
+			id: "env_inline",
+			name: "Inline workspace",
+			version: 1,
+			archived_at: null,
+		}
+		const otherAgent = { ...createdAgent, id: "agent_other", name: "Other agent" }
+		const otherEnvironment = { ...createdEnvironment, id: "env_other", name: "Other workspace" }
+		let otherChoices = false
+		let environmentVisible = false
+		let loseAgentReply = true
+		const missing = { type: "error", error: { type: "api_error", message: "Unavailable." } }
+		const requests = stubApi(({ method, path }) => {
+			if (method === "POST" && path === "/v1/agents") {
+				if (loseAgentReply) {
+					loseAgentReply = false
+					return { status: 503, body: missing }
+				}
+				return { status: 201, body: createdAgent }
+			}
+			if (method === "POST" && path === "/v1/environments") {
+				return {
+					status: 202,
+					body: { id: createdEnvironment.id, type: "environment", pending: true },
+				}
+			}
+			if (method === "POST" && path === "/v1/sessions") {
+				return { status: 201, body: { id: "sess_inline", type: "session" } }
+			}
+			if (path === "/v1/agents/" + createdAgent.id) {
+				return { status: 502, body: missing }
+			}
+			if (path === "/v1/environments/" + createdEnvironment.id) {
+				if (environmentVisible) {
+					environmentVisible = false
+					return { body: createdEnvironment }
+				}
+				return { status: 502, body: missing }
+			}
+			if (path.startsWith("/v1/agents")) {
+				return { body: page(otherChoices ? [otherAgent] : []) }
+			}
+			if (path.startsWith("/v1/environments")) {
+				return { body: page(otherChoices ? [otherEnvironment] : []) }
+			}
+			return { body: page([]) }
+		})
+		const mounted = await openSetup()
+		const { container } = mounted
+		const control = (label: string) =>
+			[...container.querySelectorAll("label")].find((item) => item.textContent === label)?.control
+		try {
+			const task = "  Review the source carefully.\n"
+			const taskField = control("Task")
+			if (taskField?.tagName !== "TEXTAREA") {
+				throw new Error("Expected a Task input.")
+			}
+			await type(taskField as HTMLTextAreaElement, task)
+			const model = await vi.waitFor(() => {
+				const field = control("Model")
+				expect(field?.tagName).toBe("INPUT")
+				return field as HTMLInputElement
+			})
+			await type(model, createdAgent.model.id)
+			await click(button(container, "Create agent"))
+			await vi.waitFor(() => expect(container.textContent).toContain("Unavailable."))
+			await click(button(container, "Create agent"))
+			await vi.waitFor(() => expect(container.textContent).not.toContain("Create your first agent"))
+			const agentWrites = requests.filter(
+				({ method, path }) => method === "POST" && path === "/v1/agents",
+			)
+			expect(agentWrites).toHaveLength(2)
+			expect(agentWrites[1]).toEqual(agentWrites[0])
+
+			await click(button(container, "Create environment"))
+			await vi.waitFor(() => expect(button(container, "Check change")).toBeDefined())
+			otherChoices = true
+			await refetch(mounted)
+			expect(button(container, "Create environment").disabled).toBe(true)
+			expect(container.textContent).toContain("Change accepted for")
+			environmentVisible = true
+			await click(button(container, "Check change"))
+			await vi.waitFor(() => {
+				expect(control("Agent")).toMatchObject({ value: createdAgent.id })
+				expect(control("Environment")).toMatchObject({ value: createdEnvironment.id })
+				expect(button(container, "Start session").disabled).toBe(false)
+			})
+			expect(
+				requests.filter(({ method, path }) => method === "POST" && path === "/v1/environments"),
+			).toHaveLength(1)
+
+			const picker = control("Environment")
+			if (picker?.tagName !== "SELECT") {
+				throw new Error("Expected an Environment picker.")
+			}
+			await choose(picker as HTMLSelectElement, otherEnvironment.id)
+			await click(button(container, "Start session"))
+			const starts = requests.filter(
+				({ method, path }) => method === "POST" && path === "/v1/sessions",
+			)
+			expect(starts.map((request) => request.body)).toEqual([
+				{
+					agent: { type: "agent", id: createdAgent.id, version: createdAgent.version },
+					environment_id: otherEnvironment.id,
+					title: null,
+					initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
+				},
+			])
+		} finally {
+			mounted.unmount()
+		}
+	},
+)
+
+it("lets a peer's owner be used after a refused inline create", async () => {
+	let peerCreated = false
+	const requests = stubApi(({ method, path }) => {
+		if (method === "POST" && path === "/v1/environments") {
+			peerCreated = true
+			return {
+				status: 422,
+				body: { type: "error", error: { type: "invalid_request_error", message: "Refused." } },
+			}
+		}
+		if (method === "POST" && path === "/v1/sessions") {
+			return { status: 201, body: { id: "sess_peer", type: "session" } }
+		}
+		if (path.startsWith("/v1/agents")) {
+			return { body: page([{ ...agent, mcp_servers: [] }]) }
+		}
+		if (path.startsWith("/v1/environments")) {
+			return {
+				body: page(peerCreated ? [{ id: "env_peer", name: "Peer's workspace" }] : []),
+			}
+		}
+		return { body: page([]) }
+	})
+	const mounted = await openSetup()
+	const { container } = mounted
+	try {
+		const task = await vi.waitFor(() => {
+			const input = container.querySelector("textarea")
+			if (input === null) {
+				throw new Error("Expected a Task input.")
+			}
+			return input
+		})
+		await type(task, "Keep the Task")
+		await click(button(container, "Create environment"))
+		const start = await vi.waitFor(() => {
+			const control = button(container, "Start session")
+			expect(control.disabled).toBe(false)
+			return control
+		})
+		await click(start)
+		const writes = requests.filter(({ method }) => method === "POST")
+		expect(writes.map(({ path }) => path)).toEqual(["/v1/environments", "/v1/sessions"])
+		expect(writes[1]?.body).toMatchObject({
+			agent: { id: agent.id, version: agent.version },
+			environment_id: "env_peer",
+			initial_events: [
+				{ type: "user.message", content: [{ type: "text", text: "Keep the Task" }] },
+			],
+		})
+	} finally {
+		mounted.unmount()
+	}
+})
+
+it(
+	"uses an available Environment after an accepted inline create stays unavailable",
+	{ timeout: 30_000 },
+	async () => {
+		const peer = {
+			type: "environment",
+			id: "env_peer",
+			name: "Peer workspace",
+			version: 1,
+			archived_at: null,
+		}
+		let peerVisible = false
+		const requests = stubApi(({ method, path }) => {
+			if (method === "POST" && path === "/v1/environments") {
+				return { status: 202, body: { id: "env_missing", type: "environment", pending: true } }
+			}
+			if (method === "POST" && path === "/v1/sessions") {
+				return { status: 201, body: { id: "sess_peer", type: "session" } }
+			}
+			if (path === "/v1/environments/env_missing") {
+				return {
+					status: 404,
+					body: { type: "error", error: { type: "not_found_error", message: "Unavailable." } },
+				}
+			}
+			if (path === "/v1/environments/" + peer.id) {
+				return { body: peer }
+			}
+			if (path.startsWith("/v1/environments")) {
+				return { body: page(peerVisible ? [peer] : []) }
+			}
+			if (path.startsWith("/v1/agents")) {
+				return { body: page([agent]) }
+			}
+			return { body: page([]) }
+		})
+		const mounted = await openSetup()
+		const { container } = mounted
+		try {
+			const task = container.querySelector("textarea")
+			if (task === null) {
+				throw new Error("Expected the Session task input.")
+			}
+			await type(task, "Keep this task")
+			await click(button(container, "Create environment"))
+			await vi.waitFor(() => expect(container.textContent).toContain("Change accepted"), {
+				timeout: 20_000,
+			})
+			peerVisible = true
+			await refetch(mounted)
+			await click(button(container, "Use another environment"))
+			await click(button(container, "Start session"))
+			const writes = requests.filter(({ method }) => method === "POST")
+			expect(writes.map(({ path }) => path)).toEqual(["/v1/environments", "/v1/sessions"])
+			expect(writes[1]?.body).toMatchObject({
+				environment_id: peer.id,
+				initial_events: [
+					{ type: "user.message", content: [{ type: "text", text: "Keep this task" }] },
+				],
+			})
+		} finally {
+			mounted.unmount()
+		}
+	},
+)
+
+it.each([404, 200])(
+	"retains a confirmed Agent detail through refresh failures (%i)",
+	async (goneStatus) => {
+		const created = { ...agent, id: "agent_created", name: "First version", mcp_servers: [] }
+		const latest = { ...created, version: 2, name: "Second version" }
+		const peak = { ...created, version: 3, name: "Third version" }
+		const other = { ...created, id: "agent_other", name: "Other Agent" }
+		const error = { type: "error", error: { type: "api_error", message: "Unavailable." } }
+		let detail: "ready" | "unavailable" | "stalled" | "gone" = "ready"
+		let listed = false
+		let listedAgent: JsonAgent | undefined = created
+		const stalled = Promise.withResolvers<{ status: number; body: unknown }>()
+		let start: "accept" | "lost" | "archived" = "accept"
+		const requests = stubApi(({ method, path }) => {
+			if (method === "POST" && path === "/v1/agents") {
+				return { status: 201, body: created }
+			}
+			if (method === "POST" && path === "/v1/sessions") {
+				if (start === "lost") {
+					return { status: 503, body: error }
+				}
+				if (start === "archived") {
+					return {
+						status: 409,
+						body: {
+							type: "error",
+							error: { type: "invalid_request_error", message: "Agent is archived." },
+						},
+					}
+				}
+				return { status: 201, body: { id: "sess_replacement", type: "session" } }
+			}
+			if (path === "/v1/agents/" + created.id) {
+				switch (detail) {
+					case "ready":
+						return { body: latest }
+					case "unavailable":
+						return { status: 502, body: error }
+					case "stalled":
+						return stalled.promise
+					case "gone":
+						return {
+							status: goneStatus,
+							body: goneStatus === 404 ? error : { ...peak, archived_at: AT },
+						}
+				}
+			}
+			if (path.startsWith("/v1/agents")) {
+				return {
+					body: page(listed ? [...(listedAgent === undefined ? [] : [listedAgent]), other] : []),
+				}
+			}
+			if (path.startsWith("/v1/environments")) {
+				return { body: page([{ id: "env_ready", name: "Workspace" }]) }
+			}
+			return { body: page([]) }
+		})
+		const mounted = await openSetup()
+		const { container } = mounted
+		const options = () =>
+			[...container.querySelectorAll("option")].map((option) => option.textContent)
+		try {
+			const model = await vi.waitFor(() => {
+				const input = [...container.querySelectorAll("label")].find(
+					(label) => label.textContent === "Model",
+				)?.control
+				expect(input?.tagName).toBe("INPUT")
+				return input as HTMLInputElement
+			})
+			await type(model, created.model.id)
+			await click(button(container, "Create agent"))
+			await vi.waitFor(() => expect(options()).toContainEqual(expect.stringContaining(latest.name)))
+
+			listed = true
+			detail = "unavailable"
+			await refetch(mounted)
+			expect(options()).toContainEqual(expect.stringContaining(latest.name))
+			expect(options()).not.toContainEqual(expect.stringContaining(created.name))
+			expect(button(container, "Start session").disabled).toBe(false)
+			listedAgent = peak
+			await refetch(mounted)
+			expect(options()).toContainEqual(expect.stringContaining(peak.name))
+			listedAgent = undefined
+			detail = "ready"
+			await refetch(mounted)
+			expect(options()).toContainEqual(expect.stringContaining(peak.name))
+			expect(options()).not.toContainEqual(expect.stringContaining(latest.name))
+
+			const task = container.querySelector("textarea")
+			if (task === null) {
+				throw new Error("Expected a Session task input.")
+			}
+			await type(task, "Keep the draft task")
+			start = "lost"
+			await click(button(container, "Start session"))
+			await vi.waitFor(() => expect(button(container, "Start session").disabled).toBe(false))
+			detail = goneStatus === 404 ? "stalled" : "unavailable"
+			start = "archived"
+			await click(button(container, "Start session"))
+			await vi.waitFor(() => expect(container.textContent).toContain("Agent is archived."))
+			if (goneStatus === 200) {
+				await type(task, "A different task")
+				await click(button(container, "Start session"))
+				await vi.waitFor(() => {
+					expect(container.textContent).toContain("Agent is archived.")
+					expect(button(container, "Start session").disabled).toBe(false)
+				})
+				await type(task, "Keep the draft task")
+			}
+			detail = "gone"
+			if (goneStatus === 404) {
+				stalled.resolve({ status: 404, body: error })
+			} else {
+				await refetch(mounted)
+			}
+			await vi.waitFor(() =>
+				expect(options()).not.toContainEqual(expect.stringContaining(peak.name)),
+			)
+			expect(button(container, "Start session").disabled).toBe(true)
+			expect(task.value).toBe("Keep the draft task")
+			expect(options()).not.toContainEqual(expect.stringContaining(peak.name))
+			detail = "unavailable"
+			await refetch(mounted)
+			expect(options()).not.toContainEqual(expect.stringContaining(created.name))
+			expect(button(container, "Start session").disabled).toBe(true)
+			const picker = [...container.querySelectorAll("label")].find(
+				(label) => label.textContent === "Agent",
+			)?.control
+			if (picker?.tagName !== "SELECT") {
+				throw new Error("Expected an Agent picker.")
+			}
+			await choose(picker as HTMLSelectElement, other.id)
+			start = "accept"
+			await click(button(container, "Start session"))
+			const writes = requests.filter(
+				({ path, method }) => path === "/v1/sessions" && method === "POST",
+			)
+			const replacement = writes.at(-1)
+			expect(writes.slice(0, -1)).toMatchObject([
+				{ body: { agent: { id: peak.id, version: peak.version } } },
+				{ body: { agent: { id: peak.id, version: peak.version } } },
+				...(goneStatus === 200
+					? [{ body: { initial_events: [{ content: [{ text: "A different task" }] }] } }]
+					: []),
+			])
+			expect(replacement).toMatchObject({
+				body: {
+					agent: { id: other.id, version: other.version },
+					initial_events: [
+						{ type: "user.message", content: [{ type: "text", text: "Keep the draft task" }] },
+					],
+				},
+			})
+			expect(writes[1]?.body).toEqual(writes[0]?.body)
+			const firstKey = writes[0]?.headers.get("idempotency-key")
+			expect(firstKey).toEqual(expect.any(String))
+			expect(writes[1]?.headers.get("idempotency-key")).toBe(firstKey)
+			if (goneStatus === 200) {
+				expect(writes[2]?.headers.get("idempotency-key")).not.toBe(firstKey)
+			}
+			expect(replacement?.headers.get("idempotency-key")).not.toBe(firstKey)
+		} finally {
+			stalled.resolve({ status: 404, body: error })
+			mounted.unmount()
+		}
+	},
+)

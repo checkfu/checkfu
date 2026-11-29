@@ -80,7 +80,14 @@ export const PiParkedCall = Schema.Struct({
 })
 export type PiParkedCall = typeof PiParkedCall.Type
 
-export const PiTurnOutcome = Schema.Union([
+export const PiPausedTurn = Schema.Struct({
+	ok: Schema.Literal("paused"),
+	calls: Schema.Array(PiParkedCall),
+	pause_usage: Schema.optionalKey(ModelUsage),
+	tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
+})
+
+export const PiSettledTurn = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal(true),
 		reply: PiTurnReply,
@@ -91,13 +98,8 @@ export const PiTurnOutcome = Schema.Union([
 		error: Schema.Union([PiTurnFailed, TurnInterrupted]),
 		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
 	}),
-	Schema.Struct({
-		ok: Schema.Literal("paused"),
-		calls: Schema.Array(PiParkedCall),
-		pause_usage: Schema.optionalKey(ModelUsage),
-		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
-	}),
 ])
+export const PiTurnOutcome = Schema.Union([...PiSettledTurn.members, PiPausedTurn])
 export type PiTurnOutcome = typeof PiTurnOutcome.Type
 
 export const PiActionAnswer = Schema.Union([

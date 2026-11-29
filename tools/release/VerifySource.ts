@@ -1,12 +1,11 @@
-import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { lstatSync, readFileSync, readlinkSync } from "node:fs"
 import { join } from "node:path"
+import { ignoredSdkInputs, isDirtyCheckout, releaseGit } from "./ReleaseSource.ts"
 import type { Source } from "./Verification.ts"
 
 export const verifySource = (root: string): Source => {
-	const git = (...args: ReadonlyArray<string>) =>
-		execFileSync("git", args, { cwd: root, encoding: "utf8", timeout: 15_000 })
+	const git = (...args: ReadonlyArray<string>) => releaseGit(root, ...args)
 	const effectiveFileMode = process.platform !== "win32"
 	const modes = new Map<string, string>()
 	for (const row of git("ls-files", "--stage", "-z").split("\0").filter(Boolean)) {
@@ -19,9 +18,10 @@ export const verifySource = (root: string): Source => {
 	const untracked = git("ls-files", "--others", "--exclude-standard", "-z")
 		.split("\0")
 		.filter(Boolean)
+	const ignored = ignoredSdkInputs(root)
 	const hash = createHash("sha256")
 	let modeChanged = false
-	for (const file of [...new Set([...modes.keys(), ...untracked])].sort()) {
+	for (const file of [...new Set([...modes.keys(), ...untracked, ...ignored])].sort()) {
 		hash.update(file).update("\0")
 		const path = join(root, file)
 		const entry = lstatSync(path, { throwIfNoEntry: false })
@@ -45,6 +45,6 @@ export const verifySource = (root: string): Source => {
 	return {
 		commit: git("rev-parse", "HEAD").trim(),
 		fingerprint: hash.digest("hex"),
-		dirty: modeChanged || git("status", "--porcelain").length > 0,
+		dirty: modeChanged || ignored.length > 0 || isDirtyCheckout(root),
 	}
 }

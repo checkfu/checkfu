@@ -1,0 +1,7 @@
+{
+	"before": "7ba1f337d26dded6bb6c5474165c296e7d591f4cf31dda4f8c6cc78aea153ad2",
+	"after": "fdd61b96dc170c7262237d993b27ddf7a431a0ccce00493df0a3ea961e634f48",
+	"change": "Generated SDK lists capture their query parameters when a traversal is created. Both SDK clients take request options as a separate argument. Session resource lists use the shared page shape.",
+	"compatibility": "The Session resources endpoint already returns next_page on every list response, including null on the final page. The API schema and SDK use that response shape for all pages.",
+	"evidence": "SDK tests mutate scalar and array filters during overlapping Promise traversals and in repeated Effect subscriptions. Both clients verify separate request options for Session resources. The generated artifacts and installed SDK contract measure the changed operation and declarations."
+}
