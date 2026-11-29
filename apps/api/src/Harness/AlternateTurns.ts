@@ -133,12 +133,22 @@ export const makeAlternateTurns = (
 			return delivered
 		})
 	const pendingPause = (id: string): Paused | undefined => {
-		const pause = storedPause(id)?.outcome
-		if (pause === undefined) {
+		const entry = storedPause(id)
+		if (entry === undefined) {
 			return undefined
 		}
-		const calls = pause.calls.filter(({ tool_use_id }) => !actions.ready(tool_use_id))
-		return calls.length === 0 ? undefined : { ...pause, calls }
+		if (entry.sealedSegment !== undefined && !entry.charged) {
+			const usage = storage.kv.get<ModelUsage>(usageKey(id, entry.sealedSegment))
+			if (usage === undefined) {
+				throw new Error("The alternate harness lost a sealed usage receipt.")
+			}
+			// Answers can arrive during a recovery of the preceding span. Only admission
+			// of the successor can let either a caller or a native alarm continue the turn.
+			return { ok: "paused", calls: [], pause_usage: usage }
+		}
+		const { outcome } = entry
+		const calls = outcome.calls.filter(({ tool_use_id }) => !actions.ready(tool_use_id))
+		return calls.length === 0 ? undefined : { ...outcome, calls }
 	}
 	const pauseUsage = (id: string, pause: string, segment?: number): ModelUsage =>
 		storage.transactionSync(() => {
@@ -156,7 +166,7 @@ export const makeAlternateTurns = (
 				return zeroUsage
 			}
 			const legacy = storage.kv.get<ModelUsage>(legacyUsageKey(id, pause))
-			if (entry.sealedSegment !== undefined && segment !== undefined) {
+			if (entry.sealedSegment !== undefined) {
 				return zeroUsage
 			}
 			const usage = legacy ?? (entry.charged ? zeroUsage : entry.usage)
