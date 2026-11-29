@@ -71,11 +71,11 @@ const harnessOf =
 		{
 			heldTurns = [1],
 			slowStop,
-			recordContext,
+			contexts,
 		}: {
 			readonly heldTurns?: ReadonlyArray<number>
 			readonly slowStop?: number
-			readonly recordContext?: (context: string | undefined) => void
+			readonly contexts?: Array<string | undefined>
 		} = {},
 	) =>
 	(platform: Platform) =>
@@ -116,7 +116,7 @@ const harnessOf =
 								return yield* Effect.fail({ _tag: "TurnInterrupted" as const })
 							}
 							calls.push(`run:${turn}`)
-							recordContext?.(system_context)
+							contexts?.push(system_context)
 							if (hold !== undefined && heldTurns.includes(turn)) {
 								yield* platform.control.suspended(
 									Effect.raceFirst(Deferred.await(hold), Deferred.await(stopOf(turn))),
@@ -313,6 +313,39 @@ describe("EnsureTurnStarted", () => {
 						expect(calls).toEqual(["run:1", "reply:1", "run:2", "reply:2"])
 						expect(platform.control.failures).toEqual([])
 					}),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"replays a delayed start with the system context visible when the segment started",
+		() => {
+			const calls: Array<string> = []
+			const contexts: Array<string | undefined> = []
+			return Effect.flatMap(Deferred.make<void>(), (delayEnsure) =>
+				run(
+					handlersOf({ missStartTurn: true, delayEnsure }),
+					harnessOf(calls, undefined, { contexts }),
+					(platform) =>
+						Effect.gen(function* () {
+							const domain = yield* CheckfuDomainApi.clientInProcess
+							yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+							yield* settle(platform)
+							yield* domain.SendSystemMessage({
+								session_id: sessionId,
+								content_json: encodeSystemMessage([{ type: "text", text: "Use metric units." }]),
+							})
+							yield* settle(platform)
+							expect(calls).toEqual([])
+							yield* Deferred.succeed(delayEnsure, undefined)
+							yield* settle(platform)
+							yield* domain.SendUserMessage({ session_id: sessionId, text: "second" })
+							yield* settle(platform)
+							expect(calls).toEqual(["run:1", "reply:1", "run:2", "reply:2"])
+							expect(contexts).toEqual([undefined, "Use metric units."])
+							expect(platform.control.failures).toEqual([])
+						}),
 				),
 			)
 		},

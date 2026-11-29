@@ -1,6 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
-import { TurnContinued } from "./PauseTurn.command.ts"
+import { PendingToolAnswersChanged, TurnContinued } from "./PauseTurn.command.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
@@ -21,8 +21,15 @@ export class ReturnCustomToolResult extends Domain.Command("ReturnCustomToolResu
 		confirmation_id: ToolConfirmationId,
 		custom_tool_use_id: ResourceId,
 		text: ToolResultText,
+		content: Schema.optionalKey(SessionEventFields["user.custom_tool_result"].content),
 		is_error: Schema.Boolean,
 	},
-	events: [ToolResultReturned, UserCustomToolResult, SessionStatusRunning, TurnContinued],
+	events: [
+		ToolResultReturned,
+		UserCustomToolResult,
+		PendingToolAnswersChanged,
+		SessionStatusRunning,
+		TurnContinued,
+	],
 	rejects: [SessionNotFound, SessionTerminated, ToolConfirmationNotPending],
 }) {}

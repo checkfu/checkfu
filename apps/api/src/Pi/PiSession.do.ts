@@ -1,3 +1,4 @@
+import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { AlternateHarnessWorker } from "../Harness/AlternateHarness.ts"
 import { failedHarnessTurn, interruptedTurn } from "../Harness/HarnessTurn.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -48,6 +49,7 @@ import type { ProviderApiKeysInput } from "./PiModels.ts"
 import { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime.ts"
 import type { SessionMcp } from "./PiMcpSession.ts"
 import { previewModelRequests } from "./PiEventPreviews.ts"
+import { recordModelRequests } from "./PiModelUsage.ts"
 import type { PreviewPacket } from "./PiEventPreviews.ts"
 import { createCheckfuRegistry } from "./PiRefusals.ts"
 import { MCP_TURN_KEY, turnOperationId } from "./PiTurn.ts"
@@ -366,7 +368,30 @@ export const PiSessionLive = PiSession.make(
 				const harness = new PiHarnessClass({
 					harness: ({ storage, context, onWake }) => {
 						const models = previewModelRequests(
-							sessionProviders.createModels({ currentOperationId }),
+							recordModelRequests(
+								sessionProviders.createModels({ currentOperationId }),
+								sessionId,
+								admittedTurn,
+								(model) => sessionProviders.pricingFor(model),
+								{
+									begin: async (input) => {
+										const receipt = await runPromise(
+											api.beginModelUsage(input).pipe(Effect.retry({ times: 2 })),
+										)
+										if (!receipt.ok) {
+											throw new Error("Model usage admission refused.")
+										}
+									},
+									settle: async (input) => {
+										const receipt = await runPromise(
+											api.settleModelUsage(input).pipe(Effect.retry({ times: 2 })),
+										)
+										if (!receipt.ok) {
+											throw new Error("Model usage settlement refused.")
+										}
+									},
+								},
+							),
 							sessionId,
 							admittedTurn,
 							(packet) => {
@@ -455,9 +480,31 @@ export const PiSessionLive = PiSession.make(
 					const owner = rawCtx.storage.kv.get(ownerKey)
 					return owner !== undefined && owner !== "pi"
 				}
-				const owner = {
-					read: () => rawCtx.storage.kv.get<string>(ownerKey),
-					write: (harness: NonNullable<PiTurnRequest["harness"]>) => {
+				const runTurn = (request: PiTurnRequest) =>
+					Effect.suspend(() => {
+						const harness = request.harness ?? "pi"
+						if (!isAgentHarness(harness)) {
+							return Effect.succeed(
+								failedHarnessTurn(
+									"unsupported_harness",
+									"The pinned agent revision uses a harness that is no longer available.",
+									true,
+								),
+							)
+						}
+						const owner = rawCtx.storage.kv.get<string>(ownerKey)
+						if (owner !== undefined && owner !== harness) {
+							return Effect.succeed(
+								failedHarnessTurn(
+									"harness_mismatch",
+									"The session is bound to a different harness.",
+									true,
+								),
+							)
+						}
+						if (fence.isCancelled(request.operationId)) {
+							return Effect.succeed(interruptedTurn)
+						}
 						rawCtx.storage.kv.put(ownerKey, harness)
 					},
 				}

@@ -577,7 +577,7 @@ describe("Tool calls on the session log", () => {
 					)
 					expect(events.at(-1)).toMatchObject({
 						type: "session.status_idle",
-						stop_reason: { type: "interrupted" },
+						stop_reason: { type: "end_turn" },
 					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)

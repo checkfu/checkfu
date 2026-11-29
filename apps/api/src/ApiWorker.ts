@@ -1,5 +1,11 @@
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
 import { SessionPreviewSource } from "./Http/SessionPreviewSource.ts"
+import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
+import {
+	BeginModelUsageDecision,
+	SettleModelUsageDecision,
+} from "@checkfu/domain/Usage/RecordModelUsage.decision"
+import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { fileURLToPath } from "node:url"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
@@ -12,6 +18,7 @@ import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
@@ -46,10 +53,12 @@ import { HealthTracerDisabledWhen, makeApiHandler } from "./Http/Router.ts"
 import { apiWorkerCustomProvidersProps } from "./Pi/PiCatalog.ts"
 import { CustomToolFaults } from "./Http/ToolSchemas.ts"
 import { PiDurableHarnessLive, PiTurnExecutor } from "./Pi/PiDurableHarness.ts"
+import { putSecretArguments } from "./Pi/PiTurn.ts"
 import { harnessCall } from "./HarnessCall.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./Pi/PiHarness.ts"
 import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
-import { WebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
+import { readRetainedWebhookRows } from "./Webhooks/RetainedWebhookSql.ts"
+import { makeWebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
@@ -57,6 +66,10 @@ import { SessionArtifactAccess } from "./SessionArtifactAccess.ts"
 import { SessionMemoryAccess } from "./SessionMemoryAccess.ts"
 import { SkillReader } from "./Skills/SkillReader.ts"
 import { SessionWorkspaces } from "./Workspace/SessionWorkspaces.ts"
+
+const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelPricingSnapshot), {
+	onExcessProperty: "error",
+})
 
 const PiTurnExecutorLive = Layer.effect(
 	PiTurnExecutor,
@@ -151,7 +164,9 @@ const ConnectionExecutorLive = Layer.effect(
 		return {
 			put: (vaultId, credentialId, secret, mode) =>
 				connectionCall(
-					Effect.suspend(() => harness.putSecret(vaultId, credentialId, secret, mode)),
+					Effect.suspend(() =>
+						harness.putSecret(...putSecretArguments(vaultId, credentialId, secret, mode)),
+					),
 				).pipe(Effect.withSpan("Connection.put")),
 			erase: (vaultId, credentialId) =>
 				connectionCall(Effect.suspend(() => harness.eraseSecret(vaultId, credentialId))).pipe(
@@ -187,7 +202,13 @@ const WebhookListingLive = WebhookListingQueryLive.pipe(Layer.provide(WebhooksLi
 
 const WebhookMasterKeyLive = WebhookSigningMasterKeyLive
 
-const WebhookDeliveriesLive = WebhookDeliveryStoreObjects.pipe(
+const WebhookDeliveriesLive = makeWebhookDeliveryStoreObjects(
+	Effect.map(Effect.serviceOption(Cloudflare.DurableObjectState), (native) =>
+		Option.getOrUndefined(
+			Option.map(native, (state) => () => readRetainedWebhookRows(state.raw.storage.sql)),
+		),
+	),
+).pipe(
 	Layer.provide(WebhooksLive),
 	Layer.provide(WebhookMasterKeyLive),
 	Layer.provide(Mac.layerWebCrypto),
@@ -365,6 +386,29 @@ export default ApiWorker.make(
 		const fromContent = from("content")
 		return ApiWorker.of({
 			...handler,
+			beginModelUsage: (input) =>
+				fromHarness(
+					Effect.gen(function* () {
+						yield* decodeUsagePricing(input.pricing_json)
+						const decision = yield* BeginModelUsageDecision
+						yield* decision.send(new BeginModelUsage(input))
+						return { ok: true as const }
+					}).pipe(
+						Effect.provide(services),
+						Effect.orElseSucceed(() => ({ ok: false as const })),
+					),
+				),
+			settleModelUsage: (input) =>
+				fromHarness(
+					Effect.gen(function* () {
+						const decision = yield* SettleModelUsageDecision
+						yield* decision.send(new SettleModelUsage(input))
+						return { ok: true as const }
+					}).pipe(
+						Effect.provide(services),
+						Effect.orElseSucceed(() => ({ ok: false as const })),
+					),
+				),
 			credentialAccess: (vaultId, credentialId) =>
 				fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
 			machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),

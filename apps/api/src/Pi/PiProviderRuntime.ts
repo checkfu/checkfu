@@ -1,6 +1,8 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { ProviderCredentialCheck, ProviderRuntimeConfig } from "@checkfu/pi-providers/catalog"
-import { createProviderModels } from "@checkfu/pi-providers/runtime"
+import { createProviderModels, modelPriceEvidence } from "@checkfu/pi-providers/runtime"
+import type { ModelPriceEvidence } from "@checkfu/pi-providers/runtime"
+import type { Api, Model } from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -25,6 +27,7 @@ export interface PiProviderOperationContext {
 
 export interface PiSessionProviders {
 	readonly createModels: (operation?: PiProviderOperationContext) => MutableModels
+	readonly pricingFor: (model: Model<Api>) => ModelPriceEvidence
 	readonly checkCredentials: (provider: string) => ProviderCredentialCheck
 }
 
@@ -43,6 +46,7 @@ export const staticPiProviderRuntime = (
 	forSession: () =>
 		Effect.succeed({
 			createModels: () => createProviderModels(config),
+			pricingFor: (model) => modelPriceEvidence(config, model),
 			checkCredentials: (provider) =>
 				checkCatalogProviderCredentials(provider, config, config.customProviders),
 		}),
@@ -64,6 +68,7 @@ export const loadEnvPiProviderRuntime = Effect.gen(function* () {
 			const config = toProviderRuntimeConfig(apiKeys, baseUrls, { aiBinding, customProviders })
 			return Effect.succeed({
 				createModels: () => createProviderModels(config),
+				pricingFor: (model) => modelPriceEvidence(config, model),
 				checkCredentials: (provider: string) =>
 					checkCatalogProviderCredentials(provider, config, customProviders),
 			})

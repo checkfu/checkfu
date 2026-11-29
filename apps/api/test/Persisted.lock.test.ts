@@ -137,7 +137,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 		() =>
 			Effect.sync(() => {
 				expect(registryProblems()).toEqual([])
-				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(16)
+				expect(persistedShapes.filter((shape) => shape.kind === "state").length).toBe(18)
 				expect(persistedShapes.map((shape) => shape.id)).toEqual(
 					expect.arrayContaining([
 						"saga-input:Checkfu.RunTurn",
@@ -149,6 +149,8 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 						"command-reply:Checkfu/AdmitAutomation",
 						"state:Checkfu.AutomationCapacity",
 						"state:Checkfu.SystemContext",
+						"state:Checkfu.ModelRequest",
+						"state:Checkfu.SessionUsage",
 						"event:Checkfu.SystemContext/system_context.appended",
 						"event:Checkfu.AutomationCapacity/automation_slot.reserved",
 						"event:Checkfu.Session/idempotency_key.claimed",
@@ -166,7 +168,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 						"event:Vaults.Vault/vault.credential_attached",
 						"event:Vaults.Credential/vault_credential.created",
 						"command-reply:Vaults/CreateCredential",
-						"view:Vaults.CredentialView@v1",
+						"view:Vaults.CredentialView@v2",
 						"state:Checkfu.MemoryStore",
 						"state:Checkfu.Memory",
 						"event:Checkfu.Memory/memory.written",
@@ -634,6 +636,8 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 						"artifactFiles",
 						"artifactMounts",
 						"artifactRead",
+						"beginModelUsage",
+						"settleModelUsage",
 						"credentialAccess",
 						"machineCredentials",
 						"memoryList",

@@ -28,6 +28,7 @@ import type {
 	EndpointSseEvent,
 	EndpointSuccess,
 	IsoDateTimes,
+	RelaxOptionalBody,
 	RelaxOptionalProps,
 	SchemaTypeOrNever,
 } from "./Boundary.ts"
@@ -42,7 +43,7 @@ import {
 } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
 import { snapshotSessionStreamOptions, streamApiSse, streamSessionEvents } from "./Sse.ts"
-import type { StreamSessionEventsOptions } from "./Sse.ts"
+import type { AnySessionEventsStreamOptions, StreamSessionEventsOptions } from "./Sse.ts"
 import {
 	CurrentRequestTransportMeta,
 	forbidIdempotencyKey,
@@ -102,7 +103,7 @@ export type EndpointBody<G extends ApiGroupName, E extends ApiEndpointName<G>> =
 	EndpointProp<ApiEndpoint<G, E>, "~Payload">
 >
 
-export type RequestBody<G extends ApiGroupName, E extends ApiEndpointName<G>> = RelaxOptionalProps<
+export type RequestBody<G extends ApiGroupName, E extends ApiEndpointName<G>> = RelaxOptionalBody<
 	EndpointBody<G, E>
 >
 
@@ -173,6 +174,7 @@ export type ItemOf<R> = R extends { readonly data: ReadonlyArray<infer T> }
 export interface PageEnvelope<Item> {
 	readonly data: ReadonlyArray<Item>
 	readonly next_page: string | null
+	readonly prev_page?: string | null
 }
 
 export interface RequestOptions<Key extends string = string> {
@@ -218,6 +220,7 @@ export interface WithResponse<A> {
 }
 
 export type SessionEventsStreamOptions = StreamSessionEventsOptions
+export type { AnySessionEventsStreamOptions } from "./Sse.ts"
 
 export interface WaitForPendingOptions<T> {
 	readonly timeout?: Duration.Input | undefined
@@ -507,10 +510,17 @@ export const getPendingReadiness = (value: unknown): PendingReadiness | undefine
 		return undefined
 	}
 	if ("pending" in value && value.pending === true && "type" in value) {
+		if (value.type === "deployment_run") {
+			return { kind: "create" }
+		}
 		if (value.type === "agent" && "version" in value && validVersion(value.version)) {
 			return { kind: "min-version", field: "version", minVersion: value.version }
 		}
-		if (value.type === "automation" && "revision" in value && validVersion(value.revision)) {
+		if (
+			(value.type === "automation" || value.type === "deployment") &&
+			"revision" in value &&
+			validVersion(value.revision)
+		) {
 			return { kind: "min-version", field: "revision", minVersion: value.revision }
 		}
 	}
@@ -605,7 +615,7 @@ export const executeEndpointSseEffect = <G extends ApiGroupName, E extends ApiEn
 	endpoint: E,
 	rawParams: Readonly<Record<string, string>>,
 	rawQuery: Readonly<Record<string, string | number | boolean | undefined>> | undefined,
-	options?: SessionEventsStreamOptions,
+	options?: AnySessionEventsStreamOptions,
 ): Stream.Stream<EndpointSseEvent<G, E>, CheckfuSdkError> => {
 	if (group === "sessions" && endpoint === "streamEvents") {
 		const sessionId = rawParams["session_id"] ?? ""
