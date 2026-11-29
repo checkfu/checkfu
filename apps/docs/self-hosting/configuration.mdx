@@ -25,7 +25,7 @@ checkfu deploy
 | `CHECKFU_API_DOMAIN`, `CHECKFU_MCP_DOMAIN`                   | Custom hostnames for the API and MCP server. Must be distinct hostnames.                                                               |
 | `CHECKFU_PUBLISH_DOMAIN`                                     | Dedicated zone apex for published artifacts, served at `https://<address>.<domain>/`.                                                  |
 | `CHECKFU_MACHINE_IDLE`                                       | How long an idle Session Linux machine stays warm before sleeping (default `10 minutes`).                                              |
-| `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN` | Optional egress proxy URL and bearer token for outbound webhook deliveries.                                                            |
+| `CHECKFU_WEBHOOK_EGRESS_URL`, `CHECKFU_WEBHOOK_EGRESS_TOKEN` | Public-only egress proxy URL and optional bearer token for webhook deliveries. Cluster requires the URL.                               |
 | `ALCHEMY_PROFILE`                                            | Cloudflare credential profile used by `checkfu deploy` when working across multiple accounts.                                          |
 
 The CLI saves the API key and provider settings per stage. It does not save jurisdiction, location hint, custom hostnames, publish domain, idle timeout, or webhook egress settings, so export those same values on every deploy.

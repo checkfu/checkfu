@@ -51,13 +51,19 @@ describe("preparing a workspace across a deploy", () => {
 		expect(Schema.decodeUnknownSync(previousArgs)(sent.slice(0, 4))[3]).toEqual(["api.example.com"])
 	})
 
-	it("returns a result the previous API reads, and reads the previous harness's result", () => {
+	it("returns the prepared environment and its resolved machine credentials", () => {
 		expect(
 			Schema.decodeUnknownSync(previousResult)({ ok: true, environment_config: LIMITED }),
 		).toEqual({
 			ok: true,
 		})
-		expect(decodeResult({ ok: true })).toEqual({ ok: true })
+		expect(
+			decodeResult({ ok: true, environment_config: LIMITED, machine_credentials: [] }),
+		).toEqual({
+			ok: true,
+			environment_config: LIMITED,
+			machine_credentials: [],
+		})
 	})
 
 	it("keeps a turn's networking from the hosts the previous API sent", () => {

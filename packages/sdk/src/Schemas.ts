@@ -1,4 +1,3 @@
-import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
@@ -932,7 +931,7 @@ export const SessionSnapshot = Schema.Struct({
 	machine_credentials: MachineCredentials.annotate({
 		description:
 			"Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine",
-	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+	}),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -1624,9 +1623,7 @@ export const AutomationSessionInputs = Schema.Struct({
 	),
 	vault_ids: SessionVaultIds,
 	mcp_server_credentials: McpServerCredentialBindings,
-	machine_credentials: MachineCredentialRequests.pipe(
-		Schema.withDecodingDefaultKey(Effect.succeed([])),
-	),
+	machine_credentials: MachineCredentialRequests,
 	custom_tools: AutomationCustomTools,
 })
 export type AutomationSessionInputs = typeof AutomationSessionInputs.Type

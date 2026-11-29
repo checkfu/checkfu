@@ -24,7 +24,7 @@ const SessionMachineCredentials = lazy(async () => ({
 	default: (await import("./machine-credentials.tsx")).SessionMachineCredentials,
 }))
 const SessionBindings = lazy(async () => ({
-	default: (await import("./session-bindings.tsx")).SessionBindings,
+	default: (await import("./session-binding-summary.tsx")).SessionBindings,
 }))
 
 const SessionFiles = lazy(async () => ({
