@@ -1,10 +1,13 @@
+import { AUTOMATION_CAPACITY } from "../src/Automation/AutomationCapacity.id.ts"
+import { AutomationArchived } from "../src/Automation/ArchiveAutomation.command.ts"
+import { AutomationSlotReleased } from "../src/Automation/ReleaseAutomationSlot.command.ts"
 import * as Explore from "@alchemy.run/domain/Explore"
 import { Story } from "@alchemy.run/domain/Story"
 import * as Verify from "@alchemy.run/domain/Verify"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
-import { sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
+import { AutomationId, sessionIdOfNextRun } from "../src/Automation/Automation.id.ts"
 import { isUsableSchedule, upcomingOccurrences } from "../src/Automation/Schedule.ts"
 import {
 	AutomationRuns,
@@ -20,6 +23,53 @@ import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts
 import { addToolUseId, removeToolUseId } from "../src/Session/SessionTypes.ts"
 
 const story = Story.make(AutomationRuns, { layer: AutomationRunsHandlersLive })
+
+it("recognizes a release witness only for the archived Automation's capacity owner", () => {
+	const witness = AutomationRuns.sometimes["AnArchivedAutomationFreesItsSlot"]
+	if (witness === undefined) {
+		throw new Error("Missing slot release witness.")
+	}
+	const archived = AutomationId.make("auto_archived")
+	const live = AutomationId.make("auto_live")
+	const owner = "partition:owner"
+	const other = "partition:other"
+	const owned = {
+		id: archived,
+		state: { status: "archived", capacity_id: owner },
+		events: [new AutomationArchived({ capacity_id: owner })],
+	}
+	const cotenant = {
+		id: live,
+		state: { status: "active", capacity_id: owner },
+		events: [],
+	}
+	const capacity = (id: string, reserved: number, ...events: Array<AutomationSlotReleased>) => ({
+		id,
+		state: { reserved },
+		events,
+	})
+	const released = new AutomationSlotReleased({ automation_id: archived })
+	const wrongAutomation = new AutomationSlotReleased({ automation_id: live })
+	const run = (...owners: Array<ReturnType<typeof capacity>>) =>
+		witness({ Automation: [owned, cotenant], AutomationCapacity: owners } as never)
+
+	expect(run(capacity(owner, 2), capacity(other, 0))).toBe(false)
+	expect(run(capacity(owner, 1, wrongAutomation), capacity(other, 0))).toBe(false)
+	expect(run(capacity(owner, 2), capacity(other, 0, released))).toBe(false)
+	expect(run(capacity(owner, 1, released), capacity(other, 0))).toBe(true)
+
+	const defaultOwner = {
+		...owned,
+		state: { status: "archived" },
+		events: [new AutomationArchived()],
+	}
+	expect(
+		witness({
+			Automation: [defaultOwner],
+			AutomationCapacity: [capacity(AUTOMATION_CAPACITY, 0, released)],
+		} as never),
+	).toBe(true)
+})
 
 const STANDING = {
 	"AdmitAutomation.AdmissionLeavesAgentAndEnvironmentUnchanged": "proved",

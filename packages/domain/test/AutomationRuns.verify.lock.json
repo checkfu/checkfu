@@ -372,7 +372,7 @@
 			},
 			"AutomationRuns.AnArchivedAutomationFreesItsSlot": {
 				"kind": "sometimes",
-				"source": "(m) =>\n\t\t\t[\n\t\t\t\tm.Automation.some((a) => a.state.status === \"archived\"),\n\t\t\t\tm.AutomationCapacity.some((c) => c.state.reserved === 0),\n\t\t\t].every((ok) => ok)"
+				"source": "(m) =>\n\t\t\tm.Automation.some(\n\t\t\t\t(automation) =>\n\t\t\t\t\tautomation.events.some((event) => event._tag === \"automation.archived\") &&\n\t\t\t\t\tm.AutomationCapacity.some(\n\t\t\t\t\t\t(capacity) =>\n\t\t\t\t\t\t\tcapacity.id === capacityOf(automation.state) &&\n\t\t\t\t\t\t\tcapacity.events.some(\n\t\t\t\t\t\t\t\t(event) =>\n\t\t\t\t\t\t\t\t\tevent._tag === \"automation_slot.released\" &&\n\t\t\t\t\t\t\t\t\tevent.automation_id === automation.id,\n\t\t\t\t\t\t\t),\n\t\t\t\t\t),\n\t\t\t)"
 			},
 			"Environment.AnUpdateAppliesOnlyAtTheExpectedVersion": {
 				"kind": "transition",

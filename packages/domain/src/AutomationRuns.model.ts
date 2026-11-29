@@ -116,10 +116,19 @@ export class AutomationRuns extends Domain.Model("AutomationRuns", {
 				}),
 			),
 		AnArchivedAutomationFreesItsSlot: (m) =>
-			[
-				m.Automation.some((a) => a.state.status === "archived"),
-				m.AutomationCapacity.some((c) => c.state.reserved === 0),
-			].every((ok) => ok),
+			m.Automation.some(
+				(automation) =>
+					automation.events.some((event) => event._tag === "automation.archived") &&
+					m.AutomationCapacity.some(
+						(capacity) =>
+							capacity.id === capacityOf(automation.state) &&
+							capacity.events.some(
+								(event) =>
+									event._tag === "automation_slot.released" &&
+									event.automation_id === automation.id,
+							),
+					),
+			),
 	},
 }) {}
 
