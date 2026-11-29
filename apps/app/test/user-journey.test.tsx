@@ -469,8 +469,9 @@ const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 		const credential = await owner.waitForPending(
 			await owner.vaults.credentials.create(vault.id, {
 				auth: {
-					type: "static_bearer",
-					mcp_server_url: "https://docs.example/mcp",
+					type: "static_secret",
+					scope: { match: "exact", targets: ["https://docs.example/mcp"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 					token: Redacted.make("fixture-schedule-docs-secret"),
 				},
 			}),
