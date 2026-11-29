@@ -1269,7 +1269,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 															new SendUserMessage({
 																session_id: id,
 																text: item.text,
-																content: item.content,
+																...(item.content.length > 1 ? { content: item.content } : {}),
 															}),
 															sendOptions,
 														)
