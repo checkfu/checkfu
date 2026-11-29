@@ -276,7 +276,7 @@
 			},
 			"Sessions.TurnCompletionMatchesTerminalEvents": {
 				"kind": "model invariant",
-				"source": "(m) =>\n\t\t\tm.Session.every((session) =>\n\t\t\t\tsession.events.every((event) => {\n\t\t\t\t\tconst turn = settledTurnOf(event)\n\t\t\t\t\treturn (\n\t\t\t\t\t\tturn === null ||\n\t\t\t\t\t\tm.SessionTurnCompletion.some(\n\t\t\t\t\t\t\t(completion) =>\n\t\t\t\t\t\t\t\tcompletion.id === `${session.id}:${turn}` && completion.state !== null,\n\t\t\t\t\t\t)\n\t\t\t\t\t)\n\t\t\t\t}),\n\t\t\t) &&\n\t\t\tm.SessionTurnCompletion.every(\n\t\t\t\t(completion) =>\n\t\t\t\t\tcompletion.state === null ||\n\t\t\t\t\tm.Session.some((session) =>\n\t\t\t\t\t\tsession.events.some((event) => {\n\t\t\t\t\t\t\tconst turn = settledTurnOf(event)\n\t\t\t\t\t\t\treturn turn !== null && completion.id === `${session.id}:${turn}`\n\t\t\t\t\t\t}),\n\t\t\t\t\t),\n\t\t\t)"
+				"source": "(m) =>\n\t\t\tm.Session.every((session) =>\n\t\t\t\tsession.events.every((event) => {\n\t\t\t\t\tconst turn = settledTurnOf(event)\n\t\t\t\t\treturn (\n\t\t\t\t\t\tturn === null ||\n\t\t\t\t\t\tm.SessionTurnCompletion.some(\n\t\t\t\t\t\t\t(completion) => completion.id === `${session.id}:${turn}` && !!completion.state,\n\t\t\t\t\t\t)\n\t\t\t\t\t)\n\t\t\t\t}),\n\t\t\t) &&\n\t\t\tm.SessionTurnCompletion.every(\n\t\t\t\t(completion) =>\n\t\t\t\t\t!completion.state ||\n\t\t\t\t\tm.Session.some((session) =>\n\t\t\t\t\t\tsession.events.some((event) => {\n\t\t\t\t\t\t\tconst turn = settledTurnOf(event)\n\t\t\t\t\t\t\treturn turn !== null && completion.id === `${session.id}:${turn}`\n\t\t\t\t\t\t}),\n\t\t\t\t\t),\n\t\t\t)"
 			}
 		}
 	}

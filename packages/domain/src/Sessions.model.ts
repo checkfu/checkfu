@@ -44,15 +44,14 @@ export class Sessions extends Domain.Model("Sessions", {
 					return (
 						turn === null ||
 						m.SessionTurnCompletion.some(
-							(completion) =>
-								completion.id === `${session.id}:${turn}` && completion.state !== null,
+							(completion) => completion.id === `${session.id}:${turn}` && !!completion.state,
 						)
 					)
 				}),
 			) &&
 			m.SessionTurnCompletion.every(
 				(completion) =>
-					completion.state === null ||
+					!completion.state ||
 					m.Session.some((session) =>
 						session.events.some((event) => {
 							const turn = settledTurnOf(event)
