@@ -89,6 +89,7 @@ export {
 	makeCheckfuHttpApiClient,
 	makeCheckfuHttpApiClientWith,
 } from "./Api.ts"
+export { ModelRequestUsage, SessionUsage, ModelPricingSnapshot } from "./ModelUsageLedger.ts"
 export type {
 	Agent,
 	Artifact,

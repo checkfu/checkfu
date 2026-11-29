@@ -224,6 +224,46 @@ export const authoredProjectJourney = async (options: {
 				arguments: { path: { session_id: sessionId } },
 			}),
 		).toEqual(outputHistory)
+		const usage = await sdk.sessions.usage.retrieve(sessionId)
+		expect(usage).toMatchObject({
+			requests_started: 2,
+			requests_settled: 2,
+			unpriced_requests: 0,
+			unreported_usage_requests: 0,
+			known_cost_micro_usd: 12,
+			recorded_usage: { input_tokens: 24, output_tokens: 12 },
+		})
+		expect(await cli("sessions:usage", "retrieve", "--session-id", sessionId)).toEqual(usage)
+		expect(
+			await call({ name: "sessions_getUsage", arguments: { path: { session_id: sessionId } } }),
+		).toEqual(usage)
+		await expect
+			.poll(async () => (await sdk.sessions.usage.requests.list(sessionId)).data.length, {
+				timeout: 10_000,
+			})
+			.toBe(2)
+		const requestHistory = await sdk.sessions.usage.requests.list(sessionId)
+		expect(requestHistory.data).toHaveLength(2)
+		for (const request of requestHistory.data) {
+			expect(request.turn).toBe(1)
+			expect(request.status).toBe("settled")
+			expect(request.pricing).toMatchObject({
+				per_million_tokens: { input: 0.15, output: 0.6 },
+			})
+			expect(request.cost).toEqual({ type: "catalog_estimate", micro_usd: 6 })
+		}
+		const cliRequests = await cli<{ readonly data: unknown; readonly next_page: string | null }>(
+			"sessions:usage:requests",
+			"list",
+			"--session-id",
+			sessionId,
+		)
+		expect(cliRequests.data).toEqual(requestHistory.data)
+		const mcpRequests = await call({
+			name: "sessions_listUsageRequests",
+			arguments: { path: { session_id: sessionId } },
+		})
+		expect(mcpRequests).toEqual({ data: requestHistory.data, next_page: requestHistory.next_page })
 		await writeFile(agentFile, definition("Use the new report instructions."))
 		await cli("apply", "--yes")
 		const updated = decodeAutomation(

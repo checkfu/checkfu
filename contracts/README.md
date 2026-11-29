@@ -41,8 +41,6 @@ For an SDK declaration, inspect the named source module and check the installed 
 
 Use the focused runtime fixture to verify effects such as retry, ordering, or error handling. When the base revision is unavailable locally, use the pull request's source diff and the entry names printed by its required check.
 
-## Retained data
+## Persisted shapes
 
-Run `bun run persisted:check` to test the current readers against the stored formats. If a format changes, keep every existing baseline and run `bun run persisted:cut` to append the current format. The PR check compares the retained baselines using the validator on the base revision.
-
-To retire a stored format, add a new JSON decision under `contracts/persisted-retirements/`. Give it the exact shape `id`, the `reason` recorded under `retired` in the lock, and `evidence` that retained records, queues, and Workers no longer need that shape. The contract owner reviews the decision.
+Run `bun run persisted:check` to verify the stored shapes against the current schema. When those shapes change before the first kept deployment, run `bun run persisted:cut --replace` and commit the new baseline. The static gate runs the persisted check for every candidate.

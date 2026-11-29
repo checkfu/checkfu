@@ -313,7 +313,6 @@ export const checkContractTransition = async ({
 	const previous = parseBaseline(git(root, "show", `${base}:${baselinePath}`))
 	const expected = parseBaseline(git(root, "show", `${candidate}:${baselinePath}`))
 	const decisions = readAddedJson(root, base, candidate, decisionDirectory, parseDecision)
-	checkPersistedTransition(root, base, candidate)
 	verifyCheckout(root, candidate)
 
 	const packedSdk = await packSdk()

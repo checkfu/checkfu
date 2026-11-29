@@ -1,5 +1,11 @@
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
 import { SessionPreviewSource } from "./Http/SessionPreviewSource.ts"
+import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
+import {
+	BeginModelUsageDecision,
+	SettleModelUsageDecision,
+} from "@checkfu/domain/Usage/RecordModelUsage.decision"
+import { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { fileURLToPath } from "node:url"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
@@ -12,6 +18,7 @@ import * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import * as Scope from "effect/Scope"
 import { Checkfu, CheckfuHandlersLive } from "@checkfu/domain/Checkfu.model"
 import { Webhooks, WebhooksHandlersLive } from "@checkfu/domain/Webhooks.model"
@@ -59,6 +66,10 @@ import { SessionArtifactAccess } from "./SessionArtifactAccess.ts"
 import { SessionMemoryAccess } from "./SessionMemoryAccess.ts"
 import { SkillReader } from "./Skills/SkillReader.ts"
 import { SessionWorkspaces } from "./Workspace/SessionWorkspaces.ts"
+
+const decodeUsagePricing = Schema.decodeUnknownEffect(Schema.fromJsonString(ModelPricingSnapshot), {
+	onExcessProperty: "error",
+})
 
 const PiTurnExecutorLive = Layer.effect(
 	PiTurnExecutor,
@@ -375,6 +386,29 @@ export default ApiWorker.make(
 		const fromContent = from("content")
 		return ApiWorker.of({
 			...handler,
+			beginModelUsage: (input) =>
+				fromHarness(
+					Effect.gen(function* () {
+						yield* decodeUsagePricing(input.pricing_json)
+						const decision = yield* BeginModelUsageDecision
+						yield* decision.send(new BeginModelUsage(input))
+						return { ok: true as const }
+					}).pipe(
+						Effect.provide(services),
+						Effect.orElseSucceed(() => ({ ok: false as const })),
+					),
+				),
+			settleModelUsage: (input) =>
+				fromHarness(
+					Effect.gen(function* () {
+						const decision = yield* SettleModelUsageDecision
+						yield* decision.send(new SettleModelUsage(input))
+						return { ok: true as const }
+					}).pipe(
+						Effect.provide(services),
+						Effect.orElseSucceed(() => ({ ok: false as const })),
+					),
+				),
 			credentialAccess: (vaultId, credentialId) =>
 				fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
 			machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),

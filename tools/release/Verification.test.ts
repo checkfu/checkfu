@@ -224,8 +224,11 @@ it("requires each admission guard independently and preserves its proof scope", 
 it("only credits a domain claim when its tag is in its own proof file", () => {
 	const fileProof = "test/Files.verify.test.ts"
 	const mountProof = "test/MountedSession.verify.test.ts"
-	expect(groups("domain").files).toEqual([fileProof, mountProof])
+	const usageProof = "test/ModelUsage.verify.test.ts"
+	expect(groups("domain").files).toEqual([usageProof, fileProof, mountProof])
 	for (const [id, expected, wrong] of [
+		["model-usage-admission-proof", usageProof, fileProof],
+		["model-usage-settlement-proof", usageProof, fileProof],
 		["file-domain-proof", fileProof, mountProof],
 		["file-admission-guard", mountProof, fileProof],
 		["artifact-admission-guard", mountProof, fileProof],
@@ -349,6 +352,8 @@ it("credits the project interfaces only for the actions each performs", () => {
 	}
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
+		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
+		{ id: "model-usage-clients", surfaces: ["yaml", "cli", "sdk", "mcp"], status: "unverified" },
 		{ id: "authored-project-cli", surfaces: ["yaml", "cli"], status: "passed" },
 		{ id: "authored-project-mcp", surfaces: ["mcp"], status: "passed" },
 		{ id: "output-history-clients", surfaces: ["sdk", "cli", "mcp"], status: "unverified" },
@@ -362,7 +367,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
 	expect(
 		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
-	).toEqual(["unverified", "unverified", "unverified"])
+	).toEqual(["unverified", "unverified", "unverified", "unverified", "unverified"])
 })
 
 it("ignores untagged assertions in a full run but still requires the runner to succeed", () => {

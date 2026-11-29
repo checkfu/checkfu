@@ -11,6 +11,7 @@ import * as openAIResponses from "@earendil-works/pi-ai/api/openai-responses"
 import { hasApi } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import { createNoRedirectProviderFetch } from "./Fetch.ts"
+import { observedProviderFetch } from "./RequestObserver.ts"
 import {
 	ANTHROPIC_DEFAULT_REFUSAL_ERROR,
 	ANTHROPIC_SENSITIVE_ERROR,
@@ -266,7 +267,7 @@ const resolveGuardedFetch = (
 	scrubHeadersFromFetch(
 		createNoRedirectProviderFetch(
 			wireOptions?.expectedBaseUrl ?? model.baseUrl,
-			options?.fetch ?? wireOptions?.fetch,
+			observedProviderFetch(options, options?.fetch ?? wireOptions?.fetch ?? globalThis.fetch),
 		),
 		suppressedLowerNames,
 	)

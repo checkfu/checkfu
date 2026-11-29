@@ -18,7 +18,12 @@ import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
-export interface ListQuery {
+export interface ListQuery extends Partial<
+	Pick<
+		ListingFilter,
+		"created_from" | "created_through" | "agent_version" | "automation_id" | "memory_store_id"
+	>
+> {
 	readonly page?: string
 	readonly limit?: number
 	readonly order?: ListingOrder
@@ -201,6 +206,7 @@ export const hydrateListingPage = <A extends object, E, R>(
 	input: Pick<ListQuery, "include_archived" | "agent_id">,
 	retrieve: (id: string) => Effect.Effect<A, E, R>,
 	ownedBy: OwnedBy = ownedByAgent,
+	include?: (resource: A) => boolean,
 ) =>
 	Effect.gen(function* () {
 		const includeArchived = input.include_archived ?? false
@@ -211,7 +217,8 @@ export const hydrateListingPage = <A extends object, E, R>(
 					if (
 						resource === null ||
 						(!includeArchived && "archived_at" in resource && resource.archived_at !== null) ||
-						(input.agent_id !== undefined && !ownedBy(resource, input.agent_id))
+						(input.agent_id !== undefined && !ownedBy(resource, input.agent_id)) ||
+						include?.(resource) === false
 					) {
 						return null
 					}
@@ -232,9 +239,10 @@ const listWith =
 		kind: ListingKind,
 		input: ListQuery,
 		retrieve: (id: string) => Effect.Effect<A, E, R>,
+		include?: (resource: A) => boolean,
 	) =>
 		Effect.gen(function* () {
-			const include_archived = input.include_archived ?? false
+			const { page: after, limit: take, ...filters } = input
 			const page = yield* pageOf(
 				{
 					kind,
@@ -256,7 +264,7 @@ const listWith =
 				},
 				{ take: input.limit ?? 50, after: input.page },
 			)
-			return yield* hydrateListingPage(page, input, retrieve, ownedBy)
+			return yield* hydrateListingPage(page, input, retrieve, ownedBy, include)
 		})
 
 export const makeLister = Effect.gen(function* () {
