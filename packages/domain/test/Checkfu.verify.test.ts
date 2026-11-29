@@ -134,7 +134,8 @@ const REPOSITORY = {
 
 const STANDING = {
 	"Agent.StatusIsKnown": "proved",
-	"Agent.HarnessIsKnown": "proved",
+	"Agent.HarnessIsNamed": "proved",
+	"Agent.VersionChangesUseAnAvailableHarness": "proved",
 	"Agent.CreatedExactlyWhenVersioned": "proved",
 	"Agent.ConfigurationIsStableWithinAVersion": "proved",
 	"Agent.CreatedAgentNeverReturnsToUninitialized": "proved",

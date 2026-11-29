@@ -7,7 +7,7 @@ import { bodyOf, changesFromSource, draftOf, editSourceBody } from "../src/agent
 import { agentProjectArchive } from "../src/agent-export.ts"
 import { readAgentSource } from "../src/agent-source.ts"
 
-const agent: JsonAgent = {
+const agent: JsonAgent & { readonly harness: "pi" } = {
 	type: "agent",
 	harness: "pi",
 	id: "agent_1",

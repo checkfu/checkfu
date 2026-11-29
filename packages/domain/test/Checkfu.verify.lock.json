@@ -914,10 +914,6 @@
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
 			},
-			"Agent.HarnessIsKnown": {
-				"kind": "invariant",
-				"source": "(s) => AGENT_HARNESSES.some((harness) => s.harness === harness)"
-			},
 			"CreateAgent.NewAgentKeepsItsMetadata": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" ||\n\t\t\tafter.agent.metadata === (command.metadata ?? EMPTY_RESOURCE_METADATA)"
@@ -929,6 +925,14 @@
 			"MemoryStore.OnlyAConfigurationUpdateAdvancesItsVersion": {
 				"kind": "transition",
 				"source": "({ before, after, command, events }) =>\n\t\t\tafter.configuration_version ===\n\t\t\tbefore.configuration_version +\n\t\t\t\t(command._tag === \"UpdateMemoryStore\" && events.length > 0 ? 1 : 0)"
+			},
+			"Agent.HarnessIsNamed": {
+				"kind": "invariant",
+				"source": "(s) => s.harness.length > 0"
+			},
+			"Agent.VersionChangesUseAnAvailableHarness": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.version === after.version,\n\t\t\t\tAGENT_HARNESSES.some((name) => name === after.harness),\n\t\t\t].some((ok) => ok)"
 			}
 		}
 	}

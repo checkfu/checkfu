@@ -148,7 +148,7 @@ const agentsCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(FlagWithDescription("Human-readable agent name"), FlagOptional),
-		harness: FlagLiterals("harness", ["pi", "codex", "claude-code", "deepseek", "opencode"]).pipe(
+		harness: FlagLiterals("harness", ["pi", "deepseek", "opencode"]).pipe(
 			FlagWithDescription("Agent harness. Defaults to pi."),
 			FlagOptional,
 		),
@@ -420,7 +420,7 @@ const agentsUpdateCommand = CommandMake(
 			FlagOptional,
 		),
 		name: FlagString("name").pipe(FlagWithDescription("Updated agent name"), FlagOptional),
-		harness: FlagLiterals("harness", ["pi", "codex", "claude-code", "deepseek", "opencode"]).pipe(
+		harness: FlagLiterals("harness", ["pi", "deepseek", "opencode"]).pipe(
 			FlagWithDescription("Agent harness for the new version"),
 			FlagOptional,
 		),

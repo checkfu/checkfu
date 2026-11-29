@@ -413,7 +413,7 @@ export const AgentSnapshot = Schema.Struct({
 	version: PositiveInt,
 	current_version_id: AgentVersionId,
 	name: AgentName,
-	harness: AgentHarness,
+	harness: NonEmptyString,
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),

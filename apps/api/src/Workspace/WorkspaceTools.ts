@@ -3,7 +3,10 @@ import type { Extension, ToolExecutionResult, ToolRegistration } from "@earendil
 import {
 	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
 	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,
+	MAX_ARTIFACT_PATH_LENGTH,
+	MAX_INLINE_FILE_BYTES,
 } from "@checkfu/sdk/Limits"
+import { MAX_MOUNT_PATH_LENGTH } from "@checkfu/sdk/Schemas"
 import * as Predicate from "effect/Predicate"
 import {
 	MAX_OUTPUT_ENTRIES,
@@ -31,7 +34,7 @@ const REPLAY_SAFE: ReadonlySet<string> = new Set(["read", "ls", "find", "grep"])
 
 const MEBIBYTE = 1024 * 1024
 
-const WORKSPACE_PROMPT = `You have a durable workspace that lasts for the whole session. Its working directory is /workspace. Use the read, ls, find, grep, write, edit and delete tools with absolute paths, and the bash tool to run commands. Files you leave in ${SESSION_OUTPUTS_PATH} are saved for the user after each completed turn. Put there what the user should keep. A file over ${MAX_OUTPUT_FILE_BYTES / MEBIBYTE} MiB, or past ${MAX_OUTPUT_TOTAL_BYTES / MEBIBYTE} MiB in total, is not saved. With more than ${MAX_OUTPUT_FILES} files, or more than ${MAX_OUTPUT_ENTRIES} files and folders counted together, none are. A file you remove is no longer listed for the user.`
+const WORKSPACE_PROMPT = `You have a durable workspace that lasts for the whole session. Its working directory is /workspace. Use the read, ls, find, grep, write, edit and delete tools with absolute paths, and the bash tool to run commands. Use copy_file to bring a mounted input into /workspace before running commands on it. Files you leave in ${SESSION_OUTPUTS_PATH} are saved for the user after each completed turn. Put there what the user should keep. A file over ${MAX_OUTPUT_FILE_BYTES / MEBIBYTE} MiB, or past ${MAX_OUTPUT_TOTAL_BYTES / MEBIBYTE} MiB in total, is not saved. With more than ${MAX_OUTPUT_FILES} files, or more than ${MAX_OUTPUT_ENTRIES} files and folders counted together, none are. A file you remove is no longer listed for the user.`
 
 export const BASH_SECONDS = 120
 export const MAX_BASH_SECONDS = 600
@@ -49,6 +52,16 @@ const BashToolArguments = Schema.Struct({
 
 export const decodeBashToolArguments = Schema.decodeUnknownOption(BashToolArguments)
 
+const CopyFileArguments = Schema.Struct({
+	source: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_MOUNT_PATH_LENGTH + 1 + MAX_ARTIFACT_PATH_LENGTH * 2),
+	),
+	path: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_MOUNT_PATH_LENGTH)),
+})
+export type CopyFileArguments = typeof CopyFileArguments.Type
+export const decodeCopyFileArguments = Schema.decodeUnknownOption(CopyFileArguments)
+
 const toolParameters = (argumentsSchema: Schema.Constraint): WorkspaceTool["parameters"] => {
 	const { schema, definitions } = Schema.toJsonSchemaDocument(argumentsSchema, {
 		onExcessProperty: "error",
@@ -62,8 +75,14 @@ const toolParameters = (argumentsSchema: Schema.Constraint): WorkspaceTool["para
 
 export const BASH_TOOL: WorkspaceTool = {
 	name: "bash",
-	description: `Run a command with bash in the session's Linux machine, which starts the first time this is called. \`cwd\` is the directory to run in, /workspace when left out. Use /workspace for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user after the turn completes. The machine and the file tools share both directories. The machine saves both when it sleeps after a period of inactivity. Running processes stop, and files and installations elsewhere on the machine are lost, except what the environment's setup installs again each time the machine starts. Keep a setup script in /workspace for anything else. Uploaded files, attached artifacts and skills are available at their mount paths as snapshots for commands. They refresh on the first command of each turn and after the machine restarts. Copy inputs into /workspace before editing; the original sources remain unchanged. Use the file tools for live memory stores and authoritative input reads. git, node, npm, python3 with pip and venv, ripgrep, jq, curl, unzip and zstd are installed, and only HTTP and HTTPS leave the machine, to the hosts the session's environment allows: clone over https, not ssh. The credentials of the repositories mounted in this session are added to their requests for you; they are never inside the machine. stdout and stderr come back together, and only the end of a long output is returned: send it to a file and read that when you need all of it. \`timeout\` is in seconds, ${BASH_SECONDS} when left out and at most ${MAX_BASH_SECONDS}. A command still running then is stopped, so start a server in the background with its output sent to a file. Once the machine has started, list a very large directory with find in a command: the find tool walks at most 100,000 files and directories.`,
+	description: `Run a command with bash in the session's Linux machine, which starts the first time this is called. \`cwd\` is the directory to run in, /workspace when left out. Use /workspace for working files. Write deliverables to ${SESSION_OUTPUTS_PATH} to save them for the user after the turn completes. The machine and the file tools share both directories. The machine saves both when it sleeps after a period of inactivity. Running processes stop, and files and installations elsewhere on the machine are lost, except what the environment's setup installs again each time the machine starts. Keep a setup script in /workspace for anything else. Read mounted inputs with the file tools. Use copy_file to bring a mounted File, Artifact, or Skill into /workspace before running a command on it. git, node, npm, python3 with pip and venv, ripgrep, jq, curl, unzip and zstd are installed, and only HTTP and HTTPS leave the machine, to the hosts the session's environment allows: clone over https, not ssh. The credentials of the repositories mounted in this session are added to their requests for you; they are never inside the machine. stdout and stderr come back together, and only the end of a long output is returned: send it to a file and read that when you need all of it. \`timeout\` is in seconds, ${BASH_SECONDS} when left out and at most ${MAX_BASH_SECONDS}. A command still running then is stopped, so start a server in the background with its output sent to a file. Once the machine has started, list a very large directory with find in a command: the find tool walks at most 100,000 files and directories.`,
 	parameters: toolParameters(BashToolArguments),
+}
+
+export const COPY_FILE_TOOL: WorkspaceTool = {
+	name: "copy_file",
+	description: `Copy one mounted File, Artifact, or Skill byte for byte into /workspace. Provide the absolute mounted file as source and a new absolute path under /workspace. Each copy accepts up to ${MAX_INLINE_FILE_BYTES / MEBIBYTE} MiB and leaves the original unchanged.`,
+	parameters: toolParameters(CopyFileArguments),
 }
 
 export const ARTIFACT_TOOL: WorkspaceTool = {
@@ -193,6 +212,7 @@ export const workspaceToolDeclarations = async (): Promise<ReadonlyArray<Workspa
 			asDeclared,
 		),
 		BASH_TOOL,
+		COPY_FILE_TOOL,
 		ARTIFACT_TOOL,
 		ARTIFACT_DATA_TOOL,
 	]

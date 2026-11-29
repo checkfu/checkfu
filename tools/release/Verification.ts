@@ -51,10 +51,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "machines",
 		file: suite.machines,
 		promise:
-			"Fix a mounted coding project, execute its tests and retain independently runnable versions without changing the inputs",
+			"Copy mounted source files into the workspace, fix and test the project, and retain independently runnable versions",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP, native Workers/storage/machine and scripted model protocol; downloaded code is rerun in an independent Node process",
+			"authenticated HTTP, native Workers, storage and Linux workspaces with a scripted model; downloaded code is rerun in an independent Node process",
 	},
 	{
 		id: "ui-schedule-session",
@@ -343,16 +343,6 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP; actual DeepSeek loop, Durable Object SQLite, scripted DeepSeek Messages provider",
-	},
-	{
-		id: "native-harness-sessions",
-		group: "harnesses",
-		file: suite.harnesses,
-		promise:
-			"Resume Codex and Claude Code sessions and forward requests with the scoped model credential",
-		surfaces: ["api"],
-		boundary:
-			"authenticated HTTP; real Linux workspace container and CLI binaries; scripted OpenAI and Anthropic providers",
 	},
 	{
 		id: "file-mount",

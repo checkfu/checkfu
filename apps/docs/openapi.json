@@ -416,7 +416,7 @@
 										},
 										"harness": {
 											"type": "string",
-											"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+											"minLength": 1
 										},
 										"model": {
 											"type": "object",
@@ -1364,7 +1364,7 @@
 									},
 									"harness": {
 										"type": "string",
-										"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"],
+										"enum": ["pi", "deepseek", "opencode"],
 										"description": "Agent harness. Defaults to pi."
 									},
 									"model": {
@@ -2134,7 +2134,7 @@
 													},
 													"harness": {
 														"type": "string",
-														"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+														"minLength": 1
 													},
 													"model": {
 														"type": "object",
@@ -3051,7 +3051,7 @@
 										},
 										"harness": {
 											"type": "string",
-											"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+											"minLength": 1
 										},
 										"model": {
 											"type": "object",
@@ -3933,7 +3933,7 @@
 										},
 										"harness": {
 											"type": "string",
-											"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+											"minLength": 1
 										},
 										"model": {
 											"type": "object",
@@ -4893,7 +4893,7 @@
 									},
 									"harness": {
 										"type": "string",
-										"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"],
+										"enum": ["pi", "deepseek", "opencode"],
 										"description": "Agent harness for the new version"
 									},
 									"model": {
@@ -5658,7 +5658,7 @@
 													},
 													"harness": {
 														"type": "string",
-														"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+														"minLength": 1
 													},
 													"model": {
 														"type": "object",
@@ -6577,7 +6577,7 @@
 										},
 										"harness": {
 											"type": "string",
-											"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+											"minLength": 1
 										},
 										"model": {
 											"type": "object",
@@ -11954,7 +11954,7 @@
 												},
 												"harness": {
 													"type": "string",
-													"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+													"minLength": 1
 												},
 												"model": {
 													"type": "object",
@@ -13962,7 +13962,7 @@
 															},
 															"harness": {
 																"type": "string",
-																"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+																"minLength": 1
 															},
 															"model": {
 																"type": "object",
@@ -15378,7 +15378,7 @@
 												},
 												"harness": {
 													"type": "string",
-													"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+													"minLength": 1
 												},
 												"model": {
 													"type": "object",
@@ -16750,7 +16750,7 @@
 												},
 												"harness": {
 													"type": "string",
-													"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+													"minLength": 1
 												},
 												"model": {
 													"type": "object",

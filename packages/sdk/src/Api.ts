@@ -508,6 +508,7 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	"edit",
 	"delete",
 	"bash",
+	"copy_file",
 	"save_artifact",
 	"artifact_data",
 	"codemode",
