@@ -315,6 +315,7 @@ describe("A session's outputs", () => {
 						const retained = yield* history(historyPath)
 						expect(retained.data.map((capture) => capture.turn)).toEqual([1, 2, 3, 4])
 						expect(retained.data[0]?.files).toEqual(first.files.slice(0, 2))
+						expect((yield* request(apiFetch, "GET", `${historyPath}?limit=11`)).status).toBe(400)
 						expect((yield* request(apiFetch, "GET", `${historyPath}?page=invalid`)).status).toBe(
 							400,
 						)

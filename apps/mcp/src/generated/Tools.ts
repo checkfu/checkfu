@@ -4418,10 +4418,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description: "Opaque pagination cursor from the previous response's next_page.",
 						},
 						limit: {
-							type: "integer",
-							minimum: 1,
-							maximum: 100,
-							description: "Maximum number of results to return (1-100, default 50)",
+							type: "string",
+							pattern: "^(?:[1-9]|10)$",
+							description: "Maximum number of captures to return (1-10, default 10)",
 						},
 						order: {
 							type: "string",

@@ -3785,7 +3785,7 @@ const sessionsOutputsHistoryCommandSpec: GeneratedOperationDescriptor = {
 			kind: "int",
 			required: false,
 			min: 1,
-			max: 100,
+			max: 10,
 		},
 		{
 			propName: "order",
@@ -3811,7 +3811,7 @@ const sessionsOutputsHistoryCommand = CommandMake(
 		),
 		limit: FlagInt("limit").pipe(
 			FlagWithMetavar("N"),
-			FlagWithDescription("Maximum number of results to return (1-100, default 50)"),
+			FlagWithDescription("Maximum number of captures to return (1-10, default 10)"),
 			FlagOptional,
 		),
 		order: FlagLiterals("order", ["asc", "desc"]).pipe(

@@ -153,6 +153,7 @@ import {
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	MAX_QUERY_INTEGER,
+	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 } from "./Limits.ts"
 
 export const REQUEST_ID_HEADER = "request-id"
@@ -1941,6 +1942,15 @@ const ListLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|1
 		}),
 	)
 
+const OutputHistoryLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]|10)$/u))
+	.annotate({ description: "Maximum number of captures to return (1-10, default 10)" })
+	.pipe(
+		Schema.decodeTo(
+			Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_OUTPUT_HISTORY_PAGE_SIZE })),
+			{ decode: SchemaGetter.transform(Number), encode: SchemaGetter.transform(String) },
+		),
+	)
+
 const booleanQuery = (description: string) =>
 	Schema.Literals(["true", "false"])
 		.annotate({ description })
@@ -2639,7 +2649,7 @@ const Sessions = HttpApiGroup.make("sessions")
 			params: sessionParams,
 			query: {
 				page: Schema.optionalKey(EventListPage),
-				limit: Schema.optionalKey(ListLimitFromString),
+				limit: Schema.optionalKey(OutputHistoryLimitFromString),
 				order: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
 			},
 			success: Schema.Struct({
@@ -2658,7 +2668,9 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "history",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "listOutputHistory" },
 				"x-checkfu-mcp": { name: "sessions_listOutputHistory" },
-				"x-checkfu-cli": resourceListCli,
+				"x-checkfu-cli": {
+					intQueryParams: { limit: { min: 1, max: MAX_OUTPUT_HISTORY_PAGE_SIZE, metavar: "N" } },
+				},
 			}),
 	)
 	.add(

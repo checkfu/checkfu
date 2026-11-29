@@ -15,7 +15,10 @@ import {
 	encodeInitialMessages,
 	initialMessagesBytes,
 } from "@checkfu/domain/Session/InitialMessages"
-import { MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
+import {
+	MAX_OUTPUT_HISTORY_PAGE_SIZE,
+	MAX_SESSION_INITIAL_MESSAGES_BYTES,
+} from "@checkfu/sdk/Limits"
 import { recordInitialMessages } from "@checkfu/domain/Session/RecordInitialMessages.policy"
 import { ClaimIdempotencyKey } from "@checkfu/domain/Session/ClaimIdempotencyKey.command"
 import { SendSystemMessageDecision } from "@checkfu/domain/Session/SendSystemMessage.decision"
@@ -70,7 +73,12 @@ import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
 import * as Unify from "effect/Unify"
 import { File } from "@checkfu/domain/File/File.aggregate"
-import { decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs/OutputsTypes"
+import type { FileId } from "@checkfu/domain/File/File.id"
+import {
+	MAX_OUTPUT_FILES,
+	decodeSavedOutputs,
+	decodeSkippedOutputs,
+} from "@checkfu/domain/Outputs/OutputsTypes"
 import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
 import { SessionOutputHistory } from "@checkfu/domain/Outputs/SessionOutputHistory.view"
 import {
@@ -871,8 +879,17 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					yield* existing(sessionId)
 					const page = yield* outputHistory.list(SessionOutputs.ref(sessionId), {
 						...(query.page === undefined ? {} : { after: Number(query.page) }),
-						take: query.limit ?? 50,
+						take: query.limit ?? MAX_OUTPUT_HISTORY_PAGE_SIZE,
 						order: query.order ?? "asc",
+					})
+					const savedFiles = yield* Cache.make({
+						capacity: MAX_OUTPUT_HISTORY_PAGE_SIZE * MAX_OUTPUT_FILES,
+						lookup: (fileId: FileId) =>
+							Effect.map(files.get(fileId), (state) =>
+								state.status === "ready" && state.origin_session_id === sessionId
+									? [fileResource(fileId, state)]
+									: [],
+							),
 					})
 					const { data, lastHandled, firstOmitted } = yield* hydratePage(
 						page.entries,
@@ -882,12 +899,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								const saved = captured
 									? yield* Effect.forEach(
 											decodeSavedOutputs(event.files),
-											({ file_id }) =>
-												Effect.map(files.get(file_id), (state) =>
-													state.status === "ready" && state.origin_session_id === sessionId
-														? [fileResource(file_id, state)]
-														: [],
-												),
+											({ file_id }) => Cache.get(savedFiles, file_id),
 											{ concurrency: 8 },
 										)
 									: []

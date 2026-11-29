@@ -22,6 +22,7 @@ const suite = {
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
 	outputUi: "apps/app/test/session-files.test.tsx",
+	outputBrowser: "apps/app/test/browser-output-history.test.ts",
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
@@ -264,6 +265,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"happy-dom; production dashboard preview and fetch adapter with controlled content bytes, not browser rendering",
+	},
+	{
+		id: "browser-output-history",
+		group: "browser",
+		file: suite.outputBrowser,
+		promise:
+			"Preview an older capture without executing HTML and download its original bytes in Chrome",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome native download and production dashboard Worker/HTTP/domain; model and workspace fixtures; independent SDK reads original bytes",
 	},
 	{
 		id: "agent-mcp-tools",
