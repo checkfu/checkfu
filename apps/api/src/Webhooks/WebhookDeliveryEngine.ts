@@ -824,6 +824,16 @@ export const makeWebhookDeliveryEngine = (
 						timestampSeconds,
 						payload: row.payload_json,
 					})
+					const current = yield* deps.readEndpoint
+					if (
+						current.status !== "active" ||
+						current.definition_revision !== attemptRevision ||
+						current.secret_revision !== endpoint.secret_revision ||
+						current.previous_secret_revision !== endpoint.previous_secret_revision
+					) {
+						// Leave the delivery due so the next drain reads and signs with the current endpoint.
+						continue
+					}
 					const httpResult = yield* deps.sender.send({
 						url: validatedUrl,
 						headers: {
