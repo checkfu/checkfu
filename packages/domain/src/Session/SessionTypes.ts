@@ -1,5 +1,5 @@
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import {
-	MAX_MESSAGE_TEXT_LENGTH,
 	McpServerName,
 	PositiveInt,
 	ResourceId,
@@ -8,6 +8,8 @@ import {
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import * as SchemaTransformation from "effect/SchemaTransformation"
+
+export { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 
 export {
 	CacheCreationUsage,
@@ -19,7 +21,6 @@ export {
 	MAX_ERROR_MESSAGE_LENGTH,
 	MAX_ERROR_TYPE_LENGTH,
 	MAX_IDENTIFIER_LENGTH,
-	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_SESSION_INITIAL_EVENTS,
 	MAX_THINKING_TEXT_LENGTH,
 	MessageText,
