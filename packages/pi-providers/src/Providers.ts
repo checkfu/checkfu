@@ -113,7 +113,7 @@ export const BUILTIN_PROVIDERS = [
 	}),
 ] as const satisfies ReadonlyArray<ProviderSpec>
 
-export type BuiltinProvider = (typeof BUILTIN_PROVIDERS)[number]
+type BuiltinProvider = (typeof BUILTIN_PROVIDERS)[number]
 export type BuiltinProviderId = BuiltinProvider["id"]
 
 export const BUILTIN_PROVIDER_IDS: ReadonlyArray<BuiltinProviderId> = BUILTIN_PROVIDERS.map(
