@@ -26,39 +26,61 @@ export const ApiAnswer = Schema.Union([
 ])
 export type ApiAnswer = typeof ApiAnswer.Type
 
-const tooLarge = (limit: number): ApiAnswer => ({
-	ok: false,
-	message: `The API answered with more than ${limit} bytes, more than a tool result can hold. Ask for less: a smaller page, a narrower filter, or fewer fields.`,
+export const uncertainApiAnswer = (method: string, message: string) => ({
+	ok: false as const,
+	message: /^(?:GET|HEAD|OPTIONS)$/iu.test(method)
+		? message
+		: `${message} The operation may have taken effect. Check its outcome before retrying.`,
 })
+
+const tooLarge = (method: string, limit: number): ApiAnswer =>
+	uncertainApiAnswer(
+		method,
+		`The API answered with more than ${limit} bytes, more than a tool result can hold. Ask for less: a smaller page, a narrower filter, or fewer fields.`,
+	)
 
 export const answerOf = async (
 	response: Response,
+	method: string,
+	signal: AbortSignal,
 	limit = MAX_API_RESPONSE_BYTES,
 ): Promise<ApiAnswer> => {
 	const declared = Number(response.headers.get("content-length") ?? "")
 	if (Number.isFinite(declared) && declared > limit) {
-		await response.body?.cancel().catch(() => undefined)
-		return tooLarge(limit)
+		void response.body?.cancel().catch(() => undefined)
+		return tooLarge(method, limit)
 	}
 	const reader = response.body?.getReader()
 	const decoder = new TextDecoder()
 	let body = ""
 	let size = 0
 	if (reader !== undefined) {
-		for (;;) {
-			const { done, value } = await reader.read()
-			if (done) {
-				break
-			}
-			size += value.byteLength
-			if (size > limit) {
-				await reader.cancel().catch(() => undefined)
-				return tooLarge(limit)
-			}
-			body += decoder.decode(value, { stream: true })
+		const cancel = () => {
+			void reader.cancel().catch(() => undefined)
 		}
-		body += decoder.decode()
+		signal.addEventListener("abort", cancel, { once: true })
+		try {
+			signal.throwIfAborted()
+			for (;;) {
+				const { done, value } = await reader.read()
+				signal.throwIfAborted()
+				if (done) {
+					break
+				}
+				size += value.byteLength
+				if (size > limit) {
+					return tooLarge(method, limit)
+				}
+				body += decoder.decode(value, { stream: true })
+			}
+			body += decoder.decode()
+		} finally {
+			signal.removeEventListener("abort", cancel)
+			cancel()
+			reader.releaseLock()
+		}
 	}
+	signal.throwIfAborted()
 	return {
 		ok: true,
 		status: response.status,
@@ -91,22 +113,28 @@ export const outcomeOf = (operation: OpenApiOperation, answer: ApiAnswer): McpCa
 	}
 }
 
+export const requestOf = (
+	request: ApiRequest,
+	extra: ReadonlyArray<readonly [string, string]>,
+	signal?: AbortSignal,
+) =>
+	new Request(request.url, {
+		method: request.method,
+		headers: [...request.headers, ...extra].map(([name, value]) => [name, value]),
+		...(request.body === undefined ? {} : { body: request.body }),
+		redirect: "manual",
+		...(signal === undefined ? {} : { signal }),
+	})
+
 export const fetchAnswer = async (
 	send: typeof fetch,
 	request: ApiRequest,
 	signal: AbortSignal,
 ): Promise<ApiAnswer> => {
 	try {
-		return await answerOf(await send(requestOf(request, []), { signal }))
+		const response = await send(requestOf(request, [], signal))
+		return await answerOf(response, request.method, signal)
 	} catch {
-		return { ok: false, message: `${new URL(request.url).origin} could not be reached.` }
+		return uncertainApiAnswer(request.method, "The API response could not be read.")
 	}
 }
-
-export const requestOf = (request: ApiRequest, extra: ReadonlyArray<readonly [string, string]>) =>
-	new Request(request.url, {
-		method: request.method,
-		headers: [...request.headers, ...extra].map(([name, value]) => [name, value]),
-		...(request.body === undefined ? {} : { body: request.body }),
-		redirect: "manual",
-	})

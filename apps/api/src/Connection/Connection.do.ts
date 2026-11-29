@@ -61,8 +61,14 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() => mcp().call(credentialId, sessionKey, url, tool, args, callId)),
 			mcpCancel: (callId: string): Effect.Effect<void> => Effect.sync(() => mcp().cancel(callId)),
-			apiCall: (credentialId: string, request: ApiRequest): Effect.Effect<Schema.Json> =>
-				Effect.promise(() => api()(credentialId, request)),
+			apiCall: (
+				credentialId: string,
+				request: ApiRequest,
+				callId: string,
+			): Effect.Effect<Schema.Json> =>
+				Effect.promise(() =>
+					mcp().withCall(callId, (signal) => api()(credentialId, request, signal)),
+				),
 		})
 	}),
 ) {}

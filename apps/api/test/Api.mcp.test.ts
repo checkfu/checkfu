@@ -7,6 +7,7 @@ import type * as Scope from "effect/Scope"
 import { renderToolSample, toCodemodeIdentifier } from "@earendil-works/pi-codemode/declarations"
 import fc from "fast-check"
 import { createCommandId, idempotentCommandId } from "../src/Http/HttpHelpers.ts"
+import { OpenApiDocumentFetch } from "../src/Http/OpenApiTools.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	MAX_TOOL_CATALOG_BYTES,
@@ -79,6 +80,7 @@ const world = async <A>(
 	wrapAdmit?: (
 		admit: typeof AdmitSessionDecision.Service,
 	) => Effect.Effect<typeof AdmitSessionDecision.Service, never, Hosted>,
+	fetchDocument?: typeof fetch,
 ): Promise<A> => {
 	const vaults = makeVaultsTestLayer()
 	const { layer, closeAll } = makePiDurableTestLayer(
@@ -92,6 +94,7 @@ const world = async <A>(
 				const admit = wrapAdmit === undefined ? realAdmit : yield* wrapAdmit(realAdmit)
 				const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 					Effect.provideService(AdmitSessionDecision, admit),
+					Effect.provideService(OpenApiDocumentFetch, fetchDocument ?? fetch),
 				)
 				return yield* body(
 					(method, path, payload, headers = {}) =>
@@ -1007,6 +1010,79 @@ const BILLING = {
 }
 
 describe("OpenAPI toolsets on agents", () => {
+	it("replays a keyed create from its committed source without fetching the document again", async () => {
+		const headers = { "idempotency-key": "openapi-billing-agent" }
+		let imports = 0
+		const fetchDocument: typeof fetch = async () => {
+			imports++
+			return imports === 1 ? Response.json(BILLING) : new Response(null, { status: 503 })
+		}
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const create = (document_url: string) =>
+						call(
+							"POST",
+							"/v1/agents",
+							{
+								name: "Billing",
+								model: "gpt-4o-mini",
+								tools: [{ type: "openapi_toolset", name: "billing", document_url }],
+							},
+							headers,
+						)
+					const source = "https://billing.example.com/openapi.json"
+					const created = yield* create(source)
+					expect(created.status).toBe(201)
+					const edited = yield* call("POST", `/v1/agents/${created.body.id}`, {
+						version: 1,
+						tools: [],
+					})
+					expect(edited.status).toBe(200)
+					const replayed = yield* create(source)
+					expect(replayed).toEqual(created)
+					const mismatch = yield* create("https://billing.example.com/other.json")
+					expect(mismatch.status).toBe(409)
+					expect(imports).toBe(1)
+				}),
+			undefined,
+			fetchDocument,
+		)
+	})
+
+	it("validates document destinations before fetching and returns a document error for a broken body", async () => {
+		const sent: Array<string> = []
+		const fetchDocument: typeof fetch = async (input) => {
+			sent.push(String(input))
+			return new Response(
+				new ReadableStream({ start: (stream) => stream.error(new Error("broken body")) }),
+			)
+		}
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const create = (document_url: string) =>
+						call("POST", "/v1/agents", {
+							name: "Billing",
+							model: "gpt-4o-mini",
+							tools: [{ type: "openapi_toolset", name: "billing", document_url }],
+						})
+					const blocked = yield* create("https://documents.internal/openapi.json")
+					expect(blocked.status).toBe(400)
+					expect(blocked.body.error.message).toContain("public HTTPS address")
+					expect(sent).toEqual([])
+					const unavailable = yield* create("https://billing.example.com/openapi.json")
+					expect(unavailable.status).toBe(400)
+					expect(unavailable.body.error.message).toContain(
+						"it stopped answering before the document ended",
+					)
+					expect(sent).toEqual(["https://billing.example.com/openapi.json"])
+				}),
+			undefined,
+			fetchDocument,
+		)
+	})
+
 	it("reads the document once, pins its operations to the version, and takes them back unchanged", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
@@ -1025,12 +1101,24 @@ describe("OpenAPI toolsets on agents", () => {
 				expect(stored.document).toBeUndefined()
 				expect(stored.operations).toHaveLength(2)
 				expect(stored.operations).toMatchObject([{ name: "getInvoice" }, { name: "createInvoice" }])
+				const duplicate = yield* call("POST", `/v1/agents/${created.body.id}`, {
+					version: 1,
+					tools: [{ ...stored, operations: [stored.operations[0], stored.operations[0]] }],
+				})
+				expect(duplicate.status).toBe(400)
 				const again = yield* call("POST", `/v1/agents/${created.body.id}`, {
 					version: 1,
 					tools: created.body.tools,
 				})
 				expect(again.status).toBe(200)
 				expect(again.body.tools).toEqual(created.body.tools)
+				const moved = yield* call("POST", `/v1/agents/${created.body.id}`, {
+					version: again.body.version,
+					tools: [{ ...stored, base_url: "https://billing.example.com/moved" }],
+				})
+				expect(moved.status).toBe(200)
+				expect(moved.body.tools[0]).toMatchObject({ base_url: "https://billing.example.com/moved" })
+				expect(moved.body.tools[0].source).toBeUndefined()
 				const chosen = yield* call("POST", `/v1/agents/${created.body.id}`, {
 					tools: [
 						{

@@ -1,4 +1,5 @@
 import type { OpenApiOperation, OpenApiParameter } from "@checkfu/sdk/Schemas"
+import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 import * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
 import {
@@ -134,15 +135,48 @@ const parseBase = (baseUrl: string): Effect.Effect<URL, Failure> => {
 		base.username !== "" ||
 		base.password !== "" ||
 		base.search !== "" ||
-		base.hash !== ""
+		base.hash !== "" ||
+		isLocalOrPrivateHost(base.hostname)
 		? fail(
 				"invalid_base_url",
-				"The base URL must be an https URL without credentials, query or fragment.",
+				"The base URL must be a public HTTPS URL without credentials, query or fragment.",
 			)
 		: Effect.succeed(base)
 }
 
-const UNSAFE_SEGMENT = /%2f|%5c|%3b/iu
+const UNSAFE_SEGMENT = /[\\;]|%2f|%5c|%3b/iu
+const PATH_PARAMETER = /\{([^{}]*)\}/gu
+const hasUnsafeSegments = (path: string): boolean =>
+	UNSAFE_SEGMENT.test(path) || path.includes("//")
+
+const pathUrl = (origin: string, path: string, prefix: string): URL | undefined => {
+	const target = `${origin}${path}`
+	const url = URL.canParse(target) ? new URL(target) : undefined
+	return url?.origin === origin &&
+		url.search === "" &&
+		url.hash === "" &&
+		url.pathname === path &&
+		url.pathname.startsWith(`${prefix}/`)
+		? url
+		: undefined
+}
+
+export const validOperationPath = (operation: OpenApiOperation): boolean => {
+	if (!operation.path.startsWith("/")) {
+		return false
+	}
+	const pathNames = new Set(
+		operation.parameters.filter((parameter) => parameter.in === "path").map(({ name }) => name),
+	)
+	const placeholders = [...operation.path.matchAll(PATH_PARAMETER)].map(([, name]) => name)
+	const sample = operation.path.replaceAll(PATH_PARAMETER, "parameter")
+	return (
+		placeholders.every((name) => name !== undefined && pathNames.has(name)) &&
+		!/[{}]/u.test(sample) &&
+		!hasUnsafeSegments(sample) &&
+		pathUrl("https://operation.invalid", sample, "") !== undefined
+	)
+}
 
 export const buildRequest = (
 	operation: OpenApiOperation,
@@ -156,6 +190,9 @@ export const buildRequest = (
 			return yield* fail("invalid_arguments", "The arguments must be an object.")
 		}
 		const body = own(input, "body")
+		if (body !== undefined && (operation.method === "get" || operation.method === "head")) {
+			return yield* fail("invalid_arguments", "This request method does not take a body.")
+		}
 		const stray = Object.keys(input).find(
 			(key) => key !== "path" && key !== "query" && key !== "headers" && key !== "body",
 		)
@@ -176,7 +213,7 @@ export const buildRequest = (
 		}
 		const pathSpecs = new Map(declared("path").map((spec) => [spec.name, spec]))
 		const segments = new Map<string, string>()
-		for (const [, name = ""] of operation.path.matchAll(/\{([^{}]*)\}/gu)) {
+		for (const [, name = ""] of operation.path.matchAll(PATH_PARAMETER)) {
 			const value = own(pathArgs, name)
 			if (absent(value)) {
 				return yield* fail("missing_argument", `The path parameter "${name}" is required.`, name)
@@ -196,22 +233,14 @@ export const buildRequest = (
 		}
 		const prefix = base.pathname.replace(/\/+$/u, "")
 		const path = `${prefix}${operation.path.replaceAll(
-			/\{([^{}]*)\}/gu,
+			PATH_PARAMETER,
 			(_match, name: string) => segments.get(name) ?? "",
 		)}`
-		const target = `${base.origin}${path}`
-		const url = URL.canParse(target) ? new URL(target) : undefined
-		const expected = path.split("/")
-		const parsed = url?.pathname.split("/") ?? []
-		if (
-			url === undefined ||
-			url.origin !== base.origin ||
-			url.search !== "" ||
-			url.hash !== "" ||
-			url.pathname !== path ||
-			parsed.length !== expected.length ||
-			!url.pathname.startsWith(`${prefix}/`)
-		) {
+		if (hasUnsafeSegments(path)) {
+			return yield* fail("unsafe_path", "The path contains an invalid segment.")
+		}
+		const url = pathUrl(base.origin, path, prefix)
+		if (url === undefined) {
 			return yield* fail("unsafe_path", "The arguments do not fit this tool's path.")
 		}
 

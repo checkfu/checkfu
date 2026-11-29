@@ -85,6 +85,97 @@ describe("importOpenApi", () => {
 		}),
 	)
 
+	it.effect("bounds reachable definitions and repeated compiled schemas", () =>
+		Effect.gen(function* () {
+			const response = (name: string) => ({
+				"200": {
+					content: { "application/json": { schema: { $ref: `#/components/schemas/${name}` } } },
+				},
+			})
+			const large = { type: "string", enum: ["value".repeat(60)] }
+			const source = document(
+				{
+					"/a": { get: { operationId: "a", responses: response("Shared") } },
+					"/b": { get: { operationId: "b", responses: response("Shared") } },
+					"/c": { get: { operationId: "c", responses: response("Pair") } },
+				},
+				{
+					schemas: {
+						Shared: large,
+						Pair: {
+							allOf: [
+								{ $ref: "#/components/schemas/Shared" },
+								{ $ref: "#/components/schemas/Other" },
+							],
+						},
+						Other: { type: "string" },
+					},
+				},
+			)
+			const one = yield* importOpenApi(source, { operations: ["a"] }, { maxDefinitionsPerTool: 1 })
+			const length = JSON.stringify(one.operations).length
+			expect(
+				(yield* importOpenApi(source, { operations: ["a"] }, { maxCompiledLength: length }))
+					.operations,
+			).toEqual(one.operations)
+			expect(
+				yield* reasonOf(
+					importOpenApi(source, { operations: ["a", "b"] }, { maxCompiledLength: length }),
+				),
+			).toBe("compiled_too_large")
+			expect(
+				yield* reasonOf(importOpenApi(source, { operations: ["c"] }, { maxDefinitionsPerTool: 2 })),
+			).toBe("too_many_definitions")
+		}),
+	)
+
+	it.effect("skips invalid literal paths and object-only schemas on simple parameters", () =>
+		Effect.gen(function* () {
+			const source = document(
+				{
+					"/items/{id}": {
+						get: {
+							parameters: [
+								{ ...parameter("id", "path"), schema: { $ref: "#/components/schemas/Filter" } },
+							],
+							responses: OK,
+						},
+					},
+					"/search": {
+						get: {
+							parameters: [
+								{
+									name: "filter",
+									in: "header",
+									schema: { anyOf: [{ $ref: "#/components/schemas/Filter" }, { type: "object" }] },
+								},
+							],
+							responses: OK,
+						},
+					},
+					"/items//current": { get: { responses: OK } },
+				},
+				{ schemas: { Filter: { type: "object" } } },
+			)
+			const read = yield* importOpenApi(source)
+			expect(read.operations).toEqual([])
+			expect(read.skipped).toEqual([
+				expect.objectContaining({
+					path: "/items/{id}",
+					reason: expect.stringContaining("takes an object"),
+				}),
+				expect.objectContaining({
+					path: "/search",
+					reason: expect.stringContaining("takes an object"),
+				}),
+				expect.objectContaining({
+					path: "/items//current",
+					reason: expect.stringContaining("invalid segment"),
+				}),
+			])
+		}),
+	)
+
 	it.effect("refuses documents it cannot read", () =>
 		Effect.gen(function* () {
 			expect(yield* reasonOf(importOpenApi({ swagger: "2.0", paths: {} }))).toBe(
@@ -317,17 +408,32 @@ describe("importOpenApi", () => {
 		}),
 	)
 
-	it.effect("imports the Checkfu API's own document", () =>
+	it.effect("imports a selected set of operations from the Checkfu API's own document", () =>
 		Effect.gen(function* () {
 			const text = readFileSync(new URL("../../../openapi.json", import.meta.url), "utf8")
-			const read = yield* importOpenApi(text, undefined, { maxOperations: 1000 })
-			expect(read.operations.length).toBeGreaterThan(50)
+			expect(yield* reasonOf(importOpenApi(text))).toBe("compiled_too_large")
+			const operations = ["agents_list", "environments_list", "models_list"]
+			const read = yield* importOpenApi(text, { operations })
+			expect(read.operations.map(({ name }) => name).sort()).toEqual(operations)
 			expect(read.operations.every(isOperation)).toBe(true)
 		}),
 	)
 })
 
 describe("buildRequest", () => {
+	it.effect("validates the destination and all literal path segments", () =>
+		Effect.gen(function* () {
+			for (const path of ["/invoices//latest", "/invoices/line;version"]) {
+				expect(
+					yield* reasonOf(buildRequest({ ...operation(), path, parameters: [] }, {}, BASE)),
+				).toBe("unsafe_path")
+			}
+			expect(
+				yield* reasonOf(buildRequest(operation(), { path: { id: "1" } }, "https://api.internal")),
+			).toBe("invalid_base_url")
+		}),
+	)
+
 	it.effect("encodes a path argument so it stays one segment, and refuses one that would not", () =>
 		Effect.gen(function* () {
 			const request = yield* buildRequest(operation(), { path: { id: "a b" } }, BASE)

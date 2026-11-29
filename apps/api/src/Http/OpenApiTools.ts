@@ -1,13 +1,16 @@
+import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { AgentTool, OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
 import { MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
 import type { AgentToolInput } from "@checkfu/sdk/Api"
 import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { OpenApiBaseUrl } from "@checkfu/sdk/Schemas"
 import type { OpenApiOperation, OpenApiSource } from "@checkfu/sdk/Schemas"
+import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { inputEnvelope, operationProblem } from "../OpenApi/OpenApiEnvelope.ts"
+import { operationProblem } from "../OpenApi/OpenApiEnvelope.ts"
 import { reject } from "./HttpHelpers.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
 
@@ -23,24 +26,18 @@ const isBaseUrl = Schema.is(OpenApiBaseUrl)
 type OpenApiInput = Extract<AgentToolInput, { readonly type: "openapi_toolset" }>
 type ImportInput = Exclude<OpenApiInput, { readonly operations: ReadonlyArray<unknown> }>
 
-const PRIVATE_HOSTS: ReadonlySet<string> = new Set([
-	"localhost",
-	"metadata",
-	"instance-data",
-	"metadata.google.internal",
-	"metadata.azure.com",
-])
-const PRIVATE_SUFFIXES = [".localhost", ".internal", ".local", ".home.arpa"]
 const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/u
 
 export const publicDocumentHost = (url: string): boolean => {
-	const host = new URL(url).hostname.toLowerCase().replace(/\.$/u, "")
+	if (!URL.canParse(url)) {
+		return false
+	}
+	const host = new URL(url).hostname.toLowerCase().replace(/\.+$/u, "")
 	return (
-		host.includes(".") &&
+		!isLocalOrPrivateHost(host) &&
 		!host.startsWith("[") &&
 		!IPV4.test(host) &&
-		!PRIVATE_HOSTS.has(host) &&
-		!PRIVATE_SUFFIXES.some((suffix) => host.endsWith(suffix))
+		host !== "metadata.azure.com"
 	)
 }
 
@@ -65,60 +62,69 @@ const IMPORT_REASONS = {
 	unsupported_version: "it is not an OpenAPI 3.0 or 3.1 document",
 	remote_reference: "it refers to other documents",
 	invalid_document: "it is not an OpenAPI document",
-	too_many_operations: "it has too many operations; choose some with include",
+	too_many_operations: "it has too many operations. Choose some with include",
+	too_many_definitions:
+		"an operation uses too many schemas. Simplify the operation or exclude it with include",
+	compiled_too_large: "the compiled operations are too large. Choose fewer operations with include",
 } as const
 
 const documentText = (name: string, url: string) =>
 	Effect.gen(function* () {
-		if (!publicDocumentHost(url)) {
-			return yield* unreadable(name, "its host is not a public internet name")
+		if (!publicDocumentHost(url) || !isBaseUrl(url)) {
+			return yield* unreadable(
+				name,
+				"its host needs a public internet name and a public HTTPS address",
+			)
 		}
 		const send = yield* OpenApiDocumentFetch
 		const response = yield* Effect.tryPromise({
-			try: () =>
-				send(url, {
-					headers: { accept: "application/json" },
-					redirect: "manual",
-					signal: AbortSignal.timeout(DOCUMENT_TIMEOUT_MS),
-				}),
-			catch: () => "unreached" as const,
-		}).pipe(Effect.orElseSucceed(() => null))
-		if (response === null) {
-			return yield* unreadable(name, "it could not be reached")
-		}
-		if (response.status >= 300 && response.status < 400) {
-			return yield* unreadable(name, "it redirects; give the final address as document_url")
-		}
+			try: (signal) =>
+				send(url, { headers: { accept: "application/json" }, redirect: "manual", signal }),
+			catch: () => null,
+		}).pipe(Effect.catch(() => unreadable(name, "it could not be reached")))
 		if (!response.ok) {
+			void response.body?.cancel().catch(() => undefined)
+			if (response.status >= 300 && response.status < 400) {
+				return yield* unreadable(name, "it redirects; give the final address as document_url")
+			}
 			return yield* unreadable(name, `it answered ${response.status}`)
 		}
-		const reader = response.body?.getReader()
+		if (response.body === null) {
+			return ""
+		}
+		const stream = response.body
+		const reader = yield* Effect.acquireRelease(
+			Effect.sync(() => stream.getReader()),
+			(reader) =>
+				Effect.sync(() => {
+					void reader.cancel().catch(() => undefined)
+					reader.releaseLock()
+				}),
+		)
 		const decoder = new TextDecoder()
 		let text = ""
 		let size = 0
 		for (;;) {
-			const chunk =
-				reader === undefined
-					? null
-					: yield* Effect.tryPromise({
-							try: () => reader.read(),
-							catch: () => "failed" as const,
-						}).pipe(Effect.orElseSucceed(() => "failed" as const))
-			if (chunk === "failed") {
-				return yield* unreadable(name, "it stopped answering before the document ended")
-			}
-			if (chunk === null || chunk.done) {
+			const chunk = yield* Effect.tryPromise({ try: () => reader.read(), catch: () => null }).pipe(
+				Effect.catch(() => unreadable(name, "it stopped answering before the document ended")),
+			)
+			if (chunk.done) {
 				break
 			}
 			size += chunk.value.byteLength
 			if (size > MAX_OPENAPI_DOCUMENT_BYTES) {
-				yield* Effect.promise(() => reader?.cancel().catch(() => undefined) ?? Promise.resolve())
 				return yield* unreadable(name, `it is more than ${MAX_OPENAPI_DOCUMENT_BYTES} bytes`)
 			}
 			text += decoder.decode(chunk.value, { stream: true })
 		}
 		return text + decoder.decode()
-	})
+	}).pipe(
+		Effect.scoped,
+		Effect.timeoutOption(DOCUMENT_TIMEOUT_MS),
+		Effect.flatMap((result) =>
+			Option.isSome(result) ? Effect.succeed(result.value) : unreadable(name, "it timed out"),
+		),
+	)
 
 const sha256 = (text: string) =>
 	Effect.promise(async () =>
@@ -194,7 +200,10 @@ const imported = (tool: ImportInput) =>
 		} satisfies OpenApiToolset
 	})
 
-const supplied = (tool: Extract<OpenApiInput, { readonly operations: ReadonlyArray<unknown> }>) =>
+const supplied = (
+	tool: Extract<OpenApiInput, { readonly operations: ReadonlyArray<unknown> }>,
+	stored: OpenApiToolset | undefined,
+) =>
 	Effect.gen(function* () {
 		yield* publicBaseUrl(tool.name, tool.base_url)
 		const operations: Array<OpenApiOperation> = []
@@ -209,7 +218,20 @@ const supplied = (tool: Extract<OpenApiInput, { readonly operations: ReadonlyArr
 			}
 			operations.push({ ...typed, input_schema: inputEnvelope(typed) })
 		}
-		return { ...tool, operations } satisfies OpenApiToolset
+		const source =
+			stored?.base_url === tool.base_url &&
+			canonicalJson(stored.operations) === canonicalJson(operations)
+				? stored.source
+				: undefined
+		return {
+			type: tool.type,
+			name: tool.name,
+			base_url: tool.base_url,
+			operations,
+			...(source === undefined ? {} : { source }),
+			...(tool.default_config === undefined ? {} : { default_config: tool.default_config }),
+			...(tool.configs === undefined ? {} : { configs: tool.configs }),
+		} satisfies OpenApiToolset
 	})
 
 const PREFIX = "its input_schema is not usable: "
@@ -249,6 +271,7 @@ const checkedSchemas = (toolset: OpenApiToolset) =>
 export const importedTools = (
 	tools: ReadonlyArray<AgentToolInput>,
 	servers: ReadonlyArray<string>,
+	stored: ReadonlyArray<AgentTool> = [],
 ) =>
 	Effect.forEach(tools, (tool) =>
 		Effect.gen(function* (): Effect.fn.Return<AgentTool, Effect.Error<ReturnType<typeof reject>>> {
@@ -262,7 +285,15 @@ export const importedTools = (
 				)
 			}
 			return yield* checkedSchemas(
-				"operations" in tool ? yield* supplied(tool) : yield* imported(tool),
+				"operations" in tool
+					? yield* supplied(
+							tool,
+							stored.find(
+								(entry): entry is OpenApiToolset =>
+									entry.type === "openapi_toolset" && entry.name === tool.name,
+							),
+						)
+					: yield* imported(tool),
 			)
 		}),
 	)

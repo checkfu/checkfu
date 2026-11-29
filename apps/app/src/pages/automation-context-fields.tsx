@@ -7,7 +7,7 @@ import { lazy, Suspense } from "react"
 import type * as React from "react"
 import type { AutomationContext } from "../automation-context.ts"
 import type { useAutomationContext } from "./automation-context-state.ts"
-import { placeError } from "./session-credential-choices.ts"
+import { credentialServers, placeError } from "./session-credential-choices.ts"
 
 const MachineCredentialFields = lazy(async () => ({
 	default: (await import("./machine-credentials.tsx")).MachineCredentialFields,
@@ -95,7 +95,7 @@ export function AutomationContextFields({
 							})),
 						}))
 					}
-					error={placeError(error, undefined, agent?.mcp_servers ?? [])}
+					error={placeError(error, undefined, credentialServers(agent))}
 				/>
 			</Suspense>
 			{state.choices.checking

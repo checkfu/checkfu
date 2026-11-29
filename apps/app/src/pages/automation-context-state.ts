@@ -5,6 +5,7 @@ import { hasMachineProblem } from "./session-machine-choices.ts"
 import { checkoutError, fileMountError, namesResource } from "../session-resources.ts"
 import { artifactMountErrors, useMountChecks } from "./resource-checks.ts"
 import {
+	credentialServers,
 	hasFailedLookup,
 	hasGoneSelection,
 	useSessionChoices,
@@ -14,7 +15,7 @@ import type { ExplicitCredentials } from "./session-credential-choices.ts"
 export function useAutomationContext(context: AutomationContext, agent: JsonAgent | undefined) {
 	const checks = useMountChecks(context.resources)
 	const errors = artifactMountErrors(context.resources)
-	const servers = agent?.mcp_servers ?? []
+	const servers = credentialServers(agent)
 	const explicit: ExplicitCredentials = Object.fromEntries(
 		context.bindings.map((binding) => [
 			binding.mcp_server_name,

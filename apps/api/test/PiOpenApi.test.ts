@@ -130,7 +130,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		expect(vaulted.map((request) => request.url)).toEqual([`${BASE}/invoices/inv_1`])
 	})
 
-	it("answers a connection lost mid-body as unreachable", async () => {
+	it("reports an unreadable response when the connection closes mid-body", async () => {
 		const { call } = session({
 			answer: () =>
 				new Response(
@@ -145,7 +145,7 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		const result = await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })
 		expect(result).toMatchObject({
 			isError: true,
-			output: [{ type: "text", text: "https://api.example.com could not be reached." }],
+			output: [{ type: "text", text: "The API response could not be read." }],
 		})
 	})
 

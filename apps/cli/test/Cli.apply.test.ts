@@ -6,7 +6,7 @@ import {
 	automationProjectFiles,
 	parseProjectDocument,
 } from "@checkfu/authoring/document"
-import type { JsonAutomation, JsonEnvironment } from "@checkfu/sdk/client"
+import type { JsonAgent, JsonAutomation, JsonEnvironment } from "@checkfu/sdk/client"
 import { ProjectLockfile, formatProjectLockfile } from "@checkfu/authoring/lockfile"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { describe, expect, it } from "@effect/vitest"
@@ -98,6 +98,48 @@ describe("YAML projects", () => {
 					expect(plan(yield* apply("--dry-run"))).toMatchObject([
 						{ file: "./agents/billing.md", action: "update", fields: ["tools"] },
 					])
+					billing.paths["/invoices/{id}"].get.operationId = "getInvoice"
+					yield* fs.writeFileString(
+						path.join(root, "agents", "billing.md"),
+						`---\n${stringify({ name: "Billing", model: "fixture-model", tools })}---\n\nAnswer.\n`,
+					)
+					const listed = yield* cli.run(["agents", "list"])
+					expect(listed.exitCode, listed.stderr).toBe(0)
+					const {
+						data: [saved],
+					} = JSON.parse(listed.stdout) as { data: ReadonlyArray<JsonAgent> }
+					if (saved === undefined) {
+						throw new Error("The imported Agent is missing.")
+					}
+					const edit = Promise.withResolvers<Response>()
+					const read = yield* cli.run(["agents", "retrieve", "--agent-id", saved.id], {
+						interceptFetch: async (next, request) => {
+							const headers = new Headers(request.headers)
+							headers.set("content-type", "application/json")
+							const edited = await next(
+								new Request(request.url, {
+									method: "POST",
+									headers,
+									body: JSON.stringify({
+										version: saved.version,
+										tools: saved.tools.map((tool) =>
+											tool.type === "openapi_toolset" && tool.name === "inline"
+												? { ...tool, base_url: "https://billing.example.com/moved" }
+												: tool,
+										),
+									}),
+								}),
+							)
+							edit.resolve(edited)
+							return next(request)
+						},
+					})
+					expect(read.exitCode, read.stderr).toBe(0)
+					const edited = yield* Effect.promise(() => edit.promise)
+					expect(edited.status, yield* Effect.promise(() => edited.text())).toBe(200)
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{ file: "./agents/billing.md", action: "blocked", fields: ["tools"] },
+					])
 				}),
 			).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 		)
@@ -140,9 +182,9 @@ describe("YAML projects", () => {
 										],
 										...(input_schema === undefined ? {} : { input_schema }),
 									},
-								],
+								] as const,
 							},
-						]
+						] as const
 						yield* fs.writeFileString(
 							path.join(root, "agents", "billing.md"),
 							`---\n${stringify({ name: "Billing", model: "fixture-model", tools })}---\n\nAnswer.\n`,
@@ -165,6 +207,36 @@ describe("YAML projects", () => {
 							{ file: "./agents/billing.md", action: "unchanged" },
 						])
 						expect(writes).toEqual([])
+						if (input_schema !== undefined) {
+							const [tool] = tools
+							const [operation] = tool.operations
+							const updated = {
+								...tool,
+								operations: [
+									{
+										...operation,
+										input_schema: {
+											type: "object",
+											properties: {
+												path: { type: "object", properties: { id: { type: "integer" } } },
+											},
+										},
+									},
+								],
+							}
+							yield* fs.writeFileString(
+								path.join(root, "agents", "billing.md"),
+								`---\n${stringify({ name: "Billing", model: "fixture-model", tools: [updated] })}---\n\nAnswer.\n`,
+							)
+							const apply = () =>
+								cli.run(["apply", "--lock-file", lock, "--yes", root], { fileSystem })
+							expect(plan(yield* apply())).toMatchObject([
+								{ file: "./agents/billing.md", action: "update", fields: ["tools"] },
+							])
+							expect(plan(yield* apply())).toMatchObject([
+								{ file: "./agents/billing.md", action: "unchanged" },
+							])
+						}
 					}),
 				).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 			)

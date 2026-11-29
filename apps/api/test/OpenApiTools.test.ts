@@ -161,6 +161,9 @@ describe("importing an openapi_toolset at version create", () => {
 		expect(
 			await refusal([supplied({ body: { content_type: "application/json", required: false } })]),
 		).toContain("cannot carry a body")
+		await expect(refusal([supplied({ path: "/invoices//latest" })])).resolves.toContain(
+			"invalid segment",
+		)
 	})
 
 	it("calls an API only on a public host, whether base_url is given or read from the document", async () => {

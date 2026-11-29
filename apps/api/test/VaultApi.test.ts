@@ -1,6 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
 import { makeVaultApi } from "../src/Connection/VaultApi.ts"
+import { makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import { MAX_API_RESPONSE_BYTES, outcomeOf } from "../src/OpenApi/OpenApiCall.ts"
 import type { ApiRequest } from "../src/OpenApi/OpenApiCall.ts"
@@ -40,6 +41,49 @@ const request = (url: string, extra: Partial<ApiRequest> = {}): ApiRequest => ({
 })
 
 describe("an API operation called with a vault credential", () => {
+	it("cancels a call before dispatch or while its body is streaming", async () => {
+		const started = Promise.withResolvers<AbortSignal>()
+		const cancelled = Promise.withResolvers<void>()
+		const cleanup = Promise.withResolvers<void>()
+		let dispatched = 0
+		const fetch: typeof globalThis.fetch = async (input) => {
+			dispatched++
+			const signal = (input as Request).signal
+			return new Response(
+				new ReadableStream<Uint8Array>({
+					pull: () => started.resolve(signal),
+					cancel: () => {
+						cancelled.resolve()
+						return cleanup.promise
+					},
+				}),
+			)
+		}
+		const calls = makeVaultMcp(holding)
+		const call = makeVaultApi(holding, fetch)
+		const send = (id: string) =>
+			calls.withCall(id, (signal) =>
+				call("vcrd_1", request("https://api.example.com/v1/items", { method: "POST" }), signal),
+			)
+		calls.cancel("early")
+		expect(await send("early")).toMatchObject({ ok: false })
+		expect(dispatched).toBe(0)
+		try {
+			const response = send("running")
+			const signal = await started.promise
+			calls.cancel("running")
+			expect(signal.aborted).toBe(true)
+			expect(await response).toMatchObject({
+				ok: false,
+				message: expect.stringContaining("operation may have taken effect"),
+			})
+			await cancelled.promise
+			expect(dispatched).toBe(1)
+		} finally {
+			cleanup.resolve()
+		}
+	})
+
 	it("adds the credential by its send rule and sends nothing that names it", async () => {
 		const { sent, fetch } = recording()
 		const call = makeVaultApi(holding, fetch)
@@ -104,24 +148,40 @@ describe("an API operation called with a vault credential", () => {
 		expect(JSON.stringify(answer)).toContain("Ask for less")
 	})
 
-	it("answers a request it cannot even build with a failure, never a thrown error", async () => {
+	it("reports an invalid request before sending it", async () => {
 		const { sent, fetch } = recording()
 		const call = makeVaultApi(holding, fetch)
 		const answer = await call(
 			"vcrd_1",
 			request("https://api.example.com/v1/items", { method: "GET", body: "{}" }),
 		)
-		expect(answer).toEqual({ ok: false, message: "The API request failed." })
+		expect(answer).toEqual({ ok: false, message: "The API request could not be built." })
 		expect(sent).toEqual([])
 	})
 
 	it("refuses a compressed answer it could not check for the token", async () => {
+		const cleanup = Promise.withResolvers<void>()
+		const cancelled = Promise.withResolvers<void>()
 		const { fetch } = recording(
-			() => new Response("zz", { headers: { "content-encoding": "gzip" } }),
+			() =>
+				new Response(
+					new ReadableStream({
+						cancel: () => {
+							cancelled.resolve()
+							return cleanup.promise
+						},
+					}),
+					{ headers: { "content-encoding": "gzip" } },
+				),
 		)
 		const call = makeVaultApi(holding, fetch)
-		const answer = await call("vcrd_1", request("https://api.example.com/v1/zip"))
-		expect(answer).toMatchObject({ ok: false })
+		try {
+			const answer = await call("vcrd_1", request("https://api.example.com/v1/zip"))
+			expect(answer).toMatchObject({ ok: false })
+			await cancelled.promise
+		} finally {
+			cleanup.resolve()
+		}
 	})
 })
 

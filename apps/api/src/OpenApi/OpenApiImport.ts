@@ -1,9 +1,10 @@
+import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { OpenApiOperation, OpenApiParameter } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import type * as JsonSchema from "effect/JsonSchema"
 import * as Schema from "effect/Schema"
 import { dereference, loadDocument } from "./OpenApiDocument.ts"
-import { inputEnvelope, operationProblem } from "./OpenApiEnvelope.ts"
+import { operationProblem } from "./OpenApiEnvelope.ts"
 import { makeSchemaBundler, truncate } from "./OpenApiSchemas.ts"
 import type { ConvertedSchema } from "./OpenApiSchemas.ts"
 import {
@@ -59,6 +60,7 @@ interface Shape {
 }
 
 const isSchemaJson = Schema.is(Schema.JsonObject)
+const isOpenApiImportError = Schema.is(OpenApiImportError)
 
 const jsonObjectOr = (value: unknown, fallback: Schema.JsonObject): Schema.JsonObject =>
 	isSchemaJson(value) ? value : fallback
@@ -309,15 +311,18 @@ export const importOpenApi = (
 			})),
 		)
 
+		type AccountFor = (schema: JsonSchema.JsonSchema) => void
+
 		const bundle = (
 			schema: JsonSchema.JsonSchema,
 			roots: ReadonlyArray<ConvertedSchema>,
+			accountFor: AccountFor,
 		): JsonSchema.JsonSchema => {
-			const definitions = bundler.definitions(roots)
+			const definitions = bundler.definitions(roots, accountFor)
 			return definitions === undefined ? schema : { ...schema, $defs: definitions }
 		}
 
-		const outputSchema = (responses: Schema.Json | undefined) => {
+		const outputSchema = (responses: Schema.Json | undefined, accountFor: AccountFor) => {
 			const schemas = Object.entries(isJsonObject(responses) ? responses : {}).flatMap(
 				([status, raw]) => {
 					const media = /^2(?:\d\d|XX)$/iu.test(status)
@@ -330,10 +335,14 @@ export const importOpenApi = (
 				return undefined
 			}
 			const converted = bundler.convert(schemas[0])
-			return bundle(converted.schema, [converted])
+			accountFor(converted.schema)
+			return bundle(converted.schema, [converted], accountFor)
 		}
 
-		const inputSchema = ({ parameters, body }: Shape): JsonSchema.JsonSchema => {
+		const inputSchema = (
+			{ parameters, body }: Shape,
+			accountFor: AccountFor,
+		): JsonSchema.JsonSchema => {
 			const roots: Array<ConvertedSchema> = []
 			const groups = new Map<
 				string,
@@ -345,15 +354,15 @@ export const importOpenApi = (
 				const key = spec.in === "header" ? "headers" : spec.in
 				const group = groups.get(key) ?? { properties: [], required: [] }
 				groups.set(key, group)
-				group.properties.push([
-					spec.name,
+				const property =
 					description === undefined || converted.schema["description"] !== undefined
 						? converted.schema
 						: {
 								...converted.schema,
 								description: truncate(description, limits.maxSchemaDescriptionLength),
-							},
-				])
+							}
+				accountFor({ [spec.name]: property })
+				group.properties.push([spec.name, property])
 				if (spec.required) {
 					group.required.push(spec.name)
 				}
@@ -380,6 +389,7 @@ export const importOpenApi = (
 			}
 			if (body !== undefined) {
 				const converted = bundler.convert(body.schema)
+				accountFor(converted.schema)
 				roots.push(converted)
 				properties.push(["body", converted.schema])
 				if (body.required) {
@@ -394,9 +404,16 @@ export const importOpenApi = (
 					additionalProperties: false,
 				},
 				roots,
+				accountFor,
 			)
 		}
 
+		const tooLarge = () =>
+			new OpenApiImportError({
+				reason: "compiled_too_large",
+				message: `The compiled tools exceed ${limits.maxCompiledLength} characters of JSON. Choose fewer operations with include or simplify their schemas.`,
+			})
+		let used = 2
 		const operations: Array<OpenApiOperation> = []
 		const skipped: Array<OpenApiImported["skipped"][number]> = []
 		for (const [index, { method, path, pathItem, operation }] of found.entries()) {
@@ -422,32 +439,60 @@ export const importOpenApi = (
 			}
 			const summary = text(operation["summary"])
 			const description = text(operation["description"])
-			const output = outputSchema(operation["responses"])
-			const candidate: OpenApiOperation = {
-				name,
-				description: truncate(
-					[summary, description === summary ? undefined : description]
-						.filter((part) => part !== undefined)
-						.join("\n\n") || `${method.toUpperCase()} ${path}`,
-					limits.maxDescriptionLength,
-				),
-				method,
-				path,
-				parameters: shape.parameters.map(({ spec }) => spec),
-				...(shape.body === undefined
-					? {}
-					: { body: { content_type: shape.body.contentType, required: shape.body.required } }),
-				input_schema: jsonObjectOr(inputSchema(shape), { type: "object" }),
-				...(output === undefined || !isSchemaJson(output) ? {} : { output_schema: output }),
-			}
-			const problem = operationProblem(candidate)
-			if (problem !== undefined) {
+			const compiled = yield* Effect.try({
+				try: () => {
+					let parts = used
+					const accountFor: AccountFor = (part) => {
+						// Count the contents of small wrapper objects within the eventual schema.
+						parts += JSON.stringify(part).length - 2
+						if (parts > limits.maxCompiledLength) {
+							throw tooLarge()
+						}
+					}
+					const output = outputSchema(operation["responses"], accountFor)
+					const compiled: OpenApiOperation = {
+						name,
+						description: truncate(
+							[summary, description === summary ? undefined : description]
+								.filter((part) => part !== undefined)
+								.join("\n\n") || `${method.toUpperCase()} ${path}`,
+							limits.maxDescriptionLength,
+						),
+						method,
+						path,
+						parameters: shape.parameters.map(({ spec }) => spec),
+						...(shape.body === undefined
+							? {}
+							: { body: { content_type: shape.body.contentType, required: shape.body.required } }),
+						input_schema: jsonObjectOr(inputSchema(shape, accountFor), { type: "object" }),
+						...(output === undefined || !isSchemaJson(output) ? {} : { output_schema: output }),
+					}
+					const problem = operationProblem(compiled)
+					if (problem !== undefined) {
+						return { skip: problem }
+					}
+					const normalized = { ...compiled, input_schema: inputEnvelope(compiled) }
+					return { operation: normalized, length: JSON.stringify(normalized).length }
+				},
+				catch: (cause) =>
+					isOpenApiImportError(cause)
+						? cause
+						: new OpenApiImportError({
+								reason: "invalid_document",
+								message: "An operation could not be compiled.",
+							}),
+			})
+			if ("skip" in compiled) {
 				if (skipped.length < MAX_SKIPPED) {
-					skipped.push({ method, path: truncate(path, 200), reason: problem })
+					skipped.push({ method, path: truncate(path, 200), reason: compiled.skip })
 				}
 				continue
 			}
-			operations.push({ ...candidate, input_schema: inputEnvelope(candidate) })
+			used += compiled.length + (operations.length === 0 ? 0 : 1)
+			if (used > limits.maxCompiledLength) {
+				return yield* tooLarge()
+			}
+			operations.push(compiled.operation)
 		}
 
 		return {

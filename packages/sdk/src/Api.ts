@@ -571,7 +571,14 @@ const OpenApiToolsetInput = Schema.Union([
 					}),
 				),
 			}),
-		).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_OPENAPI_OPERATIONS)),
+		).check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),
+			distinct(
+				(operation: { readonly name: string }) => operation.name,
+				(name) => `An openapi_toolset has two operations named "${name}".`,
+			),
+		),
 		configs: openApiConfigs,
 	}),
 	Schema.Struct({

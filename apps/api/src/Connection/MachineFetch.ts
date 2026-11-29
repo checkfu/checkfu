@@ -70,7 +70,7 @@ export const makeCredentialedFetch =
 		}
 		const encoding = response.headers.get("content-encoding")?.trim().toLowerCase() ?? ""
 		if (encoding !== "" && encoding !== "identity") {
-			await response.body?.cancel().catch(() => undefined)
+			void response.body?.cancel().catch(() => undefined)
 			return { refused: COMPRESSED, status: 502 }
 		}
 		const secrets = sentSecrets(binding.send, held.token)

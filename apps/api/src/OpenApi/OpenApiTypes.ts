@@ -1,3 +1,4 @@
+import { MAX_AGENT_TOOLS_TEXT_LENGTH } from "@checkfu/domain/Mcp/McpServers"
 import type * as JsonSchema from "effect/JsonSchema"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
@@ -18,6 +19,8 @@ export class OpenApiImportError extends Schema.TaggedError<
 		"remote_reference",
 		"invalid_document",
 		"too_many_operations",
+		"too_many_definitions",
+		"compiled_too_large",
 	]),
 	message: Schema.String,
 }) {}
@@ -42,6 +45,7 @@ export interface OpenApiLimits {
 	readonly maxNodes: number
 	readonly maxDepth: number
 	readonly maxOperations: number
+	readonly maxCompiledLength: number
 	readonly maxDescriptionLength: number
 	readonly maxSchemaDescriptionLength: number
 	readonly maxDefinitionsPerTool: number
@@ -52,6 +56,7 @@ export const DEFAULT_OPENAPI_LIMITS: OpenApiLimits = {
 	maxNodes: 4_000_000,
 	maxDepth: 128,
 	maxOperations: 256,
+	maxCompiledLength: MAX_AGENT_TOOLS_TEXT_LENGTH,
 	maxDescriptionLength: 1024,
 	maxSchemaDescriptionLength: 512,
 	maxDefinitionsPerTool: 64,

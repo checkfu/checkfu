@@ -11,7 +11,13 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type { CredentialAccess } from "../Api.ts"
-import { API_CALL_TIMEOUT_MS, ApiAnswer, fetchAnswer, outcomeOf } from "../OpenApi/OpenApiCall.ts"
+import {
+	API_CALL_TIMEOUT_MS,
+	ApiAnswer,
+	fetchAnswer,
+	outcomeOf,
+	uncertainApiAnswer,
+} from "../OpenApi/OpenApiCall.ts"
 import type { ApiRequest } from "../OpenApi/OpenApiCall.ts"
 import { buildRequest } from "../OpenApi/OpenApiRequest.ts"
 import {
@@ -120,7 +126,11 @@ export interface VaultMcpRemote {
 		callId: string,
 	) => Promise<Schema.Json>
 	readonly mcpCancel: (callId: string) => Promise<void>
-	readonly apiCall: (credentialId: string, request: ApiRequest) => Promise<Schema.Json>
+	readonly apiCall: (
+		credentialId: string,
+		request: ApiRequest,
+		callId: string,
+	) => Promise<Schema.Json>
 }
 
 const decodeList = Schema.decodeUnknownOption(McpListOutcome)
@@ -150,6 +160,7 @@ export const vaultsOver = (
 		signal: AbortSignal | undefined,
 		decode: (answer: Schema.Json) => Option.Option<A>,
 		ask: (vault: VaultMcpRemote, callId: string) => Promise<Schema.Json>,
+		responseFailure?: McpFailure,
 	): Promise<A | McpFailure> => {
 		const { promise: gaveUp, resolve } = Promise.withResolvers<McpFailure>()
 		let cancel: (() => void) | undefined
@@ -173,14 +184,17 @@ export const vaultsOver = (
 			cancel = () => {
 				vault.mcpCancel(callId).catch(() => undefined)
 			}
-			return Option.getOrElse(decode(await ask(vault, callId)), unreadable)
+			return Option.getOrElse(
+				decode(await ask(vault, callId)),
+				() => responseFailure ?? unreadable(),
+			)
 		}
 		if (signal?.aborted === true) {
 			return INTERRUPTED
 		}
 		signal?.addEventListener("abort", giveUp, { once: true })
 		try {
-			return await Promise.race([perform().catch(unreached), gaveUp])
+			return await Promise.race([perform().catch(() => responseFailure ?? unreached()), gaveUp])
 		} finally {
 			signal?.removeEventListener("abort", giveUp)
 		}
@@ -195,8 +209,13 @@ export const vaultsOver = (
 				vault.mcpCall(credentialId, sessionKey, url, tool, args, callId),
 			),
 		api: (vaultId, credentialId, request, signal) =>
-			asked(vaultId, credentialId, signal, decodeAnswer, (vault) =>
-				vault.apiCall(credentialId, request),
+			asked(
+				vaultId,
+				credentialId,
+				signal,
+				decodeAnswer,
+				(vault, callId) => vault.apiCall(credentialId, request, callId),
+				uncertainApiAnswer(request.method, "The API response could not be read."),
 			),
 	}
 }
@@ -435,12 +454,17 @@ export const makeSessionMcp = (options: {
 			headers: built.success.headers.map(([name, value]) => [name, value] as const),
 		}
 		const { vault_id, credential_id } = binding
+		const timedOut = uncertainApiAnswer(
+			request.method,
+			`The API did not answer within ${API_CALL_TIMEOUT_MS / 1000} seconds.`,
+		)
 		const answer =
 			credential_id === null
 				? await withMcpDeadline(
 						(deadline) => fetchAnswer(send, request, deadline),
 						signal,
 						API_CALL_TIMEOUT_MS,
+						timedOut,
 					)
 				: vault_id === null
 					? { ok: false as const, message: MCP_CREDENTIAL_ENDED }
@@ -448,6 +472,7 @@ export const makeSessionMcp = (options: {
 							(deadline) => options.vaults.api(vault_id, credential_id, request, deadline),
 							signal,
 							API_CALL_TIMEOUT_MS,
+							timedOut,
 						)
 		return answer.ok ? outcomeOf(operation, answer) : answer
 	}

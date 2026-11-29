@@ -394,6 +394,72 @@ describe("refreshing the list of vaults", () => {
 })
 
 describe("choosing vaults for a session", () => {
+	it("offers only explicit prefix-scoped choices for an OpenAPI toolset", async () => {
+		const api = server()
+		const baseUrl = "https://billing.example.com/v1"
+		api.state.agent = {
+			...agent,
+			mcp_servers: [],
+			tools: [
+				{
+					type: "openapi_toolset",
+					name: "billing",
+					base_url: baseUrl,
+					operations: [
+						{
+							name: "list",
+							description: "List invoices",
+							method: "get",
+							path: "/invoices",
+							parameters: [],
+							input_schema: {},
+						},
+					],
+				},
+			],
+		}
+		const exact = credential("vcrd_exact", "vlt_work")
+		const prefix = credential("vcrd_prefix", "vlt_work")
+		api.state.credentials.set("vlt_work", [
+			{ ...exact, auth: { ...exact.auth, scope: { match: "exact", targets: [baseUrl] } } },
+			{ ...prefix, auth: { ...prefix.auth, scope: { match: "prefix", targets: [baseUrl] } } },
+		])
+		const { container, unmount } = await open()
+		try {
+			await check(container, "Vault vlt_work")
+			const select = await vi.waitFor(
+				() => {
+					const choice = [...container.querySelectorAll("select")].find((candidate) =>
+						[...(candidate.labels ?? [])].some(
+							(label) => label.textContent === "Credential for billing",
+						),
+					)
+					if (
+						choice === undefined ||
+						![...choice.options].some((option) => option.value === prefix.id)
+					) {
+						throw new Error("The OpenAPI credential field is loading.")
+					}
+					return choice
+				},
+				{ timeout: 5000 },
+			)
+			expect([...select.options].map((option) => option.value)).toEqual(["", prefix.id])
+			expect(select.selectedOptions[0]?.textContent).toBe("No credential")
+			api.state.createStatus = 503
+			await submit(container.querySelector("form"))
+			expect(api.started()[0]?.body).not.toHaveProperty("mcp_server_credentials")
+			await choose(select, prefix.id)
+			api.state.createStatus = 200
+			await submit(container.querySelector("form"))
+			expect(api.started()[1]?.body).toMatchObject({
+				mcp_server_credentials: [{ mcp_server_name: "billing", credential_id: prefix.id }],
+			})
+		} finally {
+			unmount()
+		}
+	})
+
 	it("stops at the API's limit of vaults, says why, and keeps the chosen ones removable", async () => {
 		const api = server()
 		const many = Array.from({ length: MAX_SESSION_VAULTS + 1 }, (_, index) =>

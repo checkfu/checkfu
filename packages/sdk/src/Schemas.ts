@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
 import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
+import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
 
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 
@@ -261,14 +262,15 @@ export const OpenApiBaseUrl = Schema.String.check(
 				parsed.password === "" &&
 				parsed.search === "" &&
 				parsed.hash === "" &&
+				!isLocalOrPrivateHost(parsed.hostname) &&
 				!url.includes("?") &&
 				!url.includes("#")) ||
-			"A base_url is an https URL without credentials, a query or a fragment."
+			"A base_url uses a public HTTPS address with only a server and optional path."
 		)
 	}),
 ).annotate({
 	description:
-		"Where the API is served. Every call goes to this origin, under this path; nothing the agent passes can leave it.",
+		"The public HTTPS origin and path where the API is served. All calls use this origin and stay under this path.",
 })
 
 export const OpenApiOperationName = Schema.String.check(
@@ -369,6 +371,11 @@ export const OpenApiToolset = Schema.Struct({
 	operations: Schema.Array(OpenApiOperation).check(
 		Schema.isMinLength(1),
 		Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),
+		Schema.makeFilter(
+			(operations) =>
+				new Set(operations.map((operation) => operation.name)).size === operations.length ||
+				"Operations must have distinct names.",
+		),
 	),
 	default_config: McpToolset.fields.default_config.annotate({
 		description:

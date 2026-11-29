@@ -4,7 +4,7 @@ import * as JsonSchema from "effect/JsonSchema"
 import type * as Schema from "effect/Schema"
 import { walkKeywordObjects } from "./OpenApiDocument.ts"
 import type { OpenApiDocument } from "./OpenApiDocument.ts"
-import { isJsonObject, isSchemaObject } from "./OpenApiTypes.ts"
+import { OpenApiImportError, isJsonObject, isSchemaObject } from "./OpenApiTypes.ts"
 import type { OpenApiLimits } from "./OpenApiTypes.ts"
 
 export interface ConvertedSchema {
@@ -17,6 +17,7 @@ interface SchemaBundler {
 	readonly convert: (raw: Schema.Json | undefined) => ConvertedSchema
 	readonly definitions: (
 		roots: ReadonlyArray<ConvertedSchema>,
+		accountFor: (schema: JsonSchema.JsonSchema) => void,
 	) => JsonSchema.Definitions | undefined
 }
 
@@ -99,35 +100,37 @@ export const makeSchemaBundler = (
 
 	return {
 		convert,
-		definitions: (roots) => {
+		definitions: (roots, accountFor) => {
 			const definitions = new Map<string, JsonSchema.JsonSchema>()
 			const local = new Map<string, ConvertedSchema>()
-			const queue: Array<string> = []
+			const queue = new Set<string>()
 			const reach = (schema: ConvertedSchema) => {
 				for (const [name, definition] of schema.local) {
 					if (!local.has(name)) {
 						local.set(name, definition)
 					}
 				}
-				queue.push(...schema.references)
+				for (const name of schema.references) {
+					queue.add(name)
+					if (queue.size > limits.maxDefinitionsPerTool) {
+						throw new OpenApiImportError({
+							reason: "too_many_definitions",
+							message: `An operation reaches more than ${limits.maxDefinitionsPerTool} schemas. Simplify its schemas or exclude it with include.`,
+						})
+					}
+				}
 			}
 			roots.forEach(reach)
-			for (let next = 0; next < queue.length; next += 1) {
-				const name = queue[next]
-				if (name === undefined || definitions.has(name)) {
-					continue
-				}
-				if (definitions.size >= limits.maxDefinitionsPerTool) {
-					definitions.set(name, { description: "Left out: this tool reaches too many schemas." })
-					continue
-				}
+			for (const name of queue) {
 				const definition = component(name) ?? local.get(name)
-				if (definition === undefined) {
-					definitions.set(name, { description: "This schema is not defined in the document." })
-					continue
+				const schema = definition?.schema ?? {
+					description: "This schema is not defined in the document.",
 				}
-				definitions.set(name, definition.schema)
-				reach(definition)
+				accountFor({ [name]: schema })
+				definitions.set(name, schema)
+				if (definition !== undefined) {
+					reach(definition)
+				}
 			}
 			return definitions.size === 0 ? undefined : Object.fromEntries(definitions)
 		},
