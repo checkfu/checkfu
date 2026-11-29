@@ -109,7 +109,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		}
 	})
 
-	it("reopens Agent and Session history in the same native deployment and extends it once", async () => {
+	it("reopens Agent and Session history and keyed seeded receipts in the same native deployment", async () => {
 		const source = await apiJson<{ readonly model: { readonly id: string } }>(
 			`/v1/agents/${agentId}`,
 		)
@@ -162,12 +162,84 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		})
 		expect(advanced.status).toBe(200)
 		expect(advanced.body).toMatchObject({ version: agent.version + 1, system: nextPrompt })
+
+		const createdAgent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Seeded receipt owner",
+			model: "gpt-4o-mini",
+		})
+		const fileResponse = await uploadFile(
+			"filename=seeded.txt",
+			new TextEncoder().encode("Seeded attachment."),
+		)
+		expect(fileResponse.status).toBe(201)
+		const file = (await fileResponse.json()) as { readonly id: string }
+		const initialEvents = [
+			{
+				type: "user.message",
+				content: [
+					{ type: "text", text: "First" },
+					{ type: "text", text: "second" },
+				],
+			},
+			userMessage("Third"),
+		]
+		const prepare = async (mounted: boolean) => {
+			const resources = mounted
+				? [{ type: "file", file_id: file.id, mount_path: "/data/seeded.txt" }]
+				: []
+			const body = {
+				agent: createdAgent.id,
+				environment_id: environmentId,
+				resources,
+				initial_events: initialEvents,
+			}
+			const create = (initial_events = initialEvents) =>
+				apiJson<{ readonly id: string }>("/v1/sessions", {
+					method: "POST",
+					headers: {
+						"idempotency-key": `seeded-${createdAgent.id}-${mounted}`,
+						connection: "close",
+					},
+					body: { ...body, initial_events },
+				})
+			const committed = await create()
+			expect([201, 202]).toContain(committed.status)
+			const id = committed.body.id
+			const settled = await waitForSession(id, (item) => item.status === "idle" && item.turn === 1)
+			expect(settled).toMatchObject({
+				resources: mounted
+					? [{ type: "file", file_id: file.id, mount_path: "/mnt/session/uploads/data/seeded.txt" }]
+					: [],
+			})
+			const history = await listAllEvents(id)
+			expect(
+				history.filter(({ type }) => type === "user.message").map(({ content }) => content),
+			).toEqual(initialEvents.map(({ content }) => content))
+			expect(history.filter(({ type }) => type === "session.status_running")).toHaveLength(1)
+			return { create, id, history }
+		}
+		const seededSessions = [await prepare(false), await prepare(true)]
+		expect(seededSessions[0]?.id).not.toBe(seededSessions[1]?.id)
+		const archive = await apiJson(`/v1/agents/${createdAgent.id}/archive`, { method: "POST" })
+		expect([200, 202]).toContain(archive.status)
+		const seededRequestCount = fakeOpenAI.requests.length
+
 		await haltWorker?.()
 		const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage)
 		baseUrl = worker.baseUrl
 		stopWorker = worker.stop
 		haltWorker = worker.halt
 		workerLogs = worker.logs
+		for (const { create, id, history } of seededSessions) {
+			const replay = await create()
+			expect([201, 202]).toContain(replay.status)
+			expect(replay.body.id).toBe(id)
+			const changed = await create([userMessage("First\nsecond"), userMessage("Third")])
+			expect(changed.status).toBe(409)
+			expect(await listAllEvents(id)).toEqual(history)
+		}
+		expect(fakeOpenAI.requests).toHaveLength(seededRequestCount)
+
 		const reopened = await apiJson(`/v1/agents/${agent.id}`)
 		expect(reopened.status).toBe(200)
 		expect(reopened.body).toMatchObject({
