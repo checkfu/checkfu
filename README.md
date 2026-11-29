@@ -153,7 +153,7 @@ Built-in harnesses run in Durable Objects. Custom harnesses use an operator-conf
 Run the harness acceptance suite with local workerd and scripted model endpoints.
 
 ```sh
-bun run test:workerd test/workerd/Harnesses.workerd.ts
+bun run verify harnesses --full
 ```
 
 On Apple silicon, set `ALCHEMY_LOCAL_CONTAINER_PLATFORM=host` to run the Linux containers natively on arm64.
@@ -166,36 +166,25 @@ On Apple silicon, set `ALCHEMY_LOCAL_CONTAINER_PLATFORM=host` to run the Linux c
 - **Cloudflare (`@cloudflare/computer`, Durable Objects, D1, R2):** Isolates per-session filesystems, Linux shells, credentials, and webhook delivery in Durable Objects, with D1 for lists and R2 for Files and Artifact versions.
 
 ```text
-  Clients (SDK / CLI / curl)      MCP Clients       Browser (Admin)       Browser (Viewers)
-              │                        │                   │                      │
-              ▼                        ▼                   ▼                      ▼
-     ┌─────────────────┐      ┌─────────────────┐ ┌─────────────────┐    ┌─────────────────┐
-     │    ApiWorker    │◄─────│    McpWorker    │ │       App       │    │  ContentWorker  │
-     │ /v1/* + Domain  │      │   /mcp server   │ │    Dashboard    │    │  Signed links   │
-     │ + Webhook DOs   │◄─────┴────────┬────────┘ │ (holds API key) │    │ & public sites  │
-     └────────┬────────┘               │          └────────┬────────┘    └────┬───────┬────┘
-              │  ▲                     └───────────────────┴──────────────────┘       │
-      ┌───────┼──┴───────────────────────────┐                                        │
-      ▼       ▼                              ▼                                        ▼
-  ┌───────┐ ┌────┐              ┌─────────────────────────┐                      ┌────────┐
-  │  D1   │ │ R2 │              │     PiHarnessWorker     │                      │   R2   │
-  │ Lists │ │    │              │   (no public address)   │                      │ (read) │
-  └───────┘ └────┘              │  • PiSession DO         │                      └────────┘
-                                │  • SessionWorkspace DO  │
-                                │  • SessionSandbox DO    │
-                                │  • Connection DO/vault  │
-                                └────────────┬────────────┘
-                                             │
-                                             ▼
-                                ┌─────────────────────────┐
-                                │  CodemodeSandboxWorker  │
-                                │   (no public address)   │
-                                │  • QuickJS Sandbox DO   │
-                                └─────────────────────────┘
+Clients, Dashboard, and MCP ──► ApiWorker ──► D1 lists and R2 storage
+                                     │
+                                     ├── Pinned Pi ──► PiHarnessWorker / PiSession
+                                     │                       └──► CodemodeSandboxWorker (QuickJS)
+                                     │
+                                     └── Pinned alternate ──► AlternateHarnessWorker
+                                                               └── DurableHarnessSession
+                                                                   ├── DeepSeek
+                                                                   ├── OpenCode
+                                                                   └── Custom HTTPS endpoint
+
+Both runtime Workers ──► SessionWorkspace and Connection Durable Objects
+                             └── Linux workspace and Vault connections
+
+Browser viewers ──► ContentWorker ──► R2 file and site bytes
 ```
 
 ```text
-  Session (PiSession DO)
+  Session tools
    ├── Filesystem (SessionWorkspace DO)
    │    ├── /workspace/<repo>        ◄── Cloned GitHub repos + scoped git fetch/pull/push
    │    ├── /mnt/memory/<store>      ◄── Live read/write or read-only MemoryStore passthrough
@@ -208,7 +197,7 @@ On Apple silicon, set `ALCHEMY_LOCAL_CONTAINER_PLATFORM=host` to run the Linux c
         ├── File, git & bash tools   ──► SessionWorkspace DO + on-demand Linux machine
         ├── save_artifact           ──► Save a workspace directory as an Artifact version
         ├── artifact_data           ──► Read and write collections on an Artifact saved in this session
-        ├── codemode (JS scripts)    ──► CodemodeSandboxWorker (QuickJS, no network/timers, journaled)
+        ├── Pi codemode (JS scripts) ──► CodemodeSandboxWorker (QuickJS, no network/timers, journaled)
         ├── MCP tools                ──► Connection DO (attaches vault bearer token; enforces approvals)
         └── Custom tools             ──► Pauses session (requires_action, $0 compute) until app posts result
 ```
@@ -249,7 +238,7 @@ The release command verifies the qualified record and both tarballs before impor
 
 ### Layout
 
-- [`apps/api`](apps/api): HTTP/SSE API, domain host, Pi harness, workspaces, connections, webhooks, content Worker
+- [`apps/api`](apps/api): HTTP/SSE API, domain host, harness adapters, workspaces, connections, webhooks, content Worker
 - [`apps/app`](apps/app): TanStack Router/Query web dashboard Worker
 - [`apps/cli`](apps/cli): `checkfu` CLI
 - [`apps/docs`](apps/docs): Mintlify source for [docs.checkfu.com](https://docs.checkfu.com)
