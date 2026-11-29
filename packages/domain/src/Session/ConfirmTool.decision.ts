@@ -22,6 +22,7 @@ export class ConfirmToolDecision extends Domain.Decision(ConfirmTool, {
 		}
 		if (
 			state._tag !== "Running" ||
+			state.interrupted ||
 			call.state.status !== "pending" ||
 			call.state.awaits !== "confirmation" ||
 			call.state.session_id !== session.id ||
@@ -94,6 +95,7 @@ export class ConfirmToolDecision extends Domain.Decision(ConfirmTool, {
 			before.call.status === "pending" &&
 			before.call.awaits === "confirmation" &&
 			before.session._tag === "Running" &&
+			!before.session.interrupted &&
 			before.call.turn === before.session.turn &&
 			(after.call.status === "allowed" || after.call.status === "denied"),
 		AnAnswerKeepsTheTurn: ({ before, after }) =>

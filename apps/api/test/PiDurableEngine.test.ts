@@ -5,7 +5,9 @@ import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { AgentVersionId } from "@checkfu/domain/Agent/AgentVersion.id"
 import { CreateAgent } from "@checkfu/domain/Agent/CreateAgent.command"
 import { CreateAgentDecision } from "@checkfu/domain/Agent/CreateAgent.decision"
-import { Harness } from "@checkfu/domain/Session/Harness.external"
+import { Harness, clampHarnessReply } from "@checkfu/domain/Session/Harness.external"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import { MAX_THINKING_TEXT_LENGTH } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import type { AssistantMessage, TranscriptContext } from "@earendil-works/pi-ai"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
@@ -729,7 +731,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 		expect(Exit.isSuccess(runtimeMissingCustom)).toBe(true)
 	})
 
-	it("maps an assistant response and its settled operation usage", () => {
+	it("maps an assistant response and its settled operation usage", async () => {
 		const baseUsage = {
 			input: 12,
 			output: 8,
@@ -763,6 +765,87 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 				stop_reason: { type: "end_turn" },
 			},
 		})
+
+		const boundary = "x".repeat(MAX_MESSAGE_TEXT_LENGTH - 1)
+		const split = "\uD83D"
+		const rest = "\uDE00" + "y".repeat(MAX_MESSAGE_TEXT_LENGTH * 3)
+		const firstThought = "t".repeat(MAX_THINKING_TEXT_LENGTH - 1)
+		const nextThought = "u".repeat(MAX_THINKING_TEXT_LENGTH * 3)
+		const asWire = Schema.decodeSync(Schema.fromJsonString(Schema.toCodecJson(PiTurnReply)))
+		const oversized = mapAssistantMessageToOutcome(
+			{
+				...okMsg,
+				content: [
+					{ type: "thinking", thinking: firstThought },
+					{ type: "thinking", thinking: "" },
+					{ type: "text", text: "" },
+					{ type: "text", text: boundary },
+					{ type: "text", text: split },
+					{ type: "thinking", thinking: nextThought },
+					{ type: "text", text: rest },
+				],
+			},
+			usage,
+		)
+		const full = {
+			text: boundary + split + rest,
+			thinking: firstThought + "\n" + nextThought,
+			...usage,
+			stop_reason: { type: "end_turn" as const },
+		}
+		const expected = await Effect.runPromise(clampHarnessReply(full))
+		expect(oversized.ok).toBe(true)
+		if (!oversized.ok) {
+			throw new Error("Expected the clipped assistant reply.")
+		}
+		expect(asWire(JSON.stringify(oversized.reply))).toEqual(expected)
+		expect(await Effect.runPromise(clampHarnessReply(oversized.reply))).toEqual(expected)
+		expect(oversized.reply.text).toBe(boundary)
+		expect(oversized.reply.truncated).toBe(true)
+		expect(oversized.reply.thinking).toBe(firstThought + "\n")
+		expect(() => asWire(JSON.stringify(full))).toThrow()
+		expect(() => asWire(JSON.stringify({ ...full, text: "short" }))).toThrow()
+
+		const exact = mapAssistantMessageToOutcome(
+			{
+				...okMsg,
+				content: [
+					{ type: "text", text: boundary.slice(1) + split },
+					{ type: "text", text: "\uDE00" },
+					{ type: "thinking", thinking: "t".repeat(MAX_THINKING_TEXT_LENGTH) },
+				],
+			},
+			usage,
+		)
+		expect(exact).toMatchObject({
+			ok: true,
+			reply: {
+				text: boundary.slice(1) + split + "\uDE00",
+				text_block_lengths: [MAX_MESSAGE_TEXT_LENGTH - 1, 1],
+				thinking: "t".repeat(MAX_THINKING_TEXT_LENGTH),
+			},
+		})
+		expect(exact.ok && exact.reply.truncated).toBeUndefined()
+		const manyBlocks = mapAssistantMessageToOutcome(
+			{
+				...okMsg,
+				content: Array.from({ length: MAX_MESSAGE_TEXT_LENGTH + 2 }, () => ({
+					type: "text" as const,
+					text: "a",
+				})),
+			},
+			usage,
+		)
+		expect(manyBlocks.ok).toBe(true)
+		if (!manyBlocks.ok) {
+			throw new Error("Expected the bounded multi-block reply.")
+		}
+		const manyBlocksReply = asWire(JSON.stringify(manyBlocks.reply))
+		expect(manyBlocksReply.text).toBe("a".repeat(MAX_MESSAGE_TEXT_LENGTH))
+		expect(manyBlocksReply.text_block_lengths).toEqual(
+			Array.from({ length: MAX_MESSAGE_TEXT_LENGTH }, () => 1),
+		)
+		expect(manyBlocksReply.truncated).toBe(true)
 
 		const lengthMsg: AssistantMessage = {
 			...okMsg,
@@ -886,6 +969,56 @@ describe("turn engine", () => {
 		modelId: "gpt-4o-mini",
 		system: null,
 		text,
+	})
+
+	it("bounds fresh and recovered RPC replies while retaining the full model conversation", async () => {
+		const text = "reply".repeat(MAX_MESSAGE_TEXT_LENGTH)
+		const thinking = "thought".repeat(MAX_THINKING_TEXT_LENGTH)
+		let prior: AssistantMessage | undefined
+		const backend = await createInMemoryPiDurableBackend(
+			makeScriptedPiModels(async (model, context) => {
+				if (extractLastUserText(context) === "follow up") {
+					prior = context.messages.find((message) => message.role === "assistant")
+					return makeAssistantReply(model, null, "follow-up reply", 4, 1)
+				}
+				return { ...makeAssistantReply(model, thinking, text, 12, 15), timestamp: 1234 }
+			}),
+		)
+		try {
+			const first = await Effect.runPromise(
+				runPiDurableTurn(backend, turnRequest(1, "large reply")),
+			)
+			const recovered = await Effect.runPromise(recoverPiDurableTurn(backend, "turn:1"))
+			const decodeFresh = Schema.decodeSync(
+				Schema.fromJsonString(Schema.toCodecJson(PiHarnessCalls.runTurn.result)),
+			)
+			const decodeRecovery = Schema.decodeSync(
+				Schema.fromJsonString(Schema.toCodecJson(PiHarnessCalls.recoverTurn.result)),
+			)
+			const freshWire = decodeFresh(JSON.stringify(first))
+			const recoveredWire = decodeRecovery(JSON.stringify(recovered))
+			expect(recoveredWire).toEqual(freshWire)
+			expect(freshWire).toMatchObject({
+				ok: true,
+				reply: {
+					text: text.slice(0, MAX_MESSAGE_TEXT_LENGTH),
+					thinking: thinking.slice(0, MAX_THINKING_TEXT_LENGTH),
+					truncated: true,
+					stop_reason: { type: "end_turn" },
+					response_started_at: 1234,
+					input_tokens: 12,
+					output_tokens: 15,
+				},
+			})
+			expect(JSON.stringify(freshWire).length).toBeLessThan(
+				MAX_MESSAGE_TEXT_LENGTH + MAX_THINKING_TEXT_LENGTH + 1024,
+			)
+			await Effect.runPromise(runPiDurableTurn(backend, turnRequest(2, "follow up")))
+			expect(prior?.content.find((block) => block.type === "text")?.text).toBe(text)
+			expect(prior?.content.find((block) => block.type === "thinking")?.thinking).toBe(thinking)
+		} finally {
+			await backend.close()
+		}
 	})
 
 	const blockingBackend = async () => {

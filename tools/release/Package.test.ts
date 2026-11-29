@@ -18,6 +18,7 @@ import {
 	qualifiedPackages,
 	repoRoot,
 	stageVerificationPackages,
+	verifyQualifiedPackages,
 } from "./Build.ts"
 import { Checkfu } from "@checkfu/sdk"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
@@ -386,21 +387,28 @@ it(
 	"refuses candidates whose bytes, names, or versions disagree with the record",
 	{ timeout: 30_000, tags: ["acceptance", "package-integrity"] },
 	async () => {
-		const { commit } = Schema.decodeSync(
-			Schema.fromJsonString(Schema.Struct({ commit: Schema.String })),
+		const { commit, source } = Schema.decodeSync(
+			Schema.fromJsonString(Schema.Struct({ commit: Schema.String, source: Schema.String })),
 		)(await readFile(recordPath, "utf8"))
 		const [cli, sdk] = await qualifiedPackages(recordPath, recordIntegrity)
 		const altered = join(scratch, "altered")
 		await mkdir(altered)
 		const alteredRecord = join(altered, "candidates.json")
-		const writeRecord = (packages = [cli.metadata, sdk.metadata], source = commit) =>
-			writeFile(alteredRecord, JSON.stringify({ commit: source, packages }))
+		const writeRecord = (packages = [cli.metadata, sdk.metadata], sourceCommit = commit) =>
+			writeFile(alteredRecord, JSON.stringify({ commit: sourceCommit, source, packages }))
 		await writeRecord()
 		const pinned = integrityOf(await readFile(alteredRecord))
 		await expect(qualifiedPackages(alteredRecord, pinned)).rejects.toMatchObject({ code: "ENOENT" })
 		await writeFile(join(altered, cli.metadata.filename), cli.bytes)
 		await writeFile(join(altered, sdk.metadata.filename), sdk.bytes)
 		await expect(qualifiedPackages(alteredRecord, pinned)).resolves.toHaveLength(2)
+		await writeFile(
+			join(altered, "qualified.json"),
+			JSON.stringify({ commit, source: "working-tree", packages: [cli.metadata, sdk.metadata] }),
+		)
+		await expect(verifyQualifiedPackages(altered)).rejects.toThrow(
+			"Release qualification requires packages built from committed source.",
+		)
 		await writeRecord(undefined, "0000000000000000000000000000000000000000")
 		const foreignIntegrity = integrityOf(await readFile(alteredRecord))
 		await expect(qualifiedPackages(alteredRecord, foreignIntegrity)).rejects.toThrow(
@@ -511,6 +519,49 @@ const withTestApi = (
 			yield* Effect.promise(() => use(url))
 		}).pipe(Effect.scoped),
 	)
+
+it.skipIf(process.platform === "win32")(
+	"runs both documented File round trips with the installed checkout CLI",
+	{ timeout: 60_000 },
+	async () => {
+		const fences = [
+			{ path: "apps/docs/concepts/files.mdx", start: "```sh Checkout CLI\n" },
+			{ path: "apps/docs/reference/cli.mdx", start: "## Files\n\n```sh\n" },
+		]
+		const bytes = Buffer.from([37, 80, 68, 70, 0, 128, 255, 10])
+		await withTestApi(async (url) => {
+			for (const [index, { path, start }] of fences.entries()) {
+				const guide = await readFile(join(repoRoot, path), "utf8")
+				const source = guide.split(start)[1]?.split("\n```")[0]
+				if (source === undefined) {
+					throw new Error("Expected a File round trip in " + path)
+				}
+				const cwd = join(scratch, "file-guide-" + index)
+				await mkdir(cwd)
+				const upload = join(cwd, "report.pdf")
+				const download = join(cwd, "downloaded-report.pdf")
+				await writeFile(upload, bytes)
+				await execute("/bin/sh", ["-c", source], {
+					cwd,
+					timeout: 20_000,
+					env: env({
+						CHECKFU_API_KEY: TEST_API_KEY,
+						CHECKFU_BASE_URL: url,
+						CHECKFU_CONFIG_DIR: join(cwd, "config"),
+						PATH: [
+							join(consumer, "node_modules", ".bin"),
+							dirname(consumerNode),
+							"/usr/bin",
+							"/bin",
+						].join(":"),
+					}),
+				})
+				expect(await readFile(upload)).toEqual(bytes)
+				expect(await readFile(download)).toEqual(bytes)
+			}
+		})
+	},
+)
 
 it(
 	"preserves ranges and conditional responses through both installed SDK clients",

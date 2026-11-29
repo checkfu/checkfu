@@ -230,12 +230,31 @@ const decodeDelivery = Schema.decodeUnknownSync(Schema.Literals(["delivered", "g
 const executor: TurnExecutorService = {
 	runTurn: (conversation, request) =>
 		execute({ kind: "run", conversation, request }, decodeOutcome),
-	recoverTurn: (conversation, operation, harness) =>
-		execute({ kind: "recover", conversation, operation, harness }, decodeRecovery),
+	recoverTurn: (conversation, operation, harness, segment) =>
+		execute(
+			{
+				kind: "recover",
+				conversation,
+				operation,
+				harness,
+				...(segment === undefined ? {} : { segment }),
+			},
+			decodeRecovery,
+		),
 	abortTurn: (conversation, operation, harness) =>
 		Effect.asVoid(execute({ kind: "abort", conversation, operation, harness }, decodeAborted)),
-	pauseUsage: (conversation, operation, pause, harness) =>
-		execute({ kind: "pauseUsage", conversation, operation, pause, harness }, decodeUsage),
+	pauseUsage: (conversation, operation, pause, harness, segment) =>
+		execute(
+			{
+				kind: "pauseUsage",
+				conversation,
+				operation,
+				pause,
+				harness,
+				...(segment === undefined ? {} : { segment }),
+			},
+			decodeUsage,
+		),
 	answerCall: (conversation, toolUseId, answer, harness) =>
 		execute({ kind: "answer", conversation, toolUseId, answer, harness }, decodeDelivery),
 }
@@ -262,17 +281,18 @@ const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
 
 for (const model of models) {
 	describe(`${model.harness} turn executor in Workerd`, () => {
-		for (const [index, check] of [
-			...turnExecutorLifecycleContract,
-			...turnExecutorParkedToolContract,
-		].entries()) {
+		for (const check of [...turnExecutorLifecycleContract, ...turnExecutorParkedToolContract]) {
 			it(
 				check.name,
 				{ tags: ["acceptance", `${model.harness}-turn-executor`], timeout: 60_000 },
-				() =>
-					Effect.runPromise(
-						Effect.scoped(check.check(backend(model), `sess_contract-${model.harness}-${index}`)),
-					),
+				({ task }) => {
+					Object.assign(task.meta, { contractClause: check.id })
+					return Effect.runPromise(
+						Effect.scoped(
+							check.check(backend(model), `sess_contract-${model.harness}-${check.id}`),
+						),
+					)
+				},
 			)
 		}
 	})

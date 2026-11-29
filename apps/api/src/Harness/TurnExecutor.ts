@@ -4,7 +4,9 @@ import { DEFAULT_AGENT_HARNESS, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
+import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import { HarnessCallFailed, harnessCall } from "../HarnessCall.ts"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
@@ -14,6 +16,10 @@ import type { AlternateHarnessShape } from "./AlternateHarness.ts"
 import { failedHarnessTurn } from "./HarnessTurn.ts"
 
 type TurnRuntime = "pi" | "alternate"
+
+// Allow a second receipt to expose conflicting ownership without making a healthy
+// owner wait for a Worker that cannot respond.
+const ownershipCheckGrace = "1 second"
 export type RecoveredTurn = PiTurnOutcome & { readonly runtime?: TurnRuntime }
 export type TurnControlRoute = AgentHarness | TurnRuntime
 
@@ -26,6 +32,7 @@ export interface TurnExecutorService {
 		conversation: string,
 		operationId: string,
 		route: TurnControlRoute | null,
+		segment?: number,
 	) => Effect.Effect<RecoveredTurn | null, HarnessCallFailed>
 	readonly abortTurn: (
 		conversation: string,
@@ -37,6 +44,7 @@ export interface TurnExecutorService {
 		operationId: string,
 		pause: string,
 		route: TurnControlRoute,
+		segment?: number,
 	) => Effect.Effect<ModelUsage, HarnessCallFailed>
 	readonly answerCall: (
 		conversation: string,
@@ -72,43 +80,55 @@ export const makeTurnExecutor = (
 				Effect.withSpan("TurnExecutor.runTurn"),
 			)
 		},
-		recoverTurn: (conversation, operationId, route) => {
+		recoverTurn: (conversation, operationId, route, segment) => {
 			const recover = (worker: AlternateHarnessShape) =>
-				harnessCall(Effect.suspend(() => worker.recoverTurn(conversation, operationId)))
+				harnessCall(Effect.suspend(() => worker.recoverTurn(conversation, operationId, segment)))
 			const inspect = (runtime: TurnRuntime) =>
-				Effect.result(Effect.map(recover(runtimes[runtime]), (receipt) => ({ runtime, receipt })))
+				Effect.map(Effect.result(recover(runtimes[runtime])), (result) => ({ runtime, result }))
 			const work =
 				route === null
-					? Effect.gen(function* () {
-							// A completed turn must remain recoverable during a projection outage.
-							const inspections = yield* Effect.all([inspect("pi"), inspect("alternate")], {
-								concurrency: "unbounded",
-							})
-							const receipts = inspections.flatMap((inspection) => {
-								if (Result.isFailure(inspection)) {
-									return []
+					? Effect.scoped(
+							Effect.gen(function* () {
+								const piInspection = yield* Effect.forkScoped(inspect("pi"))
+								const alternateInspection = yield* Effect.forkScoped(inspect("alternate"))
+								const first = yield* Effect.raceFirst(
+									Fiber.join(piInspection),
+									Fiber.join(alternateInspection),
+								)
+								const remaining = Fiber.join(
+									first.runtime === "pi" ? alternateInspection : piInspection,
+								)
+								const firstReceipt = Result.isSuccess(first.result) ? first.result.success : null
+								// An interruption can be written by either Worker, including the non-owner.
+								const second =
+									firstReceipt !== null &&
+									(firstReceipt.ok !== false || firstReceipt.error._tag !== "TurnInterrupted")
+										? Option.getOrUndefined(
+												yield* Effect.timeoutOption(remaining, ownershipCheckGrace),
+											)
+										: yield* remaining
+								const inspections = second === undefined ? [first] : [first, second]
+								const receipts = inspections.flatMap(({ result, runtime }) =>
+									Result.isFailure(result) || result.success === null
+										? []
+										: [{ receipt: result.success, runtime }],
+								)
+								const settled = receipts.filter(
+									({ receipt }) => receipt.ok !== false || receipt.error._tag !== "TurnInterrupted",
+								)
+								if (settled.length > 1) {
+									return yield* new HarnessCallFailed({
+										cause: "Two runtimes own the same Session turn.",
+									})
 								}
-								const { receipt, runtime } = inspection.success
-								return receipt === null ? [] : [{ receipt, runtime }]
-							})
-							// An interruption without the pin fences both runtimes.
-							const settled = receipts.filter(
-								({ receipt }) => receipt.ok !== false || receipt.error._tag !== "TurnInterrupted",
-							)
-							if (settled.length > 1) {
-								return yield* new HarnessCallFailed({
-									cause: "Two runtimes own the same Session turn.",
-								})
-							}
-							if (settled[0] !== undefined) {
-								const { receipt, runtime } = settled[0]
-								// The pause's controls and continuation must use the same runtime.
-								return receipt.ok === "paused" ? { ...receipt, runtime } : receipt
-							}
-							// An interruption-only result may come from the non-owner.
-							const failed = inspections.find(Result.isFailure)
-							return failed === undefined ? (receipts[0]?.receipt ?? null) : yield* failed.failure
-						})
+								if (settled[0] !== undefined) {
+									const { receipt, runtime } = settled[0]
+									return receipt.ok === "paused" ? { ...receipt, runtime } : receipt
+								}
+								const failed = inspections.map(({ result }) => result).find(Result.isFailure)
+								return failed === undefined ? (receipts[0]?.receipt ?? null) : yield* failed.failure
+							}),
+						)
 					: recover(owner(route))
 			return work.pipe(Effect.withSpan("TurnExecutor.recoverTurn"))
 		},
@@ -130,9 +150,9 @@ export const makeTurnExecutor = (
 					: abort(owner(harness)).pipe(Effect.asVoid)
 			return work.pipe(Effect.withSpan("TurnExecutor.abortTurn"))
 		},
-		pauseUsage: (conversation, operationId, pause, route) =>
+		pauseUsage: (conversation, operationId, pause, route, segment) =>
 			harnessCall(
-				Effect.suspend(() => owner(route).pauseUsage(conversation, operationId, pause)),
+				Effect.suspend(() => owner(route).pauseUsage(conversation, operationId, pause, segment)),
 			).pipe(Effect.withSpan("TurnExecutor.pauseUsage")),
 		answerCall: (conversation, toolUseId, answer, route) =>
 			harnessCall(

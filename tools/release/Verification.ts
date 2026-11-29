@@ -27,9 +27,11 @@ const suite = {
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
+	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
 	outputUi: "apps/app/test/session-files.test.tsx",
 	outputBrowser: "apps/app/test/browser-output-history.test.ts",
+	automationApi: "apps/api/test/Api.automations.test.ts",
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
@@ -44,6 +46,7 @@ const suite = {
 	oauthStorage: "apps/api/test/OAuthGrantStore.test.ts",
 	oauthRecovery: "apps/api/test/OAuthCustody.qualification.test.ts",
 	oauthNative: "apps/api/test/workerd/OAuthCustody.workerd.ts",
+	privateRoles: "apps/api/test/workerd/ApiRoles.workerd.ts",
 	oauthDispatch: "apps/api/test/OAuthCredentials.test.ts",
 	oauthProof: "packages/domain/test/OAuthGrant.verify.test.ts",
 	oauthAuthorization: "apps/api/test/OAuthAuthorization.test.ts",
@@ -77,8 +80,19 @@ interface Journey {
 	readonly boundary: string
 	readonly notApplicable?: string
 	readonly expectedCases?: number
+	readonly requiredClauses?: ReadonlyArray<string>
 	readonly usesPackageCandidates?: true
 }
+
+const harnessContractClauses = [
+	"finish",
+	"recover",
+	"replay",
+	"conversation-history",
+	"interrupt",
+	"tool-continuation",
+	"tool-conversation-scope",
+] as const
 
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
@@ -167,6 +181,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		expectedCases: 1,
 	},
 	{
+		id: "private-rpc-roles",
+		group: "project",
+		file: suite.privateRoles,
+		expectedCases: 1,
+		promise:
+			"Enforce each private API method's assigned Worker role, including app-only MCP authorization, and reject unprivileged callers",
+		surfaces: [],
+		boundary:
+			"native production API Worker and real service bindings from app, harness, content and an unprivileged Worker; unauthenticated HTTP is also refused",
+	},
+	{
 		id: "oauth-custody-recovery",
 		group: "api",
 		file: suite.oauthRecovery,
@@ -179,11 +204,11 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-request-dispatch",
-		expectedCases: 31,
+		expectedCases: 32,
 		group: "api",
 		file: suite.oauthDispatch,
 		promise:
-			"Share rotating refreshes, fence outgoing credentials after revocation and never replay an ambiguous tool call",
+			"Share rotating refreshes, discard late tokens after revocation and never replay an ambiguous tool call",
 		surfaces: [],
 		boundary:
 			"production grant resolver, actual MCP client and local HTTP server; pinned OAuth SDK with a controlled authorization-server HTTP boundary",
@@ -230,11 +255,11 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-owner-controller",
-		expectedCases: 7,
+		expectedCases: 9,
 		group: "api",
 		file: suite.oauthOwner,
 		promise:
-			"Reserve pending credentials atomically, bind confirmation to the original browser and refuse uncertain or late code exchanges",
+			"Reserve pending credentials atomically, bind confirmation to the original browser and refuse late exchanges and confirmation retries after revocation",
 		surfaces: [],
 		boundary:
 			"production owner controller, SDK protocol and SQLite custody with a PKCE-validating authorization server boundary",
@@ -646,8 +671,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Start a task with inline environment setup and retain its message and composer after reloading Chrome",
 		surfaces: ["ui"],
-		boundary:
-			"Chrome, production dashboard build and HTTP/domain; bounded echo runtime, not coding execution",
+		boundary: "Chrome, production Dashboard build, HTTP and domain with a bounded echo runtime",
 		notApplicable: "Only the dashboard has browser reload and inline setup controls",
 	},
 	{
@@ -728,6 +752,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; real Alchemy Workers, OpenCode on Durable Object SQLite, workspace and R2; scripted Anthropic protocol",
 	},
 	{
+		id: "opencode-catalog",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Refresh OpenCode tool discovery in a warm Session and run the approved call once after restart",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, same-stage Workerd restart, captured model tool declarations and a counted MCP endpoint",
+	},
+	{
 		id: "opencode-history",
 		group: "harnesses",
 		file: suite.harnesses,
@@ -780,6 +814,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP, custom harness and workspace Durable Objects, and independent Artifact Data reads",
+		notApplicable:
+			"Workspace data tools run inside the Session harness and are verified through HTTP",
 	},
 	{
 		id: "managed-harness-tools",
@@ -792,10 +828,19 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, production Session actions, real Workerd SQLite, and captured provider requests",
 	},
 	{
+		id: "alternate-approved-after-restart",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Execute a DeepSeek or custom harness approval once after a same-stage restart",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, native Workers and Durable Objects, scripted provider and custom endpoint, and an independently observed Connection tool call",
+	},
+	{
 		id: "deepseek-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
-		expectedCases: 7,
+		requiredClauses: harnessContractClauses,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for DeepSeek",
 		surfaces: ["api"],
@@ -806,7 +851,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "opencode-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
-		expectedCases: 7,
+		requiredClauses: harnessContractClauses,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for OpenCode",
 		surfaces: ["api"],
@@ -817,7 +862,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "custom-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
-		expectedCases: 7,
+		requiredClauses: harnessContractClauses,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for custom harness",
 		surfaces: ["api"],
@@ -843,6 +888,15 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary: "authenticated HTTP; real Workers/storage/sandbox and model protocol fixture",
 	},
 	{
+		id: "automation-session-inputs",
+		group: "api",
+		file: suite.automationApi,
+		promise: "Apply Automation resource and Vault settings to the Session opened for each run",
+		surfaces: ["api"],
+		boundary:
+			"Production HTTP admission verifies a Memory Store, repository settings, a Vault credential binding and changed inputs on a later run",
+	},
+	{
 		id: "mounted-admission-races",
 		group: "api",
 		file: suite.api,
@@ -851,6 +905,15 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated production HTTP/domain; lifecycle races in idle, start and queue modes; every file position at the supported cap; in-memory stores, not Worker/storage atomicity",
+	},
+	{
+		id: "mixed-mount-capacity",
+		group: "machines",
+		file: suite.mountedAdmission,
+		promise: "Refuse a retired owner at mixed mount capacity and admit the repaired request once",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, native Workerd Durable Objects and D1, all guarded resource limits at once",
 	},
 	{
 		id: "artifact-mount",
@@ -1038,10 +1101,17 @@ const gaps = [
 		source: "apps/api/src/Connection/Connection.do.ts",
 	},
 	{
+		id: "automation-inputs-cross-run-proof",
+		status: "unverified",
+		reason:
+			"HTTP evidence covers saved Session inputs. Native evidence covers reads and writes within a scheduled run. Cross-run ownership and byte visibility still need qualification.",
+		source: "packages/domain/test/AutomationRuns.verify.test.ts",
+	},
+	{
 		id: "other-browser-journeys",
 		status: "unverified",
 		reason:
-			"Registered Chrome cases cover sign-in, editing conflicts, Session admission, uploads, output history, diagnostics and scheduling. Dashboard paths outside the registered cases still need browser evidence.",
+			"Correcting a refused Session has DOM evidence. This path still needs browser coverage.",
 		source: "apps/app/test/user-journey.test.tsx",
 	},
 	{
@@ -1145,9 +1215,12 @@ export const matrix = (
 			(run?.preparation?.exitCode === 0 &&
 				JSON.stringify(run.preparation.command) === JSON.stringify(browserBuildCommand))
 
+		const clauses = journey.requiredClauses
+		const observedClauses = new Set(assertions.map(({ meta }) => meta["contractClause"]))
 		const registered =
 			assertions.length > 0 &&
-			assertions.length === (journey.expectedCases ?? 1) &&
+			assertions.length === (clauses?.length ?? journey.expectedCases ?? 1) &&
+			(clauses === undefined || clauses.every((clause) => observedClauses.has(clause))) &&
 			new Set(assertions.map(({ fullName }) => fullName)).size === assertions.length &&
 			assertions.every(
 				(assertion) =>

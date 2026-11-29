@@ -12,6 +12,7 @@ import type { ProviderSpec } from "@checkfu/pi-providers/catalog"
 import { buildPiProvider, withDynamicModelLookup } from "@checkfu/pi-providers/runtime"
 import type { TurnFailed } from "@checkfu/domain/Session/Harness.external"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
+import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggregate"
 import type { Api, AssistantMessage, Model, TranscriptContext } from "@earendil-works/pi-ai"
 import { createModels } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
@@ -22,6 +23,7 @@ import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Deferred from "effect/Deferred"
+import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import * as Sse from "effect/encoding/Sse"
@@ -244,8 +246,14 @@ export const makeScriptedPiModels = (
 	})
 }
 
+interface ActionDeliveryHooks {
+	beforeRead?: Effect.Effect<void>
+	beforeAbort?: Effect.Effect<void>
+	onAnswer?: Effect.Effect<void>
+}
+
 interface PauseHook {
-	before?: (conversation: string) => Effect.Effect<void>
+	before?: (conversation: string) => Effect.Effect<void, HarnessCallFailed>
 }
 
 export interface TestMcpTool {
@@ -311,7 +319,9 @@ export const makePiDurableTestLayer = (
 		executionEnv,
 		vaults,
 		harnessSessions = (sessions) => sessions,
+		artifactDatabase = makeArtifactDatabaseMemory(),
 		beforePrepare,
+		interruptTimeout = "50 millis",
 		mcpTools,
 		webhookSender,
 		webhookAutoDrain,
@@ -322,8 +332,10 @@ export const makePiDurableTestLayer = (
 		readonly registry?: () => Registry
 		readonly executionEnv?: ExecutionEnv
 		readonly vaults?: typeof VaultsTestLive
+		readonly artifactDatabase?: ReturnType<typeof makeArtifactDatabaseMemory>
 		readonly harnessSessions?: (sessions: Session["Service"]) => Session["Service"]
 		readonly beforePrepare?: (turn: number) => Effect.Effect<void>
+		readonly interruptTimeout?: Duration.Input
 		readonly mcpTools?: ReadonlyArray<TestMcpTool>
 		readonly webhookSender?: WebhookHttpSender
 		readonly webhookAutoDrain?: boolean
@@ -476,6 +488,13 @@ export const makePiDurableTestLayer = (
 
 	const unreachable = new Set<string>()
 	const pausing: PauseHook = {}
+	const actionDelivery: ActionDeliveryHooks = {}
+	interface AnswerHook {
+		override?: (
+			deliver: Effect.Effect<"delivered" | "gone", HarnessCallFailed>,
+		) => Effect.Effect<"delivered" | "gone", HarnessCallFailed>
+	}
+	const answering: AnswerHook = {}
 	const conversations: Array<string> = []
 	const discardedWorkspaces: Array<string> = []
 	const workspaces = new Map<string, Map<string, string>>()
@@ -718,13 +737,15 @@ export const makePiDurableTestLayer = (
 	}
 	const executorLayer = makePiTurnExecutorLayer(
 		{
-			recoverTurn: (conversation, operationId) =>
+			recoverTurn: (conversation, operationId, _route, segment) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)
 						? Effect.fail(new HarnessCallFailed({ cause: "unreachable in test" }))
 						: !objects.has(conversation)
 							? Effect.succeed(null)
-							: onObject(conversation, (backend) => recoverPiDurableTurn(backend, operationId)),
+							: onObject(conversation, (backend) =>
+									recoverPiDurableTurn(backend, operationId, segment),
+								),
 				),
 			runTurn: (conversation, request) =>
 				Effect.suspend(() => {
@@ -739,22 +760,35 @@ export const makePiDurableTestLayer = (
 					)
 					return onObject(conversation, (backend) => runPiDurableTurn(backend, request))
 				}),
-			pauseUsage: (conversation, operationId, pause) =>
-				onObject(conversation, (backend) => pausePiDurableTurn(backend, operationId, pause)).pipe(
-					Effect.tap(() => pausing.before?.(conversation) ?? Effect.void),
-				),
+			pauseUsage: (conversation, operationId, pause, _route, segment) =>
+				onObject(conversation, (backend) =>
+					pausePiDurableTurn(backend, operationId, pause, segment),
+				).pipe(Effect.tap(() => pausing.before?.(conversation) ?? Effect.void)),
 			answerCall: (conversation, toolUseId, answer) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)
 						? Effect.fail(new HarnessCallFailed({ cause: "unreachable in test" }))
-						: onObject(conversation, (backend) => answerPiDurableCall(backend, toolUseId, answer)),
+						: (() => {
+								const deliver = (actionDelivery.onAnswer ?? Effect.void).pipe(
+									Effect.andThen(
+										onObject(conversation, (backend) =>
+											answerPiDurableCall(backend, toolUseId, answer),
+										),
+									),
+								)
+								return answering.override?.(deliver) ?? deliver
+							})(),
 				),
 			abortTurn: (conversation, operationId) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)
 						? Effect.never
-						: onObject(conversation, (backend) =>
-								Effect.asVoid(abortPiDurableTurn(backend, operationId)),
+						: (actionDelivery.beforeAbort ?? Effect.void).pipe(
+								Effect.andThen(
+									onObject(conversation, (backend) =>
+										Effect.asVoid(abortPiDurableTurn(backend, operationId)),
+									),
+								),
 							),
 				),
 		},
@@ -853,7 +887,6 @@ export const makePiDurableTestLayer = (
 
 	const artifactStore = makeArtifactStoreMemory()
 	const fileStore = makeFileStoreMemory()
-	const artifactDatabase = makeArtifactDatabaseMemory()
 	const dataThrottle = makeDataThrottleMemory()
 	const listingMemory = makeListingStoreMemory()
 	const listingStore = listingMemory.layer
@@ -892,6 +925,18 @@ export const makePiDurableTestLayer = (
 					})),
 				).pipe(Layer.provide(webhookEvents))
 	const HarnessLive = PiDurableHarnessLive.pipe(
+		Layer.provide(
+			Layer.effect(
+				ToolConfirmation,
+				Effect.map(ToolConfirmation, (confirmations) => ({
+					...confirmations,
+					get: (id) =>
+						Effect.suspend(() =>
+							Effect.andThen(actionDelivery.beforeRead ?? Effect.void, confirmations.get(id)),
+						),
+				})),
+			),
+		),
 		Layer.provide(
 			Layer.effect(
 				Session,
@@ -968,7 +1013,7 @@ export const makePiDurableTestLayer = (
 			Layer.succeed(HarnessLimits, {
 				attempts: 2,
 				baseDelay: "1 millis",
-				interruptTimeout: "50 millis",
+				interruptTimeout,
 				settleMargin: "50 millis",
 			}),
 		),
@@ -1002,6 +1047,8 @@ export const makePiDurableTestLayer = (
 		forgetPiState,
 		unreachable,
 		pausing,
+		actionDelivery,
+		answering,
 		conversations,
 		resets,
 		artifactStore,

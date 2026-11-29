@@ -3,7 +3,16 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
-import { configuredApiCustomProviders, suggestedCatalogModelIds } from "../Pi/PiCatalog.ts"
+import {
+	DEEPSEEK_HARNESS_MODELS,
+	resolveHarnessModel,
+	supportsHarnessModel,
+} from "../Harness/AgentHarnessAdmission.ts"
+import {
+	configuredApiCustomProviders,
+	resolveCatalogModel,
+	suggestedCatalogModelIds,
+} from "../Pi/PiCatalog.ts"
 import { CheckfuApi } from "./Api.ts"
 import { handled, reject } from "./HttpHelpers.ts"
 import { listPage } from "./Listing.ts"
@@ -16,13 +25,27 @@ const decodeCursor = Schema.decodeUnknownResult(
 
 export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) =>
 	Effect.gen(function* () {
-		const ids = suggestedCatalogModelIds(yield* configuredApiCustomProviders)
+		const providers = yield* configuredApiCustomProviders
+		const ids = suggestedCatalogModelIds(providers)
+		const openCode = ids.filter((id) =>
+			supportsHarnessModel(
+				"opencode",
+				resolveHarnessModel("opencode", id, resolveCatalogModel(id, providers)),
+			),
+		)
+		const byHarness = {
+			pi: ids,
+			deepseek: DEEPSEEK_HARNESS_MODELS,
+			opencode: openCode,
+			custom: [],
+		}
 		return handlers.handle("list", ({ query }) =>
 			Effect.gen(function* () {
 				const search = query.search?.trim().toLowerCase() ?? ""
+				const key = JSON.stringify([query.harness ?? null, search])
 				const fingerprint = Base64Url.encode(
 					new Uint8Array(
-						yield* Effect.promise(() => crypto.subtle.digest("SHA-256", utf8.encode(search))),
+						yield* Effect.promise(() => crypto.subtle.digest("SHA-256", utf8.encode(key))),
 					),
 				)
 				const limit = query.limit ?? 50
@@ -39,7 +62,7 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 					}
 					after = cursor.success.after
 				}
-				const matches = ids
+				const matches = (query.harness === undefined ? ids : byHarness[query.harness])
 					.filter((id) => id > after && id.toLowerCase().includes(search))
 					.slice(0, limit + 1)
 				const data = matches.slice(0, limit).map((id) => ({ type: "model" as const, id }))

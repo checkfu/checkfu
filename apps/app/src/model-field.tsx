@@ -1,3 +1,4 @@
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { Button } from "@checkfu/ui/button"
 import { Field } from "@checkfu/ui/field"
 import { Input } from "@checkfu/ui/input"
@@ -8,15 +9,20 @@ import { modelSuggestionsQuery } from "./queries.ts"
 
 export function ModelField({
 	value,
+	harness,
 	onChange,
 }: {
 	readonly value: string
+	readonly harness?: AgentHarness | undefined
 	readonly onChange: ChangeEventHandler<HTMLInputElement>
 }) {
 	const optionsId = useId()
 	const [active, setActive] = useState(false)
 	const deferred = useDeferredValue(value)
-	const query = useInfiniteQuery({ ...modelSuggestionsQuery(deferred.trim()), enabled: active })
+	const query = useInfiniteQuery({
+		...modelSuggestionsQuery(deferred.trim(), harness),
+		enabled: active,
+	})
 	const current = active && deferred === value
 	const ids = current
 		? new Set(query.data?.pages.flatMap(({ data }) => data.map(({ id }) => id)))

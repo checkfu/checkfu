@@ -1,0 +1,100 @@
+name: Candidate verification
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/verify-candidate.yml
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Full commit SHA to verify
+        required: true
+        type: string
+      group:
+        description: Registered verification group
+        required: true
+        default: browser
+        type: choice
+        options:
+          - clients
+          - ui
+          - browser
+          - mcp
+          - api
+          - project
+          - machines
+          - harnesses
+          - coding-sdk-mcp
+          - coding-cli-yaml
+          - domain
+
+permissions:
+  contents: read
+
+concurrency:
+  group: candidate-${{ github.actor }}-${{ inputs.group || 'browser' }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERIFY_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha }}
+      VERIFY_GROUP: ${{ inputs.group || 'browser' }}
+    steps:
+      - name: Validate the requested commit
+        shell: bash
+        run: '[[ "$VERIFY_COMMIT" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.VERIFY_COMMIT }}
+          persist-credentials: false
+      - name: Record the checked out source
+        shell: bash
+        run: |
+          actual="$(git rev-parse HEAD)"
+          [[ "$actual" == "$VERIFY_COMMIT" ]]
+          echo "Verifying $actual ($VERIFY_GROUP)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/setup
+      - if: env.VERIFY_GROUP == 'browser'
+        name: Locate Chrome
+        shell: bash
+        run: |
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+      - name: Qualify the candidate packages
+        id: packages
+        shell: bash
+        run: |
+          directory="$RUNNER_TEMP/candidate-packages"
+          bun run release:build --qualify "$directory"
+          echo "record=$directory/qualified.json" >> "$GITHUB_OUTPUT"
+          node --input-type=module - "$directory/qualified.json" <<'JS' >> "$GITHUB_OUTPUT"
+          import { createHash } from "node:crypto"
+          import { readFileSync } from "node:fs"
+          const digest = createHash("sha512").update(readFileSync(process.argv[2])).digest("base64")
+          console.log(`integrity=sha512-${digest}`)
+          JS
+      - name: Run the registered journey
+        run: bun run verify "$VERIFY_GROUP"
+        env:
+          CHECKFU_RELEASE_CANDIDATES: ${{ steps.packages.outputs.record }}
+          CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ steps.packages.outputs.integrity }}
+          CHECKFU_VERIFICATION_DIR: .checkfu/verification
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verification-${{ env.VERIFY_GROUP }}-${{ github.run_id }}
+          path: .checkfu/verification/
+          include-hidden-files: true
+          retention-days: 7
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: candidate-packages-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/candidate-packages/*.json
+            ${{ runner.temp }}/candidate-packages/*.tgz
+          retention-days: 7

@@ -7442,13 +7442,22 @@
 				"operationId": "models.list",
 				"parameters": [
 					{
+						"name": "harness",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["pi", "deepseek", "opencode", "custom"]
+						},
+						"required": false
+					},
+					{
 						"name": "page",
 						"in": "query",
 						"schema": {
 							"type": "string",
 							"maxLength": 2182,
 							"pattern": "^[A-Za-z0-9_-]+$",
-							"description": "Page token returned by a previous list request with the same model search."
+							"description": "Page token returned by a previous list request with the same harness and model search."
 						},
 						"required": false
 					},
@@ -7860,7 +7869,7 @@
 						}
 					}
 				},
-				"description": "List model IDs that can be selected when creating or updating an agent. Filter by ID and follow the next page token for more results.",
+				"description": "List model IDs that can be selected when creating or updating an agent. Filter by harness or ID and follow the next page token for more results.",
 				"summary": "List suggested models",
 				"x-forge-group-name": "models",
 				"x-forge-method-name": "list",
@@ -22519,10 +22528,11 @@
 												{
 													"type": "null"
 												}
-											]
+											],
+											"description": "Token for the next page, or null when there are no more results."
 										}
 									},
-									"required": ["data"],
+									"required": ["data", "next_page"],
 									"additionalProperties": false
 								}
 							}

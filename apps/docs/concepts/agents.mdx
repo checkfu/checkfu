@@ -55,7 +55,7 @@ Pi, DeepSeek, and OpenCode run in Durable Objects. Custom harnesses run at an en
 
 ## Versions
 
-Every update saves a new version. Because a Session pins one version for its whole life, editing an Agent never affects Sessions that are already running.
+A change to the Agent definition saves a new version. An update with unchanged values keeps the current version and can return a pending receipt while the read view catches up. The receipt’s `version` gives the version to confirm. Each Session keeps its pinned version for its whole life.
 
 Send only the fields you want to change (optionally include `version` to reject concurrent edits with `409`):
 

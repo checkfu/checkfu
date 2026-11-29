@@ -43,6 +43,20 @@ export const callerKey = (artifactId: string, caller: string) =>
 
 export const artifactKey = (artifactId: string, kind: DataCallKind) => `${artifactId}:${kind}`
 
+export const dataThrottleForWorker = (
+	workerName: string,
+	allowCaller: (key: string) => Effect.Effect<boolean>,
+	allowArtifact: (key: string) => Effect.Effect<boolean>,
+): DataThrottleService => {
+	const scoped = (key: string) => JSON.stringify([workerName, key])
+	return {
+		admit: (artifactId, caller, kind) =>
+			Effect.flatMap(allowCaller(scoped(callerKey(artifactId, caller))), (admitted) =>
+				admitted ? allowArtifact(scoped(artifactKey(artifactId, kind))) : Effect.succeed(false),
+			),
+	}
+}
+
 const counter = (limit: number) => {
 	const counts = new Map<string, number>()
 	return (key: string) => {

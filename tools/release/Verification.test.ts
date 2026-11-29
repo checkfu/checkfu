@@ -221,6 +221,39 @@ it("requires every distinct case of a registered journey to pass", () => {
 	expect(status(run("passed", true))).toBe("unverified")
 })
 
+it("requires the exact set of harness contract clauses independently of test titles", () => {
+	const journey = journeys.find(({ id }) => id === "deepseek-turn-executor")!
+	const clauses = journey.requiredClauses!
+	const status = (reported: ReadonlyArray<string | undefined>) => {
+		const run: Evidence = {
+			...execution(),
+			group: journey.group,
+			command: command(journey.group),
+			runner: {
+				success: true,
+				testResults: [
+					{
+						name: `/checkout/${journey.file}`,
+						assertionResults: reported.map((clause, index) => ({
+							title: `renamed case ${index}`,
+							fullName: `distinct renamed case ${index}`,
+							status: "passed",
+							tags: ["acceptance", journey.id],
+							failureMessages: [],
+							meta: clause === undefined ? {} : { contractClause: clause },
+						})),
+					},
+				],
+			},
+		}
+		return matrix(source, [run]).cases.find(({ id }) => id === journey.id)?.status
+	}
+	expect(status([...clauses].reverse())).toBe("passed")
+	expect(status([...clauses.slice(1), clauses[1]])).toBe("unverified")
+	expect(status([...clauses.slice(1), "unexpected"])).toBe("unverified")
+	expect(status([...clauses.slice(1), undefined])).toBe("unverified")
+})
+
 it("combines only the independently executed coding drivers into their feature's surface cells", () => {
 	const coding = journeys.filter(({ feature }) => feature === "coding-task")
 	const runs = (
@@ -363,7 +396,7 @@ it("requires every OAuth dispatch case with distinct identities, matching source
 		}
 		return matrix(source, [input]).cases.find(({ id }) => id === "oauth-request-dispatch")?.status
 	}
-	const names = Array.from({ length: 31 }, (_, i) => `case ${i}`)
+	const names = Array.from({ length: 32 }, (_, i) => `case ${i}`)
 	expect(run(names)).toBe("passed")
 	expect(run(names.slice(1))).toBe("unverified")
 	expect(run([...names, "extra"])).toBe("unverified")
@@ -417,6 +450,36 @@ it("requires each admission guard independently and preserves its proof scope", 
 	expect(report.blockers.map(({ id }) => id)).toContain("memory-admission-guard")
 	expect(report.gaps.map(({ id }) => id)).toContain("mounted-admission-proof")
 	expect(report.cases.find(({ id }) => id === "mounted-admission-races")?.status).toBe("unverified")
+})
+
+it("credits only the API evidence that exercises inputs on actual Automation runs", () => {
+	const id = "automation-session-inputs"
+	const sourceFile = "test/Api.automations.test.ts"
+	expect(groups("api").files).toContain(sourceFile)
+	const fixture = execution()
+	const assertion = fixture.runner!.testResults[0]!.assertionResults[0]!
+	const evidence = (group: Group, file: string, tags: Array<string>): Evidence => ({
+		...fixture,
+		group,
+		command: command(group),
+		runner: {
+			success: true,
+			testResults: [{ name: file, assertionResults: [{ ...assertion, tags }] }],
+		},
+	})
+	const path = `/checkout/apps/api/${sourceFile}`
+	const row = (input: Evidence) => matrix(source, [input]).cases.find((item) => item.id === id)
+	const tags = ["acceptance", id]
+	const direct = evidence("api", path, tags)
+	expect(row(direct)).toMatchObject({ status: "passed", surfaces: ["api"] })
+	expect(
+		row(evidence("api", "/checkout/apps/api/test/Api.mounted-admission.test.ts", tags))?.status,
+	).toBe("unverified")
+	expect(row(evidence("api", path, ["acceptance"]))?.status).toBe("unverified")
+	expect(row(evidence("mcp", path, tags))?.status).toBe("unverified")
+	expect(matrix(source, [direct]).blockers.map((item) => item.id)).toContain(
+		"automation-inputs-cross-run-proof",
+	)
 })
 
 it("only credits a domain claim when its tag is in its own proof file", () => {
@@ -530,6 +593,92 @@ it("decodes a hosted browser report and credits only the passing case in its own
 	}
 })
 
+it("qualifies workspace data receipts through their native harness journey", () => {
+	const id = "harness-workspace-data"
+	const template = execution().runner!.testResults[0]!.assertionResults[0]!
+	const evidence: Evidence = {
+		...execution(),
+		group: "harnesses",
+		command: command("harnesses"),
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: "/checkout/apps/api/test/workerd/Harnesses.workerd.ts",
+					assertionResults: [{ ...template, tags: ["acceptance", id] }],
+				},
+			],
+		},
+	}
+	const complete = matrix(source, [evidence])
+	const cell = complete.cells.find((row) => row.id === id)
+	for (const surface of surfaces) {
+		expect(cell?.surfaces[surface]?.status).toBe(surface === "api" ? "passed" : "not applicable")
+	}
+	expect(complete.blockers.some((blocker) => blocker.id === id)).toBe(false)
+	expect(matrix(source, []).blockers.some((blocker) => blocker.id === id)).toBe(true)
+})
+
+it("reports the Chrome task-start result alongside the remaining Dashboard coverage", () => {
+	const base = execution()
+	const test = base.runner?.testResults[0]?.assertionResults[0]
+	if (test === undefined) {
+		throw new Error("Expected a runner assertion.")
+	}
+	const browser: Evidence = {
+		...base,
+		group: "browser",
+		command: command("browser"),
+		preparation: { command: browserBuildCommand, exitCode: 0 },
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: "/checkout/apps/app/test/browser-agent-journey.test.ts",
+					assertionResults: [{ ...test, tags: ["acceptance", "browser-task-start"] }],
+				},
+			],
+		},
+	}
+	const skipped: Evidence = {
+		...browser,
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: "/checkout/apps/app/test/browser-agent-journey.test.ts",
+					assertionResults: [
+						{ ...test, status: "skipped", tags: ["acceptance", "browser-task-start"] },
+					],
+				},
+			],
+		},
+	}
+	const stale = { ...browser, finishedSource: { ...source, fingerprint: "other source" } }
+	const failedBuild = { ...browser, preparation: { command: browserBuildCommand, exitCode: 1 } }
+	for (const [evidence, status] of [
+		[[browser], "passed"],
+		[[], "unverified"],
+		[[skipped], "unverified"],
+		[[stale], "unverified"],
+		[[failedBuild], "unverified"],
+	] as const) {
+		const result = matrix(source, evidence)
+		expect(result.cases.find(({ id }) => id === "browser-task-start")).toMatchObject({
+			status,
+			boundary: expect.stringContaining("bounded echo runtime"),
+		})
+		expect(result.blockers.some(({ id }) => id === "browser-task-start")).toBe(status !== "passed")
+		expect(result.gaps.find(({ id }) => id === "other-browser-journeys")).toMatchObject({
+			status: "unverified",
+			reason:
+				"Correcting a refused Session has DOM evidence. This path still needs browser coverage.",
+		})
+		expect(result.blockers.some(({ id }) => id === "other-browser-journeys")).toBe(true)
+		expect(result.releaseQualified).toBe(false)
+	}
+})
+
 it("credits the project interfaces only for the actions each performs", () => {
 	const template = execution().runner?.testResults[0]?.assertionResults[0]
 	expect(template).toBeDefined()
@@ -555,6 +704,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
 		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
+		{ id: "private-rpc-roles", surfaces: [], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
 		{ id: "model-usage-clients", surfaces: ["yaml", "cli", "sdk", "mcp"], status: "unverified" },
 		{ id: "authored-project-cli", surfaces: ["yaml", "cli"], status: "passed" },
@@ -570,7 +720,15 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
 	expect(
 		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
-	).toEqual(["unverified", "unverified", "unverified", "unverified", "unverified", "unverified"])
+	).toEqual([
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+	])
 })
 
 it("ignores untagged assertions in a full run but still requires the runner to succeed", () => {

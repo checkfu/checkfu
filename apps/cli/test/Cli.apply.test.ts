@@ -824,7 +824,7 @@ describe("YAML projects", () => {
 			),
 		))
 
-	it("applies an automation's session inputs, and a field taken out of the file returns to its default", async () => {
+	it("confirms explicit automation session defaults and applies intentional resets", async () => {
 		await Effect.runPromise(
 			Effect.scoped(
 				Effect.gen(function* () {
@@ -865,9 +865,32 @@ describe("YAML projects", () => {
 							(result) => JSON.parse(result.stdout) as { custom_tools: string },
 						)
 
-					yield* write("custom_tools: wait")
+					const explicitDefaults = [
+						"resources: []",
+						"vault_ids: []",
+						"mcp_server_credentials: []",
+						"custom_tools: refuse",
+					]
+					yield* write(...explicitDefaults)
 					const created = plan(yield* apply("--yes", root))
 					const automationId = created.at(-1)?.id ?? ""
+					expect(created.at(-1)).toMatchObject({ action: "create", id: automationId })
+					expect(yield* retrieve(automationId)).toMatchObject({
+						custom_tools: "refuse",
+						resources: [],
+						vault_ids: [],
+						mcp_server_credentials: [],
+					})
+					const stable = { action: "unchanged", id: automationId }
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject(stable)
+					yield* write()
+					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject(stable)
+					yield* write(...explicitDefaults.slice(0, -1), "custom_tools: wait")
+					expect(plan(yield* apply("--yes", automationFile)).at(-1)).toMatchObject({
+						action: "update",
+						fields: ["custom_tools"],
+						id: automationId,
+					})
 					expect(yield* retrieve(automationId)).toMatchObject({
 						custom_tools: "wait",
 						resources: [],
@@ -877,7 +900,7 @@ describe("YAML projects", () => {
 						action: "unchanged",
 					})
 
-					yield* write()
+					yield* write(...explicitDefaults)
 					expect(plan(yield* apply("--dry-run", automationFile)).at(-1)).toMatchObject({
 						changes: { custom_tools: { from: "wait", to: "refuse" } },
 					})

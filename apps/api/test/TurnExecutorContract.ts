@@ -69,6 +69,7 @@ interface ExecutorUnderTest<Executor extends LifecycleExecutor> {
 
 export interface ExecutorFactory<Executor extends LifecycleExecutor = TurnExecutorService> {
 	readonly parkedUsage?: typeof scriptedToolUsage
+	readonly resumedUsage?: typeof scriptedToolUsage
 	readonly model: Pick<PiTurnRequest, "provider" | "modelId"> & { readonly harness: AgentHarness }
 	readonly providerStartTimeout?: Duration.Input
 	readonly make: (
@@ -79,6 +80,7 @@ export interface ExecutorFactory<Executor extends LifecycleExecutor = TurnExecut
 export const scriptedToolUsage = { input: 3, output: 5 }
 
 interface TurnExecutorClause<Executor extends LifecycleExecutor> {
+	readonly id: string
 	readonly name: string
 	readonly check: (
 		make: ExecutorFactory<Executor>,
@@ -158,6 +160,7 @@ const within = <A, E, R>(
 
 export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<LifecycleExecutor>> = [
 	{
+		id: "finish",
 		name: "a turn finishes with the model's reply",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
@@ -169,6 +172,7 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 			}),
 	},
 	{
+		id: "recover",
 		name: "a finished turn is recovered by its operation id, and an unknown one is not",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
@@ -206,6 +210,7 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 			}),
 	},
 	{
+		id: "replay",
 		name: "running an operation again returns its outcome without asking the model again",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
@@ -222,6 +227,7 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 			}),
 	},
 	{
+		id: "conversation-history",
 		name: "turns of one conversation see what earlier turns said",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
@@ -250,6 +256,7 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 			}),
 	},
 	{
+		id: "interrupt",
 		name: "aborting a running turn ends it as interrupted",
 		check: ({ make, model, providerStartTimeout = "10 seconds" }, conversation) =>
 			Effect.gen(function* () {
@@ -303,10 +310,14 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 	TurnExecutorClause<TurnExecutorService>
 > = [
 	{
+		id: "tool-continuation",
 		name: "a call to a custom tool parks the turn until the caller answers with its result",
-		check: ({ make, model, parkedUsage = scriptedToolUsage }, conversation) =>
+		check: (
+			{ make, model, parkedUsage = scriptedToolUsage, resumedUsage = parkedUsage },
+			conversation,
+		) =>
 			Effect.gen(function* () {
-				const { executor } = yield* make(callsLookup)
+				const { executor, modelCalls } = yield* make(callsLookup)
 				const request = turnOf(model, 1, "look up order 7", [LOOKUP])
 				const calls = yield* paused(yield* executor.runTurn(conversation, request))
 				const call = calls[0]
@@ -322,11 +333,21 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 					"turn:1",
 					call?.tool_use_id ?? "",
 					model.harness,
+					1,
 				)
 				yield* holds(
 					usage.input_tokens === parkedUsage.input && usage.output_tokens === parkedUsage.output,
 					`the pause reported usage ${show(usage)}`,
 				)
+				const beforeResume = modelCalls()
+				const replay = yield* executor.recoverTurn(conversation, "turn:1", model.harness, 1)
+				yield* holds(
+					replay?.ok === "paused" &&
+						replay.pause_usage?.input_tokens === parkedUsage.input &&
+						replay.pause_usage.output_tokens === parkedUsage.output,
+					`recovering the same Session span lost usage ${show(replay)}`,
+				)
+				yield* holds(modelCalls() === beforeResume, "replaying a pause sent another model request")
 				const delivered = yield* executor.answerCall(
 					conversation,
 					call?.tool_use_id ?? "",
@@ -338,10 +359,29 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 					model.harness,
 				)
 				yield* holds(delivered === "delivered", `answering the parked call returned ${delivered}`)
-				yield* replies(yield* executor.runTurn(conversation, request), "saw order 7 shipped")
+				const resumed = yield* executor.recoverTurn(conversation, "turn:1", model.harness, 2)
+				if (resumed === null) {
+					return yield* new ContractBroken({ message: "the successor could not recover its turn" })
+				}
+				yield* replies(resumed, "saw order 7 shipped")
+				yield* holds(
+					resumed.ok === true &&
+						resumed.reply.input_tokens === resumedUsage.input &&
+						resumed.reply.output_tokens === resumedUsage.output,
+					`the successor counted usage outside its span ${show(resumed)}`,
+				)
+				yield* holds(
+					modelCalls() === beforeResume + 1,
+					"continuation did not make exactly one additional model request",
+				)
+				yield* holds(
+					(yield* executor.recoverTurn(conversation, "turn:1", model.harness, 1))?.ok === "paused",
+					"recovering the completed predecessor lost its sealed pause",
+				)
 			}),
 	},
 	{
+		id: "tool-conversation-scope",
 		name: "a call can only be answered in the conversation where it is parked",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {

@@ -82,7 +82,7 @@ Receipts are retained indefinitely, with a few lifecycle exceptions: retrying af
 { "id": "agent_...", "type": "agent", "pending": true }
 ```
 
-A `202` with this body means the write succeeded, but the read view hasn't caught up yet. Poll the resource by `id` until it appears, or pass the result to the SDK's `waitForPending`. Receipts for nested resources include the parent field you need for polling: `version` (`artifact_version`), `vault_id` (`vault_credential`), and `memory_store_id` (`memory`). A pending `webhook` receipt already includes `signing_secret`, which is never returned again.
+A `202` with this body means the write succeeded, but the read view hasn't caught up yet. Poll by `id` for the state the operation requested. For a create, look for the resource to appear. For an archive, wait for `archived_at` to be set. Agent update receipts carry a target `version`, and Automation update receipts carry a target `revision`. For a receipt copied from HTTP or restored from JSON, pass an operation-specific `until` predicate that checks the target or desired state. Receipts for nested resources include the parent field you need for polling: `version` (`artifact_version`), `vault_id` (`vault_credential`), and `memory_store_id` (`memory`). A pending `webhook` receipt already includes `signing_secret`, which is never returned again.
 
 Deleting a Vault or Credential can also return `202` (`"secrets": "erasing"` or `"custody": "erasing"`) while secret erasure finishes in the background.
 

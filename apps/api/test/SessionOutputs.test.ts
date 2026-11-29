@@ -95,6 +95,34 @@ describe("A session's outputs reader", () => {
 		])
 	})
 
+	it("copies no file bytes when every inspected output exceeds its budget", async () => {
+		const paths = Array.from(
+			{ length: MAX_OUTPUT_FILES },
+			(_, index) => "oversized-" + index.toString().padStart(2, "0"),
+		)
+		const observed: Array<string> = []
+		const outputs = makeSessionOutputs({
+			list: async () => paths.map((path) => ({ path, type: "file" })),
+			inspect: async (path, limit) => {
+				observed.push(path)
+				expect(limit).toBe(MAX_OUTPUT_FILE_BYTES)
+				return "too_large"
+			},
+			read: async () => {
+				throw new Error("Oversized files should not transfer a prefix.")
+			},
+		})
+		expect(await outputs.list()).toEqual({
+			ok: true,
+			files: [],
+			skipped: paths.map((path) => ({
+				path,
+				reason: "Larger than " + MAX_OUTPUT_FILE_BYTES + " bytes.",
+			})),
+		})
+		expect(observed).toEqual(paths)
+	})
+
 	it("refuses the whole directory only when it holds more files than a record can name", async () => {
 		const outputs = makeSessionOutputs({
 			list: async () =>

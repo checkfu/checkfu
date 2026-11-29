@@ -584,30 +584,36 @@ export const executePaginatedPagesEffect = <Page extends PageEnvelope<unknown>>(
 ): Stream.Stream<Page, CheckfuSdkError> =>
 	Stream.suspend(() => {
 		const seen = new Set<string>(initialPage === undefined ? [] : [initialPage])
-		return Stream.unfold<string | null | undefined, Page, CheckfuSdkError, never>(
-			initialPage,
-			(token) => {
-				if (token === null) {
-					return Effect.undefined
-				}
-				return fetchPage(token).pipe(
-					Effect.flatMap((page) => {
-						const next = page.next_page
-						if (next !== null && seen.has(next)) {
-							return Effect.fail(
-								new PaginationCursorCycleError({
-									message: `Pagination cursor did not advance (${token} -> ${next}).`,
-								}),
-							)
-						}
-						if (next !== null) {
-							seen.add(next)
-						}
-						return Effect.succeed([page, next] as const)
-					}),
-				)
-			},
-		)
+		return Stream.unfold<
+			string | null | undefined | PaginationCursorCycleError,
+			Page,
+			CheckfuSdkError,
+			never
+		>(initialPage, (token) => {
+			if (token === null) {
+				return Effect.undefined
+			}
+			if (token instanceof PaginationCursorCycleError) {
+				return Effect.fail(token)
+			}
+			return fetchPage(token).pipe(
+				Effect.map((page) => {
+					const next = page.next_page
+					if (next !== null && seen.has(next)) {
+						return [
+							page,
+							new PaginationCursorCycleError({
+								message: `Pagination cursor did not advance (${token} -> ${next}).`,
+							}),
+						] as const
+					}
+					if (next !== null) {
+						seen.add(next)
+					}
+					return [page, next] as const
+				}),
+			)
+		})
 	})
 
 export const executePaginatedStreamEffect = <Item>(
@@ -805,7 +811,20 @@ export const pollPending = <T>(
 				schedule: Schedule.min([
 					Schedule.exponential(Duration.millis(initialDelayMs)),
 					Schedule.spaced(Duration.millis(maxDelayMs)),
-				]),
+				]).pipe(
+					Schedule.modifyDelay(({ input, duration }) =>
+						isAPIError(input)
+							? Effect.map(Clock.currentTimeMillis, (now) =>
+									Duration.millis(
+										Math.max(
+											Duration.toMillis(duration),
+											parseRetryAfterMs(input.headers, now) ?? 0,
+										),
+									),
+								)
+							: Effect.succeed(duration),
+					),
+				),
 			}),
 			Effect.timeoutOrElse({ duration: timeoutDuration, orElse: timedOut }),
 			Effect.catchTag("PendingNotReady", timedOut),

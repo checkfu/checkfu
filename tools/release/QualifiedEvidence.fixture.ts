@@ -41,6 +41,7 @@ export const createQualifiedEvidence = async (qualified: string, checkout: strin
 			cwd: checkout,
 			encoding: "utf8",
 		}).trim(),
+		source: "commit",
 		packages,
 	})
 	writeFileSync(recordPath, record)

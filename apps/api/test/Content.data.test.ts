@@ -17,8 +17,13 @@ import {
 	DataThrottle,
 	callerKey,
 	callerNetwork,
+	dataThrottleForWorker,
 } from "../src/ArtifactData/DataThrottle.ts"
 import type { DataThrottleService } from "../src/ArtifactData/DataThrottle.ts"
+import {
+	makeArtifactDatabaseMemory,
+	makeDocumentsSqlite,
+} from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
 import { VisitorData } from "../src/ArtifactData/VisitorData.ts"
 import { ArtifactVersionResolver } from "../src/Artifacts/ResolveArtifactVersion.ts"
 import { PublicationResolver } from "../src/Artifacts/ResolvePublication.ts"
@@ -124,9 +129,11 @@ const withPages = <A>(
 		readonly setNow: (millis: number) => void
 		readonly throttle: DataThrottleService
 	}) => Effect.Effect<A>,
+	artifactDatabase?: ReturnType<typeof makeArtifactDatabaseMemory>,
 ) => {
-	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-		makeAssistantReply(model, null, "unused", 1, 1),
+	const { layer, closeAll } = makePiDurableTestLayer(
+		async (model) => makeAssistantReply(model, null, "unused", 1, 1),
+		artifactDatabase === undefined ? {} : { artifactDatabase },
 	)
 	return Effect.runPromise(
 		Effect.gen(function* () {
@@ -263,6 +270,48 @@ describe("A caller's network", () => {
 	})
 })
 
+it("uses a separate deployment scope for visitor rate-limit keys", async () => {
+	const callerKeys: Array<string> = []
+	const artifactKeys: Array<string> = []
+	let admitCaller = true
+	let admitArtifact = true
+	const caller = (key: string) =>
+		Effect.sync(() => {
+			callerKeys.push(key)
+			return admitCaller
+		})
+	const artifact = (key: string) =>
+		Effect.sync(() => {
+			artifactKeys.push(key)
+			return admitArtifact
+		})
+	const primary = "checkfu-production-api"
+	const secondary = "checkfu-staging-api"
+	const first = dataThrottleForWorker(primary, caller, artifact)
+	const second = dataThrottleForWorker(secondary, caller, artifact)
+	const restarted = dataThrottleForWorker(primary, caller, artifact)
+	expect(await Effect.runPromise(first.admit("art_1", "2001:db8:0:1::1", "read"))).toBe(true)
+	expect(await Effect.runPromise(second.admit("art_1", "2001:db8:0:1::1", "read"))).toBe(true)
+	expect(await Effect.runPromise(restarted.admit("art_1", "2001:db8:0:1::2", "read"))).toBe(true)
+	expect(callerKeys).toEqual([
+		JSON.stringify([primary, "art_1:2001:db8:0:1"]),
+		JSON.stringify([secondary, "art_1:2001:db8:0:1"]),
+		JSON.stringify([primary, "art_1:2001:db8:0:1"]),
+	])
+	expect(artifactKeys).toEqual([
+		JSON.stringify([primary, "art_1:read"]),
+		JSON.stringify([secondary, "art_1:read"]),
+		JSON.stringify([primary, "art_1:read"]),
+	])
+	admitCaller = false
+	expect(await Effect.runPromise(first.admit("art_1", "203.0.113.1", "write"))).toBe(false)
+	expect(artifactKeys).toHaveLength(3)
+	admitCaller = true
+	admitArtifact = false
+	expect(await Effect.runPromise(first.admit("art_1", "203.0.113.1", "write"))).toBe(false)
+	expect(artifactKeys.at(-1)).toBe(JSON.stringify([primary, "art_1:write"]))
+})
+
 describe("A page reaching its artifact's data", () => {
 	it("is allowed exactly what its link's level and the collection's visitors setting allow", () =>
 		withPages(({ api, page, artifact, link }) =>
@@ -394,6 +443,36 @@ describe("A page reaching its artifact's data", () => {
 				expect(owned.data).toBe("the owner's")
 			}),
 		))
+
+	it("returns distinct HTTP errors for an unreadable document and an absent document", () => {
+		const sqlite = makeDocumentsSqlite()
+		return withPages(
+			({ api, page, artifact, link }) =>
+				Effect.gen(function* () {
+					const id = yield* artifact(COLLECTIONS)
+					const root = yield* link(id, "write")
+					const owner = `/v1/artifacts/${id}/data/board`
+					const hosted = root + "_/data/board"
+					const key = { "idempotency-key": "retained-receipt" }
+					const created = yield* api("POST", owner, { data: "a" }, key)
+					expect(created.status).toBe(201)
+					const document = yield* json<DocumentBody>(created)
+					sqlite.sql.exec("UPDATE documents SET updated_at = -1 WHERE id = ?", document.id)
+
+					expect((yield* api("GET", owner + "/missing")).status).toBe(404)
+					expect((yield* page(hosted + "/missing")).status).toBe(404)
+					expect((yield* api("GET", owner + "/" + document.id)).status).toBe(503)
+					expect((yield* page(hosted + "/" + document.id)).status).toBe(503)
+					expect((yield* api("PUT", owner + "/" + document.id, { data: "ab" })).status).toBe(503)
+					expect((yield* api("DELETE", owner + "/" + document.id)).status).toBe(503)
+					expect((yield* api("POST", owner, { data: "a" }, key)).status).toBe(503)
+					expect(
+						Array.from(sqlite.sql.exec("SELECT body, size, updated_at FROM documents")),
+					).toEqual([{ body: '"a"', size: 3, updated_at: -1 }])
+				}),
+			makeArtifactDatabaseMemory(() => sqlite.sql),
+		)
+	})
 
 	it("shares wire limits across owner and hosted writes while preserving the stored byte limit", () =>
 		withPages(({ artifact, link, page, rawApi, api }) =>

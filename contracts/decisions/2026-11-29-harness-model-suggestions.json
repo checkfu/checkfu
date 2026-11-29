@@ -1,0 +1,7 @@
+{
+	"before": "943ffb23a8df80e05b715a6380a2afdc55fb7738a84895c042f1cc406dd38e99",
+	"after": "7ba1f337d26dded6bb6c5474165c296e7d591f4cf31dda4f8c6cc78aea153ad2",
+	"change": "Model listings take an optional harness filter. The dashboard requests suggestions for the selected Agent harness.",
+	"compatibility": "Requests without a harness keep the full catalog. All new cursors are scoped to the requested harness and search term. Custom harnesses accept deployment-specific model names through the Agent input.",
+	"evidence": "The HTTP model catalog test checks filtered suggestions, uses an OpenCode suggestion to create an Agent, and verifies filtered pagination and cursor isolation."
+}

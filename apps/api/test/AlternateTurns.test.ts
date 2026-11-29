@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { makeAlternateTurns } from "../src/Harness/AlternateTurns.ts"
 import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
+import { cancelOpenCodeOperation, openCodeToolPauses } from "../src/Harness/OpenCodeToolPauses.ts"
 import type { HarnessTurnDriver } from "../src/Harness/HarnessTurn.ts"
 import { PiHarnessCalls } from "../src/Pi/PiTurn.ts"
 import type { PiTurnOutcome, PiTurnRequest } from "../src/Pi/PiTurn.ts"
@@ -25,9 +26,15 @@ const fixture = (
 		events: () => [],
 		answerCall: () => "gone",
 	},
+	stop: Parameters<typeof makeAlternateTurns>[5] = {
+		graceMs: 1000,
+		markNativeCancelled: () => {},
+		reset: async () => {},
+		keepAlive: () => {},
+	},
+	cancelled = new Set<string>(),
 ) => {
-	const cancelled = new Set<string>()
-	const enter = vi.fn(async () => true)
+	const enter = vi.fn(async (_turn: number) => true)
 	const turns = makeAlternateTurns(
 		{
 			kv: {
@@ -47,6 +54,7 @@ const fixture = (
 		enter,
 		open,
 		actions,
+		stop,
 	)
 	return { cancelled, enter, turns }
 }
@@ -158,12 +166,12 @@ it.each(["recover", "alarm"])(
 		const stopped = Promise.allSettled([run, cancel])
 		acknowledgement.resolve()
 		expect(await stopped).toEqual([
-			{ status: "rejected", reason: new Error("Cancellation acknowledgement was lost.") },
-			{ status: "rejected", reason: new Error("Cancellation acknowledgement was lost.") },
+			{ status: "fulfilled", value: interruptedTurn },
+			{ status: "fulfilled", value: true },
 		])
 		if (trigger === "alarm") {
 			await turns.alarm()
-			expect(alarm).toHaveBeenCalledTimes(1)
+			expect(alarm).not.toHaveBeenCalled()
 		}
 		await expect(turns.recover(request.operationId)).resolves.toEqual(interruptedTurn)
 		await expect(turns.run(request)).resolves.toEqual(interruptedTurn)
@@ -176,6 +184,7 @@ it.each(["recover", "alarm"])(
 it.each([true, false])(
 	"reopens a parked turn and accounts for its pause exactly once (%s)",
 	async (separateSegment) => {
+		const deepSeek = { ...request, harness: "deepseek" } as const
 		const data = new Map<string, unknown>()
 		const pendingCall = {
 			tool_use_id: "tu_1_2",
@@ -184,6 +193,7 @@ it.each([true, false])(
 			mcp_server_name: "",
 			input: {},
 		} as const
+		const secondCall = { ...pendingCall, tool_use_id: "tu_1_3" }
 		const toolEvents = [
 			{
 				type: "tool_use",
@@ -200,16 +210,16 @@ it.each([true, false])(
 		] as const
 		const paused: PiTurnOutcome = {
 			ok: "paused",
-			calls: [pendingCall],
+			calls: [pendingCall, secondCall],
 			tool_events: toolEvents,
 		}
 		const usage = { input_tokens: 3, output_tokens: 2 }
-		let answered = false
+		const answers = new Set<string>()
 		const actions: Parameters<typeof makeAlternateTurns>[4] = {
-			ready: () => answered,
+			ready: (id) => answers.has(id),
 			events: () => toolEvents,
-			answerCall: () => {
-				answered = true
+			answerCall: (id) => {
+				answers.add(id)
 				return "delivered"
 			},
 		}
@@ -217,7 +227,7 @@ it.each([true, false])(
 		const open = vi.fn(async (): Promise<HarnessTurnDriver> => ({
 			submit,
 			settle: async () =>
-				answered
+				answers.size === 2
 					? {
 							ok: true,
 							reply: {
@@ -233,7 +243,7 @@ it.each([true, false])(
 			alarm: async () => {},
 		}))
 		const initial = fixture(open, data, actions).turns
-		expect(await initial.run(request)).toMatchObject(paused)
+		expect(await initial.run(deepSeek)).toMatchObject(paused)
 		const restarted = fixture(open, data, actions).turns
 		expect(await restarted.recover(request.operationId)).toMatchObject(paused)
 		await restarted.alarm()
@@ -245,8 +255,8 @@ it.each([true, false])(
 				input_tokens: 0,
 				output_tokens: 0,
 			})
-			expect(restarted.pauseUsage(request.operationId, pendingCall.tool_use_id)).toEqual(usage)
-			expect(restarted.pauseUsage(request.operationId, pendingCall.tool_use_id)).toEqual(usage)
+			const batch = `${pendingCall.tool_use_id},${secondCall.tool_use_id}`
+			expect(restarted.pauseUsage(request.operationId, batch, 1)).toEqual(usage)
 		}
 		expect(
 			restarted.answerCall(pendingCall.tool_use_id, {
@@ -255,7 +265,28 @@ it.each([true, false])(
 				is_error: false,
 			}),
 		).toBe("delivered")
-		const reply = await restarted.recover(request.operationId)
+		if (separateSegment) {
+			expect(restarted.pauseUsage(request.operationId, secondCall.tool_use_id, 1)).toEqual(usage)
+			expect(await restarted.recover(request.operationId, 1)).toEqual({
+				ok: "paused",
+				calls: [],
+				pause_usage: usage,
+			})
+		}
+		expect(
+			restarted.answerCall(secondCall.tool_use_id, {
+				type: "result",
+				text: "Also ready.",
+				is_error: false,
+			}),
+		).toBe("delivered")
+		if (separateSegment) {
+			await restarted.alarm()
+			expect(submit).toHaveBeenCalledTimes(1)
+			expect(await restarted.run(deepSeek)).toMatchObject({ ok: "paused", pause_usage: usage })
+			expect(submit).toHaveBeenCalledTimes(1)
+		}
+		const reply = await restarted.recover(request.operationId, separateSegment ? 2 : 1)
 		expect(reply).toMatchObject({
 			ok: true,
 			reply: {
@@ -266,5 +297,249 @@ it.each([true, false])(
 		expect(reply).not.toHaveProperty("tool_events")
 		expect(await restarted.recover(request.operationId)).toEqual(reply)
 		expect(submit).toHaveBeenCalledTimes(2)
+	},
+)
+
+it("refuses an operation ID that would put two executions in one Session turn", async () => {
+	const open = vi.fn(async () => {
+		throw new Error("A conflicting operation must stay outside the runtime.")
+	})
+	const { turns, enter } = fixture(open)
+	await expect(turns.run({ ...request, operationId: "turn:2" })).resolves.toMatchObject({
+		ok: false,
+		error: { error_type: "invalid_operation", terminal: true },
+	})
+	await expect(turns.recover("turn:2")).resolves.toBeNull()
+	expect(enter).not.toHaveBeenCalled()
+	expect(open).not.toHaveBeenCalled()
+})
+
+it.each(["submit", "abort", "reject"] as const)(
+	"persists cancellation and retires the runtime when native %s cannot stop",
+	async (stall) => {
+		vi.useFakeTimers()
+		try {
+			const data = new Map<string, unknown>()
+			const cancelled = new Set<string>()
+			const stalled = new Promise<never>(() => {})
+			const entering = Promise.withResolvers<void>()
+			const submit = vi.fn(async (input: PiTurnRequest) => {
+				if (input.turn === 1) {
+					entering.resolve()
+					if (stall === "submit") {
+						await stalled
+					}
+				}
+			})
+			const abort = vi.fn(async () => {
+				if (stall === "abort") {
+					await stalled
+				}
+				if (stall === "reject") {
+					throw new Error("The runtime kept refusing the stop.")
+				}
+				return true
+			})
+			const alarm = vi.fn(async () => {})
+			const completed = {
+				ok: true,
+				reply: {
+					thinking: null,
+					text: "Next turn.",
+					input_tokens: 1,
+					output_tokens: 1,
+					stop_reason: { type: "end_turn" },
+				},
+			} satisfies PiTurnOutcome
+			const driver = {
+				submit,
+				abort,
+				settle: async (input: PiTurnRequest) => (input.turn === 1 ? stalled : completed),
+				alarm,
+			}
+			const open = vi.fn(async () => driver)
+			const markNativeCancelled = vi.fn((input: PiTurnRequest) => {
+				expect(input.operationId).toBe("turn:1")
+				expect(data.has("harness-outcome:turn:1")).toBe(false)
+				data.set("native-cancelled", input.operationId)
+			})
+			const reset = vi.fn(async () => {
+				expect(data.get("native-cancelled")).toBe("turn:1")
+				expect(data.get("harness-outcome:turn:1")).toEqual(interruptedTurn)
+				expect(cancelled.has("turn:1")).toBe(true)
+				throw new Error("The isolate was retired.")
+			})
+			const keepAlive = vi.fn()
+			const runtime = fixture(
+				open,
+				data,
+				undefined,
+				{ graceMs: 10, markNativeCancelled, reset, keepAlive },
+				cancelled,
+			)
+			void runtime.turns.run(request).catch(() => undefined)
+			await entering.promise
+			const stopping = runtime.turns.abort(request.operationId)
+			const successor = { ...request, operationId: "turn:2", turn: 2 }
+			const competing = runtime.turns.run(successor)
+			const resetBoth = Promise.allSettled([stopping, competing])
+			expect(submit.mock.calls.map(([input]) => input.turn)).toEqual([1])
+			await vi.advanceTimersByTimeAsync(10)
+			expect((await resetBoth).map(({ status }) => status)).toEqual(["rejected", "rejected"])
+			expect(keepAlive).toHaveBeenCalledOnce()
+			expect(reset).toHaveBeenCalledOnce()
+			expect(markNativeCancelled).toHaveBeenCalledOnce()
+
+			const reopened = fixture(open, structuredClone(data), undefined, undefined, cancelled).turns
+			expect(await reopened.recover(request.operationId)).toEqual(interruptedTurn)
+			await reopened.alarm()
+			expect(alarm).not.toHaveBeenCalled()
+			expect(await reopened.run(successor)).toEqual(completed)
+			expect(submit.mock.calls.map(([input]) => input.turn)).toEqual([1, 2])
+		} finally {
+			vi.useRealTimers()
+		}
+	},
+)
+
+const successor = { ...request, operationId: "turn:2", turn: 2 }
+const successorReply = {
+	ok: true,
+	reply: {
+		thinking: null,
+		text: "Next turn.",
+		input_tokens: 1,
+		output_tokens: 1,
+		stop_reason: { type: "end_turn" },
+	},
+} satisfies PiTurnOutcome
+
+it("reads a successor's settled receipt after an older stop releases a retry", async () => {
+	const stopping = Promise.withResolvers<boolean>()
+	const reply = Promise.withResolvers<PiTurnOutcome>()
+	const submitted = Promise.withResolvers<void>()
+	const submit = vi.fn(async (input: PiTurnRequest) => {
+		if (input.turn === 2) {
+			submitted.resolve()
+		}
+	})
+	const { turns } = fixture(
+		async () => ({
+			submit,
+			settle: async (input) => (input.turn === 2 ? reply.promise : new Promise<never>(() => {})),
+			abort: async () => stopping.promise,
+			alarm: async () => {},
+		}),
+		new Map([[`harness-operation:${request.operationId}`, request]]),
+	)
+	const live = turns.run(successor)
+	await submitted.promise
+	const aborted = turns.abort(request.operationId)
+	const retry = turns.run(successor)
+	reply.resolve(successorReply)
+	try {
+		await expect(live).resolves.toEqual(successorReply)
+	} finally {
+		stopping.resolve(true)
+	}
+	await expect(aborted).resolves.toBe(true)
+	await expect(retry).resolves.toEqual(successorReply)
+	expect(submit.mock.calls.map(([input]) => input.turn)).toEqual([2])
+})
+
+it("holds a successor that entered the workspace before an older stop began", async () => {
+	const opened = Promise.withResolvers<void>()
+	const admitted = Promise.withResolvers<boolean>()
+	const stopping = Promise.withResolvers<boolean>()
+	const nativeStop = Promise.withResolvers<void>()
+	const submit = vi.fn(async (_input: PiTurnRequest) => {})
+	const { turns, enter } = fixture(
+		async () => ({
+			submit,
+			settle: async () => successorReply,
+			abort: async () => {
+				nativeStop.resolve()
+				return stopping.promise
+			},
+			alarm: async () => {},
+		}),
+		new Map([[`harness-operation:${request.operationId}`, request]]),
+	)
+	enter.mockImplementationOnce(async () => {
+		opened.resolve()
+		return admitted.promise
+	})
+	const live = turns.run(successor)
+	await opened.promise
+	const stopped = turns.abort(request.operationId)
+	await nativeStop.promise
+	admitted.resolve(true)
+	try {
+		await new Promise((resolve) => {
+			setTimeout(resolve, 0)
+		})
+		expect(submit).not.toHaveBeenCalled()
+	} finally {
+		stopping.resolve(true)
+	}
+	await expect(stopped).resolves.toBe(true)
+	await expect(live).resolves.toEqual(successorReply)
+	expect(submit.mock.calls.map(([input]) => input.turn)).toEqual([2])
+})
+
+it("fences a recovered OpenCode generation even when a successor owns the active pointer", async () => {
+	const data = new Map<string, unknown>([["checkfu/opencode/active-operation", "turn:2"]])
+	const storage: Parameters<typeof openCodeToolPauses>[0] = {
+		kv: {
+			get: <T>(key: string) => data.get(key) as T | undefined,
+			put: (key, value) => {
+				data.set(key, value)
+			},
+		},
+		transactionSync: (perform) => perform(),
+	}
+	cancelOpenCodeOperation(storage, "turn:1")
+	const recovered = openCodeToolPauses(storage, {
+		list: async () => [],
+		call: async () => {
+			throw new Error("Tool execution is disabled in this fixture.")
+		},
+	})
+	await expect(
+		recovered.protect({
+			messages: [
+				{ role: "user", id: "msg_turn-1-segment-2", content: [] },
+				{ role: "user", content: [], metadata: { notice: "restart" } },
+			],
+		}),
+	).rejects.toThrow("cancelled operation")
+	await expect(
+		recovered.protect({
+			messages: [
+				{ role: "user", id: "msg_turn-1", content: [] },
+				{ role: "user", id: "msg_turn-2", content: [] },
+			],
+		}),
+	).resolves.toBeUndefined()
+})
+
+it.each(["outcome", "paused", "reported-tools"])(
+	"fences an invalid retained %s before reopening its driver",
+	async (row) => {
+		const open = vi.fn(async () => {
+			throw new Error("The driver must stay closed.")
+		})
+		const state = new Map<string, unknown>([
+			["harness-operation:turn:1", request],
+			["harness-last-operation", "turn:1"],
+			["harness-" + row + ":turn:1", row === "outcome" ? { ok: "paused", calls: [] } : {}],
+		])
+		const { enter, turns } = fixture(open, state)
+		await expect(turns.run(request)).rejects.toThrow("Invalid durable harness record")
+		if (row === "reported-tools") {
+			await expect(turns.alarm()).rejects.toThrow("Invalid durable harness record")
+		}
+		expect(enter).not.toHaveBeenCalled()
+		expect(open).not.toHaveBeenCalled()
 	},
 )

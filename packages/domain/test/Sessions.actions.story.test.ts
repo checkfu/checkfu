@@ -679,6 +679,115 @@ describe("Sessions: a turn that waits on its calls", () => {
 		)
 	})
 
+	it.effect("keeps the interrupted turn closed to new actions before stop returns", () => {
+		const { session, key, req1, steps } = started("sess_interrupted_action_fence")
+		const approval = ToolConfirmation.ref(toolConfirmationId(session.id, "tu_approval"))
+		const custom = ToolConfirmation.ref(toolConfirmationId(session.id, "tu_custom"))
+		const fresh = ToolConfirmation.ref(toolConfirmationId(session.id, "tu_fresh"))
+		return story(
+			...steps,
+			Story.when(ask(session.id, "tu_approval", req1)),
+			Story.then(
+				approval,
+				new ToolConfirmationRequested({
+					session_id: session.id,
+					tool_use_id: "tu_approval",
+					turn: 1,
+					awaits: "confirmation",
+				}),
+				new McpToolResultTrackingStarted(),
+			),
+			Story.when(
+				new RequestToolAction({
+					session_id: session.id,
+					confirmation_id: custom.id,
+					turn: 1,
+					model_request_start_id: req1,
+					tool_use_id: "tu_custom",
+					name: "lookup_order",
+					input: { order: 42 },
+					awaits: "result",
+					mcp_server_name: "",
+				}),
+			),
+			Story.then(
+				custom,
+				new ToolConfirmationRequested({
+					session_id: session.id,
+					tool_use_id: "tu_custom",
+					turn: 1,
+					awaits: "result",
+				}),
+			),
+			Story.when(new SendUserInterrupt({ session_id: session.id })),
+			Story.state(session, { _tag: "Running", interrupted: true, awaiting_calls: 2 }),
+			Story.call(Harness.interrupt, { session_id: session.id, turn: 1 }),
+			Story.when(
+				new ConfirmTool({
+					session_id: session.id,
+					confirmation_id: approval.id,
+					tool_use_id: "tu_approval",
+					result: "allow",
+					deny_message: "",
+				}),
+			),
+			Story.rejected(
+				new ToolConfirmationNotPending({ session_id: session.id, tool_use_id: "tu_approval" }),
+			),
+			Story.when(
+				new ReturnCustomToolResult({
+					session_id: session.id,
+					confirmation_id: custom.id,
+					custom_tool_use_id: "tu_custom",
+					content_json: encodeToolResult(messageContent("shipped")),
+					is_error: false,
+				}),
+			),
+			Story.rejected(
+				new ToolConfirmationNotPending({ session_id: session.id, tool_use_id: "tu_custom" }),
+			),
+			Story.when(ask(session.id, "tu_fresh", req1)),
+			Story.state(approval, { status: "pending" }),
+			Story.state(custom, { status: "pending" }),
+			Story.state(fresh, { status: "" }),
+			Story.state(session, { _tag: "Running", interrupted: true, awaiting_calls: 2 }),
+			Story.succeed(Harness.interrupt, undefined),
+			Story.fail(Harness.runTurn, {
+				_tag: "TurnPaused",
+				model_usage: { input_tokens: 2, output_tokens: 1 },
+			}),
+			Story.then(
+				session,
+				new AgentMcpToolUse({
+					tool_use_id: "tu_approval",
+					mcp_server_name: "docs",
+					name: "search",
+					input: { query: "kiwi" },
+					evaluated_permission: "ask",
+				}),
+				new AgentCustomToolUse({
+					tool_use_id: "tu_custom",
+					name: "lookup_order",
+					input: { order: 42 },
+				}),
+				new UserInterrupt({ segment: 1, turn: 1 }),
+				new SpanModelRequestEnd({
+					model_request_start_id: req1,
+					model_usage: { input_tokens: 2, output_tokens: 1 },
+					is_error: true,
+				}),
+				new SessionStatusIdle({
+					stop_reason: { type: "interrupted" },
+					interrupted_by_user: true,
+					turn: 1,
+					event_ids: encodeToolUseIds(["tu_approval", "tu_custom"]),
+				}),
+			),
+			Story.saga(RunTurn, key, { _tag: "Completed", result: { status: "paused" } }),
+			Story.state(session, { _tag: "Idle", turn: 1 }),
+		)
+	})
+
 	it.effect("starts the queued turn when a turn that waits is interrupted", () => {
 		const { session, key, req1, steps } = started("sess_pause_interrupt_drain")
 		const req2 = `${turnKey(session.id, 2)}:req:1`
@@ -957,6 +1066,13 @@ it.effect("publishes a result only for its authorized call and only once", () =>
 				...(mcp ? { mcp: true as const } : {}),
 			},
 		})
+	const approve = new ConfirmTool({
+		confirmation_id: call.id,
+		session_id: session.id,
+		tool_use_id: toolUseId,
+		result: "allow",
+		deny_message: "",
+	})
 	return story(
 		Story.clock(t0),
 		existing(session),
@@ -986,20 +1102,18 @@ it.effect("publishes a result only for its authorized call and only once", () =>
 		),
 		Story.when(publish(session)),
 		Story.then(session),
-		Story.when(
-			new ConfirmTool({
-				confirmation_id: call.id,
-				session_id: session.id,
-				tool_use_id: toolUseId,
-				result: "allow",
-				deny_message: "",
-			}),
-		),
+		Story.when(approve, { commandId: "approved-before-interrupt" }),
 		Story.then(call, new ToolConfirmationAnswered({ result: "allow", deny_message: "" })),
 		Story.then(
 			session,
 			new UserToolConfirmation({ tool_use_id: toolUseId, result: "allow", processed_at: t0 }),
 		),
+		Story.when(new SendUserInterrupt({ session_id: session.id })),
+		Story.then(session, new UserInterrupt({ turn: 1, segment: 1 })),
+		Story.call(Harness.interrupt, { session_id: session.id, turn: 1 }),
+		Story.when(approve, { commandId: "approved-before-interrupt" }),
+		Story.then(call),
+		Story.then(session),
 		Story.when(publish(foreign)),
 		Story.then(foreign),
 		Story.when(publish(session, false)),
@@ -1013,5 +1127,6 @@ it.effect("publishes a result only for its authorized call and only once", () =>
 		Story.when(publish(session)),
 		Story.then(call),
 		Story.then(session),
+		Story.succeed(Harness.interrupt, undefined),
 	)
 })

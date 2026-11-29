@@ -10,6 +10,8 @@ export const supportsHarnessModel = (
 	(harness === "opencode" && model?.provider === "anthropic") ||
 	(harness === "deepseek" && model?.provider === "deepseek")
 
+export const DEEPSEEK_HARNESS_MODELS = ["deepseek-flash", "deepseek-v4-pro"] as const
+
 export const resolveHarnessModel = (
 	harness: AgentHarness,
 	id: string,
@@ -22,7 +24,7 @@ export const resolveHarnessModel = (
 		return catalog
 	}
 	const modelId = id.startsWith("deepseek/") ? id.slice("deepseek/".length) : id
-	return modelId === "deepseek-flash" || modelId === "deepseek-v4-pro"
+	return DEEPSEEK_HARNESS_MODELS.some((supported) => supported === modelId)
 		? { provider: "deepseek", modelId, cataloged: true }
 		: null
 }
