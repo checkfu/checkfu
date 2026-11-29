@@ -73,6 +73,15 @@ export const makeOAuthAuthorizations = (
 		grants.lose(attempt.credential, attempt.epoch)
 	}
 	return {
+		nextExpiry: (): number | null => {
+			const decoder = Schema.decodeUnknownOption(
+				Schema.Struct({ expires: Schema.NullOr(Schema.Int) }),
+			)
+			for (const row of sql.exec("SELECT MIN(expires) AS expires FROM oauth_authorizations_v1")) {
+				return Option.getOrNull(decoder(row))?.expires ?? null
+			}
+			return null
+		},
 		begin: (
 			id: string,
 			credential: string,
@@ -124,12 +133,18 @@ export const makeOAuthAuthorizations = (
 			nonce: string,
 			state: string,
 			code: string,
-			issuer?: string,
+			issuer: string | undefined,
+			redirect: string,
 		): Promise<boolean> => {
 			const { validateAuthorizationResponseIssuer } = await import("@modelcontextprotocol/client")
 			return sql.transaction(() => {
 				const attempt = read(id)
-				if (!belongs(attempt, nonce) || attempt.state !== state || attempt.phase !== "pending") {
+				if (
+					!belongs(attempt, nonce) ||
+					attempt.state !== state ||
+					attempt.phase !== "pending" ||
+					attempt.redirect !== redirect
+				) {
 					return false
 				}
 				const profile = pending(attempt)
@@ -148,6 +163,39 @@ export const makeOAuthAuthorizations = (
 				write(id, { ...attempt, phase: "received", code, issuer: issuer ?? null })
 				return true
 			})
+		},
+		deny: async (
+			id: string,
+			nonce: string,
+			state: string,
+			issuer: string | undefined,
+			redirect: string,
+		): Promise<boolean> => {
+			const { validateAuthorizationResponseIssuer } = await import("@modelcontextprotocol/client")
+			const attempt = read(id)
+			if (
+				!belongs(attempt, nonce) ||
+				attempt.state !== state ||
+				attempt.phase !== "pending" ||
+				attempt.redirect !== redirect
+			) {
+				return false
+			}
+			const profile = pending(attempt)
+			if (profile === null) {
+				return false
+			}
+			try {
+				validateAuthorizationResponseIssuer({
+					iss: issuer,
+					expectedIssuer: profile.issuer,
+					issParameterSupported: attempt.iss_supported,
+				})
+			} catch {
+				return false
+			}
+			failed(id, attempt)
+			return true
 		},
 		claim: (id: string, nonce: string, browser: string) =>
 			sql.transaction(() => {
@@ -173,7 +221,12 @@ export const makeOAuthAuthorizations = (
 					type: "exchange" as const,
 					credential: attempt.credential,
 					epoch: attempt.epoch,
-					prepared: { profile, scope: attempt.scope, issParameterSupported: attempt.iss_supported },
+					prepared: {
+						profile,
+						scope: attempt.scope,
+						issParameterSupported: attempt.iss_supported,
+						redirect: attempt.redirect,
+					},
 					request: {
 						code: attempt.code,
 						verifier: attempt.verifier,

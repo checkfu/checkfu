@@ -19,6 +19,7 @@ import {
 	retainedBearer,
 	retainedBearerTargetOf,
 } from "../Connection/SecretCustody.ts"
+import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
@@ -135,6 +136,7 @@ export const scopedSecretCall = (args: typeof PutSecretCall.Type): typeof Scoped
 }
 
 export const PiHarnessCalls = {
+	...OAuthHarnessCalls,
 	recoverTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: PiRecoveredTurn },
 	closeUnsubmittedTurn: {
 		args: Schema.Tuple([Schema.String, Schema.String]),

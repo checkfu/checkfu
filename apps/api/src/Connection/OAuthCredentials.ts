@@ -3,6 +3,7 @@ import { staticCredential } from "./CredentialResolver.ts"
 import type { makeOAuthGrantStore, StoredOAuthGrant } from "./OAuthGrantStore.ts"
 import { refreshOAuthTokens } from "./OAuthHttp.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
+import type { OAuthStatus } from "./OAuthCalls.ts"
 
 const AUTHORIZE = "This connection needs authorization. Reconnect it from the dashboard."
 const CHANGED = "The connection changed before the request could be sent. Try again."
@@ -179,6 +180,40 @@ export const makeOAuthCredentials = (
 	}
 	return {
 		resolve,
+		status: (credentialId: string): OAuthStatus => {
+			const current = grants.read(credentialId)
+			const empty = { expires_at: null, issuer: null, server_url: null }
+			if (current.type === "unavailable") {
+				return { ...empty, state: "unavailable" }
+			}
+			if (current.type === "invalid") {
+				return { ...empty, state: "reconnect" }
+			}
+			if (current.type === "missing") {
+				return { ...empty, state: "static" }
+			}
+			const { grant } = current
+			const { phase, epoch } = grant.lifecycle
+			if (phase === "static" || phase === "erased") {
+				return { ...empty, state: "static" }
+			}
+			if (
+				(phase === "refreshing" && flights.get(credentialId)?.epoch !== epoch) ||
+				(phase === "ready" &&
+					grant.refresh_token === null &&
+					grant.expires_at !== null &&
+					grant.expires_at <= options.now())
+			) {
+				grants.lose(credentialId, epoch)
+				return { ...empty, state: "reconnect" }
+			}
+			return {
+				state: phase === "ready" ? "connected" : phase === "reauthorize" ? "reconnect" : phase,
+				expires_at: grant.expires_at,
+				issuer: grant.profile?.issuer ?? null,
+				server_url: grant.profile?.server_url ?? null,
+			}
+		},
 		changed: (credentialId?: string): void => {
 			for (const [id, flight] of flights) {
 				if (credentialId === undefined || credentialId === id) {

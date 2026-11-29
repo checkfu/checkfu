@@ -4,6 +4,7 @@ import {
 	exchangeOAuthCode,
 	prepareOAuthAuthorization,
 	startOAuthAuthorization,
+	oauthRedirect,
 } from "../src/Connection/OAuthAuthorization.ts"
 
 const server = "https://tools.example/mcp"
@@ -35,6 +36,14 @@ const fixture = (
 		requests.push(request)
 		expect(request.redirect).toBe("manual")
 		const url = new URL(request.url)
+		if (request.url === server) {
+			return new Response(null, {
+				status: 401,
+				headers: {
+					"www-authenticate": `Bearer resource_metadata="https://tools.example/.well-known/oauth-protected-resource/mcp", scope="read"`,
+				},
+			})
+		}
 		if (
 			url.origin === new URL(server).origin &&
 			url.pathname.includes("/.well-known/oauth-protected-resource")
@@ -87,6 +96,28 @@ describe(
 	"OAuth authorization protocol",
 	{ tags: ["acceptance", "oauth-authorization-protocol"] },
 	() => {
+		it("uses a distinct callback and client document when issuer responses are not identified", async () => {
+			const f = fixture({ metadata: { authorization_response_iss_parameter_supported: false } })
+			const prepared = await f.prepare()
+			expect(prepared.redirect).toMatch(
+				/^https:\/\/dashboard\.example\/connections\/callback\/[a-f0-9]{64}$/u,
+			)
+			expect(prepared.redirect).not.toBe(
+				await oauthRedirect(origin, "https://other.example", false),
+			)
+			expect(prepared.profile.client_id).toBe(
+				origin + "/.well-known/oauth-client/" + prepared.redirect.split("/").at(-1),
+			)
+			await expect(startOAuthAuthorization(prepared, "state", redirect)).rejects.toThrow(
+				"callback changed",
+			)
+		})
+		it("uses the challenge permissions without requiring the owner to enter scopes", async () => {
+			const f = fixture()
+			const prepared = await prepareOAuthAuthorization({ server, origin, scope: "", fetch: f.send })
+			expect(prepared.scope).toBe("read offline_access")
+			expect(prepared.scope).not.toContain("admin")
+		})
 		it.each([false, true])(
 			"discovers validated metadata (OIDC fallback: %s), selects a public client and requests only approved permissions",
 			async (oidc) => {
@@ -124,7 +155,9 @@ describe(
 					.replace(/=+$/u, "")
 				expect(query.get("code_challenge")).toBe(challenge)
 				expect(start.authorizationUrl.href).not.toContain(start.codeVerifier)
-				expect(f.requests.every((request) => request.method === "GET")).toBe(true)
+				expect(
+					f.requests.filter((request) => request.method === "POST").map((request) => request.url),
+				).toEqual([server])
 			},
 		)
 
@@ -137,7 +170,7 @@ describe(
 			})
 			const prepared = await f.prepare()
 			expect(prepared.profile.client_id).toBe("registered-client")
-			const registrations = f.requests.filter((request) => request.method === "POST")
+			const registrations = f.requests.filter((request) => request.url === issuer + "/register")
 			expect(registrations).toHaveLength(1)
 			expect(await registrations[0]!.json()).toMatchObject({
 				redirect_uris: [redirect],
@@ -180,7 +213,9 @@ describe(
 			async (_, override, resource) => {
 				const f = fixture({ metadata: override, resource })
 				await expect(f.prepare()).rejects.toThrow()
-				expect(f.requests.some((request) => request.method === "POST")).toBe(false)
+				expect(
+					f.requests.some((request) => request.method === "POST" && request.url !== server),
+				).toBe(false)
 			},
 		)
 
@@ -196,10 +231,15 @@ describe(
 					metadata: { authorization_response_iss_parameter_supported: supported },
 				})
 				const prepared = await f.prepare()
-				const start = await startOAuthAuthorization(prepared, "state", redirect)
+				const start = await startOAuthAuthorization(prepared, "state", prepared.redirect)
 				const pending = exchangeOAuthCode(
 					prepared,
-					{ code: "private-code", verifier: start.codeVerifier, redirect, issuer: returned },
+					{
+						code: "private-code",
+						verifier: start.codeVerifier,
+						redirect: prepared.redirect,
+						issuer: returned,
+					},
 					{
 						fetch: f.send,
 						signal: new AbortController().signal,
@@ -214,18 +254,20 @@ describe(
 						expires_at: null,
 						scope: "read",
 					})
-					const sent = f.requests.filter((request) => request.method === "POST")
+					const sent = f.requests.filter((request) => request.url === issuer + "/token")
 					expect(sent).toHaveLength(1)
 					expect(Object.fromEntries(new URLSearchParams(await sent[0]!.text()))).toMatchObject({
 						grant_type: "authorization_code",
 						code: "private-code",
 						code_verifier: start.codeVerifier,
-						redirect_uri: redirect,
+						redirect_uri: prepared.redirect,
 						resource: server,
 					})
 				} else {
 					await expect(pending).rejects.toThrow()
-					expect(f.requests.some((request) => request.method === "POST")).toBe(false)
+					expect(
+						f.requests.some((request) => request.method === "POST" && request.url !== server),
+					).toBe(false)
 				}
 			},
 		)
@@ -245,7 +287,9 @@ describe(
 					},
 				),
 			).rejects.toThrow("connection changed")
-			expect(f.requests.some((request) => request.method === "POST")).toBe(false)
+			expect(
+				f.requests.some((request) => request.method === "POST" && request.url !== server),
+			).toBe(false)
 		})
 	},
 )

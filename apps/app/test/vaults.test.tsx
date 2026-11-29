@@ -526,7 +526,11 @@ describe("vault pages", () => {
 		const page = await mount(<VaultView vault={vault} />, queryClient)
 		expect(page.container.textContent).not.toContain("Older")
 		await click(button(page.container, "Load older credentials"))
-		const last = new URL(sent.at(-1)?.path ?? "", "http://dashboard.test")
+		const last = new URL(
+			sent.filter((request) => request.path.startsWith("/v1/vaults/vlt_1/credentials")).at(-1)
+				?.path ?? "",
+			"http://dashboard.test",
+		)
 		expect(last.pathname).toBe("/v1/vaults/vlt_1/credentials")
 		expect(Object.fromEntries(last.searchParams)).toEqual({
 			limit: "100",
@@ -793,12 +797,15 @@ describe("vault pages", () => {
 			</AtStart>,
 			queryClient,
 		)
+		const requestsBeforeDeletion = sent.length
 		const header = page.container.querySelector<HTMLElement>("header") ?? page.container
 		await click(button(header, "Delete"))
 		await click(button(page.container, "Delete vault"))
 		expect(sent.find((request) => request.method === "DELETE")?.path).toBe("/v1/vaults/vlt_1")
 		expect(page.router.state.location.pathname).toBe("/vaults")
-		expect(sent.filter((request) => request.method === "GET")).toEqual([])
+		expect(
+			sent.slice(requestsBeforeDeletion).filter((request) => request.method === "GET"),
+		).toEqual([])
 		expect(queryClient.getQueryData(vaultQuery(vault.id).queryKey)).toBeUndefined()
 		page.unmount()
 	})

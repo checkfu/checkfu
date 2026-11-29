@@ -1,11 +1,33 @@
+import * as Schema from "effect/Schema"
 import type { OAuthClientInformationMixed } from "@modelcontextprotocol/client"
 import { oauthEndpoint, oauthFetch, oauthScopes } from "./OAuthHttp.ts"
 import type { OAuthProfile, OAuthTokenPair } from "./OAuthGrantStore.ts"
+
+export class OAuthClientRequired extends Schema.TaggedError<
+	OAuthClientRequired,
+	{ readonly brand: unique symbol }
+>()("OAuthClientRequired", { redirect: Schema.String }) {}
 
 export interface PreparedOAuthAuthorization {
 	readonly profile: OAuthProfile
 	readonly scope: string
 	readonly issParameterSupported: boolean
+	readonly redirect: string
+}
+
+export const oauthRedirect = async (
+	origin: string,
+	issuer: string,
+	identifiesIssuer: boolean,
+): Promise<string> => {
+	if (identifiesIssuer) {
+		return origin + "/connections/callback"
+	}
+	const bytes = new Uint8Array(
+		await crypto.subtle.digest("SHA-256", new TextEncoder().encode(issuer)),
+	)
+	const key = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+	return origin + "/connections/callback/" + key
 }
 
 const clientInformation = (profile: OAuthProfile): OAuthClientInformationMixed => ({
@@ -36,10 +58,39 @@ export const prepareOAuthAuthorization = async (settings: {
 	if (origin.href !== origin.origin + "/") {
 		throw new Error("The dashboard origin is invalid.")
 	}
-	const redirect = origin.origin + "/connections/callback"
 	const sdk = await import("@modelcontextprotocol/client")
 	const send = oauthFetch(settings.fetch, settings.signal)
-	const discovered = await sdk.discoverOAuthServerInfo(server, { fetchFn: send })
+	// Discovery requests name the metadata URL and required permissions without
+	// executing a user tool or sending a credential.
+	const challenged = await settings
+		.fetch(server, {
+			method: "POST",
+			headers: {
+				accept: "application/json, text/event-stream",
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: "authorization-discovery",
+				method: "server/discover",
+			}),
+			redirect: "manual",
+			signal:
+				settings.signal === undefined
+					? AbortSignal.timeout(10_000)
+					: AbortSignal.any([settings.signal, AbortSignal.timeout(10_000)]),
+		})
+		.catch(() => null)
+	const challenge = challenged?.status === 401 ? sdk.extractWWWAuthenticateParams(challenged) : {}
+	void challenged?.body?.cancel().catch(() => undefined)
+	const resourceMetadataUrl =
+		challenge.resourceMetadataUrl === undefined
+			? undefined
+			: oauthEndpoint(challenge.resourceMetadataUrl.href)
+	const discovered = await sdk.discoverOAuthServerInfo(server, {
+		fetchFn: send,
+		...(resourceMetadataUrl === undefined ? {} : { resourceMetadataUrl }),
+	})
 	const metadata = discovered.authorizationServerMetadata
 	if (
 		metadata === undefined ||
@@ -55,13 +106,22 @@ export const prepareOAuthAuthorization = async (settings: {
 	if (issuer.search !== "") {
 		throw new Error("The authorization server issuer is invalid.")
 	}
+	// RFC 9700's redirect binding is the fallback when an issuer does not
+	// identify its authorization responses. The receiver checks this exact URI.
+	const issParameterSupported = metadata.authorization_response_iss_parameter_supported === true
+	const redirect = await oauthRedirect(origin.origin, metadata.issuer, issParameterSupported)
+	const metadataPath = issParameterSupported
+		? "/.well-known/oauth-client"
+		: "/.well-known/oauth-client/" + redirect.slice(redirect.lastIndexOf("/") + 1)
 	const resource = oauthEndpoint(discovered.resourceMetadata?.resource ?? server.href)
 	if (!sdk.checkResourceAllowed({ requestedResource: server, configuredResource: resource })) {
 		throw new Error("The advertised resource does not contain this MCP server.")
 	}
 	const authorization = oauthEndpoint(metadata.authorization_endpoint)
 	const endpoint = oauthEndpoint(metadata.token_endpoint)
-	const requested = new Set(oauthScopes(settings.scope))
+	const requested = new Set(
+		oauthScopes(settings.scope === "" ? (challenge.scope ?? "") : settings.scope),
+	)
 	if (metadata.scopes_supported?.includes("offline_access")) {
 		requested.add("offline_access")
 	}
@@ -74,7 +134,7 @@ export const prepareOAuthAuthorization = async (settings: {
 		}
 	} else if (metadata.client_id_metadata_document_supported === true) {
 		client = {
-			client_id: origin.origin + "/.well-known/oauth-client",
+			client_id: origin.origin + metadataPath,
 			token_endpoint_auth_method: "none",
 		}
 	} else if (typeof metadata.registration_endpoint === "string") {
@@ -103,7 +163,7 @@ export const prepareOAuthAuthorization = async (settings: {
 		}
 		client = registered
 	} else {
-		throw new Error("This server requires a registered OAuth client ID.")
+		throw new OAuthClientRequired({ redirect })
 	}
 	const auth = sdk.selectClientAuthMethod(
 		client,
@@ -124,7 +184,8 @@ export const prepareOAuthAuthorization = async (settings: {
 			client_auth: auth,
 		},
 		scope,
-		issParameterSupported: metadata.authorization_response_iss_parameter_supported === true,
+		issParameterSupported,
+		redirect,
 	}
 }
 
@@ -133,6 +194,9 @@ export const startOAuthAuthorization = async (
 	state: string,
 	redirect: string,
 ) => {
+	if (redirect !== prepared.redirect) {
+		throw new Error("The authorization callback changed.")
+	}
 	const { startAuthorization } = await import("@modelcontextprotocol/client")
 	return startAuthorization(prepared.profile.issuer, {
 		metadata: metadataOf(prepared),
@@ -159,6 +223,9 @@ export const exchangeOAuthCode = async (
 		readonly mayDispatch: () => Promise<boolean>
 	},
 ): Promise<OAuthTokenPair> => {
+	if (request.redirect !== prepared.redirect) {
+		throw new Error("The authorization callback changed.")
+	}
 	const { exchangeAuthorization } = await import("@modelcontextprotocol/client")
 	const send = oauthFetch(options.fetch, options.signal)
 	let dispatched = false

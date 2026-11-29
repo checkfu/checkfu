@@ -1,5 +1,6 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
+import * as Context from "effect/Context"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type * as Schema from "effect/Schema"
@@ -11,6 +12,13 @@ import { makeVaultApi } from "./VaultApi.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
 import { makeOAuthGrantStore } from "./OAuthGrantStore.ts"
 import { makeOAuthCredentials } from "./OAuthCredentials.ts"
+import { makeOAuthAuthorizations } from "./OAuthAuthorizations.ts"
+import { makeOAuthOwner } from "./OAuthOwner.ts"
+import type { OAuthConnectionStart } from "./OAuthCalls.ts"
+
+export const ConnectionNetwork = Context.Reference<typeof fetch>("@checkfu/api/ConnectionNetwork", {
+	defaultValue: () => fetch,
+})
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
 
@@ -18,12 +26,13 @@ const connectionInit = Effect.gen(function* () {
 	const state = yield* Cloudflare.DurableObjectState
 	const ownerApi = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 	const run = Effect.runPromiseWith(yield* Effect.context<never>())
-	return { state, ownerApi, run }
+	const network = yield* ConnectionNetwork
+	return { state, ownerApi, run, network }
 })
 
 export class Connection extends Cloudflare.DurableObject<Connection>()(
 	"Connection",
-	Effect.map(connectionInit, ({ state, ownerApi, run }) => {
+	Effect.map(connectionInit, ({ state, ownerApi, run, network }) => {
 		const { storage } = state.raw
 		const sql = {
 			exec: (query: string, ...bindings: ReadonlyArray<string | number | null>) =>
@@ -39,14 +48,26 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 			}))
 		const custody = (): ReturnType<typeof makeSecretCustody> =>
 			(made ??= makeSecretCustody(sql, {
-				replaced: (credentialId) => grants().replaced(credentialId),
-				erased: (credentialId) => grants().erased(credentialId),
-				sealed: () => grants().sealed(),
+				replaced: (credentialId) => {
+					grants().replaced(credentialId)
+					attempts().erased(credentialId)
+				},
+				erased: (credentialId) => {
+					grants().erased(credentialId)
+					attempts().erased(credentialId)
+				},
+				sealed: () => {
+					grants().sealed()
+					attempts().sealed()
+				},
 			}))
+		let attemptsMade: ReturnType<typeof makeOAuthAuthorizations> | undefined
+		const attempts = (): ReturnType<typeof makeOAuthAuthorizations> =>
+			(attemptsMade ??= makeOAuthAuthorizations(sql, grants(), Date.now))
 		let credentialsMade: ReturnType<typeof makeOAuthCredentials> | undefined
 		const credentials = () =>
 			(credentialsMade ??= makeOAuthCredentials(custody(), grants(), {
-				fetch,
+				fetch: network,
 				now: Date.now,
 				live: async (credentialId) => {
 					const vaultId = state.raw.id.name
@@ -57,17 +78,77 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 				},
 				retain: (promise) => state.raw.waitUntil(promise),
 			}))
+		let ownerMade: ReturnType<typeof makeOAuthOwner> | undefined
+		const changed = (credentialId?: string): void => {
+			credentialsMade?.changed(credentialId)
+			ownerMade?.changed(credentialId)
+		}
+		const owner = () =>
+			(ownerMade ??= makeOAuthOwner(sql, custody(), grants(), attempts(), {
+				fetch: network,
+				now: Date.now,
+				live: async (credentialId) => {
+					const vaultId = state.raw.id.name
+					return (
+						vaultId !== undefined &&
+						(await run(ownerApi.credentialAccess(vaultId, credentialId))) !== "ended"
+					)
+				},
+				changed,
+				retain: (promise) => state.raw.waitUntil(promise),
+			}))
+		const scheduleExpiry = async () => {
+			const due = attempts().nextExpiry()
+			if (due === null) {
+				return
+			}
+			const alarm = await storage.getAlarm()
+			if (alarm === null || alarm > due) {
+				await storage.setAlarm(due)
+			}
+		}
 		let mcpMade: ReturnType<typeof makeVaultMcp> | undefined
-		const mcp = () => (mcpMade ??= makeVaultMcp(custody(), fetch, credentials().resolve))
+		const mcp = () => (mcpMade ??= makeVaultMcp(custody(), network, credentials().resolve))
 		let connectionMade: ReturnType<typeof makeVaultConnection> | undefined
-		const connection = () =>
-			(connectionMade ??= makeVaultConnection(custody(), mcp(), credentials().changed))
+		const connection = () => (connectionMade ??= makeVaultConnection(custody(), mcp(), changed))
 		let machineMade: ReturnType<typeof makeMachineFetch> | undefined
 		const machine = () =>
-			(machineMade ??= makeMachineFetch(custody(), fetch, credentials().resolve))
+			(machineMade ??= makeMachineFetch(custody(), network, credentials().resolve))
 		let apiMade: ReturnType<typeof makeVaultApi> | undefined
-		const api = () => (apiMade ??= makeVaultApi(custody(), fetch, credentials().resolve))
+		const api = () => (apiMade ??= makeVaultApi(custody(), network, credentials().resolve))
 		return Effect.succeed({
+			startMcpAuthorization: (request: OAuthConnectionStart) =>
+				Effect.promise(async () => {
+					const result = await owner().begin(request)
+					if (result.type === "redirect") {
+						await scheduleExpiry()
+					}
+					return result
+				}),
+			stageMcpAuthorization: (
+				id: string,
+				nonce: string,
+				csrf: string,
+				code: string | null,
+				issuer: string | null,
+				redirect: string,
+			) =>
+				Effect.promise(() =>
+					code === null
+						? owner().deny(id, nonce, csrf, issuer ?? undefined, redirect)
+						: owner().stage(id, nonce, csrf, code, issuer ?? undefined, redirect),
+				),
+			confirmMcpAuthorization: (id: string, nonce: string, browser: string) =>
+				Effect.promise(() => owner().confirm(id, nonce, browser)),
+			mcpAuthorizationStatus: (credentialId: string) =>
+				Effect.sync(() => {
+					attempts().expire()
+					return credentials().status(credentialId)
+				}),
+			alarm: Effect.promise(async () => {
+				attempts().expire()
+				await scheduleExpiry()
+			}),
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest)
 				return HttpServerResponse.fromWeb(yield* Effect.promise(() => machine()(request)))

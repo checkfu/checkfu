@@ -105,7 +105,7 @@ export const checkfuStack = (baseline: Effect.Effect<void>) =>
 				rootDir: fileURLToPath(new URL("./apps/app", import.meta.url)),
 				main: "worker.ts",
 				compatibility: { date: COMPATIBILITY_DATE },
-				observability: { enabled: true },
+				observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
 				env: {
 					API: api,
 					CHECKFU_PUBLIC_API_URL: api.url.as<string>(),
@@ -119,6 +119,11 @@ export const checkfuStack = (baseline: Effect.Effect<void>) =>
 					runWorkerFirst: ["/*", "!/assets/*"],
 				},
 				dev: { port: 1340 },
+			})
+			yield* app.bind`owner authorization via ${api}`({
+				bindings: [
+					{ type: "service", name: "OWNER_API", service: api.workerName, props: { caller: "app" } },
+				],
 			})
 			return {
 				api: api.url.as<string>(),

@@ -1,3 +1,4 @@
+import { McpConnection } from "../mcp-connection.tsx"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -198,6 +199,7 @@ export function VaultView({ vault: given }: { readonly vault: JsonVault }): Reac
 		void navigate({ to: "/vaults" }).then(() => {
 			queryClient.removeQueries({ queryKey: vaultQuery(vault.id).queryKey })
 			queryClient.removeQueries({ queryKey: ["vaults", "credentials", vault.id] })
+			queryClient.removeQueries({ queryKey: ["vaults", "oauth", vault.id] })
 			return queryClient.invalidateQueries({ queryKey: ["vaults"] })
 		})
 	}
@@ -337,12 +339,27 @@ export function VaultView({ vault: given }: { readonly vault: JsonVault }): Reac
 							key: "actions",
 							header: "",
 							cell: (credential) => (
-								<CredentialActions
-									credential={credential}
-									vaultEnded={archived}
-									vaultUpdatedAt={vault.updated_at}
-									onErasing={(before) => erasure.record(1, before)}
-								/>
+								<div className="space-y-2">
+									{!archived &&
+									credential.archived_at === null &&
+									credential.auth.scope.match === "exact" &&
+									credential.auth.scope.targets.length === 1 &&
+									credential.auth.send.type === "header" &&
+									credential.auth.send.name.toLowerCase() === "authorization" &&
+									credential.auth.send.value.toLowerCase() === "bearer {token}" ? (
+										<McpConnection
+											vaultId={vault.id}
+											credentialId={credential.id}
+											serverUrl={credential.auth.scope.targets[0] ?? ""}
+										/>
+									) : null}
+									<CredentialActions
+										credential={credential}
+										vaultEnded={archived}
+										vaultUpdatedAt={vault.updated_at}
+										onErasing={(before) => erasure.record(1, before)}
+									/>
+								</div>
 							),
 							className: "text-right",
 						},
@@ -361,6 +378,7 @@ export function VaultView({ vault: given }: { readonly vault: JsonVault }): Reac
 				{listed.error === null ? null : (
 					<Callout tone="error">{errorMessage(listed.error)}</Callout>
 				)}
+				{archived ? null : <McpConnection vaultId={vault.id} />}
 				{archived ? null : <NewCredentialForm vaultId={vault.id} />}
 			</section>
 		</>

@@ -37,6 +37,14 @@ export default PiHarnessWorker.make(
 		const workspace = placedStub(yield* SessionWorkspace, where)
 		const connection = placedStub(yield* Connection, where)
 		return PiHarnessWorker.of({
+			startMcpAuthorization: (vaultId, request) =>
+				Effect.orDie(connection(vaultId).startMcpAuthorization(request)),
+			stageMcpAuthorization: (vaultId, ...args) =>
+				Effect.orDie(connection(vaultId).stageMcpAuthorization(...args)),
+			confirmMcpAuthorization: (vaultId, ...args) =>
+				Effect.orDie(connection(vaultId).confirmMcpAuthorization(...args)),
+			mcpAuthorizationStatus: (vaultId, credentialId) =>
+				Effect.orDie(connection(vaultId).mcpAuthorizationStatus(credentialId)),
 			watchPreviews: (conversation) => piSession(conversation).watchPreviews(conversation),
 			recoverTurn: (conversation, operationId) =>
 				Effect.orDie(piSession(conversation).recoverTurn(operationId)),

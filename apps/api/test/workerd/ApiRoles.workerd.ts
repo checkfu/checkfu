@@ -13,6 +13,13 @@ const idle = { ok: false, message: "The turn is no longer running." }
 const expected = {
 	beginModelUsage: ["harness", { ok: false }],
 	settleModelUsage: ["harness", { ok: false }],
+	startMcpAuthorization: ["app", { type: "refused", reason: "unavailable", credential_id: null }],
+	stageMcpAuthorization: ["app", false],
+	confirmMcpAuthorization: ["app", { type: "refused", reason: "unavailable" }],
+	mcpAuthorizationStatus: [
+		"app",
+		{ state: "unavailable", expires_at: null, issuer: null, server_url: null },
+	],
 	credentialAccess: ["harness", "ended"],
 	resolveArtifactVersion: ["content", null],
 	resolvePublication: ["content", null],
@@ -66,7 +73,7 @@ it("enforces roles across the production API Worker RPC methods", async () => {
 			Record<string, ApiRoleProbeResult>
 		>
 		for (const [method, [role, value]] of Object.entries(expected)) {
-			for (const caller of ["harness", "content", "plain"] as const) {
+			for (const caller of ["harness", "content", "app", "plain"] as const) {
 				expect(matrix[caller][method], `${caller} calls ${method}`).toEqual(
 					caller === role ? { ok: true, value } : denied(role),
 				)

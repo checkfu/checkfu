@@ -45,6 +45,10 @@ const suite = {
 	oauthDispatch: "apps/api/test/OAuthCredentials.test.ts",
 	oauthProof: "packages/domain/test/OAuthGrant.verify.test.ts",
 	oauthAuthorization: "apps/api/test/OAuthAuthorization.test.ts",
+	oauthClaims: "apps/api/test/OAuthAuthorizations.test.ts",
+	oauthOwner: "apps/api/test/OAuthOwner.test.ts",
+	oauthDashboard: "apps/app/test/oauth.test.ts",
+	oauthForm: "apps/app/test/mcp-connection.test.tsx",
 } as const
 
 interface SurfaceCell {
@@ -174,7 +178,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-authorization-protocol",
-		expectedCases: 15,
+		expectedCases: 17,
 		group: "api",
 		file: suite.oauthAuthorization,
 		promise:
@@ -184,6 +188,56 @@ export const journeys: ReadonlyArray<Journey> = [
 			"production discovery and code exchange through the pinned OAuth SDK with a controlled authorization-server HTTP boundary",
 		notApplicable:
 			"Protocol execution does not establish owner browser binding, callback cookies or the dashboard flow.",
+	},
+	{
+		id: "oauth-owner-claims",
+		expectedCases: 10,
+		group: "api",
+		file: suite.oauthClaims,
+		promise:
+			"Consume owner callback codes once across restart, expiry and credential replacement, and commit tokens with their success receipt",
+		surfaces: [],
+		boundary:
+			"production authorization claim writers against file-backed SQLite and controlled transaction failures",
+		notApplicable:
+			"Private claim storage does not establish browser behavior or an installed client surface.",
+	},
+	{
+		id: "oauth-owner-controller",
+		expectedCases: 6,
+		group: "api",
+		file: suite.oauthOwner,
+		promise:
+			"Reserve pending credentials atomically, bind confirmation to the original browser and refuse uncertain or late code exchanges",
+		surfaces: [],
+		boundary:
+			"production owner controller, SDK protocol and SQLite custody with a PKCE-validating authorization server boundary",
+		notApplicable:
+			"The controller requires separate native Worker, domain-producer and browser qualification.",
+	},
+	{
+		id: "oauth-dashboard-http",
+		expectedCases: 11,
+		group: "ui",
+		file: suite.oauthDashboard,
+		promise:
+			"Bind authorization callbacks to signed short-lived cookies and require the original dashboard session before exchanging a code",
+		surfaces: [],
+		boundary:
+			"production dashboard HTTP handler, owner controller, SDK and real SQLite; controlled API service binding and external authorization server",
+		notApplicable:
+			"HTTP requests do not establish browser SameSite behavior or native service-binding authorization.",
+	},
+	{
+		id: "oauth-dashboard-form",
+		expectedCases: 2,
+		group: "ui",
+		file: suite.oauthForm,
+		promise:
+			"Retry connection setup using the reserved credential, display the exact callback and clear the manually entered client secret",
+		surfaces: ["ui"],
+		boundary:
+			"React DOM, real form submission and controlled dashboard HTTP responses; browser authorization is a separate journey",
 	},
 	{
 		id: "coding-task-worker",
