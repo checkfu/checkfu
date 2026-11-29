@@ -669,42 +669,50 @@ export const PiDurableHarnessLive = boundedHarness(
 			interrupt: (args) =>
 				Effect.gen(function* () {
 					const { interruptTimeout } = yield* HarnessLimits
-					yield* Effect.all(
+					const attempts = yield* Effect.all(
 						[
-							Effect.gen(function* () {
-								const pinned = yield* Effect.result(
-									Effect.gen(function* () {
-										const timeout = yield* AgentVersionLookupTimeout
-										const session = yield* sessionViews
-											.waitFor(Session.ref(args.session_id), { id: args.session_id }, { timeout })
-											.pipe(Effect.catchDefect(() => Effect.succeed(null)))
-										return session === null
-											? null
-											: yield* pinnedVersion(session.agent_id, session.agent_version)
-									}),
-								)
-								if (
-									Result.isFailure(pinned) &&
-									pinned.failure._tag === "TurnFailed" &&
-									pinned.failure.error_type === "unsupported_harness"
-								) {
-									return yield* Effect.fail(pinned.failure)
-								}
-								const selection = Result.isSuccess(pinned)
-									? (pinned.success?.harness ?? null)
-									: null
-								return yield* withRetry(
-									executor.abortTurn(
-										conversationName(args.session_id),
-										turnOperationId(args.turn),
-										selection,
-									),
-								)
-							}),
-							withRetry(workspaces.interruptWorkspace(args.session_id, { turn: args.turn })),
+							Effect.result(
+								Effect.gen(function* () {
+									const pinned = yield* Effect.result(
+										Effect.gen(function* () {
+											const timeout = yield* AgentVersionLookupTimeout
+											const session = yield* sessionViews
+												.waitFor(Session.ref(args.session_id), { id: args.session_id }, { timeout })
+												.pipe(Effect.catchDefect(() => Effect.succeed(null)))
+											return session === null
+												? null
+												: yield* pinnedVersion(session.agent_id, session.agent_version)
+										}),
+									)
+									if (
+										Result.isFailure(pinned) &&
+										pinned.failure._tag === "TurnFailed" &&
+										pinned.failure.error_type === "unsupported_harness"
+									) {
+										return yield* Effect.fail(pinned.failure)
+									}
+									const selection = Result.isSuccess(pinned)
+										? (pinned.success?.harness ?? null)
+										: null
+									return yield* withRetry(
+										executor.abortTurn(
+											conversationName(args.session_id),
+											turnOperationId(args.turn),
+											selection,
+										),
+									)
+								}),
+							),
+							Effect.result(
+								withRetry(workspaces.interruptWorkspace(args.session_id, { turn: args.turn })),
+							),
 						],
-						{ concurrency: "unbounded", discard: true },
+						{ concurrency: "unbounded" },
 					).pipe(Effect.timeout(interruptTimeout))
+					const failed = attempts.find(Result.isFailure)
+					if (failed !== undefined) {
+						return yield* Effect.fail(failed.failure)
+					}
 				}).pipe(
 					Effect.tapError((error) =>
 						Effect.logError("Interrupt not delivered to the harness", error),
