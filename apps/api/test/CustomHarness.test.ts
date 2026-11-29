@@ -407,6 +407,33 @@ it("interrupts cold recovery after an ambiguous send and cancels active transpor
 	expect(send).toHaveBeenCalledTimes(1)
 })
 
+it("keeps confirmed tool events when a later send is ambiguous after restart", async () => {
+	const { open, send, execute, state } = fixture()
+	send.mockResolvedValueOnce(Response.json(call))
+	const entered = holdTransport(send)
+	const owner = new AbortController()
+	const former = open().settle(input, owner.signal)
+	try {
+		await entered
+		const durable = structuredClone(state)
+		const signal = new AbortController().signal
+		const recovered = await open(durable).settle(input, signal)
+		expect(recovered).toMatchObject({
+			...interruptedTurn,
+			tool_events: [
+				{ type: "tool_use", tool_use_id: "tu_2_1", name: call.name },
+				{ type: "tool_result", tool_use_id: "tu_2_1", is_error: false },
+			],
+		})
+		expect(await open(durable).settle(input, signal)).toEqual(recovered)
+		expect(send).toHaveBeenCalledTimes(2)
+		expect(execute).toHaveBeenCalledTimes(1)
+	} finally {
+		owner.abort()
+		await former
+	}
+})
+
 it("aborts transport at the step deadline and does not retry", async () => {
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
 	try {
