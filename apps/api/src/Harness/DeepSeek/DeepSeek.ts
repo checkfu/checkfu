@@ -1,8 +1,8 @@
-import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { Context } from "@deepseek-ai/cordis"
 import AgentRegistry from "@deepseek-ai/dsh-agent"
+import type { AgentHandle } from "@deepseek-ai/dsh-agent"
 import AgentLoop from "@deepseek-ai/dsh-agent-loop"
 import LlmRuntime, { createUserMessage } from "@deepseek-ai/dsh-llm"
 import {
@@ -85,7 +85,11 @@ const resultOf = (events: ReadonlyArray<SessionEvent>): PiTurnOutcome => {
 }
 
 export const openDeepSeek = async (options: {
-	readonly ctx: DurableObjectState["Service"]["raw"]
+	readonly ctx: {
+		readonly storage: Parameters<typeof durableSessionLog>[0] & {
+			readonly setAlarm: (time: number) => Promise<void>
+		}
+	}
 	readonly first: PiTurnRequest
 	readonly workspaceTools: ReadonlyArray<WorkspaceTool>
 	readonly apiKey: string | null
@@ -129,7 +133,7 @@ export const openDeepSeek = async (options: {
 	host.llm.registerAdapter([PROVIDER], adapter)
 	await host.plugin(AgentLoop, { agents: [] })
 
-	let current: PiTurnRequest | undefined
+	let current: { readonly request: PiTurnRequest; readonly handle: AgentHandle } | undefined
 	const agentOptions = { provider: PROVIDER, model: options.first.modelId, maxTokens: 8192 }
 	const setup = (context: Context) => {
 		context.systemPrompt.section({
@@ -140,7 +144,7 @@ export const openDeepSeek = async (options: {
 			text: () =>
 				[
 					options.first.system ?? "",
-					current?.systemContext ?? "",
+					current?.request.systemContext ?? "",
 					`Use Checkfu workspace tools to work with files and commands. Save files to share under ${SESSION_OUTPUTS_PATH}.`,
 				]
 					.filter(Boolean)
@@ -156,7 +160,7 @@ export const openDeepSeek = async (options: {
 					render: (_, value) => [{ type: "text", text: String(value) }],
 				},
 				execute: async (input, execution) => {
-					const request = current
+					const request = current?.request
 					if (request === undefined) {
 						throw new Error("No DeepSeek turn owns this tool call.")
 					}
@@ -181,35 +185,82 @@ export const openDeepSeek = async (options: {
 		}
 	}
 	const log = host.sessionPersistence
-	const handle =
+	let owner: Promise<AgentHandle> | undefined
+	const openAgent = async () =>
 		(await log.stat(id)) === undefined
-			? await host.agents.create({ sessionId: id, agentOptions, setup })
-			: await host.agents.resume({ resumeSessionId: id, agentOptions, setup })
-	const { agent } = handle
+			? host.agents.create({ sessionId: id, agentOptions, setup })
+			: host.agents.resume({ resumeSessionId: id, agentOptions, setup })
+	const getAgent = () => {
+		owner ??= openAgent().catch((error: unknown) => {
+			owner = undefined
+			throw error
+		})
+		return owner
+	}
+	let finishing: Promise<void> | undefined
+	const finish = (handle: AgentHandle) => {
+		finishing ??= (async () => {
+			try {
+				await handle.agent.whenIdle()
+				await log.flush()
+			} catch (error) {
+				try {
+					await handle.dispose()
+				} catch (disposalError) {
+					throw new AggregateError(
+						[error, disposalError],
+						"DeepSeek could not release its agent.",
+						{
+							cause: disposalError,
+						},
+					)
+				} finally {
+					owner = undefined
+				}
+				throw error
+			} finally {
+				current = undefined
+				finishing = undefined
+			}
+		})()
+		return finishing
+	}
 	return {
-		submit: async (request) => {
+		submit: async (request, signal) => {
+			signal.throwIfAborted()
 			if (
 				options.apiKey === null ||
 				storage.kv.get<number>(key(request.operationId)) !== undefined
 			) {
 				return
 			}
-			if (current !== undefined) {
-				throw new Error("A DeepSeek turn is already running.")
-			}
 			// Schedule recovery before publishing the start cursor or entering model code.
 			await storage.setAlarm(Date.now() + 5000)
+			signal.throwIfAborted()
+			const opening = getAgent()
+			const handle = await opening
+			signal.throwIfAborted()
 			if (storage.kv.get<number>(key(request.operationId)) !== undefined) {
 				return
 			}
-			current = request
-			storage.kv.put(key(request.operationId), agent.session.seq)
-			agent.followup(
-				createUserMessage({
-					content: [{ type: "text", text: request.text }],
-					source: { kind: "user" },
-				}),
-			)
+			if (current !== undefined) {
+				throw new Error("A DeepSeek turn is already running.")
+			}
+			if (owner !== opening) {
+				throw new Error("The DeepSeek agent changed before submission.")
+			}
+			const message = createUserMessage({
+				content: [{ type: "text", text: request.text }],
+				source: { kind: "user" },
+			})
+			storage.kv.put(key(request.operationId), handle.agent.session.seq)
+			current = { request, handle }
+			try {
+				handle.agent.followup(message)
+			} catch (error) {
+				await finish(handle)
+				throw error
+			}
 		},
 		settle: async (request) => {
 			if (options.apiKey === null) {
@@ -223,18 +274,20 @@ export const openDeepSeek = async (options: {
 			if (start === undefined) {
 				return null
 			}
-			if (current?.operationId === request.operationId) {
-				await agent.whenIdle()
-				await log.flush()
-				current = undefined
+			if (current?.request.operationId === request.operationId) {
+				await finish(current.handle)
+			} else {
+				// Opening a fresh owner repairs an incomplete turn in the saved log.
+				await getAgent()
 			}
 			await using reader = await log.open(id, "read")
 			return resultOf((await reader.read(start)).events)
 		},
 		abort: async (operationId) => {
-			if (current?.operationId === operationId) {
-				agent.cancel({ kind: "user" })
-				await agent.whenIdle()
+			if (current?.request.operationId === operationId) {
+				const { handle } = current
+				handle.agent.cancel({ kind: "user" })
+				await finish(handle)
 			}
 			return true
 		},

@@ -4,7 +4,7 @@ import type { PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
 export type AlternateHarness = Exclude<AgentHarness, "pi">
 
 export interface HarnessTurnDriver {
-	readonly submit: (request: PiTurnRequest) => Promise<void>
+	readonly submit: (request: PiTurnRequest, signal: AbortSignal) => Promise<void>
 	readonly settle: (request: PiTurnRequest, signal: AbortSignal) => Promise<PiTurnOutcome | null>
 	readonly abort: (operationId: string) => Promise<boolean>
 	readonly alarm: () => Promise<void>

@@ -170,7 +170,8 @@ export const openOpenCode = async (options: {
 	})
 	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(harness)
 	return {
-		submit: async (request) => {
+		submit: async (request, signal) => {
+			signal.throwIfAborted()
 			if (options.apiKey === null) {
 				return
 			}
