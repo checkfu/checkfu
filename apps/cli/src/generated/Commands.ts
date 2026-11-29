@@ -2767,6 +2767,14 @@ const memoryStoresArchiveCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: true,
 		},
+		{
+			propName: "configurationSha256",
+			flagName: "configuration-sha256",
+			wireName: "configuration_sha256",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -2776,6 +2784,10 @@ const memoryStoresArchiveCommand = CommandMake(
 		memoryStoreId: FlagString("memory-store-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Memory store ID"),
+		),
+		configurationSha256: FlagString("configuration-sha256").pipe(
+			FlagWithDescription("Archive only if the current configuration has this SHA-256."),
+			FlagOptional,
 		),
 	},
 	(flags) => invokeGeneratedOperation(memoryStoresArchiveCommandSpec, flags),
@@ -2806,6 +2818,14 @@ const memoryStoresCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -2823,6 +2843,11 @@ const memoryStoresCreateCommand = CommandMake(
 		description: FlagString("description").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
 			FlagWithDescription("What the store holds. Shown to the agent. (supports @file)"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the store. (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -2987,6 +3012,14 @@ const memoryStoresUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "precondition",
+			flagName: "precondition",
+			wireName: "precondition",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "name",
 			flagName: "name",
 			wireName: "name",
@@ -3002,6 +3035,14 @@ const memoryStoresUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "file-text",
 			required: false,
 		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
 	],
 }
 
@@ -3012,10 +3053,24 @@ const memoryStoresUpdateCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Memory store ID"),
 		),
+		precondition: FlagString("precondition").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Apply only if the current configuration has this SHA-256. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		name: FlagString("name").pipe(FlagWithDescription("New name"), FlagOptional),
 		description: FlagString("description").pipe(
 			FlagWithMetavar("TEXT|@FILE"),
 			FlagWithDescription("New description (supports @file)"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},
@@ -4113,6 +4168,14 @@ const vaultsArchiveCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: true,
 		},
+		{
+			propName: "configurationSha256",
+			flagName: "configuration-sha256",
+			wireName: "configuration_sha256",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
 	],
 }
 
@@ -4120,6 +4183,10 @@ const vaultsArchiveCommand = CommandMake(
 	"archive",
 	{
 		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		configurationSha256: FlagString("configuration-sha256").pipe(
+			FlagWithDescription("Archive only if the current configuration has this SHA-256."),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(vaultsArchiveCommandSpec, flags),
 ).pipe(
@@ -4143,6 +4210,14 @@ const vaultsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -4158,6 +4233,11 @@ const vaultsCreateCommand = CommandMake(
 	{
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Human-readable vault name"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Key-value metadata for the vault. (JSON, YAML, or @file)"),
 			FlagOptional,
 		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
@@ -4313,11 +4393,27 @@ const vaultsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: true,
 		},
 		{
+			propName: "precondition",
+			flagName: "precondition",
+			wireName: "precondition",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "displayName",
 			flagName: "display-name",
 			wireName: "display_name",
 			location: "body",
 			kind: "string",
+			required: false,
+		},
+		{
+			propName: "metadata",
+			flagName: "metadata",
+			wireName: "metadata",
+			location: "body",
+			kind: "structured",
 			required: false,
 		},
 	],
@@ -4327,8 +4423,22 @@ const vaultsUpdateCommand = CommandMake(
 	"update",
 	{
 		vaultId: FlagString("vault-id").pipe(FlagWithMetavar("ID"), FlagWithDescription("Vault ID")),
+		precondition: FlagString("precondition").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Apply only if the current configuration has this SHA-256. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		displayName: FlagString("display-name").pipe(
 			FlagWithDescription("Updated vault name"),
+			FlagOptional,
+		),
+		metadata: FlagString("metadata").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Patch metadata. Null values remove keys. A null map clears metadata. (JSON, YAML, or @file)",
+			),
 			FlagOptional,
 		),
 	},

@@ -1,8 +1,15 @@
-import { CreateAgentBody, CreateAutomationBody, CreateEnvironmentBody } from "@checkfu/sdk/Api"
+import {
+	CreateAgentBody,
+	CreateAutomationBody,
+	CreateEnvironmentBody,
+	CreateMemoryStoreBody,
+	CreateVaultBody,
+} from "@checkfu/sdk/Api"
 import { fillProjectProse, parseProjectDocument } from "@checkfu/authoring/document"
 import { projectLockfileName } from "@checkfu/authoring/lockfile"
 import { maxProjectSourceBytes, resourceKinds } from "@checkfu/authoring/project"
 import type { ResourceKind } from "@checkfu/authoring/project"
+import { VaultId } from "@checkfu/sdk/Schemas"
 import { projectSchemas } from "@checkfu/authoring/schemas"
 import * as Effect from "effect/Effect"
 import * as FileSystem from "effect/FileSystem"
@@ -14,6 +21,8 @@ import { resolveTextOrFile } from "../Input.ts"
 const directories: Readonly<Record<ResourceKind, string>> = {
 	agent: "agents",
 	environment: "environments",
+	memory_store: "memory_stores",
+	vault: "vaults",
 	automation: "automations",
 }
 const sourceExtension = /\.(?:ya?ml|json|md|markdown)$/iu
@@ -26,6 +35,8 @@ interface Source {
 }
 
 export type Definition =
+	| { readonly kind: "memory_store"; readonly body: typeof CreateMemoryStoreBody.Type }
+	| { readonly kind: "vault"; readonly body: CreateVaultBody }
 	| { readonly kind: "agent"; readonly body: CreateAgentBody }
 	| { readonly kind: "environment"; readonly body: CreateEnvironmentBody }
 	| { readonly kind: "automation"; readonly body: CreateAutomationBody }
@@ -38,6 +49,14 @@ export const decodeDefinition = (kind: ResourceKind, body: unknown, label: strin
 			)
 		case "environment":
 			return decode(CreateEnvironmentBody, body, label).pipe(
+				Effect.map((body): Definition => ({ kind, body })),
+			)
+		case "memory_store":
+			return decode(CreateMemoryStoreBody, body, label).pipe(
+				Effect.map((body): Definition => ({ kind, body })),
+			)
+		case "vault":
+			return decode(CreateVaultBody, body, label).pipe(
 				Effect.map((body): Definition => ({ kind, body })),
 			)
 		case "automation":
@@ -132,15 +151,16 @@ export const readSource = (
 			if (selection !== "explicit") {
 				return undefined
 			}
-			return yield* usageError(
-				`${key}: set type or place the file under agents/, environments/ or automations/.`,
-			)
+			return yield* usageError(`${key}: set type or place the file in a resource directory.`)
 		}
 		if (expected !== undefined && kind !== expected) {
 			return yield* usageError(`${key}: expected a ${expected} file, found ${kind}.`)
 		}
 		const field =
-			kind === "agent" ? "system" : kind === "environment" ? "description" : "initial_events"
+			kind === "agent" ? "system" : kind === "automation" ? "initial_events" : "description"
+		if (kind === "vault" && prose.trim().length > 0) {
+			return yield* usageError(`${key}: put the vault configuration in its frontmatter.`)
+		}
 		const filled = yield* withSourceError(key, () => fillProjectProse(body, prose, field))
 		return { key, kind, body: filled } satisfies Source
 	})
@@ -193,13 +213,16 @@ function* discover(
 	return files
 }
 
-type ReferenceField = "agent" | "environment_id"
+const isJsonArray = Schema.is(Schema.Array(Schema.Json))
+
+type ReferenceField = "agent" | "environment_id" | "vault_ids" | "resources"
 
 interface Reference {
 	readonly field: ReferenceField
-	readonly kind: "agent" | "environment"
+	readonly kind: "agent" | "environment" | "vault" | "memory_store"
 	readonly target: string
 	readonly object: Schema.JsonObject | undefined
+	readonly index?: number
 }
 
 const looksLikePath = (value: string): boolean =>
@@ -234,6 +257,37 @@ const referencesFor = (source: Source) =>
 				object: undefined,
 			})
 		}
+		if (isJsonArray(source.body.vault_ids)) {
+			for (const [index, id] of source.body.vault_ids.entries()) {
+				if (typeof id === "string" && looksLikePath(id)) {
+					references.push({
+						field: "vault_ids",
+						kind: "vault",
+						target: id,
+						index,
+						object: undefined,
+					})
+				}
+			}
+		}
+		if (isJsonArray(source.body.resources)) {
+			for (const [index, mount] of source.body.resources.entries()) {
+				if (
+					Schema.is(Schema.JsonObject)(mount) &&
+					mount.type === "memory_store" &&
+					typeof mount.memory_store_id === "string" &&
+					looksLikePath(mount.memory_store_id)
+				) {
+					references.push({
+						field: "resources",
+						kind: "memory_store",
+						target: mount.memory_store_id,
+						index,
+						object: mount,
+					})
+				}
+			}
+		}
 		return references
 	})
 
@@ -265,6 +319,18 @@ export const withReferenceIds = (
 		}
 		if (reference.field === "environment_id") {
 			body.environment_id = matched.id
+		} else if (reference.field === "vault_ids") {
+			body.vault_ids =
+				body.vault_ids?.map((id, index) =>
+					index === reference.index ? VaultId.make(matched.id) : id,
+				) ?? []
+		} else if (reference.field === "resources") {
+			body.resources =
+				body.resources?.map((mount, index) =>
+					index === reference.index && mount.type === "memory_store"
+						? { ...mount, memory_store_id: matched.id }
+						: mount,
+				) ?? []
 		} else {
 			const explicitVersion = typeof body.agent === "string" ? undefined : body.agent.version
 			const version = explicitVersion ?? matched.version
@@ -424,6 +490,23 @@ export const loadProject = (
 				}
 				yield* load(target, "explicit", reference.kind)
 				references.push({ ...reference, target: targetKey })
+				if (reference.field === "vault_ids" && isJsonArray(body.vault_ids)) {
+					body.vault_ids = body.vault_ids.map((id, index) =>
+						index === reference.index ? "vlt_pending" : id,
+					)
+					continue
+				}
+				if (reference.field === "resources" && isJsonArray(body.resources)) {
+					body.resources = body.resources.map((mount, index) =>
+						index === reference.index
+							? Object.fromEntries([
+									...Object.entries(reference.object ?? {}),
+									["memory_store_id", "memstore_pending"],
+								])
+							: mount,
+					)
+					continue
+				}
 				const placeholder = reference.kind === "agent" ? "agent_pending" : "env_pending"
 				if (reference.object === undefined) {
 					body[reference.field] = placeholder

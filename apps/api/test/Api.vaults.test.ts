@@ -801,7 +801,7 @@ describe("Vaults", () => {
 				}
 				for (const [path, body] of [
 					["/v1/vaults", { display_name: "Bob", displayname: "Bob" }],
-					[`/v1/vaults/${vault.id}`, { display_name: "Bob", metadata: {} }],
+					[`/v1/vaults/${vault.id}`, { display_name: "Bob", metadata: { "": "invalid key" } }],
 					[`/v1/vaults/${vault.id}/credentials`, { auth, displayname: "x" }],
 					[`/v1/vaults/${vault.id}/credentials`, { auth: { ...auth, tokn: TOKEN } }],
 					[`/v1/vaults/${vault.id}/credentials/${credentialId}`, { display_name: "x", url: "y" }],
