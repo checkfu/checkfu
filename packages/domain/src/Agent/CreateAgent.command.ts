@@ -21,7 +21,6 @@ export class CreateAgent extends Domain.Command("CreateAgent", {
 		agent_id: AgentId,
 		version_id: AgentVersionId,
 		...agentConfigurationFields,
-		metadata: Schema.optionalKey(Schema.String),
 	},
 	events: [AgentCreated],
 	rejects: [AgentAlreadyExists],

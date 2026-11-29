@@ -533,10 +533,6 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 									yield* imported(toolsInput, serverNames, savedTools),
 									serverNames,
 								)
-					const metadata =
-						metadataPatch === undefined
-							? head.metadata
-							: yield* applyMetadataPatch(head.metadata, metadataPatch)
 					const configuration = {
 						name: named.name ?? head.name,
 						harness,

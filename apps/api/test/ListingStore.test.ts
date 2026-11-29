@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as SqlClient from "effect/sql/SqlClient"
-import { AgentId, AutomationId, MemoryStoreId, ResourceListCursor } from "@checkfu/sdk/Schemas"
+import { AgentId, ResourceListCursor } from "@checkfu/sdk/Schemas"
 import { listingDatabaseProps } from "../src/D1ListingStore.ts"
 import { POSTGRES_LISTING_SCHEMA } from "../src/PostgresListingSchema.ts"
 import { SqlListingStore, listingPage, makeSqlListingStore } from "../src/SqlListingStore.ts"
@@ -54,7 +54,6 @@ const sqliteDatabase = (sqlite: DatabaseSync): D1Database => {
 const freshSqlite = () => {
 	const sqlite = new DatabaseSync(":memory:")
 	sqlite.exec(sqliteDdl)
-	sqlite.exec(sqliteSessionDdl)
 	return sqlite
 }
 

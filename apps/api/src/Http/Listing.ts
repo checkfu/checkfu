@@ -18,12 +18,7 @@ import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 
-export interface ListQuery extends Partial<
-	Pick<
-		ListingFilter,
-		"created_from" | "created_through" | "agent_version" | "automation_id" | "memory_store_id"
-	>
-> {
+export interface ListQuery {
 	readonly page?: string
 	readonly limit?: number
 	readonly order?: ListingOrder
@@ -242,7 +237,7 @@ const listWith =
 		include?: (resource: A) => boolean,
 	) =>
 		Effect.gen(function* () {
-			const { page: after, limit: take, ...filters } = input
+			const include_archived = input.include_archived ?? false
 			const page = yield* pageOf(
 				{
 					kind,

@@ -34,6 +34,7 @@ import {
 	MAX_ARTIFACT_DOCUMENT_PAGE_BYTES,
 	MAX_ARTIFACT_DOCUMENT_BYTES,
 	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
+	MAX_MULTIPART_FILE_BYTES,
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
@@ -133,7 +134,6 @@ import {
 	SessionStatus,
 	SessionResourceId,
 	SessionSnapshot,
-	SessionStatus,
 	SessionTitle,
 	Sha256Hex,
 	SystemMessageContent,
@@ -178,23 +178,6 @@ import {
 	AutomationSessionInputs,
 } from "./Schemas.ts"
 import type { SessionEventType } from "./Schemas.ts"
-import {
-	MAX_EVENTS_BODY_BYTES,
-	MAX_MESSAGE_TEXT_LENGTH,
-	MAX_ARTIFACT_COLLECTION_DOCUMENTS,
-	MAX_ARTIFACT_DATABASE_BYTES,
-	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_DOCUMENT_PAGE_BYTES,
-	MAX_ARTIFACT_DOCUMENT_BYTES,
-	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
-	MAX_MULTIPART_FILE_BYTES,
-	MAX_SESSION_BODY_BYTES,
-	MAX_SESSION_EVENTS_PER_BATCH,
-	MAX_SESSION_INITIAL_MESSAGES_BYTES,
-	MAX_QUERY_INTEGER,
-	MAX_OUTPUT_HISTORY_PAGE_SIZE,
-} from "./Limits.ts"
 
 export const REQUEST_ID_HEADER = "request-id"
 
@@ -2336,6 +2319,15 @@ const OutputHistoryLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[
 		),
 	)
 
+const ModelUsageLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]|10)$/u))
+	.annotate({ description: "Maximum number of model requests to return (1-10, default 10)" })
+	.pipe(
+		Schema.decodeTo(
+			Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_MODEL_USAGE_PAGE_SIZE })),
+			{ decode: SchemaGetter.transform(Number), encode: SchemaGetter.transform(String) },
+		),
+	)
+
 const SessionResourceLimitFromString = Schema.String.check(
 	Schema.isPattern(/^(?:[1-9]\d{0,2}|1000)$/u),
 )
@@ -2420,22 +2412,6 @@ const resourceListCli = {
 		limit: { min: 1, max: 100, metavar: "N" },
 	},
 }
-
-const sessionCreationBound = (description: string) =>
-	Schema.optionalKey(
-		Schema.String.annotate({ description, format: "date-time" }).check(
-			Schema.isPattern(
-				/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u,
-			),
-			Schema.makeFilter(
-				(value) => {
-					const date = value.slice(0, 10)
-					return new Date(`${date}T00:00:00Z`).toJSON()?.startsWith(date) === true
-				},
-				{ expected: "an ISO 8601 date and time with a valid calendar date" },
-			),
-		),
-	)
 
 const agentParams = { agent_id: AgentId.annotate({ description: "Agent ID" }) }
 const environmentParams = {

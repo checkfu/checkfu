@@ -849,7 +849,6 @@ export const matrix = (
 						.map((test) => ({ ...test, file: file.name })),
 				) ?? [])
 			: []
-		const assertion = assertions[0]
 		const prepared =
 			journey.group !== "browser" ||
 			(run?.preparation?.exitCode === 0 &&
@@ -867,7 +866,7 @@ export const matrix = (
 			? "unverified"
 			: assertions.some(({ status }) => status === "failed")
 				? "failed"
-				: assertion.status === "passed" &&
+				: assertions.every(({ status }) => status === "passed") &&
 					  prepared &&
 					  installedCandidate &&
 					  run?.exitCode === 0 &&
