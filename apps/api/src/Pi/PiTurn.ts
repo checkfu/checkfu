@@ -39,6 +39,7 @@ export const PiTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),
 	thinking: Schema.NullOr(Schema.String),
 	text: Schema.String,
+	truncated: Schema.optionalKey(Schema.Literal(true)),
 	...ModelUsage.fields,
 	stop_reason: ModelStopReason,
 })
