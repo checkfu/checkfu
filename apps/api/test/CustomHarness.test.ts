@@ -8,9 +8,9 @@ import {
 import * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { CUSTOM_HARNESS_STEP_TIMEOUT_MS, openCustomHarness } from "../src/Harness/CustomHarness.ts"
+import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
 import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
-import type { PiTurnRequest } from "../src/Pi/PiTurn.ts"
-import type { WorkspaceToolResult } from "../src/Workspace/WorkspaceTools.ts"
+import type { PiParkedCall, PiTurnRequest } from "../src/Pi/PiTurn.ts"
 
 const input: PiTurnRequest = {
 	operationId: "turn:2",
@@ -37,6 +37,31 @@ const call = {
 
 const reply = { version: 1, type: "reply", text: "Saved the report." } as const
 
+const writeTool = {
+	name: "write",
+	description: "Save a file.",
+	parameters: { type: "object" },
+} as const
+const lookup = {
+	name: "lookup_order",
+	description: "Look up an order.",
+	parameters: { type: "object" },
+} as const
+const lookupCall = {
+	version: 1,
+	type: "tool_call",
+	id: "look-up",
+	name: lookup.name,
+	arguments: { order: "7" },
+} as const
+const action: PiParkedCall = {
+	tool_use_id: "tu_2_5",
+	awaits: "result",
+	name: lookup.name,
+	mcp_server_name: "",
+	input: lookupCall.arguments,
+}
+
 const fixture = (history: CustomHarnessRequest["history"] = []) => {
 	const state = new Map<string, unknown>()
 	const setAlarm = vi.fn(async () => {})
@@ -45,9 +70,13 @@ const fixture = (history: CustomHarnessRequest["history"] = []) => {
 	})
 	const sync = vi.fn(async () => {})
 	const send = vi.fn<typeof fetch>()
-	const execute = vi.fn(async (): Promise<WorkspaceToolResult> => ({
-		content: [{ type: "text", text: "Wrote report.txt." }],
-		isError: false,
+	const tools = vi.fn<HarnessToolHost["list"]>(async () => [writeTool])
+	let taskId = 0
+	const execute = vi.fn<HarnessToolHost["call"]>(async () => ({
+		kind: "result",
+		result: { content: [{ type: "text", text: "Wrote report.txt." }], isError: false },
+		managed: false,
+		taskId: ++taskId,
 	}))
 	const open = (values = state) =>
 		openCustomHarness({
@@ -58,21 +87,24 @@ const fixture = (history: CustomHarnessRequest["history"] = []) => {
 					sync,
 					kv: {
 						get: <T>(key: string) => values.get(key) as T | undefined,
-						put,
+						put: (key, value) => {
+							if (values === state) {
+								put(key, value)
+							} else {
+								values.set(key, value)
+							}
+						},
 					},
 				},
 			},
 			first: input,
-			workspaceTools: [
-				{ name: "write", description: "Save a file.", parameters: { type: "object" } },
-			],
-			execute,
+			tools: { list: tools, call: execute },
 			endpoint: "https://harness.example/step",
 			token: "test-authorization",
 			history: () => history,
 			send,
 		})
-	return { open, send, execute, setAlarm, put, sync, state }
+	return { open, send, execute, tools, setAlarm, put, sync, state }
 }
 
 it("sends combined input from more than one queued message", async () => {
@@ -85,6 +117,112 @@ it("sends combined input from more than one queued message", async () => {
 		ok: true,
 	})
 	expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toMatchObject({ input: text })
+})
+
+it("reopens a parked step and uses its durable answer without sending the preceding steps again", async () => {
+	const { open, send, execute, tools, state } = fixture()
+	tools.mockResolvedValueOnce([writeTool, lookup])
+	send
+		.mockResolvedValueOnce(Response.json(call))
+		.mockResolvedValueOnce(Response.json(lookupCall))
+		.mockResolvedValueOnce(Response.json(reply))
+	execute.mockImplementationOnce(async () => ({
+		kind: "result",
+		result: { content: [{ type: "text", text: "Wrote report.txt." }], isError: false },
+		managed: false,
+		taskId: 4,
+	}))
+	let answered = false
+	execute.mockImplementation(async () =>
+		answered
+			? {
+					kind: "result",
+					result: { content: [{ type: "text", text: "order 7 shipped" }], isError: false },
+					managed: true,
+					taskId: 5,
+				}
+			: { kind: "paused", action },
+	)
+	const signal = new AbortController().signal
+	const pausing = await open().settle(input, signal)
+	expect(pausing).toMatchObject({
+		ok: "paused",
+		calls: [action],
+		model_usage: { input_tokens: 0, output_tokens: 0 },
+		tool_events: [
+			{ type: "tool_use", tool_use_id: "tu_2_4", name: call.name },
+			{ type: "tool_result", tool_use_id: "tu_2_4" },
+		],
+	})
+	expect(send).toHaveBeenCalledTimes(2)
+	const durable = structuredClone(state)
+	expect(await open(durable).settle(input, signal)).toEqual(pausing)
+	answered = true
+	const resumed = await open(durable).settle(input, signal)
+	expect(resumed).toMatchObject({ ok: true, reply: { text: reply.text } })
+	expect(resumed).not.toHaveProperty("tool_events")
+	expect(send).toHaveBeenCalledTimes(3)
+	expect(tools).toHaveBeenCalledTimes(1)
+	const steps = send.mock.calls.map(([, init]) => decodeRequest(init?.body))
+	expect(steps.map(({ step }) => step)).toEqual([1, 2, 3])
+	expect(steps[2]).toMatchObject({
+		operation_id: input.operationId,
+		tools: [writeTool, lookup],
+		tool_results: [
+			{ id: call.id, name: call.name, arguments: call.arguments, text: "Wrote report.txt." },
+			{
+				id: lookupCall.id,
+				name: lookupCall.name,
+				arguments: lookupCall.arguments,
+				text: "order 7 shipped",
+				is_error: false,
+			},
+		],
+	})
+	expect(execute.mock.calls.map(([, call]) => call)).toEqual([
+		{ id: call.id, name: call.name, arguments: call.arguments },
+		...Array.from({ length: 3 }, () => ({
+			id: lookupCall.id,
+			name: lookupCall.name,
+			arguments: lookupCall.arguments,
+		})),
+	])
+	expect(await open(durable).settle(input, signal)).toEqual(resumed)
+	expect(send).toHaveBeenCalledTimes(3)
+})
+
+it("keeps a parked step interrupted after a cold abort and a later answer", async () => {
+	const { open, send, execute, tools, state } = fixture()
+	tools.mockResolvedValueOnce([lookup])
+	send.mockResolvedValueOnce(Response.json(lookupCall))
+	execute.mockResolvedValueOnce({ kind: "paused", action })
+	const signal = new AbortController().signal
+	expect(await open().settle(input, signal)).toMatchObject({ ok: "paused", calls: [action] })
+	const durable = structuredClone(state)
+	await expect(open(durable).abort(input.operationId)).resolves.toBe(true)
+	execute.mockResolvedValue({
+		kind: "result",
+		result: { content: [], isError: false },
+		managed: true,
+	})
+	expect(await open(durable).settle(input, signal)).toEqual(interruptedTurn)
+	expect(send).toHaveBeenCalledTimes(1)
+	expect(execute).toHaveBeenCalledTimes(1)
+})
+
+it("refuses to change the identity of a recovered parked action", async () => {
+	const { open, send, execute, tools } = fixture()
+	tools.mockResolvedValueOnce([lookup])
+	send.mockResolvedValueOnce(Response.json(lookupCall))
+	execute.mockResolvedValueOnce({ kind: "paused", action })
+	const signal = new AbortController().signal
+	expect(await open().settle(input, signal)).toMatchObject({ ok: "paused", calls: [action] })
+	execute.mockResolvedValueOnce({ kind: "paused", action: { ...action, tool_use_id: "tu_2_6" } })
+	expect(await open().settle(input, signal)).toMatchObject({
+		ok: false,
+		error: { error_type: "custom_harness_action_changed" },
+	})
+	expect(send).toHaveBeenCalledTimes(1)
 })
 
 it("sends admitted context and tool results and replays the settled receipt without delivery", async () => {
