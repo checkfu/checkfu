@@ -117,6 +117,27 @@
         "vitest": "catalog:",
       },
     },
+    "apps/cluster": {
+      "name": "@checkfu/cluster",
+      "version": "0.0.0",
+      "dependencies": {
+        "@alchemy.run/docker": "catalog:",
+        "@alchemy.run/domain": "catalog:",
+        "@alchemy.run/effect-cluster": "catalog:",
+        "@alchemy.run/sql": "catalog:",
+        "@checkfu/api": "workspace:*",
+        "@checkfu/domain": "workspace:*",
+        "@effect/platform-bun": "catalog:",
+        "@effect/sql-pg": "catalog:",
+        "alchemy": "catalog:",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@types/node": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "apps/mcp": {
       "name": "@checkfu/mcp",
       "version": "0.0.0",
@@ -259,7 +280,10 @@
   },
   "catalog": {
     "@alchemy.run/cloudflare": "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz",
+    "@alchemy.run/docker": "https://pkg.alchemy.run/@alchemy.run/docker/-/02d4991b2eb032eb7464a8312e9244b9a9a025547966aa753d01ef6f27602abe.tgz",
     "@alchemy.run/domain": "https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz",
+    "@alchemy.run/effect-cluster": "https://pkg.alchemy.run/@alchemy.run/effect-cluster/-/6446fa1e920a8975925bb85ef0b3ac89aae8216109756f13c2f7e4c558c8e1a9.tgz",
+    "@alchemy.run/sql": "https://pkg.alchemy.run/@alchemy.run/sql/-/f8c5e547a6dc7a016c089957c55b8e160b6482b39c62568c6878086704d00839.tgz",
     "@cloudflare/computer": "0.11.4",
     "@cloudflare/forge": "0.3.0",
     "@distilled.cloud/cloudflare": "https://pkg.alchemy.run/@distilled.cloud/cloudflare/-/55b682d9ade478c8eaa1642d38571da6487a1e0949085cc4bda60f8fb948b290.tgz",
@@ -300,6 +324,8 @@
     "@alchemy.run/docker": ["@alchemy.run/docker@https://pkg.alchemy.run/@alchemy.run/docker/-/02d4991b2eb032eb7464a8312e9244b9a9a025547966aa753d01ef6f27602abe.tgz", { "dependencies": { "rolldown": "1.2.16" }, "peerDependencies": { "@effect/platform-bun": "^4.1.4", "alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz", "effect": "^4.1.4" }, "optionalPeers": ["@effect/platform-bun"] }, "sha512-kbUzSUVrMogC53jKY/Hgt7WpUgT0DrW4MHhAlUDBkE97oI16HqGdPBJTWD8hUJe4oL5T+pgGEjUmH/ch6kgDMw=="],
 
     "@alchemy.run/domain": ["@alchemy.run/domain@https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz", { "dependencies": { "oxc-parser": "0.141.0", "z3-solver": "5.3.3" }, "peerDependencies": { "@alchemy.run/aws": "https://pkg.alchemy.run/@alchemy.run/aws/-/6b5cb1fc79aa1034696a09b74a7805ce59a7424d57665c8db427a74560711ecf.tgz", "@alchemy.run/cloudflare": "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz", "@alchemy.run/effect-cluster": "https://pkg.alchemy.run/@alchemy.run/effect-cluster/-/6446fa1e920a8975925bb85ef0b3ac89aae8216109756f13c2f7e4c558c8e1a9.tgz", "@alchemy.run/gcp": "https://pkg.alchemy.run/@alchemy.run/gcp/-/c726d88d8a5880b8891345f03a72dae33d77d3c48946cd3660a3b0ba332d4c7c.tgz", "@alchemy.run/rivet": "https://pkg.alchemy.run/@alchemy.run/rivet/-/c5aba8fdff454f5f012ca579a0e3aa399d5d45bd3b6fa70a628d99020059e6a3.tgz", "@distilled.cloud/cloudflare": "https://pkg.alchemy.run/@distilled.cloud/cloudflare/-/55b682d9ade478c8eaa1642d38571da6487a1e0949085cc4bda60f8fb948b290.tgz", "@effect/sql-pg": "^4.1.4", "@effect/ui": "*", "alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz", "effect": "^4.1.4", "foldkit": "^0.170.0" }, "optionalPeers": ["@alchemy.run/aws", "@alchemy.run/cloudflare", "@alchemy.run/effect-cluster", "@alchemy.run/gcp", "@alchemy.run/rivet", "@distilled.cloud/cloudflare", "@effect/sql-pg", "@effect/ui", "foldkit"] }, "sha512-rfWsgPMiUloZIPOqeVdwXjo1c4dsrH+F+d1BNvJLUMDVdbKXDTnDaG0OnlKIjJYoj+K+ulKj9xLSev1VE54lRA=="],
+
+    "@alchemy.run/effect-cluster": ["@alchemy.run/effect-cluster@https://pkg.alchemy.run/@alchemy.run/effect-cluster/-/6446fa1e920a8975925bb85ef0b3ac89aae8216109756f13c2f7e4c558c8e1a9.tgz", { "dependencies": { "@effect/platform-node": "^4.1.4", "@effect/sql-pg": "^4.1.4" }, "peerDependencies": { "@alchemy.run/aws": "https://pkg.alchemy.run/@alchemy.run/aws/-/6b5cb1fc79aa1034696a09b74a7805ce59a7424d57665c8db427a74560711ecf.tgz", "@alchemy.run/cloudflare": "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz", "@alchemy.run/docker": "https://pkg.alchemy.run/@alchemy.run/docker/-/02d4991b2eb032eb7464a8312e9244b9a9a025547966aa753d01ef6f27602abe.tgz", "@alchemy.run/fly": "https://pkg.alchemy.run/@alchemy.run/fly/-/c7771cfe759407aeb8e376dfd963044c5afd2e01c341b01b2a13a524f3805bab.tgz", "@alchemy.run/gcp": "https://pkg.alchemy.run/@alchemy.run/gcp/-/c726d88d8a5880b8891345f03a72dae33d77d3c48946cd3660a3b0ba332d4c7c.tgz", "@alchemy.run/hetzner": "https://pkg.alchemy.run/@alchemy.run/hetzner/-/f04c5e7868d91f4dfd3c49de0065c5007178b81287182727a63177b1f681b599.tgz", "@alchemy.run/kubernetes": "https://pkg.alchemy.run/@alchemy.run/kubernetes/-/80065f96be20e5de085d6376fff34d82fa8ff40ba1c3e6a230538de6fb9d59e0.tgz", "alchemy": "https://pkg.alchemy.run/alchemy/-/58b0f6b458bd4262d6f1cfcbd1d959b16e63df770538827cfe8ff55718ec78dd.tgz", "effect": "^4.1.4" }, "optionalPeers": ["@alchemy.run/aws", "@alchemy.run/cloudflare", "@alchemy.run/docker", "@alchemy.run/fly", "@alchemy.run/gcp", "@alchemy.run/hetzner", "@alchemy.run/kubernetes"] }, "sha512-KIJ03+GyneUQWqL6JGJ8uv2UH64xoSlYU5/A4GP3POlajh9YHhx9I2EAWrHjzeMZtGWKT8vxLAsn76m3jlqrIg=="],
 
     "@alchemy.run/node-utils": ["@alchemy.run/node-utils@https://pkg.alchemy.run/@alchemy.run/node-utils/-/3ac66c7f1348b366450188594ee3013ea56adb8cb5bff8088cba7960961df25e.tgz", { "dependencies": { "chokidar": "^5.0.0", "rolldown": "1.2.16" }, "peerDependencies": { "effect": "^4.1.4" } }, "sha512-QoWbmntoVvL45vkqCuUDg4E1VFjcElKsbFUcdDowwABNNGsjRVEoj4Mi/VSyNbY1vt5q/s4jTuYTyXdn4Ijk7g=="],
 
@@ -414,6 +440,8 @@
     "@checkfu/authoring": ["@checkfu/authoring@workspace:packages/authoring"],
 
     "@checkfu/cli": ["@checkfu/cli@workspace:apps/cli"],
+
+    "@checkfu/cluster": ["@checkfu/cluster@workspace:apps/cluster"],
 
     "@checkfu/domain": ["@checkfu/domain@workspace:packages/domain"],
 
