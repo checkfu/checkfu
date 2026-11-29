@@ -156,7 +156,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shapes
 						"state:Webhooks.WebhookEndpoint",
 						"event:Webhooks.WebhookEndpoint/webhook.created",
 						"scheduled-command:Webhooks.WebhookEndpoint/ExpirePreviousWebhookSecret",
-						"webhook-table:webhook_deliveries",
+						"webhook-record:delivery",
 						"state:Vaults.Vault",
 						"state:Vaults.Credential",
 						"state:Vaults.CredentialUrlClaim",

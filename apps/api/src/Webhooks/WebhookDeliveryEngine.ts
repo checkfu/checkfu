@@ -25,6 +25,7 @@ import * as Clock from "effect/Clock"
 import type * as Mac from "effect/crypto/Mac"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import type { ObjectStorage } from "alchemy/Workers/ObjectHost"
 import * as Schema from "effect/Schema"
 import type {
 	EnqueueWebhookDeliveryInput,
@@ -32,7 +33,11 @@ import type {
 	ListWebhookDeliveriesQuery,
 	WebhookDeliveryRecord,
 } from "./WebhookDeliveryStore.ts"
-import { WEBHOOK_TEST_EVENT_TYPE, signingIdForDelivery } from "./WebhookDeliveryStore.ts"
+import {
+	WEBHOOK_TEST_EVENT_TYPE,
+	WebhookDeliveryStoreError,
+	signingIdForDelivery,
+} from "./WebhookDeliveryStore.ts"
 import {
 	STANDARD_WEBHOOK_HEADERS,
 	deriveWebhookSigningSecret,
@@ -48,61 +53,6 @@ export const WEBHOOK_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const WEBHOOK_MAX_ERROR_LENGTH = 512
 export const WEBHOOK_BATCH_PER_ALARM = 25
 export const WEBHOOK_USER_AGENT = "Checkfu-Webhooks/1.0"
-
-export const WEBHOOK_DELIVERIES_TABLE =
-	"CREATE TABLE IF NOT EXISTS webhook_deliveries (" +
-	"delivery_id TEXT PRIMARY KEY, " +
-	"event_id TEXT NOT NULL, " +
-	"event_type TEXT NOT NULL, " +
-	"dedupe_key TEXT NOT NULL UNIQUE, " +
-	"payload_json TEXT NOT NULL, " +
-	"status TEXT NOT NULL, " +
-	"attempt_count INTEGER NOT NULL DEFAULT 0, " +
-	`max_attempts INTEGER NOT NULL DEFAULT ${WEBHOOK_MAX_ATTEMPTS}, ` +
-	"next_attempt_at INTEGER, " +
-	"last_attempt_at INTEGER, " +
-	"last_http_status INTEGER, " +
-	"last_outcome TEXT, " +
-	"last_error TEXT, " +
-	"created_at INTEGER NOT NULL, " +
-	"updated_at INTEGER NOT NULL, " +
-	"completed_at INTEGER" +
-	")"
-
-export const WEBHOOK_HEALTH_OUTCOMES_TABLE =
-	"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (" +
-	"outcome_id TEXT PRIMARY KEY, " +
-	"definition_revision INTEGER NOT NULL, " +
-	"outcome TEXT NOT NULL, " +
-	"observed_at INTEGER NOT NULL, " +
-	"created_at INTEGER NOT NULL" +
-	")"
-
-const WEBHOOK_DELIVERIES_DUE_INDEX =
-	"CREATE INDEX IF NOT EXISTS webhook_deliveries_due " +
-	"ON webhook_deliveries (next_attempt_at, created_at) " +
-	"WHERE status = 'pending' AND next_attempt_at IS NOT NULL"
-
-const WEBHOOK_DELIVERIES_RECENT_INDEX =
-	"CREATE INDEX IF NOT EXISTS webhook_deliveries_recent " +
-	"ON webhook_deliveries (created_at DESC, delivery_id DESC)"
-
-const WEBHOOK_HEALTH_OUTCOMES_ORDER_INDEX =
-	"CREATE INDEX IF NOT EXISTS webhook_health_outcomes_order " +
-	"ON webhook_health_outcomes (created_at ASC, outcome_id ASC)"
-
-export type WebhookSqlBinding = string | number | null
-export type WebhookSqlValue = string | number | bigint | ArrayBuffer | Uint8Array | null
-export type WebhookSqlRow = Readonly<Record<string, WebhookSqlValue>>
-
-export interface WebhookSqlCursor {
-	toArray(): ReadonlyArray<WebhookSqlRow>
-}
-
-export interface WebhookSqlStorage {
-	exec(query: string, ...bindings: ReadonlyArray<WebhookSqlBinding>): WebhookSqlCursor
-	transaction?<A>(fn: () => A): A
-}
 
 export interface WebhookHttpRequest {
 	readonly url: string
@@ -140,7 +90,7 @@ export const retryDelayMsForAttempt = (
 	return Math.max(1000, Math.round(base * (1 + clampedJitter)))
 }
 
-const StoredDelivery = Schema.Struct({
+export const StoredDelivery = Schema.Struct({
 	delivery_id: Schema.String,
 	event_id: Schema.String,
 	event_type: Schema.String,
@@ -168,7 +118,7 @@ const lifecycleOf = (row: StoredRow): DeliveryLifecycle => ({
 	completed_at: row.completed_at,
 })
 
-const StoredHealthOutcome = Schema.Struct({
+export const StoredHealthOutcome = Schema.Struct({
 	outcome_id: Schema.String,
 	definition_revision: Schema.Int,
 	outcome: WebhookOutcomeKind,
@@ -177,13 +127,8 @@ const StoredHealthOutcome = Schema.Struct({
 })
 type StoredHealthOutcome = typeof StoredHealthOutcome.Type
 
-const asNumber = (value: WebhookSqlValue | undefined): number =>
-	typeof value === "number" ? value : Number(value ?? 0)
-const asNullableNumber = (value: WebhookSqlValue | undefined): number | null =>
-	value === null || value === undefined ? null : asNumber(value)
-
-const rowFromRaw = Schema.decodeUnknownSync(StoredDelivery)
-const healthOutcomeFromRaw = Schema.decodeUnknownSync(StoredHealthOutcome)
+const decodeRow = Schema.decodeUnknownEffect(StoredDelivery)
+const decodeHealthOutcome = Schema.decodeUnknownEffect(StoredHealthOutcome)
 
 const toRecord = (webhookId: WebhookId, row: StoredRow): WebhookDeliveryRecord => ({
 	id: WebhookDeliveryId.make(row.delivery_id),
@@ -221,10 +166,6 @@ const parseCursor = (cursor: string) =>
 			delivery_id,
 		})),
 	)
-
-const SELECT_COLUMNS =
-	"delivery_id, event_id, event_type, dedupe_key, payload_json, status, attempt_count, max_attempts, " +
-	"next_attempt_at, last_attempt_at, last_http_status, last_outcome, last_error, created_at, updated_at, completed_at"
 
 export interface RecordWebhookHealthOutcomeInput {
 	readonly outcome_id: string
@@ -357,348 +298,347 @@ const minTimestamp = (...values: ReadonlyArray<number | null>): number | null =>
 	return min
 }
 
-export class WebhookDeliveryEngine {
-	readonly #webhookId: WebhookId
-	readonly #sql: WebhookSqlStorage
-	#initialized = false
+export const WEBHOOK_DELIVERY_KEY_PREFIX = "wd/"
 
-	constructor(webhookId: WebhookId, sql: WebhookSqlStorage) {
-		this.#webhookId = webhookId
-		this.#sql = sql
-	}
+const DELETE_CHUNK = 128
 
-	ensureSchema(): void {
-		this.#ensureSchema()
-	}
+const pad = (value: number) => String(value).padStart(16, "0")
 
-	#ensureSchema(): void {
-		if (this.#initialized) {
-			return
-		}
-		this.#sql.exec(WEBHOOK_DELIVERIES_TABLE)
-		this.#sql.exec(WEBHOOK_HEALTH_OUTCOMES_TABLE)
-		this.#sql.exec(WEBHOOK_DELIVERIES_DUE_INDEX)
-		this.#sql.exec(WEBHOOK_DELIVERIES_RECENT_INDEX)
-		this.#sql.exec(WEBHOOK_HEALTH_OUTCOMES_ORDER_INDEX)
-		this.#initialized = true
-	}
+const keys = {
+	row: (id: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}d/${id}`,
+	dedupe: (key: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}k/${key}`,
+	pendingPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}p/`,
+	pending: (row: StoredRow) =>
+		`${WEBHOOK_DELIVERY_KEY_PREFIX}p/${pad(row.next_attempt_at ?? 0)}/${pad(row.created_at)}/${row.delivery_id}`,
+	pendingUntil: (at: number) => `${WEBHOOK_DELIVERY_KEY_PREFIX}p/${pad(at + 1)}`,
+	createdPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}c/`,
+	created: (row: Pick<StoredRow, "created_at" | "delivery_id">) =>
+		`${WEBHOOK_DELIVERY_KEY_PREFIX}c/${pad(row.created_at)}/${row.delivery_id}`,
+	terminalPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}x/`,
+	terminal: (row: StoredRow) =>
+		`${WEBHOOK_DELIVERY_KEY_PREFIX}x/${pad(row.created_at)}/${row.delivery_id}`,
+	terminalUntil: (at: number) => `${WEBHOOK_DELIVERY_KEY_PREFIX}x/${pad(at + 1)}`,
+	healthPrefix: `${WEBHOOK_DELIVERY_KEY_PREFIX}h/`,
+	health: (outcome: StoredHealthOutcome) =>
+		`${WEBHOOK_DELIVERY_KEY_PREFIX}h/${pad(outcome.created_at)}/${outcome.outcome_id}`,
+	healthIndex: (outcomeId: string) => `${WEBHOOK_DELIVERY_KEY_PREFIX}hi/${outcomeId}`,
+	pendingCount: `${WEBHOOK_DELIVERY_KEY_PREFIX}n/pending`,
+	terminalCount: `${WEBHOOK_DELIVERY_KEY_PREFIX}n/terminal`,
+}
 
-	#transaction<A>(fn: () => A): A {
-		const wasInitialized = this.#initialized
-		try {
-			return this.#sql.transaction === undefined ? fn() : this.#sql.transaction(fn)
-		} catch (error) {
-			this.#initialized = wasInitialized
-			throw error
-		}
-	}
+const isPending = (row: StoredRow) => row.status === "pending"
 
-	nextAlarmAt(): number | null {
-		this.#ensureSchema()
-		const pendingHealthRow = this.#sql
-			.exec("SELECT MIN(created_at) AS next_at FROM webhook_health_outcomes")
-			.toArray()[0]
-		const nextHealthAt =
-			pendingHealthRow === undefined ? null : asNullableNumber(pendingHealthRow.next_at)
+const malformed = (cause: unknown) => new WebhookDeliveryStoreError({ cause: String(cause) })
 
-		const pendingDeliveryRow = this.#sql
-			.exec(
-				"SELECT MIN(next_attempt_at) AS next_at FROM webhook_deliveries WHERE status = 'pending' AND next_attempt_at IS NOT NULL",
-			)
-			.toArray()[0]
-		const nextDeliveryAt =
-			pendingDeliveryRow === undefined ? null : asNullableNumber(pendingDeliveryRow.next_at)
+const timeOf = (key: string | undefined, prefix: string) =>
+	key === undefined ? null : Number(key.slice(prefix.length, prefix.length + 16))
 
-		const retainedRow = this.#sql
-			.exec("SELECT MIN(created_at) AS oldest_at FROM webhook_deliveries WHERE status != 'pending'")
-			.toArray()[0]
-		const oldestTerminalAt =
-			retainedRow === undefined ? null : asNullableNumber(retainedRow.oldest_at)
-		const nextRetentionAt =
-			oldestTerminalAt === null ? null : oldestTerminalAt + WEBHOOK_RETENTION_MS
+const gone = (endpoint: WebhookEndpointState) =>
+	endpoint.status === "" || endpoint.status === "deleted"
 
-		return minTimestamp(nextHealthAt, nextDeliveryAt, nextRetentionAt)
-	}
-
-	enqueue(input: EnqueueWebhookDeliveryInput, nowMillis: number): EnqueueWebhookResult {
-		this.#ensureSchema()
-		return this.#transaction(() => {
-			const existing = this.#sql
-				.exec(
-					`SELECT ${SELECT_COLUMNS} FROM webhook_deliveries WHERE dedupe_key = ?`,
-					input.dedupe_key,
-				)
-				.toArray()[0]
-			if (existing !== undefined) {
-				return {
-					record: toRecord(this.#webhookId, rowFromRaw(existing)),
-					nextAlarmAt: this.nextAlarmAt(),
-				}
-			}
-			const pendingRow = this.#sql
-				.exec("SELECT COUNT(*) AS count FROM webhook_deliveries WHERE status = 'pending'")
-				.toArray()[0]
-			const pendingCount = pendingRow === undefined ? 0 : asNumber(pendingRow.count)
-			if (pendingCount >= WEBHOOK_MAX_PENDING_DELIVERIES) {
-				throw new Error(
-					`Webhook ${this.#webhookId} pending delivery queue is full (${WEBHOOK_MAX_PENDING_DELIVERIES}).`,
-				)
-			}
-			const delivery = queueDelivery(WEBHOOK_MAX_ATTEMPTS, nowMillis)
-			this.#sql.exec(
-				"INSERT INTO webhook_deliveries (" +
-					"delivery_id, event_id, event_type, dedupe_key, payload_json, status, " +
-					"attempt_count, max_attempts, next_attempt_at, created_at, updated_at" +
-					") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-				input.delivery_id,
-				input.event_id,
-				input.event_type,
-				input.dedupe_key,
-				input.payload_json,
-				delivery.status,
-				delivery.attempts,
-				delivery.max_attempts,
-				delivery.next_attempt_at,
-				nowMillis,
-				nowMillis,
-			)
-			this.prune(nowMillis)
-			const inserted = this.#sql
-				.exec(
-					`SELECT ${SELECT_COLUMNS} FROM webhook_deliveries WHERE delivery_id = ?`,
-					input.delivery_id,
-				)
-				.toArray()[0]
-			if (inserted === undefined) {
-				throw new Error(`Failed to read inserted delivery ${input.delivery_id}.`)
-			}
-			return {
-				record: toRecord(this.#webhookId, rowFromRaw(inserted)),
-				nextAlarmAt: this.nextAlarmAt(),
-			}
-		})
-	}
-
-	getDelivery(deliveryId: WebhookDeliveryId, nowMillis?: number): WebhookDeliveryRecord | null {
-		this.#ensureSchema()
-		if (nowMillis !== undefined) {
-			this.prune(nowMillis)
-		}
-		const row = this.#sql
-			.exec(`SELECT ${SELECT_COLUMNS} FROM webhook_deliveries WHERE delivery_id = ?`, deliveryId)
-			.toArray()[0]
-		return row === undefined ? null : toRecord(this.#webhookId, rowFromRaw(row))
-	}
-
-	listDeliveries(query: ListWebhookDeliveriesQuery, nowMillis?: number): ListWebhookDeliveriesPage {
-		this.#ensureSchema()
-		if (nowMillis !== undefined) {
-			this.prune(nowMillis)
-		}
-		const limit = Math.max(1, Math.min(100, query.limit ?? 50))
-		const cursor = query.page === undefined ? null : parseCursor(query.page)
-		const rawRows =
-			cursor === null
-				? this.#sql
-						.exec(
-							`SELECT ${SELECT_COLUMNS} FROM webhook_deliveries ORDER BY created_at DESC, delivery_id DESC LIMIT ?`,
-							limit + 1,
-						)
-						.toArray()
-				: this.#sql
-						.exec(
-							`SELECT ${SELECT_COLUMNS} FROM webhook_deliveries ` +
-								"WHERE (created_at < ? OR (created_at = ? AND delivery_id < ?)) " +
-								"ORDER BY created_at DESC, delivery_id DESC LIMIT ?",
-							cursor.created_at,
-							cursor.created_at,
-							cursor.delivery_id,
-							limit + 1,
-						)
-						.toArray()
-		const rows = rawRows.map((row) => rowFromRaw(row))
-		const page = rows.slice(0, limit)
-		const hasMore = rows.length > limit
-		const last = page.at(-1)
-		return {
-			data: page.map((row) => toRecord(this.#webhookId, row)),
-			next_page: hasMore && last !== undefined ? formatCursor(last) : null,
-		}
-	}
-
-	redeliver(
+export interface WebhookDeliveryEngine {
+	readonly nextAlarmAt: Effect.Effect<number | null, WebhookDeliveryStoreError>
+	readonly enqueue: (
+		input: EnqueueWebhookDeliveryInput,
+		nowMillis: number,
+	) => Effect.Effect<EnqueueWebhookResult, WebhookDeliveryStoreError>
+	readonly getDelivery: (
+		deliveryId: WebhookDeliveryId,
+		nowMillis?: number,
+	) => Effect.Effect<WebhookDeliveryRecord | null, WebhookDeliveryStoreError>
+	readonly listDeliveries: (
+		query: ListWebhookDeliveriesQuery,
+		nowMillis?: number,
+	) => Effect.Effect<ListWebhookDeliveriesPage, WebhookDeliveryStoreError>
+	readonly redeliver: (
 		deliveryId: WebhookDeliveryId,
 		newDeliveryId: WebhookDeliveryId,
 		nowMillis: number,
-	): EnqueueWebhookResult | null {
-		this.#ensureSchema()
-		this.prune(nowMillis)
-		const originalRaw = this.#sql
-			.exec(`SELECT ${SELECT_COLUMNS} FROM webhook_deliveries WHERE delivery_id = ?`, deliveryId)
-			.toArray()[0]
-		if (originalRaw === undefined) {
-			return null
-		}
-		const original = rowFromRaw(originalRaw)
-		return this.enqueue(
-			{
-				delivery_id: newDeliveryId,
-				event_id: WebhookEventId.make(original.event_id),
-				event_type: original.event_type,
-				dedupe_key: `redeliver:${newDeliveryId}`,
-				payload_json: original.payload_json,
-			},
-			nowMillis,
-		)
-	}
+	) => Effect.Effect<EnqueueWebhookResult | null, WebhookDeliveryStoreError>
+	readonly purge: Effect.Effect<void>
+	readonly prune: (nowMillis: number) => Effect.Effect<void, WebhookDeliveryStoreError>
+	readonly pendingHealthOutcomesCount: Effect.Effect<number>
+	readonly drainDue: (
+		deps: DrainWebhookDeliveriesDeps,
+	) => Effect.Effect<DrainWebhookDeliveriesResult, WebhookDeliveryStoreError>
+}
 
-	purge(): void {
-		this.#ensureSchema()
-		this.#transaction(() => {
-			this.#sql.exec("DELETE FROM webhook_deliveries")
-			this.#sql.exec("DELETE FROM webhook_health_outcomes")
+export const makeWebhookDeliveryEngine = (
+	webhookId: WebhookId,
+	storage: ObjectStorage,
+): WebhookDeliveryEngine => {
+	const readRow = (id: string) =>
+		Effect.flatMap(storage.get<unknown>(keys.row(id)), (value) =>
+			value === undefined ? Effect.undefined : Effect.mapError(decodeRow(value), malformed),
+		)
+
+	const rowsOf = (ids: Iterable<string>) =>
+		Effect.map(Effect.forEach(ids, readRow), (rows) =>
+			rows.filter((row): row is StoredRow => row !== undefined),
+		)
+
+	const count = (key: string) => Effect.map(storage.get<number>(key), (value) => value ?? 0)
+
+	const bump = (key: string, by: number) =>
+		by === 0 ? Effect.void : Effect.flatMap(count(key), (value) => storage.put(key, value + by))
+
+	const removeAll = (all: ReadonlyArray<string>) =>
+		Effect.forEach(
+			Array.from({ length: Math.ceil(all.length / DELETE_CHUNK) }, (_, index) =>
+				all.slice(index * DELETE_CHUNK, (index + 1) * DELETE_CHUNK),
+			),
+			(chunk) => storage.delete(chunk),
+			{ discard: true },
+		)
+
+	const writeRow = (
+		previous: StoredRow | undefined,
+		written: Omit<StoredRow, "status"> & { readonly status: DeliveryLifecycle["status"] },
+	) =>
+		Effect.gen(function* () {
+			const next = yield* Effect.mapError(decodeRow(written), malformed)
+			yield* storage.put(keys.row(next.delivery_id), next)
+			if (previous === undefined) {
+				yield* storage.put(keys.created(next), next.delivery_id)
+				yield* storage.put(keys.dedupe(next.dedupe_key), next.delivery_id)
+			}
+			const wasPending = previous !== undefined && isPending(previous)
+			if (wasPending) {
+				yield* storage.delete(keys.pending(previous))
+			}
+			if (isPending(next)) {
+				yield* storage.put(keys.pending(next), next.delivery_id)
+			}
+			const wasTerminal = previous !== undefined && !wasPending
+			if (!wasTerminal && !isPending(next)) {
+				yield* storage.put(keys.terminal(next), next.delivery_id)
+			}
+			yield* bump(keys.pendingCount, Number(isPending(next)) - Number(wasPending))
+			yield* bump(keys.terminalCount, Number(!isPending(next)) - Number(wasTerminal))
+		})
+
+	const deleteRow = (row: StoredRow) =>
+		Effect.gen(function* () {
+			yield* storage.delete([
+				keys.row(row.delivery_id),
+				keys.created(row),
+				keys.dedupe(row.dedupe_key),
+				isPending(row) ? keys.pending(row) : keys.terminal(row),
+			])
+			yield* bump(isPending(row) ? keys.pendingCount : keys.terminalCount, -1)
+		})
+
+	const firstKey = (prefix: string) =>
+		Effect.map(storage.list<string>({ prefix, limit: 1 }), (entries) => [...entries.keys()][0])
+
+	const nextAlarmAt = Effect.gen(function* () {
+		const nextHealthAt = timeOf(yield* firstKey(keys.healthPrefix), keys.healthPrefix)
+		const nextDeliveryAt = timeOf(yield* firstKey(keys.pendingPrefix), keys.pendingPrefix)
+		const oldestTerminalAt = timeOf(yield* firstKey(keys.terminalPrefix), keys.terminalPrefix)
+		return minTimestamp(
+			nextHealthAt,
+			nextDeliveryAt,
+			oldestTerminalAt === null ? null : oldestTerminalAt + WEBHOOK_RETENTION_MS,
+		)
+	})
+
+	const prune = (nowMillis: number) =>
+		Effect.gen(function* () {
+			const expired = yield* storage.list<string>({
+				prefix: keys.terminalPrefix,
+				end: keys.terminalUntil(nowMillis - WEBHOOK_RETENTION_MS),
+			})
+			for (const row of yield* rowsOf(expired.values())) {
+				yield* deleteRow(row)
+			}
+			const excess = (yield* count(keys.terminalCount)) - WEBHOOK_MAX_STORED_DELIVERIES
+			if (excess > 0) {
+				const oldest = yield* storage.list<string>({ prefix: keys.terminalPrefix, limit: excess })
+				for (const row of yield* rowsOf(oldest.values())) {
+					yield* deleteRow(row)
+				}
+			}
+		})
+
+	const enqueue = (input: EnqueueWebhookDeliveryInput, nowMillis: number) =>
+		Effect.gen(function* () {
+			const existingId = yield* storage.get<string>(keys.dedupe(input.dedupe_key))
+			const existing = existingId === undefined ? undefined : yield* readRow(existingId)
+			if (existing !== undefined) {
+				return { record: toRecord(webhookId, existing), nextAlarmAt: yield* nextAlarmAt }
+			}
+			if ((yield* count(keys.pendingCount)) >= WEBHOOK_MAX_PENDING_DELIVERIES) {
+				return yield* new WebhookDeliveryStoreError({
+					cause: `Webhook ${webhookId} pending delivery queue is full (${WEBHOOK_MAX_PENDING_DELIVERIES}).`,
+				})
+			}
+			const delivery = queueDelivery(WEBHOOK_MAX_ATTEMPTS, nowMillis)
+			const row = {
+				delivery_id: input.delivery_id,
+				event_id: input.event_id,
+				event_type: input.event_type,
+				dedupe_key: input.dedupe_key,
+				payload_json: input.payload_json,
+				status: delivery.status,
+				attempt_count: delivery.attempts,
+				max_attempts: delivery.max_attempts,
+				next_attempt_at: delivery.next_attempt_at,
+				last_attempt_at: null,
+				last_http_status: null,
+				last_outcome: null,
+				last_error: null,
+				created_at: nowMillis,
+				updated_at: nowMillis,
+				completed_at: null,
+			}
+			yield* writeRow(undefined, row)
+			yield* prune(nowMillis)
+			const stored = yield* readRow(input.delivery_id)
+			if (stored === undefined) {
+				return yield* new WebhookDeliveryStoreError({
+					cause: `Failed to read inserted delivery ${input.delivery_id}.`,
+				})
+			}
+			return { record: toRecord(webhookId, stored), nextAlarmAt: yield* nextAlarmAt }
+		})
+
+	const getDelivery = (deliveryId: WebhookDeliveryId, nowMillis?: number) =>
+		Effect.gen(function* () {
+			if (nowMillis !== undefined) {
+				yield* prune(nowMillis)
+			}
+			const row = yield* readRow(deliveryId)
+			return row === undefined ? null : toRecord(webhookId, row)
+		})
+
+	const listDeliveries = (query: ListWebhookDeliveriesQuery, nowMillis?: number) =>
+		Effect.gen(function* () {
+			if (nowMillis !== undefined) {
+				yield* prune(nowMillis)
+			}
+			const limit = Math.max(1, Math.min(100, query.limit ?? 50))
+			const cursor = query.page === undefined ? null : parseCursor(query.page)
+			const ids = yield* storage.list<string>({
+				prefix: keys.createdPrefix,
+				...(cursor === null ? {} : { end: keys.created(cursor) }),
+				reverse: true,
+				limit: limit + 1,
+			})
+			const rows = yield* rowsOf(ids.values())
+			const page = rows.slice(0, limit)
+			const last = page.at(-1)
+			return {
+				data: page.map((row) => toRecord(webhookId, row)),
+				next_page: rows.length > limit && last !== undefined ? formatCursor(last) : null,
+			}
+		})
+
+	const redeliver = (
+		deliveryId: WebhookDeliveryId,
+		newDeliveryId: WebhookDeliveryId,
+		nowMillis: number,
+	) =>
+		Effect.gen(function* () {
+			yield* prune(nowMillis)
+			const original = yield* readRow(deliveryId)
+			if (original === undefined) {
+				return null
+			}
+			return yield* enqueue(
+				{
+					delivery_id: newDeliveryId,
+					event_id: WebhookEventId.make(original.event_id),
+					event_type: original.event_type,
+					dedupe_key: `redeliver:${newDeliveryId}`,
+					payload_json: original.payload_json,
+				},
+				nowMillis,
+			)
+		})
+
+	const purge = Effect.flatMap(storage.list({ prefix: WEBHOOK_DELIVERY_KEY_PREFIX }), (entries) =>
+		removeAll([...entries.keys()]),
+	)
+
+	const listPendingHealthOutcomes = Effect.flatMap(
+		storage.list<unknown>({ prefix: keys.healthPrefix }),
+		(entries) =>
+			Effect.forEach(entries.values(), (value) =>
+				Effect.mapError(decodeHealthOutcome(value), malformed),
+			),
+	)
+
+	const recordPendingHealthOutcome = (outcome: StoredHealthOutcome) =>
+		Effect.gen(function* () {
+			if ((yield* storage.get<string>(keys.healthIndex(outcome.outcome_id))) !== undefined) {
+				return
+			}
+			yield* storage.put(keys.health(outcome), outcome)
+			yield* storage.put(keys.healthIndex(outcome.outcome_id), keys.health(outcome))
+		})
+
+	const deletePendingHealthOutcome = (outcomeId: string) =>
+		Effect.gen(function* () {
+			const key = yield* storage.get<string>(keys.healthIndex(outcomeId))
+			yield* storage.delete([keys.healthIndex(outcomeId), ...(key === undefined ? [] : [key])])
+		})
+
+	const updateRow = (
+		row: StoredRow,
+		change: Partial<Omit<StoredRow, "status">> & {
+			readonly status?: DeliveryLifecycle["status"]
+		},
+	) => writeRow(row, { ...row, ...change })
+
+	const skipRow = (row: StoredRow, at: number, reason: string) => {
+		const skipped = skipDelivery(lifecycleOf(row), at)
+		return updateRow(row, {
+			status: skipped.status,
+			next_attempt_at: skipped.next_attempt_at,
+			completed_at: skipped.completed_at,
+			updated_at: at,
+			last_error: truncateError(reason),
 		})
 	}
 
-	prune(nowMillis: number): void {
-		this.#ensureSchema()
-		const cutoff = nowMillis - WEBHOOK_RETENTION_MS
-		this.#sql.exec(
-			"DELETE FROM webhook_deliveries WHERE status != 'pending' AND created_at <= ?",
-			cutoff,
+	const skipAllPending = (nowMillis: number, reason: string) =>
+		storage.transaction(
+			Effect.gen(function* () {
+				const pending = yield* storage.list<string>({ prefix: keys.pendingPrefix })
+				for (const row of yield* rowsOf(pending.values())) {
+					yield* skipRow(row, nowMillis, reason)
+				}
+			}),
 		)
-		this.#sql.exec(
-			"DELETE FROM webhook_deliveries WHERE status != 'pending' AND delivery_id IN (" +
-				"SELECT delivery_id FROM webhook_deliveries " +
-				"WHERE status != 'pending' " +
-				"ORDER BY created_at DESC, delivery_id DESC " +
-				"LIMIT -1 OFFSET ?" +
-				")",
-			WEBHOOK_MAX_STORED_DELIVERIES,
-		)
-	}
 
-	pendingHealthOutcomesCount(): number {
-		this.#ensureSchema()
-		const row = this.#sql.exec("SELECT COUNT(*) AS count FROM webhook_health_outcomes").toArray()[0]
-		return row === undefined ? 0 : asNumber(row.count)
-	}
-
-	#recordPendingHealthOutcome(input: {
-		readonly outcome_id: string
-		readonly definition_revision: number
-		readonly outcome: WebhookOutcomeKind
-		readonly observed_at: number
-		readonly created_at: number
-	}): void {
-		this.#sql.exec(
-			"INSERT OR IGNORE INTO webhook_health_outcomes (" +
-				"outcome_id, definition_revision, outcome, observed_at, created_at" +
-				") VALUES (?, ?, ?, ?, ?)",
-			input.outcome_id,
-			input.definition_revision,
-			input.outcome,
-			input.observed_at,
-			input.created_at,
-		)
-	}
-
-	#listPendingHealthOutcomes(): ReadonlyArray<StoredHealthOutcome> {
-		return this.#sql
-			.exec(
-				"SELECT outcome_id, definition_revision, outcome, observed_at, created_at " +
-					"FROM webhook_health_outcomes ORDER BY created_at ASC, outcome_id ASC",
-			)
-			.toArray()
-			.map((row) => healthOutcomeFromRaw(row))
-	}
-
-	#deletePendingHealthOutcome(outcomeId: string): void {
-		this.#sql.exec("DELETE FROM webhook_health_outcomes WHERE outcome_id = ?", outcomeId)
-	}
-
-	#writeAttempt(
-		deliveryId: string,
-		delivery: DeliveryLifecycle,
-		at: number,
-		result: ClassifiedHttpResult,
-	): void {
-		this.#sql.exec(
-			"UPDATE webhook_deliveries " +
-				"SET status = ?, attempt_count = ?, next_attempt_at = ?, completed_at = ?, " +
-				"last_attempt_at = ?, last_http_status = ?, last_outcome = ?, last_error = ?, " +
-				"updated_at = ? WHERE delivery_id = ?",
-			delivery.status,
-			delivery.attempts,
-			delivery.next_attempt_at,
-			delivery.completed_at,
-			at,
-			result.httpStatus,
-			result.deliveryOutcome,
-			result.errorMessage,
-			at,
-			deliveryId,
-		)
-	}
-
-	#skipAllPending(nowMillis: number, reason: string): void {
-		this.#sql.exec(
-			"UPDATE webhook_deliveries " +
-				"SET status = 'skipped', next_attempt_at = NULL, completed_at = ?, updated_at = ?, last_error = ? " +
-				"WHERE status = 'pending'",
-			nowMillis,
-			nowMillis,
-			truncateError(reason),
-		)
-	}
-
-	#skipDelivery(row: StoredRow, at: number, reason: string): void {
-		const skipped = skipDelivery(lifecycleOf(row), at)
-		this.#sql.exec(
-			"UPDATE webhook_deliveries " +
-				"SET status = ?, next_attempt_at = ?, completed_at = ?, updated_at = ?, last_error = ? " +
-				"WHERE delivery_id = ?",
-			skipped.status,
-			skipped.next_attempt_at,
-			skipped.completed_at,
-			at,
-			truncateError(reason),
-			row.delivery_id,
-		)
-	}
-
-	#flushHealthOutcomes(
+	const flushHealthOutcomes = (
 		deps: DrainWebhookDeliveriesDeps,
 		currentEndpoint: WebhookEndpointState,
-	): Effect.Effect<WebhookEndpointState> {
-		const self = this
-		return Effect.gen(function* () {
+	) =>
+		Effect.gen(function* () {
 			let endpoint = currentEndpoint
-			const pending = self.#listPendingHealthOutcomes()
-			for (const entry of pending) {
+			for (const entry of yield* listPendingHealthOutcomes) {
 				endpoint = yield* deps.recordOutcome({
 					outcome_id: entry.outcome_id,
 					definition_revision: entry.definition_revision,
 					outcome: entry.outcome,
 					observed_at: entry.observed_at,
 				})
-				self.#deletePendingHealthOutcome(entry.outcome_id)
+				yield* deletePendingHealthOutcome(entry.outcome_id)
 			}
 			return endpoint
 		})
-	}
 
-	#deriveSecretsForAttempt(
+	const deriveSecretsForAttempt = (
 		deps: DrainWebhookDeliveriesDeps,
 		masterKey: Mac.Key,
 		endpoint: WebhookEndpointState,
 		attemptAt: number,
-	): Effect.Effect<ReadonlyArray<string>> {
-		const self = this
-		return Effect.gen(function* () {
+	) =>
+		Effect.gen(function* () {
 			const secrets: Array<string> = [
 				yield* deriveWebhookSigningSecret(deps.mac, masterKey, {
-					webhookId: self.#webhookId,
+					webhookId,
 					secretRevision: endpoint.secret_revision,
 					secretSalt: endpoint.secret_salt,
 				}),
@@ -710,7 +650,7 @@ export class WebhookDeliveryEngine {
 			) {
 				secrets.push(
 					yield* deriveWebhookSigningSecret(deps.mac, masterKey, {
-						webhookId: self.#webhookId,
+						webhookId,
 						secretRevision: endpoint.previous_secret_revision,
 						secretSalt: endpoint.previous_secret_salt,
 					}),
@@ -718,44 +658,36 @@ export class WebhookDeliveryEngine {
 			}
 			return secrets
 		})
-	}
 
-	drainDue(deps: DrainWebhookDeliveriesDeps): Effect.Effect<DrainWebhookDeliveriesResult> {
-		const self = this
-		return Effect.gen(function* () {
-			self.#ensureSchema()
+	const purged = (processed: number) =>
+		Effect.as(purge, { processed, purged: true, nextAlarmAt: null })
+
+	const drainDue = (deps: DrainWebhookDeliveriesDeps) =>
+		Effect.gen(function* () {
 			const nowMillis = yield* Clock.currentTimeMillis
 			let endpoint = yield* deps.readEndpoint
-			if (endpoint.status === "" || endpoint.status === "deleted") {
-				self.purge()
-				return { processed: 0, purged: true, nextAlarmAt: null }
+			if (gone(endpoint)) {
+				return yield* purged(0)
 			}
-
-			endpoint = yield* self.#flushHealthOutcomes(deps, endpoint)
-			if (endpoint.status === "" || endpoint.status === "deleted") {
-				self.purge()
-				return { processed: 0, purged: true, nextAlarmAt: null }
+			endpoint = yield* flushHealthOutcomes(deps, endpoint)
+			if (gone(endpoint)) {
+				return yield* purged(0)
 			}
 			if (endpoint.status !== "active") {
-				self.#skipAllPending(nowMillis, `Webhook endpoint is ${endpoint.status}.`)
-				self.prune(nowMillis)
-				return { processed: 0, purged: false, nextAlarmAt: self.nextAlarmAt() }
+				yield* skipAllPending(nowMillis, `Webhook endpoint is ${endpoint.status}.`)
+				yield* prune(nowMillis)
+				return { processed: 0, purged: false, nextAlarmAt: yield* nextAlarmAt }
 			}
 
-			const batchSize = deps.batchSize ?? WEBHOOK_BATCH_PER_ALARM
-			const dueRows = self.#sql
-				.exec(
-					`SELECT ${SELECT_COLUMNS} FROM webhook_deliveries ` +
-						"WHERE status = 'pending' AND next_attempt_at IS NOT NULL AND next_attempt_at <= ? " +
-						"ORDER BY next_attempt_at ASC, created_at ASC LIMIT ?",
-					nowMillis,
-					batchSize,
-				)
-				.toArray()
-				.map((row) => rowFromRaw(row))
+			const due = yield* storage.list<string>({
+				prefix: keys.pendingPrefix,
+				end: keys.pendingUntil(nowMillis),
+				limit: deps.batchSize ?? WEBHOOK_BATCH_PER_ALARM,
+			})
+			const dueRows = yield* rowsOf(due.values())
 			if (dueRows.length === 0) {
-				self.prune(nowMillis)
-				return { processed: 0, purged: false, nextAlarmAt: self.nextAlarmAt() }
+				yield* prune(nowMillis)
+				return { processed: 0, purged: false, nextAlarmAt: yield* nextAlarmAt }
 			}
 
 			let cachedMasterKey: Mac.Key | undefined
@@ -763,30 +695,30 @@ export class WebhookDeliveryEngine {
 			for (const [index, row] of dueRows.entries()) {
 				if (index > 0) {
 					endpoint = yield* deps.readEndpoint
-					if (endpoint.status === "" || endpoint.status === "deleted") {
-						self.purge()
-						return { processed, purged: true, nextAlarmAt: null }
+					if (gone(endpoint)) {
+						return yield* purged(processed)
 					}
-					endpoint = yield* self.#flushHealthOutcomes(deps, endpoint)
-					if (endpoint.status === "" || endpoint.status === "deleted") {
-						self.purge()
-						return { processed, purged: true, nextAlarmAt: null }
+					endpoint = yield* flushHealthOutcomes(deps, endpoint)
+					if (gone(endpoint)) {
+						return yield* purged(processed)
 					}
 				}
 
 				const attemptAt = yield* Clock.currentTimeMillis
 				if (endpoint.status !== "active") {
-					self.#skipAllPending(attemptAt, `Webhook endpoint is ${endpoint.status}.`)
+					yield* skipAllPending(attemptAt, `Webhook endpoint is ${endpoint.status}.`)
 					break
 				}
 				if (
 					row.event_type !== WEBHOOK_TEST_EVENT_TYPE &&
 					!matchesWebhookSubscription(endpoint.event_types, row.event_type)
 				) {
-					self.#skipDelivery(
-						row,
-						attemptAt,
-						`Webhook endpoint is no longer subscribed to ${row.event_type}.`,
+					yield* storage.transaction(
+						skipRow(
+							row,
+							attemptAt,
+							`Webhook endpoint is no longer subscribed to ${row.event_type}.`,
+						),
 					)
 					processed += 1
 					continue
@@ -808,17 +740,12 @@ export class WebhookDeliveryEngine {
 					}
 				} else {
 					cachedMasterKey ??= yield* deps.masterKey
-					const secrets = yield* self.#deriveSecretsForAttempt(
-						deps,
-						cachedMasterKey,
-						endpoint,
-						attemptAt,
-					)
+					const secrets = yield* deriveSecretsForAttempt(deps, cachedMasterKey, endpoint, attemptAt)
 					const timestampSeconds = Math.floor(attemptAt / 1000)
-					const webhookId = signingIdForDelivery(row)
+					const signingId = signingIdForDelivery(row)
 					const signature = yield* signStandardWebhook(deps.mac, {
 						secrets,
-						webhookId,
+						webhookId: signingId,
 						timestampSeconds,
 						payload: row.payload_json,
 					})
@@ -826,7 +753,7 @@ export class WebhookDeliveryEngine {
 						url: validatedUrl,
 						headers: {
 							"user-agent": WEBHOOK_USER_AGENT,
-							[STANDARD_WEBHOOK_HEADERS.id]: webhookId,
+							[STANDARD_WEBHOOK_HEADERS.id]: signingId,
 							[STANDARD_WEBHOOK_HEADERS.timestamp]: String(timestampSeconds),
 							[STANDARD_WEBHOOK_HEADERS.signature]: signature,
 						},
@@ -855,38 +782,59 @@ export class WebhookDeliveryEngine {
 					classified.healthOutcome === "delivered" && endpoint.failure_window_started_at === 0
 						? null
 						: classified.healthOutcome
-				self.#transaction(() => {
-					self.#writeAttempt(row.delivery_id, delivery, finishedAt, classified)
-					if (healthOutcome !== null) {
-						self.#recordPendingHealthOutcome({
-							outcome_id: outcomeId,
-							definition_revision: attemptRevision,
-							outcome: healthOutcome,
-							observed_at: finishedAt,
-							created_at: finishedAt,
+				yield* storage.transaction(
+					Effect.gen(function* () {
+						yield* updateRow(row, {
+							status: delivery.status,
+							attempt_count: delivery.attempts,
+							next_attempt_at: delivery.next_attempt_at,
+							completed_at: delivery.completed_at,
+							last_attempt_at: finishedAt,
+							last_http_status: classified.httpStatus,
+							last_outcome: classified.deliveryOutcome,
+							last_error: classified.errorMessage,
+							updated_at: finishedAt,
 						})
-					}
-				})
+						if (healthOutcome !== null) {
+							yield* recordPendingHealthOutcome({
+								outcome_id: outcomeId,
+								definition_revision: attemptRevision,
+								outcome: healthOutcome,
+								observed_at: finishedAt,
+								created_at: finishedAt,
+							})
+						}
+					}),
+				)
 				if (healthOutcome !== null) {
-					endpoint = yield* self.#flushHealthOutcomes(deps, endpoint)
-					if (endpoint.status === "" || endpoint.status === "deleted") {
-						self.purge()
-						return { processed, purged: true, nextAlarmAt: null }
+					endpoint = yield* flushHealthOutcomes(deps, endpoint)
+					if (gone(endpoint)) {
+						return yield* purged(processed)
 					}
 					if (endpoint.status !== "active") {
-						self.#skipAllPending(finishedAt, `Webhook endpoint is ${endpoint.status}.`)
+						yield* skipAllPending(finishedAt, `Webhook endpoint is ${endpoint.status}.`)
 						break
 					}
 				}
 			}
 
 			const doneAt = yield* Clock.currentTimeMillis
-			self.prune(doneAt)
-			return {
-				processed,
-				purged: false,
-				nextAlarmAt: self.nextAlarmAt(),
-			}
+			yield* prune(doneAt)
+			return { processed, purged: false, nextAlarmAt: yield* nextAlarmAt }
 		})
+
+	return {
+		nextAlarmAt,
+		enqueue,
+		getDelivery,
+		listDeliveries,
+		redeliver,
+		purge,
+		prune,
+		pendingHealthOutcomesCount: Effect.map(
+			storage.list({ prefix: keys.healthPrefix }),
+			(entries) => entries.size,
+		),
+		drainDue,
 	}
 }
