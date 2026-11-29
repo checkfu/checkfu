@@ -18,6 +18,7 @@ const suite = {
 	clients: "tools/release/Package.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
@@ -119,6 +120,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard build, real Worker handler and API domain, loopback origin",
+	},
+	{
+		id: "browser-file-upload",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Upload text and binary files in Chrome and admit their exact stored identities into a session",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome file picker; production dashboard Worker and HTTP/domain; independent SDK byte download; not agent execution",
+		notApplicable:
+			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
 	},
 	{
 		id: "browser-task-start",
