@@ -8,7 +8,7 @@ import type { HarnessCallFailed } from "../src/HarnessCall.ts"
 import type { TurnExecutorService } from "../src/Pi/PiDurableHarness.ts"
 import type { PiTurnOutcome, PiTurnRequest } from "../src/Pi/PiTurn.ts"
 
-export class ContractBroken extends Data.TaggedError("ContractBroken")<{
+class ContractBroken extends Data.TaggedError("ContractBroken")<{
 	readonly message: string
 }> {}
 
@@ -29,9 +29,9 @@ export interface Seen {
 	readonly toolResult: string | null
 }
 
-export type ModelScript = (seen: Seen) => ModelMove
+type ModelScript = (seen: Seen) => ModelMove
 
-export interface ExecutorUnderTest {
+interface ExecutorUnderTest {
 	readonly executor: TurnExecutorService
 	readonly modelCalls: () => number
 	readonly holding: () => boolean

@@ -523,8 +523,9 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		await owner.vaults.credentials.create(vault.id, {
 			display_name: "Docs access",
 			auth: {
-				type: "static_bearer",
-				mcp_server_url: "https://docs.example/mcp",
+				type: "static_secret",
+				scope: { match: "exact", targets: ["https://docs.example/mcp"] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 				token: Redacted.make("fixture-docs-secret"),
 			},
 		}),
@@ -939,10 +940,12 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 		"copies deployment-specific runnable examples for the selected environment and agent version without creating a session",
 		{ timeout: 20_000, tags: ["acceptance", "ui-integration-examples"] },
 		async () => {
-			await Effect.runPromise(Effect.gen(function* () {
-				const server = yield* makeTestServer
-				yield* Effect.promise(() => integrationJourney(server.apiFetch))
-			}).pipe(Effect.scoped))
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const server = yield* makeTestServer
+					yield* Effect.promise(() => integrationJourney(server.apiFetch))
+				}).pipe(Effect.scoped),
+			)
 			expect(consoleErrors).toEqual([])
 		},
 	)
