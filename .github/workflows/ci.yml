@@ -80,17 +80,18 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
-  # The required check includes both package tests and complete journey evidence.
+  # The required check includes package tests, journey evidence, and the cluster deployment.
   test:
-    needs: [test-packages, verification]
+    needs: [test-packages, verification, cluster]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: test "$PACKAGES" = success && test "$JOURNEYS" = success
+      - run: test "$PACKAGES" = success && test "$JOURNEYS" = success && test "$CLUSTER" = success
         env:
           PACKAGES: ${{ needs.test-packages.result }}
           JOURNEYS: ${{ needs.verification.result }}
+          CLUSTER: ${{ needs.cluster.result }}
 
   # Long Z3 proofs get their own runners. The other domain files share one, in parallel.
   domain-proofs:
@@ -230,7 +231,7 @@ jobs:
       - if: ${{ !cancelled() }}
         name: Destroy the cluster stage
         working-directory: apps/cluster
-        run: ../../node_modules/.bin/alchemy destroy alchemy.run.ts --stage ci --yes --no-input
+        run: timeout 120s ../../node_modules/.bin/alchemy destroy alchemy.run.ts --stage ci --yes --no-input
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code

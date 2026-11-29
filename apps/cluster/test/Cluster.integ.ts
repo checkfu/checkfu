@@ -2,7 +2,7 @@ import { execFile } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { PORT } from "../src/Docker/WebhooksApi.ts"
+import { CLUSTER_HTTP_PORT, clusterApiServiceName } from "../src/Docker/WebhooksApi.ts"
 
 const run = promisify(execFile)
 
@@ -10,16 +10,28 @@ const APP = fileURLToPath(new URL("..", import.meta.url))
 const ALCHEMY = fileURLToPath(new URL("../../../node_modules/.bin/alchemy", import.meta.url))
 const STAGE = process.env["CHECKFU_CLUSTER_STAGE"] ?? `cluster${Date.now().toString(36)}`
 const KEEP = process.env["CHECKFU_CLUSTER_KEEP"] === "1"
-const URL_BASE = `http://127.0.0.1:${PORT}`
-
-const { CLAUDECODE: _claude, AI_AGENT: _agent, ...env } = process.env
+const URL_BASE = `http://127.0.0.1:${CLUSTER_HTTP_PORT}`
 
 const alchemy = (command: "deploy" | "destroy") =>
 	run(ALCHEMY, [command, "alchemy.run.ts", "--stage", STAGE, "--yes", "--no-input"], {
 		cwd: APP,
-		env,
 		maxBuffer: 64 * 1024 * 1024,
+		timeout: command === "deploy" ? 360_000 : 120_000,
 	})
+
+const docker = (args: ReadonlyArray<string>) =>
+	run("docker", args, { timeout: 15_000, maxBuffer: 4 * 1024 * 1024 })
+
+const request = `
+const [url, method, body] = process.argv.slice(1);
+const response = await fetch(url, {
+	method,
+	headers: { "content-type": "application/json" },
+	body,
+	signal: AbortSignal.timeout(5_000),
+});
+process.stdout.write(JSON.stringify({ status: response.status, body: await response.json() }));
+`
 
 interface Commit {
 	readonly stream: string
@@ -37,12 +49,29 @@ interface Answer {
 }
 
 const call = async (method: "POST" | "QUERY", path: string, body: unknown): Promise<Answer> => {
-	const response = await fetch(`${URL_BASE}/${path}`, {
+	const running = await docker([
+		"ps",
+		"--quiet",
+		"--no-trunc",
+		"--filter",
+		`label=com.docker.swarm.service.name=${clusterApiServiceName(STAGE)}`,
+	])
+	const container = running.stdout.trim()
+	if (!/^[0-9a-f]{64}$/u.test(container)) {
+		throw new Error("Expected one local Webhooks API task.")
+	}
+	const reply = await docker([
+		"exec",
+		container,
+		"node",
+		"--input-type=module",
+		"-e",
+		request,
+		`${URL_BASE}/${path}`,
 		method,
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify(body),
-	})
-	return { status: response.status, body: (await response.json()) as Answer["body"] }
+		JSON.stringify(body),
+	])
+	return JSON.parse(reply.stdout) as Answer
 }
 
 const create = (id: string) =>
@@ -61,10 +90,18 @@ const list = (order: "asc" | "desc", atLeast: ReadonlyArray<Commit>, page = {}) 
 
 const commitsOf = (answer: Answer) => {
 	expect(answer.status).toBe(200)
-	return answer.body.commits ?? []
+	const commits = answer.body.commits
+	if (commits === undefined || commits.length === 0) {
+		throw new Error("A successful Webhook mutation did not return its commit receipt.")
+	}
+	return commits
 }
 
-const ids = (answer: Answer) => (answer.body.entries ?? []).map((entry) => entry.id)
+const ids = (answer: Answer) => {
+	expect(answer.status).toBe(200)
+	expect(answer.body.entries).toBeDefined()
+	return answer.body.entries?.map((entry) => entry.id)
+}
 
 const untilReady = async (deadline: number): Promise<void> => {
 	const last = await list("asc", []).then(
@@ -88,13 +125,13 @@ describe("the Webhooks model on Effect Cluster, with its listing in the cluster'
 	beforeAll(async () => {
 		await alchemy("deploy")
 		await untilReady(Date.now() + 180_000)
-	}, 600_000)
+	}, 560_000)
 
 	afterAll(async () => {
 		if (!KEEP) {
 			await alchemy("destroy")
 		}
-	}, 600_000)
+	}, 145_000)
 
 	it("lists what was created, without what was deleted, in creation order", async () => {
 		const created = [
