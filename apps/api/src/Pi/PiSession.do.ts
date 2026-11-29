@@ -195,7 +195,21 @@ export const runPiSessionTurn = (
 	runAlternate: () => Effect.Effect<PiTurnOutcome>,
 ): Effect.Effect<PiTurnOutcome> =>
 	Effect.suspend(() => {
+		if (!Number.isSafeInteger(request.turn) || request.turn <= 0) {
+			return Effect.succeed(
+				failedHarnessTurn("invalid_turn", "A Session turn must be a positive integer.", true),
+			)
+		}
 		const harness = request.harness ?? "pi"
+		if (!isAgentHarness(harness)) {
+			return Effect.succeed(
+				failedHarnessTurn(
+					"unsupported_harness",
+					"The pinned agent revision uses a harness that is no longer available.",
+					true,
+				),
+			)
+		}
 		const current = owner.read()
 		if (current !== undefined && current !== harness) {
 			return Effect.succeed(
@@ -480,31 +494,9 @@ export const PiSessionLive = PiSession.make(
 					const owner = rawCtx.storage.kv.get(ownerKey)
 					return owner !== undefined && owner !== "pi"
 				}
-				const runTurn = (request: PiTurnRequest) =>
-					Effect.suspend(() => {
-						const harness = request.harness ?? "pi"
-						if (!isAgentHarness(harness)) {
-							return Effect.succeed(
-								failedHarnessTurn(
-									"unsupported_harness",
-									"The pinned agent revision uses a harness that is no longer available.",
-									true,
-								),
-							)
-						}
-						const owner = rawCtx.storage.kv.get<string>(ownerKey)
-						if (owner !== undefined && owner !== harness) {
-							return Effect.succeed(
-								failedHarnessTurn(
-									"harness_mismatch",
-									"The session is bound to a different harness.",
-									true,
-								),
-							)
-						}
-						if (fence.isCancelled(request.operationId)) {
-							return Effect.succeed(interruptedTurn)
-						}
+				const owner = {
+					read: () => rawCtx.storage.kv.get<string>(ownerKey),
+					write: (harness: NonNullable<PiTurnRequest["harness"]>) => {
 						rawCtx.storage.kv.put(ownerKey, harness)
 					},
 				}
