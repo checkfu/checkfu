@@ -8,7 +8,6 @@ import {
 	ArchiveAutomation,
 	AutomationArchived,
 } from "../src/Automation/ArchiveAutomation.command.ts"
-import { ArmAutomationLive } from "../src/Automation/ArmAutomation.policy.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationArchivedError } from "../src/Automation/AutomationArchived.rejection.ts"
 import { AutomationNotFound } from "../src/Automation/AutomationNotFound.rejection.ts"
@@ -38,11 +37,11 @@ import {
 } from "../src/Automation/RecordAutomationRunStarted.command.ts"
 import { AutomationFired, RunAutomation } from "../src/Automation/RunAutomation.command.ts"
 import { AutomationUnpaused, ResumeAutomation } from "../src/Automation/ResumeAutomation.command.ts"
-import { Automations } from "../src/Automations.model.ts"
+import { Automations, AutomationsHandlersLive } from "../src/Automations.model.ts"
 import { AutomationUpdated } from "../src/Automation/UpdateAutomation.command.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 
-const story = Story.make(Automations, { layer: ArmAutomationLive })
+const story = Story.make(Automations, { layer: AutomationsHandlersLive })
 
 const at = (iso: string) => DateTime.makeUnsafe(iso)
 const ms = (iso: string) => DateTime.toEpochMillis(at(iso))
@@ -89,7 +88,7 @@ const manual = (run: number) =>
 
 describe("Automations", () => {
 	it.effect("is well defined", () =>
-		Effect.scoped(Layer.build(Automations.layer(ArmAutomationLive))).pipe(
+		Effect.scoped(Layer.build(Automations.layer(AutomationsHandlersLive))).pipe(
 			Effect.provide(Domain.InMemory),
 		),
 	)

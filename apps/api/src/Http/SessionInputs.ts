@@ -1,4 +1,8 @@
+import { encodeMachineCredentials } from "@checkfu/domain/Session/MachineCredentials"
+import { resolveMachineCredentials } from "../Workspace/MachineCredentials.ts"
+import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { statusOf } from "@checkfu/sdk/Api"
+import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { ApiError } from "@checkfu/sdk/Api"
 import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -67,6 +71,7 @@ import {
 } from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
 import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
+import { decodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
 import * as Digest from "effect/crypto/Digest"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -114,13 +119,19 @@ export const makeSessionInputs = Effect.gen(function* () {
 	const placeOf = (credentialId: string) =>
 		Effect.gen(function* () {
 			const credential = yield* credentials.get(CredentialId.make(credentialId))
-			if (credential.status !== "active") {
-				return { vault_id: null, target: null }
+			if (credential.status !== "active" || credential.auth === "") {
+				return { vault_id: null, match: "exact" as const, targets: null }
 			}
 			const vault = yield* vaults.get(VaultId.make(credential.vault_id))
-			return vault.status === "active"
-				? { vault_id: credential.vault_id, target: credential.mcp_server_url }
-				: { vault_id: null, target: null }
+			if (vault.status !== "active") {
+				return { vault_id: null, match: "exact" as const, targets: null }
+			}
+			const auth = Option.getOrNull(decodeCredentialAuth(credential.auth))
+			if (auth === null) {
+				return yield* reject(503, "The credential authorization could not be read.")
+			}
+			const binding = credentialBinding(auth)
+			return { vault_id: credential.vault_id, match: binding.match, targets: binding.targets }
 		})
 
 	const credentialsFor = (
@@ -132,6 +143,10 @@ export const makeSessionInputs = Effect.gen(function* () {
 			readonly mcp_server_credentials?: ReadonlyArray<{
 				readonly mcp_server_name: string
 				readonly credential_id: string
+			}>
+			readonly machine_credentials?: ReadonlyArray<{
+				readonly credential_id: string
+				readonly env?: string | undefined
 			}>
 		},
 	) =>
@@ -211,7 +226,25 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (text === undefined) {
 				return yield* reject(400, "The session's MCP server credentials are too long.")
 			}
-			return { agent_version: pinned, text }
+			const requested = payload.machine_credentials ?? []
+			if (requested.length === 0) {
+				return { agent_version: pinned, text, machine: undefined }
+			}
+			const places = yield* Effect.forEach(requested, (asked) => placeOf(asked.credential_id))
+			const machine = resolveMachineCredentials({
+				requested,
+				vaultIds: payload.vault_ids ?? [],
+				places,
+				allowedHosts: allowedHostsOf(environment.config ?? null),
+			})
+			if (Result.isFailure(machine)) {
+				return yield* reject(400, machine.failure, { code: ERROR_CODES.machineCredentialInvalid })
+			}
+			const machineText = encodeMachineCredentials(machine.success)
+			if (machineText === undefined) {
+				return yield* reject(400, "The session's machine credentials are too long.")
+			}
+			return { agent_version: pinned, text, machine: machineText }
 		})
 
 	const artifactVersion = Effect.fn(function* (wanted: {
@@ -370,6 +403,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			)
 			return {
 				mcp_server_credentials: given.text,
+				...(given.machine === undefined ? {} : { machine_credentials: given.machine }),
 				resources: yield* decodeResources(placed).pipe(
 					Effect.catchTag("SchemaError", (error) => reject(400, error.message)),
 				),
@@ -438,6 +472,9 @@ export const SessionInputsLive = SessionInputs.toLayer(
 							environment_id: BoundedEnvironmentId.make(args.environment_id),
 							title: args.title,
 							mcp_server_credentials: given.mcp_server_credentials,
+							...("machine_credentials" in given
+								? { machine_credentials: given.machine_credentials }
+								: {}),
 							resources: given.resources,
 							initial: { type: "start", content: messageContent(args.text) },
 						}),

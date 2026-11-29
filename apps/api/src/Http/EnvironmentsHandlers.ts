@@ -18,6 +18,7 @@ import {
 	EnvironmentVersionConflict,
 	UpdateEnvironment,
 } from "@checkfu/domain/Environment/UpdateEnvironment.command"
+import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -26,6 +27,7 @@ import * as Effect from "effect/Effect"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as Option from "effect/Option"
 import { CheckfuApi } from "./Api.ts"
+import { setupNetworkingProblem } from "../Workspace/MachineSetup.ts"
 import { applyMetadataPatch } from "./ResourceMetadata.ts"
 import { makeLister } from "./Listing.ts"
 import {
@@ -40,6 +42,11 @@ import {
 	readExisting,
 	reject,
 } from "./HttpHelpers.ts"
+
+const refuseUnreachableSetup = (config: EnvironmentConfig) => {
+	const problem = setupNetworkingProblem(config)
+	return problem === undefined ? Effect.void : reject(400, problem)
+}
 
 export const EnvironmentReadWaitTimeout = Context.Reference<Duration.Input>(
 	"@checkfu/api/EnvironmentReadWaitTimeout",
@@ -112,6 +119,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 					const config = materializeEnvironmentConfig(payload.config)
 					const metadata = encodeResourceMetadata(environmentMetadata(payload.metadata))
 					const metadataFields = resourceMetadataFields(metadata)
+					yield* refuseUnreachableSetup(config)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "environment",
 						prefix: "env",
@@ -200,9 +208,11 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 			.handle("update", ({ params, payload }) =>
 				Effect.gen(function* () {
 					const id = params.environment_id
-					const { version, config, metadata: patch, ...changes } = payload
+					const { version, config: input, metadata: patch, ...changes } = payload
+					let config =
+						input?.networking === undefined ? undefined : materializeEnvironmentConfig(input)
 					let metadata: string | undefined
-					if (patch !== undefined) {
+					if (patch !== undefined || (input?.setup !== undefined && config === undefined)) {
 						const head = yield* environments.get(id)
 						if (head.status === "" || head.status === "deleted") {
 							return yield* new EnvironmentNotFound({ environment_id: id })
@@ -217,7 +227,18 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 								current_version: head.version,
 							})
 						}
-						metadata = yield* applyMetadataPatch(head.metadata, patch, { deleteEmpty: true })
+						if (input?.setup !== undefined && config === undefined && head.config !== null) {
+							config = {
+								...materializeEnvironmentConfig(input),
+								networking: head.config.networking,
+							}
+						}
+						if (patch !== undefined) {
+							metadata = yield* applyMetadataPatch(head.metadata, patch, { deleteEmpty: true })
+						}
+					}
+					if (config !== undefined) {
+						yield* refuseUnreachableSetup(config)
 					}
 					const receipt = yield* environments.send(
 						new UpdateEnvironment({
@@ -226,9 +247,7 @@ export const EnvironmentsLive = HttpApiBuilder.group(CheckfuApi, "environments",
 							changes: {
 								...changes,
 								...(metadata === undefined ? {} : { metadata }),
-								...(config?.networking === undefined
-									? {}
-									: { config: materializeEnvironmentConfig(config) }),
+								...(config === undefined ? {} : { config }),
 							},
 						}),
 					)

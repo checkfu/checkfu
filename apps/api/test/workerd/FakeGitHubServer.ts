@@ -6,10 +6,11 @@ import type { Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-export interface RecordedGitRequest {
+interface RecordedGitRequest {
 	readonly method: string
 	readonly path: string
 	readonly authorization: string | undefined
+	readonly credentialHeader: string | undefined
 	readonly status: number
 }
 
@@ -137,6 +138,7 @@ export const startFakeGitHubServer = async (
 			method: req.method ?? "GET",
 			path,
 			authorization: req.headers.authorization,
+			credentialHeader: req.headers["x-checkfu-credential"]?.toString(),
 			status,
 		})
 		res.writeHead(status, headers)

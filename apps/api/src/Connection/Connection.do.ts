@@ -1,7 +1,10 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type * as Schema from "effect/Schema"
 import type { McpToolDescriptor } from "../Pi/PiMcpTypes.ts"
+import { makeMachineFetch } from "./MachineFetch.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
@@ -20,14 +23,19 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 		const mcp = () => (mcpMade ??= makeVaultMcp(custody()))
 		let connectionMade: ReturnType<typeof makeVaultConnection> | undefined
 		const connection = () => (connectionMade ??= makeVaultConnection(custody(), mcp()))
+		let machineMade: ReturnType<typeof makeMachineFetch> | undefined
+		const machine = () => (machineMade ??= makeMachineFetch(custody()))
 		return Effect.succeed({
+			fetch: Effect.gen(function* () {
+				const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest)
+				return HttpServerResponse.fromWeb(yield* Effect.promise(() => machine()(request)))
+			}).pipe(Effect.orDie),
 			putSecret: (
 				credentialId: string,
 				secret: HeldSecret,
-				target: string,
 				mode: PutMode,
 			): Effect.Effect<PutOutcome> =>
-				Effect.promise(() => connection().put(credentialId, secret, target, mode)),
+				Effect.promise(() => connection().put(credentialId, secret, mode)),
 			eraseSecret: (credentialId: string): Effect.Effect<void> =>
 				Effect.promise(() => connection().erase(credentialId)),
 			seal: (): Effect.Effect<void> => Effect.promise(() => connection().seal()),

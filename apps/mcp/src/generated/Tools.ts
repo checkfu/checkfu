@@ -2151,6 +2151,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								"Explicit credentials for named servers. An explicit binding wins over vault matching.",
 						},
+						machine_credentials: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									credential_id: {
+										type: "string",
+										minLength: 1,
+									},
+									env: {
+										type: "string",
+										maxLength: 64,
+										pattern: "^[A-Z_][A-Z0-9_]*$",
+									},
+								},
+								required: ["credential_id"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+							description:
+								"Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run.",
+						},
 						custom_tools: {
 							type: "string",
 							enum: ["refuse", "wait"],
@@ -2842,6 +2864,27 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maxItems: 20,
 							description: "Explicit credentials for later runs, replacing the whole list.",
 						},
+						machine_credentials: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									credential_id: {
+										type: "string",
+										minLength: 1,
+									},
+									env: {
+										type: "string",
+										maxLength: 64,
+										pattern: "^[A-Z_][A-Z0-9_]*$",
+									},
+								},
+								required: ["credential_id"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+							description: "Machine credentials for later runs, replacing the whole list.",
+						},
 						custom_tools: {
 							type: "string",
 							enum: ["refuse", "wait"],
@@ -2995,6 +3038,58 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											additionalProperties: false,
 										},
 									],
+								},
+								setup: {
+									type: "object",
+									properties: {
+										packages: {
+											type: "object",
+											properties: {
+												apt: {
+													type: "array",
+													items: {
+														type: "string",
+														maxLength: 100,
+														pattern: "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$",
+													},
+													maxItems: 64,
+													description: "Debian packages installed with apt-get",
+												},
+												npm: {
+													type: "array",
+													items: {
+														type: "string",
+														maxLength: 214,
+														pattern:
+															"^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$",
+													},
+													maxItems: 64,
+													description: "npm packages installed globally",
+												},
+												pip: {
+													type: "array",
+													items: {
+														type: "string",
+														maxLength: 100,
+														pattern:
+															"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$",
+													},
+													maxItems: 64,
+													description: "Python packages installed with pip",
+												},
+											},
+											additionalProperties: false,
+										},
+										script: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+											description: "A bash script run after the packages are installed",
+										},
+									},
+									additionalProperties: false,
+									description:
+										"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
 								},
 							},
 							required: ["type"],
@@ -3246,6 +3341,58 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											additionalProperties: false,
 										},
 									],
+								},
+								setup: {
+									type: "object",
+									properties: {
+										packages: {
+											type: "object",
+											properties: {
+												apt: {
+													type: "array",
+													items: {
+														type: "string",
+														maxLength: 100,
+														pattern: "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$",
+													},
+													maxItems: 64,
+													description: "Debian packages installed with apt-get",
+												},
+												npm: {
+													type: "array",
+													items: {
+														type: "string",
+														maxLength: 214,
+														pattern:
+															"^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$",
+													},
+													maxItems: 64,
+													description: "npm packages installed globally",
+												},
+												pip: {
+													type: "array",
+													items: {
+														type: "string",
+														maxLength: 100,
+														pattern:
+															"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$",
+													},
+													maxItems: 64,
+													description: "Python packages installed with pip",
+												},
+											},
+											additionalProperties: false,
+										},
+										script: {
+											type: "string",
+											minLength: 1,
+											maxLength: 16384,
+											description: "A bash script run after the packages are installed",
+										},
+									},
+									additionalProperties: false,
+									description:
+										"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
 								},
 							},
 							required: ["type"],
@@ -4068,6 +4215,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								"Explicit credentials for named servers. An explicit binding wins over vault matching.",
 						},
+						machine_credentials: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									credential_id: {
+										type: "string",
+										minLength: 1,
+									},
+									env: {
+										type: "string",
+										maxLength: 64,
+										pattern: "^[A-Z_][A-Z0-9_]*$",
+									},
+								},
+								required: ["credential_id"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+							description:
+								"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. A mounted repository's requests keep the repository's own token.",
+						},
 						resources: {
 							type: "array",
 							items: {
@@ -4466,6 +4635,60 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							type: "string",
 							enum: ["asc", "desc"],
 							description: "Sort order: asc or desc",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: ["path"],
+			additionalProperties: false,
+		},
+	},
+	{
+		name: "sessions_listOutputHistory",
+		title: "List a session's output history",
+		description:
+			"List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null.",
+		method: "GET",
+		path: "/v1/sessions/{session_id}/outputs/history",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						session_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Session ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["session_id"],
+					additionalProperties: false,
+				},
+				query: {
+					type: "object",
+					properties: {
+						page: {
+							type: "string",
+							pattern: "^\\d{1,15}$",
+							description: "Opaque pagination cursor from the previous response's next_page.",
+						},
+						limit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 10,
+							description: "Maximum number of captures to return (1-10, default 10)",
+						},
+						order: {
+							type: "string",
+							enum: ["asc", "desc"],
 						},
 					},
 					required: [],

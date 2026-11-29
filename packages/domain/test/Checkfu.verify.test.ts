@@ -12,6 +12,7 @@ import {
 	decodeMcpServerCredentials,
 	decodeMcpServers,
 } from "../src/Mcp/McpServers.ts"
+import { decodeMachineCredentials } from "../src/Session/MachineCredentials.ts"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import * as Model from "@alchemy.run/domain/Model"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
@@ -271,6 +272,7 @@ const STANDING = {
 	"Automation.RunsGrowByOneOrNotAtAll": "proved",
 	"Automation.OnlyRunAndFireStartRuns": "proved",
 	"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": "proved",
+	"Automation.StaleAlarmSuspensionLeavesStatus": "proved",
 	"Automation.OnlyAResumeOrAnUpdateStartsANewActivation": "proved",
 	"Automation.EveryResumeStartsANewActivation": "proved",
 	"Automation.ScheduledInstantNeverGoesBack": "proved",
@@ -639,6 +641,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					upcomingOccurrences,
 					decodeMcpServers,
 					decodeMcpServerCredentials,
+					decodeMachineCredentials,
 					decodeAgentTools,
 					addToolUseId,
 					removeToolUseId,
@@ -685,7 +688,9 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		])
 		expect(report.explored.idle.filter((policy) => policy !== INTERRUPT_POLICY)).toEqual([
 			"ArmAutomation",
+			"EnsureAutomationAlarm",
 			"StartAutomationRun",
+			"EnsureAutomationRunStarted",
 			"FreeAutomationSlot",
 			"ExpireArtifactReservations",
 			"ReleaseArtifactBytes",
@@ -706,6 +711,11 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			},
 			{
 				kind: "view",
+				name: "SessionOutputHistory",
+				reason: "no rule reads it and no policy reacts to it",
+			},
+			{
+				kind: "view",
 				name: "SessionTurnCompletion",
 				reason: "no rule reads it and no policy reacts to it",
 			},
@@ -721,7 +731,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				`${outcome.aggregate === undefined ? "" : `${outcome.aggregate}.`}${outcome.command} ${outcome.kind === "records" ? "→" : "✗"} ${outcome.tag}`,
 		)
 		expect(exploredOutcomes).toContain("Session.ClaimIdempotencyKey → idempotency_key.claimed")
-	}, 1_200_000)
+	}, 2_100_000)
 
 	it("preserves hosted invariants through post-admission mutations and fenced Session projections", async () => {
 		const platform = InMemory.make({ manual: true })

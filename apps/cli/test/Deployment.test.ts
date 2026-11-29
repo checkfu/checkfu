@@ -83,7 +83,7 @@ const fixture = async () => {
 		},
 	}
 	const source = await archive({
-		"checkfu.deployment.json": JSON.stringify({ protocol: 1, runtime: runtimeSpec }),
+		"checkfu.deployment.json": JSON.stringify({ protocol: 2, runtime: runtimeSpec }),
 		"alchemy.run.ts": "export default 'production stack'",
 		"bun.lock": "frozen dependencies",
 		"apps/api/test/persisted/Persisted.lock.json": "shipped baseline",
@@ -140,7 +140,7 @@ describe("managed deployment lifecycle", () => {
 		const directory = await temporary()
 		const f = await fixture()
 		const source = await archive({
-			"checkfu.deployment.json": JSON.stringify({ protocol: 2, runtime: f.runtimeSpec }),
+			"checkfu.deployment.json": JSON.stringify({ protocol: 1, runtime: f.runtimeSpec }),
 			"alchemy.run.ts": "",
 			"bun.lock": "",
 		})
@@ -154,7 +154,7 @@ describe("managed deployment lifecycle", () => {
 				},
 				signal(),
 			),
-		).rejects.toThrow("npm install -g checkfu@latest")
+		).rejects.toThrow("Build and install the CLI from the server's source revision")
 		expect(f.calls).toEqual([])
 	})
 	it("holds the operation lock until cancellation has finished asynchronous cleanup", async () => {

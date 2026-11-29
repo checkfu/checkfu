@@ -241,9 +241,10 @@ describe("waitForPending", () => {
 		const created = async (client: Checkfu) => {
 			const receipt = await client.vaults.credentials.create("vlt_1", {
 				auth: {
-					type: "static_bearer",
+					type: "static_secret",
+					scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 					token: Redacted.make("tok_test_value"),
-					mcp_server_url: "https://mcp.example/mcp",
 				},
 			})
 			const settled: Promise<{ readonly type: "vault_credential"; readonly custody: string }> =

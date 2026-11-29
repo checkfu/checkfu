@@ -10,6 +10,7 @@ export const materializeEnvironmentConfig = (
 ): EnvironmentConfig => ({
 	type: "cloud",
 	networking: config?.networking ?? DEFAULT_ENVIRONMENT_CONFIG.networking,
+	...(config?.setup === undefined ? {} : { setup: config.setup }),
 })
 
 export const environmentMetadata = (metadata: ResourceMetadata | undefined): ResourceMetadata =>

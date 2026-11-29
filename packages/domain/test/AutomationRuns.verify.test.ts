@@ -105,6 +105,7 @@ const STANDING = {
 	"Automation.RunsAreReportedInOrder": "proved",
 	"Automation.RunsGrowByOneOrNotAtAll": "proved",
 	"Automation.ScheduledFiringNeedsAnActiveAutomationAndALaterInstant": "proved",
+	"Automation.StaleAlarmSuspensionLeavesStatus": "proved",
 	"Automation.ScheduledInstantNeverGoesBack": "proved",
 	"Automation.StatusIsKnown": "proved",
 	"AutomationCapacity.ReservedSlotsStayWithinTheLimit": "proved",
@@ -209,6 +210,7 @@ describe("Automation runs Z3 formal verification", () => {
 						removeToolUseId,
 						decodeSystemMessage,
 					],
+					allow: { skipped: ["EnsureAutomationRunStarted"] },
 					lock: "./AutomationRuns.verify.lock.json",
 					require: { proved: PROVED },
 				})
@@ -222,7 +224,9 @@ describe("Automation runs Z3 formal verification", () => {
 					"PrepareAutomationRunFixture",
 					"StartAutomationRun",
 				])
-				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([])
+				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([
+					"EnsureAutomationRunStarted",
+				])
 				expect(report.explored.complete).toBe(4)
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)

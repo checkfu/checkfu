@@ -1,0 +1,105 @@
+import assert from "node:assert/strict"
+import { readFile } from "node:fs/promises"
+import { createServer } from "node:http"
+import { extname, resolve } from "node:path"
+import { once } from "node:events"
+import dashboard from "../../worker.ts"
+import { TEST_API_KEY } from "../../../mcp/test/helpers/McpHarness.ts"
+
+const dist = resolve(import.meta.dirname, "../../dist")
+const assetTypes = new Map([
+	[".html", "text/html"],
+	[".js", "text/javascript"],
+	[".css", "text/css"],
+	[".svg", "image/svg+xml"],
+	[".woff2", "font/woff2"],
+])
+
+const assets: typeof globalThis.fetch = async (request) => {
+	const { pathname } = new URL(
+		typeof request === "object" && "url" in request ? request.url : String(request),
+	)
+	const path = /^\/assets\/[\w.-]+$/u.test(pathname) ? pathname.slice(1) : "index.html"
+	const content = await readFile(resolve(dist, path))
+	return new Response(new Uint8Array(content), {
+		headers: { "content-type": assetTypes.get(extname(path)) ?? "application/octet-stream" },
+	})
+}
+
+export const withDashboard = async <A>(
+	apiFetch: typeof globalThis.fetch,
+	run: (origin: string) => Promise<A>,
+	apiKey = TEST_API_KEY,
+): Promise<A> => {
+	let origin = ""
+	const fixture = createServer((incoming, outgoing) => {
+		void (async () => {
+			const method = incoming.method ?? "GET"
+			const headers = new Headers()
+			for (const [key, value] of incoming.headersDistinct
+				? Object.entries(incoming.headersDistinct)
+				: []) {
+				for (const field of value ?? []) {
+					headers.append(key, field)
+				}
+			}
+			const chunks: Array<Buffer> = []
+			for await (const part of incoming) {
+				const chunk: unknown = part
+				assert.ok(Buffer.isBuffer(chunk))
+				chunks.push(Buffer.from(chunk))
+			}
+			const request = new Request(new URL(incoming.url ?? "/", origin), {
+				method,
+				headers,
+				...(chunks.length === 0 ? {} : { body: new Uint8Array(Buffer.concat(chunks)) }),
+			})
+			const response = await dashboard.fetch(request, {
+				CHECKFU_API_KEY: apiKey,
+				CHECKFU_PUBLIC_API_URL: "https://api.test",
+				API: { fetch: apiFetch },
+				ASSETS: { fetch: assets },
+			})
+			outgoing.writeHead(response.status, Object.fromEntries(response.headers))
+			if (response.body === null) {
+				outgoing.end()
+				return
+			}
+			const reader = response.body.getReader()
+			const disconnect = () => {
+				void reader.cancel().catch(() => undefined)
+			}
+			outgoing.once("close", disconnect)
+			try {
+				for (;;) {
+					const chunk = await reader.read()
+					if (chunk.done) {
+						break
+					}
+					if (!outgoing.write(chunk.value)) {
+						await once(outgoing, "drain")
+					}
+				}
+				outgoing.end()
+			} finally {
+				outgoing.off("close", disconnect)
+				reader.releaseLock()
+			}
+		})().catch(() => {
+			outgoing.writeHead(500).end("Dashboard test server failed.")
+		})
+	})
+	try {
+		await new Promise<void>((listen, reject) => {
+			fixture.once("error", reject)
+			fixture.listen(0, "127.0.0.1", listen)
+		})
+		const address = fixture.address()
+		assert.ok(address !== null && typeof address === "object")
+		origin = "http://app-" + address.port + ".localhost:" + address.port
+		return await run(origin)
+	} finally {
+		fixture.close()
+		fixture.closeAllConnections()
+	}
+}

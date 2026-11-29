@@ -414,6 +414,10 @@
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t!sessionWasAdmitted(before) || sessionWasAdmitted(after)"
 			},
+			"Automation.StaleAlarmSuspensionLeavesStatus": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
+			},
 			"CreateAgent.NewAgentKeepsItsMetadata": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tbefore.agent.status !== \"\" ||\n\t\t\tafter.agent.metadata === (command.metadata ?? EMPTY_RESOURCE_METADATA)"

@@ -69,7 +69,7 @@
 				},
 				"overrides": [
 					{
-						"include": ["**/apps/api/src/Http/Listing.ts"],
+						"include": ["**/apps/api/src/Http/Listing.ts", "**/apps/api/src/Placement.ts"],
 						"options": {
 							"diagnosticSeverity": {
 								"anyUnknownInErrorContext": "off"

@@ -744,6 +744,7 @@ describe("Checkfu automations", () => {
 			],
 			vault_ids: [],
 			mcp_server_credentials: [],
+			machine_credentials: [],
 			custom_tools: "wait",
 		}
 		const memoryMount = {
@@ -772,25 +773,30 @@ describe("Checkfu automations", () => {
 			Story.then(capacity, new AutomationSlotReserved({ automation_id: automation.id })),
 		]
 		const opening = (run: number, given: AutomationSessionInputs) =>
-			Story.call(SessionInputs.open, {
-				session_id: sessionOf(run).id,
-				automation_id: automation.id,
-				agent_id: agent.id,
-				agent_version: 1,
-				environment_id: environment.id,
-				title: config.name,
-				text: config.text,
-				inputs: textOf(given),
-			})
-		const openedBy = Story.succeed(SessionInputs.open, undefined)
+			(["first", "second"] as const).map((attempt) =>
+				Story.call(attempt, SessionInputs.open, {
+					session_id: sessionOf(run).id,
+					automation_id: automation.id,
+					agent_id: agent.id,
+					agent_version: 1,
+					environment_id: environment.id,
+					title: config.name,
+					text: config.text,
+					inputs: textOf(given),
+				}),
+			)
+		const openedBy = [
+			Story.succeed("second", SessionInputs.open, undefined),
+			Story.succeed("first", SessionInputs.open, undefined),
+		]
 
 		it.effect("hands a run with session inputs to the session opener", () =>
 			story(
 				...withInputs,
 				Story.view(AutomationView, automation, { session_inputs: textOf(inputs) }),
 				Story.when(new RunAutomation({ automation_id: automation.id })),
-				opening(1, inputs),
-				openedBy,
+				...opening(1, inputs),
+				...openedBy,
 				Story.then(automation, manual(1), startedOn(1, null)),
 			),
 		)
@@ -828,8 +834,8 @@ describe("Checkfu automations", () => {
 			return story(
 				...withInputs,
 				Story.when(new RunAutomation({ automation_id: automation.id })),
-				opening(1, inputs),
-				openedBy,
+				...opening(1, inputs),
+				...openedBy,
 				Story.then(automation, manual(1), startedOn(1, null)),
 				Story.when(
 					new UpdateAutomation({
@@ -853,25 +859,24 @@ describe("Checkfu automations", () => {
 					}),
 				),
 				Story.when(new RunAutomation({ automation_id: automation.id })),
-				opening(2, next),
-				openedBy,
+				...opening(2, next),
+				...openedBy,
 				Story.then(automation, manual(2), startedOn(2, null)),
 			)
 		})
 
-		it.effect("pauses without a session when the opener refuses an input", () =>
-			story(
+		it.effect("pauses without a session when the opener refuses an input", () => {
+			const refusal = SessionInputsRefused.make({
+				error_type: "resource_unavailable",
+				message: "Memory store memstore_team not found.",
+				unrecoverable: true,
+			})
+			return story(
 				...withInputs,
 				Story.when(new RunAutomation({ automation_id: automation.id })),
-				opening(1, inputs),
-				Story.fail(
-					SessionInputs.open,
-					SessionInputsRefused.make({
-						error_type: "resource_unavailable",
-						message: "Memory store memstore_team not found.",
-						unrecoverable: true,
-					}),
-				),
+				...opening(1, inputs),
+				Story.fail("first", SessionInputs.open, refusal),
+				Story.fail("second", SessionInputs.open, refusal),
 				Story.then(
 					automation,
 					manual(1),
@@ -879,7 +884,7 @@ describe("Checkfu automations", () => {
 					new AutomationPaused({ reason: "resource_unavailable" }),
 				),
 				Story.then(sessionOf(1)),
-			),
-		)
+			)
+		})
 	})
 })

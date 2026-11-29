@@ -11,9 +11,9 @@ export const EnvironmentSnapshot = Schema.Struct({
 export type EnvironmentSnapshot = typeof EnvironmentSnapshot.Type
 
 export class EnvironmentView extends Domain.View("EnvironmentView", {
-	version: 1,
 	from: [Environment],
 	key: Environment,
+	version: 2,
 	state: Schema.NullOr(EnvironmentSnapshot),
 	initial: null,
 	evolve: {

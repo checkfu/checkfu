@@ -71,6 +71,34 @@ If someone edits a resource outside git (for example, in the Dashboard) after th
 
 Each lock file is tied to one `base_url`. To target a second deployment, pass a separate lock file with `--lock-file checkfu-lock.staging.json`.
 
+## Check synchronization in CI
+
+Run this with a POSIX shell and `jq` from the project root, using its committed lock file and the intended deployment connection. The job passes when the preview contains at least one row and every row is `unchanged`.
+
+```sh project-drift.sh
+set -eu
+preview=$(mktemp "${TMPDIR:-/tmp}/checkfu-project-drift.XXXXXX")
+trap 'rm -f "$preview"' EXIT
+checkfu --format json apply . --dry-run > "$preview" || exit "$?"
+
+if ! jq -se 'length == 1 and (.[0] | type == "array" and length > 0 and
+  all(.[]; type == "object" and (.file | type == "string" and length > 0) and
+  (.action == "unchanged" or .action == "create" or .action == "update" or
+   .action == "blocked" or .action == "skipped" or .action == "archive" or .action == "forget")))' \
+  "$preview" > /dev/null 2>&1; then
+  echo "Expected a nonempty Checkfu project preview." >&2
+  exit 1
+fi
+
+if jq -e 'all(.[]; .action == "unchanged")' "$preview" > /dev/null; then
+  exit 0
+fi
+jq -ac '.[] | select(.action != "unchanged") | {action, file}' "$preview" >&2
+exit 1
+```
+
+The preview reflects the deployment at the time of the check. `create` and `update` identify pending changes. Changed rows are printed as JSON with their action and file. Review `blocked` rows before applying. `skipped` can indicate a tracked source file missing from the checkout. A failed preview keeps the original CLI exit status.
+
 ## Export from the Dashboard
 
 In the [Dashboard](/dashboard), open an Agent and click **Export as code**. The download contains `agents/<name>.md` and a `checkfu-lock.json` already linked to that Agent:

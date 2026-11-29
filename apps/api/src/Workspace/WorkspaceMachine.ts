@@ -10,8 +10,13 @@ import {
 import * as Effect from "effect/Effect"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
+import type { EnvironmentSetup } from "@checkfu/sdk/Schemas"
 import { TIMED_OUT } from "../Sandbox/Sandboxes.ts"
 import type { Sandbox, Sandboxes } from "../Sandbox/Sandboxes.ts"
+import { currentTurnSignal } from "./CallSignal.ts"
+import { COMMAND_MARK, runMachineCommand } from "./MachineCommand.ts"
+import { hasSetup, runSetup, setupNotice } from "./MachineSetup.ts"
+import type { SetupOutcome } from "./MachineSetup.ts"
 import type { InSandbox, SandboxCallOptions } from "./SandboxMount.ts"
 import { inPieces } from "./SavedDisk.ts"
 import type { Archive, SavedDisk } from "./SavedDisk.ts"
@@ -136,8 +141,6 @@ shift 2
 for directory; do
  [ -e "$directory" ] || [ -L "$directory" ] || mkdir -p -- "$directory" || exit 1
 done`
-const CALLS = "/tmp/checkfu-calls"
-const COMMAND_MARK = "CHECKFU_COMMAND=1"
 const SAVE = `marked() { for env in /proc/[0-9]*/environ; do pid=\${env#/proc/}; tr '\\0' '\\n' <"$env" 2>/dev/null | grep -qx ${COMMAND_MARK} && echo "\${pid%/environ}"; done; }
 for signal in STOP STOP KILL; do for pid in $(marked); do kill -"$signal" "$pid" 2>/dev/null; done; done
 sleep 0.2
@@ -226,31 +229,18 @@ export async function* archiveOf(
 }
 
 const MACHINE = "machine"
+const SETUP = "machine-setup"
+
+interface StoredSetup {
+	readonly incarnation: string
+	readonly outcome: SetupOutcome | null
+	readonly shown: boolean
+}
 const decodeMachine = Schema.decodeUnknownSync(MachineLifecycle)
 const REPLACEMENT_NOTICE =
 	"The session's machine was replaced. The workspace and outputs were restored from the last sleep, or from before the first command. Later changes, running processes and other files are gone. Check the files before continuing."
 
-const COMMAND = `dir=$1; seconds=$2; bytes=$3; lines=$4; call=${CALLS}/$5; root=$6; shift 6
-mkdir -p ${CALLS}; [ -e "$call.stop" ] && { rm -f -- "$call.stop"; echo "0 0" >&2; exit 143; }
-[ "$dir" != "$root" ] || mkdir -p -- "$root" 2>/dev/null
-work=$(mktemp -d); mkfifo "$work/in" "$work/out"
-dd if="$work/in" of="$work/out" bs=65536 2>"$work/total" & copier=$!
-tail -c "$bytes" <"$work/out" >"$work/log" & keeper=$!
-{ cd "$dir" && ${COMMAND_MARK} exec timeout --verbose --kill-after=5 "$seconds" bash -c 'exec "$@" 2>&1' bash "$@" 2>"$work/deadline"; } >"$work/in" 2>&1 </dev/null &
-pid=$!; echo "$pid" >"$call"
-[ -e "$call.stop" ] && { kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null; }
-wait "$pid" 2>/dev/null; code=$?; rm -f -- "$call" "$call.stop"
-for try in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$copier" 2>/dev/null || break; sleep 0.1; done
-if kill -0 "$copier" 2>/dev/null; then kill -USR1 "$copier"; sleep 0.1; kill -TERM "$copier" 2>/dev/null; fi
-wait "$copier" "$keeper" 2>/dev/null
-total=$(sed -n '$s/ .*//p' "$work/total"); deadline=0
-[ ! -s "$work/deadline" ] || deadline=1
-printf '%s %s\\n' "\${total:-0}" "$deadline" >&2; tail -n "$lines" "$work/log"; rm -rf -- "$work"; exit "$code"`
-const STOP = `mkdir -p ${CALLS}; call=${CALLS}/$1; : >"$call.stop"
-pid=$(cat "$call" 2>/dev/null) || exit 0
-kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null; exit 0`
 const INTERRUPTED = "[Stopped: the turn was interrupted.]"
-const GRACE_SECONDS = 30
 const KILLED_EXIT_CODE = 137
 
 const IDENTITY = {
@@ -278,6 +268,9 @@ export const makeWorkspaceMachine = (options: {
 	readonly stored: StoredFiles
 	readonly settled: () => Promise<void>
 	readonly touched: () => void
+	readonly setup?: () => EnvironmentSetup | null
+	readonly now?: () => number
+	readonly environment?: () => Readonly<Record<string, string>>
 }) => {
 	const extraDirectories = options.extraDirectories ?? []
 	const record = (): MachineLifecycle => {
@@ -425,8 +418,73 @@ export const makeWorkspaceMachine = (options: {
 		}
 	}
 
+	const storedSetup = (): StoredSetup | undefined => options.store.get<StoredSetup>(SETUP)
+	let setupTurn: Promise<unknown> = Promise.resolve()
+	const clock = options.now ?? Date.now
+	const setUp = (signal?: AbortSignal): Promise<void> => {
+		const read = options.setup
+		if (read === undefined || signal?.aborted === true) {
+			return Promise.resolve()
+		}
+		const lifetime = currentTurnSignal() ?? signal
+		const next = setupTurn.then(() =>
+			inMachine(
+				(sandbox) =>
+					Effect.gen(function* () {
+						if (storedSetup()?.incarnation === sandbox.incarnation) {
+							return
+						}
+						const setup = read()
+						const outcome = hasSetup(setup)
+							? yield* runSetup(sandbox, setup, {
+									now: clock,
+									env: options.environment?.() ?? {},
+									...(lifetime === undefined ? {} : { signal: lifetime }),
+								})
+							: null
+						if (outcome === undefined) {
+							return
+						}
+						options.store.put(SETUP, {
+							incarnation: sandbox.incarnation,
+							outcome,
+							shown: outcome === null,
+						} satisfies StoredSetup)
+					}),
+				lifetime,
+				{ internal: true, retainOutcome: true },
+			),
+		)
+		setupTurn = next.catch(() => undefined)
+		const waiting =
+			signal === undefined || signal === lifetime
+				? next
+				: run(
+						Effect.promise(() => next),
+						signal,
+					)
+		return waiting.catch((error: unknown) => {
+			if (signal?.aborted !== true) {
+				throw error
+			}
+		})
+	}
+	const takeSetupNotice = (): ReadonlyArray<string> => {
+		const setup = storedSetup()
+		if (setup === undefined || setup.shown || setup.outcome === null) {
+			return []
+		}
+		options.store.put(SETUP, { ...setup, shown: true } satisfies StoredSetup)
+		return [setupNotice(setup.outcome)]
+	}
+
 	return {
-		inMachine: inMachine satisfies InSandbox,
+		inMachine: ((call, signal?: AbortSignal, access?: SandboxCallOptions) =>
+			inMachine(call, signal, access)) satisfies InSandbox,
+		setUp,
+		settledSetup: async (): Promise<void> => {
+			await setupTurn
+		},
 		engaged: (): boolean => record().phase !== "local",
 		busy: (): boolean => active > 0,
 		command: async (
@@ -438,36 +496,28 @@ export const makeWorkspaceMachine = (options: {
 			if (interrupted()) {
 				return { content: [{ type: "text", text: INTERRUPTED }], isError: true }
 			}
-			const name = crypto.randomUUID()
+			if (settings.internal !== true) {
+				await setUp(signal)
+				if (interrupted()) {
+					return { content: [{ type: "text", text: INTERRUPTED }], isError: true }
+				}
+			}
 			const { exitCode, stdout, stderr } = await inMachine(
-				(sandbox) => {
-					if (interrupted()) {
-						return Effect.succeed({ exitCode: 143, stdout: "", stderr: "0 0" })
-					}
-					const stop = (): void => {
-						void run(sandbox.exec(["sh", "-c", STOP, "sh", name])).catch(() => undefined)
-					}
-					signal?.addEventListener("abort", stop, { once: true })
-					return Effect.ensuring(
-						sandbox.exec(
-							[
-								"bash",
-								"-c",
-								COMMAND,
-								"bash",
-								settings.cwd,
-								String(settings.seconds),
-								String(COMMAND_OUTPUT_BYTES),
-								String(COMMAND_OUTPUT_LINES),
-								name,
-								options.directory,
-								...argv,
-							],
-							{ env: IDENTITY, timeout: (settings.seconds + GRACE_SECONDS) * 1000 },
-						),
-						Effect.sync(() => signal?.removeEventListener("abort", stop)),
-					)
-				},
+				(sandbox) =>
+					runMachineCommand(
+						sandbox,
+						argv,
+						{
+							cwd: settings.cwd,
+							seconds: settings.seconds,
+							root: options.directory,
+							bytes: COMMAND_OUTPUT_BYTES,
+							lines: COMMAND_OUTPUT_LINES,
+							env:
+								settings.internal === true ? IDENTITY : { ...options.environment?.(), ...IDENTITY },
+						},
+						signal,
+					),
 				undefined,
 				settings,
 			)
@@ -487,8 +537,9 @@ export const makeWorkspaceMachine = (options: {
 							? []
 							: [`[Exit code ${exitCode}.]`]),
 			].join("\n")
+			const notice = settings.internal === true || interrupted() ? [] : takeSetupNotice()
 			return {
-				content: [{ type: "text", text: text || "(no output)" }],
+				content: [{ type: "text", text: [...notice, text || "(no output)"].join("\n") }],
 				isError: exitCode !== 0 || interrupted(),
 			}
 		},

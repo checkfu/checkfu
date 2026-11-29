@@ -15,7 +15,10 @@ import {
 	encodeInitialMessages,
 	initialMessagesBytes,
 } from "@checkfu/domain/Session/InitialMessages"
-import { MAX_SESSION_INITIAL_MESSAGES_BYTES } from "@checkfu/sdk/Limits"
+import {
+	MAX_OUTPUT_HISTORY_PAGE_SIZE,
+	MAX_SESSION_INITIAL_MESSAGES_BYTES,
+} from "@checkfu/sdk/Limits"
 import { recordInitialMessages } from "@checkfu/domain/Session/RecordInitialMessages.policy"
 import { ClaimIdempotencyKey } from "@checkfu/domain/Session/ClaimIdempotencyKey.command"
 import { SendSystemMessageDecision } from "@checkfu/domain/Session/SendSystemMessage.decision"
@@ -70,8 +73,14 @@ import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
 import * as Unify from "effect/Unify"
 import { File } from "@checkfu/domain/File/File.aggregate"
-import { decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs/OutputsTypes"
+import type { FileId } from "@checkfu/domain/File/File.id"
+import {
+	MAX_OUTPUT_FILES,
+	decodeSavedOutputs,
+	decodeSkippedOutputs,
+} from "@checkfu/domain/Outputs/OutputsTypes"
 import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
+import { SessionOutputHistory } from "@checkfu/domain/Outputs/SessionOutputHistory.view"
 import {
 	AdmitSession,
 	AdmitSessionWithMessages,
@@ -445,6 +454,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const sessionViews = yield* SessionView
 		const files = yield* File
 		const outputs = yield* SessionOutputs
+		const outputHistory = yield* SessionOutputHistory
 		const harness = yield* Harness
 		const completions = yield* SessionTurnCompletion
 		const publishedEvents = (capacity: number, live: boolean) =>
@@ -624,6 +634,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							initial_events: messages,
 							vault_ids: payload.vault_ids,
 							mcp_server_credentials: payload.mcp_server_credentials,
+							...(payload.machine_credentials === undefined
+								? {}
+								: { machine_credentials: payload.machine_credentials }),
 							...(asked.length === 0 ? {} : { resources: asked }),
 						},
 					})
@@ -642,7 +655,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						replay = sessionWasAdmitted(committed)
 					}
 					const given = replay
-						? { agent_version: agentVersion, text: NO_MCP_SERVER_CREDENTIALS }
+						? { agent_version: agentVersion, text: NO_MCP_SERVER_CREDENTIALS, machine: undefined }
 						: yield* credentialsFor(agentId, agentVersion, environmentId, payload).pipe(
 								Effect.catchTags(missing),
 							)
@@ -671,6 +684,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						agent_id: agentId,
 						agent_version: given.agent_version,
 						mcp_server_credentials: given.text,
+						...(given.machine === undefined ? {} : { machine_credentials: given.machine }),
 						environment_id: environmentId,
 						title,
 						resources,
@@ -861,6 +875,54 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						skipped: decodeSkippedOutputs(record.skipped),
 						recorded_at: record.turn === 0 ? null : DateTime.makeUnsafe(record.recorded_at),
 					}
+				}).pipe(handled),
+			)
+			.handle("listOutputHistory", ({ params, query }) =>
+				Effect.gen(function* () {
+					const sessionId = params.session_id
+					yield* existing(sessionId)
+					const page = yield* outputHistory.list(SessionOutputs.ref(sessionId), {
+						...(query.page === undefined ? {} : { after: Number(query.page) }),
+						take: query.limit ?? MAX_OUTPUT_HISTORY_PAGE_SIZE,
+						order: query.order ?? "asc",
+					})
+					const savedFiles = yield* Cache.make({
+						capacity: MAX_OUTPUT_HISTORY_PAGE_SIZE * MAX_OUTPUT_FILES,
+						lookup: (fileId: FileId) =>
+							Effect.map(files.get(fileId), (state) =>
+								state.status === "ready" && state.origin_session_id === sessionId
+									? [fileResource(fileId, state)]
+									: [],
+							),
+					})
+					const { data, lastHandled, firstOmitted } = yield* hydratePage(
+						page.entries,
+						({ event, envelope }) =>
+							Effect.gen(function* () {
+								const captured = event._tag === "session_outputs.saved"
+								const saved = captured
+									? yield* Effect.forEach(
+											decodeSavedOutputs(event.files),
+											({ file_id }) => Cache.get(savedFiles, file_id),
+											{ concurrency: 8 },
+										)
+									: []
+								return {
+									type: "session_output_capture" as const,
+									session_id: sessionId,
+									turn: event.turn,
+									status: captured ? ("saved" as const) : ("skipped" as const),
+									reason: captured ? null : event.reason,
+									files: saved.flat(),
+									skipped: captured ? decodeSkippedOutputs(event.skipped) : [],
+									recorded_at: envelope.at,
+								}
+							}),
+					)
+					return listPage(
+						data,
+						firstOmitted === undefined ? page.cursor : (lastHandled?.envelope.seq ?? page.cursor),
+					)
 				}).pipe(handled),
 			)
 			.handle("listResources", ({ params }) =>

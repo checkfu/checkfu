@@ -1,93 +1,33 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
-import { createServer } from "node:http"
-import { extname, resolve } from "node:path"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import dashboard from "../worker.ts"
 import { until, withChrome } from "./helpers/Chrome.ts"
-
-const dist = resolve(import.meta.dirname, "../dist")
-const assetTypes = new Map([
-	[".html", "text/html"],
-	[".js", "text/javascript"],
-	[".css", "text/css"],
-	[".svg", "image/svg+xml"],
-	[".woff2", "font/woff2"],
-])
-
-const assets: typeof globalThis.fetch = async (request) => {
-	const { pathname } = new URL(
-		typeof request === "object" && "url" in request ? request.url : String(request),
-	)
-	const path = /^\/assets\/[\w.-]+$/u.test(pathname) ? pathname.slice(1) : "index.html"
-	const content = await readFile(resolve(dist, path))
-	return new Response(new Uint8Array(content), {
-		headers: { "content-type": assetTypes.get(extname(path)) ?? "application/octet-stream" },
-	})
-}
-
-const withDashboard = async <A>(
-	apiFetch: typeof globalThis.fetch,
-	run: (origin: string) => Promise<A>,
-): Promise<A> => {
-	let origin = ""
-	const fixture = createServer((incoming, outgoing) => {
-		void (async () => {
-			const method = incoming.method ?? "GET"
-			const headers = new Headers()
-			for (const [key, value] of incoming.headersDistinct
-				? Object.entries(incoming.headersDistinct)
-				: []) {
-				for (const field of value ?? []) {
-					headers.append(key, field)
-				}
-			}
-			const chunks: Array<Buffer> = []
-			for await (const part of incoming) {
-				chunks.push(Buffer.from(part))
-			}
-			const request = new Request(new URL(incoming.url ?? "/", origin), {
-				method,
-				headers,
-				...(chunks.length === 0 ? {} : { body: new Uint8Array(Buffer.concat(chunks)) }),
-			})
-			const response = await dashboard.fetch(request, {
-				CHECKFU_API_KEY: TEST_API_KEY,
-				API: { fetch: apiFetch },
-				ASSETS: { fetch: assets },
-			})
-			outgoing.writeHead(response.status, Object.fromEntries(response.headers))
-			outgoing.end(Buffer.from(await response.arrayBuffer()))
-		})().catch(() => {
-			outgoing.writeHead(500).end("Dashboard test server failed.")
-		})
-	})
-	try {
-		await new Promise<void>((listen, reject) => {
-			fixture.once("error", reject)
-			fixture.listen(0, "127.0.0.1", listen)
-		})
-		const address = fixture.address()
-		assert.ok(address !== null && typeof address === "object")
-		origin = "http://app-" + address.port + ".localhost:" + address.port
-		return await run(origin)
-	} finally {
-		fixture.close()
-		fixture.closeAllConnections()
-	}
-}
+import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
-	"signs in in Chrome, resolves an agent edit conflict and revisits the saved version",
-	{ timeout: 75_000, tags: ["acceptance", "browser-agent-conflict"] },
+	"signs in in Chrome, resolves an agent edit conflict, starts and schedules a task and opens integration examples",
+	{
+		timeout: 75_000,
+		tags: [
+			"acceptance",
+			"browser-agent-conflict",
+			"browser-task-start",
+			"browser-session-diagnostics",
+			"browser-integration-examples",
+			"browser-schedule-session",
+		],
+	},
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
@@ -116,7 +56,7 @@ it.skipIf(!required && !chrome)(
 											evaluate<boolean>(
 												"location.pathname === " +
 													JSON.stringify(path) +
-													" && document.body.innerText.includes(" +
+													" && document.body?.innerText.includes(" +
 													JSON.stringify(text) +
 													")",
 											),
@@ -190,9 +130,168 @@ it.skipIf(!required && !chrome)(
 								await view(detail, "v3")
 								expect(
 									await evaluate<boolean>(
-										"document.body.innerText.includes(" + JSON.stringify(draft) + ")",
+										'(document.body?.innerText ?? "").includes(' + JSON.stringify(draft) + ")",
 									),
 								).toBe(true)
+								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await view("/sessions/new", "Task")
+								const task = "Fix the failing test.\nKeep the public behavior unchanged."
+								await fill("textarea", task)
+								await click("button", "Create environment")
+								await click("button", "Start session")
+								const session = await until(
+									async () => (await other.sessions.list()).data[0],
+									"the created task session",
+								)
+								const path = "/sessions/" + session.id
+								await view(path, "Fix the failing test.")
+								const beforeReload = await evaluate<number>("performance.timeOrigin")
+								await send("Page.reload")
+								await until(
+									() => evaluate<boolean>(`performance.timeOrigin !== ${beforeReload}`),
+									"a fresh page after reload",
+								)
+								await view(path, "Fix the failing test.")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.querySelector('textarea[aria-label=\"Message\"]') !== null",
+										),
+									"the restored composer",
+								)
+								const messages = (await other.sessions.events.list(session.id)).data.filter(
+									(event) => event.type === "user.message",
+								)
+								expect(messages).toHaveLength(1)
+								expect(messages[0]).toMatchObject({ content: [{ type: "text", text: task }] })
+								await until(
+									async () => (await other.sessions.retrieve(session.id)).status === "idle",
+									"the completed session",
+								)
+								await send("Page.navigate", { url: origin + path })
+								await view(path, "Fix the failing test.")
+								await click("button", "Session details")
+								await view(path, "events through sequence")
+								const directory = await mkdtemp(join(tmpdir(), "session-trace-"))
+								try {
+									let downloaded = false
+									const stopListening = browser.onDownloadProgress((params) => {
+										if (params["state"] === "completed") {
+											downloaded = true
+										}
+									})
+									await send("Browser.setDownloadBehavior", {
+										behavior: "allow",
+										eventsEnabled: true,
+										downloadPath: directory,
+									})
+									await click("button", "Export trace")
+									await until(() => downloaded, "Chrome to finish writing the trace download")
+									stopListening()
+									const exported = await readFile(
+										join(directory, session.id + "-trace.json"),
+										"utf8",
+									)
+									const parsed: unknown = JSON.parse(exported)
+									const trace = Schema.decodeUnknownSync(
+										Schema.Struct({
+											type: Schema.Literal("session_trace"),
+											through_seq: Schema.Finite,
+											events: Schema.Array(
+												Schema.Struct({ id: Schema.String, seq: Schema.Finite }),
+											),
+										}),
+									)(parsed)
+									const actual = (await other.sessions.events.list(session.id)).data.toSorted(
+										(left, right) => left.seq - right.seq,
+									)
+									expect(trace.events.map((event) => event.id)).toEqual(
+										actual.map((event) => event.id),
+									)
+									expect(trace.through_seq).toBe(actual.at(-1)?.seq)
+									expect(exported).not.toContain(TEST_API_KEY)
+								} finally {
+									await rm(directory, { recursive: true, force: true })
+								}
+								await click("a", "Schedule this session")
+								await view("/automations/new", "Each run starts a new workspace.")
+								expect((await other.automations.list()).data).toHaveLength(0)
+								await click("button", "Create automation")
+								const automation = await until(
+									async () => (await other.automations.list()).data[0],
+									"the automation created from the session",
+								)
+								await view("/automations/" + automation.id, "Schedule")
+								expect(await other.automations.retrieve(automation.id)).toMatchObject({
+									agent: { id: session.agent.id, version: session.agent.version },
+									environment_id: session.environment_id,
+									initial_events: [
+										{ type: "user.message", content: [{ type: "text", text: task }] },
+									],
+									resources: [],
+									vault_ids: [],
+									mcp_server_credentials: [],
+								})
+
+								await click("button", "Edit")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"Array.from(document.querySelectorAll('label')).some(label => { if (label.textContent !== 'Description' || !label.control) return false; label.control.focus(); return true })",
+										),
+									"automation description editor",
+								)
+								await send("Input.insertText", { text: "Scheduled source review" })
+								await click("button", "Save")
+								await until(
+									async () =>
+										(await other.automations.retrieve(automation.id)).description ===
+										"Scheduled source review",
+									"the saved automation edit",
+								)
+
+								await send("Page.navigate", { url: origin + detail })
+								await view(detail, "v3")
+								const environment = await other.waitForPending(
+									await other.environments.create({ name: "Source workspace" }),
+								)
+								await click("button", "Use with code")
+								await view(detail, "Start a new session using agent v3.")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"Array.from(document.querySelector('[aria-label=\"Integration examples\"] select')?.options ?? []).some(option => option.value === " +
+												JSON.stringify(environment.id) +
+												")",
+										),
+									"the available example environment",
+								)
+								await evaluate(
+									"(() => { const select = document.querySelector('[aria-label=\"Integration examples\"] select'); select.value = " +
+										JSON.stringify(environment.id) +
+										"; select.dispatchEvent(new Event('change', { bubbles: true })); })()",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.querySelector('[aria-label=\"Integration examples\"] code')?.textContent.includes(" +
+												JSON.stringify(environment.id) +
+												")",
+										),
+									"deployment-specific example",
+								)
+								await click("button", "CLI")
+								const example = await evaluate<string>(
+									"document.querySelector('[aria-label=\"Integration examples\"] code').textContent",
+								)
+								expect(example).toContain("https://api.test")
+								expect(example).toContain(agent.id)
+								expect(example).toContain(environment.id)
+								expect(example).toContain('"version":3')
+								expect(example).not.toContain(TEST_API_KEY)
+								expect((await other.sessions.list()).data.map((value) => value.id)).toEqual([
+									session.id,
+								])
 								process.stdout.write(
 									JSON.stringify({ browser: version, routes, persistedVersion: 3 }) + "\n",
 								)

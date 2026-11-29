@@ -7,7 +7,12 @@ import { AgentVersionByNumberView } from "./Agent/AgentVersionByNumberView.view.
 import { AgentView } from "./Agent/AgentView.view.ts"
 import { CreateAgentDecision } from "./Agent/CreateAgent.decision.ts"
 import { UpdateAgentDecision } from "./Agent/UpdateAgent.decision.ts"
-import { ArmAutomation, ArmAutomationLive } from "./Automation/ArmAutomation.policy.ts"
+import {
+	ArmAutomation,
+	ArmAutomationLive,
+	EnsureAutomationAlarm,
+	EnsureAutomationAlarmLive,
+} from "./Automation/ArmAutomation.policy.ts"
 import { Automation } from "./Automation/Automation.aggregate.ts"
 import {
 	ArchiveAgentIfCurrentDecision,
@@ -26,6 +31,8 @@ import {
 import { AutomationRunView } from "./Automation/AutomationRunView.view.ts"
 import { AutomationView } from "./Automation/AutomationView.view.ts"
 import {
+	EnsureAutomationRunStarted,
+	EnsureAutomationRunStartedLive,
 	StartAutomationRun,
 	StartAutomationRunLive,
 } from "./Automation/StartAutomationRun.policy.ts"
@@ -46,6 +53,7 @@ import {
 import { File } from "./File/File.aggregate.ts"
 import { ReleaseFileBytes, ReleaseFileBytesLive } from "./File/ReleaseFileBytes.policy.ts"
 import { SessionOutputs } from "./Outputs/SessionOutputs.aggregate.ts"
+import { SessionOutputHistory } from "./Outputs/SessionOutputHistory.view.ts"
 import { Environment } from "./Environment/Environment.aggregate.ts"
 import { EnvironmentView } from "./Environment/EnvironmentView.view.ts"
 import { Listing, ListingLive } from "./Listing/Listing.projection.ts"
@@ -120,6 +128,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		DeleteMemoryDecision,
 	],
 	views: [
+		SessionOutputHistory,
 		AgentView,
 		AgentVersionByNumberView,
 		EnvironmentView,
@@ -139,7 +148,9 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		EnsureTurnStarted,
 		EnsureTurnStopped,
 		ArmAutomation,
+		EnsureAutomationAlarm,
 		StartAutomationRun,
+		EnsureAutomationRunStarted,
 		FreeAutomationSlot,
 		SaveSessionOutputs,
 		ExpireArtifactReservations,
@@ -602,7 +613,9 @@ export const CheckfuHandlersLive = Layer.mergeAll(
 	SaveSessionOutputsLive,
 	RunTurnLive,
 	ArmAutomationLive,
+	EnsureAutomationAlarmLive,
 	StartAutomationRunLive,
+	EnsureAutomationRunStartedLive,
 	FreeAutomationSlotLive,
 	ExpireArtifactReservationsLive,
 	ReleaseArtifactBytesLive,

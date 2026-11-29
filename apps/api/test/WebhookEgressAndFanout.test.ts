@@ -45,10 +45,7 @@ import {
 	makeWebhookEventsLive,
 } from "../src/Webhooks/WebhookEventsLive.ts"
 import type { WebhookFanoutWork } from "../src/Webhooks/WebhookEventsLive.ts"
-import {
-	WEBHOOK_FANOUT_SHARD_COUNT,
-	webhookFanoutShardId,
-} from "../src/Webhooks/WebhookFanout.do.ts"
+import { WEBHOOK_FANOUT_SHARD_COUNT, webhookFanoutShardId } from "../src/Webhooks/WebhookFanout.ts"
 import { WebhookListingQuery, WebhookListingQueryLive } from "../src/Http/Listing.ts"
 import { WebhookSigningMasterKeyTest } from "../src/Webhooks/WebhookSigning.ts"
 

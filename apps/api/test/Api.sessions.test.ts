@@ -144,7 +144,14 @@ describe("Session admission fences", () => {
 					const fence = yield* sessions.send(new FenceSessionAdmission({ session_id: id }))
 					expect(fence.events.map((event) => event._tag)).toEqual(["session.admission_fenced"])
 
-					for (const suffix of ["", "/events", "/events/stream", "/outputs", "/resources"]) {
+					for (const suffix of [
+						"",
+						"/events",
+						"/events/stream",
+						"/outputs",
+						"/outputs/history",
+						"/resources",
+					]) {
 						const response = yield* call("GET", path + suffix)
 						expect(response.status, suffix || "session").toBe(404)
 					}
@@ -450,7 +457,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					yield* sendAndSettle(apiFetch, session.id, ["Hello."], 1)
 					expect(workspaceCalls).toEqual([`prepare ${session.id} 1`])
 					expect(preparedWorkspaces).toEqual([
-						{ sessionId: session.id, repositories: [], allowedHosts: null },
+						{ sessionId: session.id, repositories: [], allowedHosts: null, setup: null },
 					])
 					expect(modelCalls).toBe(1)
 
@@ -3329,6 +3336,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						id: sessionId,
 						type: "session" as const,
 						mcp_server_credentials: [],
+						machine_credentials: [],
 						status: "terminated" as const,
 						agent_id: "agent_1",
 						agent_version: 1,

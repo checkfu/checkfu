@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
+import { BEARER_SEND, CredentialSendInput, CredentialTargetsInput } from "./CredentialTarget.ts"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as Struct from "effect/Struct"
 import {
@@ -54,6 +55,7 @@ import {
 	ContentSha256,
 	CredentialDisplayName,
 	CredentialId,
+	CredentialAuth,
 	CredentialSecret,
 	CredentialSnapshot,
 	EnvironmentConfigInput,
@@ -73,6 +75,7 @@ import {
 	MAX_MCP_SERVERS,
 	MAX_MCP_SERVER_URL_LENGTH,
 	McpServer,
+	MachineCredentialRequests,
 	McpServerUrl,
 	DenyMessage,
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
@@ -155,6 +158,7 @@ import {
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
 	MAX_QUERY_INTEGER,
+	MAX_OUTPUT_HISTORY_PAGE_SIZE,
 } from "./Limits.ts"
 
 export const REQUEST_ID_HEADER = "request-id"
@@ -762,6 +766,7 @@ const CreateSessionResources = Schema.Array(CreateSessionResource).check(
 const AutomationResourcesInput = Schema.toEncoded(AutomationSessionInputs.fields.resources)
 const AutomationVaultIdsInput = Schema.toEncoded(SessionVaultIds)
 const AutomationCredentialBindingsInput = Schema.toEncoded(McpServerCredentialBindings)
+const AutomationMachineCredentialsInput = Schema.toEncoded(MachineCredentialRequests)
 
 const automationSessionFields = {
 	resources: AutomationResourcesInput.annotate({
@@ -775,6 +780,10 @@ const automationSessionFields = {
 	mcp_server_credentials: AutomationCredentialBindingsInput.annotate({
 		description:
 			"Explicit credentials for named servers. An explicit binding wins over vault matching.",
+	}),
+	machine_credentials: AutomationMachineCredentialsInput.annotate({
+		description:
+			"Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run.",
 	}),
 	custom_tools: AutomationCustomTools.annotate({
 		description:
@@ -817,6 +826,12 @@ export const CreateSessionBody = Schema.Struct({
 				"Explicit credentials for named servers. An explicit binding wins over vault matching.",
 		}),
 	),
+	machine_credentials: Schema.optionalKey(
+		MachineCredentialRequests.annotate({
+			description:
+				"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. A mounted repository's requests keep the repository's own token.",
+		}),
+	),
 	resources: Schema.optionalKey(
 		CreateSessionResources.annotate({
 			description:
@@ -857,6 +872,7 @@ export const CreateAutomationBody = Schema.Struct({
 	resources: Schema.optionalKey(automationSessionFields.resources),
 	vault_ids: Schema.optionalKey(automationSessionFields.vault_ids),
 	mcp_server_credentials: Schema.optionalKey(automationSessionFields.mcp_server_credentials),
+	machine_credentials: Schema.optionalKey(automationSessionFields.machine_credentials),
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
 })
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
@@ -908,6 +924,11 @@ export const UpdateAutomationBody = Schema.Struct({
 	mcp_server_credentials: Schema.optionalKey(
 		AutomationCredentialBindingsInput.annotate({
 			description: "Explicit credentials for later runs, replacing the whole list.",
+		}),
+	),
+	machine_credentials: Schema.optionalKey(
+		AutomationMachineCredentialsInput.annotate({
+			description: "Machine credentials for later runs, replacing the whole list.",
 		}),
 	),
 	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
@@ -1003,18 +1024,56 @@ export const UpdateVaultBody = Schema.Struct({
 })
 export type UpdateVaultBody = typeof UpdateVaultBody.Type
 
-export const CreateCredentialBody = Schema.Struct({
-	auth: Schema.Union([
+const ScopedCredentialAuthInput = Schema.Struct({
+	...CredentialAuth.fields,
+	scope: Schema.Union([
 		Schema.Struct({
-			type: Schema.Literal("static_bearer"),
-			token: CredentialSecret.annotate({
-				description: "Bearer token sent to the MCP server. Never returned.",
-			}),
-			mcp_server_url: McpServerUrlInput.annotate({
-				description: "URL of the MCP server this credential authenticates against",
-			}),
+			match: Schema.Literal("exact"),
+			targets: Schema.Tuple([McpServerUrlInput]),
+		}).annotate({
+			description:
+				"Match one MCP server URL exactly. A Session can find an exact match in an attached Vault.",
 		}),
-	]).annotate({ description: "What the credential authenticates against, and its secret" }),
+		Schema.Struct({ match: Schema.Literal("prefix"), targets: CredentialTargetsInput }).annotate({
+			description:
+				"Match one or more HTTPS URL prefixes. Select the credential explicitly for a named MCP server.",
+		}),
+	]),
+	send: CredentialSendInput,
+	token: CredentialSecret.annotate({
+		description: "Token filled into the send rule. Never returned.",
+	}),
+}).annotate({ description: "The credential's fixed targets, send rule, and token" })
+
+const LegacyBearerAuthInput = Schema.Struct({
+	type: Schema.Literal("static_bearer"),
+	mcp_server_url: Schema.String,
+	token: CredentialSecret.annotate({
+		description: "Bearer token for the MCP server. Never returned.",
+	}),
+})
+	.annotate({
+		description:
+			"Earlier form of an exact-scope credential: the token is sent as a bearer token to this one MCP server URL. Read back as static_secret.",
+	})
+	.pipe(
+		Schema.decodeTo(ScopedCredentialAuthInput, {
+			decode: SchemaGetter.transform((legacy) => ({
+				type: "static_secret" as const,
+				scope: { match: "exact" as const, targets: [legacy.mcp_server_url] as const },
+				send: BEARER_SEND,
+				token: legacy.token,
+			})),
+			encode: SchemaGetter.transform((scoped) => ({
+				type: "static_bearer" as const,
+				mcp_server_url: scoped.scope.targets[0] ?? "",
+				token: scoped.token,
+			})),
+		}),
+	)
+
+export const CreateCredentialBody = Schema.Struct({
+	auth: Schema.Union([ScopedCredentialAuthInput, LegacyBearerAuthInput]),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description: "Human-readable credential name",
@@ -1024,19 +1083,8 @@ export const CreateCredentialBody = Schema.Struct({
 export type CreateCredentialBody = typeof CreateCredentialBody.Type
 
 export const UpdateCredentialBody = Schema.Struct({
-	auth: Schema.optionalKey(
-		Schema.Union([
-			Schema.Struct({
-				type: Schema.Literal("static_bearer"),
-				token: Schema.optionalKey(
-					Schema.NullOr(CredentialSecret).annotate({
-						description: "Replacement bearer token. Never returned.",
-						writeOnly: true,
-						"x-forge-sensitive": true,
-					}),
-				),
-			}),
-		]).annotate({ description: "Replacement secret. The MCP server URL cannot change." }),
+	token: Schema.optionalKey(
+		CredentialSecret.annotate({ description: "Replacement token. Never returned." }),
 	),
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
@@ -1341,6 +1389,20 @@ export const SessionOutputsResource = Schema.Struct({
 	recorded_at: Schema.NullOr(Schema.DateTimeUtc),
 })
 export type SessionOutputs = typeof SessionOutputsResource.Type
+
+export const SessionOutputCapture = Schema.Struct({
+	type: Schema.Literal("session_output_capture"),
+	session_id: SessionId,
+	turn: PositiveInt,
+	status: Schema.Literals(["saved", "skipped"]),
+	reason: Schema.NullOr(Schema.String),
+	files: Schema.Array(FileResource).annotate({
+		description:
+			"Files saved by this capture that have not been deleted. Empty for a skipped capture.",
+	}),
+	skipped: Schema.Array(Schema.Struct({ path: Schema.String, reason: Schema.String })),
+	recorded_at: Schema.DateTimeUtc,
+})
 
 export const FileDeleted = Schema.Struct({
 	id: Schema.String,
@@ -1943,6 +2005,15 @@ const ListLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|1
 			decode: SchemaGetter.transform(Number),
 			encode: SchemaGetter.transform(String),
 		}),
+	)
+
+const OutputHistoryLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]|10)$/u))
+	.annotate({ description: "Maximum number of captures to return (1-10, default 10)" })
+	.pipe(
+		Schema.decodeTo(
+			Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_OUTPUT_HISTORY_PAGE_SIZE })),
+			{ decode: SchemaGetter.transform(Number), encode: SchemaGetter.transform(String) },
+		),
 	)
 
 const booleanQuery = (description: string) =>
@@ -2635,6 +2706,35 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-checkfu-mcp": { name: "sessions_getOutputs" },
 				"x-checkfu-cli": {
 					groupDescription: "Retrieve the files a session saved from its outputs directory",
+				},
+			}),
+	)
+	.add(
+		HttpApiEndpoint.get("listOutputHistory", "/v1/sessions/:session_id/outputs/history", {
+			params: sessionParams,
+			query: {
+				page: Schema.optionalKey(EventListPage),
+				limit: Schema.optionalKey(OutputHistoryLimitFromString),
+				order: Schema.optionalKey(Schema.Literals(["asc", "desc"])),
+			},
+			success: Schema.Struct({
+				data: Schema.Array(SessionOutputCapture),
+				next_page: Schema.NullOr(Schema.String),
+			}),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List a session's output history")
+			.annotate(
+				OpenApi.Description,
+				"List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions.outputs",
+				"x-forge-method-name": "history",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "listOutputHistory" },
+				"x-checkfu-mcp": { name: "sessions_listOutputHistory" },
+				"x-checkfu-cli": {
+					intQueryParams: { limit: { min: 1, max: MAX_OUTPUT_HISTORY_PAGE_SIZE, metavar: "N" } },
 				},
 			}),
 	)

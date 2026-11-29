@@ -119,8 +119,6 @@ export const loadProviderApiKeys = (customProviders?: ReadonlyArray<ProviderSpec
 		}
 	}).pipe(Effect.orDie)
 
-export const providerApiKeys = loadProviderApiKeys()
-
 /**
  * Attaches the native Cloudflare Workers `AI` binding to `PiHarnessWorker` on
  * deploy when `CLOUDFLARE_GATEWAY_ID` is configured without a `CLOUDFLARE_AI_API_KEY`,

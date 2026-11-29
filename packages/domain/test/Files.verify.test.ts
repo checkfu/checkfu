@@ -65,7 +65,15 @@ describe("Files Z3 formal verification", () => {
 				expect(report.explored.sagas).toEqual([])
 				expect(report.explored.unstarted).toEqual([])
 				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([])
-				expect(report.explored.aside).toEqual([])
+				// This event-stream read model has no admission or mutation authority.
+				// Its pages and original bytes are exercised by Outputs and native runtime journeys.
+				expect(report.explored.aside).toEqual([
+					{
+						kind: "view",
+						name: "SessionOutputHistory",
+						reason: "no rule reads it and no policy reacts to it",
+					},
+				])
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 				Object.assign(task.meta, {

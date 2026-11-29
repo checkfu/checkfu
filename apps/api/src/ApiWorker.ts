@@ -1,3 +1,4 @@
+import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
 import { SessionPreviewSource } from "./Http/SessionPreviewSource.ts"
 import { fileURLToPath } from "node:url"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -47,10 +48,10 @@ import { CustomToolFaults } from "./Http/ToolSchemas.ts"
 import { PiDurableHarnessLive, PiTurnExecutor } from "./Pi/PiDurableHarness.ts"
 import { harnessCall } from "./HarnessCall.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./Pi/PiHarness.ts"
-import { PlacedDurableObjects } from "./PlacedDurableObjects.ts"
-import { WebhookDelivererLive, WebhookDeliveryStoreDo } from "./Webhooks/WebhookDeliverer.do.ts"
+import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
+import { WebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
-import { WebhookFanoutContinuationDo, WebhookFanoutLive } from "./Webhooks/WebhookFanout.do.ts"
+import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
 import { SessionArtifactAccess } from "./SessionArtifactAccess.ts"
 import { SessionMemoryAccess } from "./SessionMemoryAccess.ts"
@@ -92,10 +93,10 @@ const SessionWorkspacesLive = Layer.effect(
 	Effect.gen(function* () {
 		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
 		return {
-			prepareWorkspace: (sessionId, token, repositories, allowedHosts) =>
+			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
 				harnessCall(
 					Effect.suspend(() =>
-						harness.prepareWorkspace(sessionId, token, repositories, allowedHosts),
+						harness.prepareWorkspace(sessionId, token, repositories, hosts, config),
 					),
 				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
@@ -148,9 +149,9 @@ const ConnectionExecutorLive = Layer.effect(
 	Effect.gen(function* () {
 		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
 		return {
-			put: (vaultId, credentialId, secret, target, mode) =>
+			put: (vaultId, credentialId, secret, mode) =>
 				connectionCall(
-					Effect.suspend(() => harness.putSecret(vaultId, credentialId, secret, target, mode)),
+					Effect.suspend(() => harness.putSecret(vaultId, credentialId, secret, mode)),
 				).pipe(Effect.withSpan("Connection.put")),
 			erase: (vaultId, credentialId) =>
 				connectionCall(Effect.suspend(() => harness.eraseSecret(vaultId, credentialId))).pipe(
@@ -186,25 +187,19 @@ const WebhookListingLive = WebhookListingQueryLive.pipe(Layer.provide(WebhooksLi
 
 const WebhookMasterKeyLive = WebhookSigningMasterKeyLive
 
-const WebhookDeliveriesLive = WebhookDeliveryStoreDo.pipe(
-	Layer.provide(
-		WebhookDelivererLive.pipe(
-			Layer.provide(WebhooksLive),
-			Layer.provide(WebhookMasterKeyLive),
-			Layer.provide(Mac.layerWebCrypto),
-		),
-	),
+const WebhookDeliveriesLive = WebhookDeliveryStoreObjects.pipe(
+	Layer.provide(WebhooksLive),
+	Layer.provide(WebhookMasterKeyLive),
+	Layer.provide(Mac.layerWebCrypto),
+	Layer.provide(PlacedObjectHost),
 )
 
-const WebhookFanoutRuntimeLive = WebhookFanoutContinuationDo.pipe(
-	Layer.provide(
-		WebhookFanoutLive.pipe(
-			Layer.provide(ListingLive),
-			Layer.provide(WebhooksLive),
-			Layer.provide(WebhookDeliveriesLive),
-			Layer.provide(Digest.layerWebCrypto),
-		),
-	),
+const WebhookFanoutRuntimeLive = WebhookFanoutContinuationObjects.pipe(
+	Layer.provide(ListingLive),
+	Layer.provide(WebhooksLive),
+	Layer.provide(WebhookDeliveriesLive),
+	Layer.provide(Digest.layerWebCrypto),
+	Layer.provide(PlacedObjectHost),
 )
 
 const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
@@ -242,7 +237,7 @@ const SkillReaderLive = Layer.effect(
 
 const CheckfuLive = Checkfu.layer(
 	CheckfuHandlersLive.pipe(
-		Layer.provide(PiDurableHarnessLive),
+		Layer.provide(PiDurableHarnessLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(OutputsSaverLive),
 		Layer.provide(
 			SessionInputsLive.pipe(Layer.provide(VaultsLive), Layer.provide(SkillReaderLive)),
@@ -264,6 +259,7 @@ const CheckfuLive = Checkfu.layer(
 const HarnessLive = PiDurableHarnessLive.pipe(
 	Layer.provide([PiTurnExecutorLive, SessionWorkspacesLive]),
 	Layer.provide(CheckfuLive),
+	Layer.provide(VaultsLive),
 )
 
 const PiPreviewSourceLive = Layer.effect(
@@ -344,6 +340,7 @@ export default ApiWorker.make(
 			Effect.provideService(RuntimeContext, yield* Cloudflare.Worker),
 		)
 		const memory = yield* SessionMemoryAccess.pipe(Effect.provide(services))
+		const machineCredentials = yield* MachineCredentialAccess.pipe(Effect.provide(services))
 		const artifacts = yield* SessionArtifactAccess.pipe(Effect.provide(services))
 		const saves = yield* Effect.cached(
 			Effect.promise(() => import("./SessionArtifactSaves.ts")).pipe(
@@ -370,6 +367,7 @@ export default ApiWorker.make(
 			...handler,
 			credentialAccess: (vaultId, credentialId) =>
 				fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
+			machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId, { wait: true })),
 			artifactData: (address, call) =>
 				fromContent(Effect.flatMap(visitorData, (serve) => serve(address, call))),
 			resolveArtifactVersion: (...args) => fromContent(resolveArtifactVersion(...args)),

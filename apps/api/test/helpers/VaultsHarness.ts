@@ -140,9 +140,9 @@ export const makeVaultsTestLayer = (
 		Layer.provideMerge(CredentialSecretsLive),
 		Layer.provideMerge(
 			makeConnectionExecutorLayer({
-				put: (vaultId, id, secret, target, mode) =>
+				put: (vaultId, id, secret, mode) =>
 					call(mode === "create" ? "put" : "replace", vaultId, id, (custody) =>
-						custody.put(id, secret, target, mode),
+						custody.put(id, secret, mode),
 					),
 				erase: (vaultId, id) =>
 					call("erase", vaultId, id, (custody) => custody.erase(id), eraseBlocked.has(id)),
@@ -175,7 +175,7 @@ export const makeVaultsTestLayer = (
 					? Effect.die(new Error(`no stored events for ${aggregate}`))
 					: read(id)
 			}),
-		secretOf: (credentialId: string): string | null => read(credentialId)?.secret.token ?? null,
+		secretOf: (credentialId: string): string | null => read(credentialId)?.token ?? null,
 		credentialUsable: (credentialId: string) =>
 			Effect.gen(function* () {
 				const credentials = yield* Credential
@@ -186,7 +186,8 @@ export const makeVaultsTestLayer = (
 					(connections.get(vault_id)?.custody.read(credentialId) ?? null) !== null
 				)
 			}),
-		targetOf: (credentialId: string): string | null => read(credentialId)?.target ?? null,
+		targetOf: (credentialId: string): string | null =>
+			read(credentialId)?.auth.scope.targets[0] ?? null,
 		rowsOf: (credentialId: string): CustodyRows => databaseOf(credentialId)?.rows() ?? NOTHING,
 		storedWith: (credentialId: string): string => databaseOf(credentialId)?.stored() ?? "",
 		custodyOf: (vaultId: string): SecretCustody => open(vaultId).custody,

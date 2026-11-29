@@ -1,216 +1,16 @@
+import { choicesFor, suggestedTokens, useSessionChoices } from "./session-credential-choices.ts"
+import type { ExplicitCredentials, placeError } from "./session-credential-choices.ts"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { shortId } from "@checkfu/ui/format"
 import { Select } from "@checkfu/ui/input"
 import { Description, DescriptionList } from "@checkfu/ui/page-header"
-import type { JsonAgent, JsonSession, JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
-import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import type { ErrorCode } from "@checkfu/sdk/ErrorCodes"
-import { useQueries, useQueryClient } from "@tanstack/react-query"
+import type { JsonAgent, JsonSession, JsonVault } from "@checkfu/sdk/client"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import { Link } from "@tanstack/react-router"
 import type * as React from "react"
-import { canonicalServerUrl } from "../mcp-url.ts"
-import { credentialQuery, credentialsQuery, lookup, vaultQuery } from "../queries.ts"
-import type { Lookup } from "../queries.ts"
-import { reconcile } from "../selection.ts"
-
-type Server = JsonAgent["mcp_servers"][number]
-
-export interface ExplicitCredential {
-	readonly credential_id: string
-	readonly vault_id: string
-}
-
-export type ExplicitCredentials = Readonly<Record<string, ExplicitCredential>>
-
-export const isFor = (credential: JsonVaultCredential, server: Server): boolean => {
-	const stored = canonicalServerUrl(credential.auth.mcp_server_url)
-	return stored !== undefined && stored === canonicalServerUrl(server.url)
-}
-
-const usable = (credential: JsonVaultCredential): boolean => credential.custody === "held"
-
-const activeOf = (vaults: ReadonlyArray<JsonVault>): ReadonlyArray<JsonVault> =>
-	vaults.filter((vault) => vault.archived_at === null)
-
-const choicesFor = (
-	server: Server,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-): ReadonlyArray<JsonVaultCredential> =>
-	credentials.filter((credential) => isFor(credential, server))
-
-export const goneSelections = (
-	servers: ReadonlyArray<Server>,
-	vaults: ReadonlyArray<JsonVault>,
-	vaultIds: ReadonlyArray<string>,
-	explicit: ExplicitCredentials,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-) => ({
-	vaults: reconcile(vaultIds, activeOf(vaults)).gone,
-	servers: servers.flatMap((server) => {
-		const id = explicit[server.name]?.credential_id
-		return id !== undefined && reconcile([id], choicesFor(server, credentials)).gone.length > 0
-			? [server.name]
-			: []
-	}),
-})
-
-const RANK = { gone: 0, failed: 1, pending: 2, active: 3 } as const
-
-const withParent = <T,>(own: Lookup<T>, parent: Lookup<unknown>): Lookup<T> =>
-	parent.state !== "active" && RANK[parent.state] < RANK[own.state] ? { state: parent.state } : own
-
-export const useSessionChoices = (
-	servers: ReadonlyArray<Server>,
-	vaults: ReadonlyArray<JsonVault>,
-	vaultIds: ReadonlyArray<string>,
-	explicit: ExplicitCredentials,
-) => {
-	const queryClient = useQueryClient()
-	const listed = useCredentials(vaultIds)
-	const vaultChecks = useQueries({
-		queries: vaultIds.map((id) => ({ ...vaultQuery(id), retry: false })),
-		combine: (results) =>
-			results.map((result, index) => ({
-				id: vaultIds[index] ?? "",
-				retry: () => void result.refetch(),
-				...lookup(result, (vault) => vault.archived_at === null),
-			})),
-	})
-	const goneVaults = [
-		...listed.gone,
-		...vaultChecks.flatMap((check) =>
-			check.state === "gone" && !listed.gone.includes(check.id) ? [check.id] : [],
-		),
-	]
-	const checkedVaults = new Set(
-		vaultChecks.flatMap((check) => (check.state === "active" ? [check.id] : [])),
-	)
-	const listedCredentials = listed.credentials.filter((credential) =>
-		checkedVaults.has(credential.vault_id),
-	)
-	const missing = goneSelections(servers, vaults, vaultIds, explicit, listedCredentials)
-	const wanted = servers.flatMap((server) => {
-		const chosen = explicit[server.name]
-		return chosen !== undefined && missing.servers.includes(server.name) ? [{ server, chosen }] : []
-	})
-	const parentIds = [...new Set(wanted.map(({ chosen }) => chosen.vault_id))]
-	const parents = useQueries({
-		queries: parentIds.map((id) => ({ ...vaultQuery(id), retry: false })),
-		combine: (results) =>
-			new Map(
-				results.map((result, index) => [
-					parentIds[index] ?? "",
-					lookup(result, (vault) => vault.archived_at === null),
-				]),
-			),
-	})
-	const credentialChecks = useQueries({
-		queries: wanted.map(({ chosen }) => ({
-			...credentialQuery(chosen.vault_id, chosen.credential_id),
-			retry: false,
-		})),
-		combine: (results) =>
-			results.flatMap((result, index) => {
-				const want = wanted[index]
-				if (want === undefined) {
-					return []
-				}
-				const { server, chosen } = want
-				const parent = parents.get(chosen.vault_id) ?? { state: "pending" as const }
-				const own = lookup(
-					result,
-					(credential) =>
-						usable(credential) && credential.archived_at === null && isFor(credential, server),
-				)
-				return [
-					{
-						server: server.name,
-						retry: () => {
-							void result.refetch()
-							void queryClient.refetchQueries({ queryKey: vaultQuery(chosen.vault_id).queryKey })
-						},
-						...withParent(own, parent),
-					},
-				]
-			}),
-	})
-	return {
-		vaults: [
-			...activeOf(vaults).filter((vault) => !goneVaults.includes(vault.id)),
-			...vaultChecks.flatMap((check) =>
-				check.state === "active" && !vaults.some((vault) => vault.id === check.id)
-					? [check.found]
-					: [],
-			),
-		],
-		credentials: [
-			...listedCredentials,
-			...credentialChecks.flatMap((check) => (check.state === "active" ? [check.found] : [])),
-		],
-		gone: {
-			vaults: goneVaults,
-			servers: credentialChecks.flatMap((check) => (check.state === "gone" ? [check.server] : [])),
-		},
-		failed: {
-			vaults: vaultChecks.filter((check) => check.state === "failed"),
-			servers: credentialChecks.filter((check) => check.state === "failed"),
-			lists: listed.failed,
-		},
-		checking:
-			listed.pending ||
-			[...vaultChecks, ...credentialChecks].some((check) => check.state === "pending"),
-	}
-}
-
-type Choices = ReturnType<typeof useSessionChoices>
-
-export const hasGoneSelection = (gone: Choices["gone"]): boolean =>
-	gone.vaults.length > 0 || gone.servers.length > 0
-
-export const hasFailedLookup = (failed: Choices["failed"]): boolean =>
-	failed.vaults.length > 0 || failed.servers.length > 0 || failed.lists.length > 0
-
-export const bindingsOf = (
-	servers: ReadonlyArray<Server>,
-	vaultIds: ReadonlyArray<string>,
-	explicit: ExplicitCredentials,
-	credentials: ReadonlyArray<JsonVaultCredential>,
-) => {
-	const named = servers.flatMap((server) => {
-		const id = explicit[server.name]?.credential_id
-		return id !== undefined && reconcile([id], choicesFor(server, credentials)).kept.length > 0
-			? [{ mcp_server_name: server.name, credential_id: id }]
-			: []
-	})
-	return {
-		...(vaultIds.length === 0 ? {} : { vault_ids: [...vaultIds] }),
-		...(named.length === 0 ? {} : { mcp_server_credentials: named }),
-	}
-}
-
-const SERVER_IN_MESSAGE = /MCP server "([^"]+)"/u
-
-export const placeError = (
-	message: string | undefined,
-	code: ErrorCode | undefined,
-	servers: ReadonlyArray<Server>,
-) => {
-	const networkBlocked = code === ERROR_CODES.mcpServerBlocked
-	const namesServer =
-		networkBlocked ||
-		code === ERROR_CODES.mcpServerCredentialInvalid ||
-		code === ERROR_CODES.mcpServerCredentialsAmbiguous
-	const name =
-		message !== undefined && namesServer ? SERVER_IN_MESSAGE.exec(message)?.[1] : undefined
-	return {
-		server: servers.find((server) => server.name === name)?.name,
-		message,
-		networkBlocked,
-	}
-}
+import type { VaultList } from "../vault-list.ts"
 
 function ServerError({
 	message,
@@ -244,15 +44,6 @@ const credentialLabel = (
 		shortId(credential.id),
 	].join(" · ")
 
-export interface VaultList {
-	readonly items: ReadonlyArray<JsonVault>
-	readonly more: (() => void) | null
-	readonly loading: boolean
-	readonly error: string | undefined
-	readonly moreError: string | undefined
-	readonly retry: () => void
-}
-
 export function SessionCredentialFields({
 	agent,
 	vaultList,
@@ -261,6 +52,7 @@ export function SessionCredentialFields({
 	explicit,
 	onExplicit,
 	error,
+	forMachine = false,
 }: {
 	readonly agent: JsonAgent | undefined
 	readonly vaultList: VaultList
@@ -269,6 +61,7 @@ export function SessionCredentialFields({
 	readonly explicit: ExplicitCredentials
 	readonly onExplicit: (explicit: ExplicitCredentials) => void
 	readonly error: ReturnType<typeof placeError>
+	readonly forMachine?: boolean
 }): React.JSX.Element | null {
 	const servers = agent?.mcp_servers ?? []
 	const {
@@ -279,6 +72,7 @@ export function SessionCredentialFields({
 	} = useSessionChoices(servers, vaultList.items, vaultIds, explicit)
 	const moreVaults = vaultList.more
 	if (
+		!forMachine &&
 		active.length === 0 &&
 		servers.length === 0 &&
 		gone.vaults.length === 0 &&
@@ -293,9 +87,11 @@ export function SessionCredentialFields({
 		<>
 			<fieldset className="space-y-2">
 				<legend className="text-control font-medium">Vaults</legend>
-				<p className="text-control text-muted-foreground">
-					Each MCP server uses the one credential stored for its URL in these vaults.
-				</p>
+				{servers.length === 0 ? null : (
+					<p className="text-control text-muted-foreground">
+						Each MCP server uses the one credential stored for its URL in these vaults.
+					</p>
+				)}
 				{gone.vaults.map((id) => (
 					<div key={id} className="flex items-center gap-2 text-control">
 						<span className="text-destructive">
@@ -389,6 +185,10 @@ export function SessionCredentialFields({
 				const choices = choicesFor(server, credentials)
 				const chosen = explicit[server.name]?.credential_id
 				const unavailable = gone.servers.includes(server.name)
+				const unresolved =
+					chosen !== undefined &&
+					explicit[server.name]?.vault_id === undefined &&
+					!choices.some((credential) => credential.id === chosen)
 				const unchecked = failed.servers.find((check) => check.server === server.name)
 				return (
 					<div key={server.name} className="space-y-2">
@@ -412,6 +212,9 @@ export function SessionCredentialFields({
 								}}
 							>
 								<option value="">Match from the chosen vaults</option>
+								{unresolved ? (
+									<option value={chosen}>Saved credential {shortId(chosen)}</option>
+								) : null}
 								{(unavailable || unchecked !== undefined) && chosen !== undefined ? (
 									<option value={chosen} disabled>
 										{unavailable ? "Unavailable credential" : "Credential"} {shortId(chosen)}
@@ -424,6 +227,20 @@ export function SessionCredentialFields({
 								))}
 							</Select>
 						</Field>
+						{chosen === undefined && suggestedTokens(server, credentials).length > 0 ? (
+							<Callout>
+								{suggestedTokens(server, credentials).length === 1
+									? "An API token in the chosen vaults matches this server."
+									: "API tokens in the chosen vaults match this server."}{" "}
+								API tokens are never matched from the vaults: choose one above to use it.
+							</Callout>
+						) : null}
+						{unresolved ? (
+							<p className="text-control text-muted-foreground">
+								Select its vault to view or replace this saved credential, or choose automatic
+								matching.
+							</p>
+						) : null}
 						{unavailable ? (
 							<Callout tone="error">
 								The credential chosen for {server.name} is no longer available. Choose another, or
@@ -450,26 +267,6 @@ export function SessionCredentialFields({
 		</>
 	)
 }
-
-export const useCredentials = (vaultIds: ReadonlyArray<string>) =>
-	useQueries({
-		queries: vaultIds.map((id) => ({ ...credentialsQuery(id), retry: false })),
-		combine: (results) => {
-			const lists = results.map((result, index) => ({
-				id: vaultIds[index] ?? "",
-				retry: () => void result.refetch(),
-				...lookup(result),
-			}))
-			return {
-				credentials: lists
-					.flatMap((list) => (list.state === "active" ? list.found.data : []))
-					.filter((credential) => usable(credential)),
-				gone: lists.flatMap((list) => (list.state === "gone" ? [list.id] : [])),
-				failed: lists.filter((list) => list.state === "failed"),
-				pending: lists.some((list) => list.state === "pending"),
-			}
-		},
-	})
 
 export function SessionBindings({
 	session,

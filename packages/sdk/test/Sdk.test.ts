@@ -431,6 +431,7 @@ const sampleSession = (overrides?: {
 	id: "sess_1",
 	type: "session" as const,
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	status: "idle" as const,
 	agent: sampleAgent(),
 	environment_id: "env_1",
@@ -601,6 +602,15 @@ describe("Resource responses", () => {
 		]
 		expect(
 			readSession({ ...sampleSession(), mcp_server_credentials: bound }).mcp_server_credentials,
+		).toEqual(bound)
+	})
+	it("reads a session from an API that does not send machine_credentials yet as having none", () => {
+		const { machine_credentials: _machine, ...fromOlderApi } = sampleSession()
+		const readSession = Schema.decodeUnknownSync(Schema.toCodecJson(SessionResource))
+		expect(readSession(fromOlderApi).machine_credentials).toEqual([])
+		const bound = [{ credential_id: "vcrd_1", vault_id: "vlt_1", env: "GH_TOKEN" }]
+		expect(
+			readSession({ ...sampleSession(), machine_credentials: bound }).machine_credentials,
 		).toEqual(bound)
 	})
 	it("leaves out body fields set to undefined, as JSON does", async () => {
@@ -1378,7 +1388,11 @@ describe("@checkfu/sdk", () => {
 					id: "vcrd_archived",
 					type: "vault_credential",
 					vault_id: "vlt_1",
-					auth: { type: "static_bearer", mcp_server_url: "https://mcp.example/mcp" },
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
 					display_name: null,
 					created_at: ISO_NOW,
 					updated_at: ISO_NOW,
@@ -1492,7 +1506,11 @@ describe("@checkfu/sdk", () => {
 					id: "vcrd_storing",
 					type: "vault_credential",
 					vault_id: "vlt_1",
-					auth: { type: "static_bearer", mcp_server_url: "https://mcp.example/mcp" },
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
 					display_name: null,
 					created_at: ISO_NOW,
 					updated_at: ISO_NOW,
@@ -1521,9 +1539,10 @@ describe("@checkfu/sdk", () => {
 					const client = yield* CheckfuClient
 					const created = yield* client.vaults.credentials.create("vlt_1", {
 						auth: {
-							type: "static_bearer",
+							type: "static_secret",
+							scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 							token: Redacted.make("tok_test_value"),
-							mcp_server_url: "https://mcp.example/mcp",
 						},
 					})
 					expect(isPendingResource(created)).toBe(true)
@@ -1546,7 +1565,11 @@ describe("@checkfu/sdk", () => {
 					id: "vcrd_pending",
 					type: "vault_credential",
 					vault_id: "vlt_1",
-					auth: { type: "static_bearer", mcp_server_url: "https://mcp.example/mcp" },
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					},
 					display_name: null,
 					custody: "held",
 					created_at: ISO_NOW,
@@ -1578,9 +1601,10 @@ describe("@checkfu/sdk", () => {
 					const client = yield* CheckfuClient
 					const created = yield* client.vaults.credentials.create("vlt_1", {
 						auth: {
-							type: "static_bearer",
+							type: "static_secret",
+							scope: { match: "exact", targets: ["https://mcp.example/mcp"] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 							token: Redacted.make("tok_test_value"),
-							mcp_server_url: "https://mcp.example/mcp",
 						},
 					})
 					expect(isPendingResource(created)).toBe(true)

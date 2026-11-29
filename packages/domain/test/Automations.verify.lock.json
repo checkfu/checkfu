@@ -105,6 +105,10 @@
 			"Automations.AutomationViewRevisionMatchesAutomation": {
 				"kind": "model invariant",
 				"source": "(m) =>\n\t\t\tm.Automation.every((a) => {\n\t\t\t\tconst view = m.AutomationView.find((v) => v.id === a.id)\n\t\t\t\treturn view === undefined || view.state.revision === a.state.revision\n\t\t\t})"
+			},
+			"Automation.StaleAlarmSuspensionLeavesStatus": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
 			}
 		}
 	}

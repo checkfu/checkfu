@@ -13,6 +13,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { fileURLToPath } from "node:url"
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { parse } from "@cloudflare/forge"
 import type { Json } from "@cloudflare/forge"
@@ -326,6 +327,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "sessions:outputs",
+				name: "history",
+				httpMethod: "GET",
+				path: "/v1/sessions/{session_id}/outputs/history",
+			},
+			{
+				group: "sessions:outputs",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/sessions/{session_id}/outputs",
@@ -563,22 +570,28 @@ describe("Cloudflare Forge pipeline", () => {
 		).toHaveLength(2)
 		expect(cliCommands.match(/FlagString\("resources"\)/gu)).toHaveLength(2)
 
-		const secret = { format: "password", writeOnly: true, "x-forge-sensitive": true }
-		for (const [path, token] of [
-			["/v1/vaults/{vault_id}/credentials", secret],
-			[
-				"/v1/vaults/{vault_id}/credentials/{credential_id}",
-				{ writeOnly: true, "x-forge-sensitive": true, anyOf: [secret, { type: "null" }] },
-			],
-		] as const) {
-			expect(spec.paths[path]?.["post"]?.["requestBody"]).toMatchObject({
-				content: {
-					"application/json": {
-						schema: { properties: { auth: { anyOf: [{ properties: { token } }] } } },
+		expect(cliCommands).not.toContain('FlagString("token")')
+		const token = { format: "password", writeOnly: true, "x-forge-sensitive": true }
+		const schemaOf = (path: string) => spec.paths[path]?.["post"]?.["requestBody"]
+		expect(schemaOf("/v1/vaults/{vault_id}/credentials")).toMatchObject({
+			content: {
+				"application/json": {
+					schema: {
+						properties: {
+							auth: {
+								anyOf: [
+									{ properties: { type: { enum: ["static_secret"] }, token } },
+									{ properties: { type: { enum: ["static_bearer"] }, token } },
+								],
+							},
+						},
 					},
 				},
-			})
-		}
+			},
+		})
+		expect(schemaOf("/v1/vaults/{vault_id}/credentials/{credential_id}")).toMatchObject({
+			content: { "application/json": { schema: { properties: { token } } } },
+		})
 	})
 
 	it("bypasses OpenApi.fromApi caching so nondeterministic OpenAPI generation is detected", () => {
@@ -1032,19 +1045,19 @@ describe("Cloudflare Forge pipeline", () => {
 
 	it("passes Cloudflare Forge CLI inspect and native TypeScript SDK generation", () => {
 		const openApiJson = exportDeterministicOpenApiJson()
-		const forgeBin = join(REPO_ROOT, "node_modules", ".bin", "forge")
+		const forgeBin = fileURLToPath(new URL("../node_modules/.bin/forge", import.meta.url))
 
 		const inspected = spawnSync(forgeBin, ["inspect", "methods", "-"], {
 			cwd: REPO_ROOT,
 			input: openApiJson,
 			encoding: "utf8",
 		})
-		expect(inspected.status).toBe(0)
+		expect(inspected.status, inspected.error?.message ?? inspected.stderr).toBe(0)
 		const inspectedMethods = JSON.parse(inspected.stdout) as Array<{
 			group: ReadonlyArray<string>
 			name: string
 		}>
-		expect(inspectedMethods.length).toBe(89)
+		expect(inspectedMethods.length).toBe(90)
 
 		const scratch = mkdtempSync(join(tmpdir(), "checkfu-forge-sdk-"))
 		try {
@@ -1053,7 +1066,7 @@ describe("Cloudflare Forge pipeline", () => {
 				input: openApiJson,
 				encoding: "utf8",
 			})
-			expect(sdkGen.status).toBe(0)
+			expect(sdkGen.status, sdkGen.error?.message ?? sdkGen.stderr).toBe(0)
 			expect(readdirSync(scratch).length).toBeGreaterThan(0)
 		} finally {
 			rmSync(scratch, { recursive: true, force: true })

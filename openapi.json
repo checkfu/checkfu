@@ -5440,6 +5440,55 @@
 															"additionalProperties": false
 														}
 													]
+												},
+												"setup": {
+													"type": "object",
+													"properties": {
+														"packages": {
+															"type": "object",
+															"properties": {
+																"apt": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																	},
+																	"maxItems": 64,
+																	"description": "Debian packages installed with apt-get"
+																},
+																"npm": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 214,
+																		"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "npm packages installed globally"
+																},
+																"pip": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "Python packages installed with pip"
+																}
+															},
+															"additionalProperties": false
+														},
+														"script": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash script run after the packages are installed"
+														}
+													},
+													"additionalProperties": false,
+													"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 												}
 											},
 											"required": ["type", "networking"],
@@ -6036,6 +6085,55 @@
 														"additionalProperties": false
 													}
 												]
+											},
+											"setup": {
+												"type": "object",
+												"properties": {
+													"packages": {
+														"type": "object",
+														"properties": {
+															"apt": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 100,
+																	"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																},
+																"maxItems": 64,
+																"description": "Debian packages installed with apt-get"
+															},
+															"npm": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 214,
+																	"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																},
+																"maxItems": 64,
+																"description": "npm packages installed globally"
+															},
+															"pip": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 100,
+																	"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																},
+																"maxItems": 64,
+																"description": "Python packages installed with pip"
+															}
+														},
+														"additionalProperties": false
+													},
+													"script": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 16384,
+														"description": "A bash script run after the packages are installed"
+													}
+												},
+												"additionalProperties": false,
+												"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 											}
 										},
 										"required": ["type"],
@@ -6215,6 +6313,55 @@
 																		"additionalProperties": false
 																	}
 																]
+															},
+															"setup": {
+																"type": "object",
+																"properties": {
+																	"packages": {
+																		"type": "object",
+																		"properties": {
+																			"apt": {
+																				"type": "array",
+																				"items": {
+																					"type": "string",
+																					"maxLength": 100,
+																					"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																				},
+																				"maxItems": 64,
+																				"description": "Debian packages installed with apt-get"
+																			},
+																			"npm": {
+																				"type": "array",
+																				"items": {
+																					"type": "string",
+																					"maxLength": 214,
+																					"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																				},
+																				"maxItems": 64,
+																				"description": "npm packages installed globally"
+																			},
+																			"pip": {
+																				"type": "array",
+																				"items": {
+																					"type": "string",
+																					"maxLength": 100,
+																					"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																				},
+																				"maxItems": 64,
+																				"description": "Python packages installed with pip"
+																			}
+																		},
+																		"additionalProperties": false
+																	},
+																	"script": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 16384,
+																		"description": "A bash script run after the packages are installed"
+																	}
+																},
+																"additionalProperties": false,
+																"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 															}
 														},
 														"required": ["type", "networking"],
@@ -6751,6 +6898,55 @@
 															"additionalProperties": false
 														}
 													]
+												},
+												"setup": {
+													"type": "object",
+													"properties": {
+														"packages": {
+															"type": "object",
+															"properties": {
+																"apt": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																	},
+																	"maxItems": 64,
+																	"description": "Debian packages installed with apt-get"
+																},
+																"npm": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 214,
+																		"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "npm packages installed globally"
+																},
+																"pip": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "Python packages installed with pip"
+																}
+															},
+															"additionalProperties": false
+														},
+														"script": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash script run after the packages are installed"
+														}
+													},
+													"additionalProperties": false,
+													"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 												}
 											},
 											"required": ["type", "networking"],
@@ -7260,6 +7456,55 @@
 															"additionalProperties": false
 														}
 													]
+												},
+												"setup": {
+													"type": "object",
+													"properties": {
+														"packages": {
+															"type": "object",
+															"properties": {
+																"apt": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																	},
+																	"maxItems": 64,
+																	"description": "Debian packages installed with apt-get"
+																},
+																"npm": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 214,
+																		"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "npm packages installed globally"
+																},
+																"pip": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "Python packages installed with pip"
+																}
+															},
+															"additionalProperties": false
+														},
+														"script": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash script run after the packages are installed"
+														}
+													},
+													"additionalProperties": false,
+													"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 												}
 											},
 											"required": ["type", "networking"],
@@ -7870,6 +8115,55 @@
 														"additionalProperties": false
 													}
 												]
+											},
+											"setup": {
+												"type": "object",
+												"properties": {
+													"packages": {
+														"type": "object",
+														"properties": {
+															"apt": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 100,
+																	"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																},
+																"maxItems": 64,
+																"description": "Debian packages installed with apt-get"
+															},
+															"npm": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 214,
+																	"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																},
+																"maxItems": 64,
+																"description": "npm packages installed globally"
+															},
+															"pip": {
+																"type": "array",
+																"items": {
+																	"type": "string",
+																	"maxLength": 100,
+																	"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																},
+																"maxItems": 64,
+																"description": "Python packages installed with pip"
+															}
+														},
+														"additionalProperties": false
+													},
+													"script": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 16384,
+														"description": "A bash script run after the packages are installed"
+													}
+												},
+												"additionalProperties": false,
+												"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 											}
 										},
 										"required": ["type"],
@@ -8413,6 +8707,55 @@
 															"additionalProperties": false
 														}
 													]
+												},
+												"setup": {
+													"type": "object",
+													"properties": {
+														"packages": {
+															"type": "object",
+															"properties": {
+																"apt": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$"
+																	},
+																	"maxItems": 64,
+																	"description": "Debian packages installed with apt-get"
+																},
+																"npm": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 214,
+																		"pattern": "^(?:@[a-z0-9][a-z0-9._~-]*\\/)?[a-z0-9][a-z0-9._~-]*(?:@\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "npm packages installed globally"
+																},
+																"pip": {
+																	"type": "array",
+																	"items": {
+																		"type": "string",
+																		"maxLength": 100,
+																		"pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\\[[A-Za-z0-9._,-]+\\])?(?:==[0-9A-Za-z.+!_-]+)?$"
+																	},
+																	"maxItems": 64,
+																	"description": "Python packages installed with pip"
+																}
+															},
+															"additionalProperties": false
+														},
+														"script": {
+															"type": "string",
+															"minLength": 1,
+															"maxLength": 16384,
+															"description": "A bash script run after the packages are installed"
+														}
+													},
+													"additionalProperties": false,
+													"description": "What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script."
 												}
 											},
 											"required": ["type", "networking"],
@@ -8983,6 +9326,40 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"vault_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"env": {
+														"anyOf": [
+															{
+																"type": "string",
+																"maxLength": 64,
+																"pattern": "^[A-Z_][A-Z0-9_]*$"
+															},
+															{
+																"type": "null"
+															}
+														]
+													}
+												},
+												"required": ["credential_id", "vault_id", "env"],
+												"additionalProperties": false
+											},
+											"maxItems": 16,
+											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
 										},
 										"created_at": {
 											"type": "string"
@@ -10142,6 +10519,27 @@
 										"maxItems": 20,
 										"description": "Explicit credentials for named servers. An explicit binding wins over vault matching."
 									},
+									"machine_credentials": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"credential_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"env": {
+													"type": "string",
+													"maxLength": 64,
+													"pattern": "^[A-Z_][A-Z0-9_]*$"
+												}
+											},
+											"required": ["credential_id"],
+											"additionalProperties": false
+										},
+										"maxItems": 16,
+										"description": "Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. A mounted repository's requests keep the repository's own token."
+									},
 									"resources": {
 										"type": "array",
 										"items": {
@@ -10563,6 +10961,40 @@
 															"additionalProperties": false
 														},
 														"maxItems": 20
+													},
+													"machine_credentials": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"credential_id": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 256
+																},
+																"vault_id": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 256
+																},
+																"env": {
+																	"anyOf": [
+																		{
+																			"type": "string",
+																			"maxLength": 64,
+																			"pattern": "^[A-Z_][A-Z0-9_]*$"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																}
+															},
+															"required": ["credential_id", "vault_id", "env"],
+															"additionalProperties": false
+														},
+														"maxItems": 16,
+														"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
 													},
 													"created_at": {
 														"type": "string"
@@ -11652,6 +12084,40 @@
 											},
 											"maxItems": 20
 										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"vault_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"env": {
+														"anyOf": [
+															{
+																"type": "string",
+																"maxLength": 64,
+																"pattern": "^[A-Z_][A-Z0-9_]*$"
+															},
+															{
+																"type": "null"
+															}
+														]
+													}
+												},
+												"required": ["credential_id", "vault_id", "env"],
+												"additionalProperties": false
+											},
+											"maxItems": 16,
+											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -12714,6 +13180,40 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"vault_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"env": {
+														"anyOf": [
+															{
+																"type": "string",
+																"maxLength": 64,
+																"pattern": "^[A-Z_][A-Z0-9_]*$"
+															},
+															{
+																"type": "null"
+															}
+														]
+													}
+												},
+												"required": ["credential_id", "vault_id", "env"],
+												"additionalProperties": false
+											},
+											"maxItems": 16,
+											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
 										},
 										"created_at": {
 											"type": "string"
@@ -15934,6 +16434,603 @@
 				}
 			}
 		},
+		"/v1/sessions/{session_id}/outputs/history": {
+			"get": {
+				"tags": ["sessions"],
+				"operationId": "sessions.listOutputHistory",
+				"parameters": [
+					{
+						"name": "session_id",
+						"in": "path",
+						"schema": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 256,
+							"description": "Session ID"
+						},
+						"required": true
+					},
+					{
+						"name": "page",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^\\d{1,15}$",
+							"description": "Opaque pagination cursor from the previous response's next_page."
+						},
+						"required": false
+					},
+					{
+						"name": "limit",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"pattern": "^(?:[1-9]|10)$",
+							"description": "Maximum number of captures to return (1-10, default 10)"
+						},
+						"required": false
+					},
+					{
+						"name": "order",
+						"in": "query",
+						"schema": {
+							"type": "string",
+							"enum": ["asc", "desc"]
+						},
+						"required": false
+					}
+				],
+				"security": [
+					{
+						"bearer": []
+					},
+					{
+						"apiKey": []
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"data": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["session_output_capture"]
+													},
+													"session_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"turn": {
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 9007199254740991
+													},
+													"status": {
+														"type": "string",
+														"enum": ["saved", "skipped"]
+													},
+													"reason": {
+														"anyOf": [
+															{
+																"type": "string"
+															},
+															{
+																"type": "null"
+															}
+														]
+													},
+													"files": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string",
+																	"minLength": 1
+																},
+																"type": {
+																	"type": "string",
+																	"enum": ["file"]
+																},
+																"filename": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 255,
+																	"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)$"
+																},
+																"content_type": {
+																	"type": "string"
+																},
+																"size": {
+																	"type": "integer",
+																	"minimum": 0,
+																	"maximum": 9007199254740991,
+																	"description": "Size in bytes"
+																},
+																"sha256": {
+																	"type": "string",
+																	"pattern": "^[0-9a-f]{64}$"
+																},
+																"origin": {
+																	"anyOf": [
+																		{
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["upload"]
+																				}
+																			},
+																			"required": ["type"],
+																			"additionalProperties": false
+																		},
+																		{
+																			"type": "object",
+																			"properties": {
+																				"type": {
+																					"type": "string",
+																					"enum": ["session"]
+																				},
+																				"session_id": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 256
+																				},
+																				"turn": {
+																					"type": "integer",
+																					"minimum": 1,
+																					"maximum": 9007199254740991
+																				},
+																				"path": {
+																					"type": "string",
+																					"minLength": 1,
+																					"maxLength": 512,
+																					"pattern": "^(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+)(?:\\/(?:[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.[^./\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029][^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]*|\\.\\.[^/\\\\\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+))*$"
+																				}
+																			},
+																			"required": ["type", "session_id", "turn", "path"],
+																			"additionalProperties": false
+																		}
+																	],
+																	"description": "Where the file came from: an upload or a session. Session file paths are relative to the directory where they were saved."
+																},
+																"created_at": {
+																	"type": "string"
+																}
+															},
+															"required": [
+																"id",
+																"type",
+																"filename",
+																"content_type",
+																"size",
+																"sha256",
+																"origin",
+																"created_at"
+															],
+															"additionalProperties": false
+														},
+														"description": "Files saved by this capture that have not been deleted. Empty for a skipped capture."
+													},
+													"skipped": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"path": {
+																	"type": "string"
+																},
+																"reason": {
+																	"type": "string"
+																}
+															},
+															"required": ["path", "reason"],
+															"additionalProperties": false
+														}
+													},
+													"recorded_at": {
+														"type": "string"
+													}
+												},
+												"required": [
+													"type",
+													"session_id",
+													"turn",
+													"status",
+													"reason",
+													"files",
+													"skipped",
+													"recorded_at"
+												],
+												"additionalProperties": false
+											}
+										},
+										"next_page": {
+											"anyOf": [
+												{
+													"type": "string"
+												},
+												{
+													"type": "null"
+												}
+											]
+										}
+									},
+									"required": ["data", "next_page"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["invalid_request_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["authentication_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["not_found_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"409": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["conflict_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"429": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["rate_limit_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"500": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["internal_error"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					},
+					"503": {
+						"description": "Error",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"enum": ["error"]
+										},
+										"error": {
+											"type": "object",
+											"properties": {
+												"type": {
+													"type": "string",
+													"enum": ["service_unavailable"]
+												},
+												"message": {
+													"type": "string"
+												},
+												"code": {
+													"$ref": "#/components/schemas/ErrorCode"
+												}
+											},
+											"required": ["type", "message"],
+											"additionalProperties": false
+										},
+										"request_id": {
+											"type": "string",
+											"minLength": 1
+										},
+										"accepted": {
+											"type": "array"
+										},
+										"failed_index": {
+											"type": "number"
+										},
+										"unconfirmed_index": {
+											"type": "number"
+										}
+									},
+									"required": ["type", "error", "request_id"],
+									"additionalProperties": false
+								}
+							}
+						}
+					}
+				},
+				"description": "List every saved or skipped output capture, oldest first by default. A later capture never replaces an earlier capture's file identities. Deleted files are omitted. Continue with next_page until it is null.",
+				"summary": "List a session's output history",
+				"x-forge-group-name": "sessions.outputs",
+				"x-forge-method-name": "history",
+				"x-checkfu-endpoint": {
+					"group": "sessions",
+					"endpoint": "listOutputHistory"
+				},
+				"x-checkfu-mcp": {
+					"name": "sessions_listOutputHistory"
+				},
+				"x-checkfu-cli": {
+					"intQueryParams": {
+						"limit": {
+							"min": 1,
+							"max": 10,
+							"metavar": "N"
+						}
+					}
+				}
+			}
+		},
 		"/v1/sessions/{session_id}/resources": {
 			"get": {
 				"tags": ["sessions"],
@@ -18665,6 +19762,26 @@
 											},
 											"maxItems": 20
 										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
+										},
 										"custom_tools": {
 											"type": "string",
 											"enum": ["refuse", "wait"]
@@ -19514,6 +20631,27 @@
 										"maxItems": 20,
 										"description": "Explicit credentials for named servers. An explicit binding wins over vault matching."
 									},
+									"machine_credentials": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"credential_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"env": {
+													"type": "string",
+													"maxLength": 64,
+													"pattern": "^[A-Z_][A-Z0-9_]*$"
+												}
+											},
+											"required": ["credential_id"],
+											"additionalProperties": false
+										},
+										"maxItems": 16,
+										"description": "Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run."
+									},
 									"custom_tools": {
 										"type": "string",
 										"enum": ["refuse", "wait"],
@@ -19997,6 +21135,26 @@
 															"additionalProperties": false
 														},
 														"maxItems": 20
+													},
+													"machine_credentials": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"credential_id": {
+																	"type": "string",
+																	"minLength": 1
+																},
+																"env": {
+																	"type": "string",
+																	"maxLength": 64,
+																	"pattern": "^[A-Z_][A-Z0-9_]*$"
+																}
+															},
+															"required": ["credential_id"],
+															"additionalProperties": false
+														},
+														"maxItems": 16
 													},
 													"custom_tools": {
 														"type": "string",
@@ -20819,6 +21977,26 @@
 											},
 											"maxItems": 20
 										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
+										},
 										"custom_tools": {
 											"type": "string",
 											"enum": ["refuse", "wait"]
@@ -21612,6 +22790,26 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
 										},
 										"custom_tools": {
 											"type": "string",
@@ -22473,6 +23671,27 @@
 										"maxItems": 20,
 										"description": "Explicit credentials for later runs, replacing the whole list."
 									},
+									"machine_credentials": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"credential_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"env": {
+													"type": "string",
+													"maxLength": 64,
+													"pattern": "^[A-Z_][A-Z0-9_]*$"
+												}
+											},
+											"required": ["credential_id"],
+											"additionalProperties": false
+										},
+										"maxItems": 16,
+										"description": "Machine credentials for later runs, replacing the whole list."
+									},
 									"custom_tools": {
 										"type": "string",
 										"enum": ["refuse", "wait"],
@@ -22905,6 +24124,26 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
 										},
 										"custom_tools": {
 											"type": "string",
@@ -23726,6 +24965,26 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
 										},
 										"custom_tools": {
 											"type": "string",
@@ -24557,6 +25816,26 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
 										},
 										"custom_tools": {
 											"type": "string",
@@ -42067,7 +43346,113 @@
 												"properties": {
 													"type": {
 														"type": "string",
-														"enum": ["static_bearer"]
+														"enum": ["static_secret"]
+													},
+													"scope": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"match": {
+																		"type": "string",
+																		"enum": ["exact"]
+																	},
+																	"targets": {
+																		"type": "array",
+																		"prefixItems": [
+																			{
+																				"type": "string",
+																				"maxLength": 2048,
+																				"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
+																			}
+																		],
+																		"maxItems": 1,
+																		"minItems": 1
+																	}
+																},
+																"required": ["match", "targets"],
+																"additionalProperties": false,
+																"description": "Match one MCP server URL exactly. A Session can find an exact match in an attached Vault."
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"match": {
+																		"type": "string",
+																		"enum": ["prefix"]
+																	},
+																	"targets": {
+																		"type": "array",
+																		"items": {
+																			"type": "string",
+																			"maxLength": 2048
+																		},
+																		"minItems": 1,
+																		"maxItems": 8
+																	}
+																},
+																"required": ["match", "targets"],
+																"additionalProperties": false,
+																"description": "Match one or more HTTPS URL prefixes. Select the credential explicitly for a named MCP server."
+															}
+														]
+													},
+													"send": {
+														"anyOf": [
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["header"]
+																	},
+																	"name": {
+																		"type": "string",
+																		"minLength": 1,
+																		"maxLength": 128,
+																		"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+																		"description": "The request header the credential is sent in"
+																	},
+																	"value": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"description": "The header's value. {token} is replaced with the credential's token."
+																	}
+																},
+																"required": ["type", "name", "value"],
+																"additionalProperties": false
+															},
+															{
+																"type": "object",
+																"properties": {
+																	"type": {
+																		"type": "string",
+																		"enum": ["basic"]
+																	},
+																	"username": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"allOf": [
+																			{
+																				"pattern": "^[^:]*$",
+																				"description": "The Basic auth username. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																			}
+																		]
+																	},
+																	"password": {
+																		"type": "string",
+																		"maxLength": 512,
+																		"pattern": "^[ -~]*$",
+																		"description": "The Basic auth password. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+																	}
+																},
+																"required": ["type", "username", "password"],
+																"additionalProperties": false
+															}
+														],
+														"description": "How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
 													},
 													"token": {
 														"type": "string",
@@ -42078,18 +43463,38 @@
 														"maxLength": 16384,
 														"pattern": "^[!-~]+$",
 														"description": "visible ASCII characters, with no spaces or line breaks"
-													},
-													"mcp_server_url": {
-														"type": "string",
-														"maxLength": 2048,
-														"pattern": "^(?:https:\\/\\/[^\\s/?#@]+|http:\\/\\/(?:localhost|127\\.0\\.0\\.1|\\[::1\\])(?::\\d{1,5})?)(?:[/?#]\\S*)?$"
 													}
 												},
-												"required": ["type", "token", "mcp_server_url"],
-												"additionalProperties": false
+												"required": ["type", "scope", "send", "token"],
+												"additionalProperties": false,
+												"description": "The credential's fixed targets, send rule, and token"
+											},
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"enum": ["static_bearer"]
+													},
+													"mcp_server_url": {
+														"type": "string"
+													},
+													"token": {
+														"type": "string",
+														"format": "password",
+														"writeOnly": true,
+														"x-forge-sensitive": true,
+														"minLength": 8,
+														"maxLength": 16384,
+														"pattern": "^[!-~]+$",
+														"description": "visible ASCII characters, with no spaces or line breaks"
+													}
+												},
+												"required": ["type", "mcp_server_url", "token"],
+												"additionalProperties": false,
+												"description": "Earlier form of an exact-scope credential: the token is sent as a bearer token to this one MCP server URL. Read back as static_secret."
 											}
-										],
-										"description": "What the credential authenticates against, and its secret"
+										]
 									},
 									"display_name": {
 										"anyOf": [
@@ -43473,41 +44878,15 @@
 							"schema": {
 								"type": "object",
 								"properties": {
-									"auth": {
-										"anyOf": [
-											{
-												"type": "object",
-												"properties": {
-													"type": {
-														"type": "string",
-														"enum": ["static_bearer"]
-													},
-													"token": {
-														"anyOf": [
-															{
-																"type": "string",
-																"format": "password",
-																"writeOnly": true,
-																"x-forge-sensitive": true,
-																"minLength": 8,
-																"maxLength": 16384,
-																"pattern": "^[!-~]+$",
-																"description": "visible ASCII characters, with no spaces or line breaks"
-															},
-															{
-																"type": "null"
-															}
-														],
-														"description": "Replacement bearer token. Never returned.",
-														"writeOnly": true,
-														"x-forge-sensitive": true
-													}
-												},
-												"required": ["type"],
-												"additionalProperties": false
-											}
-										],
-										"description": "Replacement secret. The MCP server URL cannot change."
+									"token": {
+										"type": "string",
+										"format": "password",
+										"writeOnly": true,
+										"x-forge-sensitive": true,
+										"minLength": 8,
+										"maxLength": 16384,
+										"pattern": "^[!-~]+$",
+										"description": "visible ASCII characters, with no spaces or line breaks"
 									},
 									"display_name": {
 										"anyOf": [
@@ -56296,7 +57675,8 @@
 					"credential_url_taken",
 					"mcp_server_blocked",
 					"mcp_server_credential_invalid",
-					"mcp_server_credentials_ambiguous"
+					"mcp_server_credentials_ambiguous",
+					"machine_credential_invalid"
 				]
 			},
 			"VaultCredential": {
@@ -56315,24 +57695,121 @@
 						"minLength": 1
 					},
 					"auth": {
-						"anyOf": [
-							{
-								"type": "object",
-								"properties": {
-									"type": {
-										"type": "string",
-										"enum": ["static_bearer"]
+						"type": "object",
+						"properties": {
+							"type": {
+								"type": "string",
+								"enum": ["static_secret"]
+							},
+							"scope": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"match": {
+												"type": "string",
+												"enum": ["exact"]
+											},
+											"targets": {
+												"type": "array",
+												"prefixItems": [
+													{
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 2048
+													}
+												],
+												"maxItems": 1,
+												"minItems": 1
+											}
+										},
+										"required": ["match", "targets"],
+										"additionalProperties": false
 									},
-									"mcp_server_url": {
-										"type": "string",
-										"minLength": 1,
-										"maxLength": 2048
+									{
+										"type": "object",
+										"properties": {
+											"match": {
+												"type": "string",
+												"enum": ["prefix"]
+											},
+											"targets": {
+												"type": "array",
+												"items": {
+													"type": "string",
+													"minLength": 1,
+													"maxLength": 2048
+												},
+												"minItems": 1,
+												"maxItems": 8,
+												"description": "The HTTPS URL prefixes the token may be sent to. A request matches when it has the same host and its path is the prefix or continues it after a slash."
+											}
+										},
+										"required": ["match", "targets"],
+										"additionalProperties": false
 									}
-								},
-								"required": ["type", "mcp_server_url"],
-								"additionalProperties": false
+								]
+							},
+							"send": {
+								"anyOf": [
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["header"]
+											},
+											"name": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 128,
+												"pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$",
+												"description": "The request header the credential is sent in"
+											},
+											"value": {
+												"type": "string",
+												"maxLength": 512,
+												"pattern": "^[ -~]*$",
+												"description": "The header's value. {token} is replaced with the credential's token."
+											}
+										},
+										"required": ["type", "name", "value"],
+										"additionalProperties": false
+									},
+									{
+										"type": "object",
+										"properties": {
+											"type": {
+												"type": "string",
+												"enum": ["basic"]
+											},
+											"username": {
+												"type": "string",
+												"maxLength": 512,
+												"pattern": "^[ -~]*$",
+												"allOf": [
+													{
+														"pattern": "^[^:]*$",
+														"description": "The Basic auth username. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+													}
+												]
+											},
+											"password": {
+												"type": "string",
+												"maxLength": 512,
+												"pattern": "^[ -~]*$",
+												"description": "The Basic auth password. Either the username or the password holds {token}; the other is not secret: it is stored, returned and recorded as written."
+											}
+										},
+										"required": ["type", "username", "password"],
+										"additionalProperties": false
+									}
+								],
+								"description": "How the token is attached to each request: a header built from a template, or HTTP Basic auth. {token} appears exactly once; the token is the only secret, and the rest of the rule is stored, returned and recorded as written."
 							}
-						]
+						},
+						"required": ["type", "scope", "send"],
+						"additionalProperties": false
 					},
 					"display_name": {
 						"anyOf": [

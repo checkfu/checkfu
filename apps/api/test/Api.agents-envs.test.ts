@@ -290,7 +290,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		}
 	})
 
-	it("uses one network policy for workspace preparation and MCP until the next turn", async () => {
+	it("uses one environment config for workspace setup, preparation and MCP until the next turn", async () => {
 		const preparing = Deferred.makeUnsafe<void>()
 		const release = Deferred.makeUnsafe<void>()
 		const { layer, closeAll, preparedWorkspaces, requests } = makePiDurableTestLayer(
@@ -310,6 +310,8 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 		})
 		const initial = network(["docs.mcp.example"], true)
 		const updated = network(["new.example"], false)
+		const firstSetup = { script: "printf first" }
+		const nextSetup = { script: "printf next" }
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -331,7 +333,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					})
 					const env = yield* create("/v1/environments", {
 						name: "Workspace",
-						config: { type: "cloud", networking: initial },
+						config: { type: "cloud", networking: initial, setup: firstSetup },
 					})
 					const session = yield* create("/v1/sessions", { agent: agent.id, environment_id: env.id })
 					const first = yield* sendAndSettle(fetch, session.id, ["First."], 1).pipe(
@@ -340,7 +342,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					yield* Deferred.await(preparing)
 					const changed = yield* post(`/v1/environments/${env.id}`, {
 						version: 1,
-						config: { type: "cloud", networking: updated },
+						config: { type: "cloud", networking: updated, setup: nextSetup },
 					})
 					expect(changed.status).toBe(200)
 					yield* Deferred.succeed(release, undefined)
@@ -350,11 +352,97 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 						initial.allowed_hosts,
 						updated.allowed_hosts,
 					])
+					expect(preparedWorkspaces.map(({ setup }) => setup)).toEqual([firstSetup, nextSetup])
 					expect(requests.map(({ mcp }) => mcp?.networking)).toEqual([initial, updated])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
 			await Effect.runPromise(Deferred.succeed(release, undefined))
+			await closeAll()
+		}
+	})
+
+	it("saves environment setup and refuses packages its networking cannot reach", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		const setup = { packages: { npm: ["@scope/cli@1.2.3"] }, script: "cli --version" }
+		const limited = {
+			type: "limited",
+			allow_mcp_servers: false,
+			allow_package_managers: false,
+			allowed_hosts: [],
+		}
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const post = (path: string, body: Schema.JsonObject) =>
+						sendRequest(fetch, { method: "POST", path, body, headers: AUTH_HEADERS })
+					const refused = yield* post("/v1/environments", {
+						name: "Blocked",
+						config: { type: "cloud", networking: limited, setup },
+					})
+					expect(refused.status).toBe(400)
+					expect(JSON.stringify(yield* Effect.promise(() => refused.json()))).toContain(
+						"allow_package_managers",
+					)
+					const injected = yield* post("/v1/environments", {
+						name: "Injected",
+						config: {
+							type: "cloud",
+							networking: { type: "unrestricted" },
+							setup: { packages: { apt: ["; rm -rf /"] } },
+						},
+					})
+					expect(injected.status).toBe(400)
+
+					const created = yield* post("/v1/environments", {
+						name: "Tools",
+						config: { type: "cloud", networking: { type: "unrestricted" }, setup },
+					})
+					expect(created.status).toBe(201)
+					const env = (yield* Effect.promise(() => created.json())) as {
+						readonly id: string
+						readonly config: unknown
+					}
+					expect(env.config).toEqual({ type: "cloud", networking: { type: "unrestricted" }, setup })
+					const blockedUpdate = yield* post(`/v1/environments/${env.id}`, {
+						version: 1,
+						config: { type: "cloud", networking: limited, setup },
+					})
+					expect(blockedUpdate.status).toBe(400)
+					expect(JSON.stringify(yield* Effect.promise(() => blockedUpdate.json()))).toContain(
+						"cannot reach registry.npmjs.org",
+					)
+
+					const restricted = yield* post("/v1/environments", {
+						name: "Restricted setup",
+						config: { type: "cloud", networking: limited },
+					})
+					expect(restricted.status).toBe(201)
+					const { id: restrictedId } = (yield* Effect.promise(() => restricted.json())) as {
+						readonly id: string
+					}
+					expect(
+						(yield* post(`/v1/environments/${restrictedId}`, {
+							version: 1,
+							config: { type: "cloud", setup },
+						})).status,
+					).toBe(400)
+					const scriptOnly = { script: "printf ready" }
+					const addedSetup = yield* post(`/v1/environments/${restrictedId}`, {
+						version: 1,
+						config: { type: "cloud", setup: scriptOnly },
+					})
+					expect(addedSetup.status).toBe(200)
+					expect(yield* Effect.promise(() => addedSetup.json())).toMatchObject({
+						version: 2,
+						config: { type: "cloud", networking: limited, setup: scriptOnly },
+					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
 			await closeAll()
 		}
 	})

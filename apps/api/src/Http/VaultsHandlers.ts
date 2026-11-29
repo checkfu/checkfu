@@ -1,21 +1,24 @@
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { tokenProblem } from "@checkfu/sdk/CredentialTarget"
 import { ArchiveCredential } from "@checkfu/domain/Vault/ArchiveCredential.command"
 import { ArchiveCredentialDecision } from "@checkfu/domain/Vault/ArchiveCredential.decision"
 import { ArchiveVault } from "@checkfu/domain/Vault/ArchiveVault.command"
 import { ConfirmCredentialStored } from "@checkfu/domain/Vault/ConfirmCredentialStored.command"
 import { ConfirmCredentialStoredDecision } from "@checkfu/domain/Vault/ConfirmCredentialStored.decision"
-import {
-	CreateCredential,
-	CredentialUrlConflict,
-} from "@checkfu/domain/Vault/CreateCredential.command"
+import { CreateCredential } from "@checkfu/domain/Vault/CreateCredential.command"
 import { CreateCredentialDecision } from "@checkfu/domain/Vault/CreateCredential.decision"
 import { CreateVault } from "@checkfu/domain/Vault/CreateVault.command"
 import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
 import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
-import { credentialUrlClaimId } from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
+import {
+	CredentialUrlClaimId,
+	credentialClaimId,
+} from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
 import { CredentialArchivedError } from "@checkfu/domain/Vault/CredentialArchived.rejection"
 import { CredentialSecrets } from "@checkfu/domain/Vault/CredentialSecrets.external"
 import { CredentialView } from "@checkfu/domain/Vault/CredentialView.view"
+import type { CredentialViewSnapshot } from "@checkfu/domain/Vault/CredentialView.view"
+import { decodeCredentialAuth, encodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
 import { DeleteCredential } from "@checkfu/domain/Vault/DeleteCredential.command"
 import { DeleteCredentialDecision } from "@checkfu/domain/Vault/DeleteCredential.decision"
 import { DeleteVault } from "@checkfu/domain/Vault/DeleteVault.command"
@@ -29,7 +32,6 @@ import { UpdateVault } from "@checkfu/domain/Vault/UpdateVault.command"
 import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
 import { VaultId } from "@checkfu/domain/Vault/Vault.id"
 import { VaultArchivedError } from "@checkfu/domain/Vault/VaultArchived.rejection"
-import { McpServerUrl } from "@checkfu/domain/Vault/VaultTypes"
 import { VaultView } from "@checkfu/domain/Vault/VaultView.view"
 import * as Context from "effect/Context"
 import * as Redacted from "effect/Redacted"
@@ -62,6 +64,15 @@ export const VaultReadWaitTimeout = Context.Reference<Duration.Input>(
 
 const latest = <C>(...receipts: ReadonlyArray<ReadonlyArray<C>>): ReadonlyArray<C> =>
 	receipts.findLast((commits) => commits.length > 0) ?? []
+
+const authorization = (encoded: string) =>
+	Option.match(decodeCredentialAuth(encoded), {
+		onNone: () => reject(503, "The credential authorization could not be read."),
+		onSome: Effect.succeed,
+	})
+
+const exposed = (snapshot: CredentialViewSnapshot) =>
+	Effect.map(authorization(snapshot.auth), (auth) => ({ ...snapshot, auth }))
 
 export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) =>
 	Effect.gen(function* () {
@@ -96,22 +107,24 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			Effect.gen(function* () {
 				yield* requireVault(vaultId)
 				const committed = yield* credentials.get(id)
+				const { auth } = committed
 				if (
+					auth === "" ||
 					committed.status === "" ||
 					committed.status === "deleted" ||
 					committed.vault_id !== vaultId
 				) {
 					return yield* reject(404, `Credential ${id} not found.`)
 				}
-				return committed
+				return { ...committed, auth }
 			})
 
-		const urlOf = (vaultId: VaultId, id: CredentialId) =>
+		const claimOf = (vaultId: VaultId, id: CredentialId) =>
 			Effect.gen(function* () {
 				const committed = yield* credentials.get(id)
 				return committed.status === "" || committed.vault_id !== vaultId
 					? yield* reject(404, `Credential ${id} not found.`)
-					: committed.mcp_server_url
+					: CredentialUrlClaimId.make(committed.url_claim)
 			})
 
 		const readVault = (id: VaultId) =>
@@ -131,7 +144,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				const ref = Credential.ref(id)
 				const found = Option.getOrNull(yield* credentialViews.get(ref))
 				if (found !== null) {
-					return found
+					return yield* exposed(found)
 				}
 				const timeout = yield* VaultReadWaitTimeout
 				const projected = yield* credentialViews.waitFor(
@@ -139,7 +152,9 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					{ type: "vault_credential" },
 					{ timeout },
 				)
-				return projected ?? (yield* reject(503, `Credential ${id} projection is not ready.`))
+				return projected === null
+					? yield* reject(503, `Credential ${id} projection is not ready.`)
+					: yield* exposed(projected)
 			})
 
 		const vaultAfter = (
@@ -210,7 +225,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							.pipe(Effect.catchTag("WaitTimeout", () => Effect.succeed(null)))
 					: null
 				if (projected !== null) {
-					return projected
+					return yield* exposed(projected)
 				}
 				const committed = yield* credentials.get(id)
 				const parent = yield* vaults.get(vaultId)
@@ -334,9 +349,10 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 			.handle("createCredential", ({ params, payload, headers }) =>
 				Effect.gen(function* () {
 					yield* requireVault(params.vault_id)
-					const auth = {
-						type: "static_bearer" as const,
-						mcp_server_url: payload.auth.mcp_server_url,
+					const { token, ...auth } = payload.auth
+					const refused = tokenProblem(auth.send, Redacted.value(token))
+					if (refused !== undefined) {
+						return yield* reject(400, refused)
 					}
 					const display_name = payload.display_name ?? null
 					const identity = yield* createIdentity(digest, random, {
@@ -348,10 +364,7 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							vault_id: params.vault_id,
 							auth,
 							display_name,
-							token: yield* sha256Json(digest, [
-								"vault_credential.token",
-								Redacted.value(payload.auth.token),
-							]),
+							token: yield* sha256Json(digest, ["vault_credential.token", Redacted.value(token)]),
 						},
 					})
 					const id = CredentialId.make(identity.id)
@@ -360,31 +373,33 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 							new CreateCredential({
 								vault_id: params.vault_id,
 								credential_id: id,
-								auth,
+								auth: encodeCredentialAuth(auth),
 								display_name,
-								url_claim: yield* credentialUrlClaimId(params.vault_id, auth.mcp_server_url),
+								url_claim: yield* credentialClaimId(params.vault_id, id, auth),
 							}),
 							identity.options,
 						)
 						.pipe(
 							Effect.catchTags({
 								CredentialAlreadyExists: () => reusedKey,
-								CredentialUrlConflict: () =>
-									reject(
-										409,
-										CredentialUrlConflict.annotations.description ?? "Request rejected.",
-										{
-											code: ERROR_CODES.credentialUrlTaken,
-										},
-									),
+								CredentialClaimTaken: () =>
+									auth.scope.match === "exact"
+										? reject(
+												409,
+												"The vault already holds an active credential for this MCP server URL.",
+												{
+													code: ERROR_CODES.credentialUrlTaken,
+												},
+											)
+										: reusedKey,
 							}),
 						)
 					yield* secrets
 						.put({
 							vault_id: params.vault_id,
 							credential_id: id,
-							secret: payload.auth.token,
-							mcp_server_url: auth.mcp_server_url,
+							secret: token,
+							auth,
 							mode: "create",
 						})
 						.pipe(
@@ -409,11 +424,12 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					if (isPending(result)) {
 						return result
 					}
-					return yield* present(
+					const snapshot = yield* present(
 						result,
 						404,
 						`Credential ${id} was deleted after creation committed.`,
 					)
+					return yield* exposed(snapshot)
 				}).pipe(handled),
 			)
 			.handle("listCredentials", ({ params, query }) =>
@@ -441,22 +457,27 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const vault_id = params.vault_id
 					const id = params.credential_id
-					const token = payload.auth?.token
+					const token = payload.token
 					let earlier: ReadonlyArray<{ readonly stream: string; readonly version: number }> = []
-					if (token !== undefined && token !== null) {
+					if (token !== undefined) {
 						const committed = yield* requireCredential(vault_id, id)
 						if (committed.custody !== "held" && committed.custody !== "storing") {
 							return yield* new CredentialArchivedError({ credential_id: id })
 						}
+						const storedAuth = yield* authorization(committed.auth)
 						if ((yield* vaults.get(vault_id)).status !== "active") {
 							return yield* new VaultArchivedError({ vault_id })
+						}
+						const unusable = tokenProblem(storedAuth.send, Redacted.value(token))
+						if (unusable !== undefined) {
+							return yield* reject(400, unusable)
 						}
 						const put = yield* secrets
 							.put({
 								vault_id,
 								credential_id: id,
 								secret: token,
-								mcp_server_url: McpServerUrl.make(committed.mcp_server_url),
+								auth: storedAuth,
 								mode: "replace",
 							})
 							.pipe(
@@ -493,25 +514,19 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 					if (isPending(result)) {
 						return result
 					}
-					return yield* present(result, 404, `Credential ${id} not found.`)
+					const snapshot = yield* present(result, 404, `Credential ${id} not found.`)
+					return yield* exposed(snapshot)
 				}).pipe(handled),
 			)
 			.handle("deleteCredential", ({ params }) =>
 				Effect.gen(function* () {
 					const id = params.credential_id
 					const receipt = yield* deleteCredential.send(
-						yield* Effect.flatMap(urlOf(params.vault_id, id), (mcp_server_url) =>
-							Effect.map(
-								credentialUrlClaimId(params.vault_id, mcp_server_url),
-								(url_claim) =>
-									new DeleteCredential({
-										vault_id: params.vault_id,
-										credential_id: id,
-										mcp_server_url,
-										url_claim,
-									}),
-							),
-						),
+						new DeleteCredential({
+							vault_id: params.vault_id,
+							credential_id: id,
+							url_claim: yield* claimOf(params.vault_id, id),
+						}),
 					)
 					yield* revoked(params.vault_id, id)
 					yield* credentialAfter(params.vault_id, id, receipt.commits).pipe(
@@ -530,18 +545,11 @@ export const VaultsLive = HttpApiBuilder.group(CheckfuApi, "vaults", (handlers) 
 				Effect.gen(function* () {
 					const id = params.credential_id
 					yield* archiveCredential.send(
-						yield* Effect.flatMap(urlOf(params.vault_id, id), (mcp_server_url) =>
-							Effect.map(
-								credentialUrlClaimId(params.vault_id, mcp_server_url),
-								(url_claim) =>
-									new ArchiveCredential({
-										vault_id: params.vault_id,
-										credential_id: id,
-										mcp_server_url,
-										url_claim,
-									}),
-							),
-						),
+						new ArchiveCredential({
+							vault_id: params.vault_id,
+							credential_id: id,
+							url_claim: yield* claimOf(params.vault_id, id),
+						}),
 					)
 					const confirmed = yield* revoked(params.vault_id, id)
 					return yield* erasedCredential(params.vault_id, id, confirmed)

@@ -19,11 +19,16 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { ArchiveAutomation } from "../src/Automation/ArchiveAutomation.command.ts"
-import { ArmAutomationLive, NEXT_FIRING } from "../src/Automation/ArmAutomation.policy.ts"
+import {
+	ArmAutomation,
+	EnsureAutomationAlarmLive,
+	nextFiringKey,
+} from "../src/Automation/ArmAutomation.policy.ts"
 import { Automation } from "../src/Automation/Automation.aggregate.ts"
 import { AutomationId } from "../src/Automation/Automation.id.ts"
 import { CreateAutomation } from "../src/Automation/CreateAutomation.command.ts"
 import { PauseAutomation } from "../src/Automation/PauseAutomation.command.ts"
+import { SuspendAutomation } from "../src/Automation/SuspendAutomation.command.ts"
 import { ResumeAutomation } from "../src/Automation/ResumeAutomation.command.ts"
 import { Automations } from "../src/Automations.model.ts"
 
@@ -37,9 +42,13 @@ describe("Automation alarms", () => {
 		return Effect.gen(function* () {
 			const automations = yield* Automation
 			const settle = platform.control.drain
-			const cancelAgain = Effect.flip(automations.unschedule(id, NEXT_FIRING)).pipe(
-				Effect.map((error) => error._tag),
-			)
+			const cancelAgain = (activation: number) =>
+				Effect.flip(
+					automations.unschedule(
+						id,
+						nextFiringKey(activation, Date.parse("2026-01-01T09:00:00.000Z")),
+					),
+				).pipe(Effect.map((error) => error._tag))
 			yield* automations.send(
 				new CreateAutomation({
 					automation_id: id,
@@ -55,16 +64,31 @@ describe("Automation alarms", () => {
 			yield* settle
 			yield* automations.send(new PauseAutomation({ automation_id: id }))
 			yield* settle
-			expect(yield* cancelAgain).toBe("AlreadyCancelled")
+			expect(yield* cancelAgain(0)).toBe("AlreadyCancelled")
 
 			yield* automations.send(new ResumeAutomation({ automation_id: id }))
 			yield* settle
+			yield* automations.send(
+				new SuspendAutomation({
+					automation_id: id,
+					reason: "schedule_exhausted",
+					expected_activation: 0,
+				}),
+			)
+			expect(yield* automations.get(id)).toMatchObject({ status: "active", activation: 1 })
 			yield* automations.send(new ArchiveAutomation({ automation_id: id }))
 			yield* settle
-			expect(yield* cancelAgain).toBe("AlreadyCancelled")
+			expect(yield* cancelAgain(1)).toBe("AlreadyCancelled")
 		}).pipe(
 			Effect.scoped,
-			Effect.provide(Automations.layer(ArmAutomationLive).pipe(Layer.provide(platform.layer))),
+			Effect.provide(
+				Automations.layer(
+					Layer.merge(
+						ArmAutomation.toLayer(Effect.succeed(() => Effect.void)),
+						EnsureAutomationAlarmLive,
+					),
+				).pipe(Layer.provide(platform.layer)),
+			),
 		)
 	})
 
@@ -138,7 +162,9 @@ describe("Automation alarms", () => {
 				}),
 			)
 			yield* settle
-			const cancelled = yield* Effect.flip(automations.unschedule(id, NEXT_FIRING))
+			const cancelled = yield* Effect.flip(
+				automations.unschedule(id, nextFiringKey(0, Date.parse("2026-01-01T09:00:00.000Z"))),
+			)
 			expect(cancelled._tag).toBe("AlreadyCancelled")
 		}).pipe(
 			Effect.scoped,

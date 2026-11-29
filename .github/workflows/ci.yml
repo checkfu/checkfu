@@ -8,8 +8,12 @@ on:
 permissions:
   contents: read
 
+# A pull request cancels its older run. Main never cancels a run, so each run it starts finishes and
+# qualifies its commit, but only the newest waiting run is kept: while one main run is going, a newer
+# push replaces the one waiting behind it. The newest commit is always qualified, and main never
+# holds more than two runs' worth of runners.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -17,13 +21,17 @@ env:
   # On a pull request, a turbo task runs only when the pull request changes one of its inputs:
   # nothing else can change its result, and main's own run checks every merged state in full.
   TURBO_AFFECTED: ${{ github.event_name == 'pull_request' && '--affected' || '' }}
-  TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+  # The base is the pull request merge commit's first parent: what the run is tested against, even
+  # when the pull request's base branch is a stale branch of a merged pull request it was stacked on.
+  TURBO_SCM_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
   TURBO_TELEMETRY_DISABLED: 1
 
 # The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard:
 # the two test jobs split the workspace with `--filter=@checkfu/domain` and its negation.
 jobs:
   # Generated files, format, lint and every package's typecheck, on one runner.
+  # The heavy jobs below wait for this one: a pull request that fails lint or the typecheck, or is
+  # replaced by a newer push within its first minute, then never starts them.
   static:
     runs-on: ubuntu-latest
     timeout-minutes: 6
@@ -40,6 +48,10 @@ jobs:
         run: bun run format:check
       - if: ${{ !cancelled() }}
         run: bun run lint
+      - if: ${{ !cancelled() }}
+        run: bun run knip
+        env:
+          CHECKFU_PROVE: "1"
       - if: ${{ !cancelled() }}
         run: bun run persisted:check
       - if: ${{ !cancelled() }}
@@ -80,17 +92,18 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
-  # The required check includes both package tests and complete journey evidence.
+  # The required check includes package tests, journey evidence, and the cluster deployment.
   test:
-    needs: [test-packages, verification]
+    needs: [test-packages, verification, cluster]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: test "$PACKAGES" = success && test "$JOURNEYS" = success
+      - run: test "$PACKAGES" = success && test "$JOURNEYS" = success && test "$CLUSTER" = success
         env:
           PACKAGES: ${{ needs.test-packages.result }}
           JOURNEYS: ${{ needs.verification.result }}
+          CLUSTER: ${{ needs.cluster.result }}
 
   # Long Z3 proofs get their own runners. The other domain files share one, in parallel.
   domain-proofs:
@@ -136,10 +149,10 @@ jobs:
         env:
           RESULT: ${{ needs.domain-proofs.result }}
 
-  # The unified Checkfu proof alone takes about ten minutes, so it runs beside the other proofs.
+  # The unified Checkfu proof alone takes up to twenty minutes, so it runs beside the other proofs.
   domain-checkfu:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -163,6 +176,7 @@ jobs:
   # Every other workerd file shares one more.
   workerd-tests:
     name: workerd (${{ matrix.leg.name }})
+    needs: static
     runs-on: ubuntu-latest
     timeout-minutes: 8
     strategy:
@@ -203,6 +217,39 @@ jobs:
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
 
+  # The Webhooks model and its listing deployed on Effect Cluster: Postgres and two runners on
+  # a local Docker swarm, driven over HTTP and destroyed. The model is the one Cloudflare hosts.
+  cluster:
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: docker swarm init
+      - run: bun run --cwd apps/cluster test:cluster
+        env:
+          CHECKFU_CLUSTER_STAGE: ci
+          CHECKFU_CLUSTER_KEEP: "1"
+      - if: failure()
+        name: Show the swarm's services and their logs
+        timeout-minutes: 1
+        run: |
+          docker service ls
+          for service in $(docker service ls -q); do
+            docker service ps --no-trunc "$service"
+            docker service logs --tail 200 "$service"
+          done
+      - if: ${{ !cancelled() }}
+        name: Destroy the cluster stage
+        working-directory: apps/cluster
+        run: timeout --kill-after=10s 120s ../../node_modules/.bin/alchemy destroy alchemy.run.ts --stage ci --yes --no-input
+      - if: ${{ !cancelled() }}
+        name: Fail if a test changed any tracked file
+        run: git diff --exit-code
+
   # The required check: it passes only when every workerd leg passed.
   workerd:
     needs: workerd-tests
@@ -217,6 +264,7 @@ jobs:
   # Fresh executions retain provenance; Turbo's log cache is not evidence for a new SHA.
   acceptance-evidence:
     name: journeys (${{ matrix.group }})
+    needs: static
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -281,6 +329,7 @@ jobs:
 
   # A deployable main includes its sandbox image. This is independent of npm CLI versions.
   cli-platforms:
+    needs: static
     uses: ./.github/workflows/npm-packages.yml
 
   sandbox-image:

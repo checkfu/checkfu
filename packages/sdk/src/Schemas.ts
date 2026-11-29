@@ -1,5 +1,9 @@
+import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
+import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
+
+export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 
 export const MAX_AGENT_NAME_LENGTH = 256
 export const MAX_AGENT_DESCRIPTION_LENGTH = 2048
@@ -137,6 +141,60 @@ export const McpServerCredentials = Schema.Array(McpServerCredential).check(
 	Schema.isMaxLength(MAX_MCP_SERVERS),
 )
 
+export const MAX_MACHINE_CREDENTIAL_ENV_LENGTH = 64
+
+const RESERVED_MACHINE_ENV = new Set([
+	"PATH",
+	"HOME",
+	"USER",
+	"SHELL",
+	"PWD",
+	"IFS",
+	"NODE_EXTRA_CA_CERTS",
+	"SSL_CERT_FILE",
+	"SSL_CERT_DIR",
+	"REQUESTS_CA_BUNDLE",
+	"CURL_CA_BUNDLE",
+	"HTTP_PROXY",
+	"HTTPS_PROXY",
+	"NO_PROXY",
+	"ALL_PROXY",
+	"BASH_ENV",
+	"ENV",
+])
+
+export const MachineCredentialEnv = Schema.String.check(
+	Schema.isMaxLength(MAX_MACHINE_CREDENTIAL_ENV_LENGTH),
+	Schema.isPattern(/^[A-Z_][A-Z0-9_]*$/u, {
+		expected: "an environment variable name in capitals, digits and underscores",
+	}),
+	Schema.makeFilter(
+		(name: string) =>
+			(!RESERVED_MACHINE_ENV.has(name) &&
+				!name.startsWith("LD_") &&
+				!name.startsWith("GIT_") &&
+				!name.startsWith("BASH_FUNC_")) ||
+			`${name} is set by the machine itself; choose another variable name`,
+	),
+).annotate({
+	description:
+		"Environment variable set on the session's machine to a placeholder for this credential, never to the token, so a command line tool that expects a token variable runs",
+})
+
+export const machineCredentialPlaceholder = (credentialId: string): string =>
+	`checkfu-credential-${credentialId}`
+
+export const MachineCredential = Schema.Struct({
+	credential_id: ResourceId,
+	vault_id: ResourceId,
+	env: Schema.NullOr(MachineCredentialEnv),
+})
+export type MachineCredential = typeof MachineCredential.Type
+
+export const MachineCredentials = Schema.Array(MachineCredential).check(
+	Schema.isMaxLength(MAX_MACHINE_CREDENTIALS),
+)
+
 export const PermissionPolicy = Schema.Literals(["always_allow", "always_ask"])
 export type PermissionPolicy = typeof PermissionPolicy.Type
 
@@ -262,15 +320,87 @@ export const EnvironmentNetworking = Schema.Union([
 ])
 export type EnvironmentNetworking = typeof EnvironmentNetworking.Type
 
+export const MAX_SETUP_PACKAGES = 64
+export const MAX_SETUP_SCRIPT_LENGTH = 16_384
+
+const ARCHIVE_NAME =
+	/\.(?:tgz|tar|tar\.gz|tar\.bz2|tbz|tbz2|tar\.xz|txz|zip|whl|egg)(?:@|\[|==|$)/iu
+
+const notAnArchive = Schema.makeFilter(
+	(name: string) =>
+		!ARCHIVE_NAME.test(name) ||
+		`${name} names an archive file, which the package manager would install from the machine's disk; name a package from the registry instead`,
+)
+
+const setupPackages = (pattern: RegExp, expected: string, maxLength: number, archives = false) =>
+	Schema.Array(
+		archives
+			? Schema.String.check(
+					Schema.isMaxLength(maxLength),
+					Schema.isPattern(pattern, { expected }),
+					notAnArchive,
+				)
+			: Schema.String.check(Schema.isMaxLength(maxLength), Schema.isPattern(pattern, { expected })),
+	).check(Schema.isMaxLength(MAX_SETUP_PACKAGES))
+
+export const AptPackage = /^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$/u
+export const NpmPackage =
+	/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?$/u
+export const PipPackage =
+	/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[[A-Za-z0-9._,-]+\])?(?:==[0-9A-Za-z.+!_-]+)?$/u
+
+export const EnvironmentSetupPackages = Schema.Struct({
+	apt: Schema.optionalKey(
+		setupPackages(AptPackage, "a Debian package name, such as ripgrep", 100).annotate({
+			description: "Debian packages installed with apt-get",
+		}),
+	),
+	npm: Schema.optionalKey(
+		setupPackages(
+			NpmPackage,
+			"an npm registry package name, optionally with an exact @version, such as @scope/cli@1.2.3",
+			214,
+			true,
+		).annotate({ description: "npm packages installed globally" }),
+	),
+	pip: Schema.optionalKey(
+		setupPackages(
+			PipPackage,
+			"a PyPI package name, optionally with an exact ==version, such as httpie==3.2.4",
+			100,
+			true,
+		).annotate({ description: "Python packages installed with pip" }),
+	),
+})
+export type EnvironmentSetupPackages = typeof EnvironmentSetupPackages.Type
+
+export const EnvironmentSetup = Schema.Struct({
+	packages: Schema.optionalKey(EnvironmentSetupPackages),
+	script: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_SETUP_SCRIPT_LENGTH),
+		).annotate({
+			description: "A bash script run after the packages are installed",
+		}),
+	),
+}).annotate({
+	description:
+		"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
+})
+export type EnvironmentSetup = typeof EnvironmentSetup.Type
+
 export const EnvironmentConfigInput = Schema.Struct({
 	type: Schema.Literal("cloud"),
 	networking: Schema.optionalKey(EnvironmentNetworking),
+	setup: Schema.optionalKey(EnvironmentSetup),
 })
 export type EnvironmentConfigInput = typeof EnvironmentConfigInput.Type
 
 export const EnvironmentConfig = Schema.Struct({
 	type: Schema.Literal("cloud"),
 	networking: EnvironmentNetworking,
+	setup: Schema.optionalKey(EnvironmentSetup),
 })
 export type EnvironmentConfig = typeof EnvironmentConfig.Type
 
@@ -839,6 +969,10 @@ export const SessionSnapshot = Schema.Struct({
 	turn: NonNegativeInt,
 	usage: ModelUsage,
 	mcp_server_credentials: McpServerCredentials,
+	machine_credentials: MachineCredentials.annotate({
+		description:
+			"Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine",
+	}).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -910,6 +1044,7 @@ import {
 	MAX_FILE_NAME_LENGTH,
 	MAX_INLINE_TOTAL_BYTES,
 	MAX_SESSION_VAULTS,
+	MAX_MACHINE_CREDENTIALS,
 } from "./Limits.ts"
 
 export {
@@ -923,6 +1058,7 @@ export {
 	MAX_FILE_NAME_LENGTH,
 	MAX_INLINE_FILE_BYTES,
 	MAX_INLINE_TOTAL_BYTES,
+	MAX_MACHINE_CREDENTIALS,
 } from "./Limits.ts"
 
 const JSON_ESCAPE_ALLOWANCE = 3
@@ -1245,12 +1381,14 @@ export const CredentialDisplayName = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxCodePoints(MAX_CREDENTIAL_DISPLAY_NAME_LENGTH),
 )
-export const StaticBearerAuth = Schema.Struct({
-	type: Schema.Literal("static_bearer"),
-	mcp_server_url: McpServerUrl,
+export const CredentialAuth = Schema.Struct({
+	type: Schema.Literal("static_secret"),
+	scope: Schema.Union([
+		Schema.Struct({ match: Schema.Literal("exact"), targets: Schema.Tuple([McpServerUrl]) }),
+		Schema.Struct({ match: Schema.Literal("prefix"), targets: CredentialTargets }),
+	]),
+	send: CredentialSend,
 })
-
-export const CredentialAuth = Schema.Union([StaticBearerAuth])
 export type CredentialAuth = typeof CredentialAuth.Type
 
 export const MIN_CREDENTIAL_SECRET_LENGTH = 8
@@ -1497,6 +1635,13 @@ export const McpServerCredentialBindings = Schema.Array(
 
 export const SessionVaultIds = Schema.Array(VaultId).check(Schema.isMaxLength(MAX_SESSION_VAULTS))
 
+export const MachineCredentialRequests = Schema.Array(
+	Schema.Struct({
+		credential_id: CredentialId,
+		env: Schema.optionalKey(MachineCredentialEnv),
+	}),
+).check(Schema.isMaxLength(MAX_MACHINE_CREDENTIALS))
+
 export const AutomationRepositoryParams = Schema.Struct(
 	Struct.omit(GitHubRepositoryParams.fields, ["authorization_token"]),
 )
@@ -1519,6 +1664,9 @@ export const AutomationSessionInputs = Schema.Struct({
 	),
 	vault_ids: SessionVaultIds,
 	mcp_server_credentials: McpServerCredentialBindings,
+	machine_credentials: MachineCredentialRequests.pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed([])),
+	),
 	custom_tools: AutomationCustomTools,
 })
 export type AutomationSessionInputs = typeof AutomationSessionInputs.Type

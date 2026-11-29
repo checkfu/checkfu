@@ -19,7 +19,7 @@ export const CUSTOM_PROVIDERS_ENV = "CHECKFU_PROVIDERS"
 export const CUSTOM_PROVIDER_CATALOG_ENV = "CHECKFU_PROVIDER_CATALOG"
 export const CUSTOM_PROVIDER_SECRET_ENV_PREFIX = "CHECKFU_PROVIDER_SECRET_"
 export const CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES = 5 * 1024
-export const MIN_OPENAI_RESPONSES_MAX_TOKENS = 16
+const MIN_OPENAI_RESPONSES_MAX_TOKENS = 16
 
 const UTF8_ENCODER = new TextEncoder()
 
@@ -358,8 +358,7 @@ export const isValidHeaderValue = (value: string): boolean => {
 
 const SENDABLE_BEARER_TOKEN_PATTERN = /^[!-~]+$/
 
-export const isSendableBearerToken = (value: string): boolean =>
-	SENDABLE_BEARER_TOKEN_PATTERN.test(value)
+const isSendableBearerToken = (value: string): boolean => SENDABLE_BEARER_TOKEN_PATTERN.test(value)
 
 export interface CustomProviderCredentialsValidationResult {
 	readonly ok: boolean

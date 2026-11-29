@@ -4,12 +4,21 @@ sidebarTitle: "Deploy"
 description: "Deploy Checkfu into your own Cloudflare account, update it, and delete it."
 ---
 
+You need Node.js 22 or later, Bun 1.4.2 to build the CLI, a Cloudflare account on Workers Paid with R2 enabled, and a model provider key. Deploy from macOS or Linux (`arm64` or `x64`).
+
+## Install the CLI
+
+Build the CLI from a clean checkout of the Checkfu revision you want to deploy. The package records that exact commit, and the launcher downloads it from the public upstream repository. The revision must already be available there.
+
 ```sh
-npm install -g checkfu
+git clone https://github.com/checkfu/checkfu
+cd checkfu
+bun install --frozen-lockfile
+packages=$(mktemp -d)
+bun tools/release/Build.ts --prepare "$packages"
+npm install -g "$packages"/checkfu-[0-9]*.tgz
 checkfu deploy
 ```
-
-You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabled, and a model provider key. Deploy from macOS or Linux (`arm64` or `x64`); Windows is not yet supported.
 
 The first run signs you in to Cloudflare. Choose OAuth, keep **All Scopes**, and switch on **Account API Token Provisioning** before you approve. It then asks for an Anthropic, OpenAI, or OpenRouter key, generates the deployment's API key, and asks `Deploy Checkfu to "live"?`. When it finishes, it prints your addresses:
 
@@ -26,12 +35,7 @@ The CLI now uses that connection. Continue with the [Quickstart](/quickstart).
 
 ## Update
 
-```sh
-npm install -g checkfu@latest
-checkfu deploy
-```
-
-The registry CLI `checkfu@0.0.2` resolves the server from the latest commit on `main` when it deploys. A CLI packaged from this checkout pins the server commit from its build. Use a checkout-built package when you need to deploy and verify a specific commit. If an update would delete or replace infrastructure, the CLI stops with `Update refused` and applies nothing.
+Check out the target upstream revision and repeat the dependency install, build and CLI install above. Run `checkfu deploy --stage <name>` to update that stage. If an update would delete or replace infrastructure, the CLI stops with `Update refused` before applying it.
 
 ## Stages
 
@@ -77,3 +81,43 @@ The CLI records the stage before it changes anything, so you can always retry or
 | `CHECKFU_API_KEY in your shell differs`          | Unset `CHECKFU_API_KEY` or make it match the saved key.                                        |
 
 </Accordion>
+
+## Inspect the recorded source
+
+Use a POSIX shell and `jq` to read the revisions and destroy phase recorded locally for the `live` stage. Set `CHECKFU_CONFIG_DIR` to the absolute configuration directory used to deploy that stage. The deployment output shows the saved `config.json` path. Its parent is the configuration directory. For another stage, use its directory under `deploy/stages`. The directory name may differ from the stage name.
+
+```sh stage-revisions.sh
+set -eu
+config_dir=${CHECKFU_CONFIG_DIR:?Set CHECKFU_CONFIG_DIR to the stage configuration directory}
+case "$config_dir" in
+  /*) ;;
+  *) echo "Use an absolute CHECKFU_CONFIG_DIR." >&2; exit 1 ;;
+esac
+
+journal="$config_dir/deploy/stages/live/.checkfu/revision.json"
+if [ -e "$journal" ]; then
+  jq -es '
+    def pin: . == null or (type == "object"
+      and (.revision | type == "string" and test("^[a-f0-9]{40}$"))
+      and (.image | type == "string"
+        and test("^registry[.]cloudflare[.]com/[a-f0-9]{32}/checkfu-sandbox@sha256:[a-f0-9]{64}$")));
+    def destroy: type == "object" and (.stage | type == "string") and (.owner | type == "string")
+      and ((has("connection") | not) or (.connection | type == "string"))
+      and (.phase | IN("prepared", "applying", "confirmed"));
+    if length != 1 then error("Expected one stage source record") else .[0] end
+    | if type == "object" and has("applied") and has("candidate")
+       and (.applied | pin) and (.candidate | pin)
+       and ((has("destroy") | not) or (.destroy | destroy))
+    then {applied_revision: .applied.revision,
+          candidate_revision: .candidate.revision,
+          destroy_phase: .destroy.phase}
+    else error("Invalid stage source journal") end
+  ' "$journal"
+else
+  echo "No deployment source is recorded for live."
+fi
+```
+
+An applied revision records the last completed apply. A candidate revision records an apply that may have reached Cloudflare. Retry with the CLI built from that candidate to finish it. If both revisions are empty, the journal has no apply to resume.
+
+A destroy marked `confirmed` has finished in Cloudflare. Run `checkfu destroy --stage live` to finish local cleanup. A destroy marked `applying` may still need the provider operation. The `prepared` phase records a request before the operation starts. The inspection reports local records. Use the deployment's API to check its current availability.

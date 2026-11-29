@@ -1,44 +1,33 @@
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
-import { Field } from "@checkfu/ui/field"
 import { shortId, timeAgo } from "@checkfu/ui/format"
-import { Input, Textarea } from "@checkfu/ui/input"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
 import { DataTable } from "@checkfu/ui/table"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { useQuery, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query"
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
+import { getRouteApi, Link } from "@tanstack/react-router"
 import { PlusIcon } from "lucide-react"
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import type * as React from "react"
-import { checkfu, errorMessage, isSignedOut, saveAutomationEdit } from "../api.ts"
-import type { AutomationEditReview, JsonAutomationRun } from "../api.ts"
-import {
-	createBodyOf,
-	draftOf,
-	emptyDraft,
-	firingLabel,
-	localTimezone,
-	messageOf,
-	rebaseDraft,
-} from "../automation-draft.ts"
-import type { AutomationDraft } from "../automation-draft.ts"
-import { choicesOf, OptionPicker } from "../option-picker.tsx"
-import type { Choices } from "../option-picker.tsx"
+import { checkfu, errorMessage, isSignedOut } from "../api.ts"
+import type { JsonAutomationRun } from "../api.ts"
+import { firingLabel, messageOf } from "../automation-draft.ts"
 import { Pager } from "../pager.tsx"
 import {
-	agentChoices,
 	agentQuery,
 	automationQuery,
 	automationRunsQuery,
 	automationsPage,
-	environmentChoices,
 	present,
 } from "../queries.ts"
-import { selection } from "../selection.ts"
 import { Status } from "../status.tsx"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
+import { AutomationContextSummary } from "./automation-context-summary.tsx"
+
+const AutomationEditor = lazy(async () => ({
+	default: (await import("./automation-editor.tsx")).AutomationEditor,
+}))
 
 const list = getRouteApi("/_app/automations/")
 const detail = getRouteApi("/_app/automations/$automationId")
@@ -119,296 +108,13 @@ function Schedule({ automation }: { readonly automation: JsonAutomation }): Reac
 	)
 }
 
-interface Option {
-	readonly id: string
-	readonly label: string
-}
-
-const withCurrent = (choices: Choices<Option>, current: string, noun: string): Choices<Option> =>
-	current === "" || choices.items.some((option) => option.id === current)
-		? choices
-		: {
-				...choices,
-				items: [{ id: current, label: `Current ${noun} (${shortId(current)})` }, ...choices.items],
-			}
-
-function AutomationForm({
-	draft,
-	onChange,
-	submitLabel,
-	pending,
-	error,
-	onSubmit,
-	onCancel,
-	saved,
-}: {
-	readonly draft: AutomationDraft
-	readonly onChange: (draft: AutomationDraft) => void
-	readonly submitLabel: string
-	readonly pending: boolean
-	readonly error: string | undefined
-	readonly onSubmit: (draft: AutomationDraft) => void
-	readonly onCancel?: () => void
-	readonly saved?: { readonly agentId: string; readonly environmentId: string }
-}): React.JSX.Element {
-	const agentChoicesPage = choicesOf(useSuspenseInfiniteQuery(agentChoices))
-	const environmentChoicesPage = choicesOf(useSuspenseInfiniteQuery(environmentChoices))
-	const agentOptions = withCurrent(
-		{
-			...agentChoicesPage,
-			items: agentChoicesPage.items.map((agent) => ({
-				id: agent.id,
-				label: `${agent.name} (${agent.model.id})`,
-			})),
-		},
-		saved?.agentId ?? "",
-		"agent",
-	)
-	const environmentOptions = withCurrent(
-		{
-			...environmentChoicesPage,
-			items: environmentChoicesPage.items.map((environment) => ({
-				id: environment.id,
-				label: environment.name,
-			})),
-		},
-		saved?.environmentId ?? "",
-		"environment",
-	)
-	const agent = selection(agentOptions.items, draft.agentId === "" ? undefined : draft.agentId)
-	const environment = selection(
-		environmentOptions.items,
-		draft.environmentId === "" ? undefined : draft.environmentId,
-	)
-	const set = (changes: Partial<AutomationDraft>) => onChange({ ...draft, ...changes })
-	if (
-		(agentOptions.items.length === 0 && agentOptions.more === null) ||
-		(environmentOptions.items.length === 0 && environmentOptions.more === null)
-	) {
-		return (
-			<Callout>
-				An automation needs an{" "}
-				<Link to="/agents/new" className="underline">
-					agent
-				</Link>{" "}
-				and an{" "}
-				<Link to="/environments/new" className="underline">
-					environment
-				</Link>
-				.
-			</Callout>
-		)
-	}
-	return (
-		<form
-			className="max-w-2xl"
-			onSubmit={(event) => {
-				event.preventDefault()
-				onSubmit({ ...draft, agentId: agent.id, environmentId: environment.id })
-			}}
-		>
-			<fieldset disabled={pending} className="min-w-0 space-y-4">
-				<Field label="Name">
-					<Input
-						required
-						value={draft.name}
-						onChange={(event) => set({ name: event.target.value })}
-					/>
-				</Field>
-				<Field label="Description">
-					<Input
-						value={draft.description}
-						onChange={(event) => set({ description: event.target.value })}
-					/>
-				</Field>
-				<OptionPicker
-					label="Agent"
-					noun="agents"
-					placeholder="Choose an agent"
-					options={agentOptions}
-					value={agent}
-					onChange={(agentId) => set({ agentId })}
-					describe={(option) => option.label}
-				/>
-				<OptionPicker
-					label="Environment"
-					noun="environments"
-					placeholder="Choose an environment"
-					options={environmentOptions}
-					value={environment}
-					onChange={(environmentId) => set({ environmentId })}
-					describe={(option) => option.label}
-				/>
-				<Field label="Message" description="What each run's session starts with.">
-					<Textarea
-						required
-						value={draft.message}
-						onChange={(event) => set({ message: event.target.value })}
-					/>
-				</Field>
-				<div className="grid gap-4 sm:grid-cols-2">
-					<Field
-						label="Schedule"
-						description="A five-field cron expression that names one minute, such as 0 9 * * 1-5."
-					>
-						<Input
-							required
-							className="font-mono"
-							value={draft.expression}
-							onChange={(event) => set({ expression: event.target.value })}
-						/>
-					</Field>
-					<Field label="Timezone" description="An IANA name, such as America/New_York.">
-						<Input
-							required
-							value={draft.timezone}
-							onChange={(event) => set({ timezone: event.target.value })}
-						/>
-					</Field>
-				</div>
-				{error === undefined ? null : <Callout tone="error">{error}</Callout>}
-				<div className="flex gap-2">
-					<Button type="submit" disabled={pending || agent.id === "" || environment.id === ""}>
-						{submitLabel}
-					</Button>
-					{onCancel === undefined ? null : (
-						<Button type="button" variant="outline" onClick={onCancel}>
-							Cancel
-						</Button>
-					)}
-				</div>
-			</fieldset>
-		</form>
-	)
-}
-
-export function NewAutomationPage(): React.JSX.Element {
-	const navigate = useNavigate()
-	const agents = useSuspenseInfiniteQuery(agentChoices).data.pages.flatMap((page) => page.data)
-	const environments = useSuspenseInfiniteQuery(environmentChoices).data.pages.flatMap(
-		(page) => page.data,
-	)
-	const [draft, setDraft] = useState(() => ({
-		...emptyDraft(localTimezone()),
-		agentId: agents[0]?.id ?? "",
-		environmentId: environments[0]?.id ?? "",
-	}))
-	const createKey = useSubmissionKey()
-	const create = useAction(
-		async (submitted: AutomationDraft) => {
-			const body = createBodyOf(submitted)
-			const automation = await checkfu.automations.create(body, createKey.keyFor(body))
-			createKey.settle()
-			return automation
-		},
-		{
-			invalidates: [["automations"]],
-			then: (automation) =>
-				void navigate({
-					to: "/automations/$automationId",
-					params: { automationId: automation.id },
-				}),
-		},
-	)
-	return (
-		<>
-			<PageHeader title="New automation" breadcrumb={<Link to="/automations">Automations</Link>} />
-			<ActionReceipt
-				receipt={create.receipt}
-				href={(id) => `/automations/${encodeURIComponent(id)}`}
-			/>
-			<AutomationForm
-				draft={draft}
-				onChange={setDraft}
-				submitLabel="Create automation"
-				pending={create.blocked}
-				error={create.receipt === undefined ? create.error : undefined}
-				onSubmit={(submitted) => create.run(submitted)}
-			/>
-		</>
-	)
-}
-
 export function AutomationPage(): React.JSX.Element {
 	const { automationId } = detail.useParams()
 	const automation = present(useSuspenseQuery(automationQuery(automationId)))
 	return <AutomationView key={automation.id} automation={automation} />
 }
 
-interface Edit {
-	readonly base: JsonAutomation
-	readonly draft: AutomationDraft
-	readonly review?: AutomationEditReview
-}
-
 const invalidates = [["automations"]] as const
-
-function AutomationEditor({
-	initial,
-	onClose,
-}: {
-	readonly initial: JsonAutomation
-	readonly onClose: () => void
-}): React.JSX.Element {
-	const [edit, setEdit] = useState<Edit>(() => ({ base: initial, draft: draftOf(initial) }))
-	const save = useAction(saveAutomationEdit, {
-		invalidates,
-		then: (review, base, submitted) => {
-			if (review === undefined) {
-				onClose()
-				return
-			}
-			setEdit({
-				base: review.latest,
-				draft: rebaseDraft(draftOf(base), submitted, draftOf(review.latest)),
-				review,
-			})
-		},
-	})
-	return (
-		<>
-			{edit.review === undefined ? null : (
-				<Callout tone="error" className="mb-4 max-w-2xl">
-					{edit.review.conflicts.length === 0 ? (
-						<p>The automation changed again while saving. Your edits are still here.</p>
-					) : (
-						<>
-							<p>
-								These fields changed while you were editing. Review the latest values before saving
-								your edits.
-							</p>
-							<ul className="mt-2 space-y-1">
-								{edit.review.conflicts.map(({ label, value }) => (
-									<li key={label} className="break-words">
-										<strong>{label}</strong>{" "}
-										<span className="whitespace-pre-wrap">{value || "None"}</span>
-									</li>
-								))}
-							</ul>
-						</>
-					)}
-				</Callout>
-			)}
-			<ActionReceipt
-				receipt={save.receipt}
-				onVisible={async () => {
-					await save.confirmReceipt()
-					onClose()
-				}}
-			/>
-			<AutomationForm
-				saved={{ agentId: edit.base.agent.id, environmentId: edit.base.environment_id }}
-				draft={edit.draft}
-				onChange={(draft) => setEdit({ ...edit, draft })}
-				submitLabel={edit.review === undefined ? "Save" : "Save my edits"}
-				pending={save.blocked}
-				error={save.receipt === undefined ? save.error : undefined}
-				onSubmit={(submitted) => save.run(edit.base, submitted)}
-				onCancel={onClose}
-			/>
-		</>
-	)
-}
 
 export function AutomationView({
 	automation,
@@ -547,7 +253,9 @@ export function AutomationView({
 					<AutomationRuns automation={automation} />
 				</>
 			) : (
-				<AutomationEditor initial={editBase} onClose={() => setEditBase(null)} />
+				<Suspense fallback={<p role="status">Loading automation editor…</p>}>
+					<AutomationEditor initial={editBase} onClose={() => setEditBase(null)} />
+				</Suspense>
 			)}
 		</>
 	)
@@ -611,6 +319,7 @@ function AutomationDetails({
 				</Description>
 				<Description label="Created">{timeAgo(automation.created_at)}</Description>
 			</DescriptionList>
+			<AutomationContextSummary automation={automation} />
 			<section className="space-y-2">
 				<h2 className="text-sm font-medium">Message</h2>
 				<pre className="rounded-lg border bg-muted/40 p-4 text-control whitespace-pre-wrap">

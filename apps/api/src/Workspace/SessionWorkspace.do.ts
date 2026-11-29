@@ -1,4 +1,5 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
+import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import type { Workspace } from "@cloudflare/computer"
 import type { createPiTools } from "@cloudflare/computer/tools/pi-ai"
 import { makeCallback } from "alchemy/Callback"
@@ -8,13 +9,18 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import { Connection } from "../Connection/Connection.do.ts"
+import { placedStub, placement } from "../Placement.ts"
 import { Sandboxes, machineIdle } from "../Sandbox/Sandboxes.ts"
-import { createMachineEgress, isAllowedHost } from "./MachineEgress.ts"
+import { machineEnvironment, withMachineCredentials } from "./MachineCredentials.ts"
+import type { MachineCredentialBinding } from "./MachineCredentials.ts"
+import { createMachineEgress, isAllowedHost, pinnedAllowedHosts } from "./MachineEgress.ts"
 import {
 	GITHUB_HOST,
-	cloneCommand,
+	cloneRepository,
 	githubBaseUrl,
 	repositoryTokenGate,
+	mountedRepository,
 	withRepositoryCredentials,
 } from "./Repositories.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
@@ -39,7 +45,12 @@ import type { FencedTurn, TurnToken, WorkspaceTaskId } from "./WorkspaceFence.ts
 import { makeSavedDisk } from "./SavedDisk.ts"
 import type { SavedDisk } from "./SavedDisk.ts"
 import { makeWorkspaceMachine } from "./WorkspaceMachine.ts"
-import type { RepositoryMount, WorkspacePreparation } from "./WorkspaceShapes.ts"
+import { pinWorkspaceEnvironment } from "./WorkspaceShapes.ts"
+import type {
+	RepositoryMount,
+	WorkspaceEnvironment,
+	WorkspacePreparation,
+} from "./WorkspaceShapes.ts"
 import { purgeTables } from "./WorkspaceStorage.ts"
 import {
 	ARTIFACT_DATA_TOOL,
@@ -62,18 +73,18 @@ export const SCRIPT_OUTPUT_DIRECTORY = "/workspace/.scripts"
 
 const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT_DIRECTORY}/`) && !path.split("/").includes("..")
+const ENVIRONMENT_CONFIG = "environment-config"
 const ALLOWED_HOSTS = "allowed-hosts"
+const MACHINE_CREDENTIALS = "machine-credentials"
 const SLEEP = "sleep"
 const MEMORY_ROOT = "/mnt/memory"
 const MEMORY_RECEIPTS = "memory-receipts"
-const CLONE_SECONDS = 600
 const tokenKey = (resourceId: string) => `token:${resourceId}`
 const REPOSITORIES = "repositories"
 
 const notAllowed = (host: string) =>
 	`The session's environment does not let the workspace reach ${host}: add it to its networking's allowed_hosts.`
 
-const PREPARED: WorkspacePreparation = { ok: true }
 const INTERRUPTED: WorkspacePreparation = { ok: false, interrupted: true }
 
 const failed = (text: string): WorkspaceToolResult => ({
@@ -146,7 +157,8 @@ export interface SessionWorkspaceShape {
 	readonly prepare: (
 		token: TurnToken,
 		repositories: ReadonlyArray<RepositoryMount>,
-		allowedHosts: ReadonlyArray<string> | null,
+		hosts: ReadonlyArray<string> | null,
+		config?: EnvironmentConfig | null,
 	) => Effect.Effect<WorkspacePreparation>
 	readonly storeRepositoryToken: (
 		resourceId: string,
@@ -169,9 +181,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			idleAfter: Effect.orDie(machineIdle),
 			baseUrl: githubBaseUrl,
 			api: bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker)),
+			connections: Connection,
+			where: Effect.orDie(placement),
 			services: Effect.context<never>(),
 		}),
-		({ state, sandboxes, idleAfter, baseUrl, api, services }) =>
+		({ state, sandboxes, idleAfter, baseUrl, api, connections, where, services }) =>
 			Effect.gen(function* () {
 				const { storage } = state.raw
 				const tokens = yield* repositoryTokenGate(
@@ -209,10 +223,27 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					read: (mountPath, path, offset, length) =>
 						call(api.artifactRead(sessionId, mountPath, path, offset, length)),
 				}
-				const allowedHosts = (): ReadonlyArray<string> | null => {
-					const allowed = storage.kv.get<ReadonlyArray<string> | null>(ALLOWED_HOSTS)
-					return allowed === undefined ? [] : allowed
+				const preparedEnvironment = () => storage.kv.get<WorkspaceEnvironment>(ENVIRONMENT_CONFIG)
+				const environmentConfig = () => preparedEnvironment()?.config ?? null
+				const allowedHosts = (): ReadonlyArray<string> | null =>
+					pinnedAllowedHosts(
+						preparedEnvironment(),
+						storage.kv.get<ReadonlyArray<string> | null>(ALLOWED_HOSTS),
+					)
+				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
+					storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
+				const refreshMachineCredentials = async (signal: AbortSignal): Promise<void> => {
+					const bound = await call(api.machineCredentials(sessionId), { signal }).catch(
+						(error: unknown) => {
+							void runPromise(Effect.logWarning("Machine credentials not read", sessionId, error))
+							return undefined
+						},
+					)
+					if (bound !== undefined) {
+						storage.kv.put(MACHINE_CREDENTIALS, bound)
+					}
 				}
+				const vaultConnection = placedStub(connections, where)
 				const open = async () => {
 					const [{ Workspace, PASSTHROUGH_WALK_LIMIT }, { createPiTools }, { makeMemoryMount }] =
 						await Promise.all([
@@ -320,16 +351,41 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					touched: () => {
 						fork(stayAwake)
 					},
+					setup: () => environmentConfig()?.setup ?? null,
+					environment: () => machineEnvironment(machineCredentials()),
 				})
 				const mounted = (): ReadonlyArray<RepositoryMount> =>
 					storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
 				const egress = createMachineEgress({
 					allowedHosts,
-					fetch: withRepositoryCredentials({
-						repositories: mounted,
-						token: (resourceId) => storage.kv.get<string>(tokenKey(resourceId)),
-						baseUrl,
-						fetch: (request) => fetch(request),
+					fetch: withMachineCredentials({
+						bindings: machineCredentials,
+						reserved: (request) => mountedRepository(mounted(), request.url) !== undefined,
+						viaVault: async (binding, request) => {
+							const access = await call(
+								api.credentialAccess(binding.vault_id, binding.credential_id),
+							).catch(() => "unknown" as const)
+							if (access !== "held") {
+								return new Response(
+									`The credential ${binding.credential_id} can't be used right now: ${access === "ended" ? "it or its vault was archived or deleted" : access === "empty" ? "it holds no token" : "its state could not be read"}.`,
+									{ status: 403 },
+								)
+							}
+							return runPromise(
+								vaultConnection(binding.vault_id)
+									.fetch(HttpServerRequest.fromWeb(request))
+									.pipe(
+										Effect.map((response) => HttpServerResponse.toWeb(response)),
+										Effect.orDie,
+									),
+							)
+						},
+						fetch: withRepositoryCredentials({
+							repositories: mounted,
+							token: (resourceId) => storage.kv.get<string>(tokenKey(resourceId)),
+							baseUrl,
+							fetch: (request) => fetch(request),
+						}),
 					}),
 				})
 				const fence = makeTurnFence<WorkspaceToolResult>({
@@ -347,9 +403,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 
 				const prepare = async (
 					repositories: ReadonlyArray<RepositoryMount>,
+					config: EnvironmentConfig | null | undefined,
 					signal: AbortSignal,
 				): Promise<WorkspacePreparation> => {
 					storage.kv.put(REPOSITORIES, repositories)
+					await refreshMachineCredentials(signal)
 					for (const repository of repositories) {
 						if (signal.aborted) {
 							return INTERRUPTED
@@ -374,13 +432,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 						}
 						await initialize((await workspace()).fs)
-						const cloned = await machine
-							.command(
-								cloneCommand(repository),
-								{ cwd: "/", seconds: CLONE_SECONDS, internal: true },
-								signal,
-							)
-							.catch((error: unknown) => failed(messageOf(error)))
+						const cloned = await cloneRepository(machine, repository, signal).catch(
+							(error: unknown) => failed(messageOf(error)),
+						)
 						if (signal.aborted) {
 							return INTERRUPTED
 						}
@@ -394,7 +448,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							}
 						}
 					}
-					return PREPARED
+					if (repositories.length > 0) {
+						await machine.setUp(signal)
+					}
+					return signal.aborted
+						? INTERRUPTED
+						: config === undefined
+							? { ok: true }
+							: { ok: true, environment_config: config }
 				}
 				let preparing: Promise<unknown> = Promise.resolve()
 
@@ -557,11 +618,17 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 							if (storage.kv.get(DISCARDED) === true) {
 								return failed("The session has ended and its workspace was discarded.")
 							}
-							const ended = await fence.runTask(token, taskId, interrupted, async (signal) => {
-								await initialize((await workspace()).fs)
-								const { content, isError } = await answer(call, signal, token.turn, taskId)
-								return boundWorkspaceResult(call.name, { content, isError })
-							})
+							const ended = await fence.runTask(token, taskId, interrupted, (signal, turn) =>
+								withCallSignal(
+									signal,
+									async () => {
+										await initialize((await workspace()).fs)
+										const { content, isError } = await answer(call, signal, token.turn, taskId)
+										return boundWorkspaceResult(call.name, { content, isError })
+									},
+									turn,
+								),
+							)
 							return (
 								ended ?? failed("This turn has ended; the workspace no longer accepts its calls.")
 							)
@@ -580,26 +647,35 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								return "The session has ended and its workspace was discarded."
 							}
 							const ended = "This turn has ended; the workspace no longer accepts its calls."
-							const written = await fence.runTask(token, taskId, interrupted, async (signal) => {
-								try {
-									await withCallSignal(signal, () =>
-										onActive((on) => writeFileIn(on.fs, path, content)),
-									)
-									return { content: [], isError: false }
-								} catch (error) {
-									if (signal.aborted) {
-										return failed(ended)
+							const written = await fence.runTask(
+								token,
+								taskId,
+								interrupted,
+								async (signal, turn) => {
+									try {
+										await withCallSignal(
+											signal,
+											() => onActive((on) => writeFileIn(on.fs, path, content)),
+											turn,
+										)
+										return { content: [], isError: false }
+									} catch (error) {
+										if (signal.aborted) {
+											return failed(ended)
+										}
+										throw error
 									}
-									throw error
-								}
-							})
+								},
+							)
 							return written?.isError === false ? undefined : ended
 						}),
 					listOutputs: (turn: number): Effect.Effect<OutputsListing | null> =>
 						Effect.promise(async () =>
 							storage.kv.get(DISCARDED) === true
 								? { ok: true, files: [], skipped: [] }
-								: ((await fence.run({ turn }, () => onActive((on) => on.outputs.list()))) ?? null),
+								: ((await fence.run({ turn }, (signal) =>
+										withCallSignal(signal, () => onActive((on) => on.outputs.list()), signal),
+									)) ?? null),
 						),
 					readOutputs: (
 						turn: number,
@@ -608,8 +684,9 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						Effect.promise(async () =>
 							storage.kv.get(DISCARDED) === true
 								? []
-								: ((await fence.run({ turn }, () => onActive((on) => on.outputs.read(files)))) ??
-									null),
+								: ((await fence.run({ turn }, (signal) =>
+										withCallSignal(signal, () => onActive((on) => on.outputs.read(files)), signal),
+									)) ?? null),
 						),
 					stopTask: (token: TurnToken, taskId: WorkspaceTaskId) =>
 						Effect.promise(() => fence.stopTask(token, taskId)),
@@ -617,15 +694,25 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						token: TurnToken,
 						repositories: ReadonlyArray<RepositoryMount>,
 						hosts: ReadonlyArray<string> | null,
+						config?: EnvironmentConfig | null,
 					): Effect.Effect<WorkspacePreparation> =>
 						Effect.promise(async () => {
 							if (storage.kv.get(DISCARDED) === true || !(await fence.enter(token))) {
 								return INTERRUPTED
 							}
 							const next = fence.run(token, (signal) =>
-								preparing.then(() => {
-									storage.kv.put(ALLOWED_HOSTS, hosts)
-									return prepare(repositories, signal)
+								preparing.then(async () => {
+									await machine.settledSetup()
+									if (signal.aborted) {
+										return INTERRUPTED
+									}
+									const previous = preparedEnvironment()
+									const pinned = pinWorkspaceEnvironment(previous, token, hosts, config)
+									if (previous !== pinned) {
+										storage.kv.put(ENVIRONMENT_CONFIG, pinned)
+										storage.kv.put(ALLOWED_HOSTS, pinned.hosts)
+									}
+									return prepare(repositories, pinned.config, signal)
 								}),
 							)
 							preparing = next.catch(() => undefined)
@@ -656,6 +743,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 								.cancel(SLEEP)
 								.pipe(Effect.provideService(RuntimeContext, runtime), Effect.orDie)
 							yield* Effect.promise(() => fence.drain())
+							yield* Effect.promise(() => machine.settledSetup())
 							if (yield* Effect.promise(() => machine.remove())) {
 								yield* Effect.logInfo("Machine removed", sessionId)
 							}

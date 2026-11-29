@@ -22,23 +22,17 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 
 export {
-	ArtifactContentType,
 	ArtifactFile,
 	ArtifactFileInput,
-	ArtifactFilesInput,
 	ArtifactKeptFileInput,
 	ArtifactPath,
 	ArtifactVersionFileInput,
-	ArtifactVersionFilesInput,
 	MAX_ARTIFACT_BODY_BYTES,
-	MAX_ARTIFACT_CONTENT_TYPE_LENGTH,
 	MAX_ARTIFACT_FILES,
 	MAX_ARTIFACT_FILE_BYTES,
-	MAX_ARTIFACT_PATH_LENGTH,
 	MAX_ARTIFACT_TOTAL_BYTES,
 	MAX_INLINE_FILE_BYTES,
 	MAX_INLINE_TOTAL_BYTES,
-	Sha256Hex,
 } from "@checkfu/sdk/Schemas"
 
 export const DEFAULT_ARTIFACT_CONTENT_TYPE = "application/octet-stream"

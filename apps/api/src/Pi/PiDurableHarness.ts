@@ -1,3 +1,5 @@
+import { MachineCredentialAccess } from "../MachineCredentialAccess.ts"
+import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
 import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
@@ -29,7 +31,6 @@ import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import { MAX_MEMORIES_PER_STORE, MAX_MEMORY_CONTENT_BYTES } from "@checkfu/sdk/Schemas"
-import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import {
 	artifactsOf,
 	filesOf,
@@ -60,9 +61,9 @@ import {
 import { turnOperationId } from "./PiTurn.ts"
 import type { PiActionAnswer, PiParkedCall, PiTurnOutcome, PiTurnRequest } from "./PiTurn.ts"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
+import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { SessionWorkspacesService } from "../Workspace/SessionWorkspaces.ts"
-import { PACKAGE_REGISTRY_HOSTS } from "../Workspace/MachineEgress.ts"
 import type { RepositoryMount } from "../Workspace/WorkspaceShapes.ts"
 
 export interface TurnExecutorService {
@@ -253,16 +254,6 @@ export const describeMounts = (
 	return sections.length === 0 ? system : sections.join("\n\n")
 }
 
-export const allowedHostsOf = (config: EnvironmentConfig | null): ReadonlyArray<string> | null =>
-	config === null
-		? []
-		: config.networking.type === "limited"
-			? [
-					...config.networking.allowed_hosts,
-					...(config.networking.allow_package_managers ? PACKAGE_REGISTRY_HOSTS : []),
-				]
-			: null
-
 const readableAttachments = Effect.fn(function* (resources: ReadonlyArray<SessionResource>) {
 	const artifacts = artifactsOf(resources)
 	const skills = skillsOf(resources)
@@ -317,6 +308,7 @@ export const PiDurableHarnessLive = boundedHarness(
 		const customProviders = yield* configuredApiCustomProviders
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
+		const machineCredentialsOf = yield* MachineCredentialAccess
 		const confirmations = yield* ToolConfirmation
 		const requestAction = yield* RequestToolActionDecision
 		const publishMcpResult = yield* PublishMcpToolResultDecision
@@ -503,6 +495,7 @@ export const PiDurableHarnessLive = boundedHarness(
 							token,
 							repositories,
 							allowedHostsOf(environmentConfig),
+							environmentConfig,
 						),
 					).pipe(
 						Effect.tapError((error) =>
@@ -544,7 +537,10 @@ export const PiDurableHarnessLive = boundedHarness(
 						files,
 						stores.length < attachedStores.length,
 					)
-					const systemContext = [mounts, args.system_context].filter(Boolean).join("\n\n")
+					const machine = describeMachineCredentials(
+						yield* machineCredentialsOf(args.session_id, { wait: false }),
+					)
+					const systemContext = [mounts, machine, args.system_context].filter(Boolean).join("\n\n")
 
 					const mcp =
 						version.mcp_servers.length === 0 ||
@@ -572,7 +568,11 @@ export const PiDurableHarnessLive = boundedHarness(
 												),
 											)).mcp_server_credentials,
 									),
-									networking: environmentConfig?.networking ?? null,
+									networking:
+										(prepared.environment_config === undefined
+											? environmentConfig
+											: prepared.environment_config
+										)?.networking ?? null,
 								}
 
 					const tools = version.tools.length === 0 ? undefined : encodeAgentTools(version.tools)
@@ -669,7 +669,8 @@ export const PiDurableHarnessLive = boundedHarness(
 )
 
 const NO_WORKSPACES: SessionWorkspacesService = {
-	prepareWorkspace: () => Effect.succeed({ ok: true }),
+	prepareWorkspace: (_sessionId, _token, _repositories, _hosts, config) =>
+		Effect.succeed({ ok: true, environment_config: config ?? null }),
 	storeRepositoryToken: () => Effect.void,
 	interruptWorkspace: () => Effect.void,
 	listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),
