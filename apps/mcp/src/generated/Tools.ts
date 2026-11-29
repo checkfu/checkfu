@@ -5722,6 +5722,69 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maxLength: 256,
 							description: "Only sessions created with this agent",
 						},
+						agent_version: {
+							type: "integer",
+							minimum: 1,
+							maximum: 999999999999999,
+							description: "Only sessions pinned to this agent version. Requires agent_id.",
+						},
+						automation_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 128,
+							description: "Only sessions created by this automation.",
+						},
+						memory_store_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Only sessions that mount this memory store.",
+						},
+						statuses: {
+							type: "array",
+							prefixItems: [
+								{
+									type: "string",
+									enum: ["idle", "running", "terminated"],
+								},
+							],
+							minItems: 1,
+							items: {
+								type: "string",
+								enum: ["idle", "running", "terminated"],
+							},
+							maxItems: 12,
+							description:
+								"Only sessions in any of these statuses. Repeat to include more than one status.",
+						},
+						"created_at[gt]": {
+							type: "string",
+							description: "Only sessions created after this time.",
+							format: "date-time",
+							pattern:
+								"^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$",
+						},
+						"created_at[gte]": {
+							type: "string",
+							description: "Only sessions created at or after this time.",
+							format: "date-time",
+							pattern:
+								"^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$",
+						},
+						"created_at[lt]": {
+							type: "string",
+							description: "Only sessions created before this time.",
+							format: "date-time",
+							pattern:
+								"^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$",
+						},
+						"created_at[lte]": {
+							type: "string",
+							description: "Only sessions created at or before this time.",
+							format: "date-time",
+							pattern:
+								"^\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d{1,3})?(?:Z|[+-](?:[01]\\d|2[0-3]):[0-5]\\d)$",
+						},
 					},
 					required: [],
 					additionalProperties: false,

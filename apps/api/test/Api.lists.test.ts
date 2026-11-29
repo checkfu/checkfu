@@ -217,14 +217,42 @@ describe("List endpoints", () => {
 					ids[0],
 					ids[2],
 				])
-				const fetched = yield* call<Resource>(apiFetch, "GET", `/v1/sessions/${ids[1]}`)
+				const fetched = yield* call<Resource & { readonly created_at: string }>(
+					apiFetch,
+					"GET",
+					`/v1/sessions/${ids[1]}`,
+				)
 				const forHelper = yield* call<ListBody>(apiFetch, "GET", `/v1/sessions?agent_id=${helper}`)
 				expect(forHelper.body.data).toEqual([fetched.body])
+				const exact = new URLSearchParams({
+					"created_at[gte]": fetched.body.created_at,
+					"created_at[lte]": fetched.body.created_at,
+					agent_id: helper,
+					agent_version: "1",
+				})
+				exact.append("statuses", "running")
+				exact.append("statuses", "idle")
+				expect(idsOf(yield* call<ListBody>(apiFetch, "GET", `/v1/sessions?${exact}`))).toEqual([
+					ids[1],
+				])
+				exact.set("created_at[gt]", fetched.body.created_at)
+				expect(idsOf(yield* call<ListBody>(apiFetch, "GET", `/v1/sessions?${exact}`))).toEqual([])
+				expect((yield* call(apiFetch, "GET", "/v1/sessions?agent_version=1")).status).toBe(400)
+				for (const invalid of ["11/29/2026", "2026-02-30T00:00:00Z", "2026-11-29T00:00:00.0009Z"]) {
+					const query = new URLSearchParams({ "created_at[gte]": invalid })
+					expect((yield* call(apiFetch, "GET", `/v1/sessions?${query}`)).status).toBe(400)
+				}
 
 				yield* call(apiFetch, "POST", `/v1/sessions/${ids[0]}/archive`)
 				expect(idsOf(yield* listed(apiFetch, `/v1/sessions?agent_id=${reporter}`, 1))).toEqual([
 					ids[2],
 				])
+				const statusPage = yield* call<ListBody>(
+					apiFetch,
+					"GET",
+					"/v1/sessions?statuses=terminated&include_archived=true",
+				)
+				expect(idsOf(statusPage)).toEqual([ids[0]])
 				expect(
 					idsOf(
 						yield* call<ListBody>(
@@ -240,6 +268,27 @@ describe("List endpoints", () => {
 					status: 200,
 					body: { data: [], next_page: null },
 				})
+			}),
+		))
+
+	it("finds Sessions with the requested Memory Store mount", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const agent = yield* create(apiFetch, "/v1/agents", {
+					name: "Reader",
+					model: "gpt-4o-mini",
+				})
+				const environment = yield* create(apiFetch, "/v1/environments", { name: "Cloud" })
+				const store = yield* create(apiFetch, "/v1/memory_stores", { name: "Notes" })
+				const input = { agent, environment_id: environment }
+				const mounted = yield* create(apiFetch, "/v1/sessions", {
+					...input,
+					resources: [{ type: "memory_store", memory_store_id: store }],
+				})
+				yield* create(apiFetch, "/v1/sessions", input)
+				expect(idsOf(yield* listed(apiFetch, `/v1/sessions?memory_store_id=${store}`, 1))).toEqual([
+					mounted,
+				])
 			}),
 		))
 
