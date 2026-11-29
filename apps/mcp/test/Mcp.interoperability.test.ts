@@ -92,6 +92,27 @@ const exerciseRetry = async (fetch: typeof globalThis.fetch) => {
 }
 
 describe("independent MCP SDK interoperability", () => {
+	it.live("materializes networking for a minimal cloud environment", () =>
+		Effect.gen(function* () {
+			const server = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const client = await connected(server.fetchWeb)
+				try {
+					const environment = await callOk(client, {
+						name: "environments_createEnvironment",
+						arguments: { body: { name: "Cloud", config: { type: "cloud" } } },
+					})
+					expect(environment).toMatchObject({
+						type: "environment",
+						config: { type: "cloud", networking: { type: "unrestricted" } },
+					})
+				} finally {
+					await client.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	)
+
 	it.live(
 		"discovers the protocol and recovers an uncertain create without duplicating or changing it",
 		() =>

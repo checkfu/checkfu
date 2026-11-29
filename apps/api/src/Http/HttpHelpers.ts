@@ -14,6 +14,11 @@ import {
 	MAX_AGENT_TOOLS_TEXT_LENGTH,
 	MAX_MCP_SERVERS_TEXT_LENGTH,
 } from "@checkfu/domain/Mcp/McpServers"
+import {
+	MAX_METADATA_KEY_LENGTH,
+	MAX_METADATA_PAIRS,
+	MAX_METADATA_VALUE_LENGTH,
+} from "@checkfu/sdk/Schemas"
 import * as ByteSize from "effect/ByteSize"
 import * as Digest from "effect/crypto/Digest"
 import * as Mac from "effect/crypto/Mac"
@@ -67,6 +72,9 @@ export const MAX_AGENT_BODY_BYTES =
 	(MAX_AGENT_NAME_LENGTH + MAX_AGENT_DESCRIPTION_LENGTH + MAX_AGENT_SYSTEM_LENGTH) *
 		ESCAPED_CODE_POINT_BYTES +
 	(MAX_MCP_SERVERS_TEXT_LENGTH + MAX_AGENT_TOOLS_TEXT_LENGTH) * ESCAPED_UNIT_BYTES +
+	MAX_METADATA_PAIRS *
+		(2 * MAX_METADATA_KEY_LENGTH + MAX_METADATA_VALUE_LENGTH) *
+		ESCAPED_CODE_POINT_BYTES +
 	16 * 1024
 export const MAX_MEMORY_BODY_BYTES = MAX_MEMORY_CONTENT_BYTES * 6 + 16 * 1024
 
