@@ -173,10 +173,13 @@ writeFileSync(file, JSON.stringify({
 	success: status === "passed",
 	testResults: names.map((name) => ({
 		name: join(process.cwd(), name),
-		assertionResults: registered.filter((journey) => journey.file === name).map((journey) => ({
-			title: id, fullName: id + " " + journey.id, status, tags: ["acceptance", journey.id],
-			failureMessages: status === "failed" ? ["fixture failure"] : [], meta: {},
-		})),
+		assertionResults: registered.filter((journey) => journey.file === name).flatMap((journey) =>
+			Array.from({ length: journey.expectedCases ?? 1 }, (_, index) => ({
+				title: id, fullName: id + " " + journey.id + " " + (index + 1),
+				status, tags: ["acceptance", journey.id],
+				failureMessages: status === "failed" ? ["fixture failure"] : [], meta: {},
+			})),
+		),
 	})),
 }));
 writeFileSync(join(path, id + ".ready"), file);
