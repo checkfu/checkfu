@@ -4,7 +4,9 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type * as Schema from "effect/Schema"
 import type { McpToolDescriptor } from "../Pi/PiMcpTypes.ts"
+import type { ApiRequest } from "../OpenApi/OpenApiCall.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
+import { makeVaultApi } from "./VaultApi.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
 import type { HeldSecret, PutMode, PutOutcome } from "./SecretCustody.ts"
 import { makeVaultConnection, makeVaultMcp } from "./VaultMcp.ts"
@@ -25,6 +27,8 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 		const connection = () => (connectionMade ??= makeVaultConnection(custody(), mcp()))
 		let machineMade: ReturnType<typeof makeMachineFetch> | undefined
 		const machine = () => (machineMade ??= makeMachineFetch(custody()))
+		let apiMade: ReturnType<typeof makeVaultApi> | undefined
+		const api = () => (apiMade ??= makeVaultApi(custody()))
 		return Effect.succeed({
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest)
@@ -57,6 +61,14 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 			): Effect.Effect<Schema.Json> =>
 				Effect.promise(() => mcp().call(credentialId, sessionKey, url, tool, args, callId)),
 			mcpCancel: (callId: string): Effect.Effect<void> => Effect.sync(() => mcp().cancel(callId)),
+			apiCall: (
+				credentialId: string,
+				request: ApiRequest,
+				callId: string,
+			): Effect.Effect<Schema.Json> =>
+				Effect.promise(() =>
+					mcp().withCall(callId, (signal) => api()(credentialId, request, signal)),
+				),
 		})
 	}),
 ) {}

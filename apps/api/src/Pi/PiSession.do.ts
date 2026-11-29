@@ -276,6 +276,7 @@ export const PiSessionLive = PiSession.make(
 									mcpList: (...asked) => runPromise(vault.mcpList(...asked)),
 									mcpCall: (...asked) => runPromise(vault.mcpCall(...asked)),
 									mcpCancel: (callId) => runPromise(vault.mcpCancel(callId)),
+									apiCall: (...asked) => runPromise(vault.apiCall(...asked)),
 								}
 							},
 							sessionId,

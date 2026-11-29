@@ -6,7 +6,11 @@ import type {
 	JsonVault,
 	JsonVaultCredential,
 } from "@checkfu/sdk/client"
-import { MAX_MACHINE_CREDENTIALS, MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
+import {
+	MAX_MACHINE_CREDENTIALS,
+	MAX_MESSAGE_TEXT_LENGTH,
+	MAX_SESSION_VAULTS,
+} from "@checkfu/sdk/Limits"
 import { onlineManager } from "@tanstack/react-query"
 import { act, Suspense } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -98,7 +102,8 @@ const server = () => {
 		memoryStores: [notes],
 		artifacts: [report],
 		fileStatus: 200,
-		createStatus: 200,
+		createStatus: 201,
+		lostCreates: 0,
 		mountListsDown: false,
 		goneLists: new Set<string>(),
 		existing: {
@@ -130,6 +135,10 @@ const server = () => {
 					},
 				}
 			}
+			if (state.lostCreates > 0) {
+				state.lostCreates -= 1
+				throw new TypeError("The create response was lost.")
+			}
 			if (state.createStatus === 404) {
 				state.fileStatus = 404
 				return {
@@ -137,7 +146,12 @@ const server = () => {
 					body: { error: { type: "not_found_error", message: "Saved file has been deleted." } },
 				}
 			}
-			return { body: { id: "sesn_1", type: "session" } }
+			return state.createStatus === 202
+				? { status: 202, body: { id: "sesn_1", type: "session", pending: true } }
+				: { status: state.createStatus, body: { id: "sesn_1", type: "session" } }
+		}
+		if (path === "/v1/sessions/sesn_1") {
+			return { body: { id: "sesn_1", type: "session", status: "running" } }
 		}
 		if (path === `/v1/files/${fileId}`) {
 			if (state.fileStatus === 401) {
@@ -199,7 +213,7 @@ const server = () => {
 		}
 		return { body: page([state.agent, ...state.others]) }
 	})
-	return { state, fileId, started: () => sent.filter((request) => request.method === "POST") }
+	return { state, fileId, sent, started: () => sent.filter((request) => request.method === "POST") }
 }
 
 const open = async (fileId?: string) => {
@@ -288,6 +302,103 @@ describe("starting a session", () => {
 					initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
 				},
 			])
+		} finally {
+			mounted.unmount()
+		}
+	})
+
+	it.each(["", " \n  \t"])(
+		"creates a Session without an initial event for blank input %j",
+		async (first) => {
+			const api = server()
+			const mounted = await open()
+			try {
+				await type(mounted.container.querySelector("textarea"), first)
+				await submit(mounted.container.querySelector("form"))
+				expect(api.started()).toHaveLength(1)
+				expect(api.started()[0]?.body).not.toHaveProperty("initial_events")
+			} finally {
+				mounted.unmount()
+			}
+		},
+	)
+
+	it("preserves initial message whitespace and enforces the UTF-16 limit", async () => {
+		const api = server()
+		const mounted = await open()
+		try {
+			const { container } = mounted
+			const input = container.querySelector("textarea")
+			const prefix = "  First line.\n"
+			const suffix = "📝 "
+			const message = `${prefix}${"x".repeat(MAX_MESSAGE_TEXT_LENGTH - prefix.length - suffix.length)}${suffix}`
+			expect(message.length).toBe(MAX_MESSAGE_TEXT_LENGTH)
+			await type(input, `${message}!`)
+			expect(input?.getAttribute("aria-invalid")).toBe("true")
+			expect(button(container, "Start session").disabled).toBe(true)
+			await submit(container.querySelector("form"))
+			expect(api.started()).toEqual([])
+			await type(input, message)
+			await submit(container.querySelector("form"))
+			expect(api.started()).toHaveLength(1)
+			expect(api.started()[0]?.body).toMatchObject({
+				initial_events: [{ type: "user.message", content: [{ type: "text", text: message }] }],
+			})
+		} finally {
+			mounted.unmount()
+		}
+	})
+
+	it("reuses a lost initial-message request and gives a changed message its own request identity", async () => {
+		const api = server()
+		api.state.lostCreates = 2
+		const mounted = await open()
+		try {
+			const { container } = mounted
+			const input = container.querySelector("textarea")
+			const form = container.querySelector("form")
+			await type(input, "  Start with the notes.\n")
+			await submit(form)
+			await submit(form)
+			await type(input, "Start with the report.")
+			await submit(form)
+			const requests = api.started()
+			expect(requests).toHaveLength(3)
+			const [first, replay, edited] = requests
+			expect(first?.headers.get("idempotency-key")).toBeTruthy()
+			expect(replay?.headers.get("idempotency-key")).toBe(first?.headers.get("idempotency-key"))
+			expect(replay?.body).toEqual(first?.body)
+			expect(edited?.headers.get("idempotency-key")).not.toBe(first?.headers.get("idempotency-key"))
+			expect(edited?.body).toMatchObject({
+				initial_events: [
+					{ type: "user.message", content: [{ type: "text", text: "Start with the report." }] },
+				],
+			})
+		} finally {
+			mounted.unmount()
+		}
+	})
+
+	it("only reads the accepted Session after a 202 for a create with a first message", async () => {
+		const api = server()
+		api.state.createStatus = 202
+		const mounted = await open()
+		try {
+			await type(mounted.container.querySelector("textarea"), "Start after admission.")
+			await submit(mounted.container.querySelector("form"))
+			expect(
+				api.sent
+					.filter((request) => request.path.startsWith("/v1/sessions"))
+					.map(({ method, path }) => [method, path]),
+			).toEqual([
+				["POST", "/v1/sessions"],
+				["GET", "/v1/sessions/sesn_1"],
+			])
+			expect(api.started()[0]?.body).toMatchObject({
+				initial_events: [
+					{ type: "user.message", content: [{ type: "text", text: "Start after admission." }] },
+				],
+			})
 		} finally {
 			mounted.unmount()
 		}
@@ -400,6 +511,72 @@ describe("refreshing the list of vaults", () => {
 })
 
 describe("choosing vaults for a session", () => {
+	it("offers only explicit prefix-scoped choices for an OpenAPI toolset", async () => {
+		const api = server()
+		const baseUrl = "https://billing.example.com/v1"
+		api.state.agent = {
+			...agent,
+			mcp_servers: [],
+			tools: [
+				{
+					type: "openapi_toolset",
+					name: "billing",
+					base_url: baseUrl,
+					operations: [
+						{
+							name: "list",
+							description: "List invoices",
+							method: "get",
+							path: "/invoices",
+							parameters: [],
+							input_schema: {},
+						},
+					],
+				},
+			],
+		}
+		const exact = credential("vcrd_exact", "vlt_work")
+		const prefix = credential("vcrd_prefix", "vlt_work")
+		api.state.credentials.set("vlt_work", [
+			{ ...exact, auth: { ...exact.auth, scope: { match: "exact", targets: [baseUrl] } } },
+			{ ...prefix, auth: { ...prefix.auth, scope: { match: "prefix", targets: [baseUrl] } } },
+		])
+		const { container, unmount } = await open()
+		try {
+			await check(container, "Vault vlt_work")
+			const select = await vi.waitFor(
+				() => {
+					const choice = [...container.querySelectorAll("select")].find((candidate) =>
+						[...(candidate.labels ?? [])].some(
+							(label) => label.textContent === "Credential for billing",
+						),
+					)
+					if (
+						choice === undefined ||
+						![...choice.options].some((option) => option.value === prefix.id)
+					) {
+						throw new Error("The OpenAPI credential field is loading.")
+					}
+					return choice
+				},
+				{ timeout: 5000 },
+			)
+			expect([...select.options].map((option) => option.value)).toEqual(["", prefix.id])
+			expect(select.selectedOptions[0]?.textContent).toBe("No credential")
+			api.state.createStatus = 503
+			await submit(container.querySelector("form"))
+			expect(api.started()[0]?.body).not.toHaveProperty("mcp_server_credentials")
+			await choose(select, prefix.id)
+			api.state.createStatus = 200
+			await submit(container.querySelector("form"))
+			expect(api.started()[1]?.body).toMatchObject({
+				mcp_server_credentials: [{ mcp_server_name: "billing", credential_id: prefix.id }],
+			})
+		} finally {
+			unmount()
+		}
+	})
+
 	it("stops at the API's limit of vaults, says why, and keeps the chosen ones removable", async () => {
 		const api = server()
 		const many = Array.from({ length: MAX_SESSION_VAULTS + 1 }, (_, index) =>
