@@ -623,7 +623,7 @@ export const apiAt = (baseUrl: () => string) => {
 		}
 		return fetch(`${baseUrl()}${path}`, {
 			method: init?.method ?? "GET",
-			signal: init?.signal,
+			...(init?.signal === undefined ? {} : { signal: init.signal }),
 			headers,
 			...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
 		})
