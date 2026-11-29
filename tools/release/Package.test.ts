@@ -328,7 +328,9 @@ it(
 		)(await readFile(join(consumer, "node_modules", "@checkfu", "sdk", "package.json"), "utf8"))
 		expect(sdk.version).toBe(sdkVersion)
 		expect(sdk.engines.node).toBe(">=22.0.0")
-		expect(Object.keys(sdk.exports)).toEqual(expect.arrayContaining([".", "./effect", "./Api"]))
+		expect(Object.keys(sdk.exports)).toEqual(
+			expect.arrayContaining([".", "./effect", "./Api", "./MachineCredentialEnv"]),
+		)
 		expect(Object.keys(sdk.exports).some((key) => key.includes("*"))).toBe(false)
 		const cliManifest = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),
@@ -342,6 +344,18 @@ it(
 			stdio: "inherit",
 			timeout: 30_000,
 		})
+		await execute(
+			consumerNode,
+			[
+				"--input-type=module",
+				"--eval",
+				`import { MACHINE_ENV_NAME, isReservedMachineEnv } from "@checkfu/sdk/MachineCredentialEnv"
+if (!MACHINE_ENV_NAME.test("DEPLOY_TOKEN") || !isReservedMachineEnv("PATH")) {
+	throw new Error("The installed machine credential environment rules did not load.")
+}`,
+			],
+			{ cwd: consumer, env: env(), timeout: 10_000 },
+		)
 		const { stdout } = await execute(join(consumer, "node_modules/.bin/checkfu"), ["--version"], {
 			cwd: consumer,
 			env: env(),

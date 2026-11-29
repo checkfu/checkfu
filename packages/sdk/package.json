@@ -13,6 +13,7 @@
 		"./Api": "./src/Api.ts",
 		"./Schemas": "./src/Schemas.ts",
 		"./Errors": "./src/Errors.ts",
+		"./MachineCredentialEnv": "./src/MachineCredentialEnv.ts",
 		"./Sse": "./src/Sse.ts",
 		"./Transport": "./src/Transport.ts",
 		"./Runtime": "./src/Runtime.ts",
