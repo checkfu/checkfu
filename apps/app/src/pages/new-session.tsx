@@ -5,6 +5,7 @@ import {
 	missingMachineCredentials,
 } from "./session-machine-choices.ts"
 import type { MachineChoices } from "./session-machine-choices.ts"
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -206,9 +207,15 @@ export function NewSessionPage({
 				if (!(error instanceof ApiError) || error.status >= 500) {
 					setInterrupted(submission)
 				}
-				if (error instanceof ApiError && error.status === 404) {
+				if (
+					error instanceof ApiError &&
+					(error.status === 404 ||
+						(error.status === 400 && error.code === ERROR_CODES.machineCredentialInvalid))
+				) {
 					setInterrupted((current) => (current?.key === submission.key ? undefined : current))
 					startKey.settle()
+				}
+				if (error instanceof ApiError && error.status === 404) {
 					for (const resource of submission.body.resources ?? []) {
 						if (resource.type === "file") {
 							void queryClient.invalidateQueries({
