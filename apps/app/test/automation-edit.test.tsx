@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+// The native browser journey covers cold loading; this suite drives editor behavior.
+import "../src/pages/automation-editor.tsx"
 import type { UpdateAutomationBody } from "@checkfu/sdk/Api"
 import { strFromU8, unzipSync } from "fflate"
 import { parseProjectDocument } from "@checkfu/authoring/document"
@@ -27,6 +29,7 @@ const automation: JsonAutomation = {
 	resources: [],
 	vault_ids: [],
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	custom_tools: "refuse" as const,
 	run_count: 0,
 	revision: 1,

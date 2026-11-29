@@ -44,6 +44,16 @@ interface Journey {
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
 	{
+		id: "ui-schedule-session",
+		group: "ui",
+		file: suite.ui,
+		promise:
+			"Schedule the first task with admitted versions, paths and credential pins, requiring explicit vault approval for machine access",
+		surfaces: ["ui"],
+		boundary:
+			"dashboard DOM, production dashboard Worker and HTTP/domain handlers; independently read saved automation and unchanged source session",
+	},
+	{
 		id: "ui-automation-context",
 		group: "ui",
 		file: suite.ui,
@@ -82,6 +92,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"happy-dom; production dashboard Worker and HTTP/domain; clipboard adapter, not native browser",
 		notApplicable: "Only the dashboard offers the interactive example chooser",
+	},
+	{
+		id: "browser-schedule-session",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Schedule a completed session from Chrome and independently read its original task and pins",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and production dashboard build, Worker and HTTP/domain; bounded echo runtime, not scheduled model execution",
+		notApplicable: "Only the dashboard offers the session scheduling link",
 	},
 	{
 		id: "browser-integration-examples",

@@ -1,6 +1,7 @@
 import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
+import type { MachineChoices } from "./pages/session-machine-choices.ts"
 import type { ResourceDraftRow } from "./pages/resource-checks.ts"
 import { resourceBody } from "./session-resources.ts"
 import type { ResourceDraft } from "./session-resources.ts"
@@ -17,6 +18,8 @@ export interface AutomationContext {
 	readonly bindings: ReadonlyArray<
 		JsonAutomation["mcp_server_credentials"][number] & { readonly vault_id?: string }
 	>
+	readonly forMachine: boolean
+	readonly machine: MachineChoices
 	readonly customTools: JsonAutomation["custom_tools"]
 }
 
@@ -24,6 +27,8 @@ export const emptyContext = (): AutomationContext => ({
 	resources: [],
 	vaultIds: [],
 	bindings: [],
+	forMachine: false,
+	machine: {},
 	customTools: "refuse",
 })
 
@@ -69,13 +74,20 @@ const draftFor = (resource: ResourceInput): ResourceDraft => {
 	}
 }
 
-export const contextOf = (automation: JsonAutomation): AutomationContext => ({
-	resources: automation.resources.map((body, index) => {
+export const resourceDraftsOf = (resources: ReadonlyArray<ResourceInput>) =>
+	resources.map((body, index) => {
 		const draft = draftFor(body)
 		return { ...draft, key: `saved-resource-${index}`, original: { draft, body } }
-	}),
+	})
+
+export const contextOf = (automation: JsonAutomation): AutomationContext => ({
+	resources: resourceDraftsOf(automation.resources),
 	vaultIds: automation.vault_ids,
 	bindings: automation.mcp_server_credentials,
+	forMachine: automation.machine_credentials.length > 0,
+	machine: Object.fromEntries(
+		automation.machine_credentials.map(({ credential_id, env }) => [credential_id, env ?? ""]),
+	),
 	customTools: automation.custom_tools,
 })
 
@@ -108,5 +120,11 @@ export const contextBody = (context: AutomationContext) => ({
 		mcp_server_name,
 		credential_id,
 	})),
+	machine_credentials: Object.entries(context.forMachine ? context.machine : {}).map(
+		([credential_id, env]) => ({
+			credential_id,
+			...(env.trim() === "" ? {} : { env: env.trim() }),
+		}),
+	),
 	custom_tools: context.customTools,
 })

@@ -9059,6 +9059,40 @@
 											},
 											"maxItems": 20
 										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"vault_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"env": {
+														"anyOf": [
+															{
+																"type": "string",
+																"maxLength": 64,
+																"pattern": "^[A-Z_][A-Z0-9_]*$"
+															},
+															{
+																"type": "null"
+															}
+														]
+													}
+												},
+												"required": ["credential_id", "vault_id", "env"],
+												"additionalProperties": false
+											},
+											"maxItems": 16,
+											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -10209,6 +10243,27 @@
 										"maxItems": 20,
 										"description": "Explicit credentials for named servers. An explicit binding wins over vault matching."
 									},
+									"machine_credentials": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"credential_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"env": {
+													"type": "string",
+													"maxLength": 64,
+													"pattern": "^[A-Z_][A-Z0-9_]*$"
+												}
+											},
+											"required": ["credential_id"],
+											"additionalProperties": false
+										},
+										"maxItems": 16,
+										"description": "Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. A mounted repository's requests keep the repository's own token."
+									},
 									"resources": {
 										"type": "array",
 										"items": {
@@ -10630,6 +10685,40 @@
 															"additionalProperties": false
 														},
 														"maxItems": 20
+													},
+													"machine_credentials": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"credential_id": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 256
+																},
+																"vault_id": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 256
+																},
+																"env": {
+																	"anyOf": [
+																		{
+																			"type": "string",
+																			"maxLength": 64,
+																			"pattern": "^[A-Z_][A-Z0-9_]*$"
+																		},
+																		{
+																			"type": "null"
+																		}
+																	]
+																}
+															},
+															"required": ["credential_id", "vault_id", "env"],
+															"additionalProperties": false
+														},
+														"maxItems": 16,
+														"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
 													},
 													"created_at": {
 														"type": "string"
@@ -11711,6 +11800,40 @@
 											},
 											"maxItems": 20
 										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"vault_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"env": {
+														"anyOf": [
+															{
+																"type": "string",
+																"maxLength": 64,
+																"pattern": "^[A-Z_][A-Z0-9_]*$"
+															},
+															{
+																"type": "null"
+															}
+														]
+													}
+												},
+												"required": ["credential_id", "vault_id", "env"],
+												"additionalProperties": false
+											},
+											"maxItems": 16,
+											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
+										},
 										"created_at": {
 											"type": "string"
 										},
@@ -12765,6 +12888,40 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"vault_id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 256
+													},
+													"env": {
+														"anyOf": [
+															{
+																"type": "string",
+																"maxLength": 64,
+																"pattern": "^[A-Z_][A-Z0-9_]*$"
+															},
+															{
+																"type": "null"
+															}
+														]
+													}
+												},
+												"required": ["credential_id", "vault_id", "env"],
+												"additionalProperties": false
+											},
+											"maxItems": 16,
+											"description": "Credentials the session's machine uses: requests from its command line tools to a credential's targets are sent with that credential, added outside the machine"
 										},
 										"created_at": {
 											"type": "string"
@@ -19345,6 +19502,26 @@
 											},
 											"maxItems": 20
 										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
+										},
 										"custom_tools": {
 											"type": "string",
 											"enum": ["refuse", "wait"]
@@ -20194,6 +20371,27 @@
 										"maxItems": 20,
 										"description": "Explicit credentials for named servers. An explicit binding wins over vault matching."
 									},
+									"machine_credentials": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"credential_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"env": {
+													"type": "string",
+													"maxLength": 64,
+													"pattern": "^[A-Z_][A-Z0-9_]*$"
+												}
+											},
+											"required": ["credential_id"],
+											"additionalProperties": false
+										},
+										"maxItems": 16,
+										"description": "Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run."
+									},
 									"custom_tools": {
 										"type": "string",
 										"enum": ["refuse", "wait"],
@@ -20677,6 +20875,26 @@
 															"additionalProperties": false
 														},
 														"maxItems": 20
+													},
+													"machine_credentials": {
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"credential_id": {
+																	"type": "string",
+																	"minLength": 1
+																},
+																"env": {
+																	"type": "string",
+																	"maxLength": 64,
+																	"pattern": "^[A-Z_][A-Z0-9_]*$"
+																}
+															},
+															"required": ["credential_id"],
+															"additionalProperties": false
+														},
+														"maxItems": 16
 													},
 													"custom_tools": {
 														"type": "string",
@@ -21499,6 +21717,26 @@
 											},
 											"maxItems": 20
 										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
+										},
 										"custom_tools": {
 											"type": "string",
 											"enum": ["refuse", "wait"]
@@ -22292,6 +22530,26 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
 										},
 										"custom_tools": {
 											"type": "string",
@@ -23153,6 +23411,27 @@
 										"maxItems": 20,
 										"description": "Explicit credentials for later runs, replacing the whole list."
 									},
+									"machine_credentials": {
+										"type": "array",
+										"items": {
+											"type": "object",
+											"properties": {
+												"credential_id": {
+													"type": "string",
+													"minLength": 1
+												},
+												"env": {
+													"type": "string",
+													"maxLength": 64,
+													"pattern": "^[A-Z_][A-Z0-9_]*$"
+												}
+											},
+											"required": ["credential_id"],
+											"additionalProperties": false
+										},
+										"maxItems": 16,
+										"description": "Machine credentials for later runs, replacing the whole list."
+									},
 									"custom_tools": {
 										"type": "string",
 										"enum": ["refuse", "wait"],
@@ -23585,6 +23864,26 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
 										},
 										"custom_tools": {
 											"type": "string",
@@ -24406,6 +24705,26 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
 										},
 										"custom_tools": {
 											"type": "string",
@@ -25237,6 +25556,26 @@
 												"additionalProperties": false
 											},
 											"maxItems": 20
+										},
+										"machine_credentials": {
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"credential_id": {
+														"type": "string",
+														"minLength": 1
+													},
+													"env": {
+														"type": "string",
+														"maxLength": 64,
+														"pattern": "^[A-Z_][A-Z0-9_]*$"
+													}
+												},
+												"required": ["credential_id"],
+												"additionalProperties": false
+											},
+											"maxItems": 16
 										},
 										"custom_tools": {
 											"type": "string",
@@ -57076,7 +57415,8 @@
 					"credential_url_taken",
 					"mcp_server_blocked",
 					"mcp_server_credential_invalid",
-					"mcp_server_credentials_ambiguous"
+					"mcp_server_credentials_ambiguous",
+					"machine_credential_invalid"
 				]
 			},
 			"VaultCredential": {

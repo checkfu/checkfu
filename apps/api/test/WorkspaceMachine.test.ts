@@ -30,6 +30,7 @@ const makePlatform = () => {
 		opened: [] as Array<string>,
 		removed: 0,
 		commands: [] as Array<ReadonlyArray<string>>,
+		envs: [] as Array<Readonly<Record<string, string>> | undefined>,
 		stopped: [] as Array<string>,
 		onStop: (): void => {},
 		onWrite: (): void => {},
@@ -56,7 +57,7 @@ const makePlatform = () => {
 			)
 		return {
 			incarnation: disk.incarnation,
-			exec: (command) =>
+			exec: (command, options) =>
 				alive(() => {
 					if (typeof command === "string") {
 						return done()
@@ -91,6 +92,7 @@ const makePlatform = () => {
 						return done()
 					}
 					state.commands.push(command)
+					state.envs.push(options?.env)
 					return state.answer()
 				}),
 			readFile: (path) => alive(() => disk.staged.get(path) ?? new Uint8Array()),
@@ -347,6 +349,21 @@ describe("machine setup", () => {
 		expect(
 			textOf(await machine.command(["true"], { cwd: "/", seconds: 5, internal: true }, undefined)),
 		).not.toContain("setup")
+	})
+
+	it("gives setup and the agent's commands the machine credentials' placeholders, never a token", async () => {
+		const placeholder = "checkfu-credential-vcrd_gh"
+		const { machine, state } = makeMachine(undefined, {
+			setup: () => SETUP,
+			environment: () => ({ GH_TOKEN: placeholder }),
+		})
+		await run(machine, ["gh", "--version"])
+		const setupEnv = state.envs[state.commands.findIndex(isSetup)]
+		const commandEnv =
+			state.envs[state.commands.findIndex((command) => command.at(-1) === "--version")]
+		expect(setupEnv).toMatchObject({ GH_TOKEN: placeholder, DEBIAN_FRONTEND: "noninteractive" })
+		expect(commandEnv).toMatchObject({ GH_TOKEN: placeholder })
+		expect(JSON.stringify(state.envs)).not.toContain("ghp_")
 	})
 
 	it("runs setup again on the machine that replaces a slept one, and not while putting it to sleep", async () => {

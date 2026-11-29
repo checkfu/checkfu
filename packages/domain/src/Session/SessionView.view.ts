@@ -23,6 +23,7 @@ import {
 import { UserInterrupt } from "./SendUserInterrupt.command.ts"
 import { SessionStatusRunning, UserMessage } from "./SendUserMessage.command.ts"
 import { decodeMcpServerCredentials } from "../Mcp/McpServers.ts"
+import { decodeMachineCredentials } from "./MachineCredentials.ts"
 import { Session } from "./Session.aggregate.ts"
 import { addModelUsage } from "./SessionTypes.ts"
 
@@ -84,6 +85,7 @@ export class SessionView extends Domain.View("SessionView", {
 							output_tokens: 0,
 						},
 						mcp_server_credentials: decodeMcpServerCredentials(e.mcp_server_credentials),
+						machine_credentials: decodeMachineCredentials(e.machine_credentials),
 						created_at: ctx.at,
 						updated_at: ctx.at,
 						archived_at: null,

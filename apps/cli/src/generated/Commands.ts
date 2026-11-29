@@ -1576,6 +1576,14 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "machineCredentials",
+			flagName: "machine-credentials",
+			wireName: "machine_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "customTools",
 			flagName: "custom-tools",
 			wireName: "custom_tools",
@@ -1649,6 +1657,13 @@ const automationsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Explicit credentials for named servers. An explicit binding wins over vault matching. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		machineCredentials: FlagString("machine-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -1998,6 +2013,14 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "machineCredentials",
+			flagName: "machine-credentials",
+			wireName: "machine_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "customTools",
 			flagName: "custom-tools",
 			wireName: "custom_tools",
@@ -2071,6 +2094,13 @@ const automationsUpdateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Explicit credentials for later runs, replacing the whole list. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		machineCredentials: FlagString("machine-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Machine credentials for later runs, replacing the whole list. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),
@@ -3352,6 +3382,14 @@ const sessionsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "machineCredentials",
+			flagName: "machine-credentials",
+			wireName: "machine_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -3396,6 +3434,13 @@ const sessionsCreateCommand = CommandMake(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
 				"Explicit credentials for named servers. An explicit binding wins over vault matching. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		machineCredentials: FlagString("machine-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. A mounted repository's requests keep the repository's own token. (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

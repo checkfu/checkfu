@@ -433,6 +433,7 @@ const sampleSession = (overrides?: {
 	id: "sess_1",
 	type: "session" as const,
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	status: "idle" as const,
 	agent: sampleAgent(),
 	environment_id: "env_1",
@@ -659,6 +660,15 @@ describe("Resource responses", () => {
 		]
 		expect(
 			readSession({ ...sampleSession(), mcp_server_credentials: bound }).mcp_server_credentials,
+		).toEqual(bound)
+	})
+	it("reads a session from an API that does not send machine_credentials yet as having none", () => {
+		const { machine_credentials: _machine, ...fromOlderApi } = sampleSession()
+		const readSession = Schema.decodeUnknownSync(Schema.toCodecJson(SessionResource))
+		expect(readSession(fromOlderApi).machine_credentials).toEqual([])
+		const bound = [{ credential_id: "vcrd_1", vault_id: "vlt_1", env: "GH_TOKEN" }]
+		expect(
+			readSession({ ...sampleSession(), machine_credentials: bound }).machine_credentials,
 		).toEqual(bound)
 	})
 	it("leaves out body fields set to undefined, as JSON does", async () => {

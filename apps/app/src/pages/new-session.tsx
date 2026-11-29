@@ -1,3 +1,9 @@
+import {
+	NO_MACHINE_CREDENTIALS,
+	hasMachineProblem,
+	machineCredentialsOf,
+} from "./session-machine-choices.ts"
+import type { MachineChoices } from "./session-machine-choices.ts"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -28,14 +34,24 @@ import {
 	hasFailedLookup,
 	hasGoneSelection,
 	placeError,
-	SessionCredentialFields,
 	useSessionChoices,
-} from "./session-bindings.tsx"
-import type { ExplicitCredentials } from "./session-bindings.tsx"
+} from "./session-credential-choices.ts"
+import type { ExplicitCredentials } from "./session-credential-choices.ts"
 
 import { artifactMountErrors, useMountChecks } from "./resource-checks.ts"
 import type { ResourceDraftRow } from "./resource-checks.ts"
-import { ResourcesEditor } from "./resource-editor.tsx"
+
+const MachineCredentialFields = lazy(async () => ({
+	default: (await import("./machine-credentials.tsx")).MachineCredentialFields,
+}))
+
+const ResourcesEditor = lazy(async () => ({
+	default: (await import("./resource-editor.tsx")).ResourcesEditor,
+}))
+
+const SessionCredentialFields = lazy(async () => ({
+	default: (await import("./session-bindings.tsx")).SessionCredentialFields,
+}))
 
 const SessionSetup = lazy(async () => ({
 	default: (await import("../session-setup.tsx")).SessionSetup,
@@ -114,17 +130,37 @@ export function NewSessionPage({
 		readonly agentId: string
 		readonly vaultIds: ReadonlyArray<string>
 		readonly explicit: ExplicitCredentials
-	}>({ agentId: "", vaultIds: NO_VAULTS, explicit: NO_CREDENTIALS })
+		readonly forMachine: boolean
+		readonly machine: MachineChoices
+	}>({
+		agentId: "",
+		vaultIds: NO_VAULTS,
+		explicit: NO_CREDENTIALS,
+		forMachine: false,
+		machine: NO_MACHINE_CREDENTIALS,
+	})
 	const mine = picked.agentId === (chosenAgent ?? agentId) ? picked : undefined
 	const vaultIds = mine?.vaultIds ?? NO_VAULTS
 	const explicit = mine?.explicit ?? NO_CREDENTIALS
+	const forMachine = mine?.forMachine ?? false
+	const machine = mine?.machine ?? NO_MACHINE_CREDENTIALS
 	const setVaultIds = (ids: ReadonlyArray<string>) =>
-		setPicked({ agentId, vaultIds: ids, explicit })
+		setPicked({ agentId, vaultIds: ids, explicit, forMachine, machine })
 	const setExplicit = (next: ExplicitCredentials) =>
-		setPicked({ agentId, vaultIds, explicit: next })
+		setPicked({ agentId, vaultIds, explicit: next, forMachine, machine })
+	const setForMachine = (next: boolean) =>
+		setPicked({
+			agentId,
+			vaultIds,
+			explicit,
+			forMachine: next,
+			machine: next ? machine : NO_MACHINE_CREDENTIALS,
+		})
+	const setMachine = (next: MachineChoices) =>
+		setPicked({ agentId, vaultIds, explicit, forMachine, machine: next })
 	const shown = agents.find((option) => option.id === agentId)
 	const servers = shown?.mcp_servers ?? []
-	const usesVaults = servers.length > 0
+	const usesVaults = servers.length > 0 || forMachine
 	const vaultList = useVaultList(usesVaults)
 	const chosenVaults = usesVaults ? vaultIds : NO_VAULTS
 	const chosenCredentials = usesVaults ? explicit : NO_CREDENTIALS
@@ -141,11 +177,15 @@ export function NewSessionPage({
 		resources: resources.map(resourceIdentity),
 		vaultIds,
 		explicit,
+		forMachine,
+		machine,
 	})
+	const machineProblem = forMachine && hasMachineProblem(machine)
 	const [interrupted, setInterrupted] = useState<SessionSubmission>()
 	const retry = interrupted?.intent === intent ? interrupted : undefined
 	const canStart =
 		!uploadBlocked &&
+		!machineProblem &&
 		(retry !== undefined || (ready && !blocked && !unchecked && !choices.checking))
 	const startKey = useSubmissionKey()
 	const start = useAction(
@@ -203,6 +243,7 @@ export function NewSessionPage({
 					}),
 			...mounts,
 			...bindingsOf(servers, chosenVaults, chosenCredentials, choices.credentials),
+			...(forMachine ? machineCredentialsOf(machine, choices.credentials) : {}),
 		}
 		start.run({ intent, body, key: startKey.keyFor(intent) })
 	}
@@ -270,12 +311,14 @@ export function NewSessionPage({
 						<Field label="Title">
 							<Input value={title} onChange={(event) => setTitle(event.target.value)} />
 						</Field>
-						<ResourcesEditor
-							drafts={resources}
-							checks={mountChecks}
-							mountErrors={mountErrors}
-							onChange={setResources}
-						/>
+						<Suspense fallback={<p role="status">Loading resource editor…</p>}>
+							<ResourcesEditor
+								drafts={resources}
+								checks={mountChecks}
+								mountErrors={mountErrors}
+								onChange={setResources}
+							/>
+						</Suspense>
 						<Suspense fallback={<p role="status">Loading file upload…</p>}>
 							<FileUpload
 								onBlockedChange={setUploadBlocked}
@@ -292,15 +335,36 @@ export function NewSessionPage({
 								}
 							/>
 						</Suspense>
-						<SessionCredentialFields
-							agent={agents.find((option) => option.id === agentId)}
-							vaultList={vaultList}
-							vaultIds={chosenVaults}
-							onVaults={setVaultIds}
-							explicit={chosenCredentials}
-							onExplicit={setExplicit}
-							error={startError}
-						/>
+						<label className="flex items-center gap-2 text-control">
+							<input
+								type="checkbox"
+								checked={forMachine}
+								onChange={(event) => setForMachine(event.target.checked)}
+							/>
+							Use vault credentials from the session&apos;s machine (command line tools)
+						</label>
+						<Suspense fallback={<p role="status">Loading credential choices…</p>}>
+							<SessionCredentialFields
+								agent={agents.find((option) => option.id === agentId)}
+								vaultList={vaultList}
+								vaultIds={chosenVaults}
+								onVaults={setVaultIds}
+								explicit={chosenCredentials}
+								onExplicit={setExplicit}
+								error={startError}
+								forMachine={forMachine}
+							/>
+						</Suspense>
+						{forMachine ? (
+							<Suspense fallback={<p role="status">Loading machine credentials…</p>}>
+								<MachineCredentialFields
+									credentials={choices.credentials}
+									vaults={vaultList.items}
+									machine={machine}
+									onMachine={setMachine}
+								/>
+							</Suspense>
+						) : null}
 						{startError.server !== undefined || startError.message === undefined ? null : (
 							<Callout tone="error">{startError.message}</Callout>
 						)}

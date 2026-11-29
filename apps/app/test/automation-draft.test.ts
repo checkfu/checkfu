@@ -1,3 +1,4 @@
+import { showsChanges } from "../src/automation-receipt.ts"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { describe, expect, it } from "vitest"
 import {
@@ -8,7 +9,6 @@ import {
 	emptyDraft,
 	firingLabel,
 	rebaseDraft,
-	showsChanges,
 } from "../src/automation-draft.ts"
 
 const automation: JsonAutomation = {
@@ -27,6 +27,7 @@ const automation: JsonAutomation = {
 	resources: [],
 	vault_ids: [],
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	custom_tools: "refuse" as const,
 	run_count: 0,
 	revision: 1,
@@ -125,7 +126,14 @@ it("clears each saved input explicitly when the user removes it", () => {
 	expect(
 		changesOf(opened, {
 			...opened,
-			context: { resources: [], vaultIds: [], bindings: [], customTools: "refuse" },
+			context: {
+				resources: [],
+				vaultIds: [],
+				bindings: [],
+				forMachine: false,
+				machine: {},
+				customTools: "refuse",
+			},
 		}),
 	).toEqual({
 		resources: [],

@@ -1125,6 +1125,102 @@ describe("Automations API", () => {
 			}),
 		))
 
+	it("binds the automation's machine credentials to each run's machine, and refuses ones it can't use", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const agent = yield* call<{ id: string }>(apiFetch, "POST", "/v1/agents", {
+					name: "Releaser",
+					model: "gpt-4o-mini",
+				})
+				const environment = yield* call<{ id: string }>(apiFetch, "POST", "/v1/environments", {
+					name: "Open",
+				})
+				const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+					display_name: "Release",
+				})
+				const elsewhere = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+					display_name: "Elsewhere",
+				})
+				const credentialIn = (vaultId: string) =>
+					call<{ id: string }>(apiFetch, "POST", `/v1/vaults/${vaultId}/credentials`, {
+						auth: {
+							type: "static_secret",
+							token: "release-token",
+							scope: { match: "prefix", targets: ["https://api.github.com/"] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						},
+					})
+				const cli = yield* credentialIn(vault.body.id)
+				const outside = yield* credentialIn(elsewhere.body.id)
+				const input = {
+					name: "Nightly release",
+					agent: agent.body.id,
+					environment_id: environment.body.id,
+					initial_events: message("Cut the release."),
+					schedule: weekdayMornings,
+					vault_ids: [vault.body.id],
+				}
+				const refused = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+					...input,
+					machine_credentials: [{ credential_id: outside.body.id }],
+				})
+				expect(refused.status).toBe(400)
+				expect(refused.body.error.code).toBe("machine_credential_invalid")
+				const server = yield* call<{ id: string }>(
+					apiFetch,
+					"POST",
+					`/v1/vaults/${vault.body.id}/credentials`,
+					{
+						auth: {
+							type: "static_secret",
+							token: "server-token",
+							scope: { match: "exact", targets: ["https://docs.example.com/mcp"] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						},
+					},
+				)
+				const exact = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+					...input,
+					machine_credentials: [{ credential_id: server.body.id }],
+				})
+				expect(exact.status).toBe(400)
+				expect(exact.body.error.message).toContain("needs a prefix scope")
+
+				const machine_credentials = [{ credential_id: cli.body.id, env: "GH_TOKEN" }]
+				const created = yield* call<AutomationBody & { machine_credentials: unknown }>(
+					apiFetch,
+					"POST",
+					"/v1/automations",
+					{ ...input, machine_credentials },
+				)
+				expect(created.status).toBe(201)
+				expect(created.body.machine_credentials).toEqual(machine_credentials)
+				expect(JSON.stringify(created.body)).not.toContain("release-token")
+
+				yield* call(apiFetch, "POST", `/v1/automations/${created.body.id}/run`)
+				const runs = yield* settledRuns(apiFetch, created.body.id, 1)
+				const started = runs.body.data[0]
+				expect(started?.status).toBe("started")
+				const session = yield* call<{ machine_credentials: unknown }>(
+					apiFetch,
+					"GET",
+					`/v1/sessions/${started?.session_id}`,
+				)
+				expect(session.body.machine_credentials).toEqual([
+					{ credential_id: cli.body.id, vault_id: vault.body.id, env: "GH_TOKEN" },
+				])
+
+				const cleared = yield* call<{ machine_credentials: unknown }>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${created.body.id}`,
+					{ machine_credentials: [] },
+				)
+				expect(cleared.status).toBe(200)
+				expect(cleared.body.machine_credentials).toEqual([])
+			}),
+		))
+
 	it("runs on request in a new session that receives the automation's message", () =>
 		run((apiFetch) =>
 			Effect.gen(function* () {

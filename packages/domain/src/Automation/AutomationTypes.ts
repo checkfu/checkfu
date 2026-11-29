@@ -24,6 +24,7 @@ export const NO_SESSION_INPUTS: AutomationSessionInputs = {
 	resources: [],
 	vault_ids: [],
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	custom_tools: "refuse",
 }
 
