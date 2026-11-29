@@ -25,6 +25,68 @@ const withMountFixtures = async <A, E>(
 }
 
 describe("artifact mount", () => {
+	it.each(["artifact", "upload"] as const)(
+		"preserves range integrity for a mounted %s",
+		async (kind) => {
+			const parent = kind === "artifact" ? "/mnt/artifacts" : "/mnt/session"
+			const child = kind === "artifact" ? "pinned" : "uploads"
+			const location = `${parent}/${child}`
+			const filePath = kind === "artifact" ? `${child}/data.txt` : "data.txt"
+			const size = mountReadChunkBytes + 5
+			const expected = new Uint8Array(size).fill(19)
+			expected.fill(41, mountReadChunkBytes)
+			const asked: Array<readonly [number, number]> = []
+			let altered: { readonly offset: number; readonly size: number } | undefined
+			const artifacts: SessionArtifacts = {
+				mounts: async () => [location],
+				files: async () => [{ path: "data.txt", size }],
+				read: async (_mount, _file, offset, length) => {
+					asked.push([offset, length])
+					return altered?.offset === offset
+						? new Uint8Array(altered.size)
+						: expected.slice(offset, offset + length)
+				},
+			}
+			const mount =
+				kind === "artifact"
+					? makeArtifactMount(parent, artifacts, 10)
+					: makeFilesMount(location, artifacts, 10)
+			const full = await mount.readFile(filePath)
+			expect(new Uint8Array(await new Response(full?.body).arrayBuffer())).toEqual(expected)
+			expect(asked.splice(0)).toEqual([
+				[0, mountReadChunkBytes],
+				[mountReadChunkBytes, 5],
+			])
+			for (const returned of [mountReadChunkBytes - 3, 0, mountReadChunkBytes + 2]) {
+				altered = { offset: 0, size: returned }
+				const first = await mount.readFile(filePath)
+				await expect(first?.body.getReader().read()).rejects.toMatchObject({ code: "EIO" })
+				expect(asked.splice(0)).toEqual([[0, mountReadChunkBytes]])
+			}
+			altered = { offset: mountReadChunkBytes, size: 2 }
+			const last = await mount.readFile(filePath)
+			const reader = last?.body.getReader()
+			expect(await reader?.read()).toMatchObject({ value: expected.slice(0, mountReadChunkBytes) })
+			await expect(reader?.read()).rejects.toMatchObject({
+				code: "EIO",
+				message: expect.stringContaining("Expected 5 bytes"),
+			})
+			expect(asked.splice(0)).toEqual([
+				[0, mountReadChunkBytes],
+				[mountReadChunkBytes, 5],
+			])
+			altered = undefined
+			const range = await mount.readFile(filePath, { range: { offset: size - 2, length: 10 } })
+			expect(new Uint8Array(await new Response(range?.body).arrayBuffer())).toEqual(
+				expected.slice(-2),
+			)
+			expect(asked.splice(0)).toEqual([[size - 2, 2]])
+			const eof = await mount.readFile(filePath, { range: { offset: size } })
+			expect(await new Response(eof?.body).arrayBuffer()).toHaveProperty("byteLength", 0)
+			expect(asked.splice(0)).toEqual(kind === "upload" ? [[size, 0]] : [])
+		},
+	)
+
 	it("scopes a known upload's stat and read to its own path", async () => {
 		const root = "/mnt/session/uploads"
 		const queries: Array<readonly [string, string | null]> = []

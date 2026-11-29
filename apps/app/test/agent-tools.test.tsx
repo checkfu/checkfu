@@ -180,7 +180,11 @@ describe("agent revision navigation", () => {
 		archived_at: null,
 	}
 
-	const openRoute = async (initialPath: string, initialAgent = head) => {
+	const openRoute = async (
+		initialPath: string,
+		initialAgent = head,
+		history: ReadonlyArray<JsonAgent> = [revision],
+	) => {
 		let current = initialAgent
 		vi.stubGlobal(
 			"EventSource",
@@ -216,7 +220,7 @@ describe("agent revision navigation", () => {
 							},
 						},
 					}
-				case agentApiPath:
+				case agentApiPath: {
 					if (method === "POST") {
 						const { version, ...changes } = body as {
 							version: number
@@ -235,13 +239,17 @@ describe("agent revision navigation", () => {
 					if (!url.searchParams.has("version")) {
 						return { body: current }
 					}
-					if (url.searchParams.get("version") === String(revision.version)) {
-						return { body: revision }
+					const saved = history.find(
+						({ version }) => url.searchParams.get("version") === String(version),
+					)
+					if (saved !== undefined) {
+						return { body: saved }
 					}
 					return {
 						status: 404,
 						body: { error: { type: "not_found_error", message: "Agent revision not found." } },
 					}
+				}
 				default:
 					throw new Error(`Unexpected request ${path}`)
 			}
@@ -347,6 +355,34 @@ describe("agent revision navigation", () => {
 		expect(view.queryClient.getQueryData(agentQuery(agent.id, 1).queryKey)).toEqual(revision)
 		expect(view.agentRequests()).toEqual([`${agentApiPath}?version=1`, agentApiPath])
 	})
+
+	it("finds the previous revision from the current Agent without downloading history", async () => {
+		const latest = { ...head, version: 3, system: "Latest instructions" }
+		const view = await openRoute(agentPath, latest, [head, revision])
+		const previous = await view.findByRole("link", { name: "View revision 2" }, routeRenderWait)
+		expect(previous.getAttribute("href")).toBe(`${agentPath}?version=2`)
+		previous.focus()
+		expect(document.activeElement).toBe(previous)
+		await settle()
+		expect(view.agentRequests()).toEqual([agentApiPath])
+		await click(previous)
+		await view.findByText("Current instructions", undefined, routeRenderWait)
+		expect(view.router.state.location.href).toBe(`${agentPath}?version=2`)
+		await click(view.getByRole("link", { name: "View revision 1" }))
+		await view.findByText("Original instructions", undefined, routeRenderWait)
+		expect(view.router.state.location.href).toBe(`${agentPath}?version=1`)
+		expect(view.queryByRole("link", { name: "View revision 0" })).toBeNull()
+		expect(view.queryByRole("button", { name: "Edit" })).toBeNull()
+		await click(view.getByRole("link", { name: "View current agent" }))
+		await view.findByText("Latest instructions", undefined, routeRenderWait)
+		expect(view.router.state.location.href).toBe(agentPath)
+		expect(view.agentRequests()).toEqual([
+			agentApiPath,
+			`${agentApiPath}?version=2`,
+			`${agentApiPath}?version=1`,
+		])
+		expect(view.posts()).toEqual([])
+	}, 20_000)
 
 	const exactAgent: JsonAgent = {
 		...head,

@@ -1047,6 +1047,18 @@ describe("OpenAPI toolsets on agents", () => {
 					expect(imports).toBe(1)
 					const current = yield* call("GET", agent)
 					expect(current.body).toMatchObject({ version: 2, harness: "opencode" })
+
+					const imported = yield* call("POST", agent, {
+						version: 2,
+						tools: tools.map((tool) => ({ ...tool, name: "billing_reports" })),
+					})
+					expect(imported.status).toBe(200)
+					expect(imported.body).toMatchObject({
+						version: 3,
+						harness: alternate.harness,
+						tools: [{ type: "openapi_toolset", name: "billing_reports" }],
+					})
+					expect(imports).toBe(2)
 				}),
 			undefined,
 			async () => {

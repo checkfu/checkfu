@@ -568,6 +568,32 @@ it(
 				}
 				expect(new Set(ids).size).toBe(3)
 				await expect(readFile(injected)).rejects.toMatchObject({ code: "ENOENT" })
+				const guide = await readFile(join(repoRoot, "apps/docs/quickstart.mdx"), "utf8")
+				const example = /^[ \t]*```ts quickstart\.mts\r?\n([\s\S]*?)\r?\n[ \t]*```/mu.exec(
+					guide,
+				)?.[1]
+				if (example === undefined) {
+					throw new Error("Missing the TypeScript Quickstart example.")
+				}
+				const script = join(consumer, "quickstart.mts")
+				const connection = join(scratch, "selected connection.json")
+				await writeFile(script, example)
+				await writeFile(connection, JSON.stringify({ url, api_key: TEST_API_KEY }), { mode: 0o600 })
+				const quickstart = await execute(
+					consumerNode,
+					[fileURLToPath(import.meta.resolve("tsx/cli")), script],
+					{
+						cwd: consumer,
+						env: env({
+							CHECKFU_CONNECTION_FILE: connection,
+							CHECKFU_BASE_URL: "http://127.0.0.1:1",
+							CHECKFU_API_KEY: "unused-fixture",
+							CHECKFU_MODEL_ID: model.id,
+						}),
+						timeout: 20_000,
+					},
+				)
+				expect(quickstart.stdout.trim()).toBe("Echo: Write a short status report.")
 			} finally {
 				await observer.close()
 			}
