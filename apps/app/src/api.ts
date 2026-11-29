@@ -454,6 +454,36 @@ export const checkfu = {
 				query: { order: "desc", limit: 100, ...(page === undefined ? {} : { page }) },
 				...withSignal(signal),
 			}),
+		startingEvents: async (session_id: string, signal?: AbortSignal) => {
+			let page: string | undefined
+			const seen = new Set<string>()
+			for (;;) {
+				const result = await request("sessions.events.list", {
+					path: { session_id },
+					query: {
+						order: "asc",
+						limit: 1,
+						types: ["user.message"],
+						...(page === undefined ? {} : { page }),
+					},
+					...withSignal(signal),
+				})
+				const task = result.data.find((event) => event.type === "user.message")
+				if (task !== undefined) {
+					return [{ type: "user.message" as const, content: task.content }]
+				}
+				if (result.next_page === null) {
+					return []
+				}
+				if (seen.has(result.next_page)) {
+					throw new Error(
+						"Could not load the session's first message: the history cursor repeated.",
+					)
+				}
+				seen.add(result.next_page)
+				page = result.next_page
+			}
+		},
 		streamUrl: (session_id: string, after: number) =>
 			operationUrl("sessions.events.stream", {
 				path: { session_id },

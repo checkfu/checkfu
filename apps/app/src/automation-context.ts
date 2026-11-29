@@ -69,11 +69,14 @@ const draftFor = (resource: ResourceInput): ResourceDraft => {
 	}
 }
 
-export const contextOf = (automation: JsonAutomation): AutomationContext => ({
-	resources: automation.resources.map((body, index) => {
+export const resourceDraftsOf = (resources: ReadonlyArray<ResourceInput>) =>
+	resources.map((body, index) => {
 		const draft = draftFor(body)
 		return { ...draft, key: `saved-resource-${index}`, original: { draft, body } }
-	}),
+	})
+
+export const contextOf = (automation: JsonAutomation): AutomationContext => ({
+	resources: resourceDraftsOf(automation.resources),
 	vaultIds: automation.vault_ids,
 	bindings: automation.mcp_server_credentials,
 	customTools: automation.custom_tools,
