@@ -1,3 +1,4 @@
+import { useSuspenseQuery } from "@tanstack/react-query"
 // @vitest-environment happy-dom
 import type { JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -67,6 +68,10 @@ const withCredentials = (credentials: ReadonlyArray<JsonVaultCredential>) => {
 		pageParams: [undefined],
 	})
 	return queryClient
+}
+
+function ObservedVault(): React.JSX.Element {
+	return <VaultView vault={useSuspenseQuery(vaultQuery(vault.id)).data} />
 }
 
 function AtStart({ children }: { readonly children: React.ReactNode }): React.ReactNode {
@@ -511,6 +516,61 @@ describe("vault pages", () => {
 		])
 	})
 
+	it(
+		"shows the reserved credential after connection setup asks for manual client registration",
+		{ tags: ["acceptance", "oauth-reservation-visibility"] },
+		async () => {
+			let reserved = false
+			const pending = {
+				...credential,
+				display_name: "Workspace notes",
+				custody: "storing" as const,
+			}
+			stubApi((request) => {
+				if (request.path === "/connections/start" && request.method === "POST") {
+					reserved = true
+					return {
+						status: 409,
+						body: {
+							type: "refused",
+							reason: "client_required",
+							credential_id: pending.id,
+							redirect_uri: "https://dashboard.workspace.test/connections/callback",
+						},
+					}
+				}
+				if (request.path.startsWith("/connections/status?")) {
+					return {
+						body: { state: "unavailable", issuer: null, server_url: null, expires_at: null },
+					}
+				}
+				if (request.path.startsWith(`/v1/vaults/${vault.id}/credentials`)) {
+					return { body: pageOf(reserved ? [pending] : []) }
+				}
+				return { body: { ...vault, custody: { storing: reserved ? 1 : 0, held: 0, erasing: 0 } } }
+			})
+			const queryClient = withCredentials([])
+			queryClient.setQueryData(vaultQuery(vault.id).queryKey, {
+				...vault,
+				custody: { storing: 0, held: 0, erasing: 0 },
+			})
+			const page = await mount(<ObservedVault />, queryClient)
+			await click(button(page.container, "Connect an MCP server"))
+			const server = page.container.querySelector<HTMLInputElement>(
+				'input[placeholder="https://tools.example.com/mcp"]',
+			)
+			await type(server, "https://mcp.example.com/mcp")
+			await submit(server?.closest("form"))
+			expect(page.container.textContent).toContain("This server requires an OAuth client ID")
+			await waitFor(() =>
+				expect(page.container.querySelector("tbody")?.textContent).toContain("Workspace notes"),
+			)
+			expect(page.container.querySelector("tbody")?.textContent).toContain("Storing")
+			expect(page.container.textContent).toContain("Secrets being stored1")
+			page.unmount()
+		},
+	)
+
 	it("reaches a credential older than the first page", async () => {
 		const older = { ...credential, id: "vcrd_old", display_name: "Older" }
 		const sent = stubApi((request) =>
@@ -526,7 +586,11 @@ describe("vault pages", () => {
 		const page = await mount(<VaultView vault={vault} />, queryClient)
 		expect(page.container.textContent).not.toContain("Older")
 		await click(button(page.container, "Load older credentials"))
-		const last = new URL(sent.at(-1)?.path ?? "", "http://dashboard.test")
+		const last = new URL(
+			sent.filter((request) => request.path.startsWith("/v1/vaults/vlt_1/credentials")).at(-1)
+				?.path ?? "",
+			"http://dashboard.test",
+		)
 		expect(last.pathname).toBe("/v1/vaults/vlt_1/credentials")
 		expect(Object.fromEntries(last.searchParams)).toEqual({
 			limit: "100",
@@ -793,12 +857,15 @@ describe("vault pages", () => {
 			</AtStart>,
 			queryClient,
 		)
+		const requestsBeforeDeletion = sent.length
 		const header = page.container.querySelector<HTMLElement>("header") ?? page.container
 		await click(button(header, "Delete"))
 		await click(button(page.container, "Delete vault"))
 		expect(sent.find((request) => request.method === "DELETE")?.path).toBe("/v1/vaults/vlt_1")
 		expect(page.router.state.location.pathname).toBe("/vaults")
-		expect(sent.filter((request) => request.method === "GET")).toEqual([])
+		expect(
+			sent.slice(requestsBeforeDeletion).filter((request) => request.method === "GET"),
+		).toEqual([])
 		expect(queryClient.getQueryData(vaultQuery(vault.id).queryKey)).toBeUndefined()
 		page.unmount()
 	})

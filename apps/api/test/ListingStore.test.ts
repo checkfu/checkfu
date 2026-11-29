@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { DatabaseSync } from "node:sqlite"
 import type * as Cloudflare from "@alchemy.run/cloudflare"
@@ -7,7 +8,10 @@ import type { ListingFilter } from "@checkfu/domain/Listing/ListingStore"
 import * as PgClient from "@effect/sql-pg/PgClient"
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest"
 import { RuntimeContext } from "alchemy/RuntimeContext"
+import * as Context from "effect/Context"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
@@ -16,7 +20,7 @@ import { AgentId, ResourceListCursor } from "@checkfu/sdk/Schemas"
 import { listingDatabaseProps } from "../src/D1ListingStore.ts"
 import { POSTGRES_LISTING_SCHEMA } from "../src/PostgresListingSchema.ts"
 import { SqlListingStore, listingPage, makeSqlListingStore } from "../src/SqlListingStore.ts"
-import { startPostgres } from "./helpers/DockerPostgres.ts"
+import { startDisposablePostgres, startPostgres } from "./helpers/DockerPostgres.ts"
 import type { Postgres } from "./helpers/DockerPostgres.ts"
 
 const migration = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
@@ -69,35 +73,48 @@ afterAll(async () => {
 	await postgres?.stop()
 }, 60_000)
 
-const clearPostgres = Effect.gen(function* () {
-	const sql = yield* SqlClient.SqlClient
-	yield* sql.unsafe("DROP TABLE IF EXISTS session_listing_memory")
-	yield* sql.unsafe("DROP TABLE IF EXISTS listing")
-})
+const pg = (url: string, schema?: string) => {
+	const configuredOptions = new URL(url).searchParams.getAll("options").at(-1) ?? ""
+	return PgClient.layer({
+		url: Redacted.make(url),
+		...(schema === undefined
+			? {}
+			: { startupOptions: `${configuredOptions} -c search_path=${schema}`.trim() }),
+	})
+}
 
-const migratePostgres = Effect.gen(function* () {
-	const sql = yield* SqlClient.SqlClient
-	for (const statement of POSTGRES_LISTING_SCHEMA) {
-		yield* sql.unsafe(statement)
+const migratePostgres = (sql: SqlClient.SqlClient) =>
+	Effect.forEach(POSTGRES_LISTING_SCHEMA, (statement) => sql.unsafe(statement), { discard: true })
+
+const postgresFixture = Effect.fn(function* (url: string) {
+	const admin = Context.get(yield* Layer.build(pg(url)), SqlClient.SqlClient)
+	const schema = "checkfu_listing_" + randomUUID().replaceAll("-", "")
+	yield* Effect.acquireRelease(admin`CREATE SCHEMA ${admin(schema)}`, () =>
+		admin`DROP SCHEMA ${admin(schema)} CASCADE`.pipe(Effect.orDie),
+	)
+	const db = yield* Layer.build(pg(url, schema))
+	const sql = Context.get(db, SqlClient.SqlClient)
+	const rows = yield* sql<{ schema: string }>`SELECT current_schema() AS schema`
+	if (rows[0]?.schema !== schema) {
+		return yield* Effect.die(new Error("Test connection did not enter its own listing schema."))
 	}
+	yield* migratePostgres(sql)
+	const listing = yield* makeSqlListingStore.pipe(Effect.provide(db))
+	return { listing, schema, sql }
 })
-
-const postgresClient = Layer.unwrap(
-	Effect.sync(() => {
-		if (postgres === undefined) {
-			throw new Error("Postgres did not start.")
-		}
-		return PgClient.layer({ url: Redacted.make(postgres.url) })
-	}),
-)
 
 const stores = {
 	memory: ListingStore.memory,
 	d1: Layer.unwrap(Effect.sync(() => SqlListingStore.pipe(Layer.provide(d1(freshSqlite()))))),
 	postgres: Layer.effect(
 		ListingStore,
-		clearPostgres.pipe(Effect.andThen(migratePostgres), Effect.andThen(makeSqlListingStore)),
-	).pipe(Layer.provide(postgresClient), Layer.orDie),
+		Effect.suspend(() => {
+			if (postgres === undefined) {
+				return Effect.die(new Error("Postgres did not start."))
+			}
+			return postgresFixture(postgres.url).pipe(Effect.map(({ listing }) => listing))
+		}),
+	).pipe(Layer.orDie),
 }
 
 const filter = (overrides: Partial<ListingFilter> = {}): ListingFilter => ({
@@ -121,31 +138,120 @@ const row = (
 	agent_id: string | null = null,
 ) => ({ kind, id, created_at, agent_id, status })
 
-it.effect("upgrades retained PostgreSQL listings and supports repeated schema installation", () =>
+it.effect.skipIf(Boolean(process.env["CHECKFU_POSTGRES_URL"]))(
+	"isolates listing fixtures and physical connections in the same Postgres database",
+	() =>
+		Effect.gen(function* () {
+			const disposable = yield* Effect.acquireRelease(
+				Effect.promise(startDisposablePostgres),
+				({ stop }) => Effect.promise(stop),
+			)
+			const admin = Context.get(yield* Layer.build(pg(disposable.url)), SqlClient.SqlClient)
+			yield* migratePostgres(admin)
+			yield* admin`INSERT INTO listing VALUES ('session', 'sentinel', 1, null, 0)`
+			const indexDefinition = yield* admin`SELECT pg_get_indexdef('listing_live'::regclass)`
+			const configured = new URL(disposable.url)
+			configured.searchParams.append("options", "-c lock_timeout=3500")
+			configured.searchParams.append("options", "-c lock_timeout=7500 -c search_path=public")
+			const fixtureSchemas = yield* Effect.scoped(
+				Effect.gen(function* () {
+					const a = yield* postgresFixture(configured.href)
+					const b = yield* postgresFixture(disposable.url)
+					expect(a.schema).not.toBe(b.schema)
+					expect(yield* a.sql`SHOW lock_timeout`).toEqual([{ lock_timeout: "7500ms" }])
+					yield* a.listing.record([row("session", "a", 1)])
+					yield* b.listing.record([row("session", "b", 1)])
+					expect(ids(yield* a.listing.page(filter(), first))).toEqual(["a"])
+					expect(ids(yield* b.listing.page(filter(), first))).toEqual(["b"])
+					const acquired = yield* Deferred.make<void>()
+					const release = yield* Deferred.make<void>()
+					const describeConnection = a.sql<{ pid: number; schema: string; id: string }>`
+					SELECT pg_backend_pid() AS pid, current_schema() AS schema, id FROM listing
+				`
+					const [left, right] = yield* Effect.all(
+						[
+							a.sql.withTransaction(
+								Effect.gen(function* () {
+									const entries = yield* describeConnection
+									yield* Deferred.succeed(acquired, undefined)
+									yield* Deferred.await(release)
+									return entries
+								}),
+							),
+							Effect.gen(function* () {
+								yield* Deferred.await(acquired)
+								return yield* a.sql.withTransaction(describeConnection)
+							}).pipe(Effect.ensuring(Deferred.succeed(release, undefined))),
+						],
+						{ concurrency: 2 },
+					)
+					expect(left).toEqual([{ pid: expect.any(Number), schema: a.schema, id: "a" }])
+					expect(right).toEqual([{ pid: expect.any(Number), schema: a.schema, id: "a" }])
+					expect(left[0]?.pid).not.toBe(right[0]?.pid)
+					return [a.schema, b.schema]
+				}),
+			)
+			expect(yield* admin`SELECT id FROM listing`).toEqual([{ id: "sentinel" }])
+			expect(indexDefinition).toEqual([
+				{ pg_get_indexdef: expect.stringContaining("CREATE INDEX listing_live") },
+			])
+			expect(yield* admin`SELECT pg_get_indexdef('listing_live'::regclass)`).toEqual(
+				indexDefinition,
+			)
+			for (const schema of fixtureSchemas) {
+				expect(yield* admin`SELECT nspname FROM pg_namespace WHERE nspname = ${schema}`).toEqual([])
+			}
+			yield* admin`CREATE ROLE listing_reader LOGIN`
+			const limited = new URL(disposable.url)
+			limited.username = "listing_reader"
+			const missingPrivilege = yield* Effect.exit(
+				postgresFixture(limited.toString()).pipe(Effect.scoped),
+			)
+			expect(Exit.isFailure(missingPrivilege)).toBe(true)
+			yield* admin`
+				CREATE FUNCTION reject_test_listing_migration() RETURNS event_trigger AS $body$
+				BEGIN
+					IF current_schema() LIKE 'checkfu_listing_%' THEN
+						RAISE EXCEPTION 'test migration rejected';
+					END IF;
+				END;
+				$body$ LANGUAGE plpgsql
+			`
+			yield* admin`
+				CREATE EVENT TRIGGER reject_test_listing_migration ON ddl_command_start
+				WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION reject_test_listing_migration()
+			`
+			const failedMigration = yield* Effect.exit(
+				postgresFixture(disposable.url).pipe(Effect.scoped),
+			)
+			expect(Exit.isFailure(failedMigration)).toBe(true)
+			expect(
+				yield* admin`SELECT nspname FROM pg_namespace WHERE nspname LIKE 'checkfu_listing_%'`,
+			).toEqual([])
+			expect(yield* admin`SELECT id FROM listing`).toEqual([{ id: "sentinel" }])
+		}).pipe(Effect.provide(RuntimeContext.phantom)),
+	60_000,
+)
+
+it.effect("keeps current rows when installing the Postgres listing schema again", () =>
 	Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* clearPostgres
-		yield* sql.unsafe(POSTGRES_LISTING_SCHEMA[0])
-		yield* sql`INSERT INTO listing ${sql.insert(row("session", "retained", 10, ARCHIVED, "reporter"))}`
-		yield* migratePostgres
-		yield* migratePostgres
-		const listing = yield* makeSqlListingStore
-		const kept = filter({ include_archived: true })
-		expect((yield* listing.page(kept, first)).entries).toEqual([{ id: "retained", created_at: 10 }])
-		expect(ids(yield* listing.page({ ...kept, agent_version: 2 }, first))).toEqual([])
+		if (postgres === undefined) {
+			return yield* Effect.die(new Error("Postgres did not start."))
+		}
+		const { listing, sql } = yield* postgresFixture(postgres.url)
 		yield* listing.record([
 			{
-				...row("session", "retained", 10, LISTED, "reporter"),
+				...row("session", "listed", 10, LISTED, "reporter"),
 				session_agent_version: 2,
 				memory_store_ids: ["notes"],
 				session_status: { value: "idle", seq: 1 },
 			},
 		])
+		yield* migratePostgres(sql)
 		expect(
-			(yield* listing.page({ ...kept, agent_version: 2, memory_store_id: "notes" }, first)).entries,
-		).toEqual([{ id: "retained", created_at: 10 }])
-		expect(ids(yield* listing.page(filter({ memory_store_id: "notes" }), first))).toEqual([])
-	}).pipe(Effect.provide([postgresClient, RuntimeContext.phantom])),
+			(yield* listing.page(filter({ agent_version: 2, memory_store_id: "notes" }), first)).entries,
+		).toEqual([{ id: "listed", created_at: 10 }])
+	}).pipe(Effect.provide(RuntimeContext.phantom)),
 )
 
 describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
@@ -471,6 +577,87 @@ describe("list cursors", () => {
 					after = next.cursor
 				}
 				expect(seen).toEqual(["a%2F", "a:b", "agent.v2", "x y", "\u00fc", "\uE000", "\u{10000}"])
+			}).pipe(Effect.provide([store, RuntimeContext.phantom])),
+	)
+	it.effect.each(Object.entries(stores))(
+		"qualifies host-supplied resource IDs at the storage boundary (%s)",
+		([backend, store]) =>
+			Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const generated = "agent_1234"
+				const supplementary = "agent_" + String.fromCodePoint(65_536)
+				const replacement = "agent_" + String.fromCodePoint(65_533)
+				const unpaired = "agent_" + String.fromCharCode(55_296)
+				const embeddedNul = "agent_" + String.fromCharCode(0) + "_end"
+				expect(
+					[generated, supplementary, replacement, unpaired, embeddedNul].every(Schema.is(AgentId)),
+				).toBe(true)
+				yield* listing.record(
+					[generated, supplementary, replacement].map((id) => row("agent", id, 7)),
+				)
+				for (const order of ["asc", "desc"] as const) {
+					const expected = [generated, replacement, supplementary]
+					if (order === "desc") {
+						expected.reverse()
+					}
+					let after: string | undefined
+					for (const id of expected) {
+						const next = yield* listing.page(filter({ kind: "agent", order }), { after, take: 1 })
+						expect(next.entries).toEqual([{ id, created_at: 7 }])
+						after = next.cursor ?? undefined
+					}
+					expect(after).toBeUndefined()
+				}
+				for (const id of [generated, supplementary, replacement]) {
+					expect(yield* listing.get("agent", id)).toEqual({ id, created_at: 7 })
+				}
+				yield* listing.record([row("agent", replacement, 7, ARCHIVED)])
+				expect(yield* listing.get("agent", replacement)).toBeNull()
+				expect(yield* listing.get("agent", supplementary)).toEqual({
+					id: supplementary,
+					created_at: 7,
+				})
+
+				const nul = yield* Effect.exit(listing.record([row("agent", embeddedNul, 8)]))
+				// PostgreSQL's text encoding rejects NUL. The SQLite adapter here is
+				// a native SQLite fixture behind the D1 interface, as used above.
+				if (backend === "postgres") {
+					expect(Exit.isFailure(nul)).toBe(true)
+				} else {
+					expect(Exit.isSuccess(nul)).toBe(true)
+					expect(yield* listing.get("agent", embeddedNul)).toEqual({
+						id: embeddedNul,
+						created_at: 8,
+					})
+				}
+				yield* listing.record([row("agent", unpaired, 9)])
+				const returned = yield* listing.get("agent", unpaired)
+				if (backend === "memory") {
+					expect(returned).toEqual({ id: unpaired, created_at: 9 })
+				} else {
+					expect(returned).toBeNull()
+					const includingArchived = yield* listing.page(
+						filter({ kind: "agent", include_archived: true }),
+						first,
+					)
+					expect(includingArchived.entries.filter(({ id }) => id === replacement)).toEqual([
+						{ id: replacement, created_at: 7 },
+					])
+				}
+				const uniqueUnpaired = `distinct_${unpaired}`
+				const uniqueReplacement = `distinct_${replacement}`
+				yield* listing.record([row("agent", uniqueUnpaired, 10)])
+				if (backend === "memory") {
+					expect(yield* listing.get("agent", uniqueUnpaired)).toEqual({
+						id: uniqueUnpaired,
+						created_at: 10,
+					})
+					expect(yield* listing.get("agent", uniqueReplacement)).toBeNull()
+				} else {
+					const stored = { id: uniqueReplacement, created_at: 10 }
+					expect(yield* listing.get("agent", uniqueUnpaired)).toEqual(stored)
+					expect(yield* listing.get("agent", uniqueReplacement)).toEqual(stored)
+				}
 			}).pipe(Effect.provide([store, RuntimeContext.phantom])),
 	)
 })

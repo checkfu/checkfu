@@ -13,7 +13,7 @@ export class ApiRoleCaller extends Cloudflare.Worker<ApiRoleCaller, Record<never
 	"ApiRoleCaller",
 ) {}
 
-const client = (name: "ContentApi" | "PlainApi") =>
+const client = (name: "ContentApi" | "PlainApi" | "AppApi") =>
 	Cloudflare.Workers.makeRpcStub<ApiShape>(
 		Effect.map(Cloudflare.Workers.WorkerEnvironment, Struct.get(name)),
 	)
@@ -61,6 +61,37 @@ const probes: Record<
 				cost: { type: "unknown", micro_usd: null },
 			}),
 		),
+	startMcpAuthorization: (api) =>
+		probe(
+			api.startMcpAuthorization({
+				vault_id: "vault_role_probe",
+				credential_id: null,
+				server_url: "https://tools.example/mcp",
+				display_name: null,
+				attempt: "role-attempt",
+				nonce: "role-nonce",
+				state: "role-state",
+				browser: "role-browser",
+				origin: "https://dashboard.example",
+				scope: "read",
+			}),
+		),
+	stageMcpAuthorization: (api) =>
+		probe(
+			api.stageMcpAuthorization(
+				"vault_role_probe",
+				"role-attempt",
+				"nonce",
+				"state",
+				"code",
+				null,
+				"https://dashboard.example/connections/callback",
+			),
+		),
+	confirmMcpAuthorization: (api) =>
+		probe(api.confirmMcpAuthorization("vault_role_probe", "role-attempt", "nonce", "browser")),
+	mcpAuthorizationStatus: (api) =>
+		probe(api.mcpAuthorizationStatus("vault_role_probe", "vcrd_role_probe")),
 	credentialAccess: (api) => probe(api.credentialAccess("vault_role_probe", "vcrd_role_probe")),
 	resolveArtifactVersion: (api) => probe(api.resolveArtifactVersion(missingArtifact, 1)),
 	resolvePublication: (api) => probe(api.resolvePublication("role-probe")),
@@ -139,6 +170,7 @@ export default ApiRoleCaller.make(
 		const target = yield* ApiWorker
 		yield* worker.bind`role probes for ${target}`({
 			bindings: [
+				{ type: "service", name: "AppApi", service: target.workerName, props: { caller: "app" } },
 				{
 					type: "service",
 					name: "ContentApi",
@@ -150,6 +182,7 @@ export default ApiRoleCaller.make(
 		})
 		const content = client("ContentApi")
 		const plain = client("PlainApi")
+		const app = client("AppApi")
 		return {
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
@@ -167,6 +200,7 @@ export default ApiRoleCaller.make(
 				}
 				const session = url.searchParams.get("session_id") ?? ""
 				return HttpServerResponse.jsonUnsafe({
+					app: yield* probeAll(app, session),
 					harness: yield* probeAll(harness, session),
 					content: yield* probeAll(content, session),
 					plain: yield* probeAll(plain, session),

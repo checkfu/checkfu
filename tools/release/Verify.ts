@@ -1,8 +1,8 @@
 import { spawn, execFileSync } from "node:child_process"
-import { createHash } from "node:crypto"
-import { existsSync, lstatSync, readFileSync, readlinkSync } from "node:fs"
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
-import { join, resolve } from "node:path"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { basename, join, resolve } from "node:path"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { candidateRecordInput, QUALIFIED_RECORD, verifyQualifiedPackages } from "./Build.ts"
 import {
@@ -15,49 +15,27 @@ import {
 	matrix,
 	surfaces,
 } from "./Verification.ts"
-import type { Group, Source } from "./Verification.ts"
-import { prepareEvidenceDirectory } from "./VerifyDirectory.ts"
+import type { Group } from "./Verification.ts"
+import { prepareEvidenceDirectory, reserveOutput } from "./VerifyDirectory.ts"
+import { verifySource } from "./VerifySource.ts"
 
 const root = resolve(import.meta.dirname, "../..")
 const git = (...args: Array<string>) =>
 	execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim()
-const source = (): Source => {
-	const hash = createHash("sha256")
-	for (const file of git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
-		.split("\0")
-		.filter(Boolean)
-		.sort()) {
-		hash.update(file).update("\0")
-		const path = join(root, file)
-		const entry = lstatSync(path, { throwIfNoEntry: false })
-		const link = entry?.isSymbolicLink() === true
-		const kind = link ? "link" : entry === undefined ? "missing" : "file"
-		const bytes = link
-			? readlinkSync(path, { encoding: "buffer" })
-			: entry === undefined
-				? Buffer.alloc(0)
-				: readFileSync(path)
-		hash.update(kind).update("\0").update(String(bytes.length)).update("\0").update(bytes)
-	}
-	return {
-		commit: git("rev-parse", "HEAD"),
-		fingerprint: hash.digest("hex"),
-		dirty: git("status", "--porcelain").length > 0,
-	}
-}
+const source = () => verifySource(root)
 
-const run = async (group: Group, directory: string, full: boolean) => {
+const run = async (
+	group: Group,
+	directory: string,
+	full: boolean,
+	scratch: string,
+	requireOwner: () => void,
+) => {
 	const spec = groups(group)
 	const before = source()
 	const startedAt = new Date().toISOString()
-	if (group === "browser") {
-		execFileSync("bun", ["run", "--cwd", join(root, spec.cwd), "build"], {
-			cwd: root,
-			stdio: "inherit",
-		})
-	}
-	const raw = join(directory, `${group}.vitest.json`)
-	await rm(raw, { force: true })
+	const reporter = `${group}.vitest.json`
+	const raw = join(scratch, reporter)
 	const args = [
 		"run",
 		"--cwd",
@@ -71,7 +49,7 @@ const run = async (group: Group, directory: string, full: boolean) => {
 	]
 	const candidate = candidateRecordInput()
 	const execute = (command: ReadonlyArray<string>) =>
-		new Promise<number>((done, reject) => {
+		new Promise<number>((done) => {
 			const child = spawn("bun", command, {
 				cwd: root,
 				stdio: "inherit",
@@ -84,7 +62,12 @@ const run = async (group: Group, directory: string, full: boolean) => {
 					...(group === "browser" ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
 				},
 			})
-			child.once("error", reject)
+			child.once("error", (error) => {
+				process.stderr.write(
+					`Unable to start the ${group} verification command (${error.message}).\n`,
+				)
+				done(1)
+			})
 			child.once("exit", (code) => done(code ?? 1))
 		})
 	const preparation =
@@ -95,9 +78,21 @@ const run = async (group: Group, directory: string, full: boolean) => {
 		preparation !== undefined && preparation.exitCode !== 0
 			? preparation.exitCode
 			: await execute(args)
-	const runner = existsSync(raw)
-		? Schema.decodeSync(Schema.fromJsonString(RunnerReport))(await readFile(raw, "utf8"))
-		: null
+	const text = await readFile(raw, "utf8").catch((error: unknown) => {
+		if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+			process.stderr.write(`Unable to read the ${group} suite reporter (${String(error)}).\n`)
+		}
+		return null
+	})
+	const runner =
+		text === null
+			? null
+			: Option.getOrNull(Schema.decodeOption(Schema.fromJsonString(RunnerReport))(text))
+	if (text !== null && runner === null) {
+		process.stderr.write(
+			`Unable to read the ${group} suite reporter. Its results are unverified.\n`,
+		)
+	}
 	const evidence: Evidence = {
 		group,
 		source: before,
@@ -111,7 +106,14 @@ const run = async (group: Group, directory: string, full: boolean) => {
 		exitCode,
 		runner,
 	}
+	requireOwner()
 	await writeFile(join(directory, `${group}.json`), JSON.stringify(evidence, null, 2))
+	requireOwner()
+	if (text === null) {
+		await rm(join(directory, reporter), { force: true })
+	} else {
+		await writeFile(join(directory, reporter), text)
+	}
 	return evidence
 }
 
@@ -143,6 +145,15 @@ const full =
 	inputs[0] === "--full" &&
 	selected.length === 1 &&
 	selected.every((group) => groups(group).script === "test:workerd")
+const lockName = ".checkfu-verification.lock"
+const reportFiles = ["matrix.json", "summary.md", lockName]
+const groupFiles = (group: Group) => [`${group}.json`, `${group}.vitest.json`]
+const evidenceName = new RegExp(
+	`^(?:${[...reportFiles, ...groupNames.flatMap(groupFiles)]
+		.map((name) => name.replaceAll(".", String.raw`\.`))
+		.join("|")})$`,
+	"iu",
+)
 if (!importing && inputs.length !== 0 && !full) {
 	throw new Error("Use --full with a Workerd test group.")
 }
@@ -160,78 +171,109 @@ const { directory, githubSummary } = prepareEvidenceDirectory(
 			"verification",
 			`${git("rev-parse", "HEAD")}-${Date.now()}-${process.pid}`,
 		),
-	[
-		"matrix.json",
-		"summary.md",
-		...selected.flatMap((group) => [`${group}.json`, `${group}.vitest.json`]),
-	],
+	[...reportFiles, ...selected.flatMap(groupFiles)],
 	process.env["GITHUB_STEP_SUMMARY"],
 	[...evidenceInputs, ...(candidate?.inputs ?? [])],
 )
-const release =
-	candidate === undefined
-		? undefined
-		: {
-				integrity: candidate.integrity,
-				contract: await (await import("./Contract.ts")).comparePackedContract(root, candidate.sdk),
-			}
-await mkdir(directory, { recursive: true })
-const evidence: Array<Evidence> = []
-if (importing) {
-	for (const file of evidenceInputs) {
-		evidence.push(Schema.decodeSync(Schema.fromJsonString(Evidence))(await readFile(file, "utf8")))
-	}
-} else {
-	for (const group of selected) {
-		evidence.push(await run(group, directory, full))
-	}
-}
-
-const report = matrix(source(), evidence, release)
-await writeFile(join(directory, "matrix.json"), JSON.stringify(report, null, 2))
-const lines = [
-	"| User promise | API | MCP | SDK | YAML | UI | CLI |",
-	"|---|---|---|---|---|---|---|",
-]
-for (const row of report.cells) {
-	lines.push(
-		`| ${row.promise} | ${surfaces.map((surface) => row.surfaces[surface]?.status ?? "unverified").join(" | ")} |`,
+if (githubSummary !== undefined && evidenceName.test(basename(githubSummary).normalize("NFC"))) {
+	throw new Error(
+		"The GitHub step summary must use a filename outside the verification evidence names.",
 	)
 }
-lines.push("", "| Domain guarantee | Result | Scope |", "|---|---|---|")
-for (const row of report.cases.filter((row) => row.surfaces.length === 0)) {
-	lines.push(`| ${row.promise} | ${row.status} | ${row.boundary} |`)
+await mkdir(directory, { recursive: true })
+const lock = join(directory, lockName)
+const reservation = await reserveOutput(
+	lock,
+	(cause) =>
+		new Error(
+			`Verification directory in use at ${directory}. Choose a different directory, or confirm the previous command and its suite have exited before removing ${lock}.`,
+			{ cause },
+		),
+)
+const requireOwner = () => {
+	if (!reservation.owns()) {
+		throw new Error(`Verification no longer owns ${lock}. Choose another directory for the report.`)
+	}
 }
-if (report.contract !== undefined) {
-	const count = report.contract.differences.length
+try {
+	const release =
+		candidate === undefined
+			? undefined
+			: {
+					integrity: candidate.integrity,
+					contract: await (
+						await import("./Contract.ts")
+					).comparePackedContract(root, candidate.sdk),
+				}
+	const evidence: Array<Evidence> = []
+	if (importing) {
+		for (const file of evidenceInputs) {
+			evidence.push(
+				Schema.decodeSync(Schema.fromJsonString(Evidence))(await readFile(file, "utf8")),
+			)
+		}
+	} else {
+		const scratch = await mkdtemp(join(tmpdir(), "checkfu-verification-run-"))
+		try {
+			for (const group of selected) {
+				evidence.push(await run(group, directory, full, scratch, requireOwner))
+			}
+		} finally {
+			await rm(scratch, { recursive: true, force: true })
+		}
+	}
+
+	const report = matrix(source(), evidence, release)
+	const lines = [
+		"| User promise | API | MCP | SDK | YAML | UI | CLI |",
+		"|---|---|---|---|---|---|---|",
+	]
+	for (const row of report.cells) {
+		lines.push(
+			`| ${row.promise} | ${surfaces.map((surface) => row.surfaces[surface]?.status ?? "unverified").join(" | ")} |`,
+		)
+	}
+	lines.push("", "| Domain guarantee | Result | Scope |", "|---|---|---|")
+	for (const row of report.cases.filter((row) => row.surfaces.length === 0)) {
+		lines.push(`| ${row.promise} | ${row.status} | ${row.boundary} |`)
+	}
+	if (report.contract !== undefined) {
+		const count = report.contract.differences.length
+		lines.push(
+			"",
+			count === 0
+				? "The release matches the protected public contract."
+				: `The release differs from the protected public contract in ${count} entries. See matrix.json for the fingerprints and affected entries.`,
+		)
+	}
 	lines.push(
 		"",
-		count === 0
-			? "The release matches the protected public contract."
-			: `The release differs from the protected public contract in ${count} entries. See matrix.json for the fingerprints and affected entries.`,
+		...report.gaps.map((gap) => `- **${gap.status}**: ${gap.id}: ${gap.reason}`),
+		"",
+		`Release qualified: **${report.releaseQualified}**. Full boundaries, provenance and case results: matrix.json.`,
 	)
-}
-lines.push(
-	"",
-	...report.gaps.map((gap) => `- **${gap.status}**: ${gap.id}: ${gap.reason}`),
-	"",
-	`Release qualified: **${report.releaseQualified}**. Full boundaries, provenance and case results: matrix.json.`,
-)
-const summary = `${lines.join("\n")}\n`
-await writeFile(join(directory, "summary.md"), summary)
-if (githubSummary !== undefined) {
-	await writeFile(githubSummary, summary, { flag: "a" })
-}
-process.stdout.write(`Verification evidence: ${directory}\n`)
-const selectedCases =
-	action === "report" || action === "release"
-		? journeys
-		: journeys.filter((journey) => evidence.some((run) => run.group === journey.group))
-if (
-	selectedCases.some(
-		(journey) => report.cases.find((row) => row.id === journey.id)?.status !== "passed",
-	) ||
-	(action === "release" && !report.releaseQualified)
-) {
-	process.exitCode = 1
+	const summary = `${lines.join("\n")}\n`
+	requireOwner()
+	await writeFile(join(directory, "matrix.json"), JSON.stringify(report, null, 2))
+	requireOwner()
+	await writeFile(join(directory, "summary.md"), summary)
+	if (githubSummary !== undefined) {
+		requireOwner()
+		await writeFile(githubSummary, summary, { flag: "a" })
+	}
+	process.stdout.write(`Verification evidence: ${directory}\n`)
+	const selectedCases =
+		action === "report" || action === "release"
+			? journeys
+			: journeys.filter((journey) => evidence.some((run) => run.group === journey.group))
+	if (
+		selectedCases.some(
+			(journey) => report.cases.find((row) => row.id === journey.id)?.status !== "passed",
+		) ||
+		(action === "release" && !report.releaseQualified)
+	) {
+		process.exitCode = 1
+	}
+} finally {
+	await reservation.release()
 }

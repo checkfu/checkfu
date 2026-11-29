@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs"
 import { execFile } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
@@ -5,19 +6,19 @@ import { promisify } from "node:util"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { CLUSTER_HTTP_PORT, clusterApiServiceName } from "../src/Docker/WebhooksApi.ts"
 
+import { clusterTestRun } from "./ClusterTestRun.ts"
+
 const run = promisify(execFile)
 
 const APP = fileURLToPath(new URL("..", import.meta.url))
 const ALCHEMY = fileURLToPath(new URL("../../../node_modules/.bin/alchemy", import.meta.url))
-const STAGE = process.env["CHECKFU_CLUSTER_STAGE"] ?? `cluster${Date.now().toString(36)}`
-const KEEP = process.env["CHECKFU_CLUSTER_KEEP"] === "1"
 const FIXTURE_TOKEN = randomBytes(32).toString("hex")
 const URL_BASE = `http://127.0.0.1:${CLUSTER_HTTP_PORT}`
 
-const alchemy = (command: "deploy" | "destroy") =>
-	run(
+const alchemy = async (command: "deploy" | "destroy", stage: string) => {
+	await run(
 		ALCHEMY,
-		[command, "test/fixtures/WebhookTest.stack.ts", "--stage", STAGE, "--yes", "--no-input"],
+		[command, "test/fixtures/WebhookTest.stack.ts", "--stage", stage, "--yes", "--no-input"],
 		{
 			cwd: APP,
 			env: {
@@ -31,6 +32,18 @@ const alchemy = (command: "deploy" | "destroy") =>
 			killSignal: "SIGKILL",
 		},
 	)
+}
+
+const lifecycle = clusterTestRun({
+	keep: process.env["CHECKFU_CLUSTER_KEEP"] === "1",
+	record(stage) {
+		const output = process.env["GITHUB_OUTPUT"]
+		if (output !== undefined) {
+			appendFileSync(output, `stage=${stage}\n`)
+		}
+	},
+	execute: alchemy,
+})
 
 const docker = (args: ReadonlyArray<string>) =>
 	run("docker", args, {
@@ -88,7 +101,7 @@ const call = async (
 		"--quiet",
 		"--no-trunc",
 		"--filter",
-		`label=com.docker.swarm.service.name=${clusterApiServiceName(STAGE)}-fixture`,
+		`label=com.docker.swarm.service.name=${clusterApiServiceName(lifecycle.stage)}-fixture`,
 	])
 	const container = running.stdout.trim()
 	if (!/^[0-9a-f]{64}$/u.test(container)) {
@@ -173,14 +186,12 @@ const untilAttempted = async (webhookId: string, deadline: number): Promise<Deli
 
 describe("the Webhooks model on Effect Cluster, with its listing in the cluster's Postgres", () => {
 	beforeAll(async () => {
-		await alchemy("deploy")
+		await lifecycle.deploy()
 		await untilReady(Date.now() + 180_000)
 	}, 560_000)
 
 	afterAll(async () => {
-		if (!KEEP) {
-			await alchemy("destroy")
-		}
+		await lifecycle.destroy()
 	}, 145_000)
 
 	it("lists what was created, without what was deleted, in creation order", async () => {
@@ -269,4 +280,63 @@ describe("the Webhooks model on Effect Cluster, with its listing in the cluster'
 			])
 		}
 	}, 120_000)
+})
+
+it("owns its cluster test stage across partial setup, retained runs, and concurrent cleanup", async () => {
+	const sentinel = "cluster-existing"
+	const stacks = new Set([sentinel])
+	const operations: Array<[string, string]> = []
+	const recorded: Array<string> = []
+	const execute = async (command: "deploy" | "destroy", stage: string) => {
+		operations.push([command, stage])
+		if (command === "destroy") {
+			stacks.delete(stage)
+			return
+		}
+		expect(stacks.has(stage)).toBe(false)
+		stacks.add(stage)
+	}
+	const newRun = (keep: boolean) =>
+		clusterTestRun({
+			keep,
+			record: (stage) => {
+				recorded.push(stage)
+			},
+			execute,
+		})
+	const kept = newRun(true)
+	const other = newRun(false)
+	const partial = clusterTestRun({
+		keep: false,
+		record: (stage) => {
+			recorded.push(stage)
+		},
+		execute: async (command, stage) => {
+			await execute(command, stage)
+			if (command === "deploy") {
+				throw new Error("Setup stopped after allocating resources.")
+			}
+		},
+	})
+	await Promise.all([kept.deploy(), other.deploy()])
+	await expect(partial.deploy()).rejects.toThrow("Setup stopped")
+	await Promise.all([kept.destroy(), other.destroy(), other.destroy(), partial.destroy()])
+	expect(new Set(recorded).size).toBe(3)
+	expect(recorded.every((stage) => /^cluster-[0-9a-f]{16}$/u.test(stage))).toBe(true)
+	expect(stacks).toEqual(new Set([sentinel, kept.stage]))
+	expect(operations.filter(([command]) => command === "destroy")).toEqual([
+		["destroy", other.stage],
+		["destroy", partial.stage],
+	])
+
+	const unrecorded = clusterTestRun({
+		keep: false,
+		record: () => {
+			throw new Error("Unable to record the owned stage.")
+		},
+		execute,
+	})
+	await expect(unrecorded.deploy()).rejects.toThrow("Unable to record")
+	await unrecorded.destroy()
+	expect(operations.some(([, stage]) => stage === unrecorded.stage)).toBe(false)
 })

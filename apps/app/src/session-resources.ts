@@ -176,8 +176,21 @@ export const resourceBody = (draft: ResourceDraft): ResourceBody => {
 	}
 }
 
-export const resourceIdentity = (draft: ResourceDraft) =>
-	draft.type === "github_repository" ? { ...draft, token: draft.token !== "" } : draft
+export const resourceIdentity = (draft: ResourceDraft) => {
+	if (draft.type === "github_repository" && checkoutError(draft) !== undefined) {
+		const { token, ...identity } = draft
+		return { ...identity, ...(token === "" ? {} : { requires_token: true as const }) }
+	}
+	const body = resourceBody(draft)
+	if (body.type !== "github_repository") {
+		return body
+	}
+	const { authorization_token, ...identity } = body
+	return {
+		...identity,
+		...(authorization_token === undefined ? {} : { requires_token: true as const }),
+	}
+}
 
 export type SessionResourceItem = JsonSession["resources"][number]
 

@@ -23,7 +23,7 @@ import { encodeAgentTools, encodeMcpServers } from "@checkfu/domain/Mcp/McpServe
 import { AbandonTurn } from "@checkfu/domain/Session/AbandonTurn.command"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { SessionId, toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
-import { emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
+import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
@@ -31,6 +31,7 @@ import { conversationName } from "../src/Pi/PiDurableHarness.ts"
 import { MAX_PUBLIC_TOOL_NAME_LENGTH, assignToolNames } from "../src/Pi/PiToolNames.ts"
 import {
 	AUTH_HEADERS,
+	TEST_API_KEY,
 	makePiDurableTestLayer,
 	readSseUntil,
 	sendRequest,
@@ -1146,6 +1147,74 @@ describe("tool calls that wait on an answer", () => {
 		)
 	}, 30_000)
 
+	it.each(["refuse", "wait", "interactive"] as const)(
+		"rebuilds the %s turn request from the Session owner after losing Pi state",
+		async (policy) => {
+			await world((call, harness) =>
+				Effect.gen(function* () {
+					let id: string
+					if (policy === "interactive") {
+						id = yield* session(call)
+						expect((yield* send(call, id, [message("hello")])).status).toBe(200)
+					} else {
+						const agent = yield* call("POST", "/v1/agents", {
+							name: "Automation tool policy",
+							model: "gpt-4o-mini",
+							mcp_servers: [DOCS],
+							tools: [LOOKUP],
+						})
+						expect(agent.status).toBe(201)
+						const environment = yield* call("POST", "/v1/environments", { name: "Hosted" })
+						expect(environment.status).toBe(201)
+						const automation = yield* call(
+							"POST",
+							"/v1/automations",
+							{
+								name: "Automation tool policy",
+								agent: agent.body.id,
+								environment_id: environment.body.id,
+								initial_events: [message("hello")],
+								schedule: { type: "cron", expression: "0 0 1 1 *", timezone: "UTC" },
+								...(policy === "wait" ? { custom_tools: "wait" } : {}),
+							},
+							{ "idempotency-key": "policy-after-restart" },
+						)
+						expect(automation.status, JSON.stringify(automation.body)).toBe(201)
+						const queued = yield* call("POST", `/v1/automations/${automation.body.id}/run`)
+						expect(queued.status).toBe(201)
+						expect(queued.body.session_id).toEqual(expect.any(String))
+						id = queued.body.session_id as string
+						yield* call("GET", `/v1/sessions/${id}`).pipe(
+							Effect.repeat({
+								schedule: Schedule.spaced("10 millis"),
+								times: 500,
+								until: ({ status }) => status === 200,
+							}),
+						)
+					}
+					yield* until(call, id, ended, "initial turn did not finish")
+					yield* Effect.promise(() => harness.forgetPiState(conversationName(id)))
+					expect((yield* send(call, id, [message("after restart")])).status).toBe(200)
+					const settled = (turn: number) => (all: ReadonlyArray<Ev>) =>
+						idles(all).some(
+							(event) => event.turn === turn && event.stop_reason.type !== "requires_action",
+						)
+					const resumed = yield* until(call, id, settled(2), "the restored turn did not finish")
+					expect(lastMessage(resumed)).toBe("echo after restart")
+					const policyOf = (turn: number) => {
+						const requests = harness.requests.filter((request) => request.turn === turn)
+						expect(requests).toHaveLength(1)
+						return requests[0]?.unattended
+					}
+					const expected = policy === "interactive" ? undefined : { custom_tools: policy }
+					expect(policyOf(1)).toEqual(expected)
+					expect(policyOf(2)).toEqual(expected)
+				}),
+			)
+		},
+		30_000,
+	)
+
 	it("never lets an answer for one call reach a later call the provider gave the same id", async () => {
 		await world((call) =>
 			Effect.gen(function* () {
@@ -1202,7 +1271,7 @@ describe("custom tools", () => {
 	])(
 		"records the submitted tool result blocks $blocks and resumes with their text",
 		async ({ blocks }) => {
-			await world((call) =>
+			await world((call, _harness, apiFetch) =>
 				Effect.gen(function* () {
 					const id = yield* session(call)
 					yield* send(call, id, [message("custom")])
@@ -1210,10 +1279,10 @@ describe("custom tools", () => {
 					const use = find(paused, "agent.custom_tool_use")
 					expect(use).toMatchObject({ name: "lookup_order", input: { order: 42 } })
 					expect((yield* send(call, id, [confirm(use.tool_use_id, "allow")])).status).toBe(409)
-					const content = blocks.map((text) => ({ type: "text", text }))
+					const content = blocks.map((text) => ({ type: "text" as const, text }))
 					const result = {
 						id: "tool-answer",
-						type: "user.custom_tool_result",
+						type: "user.custom_tool_result" as const,
 						custom_tool_use_id: use.id,
 						content,
 					}
@@ -1228,6 +1297,33 @@ describe("custom tools", () => {
 							content,
 						},
 					])
+					const services = yield* Effect.context<never>()
+					const runWithApi = Effect.runPromiseWith(services)
+					const sdkReplay = yield* Effect.promise(async () => {
+						const sdk = new Checkfu({
+							baseUrl: "http://localhost",
+							apiKey: TEST_API_KEY,
+							maxRetries: 0,
+							fetch: async (input, init) => {
+								const request = new Request(input, init)
+								const url = new URL(request.url)
+								return runWithApi(
+									sendRequest(apiFetch, {
+										method: request.method,
+										path: url.pathname + url.search,
+										headers: Object.fromEntries(request.headers),
+										rawBody: await request.text(),
+									}),
+								)
+							},
+						})
+						try {
+							return await sdk.sessions.events.send(id, { events: [result] })
+						} finally {
+							await sdk.close()
+						}
+					})
+					expect(sdkReplay.data).toEqual(answered.body.data)
 					const all = yield* until(call, id, ended, "turn did not end")
 					expect(find(all, "user.custom_tool_result")).toMatchObject({
 						id: answered.body.data[0].id,
@@ -1243,6 +1339,7 @@ describe("custom tools", () => {
 					expect(changed.status).toBe(409)
 					expect(lastMessage(all)).toBe(`saw ok:${blocks.join("\n")}`)
 					expect(all.filter((e) => e.type === "agent.custom_tool_use")).toHaveLength(1)
+					expect(all.filter((e) => e.type === "user.custom_tool_result")).toHaveLength(1)
 				}),
 			)
 		},

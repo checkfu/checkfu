@@ -518,3 +518,68 @@ it(
 		}
 	},
 )
+
+it("binds a keyed Session create to its pinned Artifact and requested directory", async () => {
+	const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+		makeAssistantReply(model, null, "OK", 1, 1),
+	)
+	try {
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { fetch: api } = yield* makeApiHandler
+				const post = (path: string, body: unknown, key?: string) =>
+					sendRequest(api, {
+						method: "POST",
+						path,
+						body,
+						headers: key === undefined ? AUTH_HEADERS : { ...AUTH_HEADERS, "idempotency-key": key },
+					})
+				const json = <A>(response: Response) => Effect.promise(() => response.json() as Promise<A>)
+				const create = (path: string, body: unknown) =>
+					Effect.gen(function* () {
+						const response = yield* post(path, body)
+						expect(response.status).toBe(201)
+						return yield* json<{ id: string }>(response)
+					})
+				const agent = yield* create("/v1/agents", { name: "Artifact reader", model: "gpt-4o-mini" })
+				const environment = yield* create("/v1/environments", { name: "Artifact workspace" })
+				const artifact = yield* create("/v1/artifacts", {
+					name: "Original",
+					files: [{ path: "notes.md", content: "Pinned notes." }],
+				})
+				const mount = { type: "artifact", artifact_id: artifact.id, version: 1 }
+				const submit = (resource: unknown) =>
+					post(
+						"/v1/sessions",
+						{ agent: agent.id, environment_id: environment.id, resources: [resource] },
+						"artifact-directory",
+					)
+				const original = { ...mount, mount_path: "reports" }
+				const admitted = yield* submit(original)
+				expect(admitted.status).toBe(201)
+				const session = yield* json<{ id: string }>(admitted)
+				const retry = yield* submit(original)
+				expect(retry.status).toBe(201)
+				expect(yield* json<{ id: string }>(retry)).toMatchObject({ id: session.id })
+				for (const changed of [
+					{ ...mount, mount_path: "other" },
+					mount,
+					{ ...original, version: 2 },
+				]) {
+					expect((yield* submit(changed)).status).toBe(409)
+				}
+				const loaded = yield* sendRequest(api, {
+					method: "GET",
+					path: `/v1/sessions/${session.id}`,
+					headers: AUTH_HEADERS,
+				})
+				expect(loaded.status).toBe(200)
+				expect(yield* json<{ resources: ReadonlyArray<unknown> }>(loaded)).toMatchObject({
+					resources: [expect.objectContaining({ ...mount, mount_path: "/mnt/artifacts/reports" })],
+				})
+			}).pipe(Effect.scoped, Effect.provide(layer)),
+		)
+	} finally {
+		await closeAll()
+	}
+}, 30_000)

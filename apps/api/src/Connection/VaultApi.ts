@@ -10,12 +10,14 @@ import type { ApiAnswer, ApiRequest } from "../OpenApi/OpenApiCall.ts"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
+import type { CredentialResolver } from "./CredentialResolver.ts"
 
 export const makeVaultApi = (
 	custody: Pick<SecretCustody, "read" | "ended">,
 	fetchFn: typeof fetch = fetch,
+	resolve?: CredentialResolver,
 ) => {
-	const credentialed = makeCredentialedFetch(custody, fetchFn)
+	const credentialed = makeCredentialedFetch(custody, fetchFn, resolve)
 	return async (
 		credentialId: string,
 		request: ApiRequest,

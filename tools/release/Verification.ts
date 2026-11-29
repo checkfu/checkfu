@@ -27,9 +27,11 @@ const suite = {
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
+	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
 	outputUi: "apps/app/test/session-files.test.tsx",
 	outputBrowser: "apps/app/test/browser-output-history.test.ts",
+	automationApi: "apps/api/test/Api.automations.test.ts",
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
@@ -41,6 +43,18 @@ const suite = {
 	providerUsage: "apps/api/test/PiModelUsage.test.ts",
 	usageUi: "apps/app/test/session-usage.test.tsx",
 	usageProof: "packages/domain/test/ModelUsage.verify.test.ts",
+	oauthStorage: "apps/api/test/OAuthGrantStore.test.ts",
+	oauthRecovery: "apps/api/test/OAuthCustody.qualification.test.ts",
+	oauthNative: "apps/api/test/workerd/OAuthCustody.workerd.ts",
+	oauthDispatch: "apps/api/test/OAuthCredentials.test.ts",
+	oauthProof: "packages/domain/test/OAuthGrant.verify.test.ts",
+	oauthAuthorization: "apps/api/test/OAuthAuthorization.test.ts",
+	oauthClaims: "apps/api/test/OAuthAuthorizations.test.ts",
+	oauthOwner: "apps/api/test/OAuthOwner.test.ts",
+	oauthDashboard: "apps/app/test/oauth.test.ts",
+	oauthForm: "apps/app/test/mcp-connection.test.tsx",
+	oauthBrowser: "apps/app/test/browser-oauth-connection.test.ts",
+	oauthVault: "apps/app/test/vaults.test.tsx",
 } as const
 
 interface SurfaceCell {
@@ -131,6 +145,171 @@ export const journeys: ReadonlyArray<Journey> = [
 			"independent MCP client and real MCP Worker for session creation, follow-ups, output/history reads and cleanup; binary input/output bytes use HTTP, which MCP does not expose; native machine and scripted provider",
 	},
 	{
+		id: "oauth-grant-storage",
+		expectedCases: 10,
+		group: "api",
+		file: suite.oauthStorage,
+		promise:
+			"Reject stale token replies across reauthorization, replacement, erasure and transaction failure",
+		surfaces: [],
+		boundary:
+			"production custody and grant writers against real SQLite, with controlled transaction failures and reordered replies",
+		notApplicable:
+			"Private storage verification does not establish an owner authorization flow or a public client surface.",
+	},
+	{
+		id: "oauth-native-recovery",
+		group: "project",
+		file: suite.oauthNative,
+		promise:
+			"Recover a Worker killed during refresh without replaying a rotating token or losing an unrelated committed grant",
+		surfaces: [],
+		boundary:
+			"Production custody and refresh resolver in native Workers with persisted SQLite across SIGKILL and restart; external authorization server response is substituted",
+		expectedCases: 1,
+	},
+	{
+		id: "oauth-custody-recovery",
+		group: "api",
+		file: suite.oauthRecovery,
+		promise:
+			"Do not replay an uncertain rotating token, revive erased access or overwrite a newer authorization",
+		surfaces: [],
+		boundary:
+			"Production private stores and credential resolver replayed against actual SQLite; only the external token response is substituted",
+		expectedCases: 10,
+	},
+	{
+		id: "oauth-request-dispatch",
+		expectedCases: 31,
+		group: "api",
+		file: suite.oauthDispatch,
+		promise:
+			"Share rotating refreshes, fence outgoing credentials after revocation and never replay an ambiguous tool call",
+		surfaces: [],
+		boundary:
+			"production grant resolver, actual MCP client and local HTTP server; pinned OAuth SDK with a controlled authorization-server HTTP boundary",
+		notApplicable:
+			"This verifies internal dispatch and literal/hostname URL validation; owner browser authorization and connection-time DNS egress policy remain separate.",
+	},
+	{
+		id: "oauth-lifecycle-proof",
+		group: "domain",
+		file: suite.oauthProof,
+		promise:
+			"Prove monotonic grant epochs, terminal erasure and refusal of stale code and refresh replies",
+		surfaces: [],
+		boundary:
+			"Alchemy/Z3 against the exact lifecycle functions used by the private SQL writer, with bounded sequence exploration and real-code agreement",
+		notApplicable:
+			"The proof covers lifecycle transitions; SQL atomicity, token erasure, HTTP and browser cookies require execution checks.",
+	},
+	{
+		id: "oauth-authorization-protocol",
+		expectedCases: 17,
+		group: "api",
+		file: suite.oauthAuthorization,
+		promise:
+			"Discover and pin an OAuth issuer and resource, require PKCE and validate the callback issuer before redeeming a code",
+		surfaces: [],
+		boundary:
+			"production discovery and code exchange through the pinned OAuth SDK with a controlled authorization-server HTTP boundary",
+		notApplicable:
+			"Protocol execution does not establish owner browser binding, callback cookies or the dashboard flow.",
+	},
+	{
+		id: "oauth-owner-claims",
+		expectedCases: 10,
+		group: "api",
+		file: suite.oauthClaims,
+		promise:
+			"Consume owner callback codes once across restart, expiry and credential replacement, and commit tokens with their success receipt",
+		surfaces: [],
+		boundary:
+			"production authorization claim writers against file-backed SQLite and controlled transaction failures",
+		notApplicable:
+			"Private claim storage does not establish browser behavior or an installed client surface.",
+	},
+	{
+		id: "oauth-owner-controller",
+		expectedCases: 7,
+		group: "api",
+		file: suite.oauthOwner,
+		promise:
+			"Reserve pending credentials atomically, bind confirmation to the original browser and refuse uncertain or late code exchanges",
+		surfaces: [],
+		boundary:
+			"production owner controller, SDK protocol and SQLite custody with a PKCE-validating authorization server boundary",
+		notApplicable:
+			"The controller requires separate native Worker, domain-producer and browser qualification.",
+	},
+	{
+		id: "browser-mcp-oauth",
+		group: "browser",
+		file: suite.oauthBrowser,
+		promise:
+			"Authorize a server in Chrome, use its MCP tools in an agent turn, refresh an expired token and refuse further requests after revocation",
+		surfaces: ["ui", "api"],
+		boundary:
+			"Chrome across distinct HTTPS sites, native dashboard/API/harness/Connection Workers, durable SQLite and a real Linux workspace; dashboard runs in Vite dev mode, external authorization server and model are protocol fixtures",
+	},
+	{
+		id: "oauth-client-bindings",
+		group: "browser",
+		file: suite.oauthBrowser,
+		usesPackageCandidates: true,
+		promise:
+			"Bind a connected credential through installed SDK, CLI JSON/YAML requests and management MCP; execute real tools before and after token refresh, and refuse requests after revocation",
+		surfaces: ["sdk", "cli", "yaml", "mcp"],
+		boundary:
+			"candidate archives installed outside the checkout, native API/management MCP/harness/Connection Workers and protocol authorization server; independent HTTP history observations; YAML covers CLI request bodies, project authoring and scheduled refresh require separate qualification",
+	},
+	{
+		id: "oauth-authored-automation",
+		group: "browser",
+		file: suite.oauthBrowser,
+		usesPackageCandidates: true,
+		promise:
+			"Preview and apply an unchanged YAML automation, trigger it with the installed CLI after token expiry and execute its bound MCP tool without signing in again",
+		surfaces: ["yaml", "cli"],
+		boundary:
+			"real project YAML, installed CLI archive, native automation/session/harness/Connection Workers; public HTTP run and event observations; manual trigger, not cron alarm delivery",
+	},
+	{
+		id: "oauth-dashboard-http",
+		expectedCases: 11,
+		group: "ui",
+		file: suite.oauthDashboard,
+		promise:
+			"Bind authorization callbacks to signed short-lived cookies and require the original dashboard session before exchanging a code",
+		surfaces: [],
+		boundary:
+			"production dashboard HTTP handler, owner controller, SDK and real SQLite; controlled API service binding and external authorization server",
+		notApplicable:
+			"HTTP requests do not establish browser SameSite behavior or native service-binding authorization.",
+	},
+	{
+		id: "oauth-reservation-visibility",
+		group: "ui",
+		file: suite.oauthVault,
+		promise:
+			"Keep a reserved credential visible and recoverable when setup requires manual client registration",
+		surfaces: ["ui"],
+		boundary:
+			"React vault view, real form submission, credential and vault queries; controlled dashboard setup refusal and fresh public API reads",
+	},
+	{
+		id: "oauth-dashboard-form",
+		expectedCases: 2,
+		group: "ui",
+		file: suite.oauthForm,
+		promise:
+			"Retry connection setup using the reserved credential, display the exact callback and clear the manually entered client secret",
+		surfaces: ["ui"],
+		boundary:
+			"React DOM, real form submission and controlled dashboard HTTP responses; browser authorization is a separate journey",
+	},
+	{
 		id: "coding-task-worker",
 		feature: "coding-task",
 		group: "machines",
@@ -203,8 +382,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
-		promise:
-			"Execute generated SDK, CLI and HTTP examples and retain the exact task and agent version",
+		promise: "Run the SDK quickstart and generated integration examples with the installed clients",
 		surfaces: ["sdk", "cli", "api"],
 		boundary:
 			"installed candidate packages and curl; production HTTP/domain with a bounded echo runtime",
@@ -545,6 +723,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; real Alchemy Workers, OpenCode on Durable Object SQLite, workspace and R2; scripted Anthropic protocol",
 	},
 	{
+		id: "opencode-catalog",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Refresh OpenCode tool discovery in a warm Session and run the approved call once after restart",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, same-stage Workerd restart, captured model tool declarations and a counted MCP endpoint",
+	},
+	{
 		id: "opencode-history",
 		group: "harnesses",
 		file: suite.harnesses,
@@ -588,6 +776,15 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP; real Alchemy Workers and Durable Objects, scripted versioned harness endpoint, workspace and R2",
+	},
+	{
+		id: "harness-workspace-data",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Append distinct documents across turns and replay a caller-supplied key",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, custom harness and workspace Durable Objects, and independent Artifact Data reads",
 	},
 	{
 		id: "managed-harness-tools",
@@ -651,6 +848,15 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary: "authenticated HTTP; real Workers/storage/sandbox and model protocol fixture",
 	},
 	{
+		id: "automation-session-inputs",
+		group: "api",
+		file: suite.automationApi,
+		promise: "Apply Automation resource and Vault settings to the Session opened for each run",
+		surfaces: ["api"],
+		boundary:
+			"Production HTTP admission verifies a Memory Store, repository settings, a Vault credential binding and changed inputs on a later run",
+	},
+	{
 		id: "mounted-admission-races",
 		group: "api",
 		file: suite.api,
@@ -659,6 +865,15 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated production HTTP/domain; lifecycle races in idle, start and queue modes; every file position at the supported cap; in-memory stores, not Worker/storage atomicity",
+	},
+	{
+		id: "mixed-mount-capacity",
+		group: "machines",
+		file: suite.mountedAdmission,
+		promise: "Refuse a retired owner at mixed mount capacity and admit the repaired request once",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, native Workerd Durable Objects and D1, all guarded resource limits at once",
 	},
 	{
 		id: "artifact-mount",
@@ -840,10 +1055,17 @@ const gaps = [
 	},
 	{
 		id: "mcp-oauth-refresh",
-		status: "product gap",
+		status: "unverified",
 		reason:
-			"Owner authorization and automatic refresh are not implemented for managed MCP credentials.",
-		source: "packages/sdk/src/Schemas.ts",
+			"Owner authorization, installed-client credential bindings and a manually triggered YAML automation have native drivers. Automatic cron delivery with an expired grant still requires independent qualification.",
+		source: "apps/api/src/Connection/Connection.do.ts",
+	},
+	{
+		id: "automation-inputs-cross-run-proof",
+		status: "unverified",
+		reason:
+			"HTTP evidence covers saved Session inputs. Native evidence covers reads and writes within a scheduled run. Cross-run ownership and byte visibility still need qualification.",
+		source: "packages/domain/test/AutomationRuns.verify.test.ts",
 	},
 	{
 		id: "other-browser-journeys",
@@ -952,6 +1174,7 @@ export const matrix = (
 			journey.group !== "browser" ||
 			(run?.preparation?.exitCode === 0 &&
 				JSON.stringify(run.preparation.command) === JSON.stringify(browserBuildCommand))
+
 		const registered =
 			assertions.length > 0 &&
 			assertions.length === (journey.expectedCases ?? 1) &&

@@ -1,0 +1,82 @@
+import { CredentialAuth } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
+
+const Text = Schema.String.check(Schema.isMaxLength(65_536))
+const Id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))
+const SetupFields = {
+	attempt: Id,
+	nonce: Text,
+	state: Text,
+	browser: Text,
+	origin: Text,
+	scope: Text,
+	client: Schema.optionalKey(Schema.Struct({ id: Text, secret: Schema.NullOr(Text) })),
+}
+export const OAuthConnectionStart = Schema.Struct({
+	...SetupFields,
+	credential: Id,
+	auth: CredentialAuth,
+})
+export type OAuthConnectionStart = typeof OAuthConnectionStart.Type
+export const OAuthStartRequest = Schema.Struct({
+	...SetupFields,
+	vault_id: Id,
+	credential_id: Schema.NullOr(Id),
+	server_url: Text,
+	display_name: Schema.NullOr(Text),
+})
+export type OAuthStartRequest = typeof OAuthStartRequest.Type
+const failureCodes = ["unavailable", "changed", "client_required", "reconnect", "failed"] as const
+const Failure = Schema.Literals(failureCodes)
+export const OAuthOwnerResult = Schema.Union([
+	Schema.Struct({ type: Schema.Literal("redirect"), url: Text }),
+	Schema.Struct({ type: Schema.Literal("connected") }),
+	Schema.Struct({ type: Schema.Literal("refused"), reason: Failure }),
+])
+export const OAuthStartResult = Schema.Union([
+	Schema.Struct({ type: Schema.Literal("redirect"), url: Text, credential_id: Id }),
+	Schema.Struct({
+		type: Schema.Literal("refused"),
+		reason: Schema.Literals([...failureCodes, "already_exists", "invalid_server"]),
+		credential_id: Schema.NullOr(Id),
+		redirect_uri: Schema.optionalKey(Text),
+	}),
+])
+export type OAuthStartResult = typeof OAuthStartResult.Type
+export const OAuthStatus = Schema.Struct({
+	state: Schema.Literals([
+		"static",
+		"authorizing",
+		"connected",
+		"refreshing",
+		"reconnect",
+		"unavailable",
+	]),
+	expires_at: Schema.NullOr(Schema.Int),
+	issuer: Schema.NullOr(Text),
+	server_url: Schema.NullOr(Text),
+})
+export type OAuthStatus = typeof OAuthStatus.Type
+
+export const OAuthApiCalls = {
+	startMcpAuthorization: { args: Schema.Tuple([OAuthStartRequest]), result: OAuthStartResult },
+	stageMcpAuthorization: {
+		args: Schema.Tuple([Id, Id, Text, Text, Schema.NullOr(Text), Schema.NullOr(Text), Text]),
+		result: Schema.Boolean,
+	},
+	confirmMcpAuthorization: { args: Schema.Tuple([Id, Id, Text, Text]), result: OAuthOwnerResult },
+	mcpAuthorizationStatus: { args: Schema.Tuple([Id, Id]), result: OAuthStatus },
+} as const
+
+export const OAuthHarnessCalls = {
+	startMcpAuthorization: {
+		args: Schema.Tuple([Id, OAuthConnectionStart]),
+		result: OAuthOwnerResult,
+	},
+	stageMcpAuthorization: {
+		args: Schema.Tuple([Id, Id, Text, Text, Schema.NullOr(Text), Schema.NullOr(Text), Text]),
+		result: Schema.Boolean,
+	},
+	confirmMcpAuthorization: { args: Schema.Tuple([Id, Id, Text, Text]), result: OAuthOwnerResult },
+	mcpAuthorizationStatus: { args: Schema.Tuple([Id, Id]), result: OAuthStatus },
+} as const

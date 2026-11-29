@@ -7,6 +7,7 @@ import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
 import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
 import { ModelUsageCalls } from "./Pi/ModelUsageCalls.ts"
+import { OAuthApiCalls } from "./Connection/OAuthCalls.ts"
 
 export class ArtifactVersionNotReady extends Schema.TaggedError<
 	ArtifactVersionNotReady,
@@ -45,6 +46,7 @@ export type CredentialAccess = typeof CredentialAccess.Type
 
 export const ApiCalls = {
 	...ModelUsageCalls,
+	...OAuthApiCalls,
 	credentialAccess: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: CredentialAccess,
@@ -87,7 +89,7 @@ export type ApiShape = {
 
 export class ApiWorker extends Cloudflare.Worker<ApiWorker, ApiShape>()("ApiWorker") {}
 
-export type ApiCaller = "harness" | "content"
+export type ApiCaller = "harness" | "content" | "app"
 
 export const bindApiAs = <R>(caller: ApiCaller, api: Effect.Effect<Cloudflare.Worker, never, R>) =>
 	Effect.gen(function* () {

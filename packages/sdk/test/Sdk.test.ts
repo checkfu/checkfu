@@ -3,6 +3,7 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
@@ -15,6 +16,7 @@ import { isUint8Array } from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
+import * as TestClock from "effect/testing/TestClock"
 import {
 	AgentResource,
 	CreateSessionBody,
@@ -1233,6 +1235,172 @@ describe("@checkfu/sdk", () => {
 				expect(err).toBeInstanceOf(APIConnectionTimeoutError)
 			}),
 		)
+
+		it.live(
+			"preserves a known unary HTTP status across client styles when its diagnostics stall",
+			() =>
+				Effect.gen(function* () {
+					let calls = 0
+					const fetch: typeof globalThis.fetch = async () => {
+						calls += 1
+						return new Response(
+							new ReadableStream<Uint8Array>({
+								start(controller) {
+									controller.enqueue(new TextEncoder().encode('{"error":'))
+								},
+							}),
+							{
+								status: 412,
+								headers: { "request-id": "req_first", "x-request-id": "req_fallback" },
+							},
+						)
+					}
+					const promise = new Checkfu({
+						apiKey: "ck_test",
+						baseUrl: "http://localhost:1337",
+						maxRetries: 1,
+						fetch,
+					})
+					try {
+						const failure = yield* Effect.promise(() =>
+							promise.agents.retrieve("agent_1", { timeout: 250 }).catch((error: unknown) => error),
+						)
+						expect(failure).toBeInstanceOf(UnexpectedStatusError)
+						expect(failure).toMatchObject({ status: 412, requestId: "req_first" })
+					} finally {
+						yield* Effect.promise(() => promise.close())
+					}
+					const failure = yield* Effect.gen(function* () {
+						const sdk = yield* CheckfuClient
+						return yield* Effect.flip(sdk.agents.retrieve("agent_1", { timeout: 250 }))
+					}).pipe(Effect.provide(makeEffectLayer(fetch, { maxRetries: 1 })))
+					expect(failure).toBeInstanceOf(UnexpectedStatusError)
+					expect(failure).toMatchObject({ status: 412, requestId: "req_first" })
+					expect(calls).toBe(2)
+				}),
+		)
+
+		it("keeps unary deadlines for incomplete successes and honors caller abort after headers", async () => {
+			for (const status of [200, 412]) {
+				const controller = new AbortController()
+				const bodyRead = Promise.withResolvers<void>()
+				const sdk = new Checkfu({
+					apiKey: "ck_test",
+					baseUrl: "http://localhost:1337",
+					maxRetries: 0,
+					fetch: async () =>
+						new Response(
+							new ReadableStream<Uint8Array>(
+								{
+									pull() {
+										bodyRead.resolve()
+										return new Promise<void>(() => {})
+									},
+								},
+								{ highWaterMark: 0 },
+							),
+							{
+								status,
+								headers: { "content-type": "application/json", "request-id": "req_received" },
+							},
+						),
+				})
+				try {
+					const result = sdk.agents.retrieve("agent_1", {
+						signal: controller.signal,
+						timeout: status === 200 ? 150 : 2000,
+					})
+					if (status === 200) {
+						await expect(result).rejects.toBeInstanceOf(APIConnectionTimeoutError)
+					} else {
+						const aborted = expect(result).rejects.toBeInstanceOf(APIUserAbortError)
+						try {
+							await bodyRead.promise
+						} finally {
+							controller.abort()
+						}
+						await aborted
+					}
+				} finally {
+					await sdk.close()
+				}
+			}
+		})
+
+		it.each([429, 503])(
+			"keeps HTTP %s without replaying a timed-out unkeyed write",
+			async (status) => {
+				let calls = 0
+				const sdk = new Checkfu({
+					apiKey: "ck_test",
+					baseUrl: "http://localhost:1337",
+					maxRetries: 1,
+					autoIdempotencyKey: false,
+					fetch: async () => {
+						calls += 1
+						return new Response(new ReadableStream<Uint8Array>(), {
+							status,
+							headers: {
+								"request-id": "req_unkeyed",
+								"x-should-retry": "true",
+								"retry-after-ms": "1",
+							},
+						})
+					},
+				})
+				try {
+					await expect(
+						sdk.agents.create(
+							{ name: "Fixture", model: { id: "fixture-model" } },
+							{ timeout: 150 },
+						),
+					).rejects.toMatchObject({ status, requestId: "req_unkeyed" })
+					expect(calls).toBe(1)
+				} finally {
+					await sdk.close()
+				}
+			},
+		)
+
+		it("uses known unary HTTP status retry headers without carrying them across attempts", async () => {
+			for (const next of ["no-retry", "success", "no-headers"] as const) {
+				let calls = 0
+				const sdk = new Checkfu({
+					apiKey: "ck_test",
+					baseUrl: "http://localhost:1337",
+					maxRetries: 1,
+					fetch: async () => {
+						calls += 1
+						if (calls === 1) {
+							return new Response(new ReadableStream<Uint8Array>(), {
+								status: 503,
+								headers: {
+									"x-request-id": "req_previous",
+									"retry-after-ms": "1",
+									...(next === "no-retry" ? { "x-should-retry": "false" } : {}),
+								},
+							})
+						}
+						return next === "success"
+							? jsonResponse(sampleAgent())
+							: new Promise<Response>(() => {})
+					},
+				})
+				try {
+					const read = sdk.agents.retrieve("agent_1", { timeout: 250 })
+					if (next === "success") {
+						await expect(read).resolves.toMatchObject({ id: sampleAgent().id })
+					} else if (next === "no-retry") {
+						await expect(read).rejects.toMatchObject({ status: 503, requestId: "req_previous" })
+					} else {
+						await expect(read).rejects.toBeInstanceOf(APIConnectionTimeoutError)
+					}
+					expect(calls).toBe(next === "no-retry" ? 1 : 2)
+				} finally {
+					await sdk.close()
+				}
+			}
+		})
 
 		it.effect("auto-paginates sessions.events.listStream and detects cursor cycles", () =>
 			Effect.gen(function* () {
@@ -4423,37 +4591,62 @@ describe("@checkfu/sdk", () => {
 			}),
 		)
 
-		it.live("counts keepalive bytes as event stream activity", () =>
+		const keepalives = (finishWithEvent: boolean) =>
 			Effect.gen(function* () {
-				let opens = 0
 				const encoder = new TextEncoder()
-				const fetch: typeof globalThis.fetch = async () => {
-					opens += 1
-					let timer: ReturnType<typeof setInterval> | undefined
-					let keepalives = 0
+				const read = Array.from({ length: 4 }, () => Promise.withResolvers<void>())
+				const opened = Promise.withResolvers<ReadableStreamDefaultController<Uint8Array>>()
+				const signals: Array<AbortSignal> = []
+				let nextRead = 0
+				let cancellations = 0
+				const fetch: typeof globalThis.fetch = async (_input, init) => {
+					signals.push(transportSignal(init))
 					return eventStreamResponse(
-						new ReadableStream<Uint8Array>({
-							start(controller) {
-								timer = setInterval(() => {
-									if (keepalives < 8) {
-										keepalives += 1
-										controller.enqueue(encoder.encode(": keepalive\n\n"))
-									} else {
-										clearInterval(timer)
-										controller.enqueue(encoder.encode(sseFrame(sampleArchivedEvent(1))))
-										controller.close()
-									}
-								}, 10)
+						new ReadableStream<Uint8Array>(
+							{
+								start: (controller) => opened.resolve(controller),
+								pull: () => read[nextRead++]?.resolve(),
+								cancel: () => {
+									cancellations += 1
+								},
 							},
-							cancel: () => clearInterval(timer),
-						}),
+							{ highWaterMark: 0 },
+						),
 					)
 				}
-				const events = yield* collectEvents(fetch, { idleTimeoutMs: 40, maxReconnectAttempts: 0 })
-				expect(events.map(({ seq }) => seq)).toEqual([1])
-				expect(opens).toBe(1)
-			}),
-		)
+				const consuming = yield* Effect.forkChild(
+					collectEvents(fetch, { idleTimeoutMs: 40, maxReconnectAttempts: 0 }),
+					{ startImmediately: true },
+				)
+				const controller = yield* Effect.promise(() => opened.promise)
+				for (const pulled of read.slice(0, -1)) {
+					yield* Effect.promise(() => pulled.promise)
+					yield* TestClock.adjust("30 millis")
+					controller.enqueue(encoder.encode(": keepalive\n\n"))
+				}
+				yield* Effect.promise(() => read.at(-1)!.promise)
+
+				if (finishWithEvent) {
+					yield* TestClock.adjust("30 millis")
+					controller.enqueue(encoder.encode(sseFrame(sampleArchivedEvent(1))))
+					controller.close()
+					const events = yield* Fiber.join(consuming)
+					expect(events.map(({ seq }) => seq)).toEqual([1])
+				} else {
+					yield* TestClock.adjust("40 millis")
+					const error = yield* Effect.flip(Fiber.join(consuming))
+					expect(error).toMatchObject({
+						_tag: "APIConnectionTimeoutError",
+						message: "The event stream received no data for 40 ms.",
+					})
+					expect(cancellations).toBe(1)
+					expect(signals[0]?.aborted).toBe(true)
+				}
+				expect(signals).toHaveLength(1)
+			})
+
+		it.effect("counts keepalive bytes as event stream activity", () => keepalives(true))
+		it.effect("counts keepalive bytes before renewed silence times out", () => keepalives(false))
 
 		it.live(
 			"requires an explicit until predicate for copied or serialized pending receipts without readiness metadata",

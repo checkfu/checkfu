@@ -560,7 +560,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						return artifactData(call.arguments, {
 							ask: (name, request) =>
 								askApi(api.sessionArtifactData(sessionId, turn, name, request), { signal }),
-							defaultKey: `pi:${sessionId}:${taskId}`,
+							defaultKey: `workspace:${sessionId}:${turn}:${taskId}`,
 							writeResult: artifactDataResultWriter(signal, (write) =>
 								onActive((on) => write(on.fs)),
 							),

@@ -1,5 +1,7 @@
 import * as Schema from "effect/Schema"
+import type { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { startFakeMcpServer } from "./FakeMcpServer.ts"
 import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
@@ -16,6 +18,10 @@ const followUpInput = "VERIFY_HISTORY_MARKER"
 const publishedTool = "toolu_published_history"
 const abandonedTool = "toolu_abandoned_history"
 const abandonedPath = "/workspace/abandoned-history-trace.txt"
+const catalogBefore = "Try the catalog before MCP is ready."
+const catalogAfter = "Use the newly available MCP tool."
+const refreshedTool = "mcp__rising__echo"
+const refreshedCall = "toolu_refreshed_echo"
 
 const declaredTools = Schema.decodeUnknownSync(
 	Schema.fromJsonString(
@@ -41,9 +47,64 @@ const startHarnesses = (stage?: string) =>
 		customHarness: custom.registration,
 	})
 
+const artifactDataScript = (request: CustomHarnessRequest): CustomHarnessResponse | undefined => {
+	const seed = "Seed workspace data."
+	const append = /^Append workspace data (same|different|keyed)\.$/u.exec(request.input)
+	if (request.input !== seed && append === null) {
+		return undefined
+	}
+	const results = request.tool_results
+	const last = results.at(-1)
+	if (last?.is_error || (request.input === seed ? results.length === 2 : results.length === 1)) {
+		return { version: 1, type: "reply", text: last?.text ?? "" }
+	}
+	if (request.input !== seed) {
+		const row = append?.[1]
+		return {
+			version: 1,
+			type: "tool_call",
+			id: "append",
+			name: "artifact_data",
+			arguments: {
+				name: "Workspace data",
+				collection: "rows",
+				operation: "add",
+				data: row ?? "",
+				...(row === "keyed" ? { key: "same-explicit-append" } : {}),
+			},
+		}
+	}
+	return results.length === 0
+		? {
+				version: 1,
+				type: "tool_call",
+				id: "write",
+				name: "write",
+				arguments: { path: "/mnt/session/outputs/identity.txt", content: "workspace data\n" },
+			}
+		: {
+				version: 1,
+				type: "tool_call",
+				id: "save",
+				name: "save_artifact",
+				arguments: { name: "Workspace data", directory: "/mnt/session/outputs" },
+			}
+}
+
 beforeAll(async () => {
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(({ body, model }) => {
+		if (body.includes(catalogAfter)) {
+			if (!offersTool(body, refreshedTool)) {
+				return { text: "The tool is still unavailable." }
+			}
+			return body.includes(`"tool_use_id":"${refreshedCall}"`)
+				? { text: body.includes("echo:catalog recovered") ? "Tool confirmed." : "Wrong result." }
+				: { tool: refreshedTool, id: refreshedCall, input: { text: "catalog recovered" } }
+		}
+		if (body.includes(catalogBefore)) {
+			return { text: "The first catalog was offered." }
+		}
 		if (body.includes("Fetch test order 42.") && offersTool(body, "lookup_order")) {
 			return body.includes('"tool_use_id":"toolu_lookup_order"')
 				? {
@@ -133,7 +194,7 @@ beforeAll(async () => {
 				: "OpenCode remembered indigo.",
 		}
 	})
-	custom = await startScriptedCustomHarnessServer()
+	custom = await startScriptedCustomHarnessServer(artifactDataScript)
 	worker = await startHarnesses()
 }, 480_000)
 
@@ -202,6 +263,101 @@ it(
 		expect(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(3)
+	},
+)
+
+it(
+	"refreshes a warm OpenCode tool catalog and executes its approved call once after restart",
+	{ tags: ["acceptance", "opencode-catalog"], timeout: 480_000 },
+	async () => {
+		const mcp = await startFakeMcpServer([], { modern: true })
+		try {
+			const { createResource, apiJson, replyAfterTurn, listAllEvents, waitForSession } = helpers()
+			const agent = await createResource("/v1/agents", {
+				name: "OpenCode refreshing catalog",
+				harness: "opencode",
+				model: "anthropic/claude-sonnet-5-5",
+				mcp_servers: [{ type: "url", name: "rising", url: mcp.url }],
+			})
+			const environment = await createResource("/v1/environments", { name: "Catalog retry" })
+			const session = await createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+			})
+			expect(await replyAfterTurn(session.id, catalogBefore, 1)).toBe(
+				"The first catalog was offered.",
+			)
+			const before = provider.calls.find(({ body }) => body.includes(catalogBefore))
+			expect(before).toBeDefined()
+			expect(offersTool(before?.body ?? "{}", refreshedTool)).toBe(false)
+			const failedDiscovery = mcp.tokens.length
+			expect(failedDiscovery).toBeGreaterThan(0)
+			mcp.accept(null)
+			const path = `/v1/sessions/${session.id}/events`
+			expect(
+				(
+					await apiJson(path, {
+						method: "POST",
+						body: {
+							events: [{ type: "user.message", content: [{ type: "text", text: catalogAfter }] }],
+						},
+					})
+				).status,
+			).toBe(200)
+			const current = await waitForSession(
+				session.id,
+				(state) => state.status === "idle" && state.turn === 2,
+			)
+			expect(current).toBeDefined()
+			const after = provider.calls.find(({ body }) => body.includes(catalogAfter))
+			expect(after?.body).toContain("The first catalog was offered.")
+			expect(offersTool(after?.body ?? "{}", refreshedTool)).toBe(true)
+			expect(mcp.tokens.length).toBeGreaterThan(failedDiscovery)
+			const pending = (await listAllEvents(session.id)).find(
+				({ type, name }) => type === "agent.mcp_tool_use" && name === "echo",
+			)
+			if (pending?.tool_use_id === undefined) {
+				throw new Error("The offered call did not request approval.")
+			}
+			expect(mcp.calls).toEqual([])
+
+			const stage = worker.stage
+			await worker.halt()
+			worker = await startHarnesses(stage)
+			expect(
+				(
+					await apiJson(path, {
+						method: "POST",
+						body: {
+							events: [
+								{
+									type: "user.tool_confirmation",
+									tool_use_id: pending.tool_use_id,
+									result: "allow",
+								},
+							],
+						},
+					})
+				).status,
+			).toBe(200)
+			await expect
+				.poll(
+					async () =>
+						(await listAllEvents(session.id)).findLast(({ type }) => type === "agent.message")
+							?.content?.[0]?.text,
+					{ timeout: 60_000 },
+				)
+				.toBe("Tool confirmed.")
+			expect(mcp.calls).toMatchObject([{ tool: "echo", arguments: { text: "catalog recovered" } }])
+			const continuation = provider.calls.find(({ body }) =>
+				body.includes("echo:catalog recovered"),
+			)
+			expect(offersTool(continuation?.body ?? "{}", refreshedTool)).toBe(true)
+			expect(continuation?.body).toContain("The first catalog was offered.")
+			expect(continuation?.body).toContain(`"tool_use_id":"${refreshedCall}"`)
+		} finally {
+			await mcp.close()
+		}
 	},
 )
 
@@ -424,6 +580,52 @@ it(
 		expect(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(3)
+	},
+)
+
+it(
+	"scopes implicit workspace data keys to the turn and honors explicit keys across turns",
+	{ tags: ["acceptance", "harness-workspace-data"], timeout: 300_000 },
+	async () => {
+		const { createResource, apiJson, replyAfterTurn } = helpers()
+		const agent = await createResource<{ id: string }>("/v1/agents", {
+			name: "Workspace data identity",
+			harness: "custom",
+			model: "research-v1",
+		})
+		const environment = await createResource<{ id: string }>("/v1/environments", {
+			name: "Workspace data identity",
+		})
+		const session = await createResource<{ id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const saved = await replyAfterTurn(session.id, "Seed workspace data.", 1)
+		expect(saved).toMatch(/Saved "Workspace data" as artifact art_[0-9a-f]{32}/u)
+		const artifactId = /art_[0-9a-f]{32}/u.exec(saved)?.[0]
+		const append = async (value: string, turn: number) => {
+			const reply = await replyAfterTurn(session.id, `Append workspace data ${value}.`, turn)
+			expect(reply).toContain(`"data":"${value}"`)
+			const id = /"id":"(doc_[0-9a-f]+)"/u.exec(reply)?.[1]
+			expect(id).toBeDefined()
+			return id
+		}
+		const first = await append("same", 2)
+		const second = await append("same", 3)
+		expect(second).not.toBe(first)
+		const third = await append("different", 4)
+		const keyed = await append("keyed", 5)
+		expect(await append("keyed", 6)).toBe(keyed)
+		const rows = await apiJson<{ data: ReadonlyArray<{ id: string; data: string }> }>(
+			`/v1/artifacts/${artifactId}/data/rows`,
+		)
+		expect(rows.status).toBe(200)
+		expect(rows.body.data.map(({ id, data }) => ({ id, data }))).toEqual([
+			{ id: first, data: "same" },
+			{ id: second, data: "same" },
+			{ id: third, data: "different" },
+			{ id: keyed, data: "keyed" },
+		])
 	},
 )
 
