@@ -56,6 +56,10 @@ try {
 		assert.equal(promised.response.status, status)
 		assert.equal(promised.response.headers.get("etag"), etag)
 		assert.equal(promised.response.headers.get("content-range"), contentRange)
+		assert.equal(promised.response.headers.get("accept-ranges"), "bytes")
+		if (status !== 304) {
+			assert.equal(promised.response.headers.get("content-type"), upload.content_type)
+		}
 		assert.deepEqual(promised.data, data)
 		assert.equal(promised.response.body === null, status === 304)
 		assert.deepEqual(new Uint8Array(await promised.response.arrayBuffer()), data)
@@ -66,14 +70,23 @@ try {
 		assert.equal(evaluated.status, status)
 		assert.equal(evaluated.headers.etag, etag)
 		assert.equal(evaluated.headers["content-range"] ?? null, contentRange)
+		assert.equal(evaluated.headers["accept-ranges"], "bytes")
+		if (status !== 304) {
+			assert.equal(evaluated.headers["content-type"], upload.content_type)
+		}
 		assert.deepEqual(evaluated.data, data)
 	}
 
 	const unavailable = { headers: { range: "bytes=99-101" } }
-	await assert.rejects(client.files.content(file.id, unavailable), { status: 416 })
+	const unsatisfiableRange = (error) => {
+		assert.equal(error.status, 416)
+		assert.equal(error.headers?.["content-range"], `bytes */${bytes.length}`)
+		return true
+	}
+	await assert.rejects(client.files.content(file.id, unavailable), unsatisfiableRange)
 	await assert.rejects(
 		effect((sdk) => sdk.files.content(file.id, unavailable)),
-		{ status: 416 },
+		unsatisfiableRange,
 	)
 } finally {
 	await client.close()
