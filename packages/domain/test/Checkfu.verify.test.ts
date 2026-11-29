@@ -15,6 +15,11 @@ import {
 import { decodeMachineCredentials } from "../src/Session/MachineCredentials.ts"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import * as Model from "@alchemy.run/domain/Model"
+import {
+	decodeToolResult,
+	isToolResultJson,
+	toolResultText,
+} from "../src/Session/ReturnCustomToolResult.command.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
 import * as Explore from "@alchemy.run/domain/Explore"
 import * as Verify from "@alchemy.run/domain/Verify"
@@ -683,6 +688,9 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					addToolUseId,
 					removeToolUseId,
 					decodeSystemMessage,
+					decodeToolResult,
+					isToolResultJson,
+					toolResultText,
 				],
 				lock: "./Checkfu.verify.lock.json",
 				require: { proved: PROVED },

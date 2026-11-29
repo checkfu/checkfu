@@ -1145,7 +1145,7 @@ export const SendSessionEventsBody = Schema.Struct({
 				custom_tool_use_id: ToolUseEventId.annotate({
 					description: "The agent.custom_tool_use event this result answers",
 				}),
-				content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }))
+				content: SessionEventFields["user.custom_tool_result"].content
 					.check(Schema.isMaxLength(64))
 					.annotate({
 						description: `The result the model reads; at most ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters in all`,
@@ -2030,7 +2030,7 @@ export const UserCustomToolResultEventReceipt = Schema.Struct({
 	id: Schema.String,
 	processed_at: Schema.NullOr(Schema.DateTimeUtc),
 	custom_tool_use_id: ToolUseEventId,
-	content: Schema.optionalKey(TextBlocks),
+	content: Schema.optionalKey(SessionEventFields["user.custom_tool_result"].content),
 	is_error: Schema.optionalKey(Schema.Boolean),
 })
 export type UserCustomToolResultEventReceipt = typeof UserCustomToolResultEventReceipt.Type

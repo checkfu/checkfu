@@ -34,6 +34,8 @@ import {
 } from "../src/Session/RecordToolCall.command.ts"
 import { RequestToolAction } from "../src/Session/RequestToolAction.command.ts"
 import {
+	encodeToolResult,
+	InvalidToolResultContent,
 	ReturnCustomToolResult,
 	UserCustomToolResult,
 } from "../src/Session/ReturnCustomToolResult.command.ts"
@@ -482,7 +484,17 @@ describe("Sessions: a turn that waits on its calls", () => {
 					session_id: session.id,
 					confirmation_id: call.id,
 					custom_tool_use_id: "tu_c",
-					text: "shipped",
+					content_json: "invalid content",
+					is_error: false,
+				}),
+			),
+			Story.rejected(new InvalidToolResultContent({ session_id: session.id })),
+			Story.when(
+				new ReturnCustomToolResult({
+					session_id: session.id,
+					confirmation_id: call.id,
+					custom_tool_use_id: "tu_c",
+					content_json: encodeToolResult([{ type: "text", text: "shipped" }]),
 					is_error: false,
 				}),
 			),

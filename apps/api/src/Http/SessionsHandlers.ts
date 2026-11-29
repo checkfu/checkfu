@@ -108,7 +108,11 @@ import type { ListingOrder } from "@checkfu/domain/Listing/ListingStore"
 import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp/McpServers"
 import { ConfirmTool } from "@checkfu/domain/Session/ConfirmTool.command"
 import { ConfirmToolDecision } from "@checkfu/domain/Session/ConfirmTool.decision"
-import { ReturnCustomToolResult } from "@checkfu/domain/Session/ReturnCustomToolResult.command"
+import {
+	encodeToolResult,
+	ReturnCustomToolResult,
+	ToolResultContent,
+} from "@checkfu/domain/Session/ReturnCustomToolResult.command"
 import { ReturnCustomToolResultDecision } from "@checkfu/domain/Session/ReturnCustomToolResult.decision"
 import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import { fileResource } from "./FileResources.ts"
@@ -236,7 +240,7 @@ const eventFields = (item: PreparedEvent) => {
 		case "user.custom_tool_result":
 			return {
 				custom_tool_use_id: item.custom_tool_use_id,
-				text: item.text,
+				content: item.content,
 				is_error: item.is_error,
 			}
 	}
@@ -1269,13 +1273,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							continue
 						}
 						if (event.type === "user.custom_tool_result") {
-							const resultText = event.content.map((block) => block.text).join("\n")
-							if (resultText.length > MAX_CUSTOM_TOOL_RESULT_LENGTH) {
-								return yield* reject(
-									400,
-									`events[${index}] content is more than ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters.`,
-								)
-							}
+							const content = yield* Schema.decodeEffect(ToolResultContent)(event.content).pipe(
+								Effect.catch(() =>
+									reject(
+										400,
+										`events[${index}] content is more than ${MAX_CUSTOM_TOOL_RESULT_LENGTH} characters.`,
+									),
+								),
+							)
 							prepared.push({
 								type: "user.custom_tool_result",
 								eventId: event.id,
