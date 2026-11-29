@@ -385,7 +385,20 @@ function AgentConfiguration({ agent }: { readonly agent: JsonAgent }): React.JSX
 				<Description label="Model">
 					<span className="font-mono">{agent.model.id}</span>
 				</Description>
-				<Description label="Version">v{agent.version}</Description>
+				<Description label="Version">
+					v{agent.version}
+					{agent.version > 1 ? (
+						<Link
+							className="ml-2 underline"
+							to="/agents/$agentId"
+							params={{ agentId: agent.id }}
+							search={{ version: agent.version - 1 }}
+							preload={false}
+						>
+							View revision {agent.version - 1}
+						</Link>
+					) : null}
+				</Description>
 				<Description label="Created">{timeAgo(agent.created_at)}</Description>
 				<Description label="Updated">{timeAgo(agent.updated_at)}</Description>
 			</DescriptionList>
