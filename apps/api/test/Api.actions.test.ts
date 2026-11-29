@@ -28,6 +28,7 @@ import { Checkfu, emptySessionFold, foldSessionEvents } from "@checkfu/sdk"
 import { ListWebhookDeliveriesResponse, SessionEvent, SessionResource } from "@checkfu/sdk/Api"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
+import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
 import { conversationName } from "../src/Pi/PiDurableHarness.ts"
 import { MAX_PUBLIC_TOOL_NAME_LENGTH, assignToolNames } from "../src/Pi/PiToolNames.ts"
 import {
@@ -604,19 +605,23 @@ describe("What a round of approved and denied calls publishes", () => {
 	}, 600_000)
 })
 
-it.each(["stuck", "advanced"] as const)(
+it.each(["stuck", "advanced", "interrupted"] as const)(
 	"reconciles a gone tool answer once when runtime is %s",
 	async (runtime) => {
 		await world((call, harness) =>
 			Effect.gen(function* () {
+				const id = yield* session(call)
+				const executor = yield* Effect.provide(TurnExecutor, harness.executorLayer)
 				let attempts = 0
 				harness.answering.override = (deliver) => {
 					attempts += 1
+					if (runtime === "interrupted") {
+						return Effect.as(executor.abortTurn(conversationName(id), "turn:1", "pi"), "gone")
+					}
 					return runtime === "advanced"
 						? Effect.as(deliver, "gone" as const)
 						: Effect.succeed("gone")
 				}
-				const id = yield* session(call)
 				expect((yield* send(call, id, [message("deploy")])).status).toBe(200)
 				const paused = yield* until(call, id, waiting(1), "no pause")
 				const use = find(paused, "agent.mcp_tool_use")
@@ -633,7 +638,12 @@ it.each(["stuck", "advanced"] as const)(
 					expect(lastMessage(all)).toBe("saw ok:deployed prod")
 				} else {
 					expect(ran).toEqual([])
-					expect(JSON.stringify(all)).toContain("harness_unavailable")
+					if (runtime === "interrupted") {
+						expect(idles(all).at(-1)?.stop_reason.type).toBe("interrupted")
+						expect(all.some(({ type }) => type === "session.error")).toBe(false)
+					} else {
+						expect(JSON.stringify(all)).toContain("harness_unavailable")
+					}
 				}
 			}),
 		)
