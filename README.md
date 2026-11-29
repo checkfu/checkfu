@@ -14,7 +14,7 @@ Built on Cloudflare Workers, Durable Objects, [Pi Durable](https://github.com/ea
 
 ## Quickstart
 
-Requires Node.js 22.0.0 or later, Bun 1.4.2 to build the CLI, a Cloudflare account (Workers Paid, R2 enabled), and a model provider API key. Build from a clean checkout of a revision available in the upstream repository.
+Requires Node.js 22.0.0 or later, Bun 1.4.2 to build the CLI, a Cloudflare account (Workers Paid, R2 enabled), and model provider credentials or a [custom harness registration](apps/docs/guides/bring-a-custom-harness.mdx). Build from a clean checkout of a revision available in the upstream repository.
 
 ```sh
 git clone https://github.com/checkfu/checkfu

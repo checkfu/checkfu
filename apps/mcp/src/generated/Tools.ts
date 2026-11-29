@@ -73,7 +73,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						harness: {
 							type: "string",
-							enum: ["pi", "deepseek", "opencode"],
+							enum: ["pi", "deepseek", "opencode", "custom"],
 							description: "Agent harness. Defaults to pi.",
 						},
 						model: {
@@ -935,7 +935,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						harness: {
 							type: "string",
-							enum: ["pi", "deepseek", "opencode"],
+							enum: ["pi", "deepseek", "opencode", "custom"],
 							description: "Agent harness for the new version",
 						},
 						model: {
