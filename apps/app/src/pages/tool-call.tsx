@@ -253,10 +253,10 @@ export function ToolCallRow({
 			<div className="mt-3 space-y-3">
 				{elapsedMs === undefined ? null : (
 					<p className="text-control text-muted-foreground">
-						{call.askedFirst
-							? "Elapsed, including approval"
-							: call.kind === "custom"
-								? "Elapsed, including application response"
+						{call.kind === "custom"
+							? "Elapsed, including application response"
+							: call.askedFirst
+								? "Elapsed, including approval"
 								: "Recorded elapsed"}
 						: {(elapsedMs / 1000).toLocaleString()} s
 					</p>
@@ -270,7 +270,7 @@ export function ToolCallRow({
 						{script}
 					</Block>
 				)}
-				{call.askedFirst && call.answer === undefined && !waiting ? (
+				{call.kind !== "custom" && call.askedFirst && call.answer === undefined && !waiting ? (
 					<p className="text-control text-muted-foreground">This call needed approval.</p>
 				) : null}
 				{call.status === "cancelled" ? (

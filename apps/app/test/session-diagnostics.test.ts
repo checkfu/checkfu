@@ -1,7 +1,11 @@
+// @vitest-environment happy-dom
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
+import { act, createElement } from "react"
 import { afterEach, expect, it, vi } from "vitest"
+import { SessionDiagnostics } from "../src/pages/session-diagnostics.tsx"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
 import { modelRequestsOf, toolElapsedOf } from "../src/session-timing.ts"
+import { button, click, mount, settle } from "./dom.tsx"
 
 const at = "2026-11-28T12:00:00.000Z"
 const session: JsonSession = {
@@ -71,6 +75,39 @@ it("captures every history page in sequence while excluding events appended afte
 	expect(trace.events.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5])
 	expect(trace.session.agent.version).toBe(2)
 	expect(trace.session.usage).toEqual(session.usage)
+	expect(Date.parse(trace.session_observed_at)).toBeLessThanOrEqual(Date.parse(trace.captured_at))
+})
+
+it("keeps open diagnostics on one event cutoff until refresh", { timeout: 30_000 }, async () => {
+	let latest = 1
+	const cuts: Array<number> = []
+	vi.stubGlobal("fetch", async (input: string) => {
+		const url = new URL(input, "https://app.test")
+		if (!url.pathname.endsWith("/events")) {
+			return Response.json(session)
+		}
+		cuts.push(latest)
+		return Response.json({ data: [message(latest)], next_page: null })
+	})
+	const mounted = await mount(createElement(SessionDiagnostics, { session }))
+	try {
+		const { container, queryClient } = mounted
+		await settle()
+		expect(container.textContent).toContain("through sequence 1")
+		latest = 2
+		await act(async () => {
+			await queryClient.invalidateQueries({ queryKey: ["sessions"] })
+		})
+		await settle()
+		expect(cuts).toEqual([1])
+		expect(container.textContent).toContain("through sequence 1")
+		expect(button(container, "Export trace").disabled).toBe(false)
+		await click(button(container, "Refresh details"))
+		expect(cuts).toEqual([1, 2])
+		expect(container.textContent).toContain("through sequence 2")
+	} finally {
+		mounted.unmount()
+	}
 })
 
 it("stops on a repeated history cursor instead of exporting a partial or duplicated trace", async () => {
@@ -201,4 +238,46 @@ it("keeps unavailable processing timestamps distinct from a zero-duration comple
 	]
 	expect(modelRequestsOf(events)).toMatchObject([{ completed: true, elapsed_ms: null }])
 	expect([...toolElapsedOf(events)]).toEqual([])
+})
+
+it("omits batched tool timings and ends a denied call at its recorded answer", () => {
+	const events: ReadonlyArray<JsonSessionEvent> = [
+		{
+			...envelope(1),
+			type: "agent.tool_use",
+			tool_use_id: "batched",
+			name: "read",
+			input: { path: "/workspace/source.ts" },
+		},
+		{
+			...envelope(2),
+			type: "agent.tool_result",
+			tool_use_id: "batched",
+			is_error: false,
+			content: [{ type: "text", text: "source" }],
+		},
+		{
+			...envelope(3),
+			type: "agent.mcp_tool_use",
+			tool_use_id: "denied",
+			mcp_server_name: "docs",
+			name: "update",
+			input: {},
+			evaluated_permission: "ask",
+		},
+		{
+			...envelope(4, "2026-11-28T12:00:03.000Z"),
+			type: "user.tool_confirmation",
+			tool_use_id: "denied",
+			result: "deny",
+		},
+		{
+			...envelope(5, "2026-11-28T12:00:04.000Z"),
+			type: "agent.mcp_tool_result",
+			tool_use_id: "denied",
+			is_error: true,
+			content: [{ type: "text", text: "Denied" }],
+		},
+	]
+	expect([...toolElapsedOf(events)]).toEqual([["denied", 3000]])
 })

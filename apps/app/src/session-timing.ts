@@ -62,10 +62,15 @@ export function toolElapsedOf(
 					: event.type === "user.tool_confirmation" && event.result === "deny"
 						? event.tool_use_id
 						: undefined
-		const start = id === undefined ? undefined : starts.get(id)
-		if (id !== undefined && start !== undefined && start !== null && event.processed_at !== null) {
+		if (id === undefined) {
+			continue
+		}
+		const start = starts.get(id)
+		starts.delete(id)
+		if (start !== undefined && start !== null && event.processed_at !== null) {
 			const ms = Date.parse(event.processed_at) - Date.parse(start)
-			if (Number.isFinite(ms) && ms >= 0) {
+			// The owner can record a settled call and its result in one command.
+			if (Number.isFinite(ms) && ms > 0) {
 				elapsed.set(id, ms)
 			}
 		}

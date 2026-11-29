@@ -17,8 +17,10 @@ export function SessionDiagnostics({
 	readonly session: JsonSession
 }): React.JSX.Element {
 	const trace = useQuery({
-		queryKey: ["sessions", "diagnostics", session.id],
+		queryKey: ["session-trace", session.id],
 		queryFn: ({ signal }) => loadSessionTrace(session.id, signal),
+		staleTime: Infinity,
+		gcTime: 0,
 		retry: false,
 	})
 	const [page, setPage] = useState(0)
@@ -75,7 +77,10 @@ export function SessionDiagnostics({
 						{data.events.length.toLocaleString()} events through sequence {data.through_seq}.
 						Refresh to include newer events.
 					</p>
-					<h3 className="text-sm font-medium">Model requests</h3>
+					<h3 className="text-sm font-medium">Model request spans</h3>
+					<p className="text-sm text-muted-foreground">
+						Elapsed time covers the recorded harness work and can include tool calls.
+					</p>
 					{requests.length === 0 ? (
 						<p className="text-sm text-muted-foreground">No model request timings were recorded.</p>
 					) : (
@@ -99,7 +104,7 @@ export function SessionDiagnostics({
 										{!request.completed
 											? "No completion recorded"
 											: request.failed
-												? "Failed"
+												? "Error recorded"
 												: request.failed === null
 													? "Outcome unavailable"
 													: "Completed"}
