@@ -126,6 +126,8 @@ Checkout-built SDK packages also expose `artifacts.versions.content(id, version,
 | `initialDelay`, `maxDelay` | 200 ms, growing to 2 seconds                 |
 | `until`                    | A predicate the resource must also satisfy   |
 
+`maxDelay` caps the local polling delay. A retryable response can increase the next delay through `Retry-After` or `retry-after-ms`. The SDK caps the server hint at 60 seconds and applies the overall `timeout` to the entire wait, including those delays.
+
 ## Pagination
 
 ```ts

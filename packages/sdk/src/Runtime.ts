@@ -805,7 +805,20 @@ export const pollPending = <T>(
 				schedule: Schedule.min([
 					Schedule.exponential(Duration.millis(initialDelayMs)),
 					Schedule.spaced(Duration.millis(maxDelayMs)),
-				]),
+				]).pipe(
+					Schedule.modifyDelay(({ input, duration }) =>
+						isAPIError(input)
+							? Effect.map(Clock.currentTimeMillis, (now) =>
+									Duration.millis(
+										Math.max(
+											Duration.toMillis(duration),
+											parseRetryAfterMs(input.headers, now) ?? 0,
+										),
+									),
+								)
+							: Effect.succeed(duration),
+					),
+				),
 			}),
 			Effect.timeoutOrElse({ duration: timeoutDuration, orElse: timedOut }),
 			Effect.catchTag("PendingNotReady", timedOut),
