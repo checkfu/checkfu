@@ -155,7 +155,10 @@ describe("workspace tool output", () => {
 		expect(bash?.description).toMatch(
 			/deliverables[^.]*\/mnt\/session\/outputs\b[^.]*save them for the user/u,
 		)
-		expect(bash?.description).toMatch(/uploaded files[^.]*with the file tools/u)
+		expect(bash?.description).toMatch(/Uploaded files[^.]*snapshots for commands/u)
+		expect(bash?.description).toMatch(
+			/file tools for live memory stores and authoritative input reads/u,
+		)
 	})
 
 	it("leaves a change that succeeded a success, for Pi to shorten, and caps an edit's diff to fit", () => {

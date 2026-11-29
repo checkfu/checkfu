@@ -108,6 +108,15 @@ const normalize = (value: Json, schemaPosition: boolean, openApi = false): Json 
 	)
 }
 
+const normalizeExports = (value: Json): Json => {
+	const entries = Object.entries(record(value))
+	// Node gives exact subpaths and patterns their own precedence. Conditions inside
+	// a target, including nested targets in fallback arrays, use declaration order.
+	return entries.length > 0 && entries.every(([key]) => key.startsWith("."))
+		? Object.fromEntries(entries.sort(byKey))
+		: value
+}
+
 const withoutPositions = (key: string, value: unknown) =>
 	key === "start" || key === "end" ? undefined : value
 
@@ -197,10 +206,13 @@ export const collectContract = async (root: string, packedSdk: string): Promise<
 	}
 	add("MCP protocol", protocol)
 	const sdk = parseObject(await read(packedSdk, "package.json"))
-	for (const key of ["type", "main", "types", "exports", "engines"]) {
+	for (const key of ["type", "main", "types", "engines"]) {
 		if (sdk[key] !== undefined) {
 			add(`SDK ${key}`, sdk[key])
 		}
+	}
+	if (sdk["exports"] !== undefined) {
+		entries["SDK exports"] = hash(JSON.stringify(normalizeExports(sdk["exports"])))
 	}
 	const sdkDist = join(packedSdk, "dist")
 	for (const file of await readdir(sdkDist, { recursive: true })) {
