@@ -21,7 +21,10 @@ import { ArtifactLinkClaims } from "../../src/Content/ArtifactLink.ts"
 import { Vaults } from "@checkfu/domain/Vaults.model"
 import { CHECKFU_PI_DOCS } from "../../src/Pi/PiDocRegistry.ts"
 import type { CheckfuPiDocSpec } from "../../src/Pi/PiDocRegistry.ts"
-import { PiHarnessCalls } from "../../src/Pi/PiTurn.ts"
+import { PiHarnessCalls, PiSettledTurn } from "../../src/Pi/PiTurn.ts"
+import { ModelUsage, PositiveInt } from "@checkfu/sdk/Schemas"
+import { HarnessPauseRow } from "../../src/Harness/AlternateTurns.ts"
+import { HarnessActionRow } from "../../src/Harness/ToolActions.ts"
 import { CANCELLED_OPS_TABLE } from "../../src/Pi/TurnFence.ts"
 import { WEBHOOK_FANOUT_PAYLOADS } from "../../src/Webhooks/FanoutPayloads.ts"
 import {
@@ -45,6 +48,7 @@ export type PersistedKind =
 	| "saga-result"
 	| "pi-doc"
 	| "harness-call"
+	| "harness-record"
 	| "session-table"
 	| "webhook-record"
 	| "webhook-callback"
@@ -75,6 +79,8 @@ export const RULES: Readonly<Record<PersistedKind, string>> = {
 		"A completed run keeps its result. Add a field only with a decoding default, or give the saga a new name.",
 	"pi-doc":
 		"Check the current Pi document's schema, scope, family and version against its runtime registration. Replace the pre-release baseline after reviewing an intentional shape change.",
+	"harness-record":
+		"Alternate Durable Objects reconstruct actions and terminal and paused receipts from these records. An unreadable record fences recovery and must never be treated as a new attempt.",
 	"session-table":
 		"The table already exists in every session object, and `CREATE TABLE IF NOT EXISTS` leaves an existing table as it is. Add a column with a separate `ALTER TABLE` step, or use a new table.",
 	"webhook-record":
@@ -458,6 +464,19 @@ const API_CALLS: ReadonlyArray<PersistedShape> = Object.entries(ApiCalls).flatMa
 	],
 )
 
+const HARNESS_RECORDS: ReadonlyArray<PersistedShape> = Object.entries({
+	action: HarnessActionRow,
+	outcome: PiSettledTurn,
+	pause: HarnessPauseRow,
+	"pause-usage": ModelUsage,
+	"reported-tools": Schema.Array(Schema.String),
+	"tool-slot": PositiveInt,
+}).map(([name, schema]) => ({
+	id: `harness-record:${name}`,
+	kind: "harness-record",
+	schema: Schema.toType(schema),
+}))
+
 export const persistedShapes: ReadonlyArray<PersistedShape> = [
 	...shapesOfModel(Checkfu as unknown as PersistedModelClass),
 	...shapesOfModel(Webhooks as unknown as PersistedModelClass),
@@ -465,6 +484,7 @@ export const persistedShapes: ReadonlyArray<PersistedShape> = [
 	...SAGA_STEPS,
 	...PI_DOCS,
 	...HARNESS_CALLS,
+	...HARNESS_RECORDS,
 	...SESSION_TABLES,
 	...WEBHOOK_RECORDS,
 	...WEBHOOK_CALLBACKS,
@@ -521,6 +541,7 @@ export const registryProblems = (
 		"saga-result",
 		"pi-doc",
 		"harness-call",
+		"harness-record",
 		"session-table",
 		"webhook-record",
 		"webhook-callback",
