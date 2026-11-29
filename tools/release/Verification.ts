@@ -34,8 +34,21 @@ const suite = {
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
 } as const
 
+interface SurfaceCell {
+	readonly status: "passed" | "failed" | "unverified" | "not applicable"
+	readonly cases?: ReadonlyArray<string>
+	readonly reason?: string
+}
+
+const features = {
+	"coding-task": {
+		promise: "Fix an attached coding project, follow up and independently run both saved versions",
+	},
+} as const
+
 interface Journey {
 	readonly id: string
+	readonly feature?: keyof typeof features
 	readonly group: Group
 	readonly file: (typeof suite)[keyof typeof suite]
 	readonly promise: string
@@ -49,6 +62,7 @@ interface Journey {
 export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "coding-task-ui",
+		feature: "coding-task",
 		group: "browser",
 		file: suite.codingBrowser,
 		promise:
@@ -59,6 +73,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-sdk",
+		feature: "coding-task",
 		group: "machines",
 		file: suite.codingClients,
 		promise:
@@ -69,6 +84,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-cli",
+		feature: "coding-task",
 		group: "machines",
 		file: suite.codingClients,
 		promise:
@@ -79,6 +95,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-yaml",
+		feature: "coding-task",
 		group: "machines",
 		file: suite.codingClients,
 		promise:
@@ -89,6 +106,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-mcp",
+		feature: "coding-task",
 		group: "machines",
 		file: suite.codingClients,
 		promise:
@@ -99,6 +117,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "coding-task-worker",
+		feature: "coding-task",
 		group: "machines",
 		file: suite.machines,
 		promise:
@@ -687,22 +706,64 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 						: null,
 		}
 	})
+	const cellGroups = new Map<string, typeof cases>()
+	for (const row of cases) {
+		if (row.surfaces.length === 0) {
+			continue
+		}
+		const key = row.feature ?? row.id
+		const rows = cellGroups.get(key) ?? []
+		rows.push(row)
+		cellGroups.set(key, rows)
+	}
+	const cells = [...cellGroups].map(([id, rows]) => {
+		const first = rows[0]
+		if (first === undefined) {
+			throw new Error("A verification feature needs a journey")
+		}
+		return {
+			id,
+			promise: first.feature === undefined ? first.promise : features[first.feature].promise,
+			boundary: rows.map((row) => `${row.id}: ${row.boundary}`).join("\n"),
+			surfaces: Object.fromEntries(
+				surfaces.map((surface): readonly [Surface, SurfaceCell] => {
+					const owners = rows.filter((row) => row.surfaces.includes(surface))
+					if (owners.length === 0) {
+						return [
+							surface,
+							first.feature === undefined && first.notApplicable !== undefined
+								? { status: "not applicable", reason: first.notApplicable }
+								: {
+										status: "unverified",
+										reason: "No journey registered for this promise on this surface",
+									},
+						]
+					}
+					return [
+						surface,
+						{
+							status: owners.some((row) => row.status === "failed")
+								? "failed"
+								: owners.every((row) => row.status === "passed")
+									? "passed"
+									: "unverified",
+							cases: owners.map((row) => row.id),
+						},
+					]
+				}),
+			),
+		}
+	})
 	const blockers = [
 		...gaps.map((gap) => ({ id: gap.id, reason: gap.reason })),
 		...cases.flatMap((row) =>
-			row.status !== "passed" ||
-			(row.surfaces.length > 0 &&
-				row.surfaces.length < surfaces.length &&
-				row.notApplicable === undefined)
-				? [
-						{
-							id: row.id,
-							reason:
-								row.status !== "passed"
-									? (row.reason ?? row.status)
-									: "Required surface paths have no registered journey",
-						},
-					]
+			row.status !== "passed" ? [{ id: row.id, reason: row.reason ?? row.status }] : [],
+		),
+		...cells.flatMap((cell) =>
+			Object.values(cell.surfaces).some(
+				({ status }) => status === "unverified" || status === "failed",
+			)
+				? [{ id: cell.id, reason: "Required surface paths are unverified or failed" }]
 				: [],
 		),
 		...(source.dirty ? [{ id: "dirty-source", reason: "Execution used uncommitted source" }] : []),
@@ -711,29 +772,7 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 		source,
 		scope:
 			"Registered release-critical journeys, not an inventory of every public capability. Unregistered surface paths remain unverified.",
-		cells: cases.flatMap((row) =>
-			row.surfaces.length > 0
-				? [
-						{
-							promise: row.promise,
-							boundary: row.boundary,
-							surfaces: Object.fromEntries(
-								surfaces.map((surface) => [
-									surface,
-									row.surfaces.includes(surface)
-										? { status: row.status, cases: [row.id] }
-										: row.notApplicable !== undefined
-											? { status: "not applicable", reason: row.notApplicable }
-											: {
-													status: "unverified",
-													reason: "No journey registered for this promise on this surface",
-												},
-								]),
-							),
-						},
-					]
-				: [],
-		),
+		cells,
 		cases,
 		gaps,
 		blockers,
