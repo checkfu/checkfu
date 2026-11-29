@@ -4,7 +4,7 @@ import { makeAlternateTurns } from "../src/Harness/AlternateTurns.ts"
 import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
 import type { HarnessTurnDriver } from "../src/Harness/HarnessTurn.ts"
 import { PiHarnessCalls } from "../src/Pi/PiTurn.ts"
-import type { PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { PiTurnOutcome, PiTurnRequest } from "../src/Pi/PiTurn.ts"
 
 const request: PiTurnRequest = {
 	harness: "opencode",
@@ -17,7 +17,15 @@ const request: PiTurnRequest = {
 	unpublishedOperationIds: [],
 }
 
-const fixture = (open: () => Promise<HarnessTurnDriver>, values = new Map<string, unknown>()) => {
+const fixture = (
+	open: () => Promise<HarnessTurnDriver>,
+	values = new Map<string, unknown>(),
+	actions: Parameters<typeof makeAlternateTurns>[4] = {
+		ready: () => false,
+		events: () => [],
+		answerCall: () => "gone",
+	},
+) => {
 	const cancelled = new Set<string>()
 	const enter = vi.fn(async () => true)
 	const turns = makeAlternateTurns(
@@ -38,6 +46,7 @@ const fixture = (open: () => Promise<HarnessTurnDriver>, values = new Map<string
 		},
 		enter,
 		open,
+		actions,
 	)
 	return { cancelled, enter, turns }
 }
@@ -146,5 +155,105 @@ it.each(["recover", "alarm"])(
 		expect(submit).toHaveBeenCalledTimes(1)
 		expect(abort).toHaveBeenCalledTimes(2)
 		expect(settle).not.toHaveBeenCalled()
+	},
+)
+
+it.each([true, false])(
+	"reopens a parked turn and accounts for its pause exactly once (%s)",
+	async (separateSegment) => {
+		const data = new Map<string, unknown>()
+		const pendingCall = {
+			tool_use_id: "tu_1_2",
+			awaits: "result",
+			name: "lookup",
+			mcp_server_name: "",
+			input: {},
+		} as const
+		const toolEvents = [
+			{
+				type: "tool_use",
+				tool_use_id: "tu_1_1",
+				name: "read",
+				input: { path: "/workspace/records" },
+			},
+			{
+				type: "tool_result",
+				tool_use_id: "tu_1_1",
+				content: [{ type: "text", text: "Read records." }],
+				is_error: false,
+			},
+		] as const
+		const paused: PiTurnOutcome = {
+			ok: "paused",
+			calls: [pendingCall],
+			model_usage: { input_tokens: 3, output_tokens: 2 },
+			tool_events: toolEvents,
+		}
+		let answered = false
+		const actions: Parameters<typeof makeAlternateTurns>[4] = {
+			ready: () => answered,
+			events: () => toolEvents,
+			answerCall: () => {
+				answered = true
+				return "delivered"
+			},
+		}
+		const submit = vi.fn(async () => {})
+		const open = vi.fn(async (): Promise<HarnessTurnDriver> => ({
+			submit,
+			settle: async () =>
+				answered
+					? {
+							ok: true,
+							reply: {
+								thinking: null,
+								text: "The order is ready.",
+								input_tokens: 7,
+								output_tokens: 1,
+								stop_reason: { type: "end_turn" },
+							},
+						}
+					: { ...paused, tool_events: [] },
+			abort: async () => true,
+			alarm: async () => {},
+		}))
+		const initial = fixture(open, data, actions).turns
+		expect(await initial.run(request)).toMatchObject(paused)
+		const restarted = fixture(open, data, actions).turns
+		expect(await restarted.recover(request.operationId)).toMatchObject(paused)
+		await restarted.alarm()
+		expect(open).toHaveBeenCalledTimes(1)
+		expect(submit).toHaveBeenCalledTimes(1)
+
+		if (separateSegment) {
+			expect(restarted.pauseUsage(request.operationId, "unrelated")).toEqual({
+				input_tokens: 0,
+				output_tokens: 0,
+			})
+			expect(restarted.pauseUsage(request.operationId, pendingCall.tool_use_id)).toEqual(
+				paused.model_usage,
+			)
+			expect(restarted.pauseUsage(request.operationId, pendingCall.tool_use_id)).toEqual(
+				paused.model_usage,
+			)
+		}
+		expect(
+			restarted.answerCall(pendingCall.tool_use_id, {
+				type: "result",
+				text: "Ready.",
+				is_error: false,
+			}),
+		).toBe("delivered")
+		const reply = await restarted.recover(request.operationId)
+		expect(reply).toMatchObject({
+			ok: true,
+			reply: {
+				input_tokens: separateSegment ? 7 : 10,
+				output_tokens: separateSegment ? 1 : 3,
+			},
+		})
+		expect(reply).not.toHaveProperty("tool_events")
+		expect(await restarted.recover(request.operationId)).toEqual(reply)
+		expect(submit).toHaveBeenCalledTimes(2)
 	},
 )

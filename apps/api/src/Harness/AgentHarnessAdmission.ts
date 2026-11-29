@@ -10,8 +10,6 @@ export const supportsHarnessModel = (
 	(harness === "opencode" && model?.provider === "anthropic") ||
 	(harness === "deepseek" && model?.provider === "deepseek")
 
-export const supportsDeclaredTools = (harness: AgentHarness): boolean => harness === "pi"
-
 export const resolveHarnessModel = (
 	harness: AgentHarness,
 	id: string,

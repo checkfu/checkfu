@@ -27,6 +27,10 @@ export default AlternateHarnessWorker.make(
 			runTurn: (session, request) => Effect.orDie(sessions(session).runTurn(request)),
 			recoverTurn: (session, operation) => Effect.orDie(sessions(session).recoverTurn(operation)),
 			abortTurn: (session, operation) => Effect.orDie(sessions(session).abortTurn(operation)),
+			pauseUsage: (session, operation, pause) =>
+				Effect.orDie(sessions(session).pauseUsage(operation, pause)),
+			answerCall: (session, toolUseId, answer) =>
+				Effect.orDie(sessions(session).answerCall(toolUseId, answer)),
 			closeUnsubmittedTurn: (session, operation) =>
 				Effect.orDie(sessions(session).closeUnsubmittedTurn(operation)),
 		})

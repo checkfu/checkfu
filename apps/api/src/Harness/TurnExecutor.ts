@@ -1,6 +1,7 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import { DEFAULT_AGENT_HARNESS, isAgentHarness } from "@checkfu/sdk/AgentInput"
+import { addModelUsage } from "@checkfu/sdk/Schemas"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -31,11 +32,13 @@ export interface TurnExecutorService {
 		conversation: string,
 		operationId: string,
 		pause: string,
+		harness: AgentHarness | null,
 	) => Effect.Effect<ModelUsage, HarnessCallFailed>
 	readonly answerCall: (
 		conversation: string,
 		toolUseId: string,
 		answer: typeof PiActionAnswer.Type,
+		harness: AgentHarness | null,
 	) => Effect.Effect<"delivered" | "gone", HarnessCallFailed>
 }
 
@@ -122,14 +125,41 @@ export const TurnExecutorLive = Layer.effect(
 						: abort(owner(harness)).pipe(Effect.asVoid)
 				return work.pipe(Effect.withSpan("TurnExecutor.abortTurn"))
 			},
-			pauseUsage: (conversation, operationId, pause) =>
-				harnessCall(Effect.suspend(() => pi.pauseUsage(conversation, operationId, pause))).pipe(
-					Effect.withSpan("TurnExecutor.pauseUsage"),
-				),
-			answerCall: (conversation, toolUseId, answer) =>
-				harnessCall(Effect.suspend(() => pi.answerCall(conversation, toolUseId, answer))).pipe(
-					Effect.withSpan("TurnExecutor.answerCall"),
-				),
+			pauseUsage: (conversation, operationId, pause, harness) => {
+				const usage = (worker: typeof pi | typeof alternate) =>
+					harnessCall(Effect.suspend(() => worker.pauseUsage(conversation, operationId, pause)))
+				const work =
+					harness === null
+						? Effect.map(
+								Effect.all([usage(pi), usage(alternate)], { concurrency: "unbounded" }),
+								([a, b]) => addModelUsage(a, b),
+							)
+						: usage(owner(harness))
+				return work.pipe(Effect.withSpan("TurnExecutor.pauseUsage"))
+			},
+			answerCall: (conversation, toolUseId, answer, harness) => {
+				const deliver = (worker: typeof pi | typeof alternate) =>
+					harnessCall(Effect.suspend(() => worker.answerCall(conversation, toolUseId, answer)))
+				const work =
+					harness === null
+						? Effect.gen(function* () {
+								const attempts = yield* Effect.all(
+									[Effect.result(deliver(pi)), Effect.result(deliver(alternate))],
+									{ concurrency: "unbounded" },
+								)
+								if (
+									attempts.some(
+										(attempt) => Result.isSuccess(attempt) && attempt.success === "delivered",
+									)
+								) {
+									return "delivered" as const
+								}
+								const failed = attempts.find(Result.isFailure)
+								return failed === undefined ? ("gone" as const) : yield* Effect.fail(failed.failure)
+							})
+						: deliver(owner(harness))
+				return work.pipe(Effect.withSpan("TurnExecutor.answerCall"))
+			},
 		}
 	}),
 )

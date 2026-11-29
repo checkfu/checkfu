@@ -90,6 +90,7 @@ export const PiTurnOutcome = Schema.Union([
 	Schema.Struct({
 		ok: Schema.Literal("paused"),
 		calls: Schema.Array(PiParkedCall),
+		model_usage: Schema.optionalKey(ModelUsage),
 		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
 	}),
 ])

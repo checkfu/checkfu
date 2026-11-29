@@ -1,7 +1,7 @@
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { isDeepStrictEqual } from "node:util"
-import type * as Cause from "effect/Cause"
 import * as Data from "effect/Data"
+import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Fiber from "effect/Fiber"
 import type * as Scope from "effect/Scope"
@@ -68,7 +68,9 @@ interface ExecutorUnderTest<Executor extends LifecycleExecutor> {
 }
 
 export interface ExecutorFactory<Executor extends LifecycleExecutor = TurnExecutorService> {
+	readonly parkedUsage?: typeof scriptedToolUsage
 	readonly model: Pick<PiTurnRequest, "provider" | "modelId"> & { readonly harness: AgentHarness }
+	readonly providerStartTimeout?: Duration.Input
 	readonly make: (
 		script: ModelScript,
 	) => Effect.Effect<ExecutorUnderTest<Executor>, never, Scope.Scope>
@@ -81,7 +83,7 @@ interface TurnExecutorClause<Executor extends LifecycleExecutor> {
 	readonly check: (
 		make: ExecutorFactory<Executor>,
 		conversation: string,
-	) => Effect.Effect<void, ContractBroken | HarnessCallFailed | Cause.TimeoutError, Scope.Scope>
+	) => Effect.Effect<void, ContractBroken | HarnessCallFailed, Scope.Scope>
 }
 
 const holds = (condition: boolean, message: string): Effect.Effect<void, ContractBroken> =>
@@ -143,6 +145,16 @@ const until = (observed: () => boolean): Effect.Effect<void> =>
 	Effect.suspend(() =>
 		observed() ? Effect.void : Effect.andThen(Effect.sleep("20 millis"), until(observed)),
 	)
+
+const within = <A, E, R>(
+	effect: Effect.Effect<A, E, R>,
+	duration: Duration.Input,
+	message: string,
+): Effect.Effect<A, E | ContractBroken, R> =>
+	Effect.timeoutOrElse(effect, {
+		duration,
+		orElse: () => Effect.fail(new ContractBroken({ message })),
+	})
 
 export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<LifecycleExecutor>> = [
 	{
@@ -239,7 +251,7 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 	},
 	{
 		name: "aborting a running turn ends it as interrupted",
-		check: ({ make, model }, conversation) =>
+		check: ({ make, model, providerStartTimeout = "10 seconds" }, conversation) =>
 			Effect.gen(function* () {
 				const input = "wait"
 				// Hold the main turn while auxiliary requests such as session titles finish normally.
@@ -249,16 +261,30 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 				const running = yield* Effect.forkScoped(
 					under.executor.runTurn(conversation, turnOf(model, 1, input)),
 				)
-				yield* until(under.holding).pipe(Effect.timeout("10 seconds"))
-				yield* under.executor
-					.abortTurn(conversation, "turn:1", model.harness)
-					.pipe(Effect.timeout("10 seconds"))
-				const outcome = yield* Fiber.join(running).pipe(Effect.timeout("10 seconds"))
+				yield* within(
+					until(under.holding),
+					providerStartTimeout,
+					"the primary provider request did not start",
+				)
+				yield* within(
+					under.executor.abortTurn(conversation, "turn:1", model.harness),
+					"10 seconds",
+					"the executor did not acknowledge abort",
+				)
+				const outcome = yield* within(
+					Fiber.join(running),
+					"10 seconds",
+					"the interrupted turn did not settle",
+				)
 				yield* holds(
 					outcome.ok === false && outcome.error._tag === "TurnInterrupted",
 					`expected the aborted turn to end interrupted, got ${show(outcome)}`,
 				)
-				yield* until(under.holdReleased).pipe(Effect.timeout("10 seconds"))
+				yield* within(
+					until(under.holdReleased),
+					"10 seconds",
+					"the primary provider connection stayed open",
+				)
 				const calls = under.modelCalls()
 				const recovered = yield* under.executor.recoverTurn(conversation, "turn:1", model.harness)
 				yield* holds(
@@ -278,7 +304,7 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 > = [
 	{
 		name: "a call to a custom tool parks the turn until the caller answers with its result",
-		check: ({ make, model }, conversation) =>
+		check: ({ make, model, parkedUsage = scriptedToolUsage }, conversation) =>
 			Effect.gen(function* () {
 				const { executor } = yield* make(callsLookup)
 				const request = turnOf(model, 1, "look up order 7", [LOOKUP])
@@ -291,17 +317,26 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 						call.input["order"] === "7",
 					`expected one parked lookup_order call for order 7, got ${show(calls)}`,
 				)
-				const usage = yield* executor.pauseUsage(conversation, "turn:1", call?.tool_use_id ?? "")
+				const usage = yield* executor.pauseUsage(
+					conversation,
+					"turn:1",
+					call?.tool_use_id ?? "",
+					model.harness,
+				)
 				yield* holds(
-					usage.input_tokens === scriptedToolUsage.input &&
-						usage.output_tokens === scriptedToolUsage.output,
+					usage.input_tokens === parkedUsage.input && usage.output_tokens === parkedUsage.output,
 					`the pause reported usage ${show(usage)}`,
 				)
-				const delivered = yield* executor.answerCall(conversation, call?.tool_use_id ?? "", {
-					type: "result",
-					text: "order 7 shipped",
-					is_error: false,
-				})
+				const delivered = yield* executor.answerCall(
+					conversation,
+					call?.tool_use_id ?? "",
+					{
+						type: "result",
+						text: "order 7 shipped",
+						is_error: false,
+					},
+					model.harness,
+				)
 				yield* holds(delivered === "delivered", `answering the parked call returned ${delivered}`)
 				yield* replies(yield* executor.runTurn(conversation, request), "saw order 7 shipped")
 			}),
@@ -323,12 +358,18 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 					`${conversation}-other`,
 					call.tool_use_id,
 					answer,
+					model.harness,
 				)
 				yield* holds(
 					answered === "gone",
 					`answering a call from another conversation returned ${answered}`,
 				)
-				const delivered = yield* executor.answerCall(conversation, call.tool_use_id, answer)
+				const delivered = yield* executor.answerCall(
+					conversation,
+					call.tool_use_id,
+					answer,
+					model.harness,
+				)
 				yield* holds(
 					delivered === "delivered",
 					`answering the source conversation returned ${delivered}`,

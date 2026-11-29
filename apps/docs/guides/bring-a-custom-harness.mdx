@@ -62,6 +62,6 @@ Return one of these JSON objects on each step.
 { "version": 1, "type": "error" }
 ```
 
-Checkfu validates and runs each tool call against the active Session workspace and includes its result on the next step. Use an ID unique within the turn. The endpoint can report token usage with the reply. The version 1 flow delivers a final text reply and supports the tools in `tools`. Agent-declared MCP, OpenAPI, and custom tools are supported by Pi.
+Checkfu validates calls against the tools it advertised and includes the result on the next step. Use an ID unique within the turn. When an MCP or OpenAPI tool requires approval, Checkfu waits for the Session’s approval or denial. When you call an Agent-declared custom tool, Checkfu waits for the application to submit its result. The next step receives that result or a denial through the same tool-result input. The endpoint can report token usage with the final text reply.
 
 Treat each step as a bounded request. A Session interruption cancels the outstanding HTTP request and blocks later workspace calls. An external service controls how it reacts to disconnection. Checkfu stores completed results and interrupts a started attempt whose outcome it cannot recover, without reissuing that attempt. Keep externally managed side effects idempotent and use the operation and step IDs for correlation.
