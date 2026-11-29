@@ -46,6 +46,16 @@ interface Journey {
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
 	{
+		id: "coding-task-worker",
+		group: "machines",
+		file: suite.machines,
+		promise:
+			"Fix a mounted coding project, execute its tests and retain independently runnable versions without changing the inputs",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, native Workers/storage/machine and scripted model protocol; downloaded code is rerun in an independent Node process",
+	},
+	{
 		id: "ui-schedule-session",
 		group: "ui",
 		file: suite.ui,

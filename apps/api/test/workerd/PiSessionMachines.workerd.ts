@@ -26,6 +26,7 @@ import {
 	userMessage,
 } from "./WorkerdStack.ts"
 import { piSessionHelpers, savedPaths, startPiSessionStack } from "./PiSessionStack.ts"
+import { codingJourney } from "./CodingJourney.ts"
 
 const historyMessages = (events: ReadonlyArray<SessionEventItem>) =>
 	events.flatMap(({ type, content }) =>
@@ -506,6 +507,12 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 		expect(response.status, await response.clone().text()).toBe(201)
 		return (await response.json()) as { readonly id: string }
 	}
+
+	it(
+		"fixes and independently executes a mounted coding task, then retains the original outputs after a follow-up",
+		{ timeout: 180_000, tags: ["acceptance", "coding-task-worker"] },
+		async () => codingJourney({ baseUrl, agentId, environmentId, model: fakeOpenAI }),
+	)
 
 	it(
 		"fires a scheduled automation with original file bytes, writable memory and its explicit MCP credential",
