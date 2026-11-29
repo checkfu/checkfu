@@ -592,6 +592,7 @@ describe("A session's MCP servers", () => {
 						mcpList: (...asked) => vault.list(...asked),
 						mcpCall: (...asked) => vault.call(...asked),
 						mcpCancel: async (id) => vault.cancel(id),
+						apiCall: async () => ({ ok: false, message: "unexpected API call" }),
 					}
 				},
 				`session-${(sessions += 1)}`,
@@ -677,6 +678,7 @@ describe("A session's MCP servers", () => {
 		const mcp = makeSessionMcp({
 			kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
 			vaults: {
+				api: async () => ({ ok: false, message: "unexpected API call" }),
 				list: async (_vault, _credential, _url, _limit, signal) => {
 					time.attempts += 1
 					time.now += durationMs
@@ -717,6 +719,7 @@ describe("A session's MCP servers", () => {
 				admittedTurn: () => currentTurn,
 				agentTools: () => [],
 				vaults: {
+					api: async () => ({ ok: false, message: "unexpected API call" }),
 					list: async () => {
 						attempts++
 						return outcome
@@ -1062,6 +1065,7 @@ describe("A session's MCP servers", () => {
 		const state = { turn: 1 }
 		const kv = new Map<string, string>()
 		const vaults: SessionVaults = {
+			api: async () => ({ ok: false, message: "unexpected API call" }),
 			list: async (vault, credential) => {
 				asked.push(`list ${vault}/${credential}`)
 				return { ok: true, tools: [echo] }

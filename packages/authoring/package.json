@@ -9,6 +9,7 @@
 		"./document": "./src/Document.ts",
 		"./json-members": "./src/JsonMembers.ts",
 		"./lockfile": "./src/Lockfile.ts",
+		"./openapi": "./src/OpenApi.ts",
 		"./project": "./src/Project.ts",
 		"./schemas": "./src/Schemas.ts"
 	},
