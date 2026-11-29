@@ -230,9 +230,80 @@ export const EnvironmentNetworking = Schema.Union([
 ])
 export type EnvironmentNetworking = typeof EnvironmentNetworking.Type
 
+export const MAX_SETUP_PACKAGES = 64
+export const MAX_SETUP_SCRIPT_LENGTH = 16_384
+
+const ARCHIVE_NAME =
+	/\.(?:tgz|tar|tar\.gz|tar\.bz2|tbz|tbz2|tar\.xz|txz|zip|whl|egg)(?:@|\[|==|$)/iu
+
+const notAnArchive = Schema.makeFilter(
+	(name: string) =>
+		!ARCHIVE_NAME.test(name) ||
+		`${name} names an archive file, which the package manager would install from the machine's disk; name a package from the registry instead`,
+)
+
+const setupPackages = (pattern: RegExp, expected: string, maxLength: number, archives = false) =>
+	Schema.Array(
+		archives
+			? Schema.String.check(
+					Schema.isMaxLength(maxLength),
+					Schema.isPattern(pattern, { expected }),
+					notAnArchive,
+				)
+			: Schema.String.check(Schema.isMaxLength(maxLength), Schema.isPattern(pattern, { expected })),
+	).check(Schema.isMaxLength(MAX_SETUP_PACKAGES))
+
+export const AptPackage = /^[a-z0-9][a-z0-9+.-]*[a-z0-9+]$/u
+export const NpmPackage =
+	/^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)?$/u
+export const PipPackage =
+	/^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[[A-Za-z0-9._,-]+\])?(?:==[0-9A-Za-z.+!_-]+)?$/u
+
+export const EnvironmentSetupPackages = Schema.Struct({
+	apt: Schema.optionalKey(
+		setupPackages(AptPackage, "a Debian package name, such as ripgrep", 100).annotate({
+			description: "Debian packages installed with apt-get",
+		}),
+	),
+	npm: Schema.optionalKey(
+		setupPackages(
+			NpmPackage,
+			"an npm registry package name, optionally with an exact @version, such as @scope/cli@1.2.3",
+			214,
+			true,
+		).annotate({ description: "npm packages installed globally" }),
+	),
+	pip: Schema.optionalKey(
+		setupPackages(
+			PipPackage,
+			"a PyPI package name, optionally with an exact ==version, such as httpie==3.2.4",
+			100,
+			true,
+		).annotate({ description: "Python packages installed with pip" }),
+	),
+})
+export type EnvironmentSetupPackages = typeof EnvironmentSetupPackages.Type
+
+export const EnvironmentSetup = Schema.Struct({
+	packages: Schema.optionalKey(EnvironmentSetupPackages),
+	script: Schema.optionalKey(
+		Schema.String.check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_SETUP_SCRIPT_LENGTH),
+		).annotate({
+			description: "A bash script run after the packages are installed",
+		}),
+	),
+}).annotate({
+	description:
+		"What the session's machine needs installed. It runs as root each time the machine starts, including after it wakes from sleep, before the agent's first command, under the environment's networking rules. Packages come first (apt, then npm, then pip), then the script.",
+})
+export type EnvironmentSetup = typeof EnvironmentSetup.Type
+
 export const EnvironmentConfig = Schema.Struct({
 	type: Schema.Literal("cloud"),
 	networking: EnvironmentNetworking,
+	setup: Schema.optionalKey(EnvironmentSetup),
 })
 export type EnvironmentConfig = typeof EnvironmentConfig.Type
 

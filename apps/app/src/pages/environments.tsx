@@ -4,7 +4,11 @@ import { Field } from "@checkfu/ui/field"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { Input, Select, Textarea } from "@checkfu/ui/input"
 import { DEFAULT_ENVIRONMENT_CONFIG } from "@checkfu/sdk/EnvironmentDefaults"
-import type { EnvironmentNetworking } from "@checkfu/sdk/Schemas"
+import type {
+	EnvironmentConfig,
+	EnvironmentNetworking,
+	EnvironmentSetup,
+} from "@checkfu/sdk/Schemas"
 import type { JsonEnvironment } from "@checkfu/sdk/client"
 import type { UpdateEnvironmentBody } from "@checkfu/sdk/Api"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
@@ -32,11 +36,70 @@ interface NetworkingDraft {
 	readonly packageManagers: boolean
 }
 
+interface SetupDraft {
+	readonly apt: string
+	readonly npm: string
+	readonly pip: string
+	readonly script: string
+}
+
 interface EnvironmentDraft {
 	readonly name: string
 	readonly description: string
 	readonly network: NetworkingDraft
+	readonly setup: SetupDraft
 }
+
+const MANAGERS = [
+	{ key: "apt", label: "apt packages", example: "ripgrep" },
+	{ key: "npm", label: "npm packages", example: "@scope/cli@1.2.3" },
+	{ key: "pip", label: "pip packages", example: "httpie==3.2.4" },
+] as const
+
+const EMPTY_SETUP: SetupDraft = { apt: "", npm: "", pip: "", script: "" }
+
+const setupDraft = (setup: EnvironmentSetup | undefined): SetupDraft => ({
+	apt: (setup?.packages?.apt ?? []).join("\n"),
+	npm: (setup?.packages?.npm ?? []).join("\n"),
+	pip: (setup?.packages?.pip ?? []).join("\n"),
+	script: setup?.script ?? "",
+})
+
+const packageLines = (text: string): ReadonlyArray<string> =>
+	text
+		.split("\n")
+		.map((line) => line.trim())
+		.filter((line) => line !== "")
+
+export const setupInput = (draft: SetupDraft): EnvironmentSetup | undefined => {
+	const packages = Object.fromEntries(
+		MANAGERS.flatMap(({ key }) => {
+			const names = packageLines(draft[key])
+			return names.length === 0 ? [] : [[key, names]]
+		}),
+	)
+	const script = draft.script.trim() === "" ? undefined : draft.script
+	const hasPackages = Object.keys(packages).length > 0
+	if (!hasPackages && script === undefined) {
+		return undefined
+	}
+	return {
+		...(hasPackages ? { packages } : {}),
+		...(script === undefined ? {} : { script }),
+	}
+}
+
+const sameSetup = (left: EnvironmentSetup | undefined, right: EnvironmentSetup | undefined) =>
+	JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
+
+export const configInput = (
+	networking: EnvironmentNetworking,
+	setup: EnvironmentSetup | undefined,
+): EnvironmentConfig => ({
+	type: "cloud",
+	networking,
+	...(setup === undefined ? {} : { setup }),
+})
 
 const networkDraft = (network: EnvironmentNetworking): NetworkingDraft => ({
 	type: network.type,
@@ -66,6 +129,7 @@ const draftOf = (environment: JsonEnvironment): EnvironmentDraft => ({
 	name: environment.name,
 	description: environment.description ?? "",
 	network: networkDraft(environment.config.networking),
+	setup: setupDraft(environment.config.setup),
 })
 
 const reviewedField = <A,>(draft: A, base: A, current: A): A => (draft === base ? current : draft)
@@ -106,6 +170,12 @@ const rebaseDraft = (
 	name: reviewedField(draft.name, base.name, current.name),
 	description: reviewedField(draft.description, base.description, current.description),
 	network: rebaseNetwork(draft.network, base.network, current.network),
+	setup: {
+		apt: reviewedField(draft.setup.apt, base.setup.apt, current.setup.apt),
+		npm: reviewedField(draft.setup.npm, base.setup.npm, current.setup.npm),
+		pip: reviewedField(draft.setup.pip, base.setup.pip, current.setup.pip),
+		script: reviewedField(draft.setup.script, base.setup.script, current.setup.script),
+	},
 })
 
 function EnvironmentFields({
@@ -238,7 +308,60 @@ function EnvironmentFields({
 					</>
 				) : null}
 			</div>
+			<SetupFields draft={draft} onChange={onChange} />
 		</>
+	)
+}
+
+function SetupFields({
+	draft,
+	onChange,
+}: {
+	readonly draft: EnvironmentDraft
+	readonly onChange: (draft: EnvironmentDraft) => void
+}): React.JSX.Element {
+	const setup = draft.setup
+	const blocked =
+		draft.network.type === "limited" &&
+		!draft.network.packageManagers &&
+		MANAGERS.some(({ key }) => packageLines(setup[key]).length > 0)
+	return (
+		<div className="space-y-4 border-t pt-4">
+			<p className="text-control text-muted-foreground">
+				Installed as root each time a session&rsquo;s machine starts, including after it wakes from
+				sleep, before the agent&rsquo;s first command. Packages install first, then the script runs.
+			</p>
+			{MANAGERS.map(({ key, label, example }) => (
+				<Field key={key} label={label} description={`One per line, such as ${example}.`}>
+					<Textarea
+						aria-label={label}
+						className="font-mono"
+						rows={2}
+						value={setup[key]}
+						onChange={(event) =>
+							onChange({ ...draft, setup: { ...setup, [key]: event.target.value } })
+						}
+					/>
+				</Field>
+			))}
+			{blocked ? (
+				<Callout tone="error">
+					This environment&rsquo;s network blocks package managers, so these packages cannot
+					install. Allow package managers, or remove the packages.
+				</Callout>
+			) : null}
+			<Field label="Setup script" description="Bash, run after the packages install.">
+				<Textarea
+					aria-label="Setup script"
+					className="font-mono"
+					rows={4}
+					value={setup.script}
+					onChange={(event) =>
+						onChange({ ...draft, setup: { ...setup, script: event.target.value } })
+					}
+				/>
+			</Field>
+		</div>
 	)
 }
 
@@ -311,6 +434,7 @@ export function NewEnvironmentPage(): React.JSX.Element {
 		name: "",
 		description: "",
 		network: networkDraft(DEFAULT_ENVIRONMENT_CONFIG.networking),
+		setup: EMPTY_SETUP,
 	}))
 	const createKey = useSubmissionKey()
 	const create = useAction(
@@ -318,7 +442,7 @@ export function NewEnvironmentPage(): React.JSX.Element {
 			const body = {
 				name: draft.name.trim(),
 				description: draft.description === "" ? null : draft.description,
-				config: { type: "cloud" as const, networking: networkInput(draft.network) },
+				config: configInput(networkInput(draft.network), setupInput(draft.setup)),
 			}
 			const environment = await checkfu.environments.create(body, createKey.keyFor(body))
 			createKey.settle()
@@ -417,6 +541,7 @@ export function EnvironmentView({
 			) : (
 				<DescriptionList>
 					<NetworkDetails network={environment.config.networking} />
+					<SetupDetails setup={environment.config.setup} />
 					<Description label="Version">v{environment.version}</Description>
 					<Description label="Created">{timeAgo(environment.created_at)}</Description>
 				</DescriptionList>
@@ -446,6 +571,30 @@ function NetworkDetails({
 					</Description>
 				</>
 			) : null}
+		</>
+	)
+}
+
+function SetupDetails({
+	setup,
+}: {
+	readonly setup: EnvironmentSetup | undefined
+}): React.JSX.Element {
+	const packages = MANAGERS.flatMap(({ key }) =>
+		(setup?.packages?.[key] ?? []).map((name) => `${key} ${name}`),
+	)
+	return (
+		<>
+			<Description label="Packages">
+				{packages.length === 0 ? "None" : packages.join(", ")}
+			</Description>
+			<Description label="Setup script">
+				{setup?.script === undefined ? (
+					"None"
+				) : (
+					<pre className="font-mono text-control whitespace-pre-wrap">{setup.script}</pre>
+				)}
+			</Description>
 		</>
 	)
 }
@@ -539,6 +688,8 @@ const changesOf = (base: JsonEnvironment, draft: EnvironmentDraft): UpdateEnviro
 				: draft.description
 	const previous = base.config.networking
 	const policy = networkInput(draft.network)
+	const setup = setupInput(draft.setup)
+	const setupChanged = !sameSetup(setup, setupInput(setupDraft(base.config.setup)))
 	const policyChanged =
 		policy.type !== previous.type ||
 		(policy.type === "limited" &&
@@ -550,7 +701,7 @@ const changesOf = (base: JsonEnvironment, draft: EnvironmentDraft): UpdateEnviro
 		version: base.version,
 		...(name === base.name ? {} : { name }),
 		...(description === base.description ? {} : { description }),
-		...(policyChanged ? { config: { ...base.config, networking: policy } } : {}),
+		...(policyChanged || setupChanged ? { config: configInput(policy, setup) } : {}),
 	}
 }
 
