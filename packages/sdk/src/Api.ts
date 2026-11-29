@@ -133,6 +133,7 @@ import {
 	SessionId,
 	SessionResourceId,
 	SessionSnapshot,
+	SessionStatus,
 	SessionTitle,
 	Sha256Hex,
 	SystemMessageContent,
