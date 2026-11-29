@@ -1,3 +1,4 @@
+import { Sessions } from "../src/Sessions.model.ts"
 import * as Domain from "@alchemy.run/domain"
 import { ReserveArtifact } from "../src/Artifact/ReserveArtifact.command.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
@@ -56,7 +57,7 @@ import { DeleteEnvironment } from "../src/Environment/DeleteEnvironment.command.
 import { Environment } from "../src/Environment/Environment.aggregate.ts"
 import { EnvironmentId } from "../src/Environment/Environment.id.ts"
 import { EnvironmentView } from "../src/Environment/EnvironmentView.view.ts"
-import { ArchiveSession } from "../src/Session/ArchiveSession.command.ts"
+import { ArchiveSession, FenceSessionAdmission } from "../src/Session/ArchiveSession.command.ts"
 import { Harness } from "../src/Session/Harness.external.ts"
 import { SendUserMessage } from "../src/Session/SendUserMessage.command.ts"
 import { Session } from "../src/Session/Session.aggregate.ts"
@@ -390,10 +391,15 @@ const trackKey = (store: Map<string, Set<string>>, entity: string, key: string):
 	keys.add(key)
 }
 
-const evaluateCheckfuInvariants = (world: unknown): Record<string, boolean> =>
+const evaluateInvariants = (
+	invariants: typeof Checkfu.invariants,
+	world: unknown,
+): Record<string, boolean> =>
 	Object.fromEntries(
-		Object.entries(Checkfu.invariants).map(([name, check]) => [name, check(world as never)]),
+		Object.entries(invariants).map(([name, check]) => [name, check(world as never)]),
 	)
+
+const evaluateCheckfuInvariants = (world: unknown) => evaluateInvariants(Checkfu.invariants, world)
 
 describe("Checkfu unified hosted model Z3 formal verification", () => {
 	for (const { count, archive } of [
@@ -705,7 +711,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		expect(exploredOutcomes).toContain("Session.ClaimIdempotencyKey → idempotency_key.claimed")
 	}, 1_200_000)
 
-	it("preserves all cross-domain Checkfu invariants after post-admission UpdateAgent, ArchiveAgent, ArchiveEnvironment, DeleteEnvironment, and ArchiveSession mutations", async () => {
+	it("preserves hosted invariants through post-admission mutations and fenced Session projections", async () => {
 		const platform = InMemory.make({ manual: true })
 		const observedAggregateIds = new Map<string, Set<string>>()
 		const observedViewKeys = new Map<string, Set<string>>()
@@ -1072,6 +1078,80 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					yield* recordStep("deleted-env-after-admission")
 					yield* sessions.send(new ArchiveSession({ session_id: sessionV1Ref.id }))
 					const finalWorld = yield* recordStep("archived-session-after-env-deletion")
+					const fenced = Session.ref(SessionId.make("sess_post_fenced"))
+					yield* sessions.send(new FenceSessionAdmission({ session_id: fenced.id }))
+					const repeat = yield* sessions.send(new FenceSessionAdmission({ session_id: fenced.id }))
+					expect(repeat.events).toEqual([])
+					const refused = yield* admitSession
+						.send(
+							new AdmitSession({
+								session_id: fenced.id,
+								agent_id: BoundedAgentId.make(agentRef.id),
+								agent_version: 1,
+								environment_id: BoundedEnvironmentId.make(envRef.id),
+								title: null,
+								mcp_server_credentials: "[]",
+							}),
+						)
+						.pipe(Effect.flip)
+					expect(refused._tag).toBe("SessionAlreadyExists")
+					const late = yield* sessions.send(
+						new FenceSessionAdmission({ session_id: sessionV2Ref.id }),
+					)
+					expect(late.events).toEqual([])
+					const fencedWorld = yield* recordStep("fenced-reservation-and-late-fence")
+					const reservation = fencedWorld.Session.find(({ id }) => id === fenced.id)
+					expect(reservation?.events.map(({ _tag }) => _tag)).toEqual(["session.admission_fenced"])
+					expect(reservation?.state).toEqual({ _tag: "AdmissionFenced" })
+					expect(fencedWorld.SessionView).toEqual(finalWorld.SessionView)
+					expect(fencedWorld.TurnInput).toEqual(finalWorld.TurnInput)
+
+					const projectionChecks = (world: typeof fencedWorld) => {
+						const sessionWorld = {
+							...world,
+							ToolConfirmation: [],
+							SystemContext: [],
+							SessionTurnCompletion: [],
+						}
+						const standalone = evaluateInvariants(Sessions.invariants, sessionWorld)
+						return {
+							standaloneSession: standalone["SessionViewMatchesSession"],
+							standaloneTurn: standalone["TurnInputMatchesSession"],
+							hosted: evaluateCheckfuInvariants(world)["HostedViewsMatchAggregates"],
+						}
+					}
+					expect(projectionChecks(fencedWorld)).toEqual({
+						standaloneSession: true,
+						standaloneTurn: true,
+						hosted: true,
+					})
+					const sessionView = fencedWorld.SessionView.find(({ id }) => id === sessionV1Ref.id)
+					const turnInput = fencedWorld.TurnInput.find(({ id }) => id === sessionV1Ref.id)
+					if (sessionView === undefined || turnInput === undefined) {
+						throw new Error("Expected both projections for the archived Session.")
+					}
+					expect(
+						projectionChecks({
+							...fencedWorld,
+							SessionView: fencedWorld.SessionView.filter(({ id }) => id !== sessionV1Ref.id),
+						}),
+					).toEqual({ standaloneSession: false, standaloneTurn: false, hosted: false })
+					expect(
+						projectionChecks({
+							...fencedWorld,
+							TurnInput: fencedWorld.TurnInput.filter(({ id }) => id !== sessionV1Ref.id),
+						}),
+					).toEqual({ standaloneSession: true, standaloneTurn: false, hosted: false })
+					expect(
+						projectionChecks({
+							...fencedWorld,
+							SessionView: [
+								...fencedWorld.SessionView,
+								{ id: fenced.id, state: { ...sessionView.state, id: fenced.id } },
+							],
+							TurnInput: [...fencedWorld.TurnInput, { ...turnInput, id: fenced.id }],
+						}),
+					).toEqual({ standaloneSession: false, standaloneTurn: false, hosted: false })
 
 					return {
 						stepChecks,
@@ -1092,7 +1172,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 
 		expect(results.failures).toEqual([])
 		expect(results.deaths).toEqual([])
-		expect(results.stepChecks.length).toBe(14)
+		expect(results.stepChecks.length).toBe(15)
 		for (const check of results.stepChecks) {
 			expect(check.invariants, `invariants failed at step '${check.step}'`).toEqual({
 				EverySessionReferencesExistingAgentVersion: true,
