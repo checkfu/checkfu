@@ -795,10 +795,13 @@ export const makePiDurableTestLayer = (
 						setup: environment.config?.setup ?? null,
 					})
 					return (
-						preparations.shift() ??
-						(environment.config === undefined
-							? { ok: true }
-							: { ok: true, environment_config: environment.config })
+						preparations.shift() ?? {
+							ok: true,
+							machine_credentials: [],
+							...(environment.config === undefined
+								? {}
+								: { environment_config: environment.config }),
+						}
 					)
 				}),
 			interruptWorkspace: (sessionId, token) =>

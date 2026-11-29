@@ -232,16 +232,20 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					)
 				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
 					storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
-				const refreshMachineCredentials = async (signal: AbortSignal): Promise<void> => {
+				const refreshMachineCredentials = async (
+					signal: AbortSignal,
+				): Promise<ReadonlyArray<MachineCredentialBinding> | null> => {
 					const bound = await call(api.machineCredentials(sessionId), { signal }).catch(
 						(error: unknown) => {
 							void runPromise(Effect.logWarning("Machine credentials not read", sessionId, error))
 							return undefined
 						},
 					)
-					if (bound !== undefined) {
-						storage.kv.put(MACHINE_CREDENTIALS, bound)
+					if (bound === undefined || signal.aborted) {
+						return null
 					}
+					storage.kv.put(MACHINE_CREDENTIALS, bound)
+					return bound
 				}
 				const vaultConnection = placedStub(connections, where)
 				const open = async () => {
@@ -406,8 +410,14 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					config: EnvironmentConfig | null | undefined,
 					signal: AbortSignal,
 				): Promise<WorkspacePreparation> => {
+					const binding = await refreshMachineCredentials(signal)
+					if (binding === null) {
+						return signal.aborted ? INTERRUPTED : { ok: false, credentials_unavailable: true }
+					}
+					if (signal.aborted) {
+						return INTERRUPTED
+					}
 					storage.kv.put(REPOSITORIES, repositories)
-					await refreshMachineCredentials(signal)
 					for (const repository of repositories) {
 						if (signal.aborted) {
 							return INTERRUPTED
@@ -453,9 +463,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					}
 					return signal.aborted
 						? INTERRUPTED
-						: config === undefined
-							? { ok: true }
-							: { ok: true, environment_config: config }
+						: {
+								ok: true,
+								machine_credentials: binding,
+								...(config === undefined ? {} : { environment_config: config }),
+							}
 				}
 				let preparing: Promise<unknown> = Promise.resolve()
 

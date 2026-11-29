@@ -395,6 +395,7 @@ const sampleAutomation = (overrides?: {
 	resources: [],
 	vault_ids: [],
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	custom_tools: "refuse",
 	run_count: 0,
 	last_run_at: null,
@@ -604,10 +605,11 @@ describe("Resource responses", () => {
 			readSession({ ...sampleSession(), mcp_server_credentials: bound }).mcp_server_credentials,
 		).toEqual(bound)
 	})
-	it("reads a session from an API that does not send machine_credentials yet as having none", () => {
-		const { machine_credentials: _machine, ...fromOlderApi } = sampleSession()
+	it("requires the machine credential selection in a full Session response", () => {
+		const { machine_credentials: _machine, ...missingSelection } = sampleSession()
 		const readSession = Schema.decodeUnknownSync(Schema.toCodecJson(SessionResource))
-		expect(readSession(fromOlderApi).machine_credentials).toEqual([])
+		expect(() => readSession(missingSelection)).toThrow("machine_credentials")
+		expect(readSession(sampleSession()).machine_credentials).toEqual([])
 		const bound = [{ credential_id: "vcrd_1", vault_id: "vlt_1", env: "GH_TOKEN" }]
 		expect(
 			readSession({ ...sampleSession(), machine_credentials: bound }).machine_credentials,

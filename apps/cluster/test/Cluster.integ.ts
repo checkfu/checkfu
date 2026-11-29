@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -10,15 +11,26 @@ const APP = fileURLToPath(new URL("..", import.meta.url))
 const ALCHEMY = fileURLToPath(new URL("../../../node_modules/.bin/alchemy", import.meta.url))
 const STAGE = process.env["CHECKFU_CLUSTER_STAGE"] ?? `cluster${Date.now().toString(36)}`
 const KEEP = process.env["CHECKFU_CLUSTER_KEEP"] === "1"
+const FIXTURE_TOKEN = randomBytes(32).toString("hex")
 const URL_BASE = `http://127.0.0.1:${CLUSTER_HTTP_PORT}`
 
 const alchemy = (command: "deploy" | "destroy") =>
-	run(ALCHEMY, [command, "alchemy.run.ts", "--stage", STAGE, "--yes", "--no-input"], {
-		cwd: APP,
-		maxBuffer: 64 * 1024 * 1024,
-		timeout: command === "deploy" ? 360_000 : 120_000,
-		killSignal: "SIGKILL",
-	})
+	run(
+		ALCHEMY,
+		[command, "test/fixtures/WebhookTest.stack.ts", "--stage", STAGE, "--yes", "--no-input"],
+		{
+			cwd: APP,
+			env: {
+				...process.env,
+				CHECKFU_CLUSTER_FIXTURE_TOKEN: FIXTURE_TOKEN,
+				CHECKFU_WEBHOOK_EGRESS_URL: "https://checkfu-egress.invalid/report",
+				CHECKFU_WEBHOOK_EGRESS_TOKEN: "",
+			},
+			maxBuffer: 64 * 1024 * 1024,
+			timeout: command === "deploy" ? 360_000 : 120_000,
+			killSignal: "SIGKILL",
+		},
+	)
 
 const docker = (args: ReadonlyArray<string>) =>
 	run("docker", args, {
@@ -28,10 +40,10 @@ const docker = (args: ReadonlyArray<string>) =>
 	})
 
 const request = `
-const [url, method, body] = process.argv.slice(1);
+const [url, method, body, token] = process.argv.slice(1);
 const response = await fetch(url, {
 	method,
-	headers: { "content-type": "application/json" },
+	headers: { "content-type": "application/json", "x-checkfu-cluster-fixture": token },
 	body: method === "GET" ? undefined : body,
 	signal: AbortSignal.timeout(5_000),
 });
@@ -69,13 +81,14 @@ const call = async (
 	method: "POST" | "QUERY" | "GET",
 	path: string,
 	body: unknown = null,
+	token = FIXTURE_TOKEN,
 ): Promise<Answer> => {
 	const running = await docker([
 		"ps",
 		"--quiet",
 		"--no-trunc",
 		"--filter",
-		`label=com.docker.swarm.service.name=${clusterApiServiceName(STAGE)}`,
+		`label=com.docker.swarm.service.name=${clusterApiServiceName(STAGE)}-fixture`,
 	])
 	const container = running.stdout.trim()
 	if (!/^[0-9a-f]{64}$/u.test(container)) {
@@ -91,11 +104,12 @@ const call = async (
 		`${URL_BASE}/${path}`,
 		method,
 		JSON.stringify(body),
+		token,
 	])
 	return JSON.parse(reply.stdout) as Answer
 }
 
-const create = (id: string, url = `https://example.com/${id}`) =>
+const create = (id: string, url = `https://checkfu-cluster.invalid/${id}`) =>
 	call("POST", "CreateWebhookEndpoint", {
 		input: {
 			webhook_id: id,
@@ -195,10 +209,12 @@ describe("the Webhooks model on Effect Cluster, with its listing in the cluster'
 		expect(tail.body?.cursor).toBeNull()
 	}, 120_000)
 
-	it("fans an event out to its subscriber and records the delivery attempt", async () => {
+	it("uses the configured egress and records its retry in Postgres", async () => {
 		const subscribed = commitsOf(await create("wh_sink", "https://checkfu-cluster.invalid/hook"))
 		expect(ids(await list("asc", subscribed))).toContain("wh_sink")
 
+		expect((await call("POST", "events", null, "")).status).toBe(403)
+		expect((await call("GET", "webhooks/wh_sink/deliveries", null, "")).status).toBe(403)
 		const published = await call("POST", "events", {
 			event_id: "evt_cluster_1",
 			event_type: "agent.created",
@@ -216,6 +232,7 @@ describe("the Webhooks model on Effect Cluster, with its listing in the cluster'
 			attempt_count: 1,
 			last_outcome: "network_error",
 		})
-		expect(attempted.next_attempt_at).toBeGreaterThan(attempted.last_attempt_at ?? 0)
+		expect(attempted.last_attempt_at).toEqual(expect.any(Number))
+		expect(attempted.next_attempt_at ?? 0).toBeGreaterThan(attempted.last_attempt_at ?? 0)
 	}, 120_000)
 })
