@@ -4,15 +4,14 @@ import type { ErrorCode } from "@checkfu/sdk/ErrorCodes"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
+import { SessionBindings, SessionCredentialFields } from "../src/pages/session-bindings.tsx"
 import {
 	bindingsOf,
 	goneSelections,
 	hasGoneSelection,
 	placeError,
-	SessionBindings,
-	SessionCredentialFields,
 	suggestedTokens,
-} from "../src/pages/session-bindings.tsx"
+} from "../src/pages/session-credential-choices.ts"
 import type { VaultList } from "../src/vault-list.ts"
 import { credentialsQuery, vaultQuery } from "../src/queries.ts"
 import { reconcile } from "../src/selection.ts"

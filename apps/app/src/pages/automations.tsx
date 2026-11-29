@@ -1,41 +1,23 @@
-import { canonicalProjectJson } from "@checkfu/authoring/project"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { shortId, timeAgo } from "@checkfu/ui/format"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
 import { DataTable } from "@checkfu/ui/table"
 import type { JsonAutomation } from "@checkfu/sdk/client"
-import {
-	useQuery,
-	useQueryClient,
-	useSuspenseInfiniteQuery,
-	useSuspenseQuery,
-} from "@tanstack/react-query"
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
+import { useQuery, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query"
+import { getRouteApi, Link } from "@tanstack/react-router"
 import { PlusIcon } from "lucide-react"
-import { Suspense, lazy, useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import type * as React from "react"
-import { ApiError, checkfu, errorMessage, isSignedOut, saveAutomationEdit } from "../api.ts"
-import type { AutomationEditReview, JsonAutomationRun } from "../api.ts"
-import {
-	createBodyOf,
-	draftOf,
-	emptyDraft,
-	firingLabel,
-	localTimezone,
-	messageOf,
-	rebaseDraft,
-} from "../automation-draft.ts"
-import type { AutomationDraft } from "../automation-draft.ts"
+import { checkfu, errorMessage, isSignedOut } from "../api.ts"
+import type { JsonAutomationRun } from "../api.ts"
+import { firingLabel, messageOf } from "../automation-draft.ts"
 import { Pager } from "../pager.tsx"
 import {
-	agentChoices,
 	agentQuery,
 	automationQuery,
 	automationRunsQuery,
 	automationsPage,
-	environmentChoices,
-	fileQuery,
 	present,
 } from "../queries.ts"
 import { Status } from "../status.tsx"
@@ -43,8 +25,8 @@ import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
 import { AutomationContextSummary } from "./automation-context-summary.tsx"
 
-const AutomationForm = lazy(async () => ({
-	default: (await import("./automation-form.tsx")).AutomationForm,
+const AutomationEditor = lazy(async () => ({
+	default: (await import("./automation-editor.tsx")).AutomationEditor,
 }))
 
 const list = getRouteApi("/_app/automations/")
@@ -126,187 +108,13 @@ function Schedule({ automation }: { readonly automation: JsonAutomation }): Reac
 	)
 }
 
-export function NewAutomationPage(): React.JSX.Element {
-	const navigate = useNavigate()
-	const queryClient = useQueryClient()
-	const [draft, setDraft] = useState(() => ({
-		...emptyDraft(localTimezone()),
-		agentId: queryClient.getQueryData(agentChoices.queryKey)?.pages[0]?.data[0]?.id ?? "",
-		environmentId:
-			queryClient.getQueryData(environmentChoices.queryKey)?.pages[0]?.data[0]?.id ?? "",
-	}))
-	const createKey = useSubmissionKey()
-	const [lastSubmission, setLastSubmission] = useState<{
-		readonly intent: string
-		readonly submitted: AutomationDraft
-	}>()
-	const intent = canonicalProjectJson(draft)
-	const retry = lastSubmission?.intent === intent ? lastSubmission.submitted : undefined
-	const create = useAction(
-		async (submitted: AutomationDraft) => {
-			const body = createBodyOf(submitted)
-			const automation = await checkfu.automations
-				.create(body, createKey.keyFor(body))
-				.catch(async (error: unknown) => {
-					await refreshMissingFiles(error, submitted, queryClient)
-					throw error
-				})
-			createKey.settle()
-			return automation
-		},
-		{
-			invalidates: [["automations"]],
-			then: (automation) =>
-				void navigate({
-					to: "/automations/$automationId",
-					params: { automationId: automation.id },
-				}),
-		},
-	)
-	return (
-		<>
-			<PageHeader title="New automation" breadcrumb={<Link to="/automations">Automations</Link>} />
-			<ActionReceipt
-				receipt={create.receipt}
-				href={(id) => `/automations/${encodeURIComponent(id)}`}
-			/>
-			<Suspense fallback={<p role="status">Loading the form…</p>}>
-				<AutomationForm
-					draft={draft}
-					onChange={setDraft}
-					submitLabel="Create automation"
-					pending={create.blocked}
-					error={create.receipt === undefined ? create.error : undefined}
-					retry={retry}
-					onSubmit={(submitted) => {
-						setLastSubmission({ intent, submitted })
-						create.run(submitted)
-					}}
-				/>
-			</Suspense>
-		</>
-	)
-}
-
 export function AutomationPage(): React.JSX.Element {
 	const { automationId } = detail.useParams()
 	const automation = present(useSuspenseQuery(automationQuery(automationId)))
 	return <AutomationView key={automation.id} automation={automation} />
 }
 
-interface Edit {
-	readonly base: JsonAutomation
-	readonly draft: AutomationDraft
-	readonly review?: AutomationEditReview
-}
-
 const invalidates = [["automations"]] as const
-
-const refreshMissingFiles = async (
-	error: unknown,
-	draft: AutomationDraft,
-	queryClient: ReturnType<typeof useQueryClient>,
-) => {
-	if (error instanceof ApiError && error.status === 404) {
-		await Promise.all(
-			draft.context.resources.flatMap((resource) =>
-				resource.type === "file"
-					? [
-							queryClient.invalidateQueries({
-								queryKey: fileQuery(resource.fileId).queryKey,
-								exact: true,
-							}),
-						]
-					: [],
-			),
-		)
-	}
-}
-
-function AutomationEditor({
-	initial,
-	onClose,
-}: {
-	readonly initial: JsonAutomation
-	readonly onClose: () => void
-}): React.JSX.Element {
-	const [edit, setEdit] = useState<Edit>(() => ({ base: initial, draft: draftOf(initial) }))
-	const queryClient = useQueryClient()
-	const save = useAction(
-		async (base: JsonAutomation, submitted: AutomationDraft) => {
-			try {
-				return await saveAutomationEdit(base, submitted)
-			} catch (error) {
-				await refreshMissingFiles(error, submitted, queryClient)
-				throw error
-			}
-		},
-		{
-			invalidates,
-			then: (review, base, submitted) => {
-				if (review === undefined) {
-					onClose()
-					return
-				}
-				setEdit({
-					base: review.latest,
-					draft: rebaseDraft(draftOf(base), submitted, draftOf(review.latest)),
-					review,
-				})
-			},
-		},
-	)
-	return (
-		<>
-			{edit.review === undefined ? null : (
-				<Callout tone="error" className="mb-4 max-w-2xl">
-					{edit.review.conflicts.length === 0 ? (
-						<p>The automation changed again while saving. Your edits are still here.</p>
-					) : (
-						<>
-							<p>
-								These fields changed while you were editing. Review the latest values before saving
-								your edits.
-							</p>
-							<ul className="mt-2 space-y-1">
-								{edit.review.conflicts.map(({ label, value }) => (
-									<li key={label} className="break-words">
-										<strong>{label}</strong>{" "}
-										<span className="whitespace-pre-wrap">{value || "None"}</span>
-									</li>
-								))}
-							</ul>
-						</>
-					)}
-				</Callout>
-			)}
-			<ActionReceipt
-				receipt={save.receipt}
-				onVisible={async () => {
-					await save.confirmReceipt()
-					onClose()
-				}}
-			/>
-			<Suspense fallback={<p role="status">Loading the form…</p>}>
-				<AutomationForm
-					saved={draftOf(edit.base)}
-					draft={edit.draft}
-					onChange={(update) =>
-						setEdit((current) => ({
-							...current,
-							draft: typeof update === "function" ? update(current.draft) : update,
-						}))
-					}
-					submitLabel={edit.review === undefined ? "Save" : "Save my edits"}
-					pending={save.blocked}
-					error={save.receipt === undefined ? save.error : undefined}
-					onSubmit={(submitted) => save.run(edit.base, submitted)}
-					onCancel={onClose}
-				/>
-			</Suspense>
-		</>
-	)
-}
 
 export function AutomationView({
 	automation,
@@ -445,7 +253,9 @@ export function AutomationView({
 					<AutomationRuns automation={automation} />
 				</>
 			) : (
-				<AutomationEditor initial={editBase} onClose={() => setEditBase(null)} />
+				<Suspense fallback={<p role="status">Loading automation editor…</p>}>
+					<AutomationEditor initial={editBase} onClose={() => setEditBase(null)} />
+				</Suspense>
 			)}
 		</>
 	)

@@ -134,16 +134,23 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 					</>
 				}
 				actions={
-					!archived ? (
-						<Button
-							variant="destructive"
-							size="sm"
-							disabled={archive.blocked}
-							onClick={() => archive.run()}
-						>
-							Archive
+					<>
+						<Button variant="outline" size="sm" asChild>
+							<Link to="/automations/new" search={{ from_session: session.id }}>
+								Schedule this session
+							</Link>
 						</Button>
-					) : undefined
+						{!archived ? (
+							<Button
+								variant="destructive"
+								size="sm"
+								disabled={archive.blocked}
+								onClick={() => archive.run()}
+							>
+								Archive
+							</Button>
+						) : null}
+					</>
 				}
 			/>
 			<div className="my-3">
