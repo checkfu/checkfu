@@ -62,7 +62,7 @@ describe("Environments", () => {
 			config: unrestrictedConfig,
 		}
 		const oldState = { ...retained, status: "active" as const }
-		const state = Schema.decodeUnknownSync(snapshot)({ schema_version: 1, state: oldState })
+		const state = Schema.decodeSync(snapshot)({ schema_version: 1, state: oldState })
 		expect(state).toEqual({ ...oldState, metadata: EMPTY_RESOURCE_METADATA })
 		expect(Schema.encodeSync(snapshot)(state)).toEqual({ schema_version: 1, state })
 		for (const [_tag, version] of [
@@ -70,7 +70,7 @@ describe("Environments", () => {
 			["environment.updated", 2],
 		] as const) {
 			const saved = { ...retained, _tag, version }
-			const decoded = Schema.decodeUnknownSync(lifecycle)(saved)
+			const decoded = Schema.decodeSync(lifecycle)(saved)
 			expect(Schema.encodeSync(lifecycle)(decoded)).toEqual({
 				...saved,
 				metadata: EMPTY_RESOURCE_METADATA,
