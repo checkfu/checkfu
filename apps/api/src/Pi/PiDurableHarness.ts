@@ -307,7 +307,10 @@ export const PiDurableHarnessLive = boundedHarness(
 			}
 			const version = yield* agentVersionsByNumber
 				.waitFor(lookupKey, { version: number }, { timeout: lookupTimeout })
-				.pipe(Effect.mapError(() => missingVersion))
+				.pipe(
+					Effect.mapError(() => missingVersion),
+					Effect.catchDefect(() => Effect.fail(missingVersion)),
+				)
 			if (version === null) {
 				return yield* Effect.fail(missingVersion)
 			}
@@ -672,11 +675,9 @@ export const PiDurableHarnessLive = boundedHarness(
 								const pinned = yield* Effect.result(
 									Effect.gen(function* () {
 										const timeout = yield* AgentVersionLookupTimeout
-										const session = yield* sessionViews.waitFor(
-											Session.ref(args.session_id),
-											{ id: args.session_id },
-											{ timeout },
-										)
+										const session = yield* sessionViews
+											.waitFor(Session.ref(args.session_id), { id: args.session_id }, { timeout })
+											.pipe(Effect.catchDefect(() => Effect.succeed(null)))
 										return session === null
 											? null
 											: yield* pinnedVersion(session.agent_id, session.agent_version)
