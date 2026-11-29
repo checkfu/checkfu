@@ -57,7 +57,6 @@ export class TurnInput extends Domain.View("TurnInput", {
 						resources: e.resources,
 						turn: 0,
 						input: [],
-						turn_system_context: null,
 						unsent: [],
 						last_reply_turn: 0,
 						segment: 1,
