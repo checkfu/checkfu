@@ -717,7 +717,7 @@ it("pins a literal agent before applying an environment referenced by path", () 
 		),
 	))
 
-it("reports default networking drift and patches an agent without resending a retired model", () =>
+it("keeps omitted networking and reviews explicit networking changes and Agent name patches", () =>
 	Effect.runPromise(
 		testProject((project) =>
 			Effect.gen(function* () {
@@ -745,6 +745,11 @@ it("reports default networking drift and patches an agent without resending a re
 					JSON.stringify(config),
 				])
 				expect(changed.exitCode).toBe(0)
+				expect(rows(yield* apply([cloud], ["--dry-run"]))[0]?.action).toBe("unchanged")
+				yield* write(
+					cloud,
+					"name: Cloud\nconfig:\n  type: cloud\n  networking:\n    type: unrestricted\n",
+				)
 				expect(rows(yield* apply([cloud], ["--dry-run"]))[0]).toMatchObject({
 					action: "blocked",
 					changes: { config: { from: config, to: { networking: { type: "unrestricted" } } } },
