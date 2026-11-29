@@ -1,6 +1,5 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
-import { boundToolEvents } from "@checkfu/domain/Session/ToolEventBounds"
 import {
 	CUSTOM_HARNESS_VERSION,
 	CustomHarnessRequest,
@@ -21,6 +20,7 @@ import type { WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
+import type { makeHarnessToolActions } from "./ToolActions.ts"
 
 export const CUSTOM_HARNESS_STEP_TIMEOUT_MS = 60_000
 const RECOVERY_ALARM_DELAY_MS = 5000
@@ -39,7 +39,6 @@ interface StepProgress {
 		readonly wire: CustomHarnessToolResult
 		readonly taskId?: number
 	}>
-	readonly eventOffset?: number
 }
 
 type Settled = { readonly status: "settled"; readonly outcome: PiTurnOutcome }
@@ -66,6 +65,7 @@ interface CustomHarnessOptions {
 	readonly endpoint: string
 	readonly token: string
 	readonly history: (request: PiTurnRequest) => History
+	readonly restoreWorkspace: ReturnType<typeof makeHarnessToolActions>["restoreWorkspace"]
 	readonly send?: typeof fetch
 }
 
@@ -113,30 +113,6 @@ const requestBody = (progress: StepProgress): string | null => {
 		tool_results: progress.results.map(({ wire }) => wire),
 	})
 	return encoder.encode(body).byteLength > MAX_CUSTOM_HARNESS_REQUEST_BYTES ? null : body
-}
-
-// A cursor written before the shared tool journal can still own unpublished workspace results.
-const legacyToolEvents = (
-	outcome: PiTurnOutcome,
-	turn: number,
-	progress: StepProgress | undefined,
-) => {
-	const bounds = boundToolEvents(turn)
-	for (const { wire, taskId } of progress?.results.slice(progress.eventOffset ?? 0) ?? []) {
-		if (taskId === undefined) {
-			continue
-		}
-		bounds.use({ id: wire.id, name: wire.name, input: wire.arguments })
-		bounds.result({
-			id: wire.id,
-			task_id: taskId,
-			content: [{ type: "text", text: wire.text }],
-			is_error: wire.is_error,
-			...(wire.truncated ? { truncated: true } : {}),
-		})
-	}
-	const events = bounds.events()
-	return events.length === 0 ? outcome : { ...outcome, tool_events: events }
 }
 
 const postStep = async (
@@ -223,15 +199,9 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 			}
 			const finish = (outcome: PiTurnOutcome): PiTurnOutcome => {
 				const current = read()
-				if (current?.status === "settled") {
-					return current.outcome
-				}
-				const progress =
-					current !== undefined && "progress" in current ? current.progress : undefined
-				return write({
-					status: "settled",
-					outcome: legacyToolEvents(outcome, request.turn, progress),
-				}).outcome
+				return current?.status === "settled"
+					? current.outcome
+					: write({ status: "settled", outcome }).outcome
 			}
 			const assertActive = () => {
 				signal.throwIfAborted()
@@ -248,6 +218,20 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 			let cursor: Cursor | undefined = read()
 			try {
 				assertActive()
+				// Older custom cursors stored workspace results before the shared journal existed.
+				if (cursor !== undefined && "progress" in cursor) {
+					for (const { wire, taskId } of cursor.progress.results) {
+						if (taskId !== undefined) {
+							options.restoreWorkspace(
+								request,
+								taskId,
+								{ id: wire.id, name: wire.name, arguments: wire.arguments },
+								{ content: [{ type: "text", text: wire.text }], isError: wire.is_error },
+								wire.truncated,
+							)
+						}
+					}
+				}
 				if (cursor === undefined) {
 					await alarm()
 					assertActive()
@@ -372,13 +356,10 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 									ok: "paused" as const,
 									calls: [action],
 								}
-								return legacyToolEvents(paused, request.turn, progress)
+								return paused
 							}
 							cursor = ready({
 								...progress,
-								...(progress.eventOffset !== undefined && cursor.status === "paused"
-									? { eventOffset: progress.results.length }
-									: {}),
 								results: [
 									...progress.results,
 									{ wire: toolResult(call, resolution.result, resolution.truncated) },

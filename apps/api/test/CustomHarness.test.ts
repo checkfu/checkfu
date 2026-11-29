@@ -75,6 +75,7 @@ const fixture = (history: CustomHarnessRequest["history"] = []) => {
 		kind: "result",
 		result: { content: [{ type: "text", text: "Wrote report.txt." }], isError: false },
 	}))
+	const restoreWorkspace = vi.fn()
 	const open = (values = state) =>
 		openCustomHarness({
 			ctx: {
@@ -99,9 +100,10 @@ const fixture = (history: CustomHarnessRequest["history"] = []) => {
 			endpoint: "https://harness.example/step",
 			token: "test-authorization",
 			history: () => history,
+			restoreWorkspace,
 			send,
 		})
-	return { open, send, execute, tools, setAlarm, put, sync, state }
+	return { open, send, execute, tools, setAlarm, put, sync, state, restoreWorkspace }
 }
 
 it("sends combined input from more than one queued message", async () => {
@@ -391,8 +393,8 @@ it("interrupts cold recovery after an ambiguous send and cancels active transpor
 	expect(send).toHaveBeenCalledTimes(1)
 })
 
-it("publishes a legacy workspace result if the next HTTP step is ambiguous after restart", async () => {
-	const { open, send, execute, state } = fixture()
+it("restores a legacy workspace receipt if the next HTTP step is ambiguous after restart", async () => {
+	const { open, send, execute, state, restoreWorkspace } = fixture()
 	send.mockResolvedValueOnce(Response.json(call))
 	const entered = holdTransport(send)
 	const owner = new AbortController()
@@ -411,13 +413,14 @@ it("publishes a legacy workspace result if the next HTTP step is ambiguous after
 		})
 		const signal = new AbortController().signal
 		const recovered = await open(durable).settle(input, signal)
-		expect(recovered).toMatchObject({
-			...interruptedTurn,
-			tool_events: [
-				{ type: "tool_use", tool_use_id: "tu_2_1", name: call.name, input: call.arguments },
-				{ type: "tool_result", tool_use_id: "tu_2_1", is_error: false },
-			],
-		})
+		expect(recovered).toEqual(interruptedTurn)
+		expect(restoreWorkspace).toHaveBeenCalledExactlyOnceWith(
+			input,
+			1,
+			{ id: call.id, name: call.name, arguments: call.arguments },
+			{ content: [{ type: "text", text: "Wrote report.txt." }], isError: false },
+			undefined,
+		)
 		expect(await open(durable).settle(input, signal)).toEqual(recovered)
 		expect(send).toHaveBeenCalledTimes(2)
 		expect(execute).toHaveBeenCalledTimes(1)

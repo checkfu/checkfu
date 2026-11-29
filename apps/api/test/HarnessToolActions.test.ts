@@ -41,7 +41,7 @@ const fixture = () => {
 			(operation) => cancelled.has(operation),
 			() => calls,
 		)
-	return { open, cancelled, snapshot: () => structuredClone(data) }
+	return { open, cancelled, calls, snapshot: () => structuredClone(data) }
 }
 
 it("parks for a customer result and keeps the first answer through a reopen", async () => {
@@ -215,6 +215,29 @@ it("reopens a completed workspace receipt and bounds its public input and result
 			type: "tool_result",
 			tool_use_id: "tu_1_1",
 			content: [{ type: "text", text: large.content[0]?.text.slice(0, 16_384) }],
+			is_error: false,
+			truncated: true,
+		},
+	])
+})
+
+it("restores a previously reserved workspace result once under its original ID", () => {
+	const { open, calls } = fixture()
+	const state = new Map<string, unknown>([
+		[`harness-tool:${JSON.stringify([request.operationId, call.id])}`, 1],
+	])
+	expect(calls.admit(1)).toBe(true)
+	const actions = open(state)
+	actions.restoreWorkspace(request, 2, call, result, true)
+	expect(actions.events(request)).toEqual([])
+	actions.restoreWorkspace(request, 1, call, result, true)
+	open(state).restoreWorkspace(request, 1, call, { ...result, isError: true })
+	expect(open(state).events(request)).toEqual([
+		{ type: "tool_use", tool_use_id: "tu_1_1", name: "lookup", input: call.arguments },
+		{
+			type: "tool_result",
+			tool_use_id: "tu_1_1",
+			content: result.content,
 			is_error: false,
 			truncated: true,
 		},
