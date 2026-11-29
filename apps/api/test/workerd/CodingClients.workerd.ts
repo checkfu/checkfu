@@ -11,9 +11,22 @@ describe("coding through real clients and native Workers", () => {
 		installed = await installCodingClients()
 	}, 120_000)
 	beforeEach(async () => {
-		stack = await startPiSessionStack()
+		if (stack === undefined) {
+			stack = await startPiSessionStack()
+		}
 	}, 240_000)
+	const stopStack = async () => {
+		if (stack === undefined) {
+			return
+		}
+		const closing = stack
+		stack = undefined
+		await closing.worker.stop()
+		await closing.fakeOpenAI.close()
+		await closing.fakeGitHub.close()
+	}
 	afterAll(async () => {
+		await stopStack()
 		await installed?.close()
 	}, 30_000)
 	afterEach(async ({ task }) => {
@@ -33,10 +46,9 @@ describe("coding through real clients and native Workers", () => {
 				.slice(-100),
 			modelRequests: stack.fakeOpenAI.requests.length,
 		})
-		await stack.worker.stop()
-		await stack.fakeOpenAI.close()
-		await stack.fakeGitHub.close()
-		stack = undefined
+		if (task.result?.state !== "pass") {
+			await stopStack()
+		}
 	}, 30_000)
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
 		it(
