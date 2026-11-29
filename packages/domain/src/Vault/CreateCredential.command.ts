@@ -5,7 +5,12 @@ import { CredentialUrlClaimed, CredentialUrlClaimId } from "./CredentialUrlClaim
 import { VaultId } from "./Vault.id.ts"
 import { VaultArchivedError } from "./VaultArchived.rejection.ts"
 import { VaultNotFound } from "./VaultNotFound.rejection.ts"
-import { CredentialAuthText, CredentialDisplayName, PositiveInt } from "./VaultTypes.ts"
+import {
+	CredentialAuthText,
+	CredentialCommandAuth,
+	CredentialDisplayName,
+	PositiveInt,
+} from "./VaultTypes.ts"
 
 export class CredentialAttached extends Domain.Event("vault.credential_attached", {
 	credential_id: CredentialId,
@@ -41,7 +46,7 @@ export class CreateCredential extends Domain.Command("CreateCredential", {
 	input: {
 		vault_id: VaultId,
 		credential_id: CredentialId,
-		auth: CredentialAuthText,
+		auth: CredentialCommandAuth,
 		display_name: Schema.NullOr(CredentialDisplayName),
 		url_claim: CredentialUrlClaimId,
 	},

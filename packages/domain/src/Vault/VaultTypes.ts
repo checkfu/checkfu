@@ -1,5 +1,6 @@
-import { CredentialAuth } from "@checkfu/sdk/Schemas"
+import { CredentialAuth, McpServerUrl } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import * as SchemaTransformation from "effect/SchemaTransformation"
 
 export {
 	CredentialAuth,
@@ -28,3 +29,28 @@ const encodeAuthJson = Schema.encodeSync(credentialAuthJson)
 export const encodeCredentialAuth = (auth: CredentialAuth) =>
 	CredentialAuthText.make(encodeAuthJson(auth))
 export const decodeCredentialAuth = Schema.decodeOption(credentialAuthJson)
+
+const RetainedCredentialAuth = Schema.Struct({
+	type: Schema.Literal("static_bearer"),
+	mcp_server_url: McpServerUrl,
+})
+
+export const CredentialCommandAuth = Schema.Union([
+	CredentialAuthText,
+	RetainedCredentialAuth,
+]).pipe(
+	Schema.decodeTo(
+		Schema.toType(CredentialAuthText),
+		SchemaTransformation.transform({
+			decode: (auth) =>
+				typeof auth === "string"
+					? auth
+					: encodeCredentialAuth({
+							type: "static_secret",
+							scope: { match: "exact", targets: [auth.mcp_server_url] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						}),
+			encode: (auth) => auth,
+		}),
+	),
+)
