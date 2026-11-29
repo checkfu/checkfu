@@ -5,6 +5,7 @@ import {
 } from "../src/Session/AbandonTurn.command.ts"
 import * as Domain from "@alchemy.run/domain"
 import * as InMemory from "@alchemy.run/domain/InMemory"
+import type { PolicyStore } from "@alchemy.run/domain/Platform"
 import { Story } from "@alchemy.run/domain/Story"
 import { describe, expect, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
@@ -69,7 +70,7 @@ import {
 	toolResultCommandId,
 	toolUseId,
 } from "../src/Session/RecordToolEvents.ts"
-import { RunTurn, RunTurnLive, turnKey } from "../src/Session/RunTurn.saga.ts"
+import { RunTurn, RunTurnLive, segmentKey, turnKey } from "../src/Session/RunTurn.saga.ts"
 import { UserToolConfirmation } from "../src/Session/ConfirmTool.command.ts"
 import {
 	ToolConfirmation,
@@ -206,6 +207,123 @@ describe("Sessions", () => {
 		expect(
 			systemContextForSegment(decode({ ...delivery, turn_system_context: "At turn start" })),
 		).toBe("At turn start")
+	})
+
+	it("resumes a serialized retained segment through the StartTurn policy", async () => {
+		const memory = InMemory.make({ manual: true })
+		let startTurn: PolicyStore | undefined
+		const platform = Layer.effect(
+			Domain.Platform,
+			Effect.map(Domain.Platform, (native) => ({
+				...native,
+				model: (model) =>
+					Effect.map(native.model(model), (host) => ({
+						...host,
+						policy: (policy, kit) =>
+							Effect.tap(host.policy(policy, kit), (store) =>
+								Effect.sync(() => {
+									if (policy === StartTurn) {
+										startTurn = store
+									}
+								}),
+							),
+					})),
+			})),
+		).pipe(Layer.provideMerge(memory.layer))
+		const starts: Array<{ sessionId: string; context: string | undefined; hasContext: boolean }> =
+			[]
+		const handlers = Layer.mergeAll(
+			StartTurnLive,
+			EnsureTurnStoppedLive,
+			SaveSessionOutputsLive,
+			RunTurn.toLayer(
+				Effect.succeed((input) =>
+					Effect.sync(() => {
+						starts.push({
+							sessionId: input.session_id,
+							context: input.system_context,
+							hasContext: Object.hasOwn(input, "system_context"),
+						})
+						return { status: "completed" as const }
+					}),
+				),
+			),
+		)
+		const legacy = [
+			{ id: "sess_captured_context", context: "Context captured at segment start" },
+			{ id: "sess_captured_empty", context: null },
+		] as const
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const sessions = yield* Session
+				const runs = yield* RunTurn
+				const policy = startTurn
+				if (policy === undefined) {
+					return yield* Effect.die("StartTurn policy store is missing")
+				}
+				for (const { id, context } of legacy) {
+					const session = Session.ref(id)
+					yield* sessions.send(
+						new CreateSession({
+							session_id: session.id,
+							agent_id: "agent_001",
+							agent_version: 1,
+							environment_id: "env_001",
+							title: null,
+						}),
+					)
+					const source = `TurnInput/${session.id}`
+					yield* policy.receive({
+						target: { kind: "policy", name: "StartTurn" },
+						key: source,
+						source,
+						seq: 2,
+						origin: "TurnInput",
+						tag: "turn.continued",
+						event: { _tag: "turn.continued", turn: 1, segment: 2 },
+						envelope: {
+							id: session.id,
+							stream: source,
+							seq: 2,
+							at: 0,
+							commandId: "retained-continue",
+						},
+						state: {
+							agent_id: "agent_001",
+							agent_version: 1,
+							environment_id: "env_001",
+							resources: [],
+							turn: 1,
+							input: ["Continue"],
+							system_context: "Rolling system context",
+							system_context_at_start: context,
+							unsent: [],
+							last_reply_turn: 0,
+							segment: 2,
+						},
+					})
+					yield* memory.control.drain
+					expect(yield* runs.get(segmentKey(session.id, 1, 2)).result).toEqual({
+						status: "completed",
+					})
+				}
+			}).pipe(
+				Effect.provide(
+					Sessions.layer(handlers).pipe(
+						Layer.provide(Layer.mergeAll(platform, HarnessNoopLayer, OutputsUnsaved)),
+					),
+				),
+			),
+		)
+		expect(memory.control.failures).toEqual([])
+		expect(starts).toEqual([
+			{
+				sessionId: "sess_captured_context",
+				context: "Context captured at segment start",
+				hasContext: true,
+			},
+			{ sessionId: "sess_captured_empty", context: undefined, hasContext: false },
+		])
 	})
 
 	it("preserves the retained bounds for user message facts and queued initial messages", () => {
