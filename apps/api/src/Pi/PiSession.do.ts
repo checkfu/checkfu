@@ -1,4 +1,4 @@
-import { failedHarnessTurn, interruptedTurn } from "../Harness/HarnessTurn.ts"
+import { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type {
 	CloudflareAiBindingLike,
@@ -186,27 +186,12 @@ export class PiSession extends Cloudflare.DurableObject<PiSession, PiSessionShap
 export const runPiSessionTurn = (
 	request: PiTurnRequest,
 	backend: PiDurableBackend,
-	owner: {
-		readonly read: () => string | undefined
-		readonly write: (harness: NonNullable<PiTurnRequest["harness"]>) => void
-	},
-	runAlternate: () => Effect.Effect<PiTurnOutcome>,
 ): Effect.Effect<PiTurnOutcome> =>
-	Effect.suspend(() => {
-		const harness = request.harness ?? "pi"
-		const current = owner.read()
-		if (current !== undefined && current !== harness) {
-			return Effect.succeed(
-				failedHarnessTurn("harness_mismatch", "The session is bound to a different harness.", true),
+	request.harness === undefined || request.harness === "pi"
+		? runPiDurableTurn(backend, request)
+		: Effect.succeed(
+				failedHarnessTurn("harness_mismatch", "The Pi runtime accepts only Pi turns.", true),
 			)
-		}
-		if (backend.isCancelled(request.operationId)) {
-			// Check the Pi journal before answering an abort that may have followed settlement.
-			return harness === "pi" ? runPiDurableTurn(backend, request) : Effect.succeed(interruptedTurn)
-		}
-		owner.write(harness)
-		return harness === "pi" ? runPiDurableTurn(backend, request) : runAlternate()
-	})
 
 const piSessionInit = Effect.gen(function* () {
 	const state = yield* Cloudflare.DurableObjectState
@@ -470,23 +455,6 @@ export const PiSessionLive = PiSession.make(
 					mcpToolOf: (name) => mcp?.toolOf(name),
 				}
 
-				const runTurn = (request: PiTurnRequest) =>
-					Effect.suspend(() => {
-						if (request.harness !== undefined && request.harness !== "pi") {
-							return Effect.succeed(
-								failedHarnessTurn(
-									"harness_mismatch",
-									"The Pi runtime accepts only Pi turns.",
-									true,
-								),
-							)
-						}
-						if (fence.isCancelled(request.operationId)) {
-							return Effect.succeed(interruptedTurn)
-						}
-						return runPiDurableTurn(backend, request)
-					})
-
 				return {
 					watchPreviews: (askedSessionId) =>
 						askedSessionId === sessionId ? Stream.fromPubSub(previews) : Stream.empty,
@@ -494,7 +462,7 @@ export const PiSessionLive = PiSession.make(
 					recoverTurn: (operationId) => recoverPiDurableTurn(backend, operationId),
 					closeUnsubmittedTurn: (operationId) =>
 						closeUnsubmittedPiDurableTurn(backend, operationId, (id) => fence.markCancelled(id)),
-					runTurn,
+					runTurn: (request) => runPiSessionTurn(request, backend),
 					abortTurn: (operationId) => abortPiDurableTurn(backend, operationId),
 					pauseUsage: (operationId, pause) => pausePiDurableTurn(backend, operationId, pause),
 					answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),
