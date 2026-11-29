@@ -22,7 +22,6 @@ import {
 	qualifiedPackages,
 	repoRoot,
 } from "./Build.ts"
-import { fetchReleasedClients, releasedClients } from "./ReleasedClients.ts"
 import { Checkfu } from "@checkfu/sdk"
 import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
 
@@ -162,10 +161,6 @@ beforeAll(async () => {
 		fileURLToPath(new URL("fixtures/Cli.mjs", import.meta.url)),
 		join(consumer, "Cli.mjs"),
 	)
-	await copyFile(
-		fileURLToPath(new URL("fixtures/ReleasedTypes.ts", import.meta.url)),
-		join(consumer, "ReleasedTypes.ts"),
-	)
 	await writeFile(
 		join(consumer, "tsconfig.json"),
 		JSON.stringify({
@@ -179,7 +174,7 @@ beforeAll(async () => {
 				types: [],
 				skipLibCheck: false,
 			},
-			include: ["Types.ts", "ReleasedTypes.ts"],
+			include: ["Types.ts"],
 		}),
 	)
 }, 120_000)

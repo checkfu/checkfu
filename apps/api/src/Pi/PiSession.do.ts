@@ -185,6 +185,31 @@ export interface PiSessionShape {
 
 export class PiSession extends Cloudflare.DurableObject<PiSession, PiSessionShape>()("PiSession") {}
 
+export const runPiSessionTurn = (
+	request: PiTurnRequest,
+	backend: PiDurableBackend,
+	owner: {
+		readonly read: () => string | undefined
+		readonly write: (harness: NonNullable<PiTurnRequest["harness"]>) => void
+	},
+	runAlternate: () => Effect.Effect<PiTurnOutcome>,
+): Effect.Effect<PiTurnOutcome> =>
+	Effect.suspend(() => {
+		const harness = request.harness ?? "pi"
+		const current = owner.read()
+		if (current !== undefined && current !== harness) {
+			return Effect.succeed(
+				failedHarnessTurn("harness_mismatch", "The session is bound to a different harness.", true),
+			)
+		}
+		if (backend.isCancelled(request.operationId)) {
+			// Check the Pi journal before answering an abort that may have followed settlement.
+			return harness === "pi" ? runPiDurableTurn(backend, request) : Effect.succeed(interruptedTurn)
+		}
+		owner.write(harness)
+		return harness === "pi" ? runPiDurableTurn(backend, request) : runAlternate()
+	})
+
 const piSessionInit = Effect.gen(function* () {
 	const state = yield* Cloudflare.DurableObjectState
 	const injectedRuntime = yield* Effect.serviceOption(PiProviderRuntime)
@@ -481,10 +506,8 @@ export const PiSessionLive = PiSession.make(
 							return Effect.succeed(interruptedTurn)
 						}
 						rawCtx.storage.kv.put(ownerKey, harness)
-						return harness !== "pi"
-							? Effect.orDie(alternate.runTurn(sessionId, request))
-							: runPiDurableTurn(backend, request)
-					})
+					},
+				}
 
 				return {
 					watchPreviews: (askedSessionId) =>
@@ -498,7 +521,10 @@ export const PiSessionLive = PiSession.make(
 						!alternateOwnsSession()
 							? closeUnsubmittedPiDurableTurn(backend, operationId, (id) => fence.markCancelled(id))
 							: Effect.orDie(alternate.closeUnsubmittedTurn(sessionId, operationId)),
-					runTurn,
+					runTurn: (request) =>
+						runPiSessionTurn(request, backend, owner, () =>
+							Effect.orDie(alternate.runTurn(sessionId, request)),
+						),
 					abortTurn: (operationId) =>
 						!alternateOwnsSession()
 							? abortPiDurableTurn(backend, operationId)

@@ -150,12 +150,14 @@ export type BeginTurnUsageResult =
 	| { readonly status: "ready" }
 	| { readonly status: "waiting"; readonly operationId: string }
 	| { readonly status: "finalize"; readonly operationId: string }
+	| { readonly status: "conflict" }
 	| { readonly status: "stale" }
 
 export const beginTurnUsage = (
 	pi: Harness,
 	operation: string,
 	turn: number,
+	savedTurn: number | undefined,
 	finalizedPrevious?: string,
 ): Promise<BeginTurnUsageResult> =>
 	pi.commit(async (tx) => {
@@ -165,6 +167,9 @@ export const beginTurnUsage = (
 		}
 		if (turn < active.turn) {
 			return { status: "stale" as const }
+		}
+		if (turn === active.turn && savedTurn !== turn) {
+			return { status: "conflict" as const }
 		}
 		const previousOperation = active.operation
 		const previous =

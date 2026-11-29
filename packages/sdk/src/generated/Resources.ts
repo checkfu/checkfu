@@ -67,7 +67,7 @@ export interface CheckfuOperations {
 	readonly "agents.archive": OperationShape<
 		EndpointParams<"agents", "archive">,
 		RelaxOptionalProps<EndpointQuery<"agents", "archive">>,
-		EndpointBody<"agents", "archive">,
+		RequestBody<"agents", "archive">,
 		EndpointSuccess<"agents", "archive">,
 		EndpointJsonSuccess<"agents", "archive">,
 		EndpointJsonBody<"agents", "archive">
@@ -75,7 +75,7 @@ export interface CheckfuOperations {
 	readonly "agents.create": OperationShape<
 		EndpointParams<"agents", "create">,
 		EndpointQuery<"agents", "create">,
-		EndpointBody<"agents", "create">,
+		RequestBody<"agents", "create">,
 		EndpointSuccess<"agents", "create">,
 		EndpointJsonSuccess<"agents", "create">,
 		EndpointJsonBody<"agents", "create">
@@ -83,7 +83,7 @@ export interface CheckfuOperations {
 	readonly "agents.list": OperationShape<
 		EndpointParams<"agents", "list">,
 		RelaxOptionalProps<EndpointQuery<"agents", "list">>,
-		EndpointBody<"agents", "list">,
+		RequestBody<"agents", "list">,
 		EndpointSuccess<"agents", "list">,
 		EndpointJsonSuccess<"agents", "list">,
 		EndpointJsonBody<"agents", "list">
@@ -91,7 +91,7 @@ export interface CheckfuOperations {
 	readonly "agents.retrieve": OperationShape<
 		EndpointParams<"agents", "get">,
 		RelaxOptionalProps<EndpointQuery<"agents", "get">>,
-		EndpointBody<"agents", "get">,
+		RequestBody<"agents", "get">,
 		EndpointSuccess<"agents", "get">,
 		EndpointJsonSuccess<"agents", "get">,
 		EndpointJsonBody<"agents", "get">
@@ -99,7 +99,7 @@ export interface CheckfuOperations {
 	readonly "agents.update": OperationShape<
 		EndpointParams<"agents", "update">,
 		EndpointQuery<"agents", "update">,
-		EndpointBody<"agents", "update">,
+		RequestBody<"agents", "update">,
 		EndpointSuccess<"agents", "update">,
 		EndpointJsonSuccess<"agents", "update">,
 		EndpointJsonBody<"agents", "update">
@@ -107,7 +107,7 @@ export interface CheckfuOperations {
 	readonly "agents.versions.list": OperationShape<
 		EndpointParams<"agents", "listVersions">,
 		RelaxOptionalProps<EndpointQuery<"agents", "listVersions">>,
-		EndpointBody<"agents", "listVersions">,
+		RequestBody<"agents", "listVersions">,
 		EndpointSuccess<"agents", "listVersions">,
 		EndpointJsonSuccess<"agents", "listVersions">,
 		EndpointJsonBody<"agents", "listVersions">
@@ -115,7 +115,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.create": OperationShape<
 		EndpointParams<"artifacts", "create">,
 		EndpointQuery<"artifacts", "create">,
-		EndpointBody<"artifacts", "create">,
+		RequestBody<"artifacts", "create">,
 		EndpointSuccess<"artifacts", "create">,
 		EndpointJsonSuccess<"artifacts", "create">,
 		EndpointJsonBody<"artifacts", "create">
@@ -123,7 +123,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.delete": OperationShape<
 		EndpointParams<"artifacts", "delete">,
 		EndpointQuery<"artifacts", "delete">,
-		EndpointBody<"artifacts", "delete">,
+		RequestBody<"artifacts", "delete">,
 		EndpointSuccess<"artifacts", "delete">,
 		EndpointJsonSuccess<"artifacts", "delete">,
 		EndpointJsonBody<"artifacts", "delete">
@@ -131,7 +131,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.list": OperationShape<
 		EndpointParams<"artifacts", "list">,
 		RelaxOptionalProps<EndpointQuery<"artifacts", "list">>,
-		EndpointBody<"artifacts", "list">,
+		RequestBody<"artifacts", "list">,
 		EndpointSuccess<"artifacts", "list">,
 		EndpointJsonSuccess<"artifacts", "list">,
 		EndpointJsonBody<"artifacts", "list">
@@ -139,7 +139,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.publish": OperationShape<
 		EndpointParams<"artifacts", "publish">,
 		EndpointQuery<"artifacts", "publish">,
-		EndpointBody<"artifacts", "publish">,
+		RequestBody<"artifacts", "publish">,
 		EndpointSuccess<"artifacts", "publish">,
 		EndpointJsonSuccess<"artifacts", "publish">,
 		EndpointJsonBody<"artifacts", "publish">
@@ -147,7 +147,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.retrieve": OperationShape<
 		EndpointParams<"artifacts", "get">,
 		EndpointQuery<"artifacts", "get">,
-		EndpointBody<"artifacts", "get">,
+		RequestBody<"artifacts", "get">,
 		EndpointSuccess<"artifacts", "get">,
 		EndpointJsonSuccess<"artifacts", "get">,
 		EndpointJsonBody<"artifacts", "get">
@@ -155,7 +155,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.unpublish": OperationShape<
 		EndpointParams<"artifacts", "unpublish">,
 		RelaxOptionalProps<EndpointQuery<"artifacts", "unpublish">>,
-		EndpointBody<"artifacts", "unpublish">,
+		RequestBody<"artifacts", "unpublish">,
 		EndpointSuccess<"artifacts", "unpublish">,
 		EndpointJsonSuccess<"artifacts", "unpublish">,
 		EndpointJsonBody<"artifacts", "unpublish">
@@ -163,7 +163,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.data.add": OperationShape<
 		EndpointParams<"artifact_data", "addDocument">,
 		EndpointQuery<"artifact_data", "addDocument">,
-		EndpointBody<"artifact_data", "addDocument">,
+		RequestBody<"artifact_data", "addDocument">,
 		EndpointSuccess<"artifact_data", "addDocument">,
 		EndpointJsonSuccess<"artifact_data", "addDocument">,
 		EndpointJsonBody<"artifact_data", "addDocument">
@@ -171,7 +171,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.data.delete": OperationShape<
 		EndpointParams<"artifact_data", "deleteDocument">,
 		EndpointQuery<"artifact_data", "deleteDocument">,
-		EndpointBody<"artifact_data", "deleteDocument">,
+		RequestBody<"artifact_data", "deleteDocument">,
 		EndpointSuccess<"artifact_data", "deleteDocument">,
 		EndpointJsonSuccess<"artifact_data", "deleteDocument">,
 		EndpointJsonBody<"artifact_data", "deleteDocument">
@@ -179,7 +179,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.data.describe": OperationShape<
 		EndpointParams<"artifact_data", "getDatabase">,
 		EndpointQuery<"artifact_data", "getDatabase">,
-		EndpointBody<"artifact_data", "getDatabase">,
+		RequestBody<"artifact_data", "getDatabase">,
 		EndpointSuccess<"artifact_data", "getDatabase">,
 		EndpointJsonSuccess<"artifact_data", "getDatabase">,
 		EndpointJsonBody<"artifact_data", "getDatabase">
@@ -187,7 +187,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.data.list": OperationShape<
 		EndpointParams<"artifact_data", "listDocuments">,
 		RelaxOptionalProps<EndpointQuery<"artifact_data", "listDocuments">>,
-		EndpointBody<"artifact_data", "listDocuments">,
+		RequestBody<"artifact_data", "listDocuments">,
 		EndpointSuccess<"artifact_data", "listDocuments">,
 		EndpointJsonSuccess<"artifact_data", "listDocuments">,
 		EndpointJsonBody<"artifact_data", "listDocuments">
@@ -195,7 +195,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.data.put": OperationShape<
 		EndpointParams<"artifact_data", "putDocument">,
 		EndpointQuery<"artifact_data", "putDocument">,
-		EndpointBody<"artifact_data", "putDocument">,
+		RequestBody<"artifact_data", "putDocument">,
 		EndpointSuccess<"artifact_data", "putDocument">,
 		EndpointJsonSuccess<"artifact_data", "putDocument">,
 		EndpointJsonBody<"artifact_data", "putDocument">
@@ -203,7 +203,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.data.retrieve": OperationShape<
 		EndpointParams<"artifact_data", "getDocument">,
 		EndpointQuery<"artifact_data", "getDocument">,
-		EndpointBody<"artifact_data", "getDocument">,
+		RequestBody<"artifact_data", "getDocument">,
 		EndpointSuccess<"artifact_data", "getDocument">,
 		EndpointJsonSuccess<"artifact_data", "getDocument">,
 		EndpointJsonBody<"artifact_data", "getDocument">
@@ -211,7 +211,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.versions.create": OperationShape<
 		EndpointParams<"artifacts", "createVersion">,
 		EndpointQuery<"artifacts", "createVersion">,
-		EndpointBody<"artifacts", "createVersion">,
+		RequestBody<"artifacts", "createVersion">,
 		EndpointSuccess<"artifacts", "createVersion">,
 		EndpointJsonSuccess<"artifacts", "createVersion">,
 		EndpointJsonBody<"artifacts", "createVersion">
@@ -219,7 +219,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.versions.file": OperationShape<
 		EndpointParams<"artifacts", "getFile">,
 		RelaxOptionalProps<EndpointQuery<"artifacts", "getFile">>,
-		EndpointBody<"artifacts", "getFile">,
+		RequestBody<"artifacts", "getFile">,
 		EndpointSuccess<"artifacts", "getFile">,
 		EndpointJsonSuccess<"artifacts", "getFile">,
 		EndpointJsonBody<"artifacts", "getFile">
@@ -227,7 +227,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.versions.link": OperationShape<
 		EndpointParams<"artifacts", "createLink">,
 		EndpointQuery<"artifacts", "createLink">,
-		EndpointBody<"artifacts", "createLink">,
+		RequestBody<"artifacts", "createLink">,
 		EndpointSuccess<"artifacts", "createLink">,
 		EndpointJsonSuccess<"artifacts", "createLink">,
 		EndpointJsonBody<"artifacts", "createLink">
@@ -235,7 +235,7 @@ export interface CheckfuOperations {
 	readonly "artifacts.versions.retrieve": OperationShape<
 		EndpointParams<"artifacts", "getVersion">,
 		EndpointQuery<"artifacts", "getVersion">,
-		EndpointBody<"artifacts", "getVersion">,
+		RequestBody<"artifacts", "getVersion">,
 		EndpointSuccess<"artifacts", "getVersion">,
 		EndpointJsonSuccess<"artifacts", "getVersion">,
 		EndpointJsonBody<"artifacts", "getVersion">
@@ -243,7 +243,7 @@ export interface CheckfuOperations {
 	readonly "automationRuns.retrieve": OperationShape<
 		EndpointParams<"automations", "getRunById">,
 		EndpointQuery<"automations", "getRunById">,
-		EndpointBody<"automations", "getRunById">,
+		RequestBody<"automations", "getRunById">,
 		EndpointSuccess<"automations", "getRunById">,
 		EndpointJsonSuccess<"automations", "getRunById">,
 		EndpointJsonBody<"automations", "getRunById">
@@ -251,7 +251,7 @@ export interface CheckfuOperations {
 	readonly "automations.archive": OperationShape<
 		EndpointParams<"automations", "archive">,
 		RelaxOptionalProps<EndpointQuery<"automations", "archive">>,
-		EndpointBody<"automations", "archive">,
+		RequestBody<"automations", "archive">,
 		EndpointSuccess<"automations", "archive">,
 		EndpointJsonSuccess<"automations", "archive">,
 		EndpointJsonBody<"automations", "archive">
@@ -259,7 +259,7 @@ export interface CheckfuOperations {
 	readonly "automations.create": OperationShape<
 		EndpointParams<"automations", "create">,
 		EndpointQuery<"automations", "create">,
-		EndpointBody<"automations", "create">,
+		RequestBody<"automations", "create">,
 		EndpointSuccess<"automations", "create">,
 		EndpointJsonSuccess<"automations", "create">,
 		EndpointJsonBody<"automations", "create">
@@ -267,7 +267,7 @@ export interface CheckfuOperations {
 	readonly "automations.list": OperationShape<
 		EndpointParams<"automations", "list">,
 		RelaxOptionalProps<EndpointQuery<"automations", "list">>,
-		EndpointBody<"automations", "list">,
+		RequestBody<"automations", "list">,
 		EndpointSuccess<"automations", "list">,
 		EndpointJsonSuccess<"automations", "list">,
 		EndpointJsonBody<"automations", "list">
@@ -275,7 +275,7 @@ export interface CheckfuOperations {
 	readonly "automations.pause": OperationShape<
 		EndpointParams<"automations", "pause">,
 		EndpointQuery<"automations", "pause">,
-		EndpointBody<"automations", "pause">,
+		RequestBody<"automations", "pause">,
 		EndpointSuccess<"automations", "pause">,
 		EndpointJsonSuccess<"automations", "pause">,
 		EndpointJsonBody<"automations", "pause">
@@ -283,7 +283,7 @@ export interface CheckfuOperations {
 	readonly "automations.retrieve": OperationShape<
 		EndpointParams<"automations", "get">,
 		EndpointQuery<"automations", "get">,
-		EndpointBody<"automations", "get">,
+		RequestBody<"automations", "get">,
 		EndpointSuccess<"automations", "get">,
 		EndpointJsonSuccess<"automations", "get">,
 		EndpointJsonBody<"automations", "get">
@@ -291,7 +291,7 @@ export interface CheckfuOperations {
 	readonly "automations.run": OperationShape<
 		EndpointParams<"automations", "run">,
 		EndpointQuery<"automations", "run">,
-		EndpointBody<"automations", "run">,
+		RequestBody<"automations", "run">,
 		EndpointSuccess<"automations", "run">,
 		EndpointJsonSuccess<"automations", "run">,
 		EndpointJsonBody<"automations", "run">
@@ -299,7 +299,7 @@ export interface CheckfuOperations {
 	readonly "automations.unpause": OperationShape<
 		EndpointParams<"automations", "unpause">,
 		EndpointQuery<"automations", "unpause">,
-		EndpointBody<"automations", "unpause">,
+		RequestBody<"automations", "unpause">,
 		EndpointSuccess<"automations", "unpause">,
 		EndpointJsonSuccess<"automations", "unpause">,
 		EndpointJsonBody<"automations", "unpause">
@@ -307,7 +307,7 @@ export interface CheckfuOperations {
 	readonly "automations.update": OperationShape<
 		EndpointParams<"automations", "update">,
 		EndpointQuery<"automations", "update">,
-		EndpointBody<"automations", "update">,
+		RequestBody<"automations", "update">,
 		EndpointSuccess<"automations", "update">,
 		EndpointJsonSuccess<"automations", "update">,
 		EndpointJsonBody<"automations", "update">
@@ -315,7 +315,7 @@ export interface CheckfuOperations {
 	readonly "automations.runs.list": OperationShape<
 		EndpointParams<"automations", "listRuns">,
 		RelaxOptionalProps<EndpointQuery<"automations", "listRuns">>,
-		EndpointBody<"automations", "listRuns">,
+		RequestBody<"automations", "listRuns">,
 		EndpointSuccess<"automations", "listRuns">,
 		EndpointJsonSuccess<"automations", "listRuns">,
 		EndpointJsonBody<"automations", "listRuns">
@@ -323,7 +323,7 @@ export interface CheckfuOperations {
 	readonly "automations.runs.retrieve": OperationShape<
 		EndpointParams<"automations", "getRun">,
 		EndpointQuery<"automations", "getRun">,
-		EndpointBody<"automations", "getRun">,
+		RequestBody<"automations", "getRun">,
 		EndpointSuccess<"automations", "getRun">,
 		EndpointJsonSuccess<"automations", "getRun">,
 		EndpointJsonBody<"automations", "getRun">
@@ -411,7 +411,7 @@ export interface CheckfuOperations {
 	readonly "environments.archive": OperationShape<
 		EndpointParams<"environments", "archive">,
 		RelaxOptionalProps<EndpointQuery<"environments", "archive">>,
-		EndpointBody<"environments", "archive">,
+		RequestBody<"environments", "archive">,
 		EndpointSuccess<"environments", "archive">,
 		EndpointJsonSuccess<"environments", "archive">,
 		EndpointJsonBody<"environments", "archive">
@@ -419,7 +419,7 @@ export interface CheckfuOperations {
 	readonly "environments.create": OperationShape<
 		EndpointParams<"environments", "create">,
 		EndpointQuery<"environments", "create">,
-		EndpointBody<"environments", "create">,
+		RequestBody<"environments", "create">,
 		EndpointSuccess<"environments", "create">,
 		EndpointJsonSuccess<"environments", "create">,
 		EndpointJsonBody<"environments", "create">
@@ -427,7 +427,7 @@ export interface CheckfuOperations {
 	readonly "environments.delete": OperationShape<
 		EndpointParams<"environments", "delete">,
 		EndpointQuery<"environments", "delete">,
-		EndpointBody<"environments", "delete">,
+		RequestBody<"environments", "delete">,
 		EndpointSuccess<"environments", "delete">,
 		EndpointJsonSuccess<"environments", "delete">,
 		EndpointJsonBody<"environments", "delete">
@@ -435,7 +435,7 @@ export interface CheckfuOperations {
 	readonly "environments.list": OperationShape<
 		EndpointParams<"environments", "list">,
 		RelaxOptionalProps<EndpointQuery<"environments", "list">>,
-		EndpointBody<"environments", "list">,
+		RequestBody<"environments", "list">,
 		EndpointSuccess<"environments", "list">,
 		EndpointJsonSuccess<"environments", "list">,
 		EndpointJsonBody<"environments", "list">
@@ -443,7 +443,7 @@ export interface CheckfuOperations {
 	readonly "environments.retrieve": OperationShape<
 		EndpointParams<"environments", "get">,
 		EndpointQuery<"environments", "get">,
-		EndpointBody<"environments", "get">,
+		RequestBody<"environments", "get">,
 		EndpointSuccess<"environments", "get">,
 		EndpointJsonSuccess<"environments", "get">,
 		EndpointJsonBody<"environments", "get">
@@ -451,7 +451,7 @@ export interface CheckfuOperations {
 	readonly "environments.update": OperationShape<
 		EndpointParams<"environments", "update">,
 		EndpointQuery<"environments", "update">,
-		EndpointBody<"environments", "update">,
+		RequestBody<"environments", "update">,
 		EndpointSuccess<"environments", "update">,
 		EndpointJsonSuccess<"environments", "update">,
 		EndpointJsonBody<"environments", "update">
@@ -459,7 +459,7 @@ export interface CheckfuOperations {
 	readonly "files.delete": OperationShape<
 		EndpointParams<"files", "delete">,
 		EndpointQuery<"files", "delete">,
-		EndpointBody<"files", "delete">,
+		RequestBody<"files", "delete">,
 		EndpointSuccess<"files", "delete">,
 		EndpointJsonSuccess<"files", "delete">,
 		EndpointJsonBody<"files", "delete">
@@ -467,7 +467,7 @@ export interface CheckfuOperations {
 	readonly "files.list": OperationShape<
 		EndpointParams<"files", "list">,
 		RelaxOptionalProps<EndpointQuery<"files", "list">>,
-		EndpointBody<"files", "list">,
+		RequestBody<"files", "list">,
 		EndpointSuccess<"files", "list">,
 		EndpointJsonSuccess<"files", "list">,
 		EndpointJsonBody<"files", "list">
@@ -475,7 +475,7 @@ export interface CheckfuOperations {
 	readonly "files.retrieve": OperationShape<
 		EndpointParams<"files", "get">,
 		EndpointQuery<"files", "get">,
-		EndpointBody<"files", "get">,
+		RequestBody<"files", "get">,
 		EndpointSuccess<"files", "get">,
 		EndpointJsonSuccess<"files", "get">,
 		EndpointJsonBody<"files", "get">
@@ -491,7 +491,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.create": OperationShape<
 		EndpointParams<"memory_stores", "create">,
 		EndpointQuery<"memory_stores", "create">,
-		EndpointBody<"memory_stores", "create">,
+		RequestBody<"memory_stores", "create">,
 		EndpointSuccess<"memory_stores", "create">,
 		EndpointJsonSuccess<"memory_stores", "create">,
 		EndpointJsonBody<"memory_stores", "create">
@@ -499,7 +499,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.delete": OperationShape<
 		EndpointParams<"memory_stores", "delete">,
 		EndpointQuery<"memory_stores", "delete">,
-		EndpointBody<"memory_stores", "delete">,
+		RequestBody<"memory_stores", "delete">,
 		EndpointSuccess<"memory_stores", "delete">,
 		EndpointJsonSuccess<"memory_stores", "delete">,
 		EndpointJsonBody<"memory_stores", "delete">
@@ -507,7 +507,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.list": OperationShape<
 		EndpointParams<"memory_stores", "list">,
 		RelaxOptionalProps<EndpointQuery<"memory_stores", "list">>,
-		EndpointBody<"memory_stores", "list">,
+		RequestBody<"memory_stores", "list">,
 		EndpointSuccess<"memory_stores", "list">,
 		EndpointJsonSuccess<"memory_stores", "list">,
 		EndpointJsonBody<"memory_stores", "list">
@@ -515,7 +515,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.retrieve": OperationShape<
 		EndpointParams<"memory_stores", "get">,
 		EndpointQuery<"memory_stores", "get">,
-		EndpointBody<"memory_stores", "get">,
+		RequestBody<"memory_stores", "get">,
 		EndpointSuccess<"memory_stores", "get">,
 		EndpointJsonSuccess<"memory_stores", "get">,
 		EndpointJsonBody<"memory_stores", "get">
@@ -523,7 +523,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.update": OperationShape<
 		EndpointParams<"memory_stores", "update">,
 		EndpointQuery<"memory_stores", "update">,
-		EndpointBody<"memory_stores", "update">,
+		RequestBody<"memory_stores", "update">,
 		EndpointSuccess<"memory_stores", "update">,
 		EndpointJsonSuccess<"memory_stores", "update">,
 		EndpointJsonBody<"memory_stores", "update">
@@ -531,7 +531,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.memories.create": OperationShape<
 		EndpointParams<"memory_stores", "createMemory">,
 		EndpointQuery<"memory_stores", "createMemory">,
-		EndpointBody<"memory_stores", "createMemory">,
+		RequestBody<"memory_stores", "createMemory">,
 		EndpointSuccess<"memory_stores", "createMemory">,
 		EndpointJsonSuccess<"memory_stores", "createMemory">,
 		EndpointJsonBody<"memory_stores", "createMemory">
@@ -539,7 +539,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.memories.delete": OperationShape<
 		EndpointParams<"memory_stores", "deleteMemory">,
 		RelaxOptionalProps<EndpointQuery<"memory_stores", "deleteMemory">>,
-		EndpointBody<"memory_stores", "deleteMemory">,
+		RequestBody<"memory_stores", "deleteMemory">,
 		EndpointSuccess<"memory_stores", "deleteMemory">,
 		EndpointJsonSuccess<"memory_stores", "deleteMemory">,
 		EndpointJsonBody<"memory_stores", "deleteMemory">
@@ -547,7 +547,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.memories.list": OperationShape<
 		EndpointParams<"memory_stores", "listMemories">,
 		RelaxOptionalProps<EndpointQuery<"memory_stores", "listMemories">>,
-		EndpointBody<"memory_stores", "listMemories">,
+		RequestBody<"memory_stores", "listMemories">,
 		EndpointSuccess<"memory_stores", "listMemories">,
 		EndpointJsonSuccess<"memory_stores", "listMemories">,
 		EndpointJsonBody<"memory_stores", "listMemories">
@@ -555,7 +555,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.memories.retrieve": OperationShape<
 		EndpointParams<"memory_stores", "getMemory">,
 		EndpointQuery<"memory_stores", "getMemory">,
-		EndpointBody<"memory_stores", "getMemory">,
+		RequestBody<"memory_stores", "getMemory">,
 		EndpointSuccess<"memory_stores", "getMemory">,
 		EndpointJsonSuccess<"memory_stores", "getMemory">,
 		EndpointJsonBody<"memory_stores", "getMemory">
@@ -563,7 +563,7 @@ export interface CheckfuOperations {
 	readonly "memoryStores.memories.update": OperationShape<
 		EndpointParams<"memory_stores", "updateMemory">,
 		EndpointQuery<"memory_stores", "updateMemory">,
-		EndpointBody<"memory_stores", "updateMemory">,
+		RequestBody<"memory_stores", "updateMemory">,
 		EndpointSuccess<"memory_stores", "updateMemory">,
 		EndpointJsonSuccess<"memory_stores", "updateMemory">,
 		EndpointJsonBody<"memory_stores", "updateMemory">
@@ -571,7 +571,7 @@ export interface CheckfuOperations {
 	readonly "models.list": OperationShape<
 		EndpointParams<"models", "list">,
 		RelaxOptionalProps<EndpointQuery<"models", "list">>,
-		EndpointBody<"models", "list">,
+		RequestBody<"models", "list">,
 		EndpointSuccess<"models", "list">,
 		EndpointJsonSuccess<"models", "list">,
 		EndpointJsonBody<"models", "list">
@@ -579,7 +579,7 @@ export interface CheckfuOperations {
 	readonly "sessions.archive": OperationShape<
 		EndpointParams<"sessions", "archive">,
 		EndpointQuery<"sessions", "archive">,
-		EndpointBody<"sessions", "archive">,
+		RequestBody<"sessions", "archive">,
 		EndpointSuccess<"sessions", "archive">,
 		EndpointJsonSuccess<"sessions", "archive">,
 		EndpointJsonBody<"sessions", "archive">
@@ -587,7 +587,7 @@ export interface CheckfuOperations {
 	readonly "sessions.create": OperationShape<
 		EndpointParams<"sessions", "create">,
 		EndpointQuery<"sessions", "create">,
-		EndpointBody<"sessions", "create">,
+		RequestBody<"sessions", "create">,
 		EndpointSuccess<"sessions", "create">,
 		EndpointJsonSuccess<"sessions", "create">,
 		EndpointJsonBody<"sessions", "create">
@@ -595,7 +595,7 @@ export interface CheckfuOperations {
 	readonly "sessions.list": OperationShape<
 		EndpointParams<"sessions", "list">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "list">>,
-		EndpointBody<"sessions", "list">,
+		RequestBody<"sessions", "list">,
 		EndpointSuccess<"sessions", "list">,
 		EndpointJsonSuccess<"sessions", "list">,
 		EndpointJsonBody<"sessions", "list">
@@ -603,7 +603,7 @@ export interface CheckfuOperations {
 	readonly "sessions.retrieve": OperationShape<
 		EndpointParams<"sessions", "get">,
 		EndpointQuery<"sessions", "get">,
-		EndpointBody<"sessions", "get">,
+		RequestBody<"sessions", "get">,
 		EndpointSuccess<"sessions", "get">,
 		EndpointJsonSuccess<"sessions", "get">,
 		EndpointJsonBody<"sessions", "get">
@@ -611,7 +611,7 @@ export interface CheckfuOperations {
 	readonly "sessions.events.list": OperationShape<
 		EndpointParams<"sessions", "listEvents">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>,
-		EndpointBody<"sessions", "listEvents">,
+		RequestBody<"sessions", "listEvents">,
 		EndpointSuccess<"sessions", "listEvents">,
 		EndpointJsonSuccess<"sessions", "listEvents">,
 		EndpointJsonBody<"sessions", "listEvents">
@@ -619,7 +619,7 @@ export interface CheckfuOperations {
 	readonly "sessions.events.send": OperationShape<
 		EndpointParams<"sessions", "sendEvents">,
 		EndpointQuery<"sessions", "sendEvents">,
-		EndpointBody<"sessions", "sendEvents">,
+		RequestBody<"sessions", "sendEvents">,
 		EndpointSuccess<"sessions", "sendEvents">,
 		EndpointJsonSuccess<"sessions", "sendEvents">,
 		EndpointJsonBody<"sessions", "sendEvents">
@@ -635,7 +635,7 @@ export interface CheckfuOperations {
 	readonly "sessions.outputs.history": OperationShape<
 		EndpointParams<"sessions", "listOutputHistory">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listOutputHistory">>,
-		EndpointBody<"sessions", "listOutputHistory">,
+		RequestBody<"sessions", "listOutputHistory">,
 		EndpointSuccess<"sessions", "listOutputHistory">,
 		EndpointJsonSuccess<"sessions", "listOutputHistory">,
 		EndpointJsonBody<"sessions", "listOutputHistory">
@@ -643,7 +643,7 @@ export interface CheckfuOperations {
 	readonly "sessions.outputs.retrieve": OperationShape<
 		EndpointParams<"sessions", "getOutputs">,
 		EndpointQuery<"sessions", "getOutputs">,
-		EndpointBody<"sessions", "getOutputs">,
+		RequestBody<"sessions", "getOutputs">,
 		EndpointSuccess<"sessions", "getOutputs">,
 		EndpointJsonSuccess<"sessions", "getOutputs">,
 		EndpointJsonBody<"sessions", "getOutputs">
@@ -659,7 +659,7 @@ export interface CheckfuOperations {
 	readonly "sessions.resources.retrieve": OperationShape<
 		EndpointParams<"sessions", "getResource">,
 		EndpointQuery<"sessions", "getResource">,
-		EndpointBody<"sessions", "getResource">,
+		RequestBody<"sessions", "getResource">,
 		EndpointSuccess<"sessions", "getResource">,
 		EndpointJsonSuccess<"sessions", "getResource">,
 		EndpointJsonBody<"sessions", "getResource">
@@ -667,7 +667,7 @@ export interface CheckfuOperations {
 	readonly "sessions.resources.update": OperationShape<
 		EndpointParams<"sessions", "updateResource">,
 		EndpointQuery<"sessions", "updateResource">,
-		EndpointBody<"sessions", "updateResource">,
+		RequestBody<"sessions", "updateResource">,
 		EndpointSuccess<"sessions", "updateResource">,
 		EndpointJsonSuccess<"sessions", "updateResource">,
 		EndpointJsonBody<"sessions", "updateResource">
@@ -699,7 +699,7 @@ export interface CheckfuOperations {
 	readonly "vaults.create": OperationShape<
 		EndpointParams<"vaults", "create">,
 		EndpointQuery<"vaults", "create">,
-		EndpointBody<"vaults", "create">,
+		RequestBody<"vaults", "create">,
 		EndpointSuccess<"vaults", "create">,
 		EndpointJsonSuccess<"vaults", "create">,
 		EndpointJsonBody<"vaults", "create">
@@ -707,7 +707,7 @@ export interface CheckfuOperations {
 	readonly "vaults.delete": OperationShape<
 		EndpointParams<"vaults", "delete">,
 		EndpointQuery<"vaults", "delete">,
-		EndpointBody<"vaults", "delete">,
+		RequestBody<"vaults", "delete">,
 		EndpointSuccess<"vaults", "delete">,
 		EndpointJsonSuccess<"vaults", "delete">,
 		EndpointJsonBody<"vaults", "delete">
@@ -715,7 +715,7 @@ export interface CheckfuOperations {
 	readonly "vaults.list": OperationShape<
 		EndpointParams<"vaults", "list">,
 		RelaxOptionalProps<EndpointQuery<"vaults", "list">>,
-		EndpointBody<"vaults", "list">,
+		RequestBody<"vaults", "list">,
 		EndpointSuccess<"vaults", "list">,
 		EndpointJsonSuccess<"vaults", "list">,
 		EndpointJsonBody<"vaults", "list">
@@ -723,7 +723,7 @@ export interface CheckfuOperations {
 	readonly "vaults.retrieve": OperationShape<
 		EndpointParams<"vaults", "get">,
 		EndpointQuery<"vaults", "get">,
-		EndpointBody<"vaults", "get">,
+		RequestBody<"vaults", "get">,
 		EndpointSuccess<"vaults", "get">,
 		EndpointJsonSuccess<"vaults", "get">,
 		EndpointJsonBody<"vaults", "get">
@@ -731,7 +731,7 @@ export interface CheckfuOperations {
 	readonly "vaults.update": OperationShape<
 		EndpointParams<"vaults", "update">,
 		EndpointQuery<"vaults", "update">,
-		EndpointBody<"vaults", "update">,
+		RequestBody<"vaults", "update">,
 		EndpointSuccess<"vaults", "update">,
 		EndpointJsonSuccess<"vaults", "update">,
 		EndpointJsonBody<"vaults", "update">
@@ -739,7 +739,7 @@ export interface CheckfuOperations {
 	readonly "vaults.credentials.archive": OperationShape<
 		EndpointParams<"vaults", "archiveCredential">,
 		EndpointQuery<"vaults", "archiveCredential">,
-		EndpointBody<"vaults", "archiveCredential">,
+		RequestBody<"vaults", "archiveCredential">,
 		EndpointSuccess<"vaults", "archiveCredential">,
 		EndpointJsonSuccess<"vaults", "archiveCredential">,
 		EndpointJsonBody<"vaults", "archiveCredential">
@@ -747,7 +747,7 @@ export interface CheckfuOperations {
 	readonly "vaults.credentials.create": OperationShape<
 		EndpointParams<"vaults", "createCredential">,
 		EndpointQuery<"vaults", "createCredential">,
-		EndpointBody<"vaults", "createCredential">,
+		RequestBody<"vaults", "createCredential">,
 		EndpointSuccess<"vaults", "createCredential">,
 		EndpointJsonSuccess<"vaults", "createCredential">,
 		EndpointJsonBody<"vaults", "createCredential">
@@ -755,7 +755,7 @@ export interface CheckfuOperations {
 	readonly "vaults.credentials.delete": OperationShape<
 		EndpointParams<"vaults", "deleteCredential">,
 		EndpointQuery<"vaults", "deleteCredential">,
-		EndpointBody<"vaults", "deleteCredential">,
+		RequestBody<"vaults", "deleteCredential">,
 		EndpointSuccess<"vaults", "deleteCredential">,
 		EndpointJsonSuccess<"vaults", "deleteCredential">,
 		EndpointJsonBody<"vaults", "deleteCredential">
@@ -763,7 +763,7 @@ export interface CheckfuOperations {
 	readonly "vaults.credentials.list": OperationShape<
 		EndpointParams<"vaults", "listCredentials">,
 		RelaxOptionalProps<EndpointQuery<"vaults", "listCredentials">>,
-		EndpointBody<"vaults", "listCredentials">,
+		RequestBody<"vaults", "listCredentials">,
 		EndpointSuccess<"vaults", "listCredentials">,
 		EndpointJsonSuccess<"vaults", "listCredentials">,
 		EndpointJsonBody<"vaults", "listCredentials">
@@ -771,7 +771,7 @@ export interface CheckfuOperations {
 	readonly "vaults.credentials.retrieve": OperationShape<
 		EndpointParams<"vaults", "getCredential">,
 		EndpointQuery<"vaults", "getCredential">,
-		EndpointBody<"vaults", "getCredential">,
+		RequestBody<"vaults", "getCredential">,
 		EndpointSuccess<"vaults", "getCredential">,
 		EndpointJsonSuccess<"vaults", "getCredential">,
 		EndpointJsonBody<"vaults", "getCredential">
@@ -779,7 +779,7 @@ export interface CheckfuOperations {
 	readonly "vaults.credentials.update": OperationShape<
 		EndpointParams<"vaults", "updateCredential">,
 		EndpointQuery<"vaults", "updateCredential">,
-		EndpointBody<"vaults", "updateCredential">,
+		RequestBody<"vaults", "updateCredential">,
 		EndpointSuccess<"vaults", "updateCredential">,
 		EndpointJsonSuccess<"vaults", "updateCredential">,
 		EndpointJsonBody<"vaults", "updateCredential">
@@ -787,7 +787,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.create": OperationShape<
 		EndpointParams<"webhooks", "create">,
 		EndpointQuery<"webhooks", "create">,
-		EndpointBody<"webhooks", "create">,
+		RequestBody<"webhooks", "create">,
 		EndpointSuccess<"webhooks", "create">,
 		EndpointJsonSuccess<"webhooks", "create">,
 		EndpointJsonBody<"webhooks", "create">
@@ -795,7 +795,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.delete": OperationShape<
 		EndpointParams<"webhooks", "delete">,
 		EndpointQuery<"webhooks", "delete">,
-		EndpointBody<"webhooks", "delete">,
+		RequestBody<"webhooks", "delete">,
 		EndpointSuccess<"webhooks", "delete">,
 		EndpointJsonSuccess<"webhooks", "delete">,
 		EndpointJsonBody<"webhooks", "delete">
@@ -803,7 +803,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.list": OperationShape<
 		EndpointParams<"webhooks", "list">,
 		RelaxOptionalProps<EndpointQuery<"webhooks", "list">>,
-		EndpointBody<"webhooks", "list">,
+		RequestBody<"webhooks", "list">,
 		EndpointSuccess<"webhooks", "list">,
 		EndpointJsonSuccess<"webhooks", "list">,
 		EndpointJsonBody<"webhooks", "list">
@@ -811,7 +811,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.pause": OperationShape<
 		EndpointParams<"webhooks", "pause">,
 		EndpointQuery<"webhooks", "pause">,
-		EndpointBody<"webhooks", "pause">,
+		RequestBody<"webhooks", "pause">,
 		EndpointSuccess<"webhooks", "pause">,
 		EndpointJsonSuccess<"webhooks", "pause">,
 		EndpointJsonBody<"webhooks", "pause">
@@ -819,7 +819,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.resume": OperationShape<
 		EndpointParams<"webhooks", "resume">,
 		EndpointQuery<"webhooks", "resume">,
-		EndpointBody<"webhooks", "resume">,
+		RequestBody<"webhooks", "resume">,
 		EndpointSuccess<"webhooks", "resume">,
 		EndpointJsonSuccess<"webhooks", "resume">,
 		EndpointJsonBody<"webhooks", "resume">
@@ -827,7 +827,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.retrieve": OperationShape<
 		EndpointParams<"webhooks", "get">,
 		EndpointQuery<"webhooks", "get">,
-		EndpointBody<"webhooks", "get">,
+		RequestBody<"webhooks", "get">,
 		EndpointSuccess<"webhooks", "get">,
 		EndpointJsonSuccess<"webhooks", "get">,
 		EndpointJsonBody<"webhooks", "get">
@@ -835,7 +835,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.rotateSecret": OperationShape<
 		EndpointParams<"webhooks", "rotateSecret">,
 		EndpointQuery<"webhooks", "rotateSecret">,
-		EndpointBody<"webhooks", "rotateSecret">,
+		RequestBody<"webhooks", "rotateSecret">,
 		EndpointSuccess<"webhooks", "rotateSecret">,
 		EndpointJsonSuccess<"webhooks", "rotateSecret">,
 		EndpointJsonBody<"webhooks", "rotateSecret">
@@ -843,7 +843,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.test": OperationShape<
 		EndpointParams<"webhooks", "test">,
 		EndpointQuery<"webhooks", "test">,
-		EndpointBody<"webhooks", "test">,
+		RequestBody<"webhooks", "test">,
 		EndpointSuccess<"webhooks", "test">,
 		EndpointJsonSuccess<"webhooks", "test">,
 		EndpointJsonBody<"webhooks", "test">
@@ -851,7 +851,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.update": OperationShape<
 		EndpointParams<"webhooks", "update">,
 		EndpointQuery<"webhooks", "update">,
-		EndpointBody<"webhooks", "update">,
+		RequestBody<"webhooks", "update">,
 		EndpointSuccess<"webhooks", "update">,
 		EndpointJsonSuccess<"webhooks", "update">,
 		EndpointJsonBody<"webhooks", "update">
@@ -859,7 +859,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.deliveries.list": OperationShape<
 		EndpointParams<"webhooks", "listDeliveries">,
 		RelaxOptionalProps<EndpointQuery<"webhooks", "listDeliveries">>,
-		EndpointBody<"webhooks", "listDeliveries">,
+		RequestBody<"webhooks", "listDeliveries">,
 		EndpointSuccess<"webhooks", "listDeliveries">,
 		EndpointJsonSuccess<"webhooks", "listDeliveries">,
 		EndpointJsonBody<"webhooks", "listDeliveries">
@@ -867,7 +867,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.deliveries.redeliver": OperationShape<
 		EndpointParams<"webhooks", "redeliver">,
 		EndpointQuery<"webhooks", "redeliver">,
-		EndpointBody<"webhooks", "redeliver">,
+		RequestBody<"webhooks", "redeliver">,
 		EndpointSuccess<"webhooks", "redeliver">,
 		EndpointJsonSuccess<"webhooks", "redeliver">,
 		EndpointJsonBody<"webhooks", "redeliver">
@@ -875,7 +875,7 @@ export interface CheckfuOperations {
 	readonly "webhooks.deliveries.retrieve": OperationShape<
 		EndpointParams<"webhooks", "getDelivery">,
 		EndpointQuery<"webhooks", "getDelivery">,
-		EndpointBody<"webhooks", "getDelivery">,
+		RequestBody<"webhooks", "getDelivery">,
 		EndpointSuccess<"webhooks", "getDelivery">,
 		EndpointJsonSuccess<"webhooks", "getDelivery">,
 		EndpointJsonBody<"webhooks", "getDelivery">
@@ -1061,15 +1061,15 @@ export class EffectAgentsResource {
 
 	/** Create a reusable agent configuration with a model and an optional system prompt. */
 	create(
-		params: RelaxOptionalProps<EndpointBody<"agents", "create">>,
+		params: RequestBody<"agents", "create">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"agents", "create">>, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"agents", "create">>,
+		params: RequestBody<"agents", "create">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"agents", "create">, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"agents", "create">>,
+		params: RequestBody<"agents", "create">,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"agents", "create"> | WithResponse<EndpointSuccess<"agents", "create">>,
@@ -1225,17 +1225,17 @@ export class EffectAgentsResource {
 	/** Update an agent's configuration. Changes create a new version for future sessions. */
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
-		params: RelaxOptionalProps<EndpointBody<"agents", "update">>,
+		params: RequestBody<"agents", "update">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"agents", "update">>, CheckfuSdkError>
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
-		params: RelaxOptionalProps<EndpointBody<"agents", "update">>,
+		params: RequestBody<"agents", "update">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"agents", "update">, CheckfuSdkError>
 	update(
 		agentId: PathParam<"agents", "update", "agent_id">,
-		params: RelaxOptionalProps<EndpointBody<"agents", "update">>,
+		params: RequestBody<"agents", "update">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"agents", "update"> | WithResponse<EndpointSuccess<"agents", "update">>,
@@ -1275,19 +1275,19 @@ export class EffectArtifactsDataResource {
 	add(
 		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: RelaxOptionalProps<EndpointBody<"artifact_data", "addDocument">>,
+		params: RequestBody<"artifact_data", "addDocument">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"artifact_data", "addDocument">>, CheckfuSdkError>
 	add(
 		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: RelaxOptionalProps<EndpointBody<"artifact_data", "addDocument">>,
+		params: RequestBody<"artifact_data", "addDocument">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"artifact_data", "addDocument">, CheckfuSdkError>
 	add(
 		artifactId: PathParam<"artifact_data", "addDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "addDocument", "collection">,
-		params: RelaxOptionalProps<EndpointBody<"artifact_data", "addDocument">>,
+		params: RequestBody<"artifact_data", "addDocument">,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"artifact_data", "addDocument">
@@ -1528,21 +1528,21 @@ export class EffectArtifactsDataResource {
 		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "putDocument", "collection">,
 		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: RelaxOptionalProps<EndpointBody<"artifact_data", "putDocument">>,
+		params: RequestBody<"artifact_data", "putDocument">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"artifact_data", "putDocument">>, CheckfuSdkError>
 	put(
 		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "putDocument", "collection">,
 		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: RelaxOptionalProps<EndpointBody<"artifact_data", "putDocument">>,
+		params: RequestBody<"artifact_data", "putDocument">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"artifact_data", "putDocument">, CheckfuSdkError>
 	put(
 		artifactId: PathParam<"artifact_data", "putDocument", "artifact_id">,
 		collection: PathParam<"artifact_data", "putDocument", "collection">,
 		documentId: PathParam<"artifact_data", "putDocument", "document_id">,
-		params: RelaxOptionalProps<EndpointBody<"artifact_data", "putDocument">>,
+		params: RequestBody<"artifact_data", "putDocument">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"artifact_data", "putDocument">
@@ -1638,17 +1638,17 @@ export class EffectArtifactsVersionsResource {
 	/** Add a new immutable version to an artifact. If the artifact is still on the version the request added, resending the same request returns that version. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
 		artifactId: PathParam<"artifacts", "createVersion", "artifact_id">,
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "createVersion">>,
+		params: RequestBody<"artifacts", "createVersion">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"artifacts", "createVersion">>, CheckfuSdkError>
 	create(
 		artifactId: PathParam<"artifacts", "createVersion", "artifact_id">,
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "createVersion">>,
+		params: RequestBody<"artifacts", "createVersion">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"artifacts", "createVersion">, CheckfuSdkError>
 	create(
 		artifactId: PathParam<"artifacts", "createVersion", "artifact_id">,
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "createVersion">>,
+		params: RequestBody<"artifacts", "createVersion">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"artifacts", "createVersion">
@@ -1734,19 +1734,19 @@ export class EffectArtifactsVersionsResource {
 	link(
 		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
 		version: PathParam<"artifacts", "createLink", "version">,
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "createLink">>,
+		params: RequestBody<"artifacts", "createLink">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"artifacts", "createLink">>, CheckfuSdkError>
 	link(
 		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
 		version: PathParam<"artifacts", "createLink", "version">,
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "createLink">>,
+		params: RequestBody<"artifacts", "createLink">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"artifacts", "createLink">, CheckfuSdkError>
 	link(
 		artifactId: PathParam<"artifacts", "createLink", "artifact_id">,
 		version: PathParam<"artifacts", "createLink", "version">,
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "createLink">>,
+		params: RequestBody<"artifacts", "createLink">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"artifacts", "createLink">
@@ -1834,15 +1834,15 @@ export class EffectArtifactsResource {
 
 	/** Create an artifact from a set of files (version 1). An Idempotency-Key retries the same request, including the source version and file descriptors when supplied. A version holds at most 1000 files, 100 MiB each and 1024 MiB in total. Content sent inline in JSON is at most 1 MiB per file and 4 MiB per request, in a body of at most 16183296 bytes; upload a larger file with POST /v1/files and name it by its id. */
 	create(
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "create">>,
+		params: RequestBody<"artifacts", "create">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"artifacts", "create">>, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "create">>,
+		params: RequestBody<"artifacts", "create">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"artifacts", "create">, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "create">>,
+		params: RequestBody<"artifacts", "create">,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"artifacts", "create"> | WithResponse<EndpointSuccess<"artifacts", "create">>,
@@ -1992,17 +1992,17 @@ export class EffectArtifactsResource {
 	/** Serve an artifact at a public address that anyone who has it can view. Publishing again changes the version served and keeps the address; after an unpublish, the next publish gets a new address. A retry with the same Idempotency-Key is not applied again, so it cannot undo a later unpublish; the same key with another version, or one used to unpublish, answers 409 */
 	publish(
 		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "publish">>,
+		params: RequestBody<"artifacts", "publish">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"artifacts", "publish">>, CheckfuSdkError>
 	publish(
 		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "publish">>,
+		params: RequestBody<"artifacts", "publish">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"artifacts", "publish">, CheckfuSdkError>
 	publish(
 		artifactId: PathParam<"artifacts", "publish", "artifact_id">,
-		params: RelaxOptionalProps<EndpointBody<"artifacts", "publish">>,
+		params: RequestBody<"artifacts", "publish">,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"artifacts", "publish"> | WithResponse<EndpointSuccess<"artifacts", "publish">>,
@@ -2396,15 +2396,15 @@ export class EffectAutomationsResource {
 
 	/** Create an automation that runs an agent on a cron schedule. Each run starts a new session in the configured environment and sends the initial events. */
 	create(
-		params: RelaxOptionalProps<EndpointBody<"automations", "create">>,
+		params: RequestBody<"automations", "create">,
 		options: WithResponseRequestOptions & { readonly idempotencyKey: string },
 	): Effect<WithResponse<EndpointSuccess<"automations", "create">>, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"automations", "create">>,
+		params: RequestBody<"automations", "create">,
 		options: RequestOptions & { readonly idempotencyKey: string },
 	): Effect<EndpointSuccess<"automations", "create">, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"automations", "create">>,
+		params: RequestBody<"automations", "create">,
 		options: AnyRequestOptions & { readonly idempotencyKey: string },
 	): Effect<
 		| EndpointSuccess<"automations", "create">
@@ -2683,17 +2683,17 @@ export class EffectAutomationsResource {
 	/** Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. */
 	update(
 		automationId: PathParam<"automations", "update", "automation_id">,
-		params: RelaxOptionalProps<EndpointBody<"automations", "update">>,
+		params: RequestBody<"automations", "update">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "update">>, CheckfuSdkError>
 	update(
 		automationId: PathParam<"automations", "update", "automation_id">,
-		params: RelaxOptionalProps<EndpointBody<"automations", "update">>,
+		params: RequestBody<"automations", "update">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "update">, CheckfuSdkError>
 	update(
 		automationId: PathParam<"automations", "update", "automation_id">,
-		params: RelaxOptionalProps<EndpointBody<"automations", "update">>,
+		params: RequestBody<"automations", "update">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "update">
@@ -3353,15 +3353,15 @@ export class EffectEnvironmentsResource {
 
 	/** Create an environment that configures the cloud sandbox where sessions run. */
 	create(
-		params: RelaxOptionalProps<EndpointBody<"environments", "create">>,
+		params: RequestBody<"environments", "create">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"environments", "create">>, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"environments", "create">>,
+		params: RequestBody<"environments", "create">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"environments", "create">, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"environments", "create">>,
+		params: RequestBody<"environments", "create">,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"environments", "create">
@@ -3555,17 +3555,17 @@ export class EffectEnvironmentsResource {
 	/** Update an environment. A session already running picks up the new configuration, network rules included, when its next turn starts. */
 	update(
 		environmentId: PathParam<"environments", "update", "environment_id">,
-		params: RelaxOptionalProps<EndpointBody<"environments", "update">>,
+		params: RequestBody<"environments", "update">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"environments", "update">>, CheckfuSdkError>
 	update(
 		environmentId: PathParam<"environments", "update", "environment_id">,
-		params: RelaxOptionalProps<EndpointBody<"environments", "update">>,
+		params: RequestBody<"environments", "update">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"environments", "update">, CheckfuSdkError>
 	update(
 		environmentId: PathParam<"environments", "update", "environment_id">,
-		params: RelaxOptionalProps<EndpointBody<"environments", "update">>,
+		params: RequestBody<"environments", "update">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"environments", "update">
@@ -3758,17 +3758,17 @@ export class EffectMemoryStoresMemoriesResource {
 	/** Create a memory at a path. Repeating the same content returns the existing memory. If the path holds different content, the request returns 409. */
 	create(
 		memoryStoreId: PathParam<"memory_stores", "createMemory", "memory_store_id">,
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "createMemory">>,
+		params: RequestBody<"memory_stores", "createMemory">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "createMemory">>, CheckfuSdkError>
 	create(
 		memoryStoreId: PathParam<"memory_stores", "createMemory", "memory_store_id">,
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "createMemory">>,
+		params: RequestBody<"memory_stores", "createMemory">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "createMemory">, CheckfuSdkError>
 	create(
 		memoryStoreId: PathParam<"memory_stores", "createMemory", "memory_store_id">,
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "createMemory">>,
+		params: RequestBody<"memory_stores", "createMemory">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "createMemory">
@@ -4053,13 +4053,13 @@ export class EffectMemoryStoresMemoriesResource {
 	update(
 		memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "updateMemory">>,
+		params: RequestBody<"memory_stores", "updateMemory">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "updateMemory">>, CheckfuSdkError>
 	update(
 		memoryStoreId: PathParam<"memory_stores", "updateMemory", "memory_store_id">,
 		memoryId: PathParam<"memory_stores", "updateMemory", "memory_id">,
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "updateMemory">>,
+		params: RequestBody<"memory_stores", "updateMemory">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "updateMemory">, CheckfuSdkError>
 	update(
@@ -4189,15 +4189,15 @@ export class EffectMemoryStoresResource {
 
 	/** Create a store of memories that sessions can share */
 	create(
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "create">>,
+		params: RequestBody<"memory_stores", "create">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "create">>, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "create">>,
+		params: RequestBody<"memory_stores", "create">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"memory_stores", "create">, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "create">>,
+		params: RequestBody<"memory_stores", "create">,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "create">
@@ -4392,17 +4392,17 @@ export class EffectMemoryStoresResource {
 	/** Rename a memory store or change its description */
 	update(
 		memoryStoreId: PathParam<"memory_stores", "update", "memory_store_id">,
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "update">>,
+		params: RequestBody<"memory_stores", "update">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"memory_stores", "update">>, CheckfuSdkError>
 	update(
 		memoryStoreId: PathParam<"memory_stores", "update", "memory_store_id">,
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "update">>,
+		params: RequestBody<"memory_stores", "update">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"memory_stores", "update">, CheckfuSdkError>
 	update(
 		memoryStoreId: PathParam<"memory_stores", "update", "memory_store_id">,
-		params: RelaxOptionalProps<EndpointBody<"memory_stores", "update">>,
+		params: RequestBody<"memory_stores", "update">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"memory_stores", "update">
@@ -4640,17 +4640,17 @@ export class EffectSessionsEventsResource {
 	/** Send events to start, resume, follow up, or interrupt. Send up to 8 events and 802816 UTF-8 JSON bytes. Each user message allows up to 16384 UTF-16 code units after joining blocks with newlines. */
 	send(
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
-		params: RelaxOptionalProps<EndpointBody<"sessions", "sendEvents">>,
+		params: RequestBody<"sessions", "sendEvents">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "sendEvents">>, CheckfuSdkError>
 	send(
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
-		params: RelaxOptionalProps<EndpointBody<"sessions", "sendEvents">>,
+		params: RequestBody<"sessions", "sendEvents">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "sendEvents">, CheckfuSdkError>
 	send(
 		sessionId: PathParam<"sessions", "sendEvents", "session_id">,
-		params: RelaxOptionalProps<EndpointBody<"sessions", "sendEvents">>,
+		params: RequestBody<"sessions", "sendEvents">,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"sessions", "sendEvents">
@@ -5045,13 +5045,13 @@ export class EffectSessionsResourcesResource {
 	update(
 		sessionId: PathParam<"sessions", "updateResource", "session_id">,
 		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
-		params: RelaxOptionalProps<EndpointBody<"sessions", "updateResource">>,
+		params: RequestBody<"sessions", "updateResource">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "updateResource">>, CheckfuSdkError>
 	update(
 		sessionId: PathParam<"sessions", "updateResource", "session_id">,
 		resourceId: PathParam<"sessions", "updateResource", "resource_id">,
-		params: RelaxOptionalProps<EndpointBody<"sessions", "updateResource">>,
+		params: RequestBody<"sessions", "updateResource">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"sessions", "updateResource">, CheckfuSdkError>
 	update(
@@ -5322,15 +5322,15 @@ export class EffectSessionsResource {
 
 	/** Create an agent instance in an environment. Include initial user messages to start work immediately. The whole request body can contain up to 2097152 UTF-8 bytes. */
 	create(
-		params: RelaxOptionalProps<EndpointBody<"sessions", "create">>,
+		params: RequestBody<"sessions", "create">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"sessions", "create">>, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"sessions", "create">>,
+		params: RequestBody<"sessions", "create">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"sessions", "create">, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"sessions", "create">>,
+		params: RequestBody<"sessions", "create">,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"sessions", "create"> | WithResponse<EndpointSuccess<"sessions", "create">>,
@@ -5579,17 +5579,17 @@ export class EffectVaultsCredentialsResource {
 	/** Store a credential in a vault. Its secret is never returned. */
 	create(
 		vaultId: PathParam<"vaults", "createCredential", "vault_id">,
-		params: RelaxOptionalProps<EndpointBody<"vaults", "createCredential">>,
+		params: RequestBody<"vaults", "createCredential">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "createCredential">>, CheckfuSdkError>
 	create(
 		vaultId: PathParam<"vaults", "createCredential", "vault_id">,
-		params: RelaxOptionalProps<EndpointBody<"vaults", "createCredential">>,
+		params: RequestBody<"vaults", "createCredential">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"vaults", "createCredential">, CheckfuSdkError>
 	create(
 		vaultId: PathParam<"vaults", "createCredential", "vault_id">,
-		params: RelaxOptionalProps<EndpointBody<"vaults", "createCredential">>,
+		params: RequestBody<"vaults", "createCredential">,
 		options?: AnyRequestOptions,
 	): Effect<
 		| EndpointSuccess<"vaults", "createCredential">
@@ -5871,13 +5871,13 @@ export class EffectVaultsCredentialsResource {
 	update(
 		vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
-		params: RelaxOptionalProps<EndpointBody<"vaults", "updateCredential">>,
+		params: RequestBody<"vaults", "updateCredential">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "updateCredential">>, CheckfuSdkError>
 	update(
 		vaultId: PathParam<"vaults", "updateCredential", "vault_id">,
 		credentialId: PathParam<"vaults", "updateCredential", "credential_id">,
-		params: RelaxOptionalProps<EndpointBody<"vaults", "updateCredential">>,
+		params: RequestBody<"vaults", "updateCredential">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "updateCredential">, CheckfuSdkError>
 	update(
@@ -6005,15 +6005,15 @@ export class EffectVaultsResource {
 
 	/** Create a vault to hold credentials for agents to use */
 	create(
-		params: RelaxOptionalProps<EndpointBody<"vaults", "create">>,
+		params: RequestBody<"vaults", "create">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "create">>, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"vaults", "create">>,
+		params: RequestBody<"vaults", "create">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"vaults", "create">, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"vaults", "create">>,
+		params: RequestBody<"vaults", "create">,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"vaults", "create"> | WithResponse<EndpointSuccess<"vaults", "create">>,
@@ -6193,17 +6193,17 @@ export class EffectVaultsResource {
 	/** Rename a vault */
 	update(
 		vaultId: PathParam<"vaults", "update", "vault_id">,
-		params: RelaxOptionalProps<EndpointBody<"vaults", "update">>,
+		params: RequestBody<"vaults", "update">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"vaults", "update">>, CheckfuSdkError>
 	update(
 		vaultId: PathParam<"vaults", "update", "vault_id">,
-		params: RelaxOptionalProps<EndpointBody<"vaults", "update">>,
+		params: RequestBody<"vaults", "update">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"vaults", "update">, CheckfuSdkError>
 	update(
 		vaultId: PathParam<"vaults", "update", "vault_id">,
-		params: RelaxOptionalProps<EndpointBody<"vaults", "update">>,
+		params: RequestBody<"vaults", "update">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"vaults", "update"> | WithResponse<EndpointSuccess<"vaults", "update">>,
@@ -6443,15 +6443,15 @@ export class EffectWebhooksResource {
 
 	/** Register an outbound HTTPS webhook endpoint and return its Standard Webhooks signing secret once. */
 	create(
-		params: RelaxOptionalProps<EndpointBody<"webhooks", "create">>,
+		params: RequestBody<"webhooks", "create">,
 		options: WithResponseRequestOptions,
 	): Effect<WithResponse<EndpointSuccess<"webhooks", "create">>, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"webhooks", "create">>,
+		params: RequestBody<"webhooks", "create">,
 		options?: RequestOptions,
 	): Effect<EndpointSuccess<"webhooks", "create">, CheckfuSdkError>
 	create(
-		params: RelaxOptionalProps<EndpointBody<"webhooks", "create">>,
+		params: RequestBody<"webhooks", "create">,
 		options?: AnyRequestOptions,
 	): Effect<
 		EndpointSuccess<"webhooks", "create"> | WithResponse<EndpointSuccess<"webhooks", "create">>,
@@ -6793,17 +6793,17 @@ export class EffectWebhooksResource {
 	/** Update a webhook endpoint's URL, description, or subscribed event types, and optionally reactivate it. */
 	update(
 		webhookId: PathParam<"webhooks", "update", "webhook_id">,
-		params: RelaxOptionalProps<EndpointBody<"webhooks", "update">>,
+		params: RequestBody<"webhooks", "update">,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"webhooks", "update">>, CheckfuSdkError>
 	update(
 		webhookId: PathParam<"webhooks", "update", "webhook_id">,
-		params: RelaxOptionalProps<EndpointBody<"webhooks", "update">>,
+		params: RequestBody<"webhooks", "update">,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"webhooks", "update">, CheckfuSdkError>
 	update(
 		webhookId: PathParam<"webhooks", "update", "webhook_id">,
-		params: RelaxOptionalProps<EndpointBody<"webhooks", "update">>,
+		params: RequestBody<"webhooks", "update">,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		EndpointSuccess<"webhooks", "update"> | WithResponse<EndpointSuccess<"webhooks", "update">>,

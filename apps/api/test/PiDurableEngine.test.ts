@@ -75,7 +75,7 @@ import {
 	isRefusalAssistantMessage,
 	mapAssistantMessageToOutcome,
 } from "../src/Pi/PiRefusals.ts"
-import { makePiHarnessBackend } from "../src/Pi/PiSession.do.ts"
+import { makePiHarnessBackend, runPiSessionTurn } from "../src/Pi/PiSession.do.ts"
 import {
 	AUTH_HEADERS,
 	TEST_API_KEY,
@@ -124,6 +124,22 @@ it("decodes turn results with or without reply metadata", () => {
 		const decode = Schema.decodeUnknownSync(call.result)
 		expect(decode(previous)).toEqual(previous)
 		expect(decode(truncated)).toEqual(truncated)
+	}
+})
+
+it("accepts only positive integer turn numbers at the Pi binding", () => {
+	const validArgs = Schema.is(PiHarnessCalls.runTurn.args)
+	const request = {
+		operationId: "turn:1",
+		provider: "fixture",
+		modelId: "fixture-model",
+		system: null,
+		text: "Hello",
+		unpublishedOperationIds: [],
+	}
+	expect(validArgs(["session", { ...request, turn: 1 }])).toBe(true)
+	for (const turn of [-1, 0, 1.5]) {
+		expect(validArgs(["session", { ...request, turn }])).toBe(false)
 	}
 })
 
@@ -2502,7 +2518,7 @@ describe("turn engine", () => {
 		})
 	}, 20_000)
 
-	it("refuses a turn older than one the conversation already admitted, without touching the newer one", async () => {
+	it("refuses older turns and different operation IDs for one turn while it is running", async () => {
 		const prompts: Array<string> = []
 		let releaseSecond: () => void = () => undefined
 		const secondHeld = new Promise<void>((resolve) => {
@@ -2535,6 +2551,14 @@ describe("turn engine", () => {
 					setTimeout(resolve, 5)
 				})
 			}
+			const alternate = { ...turn(2, "other attempt"), operationId: "alternate-same-turn" }
+			expect(await Effect.runPromise(runPiDurableTurn(backend, alternate))).toMatchObject({
+				ok: false,
+				error: { _tag: "TurnFailed", error_type: "turn_operation_conflict", terminal: true },
+			})
+			expect(
+				await Effect.runPromise(recoverPiDurableTurn(backend, alternate.operationId)),
+			).toBeNull()
 			expect(await Effect.runPromise(runPiDurableTurn(backend, turn(1, "late")))).toMatchObject(
 				interrupted,
 			)
@@ -2702,10 +2726,13 @@ describe("turn engine", () => {
 		}
 	})
 
-	it("lets a reset session object neither read nor write the storage the next one owns", async () => {
-		const models = makeScriptedPiModels(async (model, context) =>
-			makeAssistantReply(model, null, `Echo ${extractLastUserText(context)}`, 1, 1),
-		)
+	it("retains ownership of operation IDs for one turn after settlement and reopening", async () => {
+		const prompts: Array<string> = []
+		const models = makeScriptedPiModels(async (model, context) => {
+			const text = extractLastUserText(context)
+			prompts.push(text)
+			return makeAssistantReply(model, null, `Echo ${text}`, 1, 1)
+		})
 		const turn = (number: number, text: string): PiTurnRequest => ({
 			operationId: `turn:${number}`,
 			unpublishedOperationIds: [],
@@ -2716,9 +2743,36 @@ describe("turn engine", () => {
 			text,
 		})
 		const first = await createInMemoryPiDurableBackend(models)
-		expect(await Effect.runPromise(runPiDurableTurn(first, turn(1, "before")))).toMatchObject({
+		let harnessOwner: string | undefined
+		const runBinding = (request: PiTurnRequest) =>
+			Effect.runPromise(
+				runPiSessionTurn(
+					request,
+					first,
+					{
+						read: () => harnessOwner,
+						write: (harness) => {
+							harnessOwner = harness
+						},
+					},
+					() => Effect.die(new Error("Unexpected alternate harness request")),
+				),
+			)
+		const owner = await runBinding(turn(1, "before"))
+		expect(owner).toMatchObject({
 			ok: true,
+			reply: { text: "Echo before", input_tokens: 1, output_tokens: 1 },
 		})
+		const alternative = { ...turn(1, "alternate"), operationId: "alternate:1" }
+		const conflict = {
+			ok: false,
+			error: { _tag: "TurnFailed", error_type: "turn_operation_conflict", terminal: true },
+		}
+		expect(await Effect.runPromise(abortPiDurableTurn(first, "turn:1"))).toBe(true)
+		expect(first.isCancelled("turn:1")).toBe(true)
+		expect(await runBinding(turn(1, "retry"))).toEqual(owner)
+		expect(await runBinding(alternative)).toMatchObject(conflict)
+		expect(await runBinding({ ...turn(1, "wrong number"), turn: 2 })).toMatchObject(conflict)
 		first.retire()
 		const second = await createInMemoryPiDurableBackend(models, 1, undefined, undefined, {
 			storage: first.storage,
@@ -2731,10 +2785,17 @@ describe("turn engine", () => {
 				second.storage.submissionByRequest(ROOT_CONVERSATION_ID, operationId, BACKGROUND_CONTEXT)
 			expect(await stored("turn:1")).toBeDefined()
 			expect(await stored("turn:9")).toBeUndefined()
+			expect(await Effect.runPromise(runPiDurableTurn(second, alternative))).toMatchObject(conflict)
+			expect(await stored(alternative.operationId)).toBeUndefined()
+			expect(await Effect.runPromise(recoverPiDurableTurn(second, "turn:1"))).toEqual(owner)
+			expect(
+				await Effect.runPromise(runPiDurableTurn(second, { ...turn(1, "wrong number"), turn: 2 })),
+			).toMatchObject(conflict)
 			expect(await Effect.runPromise(runPiDurableTurn(second, turn(2, "after")))).toMatchObject({
 				ok: true,
 				reply: { text: "Echo after" },
 			})
+			expect(prompts).toEqual(["before", "after"])
 		} finally {
 			await second.close()
 		}
