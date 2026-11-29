@@ -824,22 +824,89 @@ it.each(["Artifact files", "Skill"] as const)(
 		await click(button(mounted.container, "Retry"))
 		const field = chosenMount(mounted.container, report.id)
 		expect(field.value).toBe(report.id)
-		expect(field.selectedOptions[0]?.textContent).toBe("Report (v2)")
+		expect(field.selectedOptions[0]?.textContent).toBe(
+			type === "Skill" ? "Report (v2)" : `Report (v2) · ${report.id}`,
+		)
+		expect(mounted.container.textContent?.includes("Mount directory")).toBe(type !== "Skill")
 		expect(button(mounted.container, START).disabled).toBe(false)
 		await submit(mounted.container.querySelector("form"))
 		expect(api.started().map(({ body }) => body)).toEqual([
 			expect.objectContaining({
 				resources: [
-					expect.objectContaining({
+					{
 						type: type === "Skill" ? "skill" : "artifact",
 						artifact_id: report.id,
-					}),
+					},
 				],
 			}),
 		])
 		mounted.unmount()
 	},
 )
+
+it("starts with two same-name Artifacts in distinct directories after correcting invalid input", async () => {
+	const api = server()
+	const previous = { ...report, id: "art_previous" }
+	api.state.artifacts = [report, previous]
+	api.state.existing.artifacts = [report, previous]
+	const mounted = await open()
+	const { container } = mounted
+	for (const _ of [report, previous]) {
+		await click(button(container, "Artifact files"))
+	}
+	const pickers = [...container.querySelectorAll("select")].filter((select) =>
+		[...select.options].some((option) => option.value === previous.id),
+	)
+	const inputs = (label: string) =>
+		[...container.querySelectorAll("input")].filter((input) =>
+			Array.from(input.labels ?? []).some((element) => element.textContent === label),
+		)
+	const [first, second] = pickers
+	const [today, yesterday] = inputs("Mount directory")
+	const [todayVersion, yesterdayVersion] = inputs("Version")
+	if (!first || !second || !today || !yesterday || !todayVersion || !yesterdayVersion) {
+		throw new Error("Missing Artifact resource fields.")
+	}
+	expect([...first.options].map((option) => option.textContent)).toEqual([
+		"Choose an artifact",
+		`Report (v2) · ${report.id}`,
+		`Report (v2) · ${previous.id}`,
+	])
+	await choose(first, report.id)
+	await choose(second, previous.id)
+	await type(todayVersion, "2")
+	await type(yesterdayVersion, "1")
+	await type(today, "today")
+	for (const invalid of ["../yesterday", "today"]) {
+		await type(yesterday, invalid)
+		expect(yesterday.getAttribute("aria-invalid")).toBe("true")
+		expect(button(container, START).disabled).toBe(true)
+		await submit(container.querySelector("form"))
+		expect(api.started()).toEqual([])
+	}
+	await click(button(container, "Artifact files"))
+	const last = [
+		...container.querySelectorAll<HTMLButtonElement>('[aria-label="Remove artifact files"]'),
+	].at(-1)
+	if (last === undefined) {
+		throw new Error("Missing Artifact remove control.")
+	}
+	await click(last)
+	await type(yesterday, "yesterday")
+	expect(first.value).toBe(report.id)
+	expect(today.value).toBe("today")
+	expect(button(container, START).disabled).toBe(false)
+	await submit(container.querySelector("form"))
+	expect(api.started().map(({ body }) => body)).toEqual([
+		expect.objectContaining({
+			resources: [
+				{ type: "artifact", artifact_id: report.id, version: 2, mount_path: "today" },
+				{ type: "artifact", artifact_id: previous.id, version: 1, mount_path: "yesterday" },
+			],
+		}),
+	])
+	mounted.unmount()
+})
 
 it("displays the checked version even when the picker still has an older listing", async () => {
 	const api = server()
@@ -848,7 +915,7 @@ it("displays the checked version even when the picker still has an older listing
 	await click(button(mounted.container, "Artifact files"))
 	await choose(chosenMount(mounted.container, report.id), report.id)
 	expect(chosenMount(mounted.container, report.id).selectedOptions[0]?.textContent).toBe(
-		"Report (v3)",
+		`Report (v3) · ${report.id}`,
 	)
 	expect(button(mounted.container, START).disabled).toBe(false)
 	mounted.unmount()

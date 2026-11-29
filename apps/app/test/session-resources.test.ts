@@ -1,5 +1,9 @@
+import { ArtifactMountParams } from "@checkfu/sdk/Api"
+import { isArtifactMountName } from "@checkfu/sdk/PathSegment"
+import * as Schema from "effect/Schema"
 import { describe, expect, it } from "vitest"
 import {
+	artifactMountError,
 	checkoutOf,
 	describeResource,
 	emptyDraft,
@@ -22,6 +26,49 @@ const repository = (fields: Partial<Extract<ResourceDraft, { type: "github_repos
 	}) satisfies ResourceDraft
 
 describe("session resources", () => {
+	it("omits the default Artifact directory and includes an explicit directory in the body and identity", () => {
+		const draft = { type: "artifact", artifactId: "art_1", version: "3", mountPath: "" } as const
+		expect(resourceBody(draft)).toEqual({ type: "artifact", artifact_id: "art_1", version: 3 })
+		const today = { ...draft, mountPath: "today's report" }
+		const yesterday = { ...draft, artifactId: "art_2", version: "2", mountPath: "yesterday" }
+		expect(resourceBody(today)).toEqual({
+			type: "artifact",
+			artifact_id: "art_1",
+			version: 3,
+			mount_path: "today's report",
+		})
+		expect(resourceBody(yesterday)).toEqual({
+			type: "artifact",
+			artifact_id: "art_2",
+			version: 2,
+			mount_path: "yesterday",
+		})
+		expect(resourceIdentity(today)).not.toEqual(resourceIdentity(draft))
+	})
+
+	it("checks explicit Artifact directories against the Session create contract", () => {
+		expect(artifactMountError("")).toBeUndefined()
+		const schemaAccepts = Schema.is(ArtifactMountParams.fields.mount_path)
+		for (const valid of [".notes", "Daily report", "é".repeat(504), "🗂".repeat(504)]) {
+			expect(isArtifactMountName(valid)).toBe(schemaAccepts(valid))
+			expect(artifactMountError(valid)).toBeUndefined()
+		}
+		for (const invalid of [
+			".",
+			"..",
+			"/mnt/artifacts/today",
+			"reports/today",
+			String.raw`\today`,
+			"x\u0000",
+			"é".repeat(505),
+			"🗂".repeat(505),
+			"\ud800",
+		]) {
+			expect(isArtifactMountName(invalid)).toBe(schemaAccepts(invalid))
+			expect(artifactMountError(invalid)).toContain("single directory name")
+		}
+	})
+
 	it("sends only what was filled in, so the API applies its defaults", () => {
 		expect(resourceBody(repository({ url: " https://github.com/acme/api " }))).toEqual({
 			type: "github_repository",

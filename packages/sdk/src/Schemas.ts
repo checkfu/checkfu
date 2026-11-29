@@ -28,13 +28,15 @@ export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
 
 import {
 	ARTIFACT_FILE_NAME,
+	ARTIFACT_MOUNT_ROOT,
 	ARTIFACT_PATH,
 	FILE_MOUNT_ROOT,
+	MAX_ARTIFACT_MOUNT_NAME_CODE_POINTS,
 	MAX_FILE_MOUNT_RELATIVE_LENGTH,
 	MAX_MOUNT_PATH_LENGTH,
 	SINGLE_PATH_SEGMENT_MESSAGE,
 } from "./PathSegment.ts"
-export { FILE_MOUNT_ROOT, MAX_MOUNT_PATH_LENGTH } from "./PathSegment.ts"
+export { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, MAX_MOUNT_PATH_LENGTH } from "./PathSegment.ts"
 
 export { SINGLE_PATH_SEGMENT_MESSAGE, isSinglePathSegment } from "./PathSegment.ts"
 
@@ -615,7 +617,6 @@ export const MemoryStoreResource = Schema.Struct({
 export type MemoryStoreResource = typeof MemoryStoreResource.Type
 
 export const MAX_SESSION_ARTIFACTS = 8
-export const ARTIFACT_MOUNT_ROOT = "/mnt/artifacts"
 
 export const ArtifactMountPath = MountPath.check(
 	Schema.isPattern(/^\/mnt\/artifacts\/[^/]+$/u, {
@@ -1417,9 +1418,7 @@ export const ArtifactMountParams = Schema.Struct({
 	),
 	mount_path: Schema.optionalKey(
 		ArtifactPath.check(
-			Schema.isMaxCodePoints(
-				Math.floor((MAX_MOUNT_PATH_LENGTH - ARTIFACT_MOUNT_ROOT.length - 1) / 2),
-			),
+			Schema.isMaxCodePoints(MAX_ARTIFACT_MOUNT_NAME_CODE_POINTS),
 			Schema.isPattern(/^[^/]+$/u),
 		).annotate({
 			description: `Directory name under ${ARTIFACT_MOUNT_ROOT}. Defaults to a name derived from the artifact's name.`,
