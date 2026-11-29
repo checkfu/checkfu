@@ -351,10 +351,12 @@ it("only credits a domain claim when its tag is in its own proof file", () => {
 	const fileProof = "test/Files.verify.test.ts"
 	const mountProof = "test/MountedSession.verify.test.ts"
 	const usageProof = "test/ModelUsage.verify.test.ts"
-	expect(groups("domain").files).toEqual([usageProof, fileProof, mountProof])
+	const oauthProof = "test/OAuthGrant.verify.test.ts"
+	expect(groups("domain").files).toEqual([usageProof, oauthProof, fileProof, mountProof])
 	for (const [id, expected, wrong] of [
 		["model-usage-admission-proof", usageProof, fileProof],
 		["model-usage-settlement-proof", usageProof, fileProof],
+		["oauth-lifecycle-proof", oauthProof, fileProof],
 		["file-domain-proof", fileProof, mountProof],
 		["file-admission-guard", mountProof, fileProof],
 		["artifact-admission-guard", mountProof, fileProof],

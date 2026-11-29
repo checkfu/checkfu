@@ -57,7 +57,7 @@ const fixture = () => {
 	return { db, custody, grants, authorize, stored }
 }
 
-describe("private OAuth grant storage", () => {
+describe("private OAuth grant storage", { tags: ["acceptance", "oauth-grant-storage"] }, () => {
 	it("refuses an old refresh reply while a newer authorized grant is itself refreshing", () => {
 		const { grants, authorize } = fixture()
 		const first = grants.beginRefresh(credential, authorize())

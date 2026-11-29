@@ -41,6 +41,9 @@ const suite = {
 	providerUsage: "apps/api/test/PiModelUsage.test.ts",
 	usageUi: "apps/app/test/session-usage.test.tsx",
 	usageProof: "packages/domain/test/ModelUsage.verify.test.ts",
+	oauthStorage: "apps/api/test/OAuthGrantStore.test.ts",
+	oauthDispatch: "apps/api/test/OAuthCredentials.test.ts",
+	oauthProof: "packages/domain/test/OAuthGrant.verify.test.ts",
 } as const
 
 interface SurfaceCell {
@@ -129,6 +132,42 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["mcp"],
 		boundary:
 			"independent MCP client and real MCP Worker for session creation, follow-ups, output/history reads and cleanup; binary input/output bytes use HTTP, which MCP does not expose; native machine and scripted provider",
+	},
+	{
+		id: "oauth-grant-storage",
+		group: "api",
+		file: suite.oauthStorage,
+		promise:
+			"Reject stale token replies across reauthorization, replacement, erasure and transaction failure",
+		surfaces: [],
+		boundary:
+			"production custody and grant writers against real SQLite, with controlled transaction failures and reordered replies",
+		notApplicable:
+			"Private storage verification does not establish an owner authorization flow or a public client surface.",
+	},
+	{
+		id: "oauth-request-dispatch",
+		group: "api",
+		file: suite.oauthDispatch,
+		promise:
+			"Share rotating refreshes, fence outgoing credentials after revocation and never replay an ambiguous tool call",
+		surfaces: [],
+		boundary:
+			"production grant resolver, actual MCP client and local HTTP server; pinned OAuth SDK with a controlled authorization-server HTTP boundary",
+		notApplicable:
+			"This verifies internal dispatch and literal/hostname URL validation; owner browser authorization and connection-time DNS egress policy remain separate.",
+	},
+	{
+		id: "oauth-lifecycle-proof",
+		group: "domain",
+		file: suite.oauthProof,
+		promise:
+			"Prove monotonic grant epochs, terminal erasure and refusal of stale code and refresh replies",
+		surfaces: [],
+		boundary:
+			"Alchemy/Z3 against the exact lifecycle functions used by the private SQL writer, with bounded sequence exploration and real-code agreement",
+		notApplicable:
+			"The proof covers lifecycle transitions; SQL atomicity, token erasure, HTTP and browser cookies require execution checks.",
 	},
 	{
 		id: "coding-task-worker",
@@ -841,8 +880,8 @@ const gaps = [
 		id: "mcp-oauth-refresh",
 		status: "product gap",
 		reason:
-			"Owner authorization and automatic refresh are not implemented for managed MCP credentials.",
-		source: "packages/sdk/src/Schemas.ts",
+			"Private grant storage and request refresh are verified separately. Owners still cannot authorize an MCP server from the app.",
+		source: "apps/api/src/Connection/Connection.do.ts",
 	},
 	{
 		id: "other-browser-journeys",

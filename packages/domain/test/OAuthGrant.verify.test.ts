@@ -16,22 +16,24 @@ const rules = [
 	"EraseAlwaysEndsTheGrant",
 ]
 
-it.live(
+it(
 	"proves private OAuth lifecycle fences against stale exchanges and refreshes",
-	() =>
-		Effect.gen(function* () {
-			const report = yield* Verify.aggregate(OAuthGrant, {
-				lock: "./OAuthGrant.verify.lock.json",
-				require: { proved: rules },
-			})
-			yield* Effect.logInfo(Verify.render(report))
-			expect(report.rules.map((rule) => [rule.name, rule.standing])).toEqual(
-				rules.map((rule) => [rule, "proved"]),
-			)
-			expect(report.undone).toEqual([])
-			expect(report.explored.truncated).toBe(false)
-			expect(report.explored.complete).toBeGreaterThanOrEqual(3)
-			expect(report.explored.outcomes.every((outcome) => outcome.story !== undefined)).toBe(true)
-		}).pipe(Effect.provide(NodeServices.layer)),
-	120_000,
+	{ tags: ["acceptance", "oauth-lifecycle-proof"], timeout: 120_000 },
+	async () =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const report = yield* Verify.aggregate(OAuthGrant, {
+					lock: "./OAuthGrant.verify.lock.json",
+					require: { proved: rules },
+				})
+				yield* Effect.logInfo(Verify.render(report))
+				expect(report.rules.map((rule) => [rule.name, rule.standing])).toEqual(
+					rules.map((rule) => [rule, "proved"]),
+				)
+				expect(report.undone).toEqual([])
+				expect(report.explored.truncated).toBe(false)
+				expect(report.explored.complete).toBeGreaterThanOrEqual(3)
+				expect(report.explored.outcomes.every((outcome) => outcome.story !== undefined)).toBe(true)
+			}).pipe(Effect.provide(NodeServices.layer)),
+		),
 )
