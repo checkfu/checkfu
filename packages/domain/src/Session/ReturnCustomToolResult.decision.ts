@@ -1,6 +1,13 @@
 import * as Domain from "@alchemy.run/domain"
 import { PendingToolAnswersChanged, TurnContinued } from "./PauseTurn.command.ts"
-import { ReturnCustomToolResult, UserCustomToolResult } from "./ReturnCustomToolResult.command.ts"
+import {
+	decodeToolResult,
+	InvalidToolResultContent,
+	isToolResultJson,
+	ReturnCustomToolResult,
+	toolResultText,
+	UserCustomToolResult,
+} from "./ReturnCustomToolResult.command.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { Session, sessionWasAdmitted } from "./Session.aggregate.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
@@ -33,19 +40,30 @@ export class ReturnCustomToolResultDecision extends Domain.Decision(ReturnCustom
 				tool_use_id: cmd.custom_tool_use_id,
 			})
 		}
-		if (!isToolResultJson(cmd.content_json)) {
+		const json = cmd.content_json
+		if (
+			json === undefined
+				? cmd.content === undefined && cmd.text === undefined
+				: !isToolResultJson(json)
+		) {
 			return new InvalidToolResultContent({ session_id: session.id })
 		}
-		const content = decodeToolResult(cmd.content_json)
+		const content =
+			json === undefined
+				? (cmd.content ?? [{ type: "text" as const, text: cmd.text ?? "" }])
+				: decodeToolResult(json)
 		const returned = [
 			call.record(
-				new ToolResultReturned({ text: toolResultText(content), is_error: cmd.is_error }),
+				new ToolResultReturned({
+					text: json === undefined && cmd.text !== undefined ? cmd.text : toolResultText(content),
+					is_error: cmd.is_error,
+				}),
 			),
 			session.record(
 				new UserCustomToolResult({
 					processed_at: now,
 					custom_tool_use_id: cmd.custom_tool_use_id,
-					content: cmd.content ?? [{ type: "text", text: cmd.text }],
+					content,
 					...(cmd.is_error ? { is_error: true } : {}),
 				}),
 			),

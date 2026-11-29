@@ -6,7 +6,12 @@ import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionTerminated } from "./SessionTerminated.rejection.ts"
-import { MAX_CUSTOM_TOOL_RESULT_LENGTH, ResourceId, SessionEventFields } from "./SessionTypes.ts"
+import {
+	MAX_CUSTOM_TOOL_RESULT_LENGTH,
+	ResourceId,
+	SessionEventFields,
+	ToolResultText,
+} from "./SessionTypes.ts"
 import { ToolResultReturned } from "./ToolConfirmation.aggregate.ts"
 import { ToolConfirmationId } from "./ToolConfirmation.id.ts"
 import { ToolConfirmationNotPending } from "./ToolConfirmationNotPending.rejection.ts"
@@ -49,8 +54,9 @@ export class ReturnCustomToolResult extends Domain.Command("ReturnCustomToolResu
 		session_id: SessionId,
 		confirmation_id: ToolConfirmationId,
 		custom_tool_use_id: ResourceId,
-		text: ToolResultText,
+		text: Schema.optionalKey(ToolResultText),
 		content: Schema.optionalKey(SessionEventFields["user.custom_tool_result"].content),
+		content_json: Schema.optionalKey(Schema.String.check(Schema.isMinLength(2))),
 		is_error: Schema.Boolean,
 	},
 	events: [
@@ -60,5 +66,10 @@ export class ReturnCustomToolResult extends Domain.Command("ReturnCustomToolResu
 		SessionStatusRunning,
 		TurnContinued,
 	],
-	rejects: [SessionNotFound, SessionTerminated, ToolConfirmationNotPending],
+	rejects: [
+		SessionNotFound,
+		SessionTerminated,
+		ToolConfirmationNotPending,
+		InvalidToolResultContent,
+	],
 }) {}
