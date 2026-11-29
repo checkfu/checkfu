@@ -1,7 +1,12 @@
 {
 	"version": 1,
 	"retired": {},
-	"reviewed": {},
+	"reviewed": {
+		"harness-call:PiHarness.runTurn/args": {
+			"schema": "d9882fb40a76123d629bd38e5281c7eb8f4b3f0a5bfb938ea6487ce2d0f6cc9f",
+			"reason": "The receiver accepts finite numbers so archived requests can be decoded. The Session dispatcher still sends positive integer turns. Pi and the alternate runtime check the turn before opening a model or workspace."
+		}
+	},
 	"baselines": [
 		{
 			"label": "current-schema",
