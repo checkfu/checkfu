@@ -44,6 +44,7 @@ interface Journey {
 	readonly surfaces: ReadonlyArray<Surface>
 	readonly boundary: string
 	readonly notApplicable?: string
+	readonly expectedCases?: number
 }
 
 // Only surfaces that perform the promised action belong here. Reading another
@@ -51,6 +52,7 @@ interface Journey {
 export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "model-usage-provider-retries",
+		expectedCases: 3,
 		group: "api",
 		file: suite.providerUsage,
 		promise:
@@ -712,17 +714,22 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 						.map((test) => ({ ...test, file: file.name })),
 				) ?? [])
 			: []
-		const assertion = assertions[0]
 		const registered =
-			assertions.length === 1 &&
-			assertion !== undefined &&
-			assertion.tags.includes("acceptance") &&
-			normalizedPath(assertion.file) === expectedFile(journey, run)
+			assertions.length > 0 &&
+			assertions.length === (journey.expectedCases ?? 1) &&
+			new Set(assertions.map(({ fullName }) => fullName)).size === assertions.length &&
+			assertions.every(
+				(assertion) =>
+					assertion.tags.includes("acceptance") &&
+					normalizedPath(assertion.file) === expectedFile(journey, run),
+			)
 		const status = !registered
 			? "unverified"
-			: assertion.status === "failed"
+			: assertions.some(({ status }) => status === "failed")
 				? "failed"
-				: assertion.status === "passed" && run?.exitCode === 0 && run.runner?.success === true
+				: assertions.every(({ status }) => status === "passed") &&
+					  run?.exitCode === 0 &&
+					  run.runner?.success === true
 					? "passed"
 					: "unverified"
 		return {

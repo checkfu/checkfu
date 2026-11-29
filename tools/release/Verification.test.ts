@@ -43,6 +43,48 @@ const execution = (
 const retry = (runs: ReadonlyArray<Evidence>) =>
 	matrix(source, runs).cases.find((row) => row.id === "mcp-uncertain-create")
 
+it("requires every registered provider retry case, with distinct identities and the correct owning file", () => {
+	const template = execution()
+	const assertion = template.runner!.testResults[0]!.assertionResults[0]!
+	const run = (
+		names: ReadonlyArray<string>,
+		statuses = names.map(() => "passed"),
+		file = "/checkout/apps/api/test/PiModelUsage.test.ts",
+	) => {
+		const evidence: Evidence = {
+			...template,
+			group: "api",
+			command: command("api"),
+			runner: {
+				success: true,
+				testResults: [
+					{
+						name: file,
+						assertionResults: names.map((name, index) => ({
+							...assertion,
+							title: name,
+							fullName: name,
+							status: statuses[index]!,
+							tags: ["acceptance", "model-usage-provider-retries"],
+						})),
+					},
+				],
+			},
+		}
+		return matrix(source, [evidence]).cases.find(({ id }) => id === "model-usage-provider-retries")
+	}
+	const cases = ["no failure", "admission failure", "settlement failure"]
+	expect(run(cases)?.status).toBe("passed")
+	expect(run(cases.slice(0, 2))?.status).toBe("unverified")
+	expect(run([cases[0]!, cases[1]!, cases[1]!])?.status).toBe("unverified")
+	expect(run([...cases, "unexpected extra case"])?.status).toBe("unverified")
+	expect(run(cases, ["passed", "skipped", "passed"])?.status).toBe("unverified")
+	expect(run(cases, ["passed", "failed", "passed"])?.status).toBe("failed")
+	expect(run(cases, undefined, "/checkout/apps/api/test/unrelated.test.ts")?.status).toBe(
+		"unverified",
+	)
+})
+
 it("requires each admission guard independently and preserves its proof scope", () => {
 	const template = execution().runner?.testResults[0]?.assertionResults[0]
 	expect(template).toBeDefined()
