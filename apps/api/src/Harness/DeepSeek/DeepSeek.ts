@@ -7,6 +7,7 @@ import AgentLoop from "@deepseek-ai/dsh-agent-loop"
 import LlmRuntime, { createUserMessage } from "@deepseek-ai/dsh-llm"
 import {
 	DeepSeekAdapter,
+	DeepSeekFileStore,
 	PUBLIC_BASE_URL,
 	resolveAdapterOptions,
 } from "@deepseek-ai/dsh-llm-deepseek"
@@ -26,6 +27,7 @@ import type {
 import { failedHarnessTurn, interruptedTurn } from "../HarnessTurn.ts"
 import type { HarnessTurnDriver } from "../HarnessTurn.ts"
 import { durableSessionLog } from "./SessionLog.ts"
+import { fetch as workerdFetch } from "./WorkerdTransport.ts"
 
 const PROVIDER = "deepseek"
 const key = (operationId: string) => `dsh-operation:${operationId}`
@@ -118,6 +120,7 @@ export const openDeepSeek = async (options: {
 	storage.kv.put("dsh-anonymous", anonymousId)
 	const adapter = new DeepSeekAdapter({
 		options: () => connection,
+		resolveFiles: () => new DeepSeekFileStore({ fetch: workerdFetch }),
 		resolveAuth: async () => ({ headers: { "x-api-key": options.apiKey ?? "" } }),
 		// The adapter only uses this stable random ID as an opaque request header.
 		resolveUserId: () => anonymousId,

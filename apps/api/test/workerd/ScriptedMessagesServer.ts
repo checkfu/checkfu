@@ -10,6 +10,7 @@ interface ModelCall {
 	readonly apiKey: string | ReadonlyArray<string> | undefined
 }
 type ModelAnswer =
+	| { readonly redirect: string }
 	| { readonly text: string }
 	| { readonly tool: string; readonly id: string; readonly input: Schema.JsonObject }
 
@@ -26,6 +27,10 @@ export const startScriptedMessagesServer = async (answer: (call: ModelCall) => M
 			const call = { path: req.url, body, model, apiKey: req.headers["x-api-key"] }
 			calls.push(call)
 			const reply = answer(call)
+			if ("redirect" in reply) {
+				res.writeHead(307, { location: reply.redirect }).end()
+				return
+			}
 			const events = [
 				{
 					type: "message_start",

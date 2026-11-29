@@ -7,11 +7,13 @@ import { DurableHarnessSession, DurableHarnessSessionLive } from "./DurableHarne
 
 export default AlternateHarnessWorker.make(
 	{
-		main: import.meta.url,
+		source: {
+			provider: "@checkfu/api/Harness/DeepSeek/WorkerdBuild",
+			devMode: "bundle",
+		},
 		workersDev: false,
 		compatibility: { date: COMPATIBILITY_DATE, flags: ["global_fetch_strictly_public"] },
 		observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
-		build: { output: { minify: true } },
 		codeUpdateStrategy: TURN_CODE_UPDATE_STRATEGY,
 	},
 	Effect.gen(function* () {

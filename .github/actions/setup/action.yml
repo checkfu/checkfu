@@ -42,16 +42,6 @@ runs:
             pin: manifest.workspaces.catalog["@alchemy.run/domain"],
             sha256: "c3a0477a02002f5570cd2350a0374b8b8aa387c99f615a9142c07f91f5642a21",
           },
-          {
-            dependency: "@deepseek-ai/dsh-llm",
-            pin: "0.2.1-alpha.2",
-            sha256: "c6430a05a9cdca035ed33ab1edf1c4b44740debcea8929b3cb133b77d523039c",
-          },
-          {
-            dependency: "@deepseek-ai/dsh-llm-deepseek",
-            pin: "0.2.1-alpha.2",
-            sha256: "b5d396c2ca8ee7aaa79c0ddd6a28e078f735ab294b9dae709b269f3524a0d88d",
-          },
         ].map(({ dependency, pin, sha256 }) => ({
           id: `${dependency}@${pin}`,
           file: `${encode(dependency)}@${encode(pin)}.patch`,

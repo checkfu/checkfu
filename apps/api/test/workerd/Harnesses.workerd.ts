@@ -4,6 +4,7 @@ import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
+let redirectTarget: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 
 const helpers = () =>
@@ -14,8 +15,12 @@ const helpers = () =>
 	})
 
 beforeAll(async () => {
+	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(({ body, model }) => {
 		if (model === "deepseek-flash") {
+			if (body.includes("Check the provider redirect.")) {
+				return { redirect: `${redirectTarget.baseUrl}/v1/messages` }
+			}
 			if (body.includes("Save the animal.")) {
 				return body.includes('"tool_use_id":"toolu_deepseek_write"')
 					? { text: "I saved the animal." }
@@ -60,7 +65,7 @@ afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
-		await provider?.close()
+		await Promise.all([provider?.close(), redirectTarget?.close()])
 	}
 }, 60_000)
 
@@ -166,5 +171,32 @@ it(
 			throw new Error("Missing DeepSeek output.")
 		}
 		expect(await fileBytes(file.id)).toEqual(Buffer.from("otter\n"))
+	},
+)
+
+it(
+	"refuses a DeepSeek provider redirect without forwarding the request or credential",
+	{ tags: ["acceptance", "deepseek-session"], timeout: 300_000 },
+	async () => {
+		const { createResource, replyAfterTurn, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "DeepSeek redirect test",
+			harness: "deepseek",
+			model: "deepseek-flash",
+		})
+		const environment = await createResource("/v1/environments", { name: "DeepSeek redirect test" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const text = "Check the provider redirect."
+		expect(await replyAfterTurn(session.id, text, 1)).toBe("")
+		expect(await listAllEvents(session.id)).toContainEqual(
+			expect.objectContaining({ type: "session.error" }),
+		)
+		expect(provider.calls.filter(({ body }) => body.includes(text))).toContainEqual(
+			expect.objectContaining({ model: "deepseek-flash", apiKey: "deepseek-test-key" }),
+		)
+		expect(redirectTarget.calls).toEqual([])
 	},
 )
