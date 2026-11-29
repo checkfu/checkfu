@@ -1,0 +1,23 @@
+import { ResourceMetadata } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+
+export const EMPTY_RESOURCE_METADATA = "{}"
+
+export const StoredResourceMetadata = Schema.String.pipe(
+	Schema.withConstructorDefault(Effect.succeed(EMPTY_RESOURCE_METADATA)),
+)
+
+const decodeMetadata = Schema.decodeUnknownSync(Schema.fromJsonString(ResourceMetadata))
+
+export const resourceMetadataFields = (text: string | undefined) =>
+	text === undefined || text === EMPTY_RESOURCE_METADATA ? {} : { metadata: decodeMetadata(text) }
+
+export const encodeResourceMetadata = (metadata: ResourceMetadata): string =>
+	JSON.stringify(
+		Object.fromEntries(
+			Object.keys(metadata)
+				.sort()
+				.map((key) => [key, metadata[key]]),
+		),
+	)

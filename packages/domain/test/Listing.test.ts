@@ -1,3 +1,4 @@
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import * as Domain from "@alchemy.run/domain"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
@@ -60,6 +61,7 @@ describe("ListResources", () => {
 			const config = { type: "cloud" as const, networking: { type: "unrestricted" as const } }
 			for (const n of [1, 2]) {
 				yield* domain.CreateAgent({
+					metadata: EMPTY_RESOURCE_METADATA,
 					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,

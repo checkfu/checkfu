@@ -1,6 +1,5 @@
 import { MachineCredentialAccess } from "../MachineCredentialAccess.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
-import { nativeHarness } from "../Harness/NativeCli.ts"
 import {
 	resolveHarnessModel,
 	supportsDeclaredTools,
@@ -492,22 +491,6 @@ export const PiDurableHarnessLive = boundedHarness(
 							_tag: "TurnFailed",
 							error_type: "unsupported_harness_tools",
 							message: `Harness "${version.harness}" does not support declared MCP servers or custom tools.`,
-							terminal: true,
-						})
-					}
-
-					if (
-						nativeHarness(version.harness) &&
-						(filesOf(args.resources).length > 0 ||
-							artifactsOf(args.resources).length > 0 ||
-							memoryStoresOf(args.resources).length > 0 ||
-							skillsOf(args.resources).length > 0)
-					) {
-						return yield* Effect.fail<TurnFailed>({
-							_tag: "TurnFailed",
-							error_type: "unsupported_harness_mounts",
-							message:
-								"This harness accepts repository mounts. Files, artifacts, skills, and memory mounts require a Durable Object harness.",
 							terminal: true,
 						})
 					}

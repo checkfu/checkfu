@@ -1,0 +1,28 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+
+const [baseUrl, apiKey, operation] = process.argv.slice(2)
+const chunks = []
+for await (const chunk of process.stdin) {
+	chunks.push(chunk)
+}
+const input = JSON.parse(Buffer.concat(chunks).toString())
+const client = new Checkfu({ baseUrl, apiKey, maxRetries: 0 })
+const operations = {
+	upload: () =>
+		client.files.upload({ filename: input.filename, body: Buffer.from(input.bytes, "base64") }),
+	create: async () => client.waitForPending(await client.sessions.create(input)),
+	send: () =>
+		client.sessions.events.send(input.id, {
+			events: [{ type: "user.message", content: [{ type: "text", text: input.text }] }],
+		}),
+	outputs: () => client.sessions.outputs.retrieve(input.id),
+	history: () => client.sessions.outputs.history(input.id),
+	download: async () => ({
+		bytes: Buffer.from(await client.files.content(input.id)).toString("base64"),
+	}),
+	remove: () => client.files.delete(input.id),
+	archive: () => client.sessions.archive(input.id),
+}
+assert.ok(Object.hasOwn(operations, operation), "Unknown coding operation")
+process.stdout.write(JSON.stringify(await operations[operation]()))

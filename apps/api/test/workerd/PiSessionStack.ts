@@ -37,12 +37,14 @@ export const piSessionHelpers = (at: {
 		resourcePath: string,
 		predicate?: (resource: T) => boolean,
 		timeoutMs = 15_000,
+		signal?: AbortSignal,
 	): Promise<T> => {
 		const deadline = Date.now() + timeoutMs
 		let lastStatus = 0
 		let lastRaw = ""
 		while (Date.now() < deadline) {
-			const res = await apiFetch(resourcePath)
+			signal?.throwIfAborted()
+			const res = await apiFetch(resourcePath, { signal })
 			lastStatus = res.status
 			lastRaw = await res.text()
 			if (res.status === 200) {
@@ -107,11 +109,13 @@ export const piSessionHelpers = (at: {
 		sessionId: string,
 		predicate: (session: SessionResource) => boolean,
 		timeoutMs = 20_000,
+		signal?: AbortSignal,
 	): Promise<SessionResource> =>
 		pollResourceReady<SessionResource>(
 			`/v1/sessions/${encodeURIComponent(sessionId)}`,
 			predicate,
 			timeoutMs,
+			signal,
 		)
 
 	const listAllEvents = async (sessionId: string): Promise<ReadonlyArray<SessionEventItem>> => {
