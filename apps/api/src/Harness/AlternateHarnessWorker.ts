@@ -2,18 +2,24 @@ import * as Effect from "effect/Effect"
 import { COMPATIBILITY_DATE } from "../Compatibility.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { TURN_CODE_UPDATE_STRATEGY } from "../Pi/PiHarness.ts"
+import { alternateCustomHarnessEnv } from "./CustomHarnessDeployment.ts"
 import { AlternateHarnessWorker } from "./AlternateHarness.ts"
 import { DurableHarnessSession, DurableHarnessSessionLive } from "./DurableHarnessSession.do.ts"
 
 export default AlternateHarnessWorker.make(
-	{
-		main: import.meta.url,
-		workersDev: false,
-		compatibility: { date: COMPATIBILITY_DATE, flags: ["global_fetch_strictly_public"] },
-		observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
-		build: { output: { minify: true } },
-		codeUpdateStrategy: TURN_CODE_UPDATE_STRATEGY,
-	},
+	Effect.gen(function* () {
+		return {
+			source: {
+				provider: "@checkfu/api/Harness/DeepSeek/WorkerdBuild",
+				devMode: "bundle",
+			},
+			workersDev: false,
+			compatibility: { date: COMPATIBILITY_DATE, flags: ["global_fetch_strictly_public"] },
+			observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
+			codeUpdateStrategy: TURN_CODE_UPDATE_STRATEGY,
+			env: yield* alternateCustomHarnessEnv,
+		}
+	}),
 	Effect.gen(function* () {
 		const where = yield* placement
 		const sessions = placedStub(yield* DurableHarnessSession, where)
@@ -21,6 +27,10 @@ export default AlternateHarnessWorker.make(
 			runTurn: (session, request) => Effect.orDie(sessions(session).runTurn(request)),
 			recoverTurn: (session, operation) => Effect.orDie(sessions(session).recoverTurn(operation)),
 			abortTurn: (session, operation) => Effect.orDie(sessions(session).abortTurn(operation)),
+			pauseUsage: (session, operation, pause) =>
+				Effect.orDie(sessions(session).pauseUsage(operation, pause)),
+			answerCall: (session, toolUseId, answer) =>
+				Effect.orDie(sessions(session).answerCall(toolUseId, answer)),
 			closeUnsubmittedTurn: (session, operation) =>
 				Effect.orDie(sessions(session).closeUnsubmittedTurn(operation)),
 		})

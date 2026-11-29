@@ -1,5 +1,4 @@
 import * as Domain from "@alchemy.run/domain"
-import * as Schema from "effect/Schema"
 import { agentConfigurationFields, agentEventConfigurationFields } from "./AgentConfiguration.ts"
 import { PositiveInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
@@ -22,7 +21,6 @@ export class CreateAgent extends Domain.Command("CreateAgent", {
 		agent_id: AgentId,
 		version_id: AgentVersionId,
 		...agentConfigurationFields,
-		metadata: Schema.optionalKey(Schema.String),
 	},
 	events: [AgentCreated],
 	rejects: [AgentAlreadyExists],

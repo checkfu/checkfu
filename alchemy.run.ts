@@ -1,5 +1,5 @@
-import { AlternateHarnessWorker } from "./apps/api/src/Harness/AlternateHarness.ts"
-import AlternateHarnessWorkerLive from "./apps/api/src/Harness/AlternateHarnessWorker.ts"
+import { AlternateHarnessWorker } from "@checkfu/api/Harness/AlternateHarness"
+import AlternateHarnessWorkerLive from "@checkfu/api/Harness/AlternateHarnessWorker"
 import { fileURLToPath } from "node:url"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { providers as domainProviders } from "@alchemy.run/domain/Cloudflare"

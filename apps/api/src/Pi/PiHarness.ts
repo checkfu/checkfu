@@ -5,6 +5,7 @@ import type * as Stream from "effect/Stream"
 import type { PreviewPacket } from "./PiEventPreviews.ts"
 import type * as Effect from "effect/Effect"
 import type { PiHarnessCalls } from "./PiTurn.ts"
+import type { VaultMcpRemote } from "./PiMcpSession.ts"
 
 export const TURN_CODE_UPDATE_STRATEGY = {
 	mode: "deferred",
@@ -13,25 +14,32 @@ export const TURN_CODE_UPDATE_STRATEGY = {
 
 type Calls = typeof PiHarnessCalls
 
+type VaultCalls = {
+	readonly [Method in keyof VaultMcpRemote]: (
+		vaultId: string,
+		...args: Parameters<VaultMcpRemote[Method]>
+	) => Effect.Effect<Awaited<ReturnType<VaultMcpRemote[Method]>>>
+}
+
 export type PiHarnessShape = {
 	readonly [Method in keyof Calls]: (
 		...args: Calls[Method]["args"]["Type"]
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
-} & {
-	readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
-	readonly enterHarnessWorkspace: (session: string, token: TurnToken) => Effect.Effect<boolean>
-	readonly runHarnessWorkspaceTool: (
-		session: string,
-		call: WorkspaceToolCall,
-		token: TurnToken,
-		taskId: number,
-	) => Effect.Effect<WorkspaceToolResult>
-	readonly stopHarnessWorkspaceTask: (
-		session: string,
-		token: TurnToken,
-		taskId: number,
-	) => Effect.Effect<void>
-}
+} & VaultCalls & {
+		readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
+		readonly enterHarnessWorkspace: (session: string, token: TurnToken) => Effect.Effect<boolean>
+		readonly runHarnessWorkspaceTool: (
+			session: string,
+			call: WorkspaceToolCall,
+			token: TurnToken,
+			taskId: number,
+		) => Effect.Effect<WorkspaceToolResult>
+		readonly stopHarnessWorkspaceTask: (
+			session: string,
+			token: TurnToken,
+			taskId: number,
+		) => Effect.Effect<void>
+	}
 
 export class PiHarnessWorker extends Cloudflare.Worker<PiHarnessWorker, PiHarnessShape>()(
 	"PiHarnessWorker",

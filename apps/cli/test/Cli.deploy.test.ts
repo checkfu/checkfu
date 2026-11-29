@@ -373,6 +373,39 @@ describe("checkfu deploy", () => {
 		}),
 	)
 
+	it.live("deploys with a custom harness and its own model credential", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const files = virtualFiles(checkout)
+			const token = "test-custom-harness-token"
+			const env = {
+				CHECKFU_CONFIG_DIR: "/config",
+				CHECKFU_API_KEY: TEST_API_KEY,
+				CHECKFU_CUSTOM_HARNESS_URL: "https://harness.example.com/step",
+			}
+			const refused = yield* cli.run(["deploy", "--yes"], {
+				env,
+				files,
+				spawn: fakeAlchemy([]),
+			})
+			expect(refused.errorMessage).toContain(
+				"Set both CHECKFU_CUSTOM_HARNESS_URL and CHECKFU_CUSTOM_HARNESS_TOKEN",
+			)
+			const configured = yield* cli.run(["deploy", "--yes"], {
+				checkout: { managed: true, readyWithin: "10 seconds" },
+				env: { ...env, CHECKFU_CUSTOM_HARNESS_TOKEN: token },
+				files,
+				spawn: fakeAlchemy([]),
+			})
+			expect(configured.exitCode).toBe(0)
+			expect(configured.stderr).toContain(
+				"agents create --name Assistant --harness custom --model <model-id>",
+			)
+			expect(configured.stderr).not.toContain(token)
+			expect(files[ENV_FILE]).toContain(`CHECKFU_CUSTOM_HARNESS_TOKEN=${token}`)
+		}),
+	)
+
 	it.live("generates an API key at a terminal and keeps an exported one otherwise", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()

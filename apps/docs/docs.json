@@ -74,6 +74,7 @@
 						"group": "Guides",
 						"pages": [
 							"guides/agents-as-code",
+							"guides/bring-a-custom-harness",
 							"guides/add-an-agent-to-your-app",
 							"guides/resume-a-stream",
 							"guides/work-on-a-github-repo",

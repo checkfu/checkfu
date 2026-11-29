@@ -5,19 +5,24 @@ import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
 import type { PiTurnRequest } from "../Pi/PiTurn.ts"
-import type {
-	WorkspaceTool,
-	WorkspaceToolCall,
-	WorkspaceToolResult,
-} from "../Workspace/WorkspaceTools.ts"
+import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
+import { openCodeToolPauses } from "./OpenCodeToolPauses.ts"
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
+const messageIdOf = (operationId: string) => `msg_${nativeOperationId(operationId)}`
+const isMissingMessage = Schema.is(Schema.TaggedStruct("MessageNotFoundError", {}))
 const decodeJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
 const SessionMessage = Schema.Struct({ id: Schema.String, type: Schema.String })
 const decodeMessages = Schema.decodeUnknownSync(Schema.Array(SessionMessage))
+const emptyUsage = () => ({
+	input_tokens: 0,
+	output_tokens: 0,
+	cache_read_input_tokens: 0,
+	cache_creation_input_tokens: 0,
+})
 const decodeUsage = Schema.decodeUnknownOption(
 	Schema.Struct({
 		type: Schema.Literal("assistant"),
@@ -32,15 +37,10 @@ const decodeUsage = Schema.decodeUnknownOption(
 export const openOpenCode = async (options: {
 	readonly ctx: DurableObjectState["Service"]["raw"]
 	readonly first: PiTurnRequest
-	readonly workspaceTools: ReadonlyArray<WorkspaceTool>
+	readonly tools: HarnessToolHost
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
 	readonly readRequest: (operationId: string) => PiTurnRequest | undefined
-	readonly execute: (
-		request: PiTurnRequest,
-		call: WorkspaceToolCall,
-		signal: AbortSignal,
-	) => Promise<WorkspaceToolResult>
 }): Promise<HarnessTurnDriver> => {
 	const [
 		{ Lifecycle },
@@ -55,6 +55,8 @@ export const openOpenCode = async (options: {
 	])
 	const providerID = Provider.ID.make(PROVIDER)
 	const modelID = Model.ID.make(options.first.modelId)
+	const pauses = openCodeToolPauses(options.ctx.storage, options.tools)
+	const tools = await options.tools.list(options.first)
 	const harness = new OpenCodeHarness({
 		defaults: { model: { providerID, id: modelID } },
 		opencode: ({ storage }: { readonly storage: typeof options.ctx.storage }) =>
@@ -75,6 +77,7 @@ export const openOpenCode = async (options: {
 						plan: { disabled: true },
 						general: { disabled: true },
 						explore: { disabled: true },
+						title: { disabled: true },
 					},
 					providers: {
 						lmstudio: { settings: { baseURL: "" } },
@@ -113,11 +116,13 @@ export const openOpenCode = async (options: {
 					{
 						id: "checkfu.workspace",
 						setup: async (context) => {
+							await context.session.hook("context", pauses.protect)
+							await context.session.hook("compaction", pauses.protect)
 							await context.tool.transform((editor) => {
 								for (const existing of editor.list()) {
 									editor.remove(existing.id)
 								}
-								for (const tool of options.workspaceTools) {
+								for (const tool of tools) {
 									editor.add({
 										name: tool.name,
 										description: tool.description,
@@ -135,7 +140,9 @@ export const openOpenCode = async (options: {
 												index < 1
 													? undefined
 													: messages.slice(0, index).findLast(({ type }) => type === "user")
-											const turnId = user?.id.match(/^msg_turn-([1-9][0-9]*)$/u)?.[1]
+											const turnId = user?.id.match(
+												/^msg_turn-([1-9][0-9]*)(?:-segment-[1-9][0-9]*)?$/u,
+											)?.[1]
 											const request =
 												turnId === undefined ? undefined : options.readRequest(`turn:${turnId}`)
 											if (request === undefined) {
@@ -143,15 +150,22 @@ export const openOpenCode = async (options: {
 													"Checkfu could not identify the turn issuing this tool call.",
 												)
 											}
-											const result = await options.execute(
-												request,
-												{
-													id: native.id,
-													name: tool.name,
-													arguments: decodeJsonObject(input),
-												},
-												native.signal,
-											)
+											const call = {
+												id: `${native.messageID}:${native.id}`,
+												name: tool.name,
+												arguments: decodeJsonObject(input),
+											}
+											const outcome = await options.tools.call(request, call, native.signal)
+											if (outcome.kind === "paused") {
+												const content = pauses.record(
+													request.operationId,
+													native.id,
+													call,
+													outcome.action,
+												)
+												return { content, metadata: {} }
+											}
+											const { result } = outcome
 											const text = result.content
 												.flatMap((part) => (part.type === "text" ? [part.text] : []))
 												.join("\n")
@@ -169,16 +183,83 @@ export const openOpenCode = async (options: {
 			}),
 	})
 	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(harness)
+	// The active context can omit the segment's input and usage after compaction.
+	const usageOf = (messageID: string, signal: AbortSignal) =>
+		harness.use(async ({ message }) => {
+			let usage = emptyUsage()
+			let cursor: string | undefined
+			for (;;) {
+				signal.throwIfAborted()
+				const page = await message.list(
+					cursor === undefined
+						? { sessionID: ROOT_SESSION, order: "desc", limit: 50 }
+						: { sessionID: ROOT_SESSION, cursor },
+					{ signal },
+				)
+				for (const entry of page.data) {
+					if (entry.id === messageID) {
+						return usage
+					}
+					if (entry.type === "user") {
+						usage = emptyUsage()
+					}
+					const decoded = decodeUsage(entry)
+					if (decoded._tag === "Some") {
+						usage.input_tokens += decoded.value.tokens.input
+						usage.output_tokens += decoded.value.tokens.output
+						usage.cache_read_input_tokens += decoded.value.tokens.cache?.read ?? 0
+						usage.cache_creation_input_tokens += decoded.value.tokens.cache?.write ?? 0
+					}
+				}
+				const next = page.cursor.next
+				if (next === undefined || next === null) {
+					throw new Error("OpenCode could not find the native segment in its saved history.")
+				}
+				cursor = next
+			}
+		})
+	const discardUnpublished = (ids: ReadonlyArray<string>, signal: AbortSignal) =>
+		harness.use(async ({ sessions }) => {
+			for (const id of ids) {
+				signal.throwIfAborted()
+				const messageID = messageIdOf(id)
+				try {
+					await sessions.message.get({ sessionID: ROOT_SESSION, messageID }, { signal })
+				} catch (error) {
+					if (isMissingMessage(error)) {
+						continue
+					}
+					throw error
+				}
+				signal.throwIfAborted()
+				// The unpublished IDs form a suffix. Rewind OpenCode's transcript and compaction,
+				// leaving files under the separate Checkfu workspace's ownership.
+				await sessions.revert.stage({ sessionID: ROOT_SESSION, messageID, files: false })
+				await sessions.revert.commit({ sessionID: ROOT_SESSION })
+				return
+			}
+		})
 	return {
-		submit: async (request) => {
+		submit: async (request, signal) => {
+			signal.throwIfAborted()
 			if (options.apiKey === null) {
 				return
 			}
+			const operation = await pauses.prepare(request, signal, (id) =>
+				harness.abort({ operationId: id }),
+			)
+			if (operation === undefined) {
+				return
+			}
+			if (operation.first && request.unpublishedOperationIds.length > 0) {
+				await discardUnpublished(request.unpublishedOperationIds, signal)
+			}
+			signal.throwIfAborted()
 			const text =
-				request.systemContext === undefined
-					? request.text
-					: `${request.systemContext}\n\n${request.text}`
-			await harness.submit(text, { operationId: nativeOperationId(request.operationId) })
+				!operation.first || request.systemContext === undefined
+					? operation.text
+					: `${request.systemContext}\n\n${operation.text}`
+			await harness.submit(text, { operationId: operation.operation })
 		},
 		settle: async (request, signal) => {
 			if (options.apiKey === null) {
@@ -188,32 +269,33 @@ export const openOpenCode = async (options: {
 					true,
 				)
 			}
-			const id = nativeOperationId(request.operationId)
-			const result = await harness.wait(id, { signal })
-			if (result.status === "unanswered") {
-				return result.reason === "interrupted"
+			const existing = pauses.paused(request.operationId)
+			if (existing !== undefined) {
+				return existing
+			}
+			const id = pauses.nativeId(request.operationId)
+			const wait = new AbortController()
+			const outcome = await Promise.race([
+				harness
+					.wait(id, { signal: AbortSignal.any([signal, wait.signal]) })
+					.then((result) => ({ kind: "settled" as const, result })),
+				pauses.watch(request.operationId).then((markers) => ({ kind: "paused" as const, markers })),
+			]).finally(() => {
+				wait.abort()
+				pauses.unwatch(request.operationId)
+			})
+			if (outcome.kind === "settled" && outcome.result.status === "unanswered") {
+				return outcome.result.reason === "interrupted"
 					? interruptedTurn
 					: failedHarnessTurn("opencode_turn_failed", "OpenCode could not complete the turn.")
 			}
-			const messages = await harness.messages()
-			const index = messages.findIndex(({ id: messageId }) => messageId === `msg_${id}`)
-			let input = 0
-			let output = 0
-			let cacheRead = 0
-			let cacheWrite = 0
-			for (const message of messages.slice(index < 0 ? messages.length : index + 1)) {
-				if (message.type === "user") {
-					break
-				}
-				const decoded = decodeUsage(message)
-				if (decoded._tag === "Some") {
-					input += decoded.value.tokens.input
-					output += decoded.value.tokens.output
-					cacheRead += decoded.value.tokens.cache?.read ?? 0
-					cacheWrite += decoded.value.tokens.cache?.write ?? 0
-				}
+			const usage = await usageOf(`msg_${id}`, signal)
+			if (outcome.kind === "paused") {
+				const parked = pauses.park(request.operationId, outcome.markers, usage)
+				await harness.abort({ operationId: id })
+				return parked
 			}
-			const text = result.text ?? ""
+			const text = outcome.result.text ?? ""
 			const bounded = truncateText(text, MAX_MESSAGE_TEXT_LENGTH)
 			return {
 				ok: true,
@@ -221,15 +303,12 @@ export const openOpenCode = async (options: {
 					thinking: null,
 					text: bounded,
 					...(bounded === text ? {} : { truncated: true as const }),
-					input_tokens: input,
-					output_tokens: output,
-					cache_read_input_tokens: cacheRead,
-					cache_creation_input_tokens: cacheWrite,
+					...usage,
 					stop_reason: { type: "end_turn" },
 				},
 			}
 		},
-		abort: (id) => harness.abort({ operationId: nativeOperationId(id) }),
-		alarm: () => lifecycle.alarm(),
+		abort: (id) => harness.abort({ operationId: pauses.cancel(id) }),
+		alarm: () => (pauses.isBlocked() ? Promise.resolve() : lifecycle.alarm()),
 	}
 }

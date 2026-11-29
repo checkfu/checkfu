@@ -148,7 +148,7 @@ const agentsCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(FlagWithDescription("Human-readable agent name"), FlagOptional),
-		harness: FlagLiterals("harness", ["pi", "deepseek", "opencode"]).pipe(
+		harness: FlagLiterals("harness", ["pi", "deepseek", "opencode", "custom"]).pipe(
 			FlagWithDescription("Agent harness. Defaults to pi."),
 			FlagOptional,
 		),
@@ -420,7 +420,7 @@ const agentsUpdateCommand = CommandMake(
 			FlagOptional,
 		),
 		name: FlagString("name").pipe(FlagWithDescription("Updated agent name"), FlagOptional),
-		harness: FlagLiterals("harness", ["pi", "deepseek", "opencode"]).pipe(
+		harness: FlagLiterals("harness", ["pi", "deepseek", "opencode", "custom"]).pipe(
 			FlagWithDescription("Agent harness for the new version"),
 			FlagOptional,
 		),
@@ -4574,19 +4574,19 @@ const sessionsListCommand = CommandMake(
 			FlagAtLeast(0),
 		),
 		createdAtGt: FlagString("created-at-gt").pipe(
-			FlagWithDescription("Query parameter created_at[gt]"),
+			FlagWithDescription("Only sessions created after this time."),
 			FlagOptional,
 		),
 		createdAtGte: FlagString("created-at-gte").pipe(
-			FlagWithDescription("Query parameter created_at[gte]"),
+			FlagWithDescription("Only sessions created at or after this time."),
 			FlagOptional,
 		),
 		createdAtLt: FlagString("created-at-lt").pipe(
-			FlagWithDescription("Query parameter created_at[lt]"),
+			FlagWithDescription("Only sessions created before this time."),
 			FlagOptional,
 		),
 		createdAtLte: FlagString("created-at-lte").pipe(
-			FlagWithDescription("Query parameter created_at[lte]"),
+			FlagWithDescription("Only sessions created at or before this time."),
 			FlagOptional,
 		),
 	},
