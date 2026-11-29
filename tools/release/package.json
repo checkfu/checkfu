@@ -11,7 +11,6 @@
 		"@checkfu/cli": "workspace:*",
 		"@checkfu/mcp": "workspace:*",
 		"@checkfu/sdk": "workspace:*",
-		"@effect/platform-node": "catalog:",
 		"@types/node": "catalog:",
 		"effect": "catalog:",
 		"modern-tar": "catalog:",

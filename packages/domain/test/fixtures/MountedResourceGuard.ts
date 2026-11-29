@@ -17,12 +17,12 @@ import {
 	MemoryStoreResource,
 } from "../../src/Session/SessionResource.ts"
 
-class MountAccepted extends Domain.Event("mount.accepted", {}) {}
-class RecordMount extends Domain.Command("RecordMount", {
+export class MountAccepted extends Domain.Event("mount.accepted", {}) {}
+export class RecordMount extends Domain.Command("RecordMount", {
 	input: { id: Schema.String },
 	events: [MountAccepted],
 }) {}
-class MountCheck extends Domain.Aggregate("MountCheck", {
+export class MountCheck extends Domain.Aggregate("MountCheck", {
 	id: Schema.String,
 	state: Schema.Struct({ accepted: Schema.Boolean }),
 	initial: { accepted: false },
@@ -39,7 +39,7 @@ const rejects = [
 	MemoryStoreNotFound,
 	MemoryStoreArchivedError,
 ] as const
-class CheckFile extends Domain.Command("CheckFile", {
+export class CheckFile extends Domain.Command("CheckFile", {
 	input: { resources: Schema.Array(FileMount) },
 	events: [MountAccepted],
 	rejects,
@@ -64,7 +64,7 @@ export class CheckFileDecision extends Domain.Decision(CheckFile, {
 	},
 }) {}
 
-class CheckArtifact extends Domain.Command("CheckArtifact", {
+export class CheckArtifact extends Domain.Command("CheckArtifact", {
 	input: { resources: Schema.Tuple([Schema.Union([ArtifactMount, SkillMount])]) },
 	events: [MountAccepted],
 	rejects,
@@ -89,7 +89,7 @@ export class CheckArtifactDecision extends Domain.Decision(CheckArtifact, {
 	},
 }) {}
 
-class CheckMemoryStore extends Domain.Command("CheckMemoryStore", {
+export class CheckMemoryStore extends Domain.Command("CheckMemoryStore", {
 	input: { resources: Schema.Tuple([MemoryStoreResource]) },
 	events: [MountAccepted],
 	rejects,

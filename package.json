@@ -81,7 +81,6 @@
 		"effect": "catalog:"
 	},
 	"devDependencies": {
-		"@cloudflare/forge": "catalog:",
 		"@cloudflare/oxlint-config": "0.1.0",
 		"@effect/tsgo": "0.73.2",
 		"knip": "6.49.0",

@@ -8,7 +8,8 @@
 			"entry": ["test/workerd/*.stack.ts", "test/helpers/RequireProviderFetchTests.ts"]
 		},
 		"apps/app": {
-			"entry": ["test/profile-transcript-browser.ts"]
+			"entry": ["test/profile-transcript-browser.ts"],
+			"ignoreDependencies": ["@checkfu/mcp"]
 		},
 		"apps/cli": {
 			"entry": ["scripts/*.ts"]
@@ -23,13 +24,14 @@
 			"ignoreDependencies": ["tailwindcss"]
 		},
 		"tools/release": {
-			"ignoreDependencies": ["@checkfu/cli", "@checkfu/mcp", "@effect/platform-node"]
+			"ignoreDependencies": ["@checkfu/cli", "@checkfu/mcp"]
 		}
 	},
-	"ignoreDependencies": ["@effect/language-service", "@cloudflare/forge", "lefthook"],
+	"ignoreDependencies": ["@effect/language-service", "lefthook"],
 	"ignoreBinaries": ["checkfu"],
 	"ignoreUnresolved": ["apps/cli/src/main.ts"],
 	"ignoreIssues": {
+		"packages/domain/test/fixtures/MountedResourceGuard.ts": ["exports"],
 		"packages/sdk/src/Checkfu.ts": ["duplicates"],
 		"apps/cli/src/Errors.ts": ["duplicates"],
 		"packages/pi-providers/src/Refusals.ts": ["duplicates"]
