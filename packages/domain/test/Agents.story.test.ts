@@ -2,8 +2,10 @@ import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import * as Domain from "@alchemy.run/domain"
 import { Story } from "@alchemy.run/domain/Story"
 import { describe, expect, it } from "@effect/vitest"
+import * as Cause from "effect/Cause"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { Agent, AgentState, AgentStateSnapshot } from "../src/Agent/Agent.aggregate.ts"
@@ -389,6 +391,44 @@ describe("Agents", () => {
 
 	it.effect("is well defined", () =>
 		Effect.scoped(Layer.build(Agents.layer(Layer.empty))).pipe(Effect.provide(Domain.InMemory)),
+	)
+
+	it.effect.each([
+		{ shape: "a generated-style suffix", suffix: "1234" },
+		{ shape: "a supplementary code point", suffix: String.fromCodePoint(65_536) },
+		{ shape: "a replacement character", suffix: String.fromCodePoint(65_533) },
+		{ shape: "an embedded NUL", suffix: `${String.fromCharCode(0)}_end` },
+	])("admits a host-supplied Agent ID containing $shape", ({ suffix }) => {
+		const id = `agent_${suffix}`
+		const agent = Agent.ref(id)
+		const version = AgentVersionId.make("aver_host")
+		const configuration = { ...standardConfiguration, name: "Host-supplied Agent" }
+		expect(agent.id).toBe(id)
+		return story(
+			Story.clock(t0),
+			Story.when(new CreateAgent({ ...configuration, agent_id: agent.id, version_id: version })),
+			Story.then(agent, new AgentCreated({ ...configuration, version: 1, version_id: version })),
+			Story.replied({ version: 1, version_id: version }),
+		)
+	})
+
+	it.effect(
+		"reports the domain URI defect for an Agent ID containing an isolated surrogate",
+		() => {
+			const id = `agent_${String.fromCharCode(55_296)}`
+			const agent = Agent.ref(id)
+			const command = new CreateAgent({
+				...standardConfiguration,
+				name: "Host-supplied Agent",
+				agent_id: agent.id,
+				version_id: AgentVersionId.make("aver_host"),
+			})
+			return Effect.gen(function* () {
+				const result = yield* Effect.exit(story(Story.clock(t0), Story.when(command)))
+				expect(agent.id).toBe(id)
+				expect(Exit.isFailure(result) && Cause.squash(result.cause)).toBeInstanceOf(URIError)
+			})
+		},
 	)
 
 	it.effect("creates an agent at version 1 and records that version by number", () => {
