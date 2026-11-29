@@ -31,3 +31,8 @@ export const agentEventConfigurationFields = {
 	...agentConfigurationFields,
 	harness: AgentHarness.pipe(Schema.withDecodingDefaultKey(Effect.succeed("pi" as const))),
 }
+
+export const agentEventConfigurationFields = {
+	...agentConfigurationFields,
+	harness: AgentHarness.pipe(Schema.withDecodingDefaultKey(Effect.succeed("pi" as const))),
+}
