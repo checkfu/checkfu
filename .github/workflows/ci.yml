@@ -184,10 +184,17 @@ jobs:
         leg:
           - name: pi-session
             evidence: project
+            mode: --full
           - name: pi-session-machines
             evidence: machines
+            mode: --full
           - name: harnesses
             evidence: harnesses
+            mode: --full
+          - name: coding-sdk-mcp
+            evidence: coding-sdk-mcp
+          - name: coding-cli-yaml
+            evidence: coding-cli-yaml
           - name: sandboxes
             evidence: ""
             args: >-
@@ -202,6 +209,7 @@ jobs:
             args: >-
               --exclude test/workerd/PiSession.workerd.ts
               --exclude test/workerd/PiSessionMachines.workerd.ts
+              --exclude test/workerd/CodingClients.workerd.ts
               --exclude test/workerd/Harnesses.workerd.ts
               --exclude test/workerd/Sandboxes.workerd.ts
               --exclude test/workerd/PlatformSandboxes.workerd.ts
@@ -218,7 +226,7 @@ jobs:
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"
       - if: matrix.leg.evidence != ''
-        run: bun run verify "${{ matrix.leg.evidence }}" --full
+        run: bun run verify "${{ matrix.leg.evidence }}" ${{ matrix.leg.mode }}
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
           CHECKFU_LOG_DOCKER_READINESS: "1"
@@ -292,12 +300,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - if: matrix.group == 'browser'
-        name: Build dashboard and locate Chrome
+        name: Locate Chrome
         run: |
           chrome=$(command -v google-chrome)
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
-          bun run --cwd apps/app build
       - run: bun run verify ${{ matrix.group }}
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
@@ -325,7 +332,7 @@ jobs:
       - name: Derive the feature matrix from executed cases
         shell: bash
         run: |
-          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|domain)\.json' | sort)
+          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|coding-sdk-mcp|coding-cli-yaml|domain)\.json' | sort)
           bun run verify report "${reports[@]}"
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification

@@ -1,0 +1,210 @@
+import { execFile } from "node:child_process"
+import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { promisify } from "node:util"
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
+import type { CallToolRequestParams } from "@modelcontextprotocol/client"
+import * as Schema from "effect/Schema"
+import { stringify } from "yaml"
+import { expect } from "vitest"
+import {
+	buildCliPackage,
+	buildSdkPackage,
+	packBuiltPackages,
+	qualifiedPackages,
+} from "../../../../tools/release/Build.ts"
+import { cliProcessEnv } from "../../../cli/test/helpers/ProcessEnv.ts"
+import type { CodingDriver } from "./CodingJourney.ts"
+import type { SavedOutputs } from "./PiSessionStack.ts"
+import { AUTH_HEADERS, TEST_API_KEY } from "./WorkerdStack.ts"
+
+const execute = promisify(execFile)
+const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
+const decodeBytes = Schema.decodeUnknownSync(Schema.Struct({ bytes: Schema.String }))
+
+export const installCodingClients = async () => {
+	const root = await mkdtemp(join(tmpdir(), "coding-clients-"))
+	try {
+		const distribution = join(root, "distribution")
+		const cli = await buildCliPackage(distribution)
+		const sdk = await buildSdkPackage(distribution)
+		const candidates = await packBuiltPackages([cli, sdk], distribution)
+		const consumer = join(root, "consumer")
+		const config = join(root, "config")
+		await mkdir(consumer)
+		await mkdir(config)
+		await writeFile(join(consumer, "package.json"), '{"name":"coding-consumer","private":true}')
+		await execute(
+			"npm",
+			[
+				"install",
+				"--ignore-scripts",
+				"--prefer-offline",
+				"--no-audit",
+				"--no-fund",
+				...(await qualifiedPackages(candidates.recordPath, candidates.integrity)).map(
+					({ metadata }) => join(distribution, metadata.filename),
+				),
+			],
+			{ cwd: consumer, timeout: 60_000 },
+		)
+		expect((await lstat(join(consumer, "node_modules", "@checkfu", "sdk"))).isSymbolicLink()).toBe(
+			false,
+		)
+		const bridge = join(consumer, "CodingSdk.mjs")
+		await copyFile(
+			new URL("../../../../tools/release/fixtures/CodingSdk.mjs", import.meta.url),
+			bridge,
+		)
+		const binary = join(consumer, "node_modules", "checkfu", "bin", "checkfu.mjs")
+		return {
+			root,
+			evidence: JSON.parse(await readFile(candidates.recordPath, "utf8")) as unknown,
+			close: () => rm(root, { recursive: true, force: true }),
+			connect: async (
+				baseUrl: string,
+				agent: string,
+				environment_id: string,
+				signal?: AbortSignal,
+			) => {
+				await writeFile(
+					join(config, "config.json"),
+					JSON.stringify({ url: baseUrl, api_key: TEST_API_KEY }),
+					{ mode: 0o600 },
+				)
+				const cli = async <T>(
+					args: ReadonlyArray<string>,
+					body?: unknown,
+					yaml = false,
+				): Promise<T> => {
+					const child = execute(process.execPath, [binary, "--format", "json", ...args], {
+						cwd: consumer,
+						env: cliProcessEnv({ CHECKFU_CONFIG_DIR: config }),
+						timeout: 30_000,
+						signal,
+					})
+					child.child.stdin?.end(
+						body === undefined ? "" : yaml ? stringify(body) : JSON.stringify(body),
+					)
+					return JSON.parse((await child).stdout) as T
+				}
+				const sdk = async <T>(operation: string, body: unknown): Promise<T> => {
+					const child = execute(process.execPath, [bridge, baseUrl, TEST_API_KEY, operation], {
+						cwd: consumer,
+						timeout: 30_000,
+						signal,
+					})
+					child.child.stdin?.end(JSON.stringify(body))
+					return JSON.parse((await child).stdout) as T
+				}
+				const sdkDriver: CodingDriver = {
+					upload: (filename, bytes) =>
+						sdk("upload", { filename, bytes: Buffer.from(bytes).toString("base64") }),
+					create: (resources) => sdk("create", { agent, environment_id, resources }),
+					send: async (id, text) => {
+						await sdk("send", { id, text })
+					},
+					outputs: (id) => sdk("outputs", { id }),
+					history: (id) => sdk("history", { id }),
+					download: async (id) =>
+						Buffer.from(decodeBytes(await sdk("download", { id })).bytes, "base64"),
+					remove: async (id) => {
+						await sdk("remove", { id })
+					},
+					archive: async (id) => {
+						await sdk("archive", { id })
+					},
+				}
+				const cliDriver = (yaml: boolean): CodingDriver => ({
+					upload: async (filename, bytes) => {
+						const path = join(consumer, filename)
+						await writeFile(path, bytes)
+						return cli(["files", "upload", path])
+					},
+					create: (resources) =>
+						cli(["sessions", "create"], { agent, environment_id, resources }, yaml),
+					send: async (id, text) => {
+						await cli(
+							["sessions:events", "send", "--session-id", id],
+							{ events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+							yaml,
+						)
+					},
+					outputs: (id) => cli(["sessions:outputs", "retrieve", "--session-id", id]),
+					history: (id) => cli(["sessions:outputs", "history", "--session-id", id]),
+					download: async (id) => {
+						const path = join(consumer, `${id}-${crypto.randomUUID()}`)
+						await cli(["files", "download", "--file-id", id, "--output", path])
+						return readFile(path)
+					},
+					remove: async (id) => {
+						await cli(["files", "delete", "--file-id", id])
+					},
+					archive: async (id) => {
+						await cli(["sessions", "archive", "--session-id", id])
+					},
+				})
+				return { sdk: sdkDriver, cli: cliDriver(false), yaml: cliDriver(true) }
+			},
+		}
+	} catch (error) {
+		await rm(root, { recursive: true, force: true })
+		throw error
+	}
+}
+
+// Binary file transfer is an HTTP prerequisite: MCP exposes existing files and
+// session operations, but does not expose the raw upload/content endpoints.
+export const codingMcpClient = async (
+	url: string,
+	baseUrl: string,
+	agent: string,
+	environment_id: string,
+) => {
+	const client = new Client(
+		{ name: "coding-user", version: "1.0.0" },
+		{ versionNegotiation: { mode: "auto" } },
+	)
+	await client.connect(
+		new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: AUTH_HEADERS } }),
+	)
+	const call = async <T>(name: string, args: CallToolRequestParams["arguments"]): Promise<T> => {
+		const result = await client.callTool({ name, arguments: args })
+		expect(result.isError, JSON.stringify(result)).not.toBe(true)
+		return result.structuredContent as T
+	}
+	const driver: CodingDriver = {
+		upload: async (filename, bytes) => {
+			const response = await fetch(`${baseUrl}/v1/files?filename=${filename}`, {
+				method: "POST",
+				headers: { ...AUTH_HEADERS, "content-type": "application/octet-stream" },
+				body: bytes,
+			})
+			expect(response.status).toBe(201)
+			return decodeId(await response.json())
+		},
+		create: (resources) =>
+			call("sessions_createSession", { body: { agent, environment_id, resources } }),
+		send: async (session_id, text) => {
+			await call("sessions_sendSessionEvents", {
+				path: { session_id },
+				body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+			})
+		},
+		outputs: (session_id) => call<SavedOutputs>("sessions_getOutputs", { path: { session_id } }),
+		history: (session_id) => call("sessions_listOutputHistory", { path: { session_id } }),
+		download: async (id) => {
+			const response = await fetch(`${baseUrl}/v1/files/${id}/content`, { headers: AUTH_HEADERS })
+			expect(response.status).toBe(200)
+			return new Uint8Array(await response.arrayBuffer())
+		},
+		remove: async (file_id) => {
+			await call("files_deleteFile", { path: { file_id } })
+		},
+		archive: async (session_id) => {
+			await call("sessions_archiveSession", { path: { session_id } })
+		},
+	}
+	return { driver, close: () => client.close() }
+}
