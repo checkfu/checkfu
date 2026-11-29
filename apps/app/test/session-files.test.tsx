@@ -3,6 +3,7 @@ import { onlineManager } from "@tanstack/react-query"
 import { act, waitFor } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import type { JsonSessionOutputs } from "../src/api.ts"
+import { sessionOutputsQuery } from "../src/queries.ts"
 import { SessionFiles } from "../src/pages/session-files.tsx"
 import "../src/pages/file-preview.tsx"
 import "../src/pages/output-history.tsx"
@@ -41,6 +42,7 @@ const saved = {
 } satisfies JsonSessionOutputs
 
 afterEach(() => {
+	vi.useRealTimers()
 	vi.restoreAllMocks()
 	vi.unstubAllGlobals()
 })
@@ -85,20 +87,59 @@ it("keeps the prior file tied to its own turn when a later capture is skipped", 
 	}
 })
 
-it("retains files while capture catches up and stops after five background checks", async () => {
-	let outcome: JsonSessionOutputs = saved
-	const sent = stubApi(() => ({ body: outcome }))
-	const page = await mount(<SessionFiles sessionId={sessionId} turn={4} recovery={0} />)
+it("shows a capture published after the initial two-second window without manual refresh", async () => {
+	vi.useFakeTimers()
+	const publishedAt = Date.now() + 5500
+	stubApi(() => ({ body: Date.now() >= publishedAt ? { ...saved, turn: 4 } : saved }))
+	const client = newQueryClient()
+	client.setQueryData(sessionOutputsQuery(sessionId).queryKey, saved)
+	const page = await mount(<SessionFiles sessionId={sessionId} turn={4} recovery={0} />, client)
 	try {
-		await waitFor(() => expect(sent).toHaveLength(6), { timeout: 3500 })
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(8000)
+		})
+		expect(page.container.textContent).toContain("Saved in turn 4")
 		expect(page.container.textContent).toContain("résumé.csv")
-		outcome = { ...saved, turn: 4, files: [] }
-		await click(button(page.container, "Refresh files"))
-		await waitFor(() => expect(page.container.textContent).toContain("Saved in turn 4"))
-		expect(page.container.textContent).toContain("No saved files are available.")
-		expect(sent.map((request) => request.path)).toEqual(Array.from({ length: 7 }, () => path))
 	} finally {
 		page.unmount()
+		client.clear()
+	}
+})
+
+it("bounds background capture reads, keeps prior bytes visible and allows manual recovery", async () => {
+	vi.useFakeTimers()
+	let outcome: JsonSessionOutputs = saved
+	const sent = stubApi(() => ({ body: outcome }))
+	const client = newQueryClient()
+	client.setQueryData(sessionOutputsQuery(sessionId).queryKey, saved)
+	const page = await mount(<SessionFiles sessionId={sessionId} turn={4} recovery={0} />, client)
+	try {
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(120_000)
+		})
+		const bounded = sent.length
+		expect(bounded).toBeGreaterThan(0)
+		expect(bounded).toBeLessThanOrEqual(8)
+		expect(page.container.textContent).toContain("résumé.csv")
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(120_000)
+		})
+		expect(sent).toHaveLength(bounded)
+		outcome = { ...saved, turn: 4, files: [] }
+		await act(async () => {
+			button(page.container, "Refresh files").click()
+		})
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(0)
+		})
+		expect(page.container.textContent).toContain("Saved in turn 4")
+		expect(page.container.textContent).toContain("No saved files are available.")
+		expect(sent.map(({ path: target }) => target)).toEqual(
+			Array.from({ length: bounded + 1 }, () => path),
+		)
+	} finally {
+		page.unmount()
+		client.clear()
 	}
 })
 

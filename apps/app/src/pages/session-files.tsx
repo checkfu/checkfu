@@ -12,8 +12,7 @@ import type { JsonSessionOutputs } from "../api.ts"
 import { sessionOutputsQuery } from "../queries.ts"
 import { useAction } from "../use-action.ts"
 
-const RECHECK_MS = 400
-const RECHECK_LIMIT = 5
+const RECHECK_DELAYS = [400, 800, 1600, 3200, 5000, 10_000, 15_000, 20_000] as const
 
 const FilePreview = lazy(async () => ({
 	default: (await import("./file-preview.tsx")).FilePreview,
@@ -35,18 +34,24 @@ function CaptureRecheck({
 		let active = true
 		let attempts = 0
 		let timer: ReturnType<typeof setTimeout> | undefined
+		const schedule = () => {
+			const delay = RECHECK_DELAYS[attempts]
+			if (delay !== undefined) {
+				timer = setTimeout(() => void recheck(), delay)
+			}
+		}
 		const recheck = async () => {
 			const current = client.getQueryData(query.queryKey)
-			if (!active || attempts >= RECHECK_LIMIT || current === undefined || current.turn >= turn) {
+			if (!active || current === undefined || current.turn >= turn) {
 				return
 			}
 			attempts += 1
 			const next = await client.fetchQuery({ ...query, staleTime: 0 }).catch(() => undefined)
 			if (active && next !== undefined && next.turn < turn) {
-				timer = setTimeout(() => void recheck(), RECHECK_MS)
+				schedule()
 			}
 		}
-		timer = setTimeout(() => void recheck(), RECHECK_MS)
+		schedule()
 		return () => {
 			active = false
 			clearTimeout(timer)
@@ -158,7 +163,14 @@ export function SessionFiles({
 			{lagging ? (
 				<CaptureRecheck key={`${turn}:${recovery}`} sessionId={sessionId} turn={turn} />
 			) : null}
-			{outputs === undefined ? null : <CaptureSummary outputs={outputs} />}
+			{lagging ? (
+				<p role="status" className="text-sm text-muted-foreground">
+					Waiting for files from turn {turn}…
+				</p>
+			) : null}
+			{outputs === undefined || (lagging && outputs.status === "none") ? null : (
+				<CaptureSummary outputs={outputs} />
+			)}
 			{outputs !== undefined ? (
 				<>
 					{outputs.status === "skipped" && outputs.files.length > 0 ? (

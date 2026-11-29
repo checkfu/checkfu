@@ -205,13 +205,25 @@ it.skipIf(!required && !chrome)(
 								)
 							},
 						}
-						await codingJourney({
-							baseUrl: worker.baseUrl,
-							agentId,
-							environmentId,
-							model: fakeOpenAI,
-							driver,
-						})
+						try {
+							await codingJourney({
+								baseUrl: worker.baseUrl,
+								agentId,
+								environmentId,
+								model: fakeOpenAI,
+								driver,
+							})
+						} catch (error) {
+							Object.assign(task.meta, {
+								browserText: await evaluate<string>("document.body.innerText"),
+								browserUrl: await evaluate<string>("location.href"),
+								savedOutputs:
+									sessionId === ""
+										? null
+										: (await apiJson<SavedOutputs>(`/v1/sessions/${sessionId}/outputs`)).body,
+							})
+							throw error
+						}
 					}),
 				TEST_API_KEY,
 			)
