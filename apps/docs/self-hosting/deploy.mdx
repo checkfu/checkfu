@@ -60,17 +60,20 @@ checkfu destroy --stage live
 
 This permanently deletes the stage and all of its data. It asks first; `--yes` skips the question.
 
+If the provider finished removing a managed stage and local cleanup was interrupted, run the same `destroy --stage` command again. The CLI uses its saved confirmation to finish local cleanup.
+
 <Accordion title="Config files and failed deploys">
   The CLI keeps its files in `CHECKFU_CONFIG_DIR`, then `$XDG_CONFIG_HOME/checkfu`, or `~/.config/checkfu` by default. Keep this directory private, and update and destroy a stage from the same directory that deployed it.
 
 The CLI records the stage before it changes anything, so you can always retry or destroy.
 
-| Message                                          | Fix                                                                                      |
-| :----------------------------------------------- | :--------------------------------------------------------------------------------------- |
-| `Deploy did not finish`                          | Run the same command again.                                                              |
-| `did not accept its API key within ...`          | The server is deployed but was slow to start. Run `checkfu deploy` again.                |
-| `Another Checkfu deployment operation holds ...` | Wait for the other run. If it was killed, delete `deploy/operation.lock`.                |
-| `recorded "<stage>" in Cloudflare account ...`   | Your credentials act on a different account. Check `ALCHEMY_PROFILE` and `CLOUDFLARE_*`. |
-| `CHECKFU_API_KEY in your shell differs`          | Unset `CHECKFU_API_KEY` or make it match the saved key.                                  |
+| Message                                          | Fix                                                                                            |
+| :----------------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| `Deploy did not finish`                          | Run the same command again.                                                                    |
+| `did not accept its API key within ...`          | The server is deployed but was slow to start. Run `checkfu deploy` again.                      |
+| `Another Checkfu deployment operation holds ...` | Wait for the other run. If it was killed, delete `deploy/operation.lock`.                      |
+| `Another Checkfu command holds ...`              | Wait for that command. If it was killed, confirm it has exited and remove the named lock file. |
+| `recorded "<stage>" in Cloudflare account ...`   | Your credentials act on a different account. Check `ALCHEMY_PROFILE` and `CLOUDFLARE_*`.       |
+| `CHECKFU_API_KEY in your shell differs`          | Unset `CHECKFU_API_KEY` or make it match the saved key.                                        |
 
 </Accordion>

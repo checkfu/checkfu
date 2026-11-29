@@ -1,7 +1,7 @@
 import * as Config from "effect/Config"
 import type * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
-import type * as FileSystem from "effect/FileSystem"
+import * as FileSystem from "effect/FileSystem"
 import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
@@ -110,6 +110,47 @@ const store = <A>(fileName: string, schema: Schema.Codec<A, unknown>) => {
 
 const connection = store("config.json", SavedConnection)
 
+const withConnectionMutation = <A, E, R>(operation: Effect.Effect<A, E, R>) =>
+	Effect.gen(function* () {
+		const directory = yield* configDirectory
+		if (Option.isNone(directory)) {
+			return yield* operation
+		}
+		const fs = yield* FileSystem.FileSystem
+		const path = yield* Path.Path
+		const lock = path.join(directory.value, ".connection.lock")
+		yield* fs
+			.makeDirectory(directory.value, { recursive: true, mode: 0o700 })
+			.pipe(
+				Effect.mapError((error) =>
+					configError(`Could not open the Checkfu configuration directory: ${error.message}`),
+				),
+			)
+		return yield* Effect.acquireUseRelease(
+			fs
+				.writeFileString(lock, "", { flag: "wx", mode: 0o600 })
+				.pipe(
+					Effect.mapError((error) =>
+						error.reason._tag === "AlreadyExists"
+							? configError(
+									`Another Checkfu command holds ${lock}. Wait for it to finish. If it was forcibly killed, confirm the command is no longer running before removing that lock file.`,
+								)
+							: configError(`Could not lock the saved connection at ${lock}: ${error.message}`),
+					),
+				),
+			// Wait for any dispatched rename or unlink before admitting another writer.
+			() => Effect.uninterruptible(operation),
+			() => Effect.asVoid(removeIfPresent(lock)),
+		)
+	})
+
 export const readSavedConnection = connection.read
-export const writeSavedConnection = connection.write
-export const removeSavedConnection = connection.remove
+export const writeSavedConnection = (saved: SavedConnection) =>
+	withConnectionMutation(connection.write(saved))
+export const removeSavedConnection = withConnectionMutation(connection.remove)
+export const removeSavedConnectionIf = (matches: (saved: SavedConnection) => boolean) =>
+	withConnectionMutation(
+		Effect.flatMap(connection.read, (saved) =>
+			Option.isSome(saved) && matches(saved.value) ? connection.remove : Effect.succeedNone,
+		),
+	)

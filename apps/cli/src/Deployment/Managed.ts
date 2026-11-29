@@ -183,12 +183,7 @@ export interface ManagedOptions {
 	readonly announce: (message: string) => void
 }
 
-export const prepareManaged = async (
-	directory: string,
-	request: CheckoutRequest,
-	options: ManagedOptions,
-	signal: AbortSignal,
-) => {
+const resolveManagedStage = async (directory: string, request: CheckoutRequest) => {
 	const base = join(directory, "deploy")
 	let stage = request.stage
 	if (request.operation === "destroy" && stage === undefined) {
@@ -210,8 +205,20 @@ export const prepareManaged = async (
 		throw new Error("Invalid deployment stage. Nothing was changed.")
 	}
 	const dataRoot = join(base, "stages", stagePathComponent(stage))
-	const recorded = await readRevisions(dataRoot)
-	const destroying = request.operation === "destroy" ? destroySource(recorded, stage) : undefined
+	return { base, stage, dataRoot, recorded: await readRevisions(dataRoot) }
+}
+
+const prepareSource = async (
+	{ base, stage, dataRoot, recorded }: Awaited<ReturnType<typeof resolveManagedStage>>,
+	operation: CheckoutRequest["operation"],
+	options: ManagedOptions,
+	signal: AbortSignal,
+) => {
+	const pending = recorded.destroy?.phase
+	if (pending === "confirmed" || (operation === "deploy" && pending === "applying")) {
+		throw new Error(`Finish the previous destroy with \`checkfu destroy --stage ${stage}\` first.`)
+	}
+	const destroying = operation === "destroy" ? destroySource(recorded, stage) : undefined
 	const revision =
 		destroying?.revision ?? checkDeploymentRevision(recorded, options.distribution.revision)
 	const root = join(base, "sources", revision)
@@ -270,7 +277,7 @@ export const prepareManaged = async (
 		await writeFile(marker, "1\n", { mode: 0o600 })
 	}
 	options.announce(
-		`${request.operation === "destroy" ? "Using recorded" : "Deploying"} source ${revision} (stage ${stage}).`,
+		`${operation === "destroy" ? "Using recorded" : "Deploying"} source ${revision} (stage ${stage}).`,
 	)
 	return {
 		root,
@@ -286,6 +293,14 @@ export const prepareManaged = async (
 		select: () => writeJson(join(base, "active.json"), { stage }),
 	}
 }
+
+export const prepareManaged = async (
+	directory: string,
+	request: CheckoutRequest,
+	options: ManagedOptions,
+	signal: AbortSignal,
+) =>
+	prepareSource(await resolveManagedStage(directory, request), request.operation, options, signal)
 
 /** Keep caller-provided preload/configuration hooks out of the managed runtime. */
 export const managedEnvironment = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
@@ -329,8 +344,12 @@ export const makeManagedResolver =
 				attempt(() => acquireOperation(join(directory.value, "deploy"))),
 				(release) => Effect.promise(release).pipe(Effect.ignore),
 			)
+			const local = yield* attempt(() => resolveManagedStage(directory.value, request))
+			if (request.operation === "destroy" && local.recorded.destroy?.phase === "confirmed") {
+				return { dataRoot: local.dataRoot, finishedDestroy: local.recorded.destroy }
+			}
 			const installed = yield* attempt((signal) =>
-				prepareManaged(directory.value, request, options, signal),
+				prepareSource(local, request.operation, options, signal),
 			)
 			return {
 				root: installed.root,

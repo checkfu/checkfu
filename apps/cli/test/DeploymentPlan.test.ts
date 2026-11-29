@@ -19,7 +19,7 @@ import {
 	deploymentJournal,
 	requirePlannedSandbox,
 } from "../scripts/Deployment.ts"
-import { readRevisions } from "../src/Deployment/Revision.ts"
+import { clearRevisions, prepareDestroy, readRevisions } from "../src/Deployment/Revision.ts"
 import { cliProcessEnv } from "./helpers/ProcessEnv.ts"
 
 it("prints actionable destroy guidance from the real helper when confirmation is missing", async () => {
@@ -115,7 +115,7 @@ it.live(
 				revision: key.repeat(40),
 				image: `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${key.repeat(64)}`,
 			})
-			const journal = (key: string) => deploymentJournal("deploy", dataRoot, source(key))
+			const journal = (key: string) => deploymentJournal({ type: "deploy" }, dataRoot, source(key))
 			const readJournal = Effect.promise(() => readRevisions(dataRoot))
 			const data = new Map<string, string>()
 			let creations = 0
@@ -191,7 +191,7 @@ it.live(
 					update,
 					"deploy",
 					true,
-					deploymentJournal("deploy", join(dataRoot, "invalid"), {
+					deploymentJournal({ type: "deploy" }, join(dataRoot, "invalid"), {
 						...source("b"),
 						image: "invalid image",
 					}),
@@ -238,15 +238,22 @@ it.live(
 			expect([creations, deletions]).toEqual([1, 0])
 			const destroy = yield* plan("second", "1", true, "destroy")
 			expect(destroy.summary.delete).toBe(1)
+			const ownership = { stage: "staging", owner: "fixture-owner" }
+			yield* Effect.promise(() => prepareDestroy(dataRoot, ownership))
 			yield* applyManagedPlan(
 				destroy,
 				"destroy",
 				true,
-				deploymentJournal("destroy", dataRoot, source("b")),
+				deploymentJournal({ type: "destroy", stage: ownership.stage }, dataRoot, source("b")),
 			)
-			expect(yield* readJournal).toEqual({ applied: null, candidate: null })
+			expect(yield* readJournal).toEqual({
+				applied: source("b"),
+				candidate: null,
+				destroy: { ...ownership, phase: "confirmed" },
+			})
 			expect(data.size).toBe(0)
 			expect(deletions).toBe(1)
+			yield* Effect.promise(() => clearRevisions(dataRoot))
 			yield* applyManagedPlan(yield* plan("fresh"), "deploy", true, journal("c"))
 			expect([...data.keys()]).toEqual(["store-2"])
 		}).pipe(Effect.scoped, Effect.provide(Alchemist.layer())),
