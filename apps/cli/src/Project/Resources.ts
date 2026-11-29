@@ -1,6 +1,8 @@
+import { inputEnvelope } from "@checkfu/authoring/openapi"
 import type { ResourceKind } from "@checkfu/authoring/project"
 import { createHash } from "node:crypto"
 import {
+	AgentToolInput,
 	UpdateAgentBody,
 	UpdateAutomationBody,
 	UpdateEnvironmentBody,
@@ -14,10 +16,12 @@ import {
 	canonicalProjectJson,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import type { ResourceMetadata } from "@checkfu/sdk/Schemas"
 import { AgentId, AutomationId, EnvironmentId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as HttpClientError from "effect/http/HttpClientError"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -35,8 +39,73 @@ import type { CliFailure } from "../Errors.ts"
 import type { Definition } from "./Source.ts"
 
 export type Resource = Agent | Environment | Automation
-export const fingerprint = (value: unknown): string =>
-	createHash("sha256").update(canonicalProjectJson(value)).digest("hex")
+const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex")
+
+const isJsonArray = (value: unknown): value is Schema.JsonArray => Array.isArray(value)
+const decodeAgentTool = Schema.decodeUnknownOption(AgentToolInput)
+
+const projectToolForm = (entry: Schema.JsonObject): Schema.JsonObject => {
+	if (entry["type"] !== "openapi_toolset") {
+		return entry
+	}
+	const { source: _source, operations, base_url, document, ...rest } = entry
+	if (document !== undefined) {
+		return {
+			...rest,
+			...(base_url === undefined ? {} : { base_url }),
+			document_sha256: sha256(canonicalProjectJson(document)),
+		}
+	}
+	if (operations === undefined) {
+		return entry
+	}
+	const compiled = Option.getOrUndefined(decodeAgentTool(entry))
+	return compiled?.type === "openapi_toolset" && "operations" in compiled
+		? {
+				...rest,
+				base_url: compiled.base_url,
+				operations: compiled.operations.map((operation) => ({
+					...operation,
+					input_schema: inputEnvelope(operation),
+				})),
+			}
+		: entry
+}
+
+export const fingerprint = (value: unknown): string => sha256(canonicalJson(value, projectToolForm))
+
+const requestedImports = (tools: Schema.JsonArray): ReadonlySet<string> =>
+	new Set(
+		tools.flatMap((tool) =>
+			isJsonObject(tool) &&
+			tool["type"] === "openapi_toolset" &&
+			typeof tool["name"] === "string" &&
+			(tool["document"] !== undefined || tool["document_url"] !== undefined)
+				? [tool["name"]]
+				: [],
+		),
+	)
+
+const matchingToolForm = (tools: Schema.JsonArray, desired: Schema.JsonArray): Schema.JsonArray => {
+	const importedNames = requestedImports(desired)
+	return tools.map((tool) => {
+		if (
+			!isJsonObject(tool) ||
+			tool["type"] !== "openapi_toolset" ||
+			typeof tool["name"] !== "string" ||
+			!importedNames.has(tool["name"])
+		) {
+			return tool
+		}
+		const { source, operations: _operations, base_url: _base, ...rest } = tool
+		return isJsonObject(source)
+			? Object.fromEntries([...Object.entries(rest), ...Object.entries(source)])
+			: tool
+	})
+}
 
 export const remoteBody = (resource: Resource): Definition => {
 	const { name, description } = resource
@@ -98,10 +167,21 @@ export const configurationChanges = (
 	)
 	return Object.fromEntries(
 		Object.entries<Schema.Json>(configurationFields(current.type, desired)).filter(
-			([key, value]) => fingerprint(before.get(key)) !== fingerprint(value),
+			([key, value]) => {
+				const previous = before.get(key)
+				const comparison =
+					current.type === "agent" && key === "tools" && isJsonArray(previous) && isJsonArray(value)
+						? matchingToolForm(previous, value)
+						: previous
+				return fingerprint(comparison) !== fingerprint(value)
+			},
 		),
 	)
 }
+
+export const matchesConfiguration = (current: Resource, desired: Definition): boolean =>
+	current.type === desired.kind &&
+	Object.keys(configurationChanges(current, desired.body)).length === 0
 
 export const resourceRevision = (resource: Resource): number | undefined =>
 	resource.type === "automation" ? resource.revision : resource.version

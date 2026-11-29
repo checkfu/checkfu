@@ -11,6 +11,7 @@ import type {
 	EnvironmentNetworking,
 	McpServer,
 	McpServerCredential,
+	OpenApiToolset,
 } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
@@ -21,6 +22,7 @@ export {
 	AgentTools,
 	CustomTool,
 	McpToolset,
+	OpenApiToolset,
 	MAX_MCP_SERVERS,
 	McpServer,
 	McpServerCredential,
@@ -103,8 +105,19 @@ export const bindMcpServers = (
 		}
 	})
 
+export const openApiToolsets = (tools: ReadonlyArray<AgentTool>): ReadonlyArray<OpenApiToolset> =>
+	tools.filter((tool): tool is OpenApiToolset => tool.type === "openapi_toolset")
+
+export const openApiServers = (tools: ReadonlyArray<AgentTool>): ReadonlyArray<McpServer> =>
+	openApiToolsets(tools).map((toolset) => ({
+		type: "url",
+		name: toolset.name,
+		url: toolset.base_url,
+	}))
+
 export interface CredentialRequest {
 	readonly servers: ReadonlyArray<McpServer>
+	readonly apis?: ReadonlyArray<McpServer>
 	readonly explicit: ReadonlyArray<{
 		readonly mcp_server_name: string
 		readonly credential_id: string
@@ -128,10 +141,12 @@ interface CredentialRefusal {
 
 export const resolveMcpServerCredentials = ({
 	servers,
+	apis = [],
 	explicit,
 	vaults,
 }: CredentialRequest): Result.Result<ReadonlyArray<McpServerCredential>, CredentialRefusal> => {
 	const named = new Map<string, (typeof explicit)[number]>()
+	const resolved: Array<McpServerCredential> = []
 	for (const pair of explicit) {
 		if (named.has(pair.mcp_server_name)) {
 			return Result.fail({
@@ -139,27 +154,38 @@ export const resolveMcpServerCredentials = ({
 				message: `mcp_server_credentials names "${pair.mcp_server_name}" more than once.`,
 			})
 		}
-		const server = servers.find((declared) => declared.name === pair.mcp_server_name)
+		const api = apis.find((declared) => declared.name === pair.mcp_server_name)
+		const server = api ?? servers.find((declared) => declared.name === pair.mcp_server_name)
 		if (server === undefined) {
 			return Result.fail({
 				kind: "invalid_request",
-				message: `The agent has no MCP server named "${pair.mcp_server_name}".`,
+				message: `The agent has no MCP server or openapi_toolset named "${pair.mcp_server_name}".`,
 			})
 		}
 		if (
 			pair.vault_id === null ||
 			pair.targets === null ||
+			(api !== undefined && pair.match !== "prefix") ||
 			!matchesBinding({ match: pair.match, targets: pair.targets }, server.url)
 		) {
 			return Result.fail({
 				kind: "invalid_credential",
-				message: `Credential ${pair.credential_id} is not an active credential for MCP server "${server.name}".`,
+				message:
+					api === undefined
+						? `Credential ${pair.credential_id} is not an active credential for MCP server "${server.name}".`
+						: `Credential ${pair.credential_id} is not an active prefix-scope credential covering ${server.url}, the base_url of openapi_toolset "${server.name}".`,
 			})
 		}
 		named.set(pair.mcp_server_name, pair)
+		if (api !== undefined) {
+			resolved.push({
+				mcp_server_name: api.name,
+				credential_id: pair.credential_id,
+				vault_id: pair.vault_id,
+			})
+		}
 	}
 	const held = new Map(vaults.map((vault) => [vault.id, vault.credentials]))
-	const resolved: Array<McpServerCredential> = []
 	for (const server of servers) {
 		const pair = named.get(server.name)
 		const matches = new Map(

@@ -3,9 +3,15 @@ import { CredentialId } from "../../../packages/domain/src/Vault/Credential.id.t
 import { Checkfu } from "@checkfu/sdk"
 import { FileId, VaultId } from "@checkfu/sdk/Schemas"
 import { File as HttpFile } from "node:buffer"
-import { QueryClientProvider } from "@tanstack/react-query"
+import { QueryClientProvider, notifyManager } from "@tanstack/react-query"
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router"
-import { fireEvent, getByRole, render, waitFor } from "@testing-library/react"
+import {
+	act as actNotification,
+	fireEvent,
+	getByRole,
+	render,
+	waitFor,
+} from "@testing-library/react"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
@@ -1321,7 +1327,11 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 	it(
 		"creates missing setup inline and recovers a committed task start without sending it twice",
 		{ timeout: 25_000, tags: ["acceptance", "ui-task-start"] },
-		async () => {
+		async ({ onTestFinished }) => {
+			notifyManager.setNotifyFunction((notify) => {
+				void actNotification(notify)
+			})
+			onTestFinished(() => notifyManager.setNotifyFunction((notify) => notify()))
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { apiFetch } = yield* makeTestServer
@@ -1420,7 +1430,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 									await other.agents.update(agent.id, { version: 1, name: "Assistant v2" }),
 								)
 							})
-							await waitFor(
+							await vi.waitFor(
 								async () => {
 									await act(async () => {
 										await queryClient.invalidateQueries({ queryKey: agentChoices.queryKey })
