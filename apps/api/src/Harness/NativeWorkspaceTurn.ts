@@ -13,6 +13,7 @@ export const nativeWorkspaceTurns = (
 		command: ReadonlyArray<string>,
 		options: ExecOptions,
 		signal: AbortSignal,
+		turn: number,
 	) => Promise<ExecResult>,
 ) => {
 	const pending = new Map<string, Promise<PiTurnOutcome>>()
@@ -55,7 +56,7 @@ export const nativeWorkspaceTurns = (
 				turn: request.turn,
 			})
 		})
-		const work = inMachine(command, { ...options, timeout: 540_000 }, signal)
+		const work = inMachine(command, { ...options, timeout: 540_000 }, signal, request.turn)
 			.then(({ stdout, exitCode }) => {
 				const { sessionId, outcome } = translateCliResult(stdout, exitCode)
 				storage.transactionSync(() => {
