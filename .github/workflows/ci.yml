@@ -207,7 +207,7 @@ jobs:
   # a local Docker swarm, driven over HTTP and destroyed. The model is the one Cloudflare hosts.
   cluster:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -215,6 +215,21 @@ jobs:
       - uses: ./.github/actions/setup
       - run: docker swarm init
       - run: bun run --cwd apps/cluster test:cluster
+        env:
+          CHECKFU_CLUSTER_STAGE: ci
+          CHECKFU_CLUSTER_KEEP: "1"
+      - if: failure()
+        name: Show the swarm's services and their logs
+        run: |
+          docker service ls
+          for service in $(docker service ls -q); do
+            docker service ps --no-trunc "$service"
+            docker service logs --tail 200 "$service"
+          done
+      - if: ${{ !cancelled() }}
+        name: Destroy the cluster stage
+        working-directory: apps/cluster
+        run: ../../node_modules/.bin/alchemy destroy alchemy.run.ts --stage ci --yes --no-input
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code

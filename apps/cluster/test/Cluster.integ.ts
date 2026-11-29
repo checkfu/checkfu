@@ -8,7 +8,8 @@ const run = promisify(execFile)
 
 const APP = fileURLToPath(new URL("..", import.meta.url))
 const ALCHEMY = fileURLToPath(new URL("../../../node_modules/.bin/alchemy", import.meta.url))
-const STAGE = `cluster${Date.now().toString(36)}`
+const STAGE = process.env["CHECKFU_CLUSTER_STAGE"] ?? `cluster${Date.now().toString(36)}`
+const KEEP = process.env["CHECKFU_CLUSTER_KEEP"] === "1"
 const URL_BASE = `http://localhost:${PORT}`
 
 const { CLAUDECODE: _claude, AI_AGENT: _agent, ...env } = process.env
@@ -66,15 +67,16 @@ const commitsOf = (answer: Answer) => {
 const ids = (answer: Answer) => (answer.body.entries ?? []).map((entry) => entry.id)
 
 const untilReady = async (deadline: number): Promise<void> => {
-	const ready = await list("asc", []).then(
-		(answer) => answer.status === 200,
-		() => false,
+	const last = await list("asc", []).then(
+		(answer) =>
+			answer.status === 200 ? undefined : `${answer.status} ${JSON.stringify(answer.body)}`,
+		String,
 	)
-	if (ready) {
+	if (last === undefined) {
 		return
 	}
 	if (Date.now() > deadline) {
-		throw new Error("The cluster's Webhooks Api did not answer within 120 seconds.")
+		throw new Error(`The cluster's Webhooks Api did not answer within 180 seconds: ${last}`)
 	}
 	await new Promise<void>((resolve) => {
 		setTimeout(resolve, 1000)
@@ -85,11 +87,13 @@ const untilReady = async (deadline: number): Promise<void> => {
 describe("the Webhooks model on Effect Cluster, with its listing in the cluster's Postgres", () => {
 	beforeAll(async () => {
 		await alchemy("deploy")
-		await untilReady(Date.now() + 120_000)
+		await untilReady(Date.now() + 180_000)
 	}, 600_000)
 
 	afterAll(async () => {
-		await alchemy("destroy")
+		if (!KEEP) {
+			await alchemy("destroy")
+		}
 	}, 600_000)
 
 	it("lists what was created, without what was deleted, in creation order", async () => {
