@@ -22,8 +22,27 @@ export const agentProjectDefinition = (body: CreateAgentBody) => ({
 
 type SavedAutomation = Pick<
 	JsonAutomation,
-	"name" | "description" | "agent" | "environment_id" | "initial_events" | "schedule"
+	| "name"
+	| "description"
+	| "agent"
+	| "environment_id"
+	| "initial_events"
+	| "schedule"
+	| "resources"
+	| "vault_ids"
+	| "mcp_server_credentials"
+	| "custom_tools"
 >
+
+export const automationSessionDefaults = {
+	resources: [],
+	vault_ids: [],
+	mcp_server_credentials: [],
+	custom_tools: "refuse",
+} as const
+
+const unlessEmpty = <K extends string, V>(key: K, list: ReadonlyArray<V> | undefined) =>
+	list === undefined || list.length === 0 ? {} : { [key]: list }
 
 export const savedAutomationDefinition = ({
 	name,
@@ -32,6 +51,10 @@ export const savedAutomationDefinition = ({
 	environment_id,
 	initial_events,
 	schedule,
+	resources,
+	vault_ids,
+	mcp_server_credentials,
+	custom_tools,
 }: SavedAutomation) => ({
 	kind: "automation" as const,
 	body: {
@@ -41,6 +64,10 @@ export const savedAutomationDefinition = ({
 		environment_id,
 		initial_events,
 		schedule,
+		...unlessEmpty("resources", resources),
+		...unlessEmpty("vault_ids", vault_ids),
+		...unlessEmpty("mcp_server_credentials", mcp_server_credentials),
+		...(custom_tools === automationSessionDefaults.custom_tools ? {} : { custom_tools }),
 	},
 })
 
@@ -51,6 +78,10 @@ export const automationProjectDefinition = ({
 	environment_id,
 	initial_events,
 	schedule,
+	resources,
+	vault_ids,
+	mcp_server_credentials,
+	custom_tools,
 }: CreateAutomationBody) => ({
 	kind: "automation" as const,
 	body: {
@@ -72,5 +103,9 @@ export const automationProjectDefinition = ({
 			},
 		],
 		schedule,
+		...(resources === undefined ? {} : { resources }),
+		...(vault_ids === undefined ? {} : { vault_ids }),
+		...(mcp_server_credentials === undefined ? {} : { mcp_server_credentials }),
+		...(custom_tools === undefined ? {} : { custom_tools }),
 	},
 })

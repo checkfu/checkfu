@@ -1,8 +1,16 @@
-import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
+import { NO_AGENT_TOOLS, NO_MCP_SERVERS, NO_MCP_SERVER_CREDENTIALS } from "../src/Mcp/McpServers.ts"
 import { Story } from "@alchemy.run/domain/Story"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
 import { FileBytesKept } from "../src/File/FileBytes.external.ts"
 import { OutputsSaver, OutputsUnsaved } from "../src/Session/OutputsSaver.external.ts"
+import { SessionInputs, SessionInputsRefused } from "../src/Automation/SessionInputs.external.ts"
+import { encodeSessionInputs } from "../src/Automation/AutomationTypes.ts"
+import type { AutomationSessionInputs } from "../src/Automation/AutomationTypes.ts"
+import { MemoryStoreCreated } from "../src/Memory/CreateMemoryStore.command.ts"
+import { MemoryStore } from "../src/Memory/MemoryStore.aggregate.ts"
+import { MemoryStoreId } from "../src/Memory/MemoryStore.id.ts"
+import { SessionResourceId, memoryMountPath } from "../src/Session/SessionResource.ts"
+import type { SessionResources } from "../src/Session/SessionResource.ts"
 import { describe, it } from "@effect/vitest"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
@@ -87,13 +95,14 @@ import { SessionStatusRunning, UserMessage } from "../src/Session/SendUserMessag
 import { Session } from "../src/Session/Session.aggregate.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 import { SessionView } from "../src/Session/SessionView.view.ts"
+import { AdmitMountedSession } from "../src/Session/AdmitMountedSession.decision.ts"
 
 const story = Story.make(Checkfu, {
 	layer: CheckfuHandlersLive.pipe(
 		Layer.provide([ArtifactBytesKept, FileBytesKept, OutputsUnsaved, WebhookEventsNoop]),
 		Layer.provide(ListingStore.memory),
 	),
-	stub: [Harness],
+	stub: [Harness, SessionInputs],
 })
 
 const at = (iso: string) => DateTime.makeUnsafe(iso)
@@ -148,7 +157,10 @@ const world = [
 ]
 
 const admit = (
-	overrides: Partial<Omit<typeof config, "agent_version">> & { agent_version?: number | null } = {},
+	overrides: Partial<Omit<typeof config, "agent_version">> & {
+		agent_version?: number | null
+		session_inputs?: string
+	} = {},
 	id = automation.id,
 ) =>
 	new AdmitAutomation({
@@ -232,6 +244,10 @@ const opened = (
 	run: number,
 	agent_version: number,
 	{ name, text }: { readonly name: string; readonly text: string } = config,
+	{
+		resources,
+		custom_tools,
+	}: { readonly resources?: SessionResources; readonly custom_tools?: "refuse" | "wait" } = {},
 ) => [
 	Story.then(
 		sessionOf(run),
@@ -241,6 +257,9 @@ const opened = (
 			environment_id: environment.id,
 			title: name,
 			automation_id: automation.id,
+			...(custom_tools === undefined ? {} : { unattended: { custom_tools } }),
+			resources: resources ?? [],
+			...(resources === undefined ? {} : { mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS }),
 		}),
 		new UserMessage({ content: [{ type: "text", text }] }),
 		new SessionStatusRunning({ turn: 1 }),
@@ -252,7 +271,8 @@ const opened = (
 		agent_version,
 		environment_id: environment.id,
 		turn: 1,
-		unattended: true,
+		resources: resources ?? [],
+		unattended: { custom_tools: custom_tools ?? "refuse" },
 	}),
 	Story.succeed(Harness.runTurn, {
 		thinking: null,
@@ -705,6 +725,161 @@ describe("Checkfu automations", () => {
 			Story.then(next, new AutomationCreated(config)),
 			Story.then(capacity, new AutomationSlotReserved({ automation_id: next.id })),
 			Story.state(capacity, { reserved: MAX_LIVE_AUTOMATIONS }),
+		)
+	})
+	describe("session inputs", () => {
+		const textOf = (given: AutomationSessionInputs) => {
+			const text = encodeSessionInputs(given)
+			if (text === undefined) {
+				throw new Error("The session inputs do not fit their text.")
+			}
+			return text
+		}
+		const store = MemoryStore.ref(MemoryStoreId.make("memstore_team"))
+		const repository = "https://github.com/acme/app"
+		const inputs: AutomationSessionInputs = {
+			resources: [
+				{ type: "memory_store", memory_store_id: store.id },
+				{ type: "github_repository", url: repository },
+			],
+			vault_ids: [],
+			mcp_server_credentials: [],
+			custom_tools: "wait",
+		}
+		const memoryMount = {
+			id: SessionResourceId.make("sesrsc_memory"),
+			type: "memory_store" as const,
+			memory_store_id: store.id,
+			access: "read_write" as const,
+			instructions: null,
+			name: "Team",
+			description: "Shared notes.",
+			mount_path: memoryMountPath("Team", store.id),
+		}
+		const repositoryMount = {
+			id: SessionResourceId.make("sesrsc_repository"),
+			type: "github_repository" as const,
+			url: repository,
+			mount_path: "/workspace/app",
+			checkout: null,
+			access: "read_write" as const,
+		}
+		const withInputs = [
+			...world,
+			Story.given(store, new MemoryStoreCreated({ name: "Team", description: "Shared notes." })),
+			Story.when(admit({ session_inputs: textOf(inputs) })),
+			Story.then(automation, new AutomationCreated({ ...config, session_inputs: textOf(inputs) })),
+			Story.then(capacity, new AutomationSlotReserved({ automation_id: automation.id })),
+		]
+		const opening = (run: number, given: AutomationSessionInputs) =>
+			Story.call(SessionInputs.open, {
+				session_id: sessionOf(run).id,
+				automation_id: automation.id,
+				agent_id: agent.id,
+				agent_version: 1,
+				environment_id: environment.id,
+				title: config.name,
+				text: config.text,
+				inputs: textOf(given),
+			})
+		const openedBy = Story.succeed(SessionInputs.open, undefined)
+
+		it.effect("hands a run with session inputs to the session opener", () =>
+			story(
+				...withInputs,
+				Story.view(AutomationView, automation, { session_inputs: textOf(inputs) }),
+				Story.when(new RunAutomation({ automation_id: automation.id })),
+				opening(1, inputs),
+				openedBy,
+				Story.then(automation, manual(1), startedOn(1, null)),
+			),
+		)
+
+		it.effect("opens an automation's session with its mounts and lets custom tools wait", () =>
+			story(
+				...withInputs,
+				Story.when(
+					new AdmitMountedSession({
+						session_id: sessionOf(1).id,
+						automation_id: automation.id,
+						custom_tools: "wait",
+						agent_id: BoundedAgentId.make(agent.id),
+						agent_version: 1,
+						environment_id: BoundedEnvironmentId.make(environment.id),
+						title: config.name,
+						mcp_server_credentials: NO_MCP_SERVER_CREDENTIALS,
+						resources: [memoryMount, repositoryMount],
+						initial: { type: "start", text: config.text },
+					}),
+				),
+				...opened(1, 1, config, {
+					resources: [memoryMount, repositoryMount],
+					custom_tools: "wait",
+				}),
+			),
+		)
+
+		it.effect("gives the next run, not a started one, the updated inputs", () => {
+			const next: AutomationSessionInputs = {
+				...inputs,
+				resources: [{ type: "github_repository", url: repository }],
+				custom_tools: "refuse",
+			}
+			return story(
+				...withInputs,
+				Story.when(new RunAutomation({ automation_id: automation.id })),
+				opening(1, inputs),
+				openedBy,
+				Story.then(automation, manual(1), startedOn(1, null)),
+				Story.when(
+					new UpdateAutomation({
+						automation_id: automation.id,
+						expected_revision: 1,
+						...config,
+						agent_id: BoundedAgentId.make(config.agent_id),
+						environment_id: BoundedEnvironmentId.make(config.environment_id),
+						content_changed: true,
+						session_inputs: textOf(next),
+					}),
+				),
+				Story.then(
+					automation,
+					new AutomationUpdated({
+						...config,
+						session_inputs: textOf(next),
+						revision: 2,
+						activation: 0,
+						rescheduled: false,
+					}),
+				),
+				Story.when(new RunAutomation({ automation_id: automation.id })),
+				opening(2, next),
+				openedBy,
+				Story.then(automation, manual(2), startedOn(2, null)),
+			)
+		})
+
+		it.effect("pauses without a session when the opener refuses an input", () =>
+			story(
+				...withInputs,
+				Story.when(new RunAutomation({ automation_id: automation.id })),
+				opening(1, inputs),
+				Story.fail(
+					SessionInputs.open,
+					SessionInputsRefused.make({
+						error_type: "resource_unavailable",
+						message: "Memory store memstore_team not found.",
+						unrecoverable: true,
+					}),
+				),
+				Story.then(
+					automation,
+					manual(1),
+					failedOn(1, null, "resource_unavailable", "Memory store memstore_team not found."),
+					new AutomationPaused({ reason: "resource_unavailable" }),
+				),
+				Story.then(sessionOf(1)),
+			),
 		)
 	})
 })

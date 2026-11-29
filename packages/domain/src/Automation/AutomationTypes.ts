@@ -1,4 +1,8 @@
+import { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
+import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+
+export { AutomationSessionInputs }
 
 export {
 	AutomationDescription,
@@ -15,6 +19,28 @@ export {
 	PositiveInt,
 	Timezone,
 } from "@checkfu/sdk/Schemas"
+
+export const NO_SESSION_INPUTS: AutomationSessionInputs = {
+	resources: [],
+	vault_ids: [],
+	mcp_server_credentials: [],
+	custom_tools: "refuse",
+}
+
+export const MAX_AUTOMATION_SESSION_INPUTS_TEXT_LENGTH = 200_000
+
+export const AutomationSessionInputsText = Schema.String.check(
+	Schema.isMaxLength(MAX_AUTOMATION_SESSION_INPUTS_TEXT_LENGTH),
+)
+
+const sessionInputsJson = Schema.fromJsonString(AutomationSessionInputs)
+const encodeSessionInputsJson = Schema.encodeUnknownOption(sessionInputsJson)
+const fitsSessionInputsText = Schema.is(AutomationSessionInputsText)
+
+export const encodeSessionInputs = (inputs: AutomationSessionInputs): string | undefined =>
+	Option.getOrUndefined(Option.filter(encodeSessionInputsJson(inputs), fitsSessionInputsText))
+
+export const decodeSessionInputs = Schema.decodeOption(sessionInputsJson)
 
 export const MAX_PAUSE_REASON_LENGTH = 128
 

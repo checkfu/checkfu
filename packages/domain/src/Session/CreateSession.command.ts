@@ -6,13 +6,14 @@ import { McpServerCredentialsText } from "../Mcp/McpServers.ts"
 import { InitialMessages } from "./InitialMessages.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionResources } from "./SessionResource.ts"
-import { PositiveInt, ResourceId, SessionTitle } from "./SessionTypes.ts"
+import { PositiveInt, ResourceId, SessionTitle, Unattended } from "./SessionTypes.ts"
 
 export class SessionCreated extends Domain.Event("session.created", {
 	agent_id: ResourceId,
 	agent_version: PositiveInt,
 	environment_id: ResourceId,
 	automation_id: Schema.optionalKey(AutomationId),
+	unattended: Schema.optionalKey(Unattended),
 	title: Schema.NullOr(Schema.String),
 	mcp_server_credentials: Schema.optionalKey(McpServerCredentialsText),
 	resources: SessionResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),

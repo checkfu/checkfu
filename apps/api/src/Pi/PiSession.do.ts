@@ -9,11 +9,13 @@ import { Harness, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable"
 import { decodeAgentTools } from "@checkfu/domain/Mcp/McpServers"
 import type { AgentTool, CustomTool } from "@checkfu/domain/Mcp/McpServers"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
+import { Unattended } from "@checkfu/domain/Session/SessionTypes"
 import type { PiHarness } from "agents/harness/pi"
 import * as Effect from "effect/Effect"
 import * as PubSub from "effect/PubSub"
 import * as Stream from "effect/Stream"
 import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import * as Semaphore from "effect/Semaphore"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import { Connection } from "../Connection/Connection.do.ts"
@@ -81,6 +83,7 @@ interface AdmittedExecution {
 }
 const AGENT_TOOLS = "agent-tools"
 const UNATTENDED = "unattended"
+const decodeUnattended = Schema.decodeUnknownOption(Unattended)
 
 export const makePiHarnessBackend = (
 	harness: PiHarness,
@@ -247,7 +250,7 @@ export const PiSessionLive = PiSession.make(
 				const turnCalls = turnCallLog({
 					exec: (query, ...bindings) => rawCtx.storage.sql.exec(query, ...bindings),
 				})
-				let unattended = rawCtx.storage.kv.get<boolean>(UNATTENDED) === true
+				let unattended = Option.getOrUndefined(decodeUnattended(rawCtx.storage.kv.get(UNATTENDED)))
 				let declared: ReadonlyArray<AgentTool> | undefined
 				const agentTools = (): ReadonlyArray<AgentTool> => {
 					if (declared === undefined) {
@@ -404,9 +407,9 @@ export const PiSessionLive = PiSession.make(
 					...harnessBackend,
 					turnCalls,
 					publishMcp: async (request) => {
-						if (request.unattended === true && !unattended) {
-							rawCtx.storage.kv.put(UNATTENDED, true)
-							unattended = true
+						if (request.unattended !== undefined && unattended === undefined) {
+							rawCtx.storage.kv.put(UNATTENDED, request.unattended)
+							unattended = request.unattended
 						}
 						const session = request.mcp === undefined ? undefined : await loadMcp()
 						const published =

@@ -1,7 +1,7 @@
 import { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
 import { AgentToolsText, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
 import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harness.external"
-import { ModelUsage, ToolEvent } from "@checkfu/domain/Session/SessionTypes"
+import { ModelUsage, ToolEvent, Unattended } from "@checkfu/domain/Session/SessionTypes"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
 import { HeldSecret, PutMode, PutOutcome } from "../Connection/SecretCustody.ts"
@@ -27,7 +27,7 @@ export const PiTurnRequest = Schema.Struct({
 	modelId: Schema.String,
 	system: Schema.NullOr(Schema.String),
 	systemContext: Schema.optionalKey(Schema.String),
-	unattended: Schema.optionalKey(Schema.Literal(true)),
+	unattended: Schema.optionalKey(Unattended),
 	text: Schema.String,
 	unpublishedOperationIds: Schema.Array(Schema.String),
 	mcp: Schema.optionalKey(McpTurn),

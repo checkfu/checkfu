@@ -293,6 +293,79 @@ describe("PiSession real Durable Object under workerd", () => {
 		expect((await answer(attended.id, pending.tool_use_id, "Receipt found")).status).toBe(200)
 	}, 60_000)
 
+	it("waits for the application to answer a custom tool when the automation asks it to", async () => {
+		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+			name: "Waiting reporter",
+			model: "gpt-4o-mini",
+			tools: [
+				{
+					type: "custom",
+					name: "receipt",
+					description: "Return a receipt",
+					input_schema: { type: "object", properties: {} },
+				},
+			],
+		})
+		fakeOpenAI.setHandler((request) =>
+			request.toolOutputs.length === 0
+				? { kind: "tool_call", name: "receipt", arguments: {} }
+				: { kind: "reply", text: `Used ${request.toolOutputs.join(" | ")}.` },
+		)
+		const automation = await apiJson<{ readonly id: string; readonly custom_tools: string }>(
+			"/v1/automations",
+			{
+				method: "POST",
+				headers: { "idempotency-key": "waiting-custom-tool" },
+				body: {
+					name: "Waiting receipt report",
+					agent: agent.id,
+					environment_id: environmentId,
+					initial_events: [userMessage("Find the receipt.")],
+					schedule: { type: "cron", expression: "0 0 1 1 *", timezone: "UTC" },
+					custom_tools: "wait",
+				},
+			},
+		)
+		expect([201, 202]).toContain(automation.status)
+		const automationPath = `/v1/automations/${automation.body.id}`
+		await pollResourceReady(automationPath)
+		const queued = await apiJson<{ readonly run: number }>(`${automationPath}/run`, {
+			method: "POST",
+		})
+		expect(queued.status).toBe(201)
+		const ran = await pollResourceReady<{ readonly session_id: string }>(
+			`${automationPath}/runs/${queued.body.run}`,
+			(row) => typeof row.session_id === "string",
+		)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(ran.session_id)).findLast(
+						(event) => event.type === "session.status_idle",
+					)?.stop_reason?.type,
+				{ timeout: 20_000 },
+			)
+			.toBe("requires_action")
+		const pending = (await listAllEvents(ran.session_id)).find(
+			(event) => event.type === "agent.custom_tool_use",
+		)
+		if (pending?.tool_use_id === undefined) {
+			throw new Error("No pending receipt")
+		}
+		expect((await answer(ran.session_id, pending.tool_use_id, "Receipt found")).status).toBe(200)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(ran.session_id)).findLast(
+						(event) => event.type === "session.status_idle",
+					)?.stop_reason?.type,
+				{ timeout: 20_000 },
+			)
+			.toBe("end_turn")
+		const events = await listAllEvents(ran.session_id)
+		expect(events.some((event) => event.type === "agent.message")).toBe(true)
+	}, 60_000)
+
 	it("isolates pending custom tools across parallel sessions, including archived and repeated answers", async () => {
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Parallel receipts",

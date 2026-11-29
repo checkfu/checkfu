@@ -1552,6 +1552,30 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "vaultIds",
+			flagName: "vault-ids",
+			wireName: "vault_ids",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "mcpServerCredentials",
+			flagName: "mcp-server-credentials",
+			wireName: "mcp_server_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "customTools",
+			flagName: "custom-tools",
+			wireName: "custom_tools",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "idempotencyKey",
 			flagName: "idempotency-key",
 			wireName: "idempotency-key",
@@ -1599,6 +1623,26 @@ const automationsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		vaultIds: FlagString("vault-ids").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers when each run starts, so a rotated or added credential applies to the next run. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Explicit credentials for named servers. An explicit binding wins over vault matching. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		customTools: FlagLiterals("custom-tools", ["refuse", "wait"]).pipe(
+			FlagWithDescription(
+				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+			),
+			FlagOptional,
+		),
 		idempotencyKey: FlagString("idempotency-key").pipe(
 			FlagWithMetavar("KEY"),
 			FlagWithDescription(
@@ -1610,7 +1654,7 @@ const automationsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an automation that runs an agent on a cron schedule. Each run starts a new session in the configured environment and sends the initial events. (accepts flags and/or JSON/YAML on stdin)",
+		"Create an automation that runs an agent on a cron schedule. Each run starts a new session in the configured environment and sends the initial events. (accepts flags and/or JSON/YAML on stdin; resources is read only from stdin because it carries a secret)",
 	),
 	CommandWithExamples([
 		{
@@ -1914,6 +1958,30 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			kind: "structured",
 			required: false,
 		},
+		{
+			propName: "vaultIds",
+			flagName: "vault-ids",
+			wireName: "vault_ids",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "mcpServerCredentials",
+			flagName: "mcp-server-credentials",
+			wireName: "mcp_server_credentials",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
+			propName: "customTools",
+			flagName: "custom-tools",
+			wireName: "custom_tools",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
 	],
 }
 
@@ -1962,11 +2030,31 @@ const automationsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		vaultIds: FlagString("vault-ids").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Vaults for later runs, replacing the whole list. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		mcpServerCredentials: FlagString("mcp-server-credentials").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Explicit credentials for later runs, replacing the whole list. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
+		customTools: FlagLiterals("custom-tools", ["refuse", "wait"]).pipe(
+			FlagWithDescription(
+				"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+			),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(automationsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. (accepts flags and/or JSON/YAML on stdin)",
+		"Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. (accepts flags and/or JSON/YAML on stdin; resources is read only from stdin because it carries a secret)",
 	),
 )
 

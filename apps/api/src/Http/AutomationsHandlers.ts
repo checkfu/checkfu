@@ -42,6 +42,13 @@ import {
 import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { MAX_MESSAGE_TEXT_LENGTH, MessageText } from "@checkfu/domain/Session/SessionTypes"
+import {
+	NO_SESSION_INPUTS,
+	decodeSessionInputs,
+	encodeSessionInputs,
+} from "@checkfu/domain/Automation/AutomationTypes"
+import { VaultId } from "@checkfu/domain/Vault/Vault.id"
+import type { AutomationSessionInputs } from "@checkfu/sdk/Schemas"
 import * as Clock from "effect/Clock"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
@@ -55,6 +62,8 @@ import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import * as Schedule from "effect/Schedule"
 import { CheckfuApi } from "./Api.ts"
+import type { CreateSessionResource } from "./Api.ts"
+import { makeSessionInputs } from "./SessionInputs.ts"
 import { listPage, makeLister } from "./Listing.ts"
 import {
 	reusedKey,
@@ -80,10 +89,12 @@ const automationResource = (snapshot: AutomationSnapshot, now: number) => {
 		runs,
 		activation: _activation,
 		upcoming,
+		session_inputs,
 		...rest
 	} = snapshot
 	return {
 		...rest,
+		...sessionInputsOfSnapshot(session_inputs),
 		agent: { id: agent_id, version: agent_version },
 		initial_events: [{ type: "user.message" as const, content: [{ type: "text" as const, text }] }],
 		run_count: runs,
@@ -166,6 +177,76 @@ const rejectUnavailableReference = (status: 404 | 409, description: string | und
 		code: ERROR_CODES.automationReferenceUnavailable,
 	})
 
+const REPOSITORY_TOKEN_REFUSED =
+	"An automation stores no secrets, so a repository resource cannot carry authorization_token. Leave it out for a public repository."
+
+const storedResource = (resource: CreateSessionResource) =>
+	Effect.gen(function* () {
+		if (resource.type !== "github_repository") {
+			return resource
+		}
+		const { authorization_token, ...repository } = resource
+		if (authorization_token !== undefined) {
+			return yield* reject(400, REPOSITORY_TOKEN_REFUSED)
+		}
+		return repository
+	})
+
+type SessionInputsPayload = {
+	readonly resources?: ReadonlyArray<CreateSessionResource>
+	readonly vault_ids?: ReadonlyArray<string>
+	readonly mcp_server_credentials?: AutomationSessionInputs["mcp_server_credentials"]
+	readonly custom_tools?: AutomationSessionInputs["custom_tools"]
+}
+
+const givesSessionInputs = (payload: SessionInputsPayload) =>
+	[payload.resources, payload.vault_ids, payload.mcp_server_credentials, payload.custom_tools].some(
+		(given) => given !== undefined,
+	)
+
+const sessionInputsOf = (payload: SessionInputsPayload, current: AutomationSessionInputs) =>
+	Effect.map(
+		payload.resources === undefined
+			? Effect.succeed(current.resources)
+			: Effect.forEach(payload.resources, storedResource),
+		(resources): AutomationSessionInputs => ({
+			resources,
+			vault_ids:
+				payload.vault_ids === undefined
+					? current.vault_ids
+					: payload.vault_ids.map((id) => VaultId.make(id)),
+			mcp_server_credentials: payload.mcp_server_credentials ?? current.mcp_server_credentials,
+			custom_tools: payload.custom_tools ?? current.custom_tools,
+		}),
+	)
+
+const isDefaultSessionInputs = (inputs: AutomationSessionInputs) =>
+	inputs.resources.length === 0 &&
+	inputs.vault_ids.length === 0 &&
+	inputs.mcp_server_credentials.length === 0 &&
+	inputs.custom_tools === "refuse"
+
+const sessionInputsOfSnapshot = (text: string | undefined): AutomationSessionInputs =>
+	text === undefined
+		? NO_SESSION_INPUTS
+		: Option.getOrThrowWith(
+				decodeSessionInputs(text),
+				() => new Error("The automation's stored session inputs cannot be read."),
+			)
+
+const storedSessionInputs = (inputs: AutomationSessionInputs) => {
+	if (isDefaultSessionInputs(inputs)) {
+		return Effect.succeed({})
+	}
+	const session_inputs = encodeSessionInputs(inputs)
+	return session_inputs === undefined
+		? reject(400, "The automation's resources and credentials are too long to store.")
+		: Effect.succeed({ session_inputs })
+}
+
+const sameSessionInputs = (left: AutomationSessionInputs, right: AutomationSessionInputs) =>
+	JSON.stringify(left) === JSON.stringify(right)
+
 const rejectUnusableSchedule = () =>
 	reject(400, AutomationScheduleUnusable.annotations.description ?? "Invalid schedule.", {
 		code: ERROR_CODES.automationScheduleUnusable,
@@ -194,6 +275,31 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 		const list = yield* makeLister
 		const digest = yield* Digest.Digest
 		const random = yield* SecureRandom.SecureRandom
+		const sessionInputs = yield* makeSessionInputs
+
+		const referenceRefusals = {
+			AgentNotFound: () => rejectUnavailableReference(404, AgentNotFound.annotations.description),
+			AgentVersionNotFound: () =>
+				rejectUnavailableReference(404, AgentVersionNotFound.annotations.description),
+			EnvironmentNotFound: () =>
+				rejectUnavailableReference(404, EnvironmentNotFound.annotations.description),
+			AgentArchivedError: () =>
+				rejectUnavailableReference(409, AgentArchivedError.annotations.description),
+			EnvironmentArchivedError: () =>
+				rejectUnavailableReference(409, EnvironmentArchivedError.annotations.description),
+		}
+
+		const checkSessionInputs = (
+			agent_id: AgentId,
+			agent_version: number | null,
+			environment_id: EnvironmentId,
+			inputs: AutomationSessionInputs,
+		) =>
+			isDefaultSessionInputs(inputs)
+				? Effect.void
+				: sessionInputs
+						.checked(agent_id, agent_version, environment_id, inputs)
+						.pipe(Effect.asVoid, Effect.catchTags(referenceRefusals))
 
 		const committed = (id: AutomationId) =>
 			Effect.gen(function* () {
@@ -302,6 +408,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const idempotencyKey = headers["idempotency-key"]
 					const { agent_id, agent_version } = yield* agentOf(payload.agent)
 					const environment_id = yield* environmentOf(payload.environment_id)
+					const inputs = yield* sessionInputsOf(payload, NO_SESSION_INPUTS)
+					yield* checkSessionInputs(agent_id, agent_version, environment_id, inputs)
 					const command = {
 						// Keep the create receipt compatible when a deployment changes capacity assignment.
 						capacity_id: AUTOMATION_CAPACITY,
@@ -312,6 +420,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						environment_id,
 						text: yield* textOf(payload.initial_events),
 						schedule: payload.schedule,
+						...(yield* storedSessionInputs(inputs)),
 					}
 					const identity = yield* createIdentity(digest, random, {
 						resource: "automation",
@@ -373,6 +482,8 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const timeout = yield* AutomationReadWaitTimeout
 					const send = Effect.gen(function* () {
 						const current = yield* currentOf(id, payload.revision)
+						const currentInputs = sessionInputsOfSnapshot(current.session_inputs)
+						const inputs = yield* sessionInputsOf(payload, currentInputs)
 						const next = {
 							name: payload.name ?? current.name,
 							description:
@@ -393,16 +504,30 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 						) {
 							return yield* rejectUnusableSchedule()
 						}
+						if (
+							givesSessionInputs(payload) ||
+							agent !== undefined ||
+							environment_id !== undefined
+						) {
+							yield* checkSessionInputs(
+								AgentId.make(next.agent_id),
+								next.agent_version,
+								EnvironmentId.make(next.environment_id),
+								inputs,
+							)
+						}
 						const content_changed = [
 							next.name !== current.name,
 							next.description !== current.description,
 							next.text !== current.text,
+							!sameSessionInputs(inputs, currentInputs),
 						].includes(true)
 						const receipt = yield* updates.send(
 							new UpdateAutomation({
 								automation_id: id,
 								expected_revision: current.revision,
 								...next,
+								...(yield* storedSessionInputs(inputs)),
 								content_changed,
 							}),
 						)

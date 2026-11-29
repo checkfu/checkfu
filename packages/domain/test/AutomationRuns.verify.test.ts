@@ -2,6 +2,8 @@ import { AUTOMATION_CAPACITY } from "../src/Automation/AutomationCapacity.id.ts"
 import { AutomationArchived } from "../src/Automation/ArchiveAutomation.command.ts"
 import { AutomationSlotReleased } from "../src/Automation/ReleaseAutomationSlot.command.ts"
 import * as Explore from "@alchemy.run/domain/Explore"
+import * as Layer from "effect/Layer"
+import { SessionInputsUnresolved } from "../src/Automation/SessionInputs.external.ts"
 import { Story } from "@alchemy.run/domain/Story"
 import * as Verify from "@alchemy.run/domain/Verify"
 import * as NodeServices from "@effect/platform-node/NodeServices"
@@ -22,7 +24,9 @@ import {
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
 import { addToolUseId, removeToolUseId } from "../src/Session/SessionTypes.ts"
 
-const story = Story.make(AutomationRuns, { layer: AutomationRunsHandlersLive })
+const story = Story.make(AutomationRuns, {
+	layer: AutomationRunsHandlersLive.pipe(Layer.provide(SessionInputsUnresolved)),
+})
 
 it("recognizes a release witness only for the archived Automation's capacity owner", () => {
 	const witness = AutomationRuns.sometimes["AnArchivedAutomationFreesItsSlot"]

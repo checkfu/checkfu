@@ -62,7 +62,9 @@ import { PiDurableHarnessLive, makePiTurnExecutorLayer } from "../../src/Pi/PiDu
 import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/HarnessCall.ts"
 import { makeSessionOutputs, SESSION_OUTPUTS_PATH } from "../../src/Workspace/SessionOutputs.ts"
 import { makeOutputsSaver } from "../../src/Files/OutputsSaverLive.ts"
+import { SessionInputsLive } from "../../src/Http/SessionInputs.ts"
 import { OutputsSaver, OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
+import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
 import { makeArtifactStoreMemory } from "../../src/Artifacts/ArtifactStoreMemory.ts"
 import { FileBytesLive } from "../../src/Files/FileBytesLive.ts"
 import { makeFileStoreMemory } from "../../src/Files/FileStoreMemory.ts"
@@ -256,6 +258,7 @@ export const checkfuWithHarness = <E, R>(
 			Layer.provide(ArtifactBytesKept),
 			Layer.provide(FileBytesKept),
 			Layer.provide(OutputsUnsaved),
+			Layer.provide(SessionInputsUnresolved),
 			Layer.provide(ListingStore.memory),
 			Layer.provide(harness),
 		),
@@ -878,6 +881,7 @@ export const makePiDurableTestLayer = (
 			),
 			Layer.provide(FileBytesLive.pipe(Layer.provide(fileStore.layer))),
 			Layer.provide(OutputsSaverRecorded.pipe(Layer.provide(fileStore.layer))),
+			Layer.provide(SessionInputsLive),
 			Layer.provide(WebhookEventsRuntimeLive),
 		),
 	).pipe(Layer.provide(executorLayer))

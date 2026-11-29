@@ -42,6 +42,29 @@ Cron expressions run in an IANA time zone, so `0 9 * * 1-5` fires at 09:00 New Y
 
 Passing an Agent ID pins its latest version at that moment. Later edits to the Agent do not affect the Automation until you update its `agent`.
 
+## What each run's Session gets
+
+An Automation can carry the same inputs a Session takes when you create one yourself, and every run passes them to its new Session:
+
+- `resources`: memory stores, files, artifacts, skills and GitHub repositories to mount. An artifact or skill without a `version` mounts the version that is current when the run starts.
+- `vault_ids` and `mcp_server_credentials`: the credentials for the Agent's MCP servers. They are matched when each run starts, so a credential you rotate or add in a Vault applies to the next run.
+
+```ts
+await client.automations.update(automation.id, {
+	resources: [
+		{ type: "memory_store", memory_store_id: store.id },
+		{ type: "github_repository", url: "https://github.com/acme/app", access: "read_only" },
+	],
+	vault_ids: [vault.id],
+})
+```
+
+An Automation stores no secrets, so a repository resource cannot carry `authorization_token`; the request is refused with `400`. Updating these fields replaces the whole list and changes later runs only; a run that already started keeps its Session's resources. If a resource is gone when a run starts, the run fails with `resource_unavailable` and the Automation pauses.
+
+### Custom tools
+
+Nobody watches a scheduled Session by default, so when the agent calls a [custom tool](/guides/add-an-agent-to-your-app#handle-tool-calls), the call is refused and the agent is told to continue without it. If your application answers custom tools for its Automations, set `custom_tools: "wait"`: the Session then pauses with `stop_reason` `requires_action`, as one you start yourself does, until you send `user.custom_tool_result`. Subscribe to `session.status_idled` to see the pause. MCP tools that need a person's approval are refused in an Automation's Session either way.
+
 ## Run it now
 
 A manual run starts right away, even while the Automation is paused, without changing its schedule:

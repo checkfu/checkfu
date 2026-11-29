@@ -21,7 +21,7 @@ import {
 import { Session } from "./Session.aggregate.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionResources } from "./SessionResource.ts"
-import { MessageText, NonNegativeInt, PositiveInt, ResourceId } from "./SessionTypes.ts"
+import { MessageText, NonNegativeInt, PositiveInt, ResourceId, Unattended } from "./SessionTypes.ts"
 
 export { TurnOutcome, RUN_TURN_ACTIVITIES, StepOutcome }
 
@@ -50,7 +50,7 @@ export class RunTurn extends Domain.Saga("RunTurn", {
 		turn: PositiveInt,
 		input: Schema.Array(MessageText),
 		system_context: Schema.optionalKey(Schema.String),
-		unattended: Schema.optionalKey(Schema.Literal(true)),
+		unattended: Schema.optionalKey(Unattended),
 		last_reply_turn: NonNegativeInt,
 		segment: PositiveInt,
 	},
@@ -112,7 +112,7 @@ export const RunTurnLive = RunTurn.toLayer(
 						...(payload.system_context === undefined
 							? {}
 							: { system_context: payload.system_context }),
-						...(payload.unattended === true ? { unattended: true as const } : {}),
+						...(payload.unattended === undefined ? {} : { unattended: payload.unattended }),
 						last_reply_turn: payload.last_reply_turn,
 						segment,
 					})

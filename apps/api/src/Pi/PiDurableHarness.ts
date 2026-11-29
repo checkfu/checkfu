@@ -584,7 +584,7 @@ export const PiDurableHarnessLive = boundedHarness(
 						modelId: resolved.modelId,
 						system: version.system,
 						systemContext,
-						...(args.unattended === true ? { unattended: true as const } : {}),
+						...(args.unattended === undefined ? {} : { unattended: args.unattended }),
 						text: userText,
 						...(mcp === undefined ? {} : { mcp }),
 						...(tools === undefined ? {} : { tools }),

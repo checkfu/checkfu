@@ -1,4 +1,3 @@
-import { MAX_FILE_MOUNT_RELATIVE_LENGTH } from "./PathSegment.ts"
 import * as Effect from "effect/Effect"
 import * as HttpApi from "effect/http-api/HttpApi"
 import * as HttpApiClient from "effect/http-api/HttpApiClient"
@@ -35,11 +34,8 @@ import {
 	ArtifactVersionFilesInput,
 	ArtifactId,
 	ArtifactMount,
-	ARTIFACT_MOUNT_ROOT,
 	SkillMount,
 	FileMount,
-	FILE_MOUNT_ROOT,
-	MAX_MOUNT_PATH_LENGTH,
 	ArtifactName,
 	ArtifactPath,
 	ArtifactContentType,
@@ -75,7 +71,6 @@ import {
 	MAX_MCP_SERVERS,
 	MAX_MCP_SERVER_URL_LENGTH,
 	McpServer,
-	McpServerName,
 	McpServerUrl,
 	DenyMessage,
 	MAX_CUSTOM_TOOL_RESULT_LENGTH,
@@ -88,8 +83,6 @@ import {
 	ToolConfirmationResult,
 	GitHubRepositoryResource,
 	MAX_SESSION_RESOURCES,
-	MemoryAccess,
-	MemoryInstructions,
 	MemoryStoreResource,
 	MemoryContent,
 	MemoryId,
@@ -103,11 +96,7 @@ import {
 	NonEmptyString,
 	PositiveInt,
 	PublicationAddress,
-	RepositoryAccess,
-	RepositoryCheckout,
-	RepositoryMountPath,
 	RepositoryTokenText,
-	RepositoryUrl,
 	ResourceId,
 	Timezone,
 	ResourceListCursor,
@@ -138,6 +127,17 @@ import {
 	McpToolset,
 	MAX_CUSTOM_TOOLS,
 	MAX_CUSTOM_TOOL_INPUT_SCHEMA_LENGTH,
+	GitHubRepositoryParams,
+	MemoryStoreParams,
+	ArtifactMountParams,
+	SkillMountParams,
+	FileMountParams,
+	McpServerCredentialBindings,
+	SessionVaultIds,
+	AutomationRepositoryParams,
+	AutomationSessionResource,
+	AutomationCustomTools,
+	AutomationSessionInputs,
 } from "./Schemas.ts"
 import type { AgentTool, SessionEventType } from "./Schemas.ts"
 import {
@@ -152,7 +152,6 @@ import {
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
-	MAX_SESSION_VAULTS,
 	MAX_QUERY_INTEGER,
 } from "./Limits.ts"
 
@@ -729,91 +728,6 @@ export const MemoryListItem = Schema.Struct({
 	memory_store_id: MemoryStoreId,
 })
 
-export const GitHubRepositoryParams = Schema.Struct({
-	type: Schema.Literal("github_repository"),
-	url: RepositoryUrl.annotate({
-		description: "Repository URL, https://github.com/<owner>/<repository>",
-	}),
-	authorization_token: Schema.optionalKey(
-		RepositoryTokenText.annotate({
-			description:
-				"GitHub token used to clone and fetch, and to push when access is read_write. Never returned.",
-		}),
-	),
-	access: Schema.optionalKey(
-		RepositoryAccess.annotate({
-			description:
-				"read_write (default) lets the session push with the token. read_only allows clone and fetch.",
-		}),
-	),
-	checkout: Schema.optionalKey(
-		Schema.NullOr(RepositoryCheckout).annotate({
-			description: "Branch or commit to check out. Defaults to the default branch.",
-		}),
-	),
-	mount_path: Schema.optionalKey(
-		RepositoryMountPath.annotate({
-			description: "Where the repository is cloned. Defaults to /workspace/<repository>.",
-		}),
-	),
-})
-
-export const MemoryStoreParams = Schema.Struct({
-	type: Schema.Literal("memory_store"),
-	memory_store_id: ResourceId.annotate({ description: "Memory store to mount" }),
-	access: Schema.optionalKey(
-		MemoryAccess.annotate({
-			description: "read_write (default) saves the session's changes; read_only does not",
-		}),
-	),
-	instructions: Schema.optionalKey(
-		Schema.NullOr(MemoryInstructions).annotate({
-			description: "How this session should use the store. Shown to the agent.",
-		}),
-	),
-})
-
-export const ArtifactMountParams = Schema.Struct({
-	type: Schema.Literal("artifact"),
-	artifact_id: ResourceId.annotate({ description: "Artifact whose files to mount, read-only" }),
-	version: Schema.optionalKey(
-		PositiveInt.annotate({ description: "Version to mount (default: the current version)" }),
-	),
-	mount_path: Schema.optionalKey(
-		ArtifactPath.check(
-			Schema.isMaxCodePoints(
-				Math.floor((MAX_MOUNT_PATH_LENGTH - ARTIFACT_MOUNT_ROOT.length - 1) / 2),
-			),
-			Schema.isPattern(/^[^/]+$/u),
-		).annotate({
-			description: `Directory name under ${ARTIFACT_MOUNT_ROOT}. Defaults to a name derived from the artifact's name.`,
-		}),
-	),
-})
-
-export const SkillMountParams = Schema.Struct({
-	type: Schema.Literal("skill"),
-	artifact_id: ResourceId.annotate({
-		description:
-			"Artifact that holds the skill: a SKILL.md at its root, and the files it refers to",
-	}),
-	version: Schema.optionalKey(
-		PositiveInt.annotate({ description: "Version to use (default: the current version)" }),
-	),
-})
-
-export const FileMountParams = Schema.Struct({
-	type: Schema.Literal("file"),
-	file_id: FileId.annotate({
-		description: "File to place in the session's uploads directory, read-only",
-	}),
-	mount_path: Schema.optionalKey(
-		ArtifactPath.check(Schema.isMaxLength(MAX_FILE_MOUNT_RELATIVE_LENGTH)).annotate({
-			description: `Path relative to ${FILE_MOUNT_ROOT}, up to ${MAX_FILE_MOUNT_RELATIVE_LENGTH} UTF-16 code units. Defaults to the file's name.`,
-		}),
-	),
-})
-
 const CreateSessionResource = Schema.Union([
 	GitHubRepositoryParams,
 	MemoryStoreParams,
@@ -826,6 +740,25 @@ export type CreateSessionResource = typeof CreateSessionResource.Type
 const CreateSessionResources = Schema.Array(CreateSessionResource).check(
 	Schema.isMaxLength(MAX_SESSION_RESOURCES),
 )
+
+const automationSessionFields = {
+	resources: CreateSessionResources.annotate({
+		description:
+			"Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token. An artifact or skill without a version mounts the version that is current when the run starts.",
+	}),
+	vault_ids: SessionVaultIds.annotate({
+		description:
+			"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers when each run starts, so a rotated or added credential applies to the next run.",
+	}),
+	mcp_server_credentials: McpServerCredentialBindings.annotate({
+		description:
+			"Explicit credentials for named servers. An explicit binding wins over vault matching.",
+	}),
+	custom_tools: AutomationCustomTools.annotate({
+		description:
+			"What a run's session does when the agent calls a custom tool. refuse (default) tells the agent nobody will answer. wait pauses the session with stop_reason requires_action until your application sends user.custom_tool_result, as in a session you start yourself. Tools that need a person's approval are refused either way.",
+	}),
+}
 
 const SessionAgentReference = AgentReference.annotate({
 	description:
@@ -851,23 +784,16 @@ export const CreateSessionBody = Schema.Struct({
 		Schema.NullOr(SessionTitle).annotate({ description: "Optional session title" }),
 	),
 	vault_ids: Schema.optionalKey(
-		Schema.Array(VaultId).check(Schema.isMaxLength(MAX_SESSION_VAULTS)).annotate({
+		SessionVaultIds.annotate({
 			description:
 				"Vaults whose credentials the session may use. A server with exactly one matching credential across them is bound to it.",
 		}),
 	),
 	mcp_server_credentials: Schema.optionalKey(
-		Schema.Array(
-			Schema.Struct({
-				mcp_server_name: McpServerName,
-				credential_id: CredentialId,
-			}),
-		)
-			.check(Schema.isMaxLength(MAX_MCP_SERVERS))
-			.annotate({
-				description:
-					"Explicit credentials for named servers. An explicit binding wins over vault matching.",
-			}),
+		McpServerCredentialBindings.annotate({
+			description:
+				"Explicit credentials for named servers. An explicit binding wins over vault matching.",
+		}),
 	),
 	resources: Schema.optionalKey(
 		CreateSessionResources.annotate({
@@ -906,6 +832,10 @@ export const CreateAutomationBody = Schema.Struct({
 		description:
 			"When the automation fires: a cron expression that names a single minute, so it fires at most once per clock hour, read in an IANA time zone name such as America/New_York",
 	}),
+	resources: Schema.optionalKey(automationSessionFields.resources),
+	vault_ids: Schema.optionalKey(automationSessionFields.vault_ids),
+	mcp_server_credentials: Schema.optionalKey(automationSessionFields.mcp_server_credentials),
+	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
 })
 export type CreateAutomationBody = typeof CreateAutomationBody.Type
 
@@ -942,6 +872,21 @@ export const UpdateAutomationBody = Schema.Struct({
 				"New schedule, with the same rules as on create. A field left out keeps its value, so the expression and the timezone can change separately. On an active automation the next firing moves to it.",
 		}),
 	),
+	resources: Schema.optionalKey(
+		CreateSessionResources.annotate({
+			description:
+				"Resources for later runs' sessions, replacing the whole list. A run already started keeps its own.",
+		}),
+	),
+	vault_ids: Schema.optionalKey(
+		SessionVaultIds.annotate({ description: "Vaults for later runs, replacing the whole list." }),
+	),
+	mcp_server_credentials: Schema.optionalKey(
+		McpServerCredentialBindings.annotate({
+			description: "Explicit credentials for later runs, replacing the whole list.",
+		}),
+	),
+	custom_tools: Schema.optionalKey(automationSessionFields.custom_tools),
 })
 export type UpdateAutomationBody = typeof UpdateAutomationBody.Type
 
@@ -1159,6 +1104,7 @@ export const AutomationResource = Schema.Struct({
 	]),
 	agent: Schema.Struct({ id: Schema.String, version: PositiveInt }),
 	initial_events: AutomationInitialEvents,
+	...AutomationSessionInputs.fields,
 	run_count: Schema.Int,
 	upcoming_runs_at: Schema.Array(Schema.DateTimeUtc),
 })
@@ -4254,3 +4200,15 @@ export const makeCheckfuHttpApiClientWith = <E, R>(options: {
 	readonly baseUrl?: URL | string | undefined
 }): Effect.Effect<CheckfuHttpApiClient<Exclude<E, HttpClientError.HttpClientError>, R>> =>
 	HttpApiClient.makeWith(CheckfuApi, options)
+
+export {
+	GitHubRepositoryParams,
+	MemoryStoreParams,
+	ArtifactMountParams,
+	SkillMountParams,
+	FileMountParams,
+	AutomationRepositoryParams,
+	AutomationSessionResource,
+	AutomationCustomTools,
+	AutomationSessionInputs,
+}

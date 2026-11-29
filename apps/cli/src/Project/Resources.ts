@@ -10,6 +10,7 @@ import type { Agent, ApiError, Automation, Environment, PendingResource } from "
 import {
 	agentProjectDefinition,
 	automationProjectDefinition,
+	automationSessionDefaults,
 	canonicalProjectJson,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
@@ -69,7 +70,11 @@ export const desiredBody = (definition: Definition): Definition => {
 }
 
 export const configurationFields = (kind: ResourceKind, body: Definition["body"]) =>
-	kind === "agent" ? { mcp_servers: [], tools: [], ...body } : body
+	kind === "agent"
+		? { mcp_servers: [], tools: [], ...body }
+		: kind === "automation"
+			? { ...automationSessionDefaults, ...body }
+			: body
 
 export const configurationChanges = (
 	current: Resource,

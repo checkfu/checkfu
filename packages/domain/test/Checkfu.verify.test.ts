@@ -4,6 +4,7 @@ import { ReserveArtifact } from "../src/Artifact/ReserveArtifact.command.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
 import { FileBytesKept } from "../src/File/FileBytes.external.ts"
 import { OutputsUnsaved } from "../src/Session/OutputsSaver.external.ts"
+import { SessionInputsUnresolved } from "../src/Automation/SessionInputs.external.ts"
 import {
 	NO_AGENT_TOOLS,
 	NO_MCP_SERVERS,
@@ -417,7 +418,13 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			const messages = Array.from({ length: count }, (_, index) => `Seed ${index + 1}`)
 			const layer = Checkfu.layer(
 				CheckfuHandlersLive.pipe(
-					Layer.provide([ArtifactBytesKept, FileBytesKept, OutputsUnsaved, WebhookEventsNoop]),
+					Layer.provide([
+						ArtifactBytesKept,
+						FileBytesKept,
+						OutputsUnsaved,
+						SessionInputsUnresolved,
+						WebhookEventsNoop,
+					]),
 					Layer.provide([HarnessStubLayer, ListingStore.memory]),
 				),
 			).pipe(
@@ -718,7 +725,13 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		const observedViewKeys = new Map<string, Set<string>>()
 		const layer = Checkfu.layer(
 			CheckfuHandlersLive.pipe(
-				Layer.provide([ArtifactBytesKept, FileBytesKept, OutputsUnsaved, WebhookEventsNoop]),
+				Layer.provide([
+					ArtifactBytesKept,
+					FileBytesKept,
+					OutputsUnsaved,
+					SessionInputsUnresolved,
+					WebhookEventsNoop,
+				]),
 				Layer.provide([HarnessStubLayer, ListingStore.memory]),
 			),
 		).pipe(

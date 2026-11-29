@@ -6,6 +6,7 @@ import {
 	MAX_TOOL_CALLS_PER_TURN,
 	ResourceId,
 } from "@checkfu/domain/Session/SessionTypes"
+import type { Unattended } from "@checkfu/domain/Session/SessionTypes"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import { isJsonValue } from "@earendil-works/chord/json"
 import { ToolTask, defineExtension, defineSignal, hook } from "@earendil-works/pi-durable"
@@ -130,7 +131,7 @@ export const actionsExtension = (
 	toolOf: Parameters<typeof gateDecision>[1],
 	calls: Pick<TurnCalls, "admit"> = turnCalls(),
 	waitsForAResult: (name: string) => boolean = () => false,
-	unattended: () => boolean = () => false,
+	unattended: () => Unattended | undefined = () => undefined,
 ): Extension =>
 	defineExtension({
 		name: "checkfu.actions",
@@ -140,13 +141,13 @@ export const actionsExtension = (
 					const placed = () =>
 						(call.parent === undefined || calls.admit(call.parent.taskId)) &&
 						calls.admit(api.taskId)
-					const isUnattended = unattended()
-					const decision = gateDecision(call, toolOf, isUnattended)
+					const attendance = unattended()
+					const decision = gateDecision(call, toolOf, attendance !== undefined)
 					if (decision.kind === "run") {
 						if (!waitsForAResult(call.name)) {
 							return undefined
 						}
-						if (isUnattended) {
+						if (attendance?.custom_tools === "refuse") {
 							return blockAtGate(api, NOBODY_ANSWERS, context)
 						}
 						return placed() ? undefined : blockAtGate(api, TURN_FULL, context)

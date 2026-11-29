@@ -25,6 +25,7 @@ import { ApiWorker, calledBy } from "./Api.ts"
 import type { ApiCaller } from "./Api.ts"
 import { customDomains } from "./CustomDomain.ts"
 import { OutputsSaverLive } from "./Files/OutputsSaverLive.ts"
+import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import {
 	ArtifactDataObjectsLive,
 	ArtifactDatabaseDurable,
@@ -214,24 +215,6 @@ const WebhookEventsRuntimeLive = WebhookEventsLive.pipe(
 	Layer.provide(Digest.layerWebCrypto),
 )
 
-const CheckfuLive = Checkfu.layer(
-	CheckfuHandlersLive.pipe(
-		Layer.provide(PiDurableHarnessLive),
-		Layer.provide(OutputsSaverLive),
-		Layer.provide(ArtifactBytesLive),
-		Layer.provide(FileBytesLive),
-		Layer.provide(ListingLive),
-		Layer.provide(WebhookEventsRuntimeLive),
-	),
-	{ legacyData: false },
-).pipe(
-	Layer.provide([PiTurnExecutorLive, SessionWorkspacesLive]),
-	Layer.provide(PlacedDurableObjects),
-	Layer.provide(ArtifactStoreLive),
-	Layer.provide(ArtifactDatabaseLive),
-	Layer.provide(FileStoreLive),
-)
-
 const VaultsLive = Vaults.layer(
 	VaultsHandlersLive.pipe(Layer.provide(ListingLive), Layer.provide(WebhookEventsRuntimeLive)),
 	{
@@ -255,6 +238,27 @@ const SkillReaderLive = Layer.effect(
 				),
 		}
 	}),
+)
+
+const CheckfuLive = Checkfu.layer(
+	CheckfuHandlersLive.pipe(
+		Layer.provide(PiDurableHarnessLive),
+		Layer.provide(OutputsSaverLive),
+		Layer.provide(
+			SessionInputsLive.pipe(Layer.provide(VaultsLive), Layer.provide(SkillReaderLive)),
+		),
+		Layer.provide(ArtifactBytesLive),
+		Layer.provide(FileBytesLive),
+		Layer.provide(ListingLive),
+		Layer.provide(WebhookEventsRuntimeLive),
+	),
+	{ legacyData: false },
+).pipe(
+	Layer.provide([PiTurnExecutorLive, SessionWorkspacesLive]),
+	Layer.provide(PlacedDurableObjects),
+	Layer.provide(ArtifactStoreLive),
+	Layer.provide(ArtifactDatabaseLive),
+	Layer.provide(FileStoreLive),
 )
 
 const HarnessLive = PiDurableHarnessLive.pipe(

@@ -1,4 +1,3 @@
-import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import type { SessionEventType, TextBlock } from "@checkfu/sdk/Schemas"
 import type * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
@@ -11,8 +10,6 @@ import {
 import { OpenAutomationSession } from "@checkfu/domain/Automation/OpenAutomationSession.command"
 import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAutomationSession.decision"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
-import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
-import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
 import {
 	encodeInitialMessages,
@@ -44,15 +41,7 @@ import {
 	ResourceId,
 	decodeToolUseIds,
 } from "@checkfu/domain/Session/SessionTypes"
-import {
-	SessionResources,
-	ARTIFACT_MOUNT_ROOT,
-	artifactMountPath,
-	fileMountPath,
-	FileMountPath,
-	memoryMountPath,
-	skillMountPath,
-} from "@checkfu/domain/Session/SessionResource"
+import { SessionResources } from "@checkfu/domain/Session/SessionResource"
 import type { RepositoryToken, SessionResourceId } from "@checkfu/domain/Session/SessionResource"
 import {
 	SessionTurnCompletion,
@@ -60,7 +49,6 @@ import {
 } from "@checkfu/domain/Session/SessionTurnCompletion.view"
 import { SessionView } from "@checkfu/domain/Session/SessionView.view"
 import type { SessionSnapshot } from "@checkfu/domain/Session/SessionView.view"
-import { MAX_SKILL_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Digest from "effect/crypto/Digest"
 import * as SecureRandom from "effect/crypto/SecureRandom"
@@ -78,12 +66,9 @@ import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import * as Struct from "effect/Struct"
 import * as Unify from "effect/Unify"
-import { admissionRefusal } from "@checkfu/domain/Session/AdmissionRefusal"
-import { Artifact } from "@checkfu/domain/Artifact/Artifact.aggregate"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { decodeSavedOutputs, decodeSkippedOutputs } from "@checkfu/domain/Outputs/OutputsTypes"
 import { SessionOutputs } from "@checkfu/domain/Outputs/SessionOutputs.aggregate"
-import { ArtifactId } from "@checkfu/domain/Artifact/Artifact.id"
 import {
 	AdmitSession,
 	AdmitSessionWithMessages,
@@ -96,36 +81,15 @@ import {
 } from "@checkfu/domain/Session/AdmitMountedSession.decision"
 import { AdmitSessionDecision } from "@checkfu/domain/Session/AdmitSession.decision"
 import { LIST_PAGE_MAX } from "@checkfu/domain/Listing/ListResources.query"
-import { Agent } from "@checkfu/domain/Agent/Agent.aggregate"
-import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
-import {
-	NO_MCP_SERVER_CREDENTIALS,
-	decodeMcpServers,
-	encodeMcpServerCredentials,
-	mcpHostAllowed,
-	resolveMcpServerCredentials,
-} from "@checkfu/domain/Mcp/McpServers"
-import type { CredentialRequest } from "@checkfu/domain/Mcp/McpServers"
+import { NO_MCP_SERVER_CREDENTIALS } from "@checkfu/domain/Mcp/McpServers"
 import { ConfirmTool } from "@checkfu/domain/Session/ConfirmTool.command"
 import { ConfirmToolDecision } from "@checkfu/domain/Session/ConfirmTool.decision"
 import { ReturnCustomToolResult } from "@checkfu/domain/Session/ReturnCustomToolResult.command"
 import { ReturnCustomToolResultDecision } from "@checkfu/domain/Session/ReturnCustomToolResult.decision"
 import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
-import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
-import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
-import {
-	CredentialUrlClaim,
-	credentialUrlClaimId,
-} from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
-import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
-import { VaultId } from "@checkfu/domain/Vault/Vault.id"
-import * as Result from "effect/Result"
-import { ArtifactManifestAt } from "../Artifacts/ResolveArtifactVersion.ts"
-import { PinnedArtifact } from "../Artifacts/PinnedArtifact.ts"
 import { fileResource } from "./FileResources.ts"
-import { SkillReader } from "../Skills/SkillReader.ts"
+import { makeSessionInputs, repositoryName } from "./SessionInputs.ts"
 import { AgentVersionWaitTimeout } from "./AgentsHandlers.ts"
-import { stored } from "./ArtifactsHandlers.ts"
 import { CheckfuApi, CursorFromString, SessionEvent, apiError, statusOf } from "./Api.ts"
 import type {
 	ClientEventId,
@@ -298,20 +262,7 @@ const serializeSession = (
 	resources: serializeResources(snapshot.resources, snapshot.created_at),
 })
 
-const SKILL_FILE = "SKILL.md"
-
-const strictUtf8 = new TextDecoder("utf-8", { fatal: true })
-const utf8Of = (bytes: Uint8Array): Option.Option<string> => {
-	try {
-		return Option.some(strictUtf8.decode(bytes))
-	} catch {
-		return Option.none()
-	}
-}
-
 const decodeResources = Schema.decodeUnknownEffect(SessionResources)
-
-const repositoryName = (url: string): string => url.slice(url.lastIndexOf("/") + 1)
 
 export type DomainSessionEvent = Domain.View.EventOf<typeof SessionView>
 
@@ -477,8 +428,6 @@ const askedResource = (resource: CreateSessionResource) => {
 	}
 }
 
-const isFileMountPath = Schema.is(FileMountPath)
-
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
 	Effect.gen(function* () {
 		const agentVersionsByNumber = yield* AgentVersionByNumberView
@@ -491,13 +440,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		const sendSystem = yield* SendSystemMessageDecision
 		const sessions = yield* Session
 		const sessionViews = yield* SessionView
-		const memoryStores = yield* MemoryStore
-		const artifacts = yield* Artifact
 		const files = yield* File
 		const outputs = yield* SessionOutputs
-		const manifestAt = yield* ArtifactManifestAt
-		const pinnedArtifact = yield* PinnedArtifact
-		const skills = yield* SkillReader
 		const harness = yield* Harness
 		const completions = yield* SessionTurnCompletion
 		const publishedEvents = (capacity: number, live: boolean) =>
@@ -535,115 +479,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 		if (overObjectSockets && connectSessionView === undefined) {
 			return yield* Effect.die(new Error("SessionView is not pushed over object sockets."))
 		}
-
-		const agents = yield* Agent
-		const environments = yield* Environment
-		const vaults = yield* Vault
-		const credentials = yield* Credential
-		const urlClaims = yield* CredentialUrlClaim
-
-		const placeOf = (credentialId: string) =>
-			Effect.gen(function* () {
-				const credential = yield* credentials.get(CredentialId.make(credentialId))
-				if (credential.status !== "active") {
-					return { vault_id: null, target: null }
-				}
-				const vault = yield* vaults.get(VaultId.make(credential.vault_id))
-				return vault.status === "active"
-					? { vault_id: credential.vault_id, target: credential.mcp_server_url }
-					: { vault_id: null, target: null }
-			})
-
-		const credentialsFor = (
-			agentId: AgentId,
-			agentVersion: number | null,
-			environmentId: EnvironmentId,
-			payload: {
-				readonly vault_ids?: ReadonlyArray<string>
-				readonly mcp_server_credentials?: ReadonlyArray<{
-					readonly mcp_server_name: string
-					readonly credential_id: string
-				}>
-			},
-		) =>
-			Effect.gen(function* () {
-				const head = yield* agents.get(agentId)
-				const environment = yield* environments.get(environmentId)
-				const pinned = agentVersion ?? head.version
-				const refusal = admissionRefusal(
-					{ id: agentId, state: head },
-					{ id: environmentId, state: environment },
-					pinned,
-				)
-				if (refusal !== undefined) {
-					return yield* refusal
-				}
-				const version =
-					pinned === head.version
-						? { mcp_servers: decodeMcpServers(head.mcp_servers) }
-						: yield* agentVersionsByNumber
-								.waitFor(
-									agentVersionLookupKey(agentId, pinned),
-									{ version: pinned },
-									{ timeout: yield* AgentVersionWaitTimeout },
-								)
-								.pipe(Effect.orElseSucceed(() => null))
-				if (version === null) {
-					return yield* reject(503, `Agent ${agentId} version ${pinned} is not ready yet.`)
-				}
-				const servers = version.mcp_servers
-				const networking = environment.config?.networking
-				for (const server of servers) {
-					const { host } = new URL(server.url)
-					if (!mcpHostAllowed(networking, host)) {
-						return yield* reject(
-							400,
-							`MCP server "${server.name}" (${host}) is not allowed by the environment's network rules.`,
-							{ code: ERROR_CODES.mcpServerBlocked },
-						)
-					}
-				}
-				const urls = [...new Set(servers.map((server) => server.url))]
-				const claimed: Array<CredentialRequest["vaults"][number]> = []
-				for (const vaultId of new Set(payload.vault_ids)) {
-					const vault = yield* vaults.get(VaultId.make(vaultId))
-					if (vault.status !== "active") {
-						return yield* reject(400, `Vault ${vaultId} is not an active vault.`)
-					}
-					const holders = yield* Effect.forEach(
-						urls,
-						(mcp_server_url) =>
-							credentialUrlClaimId(vaultId, mcp_server_url).pipe(
-								Effect.flatMap((claim) => urlClaims.get(claim)),
-								Effect.map((claim) => ({ credential_id: claim.holder, mcp_server_url })),
-							),
-						{ concurrency: 8 },
-					)
-					claimed.push({
-						id: vaultId,
-						credentials: holders.filter((entry) => entry.credential_id !== ""),
-					})
-				}
-				const explicit = yield* Effect.forEach(payload.mcp_server_credentials ?? [], (pair) =>
-					Effect.map(placeOf(pair.credential_id), (place) => ({ ...pair, ...place })),
-				)
-				const resolved = resolveMcpServerCredentials({ servers, explicit, vaults: claimed })
-				if (Result.isFailure(resolved)) {
-					const { kind, message } = resolved.failure
-					if (kind === "invalid_credential") {
-						return yield* reject(400, message, { code: ERROR_CODES.mcpServerCredentialInvalid })
-					}
-					if (kind === "ambiguous_credentials") {
-						return yield* reject(400, message, { code: ERROR_CODES.mcpServerCredentialsAmbiguous })
-					}
-					return yield* reject(400, message)
-				}
-				const text = encodeMcpServerCredentials(resolved.success)
-				if (text === undefined) {
-					return yield* reject(400, "The session's MCP server credentials are too long.")
-				}
-				return { agent_version: pinned, text }
-			})
+		const { credentialsFor, requestedResource } = yield* makeSessionInputs
 
 		const waitForPinnedAgentVersion = (agentId: string, version: number, timeout: Duration.Input) =>
 			Effect.gen(function* () {
@@ -708,144 +544,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						),
 					),
 				)
-
-		const artifactVersion = Effect.fn(function* (wanted: {
-			readonly artifact_id: ArtifactId
-			readonly version?: number
-		}) {
-			const artifact = yield* artifacts.get(wanted.artifact_id)
-			if (artifact.status !== "active") {
-				return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`)
-			}
-			const version = wanted.version ?? artifact.version
-			if (version > artifact.version) {
-				return yield* reject(404, `Artifact ${wanted.artifact_id} has no version ${version}.`)
-			}
-			const manifest = yield* manifestAt(wanted.artifact_id, artifact, version).pipe(
-				Effect.catchTag("ArtifactVersionNotReady", () =>
-					reject(503, "Timed out waiting for view consistency."),
-				),
-			)
-			if (manifest === null) {
-				return yield* reject(404, `Artifact ${wanted.artifact_id} not found.`)
-			}
-			return {
-				artifact_id: wanted.artifact_id,
-				version,
-				manifest,
-				name: artifact.name,
-			}
-		})
-
-		const skillOf = Effect.fn(
-			function* (pinned: { readonly artifact_id: ArtifactId; readonly manifest: string }) {
-				const invalid = (reason: string) =>
-					reject(400, `Artifact ${pinned.artifact_id} is not a skill: ${reason}.`)
-				const gone = reject(404, `Artifact ${pinned.artifact_id} not found.`)
-				const manifest = yield* stored(pinnedArtifact.manifest(pinned.artifact_id, pinned.manifest))
-				if (manifest === null) {
-					return yield* gone
-				}
-				const file = manifest.files.find(({ path }) => path === SKILL_FILE)
-				if (file === undefined) {
-					return yield* invalid(`it has no ${SKILL_FILE} at its root`)
-				}
-				if (file.size > MAX_SKILL_FILE_BYTES) {
-					return yield* invalid(
-						`its ${SKILL_FILE} is ${file.size} bytes; the limit is ${MAX_SKILL_FILE_BYTES}`,
-					)
-				}
-				const bytes = yield* stored(pinnedArtifact.blob(pinned.artifact_id, file.sha256))
-				if (bytes === null) {
-					return yield* gone
-				}
-				const markdown = Option.getOrUndefined(utf8Of(bytes))
-				if (markdown === undefined) {
-					return yield* invalid(`its ${SKILL_FILE} is not UTF-8 text`)
-				}
-				const read = yield* skills.read(markdown)
-				if (!read.ok) {
-					return yield* invalid(read.message)
-				}
-				return { name: read.name, description: read.description }
-			},
-			Effect.catchTag("ArtifactBytesMissing", () => reject(500, "Failed to load artifact files.")),
-		)
-
-		const requestedResource = Effect.fn(function* (resource: CreateSessionResource) {
-			if (resource.type === "github_repository") {
-				return {
-					type: resource.type,
-					url: resource.url,
-					mount_path: resource.mount_path ?? `/workspace/${repositoryName(resource.url)}`,
-					checkout: resource.checkout ?? null,
-					access: resource.access ?? "read_write",
-					...(resource.authorization_token === undefined ? {} : { requires_token: true as const }),
-				}
-			}
-			if (resource.type === "artifact") {
-				const pinned = yield* artifactVersion({
-					...resource,
-					artifact_id: ArtifactId.make(resource.artifact_id),
-				})
-				return {
-					...pinned,
-					type: resource.type,
-					mount_path:
-						resource.mount_path === undefined
-							? artifactMountPath(pinned.name, pinned.artifact_id)
-							: `${ARTIFACT_MOUNT_ROOT}/${resource.mount_path}`,
-				}
-			}
-			if (resource.type === "file") {
-				const file = yield* files.get(resource.file_id)
-				if (file.status !== "ready") {
-					return yield* reject(404, `File ${resource.file_id} not found.`)
-				}
-				const mount_path = fileMountPath(resource.mount_path ?? file.filename)
-				if (!isFileMountPath(mount_path)) {
-					return yield* reject(400, `File ${resource.file_id} cannot be placed at ${mount_path}.`)
-				}
-				return {
-					type: resource.type,
-					file_id: resource.file_id,
-					size: file.size,
-					sha256: file.sha256,
-					mount_path,
-				}
-			}
-			if (resource.type === "skill") {
-				const pinned = yield* artifactVersion({
-					...resource,
-					artifact_id: ArtifactId.make(resource.artifact_id),
-				})
-				const { name, description } = yield* skillOf(pinned)
-				return {
-					...pinned,
-					type: resource.type,
-					name,
-					description,
-					mount_path: skillMountPath(name),
-				}
-			}
-			const storeId = MemoryStoreId.make(resource.memory_store_id)
-			const store = yield* memoryStores.get(storeId)
-			if (store.status === "" || store.status === "deleted") {
-				return yield* reject(404, `Memory store ${storeId} not found.`)
-			}
-			if (store.status !== "active") {
-				return yield* reject(409, `Memory store ${storeId} is archived.`)
-			}
-			return {
-				type: resource.type,
-				memory_store_id: storeId,
-				access: resource.access ?? "read_write",
-				instructions: resource.instructions ?? null,
-				name: store.name,
-				description: store.description,
-				mount_path: memoryMountPath(store.name, storeId),
-			}
-		})
 
 		const existingResource = (sessionId: SessionId, resourceId: SessionResourceId) =>
 			Effect.gen(function* () {

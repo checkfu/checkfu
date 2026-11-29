@@ -18,6 +18,7 @@ import {
 	AutomationDescription,
 	AutomationName,
 	AutomationSchedule,
+	AutomationSessionInputsText,
 	NonNegativeInt,
 	PositiveInt,
 } from "./AutomationTypes.ts"
@@ -27,6 +28,7 @@ const AutomationConfiguration = {
 	description: Schema.NullOr(AutomationDescription),
 	text: MessageText,
 	schedule: AutomationSchedule,
+	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 }
 
 export class AutomationUpdated extends Domain.Event("automation.updated", {

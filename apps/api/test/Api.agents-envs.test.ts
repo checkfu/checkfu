@@ -4,6 +4,7 @@ import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.extern
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
+import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
 import * as Domain from "@alchemy.run/domain"
 import * as DurableObjects from "@alchemy.run/domain/DurableObjects"
 import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi-providers/catalog"
@@ -1820,6 +1821,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 				Layer.provide(ArtifactBytesKept),
 				Layer.provide(FileBytesKept),
 				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(Layer.fresh(PiDurableHarnessLive)),
@@ -1974,6 +1976,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					Layer.provide(ArtifactBytesKept),
 					Layer.provide(FileBytesKept),
 					Layer.provide(OutputsUnsaved),
+					Layer.provide(SessionInputsUnresolved),
 					Layer.provide(ListingStore.memory),
 					Layer.provide(WebhookEventsNoop),
 					Layer.provide(Layer.fresh(PiDurableHarnessLive)),

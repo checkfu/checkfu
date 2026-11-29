@@ -8,6 +8,7 @@ import { ReleaseFileBytesLive } from "../src/File/ReleaseFileBytes.policy.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
 import { FileBytesKept } from "../src/File/FileBytes.external.ts"
 import { OutputsUnsaved } from "../src/Session/OutputsSaver.external.ts"
+import { SessionInputsUnresolved } from "../src/Automation/SessionInputs.external.ts"
 import { SaveSessionOutputsLive } from "../src/Session/SaveSessionOutputs.policy.ts"
 import { describe, expect, it } from "@effect/vitest"
 import * as Deferred from "effect/Deferred"
@@ -213,6 +214,7 @@ const run = <A, E, R>(
 						ArtifactBytesKept,
 						FileBytesKept,
 						OutputsUnsaved,
+						SessionInputsUnresolved,
 						WebhookEventsNoop,
 					]),
 				),

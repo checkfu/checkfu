@@ -2,6 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import { ArtifactBytesKept } from "@checkfu/domain/Artifact/ArtifactBytes.external"
 import { FileBytesKept } from "@checkfu/domain/File/FileBytes.external"
 import { OutputsUnsaved } from "@checkfu/domain/Session/OutputsSaver.external"
+import { SessionInputsUnresolved } from "@checkfu/domain/Automation/SessionInputs.external"
 import { isRetryableAssistantError } from "@earendil-works/pi-ai/utils/retry"
 import { createRegistry } from "@earendil-works/pi-durable"
 import { describe, expect, it } from "@effect/vitest"
@@ -197,6 +198,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				Layer.provide(ArtifactBytesKept),
 				Layer.provide(FileBytesKept),
 				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(PiDurableHarnessLive),
@@ -466,6 +468,7 @@ describe("Anthropic Messages refusals and stream errors", () => {
 				Layer.provide(ArtifactBytesKept),
 				Layer.provide(FileBytesKept),
 				Layer.provide(OutputsUnsaved),
+				Layer.provide(SessionInputsUnresolved),
 				Layer.provide(ListingStore.memory),
 				Layer.provide(WebhookEventsNoop),
 				Layer.provide(PiDurableHarnessLive),
