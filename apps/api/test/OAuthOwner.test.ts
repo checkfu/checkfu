@@ -185,6 +185,29 @@ describe(
 			expect(f.sent).toHaveLength(0)
 		})
 
+		it("rolls back a new pending marker when an already consumed attempt ID cannot be reserved", async () => {
+			const f = fixture()
+			await f.begin()
+			await f.stage()
+			await f.confirm()
+			const before = f.grants.read(credential)
+			const existing = await f.credentials.resolve(credential, server)
+			if ("refused" in existing) {
+				throw new Error(existing.refused)
+			}
+			const denied = await f.owner.begin({ ...request, credential: "another-credential" })
+			expect(denied.type).toBe("refused")
+			expect(f.custody.read("another-credential")).toBeNull()
+			expect(
+				Array.from(
+					f.db.sql.exec("SELECT * FROM oauth_grants WHERE credential_id = ?", "another-credential"),
+				),
+			).toEqual([])
+			expect(f.grants.read(credential)).toEqual(before)
+			expect(existing.valid()).toBe(true)
+			expect(f.sent).toHaveLength(1)
+		})
+
 		it("joins concurrent confirmation retries only for the authorized browser and retains the one code exchange", async () => {
 			const dispatched = deferred<void>()
 			const release = deferred<Response>()

@@ -232,7 +232,11 @@ export const ownerOAuthRoutes = async (
 				`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Connecting your MCP server</title><style>html{color-scheme:light dark;font:16px system-ui}body{max-width:34rem;margin:12vh auto;padding:2rem}h1{font-size:1.5rem}p{line-height:1.6}button{font:inherit;padding:.6rem 1rem;cursor:pointer}a{color:inherit}</style><script src="/connections/finish.js" defer></script><main><h1>Connecting your MCP server</h1><p>You’ll return to your vault shortly. If this page doesn’t continue, select Finish connection.</p><form method="post" action="/connections/confirm"><input type="hidden" name="vault" value="${route.vault}"><input type="hidden" name="attempt" value="${route.attempt}"><button type="submit">Finish connection</button></form><p><a href="/vaults/${route.vault}">Cancel</a></p></main></html>`,
 				{
 					status: 200,
-					headers: { ...HEADERS, "content-type": "text/html; charset=utf-8" },
+					headers: {
+						...HEADERS,
+						"referrer-policy": "same-origin",
+						"content-type": "text/html; charset=utf-8",
+					},
 				},
 			)
 		}

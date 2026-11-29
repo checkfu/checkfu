@@ -81,10 +81,17 @@ export const openDevtools = async (url: string) => {
 		ReturnType<typeof Promise.withResolvers<ProtocolResult | undefined>>
 	>()
 	const listeners = new Set<(progress: DownloadProgress) => void>()
+	const errors: Array<string> = []
 
 	socket.addEventListener("message", (event) => {
 		const frame = JSON.parse(String(event.data)) as ProtocolReply
 		if (frame.id === undefined) {
+			if (frame.method === "Runtime.exceptionThrown" || frame.method === "Log.entryAdded") {
+				errors.push(JSON.stringify(frame.params).slice(0, 2000))
+				if (errors.length > 20) {
+					errors.shift()
+				}
+			}
 			if (frame.method === "Browser.downloadProgress" && isDownloadProgress(frame.params)) {
 				for (const listener of listeners) {
 					listener(frame.params)
@@ -126,6 +133,7 @@ export const openDevtools = async (url: string) => {
 		}
 	}
 	return {
+		errors,
 		onDownloadProgress: (listener: (progress: DownloadProgress) => void) => {
 			listeners.add(listener)
 			return () => listeners.delete(listener)

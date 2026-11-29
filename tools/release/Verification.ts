@@ -50,6 +50,7 @@ const suite = {
 	oauthDashboard: "apps/app/test/oauth.test.ts",
 	oauthForm: "apps/app/test/mcp-connection.test.tsx",
 	oauthBrowser: "apps/app/test/browser-oauth-connection.test.ts",
+	oauthVault: "apps/app/test/vaults.test.tsx",
 } as const
 
 interface SurfaceCell {
@@ -205,7 +206,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-owner-controller",
-		expectedCases: 6,
+		expectedCases: 7,
 		group: "api",
 		file: suite.oauthOwner,
 		promise:
@@ -224,7 +225,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authorize a server in Chrome, use its MCP tools in an agent turn, refresh an expired token and refuse further requests after revocation",
 		surfaces: ["ui", "api"],
 		boundary:
-			"Chrome across distinct HTTPS sites, production dashboard and native API/harness/Connection Workers, durable SQLite and a real Linux workspace; external authorization server and model are protocol fixtures",
+			"Chrome across distinct HTTPS sites, native dashboard/API/harness/Connection Workers, durable SQLite and a real Linux workspace; dashboard runs in Vite dev mode, external authorization server and model are protocol fixtures",
 	},
 	{
 		id: "oauth-dashboard-http",
@@ -238,6 +239,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"production dashboard HTTP handler, owner controller, SDK and real SQLite; controlled API service binding and external authorization server",
 		notApplicable:
 			"HTTP requests do not establish browser SameSite behavior or native service-binding authorization.",
+	},
+	{
+		id: "oauth-reservation-visibility",
+		group: "ui",
+		file: suite.oauthVault,
+		promise:
+			"Keep a reserved credential visible and recoverable when setup requires manual client registration",
+		surfaces: ["ui"],
+		boundary:
+			"React vault view, real form submission, credential and vault queries; controlled dashboard setup refusal and fresh public API reads",
 	},
 	{
 		id: "oauth-dashboard-form",
@@ -961,7 +972,7 @@ const gaps = [
 		id: "mcp-oauth-refresh",
 		status: "unverified",
 		reason:
-			"Owner authorization, request refresh and a native browser driver are implemented. Native browser qualification and OAuth use through SDK, CLI, YAML and MCP clients remain required.",
+			"Owner authorization and agent tool use have a native browser driver. OAuth use through SDK, CLI, YAML and MCP clients still requires independent qualification.",
 		source: "apps/api/src/Connection/Connection.do.ts",
 	},
 	{

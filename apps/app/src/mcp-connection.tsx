@@ -1,3 +1,4 @@
+import { vaultQuery } from "./queries.ts"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -161,39 +162,42 @@ function ConnectionForm({
 	const [advanced, setAdvanced] = useState(false)
 	const [callback, setCallback] = useState<string>()
 	const secret = useRef<HTMLInputElement>(null)
-	const connect = useAction(async () => {
-		const password = secret.current?.value ?? ""
-		if (secret.current !== null) {
-			secret.current.value = ""
-		}
-		const target = credentialId === undefined ? server.trim() : serverUrl
-		const result = await startConnection(
-			new URLSearchParams({
-				vault_id: vaultId,
-				credential_id: credentialId ?? "",
-				server_url: target,
-				display_name: name.trim(),
-				scope: scope.trim(),
-				client_id: clientId.trim(),
-				client_secret: password,
-			}),
-		)
-		if (result.credential !== undefined) {
-			onReserve(result.credential, target)
-		}
-		if (result.type === "redirect") {
-			window.location.assign(result.url)
-			return
-		}
-		if (result.reason === "client_required") {
-			setAdvanced(true)
-			setCallback(result.redirect)
-		}
-		throw new Error(
-			reasons.get(result.reason) ??
-				"The server could not be connected. Check the URL and client details, then try again.",
-		)
-	})
+	const connect = useAction(
+		async () => {
+			const password = secret.current?.value ?? ""
+			if (secret.current !== null) {
+				secret.current.value = ""
+			}
+			const target = credentialId === undefined ? server.trim() : serverUrl
+			const result = await startConnection(
+				new URLSearchParams({
+					vault_id: vaultId,
+					credential_id: credentialId ?? "",
+					server_url: target,
+					display_name: name.trim(),
+					scope: scope.trim(),
+					client_id: clientId.trim(),
+					client_secret: password,
+				}),
+			)
+			if (result.credential !== undefined) {
+				onReserve(result.credential, target)
+			}
+			if (result.type === "redirect") {
+				window.location.assign(result.url)
+				return
+			}
+			if (result.reason === "client_required") {
+				setAdvanced(true)
+				setCallback(result.redirect)
+			}
+			throw new Error(
+				reasons.get(result.reason) ??
+					"The server could not be connected. Check the URL and client details, then try again.",
+			)
+		},
+		{ invalidates: [["vaults", "credentials", vaultId], vaultQuery(vaultId).queryKey] },
+	)
 	return (
 		<form
 			className="max-w-lg space-y-3 rounded-lg border p-4"

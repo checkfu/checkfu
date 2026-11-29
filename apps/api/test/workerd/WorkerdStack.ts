@@ -291,6 +291,7 @@ interface WorkerdDevOptions {
 	readonly fixture?: typeof webhookFanoutFixture
 	readonly webhookEgressUrl?: string
 	readonly oauthProviderUrl?: string
+	readonly viteAllowedHost?: string
 }
 
 export const startAlchemyDev = async (
@@ -371,6 +372,9 @@ export const startAlchemyDev = async (
 	}
 
 	const childEnv = { ...process.env }
+	if (options?.viteAllowedHost !== undefined) {
+		childEnv.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS = options.viteAllowedHost
+	}
 	delete childEnv.CHECKFU_API_KEY
 	delete childEnv.OPENAI_API_KEY
 	delete childEnv.ANTHROPIC_API_KEY

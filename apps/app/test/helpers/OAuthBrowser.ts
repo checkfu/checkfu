@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { text } from "node:stream/consumers"
 import { promisify } from "node:util"
 import { makeOAuthProvider } from "../../../api/test/helpers/OAuthProvider.ts"
-import { startScriptedMcpServer } from "../../../api/test/workerd/ScriptedMcpServer.ts"
+import { startFakeMcpServer } from "../../../api/test/workerd/FakeMcpServer.ts"
 
 const execute = promisify(execFile)
 const headersOf = (request: IncomingMessage) => {
@@ -55,14 +55,22 @@ export const withOAuthBrowser = async <A>(
 		readonly providerUrl: string
 		readonly browserArguments: ReadonlyArray<string>
 		readonly provider: ReturnType<typeof makeOAuthProvider>
-		readonly mcp: Awaited<ReturnType<typeof startScriptedMcpServer>>
+		readonly mcp: Awaited<ReturnType<typeof startFakeMcpServer>>
 		readonly callbacks: ReadonlyArray<{ readonly session: boolean; readonly attempt: boolean }>
-		readonly confirmations: ReadonlyArray<{ readonly session: boolean }>
+		readonly confirmations: ReadonlyArray<{
+			readonly session: boolean
+			readonly origin: string | null
+		}>
+		readonly starts: ReadonlyArray<{
+			readonly status: number
+			readonly reason: unknown
+			readonly credential: unknown
+		}>
 		readonly attach: (gateway: string) => void
 	}) => Promise<A>,
 ): Promise<A> => {
 	const directory = await mkdtemp(join(tmpdir(), "oauth-browser-"))
-	const mcp = await startScriptedMcpServer({ protocolVersion: "2026-07-28" })
+	const mcp = await startFakeMcpServer(null, { modern: true })
 	let secure: ReturnType<typeof httpsServer> | undefined
 	let network: ReturnType<typeof httpServer> | undefined
 	try {
@@ -88,7 +96,12 @@ export const withOAuthBrowser = async <A>(
 		let gateway: string | undefined
 		const approvals = new Map<string, URL>()
 		const callbacks: Array<{ readonly session: boolean; readonly attempt: boolean }> = []
-		const confirmations: Array<{ readonly session: boolean }> = []
+		const confirmations: Array<{ readonly session: boolean; readonly origin: string | null }> = []
+		const starts: Array<{
+			readonly status: number
+			readonly reason: unknown
+			readonly credential: unknown
+		}> = []
 		const handleProvider = async (request: Request): Promise<Response> => {
 			assert.ok(provider)
 			if (
@@ -118,11 +131,51 @@ export const withOAuthBrowser = async <A>(
 							})
 						}
 						if (url.pathname === "/connections/confirm" && request.method === "POST") {
-							confirmations.push({ session: cookie.includes("__Host-checkfu_session=") })
+							confirmations.push({
+								session: cookie.includes("__Host-checkfu_session="),
+								origin: request.headers.get("origin"),
+							})
 						}
-						return reply(outgoing, await fetch(new Request(request, { headers })))
+						const response = await fetch(new Request(request, { headers }))
+						if (
+							url.pathname === "/connections/start" &&
+							request.method === "POST" &&
+							response.headers.get("content-type")?.includes("application/json")
+						) {
+							const body: unknown = await response.clone().json()
+							starts.push({
+								status: response.status,
+								reason:
+									typeof body === "object" && body !== null && "reason" in body
+										? body.reason
+										: null,
+								credential:
+									typeof body === "object" && body !== null && "credential_id" in body
+										? body.credential_id
+										: null,
+							})
+						}
+						return reply(outgoing, response)
 					}
 					if (url.origin === provider.issuer && url.pathname === "/authorize") {
+						assert.ok(gateway)
+						const client = new URL(url.searchParams.get("client_id") ?? "")
+						assert.equal(client.hostname, "dashboard.workspace.test")
+						const document = await fetch(gateway + client.pathname, {
+							headers: { "x-fixture-dashboard-origin": client.origin },
+							redirect: "manual",
+						})
+						assert.equal(document.status, 200)
+						const metadata: unknown = await document.json()
+						assert.ok(
+							typeof metadata === "object" &&
+								metadata !== null &&
+								"client_id" in metadata &&
+								metadata.client_id === client.href &&
+								"redirect_uris" in metadata &&
+								Array.isArray(metadata.redirect_uris) &&
+								metadata.redirect_uris.includes(url.searchParams.get("redirect_uri")),
+						)
 						const ticket = crypto.randomUUID()
 						approvals.set(ticket, url)
 						return reply(
@@ -169,7 +222,7 @@ export const withOAuthBrowser = async <A>(
 			now: Date.now,
 			server: `https://tools.resource.test:${port}/mcp`,
 			issuer: `https://auth.provider.test:${port}`,
-			lifetimeSeconds: 2,
+			lifetimeSeconds: 30,
 		})
 		network = httpServer((incoming, outgoing) => {
 			void (async () => {
@@ -197,6 +250,7 @@ export const withOAuthBrowser = async <A>(
 			mcp,
 			callbacks,
 			confirmations,
+			starts,
 			attach: (url) => {
 				gateway = url
 			},

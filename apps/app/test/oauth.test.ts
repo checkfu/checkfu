@@ -200,6 +200,7 @@ describe(
 				expect(location).not.toContain("private-code")
 				const page = await f.visit(new URL(location, origin), started.cookie)
 				expect(page.status).toBe(200)
+				expect(page.headers.get("referrer-policy")).toBe("same-origin")
 				expect(await page.text()).not.toMatch(
 					/private-code|code_verifier|private-access|private-refresh/u,
 				)

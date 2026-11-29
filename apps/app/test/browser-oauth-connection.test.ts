@@ -52,6 +52,7 @@ it.skipIf(!required && !chrome)(
 						worker: "OAuthBrowserGateway",
 					},
 					oauthProviderUrl: fixture.providerUrl,
+					viteAllowedHost: "dashboard.workspace.test",
 				})
 				fixture.attach(worker.baseUrl)
 				const api = piSessionHelpers({
@@ -64,13 +65,38 @@ it.skipIf(!required && !chrome)(
 				})
 				await withChrome(
 					chrome,
-					async ({ send, evaluate }, version) => {
-						const contains = (text: string) =>
-							until(
-								() =>
-									evaluate<boolean>(`document.body?.innerText.includes(${JSON.stringify(text)})`),
-								text,
+					async ({ send, evaluate, errors }, version) => {
+						await send("Runtime.enable")
+						await send("Log.enable")
+						const failure = async (error: unknown) =>
+							new Error(
+								`Native owner flow failed: ${JSON.stringify({
+									page: await evaluate<unknown>(
+										"({path: location.pathname, body: document.body?.innerText, scripts: Array.from(document.scripts).map(script => ({src: script.src, type: script.type}))})",
+									),
+									errors,
+									starts: fixture.starts,
+									callbacks: fixture.callbacks,
+									confirmations: fixture.confirmations,
+									counts: fixture.provider.counts(),
+									provider: fixture.provider.requests.map((request) => ({
+										method: request.method,
+										path: new URL(request.url).origin + new URL(request.url).pathname,
+									})),
+								})}`,
+								{ cause: error },
 							)
+						const contains = async (text: string) => {
+							try {
+								return await until(
+									() =>
+										evaluate<boolean>(`document.body?.innerText.includes(${JSON.stringify(text)})`),
+									text,
+								)
+							} catch (error) {
+								throw await failure(error)
+							}
+						}
 						const click = (text: string) =>
 							until(
 								() =>
@@ -94,6 +120,9 @@ it.skipIf(!required && !chrome)(
 						await fill('input[name="key"]', TEST_API_KEY)
 						await click("Sign in")
 						await contains("Workspace tools")
+						expect(
+							errors.filter((error) => error.includes("Executing inline script violates")),
+						).toEqual([])
 						await click("Connect an MCP server")
 						await fill(
 							'input[placeholder="https://tools.example.com/mcp"]',
@@ -110,9 +139,11 @@ it.skipIf(!required && !chrome)(
 								),
 							"the connected vault",
 							45_000,
-						)
+						).catch(async (error: unknown) => {
+							throw await failure(error)
+						})
 						expect(fixture.callbacks).toEqual([{ session: false, attempt: true }])
-						expect(fixture.confirmations).toEqual([{ session: true }])
+						expect(fixture.confirmations).toEqual([{ session: true, origin: fixture.origin }])
 						expect(fixture.provider.counts().exchanges).toBe(1)
 						expect(await evaluate<string>("document.cookie")).not.toContain("checkfu_")
 						expect(await evaluate<string>("location.search")).toBe("")
@@ -157,15 +188,27 @@ it.skipIf(!required && !chrome)(
 					mcp_server_credentials: [{ mcp_server_name: "connected", credential_id: credential.id }],
 				})
 				const first = await api.replyAfterTurn(session.id, "first-connection", 1)
-				expect(first).toContain("echo:first-connection")
+				const instructions = JSON.stringify(model.requests[0]?.body.instructions)
+				const unavailable = instructions?.indexOf("not available") ?? -1
+				expect(
+					first,
+					JSON.stringify({
+						counts: fixture.provider.counts(),
+						tools: fixture.mcp.calls.map(({ tool }) => tool),
+						reason:
+							unavailable < 0
+								? null
+								: instructions?.slice(Math.max(0, unavailable - 100), unavailable + 800),
+					}),
+				).toContain("echo:first-connection")
 				expect(first).toContain("[redacted]")
 				const rotations = fixture.provider.counts().refreshes
-				await delay(2100, undefined, { signal })
+				await delay(31_000, undefined, { signal })
 				const second = await api.replyAfterTurn(session.id, "after-refresh", 2)
 				expect(second).toContain("echo:after-refresh")
 				expect(fixture.provider.counts().refreshes).toBeGreaterThan(rotations)
 				expect(fixture.provider.counts().exchanges).toBe(1)
-				expect(fixture.mcp.methods.filter((method) => method === "tools/call")).toHaveLength(3)
+				expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(["echo", "leak", "echo"])
 				const revoked = await api.apiFetch(
 					`/v1/vaults/${vault.id}/credentials/${credential.id}/archive`,
 					{ method: "POST" },
@@ -176,14 +219,14 @@ it.skipIf(!required && !chrome)(
 				expect(last).not.toContain("echo:after-revocation")
 				expect(last).toMatch(/credential|archiv|unavailable|refused/iu)
 				expect(fixture.provider.requests).toHaveLength(networkBefore)
-				expect(fixture.mcp.methods.filter((method) => method === "tools/call")).toHaveLength(3)
+				expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(["echo", "leak", "echo"])
 				const events = await api.listAllEvents(session.id)
 				expect(
 					JSON.stringify([events, model.requests.map((request) => request.body), worker.logs]),
 				).not.toMatch(/private-(?:access|refresh|code)-/u)
 				Object.assign(task.meta, {
 					authorizationRequests: fixture.provider.counts(),
-					mcpCalls: fixture.mcp.methods.filter((method) => method === "tools/call").length,
+					mcpCalls: fixture.mcp.calls.length,
 				})
 			} finally {
 				await worker?.stop()
