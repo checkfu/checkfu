@@ -92,12 +92,14 @@ export const TurnExecutorLive = Layer.effect(
 										cause: "Two runtimes own the same Session turn.",
 									})
 								}
-								const receipt = settled[0] ?? receipts[0]
-								if (receipt !== undefined) {
-									return receipt
+								if (settled[0] !== undefined) {
+									return settled[0]
 								}
+								// An interruption-only result may come from the non-owner.
 								const failed = inspections.find(Result.isFailure)
-								return failed === undefined ? null : yield* Effect.fail(failed.failure)
+								return failed === undefined
+									? (receipts[0] ?? null)
+									: yield* Effect.fail(failed.failure)
 							})
 						: recover(owner(harness))
 				return work.pipe(Effect.withSpan("TurnExecutor.recoverTurn"))
@@ -107,7 +109,16 @@ export const TurnExecutorLive = Layer.effect(
 					harnessCall(Effect.suspend(() => worker.abortTurn(conversation, operationId)))
 				const work =
 					harness === null
-						? Effect.all([abort(pi), abort(alternate)], { concurrency: "unbounded", discard: true })
+						? Effect.gen(function* () {
+								const attempts = yield* Effect.all(
+									[Effect.result(abort(pi)), Effect.result(abort(alternate))],
+									{ concurrency: "unbounded" },
+								)
+								const failed = attempts.find(Result.isFailure)
+								if (failed !== undefined) {
+									return yield* Effect.fail(failed.failure)
+								}
+							})
 						: abort(owner(harness)).pipe(Effect.asVoid)
 				return work.pipe(Effect.withSpan("TurnExecutor.abortTurn"))
 			},
