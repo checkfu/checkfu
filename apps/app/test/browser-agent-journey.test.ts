@@ -216,6 +216,20 @@ it.skipIf(!required && !chrome)(
 								await until(
 									() =>
 										evaluate<boolean>(
+											"Array.from(document.querySelector('[aria-label=\"Integration examples\"] select')?.options ?? []).some(option => option.value === " +
+												JSON.stringify(environment.id) +
+												")",
+										),
+									"the available example environment",
+								)
+								await evaluate(
+									"(() => { const select = document.querySelector('[aria-label=\"Integration examples\"] select'); select.value = " +
+										JSON.stringify(environment.id) +
+										"; select.dispatchEvent(new Event('change', { bubbles: true })); })()",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(
 											"document.querySelector('[aria-label=\"Integration examples\"] code')?.textContent.includes(" +
 												JSON.stringify(environment.id) +
 												")",
