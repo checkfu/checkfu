@@ -61,6 +61,12 @@ await Effect.runPromise(program.pipe(Effect.provide(CheckfuClient.layerFetchFrom
 
 Promise results are plain JSON with ISO 8601 timestamp strings. Effect results decode through the API's `Schema` types, so timestamps are `DateTime.Utc`.
 
+## Compatibility
+
+The installed-client check exercises `@checkfu/sdk@0.0.1` and `checkfu@0.0.2` together against the candidate server. It creates and retrieves an Agent, creates an Environment and Sessions, sends and streams a message, reads history, follows a Session list cursor, and reads a Session after archival.
+
+Use the SDK and CLI packages built for the target [server revision](/self-hosting/deploy#changing-the-server-revision) to access the newer operations. The checkout-built SDK exposes its Promise client at `@checkfu/sdk` and its Effect client at both `@checkfu/sdk` and `@checkfu/sdk/effect`. Move imports from unlisted package paths to the public exports. The package's `exports` map lists the available entry points.
+
 ## Options
 
 `new Checkfu(options)` and `CheckfuClient.layerFetchFromEnv(overrides?)` take the same options. `CheckfuClient.layer(config)` and `CheckfuClient.layerFetch(config)` require `apiKey` (which also accepts `Redacted.Redacted<string>` in Effect), and `layer` / `layerFromEnv` omit `fetch` because you provide your own `HttpClient` layer.
@@ -105,6 +111,8 @@ await client.agents.archive(agentId, { version: 2 })
 | `automations`    | `runs`                           |
 | `automationRuns` |                                  |
 | `webhooks`       | `deliveries`                     |
+
+Checkout-built SDK packages also expose `deployments` and `deploymentRuns` for [Deployments](/concepts/automations), including on-demand runs.
 
 Checkout-built SDK packages expose File metadata and binary transfers on both clients. With the registry build of `@checkfu/sdk@0.0.1`, use the HTTP File endpoints on a deployment that serves them. See [Files](/concepts/files) for both examples.
 
