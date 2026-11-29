@@ -234,6 +234,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"sessions_getResource",
 				"sessions_getSession",
 				"sessions_listEvents",
+				"sessions_listOutputHistory",
 				"sessions_listResources",
 				"sessions_listSessions",
 				"sessions_sendSessionEvents",
@@ -335,6 +336,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				sessions_getResource: "read-only, additive, repeatable",
 				sessions_getSession: "read-only, additive, repeatable",
 				sessions_listEvents: "read-only, additive, repeatable",
+				sessions_listOutputHistory: "read-only, additive, repeatable",
 				sessions_listSessions: "read-only, additive, repeatable",
 				sessions_listResources: "read-only, additive, repeatable",
 				sessions_sendSessionEvents: "writes, destructive, not repeatable",
@@ -506,6 +508,16 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				["sessions_listEvents", { path: session, query: { limit: "50" } }, '["query"]["limit"]'],
 				["sessions_listEvents", { path: session, query: { limit: 101 } }, '["query"]["limit"]'],
 				[
+					"sessions_listOutputHistory",
+					{ path: session, query: { limit: "5" } },
+					'["query"]["limit"]',
+				],
+				[
+					"sessions_listOutputHistory",
+					{ path: session, query: { limit: 11 } },
+					'["query"]["limit"]',
+				],
+				[
 					"agents_listAgents",
 					{ query: { include_archived: "true" } },
 					'["query"]["include_archived"]',
@@ -642,6 +654,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 					sessions_getResource: { path: { session_id: "sess_1", resource_id: "sesrsc_1" } },
 					sessions_getSession: session,
 					sessions_listEvents: { ...session, query: { limit: 5 } },
+					sessions_listOutputHistory: { ...session, query: { limit: 5, order: "asc" } },
 					sessions_listResources: session,
 					sessions_listSessions: { query: { agent_id: "agent_1", page: "3:sess_1" } },
 					sessions_sendSessionEvents: {

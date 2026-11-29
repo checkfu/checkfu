@@ -172,7 +172,7 @@
 		"MCP sessions_getResource": "f141094155f98079b164782de05cc8ff073936ac13e838367008b6ace46709fb",
 		"MCP sessions_getSession": "2d2e7891f7dd677109bdcd2f592bcc89a99a88be9f407fd849e77025623329da",
 		"MCP sessions_listEvents": "09021bef1b2b0093d0d00103a3a6962e4de9987a091e479b8310b22c246c3097",
-		"MCP sessions_listOutputHistory": "479bd34545eea40813e491264e0a702e13df0ec39ad7e27c4c85d182b528de79",
+		"MCP sessions_listOutputHistory": "89f349bdeea3bd8e864cdb524bdc9ec0f007a161a9d2e3b0ab71443b90602833",
 		"MCP sessions_listResources": "da570a422dc676470f159681a368b6dd9d9ca569af38983e56bca1a1d4ae5390",
 		"MCP sessions_listSessions": "c3a86221ea93a93661813e24dfe9b7d8208a54282f93530f3e3c63e7295ba955",
 		"MCP sessions_sendSessionEvents": "4a249a80af0a32c9cbd1dedd54f745d2a2ab2081acd4bf8f5c3efcfeaf2d4c4d",
