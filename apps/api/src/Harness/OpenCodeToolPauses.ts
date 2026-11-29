@@ -91,8 +91,11 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 					return part
 				}
 				const saved = checkpoint(marker)
-				if (saved === undefined || saved.nativeId !== part.id) {
-					throw new Error("OpenCode could not read the managed tool checkpoint.")
+				if (saved === undefined) {
+					return part
+				}
+				if (saved.nativeId !== part.id) {
+					throw new Error("OpenCode managed tool checkpoint has a mismatched native tool ID.")
 				}
 				if (saved.result === undefined) {
 					if (operation === undefined || saved.operation !== operation) {
