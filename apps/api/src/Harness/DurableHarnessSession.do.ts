@@ -2,7 +2,7 @@ import { ApiWorker, bindApiAs } from "../Api.ts"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { makeManagedToolHost } from "./ManagedToolHost.ts"
-import { makeHarnessToolActions, toolError } from "./ToolActions.ts"
+import { makeHarnessToolActions } from "./ToolActions.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
@@ -63,32 +63,31 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					(id) => fence.isCancelled(id),
 					turnCallLog(sql),
 				)
-				const executeWorkspace: HarnessToolHost["call"] = async (request, call, signal) => {
-					signal.throwIfAborted()
-					const slot = storage.transactionSync(() => actions.reserve(request, call.id))
-					if (slot === undefined || !slot.fresh) {
-						return {
-							kind: "result",
-							managed: false,
-							result: toolError(
-								"This call was already attempted or the turn cannot accept more calls.",
-							),
-						}
-					}
-					const { taskId } = slot
-					const token = { turn: request.turn }
-					const result = await run(
-						workspace
-							.runHarnessWorkspaceTool(session, call, token, taskId)
-							.pipe(
-								Effect.onInterrupt(() =>
-									Effect.ignore(workspace.stopHarnessWorkspaceTask(session, token, taskId)),
-								),
-							),
-						{ signal },
+				const executeWorkspace: HarnessToolHost["call"] = (request, call, signal) =>
+					actions.invoke(
+						request,
+						call,
+						{
+							name: call.name,
+							server: "",
+							awaits: null,
+							workspace: true,
+							execute: (_arguments, active, taskId) => {
+								const token = { turn: request.turn }
+								return run(
+									workspace
+										.runHarnessWorkspaceTool(session, call, token, taskId)
+										.pipe(
+											Effect.onInterrupt(() =>
+												Effect.ignore(workspace.stopHarnessWorkspaceTask(session, token, taskId)),
+											),
+										),
+									{ signal: active },
+								)
+							},
+						},
+						signal,
 					)
-					return { kind: "result", managed: false, taskId, result }
-				}
 				const alternate = makeAlternateTurns(
 					storage,
 					fence,

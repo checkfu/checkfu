@@ -26,7 +26,7 @@ const fixture = async (
 	sync = async () => {},
 	tools: HarnessToolHost = {
 		list: async () => [],
-		call: async () => ({ kind: "result", result: { content: [], isError: false }, managed: false }),
+		call: async () => ({ kind: "result", result: { content: [], isError: false } }),
 	},
 ) => {
 	const rows = new Map<string, unknown>()
@@ -215,7 +215,6 @@ it.each(approvalCases)("resumes a DeepSeek $mode tool after cold recovery", asyn
 			executions += scenario.mode === "allow" ? 1 : 0
 			durableResult = {
 				kind: "result",
-				managed: true,
 				result: { content: [{ type: "text", text: scenario.text }], isError: scenario.isError },
 			}
 		}
@@ -315,7 +314,6 @@ it("omits a failed resumed DeepSeek turn and its resolved result from later prom
 				answered
 					? {
 							kind: "result",
-							managed: true,
 							result: { content: [{ type: "text", text: discardedResult }], isError: false },
 						}
 					: {
