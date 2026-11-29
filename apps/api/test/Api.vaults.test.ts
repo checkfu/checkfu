@@ -1,5 +1,6 @@
 import { ConsistencyTimeout } from "@alchemy.run/domain/View"
 import type { CredentialAuth } from "@checkfu/sdk/Schemas"
+import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import { exactToken } from "./helpers/CustodyDatabase.ts"
 import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
 import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
@@ -94,7 +95,7 @@ const world = (options: Parameters<typeof makeVaultsTestLayer>[0] = {}) => {
 								const res = yield* sendRequest(apiFetch, {
 									method,
 									path,
-									headers: { ...AUTH_HEADERS, ...headers },
+									headers: { ...AUTH_HEADERS, [CREDENTIAL_FORMAT_HEADER]: "scoped", ...headers },
 									...(payload === undefined ? {} : { body: payload }),
 								})
 								const text = yield* Effect.promise(() => res.text())
@@ -190,6 +191,91 @@ const settles = (condition: () => boolean) =>
 	)
 
 describe("Vaults", () => {
+	it("serves exact bearer credentials in both response formats and refuses incompatible writes", async () => {
+		const { run, vaults } = world()
+		await run(({ call }) =>
+			Effect.gen(function* () {
+				const vault = yield* createVault(call)
+				const path = `/v1/vaults/${vault.id}/credentials`
+				const bearer = { [CREDENTIAL_FORMAT_HEADER]: "bearer" }
+				const legacyTarget = "https://mcp.example.test/connector?tenant=original"
+				const legacyAuth = { type: "static_bearer", mcp_server_url: legacyTarget }
+				const created = yield* call("POST", path, { auth: { ...legacyAuth, token: TOKEN } }, bearer)
+				expect(created).toMatchObject({ status: 201, body: { auth: legacyAuth, custody: "held" } })
+				const exact = created.body as CredentialBody
+				const exactPath = `${path}/${exact.id}`
+				expect(yield* call("GET", exactPath, undefined, bearer)).toEqual({
+					status: 200,
+					body: exact,
+				})
+				expect(yield* call("GET", exactPath)).toMatchObject({
+					status: 200,
+					body: {
+						auth: { type: "static_secret", scope: { match: "exact", targets: [legacyTarget] } },
+					},
+				})
+				expect(
+					yield* call(
+						"POST",
+						exactPath,
+						{ auth: { type: "static_bearer", token: ROTATED } },
+						bearer,
+					),
+				).toMatchObject({
+					status: 200,
+					body: { id: exact.id, auth: legacyAuth },
+				})
+				expect(vaults.secretOf(exact.id)).toBe(ROTATED)
+				expect(
+					(yield* call(
+						"POST",
+						exactPath,
+						{ auth: { type: "static_bearer", token: TOKEN }, token: TOKEN },
+						bearer,
+					)).status,
+				).toBe(400)
+				expect(vaults.secretOf(exact.id)).toBe(ROTATED)
+				expect(yield* call("GET", path, undefined, bearer)).toMatchObject({
+					status: 200,
+					body: { data: [{ id: exact.id, auth: legacyAuth }] },
+				})
+
+				const scoped = {
+					auth: {
+						type: "static_secret",
+						scope: { match: "prefix", targets: ["https://services.example.test/api/"] },
+						send: { type: "header", name: "X-Api-Key", value: "{token}" },
+						token: TOKEN,
+					},
+				}
+				expect((yield* call("POST", path, scoped, bearer)).status).toBe(406)
+				expect(
+					(yield* call("POST", path, scoped, { [CREDENTIAL_FORMAT_HEADER]: "unsupported" })).status,
+				).toBe(400)
+				expect((yield* listCredentials(call, vault.id, "", 1)).data.map(({ id }) => id)).toEqual([
+					exact.id,
+				])
+				const createdScoped = yield* call("POST", path, scoped)
+				expect(createdScoped.status).toBe(201)
+				const prefix = createdScoped.body as CredentialBody
+				const prefixPath = `${path}/${prefix.id}`
+				expect((yield* call("GET", prefixPath, undefined, bearer)).status).toBe(406)
+				expect((yield* call("GET", path, undefined, bearer)).status).toBe(406)
+				expect((yield* call("POST", prefixPath, { token: ROTATED }, bearer)).status).toBe(406)
+				expect((yield* call("POST", `${prefixPath}/archive`, undefined, bearer)).status).toBe(406)
+				expect(vaults.secretOf(prefix.id)).toBe(TOKEN)
+				expect(yield* call("GET", prefixPath)).toMatchObject({
+					status: 200,
+					body: { custody: "held", archived_at: null },
+				})
+				expect(yield* call("POST", `${exactPath}/archive`, undefined, bearer)).toMatchObject({
+					status: 200,
+					body: { id: exact.id, auth: legacyAuth, custody: "erased" },
+				})
+			}),
+		)
+	})
+
 	it("lists vaults in creation order, a page at a time, leaving out archived and deleted ones unless asked", async () => {
 		const { run } = world()
 		await run(({ call }) =>

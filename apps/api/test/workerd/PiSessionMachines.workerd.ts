@@ -1,3 +1,4 @@
+import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import { Checkfu, accumulateSessionEvent } from "@checkfu/sdk"
 import type { SessionMessagePreview } from "@checkfu/sdk"
 import { MAX_MCP_SERVER_URL_LENGTH } from "@checkfu/sdk/Schemas"
@@ -2241,6 +2242,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 
 		const archived = await apiJson(`/v1/vaults/${vault.id}/credentials/${inScope.id}/archive`, {
 			method: "POST",
+			headers: { [CREDENTIAL_FORMAT_HEADER]: "scoped" },
 		})
 		expect(archived.status).toBe(200)
 		const refused = await turn("Reach the scope.")

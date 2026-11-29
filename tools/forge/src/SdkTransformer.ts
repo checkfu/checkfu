@@ -1,3 +1,4 @@
+import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import type { Forge } from "@cloudflare/forge"
 import { file, module } from "@cloudflare/forge/ts"
 import { buildSurfaceCatalog, cleanGeneratedHeader } from "./SurfaceCatalog.ts"
@@ -532,6 +533,8 @@ const generateResourcesFile = (
 							out('headers: { "idempotency-key": key },')
 						} else if (op.supportsIdempotencyKey) {
 							out('headers: key === undefined ? {} : { "idempotency-key": key },')
+						} else if (op.headers.some((header) => header.wireName === CREDENTIAL_FORMAT_HEADER)) {
+							out("headers: {},")
 						}
 						if (op.hasBody) {
 							const bVar = hasBodyAndQuery ? "body" : "params"
