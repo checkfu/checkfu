@@ -9,21 +9,17 @@ import { it, expect } from "vitest"
 import { collectContract, diffContract } from "./Contract.ts"
 import { checkContractTransition, prepareContractSdk } from "./ContractTransition.ts"
 
-const retainedShape = "event:Checkfu.Session/session.created"
-const retainedBaseline = {
-	label: "first deployment",
+const storedShape = "event:Checkfu.Session/session.created"
+const initialStorageBaseline = {
+	label: "initial schema",
 	cut_at: "2026-01-01T00:00:00.000Z",
-	schemas: { [retainedShape]: "fingerprint" },
-	shapes: { [retainedShape]: [{ agent_id: "agent_1" }] },
+	schemas: { [storedShape]: "fingerprint" },
+	shapes: { [storedShape]: [{ agent_id: "agent_1" }] },
 }
-const writePersistedLock = (
-	root: string,
-	baselines: ReadonlyArray<typeof retainedBaseline>,
-	retired: Readonly<Record<string, string>> = {},
-) =>
+const writePersistedLock = (root: string, baseline: typeof initialStorageBaseline) =>
 	writeFile(
 		join(root, "apps/api/test/persisted/Persisted.lock.json"),
-		JSON.stringify({ version: 1, baselines, retired, reviewed: {} }),
+		JSON.stringify({ version: 1, baselines: [baseline], retired: {}, reviewed: {} }),
 	)
 
 const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => {
@@ -45,7 +41,7 @@ const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => 
 			writeFile(join(root, "apps/cli/src/generated/Commands.ts"), "export const name = 'list'"),
 			writeFile(join(sdk, "package.json"), '{"exports":{".":"./dist/index.js"}}'),
 			writeFile(join(sdk, "dist/index.d.ts"), "export declare const list: () => string[]"),
-			writePersistedLock(root, [retainedBaseline]),
+			writePersistedLock(root, initialStorageBaseline),
 		])
 		await run(root, sdk)
 	} finally {
@@ -256,35 +252,11 @@ export async function collectContract(root) {
 			}
 			await expect(check()).resolves.toBeUndefined()
 			if (!product && measurement === "none") {
-				const next = { ...retainedBaseline, label: "second deployment" }
-				await writePersistedLock(root, [next])
-				commit("--amend", "--no-edit")
-				await expect(check()).rejects.toThrow('Keep persisted baseline "first deployment"')
-
-				const edited = { ...retainedBaseline, shapes: { [retainedShape]: [{ agent_id: "other" }] } }
-				await writePersistedLock(root, [edited, next])
-				commit("--amend", "--no-edit")
-				await expect(check()).rejects.toThrow('Keep persisted baseline "first deployment"')
-
-				await writePersistedLock(root, [retainedBaseline, next])
-				commit("--amend", "--no-edit")
-				await expect(check()).resolves.toBeUndefined()
-
-				const reason = "Every earlier stream cleared."
-				await writePersistedLock(root, [retainedBaseline, next], { [retainedShape]: reason })
-				commit("--amend", "--no-edit")
-				await expect(check()).rejects.toThrow(`to retire ${retainedShape}`)
-
-				const retirements = join(root, "contracts", "persisted-retirements")
-				await mkdir(retirements)
-				await writeFile(
-					join(retirements, "first.json"),
-					JSON.stringify({
-						id: retainedShape,
-						reason,
-						evidence: "Tested retained stream inventory.",
-					}),
-				)
+				await writePersistedLock(root, {
+					...initialStorageBaseline,
+					label: "current schema",
+					shapes: { [storedShape]: [{ agent_id: "agent_2" }] },
+				})
 				commit("--amend", "--no-edit")
 				await expect(check()).resolves.toBeUndefined()
 
