@@ -33,6 +33,15 @@ export const UserMessageContent = Schema.Array(
 )
 export type UserMessageContent = typeof UserMessageContent.Type
 
+const SingleMessageBlock = Schema.Array(
+	Schema.Struct({ type: Schema.Literal("text"), text: MessageText }),
+).check(Schema.isMinLength(1), Schema.isMaxLength(1))
+
+const SentMessageContent = Schema.Union([
+	SingleMessageBlock,
+	UserMessageContent.check(Schema.isMinLength(2)),
+])
+
 export const messageContent = (text: string): UserMessageContent => [{ type: "text", text }]
 
 export class UserMessage extends Domain.Event("user.message", {
@@ -62,7 +71,7 @@ export class SendUserMessage extends Domain.Command("SendUserMessage", {
 	input: {
 		session_id: SessionId,
 		text: MessageText,
-		content: Schema.optionalKey(UserMessageContent),
+		content: Schema.optionalKey(SentMessageContent),
 	},
 	events: [UserMessage, SessionStatusRunning],
 	rejects: [
