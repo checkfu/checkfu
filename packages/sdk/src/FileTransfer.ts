@@ -88,7 +88,7 @@ const snapshotUploadBytes = (body: FileBytes) =>
 				: new CheckfuConfigError({ message: "Could not read the file upload body.", cause }),
 	})
 
-/** Effect client: `files` with `upload` and `content`. */
+/** Effect client file transfer methods. */
 export class EffectFiles extends EffectFilesResource {
 	readonly #rt: EffectSdkRuntime
 
@@ -189,9 +189,12 @@ export class EffectFiles extends EffectFilesResource {
 			requestOptions,
 		)
 	}
+
+	/** Download a file's bytes. An unchanged response has zero bytes and status 304. */
+	readonly download = this.content.bind(this)
 }
 
-/** Promise client: `files` with `upload` and `content`. */
+/** Promise client file transfer methods. */
 export class Files extends FilesResource {
 	readonly #rt: PromiseSdkRuntime
 
@@ -219,4 +222,7 @@ export class Files extends FilesResource {
 			new EffectFiles(effectRuntime).content(fileId, { ...effectOpts, withResponse: true }),
 		)
 	}
+
+	/** Download a file's bytes. */
+	readonly download = this.content.bind(this)
 }

@@ -381,6 +381,7 @@ describe("Checkfu unified hosted model stories", () => {
 						next_version_id: v2,
 						configuration: {
 							harness: "pi",
+							metadata: "{}",
 							mcp_servers: NO_MCP_SERVERS,
 							tools: NO_AGENT_TOOLS,
 							name: "Verified Agent v2",

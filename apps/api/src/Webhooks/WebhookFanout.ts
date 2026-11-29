@@ -1,6 +1,7 @@
 import { ListingStore } from "@checkfu/domain/Listing/ListingStore"
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import type { WebhookEventPublication } from "@checkfu/domain/Webhook/WebhookEvents.external"
+import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
 import type { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
@@ -56,11 +57,12 @@ const retryJobId = (eventId: string, webhookId: WebhookId) => `retry:${eventId}:
 export const webhookFanoutObject = Effect.gen(function* () {
 	const listing = yield* ListingStore
 	const webhooks = yield* WebhookEndpoint
+	const subscriptions = yield* WebhookSubscriptionHistory
 	const deliveries = yield* WebhookDeliveryStore
 	const digest = yield* Digest.Digest
-	return { listing, webhooks, deliveries, digest }
+	return { listing, webhooks, subscriptions, deliveries, digest }
 }).pipe(
-	Effect.map(({ listing, webhooks, deliveries, digest }) =>
+	Effect.map(({ listing, webhooks, subscriptions, deliveries, digest }) =>
 		Effect.gen(function* () {
 			const state = yield* ObjectState
 			const onRetrySubscriber = yield* Alchemy.makeCallback(
@@ -81,6 +83,7 @@ export const webhookFanoutObject = Effect.gen(function* () {
 					const payloadJson = buildWebhookEventEnvelopeJson(payload.event)
 					yield* enqueueWebhookSubscriber(payload.event, payload.webhookId, payloadJson, {
 						webhooks,
+						subscriptions,
 						deliveries,
 						digest,
 					}).pipe(Effect.orDie)
@@ -117,6 +120,7 @@ export const webhookFanoutObject = Effect.gen(function* () {
 					})
 					const result = yield* fanoutWebhookPage(payload.event, page.entries, {
 						webhooks,
+						subscriptions,
 						deliveries,
 						digest,
 					})

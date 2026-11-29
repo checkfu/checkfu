@@ -1,5 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
-import { agentConfigurationFields } from "./AgentConfiguration.ts"
+import { agentConfigurationFields, agentEventConfigurationFields } from "./AgentConfiguration.ts"
 import { PositiveInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentVersionId } from "./AgentVersion.id.ts"
@@ -7,7 +7,7 @@ import { AgentVersionId } from "./AgentVersion.id.ts"
 export class AgentCreated extends Domain.Event("agent.created", {
 	version: PositiveInt,
 	version_id: AgentVersionId,
-	...agentConfigurationFields,
+	...agentEventConfigurationFields,
 }) {}
 
 export class AgentAlreadyExists extends Domain.Rejection(
@@ -21,6 +21,7 @@ export class CreateAgent extends Domain.Command("CreateAgent", {
 		agent_id: AgentId,
 		version_id: AgentVersionId,
 		...agentConfigurationFields,
+		metadata: Schema.optionalKey(Schema.String),
 	},
 	events: [AgentCreated],
 	rejects: [AgentAlreadyExists],

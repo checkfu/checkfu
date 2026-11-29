@@ -1,6 +1,11 @@
 import * as Domain from "@alchemy.run/domain"
 import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Schema from "effect/Schema"
+import {
+	EMPTY_RESOURCE_METADATA,
+	ResourceConfigurationVersion,
+	StoredResourceMetadata,
+} from "../ResourceMetadata.ts"
 import { CredentialDetached } from "./ArchiveCredential.command.ts"
 import { ArchiveVault, VaultArchived } from "./ArchiveVault.command.ts"
 import { ConfirmVaultSealed, VaultSecretsSealed } from "./ConfirmVaultSealed.command.ts"
@@ -11,7 +16,7 @@ import { CreateVault, VaultAlreadyExists, VaultCreated } from "./CreateVault.com
 import { DeleteVault, VaultDeleted } from "./DeleteVault.command.ts"
 import { RetryVaultSeal, VaultSealRetryDue } from "./RetryVaultSeal.command.ts"
 import { CredentialReleased } from "./RetireCredential.command.ts"
-import { UpdateVault, VaultRenamed } from "./UpdateVault.command.ts"
+import { VaultConfigurationConflict, UpdateVault, VaultRenamed } from "./UpdateVault.command.ts"
 import { VaultId } from "./Vault.id.ts"
 import { VaultArchivedError } from "./VaultArchived.rejection.ts"
 import { VaultNotFound } from "./VaultNotFound.rejection.ts"
@@ -20,6 +25,8 @@ import { MAX_VAULT_CREDENTIALS } from "./VaultTypes.ts"
 export const VaultState = Schema.Struct({
 	status: Schema.Literals(["", "active", "archived", "deleted"]),
 	display_name: Schema.String,
+	metadata: StoredResourceMetadata,
+	configuration_version: ResourceConfigurationVersion,
 	storing: Schema.Int,
 	held: Schema.Int,
 	erasing: Schema.Int,
@@ -42,6 +49,8 @@ export class Vault extends Domain.Aggregate("Vault", {
 	initial: {
 		status: "",
 		display_name: "",
+		metadata: EMPTY_RESOURCE_METADATA,
+		configuration_version: 0,
 		storing: 0,
 		held: 0,
 		erasing: 0,
@@ -91,6 +100,16 @@ export class Vault extends Domain.Aggregate("Vault", {
 			[s.status === "archived", s.status === "deleted", s.releasing === ""].some((ok) => ok),
 	},
 	transitions: {
+		OnlyAConfigurationUpdateAdvancesItsVersion: ({ before, after, command, events }) =>
+			after.configuration_version ===
+			before.configuration_version + (command._tag === "UpdateVault" && events.length > 0 ? 1 : 0),
+		StaleConfigurationCannotChangeIt: ({ before, after, command, events }) =>
+			(command._tag !== "UpdateVault" && command._tag !== "ArchiveVault") ||
+			command.expected_configuration_version === undefined ||
+			command.expected_configuration_version === before.configuration_version ||
+			(events.length === 0 &&
+				after.configuration_version === before.configuration_version &&
+				after.status === before.status),
 		CreatedVaultNeverReturnsToUninitialized: ({ before, after }) =>
 			[before.status === "", after.status !== ""].some((ok) => ok),
 		ArchivedNeverReactivates: ({ before, after }) =>
@@ -126,7 +145,12 @@ export class Vault extends Domain.Aggregate("Vault", {
 			if (state.status !== "") {
 				return new VaultAlreadyExists({ vault_id: ctx.id })
 			}
-			return [new VaultCreated({ display_name: cmd.display_name })]
+			return [
+				new VaultCreated({
+					display_name: cmd.display_name,
+					metadata: cmd.metadata ?? EMPTY_RESOURCE_METADATA,
+				}),
+			]
 		},
 		UpdateVault: (state, cmd, ctx) => {
 			if ([state.status === "", state.status === "deleted"].some((gone) => gone)) {
@@ -135,17 +159,34 @@ export class Vault extends Domain.Aggregate("Vault", {
 			if (state.status !== "active") {
 				return new VaultArchivedError({ vault_id: ctx.id })
 			}
-			if (cmd.changes.display_name === undefined) {
+			if (
+				cmd.expected_configuration_version !== undefined &&
+				cmd.expected_configuration_version !== state.configuration_version
+			) {
+				return new VaultConfigurationConflict({ vault_id: ctx.id })
+			}
+			if (cmd.changes.display_name === undefined && cmd.changes.metadata === undefined) {
 				return []
 			}
-			return [new VaultRenamed({ display_name: cmd.changes.display_name })]
+			return [
+				new VaultRenamed({
+					display_name: cmd.changes.display_name ?? state.display_name,
+					...(cmd.changes.metadata === undefined ? {} : { metadata: cmd.changes.metadata }),
+				}),
+			]
 		},
-		ArchiveVault: (state, _cmd, ctx) => {
+		ArchiveVault: (state, cmd, ctx) => {
 			if ([state.status === "", state.status === "deleted"].some((gone) => gone)) {
 				return new VaultNotFound({ vault_id: ctx.id })
 			}
 			if (state.status === "archived") {
 				return []
+			}
+			if (
+				cmd.expected_configuration_version !== undefined &&
+				cmd.expected_configuration_version !== state.configuration_version
+			) {
+				return new VaultConfigurationConflict({ vault_id: ctx.id })
 			}
 			return [new VaultArchived({ next: state.last_attached })]
 		},
@@ -184,6 +225,8 @@ export class Vault extends Domain.Aggregate("Vault", {
 				? {
 						status: "active" as const,
 						display_name: e.display_name,
+						metadata: e.metadata,
+						configuration_version: state.configuration_version,
 						storing: 0,
 						held: 0,
 						erasing: 0,
@@ -193,7 +236,14 @@ export class Vault extends Domain.Aggregate("Vault", {
 					}
 				: state,
 		"vault.renamed": (state, e) =>
-			state.status === "active" ? { ...state, display_name: e.display_name } : state,
+			state.status === "active"
+				? {
+						...state,
+						display_name: e.display_name,
+						metadata: e.metadata ?? state.metadata,
+						configuration_version: state.configuration_version + 1,
+					}
+				: state,
 		"vault.credential_attached": (state, e) =>
 			state.status === "active"
 				? {

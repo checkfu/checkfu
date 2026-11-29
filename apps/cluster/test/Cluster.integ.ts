@@ -109,13 +109,13 @@ const call = async (
 	return JSON.parse(reply.stdout) as Answer
 }
 
-const create = (id: string, url = `https://checkfu-cluster.invalid/${id}`) =>
+const create = (id: string, url = `https://checkfu-cluster.invalid/${id}`, eventTypes = "*") =>
 	call("POST", "CreateWebhookEndpoint", {
 		input: {
 			webhook_id: id,
 			url,
 			description: "",
-			event_types: "*",
+			event_types: eventTypes,
 			secret_salt: `salt-${id}`,
 		},
 	})
@@ -234,5 +234,39 @@ describe("the Webhooks model on Effect Cluster, with its listing in the cluster'
 		})
 		expect(attempted.last_attempt_at).toEqual(expect.any(Number))
 		expect(attempted.next_attempt_at ?? 0).toBeGreaterThan(attempted.last_attempt_at ?? 0)
+	}, 120_000)
+
+	it("projects an Automation event for Deployment and wildcard subscriptions", async () => {
+		const deployment = "wh_deployment"
+		const wildcard = "wh_deployment_wildcard"
+		const subscribed = [
+			...commitsOf(await create(deployment, undefined, "deployment.created")),
+			...commitsOf(await create(wildcard)),
+		]
+		expect(ids(await list("asc", subscribed))).toEqual(
+			expect.arrayContaining([deployment, wildcard]),
+		)
+
+		const event = {
+			event_id: "evt_cluster_deployment",
+			event_type: "automation.created",
+			resource_type: "automation",
+			resource_id: "auto_cluster",
+			occurred_at: Date.now(),
+		}
+		expect((await call("POST", "events", event)).status).toBe(202)
+		expect((await call("POST", "events", event)).status).toBe(202)
+		const deadline = Date.now() + 60_000
+		for (const [webhook, eventType] of [
+			[deployment, "deployment.created"],
+			[wildcard, "automation.created"],
+		] as const) {
+			await untilAttempted(webhook, deadline)
+			const deliveries = await call("GET", `webhooks/${webhook}/deliveries`)
+			expect(deliveries.status).toBe(200)
+			expect(deliveries.body?.data).toEqual([
+				expect.objectContaining({ event_id: event.event_id, event_type: eventType }),
+			])
+		}
 	}, 120_000)
 })

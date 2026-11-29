@@ -432,6 +432,31 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					expect(JSON.stringify(yield* Effect.promise(() => blockedUpdate.json()))).toContain(
 						"cannot reach registry.npmjs.org",
 					)
+
+					const restricted = yield* post("/v1/environments", {
+						name: "Restricted setup",
+						config: { type: "cloud", networking: limited },
+					})
+					expect(restricted.status).toBe(201)
+					const { id: restrictedId } = (yield* Effect.promise(() => restricted.json())) as {
+						readonly id: string
+					}
+					expect(
+						(yield* post(`/v1/environments/${restrictedId}`, {
+							version: 1,
+							config: { type: "cloud", setup },
+						})).status,
+					).toBe(400)
+					const scriptOnly = { script: "printf ready" }
+					const addedSetup = yield* post(`/v1/environments/${restrictedId}`, {
+						version: 1,
+						config: { type: "cloud", setup: scriptOnly },
+					})
+					expect(addedSetup.status).toBe(200)
+					expect(yield* Effect.promise(() => addedSetup.json())).toMatchObject({
+						version: 2,
+						config: { type: "cloud", networking: limited, setup: scriptOnly },
+					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -1238,6 +1263,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 											next_version_id: AgentVersionId.make("aver_writer_b_v3"),
 											configuration: {
 												harness: "pi",
+												metadata: "{}",
 												mcp_servers: NO_MCP_SERVERS,
 												tools: NO_AGENT_TOOLS,
 												name: "Writer B v3",
@@ -3495,6 +3521,7 @@ describe("Agent and environment field length limits", () => {
 								next_version_id: v2Id,
 								configuration: {
 									harness: "pi",
+									metadata: "{}",
 									name: "🚀".repeat(MAX_AGENT_NAME_LENGTH),
 									model: { id: maxLengthModelId("🚀") },
 									system: "🚀".repeat(MAX_AGENT_SYSTEM_LENGTH),

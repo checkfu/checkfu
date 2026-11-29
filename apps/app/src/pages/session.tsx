@@ -35,6 +35,10 @@ const SessionDiagnostics = lazy(async () => ({
 	default: (await import("./session-diagnostics.tsx")).SessionDiagnostics,
 }))
 
+const SessionUsage = lazy(async () => ({
+	default: (await import("./session-usage.tsx")).SessionUsage,
+}))
+
 const detail = getRouteApi("/_app/sessions/$sessionId")
 
 export function SessionPage(): React.JSX.Element {
@@ -181,6 +185,9 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 				),
 			)}
 			<ActionReceipt receipt={archive.receipt} onVisible={archive.confirmReceipt} />
+			<Suspense fallback={null}>
+				<SessionUsage session={session} />
+			</Suspense>
 			<Suspense fallback={null}>
 				<SessionBindings session={session} />
 				{session.machine_credentials.length === 0 ? null : (

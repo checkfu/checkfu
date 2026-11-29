@@ -74,6 +74,7 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import {
@@ -347,7 +348,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						headers: AUTH_HEADERS,
 					})
 					expect((yield* send("user.message", "Second question")).status).toBe(200)
-					yield* Effect.promise(() =>
+					const secondFrames = yield* Effect.promise(() =>
 						readSseUntil(next, (event) => event.type === "session.status_idle" && event.turn === 2),
 					)
 					expect(threadInstructions[1]).toContain("Stay brief.\nBe precise.\n\nUse metric units.")
@@ -357,8 +358,36 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						headers: AUTH_HEADERS,
 					})
 					const history = (yield* Effect.promise(() => listed.json())) as {
-						data: ReadonlyArray<{ type: string }>
+						data: ReadonlyArray<{ type: string; id: string; seq: number; start_event_id?: string }>
 					}
+					const starts = history.data.filter(({ type }) => type === "span.model_request_start")
+					const ends = history.data.filter(({ type }) => type === "span.model_request_end")
+					expect(starts).toHaveLength(2)
+					expect(ends.map(({ start_event_id }) => start_event_id)).toEqual(
+						starts.map(({ id }) => id),
+					)
+					const resumed = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `${path}/stream`,
+						headers: { ...AUTH_HEADERS, "last-event-id": String(starts[1]!.seq) },
+					})
+					const resumedFrames = yield* Effect.promise(() =>
+						readSseUntil(
+							resumed,
+							(event) => event.type === "session.status_idle" && event.turn === 2,
+						),
+					)
+					expect(resumedFrames.filter(({ event }) => event === "span.model_request_start")).toEqual(
+						[],
+					)
+					expect(
+						resumedFrames.find(({ event }) => event === "span.model_request_end")?.data,
+					).toEqual(ends[1])
+					expect(
+						secondFrames
+							.filter(({ event }) => event === "span.model_request_end")
+							.map(({ data }) => data),
+					).toEqual(ends)
 					expect(history.data.find((event) => event.type === "system.message")).toMatchObject(
 						receipt.data[0]!,
 					)
@@ -455,6 +484,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
 					const session = yield* createIdleSession(apiFetch)
+					preparations.push({ ok: true, environment_config: null })
 					yield* sendAndSettle(apiFetch, session.id, ["Hello."], 1)
 					expect(workspaceCalls).toEqual([`prepare ${session.id} 1`])
 					expect(preparedWorkspaces).toEqual([
@@ -490,6 +520,70 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						{ error: { type: "machine_credentials_unavailable" } },
 					])
 					expect(modelCalls).toBe(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("keeps granted credentials when an older workspace omits them from its reply", async () => {
+		const prompts: Array<string> = []
+		const { layer, closeAll, preparations } = makePiDurableTestLayer(async (model, context) => {
+			prompts.push(extractSystemText(context))
+			return makeAssistantReply(model, null, "ok", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const client = yield* makeApiTestClient(apiFetch)
+					const agent = yield* client.agents.create({
+						headers: {},
+						payload: { name: "Deploy agent", model: "gpt-4o-mini" },
+					})
+					const environment = yield* client.environments.create({
+						headers: {},
+						payload: { name: "Deploy environment" },
+					})
+					const vault = yield* client.vaults.create({
+						headers: {},
+						payload: { display_name: "Release" },
+					})
+					if ("pending" in vault) {
+						throw new Error("Vault creation is still pending.")
+					}
+					const credential = yield* client.vaults.createCredential({
+						headers: {},
+						params: { vault_id: vault.id },
+						payload: {
+							auth: {
+								type: "static_secret",
+								token: Redacted.make("test-release-token"),
+								scope: { match: "prefix", targets: ["https://api.github.com/"] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						},
+					})
+					if ("pending" in credential) {
+						throw new Error("Credential creation is still pending.")
+					}
+					const session = yield* client.sessions.create({
+						headers: {},
+						payload: {
+							agent: agent.id,
+							environment_id: environment.id,
+							vault_ids: [vault.id],
+							machine_credentials: [{ credential_id: credential.id, env: "GH_TOKEN" }],
+						},
+					})
+
+					preparations.push({ ok: true, environment_config: null })
+					yield* sendAndSettle(apiFetch, session.id, ["Check the release."], 1)
+					expect(prompts).toHaveLength(1)
+					expect(prompts[0]).toContain("https://api.github.com/")
+					expect(prompts[0]).toContain("$GH_TOKEN")
+					expect(prompts[0]).not.toContain("test-release-token")
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
@@ -579,7 +673,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						"span.model_request_end",
 						"session.status_idle",
 					])
-					expect(events.at(-1)?.stop_reason).toEqual({ type: "interrupted" })
+					expect(events.at(-1)?.stop_reason).toEqual({ type: "end_turn" })
 					expect(aborted).toBe(1)
 					expect(workspaceCalls).toContain(`interrupt ${interrupted.id} 1`)
 
@@ -1708,6 +1802,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 								next_version_id: AgentVersionId.make(`aver_race_v${from + 1}`),
 								configuration: {
 									harness: "pi",
+									metadata: "{}",
 									mcp_servers: NO_MCP_SERVERS,
 									tools: NO_AGENT_TOOLS,
 									name: `Agent v${from + 1}`,
@@ -2846,6 +2941,45 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						[key2, 1],
 					])
 
+					const filtered = (parameters: Record<string, string>) =>
+						Effect.gen(function* () {
+							const response = yield* page(new URLSearchParams(parameters).toString())
+							expect(response.status).toBe(200)
+							return yield* decodePage(yield* Effect.promise(() => response.json()))
+						})
+					const expectedReverse = one.data.toReversed().map((event) => event.seq)
+					const time1 = DateTime.formatIso(first)
+					const time2 = DateTime.formatIso(second)
+					const timeFilter = {
+						"types[]": "user.message",
+						"created_at[gte]": time1,
+						"created_at[lte]": time1,
+						order: "desc",
+						limit: "2",
+					}
+					const filteredFirst = yield* filtered(timeFilter)
+					expect(filteredFirst.data.map((event) => event.seq)).toEqual(expectedReverse.slice(0, 1))
+					expect(filteredFirst.next_page).not.toBeNull()
+					const filteredSecond = yield* filtered({ ...timeFilter, page: filteredFirst.next_page! })
+					expect(filteredSecond.data.map((event) => event.seq)).toEqual(expectedReverse.slice(1, 3))
+					const strictlyBetween = yield* filtered({
+						types: "user.message",
+						"created_at[gt]": time1,
+						"created_at[lt]": time2,
+						limit: "100",
+					})
+					expect(strictlyBetween.data).toEqual([])
+					const afterFirst = yield* filtered({
+						types: "user.message",
+						"created_at[gt]": time1,
+						"created_at[lte]": time2,
+						order: "desc",
+					})
+					expect(afterFirst.data.map((event) => event.id)).toEqual(
+						two.data.map((event) => event.id),
+					)
+					expect((yield* page("created_at%5Bgt%5D=not-a-date")).status).toBe(400)
+
 					counts.clear()
 					const replay = yield* read(yield* open(), 2)
 					const replayUsers = replay.filter(({ data }) => data.type === "user.message")
@@ -3123,6 +3257,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					model_request_start_id: "sess_1:turn:1:req:1",
 					model_usage: { input_tokens: 10, output_tokens: 5 },
 					is_error: false,
+					start_event_id: `sevt_${sessionId}_4`,
 				},
 			},
 			{
@@ -3140,6 +3275,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					model_request_start_id: "sess_1:turn:1:req:1",
 					model_usage: { input_tokens: 0, output_tokens: 0 },
 					is_error: null,
+					start_event_id: `sevt_${sessionId}_4`,
 				},
 			},
 			{
@@ -3156,6 +3292,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					processed_at: "2026-01-01T00:00:00.000Z",
 					stop_reason: { type: "end_turn" },
 					turn: 1,
+					stop_details: null,
 				},
 			},
 			{
@@ -3213,6 +3350,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					tool_use_id: `sevt_${sessionId}_tool_tu_9`,
 					content: [{ type: "text", text: "60 per minute" }],
 					is_error: false,
+					mcp_tool_use_id: `sevt_${sessionId}_tool_tu_9`,
 				},
 			},
 			{
@@ -3249,6 +3387,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						event_ids: [`sevt_${sessionId}_tool_tu_20`, `sevt_${sessionId}_tool_tu_21`],
 					},
 					turn: 1,
+					stop_details: null,
 				},
 			},
 			{
@@ -3342,7 +3481,9 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 
 		for (const [index, entry] of entries.entries()) {
 			const expected = samples[index]!.expectedJson
-			const encoded = encodeEvent(serializeSessionEvent(entry))
+			const startEventId =
+				entry.event._tag === "span.model_request_end" ? `sevt_${sessionId}_4` : undefined
+			const encoded = encodeEvent(serializeSessionEvent(entry, undefined, startEventId))
 			expect(encoded).toEqual(expected)
 			expect(JSON.stringify(encoded)).toBe(JSON.stringify(expected))
 		}
@@ -3376,7 +3517,14 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						get: () => Effect.succeedSome(snapshot),
 						snapshot: () =>
 							Effect.succeed({ state: snapshot, cursor: entries.length, position: null }),
-						list: () => Effect.succeed({ entries, cursor: null }),
+						list: (_ref, options) =>
+							Effect.succeed({
+								entries:
+									options?.order === "desc"
+										? entries.filter(({ event }) => event._tag === "span.model_request_start")
+										: entries,
+								cursor: null,
+							}),
 					}
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 						Effect.provideService(SessionView, stubbed),
@@ -3463,8 +3611,8 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 	})
 
 	it("creates a session and its initial events together and replays the same create", async () => {
-		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
-			makeAssistantReply(model, null, "ok", 1, 1),
+		const { layer, closeAll } = makePiDurableTestLayer(async (model, context) =>
+			makeAssistantReply(model, null, extractLastUserText(context), 1, 1),
 		)
 		try {
 			await Effect.runPromise(
@@ -3479,11 +3627,14 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const { agent } = (yield* Effect.promise(() => previous.json())) as {
 						agent: { id: string }
 					}
-					const create = (messages: ReadonlyArray<ReturnType<typeof messageContent>>) =>
+					const create = (
+						messages: ReadonlyArray<ReturnType<typeof messageContent>>,
+						key = "create-with-initial-events",
+					) =>
 						sendRequest(apiFetch, {
 							method: "POST",
 							path: "/v1/sessions",
-							headers: { ...AUTH_HEADERS, "idempotency-key": "create-with-initial-events" },
+							headers: { ...AUTH_HEADERS, "idempotency-key": key },
 							body: {
 								agent: agent.id,
 								environment_id: base.environment_id,
@@ -3543,6 +3694,31 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const archivedReplay = yield* create(messages)
 					expect(archivedReplay.status).toBe(201)
 					expect(yield* Effect.promise(() => archivedReplay.json())).toEqual(session)
+
+					const started = yield* create(
+						[[...messageContent("first"), ...messageContent(""), ...messageContent("last")]],
+						"single-with-empty-block",
+					)
+					expect(started.status).toBe(201)
+					const single = (yield* Effect.promise(() => started.json())) as { id: string }
+					const singleStream = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${single.id}/events/stream`,
+						headers: { ...AUTH_HEADERS, "last-event-id": "0" },
+					})
+					const frames = yield* Effect.promise(() =>
+						readSseUntil(singleStream, (event) => event.type === "session.status_idle"),
+					)
+					expect(frames.find(({ event }) => event === "user.message")?.data).toMatchObject({
+						content: [
+							{ type: "text", text: "first" },
+							{ type: "text", text: "" },
+							{ type: "text", text: "last" },
+						],
+					})
+					expect(frames.find(({ event }) => event === "agent.message")?.data).toMatchObject({
+						content: [{ type: "text", text: "first\n\nlast" }],
+					})
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

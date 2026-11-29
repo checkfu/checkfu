@@ -40,3 +40,7 @@ Use the entry name to narrow the source diff between the pull request base and i
 For an SDK declaration, inspect the named source module and check the installed package fixture when the change affects caller types. For example, a change to the request body alias in `Runtime.d.ts` can be followed through `packages/sdk/src/Runtime.ts` and the generated resource methods. The packed SDK check resolves those declarations from the same entry points an application imports.
 
 Use the focused runtime fixture to verify effects such as retry, ordering, or error handling. When the base revision is unavailable locally, use the pull request's source diff and the entry names printed by its required check.
+
+## Persisted shapes
+
+Run `bun run persisted:check` to verify the stored shapes against the current schema. When those shapes change before the first kept deployment, run `bun run persisted:cut --replace` and commit the new baseline. The static gate runs the persisted check for every candidate.

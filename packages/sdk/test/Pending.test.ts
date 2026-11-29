@@ -115,6 +115,20 @@ const helpers = {
 		promise: (client) =>
 			client.waitForPending({ id: "res_1", type: "automation", pending: true }, poll),
 	},
+	deployment: {
+		reads: "/v1/deployments/res_1",
+		effect: (client) =>
+			client.waitForPending({ id: "res_1", type: "deployment", pending: true }, poll),
+		promise: (client) =>
+			client.waitForPending({ id: "res_1", type: "deployment", pending: true }, poll),
+	},
+	deployment_run: {
+		reads: "/v1/deployment_runs/res_1",
+		effect: (client) =>
+			client.waitForPending({ id: "res_1", type: "deployment_run", pending: true }),
+		promise: (client) =>
+			client.waitForPending({ id: "res_1", type: "deployment_run", pending: true }),
+	},
 	artifact: {
 		reads: "/v1/artifacts/res_1",
 		effect: (client) =>
@@ -172,47 +186,46 @@ const recordingFetch =
 	}
 
 describe("waitForPending", () => {
-	it("reads the resource behind every kind of receipt the contract returns", async () => {
-		const types = contractReceiptTypes()
-		expect(types.length).toBeGreaterThan(0)
-		for (const type of types) {
-			const helper: Helper | undefined = Object.entries(helpers).find(
-				([kind]) => kind === type,
-			)?.[1]
-			expect(helper, `no waitForPending support for pending ${type}`).toBeDefined()
-			if (helper === undefined) {
-				continue
-			}
-			const viaEffect: Array<string> = []
-			await Effect.runPromise(
-				Effect.flatMap(CheckfuClient, helper.effect).pipe(
-					Effect.flip,
-					Effect.provide(
-						CheckfuClient.layerFetch({
-							apiKey: "ck_test_key",
-							baseUrl: "http://localhost:1337",
-							maxRetries: 0,
-							fetch: recordingFetch(viaEffect),
-						}),
-					),
-				),
-			)
-			expect(viaEffect, type).toEqual([`GET ${helper.reads}`])
+	const types = contractReceiptTypes()
+	it("lists deployment run receipts in the HTTP contract", () => {
+		expect(types).toContain("deployment_run")
+	})
 
-			const viaPromise: Array<string> = []
-			const client = new Checkfu({
-				apiKey: "ck_test_key",
-				baseUrl: "http://localhost:1337",
-				maxRetries: 0,
-				fetch: recordingFetch(viaPromise),
-			})
-			try {
-				await expect(helper.promise(client)).rejects.toThrow("stop here")
-			} finally {
-				await client.close()
-			}
-			expect(viaPromise, type).toEqual([`GET ${helper.reads}`])
+	it.each(types)("reads the resource behind a %s receipt", async (type) => {
+		const helper: Helper | undefined = Object.entries(helpers).find(([kind]) => kind === type)?.[1]
+		expect(helper, `no waitForPending support for pending ${type}`).toBeDefined()
+		if (helper === undefined) {
+			return
 		}
+		const viaEffect: Array<string> = []
+		await Effect.runPromise(
+			Effect.flatMap(CheckfuClient, helper.effect).pipe(
+				Effect.flip,
+				Effect.provide(
+					CheckfuClient.layerFetch({
+						apiKey: "ck_test_key",
+						baseUrl: "http://localhost:1337",
+						maxRetries: 0,
+						fetch: recordingFetch(viaEffect),
+					}),
+				),
+			),
+		)
+		expect(viaEffect, type).toEqual([`GET ${helper.reads}`])
+
+		const viaPromise: Array<string> = []
+		const client = new Checkfu({
+			apiKey: "ck_test_key",
+			baseUrl: "http://localhost:1337",
+			maxRetries: 0,
+			fetch: recordingFetch(viaPromise),
+		})
+		try {
+			await expect(helper.promise(client)).rejects.toThrow("stop here")
+		} finally {
+			await client.close()
+		}
+		expect(viaPromise, type).toEqual([`GET ${helper.reads}`])
 	})
 
 	it("returns the resource type the receipt names", () => {
