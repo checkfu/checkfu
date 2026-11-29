@@ -49,7 +49,13 @@ describe("Sessions Z3 formal verification, replayed", () => {
 						decodeSystemMessage,
 					],
 					require: { proved: PROVED },
-				})
+				}).pipe(
+					Effect.tapErrorTag("NotVerified", ({ report }) =>
+						Effect.logError("Session replay verification details", {
+							unread: report.explored?.unread,
+						}),
+					),
+				)
 				expect(Object.fromEntries(report.rules.map((rule) => [rule.name, rule.standing]))).toEqual(
 					STANDING,
 				)
@@ -64,13 +70,7 @@ describe("Sessions Z3 formal verification, replayed", () => {
 				expect(report.explored.sagas).toEqual(["RunTurn"])
 				expect(report.explored.unstarted).toEqual([])
 				expect(report.explored.skipped.map((skipped) => skipped.policy)).toEqual([])
-				expect(report.explored.aside).toEqual([
-					{
-						kind: "view",
-						name: "SessionTurnCompletion",
-						reason: "no rule reads it and no policy reacts to it",
-					},
-				])
+				expect(report.explored.aside).toEqual([])
 				expect(report.explored.truncated).toBe(false)
 				expect(report.explored.complete).toBe(2)
 				expect(report.unrun).toBe(0)
