@@ -47,7 +47,7 @@ checkfu agents create < agent.yaml
 checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 ```
 
-Writes that accept one take `--idempotency-key`. `sessions:events send` and `automations create` generate a key if omitted and print it to stderr (`files upload` also generates one automatically). Paginated list commands take `--limit` and `--page` (`sessions:resources list` is unpaginated).
+Writes that accept one take `--idempotency-key`. `sessions:events send` and `automations create` generate a key if omitted and print it to stderr (`files upload` also generates one automatically). Paginated list commands take `--limit` and `--page`. `sessions:resources list` returns all remaining resources when you omit `--limit`.
 
 ## Sessions
 
