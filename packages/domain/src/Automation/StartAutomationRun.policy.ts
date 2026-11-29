@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import type * as Policy from "@alchemy.run/domain/Policy"
 import * as Effect from "effect/Effect"
 import { BoundedAgentId, BoundedEnvironmentId } from "../Session/AdmitSession.command.ts"
 import { messageContent } from "../Session/SendUserMessage.command.ts"
@@ -36,91 +37,123 @@ export class StartAutomationRun extends Domain.Policy("StartAutomationRun", {
 	on: [AutomationFired],
 }) {}
 
-export const StartAutomationRunLive = StartAutomationRun.toLayer(
-	Effect.gen(function* () {
-		const automations = yield* Automation
-		const opening = yield* OpenAutomationSessionDecision
-		const sessionInputs = yield* SessionInputs
-		return Effect.fn(function* ({ source, state, event }) {
-			if (state === null) {
-				return
-			}
-			const run = {
-				automation_id: source.id,
-				run: event.run,
-				trigger: event.trigger,
-				scheduled_at: event.scheduled_at,
-			}
-			const fail = (error_type: string, message: string, unrecoverable: boolean) =>
-				automations.send(
-					new RecordAutomationRunFailed({
-						...run,
-						revision: state.revision,
-						agent_id: state.agent_id,
-						agent_version: state.agent_version,
-						error_type,
-						message,
-						unrecoverable,
-					}),
-				)
-			const inputs = state.session_inputs
-			const outcome = yield* inputs === undefined
-				? opening
-						.send(
-							new OpenAutomationSession({
-								session_id: event.session_id,
-								automation_id: source.id,
-								agent_id: BoundedAgentId.make(state.agent_id),
-								agent_version: state.agent_version,
-								environment_id: BoundedEnvironmentId.make(state.environment_id),
-								title: state.name,
-								content: messageContent(state.text),
-							}),
-							{ commandId: event.session_id },
-						)
-						.pipe(
-							Effect.as({ opened: true as const }),
-							Effect.catchTag("SessionAlreadyExists", () =>
-								Effect.succeed(refused(SESSION_CONFLICT, SESSION_CONFLICT_MESSAGE, false)),
-							),
-							Effect.catchTag(["AgentNotFound", "AgentArchivedError", "AgentVersionNotFound"], () =>
-								Effect.succeed(refused(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE, true)),
-							),
-							Effect.catchTag(["EnvironmentNotFound", "EnvironmentArchivedError"], () =>
-								Effect.succeed(
-									refused(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE, true),
-								),
-							),
-						)
-				: sessionInputs
-						.open({
-							session_id: event.session_id,
-							automation_id: source.id,
-							agent_id: state.agent_id,
-							agent_version: state.agent_version,
-							environment_id: state.environment_id,
-							title: state.name,
-							text: state.text,
-							inputs,
-						})
-						.pipe(
-							Effect.as({ opened: true as const }),
-							Effect.catchTag("SessionInputsRefused", (refusal) =>
-								Effect.succeed(refused(refusal.error_type, refusal.message, refusal.unrecoverable)),
-							),
-							Effect.orDie,
-						)
-			if (!outcome.opened) {
-				yield* fail(outcome.error_type, outcome.message, outcome.unrecoverable)
-				return
-			}
-			yield* automations.send(
-				new RecordAutomationRunStarted({
+type RunTrigger = Pick<Policy.TriggerOf<typeof StartAutomationRun>, "source" | "state" | "event">
+
+const startAutomationRun = Effect.gen(function* () {
+	const automations = yield* Automation
+	const opening = yield* OpenAutomationSessionDecision
+	const sessionInputs = yield* SessionInputs
+	return Effect.fn(function* ({ source, state, event }: RunTrigger) {
+		if (state === null) {
+			return
+		}
+		const run = {
+			automation_id: source.id,
+			run: event.run,
+			trigger: event.trigger,
+			scheduled_at: event.scheduled_at,
+		}
+		const fail = (error_type: string, message: string, unrecoverable: boolean) =>
+			automations.send(
+				new RecordAutomationRunFailed({
 					...run,
+					revision: state.revision,
 					agent_id: state.agent_id,
 					agent_version: state.agent_version,
+					error_type,
+					message,
+					unrecoverable,
 				}),
 			)
+		const inputs = state.session_inputs
+		const outcome = yield* inputs === undefined
+			? opening
+					.send(
+						new OpenAutomationSession({
+							session_id: event.session_id,
+							automation_id: source.id,
+							agent_id: BoundedAgentId.make(state.agent_id),
+							agent_version: state.agent_version,
+							environment_id: BoundedEnvironmentId.make(state.environment_id),
+							title: state.name,
+							content: messageContent(state.text),
+						}),
+						{ commandId: event.session_id },
+					)
+					.pipe(
+						Effect.as({ opened: true as const }),
+						Effect.catchTag("SessionAlreadyExists", () =>
+							Effect.succeed(refused(SESSION_CONFLICT, SESSION_CONFLICT_MESSAGE, false)),
+						),
+						Effect.catchTag(["AgentNotFound", "AgentArchivedError", "AgentVersionNotFound"], () =>
+							Effect.succeed(refused(AGENT_UNAVAILABLE, AGENT_UNAVAILABLE_MESSAGE, true)),
+						),
+						Effect.catchTag(["EnvironmentNotFound", "EnvironmentArchivedError"], () =>
+							Effect.succeed(
+								refused(ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNAVAILABLE_MESSAGE, true),
+							),
+						),
+					)
+			: sessionInputs
+					.open({
+						session_id: event.session_id,
+						automation_id: source.id,
+						agent_id: state.agent_id,
+						agent_version: state.agent_version,
+						environment_id: state.environment_id,
+						title: state.name,
+						text: state.text,
+						inputs,
+					})
+					.pipe(
+						Effect.as({ opened: true as const }),
+						Effect.catchTag("SessionInputsRefused", (refusal) =>
+							Effect.succeed(refused(refusal.error_type, refusal.message, refusal.unrecoverable)),
+						),
+						Effect.orDie,
+					)
+		if (!outcome.opened) {
+			yield* fail(outcome.error_type, outcome.message, outcome.unrecoverable)
+			return
+		}
+		yield* automations.send(
+			new RecordAutomationRunStarted({
+				...run,
+				agent_id: state.agent_id,
+				agent_version: state.agent_version,
+			}),
+		)
+	})
+})
+
+export const StartAutomationRunLive = StartAutomationRun.toLayer(startAutomationRun)
+
+export class EnsureAutomationRunStarted extends Domain.Policy("EnsureAutomationRunStarted", {
+	from: Automation,
+	on: [AutomationFired],
+}) {}
+
+export const EnsureAutomationRunStartedLive = EnsureAutomationRunStarted.toLayer(
+	Effect.gen(function* () {
+		const views = yield* AutomationView
+		const start = yield* startAutomationRun
+		return Effect.fn(function* ({ source, envelope, event }) {
+			yield* views
+				.get(source, {
+					atLeast: { stream: envelope.stream, version: envelope.seq },
+				})
+				.pipe(Effect.orDie)
+			const page = yield* views.list(source, {
+				where: { _tag: "automation.fired", run: event.run },
+				take: 1,
+			})
+			const fired = page.entries[0]
+			if (fired === undefined || fired.state === null) {
+				return yield* Effect.die(
+					new Error("The projected firing is missing its Automation inputs."),
+				)
+			}
+			yield* start({ source, event, state: fired.state })
 		})
 	}),
 )
