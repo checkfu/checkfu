@@ -24,11 +24,7 @@ const waitUntilReady = async (container: string, deadline: number): Promise<void
 	}
 }
 
-export const startPostgres = async (): Promise<Postgres> => {
-	const given = process.env["CHECKFU_POSTGRES_URL"]
-	if (given !== undefined && given !== "") {
-		return { url: given, stop: () => Promise.resolve() }
-	}
+export const startDisposablePostgres = async (): Promise<Postgres> => {
 	const container = await docker(
 		"run",
 		"-d",
@@ -52,4 +48,11 @@ export const startPostgres = async (): Promise<Postgres> => {
 		await stop()
 		throw error
 	}
+}
+
+export const startPostgres = async (): Promise<Postgres> => {
+	const given = process.env["CHECKFU_POSTGRES_URL"]
+	return given === undefined || given === ""
+		? startDisposablePostgres()
+		: { url: given, stop: () => Promise.resolve() }
 }
