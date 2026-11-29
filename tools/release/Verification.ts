@@ -46,6 +46,7 @@ const suite = {
 	oauthStorage: "apps/api/test/OAuthGrantStore.test.ts",
 	oauthRecovery: "apps/api/test/OAuthCustody.qualification.test.ts",
 	oauthNative: "apps/api/test/workerd/OAuthCustody.workerd.ts",
+	privateRoles: "apps/api/test/workerd/ApiRoles.workerd.ts",
 	oauthDispatch: "apps/api/test/OAuthCredentials.test.ts",
 	oauthProof: "packages/domain/test/OAuthGrant.verify.test.ts",
 	oauthAuthorization: "apps/api/test/OAuthAuthorization.test.ts",
@@ -167,6 +168,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Production custody and refresh resolver in native Workers with persisted SQLite across SIGKILL and restart; external authorization server response is substituted",
 		expectedCases: 1,
+	},
+	{
+		id: "private-rpc-roles",
+		group: "project",
+		file: suite.privateRoles,
+		expectedCases: 1,
+		promise:
+			"Enforce each private API method's assigned Worker role, including app-only MCP authorization, and reject unprivileged callers",
+		surfaces: [],
+		boundary:
+			"native production API Worker and real service bindings from app, harness, content and an unprivileged Worker; unauthenticated HTTP is also refused",
 	},
 	{
 		id: "oauth-custody-recovery",

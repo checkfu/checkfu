@@ -562,6 +562,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
 		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
+		{ id: "private-rpc-roles", surfaces: [], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
 		{ id: "model-usage-clients", surfaces: ["yaml", "cli", "sdk", "mcp"], status: "unverified" },
 		{ id: "authored-project-cli", surfaces: ["yaml", "cli"], status: "passed" },
@@ -577,7 +578,15 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
 	expect(
 		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
-	).toEqual(["unverified", "unverified", "unverified", "unverified", "unverified", "unverified"])
+	).toEqual([
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+		"unverified",
+	])
 })
 
 it("ignores untagged assertions in a full run but still requires the runner to succeed", () => {
