@@ -522,3 +522,24 @@ it("fences a recovered OpenCode generation even when a successor owns the active
 		}),
 	).resolves.toBeUndefined()
 })
+
+it.each(["outcome", "paused", "reported-tools"])(
+	"fences an invalid retained %s before reopening its driver",
+	async (row) => {
+		const open = vi.fn(async () => {
+			throw new Error("The driver must stay closed.")
+		})
+		const state = new Map<string, unknown>([
+			["harness-operation:turn:1", request],
+			["harness-last-operation", "turn:1"],
+			["harness-" + row + ":turn:1", row === "outcome" ? { ok: "paused", calls: [] } : {}],
+		])
+		const { enter, turns } = fixture(open, state)
+		await expect(turns.run(request)).rejects.toThrow("Invalid durable harness record")
+		if (row === "reported-tools") {
+			await expect(turns.alarm()).rejects.toThrow("Invalid durable harness record")
+		}
+		expect(enter).not.toHaveBeenCalled()
+		expect(open).not.toHaveBeenCalled()
+	},
+)

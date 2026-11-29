@@ -354,3 +354,33 @@ it("keeps a rejected workspace RPC ambiguous across reopen", async () => {
 	expect(await open(snapshot()).invoke(request, write, tool, signal())).toEqual(outcome)
 	expect(execute).toHaveBeenCalledOnce()
 })
+
+it("refuses a corrupt retained result without invoking the workspace again", async () => {
+	const { open, snapshot } = fixture()
+	const execute = vi.fn(async () => result)
+	const tool = { name: call.name, server: "", awaits: null, workspace: true as const, execute }
+	await open().invoke(request, call, tool, signal())
+	const broken = snapshot()
+	broken.set("harness-action:tu_1_1", { state: "finished", operation: request.operationId })
+	const reopened = open(broken)
+	await expect(reopened.invoke(request, call, tool, signal())).rejects.toThrow(
+		"Invalid durable harness record",
+	)
+	expect(execute).toHaveBeenCalledOnce()
+})
+
+it("does not reuse a completed workspace task after a counter rewind", async () => {
+	const { open, snapshot } = fixture()
+	const execute = vi.fn(async () => result)
+	const tool = { name: call.name, server: "", awaits: null, workspace: true as const, execute }
+	await open().invoke(request, call, tool, signal())
+	const before = snapshot()
+	const corrupted = structuredClone(before)
+	corrupted.delete(`harness-next-task:${request.operationId}`)
+	const reopened = open(corrupted)
+	await expect(
+		reopened.invoke(request, { ...call, id: "another-call" }, tool, signal()),
+	).rejects.toThrow("reuse a task slot")
+	expect(execute).toHaveBeenCalledOnce()
+	expect(corrupted.get("harness-action:tu_1_1")).toEqual(before.get("harness-action:tu_1_1"))
+})

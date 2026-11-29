@@ -6,15 +6,18 @@ import {
 	ResourceId,
 } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
-import { boundToolEvents, toolUseId } from "@checkfu/domain/Session/ToolEventBounds"
+import { boundToolEvents, toolUseId, toolUseOf } from "@checkfu/domain/Session/ToolEventBounds"
 import type { TurnCalls } from "@checkfu/domain/Session/ToolEventBounds"
 import type { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
+import { PositiveInt } from "@checkfu/sdk/Schemas"
 import * as Hex from "effect/encoding/Hex"
 import * as Schema from "effect/Schema"
-import type { PiActionAnswer, PiParkedCall, PiTurnRequest } from "../Pi/PiTurn.ts"
+import { PiActionAnswer, turnOperationId } from "../Pi/PiTurn.ts"
+import type { PiParkedCall, PiTurnRequest } from "../Pi/PiTurn.ts"
 import { workspaceOutputLimits } from "../Workspace/WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import type { HarnessToolOutcome } from "./HarnessTools.ts"
+import { readHarnessRecord } from "./StoredHarnessRecord.ts"
 
 type Storage = DurableObjectState["Service"]["raw"]["storage"]
 type ActionStorage = Pick<Storage, "sync" | "transactionSync"> & {
@@ -34,27 +37,41 @@ export interface ManagedTool {
 
 type ToolTarget = ManagedTool & { readonly workspace?: true }
 
-interface Action {
-	readonly operation: string
-	readonly providerName: string
-	readonly tool: Pick<ToolTarget, "name" | "server" | "awaits" | "workspace">
-	readonly input: Schema.JsonObject
-	readonly inputHash?: string
-	readonly answer?: typeof PiActionAnswer.Type
+const Action = {
+	operation: Schema.String,
+	providerName: Schema.String,
+	tool: Schema.Struct({
+		name: Schema.String,
+		server: Schema.String,
+		awaits: Schema.NullOr(Schema.Literals(["confirmation", "result"])),
+		workspace: Schema.optionalKey(Schema.Literal(true)),
+	}),
+	input: Schema.JsonObject,
+	inputHash: Schema.optionalKey(Schema.String),
+	answer: Schema.optionalKey(PiActionAnswer),
 }
+const CapturedResult = Schema.Struct({
+	result: Schema.Struct({
+		content: Schema.mutable(
+			Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
+		),
+		isError: Schema.Boolean,
+	}),
+	truncated: Schema.optionalKey(Schema.Literal(true)),
+})
+type CapturedResult = typeof CapturedResult.Type
 
-interface CapturedResult {
-	readonly result: WorkspaceToolResult
-	readonly truncated?: true
-}
+export const HarnessActionRow = Schema.Union([
+	Schema.Struct({ ...Action, state: Schema.Literal("pending") }),
+	Schema.Struct({ ...Action, state: Schema.Literal("running") }),
+	Schema.Struct({ ...Action, ...CapturedResult.fields, state: Schema.Literal("finished") }),
+])
+type ActionRow = typeof HarnessActionRow.Type
+const readActionRow = readHarnessRecord(HarnessActionRow)
+const readTaskSlot = readHarnessRecord(PositiveInt)
 
-type ActionRow =
-	| (Action & { readonly state: "pending" })
-	| (Action & { readonly state: "running" })
-	| (Action & CapturedResult & { readonly state: "finished" })
-
-export const toolError = (text: string): WorkspaceToolResult => ({
-	content: [{ type: "text", text }],
+export const toolError = (text: string) => ({
+	content: [{ type: "text" as const, text }],
 	isError: true,
 })
 
@@ -81,7 +98,19 @@ export const makeHarnessToolActions = (
 	callsFor: (turn: number) => TurnCalls,
 ) => {
 	const { kv } = storage
-	const action = (id: string) => kv.get<ActionRow>(actionKey(id))
+	const action = (id: string) => {
+		const row = readActionRow(kv, actionKey(id))
+		const slot = toolUseOf(id)
+		if (
+			row !== undefined &&
+			(slot === undefined ||
+				turnOperationId(slot.turn) !== row.operation ||
+				(row.answer !== undefined && row.answer.type !== row.tool.awaits))
+		) {
+			throw new Error("A durable harness action has inconsistent ownership or answer kind.")
+		}
+		return row
+	}
 	const save = (id: string, row: ActionRow) => kv.put(actionKey(id), row)
 	const executing = new Map<string, Promise<CapturedResult>>()
 	const finish = (
@@ -114,13 +143,20 @@ export const makeHarnessToolActions = (
 			return undefined
 		}
 		const key = reservationKey(request.operationId, providerCallId)
-		const existing = kv.get<number>(key)
+		const existing = readTaskSlot(kv, key)
 		if (existing !== undefined) {
 			return { taskId: existing, fresh: false }
 		}
 		const nextKey = `harness-next-task:${request.operationId}`
-		const taskId = (kv.get<number>(nextKey) ?? 0) + 1
-		if (!callsFor(request.turn).admit(taskId)) {
+		const taskId = (readTaskSlot(kv, nextKey) ?? 0) + 1
+		const calls = callsFor(request.turn)
+		if (
+			calls.admitted().includes(taskId) ||
+			action(toolUseId(request.turn, taskId)) !== undefined
+		) {
+			throw new Error("The durable harness tool counter tried to reuse a task slot.")
+		}
+		if (!calls.admit(taskId)) {
 			return undefined
 		}
 		kv.put(nextKey, taskId)
@@ -139,7 +175,7 @@ export const makeHarnessToolActions = (
 			const id = toolUseId(request.turn, taskId)
 			if (
 				action(id) !== undefined ||
-				kv.get<number>(reservationKey(request.operationId, call.id)) !== taskId ||
+				readTaskSlot(kv, reservationKey(request.operationId, call.id)) !== taskId ||
 				!isJsonObject(call.arguments)
 			) {
 				return
