@@ -4,6 +4,8 @@ import { createHash } from "node:crypto"
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { gunzipSync } from "node:zlib"
+import { unpackTar } from "modern-tar"
 import { parseSync, Visitor } from "oxc-parser"
 import { GENERATED_TOOLS } from "../../apps/mcp/src/generated/Tools.ts"
 import { buildSdkPackage, repoRoot } from "./Build.ts"
@@ -154,7 +156,11 @@ const encode = (baseline: Baseline) =>
 	) + "\n"
 const digest = (baseline: Baseline) => hash(encode(baseline))
 
-export const collectContract = async (root: string, packedSdk: string): Promise<Baseline> => {
+const collect = async (
+	root: string,
+	manifest: string,
+	declarations: ReadonlyMap<string, string>,
+): Promise<Baseline> => {
 	const entries: Record<string, string> = {}
 	const add = (key: string, value: Json, schemaPosition = false, openApi = false) => {
 		entries[key] = hash(JSON.stringify(normalize(value, schemaPosition, openApi)))
@@ -205,7 +211,7 @@ export const collectContract = async (root: string, packedSdk: string): Promise<
 		throw new Error("Missing management MCP protocol declaration.")
 	}
 	add("MCP protocol", protocol)
-	const sdk = parseObject(await read(packedSdk, "package.json"))
+	const sdk = parseObject(manifest)
 	for (const key of ["type", "main", "types", "engines"]) {
 		if (sdk[key] !== undefined) {
 			add(`SDK ${key}`, sdk[key])
@@ -214,17 +220,23 @@ export const collectContract = async (root: string, packedSdk: string): Promise<
 	if (sdk["exports"] !== undefined) {
 		entries["SDK exports"] = hash(JSON.stringify(normalizeExports(sdk["exports"])))
 	}
-	const sdkDist = join(packedSdk, "dist")
-	for (const file of await readdir(sdkDist, { recursive: true })) {
-		if (file.endsWith(".d.ts")) {
-			entries[`SDK declaration ${file.replaceAll("\\", "/")}`] = hash(
-				declarationShape(file, await read(sdkDist, file)),
-			)
-		}
+	for (const [file, source] of declarations) {
+		entries[`SDK declaration ${file.replaceAll("\\", "/")}`] = hash(declarationShape(file, source))
 	}
 	const cli = await read(root, "apps/cli/src/generated/Commands.ts")
 	entries["CLI generated commands"] = hash(cli)
 	return { format: 1, entries }
+}
+
+export const collectContract = async (root: string, packedSdk: string) => {
+	const sdkDist = join(packedSdk, "dist")
+	const declarations = new Map<string, string>()
+	for (const file of await readdir(sdkDist, { recursive: true })) {
+		if (file.endsWith(".d.ts")) {
+			declarations.set(file, await read(sdkDist, file))
+		}
+	}
+	return collect(root, await read(packedSdk, "package.json"), declarations)
 }
 
 export const diffContract = (before: Baseline, after: Baseline) =>
@@ -238,6 +250,37 @@ export const diffContract = (before: Baseline, after: Baseline) =>
 			}
 			return [`${oldHash === undefined ? "+" : newHash === undefined ? "-" : "~"} ${key}`]
 		})
+
+export const comparePackedContract = async (root: string, sdkArchive: Uint8Array) => {
+	const declarations = new Map<string, string>()
+	const decoder = new TextDecoder("utf-8", { fatal: true })
+	let manifest: string | undefined
+	for (const { header, data } of await unpackTar(gunzipSync(sdkArchive))) {
+		const name = header.name
+		if (name === "package/package.json") {
+			if (manifest !== undefined || header.type !== "file" || data === undefined) {
+				throw new Error("Expected exactly one SDK package manifest.")
+			}
+			manifest = decoder.decode(data)
+		} else if (name.startsWith("package/dist/") && name.endsWith(".d.ts")) {
+			const file = name.slice("package/dist/".length)
+			if (declarations.has(file) || header.type !== "file" || data === undefined) {
+				throw new Error(`Expected one SDK declaration for ${file}.`)
+			}
+			declarations.set(file, decoder.decode(data))
+		}
+	}
+	if (manifest === undefined) {
+		throw new Error("Expected exactly one SDK package manifest.")
+	}
+	const baseline = parseBaseline(await read(root, baselinePath))
+	const candidate = await collect(root, manifest, declarations)
+	return {
+		baselineDigest: digest(baseline),
+		candidateDigest: digest(candidate),
+		differences: diffContract(baseline, candidate),
+	}
+}
 
 const git = (...arguments_: ReadonlyArray<string>) =>
 	execFileSync("git", arguments_, {

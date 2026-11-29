@@ -28,7 +28,7 @@ export class UpdateAgent extends Domain.Command("UpdateAgent", {
 		agent_id: AgentId,
 		expected_version: PositiveInt,
 		next_version_id: AgentVersionId,
-		configuration: Schema.Struct({ ...agentConfigurationFields, metadata: Schema.String }),
+		configuration: Schema.Struct(agentConfigurationFields),
 	},
 	events: [AgentUpdated],
 	rejects: [AgentNotFound, AgentArchivedError, AgentVersionConflict],

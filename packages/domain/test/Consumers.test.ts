@@ -74,6 +74,7 @@ const SOURCES = [
 	},
 	{ name: "MemoryStoreView", version: 1, from: ["MemoryStore"] },
 	{ name: "MemoryStoreView", version: 2, from: ["MemoryStore"] },
+	{ name: "MemoryStoreView", version: 3, from: ["MemoryStore"] },
 	{ name: "MemoryView", version: 1, from: ["Memory"] },
 	{ name: "MemoryIndex", version: 1, from: ["Memory"] },
 ]

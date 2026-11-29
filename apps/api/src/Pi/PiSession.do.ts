@@ -187,11 +187,15 @@ export const runPiSessionTurn = (
 	request: PiTurnRequest,
 	backend: PiDurableBackend,
 ): Effect.Effect<PiTurnOutcome> =>
-	request.harness === undefined || request.harness === "pi"
-		? runPiDurableTurn(backend, request)
-		: Effect.succeed(
-				failedHarnessTurn("harness_mismatch", "The Pi runtime accepts only Pi turns.", true),
+	!Number.isSafeInteger(request.turn) || request.turn <= 0
+		? Effect.succeed(
+				failedHarnessTurn("invalid_turn", "A Session turn must be a positive integer.", true),
 			)
+		: request.harness === undefined || request.harness === "pi"
+			? runPiDurableTurn(backend, request)
+			: Effect.succeed(
+					failedHarnessTurn("harness_mismatch", "The Pi runtime accepts only Pi turns.", true),
+				)
 
 const piSessionInit = Effect.gen(function* () {
 	const state = yield* Cloudflare.DurableObjectState

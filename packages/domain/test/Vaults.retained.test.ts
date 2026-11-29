@@ -17,6 +17,7 @@ import { CredentialUrlClaim } from "../src/Vault/CredentialUrlClaim.aggregate.ts
 import { CredentialView } from "../src/Vault/CredentialView.view.ts"
 import { PublishVaultWebhookEvents } from "../src/Vault/PublishVaultWebhookEvents.policy.ts"
 import { Vault } from "../src/Vault/Vault.aggregate.ts"
+import { VaultView } from "../src/Vault/VaultView.view.ts"
 import { decodeCredentialAuth } from "../src/Vault/VaultTypes.ts"
 import { Vaults, VaultsHandlersLive } from "../src/Vaults.model.ts"
 import { WebhookEvents } from "../src/Webhook/WebhookEvents.external.ts"
@@ -118,6 +119,7 @@ it.live(
 	() => {
 		const stores = new Map<string, AggregateStore>()
 		let credentialViewStore: ViewStore | undefined
+		let vaultViewStore: ViewStore | undefined
 		let webhookPolicyStore: PolicyStore | undefined
 		const publications: Array<WebhookEventPublication> = []
 		const published = Deferred.makeUnsafe<void>()
@@ -140,6 +142,9 @@ it.live(
 									Effect.sync(() => {
 										if (view === CredentialView) {
 											credentialViewStore = store
+										}
+										if (view === VaultView) {
+											vaultViewStore = store
 										}
 									}),
 								),
@@ -186,8 +191,9 @@ it.live(
 			const seedClaim = stores.get("CredentialUrlClaim")?.seed
 			const policy = webhookPolicyStore
 			const projection = credentialViewStore
-			if (!seed || !seedVault || !seedClaim || !policy || !projection) {
-				return yield* Effect.die("Vault journals, credential view or webhook policy are missing")
+			const vaultProjection = vaultViewStore
+			if (!seed || !seedVault || !seedClaim || !policy || !projection || !vaultProjection) {
+				return yield* Effect.die("Vault journals, views or webhook policy are missing")
 			}
 			const stream = `Credential/${credential.id}`
 			const envelope = {
@@ -216,12 +222,34 @@ it.live(
 				},
 			])
 			const vaultCreation = { _tag: "vault.created", display_name: "Retained vault" }
-			yield* seedVault(vault.id, [
+			const vaultHistory = [
 				vaultCreation,
 				{ _tag: "vault.renamed", display_name: "Retained vault renamed" },
 				{ _tag: "vault.credential_attached", credential_id: credential.id },
 				{ _tag: "vault.credential_storage_counted", credential_id: credential.id },
-			])
+			]
+			const vaultStream = `Vault/${vault.id}`
+			yield* seedVault(vault.id, vaultHistory)
+			yield* vaultProjection.receive(
+				vault.id,
+				vaultHistory.map((event, index) => ({
+					source: vaultStream,
+					seq: index + 1,
+					origin: "Vault",
+					envelope: {
+						id: vault.id,
+						stream: vaultStream,
+						seq: index + 1,
+						at: envelope.at + index,
+						commandId: `retained-vault-${index + 1}`,
+					},
+					target: { kind: "view", name: "VaultView" },
+					key: vault.id,
+					tag: event._tag,
+					event,
+					history: true,
+				})),
+			)
 			yield* seedClaim(originalClaim, [
 				{ _tag: "vault_credential_url.claimed", credential_id: credential.id },
 			])
@@ -230,6 +258,17 @@ it.live(
 				display_name: "Retained vault renamed",
 				metadata: "{}",
 				configuration_version: 1,
+			})
+			const rebuiltVault = yield* (yield* VaultView).get(vault, {
+				atLeast: { stream: vaultStream, version: vaultHistory.length },
+				timeout: "5 seconds",
+			})
+			expect(Option.getOrThrow(rebuiltVault)).toMatchObject({
+				id: vault.id,
+				display_name: "Retained vault renamed",
+				metadata: "{}",
+				custody: { storing: 0, held: 1, erasing: 0 },
+				archived_at: null,
 			})
 			const state = yield* (yield* Credential).get(credential)
 			const view = yield* (yield* CredentialView).get(credential, {
@@ -249,7 +288,6 @@ it.live(
 				tag: creation._tag,
 				event: creation,
 			})
-			const vaultStream = `Vault/${vault.id}`
 			yield* policy.receive({
 				source: vaultStream,
 				seq: 1,
