@@ -5,9 +5,22 @@ description: "Share an Artifact with a viewing link, publish it as a site, and t
 
 This script creates an [Artifact](/concepts/artifacts), adds a second version, creates a temporary viewing link, publishes it to a permanent URL, and unpublishes it.
 
-Export `CHECKFU_BASE_URL` and `CHECKFU_API_KEY`, run `npm install @checkfu/sdk`, then `npx tsx publish.ts`:
+## Install the SDK
 
-```ts publish.ts
+Use the SDK built from the same Checkfu source revision as your deployment. In your npm project, put the [Checkfu checkout](https://github.com/checkfu/checkfu) at `./checkfu` and check out the commit used to deploy the server. Build and install the package into your project.
+
+```sh
+(
+  cd checkfu
+  bun install --frozen-lockfile
+  bun tools/release/Build.ts --prepare ../checkfu-packages
+)
+npm install ./checkfu-packages/checkfu-sdk-*.tgz
+```
+
+Export `CHECKFU_BASE_URL` and `CHECKFU_API_KEY`. Save the following as `publish.mts` and run `npx tsx publish.mts`.
+
+```ts publish.mts
 import Checkfu, { PublicationAddress } from "@checkfu/sdk"
 
 const client = new Checkfu()
@@ -68,9 +81,11 @@ To pin a publication to a specific version, publish again with `{ version: 1 }` 
 
 ## Publish a live dashboard
 
-The starter `dashboard` type renders one card per document in the `numbers` collection and refreshes every 30 seconds. Upload the type from its directory in a checkout of [the repository](https://github.com/checkfu/checkfu), create a dashboard from it, and publish with `read` access so the page can query its data:
+The starter `dashboard` type renders one card per document in the `numbers` collection and refreshes every 30 seconds. The script reads the three template files from the checkout at `./checkfu`, creates a dashboard from the type, and publishes it with `read` access so the page can query its data.
 
-```ts dashboard.ts
+Save this as `dashboard.mts` in your npm project and run `npx tsx dashboard.mts` from the project root.
+
+```ts dashboard.mts
 import { readFile } from "node:fs/promises"
 import Checkfu, { ArtifactId } from "@checkfu/sdk"
 
