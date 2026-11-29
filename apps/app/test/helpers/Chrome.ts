@@ -1,4 +1,3 @@
-import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -193,12 +192,13 @@ export const withChrome = async <A>(
 			BROWSER_START_MS,
 		)
 		const debug = "http://127.0.0.1:" + port
-		const inspect = <A>(path: string, label: string, ready: (body: A) => boolean) =>
+		const inspect = <A>(path: string, label: string, ready: (body: A) => boolean, method = "GET") =>
 			until(
 				async () => {
-					const response = await fetch(debug + path, { signal: AbortSignal.timeout(5000) }).catch(
-						() => undefined,
-					)
+					const response = await fetch(debug + path, {
+						method,
+						signal: AbortSignal.timeout(5000),
+					}).catch(() => undefined)
 					if (response?.ok !== true) {
 						return undefined
 					}
@@ -208,11 +208,12 @@ export const withChrome = async <A>(
 				label,
 				BROWSER_START_MS,
 			)
-		const targets = await inspect<
-			ReadonlyArray<{ readonly type: string; readonly webSocketDebuggerUrl: string }>
-		>("/json/list", "the browser's page", (list) => list.some((entry) => entry.type === "page"))
-		const page = targets.find((entry) => entry.type === "page")
-		assert.ok(page)
+		const page = await inspect<{ readonly type: string; readonly webSocketDebuggerUrl: string }>(
+			"/json/new?about:blank",
+			"the browser's page",
+			(entry) => entry.type === "page" && typeof entry.webSocketDebuggerUrl === "string",
+			"PUT",
+		)
 		browser = await openDevtools(page.webSocketDebuggerUrl)
 		const version = await inspect<{ readonly Browser: string }>(
 			"/json/version",
