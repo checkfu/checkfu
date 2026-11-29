@@ -16,7 +16,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
-	"signs in in Chrome, resolves an agent edit conflict, starts a task and opens integration examples",
+	"signs in in Chrome, resolves an agent edit conflict, starts and schedules a task and opens integration examples",
 	{
 		timeout: 75_000,
 		tags: [
@@ -25,6 +25,7 @@ it.skipIf(!required && !chrome)(
 			"browser-task-start",
 			"browser-session-diagnostics",
 			"browser-integration-examples",
+			"browser-schedule-session",
 		],
 	},
 	async () => {
@@ -173,17 +174,23 @@ it.skipIf(!required && !chrome)(
 								await view(path, "events through sequence")
 								const directory = await mkdtemp(join(tmpdir(), "session-trace-"))
 								try {
+									let downloaded = false
+									const stopListening = browser.onDownloadProgress((params) => {
+										if (params["state"] === "completed") {
+											downloaded = true
+										}
+									})
 									await send("Browser.setDownloadBehavior", {
 										behavior: "allow",
+										eventsEnabled: true,
 										downloadPath: directory,
 									})
 									await click("button", "Export trace")
-									const exported = await until(
-										() =>
-											readFile(join(directory, session.id + "-trace.json"), "utf8").catch(
-												() => undefined,
-											),
-										"the downloaded trace",
+									await until(() => downloaded, "Chrome to finish writing the trace download")
+									stopListening()
+									const exported = await readFile(
+										join(directory, session.id + "-trace.json"),
+										"utf8",
 									)
 									const parsed: unknown = JSON.parse(exported)
 									const trace = Schema.decodeUnknownSync(
@@ -206,6 +213,43 @@ it.skipIf(!required && !chrome)(
 								} finally {
 									await rm(directory, { recursive: true, force: true })
 								}
+								await click("a", "Schedule this session")
+								await view("/automations/new", "Each run starts a new workspace.")
+								expect((await other.automations.list()).data).toHaveLength(0)
+								await click("button", "Create automation")
+								const automation = await until(
+									async () => (await other.automations.list()).data[0],
+									"the automation created from the session",
+								)
+								await view("/automations/" + automation.id, "Schedule")
+								expect(await other.automations.retrieve(automation.id)).toMatchObject({
+									agent: { id: session.agent.id, version: session.agent.version },
+									environment_id: session.environment_id,
+									initial_events: [
+										{ type: "user.message", content: [{ type: "text", text: task }] },
+									],
+									resources: [],
+									vault_ids: [],
+									mcp_server_credentials: [],
+								})
+
+								await click("button", "Edit")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"Array.from(document.querySelectorAll('label')).some(label => { if (label.textContent !== 'Description' || !label.control) return false; label.control.focus(); return true })",
+										),
+									"automation description editor",
+								)
+								await send("Input.insertText", { text: "Scheduled source review" })
+								await click("button", "Save")
+								await until(
+									async () =>
+										(await other.automations.retrieve(automation.id)).description ===
+										"Scheduled source review",
+									"the saved automation edit",
+								)
+
 								await send("Page.navigate", { url: origin + detail })
 								await view(detail, "v3")
 								const environment = await other.waitForPending(
