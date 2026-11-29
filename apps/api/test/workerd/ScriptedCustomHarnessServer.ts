@@ -45,7 +45,31 @@ export const startScriptedCustomHarnessServer = async () => {
 				return
 			}
 			let result: CustomHarnessResponse
-			if (step.input === "Save the animal." && step.tool_results.length === 0) {
+			if (step.input === "Fetch test order 42.") {
+				result =
+					step.tool_results.length === 0
+						? {
+								version: 1,
+								type: "tool_call",
+								id: "lookup-order",
+								name: "lookup_order",
+								arguments: { order: "42" },
+							}
+						: reply(`Order result: ${step.tool_results[0]?.text}`)
+			} else if (step.input === "Ask before loading the order.") {
+				result =
+					step.tool_results.length === 0
+						? {
+								version: 1,
+								type: "tool_call",
+								id: "approve-order",
+								name: "mcp__orders__lookup",
+								arguments: {},
+							}
+						: reply(
+								step.tool_results[0]?.is_error ? "Order lookup denied." : "Unexpected approval.",
+							)
+			} else if (step.input === "Save the animal." && step.tool_results.length === 0) {
 				result = {
 					version: 1,
 					type: "tool_call",

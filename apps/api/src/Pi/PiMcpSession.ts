@@ -25,6 +25,7 @@ import {
 	cacheableTools,
 	mcpExtension,
 	mcpRegistry,
+	mcpToolDeclaration,
 	withinCatalog,
 } from "./PiMcp.ts"
 import type { McpDispatch, McpRegistry } from "./PiMcp.ts"
@@ -501,10 +502,27 @@ export const makeSessionMcp = (options: {
 				)
 	}
 
+	const refresh = () => {
+		const kept = servers()
+		registry = mcpRegistry(kept, options.agentTools())
+		return kept
+	}
+
 	return {
+		managedTools: () => {
+			refresh()
+			return Array.from(registry.byName, ([name, { binding, tool, names, permission }]) => ({
+				name,
+				server: binding.name,
+				publicName: names.public,
+				permission,
+				...mcpToolDeclaration(tool),
+				execute: (args: Schema.JsonObject, signal: AbortSignal) =>
+					dispatch(binding, tool, args, signal),
+			}))
+		},
 		extensions: (): ReadonlyArray<Extension> => {
-			const kept = servers()
-			registry = mcpRegistry(kept, options.agentTools())
+			const kept = refresh()
 			return kept.map(({ binding, tools }) =>
 				mcpExtension(
 					binding,

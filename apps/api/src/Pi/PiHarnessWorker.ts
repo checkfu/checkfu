@@ -42,6 +42,10 @@ export default PiHarnessWorker.make(
 				Effect.orDie(piSession(conversation).recoverTurn(operationId)),
 			closeUnsubmittedTurn: (conversation, operationId) =>
 				Effect.orDie(piSession(conversation).closeUnsubmittedTurn(operationId)),
+			mcpList: (vault, ...args) => Effect.orDie(connection(vault).mcpList(...args)),
+			mcpCall: (vault, ...args) => Effect.orDie(connection(vault).mcpCall(...args)),
+			mcpCancel: (vault, ...args) => Effect.orDie(connection(vault).mcpCancel(...args)),
+			apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
 			runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
 			abortTurn: (conversation, operationId) =>
 				Effect.orDie(piSession(conversation).abortTurn(operationId)),

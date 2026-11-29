@@ -8,7 +8,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { TurnExecutor, TurnExecutorLive } from "../../src/Harness/TurnExecutor.ts"
-import { PiTurnRequest } from "../../src/Pi/PiTurn.ts"
+import { PiActionAnswer, PiTurnRequest } from "../../src/Pi/PiTurn.ts"
 
 const operationFields = {
 	conversation: Schema.String,
@@ -24,6 +24,14 @@ const TurnProbe = Schema.Union([
 	}),
 	Schema.Struct({ kind: Schema.Literal("recover"), ...operationFields }),
 	Schema.Struct({ kind: Schema.Literal("abort"), ...operationFields }),
+	Schema.Struct({ kind: Schema.Literal("pauseUsage"), ...operationFields, pause: Schema.String }),
+	Schema.Struct({
+		kind: Schema.Literal("answer"),
+		conversation: Schema.String,
+		harness: Schema.NullOr(AgentHarness),
+		toolUseId: Schema.String,
+		answer: PiActionAnswer,
+	}),
 ])
 export type TurnProbe = typeof TurnProbe.Type
 
@@ -73,6 +81,24 @@ export default TurnExecutorTestWorker.make(
 					case "abort":
 						yield* turns.abortTurn(input.conversation, input.operation, input.harness)
 						return HttpServerResponse.jsonUnsafe(true)
+					case "pauseUsage":
+						return HttpServerResponse.jsonUnsafe(
+							yield* turns.pauseUsage(
+								input.conversation,
+								input.operation,
+								input.pause,
+								input.harness,
+							),
+						)
+					case "answer":
+						return HttpServerResponse.jsonUnsafe(
+							yield* turns.answerCall(
+								input.conversation,
+								input.toolUseId,
+								input.answer,
+								input.harness,
+							),
+						)
 				}
 			}).pipe(Effect.orDie),
 		}

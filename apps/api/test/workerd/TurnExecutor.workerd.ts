@@ -1,3 +1,4 @@
+import { ModelUsage } from "@checkfu/sdk/Schemas"
 import { CustomHarnessRequest } from "@checkfu/sdk/CustomHarness"
 import type { CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import * as Effect from "effect/Effect"
@@ -8,14 +9,14 @@ import { text as requestText } from "node:stream/consumers"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { HarnessCallFailed } from "../../src/HarnessCall.ts"
 import { PiRecoveredTurn, PiTurnOutcome } from "../../src/Pi/PiTurn.ts"
-import { seenInMessages, turnExecutorLifecycleContract, turnOf } from "../TurnExecutorContract.ts"
-import type {
-	ExecutorFactory,
-	LifecycleExecutor,
-	ModelMove,
-	ModelScript,
-	Seen,
+import {
+	seenInMessages,
+	turnExecutorLifecycleContract,
+	turnExecutorParkedToolContract,
+	turnOf,
 } from "../TurnExecutorContract.ts"
+import type { TurnExecutorService } from "../../src/Harness/TurnExecutor.ts"
+import type { ExecutorFactory, ModelMove, ModelScript, Seen } from "../TurnExecutorContract.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import type { TurnProbe } from "./TurnExecutorFixture.ts"
 import { apiAt, startAlchemyDev } from "./WorkerdStack.ts"
@@ -73,9 +74,31 @@ const messagesFor = Schema.decodeUnknownSync(
 	),
 )
 
+const nativeBlocks = Schema.decodeUnknownOption(
+	Schema.Array(
+		Schema.Struct({
+			type: Schema.String,
+			content: Schema.optionalKey(Schema.Unknown),
+		}),
+	),
+)
+const textBlocks = Schema.decodeUnknownOption(Schema.Array(Schema.Struct({ text: Schema.String })))
+const nativeResult = (content: unknown): string | null => {
+	const parts = nativeBlocks(content)
+	const tool =
+		parts._tag === "Some" ? parts.value.find(({ type }) => type === "tool_result") : undefined
+	if (typeof tool?.content === "string") {
+		return tool.content
+	}
+	const text = textBlocks(tool?.content)
+	return text._tag === "Some" ? text.value.map((part) => part.text).join("\n") : null
+}
+
 const messages = () =>
 	startScriptedMessagesServer(({ body, model }) => {
-		const move = answer(model, seenInMessages(messagesFor(body).messages))
+		const { messages } = messagesFor(body)
+		const seen = seenInMessages(messages)
+		const move = answer(model, { ...seen, toolResult: nativeResult(messages.at(-1)?.content) })
 		if ("held" in move) {
 			return move
 		}
@@ -137,7 +160,9 @@ const customSteps = async () => {
 		registration: { url: `http://127.0.0.1:${address.port}/step`, token },
 		close: () => {
 			server.closeAllConnections()
-			return new Promise<void>((resolve) => server.close(() => resolve()))
+			return new Promise<void>((resolve) => {
+				server.close(() => resolve())
+			})
 		},
 	}
 }
@@ -187,18 +212,26 @@ const execute = <A>(probe: TurnProbe, decode: (input: unknown) => A) =>
 const decodeOutcome = Schema.decodeUnknownSync(PiTurnOutcome)
 const decodeRecovery = Schema.decodeUnknownSync(PiRecoveredTurn)
 const decodeAborted = Schema.decodeUnknownSync(Schema.Literal(true))
+const decodeUsage = Schema.decodeUnknownSync(ModelUsage)
+const decodeDelivery = Schema.decodeUnknownSync(Schema.Literals(["delivered", "gone"]))
 
-const executor: LifecycleExecutor = {
+const executor: TurnExecutorService = {
 	runTurn: (conversation, request) =>
 		execute({ kind: "run", conversation, request }, decodeOutcome),
 	recoverTurn: (conversation, operation, harness) =>
 		execute({ kind: "recover", conversation, operation, harness }, decodeRecovery),
 	abortTurn: (conversation, operation, harness) =>
 		Effect.asVoid(execute({ kind: "abort", conversation, operation, harness }, decodeAborted)),
+	pauseUsage: (conversation, operation, pause, harness) =>
+		execute({ kind: "pauseUsage", conversation, operation, pause, harness }, decodeUsage),
+	answerCall: (conversation, toolUseId, answer, harness) =>
+		execute({ kind: "answer", conversation, toolUseId, answer, harness }, decodeDelivery),
 }
 
-const backend = (model: ExecutorFactory["model"]): ExecutorFactory<LifecycleExecutor> => ({
+const backend = (model: ExecutorFactory["model"]): ExecutorFactory => ({
 	model,
+	providerStartTimeout: "30 seconds",
+	parkedUsage: model.harness === "custom" ? { input: 0, output: 0 } : { input: 19, output: 7 },
 	make: (answer) =>
 		Effect.acquireRelease(
 			Effect.sync(() => {
@@ -217,7 +250,10 @@ const backend = (model: ExecutorFactory["model"]): ExecutorFactory<LifecycleExec
 
 for (const model of models) {
 	describe(`${model.harness} turn executor in Workerd`, () => {
-		for (const [index, check] of turnExecutorLifecycleContract.entries()) {
+		for (const [index, check] of [
+			...turnExecutorLifecycleContract,
+			...turnExecutorParkedToolContract,
+		].entries()) {
 			it(
 				check.name,
 				{ tags: ["acceptance", `${model.harness}-turn-executor`], timeout: 60_000 },

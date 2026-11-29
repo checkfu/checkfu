@@ -33,6 +33,24 @@ const startHarnesses = (stage?: string) =>
 beforeAll(async () => {
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(({ body, model }) => {
+		if (body.includes("Fetch test order 42.")) {
+			return body.includes('"tool_use_id":"toolu_lookup_order"')
+				? {
+						text: body.includes("shipped on Tuesday")
+							? "Order result: shipped on Tuesday"
+							: "Unexpected order result.",
+					}
+				: { tool: "lookup_order", id: "toolu_lookup_order", input: { order: "42" } }
+		}
+		if (body.includes("Ask before loading the order.")) {
+			return body.includes('"tool_use_id":"toolu_approve_order"')
+				? {
+						text: body.includes("Restricted by the owner.")
+							? "Order lookup denied."
+							: "Unexpected decision.",
+					}
+				: { tool: "mcp__orders__lookup", id: "toolu_approve_order", input: {} }
+		}
 		if (body.includes(followUpInput)) {
 			return { text: "I finished the follow-up." }
 		}
@@ -436,5 +454,134 @@ it(
 		expect(next).toContain('"tool_use_id":"toolu_deepseek_write"')
 		expect(next).not.toContain(failed)
 		expect(next).not.toContain("toolu_deepseek_unpublished")
+	},
+)
+
+it(
+	"resumes a custom result and an OpenAPI approval on every alternate after a Worker restart",
+	{ tags: ["acceptance", "managed-harness-tools"], timeout: 480_000 },
+	async () => {
+		const { createResource, apiJson, listAllEvents, waitForSession } = helpers()
+		const environment = await createResource("/v1/environments", { name: "Durable tool actions" })
+		const models = [
+			{ harness: "deepseek", model: "deepseek-flash" },
+			{ harness: "opencode", model: "anthropic/claude-sonnet-5-5" },
+			{ harness: "custom", model: "research-v1" },
+		]
+		const cases = [
+			{ prompt: "Fetch test order 42.", event: "agent.custom_tool_use" },
+			{ prompt: "Ask before loading the order.", event: "agent.mcp_tool_use" },
+		] as const
+		const sessions: Array<{ id: string; event: (typeof cases)[number]["event"]; action: string }> =
+			[]
+		for (const model of models) {
+			const agent = await createResource("/v1/agents", {
+				name: "Durable orders",
+				...model,
+				tools: [
+					{
+						type: "custom",
+						name: "lookup_order",
+						description: "Ask the owner to look up an order.",
+						input_schema: {
+							type: "object",
+							properties: { order: { type: "string" } },
+							required: ["order"],
+						},
+					},
+					{
+						type: "openapi_toolset",
+						name: "orders",
+						base_url: "https://orders.example.com",
+						default_config: { permission_policy: { type: "always_ask" } },
+						operations: [
+							{
+								name: "lookup",
+								description: "Look up the latest order.",
+								method: "get",
+								path: "/lookup",
+								parameters: [],
+								input_schema: { type: "object", properties: {}, additionalProperties: false },
+							},
+						],
+					},
+				],
+			})
+			for (const entry of cases) {
+				const session = await createResource("/v1/sessions", {
+					agent: agent.id,
+					environment_id: environment.id,
+				})
+				const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+					method: "POST",
+					body: {
+						events: [{ type: "user.message", content: [{ type: "text", text: entry.prompt }] }],
+					},
+				})
+				expect(sent.status).toBe(200)
+				const waiting = () => listAllEvents(session.id)
+				await expect
+					.poll(async () => (await waiting()).some(({ type }) => type === entry.event), {
+						timeout: 45_000,
+					})
+					.toBe(true)
+				const pending = (await waiting()).find(({ type }) => type === entry.event)
+				if (pending?.tool_use_id === undefined) {
+					throw new Error(`Missing tool action from ${model.harness}.`)
+				}
+				expect((await waiting()).filter(({ type }) => type === "agent.message")).toEqual([])
+				sessions.push({ id: session.id, event: entry.event, action: pending.tool_use_id })
+			}
+		}
+
+		const stage = worker.stage
+		await worker.halt()
+		worker = await startHarnesses(stage)
+		for (const session of sessions) {
+			const customResult = session.event === "agent.custom_tool_use"
+			const answer = customResult
+				? {
+						type: "user.custom_tool_result",
+						custom_tool_use_id: session.action,
+						content: [{ type: "text", text: "shipped on Tuesday" }],
+					}
+				: {
+						type: "user.tool_confirmation",
+						tool_use_id: session.action,
+						result: "deny",
+						deny_message: "Restricted by the owner.",
+					}
+			const accepted = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [answer] },
+			})
+			expect(accepted.status).toBe(200)
+			await waitForSession(
+				session.id,
+				(value) => value.status === "idle" && value.turn === 1,
+				90_000,
+			)
+			const events = await listAllEvents(session.id)
+			expect(events.filter(({ type }) => type === session.event)).toHaveLength(1)
+			expect(
+				events
+					.filter(({ type }) => type === "agent.message")
+					.map(({ content }) => content?.[0]?.text),
+			).toEqual([customResult ? "Order result: shipped on Tuesday" : "Order lookup denied."])
+		}
+		expect(provider.calls.filter(({ body }) => body.includes("Fetch test order 42."))).toHaveLength(
+			4,
+		)
+		expect(
+			provider.calls.filter(({ body }) => body.includes("Ask before loading the order.")),
+		).toHaveLength(4)
+		expect(
+			custom.calls.filter(({ input }) => input === "Fetch test order 42.").map(({ step }) => step),
+		).toEqual([1, 2])
+		expect(
+			custom.calls
+				.filter(({ input }) => input === "Ask before loading the order.")
+				.map(({ step }) => step),
+		).toEqual([1, 2])
 	},
 )

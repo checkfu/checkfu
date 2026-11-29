@@ -512,6 +512,7 @@ export const RESERVED_TOOL_NAMES: ReadonlyArray<string> = [
 	"save_artifact",
 	"artifact_data",
 	"codemode",
+	"run_code",
 	"tool_search",
 ]
 

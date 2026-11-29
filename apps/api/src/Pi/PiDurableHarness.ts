@@ -1,13 +1,10 @@
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
 import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
 import { MachineCredentialAccess } from "../MachineCredentialAccess.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
-import {
-	resolveHarnessModel,
-	supportsDeclaredTools,
-	supportsHarnessModel,
-} from "../Harness/AgentHarnessAdmission.ts"
+import { resolveHarnessModel, supportsHarnessModel } from "../Harness/AgentHarnessAdmission.ts"
 import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
@@ -402,7 +399,11 @@ export const PiDurableHarnessLive = boundedHarness(
 			})
 
 		const settled = (
-			args: TurnArgs & { readonly conversation: string; readonly operationId: string },
+			args: TurnArgs & {
+				readonly conversation: string
+				readonly operationId: string
+				readonly harness: AgentHarness | null
+			},
 			outcome: PiTurnOutcome,
 			again: Effect.Effect<PiTurnOutcome, HarnessUnavailable>,
 		): Effect.Effect<HarnessReply, TurnOutcomeError | HarnessUnavailable | TurnPaused> =>
@@ -421,14 +422,14 @@ export const PiDurableHarnessLive = boundedHarness(
 					yield* Effect.forEach(
 						answers,
 						({ tool_use_id, answer }) =>
-							withRetry(executor.answerCall(args.conversation, tool_use_id, answer)),
+							withRetry(executor.answerCall(args.conversation, tool_use_id, answer, args.harness)),
 						{ discard: true },
 					).pipe(Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })))
 					return yield* settled(args, yield* again, again)
 				}
 				const pause = outcome.calls.map((call) => call.tool_use_id).join(",")
 				const model_usage = yield* withRetry(
-					executor.pauseUsage(args.conversation, args.operationId, pause),
+					executor.pauseUsage(args.conversation, args.operationId, pause, args.harness),
 				).pipe(Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })))
 				return yield* Effect.fail<TurnPaused>({ _tag: "TurnPaused", model_usage })
 			})
@@ -438,19 +439,20 @@ export const PiDurableHarnessLive = boundedHarness(
 				const conversation = conversationName(args.session_id)
 				const settle = Effect.gen(function* () {
 					const operationId = turnOperationId(args.turn)
-					const turnArgs = {
-						session_id: args.session_id,
-						turn: args.turn,
-						segment: args.segment,
-						conversation,
-						operationId,
-					}
 
 					const pinned = yield* Effect.result(pinnedVersion(args.agent_id, args.agent_version))
 					if (Result.isFailure(pinned) && pinned.failure.error_type === "unsupported_harness") {
 						return yield* Effect.fail(pinned.failure)
 					}
 					const selection = Result.isSuccess(pinned) ? pinned.success.harness : null
+					const turnArgs = {
+						session_id: args.session_id,
+						turn: args.turn,
+						segment: args.segment,
+						conversation,
+						operationId,
+						harness: selection,
+					}
 
 					const recover = withRetry(
 						executor.recoverTurn(conversation, operationId, selection),
@@ -486,18 +488,6 @@ export const PiDurableHarnessLive = boundedHarness(
 							_tag: "TurnFailed",
 							error_type: "unknown_model_error",
 							message: `Unsupported model "${version.model.id}". Supported providers: ${supportedProvidersDescription(customProviders)}.`,
-							terminal: true,
-						})
-					}
-
-					if (
-						!supportsDeclaredTools(harness) &&
-						(version.tools.length > 0 || version.mcp_servers.length > 0)
-					) {
-						return yield* Effect.fail<TurnFailed>({
-							_tag: "TurnFailed",
-							error_type: "unsupported_harness_tools",
-							message: `Harness "${version.harness}" does not support declared MCP servers or custom tools.`,
 							terminal: true,
 						})
 					}

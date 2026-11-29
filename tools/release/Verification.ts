@@ -455,6 +455,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; real Alchemy Workers and Durable Objects, scripted versioned harness endpoint, workspace and R2",
 	},
 	{
+		id: "managed-harness-tools",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Resume a custom tool result and a denied approval across a restart for every alternate",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, production Session actions, real Workerd SQLite, and captured provider requests",
+	},
+	{
 		id: "deepseek-turn-executor",
 		group: "harnesses",
 		file: suite.turnExecutors,
