@@ -15,6 +15,8 @@ Open the `Dashboard` URL that `checkfu deploy` prints and sign in with the deplo
 | Memory       | Create stores and edit memories.                                                   |
 | Vaults       | Create vaults and add or replace MCP credentials.                                  |
 
+On **New session**, enter a **Task** to give the Agent its first message with the selected resources and settings. The message starts a turn when the Session is created. Leave **Task** empty to set up the Session before sending an instruction.
+
 On a server running this revision, open **Webhooks** to inspect registered endpoints and their delivery attempts. Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api) to register, rotate, or redeliver. Upload Files through the checkout-built CLI or HTTP API.
 
 **Export as code** downloads `agents/<name>.md` and a `checkfu-lock.json`. Unzip it into a project and run `checkfu apply . --dry-run`. See [Agents as code](/guides/agents-as-code).

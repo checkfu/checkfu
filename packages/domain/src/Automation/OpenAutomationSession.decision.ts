@@ -40,6 +40,9 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 					...(cmd.mcp_server_credentials === undefined
 						? {}
 						: { mcp_server_credentials: cmd.mcp_server_credentials }),
+					...(cmd.machine_credentials === undefined
+						? {}
+						: { machine_credentials: cmd.machine_credentials }),
 				}),
 			),
 			session.record(new UserMessage({ content: cmd.content })),
@@ -70,7 +73,8 @@ export class OpenAutomationSessionDecision extends Domain.Decision(OpenAutomatio
 			events.some(
 				(event) =>
 					event._tag === "session.created" &&
-					event.mcp_server_credentials === command.mcp_server_credentials,
+					event.mcp_server_credentials === command.mcp_server_credentials &&
+					event.machine_credentials === command.machine_credentials,
 			),
 		OpeningAnAutomationSessionLeavesAgentAndEnvironmentUnchanged: ({ before, after }) =>
 			[

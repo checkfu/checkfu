@@ -57,10 +57,12 @@ export const mcpPermission = (
 	tool: { readonly name: string },
 ): Permission => {
 	const toolset = tools.find(
-		(declared) => declared.type === "mcp_toolset" && declared.mcp_server_name === server,
+		(declared) =>
+			(declared.type === "mcp_toolset" && declared.mcp_server_name === server) ||
+			(declared.type === "openapi_toolset" && declared.name === server),
 	)
 	const named =
-		toolset?.type === "mcp_toolset"
+		toolset?.type === "mcp_toolset" || toolset?.type === "openapi_toolset"
 			? (toolset.configs?.find((config) => config.name === tool.name)?.permission_policy?.type ??
 				toolset.default_config?.permission_policy?.type)
 			: undefined
