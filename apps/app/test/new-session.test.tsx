@@ -1173,3 +1173,46 @@ it("retries the same Session with a corrected repository credential", async () =
 		page.unmount()
 	}
 })
+
+it.each(["revoked elsewhere", "removed from the selected vaults"] as const)(
+	"keeps a machine credential %s visible and blocks start until it is removed",
+	async (change) => {
+		const api = server()
+		api.state.agent = { ...agent, mcp_servers: [] }
+		const machine = {
+			...credential("vcrd_source", "vlt_work"),
+			auth: {
+				type: "static_secret" as const,
+				scope: { match: "prefix" as const, targets: ["https://source.example/"] },
+				send: { type: "header" as const, name: "Authorization", value: "Bearer {token}" },
+			},
+		}
+		api.state.credentials.set("vlt_work", [machine])
+		api.state.existing.credentials = [machine]
+		const mounted = await open()
+		try {
+			await check(mounted.container, "Use vault credentials from the session's machine")
+			await check(mounted.container, "Vault vlt_work")
+			await check(mounted.container, "Credential vcrd_source")
+			expect(button(mounted.container, "Start session").disabled).toBe(false)
+
+			if (change === "revoked elsewhere") {
+				api.state.credentials.set("vlt_work", [])
+				api.state.existing.credentials = []
+				await refetch(mounted)
+			} else {
+				await check(mounted.container, "Vault vlt_work")
+			}
+			expect(button(mounted.container, "Start session").disabled).toBe(true)
+			expect(mounted.container.textContent).toContain("vcrd_source")
+			expect(api.started()).toEqual([])
+			await click(button(mounted.container, "Remove machine binding"))
+			expect(button(mounted.container, "Start session").disabled).toBe(false)
+			await submit(mounted.container.querySelector("form"))
+			expect(api.started()).toHaveLength(1)
+			expect(api.started()[0]?.body).not.toHaveProperty("machine_credentials")
+		} finally {
+			mounted.unmount()
+		}
+	},
+)

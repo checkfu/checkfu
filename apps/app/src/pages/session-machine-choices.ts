@@ -12,7 +12,20 @@ export const envProblem = (name: string): string | undefined =>
 		: "Use capitals, digits and underscores, starting with a letter or underscore."
 
 export const forMachine = (credentials: ReadonlyArray<JsonVaultCredential>) =>
-	credentials.filter((credential) => credential.auth.scope.match === "prefix")
+	credentials.filter(
+		(credential) =>
+			credential.auth.scope.match === "prefix" &&
+			credential.archived_at === null &&
+			credential.custody === "held",
+	)
+
+export const missingMachineCredentials = (
+	machine: MachineChoices,
+	credentials: ReadonlyArray<JsonVaultCredential>,
+): ReadonlyArray<string> => {
+	const available = new Set(forMachine(credentials).map((credential) => credential.id))
+	return Object.keys(machine).filter((id) => !available.has(id))
+}
 
 export const machineCredentialsOf = (
 	machine: MachineChoices,
