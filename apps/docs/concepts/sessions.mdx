@@ -38,6 +38,10 @@ checkfu sessions connect "$SESSION_ID"
 
 Passing an Agent ID pins its latest version at creation time. Later edits to the Agent don't change the Session.
 
+## List Sessions
+
+Filter Sessions by `agent_id`, `automation_id`, `memory_store_id`, or `statuses`. To find Sessions pinned to a specific Agent version, pass `agent_version` with `agent_id`. Use `created_at[gt]`, `created_at[gte]`, `created_at[lt]`, or `created_at[lte]` to limit creation time. These filters accept ISO 8601 timestamps with a time zone and up to millisecond precision. Continue with `next_page` whenever it is present, even if a status filter leaves the current page empty.
+
 ## Turns
 
 A `user.message` starts a turn. Each turn ends with a `session.status_idle` event whose `stop_reason` explains why: the agent finished, you interrupted it, or it is paused waiting for tool answers (`requires_action`). See [Tools](/concepts/tools#answer-a-paused-turn) and [Session events](/reference/events).

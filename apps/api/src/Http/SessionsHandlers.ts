@@ -833,6 +833,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 			)
 			.handle("list", ({ query }) =>
 				Effect.gen(function* () {
+					const {
+						statuses,
+						"created_at[gt]": after,
+						"created_at[gte]": from,
+						"created_at[lt]": before,
+						"created_at[lte]": through,
+						...filters
+					} = query
+					if (filters.agent_version !== undefined && filters.agent_id === undefined) {
+						return yield* reject(400, "agent_version requires agent_id.")
+					}
+					const lower = Math.max(
+						after === undefined ? -Infinity : Date.parse(after) + 1,
+						from === undefined ? -Infinity : Date.parse(from),
+					)
+					const upper = Math.min(
+						before === undefined ? Infinity : Date.parse(before) - 1,
+						through === undefined ? Infinity : Date.parse(through),
+					)
+					if (lower > upper) {
+						return listPage([], null)
+					}
 					const pinned = yield* Cache.make({
 						capacity: LIST_PAGE_MAX,
 						lookup: (key: string) =>
@@ -841,10 +863,18 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								Number(key.slice(0, key.indexOf(":"))),
 							),
 					})
-					return yield* list("session", query, (id) =>
-						retrieve(SessionId.make(id), (agentId, version) =>
-							Cache.get(pinned, `${version}:${agentId}`),
-						),
+					return yield* list(
+						"session",
+						{
+							...filters,
+							...(Number.isFinite(lower) ? { created_from: lower } : {}),
+							...(Number.isFinite(upper) ? { created_through: upper } : {}),
+						},
+						(id) =>
+							retrieve(SessionId.make(id), (agentId, version) =>
+								Cache.get(pinned, `${version}:${agentId}`),
+							),
+						(session) => statuses === undefined || statuses.includes(session.status),
 					)
 				}).pipe(handled),
 			)

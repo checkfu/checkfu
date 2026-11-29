@@ -50,6 +50,11 @@ const SOURCES = [
 		version: 4,
 		from: ["Agent", "Artifact", "Automation", "Environment", "File", "MemoryStore", "Session"],
 	},
+	{
+		name: "Listing",
+		version: 5,
+		from: ["Agent", "Artifact", "Automation", "Environment", "File", "MemoryStore", "Session"],
+	},
 	{ name: "MemoryStoreView", version: 1, from: ["MemoryStore"] },
 	{ name: "MemoryView", version: 1, from: ["Memory"] },
 	{ name: "MemoryIndex", version: 1, from: ["Memory"] },

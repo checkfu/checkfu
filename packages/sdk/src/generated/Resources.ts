@@ -4390,6 +4390,28 @@ export class EffectSessionsResource {
 								? {}
 								: { include_archived: params["include_archived"] }),
 							...(params?.["agent_id"] === undefined ? {} : { agent_id: params["agent_id"] }),
+							...(params?.["agent_version"] === undefined
+								? {}
+								: { agent_version: params["agent_version"] }),
+							...(params?.["automation_id"] === undefined
+								? {}
+								: { automation_id: params["automation_id"] }),
+							...(params?.["memory_store_id"] === undefined
+								? {}
+								: { memory_store_id: params["memory_store_id"] }),
+							...(params?.["statuses"] === undefined ? {} : { statuses: params["statuses"] }),
+							...(params?.["created_at[gt]"] === undefined
+								? {}
+								: { "created_at[gt]": params["created_at[gt]"] }),
+							...(params?.["created_at[gte]"] === undefined
+								? {}
+								: { "created_at[gte]": params["created_at[gte]"] }),
+							...(params?.["created_at[lt]"] === undefined
+								? {}
+								: { "created_at[lt]": params["created_at[lt]"] }),
+							...(params?.["created_at[lte]"] === undefined
+								? {}
+								: { "created_at[lte]": params["created_at[lte]"] }),
 						},
 						responseMode: "decoded-and-response",
 					}),

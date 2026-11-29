@@ -22,6 +22,7 @@ import { EnvironmentDeleted } from "../Environment/DeleteEnvironment.command.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { SessionArchived } from "../Session/ArchiveSession.command.ts"
 import { SessionCreated } from "../Session/CreateSession.command.ts"
+import { memoryStoresOf } from "../Session/SessionResource.ts"
 import { MemoryStoreArchived } from "../Memory/ArchiveMemoryStore.command.ts"
 import { MemoryStoreCreated } from "../Memory/CreateMemoryStore.command.ts"
 import { MemoryStoreDeleted } from "../Memory/DeleteMemoryStore.command.ts"
@@ -88,7 +89,20 @@ const changeOf = ({
 		case "environment.deleted":
 			return { kind: "environment", id, created_at, agent_id: null, status: DELETED }
 		case "session.created":
-			return { kind: "session", id, created_at, agent_id: event.agent_id, status: LISTED }
+			return {
+				kind: "session",
+				id,
+				created_at,
+				agent_id: event.agent_id,
+				status: LISTED,
+				session_agent_version: event.agent_version,
+				...(event.automation_id === undefined
+					? {}
+					: { session_automation_id: event.automation_id }),
+				session_memory_store_ids: memoryStoresOf(event.resources).map(
+					({ memory_store_id }) => memory_store_id,
+				),
+			}
 		case "session.archived":
 			return { kind: "session", id, created_at, agent_id: null, status: ARCHIVED }
 		case "automation.created":
@@ -114,7 +128,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 4
+export const LISTING_VERSION = 5
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

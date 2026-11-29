@@ -1,7 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
-import { ResourceListCursor } from "@checkfu/sdk/Schemas"
+import { AutomationId, MemoryStoreId, PositiveInt, ResourceListCursor } from "@checkfu/sdk/Schemas"
 import { InvalidListingCursor } from "./InvalidListingCursor.rejection.ts"
 import { Listing } from "./Listing.projection.ts"
 import { ListingEntry, ListingKind, ListingOrder, ListingStore } from "./ListingStore.ts"
@@ -16,6 +16,11 @@ export class ListResources extends Domain.Query(
 			include_archived: Schema.Boolean,
 			agent_id: Schema.NullOr(Schema.String),
 			order: ListingOrder,
+			created_from: Schema.optionalKey(Schema.Int),
+			created_through: Schema.optionalKey(Schema.Int),
+			agent_version: Schema.optionalKey(PositiveInt),
+			automation_id: Schema.optionalKey(AutomationId),
+			memory_store_id: Schema.optionalKey(MemoryStoreId),
 		},
 		success: ListingEntry,
 		paged: true,

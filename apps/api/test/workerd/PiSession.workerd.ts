@@ -1065,6 +1065,15 @@ describe("PiSession real Durable Object under workerd", () => {
 
 		const afterTurn1 = await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1)
 		expect(afterTurn1.status).toBe("idle")
+		const filters = new URLSearchParams({ agent_id: agentId, agent_version: "1", statuses: "idle" })
+		const listed = await pollResourceReady<{ readonly data: ReadonlyArray<SessionResource> }>(
+			`/v1/sessions?${filters}`,
+			(page) => page.data.some(({ id }) => id === session.id),
+		)
+		expect(listed.data.find(({ id }) => id === session.id)).toMatchObject({
+			status: "idle",
+			turn: 1,
+		})
 
 		const eventsAfterTurn1 = await listAllEvents(session.id)
 		expect(eventsAfterTurn1.map((e) => e.type)).toEqual([

@@ -109,6 +109,7 @@ import {
 	SessionId,
 	SessionResourceId,
 	SessionSnapshot,
+	SessionStatus,
 	SessionTitle,
 	Sha256Hex,
 	SystemMessageContent,
@@ -2148,6 +2149,22 @@ const resourceListCli = {
 	},
 }
 
+const sessionCreationBound = (description: string) =>
+	Schema.optionalKey(
+		Schema.String.annotate({ description, format: "date-time" }).check(
+			Schema.isPattern(
+				/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/u,
+			),
+			Schema.makeFilter(
+				(value) => {
+					const date = value.slice(0, 10)
+					return new Date(`${date}T00:00:00Z`).toJSON()?.startsWith(date) === true
+				},
+				{ expected: "an ISO 8601 date and time with a valid calendar date" },
+			),
+		),
+	)
+
 const agentParams = { agent_id: AgentId.annotate({ description: "Agent ID" }) }
 const environmentParams = {
 	environment_id: EnvironmentId.annotate({ description: "Environment ID" }),
@@ -2582,6 +2599,27 @@ const Sessions = HttpApiGroup.make("sessions")
 				agent_id: Schema.optionalKey(
 					ResourceId.annotate({ description: "Only sessions created with this agent" }),
 				),
+				agent_version: Schema.optionalKey(
+					positiveIntegerFromString(
+						"Only sessions pinned to this agent version. Requires agent_id.",
+					),
+				),
+				automation_id: Schema.optionalKey(
+					AutomationId.annotate({ description: "Only sessions created by this automation." }),
+				),
+				memory_store_id: Schema.optionalKey(
+					MemoryStoreId.annotate({ description: "Only sessions that mount this memory store." }),
+				),
+				statuses: Schema.optionalKey(
+					Schema.NonEmptyArray(SessionStatus).check(Schema.isMaxLength(12)).annotate({
+						description:
+							"Only sessions in any of these statuses. Repeat to include more than one status.",
+					}),
+				),
+				"created_at[gt]": sessionCreationBound("Only sessions created after this time."),
+				"created_at[gte]": sessionCreationBound("Only sessions created at or after this time."),
+				"created_at[lt]": sessionCreationBound("Only sessions created before this time."),
+				"created_at[lte]": sessionCreationBound("Only sessions created at or before this time."),
 			},
 			success: ListSessionsResponse,
 			error: HandlerErrors,
@@ -2596,7 +2634,13 @@ const Sessions = HttpApiGroup.make("sessions")
 				"x-forge-method-name": "list",
 				"x-checkfu-endpoint": { group: "sessions", endpoint: "list" },
 				"x-checkfu-mcp": { name: "sessions_listSessions" },
-				"x-checkfu-cli": resourceListCli,
+				"x-checkfu-cli": {
+					intQueryParams: {
+						...resourceListCli.intQueryParams,
+						agent_version: { min: 1, metavar: "N" },
+					},
+					repeatArrayField: { field: "statuses", flag: "status" },
+				},
 			}),
 	)
 	.add(

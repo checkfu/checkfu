@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as SqlClient from "effect/sql/SqlClient"
-import { AgentId, ResourceListCursor } from "@checkfu/sdk/Schemas"
+import { AgentId, AutomationId, MemoryStoreId, ResourceListCursor } from "@checkfu/sdk/Schemas"
 import { listingDatabaseProps } from "../src/D1ListingStore.ts"
 import { POSTGRES_LISTING_SCHEMA } from "../src/PostgresListingSchema.ts"
 import { SqlListingStore, listingPage, makeSqlListingStore } from "../src/SqlListingStore.ts"
@@ -22,12 +22,18 @@ import type { Postgres } from "./helpers/DockerPostgres.ts"
 const migration = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
 
 const sqliteDdl = migration("../migrations/0001_listing.sql")
+const sqliteSessionDdl = migration("../migrations/0002_session_listing.sql")
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
 const sqliteDatabase = (sqlite: DatabaseSync): D1Database => {
 	const statement = (query: string, values: ReadonlyArray<unknown>) => ({
-		bind: (...next: ReadonlyArray<unknown>) => statement(query, next),
+		bind: (...next: ReadonlyArray<unknown>) => {
+			if (next.length > 100) {
+				throw new Error("D1 supports up to 100 bound parameters per statement.")
+			}
+			return statement(query, next)
+		},
 		all: () =>
 			Promise.resolve({
 				success: true,
@@ -46,6 +52,7 @@ const sqliteDatabase = (sqlite: DatabaseSync): D1Database => {
 const freshSqlite = () => {
 	const sqlite = new DatabaseSync(":memory:")
 	sqlite.exec(sqliteDdl)
+	sqlite.exec(sqliteSessionDdl)
 	return sqlite
 }
 
@@ -111,6 +118,65 @@ const row = (
 describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 	const provided = <A, E>(effect: Effect.Effect<A, E, ListingStore | RuntimeContext>) =>
 		effect.pipe(Effect.provide([store, RuntimeContext.phantom]))
+
+	it.effect("preserves immutable Session filters through archive and page traversal", () =>
+		provided(
+			Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const configuration = {
+					session_agent_version: 3,
+					session_automation_id: "auto_1",
+					session_memory_store_ids: ["mem_1", "mem_other"],
+				}
+				yield* listing.record([
+					{ ...row("session", "a", 1, LISTED, "a1"), ...configuration },
+					{ ...row("session", "b", 2, LISTED, "a1"), ...configuration },
+					{ ...row("session", "c", 2, LISTED, "a1"), ...configuration, session_agent_version: 2 },
+					{
+						...row("session", "d", 2, LISTED, "a1"),
+						...configuration,
+						session_automation_id: "auto_2",
+					},
+					{
+						...row("session", "e", 2, LISTED, "a1"),
+						...configuration,
+						session_memory_store_ids: ["mem_10"],
+					},
+					{ ...row("session", "f", 4, LISTED, "a1"), ...configuration },
+				])
+				yield* listing.record([row("session", "b", 9, ARCHIVED)])
+				const matching = filter({
+					agent_id: "a1",
+					agent_version: 3,
+					automation_id: AutomationId.make("auto_1"),
+					memory_store_id: MemoryStoreId.make("mem_1"),
+					created_from: 1,
+					created_through: 2,
+				})
+				expect(ids(yield* listing.page(matching, first))).toEqual(["a"])
+				const forward = { ...matching, include_archived: true }
+				const page = yield* listing.page(forward, { ...first, take: 1 })
+				expect(page).toEqual({ entries: [{ id: "a", created_at: 1 }], cursor: "1:a" })
+				expect(yield* listing.page(forward, { after: "1:a", take: 1 })).toEqual({
+					entries: [{ id: "b", created_at: 2 }],
+					cursor: null,
+				})
+				expect(ids(yield* listing.page({ ...forward, order: "desc" }, first))).toEqual(["b", "a"])
+				yield* listing.record(
+					Array.from({ length: 25 }, (_, index) => ({
+						...row("session", `batch_${index}`, 20 + index, LISTED, "a1"),
+						...configuration,
+					})),
+				)
+				expect(
+					(yield* listing.page(
+						{ ...matching, created_from: 20, created_through: 44 },
+						{ ...first, take: 25 },
+					)).entries,
+				).toHaveLength(25)
+			}),
+		),
+	)
 
 	it.effect("filters by kind, status and agent, and moves a status only forward", () =>
 		provided(
