@@ -193,6 +193,7 @@ export const mcpExtension = (
 	tools: McpServerTools,
 	registry: McpRegistry,
 	dispatch: McpDispatch,
+	kind = "MCP server",
 ): Extension => {
 	const { host } = new URL(binding.url)
 	const registrations: Array<ToolRegistration> = []
@@ -247,8 +248,8 @@ export const mcpExtension = (
 			name: binding.name,
 			description:
 				tools.status === "listed"
-					? `MCP server at ${host}.`
-					: `MCP server at ${host}. Its tools are not available: ${tools.reason}.`,
+					? `${kind} at ${host}.`
+					: `${kind} at ${host}. Its tools are not available: ${tools.reason}.`,
 		},
 		tools: registrations,
 	}

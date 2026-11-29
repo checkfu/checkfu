@@ -35,6 +35,7 @@ import { useAction, useSubmissionKey } from "../use-action.ts"
 
 import {
 	bindingsOf,
+	credentialServers,
 	hasFailedLookup,
 	hasGoneSelection,
 	placeError,
@@ -163,7 +164,7 @@ export function NewSessionPage({
 	const setMachine = (next: MachineChoices) =>
 		setPicked({ agentId, vaultIds, explicit, forMachine, machine: next })
 	const shown = agents.find((option) => option.id === agentId)
-	const servers = shown?.mcp_servers ?? []
+	const servers = credentialServers(shown)
 	const usesVaults = servers.length > 0 || forMachine
 	const vaultList = useVaultList(usesVaults)
 	const chosenVaults = usesVaults ? vaultIds : NO_VAULTS

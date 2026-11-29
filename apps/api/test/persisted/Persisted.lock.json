@@ -4,8 +4,8 @@
 	"reviewed": {},
 	"baselines": [
 		{
-			"label": "pre-release-workspace-credentials",
-			"cut_at": "2026-11-29T12:37:41.885Z",
+			"label": "pre-release-openapi-tools",
+			"cut_at": "2026-11-29T13:27:11.315Z",
 			"schemas": {
 				"state:Checkfu.Agent": "00f54801d7b688fb58570995145751835ab2bdd67ff31e88d778b352a33bd3f4",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -168,10 +168,10 @@
 				"command-reply:Checkfu/WriteMemory": "010c37d5d6f817f241c5e10e1ec6eedb66edb39506f331c24b65bdaa916bc24a",
 				"command-reply:Checkfu/DeleteMemory": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Checkfu.SessionOutputHistory@v1": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"view:Checkfu.AgentView@v3": "118a2b6d8066032e89c7e47e1fc19a8e83c089f39cd5b063d9f682491f82329f",
-				"view:Checkfu.AgentVersionByNumberView@v4": "c0116151c98a3a04e724bac074a1757ca57cdaecba68f2439156c7fb54d06bf5",
+				"view:Checkfu.AgentView@v4": "f7037227fa95d4c8e336c13c847cb7216847680b44cb306fd4a4b3a6ee35d1dc",
+				"view:Checkfu.AgentVersionByNumberView@v5": "7fea3fd08d3da12d9b8406e2c085c9636aed8518d2cc22d2b0130b6f38f571c2",
 				"view:Checkfu.EnvironmentView@v1": "ab252cb1b2680689abc6d5ebfc8519d62dd6b148f15e6c7ab98ccb298e73af24",
-				"view:Checkfu.SessionView@v7": "894fdb15c35c5f18585d2865da27013297606292bd41bab8c582a9a9146040e8",
+				"view:Checkfu.SessionView@v8": "ebc505a9adc4a63268726adb5747063f9f630a7563a8be407bdef1f89ec59115",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
 				"view:Checkfu.TurnInput@v7": "d84df090d5982a73712b7bb91c9701779f95295f3be064b25f9546f83e7fa16b",
 				"view:Checkfu.AutomationView@v5": "8c28a5d22fcda0193543139bb636c9bfd6a46b44dc0f6bfead2ac30cf5e0739d",
@@ -8258,634 +8258,234 @@
 					null,
 					null
 				],
-				"view:Checkfu.AgentView@v3": [
-					{
-						"id": "m",
-						"type": "agent",
-						"version": 94,
-						"current_version_id": "8C``HW&OpE",
-						"name": "^񽈿𽦨b",
-						"model": {
-							"id": "!$~m~<Tf`w"
-						},
-						"system": "ov^!𡯎e|2",
-						"description": "",
-						"mcp_servers": [
-							{
-								"type": "url",
-								"name": "sxA_z",
-								"url": "n{t=*"
-							},
-							{
-								"type": "url",
-								"name": "g",
-								"url": "`p3F\"6h4gG"
-							},
-							{
-								"type": "url",
-								"name": "d_2",
-								"url": "R"
-							},
-							{
-								"type": "url",
-								"name": "F1_4P",
-								"url": "u}B*['Cb!,"
-							},
-							{
-								"type": "url",
-								"name": "w0xS_w_E_e",
-								"url": ":?S"
-							},
-							{
-								"type": "url",
-								"name": "R3qa_k",
-								"url": "toString"
-							},
-							{
-								"type": "url",
-								"name": "P",
-								"url": "toString"
-							},
-							{
-								"type": "url",
-								"name": "a",
-								"url": "NgB>M]*R%5"
-							},
-							{
-								"type": "url",
-								"name": "vR7RU_41_x",
-								"url": "__proto__"
-							},
-							{
-								"type": "url",
-								"name": "Lts2qY_krA",
-								"url": "4294967295"
-							}
-						],
-						"tools": [
-							{
-								"type": "custom",
-								"name": "d",
-								"description": "4294967295",
-								"input_schema": {
-									"0": {},
-									"": false,
-									"kt)0~S7": null,
-									"__proto__": " ",
-									"I%WLvD)BSm": " ",
-									"CTu/": false,
-									"\ud800": -5.4e-323,
-									"\u0000": {
-										"0": null,
-										"h>-L#": null,
-										"😀": null,
-										".": {},
-										" ": false,
-										"": "",
-										"\udc00": [],
-										"prototype": "\ud800",
-										"__proto__": [],
-										"IU?R~qyT!^": null
-									},
-									"\udc00": [],
-									"t {\\:YlHuh": "1a_"
-								}
-							},
-							{
-								"type": "custom",
-								"name": "KiDTj5ZLWJ",
-								"description": "\u0000",
-								"input_schema": {
-									"ih+zEea}`H": 6.4e-323,
-									"": {},
-									"b_tD_4UVAV": null,
-									"!f9Iw{-qN%": "😀",
-									"toString": true,
-									"\udc00": -1.7976931348623145e+308,
-									"4294967295": {},
-									"{": {},
-									"__proto__": false,
-									"prototype": null
-								}
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "A3mW1DH_b"
-							},
-							{
-								"type": "custom",
-								"name": "TLuyH7Zm",
-								"description": "-1",
-								"input_schema": {
-									" ": "",
-									"#1'/?:F>QM": [],
-									"4294967295": [],
-									"": "\n",
-									"-1": {},
-									"(.^": false,
-									"Z8gJrZDuA3": true,
-									"Aw3iBr,rfX": 9.384415201294825e+202,
-									"\udc00": [],
-									"y\\x-?7": []
-								}
-							},
-							{
-								"type": "custom",
-								"name": "i28XGB",
-								"description": "prototype",
-								"input_schema": {
-									"0": 69170419148038680,
-									"8": [],
-									"": [],
-									"\udc00": [],
-									"4294967295": {},
-									"bv~FR$wW3C": "\ud800",
-									"\t": "😀",
-									"7k`": [],
-									"\ud800": false,
-									"\n": []
-								}
-							},
-							{
-								"type": "custom",
-								"name": "7Tlo",
-								"description": "4294967295",
-								"input_schema": {
-									"\ud800": "-1",
-									"36/ZIld&XW": [],
-									"5SKpg*|\\2": null,
-									"\n": [],
-									"\t": false,
-									"IRZ^-_vsRy": -1.7976931348623127e+308
-								}
-							}
-						],
-						"created_at": "-271821-04-20T00:00:00.050Z",
-						"updated_at": "+269001-07-27T03:09:30.856Z",
-						"archived_at": "+132074-01-07T04:29:01.888Z"
-					},
+				"view:Checkfu.AgentView@v4": [
+					null,
+					null,
+					null,
 					null,
 					{
-						"id": "oJw'^OMZa+",
+						"id": "qU9,k,&TKk",
 						"type": "agent",
-						"version": 43,
-						"current_version_id": "4294967295",
-						"name": "gWF$6iyKjf",
+						"version": 6,
+						"current_version_id": "J",
+						"name": "n$8J",
 						"model": {
-							"id": "\t"
-						},
-						"system": "~",
-						"description": "",
-						"mcp_servers": [
-							{
-								"type": "url",
-								"name": "6RagCb_3_6",
-								"url": "u #@ddy`Kp"
-							},
-							{
-								"type": "url",
-								"name": "A_g9Jv",
-								"url": "=W"
-							}
-						],
-						"tools": [],
-						"created_at": "+069552-03-10T04:18:19.055Z",
-						"updated_at": "-104493-10-29T04:23:08.569Z",
-						"archived_at": null
-					},
-					null,
-					{
-						"id": "II8B:",
-						"type": "agent",
-						"version": 50,
-						"current_version_id": "+47Lm}",
-						"name": "otfvPn`B",
-						"model": {
-							"id": "__proto__"
+							"id": "-1"
 						},
 						"system": null,
-						"description": null,
-						"mcp_servers": [
-							{
-								"type": "url",
-								"name": "A",
-								"url": "0"
-							},
-							{
-								"type": "url",
-								"name": "d_u_Y",
-								"url": "Y(7f{`\""
-							},
-							{
-								"type": "url",
-								"name": "YYoyt-f7_c",
-								"url": "I'd@}%gWvs"
-							},
-							{
-								"type": "url",
-								"name": "JGsn_E",
-								"url": "B"
-							},
-							{
-								"type": "url",
-								"name": "f",
-								"url": "\ud800"
-							},
-							{
-								"type": "url",
-								"name": "H",
-								"url": " "
-							},
-							{
-								"type": "url",
-								"name": "tS_O_3_I",
-								"url": "0"
-							}
-						],
-						"tools": [
-							{
-								"type": "custom",
-								"name": "oN",
-								"description": "prototype",
-								"input_schema": {}
-							}
-						],
-						"created_at": "-223050-10-01T10:27:48.281Z",
-						"updated_at": "+213181-06-28T14:11:23.922Z",
-						"archived_at": null
-					},
-					null,
-					{
-						"id": "M8ql_=4",
-						"type": "agent",
-						"version": 7,
-						"current_version_id": " ",
-						"name": "|WO_zKsemY",
-						"model": {
-							"id": "&}l0w"
-						},
-						"system": "]ig5[",
-						"description": null,
-						"mcp_servers": [
-							{
-								"type": "url",
-								"name": "e_H6KiNPbO",
-								"url": " "
-							},
-							{
-								"type": "url",
-								"name": "GPE_i9",
-								"url": ";Q`"
-							},
-							{
-								"type": "url",
-								"name": "GR5V_qCQL7",
-								"url": "0"
-							},
-							{
-								"type": "url",
-								"name": "zh72_u2",
-								"url": "dp50?x/X8]"
-							},
-							{
-								"type": "url",
-								"name": "m",
-								"url": "-Y3?q+kT\\l"
-							},
-							{
-								"type": "url",
-								"name": "B_T_X",
-								"url": "\t"
-							},
-							{
-								"type": "url",
-								"name": "N87p0cmnFo",
-								"url": "prototype"
-							},
-							{
-								"type": "url",
-								"name": "F",
-								"url": "[]+;"
-							},
-							{
-								"type": "url",
-								"name": "M",
-								"url": "0"
-							},
-							{
-								"type": "url",
-								"name": "Ah",
-								"url": "\n"
-							}
-						],
-						"tools": [
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "bqfPn_t0_i"
-							},
-							{
-								"type": "custom",
-								"name": "XGJH7BcnIy",
-								"description": "__proto__",
-								"input_schema": {}
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "pU_qKxO_i",
-								"default_config": {}
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "fJ8"
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "n"
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "y"
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "7Q12DB_O",
-								"configs": [
-									{
-										"name": "Y"
-									},
-									{
-										"name": "V",
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "\t",
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "__proto__",
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "\ud800"
-									},
-									{
-										"name": "toString",
-										"permission_policy": {
-											"type": "always_ask"
-										}
-									},
-									{
-										"name": "-1"
-									},
-									{
-										"name": "B_x7S|BbUY",
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "y!G\"w_f/rL",
-										"permission_policy": {
-											"type": "always_ask"
-										}
-									},
-									{
-										"name": "JoO\"9T;LP:"
-									}
-								]
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "V"
-							},
-							{
-								"type": "custom",
-								"name": "oevRlY99sC",
-								"description": " ",
-								"input_schema": {
-									"-1": "vor^$wJ6e@",
-									"[": "\ud800",
-									"h ": "😀",
-									"": {
-										" ": [],
-										"\n": 1.797693134862313e+308,
-										"WP ": [
-											"",
-											[
-												null,
-												{},
-												null,
-												null,
-												[]
-											]
-										]
-									},
-									"0I": null
-								}
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "8zcqd_tP"
-							}
-						],
-						"created_at": "1970-01-01T00:00:00.003Z",
-						"updated_at": "+275760-09-12T23:59:59.970Z",
-						"archived_at": null
-					},
-					null
-				],
-				"view:Checkfu.AgentVersionByNumberView@v4": [
-					null,
-					{
-						"id": "\u0000",
-						"agent_id": "\ud800",
-						"type": "agent",
-						"version": 7,
-						"name": "򸘘",
-						"model": {
-							"id": "k%^F_HA)Lu"
-						},
-						"system": null,
-						"description": "򔋕𘇼6򿬦󹹯J",
-						"mcp_servers": [
-							{
-								"type": "url",
-								"name": "VvYPbs0XqA",
-								"url": "prototype"
-							},
-							{
-								"type": "url",
-								"name": "5TaR_T_fFb",
-								"url": "L"
-							},
-							{
-								"type": "url",
-								"name": "ANDghAin_q",
-								"url": "\n"
-							},
-							{
-								"type": "url",
-								"name": "p_T",
-								"url": " "
-							},
-							{
-								"type": "url",
-								"name": "alx2a_xLPu",
-								"url": "/C9T7iZ~"
-							},
-							{
-								"type": "url",
-								"name": "BrDpsL_j_U",
-								"url": "r"
-							},
-							{
-								"type": "url",
-								"name": "hkfVB6_E_I",
-								"url": "3w>!o#K7(<"
-							},
-							{
-								"type": "url",
-								"name": "s_P_b",
-								"url": "4294967295"
-							},
-							{
-								"type": "url",
-								"name": "orNMD",
-								"url": "prototype"
-							},
-							{
-								"type": "url",
-								"name": "P0Dj8McW_B",
-								"url": "0"
-							}
-						],
-						"tools": [],
-						"created_at": "-071968-11-03T12:34:48.496Z"
-					},
-					null,
-					null,
-					null,
-					null,
-					null,
-					{
-						"id": "__proto__",
-						"agent_id": "[&|#z Ly ",
-						"type": "agent",
-						"version": 100,
-						"name": "w$2q",
-						"model": {
-							"id": "bx"
-						},
-						"system": "",
 						"description": null,
 						"mcp_servers": [],
 						"tools": [
 							{
-								"type": "custom",
-								"name": "4ztPs1mA7L",
-								"description": "\u0000",
-								"input_schema": {}
-							},
-							{
-								"type": "custom",
-								"name": "C",
-								"description": "-<hy @>a",
-								"input_schema": {
-									"0": -3e-323,
-									"-1": "",
-									"": -1.7976931348623143e+308,
-									"4294967295": -1.7976931348623147e+308,
-									"😀": {
-										"#T}Lj\\Gf}q": {},
-										"😀": true,
-										"\udc00": "-1",
-										"": true,
-										"v1{52;:": "😀",
-										" ": null,
-										"S&(-K(gO": "\t",
-										"\"}Z=Y": null,
-										"4zTkp9#?;>": {},
-										"Q3": -5e-323
-									},
-									"YB?uG9M9r": -1.254859053417741e-27,
-									"Q": [],
-									"toString": 1.0122217217417197e+209,
-									"prototype": "\n",
-									"\ud800": []
-								}
-							},
-							{
 								"type": "mcp_toolset",
-								"mcp_server_name": "n"
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "o",
-								"default_config": {
-									"permission_policy": {
-										"type": "always_ask"
-									}
-								},
+								"mcp_server_name": "2xIlM_OI",
+								"default_config": {},
 								"configs": [
 									{
-										"name": "4",
+										"name": "FBIC",
 										"permission_policy": {
 											"type": "always_allow"
 										}
 									},
 									{
-										"name": "MZlGjIw",
-										"permission_policy": {
-											"type": "always_ask"
-										}
-									},
-									{
-										"name": "\udc00"
-									},
-									{
-										"name": "9",
+										"name": "p",
 										"permission_policy": {
 											"type": "always_allow"
 										}
 									},
 									{
-										"name": "w54)eS t"
-									},
-									{
-										"name": "]cr+%?ar3-",
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "~",
-										"permission_policy": {
-											"type": "always_ask"
-										}
-									},
-									{
-										"name": "=AZItT{wPJ",
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "}Xrq$:<"
+										"name": "\".,s"
 									},
 									{
 										"name": "\n"
+									},
+									{
+										"name": "@s}`.cNk"
+									}
+								]
+							},
+							{
+								"type": "custom",
+								"name": "O",
+								"description": "y",
+								"input_schema": {
+									"\u0000": 3.226634279408633e-37,
+									"/[ri ": true,
+									"YO5k?": [
+										{},
+										-2.5099066124246866e+36,
+										1.6572363934539107e+103,
+										false,
+										false,
+										"-w|}S)XF7j",
+										false,
+										-4.1497958877456334e-52,
+										false
+									],
+									"GZk6jLlF)7": [
+										{}
+									]
+								}
+							}
+						],
+						"created_at": "-263311-03-27T09:59:32.442Z",
+						"updated_at": "-186080-07-09T06:44:46.395Z",
+						"archived_at": "-074241-04-08T04:45:50.999Z"
+					},
+					null,
+					null,
+					null
+				],
+				"view:Checkfu.AgentVersionByNumberView@v5": [
+					{
+						"id": "\n",
+						"agent_id": "toString",
+						"type": "agent",
+						"version": 7,
+						"name": "dR",
+						"model": {
+							"id": "\n"
+						},
+						"system": "",
+						"description": null,
+						"mcp_servers": [
+							{
+								"type": "url",
+								"name": "jS",
+								"url": "4294967295"
+							},
+							{
+								"type": "url",
+								"name": "A8P",
+								"url": "\u0000"
+							}
+						],
+						"tools": [
+							{
+								"type": "custom",
+								"name": "-2E",
+								"description": "0",
+								"input_schema": {
+									"Up3do": [],
+									" ": null,
+									"mo.f": null
+								}
+							}
+						],
+						"created_at": "1969-12-31T23:59:59.966Z"
+					},
+					null,
+					null,
+					{
+						"id": "^do,BZ ",
+						"agent_id": "*y9v7%Fivm",
+						"type": "agent",
+						"version": 97,
+						"name": "gi)sU",
+						"model": {
+							"id": "\t"
+						},
+						"system": "",
+						"description": "",
+						"mcp_servers": [
+							{
+								"type": "url",
+								"name": "DjCgZR_j_h",
+								"url": "K3v"
+							},
+							{
+								"type": "url",
+								"name": "Ys_BTs_g",
+								"url": "0"
+							},
+							{
+								"type": "url",
+								"name": "O",
+								"url": "\udc00"
+							},
+							{
+								"type": "url",
+								"name": "9",
+								"url": "-1"
+							},
+							{
+								"type": "url",
+								"name": "e",
+								"url": "prototype"
+							},
+							{
+								"type": "url",
+								"name": "e",
+								"url": "\ud800"
+							},
+							{
+								"type": "url",
+								"name": "kY_-b_s5_U",
+								"url": "toString"
+							},
+							{
+								"type": "url",
+								"name": "eOacX_LGci",
+								"url": "prototype"
+							},
+							{
+								"type": "url",
+								"name": "8",
+								"url": "C|!jCfxs/t"
+							},
+							{
+								"type": "url",
+								"name": "j",
+								"url": "v]&J(ZSr^y"
+							}
+						],
+						"tools": [],
+						"created_at": "+275760-09-12T23:59:59.965Z"
+					},
+					{
+						"id": "\u0000",
+						"agent_id": "b+[Co7ZBKc",
+						"type": "agent",
+						"version": 41,
+						"name": "~c8񪋴",
+						"model": {
+							"id": "prototype"
+						},
+						"system": null,
+						"description": null,
+						"mcp_servers": [],
+						"tools": [
+							{
+								"type": "mcp_toolset",
+								"mcp_server_name": "J_M_vq6q8B",
+								"default_config": {},
+								"configs": [
+									{
+										"name": "0",
+										"permission_policy": {
+											"type": "always_ask"
+										}
+									},
+									{
+										"name": "g4cF",
+										"permission_policy": {
+											"type": "always_ask"
+										}
+									},
+									{
+										"name": "\n"
+									},
+									{
+										"name": "8sSolVnB",
+										"permission_policy": {
+											"type": "always_ask"
+										}
 									}
 								]
 							},
 							{
 								"type": "mcp_toolset",
-								"mcp_server_name": "9",
+								"mcp_server_name": "5bdwiO_w_u",
 								"default_config": {
 									"permission_policy": {
 										"type": "always_allow"
@@ -8895,39 +8495,109 @@
 							},
 							{
 								"type": "custom",
-								"name": "Xb4tyHpLzk",
-								"description": "0",
-								"input_schema": {}
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "P",
-								"default_config": {}
-							},
-							{
-								"type": "custom",
-								"name": "3",
-								"description": "SG",
+								"name": "Q",
+								"description": "-1",
 								"input_schema": {
-									"prototype": [],
-									"CL'#/{bp{|": "",
-									"@RjT": true,
-									"@qrkM": false
+									"\ud800": {
+										"\n": [
+											"\udc00"
+										],
+										"@{oT8S Qh(": [
+											"",
+											false,
+											1.323376097943346e-103
+										],
+										"\u0000": -9e-323,
+										"'V": {},
+										"\t": null,
+										"8u0n-LZob": []
+									},
+									"%K/Mn": [],
+									"": 7.4e-323,
+									"^Q-\"/5": []
 								}
 							},
 							{
 								"type": "custom",
-								"name": "d",
-								"description": "c",
+								"name": "5",
+								"description": "w",
 								"input_schema": {}
 							},
 							{
 								"type": "mcp_toolset",
-								"mcp_server_name": "8"
+								"mcp_server_name": "r"
 							}
 						],
-						"created_at": "1969-12-31T23:59:59.986Z"
-					}
+						"created_at": "+275760-09-12T23:59:59.972Z"
+					},
+					null,
+					{
+						"id": "toString",
+						"agent_id": "N",
+						"type": "agent",
+						"version": 9,
+						"name": "򋮇o􌎌򃕄-8R",
+						"model": {
+							"id": "'"
+						},
+						"system": null,
+						"description": "",
+						"mcp_servers": [
+							{
+								"type": "url",
+								"name": "ia_67_P_vG",
+								"url": "]vbAS"
+							},
+							{
+								"type": "url",
+								"name": "uOY5Nu_tOD",
+								"url": "gW\\'..Rh"
+							},
+							{
+								"type": "url",
+								"name": "FZHPoZD0_r",
+								"url": "K*M=h"
+							},
+							{
+								"type": "url",
+								"name": "T3lh_ut",
+								"url": "prototype"
+							},
+							{
+								"type": "url",
+								"name": "Z9",
+								"url": "v"
+							},
+							{
+								"type": "url",
+								"name": "hB",
+								"url": "-1"
+							},
+							{
+								"type": "url",
+								"name": "WYf_9hyD3",
+								"url": "o%8a"
+							},
+							{
+								"type": "url",
+								"name": "etR",
+								"url": "tr0;|_r$]"
+							},
+							{
+								"type": "url",
+								"name": "lMv_M_m_V",
+								"url": "Z("
+							},
+							{
+								"type": "url",
+								"name": "q",
+								"url": "N[ImzJ*@"
+							}
+						],
+						"tools": [],
+						"created_at": "1970-01-01T00:00:00.052Z"
+					},
+					null
 				],
 				"view:Checkfu.EnvironmentView@v1": [
 					{
@@ -8990,152 +8660,256 @@
 					null,
 					null
 				],
-				"view:Checkfu.SessionView@v7": [
-					null,
-					null,
-					null,
-					null,
+				"view:Checkfu.SessionView@v8": [
 					{
-						"id": "0",
+						"id": "4294967295",
 						"type": "session",
 						"status": "terminated",
-						"agent_id": "'KM4O}Q",
-						"agent_version": 7,
-						"environment_id": "0 gj![[",
-						"title": null,
+						"agent_id": "u%|YL3",
+						"agent_version": 20,
+						"environment_id": " /yS%1F",
+						"title": "",
 						"resources": [],
-						"turn": 100,
+						"turn": 0,
 						"usage": {
-							"input_tokens": 98,
-							"output_tokens": 0
-						},
-						"mcp_server_credentials": [],
-						"machine_credentials": [],
-						"created_at": "+073691-04-25T13:20:44.875Z",
-						"updated_at": "+111000-02-10T22:04:11.864Z",
-						"archived_at": "+220923-06-28T14:45:28.441Z"
-					},
-					{
-						"id": "toString",
-						"type": "session",
-						"status": "running",
-						"agent_id": "\t",
-						"agent_version": 63,
-						"environment_id": "\t",
-						"title": null,
-						"resources": [],
-						"turn": 65,
-						"usage": {
-							"input_tokens": 5,
-							"output_tokens": 6,
-							"cache_read_input_tokens": 95,
-							"cache_creation_input_tokens": 2,
+							"input_tokens": 7,
+							"output_tokens": 44,
+							"cache_creation_input_tokens": 13,
 							"cache_creation": {
-								"ephemeral_5m_input_tokens": 31,
-								"ephemeral_1h_input_tokens": 0
+								"ephemeral_5m_input_tokens": 95,
+								"ephemeral_1h_input_tokens": 99
 							}
 						},
 						"mcp_server_credentials": [
 							{
-								"mcp_server_name": "W",
-								"credential_id": "4294967295"
+								"mcp_server_name": "bzxos_fDtz",
+								"credential_id": "\u0000",
+								"vault_id": "'j[6:^vLI"
 							},
 							{
-								"mcp_server_name": "o",
-								"credential_id": "45M^5Bdl.v"
-							},
-							{
-								"mcp_server_name": "ol2jS_S_r",
-								"credential_id": "R",
-								"vault_id": "}+?L^q"
-							},
-							{
-								"mcp_server_name": "76ZSfOdVdx",
-								"credential_id": "😀"
-							},
-							{
-								"mcp_server_name": "a",
-								"credential_id": "3x.Mk2\""
-							},
-							{
-								"mcp_server_name": "pp_D_7td1",
-								"credential_id": "-1",
-								"vault_id": "@"
-							},
-							{
-								"mcp_server_name": "EHn_Yd",
+								"mcp_server_name": "B9niVq_sF",
 								"credential_id": "\t",
-								"vault_id": "^"
+								"vault_id": "\u0000"
 							},
 							{
-								"mcp_server_name": "T",
-								"credential_id": "*dsB"
+								"mcp_server_name": "Hg5X_c_N_I",
+								"credential_id": "\t",
+								"vault_id": "\t"
 							},
 							{
-								"mcp_server_name": "sF_VpUs8CS",
-								"credential_id": "toString",
-								"vault_id": "A<{"
+								"mcp_server_name": "A",
+								"credential_id": "6izIW?)r,D"
 							},
 							{
-								"mcp_server_name": "AsJ-D_CYM",
-								"credential_id": "eWy<N)mF{L"
+								"mcp_server_name": "-FgsKZo_OH",
+								"credential_id": "prototype",
+								"vault_id": "4294967295"
+							},
+							{
+								"mcp_server_name": "1dpH6_l_ek",
+								"credential_id": "0",
+								"vault_id": ";AW,r=lgT~"
+							},
+							{
+								"mcp_server_name": "0mrz_K_c",
+								"credential_id": "RKHzHnACsg",
+								"vault_id": "[aJe2\"pKy-"
+							},
+							{
+								"mcp_server_name": "1",
+								"credential_id": "\ud800",
+								"vault_id": "prototype"
+							},
+							{
+								"mcp_server_name": "1TKx",
+								"credential_id": "__proto__",
+								"vault_id": "😀"
+							},
+							{
+								"mcp_server_name": "et_Zj",
+								"credential_id": "g+?qto"
 							}
 						],
 						"machine_credentials": [
 							{
-								"credential_id": " ",
-								"vault_id": "g",
+								"credential_id": "_",
+								"vault_id": "\udc00",
 								"env": null
 							},
 							{
-								"credential_id": "`MTCoz])z",
-								"vault_id": "__proto__",
-								"env": "T2O1E7E"
-							},
-							{
-								"credential_id": "1IV\"!I",
-								"vault_id": "G",
-								"env": null
-							},
-							{
-								"credential_id": "\ud800",
-								"vault_id": "\t",
-								"env": "YTM3SCB29A"
-							},
-							{
-								"credential_id": "e+/z~\"XV-+",
-								"vault_id": "*V4H;/i(c",
-								"env": "U"
+								"credential_id": "\t",
+								"vault_id": "\n",
+								"env": "A"
 							},
 							{
 								"credential_id": "4294967295",
 								"vault_id": "\udc00",
-								"env": "W"
+								"env": "T"
 							},
 							{
-								"credential_id": "mpa7V;/<u9",
-								"vault_id": ",\"Wo7Jyn4*",
-								"env": null
+								"credential_id": "__proto__",
+								"vault_id": "\"AD1{\\",
+								"env": "M"
 							},
 							{
-								"credential_id": "toString",
-								"vault_id": "0",
-								"env": "NL1YIE7F0X"
-							},
-							{
-								"credential_id": "\udc00",
-								"vault_id": "0",
-								"env": null
-							},
-							{
-								"credential_id": ".HO3",
-								"vault_id": "7:9M'O",
+								"credential_id": "\n",
+								"vault_id": "E",
 								"env": null
 							}
 						],
-						"created_at": "-146789-08-27T11:56:32.952Z",
-						"updated_at": "+089885-07-19T02:20:31.941Z",
+						"created_at": "-271821-04-20T00:00:00.047Z",
+						"updated_at": "+233379-08-05T01:10:06.718Z",
+						"archived_at": "-182487-03-19T13:08:13.150Z"
+					},
+					null,
+					{
+						"id": "pox\"wcUehX",
+						"type": "session",
+						"status": "running",
+						"agent_id": "",
+						"agent_version": 7,
+						"environment_id": "",
+						"title": null,
+						"resources": [],
+						"turn": 15,
+						"usage": {
+							"input_tokens": 6,
+							"output_tokens": 92,
+							"cache_read_input_tokens": 92,
+							"cache_creation_input_tokens": 4,
+							"cache_creation": {
+								"ephemeral_5m_input_tokens": 68,
+								"ephemeral_1h_input_tokens": 94
+							}
+						},
+						"mcp_server_credentials": [],
+						"machine_credentials": [
+							{
+								"credential_id": "(h}I",
+								"vault_id": "😀",
+								"env": "V3XZ8JBN46"
+							}
+						],
+						"created_at": "+211449-10-31T01:18:58.185Z",
+						"updated_at": "1969-12-31T23:59:59.987Z",
 						"archived_at": null
+					},
+					null,
+					null,
+					{
+						"id": "67~v$nl?g1",
+						"type": "session",
+						"status": "terminated",
+						"agent_id": "'b)",
+						"agent_version": 5,
+						"environment_id": "zW0i= Y/",
+						"title": null,
+						"resources": [],
+						"turn": 95,
+						"usage": {
+							"input_tokens": 3,
+							"output_tokens": 1
+						},
+						"mcp_server_credentials": [
+							{
+								"mcp_server_name": "t-vK8_G",
+								"credential_id": "B"
+							},
+							{
+								"mcp_server_name": "BeCaWPlz_5",
+								"credential_id": "dJ9Q_9"
+							},
+							{
+								"mcp_server_name": "5k_XdZa",
+								"credential_id": "\u0000"
+							},
+							{
+								"mcp_server_name": "1",
+								"credential_id": "b",
+								"vault_id": "\n"
+							},
+							{
+								"mcp_server_name": "Im_r",
+								"credential_id": "\udc00"
+							},
+							{
+								"mcp_server_name": "E8-nogQwD6",
+								"credential_id": "C"
+							},
+							{
+								"mcp_server_name": "2",
+								"credential_id": "7i^D"
+							},
+							{
+								"mcp_server_name": "w",
+								"credential_id": "toString",
+								"vault_id": "\u0000"
+							},
+							{
+								"mcp_server_name": "I_qH-HeCKh",
+								"credential_id": "TjD_8;;}~t"
+							},
+							{
+								"mcp_server_name": "8Cs4_m_9m8",
+								"credential_id": "#",
+								"vault_id": "\t"
+							}
+						],
+						"machine_credentials": [
+							{
+								"credential_id": ",=(UwQuyR",
+								"vault_id": "0",
+								"env": "_A2"
+							},
+							{
+								"credential_id": "\ud800",
+								"vault_id": "prototype",
+								"env": null
+							},
+							{
+								"credential_id": "-1",
+								"vault_id": "A6x6qza!$",
+								"env": null
+							},
+							{
+								"credential_id": "-1",
+								"vault_id": "^=vt9OQ#N/",
+								"env": null
+							},
+							{
+								"credential_id": "\ud800",
+								"vault_id": "<r",
+								"env": null
+							},
+							{
+								"credential_id": "S",
+								"vault_id": "G",
+								"env": "YAM1EJS1"
+							},
+							{
+								"credential_id": "__proto__",
+								"vault_id": "0",
+								"env": null
+							},
+							{
+								"credential_id": "\n",
+								"vault_id": "😀",
+								"env": null
+							},
+							{
+								"credential_id": "u",
+								"vault_id": "e[pBO",
+								"env": "MZK9SXB"
+							},
+							{
+								"credential_id": "y_;qL^C",
+								"vault_id": "gy3PD[JP#o",
+								"env": "FD0DCM3WRQ"
+							}
+						],
+						"created_at": "+248932-08-28T21:55:47.590Z",
+						"updated_at": "-177952-12-17T12:52:31.107Z",
+						"archived_at": "1969-12-31T23:59:59.989Z"
 					},
 					null,
 					null
