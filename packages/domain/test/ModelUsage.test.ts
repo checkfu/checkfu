@@ -64,6 +64,7 @@ it.effect(
 					agent_id: agentId,
 					version_id: AgentVersionId.make("aver_usage"),
 					name: "Source reviewer",
+					harness: "pi",
 					model: { id: "test-model" },
 					system: null,
 					description: null,
