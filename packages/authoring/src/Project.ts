@@ -110,16 +110,17 @@ export const automationProjectDefinition = ({
 			},
 		],
 		schedule: schedule ?? null,
-		...(resources === undefined
-			? {}
-			: {
-					resources: resources.map((resource) =>
-						resource.type === "file" ? normalizeFileMount(resource) : resource,
-					),
-				}),
-		...(vault_ids === undefined ? {} : { vault_ids }),
-		...(mcp_server_credentials === undefined ? {} : { mcp_server_credentials }),
+		...unlessEmpty(
+			"resources",
+			resources?.map((resource) =>
+				resource.type === "file" ? normalizeFileMount(resource) : resource,
+			),
+		),
+		...unlessEmpty("vault_ids", vault_ids),
+		...unlessEmpty("mcp_server_credentials", mcp_server_credentials),
 		...unlessEmpty("machine_credentials", machine_credentials),
-		...(custom_tools === undefined ? {} : { custom_tools }),
+		...(custom_tools === undefined || custom_tools === automationSessionDefaults.custom_tools
+			? {}
+			: { custom_tools }),
 	},
 })
