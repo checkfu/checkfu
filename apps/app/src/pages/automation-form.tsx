@@ -7,7 +7,7 @@ import { Input, Textarea } from "@checkfu/ui/input"
 import { PageHeader } from "@checkfu/ui/page-header"
 import { useQueryClient } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import type * as React from "react"
 import { checkfu, errorMessage } from "../api.ts"
 import { emptyDraft, localTimezone, scheduledBody } from "../automation-draft.ts"
@@ -16,12 +16,15 @@ import { OptionPicker } from "../option-picker.tsx"
 import type { Choices } from "../option-picker.tsx"
 import { agentChoices, environmentChoices } from "../queries.ts"
 import { useAutomationOptions } from "./automation-options.ts"
-import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
 import type { SessionScheduleSeed } from "../session-schedule.ts"
 import { AutomationContextFields } from "./automation-context-fields.tsx"
 import { useAutomationContext } from "./automation-context-state.ts"
 import { shownMachine } from "./session-machine-choices.ts"
+
+const ActionReceipt = lazy(async () => ({
+	default: (await import("../action-receipt.tsx")).ActionReceipt,
+}))
 
 const unavailable = (options: Choices<{ readonly id: string }>) =>
 	options.items.length === 0 &&
@@ -342,10 +345,14 @@ export function NewAutomationPage({
 					) : null}
 				</Callout>
 			)}
-			<ActionReceipt
-				receipt={create.receipt}
-				href={(id) => `/automations/${encodeURIComponent(id)}`}
-			/>
+			{create.receipt !== undefined && (
+				<Suspense fallback={<p role="status">Change accepted. Loading status…</p>}>
+					<ActionReceipt
+						receipt={create.receipt}
+						href={(id) => `/automations/${encodeURIComponent(id)}`}
+					/>
+				</Suspense>
+			)}
 			<AutomationForm
 				seedReferences={seed?.draft}
 				draft={draft}

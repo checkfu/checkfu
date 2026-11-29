@@ -24,6 +24,8 @@ const STANDING = {
 	"Vault.ArchivedNeverReactivates": "proved",
 	"Vault.DeletedStaysDeleted": "proved",
 	"Vault.OnlyRenamingChangesTheName": "proved",
+	"Vault.StaleConfigurationCannotChangeIt": "proved",
+	"Vault.OnlyAConfigurationUpdateAdvancesItsVersion": "proved",
 	"Vault.OnlyAnEndedVaultReleasesCredentials": "proved",
 	"Vault.OnlyAnEndedVaultIsSealed": "proved",
 	"Vault.ASealedVaultStaysSealed": "proved",

@@ -1,0 +1,7 @@
+{
+	"before": "9ec1d231354c579d940cda4611d4863e2f7fa1c26364305746a202fd4ca98a4f",
+	"after": "7a23fdb78e950882b82a27b2414a02c70c3934f4cb002e40d84c841c6551f5f5",
+	"change": "Refresh the recorded public contract for the current API, generated clients and project schemas.",
+	"compatibility": "The recorded fingerprints follow the request and response shapes, commands and package declarations emitted by this revision.",
+	"evidence": "The generated artifacts match the API contract. Both collectors measure the same packed SDK and generated repository files. The statically enforced persisted check covers storage separately."
+}

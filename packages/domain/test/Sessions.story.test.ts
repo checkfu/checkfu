@@ -729,7 +729,12 @@ describe("Sessions", () => {
 						model_usage: { input_tokens: 3, output_tokens: 2 },
 						is_error: true,
 					}),
-					new SessionStatusIdle({ stop_reason: { type: "interrupted" }, turn: 1, event_ids: "[]" }),
+					new SessionStatusIdle({
+						stop_reason: { type: "interrupted" },
+						interrupted_by_user: true,
+						turn: 1,
+						event_ids: "[]",
+					}),
 				),
 				Story.state(session, { _tag: "Idle", turn: 1 }),
 				Story.when(new SendUserInterrupt({ session_id: session.id })),
@@ -1534,7 +1539,12 @@ describe("Sessions", () => {
 						model_usage: { input_tokens: 0, output_tokens: 0 },
 						is_error: true,
 					}),
-					new SessionStatusIdle({ stop_reason: { type: "interrupted" }, turn: 1, event_ids: "[]" }),
+					new SessionStatusIdle({
+						stop_reason: { type: "interrupted" },
+						interrupted_by_user: true,
+						turn: 1,
+						event_ids: "[]",
+					}),
 				),
 				Story.saga(RunTurn, turn1Key, {
 					_tag: "Completed",
@@ -1593,7 +1603,12 @@ describe("Sessions", () => {
 					model_usage: { input_tokens: 0, output_tokens: 0 },
 					is_error: true,
 				}),
-				new SessionStatusIdle({ stop_reason: { type: "interrupted" }, turn: 1, event_ids: "[]" }),
+				new SessionStatusIdle({
+					stop_reason: { type: "interrupted" },
+					interrupted_by_user: true,
+					turn: 1,
+					event_ids: "[]",
+				}),
 				new SessionStatusRunning({ turn: 2 }),
 				new SpanModelRequestStart({ model_request_start_id: req2 }),
 			),
@@ -1719,7 +1734,12 @@ describe("Sessions", () => {
 						model_usage: { input_tokens: 0, output_tokens: 0 },
 						is_error: true,
 					}),
-					new SessionStatusIdle({ stop_reason: { type: "interrupted" }, turn: 2, event_ids: "[]" }),
+					new SessionStatusIdle({
+						stop_reason: { type: "interrupted" },
+						interrupted_by_user: true,
+						turn: 2,
+						event_ids: "[]",
+					}),
 				),
 				Story.saga(RunTurn, turn2Key, { _tag: "Completed", result: { status: "interrupted" } }),
 				Story.state(session, { _tag: "Idle", turn: 2 }),
@@ -2049,7 +2069,7 @@ describe("Sessions", () => {
 					is_error: false,
 				}),
 				new SessionStatusIdle({
-					stop_reason: { type: "budget_reached" },
+					stop_reason: { type: "end_turn" },
 					turn: 1,
 					event_ids: "[]",
 				}),
@@ -2106,7 +2126,11 @@ describe("Sessions", () => {
 				request_seq: 1,
 				model_request_start_id: `req_${turn}`,
 			})
-		const commit = (turn: number, truncated: boolean) =>
+		const commit = (
+			turn: number,
+			truncated: boolean,
+			stopReason: "end_turn" | "budget_reached" = "end_turn",
+		) =>
 			new CommitModelReply({
 				session_id: session.id,
 				turn,
@@ -2116,7 +2140,7 @@ describe("Sessions", () => {
 				text: "Reply",
 				...(truncated ? { truncated: true as const } : {}),
 				model_usage: usage,
-				stop_reason: { type: "end_turn" },
+				stop_reason: { type: stopReason },
 			})
 		const end = (turn: number) =>
 			new SpanModelRequestEnd({
@@ -2152,17 +2176,14 @@ describe("Sessions", () => {
 				new AgentMessage({ content: [{ type: "text", text: "Reply" }], truncated: true }),
 				end(2),
 				new SessionStatusIdle({
-					stop_reason: { type: "budget_reached" },
+					stop_reason: { type: "end_turn" },
 					turn: 2,
 					event_ids: "[]",
 				}),
+				new SessionStatusRunning({ turn: 3 }),
 			),
-			Story.state(session, { _tag: "Idle", turn: 2 }),
-			Story.view(TurnInput, session, { turn: 2, input: [], unsent: ["Three"] }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Resume" })),
-			Story.then(session, text("Resume"), new SessionStatusRunning({ turn: 3 })),
 			Story.state(session, { _tag: "Running", turn: 3 }),
-			Story.view(TurnInput, session, { turn: 3, input: ["Three", "Resume"] }),
+			Story.view(TurnInput, session, { turn: 3, input: ["Three"] }),
 			Story.when(new SendUserMessage({ session_id: session.id, text: "Four" })),
 			Story.then(session, text("Four")),
 			Story.when(
@@ -2193,6 +2214,23 @@ describe("Sessions", () => {
 			),
 			Story.state(session, { _tag: "Running", turn: 4 }),
 			Story.view(TurnInput, session, { turn: 4, input: ["Four"] }),
+			Story.when(start(4)),
+			Story.then(session, new SpanModelRequestStart({ model_request_start_id: "req_4" })),
+			Story.when(new SendUserMessage({ session_id: session.id, text: "Five" })),
+			Story.then(session, text("Five")),
+			Story.when(commit(4, true, "budget_reached")),
+			Story.then(
+				session,
+				new AgentMessage({ content: [{ type: "text", text: "Reply" }], truncated: true }),
+				end(4),
+				new SessionStatusIdle({
+					stop_reason: { type: "budget_reached" },
+					turn: 4,
+					event_ids: "[]",
+				}),
+			),
+			Story.state(session, { _tag: "Idle", turn: 4 }),
+			Story.view(TurnInput, session, { turn: 4, input: [], unsent: ["Five"] }),
 		)
 	})
 
@@ -2396,7 +2434,12 @@ describe("Sessions", () => {
 						model_usage: { input_tokens: 0, output_tokens: 0 },
 						is_error: true,
 					}),
-					new SessionStatusIdle({ stop_reason: { type: "interrupted" }, turn: 1, event_ids: "[]" }),
+					new SessionStatusIdle({
+						stop_reason: { type: "interrupted" },
+						interrupted_by_user: true,
+						turn: 1,
+						event_ids: "[]",
+					}),
 					new SessionStatusRunning({ turn: 2 }),
 					new SpanModelRequestStart({ model_request_start_id: secondRequest }),
 				),

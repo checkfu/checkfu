@@ -1,5 +1,12 @@
 import { SendSystemMessageDecision } from "./Session/SendSystemMessage.decision.ts"
 import { SystemContext } from "./Session/SystemContext.aggregate.ts"
+import { ModelRequest } from "./Usage/ModelRequest.aggregate.ts"
+import { SessionUsage } from "./Usage/SessionUsage.aggregate.ts"
+import { ModelUsageHistory } from "./Usage/ModelUsageHistory.view.ts"
+import {
+	BeginModelUsageDecision,
+	SettleModelUsageDecision,
+} from "./Usage/RecordModelUsage.decision.ts"
 import * as Domain from "@alchemy.run/domain"
 import * as Layer from "effect/Layer"
 import { Agent } from "./Agent/Agent.aggregate.ts"
@@ -98,6 +105,8 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		Environment,
 		Session,
 		SystemContext,
+		ModelRequest,
+		SessionUsage,
 		ToolConfirmation,
 		Automation,
 		AutomationCapacity,
@@ -108,6 +117,8 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		Memory,
 	],
 	decisions: [
+		BeginModelUsageDecision,
+		SettleModelUsageDecision,
 		CreateAgentDecision,
 		UpdateAgentDecision,
 		AdmitSessionDecision,
@@ -128,6 +139,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		DeleteMemoryDecision,
 	],
 	views: [
+		ModelUsageHistory,
 		SessionOutputHistory,
 		AgentView,
 		AgentVersionByNumberView,
@@ -517,6 +529,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 					return [
 						view.state.name === store.state.name,
 						view.state.description === store.state.description,
+						view.state.metadata === store.state.metadata,
 						!!view.state.archived_at === (store.state.status === "archived"),
 					].every((ok) => ok)
 				}),
@@ -569,6 +582,8 @@ export class CheckfuDomainApi extends Domain.Api("CheckfuDomainApi", {
 		"ReturnCustomToolResult",
 		"ArchiveSession",
 		"ClaimIdempotencyKey",
+		"BeginModelUsage",
+		"SettleModelUsage",
 		"AdmitAutomation",
 		"PauseAutomation",
 		"ResumeAutomation",

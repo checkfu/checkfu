@@ -28,6 +28,7 @@ import type {
 	EffectSdkRuntime,
 	IsoDateTimes,
 	RequestOptions,
+	AnySessionEventsStreamOptions,
 	SessionEventsStreamOptions,
 	WithResponse,
 } from "./Runtime.ts"
@@ -39,6 +40,10 @@ export interface PromiseRequestOptions<Key extends string = string> extends Requ
 }
 
 export interface PromiseStreamOptions extends SessionEventsStreamOptions {
+	readonly signal?: AbortSignal | undefined
+}
+
+export type AnyPromiseStreamOptions = AnySessionEventsStreamOptions & {
 	readonly signal?: AbortSignal | undefined
 }
 
@@ -257,6 +262,7 @@ export class APIPromise<T> extends Promise<T> {
 export class CursorPage<Item> implements AsyncIterable<Item> {
 	readonly data: ReadonlyArray<Item>
 	readonly next_page: string | null
+	declare readonly prev_page?: string | null
 	readonly #fetchNext: (page: string) => Promise<CursorPage<Item>>
 	readonly #requestedPage: string | undefined
 
@@ -267,6 +273,9 @@ export class CursorPage<Item> implements AsyncIterable<Item> {
 	) {
 		this.data = body.data
 		this.next_page = body.next_page
+		if (body.prev_page !== undefined) {
+			this.prev_page = body.prev_page
+		}
 		this.#fetchNext = fetchNext
 		this.#requestedPage = requestedPage
 	}
@@ -593,10 +602,10 @@ export const executePaginatedPromise = <Item, Key extends string = never>(
 
 export const executeSseStreamPromise = <Event>(
 	runtime: PromiseSdkRuntime,
-	streamOptions: PromiseStreamOptions | undefined,
+	streamOptions: AnyPromiseStreamOptions | undefined,
 	buildStream: (
 		effectRuntime: EffectSdkRuntime,
-		effectStreamOpts: SessionEventsStreamOptions,
+		effectStreamOpts: AnySessionEventsStreamOptions,
 	) => Stream.Stream<Event, CheckfuSdkError>,
 ): EventStreamPromise<IsoDateTimes<Event>> => {
 	const promise = (async (): Promise<EventStream<IsoDateTimes<Event>>> => {

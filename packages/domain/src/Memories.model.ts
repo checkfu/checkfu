@@ -84,6 +84,7 @@ export class Memories extends Domain.Model("Memories", {
 					return [
 						view.state.name === store.state.name,
 						view.state.description === store.state.description,
+						view.state.metadata === store.state.metadata,
 						!!view.state.archived_at === (store.state.status === "archived"),
 					].every((ok) => ok)
 				}),

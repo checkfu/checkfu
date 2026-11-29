@@ -11,6 +11,7 @@ import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Schedule from "effect/Schedule"
+import * as Schema from "effect/Schema"
 import {
 	ArchiveCredential,
 	CredentialArchived,
@@ -57,7 +58,11 @@ import { DeleteVault, VaultDeleted } from "../src/Vault/DeleteVault.command.ts"
 import { CredentialReleased, RetireCredential } from "../src/Vault/RetireCredential.command.ts"
 import { CredentialRotated, RotateCredential } from "../src/Vault/RotateCredential.command.ts"
 import { CredentialRenamed, UpdateCredential } from "../src/Vault/UpdateCredential.command.ts"
-import { UpdateVault, VaultRenamed } from "../src/Vault/UpdateVault.command.ts"
+import {
+	UpdateVault,
+	VaultConfigurationConflict,
+	VaultRenamed,
+} from "../src/Vault/UpdateVault.command.ts"
 import { Vault } from "../src/Vault/Vault.aggregate.ts"
 import { VaultId } from "../src/Vault/Vault.id.ts"
 import { VaultArchivedError } from "../src/Vault/VaultArchived.rejection.ts"
@@ -121,6 +126,23 @@ const vault = Vault.ref("vlt_001")
 const credential = Credential.ref("vcrd_001")
 
 const created = Story.given(vault, new VaultCreated({ display_name: "Alice" }))
+
+it("reads an earlier credential creation command at its original claim", () => {
+	const target = "https://mcp.example.test/sse?room=read%20only"
+	const claim = urlClaimOf(vault.id, target)
+	const command = {
+		_tag: "CreateCredential",
+		vault_id: vault.id,
+		credential_id: credential.id,
+		auth: { type: "static_bearer", mcp_server_url: target },
+		display_name: "Retained credential",
+		url_claim: claim,
+	}
+	const codec = Schema.toCodecJson(CreateCredential)
+	const decoded = Schema.decodeSync(codec)(command)
+	const expectedAuth = encodeCredentialAuth(bearer(target))
+	expect(Schema.encodeSync(codec)(decoded)).toEqual({ ...command, auth: expectedAuth })
+})
 
 it("round-trips a complete credential policy at the supported scope and template limits", () => {
 	const targets = Array.from({ length: MAX_CREDENTIAL_TARGETS }, (_, index) => {
@@ -238,8 +260,24 @@ describe("Vaults", () => {
 			Story.clock(t1),
 			Story.when(new UpdateVault({ vault_id: vault.id, changes: {} })),
 			Story.then(vault),
-			Story.when(new UpdateVault({ vault_id: vault.id, changes: { display_name: "Alice B" } })),
+			Story.when(
+				new UpdateVault({
+					vault_id: vault.id,
+					expected_configuration_version: 0,
+					changes: { display_name: "Alice B" },
+				}),
+			),
 			Story.then(vault, new VaultRenamed({ display_name: "Alice B" })),
+			Story.when(
+				new UpdateVault({
+					vault_id: vault.id,
+					expected_configuration_version: 0,
+					changes: { display_name: "Stale" },
+				}),
+			),
+			Story.rejected(new VaultConfigurationConflict({ vault_id: vault.id })),
+			Story.when(new ArchiveVault({ vault_id: vault.id, expected_configuration_version: 0 })),
+			Story.rejected(new VaultConfigurationConflict({ vault_id: vault.id })),
 			Story.view(VaultView, vault, { display_name: "Alice B", created_at: t0, updated_at: t1 }),
 			Story.clock(t2),
 			Story.when(new ArchiveVault({ vault_id: vault.id })),
