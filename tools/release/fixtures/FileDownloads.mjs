@@ -55,30 +55,44 @@ try {
 			contentRange: null,
 		},
 	]
-	for (const { headers, status, data, contentRange } of cases) {
-		const promised = await client.files.download(file.id, { headers }).withResponse()
-		assert.equal(promised.response.status, status)
-		assert.equal(promised.response.headers.get("etag"), etag)
-		assert.equal(promised.response.headers.get("content-range"), contentRange)
-		assert.deepEqual(promised.data, data)
-		assert.equal(promised.response.body === null, status === 304)
-		assert.deepEqual(new Uint8Array(await promised.response.arrayBuffer()), data)
-
-		const evaluated = await effect((sdk) =>
-			sdk.files.download(file.id, { headers, withResponse: true }),
-		)
-		assert.equal(evaluated.status, status)
-		assert.equal(evaluated.headers.etag, etag)
-		assert.equal(evaluated.headers["content-range"] ?? null, contentRange)
-		assert.deepEqual(evaluated.data, data)
-	}
-
 	const unavailable = { headers: { range: "bytes=99-101" } }
-	await assert.rejects(client.files.download(file.id, unavailable), { status: 416 })
-	await assert.rejects(
-		effect((sdk) => sdk.files.download(file.id, unavailable)),
-		{ status: 416 },
-	)
+	const unsatisfiableRange = (error) => {
+		assert.equal(error.status, 416)
+		assert.equal(error.headers?.["content-range"], `bytes */${bytes.length}`)
+		return true
+	}
+	for (const method of ["content", "download"]) {
+		for (const { headers, status, data, contentRange } of cases) {
+			const promised = await client.files[method](file.id, { headers }).withResponse()
+			assert.equal(promised.response.status, status)
+			assert.equal(promised.response.headers.get("etag"), etag)
+			assert.equal(promised.response.headers.get("content-range"), contentRange)
+			assert.equal(promised.response.headers.get("accept-ranges"), "bytes")
+			if (status !== 304) {
+				assert.equal(promised.response.headers.get("content-type"), upload.content_type)
+			}
+			assert.deepEqual(promised.data, data)
+			assert.equal(promised.response.body === null, status === 304)
+			assert.deepEqual(new Uint8Array(await promised.response.arrayBuffer()), data)
+
+			const evaluated = await effect((sdk) =>
+				sdk.files[method](file.id, { headers, withResponse: true }),
+			)
+			assert.equal(evaluated.status, status)
+			assert.equal(evaluated.headers.etag, etag)
+			assert.equal(evaluated.headers["content-range"] ?? null, contentRange)
+			assert.equal(evaluated.headers["accept-ranges"], "bytes")
+			if (status !== 304) {
+				assert.equal(evaluated.headers["content-type"], upload.content_type)
+			}
+			assert.deepEqual(evaluated.data, data)
+		}
+		await assert.rejects(client.files[method](file.id, unavailable), unsatisfiableRange)
+		await assert.rejects(
+			effect((sdk) => sdk.files[method](file.id, unavailable)),
+			unsatisfiableRange,
+		)
+	}
 } finally {
 	await client.close()
 }
