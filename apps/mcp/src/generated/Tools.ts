@@ -7346,8 +7346,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												minItems: 1,
 												maxItems: 1000,
-												description:
-													"Adds context to turns and continuations whose start follows this message.",
+												description: "Adds context to turns that start after this message.",
 											},
 										},
 										required: ["type", "content"],

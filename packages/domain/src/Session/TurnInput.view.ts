@@ -36,7 +36,7 @@ export const systemContextForSegment = (state: TurnInputState): string | undefin
 }
 
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 11,
+	version: 12,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),

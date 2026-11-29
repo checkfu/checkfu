@@ -1107,7 +1107,7 @@ export const SendSessionEventsBody = Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("system.message"),
 				content: SystemMessageContent.annotate({
-					description: "Adds context to turns and continuations whose start follows this message.",
+					description: "Adds context to turns that start after this message.",
 				}),
 			}),
 			Schema.Struct({
