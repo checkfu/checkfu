@@ -32,11 +32,13 @@ const STANDING = {
 	"Credential.StatusIsKnown": "proved",
 	"Credential.CustodyIsKnown": "proved",
 	"Credential.OwnedExactlyWhenCreated": "proved",
+	"Credential.AuthorizedExactlyWhenCreated": "proved",
 	"Credential.ASecretIsHeldExactlyWhileActive": "proved",
 	"Credential.CreatedCredentialNeverReturnsToUninitialized": "proved",
 	"Credential.CredentialNeverChangesVault": "proved",
 	"Credential.CredentialNeverChangesTheOneBeforeIt": "proved",
-	"Credential.CredentialNeverChangesUrl": "proved",
+	"Credential.CredentialNeverChangesClaim": "proved",
+	"Credential.CredentialNeverChangesAuthorization": "proved",
 	"Credential.ArchivedNeverReactivates": "proved",
 	"Credential.DeletedStaysDeleted": "proved",
 	"Credential.AnArchivedOrDeletedCredentialIsNeverHeldAgain": "proved",
@@ -45,6 +47,7 @@ const STANDING = {
 	"Credential.AHeldSecretIsNeverStoringAgain": "proved",
 	"CredentialUrlClaim.AHeldUrlIsNeverTakenOver": "proved",
 	"CreateCredential.OnlyAnActiveVaultTakesANewCredential": "proved",
+	"CreateCredential.ANewCredentialKeepsItsAuthorization": "proved",
 	"CreateCredential.ANewCredentialNamesTheOneAttachedBeforeIt": "proved",
 	"CreateCredential.OnlyAFreeUrlTakesANewCredential": "proved",
 	"ArchiveCredential.AnArchivedCredentialLeavesItsVault": "proved",
@@ -135,6 +138,6 @@ describe("Vaults Z3 formal verification", () => {
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 			}).pipe(Effect.provide(NodeServices.layer)),
-		240_000,
+		480_000,
 	)
 })

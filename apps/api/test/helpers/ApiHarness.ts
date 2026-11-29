@@ -97,7 +97,14 @@ import type {
 	SessionMemoryCalls,
 } from "../../src/Workspace/SessionMemory.ts"
 import { repositoryTokenGate } from "../../src/Workspace/Repositories.ts"
-import type { RepositoryMount, WorkspacePreparation } from "../../src/Workspace/WorkspaceShapes.ts"
+import { pinWorkspaceEnvironment } from "../../src/Workspace/WorkspaceShapes.ts"
+import type {
+	RepositoryMount,
+	WorkspaceEnvironment,
+	WorkspacePreparation,
+} from "../../src/Workspace/WorkspaceShapes.ts"
+import type { EnvironmentSetup } from "@checkfu/sdk/Schemas"
+import { allowedHostsOf } from "../../src/Workspace/MachineEgress.ts"
 import { readSkill } from "../../src/Skills/ReadSkill.ts"
 import { SkillReader } from "../../src/Skills/SkillReader.ts"
 import { createInMemoryPiDurableBackend } from "./InMemoryPiBackend.ts"
@@ -237,7 +244,7 @@ export const makeScriptedPiModels = (
 	})
 }
 
-export interface PauseHook {
+interface PauseHook {
 	before?: (conversation: string) => Effect.Effect<void>
 }
 
@@ -560,8 +567,10 @@ export const makePiDurableTestLayer = (
 		readonly sessionId: string
 		readonly repositories: ReadonlyArray<RepositoryMount>
 		readonly allowedHosts: ReadonlyArray<string> | null
+		readonly setup: EnvironmentSetup | null
 	}> = []
 	const workspaceCalls: Array<string> = []
+	const workspaceEnvironments = new Map<string, WorkspaceEnvironment>()
 	const refusedWorkspaces = new Set<string>()
 	const repositoryTokens = new Map<string, string>()
 	const tokens = Effect.runSync(repositoryTokenGate((key) => repositoryTokens.has(key)))
@@ -750,13 +759,20 @@ export const makePiDurableTestLayer = (
 				),
 		},
 		{
-			prepareWorkspace: (sessionId, token, repositories, allowedHosts) =>
+			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
 				Effect.gen(function* (): Effect.fn.Return<WorkspacePreparation> {
 					workspaceCalls.push(`prepare ${sessionId} ${token.turn}`)
 					yield* beforePrepare?.(token.turn) ?? Effect.void
 					if (refusedWorkspaces.has(sessionId)) {
 						return { ok: false, interrupted: true }
 					}
+					const environment = pinWorkspaceEnvironment(
+						workspaceEnvironments.get(sessionId),
+						token,
+						hosts,
+						config,
+					)
+					workspaceEnvironments.set(sessionId, environment)
 					for (const repository of repositories) {
 						if (
 							repository.requires_token &&
@@ -769,8 +785,21 @@ export const makePiDurableTestLayer = (
 							}
 						}
 					}
-					preparedWorkspaces.push({ sessionId, repositories, allowedHosts })
-					return preparations.shift() ?? { ok: true }
+					preparedWorkspaces.push({
+						sessionId,
+						repositories,
+						allowedHosts:
+							environment.config === undefined
+								? environment.hosts
+								: allowedHostsOf(environment.config),
+						setup: environment.config?.setup ?? null,
+					})
+					return (
+						preparations.shift() ??
+						(environment.config === undefined
+							? { ok: true }
+							: { ok: true, environment_config: environment.config })
+					)
 				}),
 			interruptWorkspace: (sessionId, token) =>
 				Effect.sync(() => {

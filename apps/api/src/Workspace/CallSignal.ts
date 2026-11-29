@@ -1,12 +1,20 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 
-const current = new AsyncLocalStorage<AbortSignal>()
+const current = new AsyncLocalStorage<{
+	readonly signal: AbortSignal
+	readonly turn: AbortSignal | undefined
+}>()
 
-export const withCallSignal = <A>(signal: AbortSignal, work: () => Promise<A>): Promise<A> =>
-	current.run(signal, work)
+export const withCallSignal = <A>(
+	signal: AbortSignal,
+	work: () => Promise<A>,
+	turn = current.getStore()?.turn,
+): Promise<A> => current.run({ signal, turn }, work)
+
+export const currentTurnSignal = (): AbortSignal | undefined => current.getStore()?.turn
 
 export const callSignal = (signal?: AbortSignal): AbortSignal | undefined => {
-	const call = current.getStore()
+	const call = current.getStore()?.signal
 	return call === undefined || call === signal
 		? signal
 		: signal === undefined
@@ -15,5 +23,5 @@ export const callSignal = (signal?: AbortSignal): AbortSignal | undefined => {
 }
 
 export const throwIfCallStopped = (): void => {
-	current.getStore()?.throwIfAborted()
+	current.getStore()?.signal.throwIfAborted()
 }

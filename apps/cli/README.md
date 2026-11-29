@@ -31,15 +31,15 @@ The npm CLI runs without Bun and ignores `.env` and Bun configuration files in t
 
 ## Deploying a Checkfu server
 
-Deploy from any directory:
+[Build and install the CLI from the deployment source](https://github.com/checkfu/checkfu#quickstart), then run this command from any directory.
 
 ```sh
 checkfu deploy
 ```
 
-The CLI signs in to your Cloudflare account, prompts privately for a model provider key, deploys Checkfu, and saves the connection. Your account needs Workers Paid and R2 enabled. Bun and deployment dependencies are downloaded into a private Checkfu cache automatically. You do not need a source checkout or Docker.
+The CLI signs in to your Cloudflare account, prompts privately for a model provider key, deploys Checkfu, and saves the connection. Your account needs Workers Paid and R2 enabled. The installed launcher downloads its deployment runtime and dependencies into its private cache.
 
-`checkfu deploy` fetches and deploys the server revision built with the installed CLI. Install the newer CLI before deploying a newer server revision.
+`checkfu deploy` fetches the server revision recorded in the CLI package from the upstream repository. To update a stage, build and install the CLI from a clean checkout of the target upstream revision first.
 
 Run `checkfu deploy` again to update the same deployment, preserving its key, stage, account, and stored data. Use `--stage staging` to create or select a separate deployment; subsequent deploys remember the last selected stage. Settings and credentials live under `~/.config/checkfu` (or `CHECKFU_CONFIG_DIR`), separately from the source cache and globally installed npm package.
 
@@ -54,4 +54,4 @@ Destroy asks for confirmation. Pass `--yes` to approve it in a script. Deploying
 
 Non-interactive deployments require `--yes` before preparation begins. For unattended initial deployment, export a model provider key (for example `OPENAI_API_KEY`), `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID`, then run `checkfu deploy --yes`. The CLI generates and saves a stable Checkfu API key. Export `CHECKFU_API_KEY` as well if you need to supply your own. Deployment on macOS and Linux arm64/x64 is supported; Windows deployment is not yet qualified.
 
-Update the CLI itself with `npm install -g checkfu@latest`. See the [project documentation](https://github.com/checkfu/checkfu#readme) for provider configuration and project examples.
+See the [project documentation](https://github.com/checkfu/checkfu#readme) for provider configuration and project examples.

@@ -4,6 +4,7 @@ import {
 	McpServerName,
 	McpServerUrl,
 	McpServers,
+	matchesBinding,
 } from "@checkfu/sdk/Schemas"
 import type {
 	AgentTool,
@@ -108,7 +109,8 @@ export interface CredentialRequest {
 		readonly mcp_server_name: string
 		readonly credential_id: string
 		readonly vault_id: string | null
-		readonly target: string | null
+		readonly match: "exact" | "prefix"
+		readonly targets: ReadonlyArray<string> | null
 	}>
 	readonly vaults: ReadonlyArray<{
 		readonly id: string
@@ -144,7 +146,11 @@ export const resolveMcpServerCredentials = ({
 				message: `The agent has no MCP server named "${pair.mcp_server_name}".`,
 			})
 		}
-		if (pair.vault_id === null || pair.target !== server.url) {
+		if (
+			pair.vault_id === null ||
+			pair.targets === null ||
+			!matchesBinding({ match: pair.match, targets: pair.targets }, server.url)
+		) {
 			return Result.fail({
 				kind: "invalid_credential",
 				message: `Credential ${pair.credential_id} is not an active credential for MCP server "${server.name}".`,

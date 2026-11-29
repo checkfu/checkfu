@@ -141,11 +141,21 @@ const editor = async ({
 			}
 			return { body }
 		}
-		if (request.path === "/v1/agents/agent_1") {
+		if (request.path.split("?")[0] === "/v1/agents/agent_1") {
+			const requested = new URL(request.path, "https://app.test").searchParams.get("version")
 			return {
 				body: {
+					type: "agent",
 					id: "agent_1",
-					version: latestAgentVersion,
+					version: requested === null ? latestAgentVersion : Number(requested),
+					name: "Reporter",
+					model: { id: "model" },
+					system: null,
+					description: null,
+					mcp_servers: [],
+					tools: [],
+					created_at: automation.created_at,
+					updated_at: automation.updated_at,
 					archived_at: agentArchived ? automation.created_at : null,
 				},
 			}

@@ -144,6 +144,11 @@ export class Automation extends Domain.Aggregate("Automation", {
 				after.last_scheduled_at === command.scheduled_at,
 			].every((ok) => ok)
 		},
+		StaleAlarmSuspensionLeavesStatus: ({ before, after, command }) =>
+			command._tag !== "SuspendAutomation" ||
+			command.expected_activation === undefined ||
+			command.expected_activation === before.activation ||
+			after.status === before.status,
 		OnlyAResumeOrAnUpdateStartsANewActivation: ({ before, after, command, events }) =>
 			[
 				after.activation === before.activation,
@@ -276,7 +281,10 @@ export class Automation extends Domain.Aggregate("Automation", {
 			return [fired(ctx.id, state, "schedule", cmd.scheduled_at)]
 		},
 		SuspendAutomation: (state, cmd) =>
-			state.status === "active" ? [new AutomationPaused({ reason: cmd.reason })] : [],
+			state.status === "active" &&
+			(cmd.expected_activation === undefined || cmd.expected_activation === state.activation)
+				? [new AutomationPaused({ reason: cmd.reason })]
+				: [],
 		RecordAutomationRunStarted: (state, cmd, ctx) =>
 			cmd.run === state.reported + 1 && cmd.run <= state.runs
 				? [

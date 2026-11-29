@@ -5,6 +5,7 @@ import { toolCallsOf } from "../tool-calls.ts"
 import type { ToolCalls } from "../tool-calls.ts"
 import { ToolCallRow } from "./tool-call.tsx"
 import type { SendAnswer } from "./tool-call.tsx"
+import { toolElapsedOf } from "../session-timing.ts"
 
 const text = (content: ReadonlyArray<{ readonly text: string }>, separator = ""): string =>
 	content.map((block) => block.text).join(separator)
@@ -30,6 +31,7 @@ const entryOf = (
 	event: JsonSessionEvent,
 	calls: ToolCalls,
 	send: SendAnswer | undefined,
+	elapsed: ReadonlyMap<string, number>,
 ): React.JSX.Element | null => {
 	switch (event.type) {
 		case "system.message":
@@ -74,7 +76,9 @@ const entryOf = (
 		case "agent.mcp_tool_use":
 		case "agent.custom_tool_use": {
 			const call = calls.calls.get(event.tool_use_id)
-			return call === undefined ? null : <ToolCallRow call={call} send={send} />
+			return call === undefined ? null : (
+				<ToolCallRow call={call} send={send} elapsedMs={elapsed.get(event.tool_use_id)} />
+			)
 		}
 		default:
 			return null
@@ -98,8 +102,9 @@ export function Transcript({
 			: Object.values(preview.content)
 					.map((block) => block?.text ?? "")
 					.join("")
+	const elapsed = toolElapsedOf(events)
 	const rows = events.flatMap((event) => {
-		const entry = entryOf(event, calls, send)
+		const entry = entryOf(event, calls, send, elapsed)
 		return entry === null ? [] : [<li key={event.seq}>{entry}</li>]
 	})
 	return (

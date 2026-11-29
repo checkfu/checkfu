@@ -195,15 +195,19 @@ describe("tool calls", () => {
 			[
 				customUse("tu_3", "refund_order"),
 				waitingOn("tu_3"),
-				event<"user.custom_tool_result">({
-					type: "user.custom_tool_result",
-					custom_tool_use_id: "tu_3",
-					content: [{ type: "text", text: "refunded" }],
-				}),
+				{
+					...event<"user.custom_tool_result">({
+						type: "user.custom_tool_result",
+						custom_tool_use_id: "tu_3",
+						content: [{ type: "text", text: "refunded" }],
+					}),
+					processed_at: "2026-11-24T00:00:00.750Z",
+				},
 			],
 			noSend,
 		)
 		expect(answered).toContain("Your application answered")
+		expect(answered).toContain("Elapsed, including application response")
 		expect(answered).toContain("refunded")
 		expect(answered).not.toContain("Send result")
 	})

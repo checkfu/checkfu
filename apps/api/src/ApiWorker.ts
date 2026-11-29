@@ -48,7 +48,7 @@ import { PiDurableHarnessLive, PiTurnExecutor } from "./Pi/PiDurableHarness.ts"
 import { harnessCall } from "./HarnessCall.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./Pi/PiHarness.ts"
 import { PlacedDurableObjects, PlacedObjectHost } from "./PlacedDurableObjects.ts"
-import { WebhookDelivererLive, WebhookDeliveryStoreDo } from "./Webhooks/WebhookDeliverer.do.ts"
+import { WebhookDeliveryStoreObjects } from "./Webhooks/WebhookDeliverer.ts"
 import { WebhookEventsLive } from "./Webhooks/WebhookEventsLive.ts"
 import { WebhookFanoutContinuationObjects } from "./Webhooks/WebhookFanout.ts"
 import { WebhookSigningMasterKeyLive } from "./Webhooks/WebhookSigning.ts"
@@ -92,10 +92,10 @@ const SessionWorkspacesLive = Layer.effect(
 	Effect.gen(function* () {
 		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
 		return {
-			prepareWorkspace: (sessionId, token, repositories, allowedHosts) =>
+			prepareWorkspace: (sessionId, token, repositories, hosts, config) =>
 				harnessCall(
 					Effect.suspend(() =>
-						harness.prepareWorkspace(sessionId, token, repositories, allowedHosts),
+						harness.prepareWorkspace(sessionId, token, repositories, hosts, config),
 					),
 				).pipe(Effect.withSpan("SessionWorkspaces.prepareWorkspace")),
 			storeRepositoryToken: (sessionId, resourceId, token, replace) =>
@@ -148,9 +148,9 @@ const ConnectionExecutorLive = Layer.effect(
 	Effect.gen(function* () {
 		const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
 		return {
-			put: (vaultId, credentialId, secret, target, mode) =>
+			put: (vaultId, credentialId, secret, mode) =>
 				connectionCall(
-					Effect.suspend(() => harness.putSecret(vaultId, credentialId, secret, target, mode)),
+					Effect.suspend(() => harness.putSecret(vaultId, credentialId, secret, mode)),
 				).pipe(Effect.withSpan("Connection.put")),
 			erase: (vaultId, credentialId) =>
 				connectionCall(Effect.suspend(() => harness.eraseSecret(vaultId, credentialId))).pipe(
@@ -186,14 +186,11 @@ const WebhookListingLive = WebhookListingQueryLive.pipe(Layer.provide(WebhooksLi
 
 const WebhookMasterKeyLive = WebhookSigningMasterKeyLive
 
-const WebhookDeliveriesLive = WebhookDeliveryStoreDo.pipe(
-	Layer.provide(
-		WebhookDelivererLive.pipe(
-			Layer.provide(WebhooksLive),
-			Layer.provide(WebhookMasterKeyLive),
-			Layer.provide(Mac.layerWebCrypto),
-		),
-	),
+const WebhookDeliveriesLive = WebhookDeliveryStoreObjects.pipe(
+	Layer.provide(WebhooksLive),
+	Layer.provide(WebhookMasterKeyLive),
+	Layer.provide(Mac.layerWebCrypto),
+	Layer.provide(PlacedObjectHost),
 )
 
 const WebhookFanoutRuntimeLive = WebhookFanoutContinuationObjects.pipe(

@@ -18,6 +18,7 @@ const suite = {
 	clients: "tools/release/Package.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
@@ -42,6 +43,57 @@ interface Journey {
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
+	{
+		id: "ui-automation-context",
+		group: "ui",
+		file: suite.ui,
+		promise:
+			"Upload a source file, select memory and MCP credentials, and preserve automation context through retries and concurrent edits",
+		surfaces: ["ui"],
+		boundary:
+			"dashboard DOM, production dashboard Worker and HTTP/domain handlers; bounded runtime, not scheduled agent execution",
+	},
+	{
+		id: "automation-scheduled-context",
+		group: "machines",
+		file: suite.machines,
+		promise:
+			"Fire a real schedule, read unchanged uploaded bytes, write mounted memory and call MCP with the selected credential",
+		surfaces: ["api"],
+		boundary:
+			"native Workers, Durable Object schedules, R2 and machine workspace; scripted model and local authenticated MCP server",
+	},
+	{
+		id: "runnable-integration-examples",
+		group: "clients",
+		file: suite.clients,
+		promise:
+			"Execute generated SDK, CLI and HTTP examples and retain the exact task and agent version",
+		surfaces: ["sdk", "cli", "api"],
+		boundary:
+			"installed candidate packages and curl; production HTTP/domain with a bounded echo runtime",
+	},
+	{
+		id: "ui-integration-examples",
+		group: "ui",
+		file: suite.ui,
+		promise: "Copy examples for the selected deployment, environment and saved agent version",
+		surfaces: ["ui"],
+		boundary:
+			"happy-dom; production dashboard Worker and HTTP/domain; clipboard adapter, not native browser",
+		notApplicable: "Only the dashboard offers the interactive example chooser",
+	},
+	{
+		id: "browser-integration-examples",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Open saved-agent integration examples in Chrome with the actual deployment and environment",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome; production dashboard build, signed-cookie Worker and HTTP/domain; clipboard is covered separately by the DOM adapter",
+		notApplicable: "Only the dashboard renders the example chooser",
+	},
 	{
 		id: "installed-entrypoints",
 		notApplicable: "Only the CLI and SDK distribute npm consumer entry points",
@@ -90,6 +142,15 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Only the CLI deploys Checkfu",
 	},
 	{
+		id: "managed-launcher-protocol",
+		group: "clients",
+		file: suite.clients,
+		promise: "Check the launcher protocol before fetching the pinned managed runtime",
+		surfaces: ["cli"],
+		boundary: "installed candidate CLI; recorded runtime archive request",
+		notApplicable: "Only the CLI deploys Checkfu",
+	},
+	{
 		id: "ui-session-admission",
 		group: "ui",
 		file: suite.ui,
@@ -121,6 +182,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome, production dashboard build, real Worker handler and API domain, loopback origin",
 	},
 	{
+		id: "browser-file-upload",
+		group: "browser",
+		file: suite.browserFiles,
+		promise:
+			"Upload text and binary files in Chrome and retry a task session without duplicating its files or first message",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome file picker; production dashboard Worker and HTTP/domain; independent SDK byte download; not agent execution",
+		notApplicable:
+			"Only the dashboard has a browser file picker; API and installed clients have separate file-transfer coverage",
+	},
+	{
 		id: "browser-task-start",
 		group: "browser",
 		file: suite.browser,
@@ -130,6 +203,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome, production dashboard build and HTTP/domain; bounded echo runtime, not coding execution",
 		notApplicable: "Only the dashboard has browser reload and inline setup controls",
+	},
+	{
+		id: "browser-session-diagnostics",
+		group: "browser",
+		file: suite.browser,
+		promise: "Inspect a session in Chrome and download its complete captured event history",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome native download; production dashboard Worker and HTTP/domain; independent SDK compares persisted event identities",
+		notApplicable: "Only the dashboard has a session details panel and browser trace download",
 	},
 	{
 		id: "ui-agent-conflict",
@@ -356,18 +439,12 @@ export const verificationTags = [
 	...journeys.map(({ id }) => ({ name: id })),
 ]
 
-export const gaps = [
+const gaps = [
 	{
 		id: "mcp-oauth-refresh",
 		status: "product gap",
 		reason: "CredentialAuth supports static bearer credentials, not OAuth refresh.",
 		source: "packages/sdk/src/Schemas.ts",
-	},
-	{
-		id: "automation-mounted-context",
-		status: "product gap",
-		reason: "Automation definitions have no resources or vault_ids for the sessions they create.",
-		source: "packages/sdk/src/Api.ts",
 	},
 	{
 		id: "other-browser-journeys",
@@ -419,7 +496,7 @@ export const Evidence = Schema.Struct({
 })
 export type Evidence = typeof Evidence.Type
 
-export const sameSource = (left: Source, right: Source) =>
+const sameSource = (left: Source, right: Source) =>
 	left.commit === right.commit &&
 	left.fingerprint === right.fingerprint &&
 	left.dirty === right.dirty

@@ -4,12 +4,21 @@ sidebarTitle: "Deploy"
 description: "Deploy Checkfu into your own Cloudflare account, update it, and delete it."
 ---
 
+You need Node.js 22 or later, Bun 1.4.2 to build the CLI, a Cloudflare account on Workers Paid with R2 enabled, and a model provider key. Deploy from macOS or Linux (`arm64` or `x64`).
+
+## Install the CLI
+
+Build the CLI from a clean checkout of the Checkfu revision you want to deploy. The package records that exact commit, and the launcher downloads it from the public upstream repository. The revision must already be available there.
+
 ```sh
-npm install -g checkfu
+git clone https://github.com/checkfu/checkfu
+cd checkfu
+bun install --frozen-lockfile
+packages=$(mktemp -d)
+bun tools/release/Build.ts --prepare "$packages"
+npm install -g "$packages"/checkfu-[0-9]*.tgz
 checkfu deploy
 ```
-
-You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabled, and a model provider key. Deploy from macOS or Linux (`arm64` or `x64`); Windows is not yet supported.
 
 The first run signs you in to Cloudflare. Choose OAuth, keep **All Scopes**, and switch on **Account API Token Provisioning** before you approve. It then asks for an Anthropic, OpenAI, or OpenRouter key, generates the deployment's API key, and asks `Deploy Checkfu to "live"?`. When it finishes, it prints your addresses:
 
@@ -26,12 +35,7 @@ The CLI now uses that connection. Continue with the [Quickstart](/quickstart).
 
 ## Update
 
-```sh
-npm install -g checkfu@latest
-checkfu deploy
-```
-
-The registry CLI `checkfu@0.0.2` resolves the server from the latest commit on `main` when it deploys. A CLI packaged from this checkout pins the server commit from its build. Use a checkout-built package when you need to deploy and verify a specific commit. If an update would delete or replace infrastructure, the CLI stops with `Update refused` and applies nothing.
+Check out the target upstream revision and repeat the dependency install, build and CLI install above. Run `checkfu deploy --stage <name>` to update that stage. If an update would delete or replace infrastructure, the CLI stops with `Update refused` before applying it.
 
 ## Stages
 

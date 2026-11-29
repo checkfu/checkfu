@@ -22,10 +22,16 @@ export const SUSTAINED_FAILURE_DISABLE_WINDOW_MS = 86_400_000
 export const WEBHOOK_SECRET_SALT_MAX_LENGTH = 128
 export const WEBHOOK_EVENT_FILTERS_MAX_LENGTH = 4096
 
-export const WebhookUrl = NonEmptyString
-export const WebhookDescription = Schema.String
-export const WebhookEventFilterList = NonEmptyString
-export const WebhookSecretSalt = NonEmptyString
+export const WebhookUrl = NonEmptyString.check(Schema.isMaxCodePoints(MAX_WEBHOOK_URL_LENGTH))
+export const WebhookDescription = Schema.String.check(
+	Schema.isMaxCodePoints(MAX_WEBHOOK_DESCRIPTION_LENGTH),
+)
+export const WebhookEventFilterList = NonEmptyString.check(
+	Schema.isMaxLength(WEBHOOK_EVENT_FILTERS_MAX_LENGTH),
+)
+export const WebhookSecretSalt = NonEmptyString.check(
+	Schema.isMaxLength(WEBHOOK_SECRET_SALT_MAX_LENGTH),
+)
 
 export const WebhookOutcomeKind = Schema.Literals(["delivered", "redirect", "failed"])
 export type WebhookOutcomeKind = typeof WebhookOutcomeKind.Type

@@ -7,6 +7,7 @@ import {
 	ToolEvent,
 	Unattended,
 } from "@checkfu/domain/Session/SessionTypes"
+import { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
 import { HeldSecret, PutMode, PutOutcome } from "../Connection/SecretCustody.ts"
@@ -133,6 +134,7 @@ export const PiHarnessCalls = {
 			TurnToken,
 			Schema.Array(RepositoryMount),
 			Schema.NullOr(Schema.Array(Schema.String)),
+			Schema.optionalKey(Schema.NullOr(EnvironmentConfig)),
 		]),
 		result: WorkspacePreparation,
 	},
@@ -143,7 +145,7 @@ export const PiHarnessCalls = {
 	interruptWorkspace: { args: Schema.Tuple([Schema.String, TurnToken]), result: Schema.Void },
 	discardWorkspace: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
 	putSecret: {
-		args: Schema.Tuple([Schema.String, Schema.String, HeldSecret, Schema.String, PutMode]),
+		args: Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode]),
 		result: PutOutcome,
 	},
 	eraseSecret: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Void },

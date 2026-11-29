@@ -33,7 +33,7 @@ export const answerFailure = (error: unknown): Error =>
 			? error
 			: new Error(errorMessage(error))
 
-export const MAX_RESULT_LENGTH = 16_384
+const MAX_RESULT_LENGTH = 16_384
 
 const STATUS: Record<ToolCallStatus, { readonly label: string; readonly tone: Tone }> = {
 	running: { label: "Running", tone: "blue" },
@@ -224,9 +224,11 @@ function Answered({ call }: { readonly call: ToolCall }): React.JSX.Element | nu
 export function ToolCallRow({
 	call,
 	send,
+	elapsedMs,
 }: {
 	readonly call: ToolCall
 	readonly send: SendAnswer | undefined
+	readonly elapsedMs?: number | undefined
 }): React.JSX.Element {
 	const status = STATUS[call.status]
 	const script = code(call)
@@ -249,6 +251,16 @@ export function ToolCallRow({
 				</Chip>
 			</summary>
 			<div className="mt-3 space-y-3">
+				{elapsedMs === undefined ? null : (
+					<p className="text-control text-muted-foreground">
+						{call.kind === "custom"
+							? "Elapsed, including application response"
+							: call.askedFirst
+								? "Elapsed, including approval"
+								: "Recorded elapsed"}
+						: {(elapsedMs / 1000).toLocaleString()} s
+					</p>
+				)}
 				{script === undefined ? (
 					<Block label="Input" note={call.inputTruncated ? SHORTENED : undefined}>
 						{JSON.stringify(call.input, null, 2)}
@@ -258,7 +270,7 @@ export function ToolCallRow({
 						{script}
 					</Block>
 				)}
-				{call.askedFirst && call.answer === undefined && !waiting ? (
+				{call.kind !== "custom" && call.askedFirst && call.answer === undefined && !waiting ? (
 					<p className="text-control text-muted-foreground">This call needed approval.</p>
 				) : null}
 				{call.status === "cancelled" ? (

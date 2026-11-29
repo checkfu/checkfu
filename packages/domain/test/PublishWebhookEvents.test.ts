@@ -1,3 +1,4 @@
+import { encodeCredentialAuth } from "../src/Vault/VaultTypes.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import * as Domain from "@alchemy.run/domain"
 import { WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
@@ -326,14 +327,22 @@ describe("PublishWebhookEvents policy", () => {
 				yield* domain.CreateCredential({
 					vault_id: vaultId,
 					credential_id: credA,
-					auth: { type: "static_bearer", mcp_server_url: "https://mcp.example.com/a" },
+					auth: encodeCredentialAuth({
+						type: "static_secret",
+						scope: { match: "exact", targets: ["https://mcp.example.com/a"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					}),
 					display_name: "Cred A",
 					url_claim: urlClaimOf(vaultId, "https://mcp.example.com/a"),
 				})
 				yield* domain.CreateCredential({
 					vault_id: vaultId,
 					credential_id: credB,
-					auth: { type: "static_bearer", mcp_server_url: "https://mcp.example.com/b" },
+					auth: encodeCredentialAuth({
+						type: "static_secret",
+						scope: { match: "exact", targets: ["https://mcp.example.com/b"] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					}),
 					display_name: "Cred B",
 					url_claim: urlClaimOf(vaultId, "https://mcp.example.com/b"),
 				})
@@ -346,13 +355,11 @@ describe("PublishWebhookEvents policy", () => {
 				yield* domain.ArchiveCredential({
 					vault_id: vaultId,
 					credential_id: credA,
-					mcp_server_url: "https://mcp.example.com/a",
 					url_claim: urlClaimOf(vaultId, "https://mcp.example.com/a"),
 				})
 				yield* domain.DeleteCredential({
 					vault_id: vaultId,
 					credential_id: credA,
-					mcp_server_url: "https://mcp.example.com/a",
 					url_claim: urlClaimOf(vaultId, "https://mcp.example.com/a"),
 				})
 				yield* domain.ArchiveVault({ vault_id: vaultId })

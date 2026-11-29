@@ -24,10 +24,9 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 			putSecret: (
 				credentialId: string,
 				secret: HeldSecret,
-				target: string,
 				mode: PutMode,
 			): Effect.Effect<PutOutcome> =>
-				Effect.promise(() => connection().put(credentialId, secret, target, mode)),
+				Effect.promise(() => connection().put(credentialId, secret, mode)),
 			eraseSecret: (credentialId: string): Effect.Effect<void> =>
 				Effect.promise(() => connection().erase(credentialId)),
 			seal: (): Effect.Effect<void> => Effect.promise(() => connection().seal()),

@@ -417,6 +417,10 @@
 			"Session.AUserInterruptMarksItsSettledTurn": {
 				"kind": "transition",
 				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"session.status_idle\" ||\n\t\t\t\t\t(event.interrupted_by_user === true) ===\n\t\t\t\t\t\t(event.stop_reason.type === \"interrupted\" &&\n\t\t\t\t\t\t\tbefore._tag === \"Running\" &&\n\t\t\t\t\t\t\t(before.interrupted || events.some((entry) => entry._tag === \"user.interrupt\"))),\n\t\t\t)"
+			},
+			"Automation.StaleAlarmSuspensionLeavesStatus": {
+				"kind": "transition",
+				"source": "({ before, after, command }) =>\n\t\t\tcommand._tag !== \"SuspendAutomation\" ||\n\t\t\tcommand.expected_activation === undefined ||\n\t\t\tcommand.expected_activation === before.activation ||\n\t\t\tafter.status === before.status"
 			}
 		}
 	}

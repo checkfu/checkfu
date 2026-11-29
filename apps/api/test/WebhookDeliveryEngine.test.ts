@@ -1,4 +1,3 @@
-import { DatabaseSync } from "node:sqlite"
 import type { WebhookEndpointState } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import { SUSTAINED_FAILURE_DISABLE_WINDOW_MS } from "@checkfu/domain/Webhook/WebhookTypes"
 import { WebhookDeliveryId, WebhookEventId, WebhookId } from "@checkfu/sdk/Schemas"
@@ -14,13 +13,18 @@ import {
 	WEBHOOK_MAX_STORED_DELIVERIES,
 	WEBHOOK_RETENTION_MS,
 	WEBHOOK_RETRY_DELAYS_MS,
-	WebhookDeliveryEngine,
+	makeWebhookDeliveryEngine,
 } from "../src/Webhooks/WebhookDeliveryEngine.ts"
 import type {
+	WebhookDeliveryEngine,
 	WebhookHttpRequest,
 	WebhookHttpResult,
-	WebhookSqlStorage,
 } from "../src/Webhooks/WebhookDeliveryEngine.ts"
+import type {
+	EnqueueWebhookDeliveryInput,
+	ListWebhookDeliveriesQuery,
+} from "../src/Webhooks/WebhookDeliveryStore.ts"
+import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
 import {
 	STANDARD_WEBHOOK_HEADERS,
 	deriveWebhookSigningSecret,
@@ -28,29 +32,26 @@ import {
 	verifyStandardWebhook,
 } from "../src/Webhooks/WebhookSigning.ts"
 
-const sqliteStorage = (db: DatabaseSync): WebhookSqlStorage => ({
-	exec: (query, ...bindings) => {
-		const stmt = db.prepare(query)
-		const trimmed = query.trimStart().toUpperCase()
-		if (trimmed.startsWith("SELECT")) {
-			const rows = stmt.all(...bindings)
-			return { toArray: () => rows }
-		}
-		stmt.run(...bindings)
-		return { toArray: () => [] }
-	},
-	transaction: (fn) => {
-		db.exec("BEGIN IMMEDIATE")
-		try {
-			const result = fn()
-			db.exec("COMMIT")
-			return result
-		} catch (error) {
-			db.exec("ROLLBACK")
-			throw error
-		}
-	},
+const syncEngine = (engine: WebhookDeliveryEngine) => ({
+	enqueue: (input: EnqueueWebhookDeliveryInput, nowMillis: number) =>
+		Effect.runSync(engine.enqueue(input, nowMillis)),
+	getDelivery: (deliveryId: WebhookDeliveryId, nowMillis?: number) =>
+		Effect.runSync(engine.getDelivery(deliveryId, nowMillis)),
+	listDeliveries: (query: ListWebhookDeliveriesQuery, nowMillis?: number) =>
+		Effect.runSync(engine.listDeliveries(query, nowMillis)),
+	redeliver: (deliveryId: WebhookDeliveryId, newDeliveryId: WebhookDeliveryId, nowMillis: number) =>
+		Effect.runSync(engine.redeliver(deliveryId, newDeliveryId, nowMillis)),
+	purge: () => Effect.runSync(engine.purge),
+	prune: (nowMillis: number) => Effect.runSync(engine.prune(nowMillis)),
+	nextAlarmAt: () => Effect.runSync(engine.nextAlarmAt),
+	pendingHealthOutcomesCount: () => Effect.runSync(engine.pendingHealthOutcomesCount),
+	drainDue: engine.drainDue,
 })
+
+const engineOver = (webhookId: WebhookId) => {
+	const storage = makeMemoryObjectStorage()
+	return { storage, engine: syncEngine(makeWebhookDeliveryEngine(webhookId, storage)) }
+}
 
 const T0 = Date.parse("2026-01-01T00:00:00.000Z")
 
@@ -75,26 +76,61 @@ const activeEndpoint = (overrides: Partial<WebhookEndpointState> = {}): WebhookE
 
 const CryptoLive = Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))
 
-describe("WebhookDeliveryEngine (real SQLite)", () => {
-	it.each(["status", "attempt_count"] as const)("rejects a malformed stored %s", (column) => {
-		const db = new DatabaseSync(":memory:")
-		try {
-			const engine = new WebhookDeliveryEngine(WebhookId.make("whe_invalid"), sqliteStorage(db))
-			engine.enqueue(
-				{
-					delivery_id: WebhookDeliveryId.make("wdel_1"),
-					event_id: WebhookEventId.make("evt_1"),
-					event_type: "session.status_idle",
-					dedupe_key: "evt_1",
-					payload_json: "{}",
-				},
-				T0,
+describe("WebhookDeliveryEngine (object storage)", () => {
+	it.effect("does not restore a purged delivery when its receiver returns", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			const webhookId = WebhookId.make("whe_purge_race")
+			const { engine, storage } = engineOver(webhookId)
+			const deliveryId = WebhookDeliveryId.make("wdel_pending")
+			const input = {
+				delivery_id: deliveryId,
+				event_id: WebhookEventId.make("evt_pending"),
+				event_type: "session.status_idle" as const,
+				dedupe_key: "pending",
+				payload_json: "{}",
+			}
+			engine.enqueue(input, T0)
+			expect(() => engine.enqueue({ ...input, dedupe_key: "another" }, T0)).toThrow(
+				"A webhook delivery already uses this ID.",
 			)
-			db.exec(`UPDATE webhook_deliveries SET ${column} = 'invalid'`)
-			expect(() => engine.listDeliveries({})).toThrow(column)
-		} finally {
-			db.close()
-		}
+			const masterKey = makeWebhookMasterKey("purge-race")
+			const mac = yield* Mac.Mac
+			const settled = yield* engine.drainDue({
+				readEndpoint: Effect.succeed(activeEndpoint()),
+				recordOutcome: () => Effect.die(new Error("Purged delivery reported a health outcome.")),
+				mac,
+				masterKey,
+				sender: {
+					send: () =>
+						Effect.sync(() => {
+							engine.purge()
+							return { kind: "response", status: 503 } as const
+						}),
+				},
+			})
+			expect(settled).toEqual({ processed: 1, purged: false, nextAlarmAt: null })
+			expect(engine.getDelivery(deliveryId)).toBeNull()
+			expect(engine.listDeliveries({})).toEqual({ data: [], next_page: null })
+			expect(yield* storage.list({ prefix: "wd/" })).toEqual(new Map())
+		}).pipe(Effect.provide(CryptoLive)),
+	)
+
+	it.each(["status", "attempt_count"] as const)("rejects a malformed stored %s", (column) => {
+		const { storage, engine } = engineOver(WebhookId.make("whe_invalid"))
+		engine.enqueue(
+			{
+				delivery_id: WebhookDeliveryId.make("wdel_1"),
+				event_id: WebhookEventId.make("evt_1"),
+				event_type: "session.status_idle",
+				dedupe_key: "evt_1",
+				payload_json: "{}",
+			},
+			T0,
+		)
+		const key = "wd/d/wdel_1"
+		Effect.runSync(storage.put(key, { ...storage.peek<object>(key), [column]: "invalid" }))
+		expect(() => engine.listDeliveries({})).toThrow(column)
 	})
 
 	it.effect(
@@ -102,9 +138,8 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 		() =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
-				const db = new DatabaseSync(":memory:")
 				const webhookId = WebhookId.make("whe_sqlite_1")
-				const engine = new WebhookDeliveryEngine(webhookId, sqliteStorage(db))
+				const { engine } = engineOver(webhookId)
 				const mac = yield* Mac.Mac
 				const masterKey = yield* makeWebhookMasterKey("sqlite-master")
 				const endpoint = activeEndpoint({
@@ -258,7 +293,6 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 				).toBeNull()
 				expect(engine.listDeliveries({ limit: 50 }, afterAllExpired).data).toEqual([])
 				expect(engine.nextAlarmAt()).toBeNull()
-				db.close()
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 
@@ -267,9 +301,8 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 		() =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
-				const db = new DatabaseSync(":memory:")
 				const webhookId = WebhookId.make("whe_idle_ret")
-				const engine = new WebhookDeliveryEngine(webhookId, sqliteStorage(db))
+				const { engine } = engineOver(webhookId)
 				const mac = yield* Mac.Mac
 				const masterKey = yield* makeWebhookMasterKey("idle-master")
 				const endpoint = activeEndpoint()
@@ -303,7 +336,6 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 				})
 				expect(cleanup).toEqual({ processed: 0, purged: false, nextAlarmAt: null })
 				expect(engine.listDeliveries({ limit: 50 }).data).toEqual([])
-				db.close()
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 
@@ -312,9 +344,8 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 		() =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
-				const db = new DatabaseSync(":memory:")
 				const webhookId = WebhookId.make("whe_refresh")
-				const engine = new WebhookDeliveryEngine(webhookId, sqliteStorage(db))
+				const { engine } = engineOver(webhookId)
 				const mac = yield* Mac.Mac
 				const masterKey = yield* makeWebhookMasterKey("refresh-master")
 				const prevExpiry = T0 + 10_000
@@ -387,7 +418,6 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 				expect(recordedRevisions).toEqual([2])
 				// Row 3 was skipped once the pause was observed before sending row 3.
 				expect(engine.getDelivery(WebhookDeliveryId.make("wdel_r3"))?.status).toBe("skipped")
-				db.close()
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 
@@ -396,9 +426,8 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 		() =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
-				const db = new DatabaseSync(":memory:")
 				const webhookId = WebhookId.make("whe_outbox")
-				const engine = new WebhookDeliveryEngine(webhookId, sqliteStorage(db))
+				const { engine } = engineOver(webhookId)
 				const mac = yield* Mac.Mac
 				const masterKey = yield* makeWebhookMasterKey("outbox-master")
 				let endpoint = activeEndpoint()
@@ -491,7 +520,6 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 				expect((yield* Effect.exit(runDrain()))._tag).toBe("Failure")
 				expect(engine.pendingHealthOutcomesCount()).toBe(1)
 				expect(engine.nextAlarmAt()).toBe(T0 + 100)
-				db.close()
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 
@@ -500,9 +528,8 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 		() =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
-				const db = new DatabaseSync(":memory:")
 				const webhookId = WebhookId.make("whe_retry")
-				const engine = new WebhookDeliveryEngine(webhookId, sqliteStorage(db))
+				const { engine } = engineOver(webhookId)
 				const mac = yield* Mac.Mac
 				const masterKey = yield* makeWebhookMasterKey("retry-master")
 				let endpoint = activeEndpoint()
@@ -594,7 +621,6 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 				expect(
 					engine.getDelivery(WebhookDeliveryId.make("wdel_retry_ok"), now + 1000)?.status,
 				).toBe("succeeded")
-				db.close()
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 
@@ -603,9 +629,8 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 		() =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
-				const db = new DatabaseSync(":memory:")
 				const webhookId = WebhookId.make("whe_ops")
-				const engine = new WebhookDeliveryEngine(webhookId, sqliteStorage(db))
+				const { engine } = engineOver(webhookId)
 				const mac = yield* Mac.Mac
 				const masterKey = yield* makeWebhookMasterKey("ops-master")
 				let endpoint = activeEndpoint()
@@ -705,54 +730,41 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 				})
 				expect(purged).toEqual({ processed: 0, purged: true, nextAlarmAt: null })
 				expect(engine.listDeliveries({ limit: 50 }).data).toEqual([])
-				db.close()
 			}).pipe(Effect.provide(CryptoLive)),
+		30_000,
 	)
 
 	it.effect(
-		"preserves signed webhook-id across manual redeliveries, isolates egress proxy outages from endpoint health, and recovers from rolled-back schema init",
+		"preserves signed webhook-id across manual redeliveries, isolates egress proxy outages from endpoint health, and leaves nothing behind after a rolled-back enqueue",
 		() =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
-				const db = new DatabaseSync(":memory:")
 				const webhookId = WebhookId.make("whe_sqlite_regressions")
-				const baseSql = sqliteStorage(db)
+				const storage = makeMemoryObjectStorage()
 
-				// 1) Simulate a rolled-back first transaction after DDL: schema init cache must reset.
-				let forceRollback = true
-				const flakySql: WebhookSqlStorage = {
-					exec: (query, ...bindings) => baseSql.exec(query, ...bindings),
-					transaction: <A>(fn: () => A): A => {
-						db.exec("BEGIN IMMEDIATE")
-						try {
-							const result = fn()
-							if (forceRollback) {
-								forceRollback = false
-								throw new Error("simulated alarm schedule failure")
-							}
-							db.exec("COMMIT")
-							return result
-						} catch (error) {
-							db.exec("ROLLBACK")
-							throw error
-						}
-					},
-				}
-				const engine = new WebhookDeliveryEngine(webhookId, flakySql)
-				expect(() =>
-					engine.enqueue(
-						{
-							delivery_id: WebhookDeliveryId.make("wdel_rollback_1"),
-							event_id: WebhookEventId.make("evt_stable_msg_1"),
-							event_type: "agent.created",
-							dedupe_key: "evt_stable_msg_1",
-							payload_json: JSON.stringify({ custom: "payload" }),
-						},
-						T0,
+				// 1) A transaction that fails after the enqueue wrote leaves no delivery behind.
+				const engine = syncEngine(makeWebhookDeliveryEngine(webhookId, storage))
+				const rolledBack = yield* Effect.exit(
+					storage.transaction(
+						Effect.andThen(
+							makeWebhookDeliveryEngine(webhookId, storage).enqueue(
+								{
+									delivery_id: WebhookDeliveryId.make("wdel_rollback_1"),
+									event_id: WebhookEventId.make("evt_stable_msg_1"),
+									event_type: "agent.created",
+									dedupe_key: "evt_stable_msg_1",
+									payload_json: JSON.stringify({ custom: "payload" }),
+								},
+								T0,
+							),
+							Effect.fail("simulated alarm schedule failure"),
+						),
 					),
-				).toThrow(/simulated alarm schedule failure/)
+				)
+				expect(rolledBack._tag).toBe("Failure")
+				expect(engine.getDelivery(WebhookDeliveryId.make("wdel_rollback_1"))).toBeNull()
 
-				// Retry succeeds and creates the schema cleanly without "no such table".
+				// The retry is not deduplicated against the rolled-back attempt.
 				const original = engine.enqueue(
 					{
 						delivery_id: WebhookDeliveryId.make("wdel_orig_1"),
@@ -894,7 +906,6 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 						payload: replaySend.body,
 					}),
 				).toBe(true)
-				db.close()
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 
@@ -903,9 +914,8 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 		() =>
 			Effect.gen(function* () {
 				yield* TestClock.setTime(T0)
-				const db = new DatabaseSync(":memory:")
 				const webhookId = WebhookId.make("whe_sub_edit")
-				const engine = new WebhookDeliveryEngine(webhookId, sqliteStorage(db))
+				const { engine } = engineOver(webhookId)
 				const mac = yield* Mac.Mac
 				const masterKey = yield* makeWebhookMasterKey("sub-edit-master")
 				let endpoint = activeEndpoint({
@@ -993,7 +1003,6 @@ describe("WebhookDeliveryEngine (real SQLite)", () => {
 				expect(skipped?.next_attempt_at).toBeNull()
 				expect(skipped?.last_error).toContain("session.status_idled")
 				expect(delivered?.status).toBe("succeeded")
-				db.close()
 			}).pipe(Effect.provide(CryptoLive)),
 	)
 })

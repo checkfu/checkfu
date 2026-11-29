@@ -21,6 +21,7 @@ import {
 	McpCallOutcome,
 	McpListOutcome,
 	McpToolDescriptors,
+	NO_CREDENTIAL,
 	mcpCallScope,
 	withMcpDeadline,
 } from "./PiMcpTypes.ts"
@@ -235,7 +236,7 @@ export const makeSessionMcp = (options: {
 		url: binding.url,
 		exit: (_url, scope) => {
 			const refused = refusal(binding, scope.turn, scope.signal)
-			return refused === undefined ? { token: null } : { refused }
+			return refused === undefined ? NO_CREDENTIAL : { refused }
 		},
 	})
 

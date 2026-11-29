@@ -153,8 +153,13 @@ Wrap it with `secret()` (or `Checkfu.secret()`), which uses the SDK's own copy o
 import Checkfu, { secret } from "@checkfu/sdk"
 
 await client.vaults.credentials.create(vault.id, {
-	display_name: "GitHub",
-	auth: { type: "static_bearer", token: secret(githubToken), mcp_server_url: "https://api.githubcopilot.com/mcp/" },
+	display_name: "Reports",
+	auth: {
+		type: "static_secret",
+		token: secret(reportsToken),
+		scope: { match: "exact", targets: ["https://reports.example.com/mcp"] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+	},
 })
 ```
 

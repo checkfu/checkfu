@@ -6,8 +6,10 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { gzipSync } from "node:zlib"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { packTar } from "modern-tar"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../apps/mcp/test/helpers/McpHarness.ts"
 import {
@@ -21,6 +23,8 @@ import {
 	repoRoot,
 } from "./Build.ts"
 import { fetchReleasedClients, releasedClients } from "./ReleasedClients.ts"
+import { Checkfu } from "@checkfu/sdk"
+import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
 
 const decodeResourceId = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
@@ -225,6 +229,82 @@ it(
 	},
 )
 
+it.skipIf(
+	(process.platform !== "linux" && process.platform !== "darwin") ||
+		(process.arch !== "arm64" && process.arch !== "x64"),
+)(
+	"checks the current managed deployment protocol before preparing the runtime",
+	{ timeout: 30_000, tags: ["acceptance", "managed-launcher-protocol"] },
+	async () => {
+		const { commit } = Schema.decodeSync(
+			Schema.fromJsonString(Schema.Struct({ commit: Schema.String })),
+		)(await readFile(recordPath, "utf8"))
+		const manifest = Schema.decodeSync(
+			Schema.fromJsonString(
+				Schema.Struct({
+					protocol: Schema.Int,
+					runtime: Schema.Struct({
+						version: Schema.String,
+						targets: Schema.Record(
+							Schema.String,
+							Schema.Struct({ url: Schema.String, integrity: Schema.String }),
+						),
+					}),
+				}),
+			),
+		)(await readFile(join(repoRoot, "checkfu.deployment.json"), "utf8"))
+		const runtimeUrls = new Set(Object.values(manifest.runtime.targets).map(({ url }) => url))
+		const requestsRuntime = (stderr: string) =>
+			stderr.split("\n").some((line) => runtimeUrls.has(line))
+		const sourceUrl = `https://codeload.github.com/checkfu/checkfu/tar.gz/${commit}`
+		const deploy = async (protocol: number) => {
+			const body = JSON.stringify({ ...manifest, protocol })
+			const archive = gzipSync(
+				await packTar([
+					{
+						header: {
+							name: "source/checkfu.deployment.json",
+							type: "file",
+							size: Buffer.byteLength(body),
+						},
+						body,
+					},
+				]),
+			).toString("base64")
+			const module = new URL(
+				`data:text/javascript,${encodeURIComponent(`
+				globalThis.fetch = async (url) => {
+					process.stderr.write(String(url) + "\\n")
+					return String(url) === ${JSON.stringify(sourceUrl)}
+						? new Response(Buffer.from(${JSON.stringify(archive)}, "base64"))
+						: new Response(null, { status: 503 })
+				}
+			`)}`,
+			)
+			return execute(
+				consumerNode,
+				["--import", module.href, cli, "deploy", "--yes", "--stage", "qualification"],
+				{
+					cwd: consumer,
+					env: env({ CHECKFU_CONFIG_DIR: join(scratch, `protocol-${protocol}`) }),
+					timeout: 15_000,
+				},
+			)
+		}
+		const rejected = Schema.decodeUnknownSync(
+			Schema.Struct({ code: Schema.Int, stderr: Schema.String }),
+		)
+		const mismatched = await deploy(1).catch(rejected)
+		expect(mismatched).toMatchObject({
+			code: 2,
+			stderr: expect.stringContaining("different deployment protocols"),
+		})
+		expect(requestsRuntime(mismatched.stderr)).toBe(false)
+		const matched = await deploy(manifest.protocol).catch(rejected)
+		expect(requestsRuntime(matched.stderr)).toBe(true)
+	},
+)
+
 it(
 	"installs independently of the checkout and exposes working JavaScript and TypeScript entry points",
 	{ timeout: 45_000, tags: ["acceptance", "installed-entrypoints"] },
@@ -394,6 +474,93 @@ const withTestApi = (
 			yield* Effect.promise(() => use(url))
 		}).pipe(Effect.scoped),
 	)
+
+const runIntegrationExamples = async (
+	directory: string,
+	input: Parameters<typeof integrationExamples>[0],
+) => {
+	const examples = integrationExamples(input)
+	const script = join(directory, "start.mjs")
+	await writeFile(script, examples.TypeScript)
+	const options = {
+		cwd: directory,
+		env: env({
+			CHECKFU_API_KEY: TEST_API_KEY,
+			CHECKFU_CONFIG_DIR: join(directory, "example-config"),
+			PATH: [
+				join(directory, "node_modules", ".bin"),
+				dirname(consumerNode),
+				"/usr/bin",
+				"/bin",
+			].join(":"),
+		}),
+		timeout: 20_000,
+	}
+	const sdk = await execute(consumerNode, [script], options)
+	const ids = [sdk.stdout.trim()]
+	for (const language of ["HTTP", "CLI"] as const) {
+		const child = execute("/bin/sh", [], options)
+		child.child.stdin?.end(examples[language])
+		ids.push(decodeResourceId((await child).stdout).id)
+	}
+	return ids
+}
+
+it(
+	"runs the generated dashboard examples with installed SDK, CLI, and curl and preserves the task and agent pin",
+	{ timeout: 60_000, tags: ["acceptance", "runnable-integration-examples"] },
+	async ({ task }) => {
+		Object.assign(task.meta, {
+			candidateRecord: JSON.parse(await readFile(recordPath, "utf8")),
+			candidateIntegrity: recordIntegrity,
+		})
+		await withTestApi(async (url) => {
+			const observer = new Checkfu({
+				baseUrl: url,
+				apiKey: TEST_API_KEY,
+				allowInsecureHttp: true,
+			})
+			try {
+				const model = (await observer.models.list({ limit: 1 })).data[0]
+				if (model === undefined) {
+					throw new Error("The fixture has no model")
+				}
+				const agent = await observer.waitForPending(
+					await observer.agents.create({ name: "Source reviewer", model: model.id }),
+				)
+				const environment = await observer.waitForPending(
+					await observer.environments.create({ name: "Example workspace" }),
+				)
+				await observer.agents.update(agent.id, { version: 1, system: "Newer instructions" })
+				const injected = join(scratch, "EXAMPLE_SHELL_INJECTION")
+				const message = `  Read O'Brien's "source"; café 🧪\n$(touch '${injected}') \`echo expanded\` $CHECKFU_API_KEY\n</script>  `
+				const ids = await runIntegrationExamples(consumer, {
+					baseUrl: url + "/v1/",
+					agentId: agent.id,
+					version: 1,
+					environmentId: environment.id,
+					task: message,
+				})
+				for (const id of ids) {
+					const session = await observer.sessions.retrieve(id)
+					expect(session.agent).toMatchObject({ id: agent.id, version: 1 })
+					expect(session.environment_id).toBe(environment.id)
+					const messages = await observer.sessions.events.list(id, {
+						order: "asc",
+						types: ["user.message"],
+					})
+					expect(messages.data).toHaveLength(1)
+					expect(messages.data[0]).toMatchObject({ content: [{ type: "text", text: message }] })
+					await observer.sessions.archive(id)
+				}
+				expect(new Set(ids).size).toBe(3)
+				await expect(readFile(injected)).rejects.toMatchObject({ code: "ENOENT" })
+			} finally {
+				await observer.close()
+			}
+		})
+	},
+)
 
 it(
 	"drives installed CLI login and CRUD, and installed Promise/Effect SDK retry, history, errors and event streams against the domain backend",
@@ -742,6 +909,30 @@ it(
 				Schema.fromJsonString(Schema.Struct({ agentId: Schema.String, sessionId: Schema.String })),
 			)(result)
 			expect(parsed.agentId).toBe(agent.id)
+			const observer = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY, allowInsecureHttp: true })
+			try {
+				const source = await observer.sessions.retrieve(parsed.sessionId)
+				const task = "Read O'Brien's source and keep $CHECKFU_API_KEY literal. 🧪"
+				const examples = await runIntegrationExamples(previous, {
+					baseUrl: url,
+					agentId: agent.id,
+					version: 1,
+					environmentId: source.environment_id,
+					task,
+				})
+				expect(new Set(examples).size).toBe(3)
+				for (const id of examples) {
+					const session = await observer.sessions.retrieve(id)
+					expect(session.agent).toMatchObject({ id: agent.id, version: 1 })
+					expect(session.environment_id).toBe(source.environment_id)
+					const events = await observer.sessions.events.list(id, { types: ["user.message"] })
+					expect(events.data).toHaveLength(1)
+					expect(events.data[0]).toMatchObject({ content: [{ type: "text", text: task }] })
+					await observer.sessions.archive(id)
+				}
+			} finally {
+				await observer.close()
+			}
 			const { stdout: archived } = await run(cli, [
 				"--base-url",
 				url,

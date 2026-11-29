@@ -457,9 +457,14 @@ it("rejects an overlapping set of resolved mounts when saving Automation inputs"
 		}),
 	))
 
-it.each([false, true])(
-	"recovers committed opening when the same automation firing is redelivered with mounts %s",
-	(mounted) => {
+it.each([
+	{ mounted: false, activePolicy: "StartAutomationRun" },
+	{ mounted: true, activePolicy: "StartAutomationRun" },
+	{ mounted: false, activePolicy: "EnsureAutomationRunStarted" },
+	{ mounted: true, activePolicy: "EnsureAutomationRunStarted" },
+])(
+	"recovers committed opening when $activePolicy is redelivered with mounts $mounted",
+	({ mounted, activePolicy }) => {
 		const runtime = InMemory.make({ now: () => Date.parse(NOW) })
 		const interrupted = Deferred.makeUnsafe<void>()
 		const redelivery = Deferred.makeUnsafe<Effect.Effect<void>>()
@@ -498,16 +503,24 @@ it.each([false, true])(
 										},
 							),
 						policy: (policy, kit) =>
-							Effect.map(host.policy(policy, kit), (store) =>
-								kit.name !== "StartAutomationRun"
-									? store
-									: {
-											receive: (delivery) => {
-												const receive = store.receive(delivery)
-												return Deferred.succeed(redelivery, receive).pipe(Effect.andThen(receive))
-											},
-										},
-							),
+							Effect.map(host.policy(policy, kit), (store) => {
+								if (
+									kit.name !== "StartAutomationRun" &&
+									kit.name !== "EnsureAutomationRunStarted"
+								) {
+									return store
+								}
+								if (kit.name !== activePolicy) {
+									return { ...store, receive: () => Effect.void }
+								}
+								return {
+									...store,
+									receive: (delivery) => {
+										const receive = store.receive(delivery)
+										return Deferred.succeed(redelivery, receive).pipe(Effect.andThen(receive))
+									},
+								}
+							}),
 					})),
 			})),
 		).pipe(Layer.provideMerge(runtime.layer))
@@ -616,6 +629,71 @@ it.each([false, true])(
 		)
 	},
 )
+
+it("opens a missed firing with the configuration captured when it fired", () => {
+	const runtime = InMemory.make({ now: () => Date.parse(NOW) })
+	const waiting = Deferred.makeUnsafe<Effect.Effect<void>>()
+	const layer = Layer.effect(
+		Platform,
+		Effect.map(Platform, (platform) => ({
+			...platform,
+			model: (model) =>
+				Effect.map(platform.model(model), (host) => ({
+					...host,
+					policy: (policy, kit) =>
+						Effect.map(host.policy(policy, kit), (store) => {
+							if (kit.name === "StartAutomationRun") {
+								return { ...store, receive: () => Effect.void }
+							}
+							if (kit.name !== "EnsureAutomationRunStarted") {
+								return store
+							}
+							return {
+								...store,
+								receive: (delivery) =>
+									Deferred.succeed(waiting, store.receive(delivery)).pipe(Effect.asVoid),
+							}
+						}),
+				})),
+		})),
+	).pipe(Layer.provideMerge(runtime.layer))
+
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Original report",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Original prompt."),
+					schedule: weekdayMornings,
+				})
+				expect(created.status).toBe(201)
+				const path = `/v1/automations/${created.body.id}`
+				const queued = yield* call<RunBody>(apiFetch, "POST", `${path}/run`)
+				const delivery = yield* Deferred.await(waiting).pipe(
+					Effect.timeout("3 seconds"),
+					Effect.orDie,
+				)
+				const edited = yield* call<AutomationBody>(apiFetch, "POST", path, {
+					revision: created.body.revision,
+					initial_events: message("New prompt."),
+				})
+				expect(edited.status).toBe(200)
+				yield* delivery
+				const settled = yield* settledRuns(apiFetch, created.body.id, 1)
+				expect(settled.body.data[0]).toMatchObject({ run: 1, status: "started" })
+				const history = yield* call<{
+					data: ReadonlyArray<{ type: string; content?: ReadonlyArray<{ text: string }> }>
+				}>(apiFetch, "GET", `/v1/sessions/${queued.body.session_id}/events`)
+				expect(history.body.data.find((event) => event.type === "user.message")?.content).toEqual([
+					{ type: "text", text: "Original prompt." },
+				])
+			}),
+		{ ...runtime, layer },
+	)
+})
 
 describe("Automations API", () => {
 	it("guards dependency archives against a missed create or an automation repoint", () =>
@@ -868,7 +946,14 @@ describe("Automations API", () => {
 					apiFetch,
 					"POST",
 					`/v1/vaults/${vault.body.id}/credentials`,
-					{ auth: { type: "static_bearer", token: "docs-token", mcp_server_url: docs } },
+					{
+						auth: {
+							type: "static_secret",
+							token: "docs-token",
+							scope: { match: "exact", targets: [docs] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						},
+					},
 				)
 				expect(credential.status).toBe(201)
 				const fields = {
@@ -962,6 +1047,81 @@ describe("Automations API", () => {
 					`/v1/sessions/${first.body.data[0]?.session_id}`,
 				)
 				expect(earlier.body.resources).toHaveLength(2)
+			}),
+		))
+
+	it("binds a prefix credential only when named for an in-scope Automation MCP server", () =>
+		run((apiFetch) =>
+			Effect.gen(function* () {
+				const agent = yield* call<{ id: string }>(apiFetch, "POST", "/v1/agents", {
+					name: "Reporter",
+					model: "gpt-4o-mini",
+					mcp_servers: [
+						{ type: "url", name: "docs", url: "https://docs.example.com/team/mcp" },
+						{ type: "url", name: "other", url: "https://docs.example.com/teams/mcp" },
+					],
+				})
+				const environment = yield* call<{ id: string }>(apiFetch, "POST", "/v1/environments", {
+					name: "Open",
+				})
+				const vault = yield* call<{ id: string }>(apiFetch, "POST", "/v1/vaults", {
+					display_name: "Reports",
+				})
+				const credential = yield* call<{ id: string }>(
+					apiFetch,
+					"POST",
+					`/v1/vaults/${vault.body.id}/credentials`,
+					{
+						auth: {
+							type: "static_secret",
+							token: "reports-token",
+							scope: { match: "prefix", targets: ["https://docs.example.com/team"] },
+							send: { type: "header", name: "X-API-Key", value: "{token}" },
+						},
+					},
+				)
+				expect(credential.status).toBe(201)
+
+				const input = {
+					name: "Daily report",
+					agent: agent.body.id,
+					environment_id: environment.body.id,
+					initial_events: message("Summarize the docs."),
+					schedule: weekdayMornings,
+					vault_ids: [vault.body.id],
+				}
+				const frozen = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", input)
+				expect(frozen.status).toBe(201)
+				const path = `/v1/automations/${frozen.body.id}`
+				const binding = { credential_id: credential.body.id, mcp_server_name: "docs" }
+				const rejected = yield* call<ErrorBody>(apiFetch, "POST", path, {
+					mcp_server_credentials: [{ ...binding, mcp_server_name: "other" }],
+				})
+				expect(rejected.status).toBe(400)
+				expect(rejected.body.error.code).toBe("mcp_server_credential_invalid")
+
+				type SessionBody = { readonly mcp_server_credentials: ReadonlyArray<unknown> }
+				const runSession = (count: number) =>
+					Effect.gen(function* () {
+						yield* call(apiFetch, "POST", `${path}/run`)
+						const runs = yield* settledRuns(apiFetch, frozen.body.id, count)
+						const started = runs.body.data[count - 1]
+						expect(started?.status).toBe("started")
+						const session = yield* call<SessionBody>(
+							apiFetch,
+							"GET",
+							`/v1/sessions/${started?.session_id}`,
+						)
+						expect(session.status).toBe(200)
+						return session.body.mcp_server_credentials
+					})
+
+				expect(yield* runSession(1)).toEqual([])
+				const chosen = yield* call(apiFetch, "POST", path, {
+					mcp_server_credentials: [binding],
+				})
+				expect(chosen.status).toBe(200)
+				expect(yield* runSession(2)).toEqual([{ ...binding, vault_id: vault.body.id }])
 			}),
 		))
 

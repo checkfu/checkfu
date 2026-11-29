@@ -485,7 +485,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					yield* sendAndSettle(apiFetch, session.id, ["Hello."], 1)
 					expect(workspaceCalls).toEqual([`prepare ${session.id} 1`])
 					expect(preparedWorkspaces).toEqual([
-						{ sessionId: session.id, repositories: [], allowedHosts: null },
+						{ sessionId: session.id, repositories: [], allowedHosts: null, setup: null },
 					])
 					expect(modelCalls).toBe(1)
 

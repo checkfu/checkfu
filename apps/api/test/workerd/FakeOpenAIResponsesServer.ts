@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 import type { Socket } from "node:net"
 import type { JsonObject } from "@earendil-works/pi-durable"
 
-export interface OpenAIInputMessage {
+interface OpenAIInputMessage {
 	readonly role: string
 	readonly text: string
 }

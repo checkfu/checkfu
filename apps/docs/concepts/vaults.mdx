@@ -1,9 +1,9 @@
 ---
 title: "Vaults"
-description: "Store bearer tokens for MCP servers and let Sessions use them without seeing them."
+description: "Store tokens for MCP servers and let Sessions use them without seeing them."
 ---
 
-A Vault holds Credentials: bearer tokens for your agents' MCP servers. Checkfu attaches the token to outbound MCP requests, so the agent, model, transcript, and API responses never see it.
+A Vault holds Credentials for your Agents' MCP servers. Checkfu attaches the token to outbound MCP requests, so the Agent, model, transcript, and API responses never see it.
 
 <CodeGroup>
 
@@ -20,8 +20,9 @@ const vault = await client.waitForPending(
 await client.waitForPending(
 	await client.vaults.credentials.create(vault.id, {
 		auth: {
-			type: "static_bearer",
-			mcp_server_url: "https://mcp.example.com/mcp",
+			type: "static_secret",
+			scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
+			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
 			token: Redacted.make(process.env.DOCS_MCP_TOKEN!),
 		},
 	}),
@@ -37,12 +38,14 @@ VAULT_ID=$(curl --fail-with-body -s -X POST "$CHECKFU_BASE_URL/v1/vaults" \
 curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/vaults/$VAULT_ID/credentials" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
-  -d "{\"auth\": {\"type\": \"static_bearer\", \"mcp_server_url\": \"https://mcp.example.com/mcp\", \"token\": \"$DOCS_MCP_TOKEN\"}}"
+  -d "$(jq -n --arg token "$DOCS_MCP_TOKEN" '{auth: {type: "static_secret", scope: {match: "exact", targets: ["https://mcp.example.com/mcp"]}, send: {type: "header", name: "Authorization", value: "Bearer {token}"}, token: $token}}')"
 ```
 
 </CodeGroup>
 
-The token is write-only. To rotate it, update the Credential with `{ auth: { type: "static_bearer", token: ... } }`.
+The token is write-only. To rotate it, update the Credential with `{ token: ... }`. The scope and send rule stay fixed.
+
+An exact scope matches one MCP server URL. Use a prefix scope for one or more HTTPS URL prefixes and select the Credential explicitly for the named MCP server. The send rule can put the token in a request header or into HTTP Basic authentication. Use `{token}` once in that rule.
 
 ## Use a Vault in a Session
 
@@ -60,11 +63,13 @@ const session = await client.waitForPending(
 )
 ```
 
-For each of the Agent's MCP servers, Checkfu binds the Credential whose `mcp_server_url` matches the server's `url`. If no Credential matches, the server is called unauthenticated. If multiple Vaults in `vault_ids` hold active Credentials for the same URL, creating the Session fails with `mcp_server_credentials_ambiguous`; pass `mcp_server_credentials` to pick one explicitly (see [Create a session](/api-reference/sessions/create-a-session)).
+For each of the Agent's MCP servers, Checkfu looks for an active Credential with an exact scope matching the server URL in the Vaults listed in `vault_ids`. With no match, requests are unauthenticated. If multiple Vaults have matches, Session creation returns `mcp_server_credentials_ambiguous`.
+
+Use `mcp_server_credentials` to select a Credential by ID for a named MCP server. This resolves an ambiguous match and is required for selecting a Credential with a prefix scope. See [Create a session](/api-reference/sessions/create-a-session).
 
 ## How secrets are isolated
 
-The API hands each token straight to the Vault's `Connection` Durable Object, which has no public address. That object attaches the token only to requests for the Credential's own `mcp_server_url` and scrubs it to `[redacted]` in responses. The Session's Linux machine never holds the token. See [Architecture](/self-hosting/architecture).
+The API hands each token straight to the Vault's `Connection` Durable Object, which has no public address. That object checks the Credential's scope for each outbound request and scrubs the token to `[redacted]` in responses. The Session's Linux machine never holds the token. See [Architecture](/self-hosting/architecture).
 
 ## Archive or delete
 

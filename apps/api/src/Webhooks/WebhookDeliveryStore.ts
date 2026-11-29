@@ -13,7 +13,11 @@ import type * as Effect from "effect/Effect"
 
 export class WebhookDeliveryStoreError extends Data.TaggedError("WebhookDeliveryStoreError")<{
 	readonly cause: unknown
-}> {}
+}> {
+	override get message(): string {
+		return this.cause instanceof Error ? this.cause.message : String(this.cause)
+	}
+}
 
 export interface WebhookDeliveryRecord {
 	readonly id: WebhookDeliveryId

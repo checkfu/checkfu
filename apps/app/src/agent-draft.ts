@@ -19,7 +19,7 @@ type StoredCustomTool = Extract<JsonAgent["tools"][number], { readonly type: "cu
 
 const schemaText = (schema: unknown): string => JSON.stringify(schema, null, 2)
 
-export interface ToolOverride {
+interface ToolOverride {
 	readonly name: string
 	readonly policy: Policy | ""
 }

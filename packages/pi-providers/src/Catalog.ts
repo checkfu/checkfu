@@ -5,16 +5,13 @@ import { DEFAULT_MIN_CONTEXT_WINDOW, MAX_MODEL_ID_LENGTH } from "./Types.ts"
 import type { ProviderSpec, ResolvedModelSpecifier } from "./Types.ts"
 
 export {
-	getCloudflareAiGatewayCatalogEntry,
 	getCloudflareAiGatewayCatalogIndex,
-	getCloudflareWorkersAiCatalogEntry,
 	getCloudflareWorkersAiCatalogIndex,
 	getKnownNonChatModelIds,
 	getOpenRouterCatalogEntry,
 	getOpenRouterCatalogIndex,
-	isKnownNonChatModel,
 } from "./CatalogIndex.ts"
-export type { CatalogIndexEntry } from "./CatalogIndex.ts"
+
 export {
 	CLOUDFLARE_WORKER_ENV_VAR_MAX_BYTES,
 	CUSTOM_PROVIDERS_ENV,
@@ -24,7 +21,6 @@ export {
 	assertCloudflareWorkerEnvByteLimit,
 	assertValidCustomProviderCredentials,
 	isCustomProviderSecretEnv,
-	isSendableBearerToken,
 	isValidHeaderValue,
 	packAlchemyConfigEnvValue,
 	parseCustomProviderCatalog,
@@ -34,11 +30,7 @@ export {
 	utf8ByteLength,
 	validateCustomProviderCredentials,
 } from "./CustomProviders.ts"
-export type {
-	AssertWorkerEnvByteLimitOptions,
-	CustomProviderCredentialsValidationResult,
-	ParseCustomProvidersOptions,
-} from "./CustomProviders.ts"
+
 export { parseLoopbackBaseUrl, parseProviderBaseUrl } from "./Fetch.ts"
 export {
 	BUILTIN_PROVIDERS,
@@ -47,9 +39,6 @@ export {
 	CLOUDFLARE_AI_API_KEY_ENV,
 	CLOUDFLARE_GATEWAY_ID_ENV,
 	DEFAULT_ANTHROPIC_BASE_URL,
-	DEFAULT_CLOUDFLARE_AI_GATEWAY_BINDING_ROOT,
-	DEFAULT_CLOUDFLARE_AI_GATEWAY_HTTPS_ROOT,
-	DEFAULT_CLOUDFLARE_WORKERS_AI_BASE_ROOT,
 	DEFAULT_OPENAI_BASE_URL,
 	DEFAULT_OPENROUTER_ANTHROPIC_BASE_URL,
 	DEFAULT_OPENROUTER_BASE_URL,
@@ -61,28 +50,13 @@ export {
 	isBuiltinProviderId,
 	providerRequiredConfigEnvs,
 	providerRequiredSecretEnvs,
-	resolveCloudflareGatewayAuthMode,
 	shouldBindCloudflareAiGateway,
 } from "./Providers.ts"
-export type {
-	BuiltinProvider,
-	BuiltinProviderId,
-	CloudflareGatewayAuthInputs,
-	CloudflareGatewayAuthMode,
-} from "./Providers.ts"
-export {
-	DEFAULT_MIN_CONTEXT_WINDOW,
-	DEFAULT_SYNTHESIZED_CONTEXT_WINDOW,
-	DEFAULT_SYNTHESIZED_MAX_TOKENS,
-	MAX_MODEL_ID_LENGTH,
-	WIRE_FORMATS,
-	isWireFormat,
-} from "./Types.ts"
+export type { BuiltinProviderId } from "./Providers.ts"
+export { DEFAULT_MIN_CONTEXT_WINDOW, MAX_MODEL_ID_LENGTH, WIRE_FORMATS } from "./Types.ts"
 export type {
 	CloudflareAiBindingLike,
-	ProviderAuthSpec,
 	ProviderCredentialCheck,
-	ProviderModelDefaults,
 	ProviderRuntimeConfig,
 	ProviderSpec,
 	ResolvedModelSpecifier,
