@@ -34,6 +34,7 @@ import {
 	MAX_ARTIFACT_DOCUMENT_PAGE_BYTES,
 	MAX_ARTIFACT_DOCUMENT_BYTES,
 	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
+	MAX_MULTIPART_FILE_BYTES,
 	MAX_SESSION_BODY_BYTES,
 	MAX_SESSION_EVENTS_PER_BATCH,
 	MAX_SESSION_INITIAL_MESSAGES_BYTES,
@@ -178,23 +179,6 @@ import {
 	AutomationSessionInputs,
 } from "./Schemas.ts"
 import type { SessionEventType } from "./Schemas.ts"
-import {
-	MAX_EVENTS_BODY_BYTES,
-	MAX_MESSAGE_TEXT_LENGTH,
-	MAX_ARTIFACT_COLLECTION_DOCUMENTS,
-	MAX_ARTIFACT_DATABASE_BYTES,
-	DEFAULT_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_DOCUMENT_PAGE_SIZE,
-	MAX_ARTIFACT_DOCUMENT_PAGE_BYTES,
-	MAX_ARTIFACT_DOCUMENT_BYTES,
-	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
-	MAX_MULTIPART_FILE_BYTES,
-	MAX_SESSION_BODY_BYTES,
-	MAX_SESSION_EVENTS_PER_BATCH,
-	MAX_SESSION_INITIAL_MESSAGES_BYTES,
-	MAX_QUERY_INTEGER,
-	MAX_OUTPUT_HISTORY_PAGE_SIZE,
-} from "./Limits.ts"
 
 export const REQUEST_ID_HEADER = "request-id"
 
@@ -2334,6 +2318,18 @@ const OutputHistoryLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[
 		Schema.decodeTo(
 			Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_OUTPUT_HISTORY_PAGE_SIZE })),
 			{ decode: SchemaGetter.transform(Number), encode: SchemaGetter.transform(String) },
+		),
+	)
+
+const ModelUsageLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]|10)$/u))
+	.annotate({ description: "Maximum number of model requests to return (1-10, default 10)" })
+	.pipe(
+		Schema.decodeTo(
+			Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: MAX_MODEL_USAGE_PAGE_SIZE })),
+			{
+				decode: SchemaGetter.transform(Number),
+				encode: SchemaGetter.transform(String),
+			},
 		),
 	)
 
