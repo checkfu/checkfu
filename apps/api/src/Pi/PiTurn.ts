@@ -1,4 +1,5 @@
-import { NonEmptyString, EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import { EnvironmentConfig, MAX_THINKING_TEXT_LENGTH, NonEmptyString } from "@checkfu/sdk/Schemas"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
 import { AgentToolsText, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
 import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harness.external"
@@ -55,9 +56,9 @@ export type PiTurnRequest = typeof PiTurnRequest.Type
 
 export const PiTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),
-	thinking: Schema.NullOr(Schema.String),
+	thinking: Schema.NullOr(Schema.String.check(Schema.isMaxLength(MAX_THINKING_TEXT_LENGTH))),
 	truncated: Schema.optionalKey(Schema.Literal(true)),
-	text: Schema.String,
+	text: Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
 	text_block_lengths: Schema.optionalKey(ModelReplyBlockLengths),
 	...ModelUsage.fields,
 	stop_reason: ModelStopReason,

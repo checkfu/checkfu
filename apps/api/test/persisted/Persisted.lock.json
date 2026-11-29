@@ -5,7 +5,7 @@
 	"baselines": [
 		{
 			"label": "current-schema",
-			"cut_at": "2026-11-29T23:11:09.120Z",
+			"cut_at": "2026-11-29T23:50:33.103Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -308,11 +308,11 @@
 				"harness-call:PiHarness.mcpAuthorizationStatus/args": "202fea7b2aedd81e565e7723fba6d42296dc8e5ae0edf99b94f7d7e69c4fce8a",
 				"harness-call:PiHarness.mcpAuthorizationStatus/result": "ce9b3a4de0df688bbc8593eb278853eb89777c8aa466dd3e024ccfa3dc04400a",
 				"harness-call:PiHarness.recoverTurn/args": "ce8472830b8c8fedc073bb34f605ae522e973f363c9ab59e455642750d247026",
-				"harness-call:PiHarness.recoverTurn/result": "73d8d3d617f8252c3fa270782daaedfc9bdf6e26c88145304dc28cf8a992449e",
+				"harness-call:PiHarness.recoverTurn/result": "acf5a5cfdc5ff27d7894b3a5f78c9af30817c87ae07f31dc697ab83616cc4452",
 				"harness-call:PiHarness.closeUnsubmittedTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.closeUnsubmittedTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
 				"harness-call:PiHarness.runTurn/args": "d9882fb40a76123d629bd38e5281c7eb8f4b3f0a5bfb938ea6487ce2d0f6cc9f",
-				"harness-call:PiHarness.runTurn/result": "e7160da30d2cd392e18f8918ec23e2b65dc50ec4bf34b40036237469516c9fff",
+				"harness-call:PiHarness.runTurn/result": "3501e4ab1ff50ece2cefb59ce611f07526b38ebf09f881701700a4c430040765",
 				"harness-call:PiHarness.abortTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.abortTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
 				"harness-call:PiHarness.listOutputs/args": "42aedf4c2a50de3a59ca84dc04fdea89bd158d6447ecdd0422886a87a283944b",
