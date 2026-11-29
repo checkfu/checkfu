@@ -179,11 +179,11 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-request-dispatch",
-		expectedCases: 31,
+		expectedCases: 32,
 		group: "api",
 		file: suite.oauthDispatch,
 		promise:
-			"Share rotating refreshes, fence outgoing credentials after revocation and never replay an ambiguous tool call",
+			"Share rotating refreshes, discard late tokens after revocation and never replay an ambiguous tool call",
 		surfaces: [],
 		boundary:
 			"production grant resolver, actual MCP client and local HTTP server; pinned OAuth SDK with a controlled authorization-server HTTP boundary",
@@ -230,11 +230,11 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-owner-controller",
-		expectedCases: 7,
+		expectedCases: 9,
 		group: "api",
 		file: suite.oauthOwner,
 		promise:
-			"Reserve pending credentials atomically, bind confirmation to the original browser and refuse uncertain or late code exchanges",
+			"Reserve pending credentials atomically, bind confirmation to the original browser and refuse late exchanges and confirmation retries after revocation",
 		surfaces: [],
 		boundary:
 			"production owner controller, SDK protocol and SQLite custody with a PKCE-validating authorization server boundary",

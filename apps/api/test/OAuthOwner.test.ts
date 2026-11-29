@@ -4,6 +4,7 @@ import { makeOAuthCredentials } from "../src/Connection/OAuthCredentials.ts"
 import { makeOAuthAuthorizations } from "../src/Connection/OAuthAuthorizations.ts"
 import { makeOAuthGrantStore } from "../src/Connection/OAuthGrantStore.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
+import type { CredentialAccess } from "../src/Api.ts"
 import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 
 const server = "https://tools.example/mcp"
@@ -42,7 +43,7 @@ afterEach(() => {
 const fixture = (
 	settings: {
 		readonly token?: () => Promise<Response>
-		readonly live?: () => Promise<boolean>
+		readonly access?: () => Promise<CredentialAccess>
 	} = {},
 ) => {
 	const db = makeCustodyDatabase()
@@ -112,7 +113,7 @@ const fixture = (
 	const options = {
 		fetch,
 		now: () => 2000,
-		live: settings.live ?? (async () => true),
+		access: settings.access ?? (async () => "held" as const),
 		changed: (id: string) => owner.changed(id),
 		retain: (promise: Promise<void>) => {
 			retained.push(promise)
@@ -136,7 +137,10 @@ const fixture = (
 			authorization?.searchParams.get("redirect_uri") ?? "",
 		)
 	const confirm = () => owner.confirm(request.attempt, request.nonce, request.browser)
-	const credentials = makeOAuthCredentials(custody, grants, options)
+	const credentials = makeOAuthCredentials(custody, grants, {
+		...options,
+		live: async () => (await options.access()) === "held",
+	})
 	return {
 		db,
 		custody,
@@ -255,6 +259,51 @@ describe(
 			expect(await pending).toEqual({ type: "refused", reason: "reconnect" })
 			expect(f.grants.read(credential)).toEqual({ type: "unavailable" })
 			expect(await f.confirm()).toEqual({ type: "refused", reason: "unavailable" })
+		})
+
+		it("discards late tokens after revocation commits before custody is erased", async () => {
+			let access: CredentialAccess = "empty"
+			const dispatched = deferred<void>()
+			const response = deferred<Response>()
+			const f = fixture({
+				access: async () => access,
+				token: () => {
+					dispatched.resolve()
+					return response.promise
+				},
+			})
+			expect(await f.begin()).toMatchObject({ type: "redirect" })
+			access = "held"
+			expect(await f.stage()).toBe(true)
+			const confirmation = f.confirm()
+			await dispatched.promise
+			access = "ended"
+			response.resolve(Response.json(reply))
+			expect(await confirmation).toEqual({ type: "refused", reason: "unavailable" })
+			expect(f.custody.read(credential)).not.toBeNull()
+			expect(f.grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: {
+					lifecycle: { phase: "reauthorize" },
+					profile: null,
+					access_token: null,
+					refresh_token: null,
+				},
+			})
+			expect(await f.confirm()).toEqual({ type: "refused", reason: "unavailable" })
+			expect(f.sent).toHaveLength(1)
+		})
+
+		it("refuses to replay a completed confirmation after the credential is revoked", async () => {
+			let access: CredentialAccess = "held"
+			const f = fixture({ access: async () => access })
+			await f.begin()
+			await f.stage()
+			expect(await f.confirm()).toEqual({ type: "connected" })
+			access = "ended"
+			expect(await f.confirm()).toEqual({ type: "refused", reason: "unavailable" })
+			expect(f.custody.read(credential)).not.toBeNull()
+			expect(f.sent).toHaveLength(1)
 		})
 
 		it("requires a new authorization after an uncertain claimed code is recovered without an owned exchange", async () => {
