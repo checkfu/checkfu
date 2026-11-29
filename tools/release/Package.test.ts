@@ -319,11 +319,17 @@ it(
 					version: Schema.String,
 					dependencies: Schema.Record(Schema.String, Schema.String),
 					engines: Schema.Struct({ node: Schema.String }),
+					exports: Schema.Record(
+						Schema.String,
+						Schema.Struct({ types: Schema.String, default: Schema.String }),
+					),
 				}),
 			),
 		)(await readFile(join(consumer, "node_modules", "@checkfu", "sdk", "package.json"), "utf8"))
 		expect(sdk.version).toBe(sdkVersion)
 		expect(sdk.engines.node).toBe(">=22.0.0")
+		expect(Object.keys(sdk.exports)).toEqual(expect.arrayContaining([".", "./effect", "./Api"]))
+		expect(Object.keys(sdk.exports).some((key) => key.includes("*"))).toBe(false)
 		const cliManifest = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),
 		)(await readFile(join(consumer, "node_modules", "checkfu", "package.json"), "utf8"))
