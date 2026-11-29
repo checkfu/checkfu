@@ -658,6 +658,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				require: { proved: PROVED },
 			}).pipe(Effect.provide(NodeServices.layer)),
 		)
+		Effect.runSync(Effect.logInfo(Verify.render(report)))
 		const replyUnreached = report.rules.some(
 			(rule) => rule.name === REPLY_WITNESS && rule.standing === "unreached",
 		)
@@ -679,7 +680,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			: []
 		expect(missingReply).toHaveLength(replyUnreached ? 1 : 0)
 		const remaining = report.undone.filter((reason) => !missingReply.includes(reason))
-		Effect.runSync(Effect.logInfo(Verify.render(report)))
 		expect(remaining).toEqual([])
 		expect(Verify.verified({ ...report, undone: remaining })).toBe(true)
 		// The required interrupt recovery test drives this policy even when search leaves it idle.
