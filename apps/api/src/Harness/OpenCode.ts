@@ -17,6 +17,12 @@ const isMissingMessage = Schema.is(Schema.TaggedStruct("MessageNotFoundError", {
 const decodeJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
 const SessionMessage = Schema.Struct({ id: Schema.String, type: Schema.String })
 const decodeMessages = Schema.decodeUnknownSync(Schema.Array(SessionMessage))
+const emptyUsage = () => ({
+	input_tokens: 0,
+	output_tokens: 0,
+	cache_read_input_tokens: 0,
+	cache_creation_input_tokens: 0,
+})
 const decodeUsage = Schema.decodeUnknownOption(
 	Schema.Struct({
 		type: Schema.Literal("assistant"),
@@ -177,6 +183,41 @@ export const openOpenCode = async (options: {
 			}),
 	})
 	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(harness)
+	// The active context can omit the segment's input and usage after compaction.
+	const usageOf = (messageID: string, signal: AbortSignal) =>
+		harness.use(async ({ message }) => {
+			let usage = emptyUsage()
+			let cursor: string | undefined
+			for (;;) {
+				signal.throwIfAborted()
+				const page = await message.list(
+					cursor === undefined
+						? { sessionID: ROOT_SESSION, order: "desc", limit: 50 }
+						: { sessionID: ROOT_SESSION, cursor },
+					{ signal },
+				)
+				for (const entry of page.data) {
+					if (entry.id === messageID) {
+						return usage
+					}
+					if (entry.type === "user") {
+						usage = emptyUsage()
+					}
+					const decoded = decodeUsage(entry)
+					if (decoded._tag === "Some") {
+						usage.input_tokens += decoded.value.tokens.input
+						usage.output_tokens += decoded.value.tokens.output
+						usage.cache_read_input_tokens += decoded.value.tokens.cache?.read ?? 0
+						usage.cache_creation_input_tokens += decoded.value.tokens.cache?.write ?? 0
+					}
+				}
+				const next = page.cursor.next
+				if (next === undefined || next === null) {
+					throw new Error("OpenCode could not find the native segment in its saved history.")
+				}
+				cursor = next
+			}
+		})
 	const discardUnpublished = (ids: ReadonlyArray<string>, signal: AbortSignal) =>
 		harness.use(async ({ sessions }) => {
 			for (const id of ids) {
@@ -248,31 +289,7 @@ export const openOpenCode = async (options: {
 					? interruptedTurn
 					: failedHarnessTurn("opencode_turn_failed", "OpenCode could not complete the turn.")
 			}
-			const messages = await harness.messages()
-			const messageID = `msg_${id}`
-			const index = messages.findIndex(({ id: messageId }) => messageId === messageID)
-			let input = 0
-			let output = 0
-			let cacheRead = 0
-			let cacheWrite = 0
-			for (const message of messages.slice(index < 0 ? messages.length : index + 1)) {
-				if (message.type === "user") {
-					break
-				}
-				const decoded = decodeUsage(message)
-				if (decoded._tag === "Some") {
-					input += decoded.value.tokens.input
-					output += decoded.value.tokens.output
-					cacheRead += decoded.value.tokens.cache?.read ?? 0
-					cacheWrite += decoded.value.tokens.cache?.write ?? 0
-				}
-			}
-			const usage = {
-				input_tokens: input,
-				output_tokens: output,
-				cache_read_input_tokens: cacheRead,
-				cache_creation_input_tokens: cacheWrite,
-			}
+			const usage = await usageOf(`msg_${id}`, signal)
 			if (outcome.kind === "paused") {
 				const parked = pauses.park(request.operationId, outcome.markers, usage)
 				await harness.abort({ operationId: id })
