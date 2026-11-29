@@ -131,7 +131,6 @@ import {
 	ResourceListCursor,
 	SessionEventFields,
 	SessionId,
-	SessionStatus,
 	SessionResourceId,
 	SessionSnapshot,
 	SessionTitle,
