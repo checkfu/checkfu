@@ -40,9 +40,15 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"])
 
 export type HeaderMap = Readonly<Record<string, string | null | undefined>>
 
+export type ReplayRequest = () => Effect.Effect<
+	HttpClientResponse.HttpClientResponse,
+	HttpClientError.HttpClientError
+>
+
 export interface PerRequestTransportMeta {
 	readonly scope?: Scope.Scope
 	readonly headers?: HeaderMap | undefined
+	readonly onReplay?: ((replay: ReplayRequest) => void) | undefined
 	readonly onResponse?: ((response: HttpClientResponse.HttpClientResponse) => void) | undefined
 }
 

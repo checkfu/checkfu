@@ -3,6 +3,7 @@ import * as ConfigProvider from "effect/ConfigProvider"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware"
 import * as FetchHttpClient from "effect/http/FetchHttpClient"
 import * as HttpClient from "effect/http/HttpClient"
 import * as HttpClientError from "effect/http/HttpClientError"
@@ -10,17 +11,23 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import * as Layer from "effect/Layer"
 import * as ManagedRuntime from "effect/ManagedRuntime"
+import { isUint8Array } from "effect/Predicate"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import {
 	AgentResource,
 	CreateSessionBody,
+	RequestValidation,
 	SessionResource,
 	SessionStatusRunningEvent,
 } from "../src/Api.ts"
 import { MAX_SESSION_BODY_BYTES, MAX_SESSION_INITIAL_MESSAGES_BYTES } from "../src/Limits.ts"
-import { MAX_MESSAGE_TEXT_LENGTH, MAX_SESSION_INITIAL_EVENTS } from "../src/Schemas.ts"
+import {
+	MAX_MESSAGE_TEXT_LENGTH,
+	MAX_SESSION_INITIAL_EVENTS,
+	PublicationAddress,
+} from "../src/Schemas.ts"
 import { INTERNAL_EFFECT_RUNTIME } from "../src/Client.ts"
 import {
 	executePaginatedPromise,
@@ -73,6 +80,233 @@ import type {
 	PendingArtifactVersion,
 	ResultOf,
 } from "../src/index.ts"
+
+describe("stable keyed JSON retry", () => {
+	it("keeps private replay bytes when custom fetch edits the body after each send", async () => {
+		const sent: Array<{ readonly key: string | null; readonly body: unknown }> = []
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseUrl: "http://localhost:1337",
+			maxRetries: 2,
+			fetch: async (input, init) => {
+				const request = toWebRequest(input, init)
+				sent.push({ key: request.headers.get("idempotency-key"), body: await request.json() })
+				if (sent.length < 3) {
+					const bytes = init?.body
+					if (!isUint8Array(bytes)) {
+						throw new Error("Expected the encoded request bytes.")
+					}
+					bytes.set(new TextEncoder().encode('{"name":"Modified","model":"fixture-model"}'))
+					return jsonResponse({ error: { message: "Retry." } }, 503, { "retry-after-ms": "1" })
+				}
+				return jsonResponse(sampleAgent(), 201)
+			},
+		})
+		const body = { name: "Original", model: "fixture-model" }
+		try {
+			await client.agents.create(body, { idempotencyKey: "stable-bytes" })
+			expect(sent).toEqual(Array.from({ length: 3 }, () => ({ key: "stable-bytes", body })))
+		} finally {
+			await client.close()
+		}
+	})
+
+	it("keeps the Promise Agent draft and explicit key stable across attempts", async () => {
+		const firstRequest = Promise.withResolvers<void>()
+		const retry = Promise.withResolvers<void>()
+		const writes: Array<{ readonly key: string | null; readonly body: unknown }> = []
+		const client = new Checkfu({
+			apiKey: "ck_test",
+			baseUrl: "http://localhost:1337",
+			maxRetries: 1,
+			fetch: async (input, init) => {
+				const request = toWebRequest(input, init)
+				writes.push({ key: request.headers.get("idempotency-key"), body: await request.json() })
+				if (writes.length === 1) {
+					firstRequest.resolve()
+					await retry.promise
+					return jsonResponse({ error: { message: "Retry." } }, 503, { "retry-after": "0" })
+				}
+				return jsonResponse(sampleAgent(), 201)
+			},
+		})
+		const url = "https://TOOLS.example.test:443/mcp#client"
+		const server = { type: "url" as const, name: "tools", url }
+		const draft = {
+			name: "Review v1",
+			model: "fixture-model",
+			description: "Original",
+			mcp_servers: [server],
+		}
+		const original = {
+			...draft,
+			mcp_servers: [{ ...server }],
+		}
+		const creating = client.agents.create(draft, { idempotencyKey: "create-review" }).withResponse()
+		try {
+			await firstRequest.promise
+			draft.name = "Review v2"
+			draft.description = "Edited"
+			server.url = "https://new.example.test/mcp"
+			retry.resolve()
+			expect((await creating).status).toBe(201)
+			expect(writes).toEqual([
+				{
+					key: "create-review",
+					body: original,
+				},
+				{
+					key: "create-review",
+					body: original,
+				},
+			])
+		} finally {
+			retry.resolve()
+			await client.close()
+		}
+	})
+
+	it.live("owns nested Effect event batches and takes a fresh snapshot on a new execution", () =>
+		Effect.gen(function* () {
+			const input = { type: "text" as const, text: "Original message" }
+			const draft = { events: [{ type: "user.message" as const, content: [input] }] }
+			const writes: Array<{ readonly key: string | null; readonly body: unknown }> = []
+			const fetch: typeof globalThis.fetch = async (url, init) => {
+				const request = toWebRequest(url, init)
+				writes.push({ key: request.headers.get("idempotency-key"), body: await request.json() })
+				if (writes.length === 1) {
+					input.text = "Edited message"
+					return jsonResponse({ error: { message: "Retry." } }, 503, { "retry-after": "0" })
+				}
+				return jsonResponse({ data: [] })
+			}
+			yield* Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				const send = client.sessions.events.send("sess_test", draft)
+				yield* send
+				yield* send
+			}).pipe(
+				Effect.provide(
+					CheckfuClient.layerFetch({
+						apiKey: "ck_test",
+						baseUrl: "http://localhost:1337",
+						maxRetries: 1,
+						fetch,
+					}),
+				),
+			)
+			const [first, replay, later] = writes
+			const batch = (text: string) => ({
+				events: [{ type: "user.message", content: [{ type: "text", text }] }],
+			})
+			expect(writes).toHaveLength(3)
+			expect(first?.body).toEqual(batch("Original message"))
+			expect(replay).toEqual(first)
+			expect(first?.key).toBeTypeOf("string")
+			expect(later?.key).toBeTypeOf("string")
+			expect(later?.key).not.toBe(first?.key)
+			expect(later?.body).toEqual(batch("Edited message"))
+		}),
+	)
+
+	it.live("replays a validated credential-bearing write and omits absent fields", () =>
+		Effect.gen(function* () {
+			const token = "fixture-private-repo-token"
+			const repository = {
+				type: "github_repository" as const,
+				url: "https://github.com/example/demo",
+				authorization_token: token,
+			}
+			const draft = { agent: "agent_test", environment_id: "env_test", resources: [repository] }
+			const checks: Array<{ readonly saved: boolean; readonly omitted: boolean }> = []
+			const fetch: typeof globalThis.fetch = async (url, init) => {
+				const request = toWebRequest(url, init)
+				const body = (await request.json()) as {
+					readonly resources?: ReadonlyArray<{
+						readonly authorization_token?: string
+						readonly access?: string
+					}>
+					readonly title?: string
+				}
+				const resource = body.resources?.[0]
+				checks.push({
+					saved: resource?.["authorization_token"] === token,
+					omitted: resource !== undefined && !("access" in resource) && !("title" in body),
+				})
+				if (checks.length === 1) {
+					repository.authorization_token = ""
+					return jsonResponse({ error: { message: "Retry." } }, 503, { "retry-after": "0" })
+				}
+				return jsonResponse(sampleSession(), 201)
+			}
+			yield* Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				yield* client.sessions.create(draft, { idempotencyKey: "initial" })
+				const failure = yield* Effect.flip(client.sessions.create(draft, { idempotencyKey: "new" }))
+				expect(failure._tag).toBe("BadRequestError")
+			}).pipe(
+				Effect.provide(
+					CheckfuClient.layerFetch({
+						apiKey: "ck_test",
+						baseUrl: "http://localhost:1337",
+						maxRetries: 1,
+						fetch,
+					}),
+				),
+			)
+			expect(checks).toEqual([
+				{ saved: true, omitted: true },
+				{ saved: true, omitted: true },
+			])
+		}),
+	)
+	it.live("runs HTTP API client middleware on every attempt", () =>
+		Effect.gen(function* () {
+			const observed: Array<number> = []
+			let attempts = 0
+			const fetch: typeof globalThis.fetch = async () => {
+				attempts += 1
+				return attempts === 1
+					? jsonResponse({ error: { message: "Retry." } }, 503, { "retry-after": "0" })
+					: jsonResponse(sampleAgent(), 201)
+			}
+			const middleware = HttpApiMiddleware.layerClient(RequestValidation, ({ request, next }) =>
+				Effect.map(next(request), (response) => {
+					observed.push(response.status)
+					const source = HttpClientResponse.toWeb(response)
+					if (source._tag !== "Some") {
+						throw new Error("Expected the fetch response.")
+					}
+					const web = source.value
+					const headers = new Headers(web.headers)
+					headers.set("request-id", "through-client-middleware")
+					return HttpClientResponse.fromWeb(
+						request,
+						new Response(web.body, { status: web.status, headers }),
+					)
+				}),
+			)
+			const response = yield* Effect.gen(function* () {
+				const client = yield* CheckfuClient
+				return yield* client.agents.create(
+					{ name: "Reviewed", model: "fixture-model" },
+					{ withResponse: true },
+				)
+			}).pipe(
+				Effect.provide(
+					CheckfuClient.layerFetch({
+						apiKey: "ck_test",
+						baseUrl: "http://localhost:1337",
+						maxRetries: 1,
+						fetch,
+					}).pipe(Layer.provide(middleware)),
+				),
+			)
+			expect(observed).toEqual([503, 201])
+			expect(response.requestId).toBe("through-client-middleware")
+		}),
+	)
+})
 
 const ISO_NOW = "2026-11-23T18:00:00.000Z"
 
@@ -803,11 +1037,16 @@ describe("@checkfu/sdk", () => {
 		it.live("resends a publish or an unpublish whose response was lost with the same key", () =>
 			Effect.gen(function* () {
 				const seen: Array<string> = []
+				const guard = { if_current: PublicationAddress.make(`a1-${"a".repeat(25)}`) }
 				const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 					const req = toWebRequest(input, init)
+					const url = new URL(req.url)
 					seen.push(
-						`${req.method} ${new URL(req.url).pathname} ${req.headers.get("idempotency-key") ?? ""}`,
+						`${req.method} ${url.pathname}${url.search} ${req.headers.get("idempotency-key") ?? ""}`,
 					)
+					if (seen.length === 3) {
+						guard.if_current = PublicationAddress.make(`a2-${"b".repeat(25)}`)
+					}
 					return seen.length % 2 === 1
 						? jsonResponse(apiErrorBody("internal_error", "maybe committed"), 500, {
 								"retry-after-ms": "1",
@@ -818,11 +1057,13 @@ describe("@checkfu/sdk", () => {
 				yield* Effect.gen(function* () {
 					const client = yield* CheckfuClient
 					yield* client.artifacts.publish("art_1", { version: "latest" })
-					yield* client.artifacts.unpublish("art_1")
+					yield* client.artifacts.unpublish("art_1", guard)
 				}).pipe(Effect.provide(makeEffectLayer(mockFetch, { maxRetries: 1 })))
 				const [publish = "", publishRetry, unpublish = "", unpublishRetry] = seen
 				expect(publish).toMatch(/^POST \/v1\/artifacts\/art_1\/publication \S+$/)
-				expect(unpublish).toMatch(/^DELETE \/v1\/artifacts\/art_1\/publication \S+$/)
+				expect(unpublish).toMatch(
+					/^DELETE \/v1\/artifacts\/art_1\/publication\?if_current=a1-a{25} \S+$/,
+				)
 				expect([publishRetry, unpublishRetry]).toEqual([publish, unpublish])
 				expect(publish.split(" ")[2]).not.toBe(unpublish.split(" ")[2])
 			}),
