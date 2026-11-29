@@ -75,7 +75,7 @@ await client.artifacts.unpublish(artifact.id, {
 console.log("unpublished")
 ```
 
-Comment out step 5 if you want to open the published URL before taking it down. The viewing link stays pinned to version 2 even after you add version 3, while the publication follows each new version.
+Comment out step 5 if you want to open the published URL before taking it down. If the address has changed by then, the unpublish request returns a conflict and leaves the replacement published. The viewing link stays pinned to version 2 even after you add version 3, while the publication follows each new version.
 
 To pin a publication to a specific version, publish again with `{ version: 1 }` (the public address stays the same; see [Publish an artifact](/api-reference/artifacts/publish-an-artifact)). Publishing again after unpublishing assigns a new address.
 
