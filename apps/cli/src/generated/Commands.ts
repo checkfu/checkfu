@@ -172,7 +172,7 @@ const agentsCreateCommand = CommandMake(
 		tools: FlagString("tools").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
-				"Permission policies for MCP servers' tools (mcp_toolset) and custom tools the caller's application runs (custom). (JSON, YAML, or @file)",
+				"Permission policies for MCP servers' tools (mcp_toolset), HTTP APIs described by an OpenAPI document (openapi_toolset), and custom tools the caller's application runs (custom). (JSON, YAML, or @file)",
 			),
 			FlagOptional,
 		),

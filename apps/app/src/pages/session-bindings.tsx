@@ -1,4 +1,9 @@
-import { choicesFor, suggestedTokens, useSessionChoices } from "./session-credential-choices.ts"
+import {
+	choicesFor,
+	credentialServers,
+	suggestedTokens,
+	useSessionChoices,
+} from "./session-credential-choices.ts"
 import type { ExplicitCredentials, placeError } from "./session-credential-choices.ts"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -61,7 +66,7 @@ export function SessionCredentialFields({
 	readonly error: ReturnType<typeof placeError>
 	readonly forMachine?: boolean
 }): React.JSX.Element | null {
-	const servers = agent?.mcp_servers ?? []
+	const servers = credentialServers(agent)
 	const {
 		vaults: active,
 		credentials,
@@ -85,11 +90,16 @@ export function SessionCredentialFields({
 		<>
 			<fieldset className="space-y-2">
 				<legend className="text-control font-medium">Vaults</legend>
-				{servers.length === 0 ? null : (
+				{servers.some((server) => server.type !== "openapi") ? (
 					<p className="text-control text-muted-foreground">
 						Each MCP server uses the one credential stored for its URL in these vaults.
 					</p>
-				)}
+				) : null}
+				{servers.some((server) => server.type === "openapi") ? (
+					<p className="text-control text-muted-foreground">
+						Choose a credential for each OpenAPI toolset that needs one.
+					</p>
+				) : null}
 				{gone.vaults.map((id) => (
 					<div key={id} className="flex items-center gap-2 text-control">
 						<span className="text-destructive">
@@ -181,6 +191,7 @@ export function SessionCredentialFields({
 			</fieldset>
 			{servers.map((server) => {
 				const choices = choicesFor(server, credentials)
+				const explicitOnly = server.type === "openapi"
 				const chosen = explicit[server.name]?.credential_id
 				const unavailable = gone.servers.includes(server.name)
 				const unresolved =
@@ -209,7 +220,9 @@ export function SessionCredentialFields({
 									)
 								}}
 							>
-								<option value="">Match from the chosen vaults</option>
+								<option value="">
+									{explicitOnly ? "No credential" : "Match from the chosen vaults"}
+								</option>
 								{unresolved ? (
 									<option value={chosen}>Saved credential {shortId(chosen)}</option>
 								) : null}
@@ -225,7 +238,9 @@ export function SessionCredentialFields({
 								))}
 							</Select>
 						</Field>
-						{chosen === undefined && suggestedTokens(server, credentials).length > 0 ? (
+						{!explicitOnly &&
+						chosen === undefined &&
+						suggestedTokens(server, credentials).length > 0 ? (
 							<Callout>
 								{suggestedTokens(server, credentials).length === 1
 									? "An API token in the chosen vaults matches this server."
@@ -235,14 +250,14 @@ export function SessionCredentialFields({
 						) : null}
 						{unresolved ? (
 							<p className="text-control text-muted-foreground">
-								Select its vault to view or replace this saved credential, or choose automatic
-								matching.
+								Select its vault to view or replace this saved credential, or{" "}
+								{explicitOnly ? "clear the choice." : "choose automatic matching."}
 							</p>
 						) : null}
 						{unavailable ? (
 							<Callout tone="error">
-								The credential chosen for {server.name} is no longer available. Choose another, or
-								match from the chosen vaults.
+								The credential chosen for {server.name} is no longer available. Choose another, or{" "}
+								{explicitOnly ? "clear the choice." : "match from the chosen vaults."}
 							</Callout>
 						) : null}
 						{unchecked === undefined ? null : (

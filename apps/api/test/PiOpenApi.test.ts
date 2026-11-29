@@ -1,0 +1,242 @@
+import type { OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
+import { resolveMcpServerCredentials } from "@checkfu/domain/Mcp/McpServers"
+import { describe, expect, it } from "@effect/vitest"
+import * as Result from "effect/Result"
+import type * as Schema from "effect/Schema"
+import { gateDecision } from "../src/Pi/PiActions.ts"
+import { makeSessionMcp } from "../src/Pi/PiMcpSession.ts"
+import type { SessionVaults } from "../src/Pi/PiMcpSession.ts"
+import type { ApiRequest } from "../src/OpenApi/OpenApiCall.ts"
+
+const BASE = "https://api.example.com/v1"
+
+const toolset = (overrides: Partial<OpenApiToolset> = {}): OpenApiToolset => ({
+	type: "openapi_toolset",
+	name: "billing",
+	base_url: BASE,
+	operations: [
+		{
+			name: "getInvoice",
+			description: "Read one invoice.",
+			method: "get",
+			path: "/invoices/{id}",
+			parameters: [{ name: "id", in: "path", required: true, style: "simple", explode: false }],
+			input_schema: {
+				type: "object",
+				properties: {
+					path: {
+						type: "object",
+						properties: { id: { type: "string" } },
+						required: ["id"],
+						additionalProperties: false,
+					},
+				},
+				required: ["path"],
+				additionalProperties: false,
+			},
+		},
+	],
+	...overrides,
+})
+
+const session = (options: {
+	readonly answer?: () => Response
+	readonly credential?: { readonly vault_id: string; readonly credential_id: string }
+	readonly hosts?: ReadonlyArray<string>
+	readonly tools?: ReadonlyArray<OpenApiToolset>
+}) => {
+	const kv = new Map<string, string>()
+	const fetched: Array<Request> = []
+	const vaulted: Array<ApiRequest> = []
+	const vaults: SessionVaults = {
+		list: async () => {
+			throw new Error("an API is never listed")
+		},
+		call: async () => {
+			throw new Error("an API is never called as MCP")
+		},
+		api: async (_vault, _credential, request) => {
+			vaulted.push(request)
+			return { ok: true, status: 200, content_type: null, location: null, body: "from the vault" }
+		},
+	}
+	const mcp = makeSessionMcp({
+		kv: { get: (key) => kv.get(key), put: (key, value) => kv.set(key, value) },
+		vaults,
+		admittedTurn: () => 1,
+		agentTools: () => options.tools ?? [toolset()],
+		fetch: async (input: RequestInfo | URL) => {
+			fetched.push(input as Request)
+			return (
+				options.answer?.() ??
+				new Response('{"id":"inv_1"}', { headers: { "content-type": "application/json" } })
+			)
+		},
+	})
+	mcp.publish(1, {
+		servers: [
+			{
+				name: "billing",
+				url: BASE,
+				credential_id: options.credential?.credential_id ?? null,
+				vault_id: options.credential?.vault_id ?? null,
+			},
+		],
+		networking:
+			options.hosts === undefined
+				? null
+				: {
+						type: "limited",
+						allow_mcp_servers: false,
+						allow_package_managers: false,
+						allowed_hosts: options.hosts,
+					},
+	})
+	const call = (name: string, args: Schema.JsonObject) => {
+		const tool = mcp
+			.extensions()
+			.flatMap((extension) => extension.tools ?? [])
+			.find((registered) => registered.name === name)
+		expect(tool, name).toBeDefined()
+		return tool!.execute(args, {} as never, {} as never)
+	}
+	return { mcp, call, fetched, vaulted }
+}
+
+describe("an agent's OpenAPI toolset in a session", () => {
+	it("offers each operation as a tool without asking the server for a list", async () => {
+		const { mcp } = session({})
+		expect(mcp.undiscovered()).toBe(false)
+		const [extension] = mcp.extensions()
+		expect(extension?.namespace?.description).toBe("HTTP API at api.example.com.")
+		expect(extension?.tools?.map((tool) => tool.name)).toEqual(["mcp__billing__getInvoice"])
+	})
+
+	it("calls an operation without a credential straight to the base URL", async () => {
+		const { call, fetched, vaulted } = session({})
+		const result = await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })
+		expect(fetched.map((request) => request.url)).toEqual([`${BASE}/invoices/inv_1`])
+		expect(fetched[0]?.redirect).toBe("manual")
+		expect(vaulted).toEqual([])
+		expect(result).toMatchObject({ isError: false })
+	})
+
+	it("sends a call through the vault when the session bound a credential", async () => {
+		const { call, fetched, vaulted } = session({
+			credential: { vault_id: "vlt_1", credential_id: "vcrd_1" },
+		})
+		await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })
+		expect(fetched).toEqual([])
+		expect(vaulted.map((request) => request.url)).toEqual([`${BASE}/invoices/inv_1`])
+	})
+
+	it("reports an unreadable response when the connection closes mid-body", async () => {
+		const { call } = session({
+			answer: () =>
+				new Response(
+					new ReadableStream({
+						start: (controller) => {
+							controller.enqueue(new TextEncoder().encode("{"))
+							controller.error(new Error("reset"))
+						},
+					}),
+				),
+		})
+		const result = await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })
+		expect(result).toMatchObject({
+			isError: true,
+			output: [{ type: "text", text: "The API response could not be read." }],
+		})
+	})
+
+	it("refuses arguments that would leave the operation's path", async () => {
+		const { call, fetched } = session({})
+		const result = await call("mcp__billing__getInvoice", { path: { id: "../admin" } })
+		expect(result).toMatchObject({ isError: true })
+		expect(fetched).toEqual([])
+	})
+
+	it("refuses a call the environment's network rules do not allow", async () => {
+		const { call, fetched } = session({ hosts: ["other.example.com"] })
+		const result = await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })
+		expect(result).toMatchObject({ isError: true })
+		expect(fetched).toEqual([])
+	})
+
+	it("asks before an operation runs unless the toolset allows it", () => {
+		const asking = session({})
+		asking.mcp.extensions()
+		expect(gateDecision({ name: "mcp__billing__getInvoice" }, asking.mcp.toolOf)).toEqual({
+			kind: "ask",
+			server: "billing",
+			tool: "getInvoice",
+		})
+		const allowing = session({
+			tools: [toolset({ default_config: { permission_policy: { type: "always_allow" } } })],
+		})
+		allowing.mcp.extensions()
+		expect(gateDecision({ name: "mcp__billing__getInvoice" }, allowing.mcp.toolOf)).toEqual({
+			kind: "run",
+		})
+	})
+
+	it("omits disabled operations and applies permission separately to a named override", () => {
+		const defaults = { enabled: false, permission_policy: { type: "always_allow" } } as const
+		const operation = "mcp__billing__getInvoice"
+		const disabled = session({ tools: [toolset({ default_config: defaults })] })
+		expect(disabled.mcp.extensions().flatMap((extension) => extension.tools ?? [])).toEqual([])
+
+		const enabled = session({
+			tools: [
+				toolset({
+					default_config: defaults,
+					configs: [{ name: "getInvoice", enabled: true }],
+				}),
+			],
+		})
+		expect(
+			enabled.mcp
+				.extensions()
+				.flatMap((extension) => extension.tools?.map((tool) => tool.name) ?? []),
+		).toEqual([operation])
+		expect(gateDecision({ name: operation }, enabled.mcp.toolOf)).toEqual({ kind: "run" })
+	})
+})
+
+describe("binding a credential to an OpenAPI toolset", () => {
+	const apis = [{ type: "url" as const, name: "billing", url: BASE }]
+	const pair = (match: "exact" | "prefix", targets: ReadonlyArray<string>) => ({
+		mcp_server_name: "billing",
+		credential_id: "vcrd_1",
+		vault_id: "vlt_1",
+		match,
+		targets,
+	})
+
+	it("takes a prefix-scope credential that covers the base URL", () => {
+		const resolved = resolveMcpServerCredentials({
+			servers: [],
+			apis,
+			explicit: [pair("prefix", ["https://api.example.com/"])],
+			vaults: [],
+		})
+		expect(Result.getOrThrow(resolved)).toEqual([
+			{ mcp_server_name: "billing", credential_id: "vcrd_1", vault_id: "vlt_1" },
+		])
+	})
+
+	it("refuses an exact-scope credential, and one that does not cover the base URL", () => {
+		for (const explicit of [
+			pair("exact", [BASE]),
+			pair("prefix", ["https://other.example.com/"]),
+		]) {
+			const resolved = resolveMcpServerCredentials({
+				servers: [],
+				apis,
+				explicit: [explicit],
+				vaults: [],
+			})
+			expect(Result.isFailure(resolved) && resolved.failure.kind).toBe("invalid_credential")
+		}
+	})
+})
