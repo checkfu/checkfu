@@ -290,6 +290,7 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 					const customVersionId = AgentVersionId.make("aver_custom_001")
 					yield* createAgent.send(
 						new CreateAgent({
+							harness: "pi",
 							mcp_servers: NO_MCP_SERVERS,
 							tools: NO_AGENT_TOOLS,
 							agent_id: customAgentId,
@@ -1071,7 +1072,10 @@ describe("Agent and environment lifecycle, versioning, and projection consistenc
 											agent_id: ref.id,
 											expected_version: 2,
 											next_version_id: AgentVersionId.make("aver_writer_b_v3"),
-											changes: {
+											configuration: {
+												harness: "pi",
+												mcp_servers: NO_MCP_SERVERS,
+												tools: NO_AGENT_TOOLS,
 												name: "Writer B v3",
 												model: { id: "gpt-4o" },
 												system: "System B",
@@ -3294,6 +3298,7 @@ describe("Agent and environment field length limits", () => {
 
 						const createReceipt = yield* createAgent.send(
 							new CreateAgent({
+								harness: "pi",
 								agent_id: agentId,
 								version_id: v1Id,
 								name: "😀".repeat(MAX_AGENT_NAME_LENGTH),
@@ -3324,7 +3329,8 @@ describe("Agent and environment field length limits", () => {
 								agent_id: agentId,
 								expected_version: 1,
 								next_version_id: v2Id,
-								changes: {
+								configuration: {
+									harness: "pi",
 									name: "🚀".repeat(MAX_AGENT_NAME_LENGTH),
 									model: { id: maxLengthModelId("🚀") },
 									system: "🚀".repeat(MAX_AGENT_SYSTEM_LENGTH),
@@ -3350,6 +3356,7 @@ describe("Agent and environment field length limits", () => {
 							const versionId = AgentVersionId.make(`aver_do_size_${suffix}_1`)
 							const receipt = yield* createAgent.send(
 								new CreateAgent({
+									harness: "pi",
 									mcp_servers: NO_MCP_SERVERS,
 									tools: NO_AGENT_TOOLS,
 									agent_id: id,
@@ -3457,6 +3464,7 @@ describe("Agent and environment field length limits", () => {
 						const environment_id = EnvironmentId.make("env_initial_messages_storage")
 						yield* createAgent.send(
 							new CreateAgent({
+								harness: "pi",
 								mcp_servers: NO_MCP_SERVERS,
 								tools: NO_AGENT_TOOLS,
 								agent_id,

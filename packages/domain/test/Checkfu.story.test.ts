@@ -348,6 +348,7 @@ describe("Checkfu unified hosted model stories", () => {
 
 				Story.when(
 					new CreateAgent({
+						harness: "pi",
 						mcp_servers: NO_MCP_SERVERS,
 						tools: NO_AGENT_TOOLS,
 						agent_id: agent.id,
@@ -361,6 +362,7 @@ describe("Checkfu unified hosted model stories", () => {
 				Story.then(
 					agent,
 					new AgentCreated({
+						harness: "pi",
 						mcp_servers: "[]",
 						tools: "[]",
 						version: 1,
@@ -376,7 +378,10 @@ describe("Checkfu unified hosted model stories", () => {
 						agent_id: agent.id,
 						expected_version: 1,
 						next_version_id: v2,
-						changes: {
+						configuration: {
+							harness: "pi",
+							mcp_servers: NO_MCP_SERVERS,
+							tools: NO_AGENT_TOOLS,
 							name: "Verified Agent v2",
 							model: { id: "gpt-4o-mini" },
 							system: "Be extra concise.",
@@ -387,6 +392,7 @@ describe("Checkfu unified hosted model stories", () => {
 				Story.then(
 					agent,
 					new AgentUpdated({
+						harness: "pi",
 						mcp_servers: "[]",
 						tools: "[]",
 						version: 2,

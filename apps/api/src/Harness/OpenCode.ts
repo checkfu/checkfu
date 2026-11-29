@@ -1,0 +1,235 @@
+import type { DurableObjectState } from "@alchemy.run/cloudflare"
+import { DEFAULT_ANTHROPIC_BASE_URL } from "@checkfu/pi-providers/catalog"
+import * as Schema from "effect/Schema"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
+import { truncateText } from "@checkfu/domain/Session/TextBounds"
+import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
+import type { PiTurnRequest } from "../Pi/PiTurn.ts"
+import type {
+	WorkspaceTool,
+	WorkspaceToolCall,
+	WorkspaceToolResult,
+} from "../Workspace/WorkspaceTools.ts"
+import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
+import type { HarnessTurnDriver } from "./HarnessTurn.ts"
+
+const PROVIDER = "checkfu"
+const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
+const decodeJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
+const SessionMessage = Schema.Struct({ id: Schema.String, type: Schema.String })
+const decodeMessages = Schema.decodeUnknownSync(Schema.Array(SessionMessage))
+const decodeUsage = Schema.decodeUnknownOption(
+	Schema.Struct({
+		type: Schema.Literal("assistant"),
+		tokens: Schema.Struct({
+			input: Schema.Int,
+			output: Schema.Int,
+			cache: Schema.optionalKey(Schema.Struct({ read: Schema.Int, write: Schema.Int })),
+		}),
+	}),
+)
+
+export const openOpenCode = async (options: {
+	readonly ctx: DurableObjectState["Service"]["raw"]
+	readonly first: PiTurnRequest
+	readonly workspaceTools: ReadonlyArray<WorkspaceTool>
+	readonly apiKey: string | null
+	readonly baseUrl: string | null
+	readonly readRequest: (operationId: string) => PiTurnRequest | undefined
+	readonly execute: (
+		request: PiTurnRequest,
+		call: WorkspaceToolCall,
+		signal: AbortSignal,
+	) => Promise<WorkspaceToolResult>
+}): Promise<HarnessTurnDriver> => {
+	const [
+		{ Lifecycle },
+		{ OpenCodeHarness, ROOT_SESSION },
+		{ OpenCodeWorkerd },
+		{ Model, Provider },
+	] = await Promise.all([
+		import("agents/lifecycle"),
+		import("agents/harness/opencode"),
+		import("@opencode/sdk/workerd"),
+		import("@opencode/plugin"),
+	])
+	const providerID = Provider.ID.make(PROVIDER)
+	const modelID = Model.ID.make(options.first.modelId)
+	const harness = new OpenCodeHarness({
+		defaults: { model: { providerID, id: modelID } },
+		opencode: ({ storage }: { readonly storage: typeof options.ctx.storage }) =>
+			OpenCodeWorkerd.create({
+				storage,
+				models: { fetch: false, snapshot: false },
+				config: {
+					default_agent: "build",
+					agents: {
+						build: {
+							system: [
+								options.first.system,
+								`Use Checkfu's workspace tools for files and commands. Files saved in ${SESSION_OUTPUTS_PATH} are collected after the turn.`,
+							]
+								.filter(Boolean)
+								.join("\n\n"),
+						},
+						plan: { disabled: true },
+						general: { disabled: true },
+						explore: { disabled: true },
+					},
+					providers: {
+						lmstudio: { settings: { baseURL: "" } },
+						ollama: { settings: { baseURL: "" } },
+						vllm: { settings: { baseURL: "" } },
+					},
+					permissions: [{ action: "execute", resource: "*", effect: "deny" }],
+				},
+				plugins: [
+					{
+						id: "checkfu.provider",
+						setup: async (context) => {
+							await context.provider.transform((editor) => {
+								editor.add({
+									info: {
+										id: providerID,
+										name: "Checkfu",
+										activation: "enabled",
+										package: PROVIDER_PACKAGE,
+										settings: {
+											baseURL: (options.baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL) + "/v1",
+											apiKey: options.apiKey ?? "missing",
+										},
+									},
+									models: [
+										{
+											...Model.Info.default(providerID, modelID),
+											package: PROVIDER_PACKAGE,
+											limit: { context: 128_000, output: 8192 },
+										},
+									],
+								})
+							})
+						},
+					},
+					{
+						id: "checkfu.workspace",
+						setup: async (context) => {
+							await context.tool.transform((editor) => {
+								for (const existing of editor.list()) {
+									editor.remove(existing.id)
+								}
+								for (const tool of options.workspaceTools) {
+									editor.add({
+										name: tool.name,
+										description: tool.description,
+										input: decodeJsonObject(tool.parameters),
+										options: { codemode: false },
+										execute: async (input, native) => {
+											if (native.sessionID !== ROOT_SESSION) {
+												throw new Error("Checkfu workspace tools require the root session.")
+											}
+											const messages = decodeMessages(
+												await context.session.context({ sessionID: native.sessionID }),
+											)
+											const index = messages.findIndex(({ id }) => id === native.messageID)
+											const user =
+												index < 1
+													? undefined
+													: messages.slice(0, index).findLast(({ type }) => type === "user")
+											const turnId = user?.id.match(/^msg_turn-([1-9][0-9]*)$/u)?.[1]
+											const request =
+												turnId === undefined ? undefined : options.readRequest(`turn:${turnId}`)
+											if (request === undefined) {
+												throw new Error(
+													"Checkfu could not identify the turn issuing this tool call.",
+												)
+											}
+											const result = await options.execute(
+												request,
+												{
+													id: native.id,
+													name: tool.name,
+													arguments: decodeJsonObject(input),
+												},
+												native.signal,
+											)
+											const text = result.content
+												.flatMap((part) => (part.type === "text" ? [part.text] : []))
+												.join("\n")
+											if (result.isError) {
+												throw new Error(text || "Workspace tool failed.")
+											}
+											return { content: text, metadata: {} }
+										},
+									})
+								}
+							})
+						},
+					},
+				],
+			}),
+	})
+	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(harness)
+	return {
+		submit: async (request) => {
+			if (options.apiKey === null) {
+				return
+			}
+			const text =
+				request.systemContext === undefined
+					? request.text
+					: `${request.systemContext}\n\n${request.text}`
+			await harness.submit(text, { operationId: nativeOperationId(request.operationId) })
+		},
+		settle: async (request, signal) => {
+			if (options.apiKey === null) {
+				return failedHarnessTurn(
+					"missing_credentials",
+					"Set ANTHROPIC_API_KEY to run OpenCode with Anthropic.",
+					true,
+				)
+			}
+			const id = nativeOperationId(request.operationId)
+			const result = await harness.wait(id, { signal })
+			if (result.status === "unanswered") {
+				return result.reason === "interrupted"
+					? interruptedTurn
+					: failedHarnessTurn("opencode_turn_failed", "OpenCode could not complete the turn.")
+			}
+			const messages = await harness.messages()
+			const index = messages.findIndex(({ id: messageId }) => messageId === `msg_${id}`)
+			let input = 0
+			let output = 0
+			let cacheRead = 0
+			let cacheWrite = 0
+			for (const message of messages.slice(index < 0 ? messages.length : index + 1)) {
+				if (message.type === "user") {
+					break
+				}
+				const decoded = decodeUsage(message)
+				if (decoded._tag === "Some") {
+					input += decoded.value.tokens.input
+					output += decoded.value.tokens.output
+					cacheRead += decoded.value.tokens.cache?.read ?? 0
+					cacheWrite += decoded.value.tokens.cache?.write ?? 0
+				}
+			}
+			const text = result.text ?? ""
+			const bounded = truncateText(text, MAX_MESSAGE_TEXT_LENGTH)
+			return {
+				ok: true,
+				reply: {
+					thinking: null,
+					text: bounded,
+					...(bounded === text ? {} : { truncated: true as const }),
+					input_tokens: input,
+					output_tokens: output,
+					cache_read_input_tokens: cacheRead,
+					cache_creation_input_tokens: cacheWrite,
+					stop_reason: { type: "end_turn" },
+				},
+			}
+		},
+		abort: (id) => harness.abort({ operationId: nativeOperationId(id) }),
+		alarm: () => lifecycle.alarm(),
+	}
+}

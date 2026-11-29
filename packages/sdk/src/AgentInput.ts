@@ -1,11 +1,15 @@
 import type { CreateAgentBody } from "./Api.ts"
 import type { AgentModel } from "./Schemas.ts"
 
+export const AGENT_HARNESSES = ["pi", "codex", "claude-code", "deepseek", "opencode"] as const
+export const DEFAULT_AGENT_HARNESS = AGENT_HARNESSES[0]
+
 export const normalizeAgentModel = (input: string | AgentModel): AgentModel =>
 	typeof input === "string" ? { id: input } : input
 
 export const normalizeAgentCreateBody = ({
 	name,
+	harness,
 	model,
 	system,
 	description,
@@ -13,6 +17,7 @@ export const normalizeAgentCreateBody = ({
 	tools,
 }: CreateAgentBody) => ({
 	name,
+	harness: harness ?? DEFAULT_AGENT_HARNESS,
 	model: normalizeAgentModel(model),
 	system: system ?? null,
 	description: description ?? null,

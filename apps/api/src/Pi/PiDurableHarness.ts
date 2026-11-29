@@ -1,4 +1,10 @@
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
+import { nativeHarness } from "../Harness/NativeCli.ts"
+import {
+	resolveHarnessModel,
+	supportsDeclaredTools,
+	supportsHarnessModel,
+} from "../Harness/AgentHarnessAdmission.ts"
 import {
 	AgentVersionByNumberView,
 	agentVersionLookupKey,
@@ -462,12 +468,44 @@ export const PiDurableHarnessLive = boundedHarness(
 						return yield* Effect.fail(missingVersion)
 					}
 
-					const resolved = resolveCatalogModel(version.model.id, customProviders)
-					if (resolved === null) {
+					const resolved = resolveHarnessModel(
+						version.harness,
+						version.model.id,
+						resolveCatalogModel(version.model.id, customProviders),
+					)
+					if (resolved === null || !supportsHarnessModel(version.harness, resolved)) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "unknown_model_error",
 							message: `Unsupported model "${version.model.id}". Supported providers: ${supportedProvidersDescription(customProviders)}.`,
+							terminal: true,
+						})
+					}
+
+					if (
+						!supportsDeclaredTools(version.harness) &&
+						(version.tools.length > 0 || version.mcp_servers.length > 0)
+					) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "unsupported_harness_tools",
+							message: `Harness "${version.harness}" does not support declared MCP servers or custom tools.`,
+							terminal: true,
+						})
+					}
+
+					if (
+						nativeHarness(version.harness) &&
+						(filesOf(args.resources).length > 0 ||
+							artifactsOf(args.resources).length > 0 ||
+							memoryStoresOf(args.resources).length > 0 ||
+							skillsOf(args.resources).length > 0)
+					) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "unsupported_harness_mounts",
+							message:
+								"This harness accepts repository mounts. Files, artifacts, skills, and memory mounts require a Durable Object harness.",
 							terminal: true,
 						})
 					}
@@ -477,7 +515,7 @@ export const PiDurableHarnessLive = boundedHarness(
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "invalid_turn_input",
-							message: "Turn contained no user message to send to Pi.",
+							message: "Turn contained no user message.",
 							terminal: false,
 						})
 					}
@@ -582,6 +620,7 @@ export const PiDurableHarnessLive = boundedHarness(
 					const tools = version.tools.length === 0 ? undefined : encodeAgentTools(version.tools)
 
 					const request: PiTurnRequest = {
+						harness: version.harness,
 						operationId,
 						turn: args.turn,
 						provider: resolved.provider,
