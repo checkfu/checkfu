@@ -812,13 +812,6 @@ export const verificationTags = [
 
 const gaps = [
 	{
-		id: "published-vault-credentials",
-		status: "product gap",
-		reason:
-			"The pinned SDK's vault creation is rejected by the current credential API. A supported package/server pair and its upgrade behavior must be qualified before release.",
-		source: "tools/release/ReleasedClients.ts",
-	},
-	{
 		id: "model-usage-other-harnesses",
 		status: "product gap",
 		reason:
