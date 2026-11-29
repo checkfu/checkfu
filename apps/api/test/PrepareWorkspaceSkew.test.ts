@@ -66,6 +66,11 @@ describe("preparing a workspace across a deploy", () => {
 		})
 	})
 
+	it("reads a successful reply from a previous workspace that omits machine credentials", () => {
+		const previous = { ok: true, environment_config: LIMITED }
+		expect(decodeResult(previous)).toEqual(previous)
+	})
+
 	it("keeps a turn's networking from the hosts the previous API sent", () => {
 		const pinned = pinWorkspaceEnvironment(undefined, { turn: 1 }, ["api.example.com"], undefined)
 		expect(pinned).toEqual({ turn: 1, hosts: ["api.example.com"] })

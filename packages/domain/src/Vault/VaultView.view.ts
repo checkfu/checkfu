@@ -1,11 +1,17 @@
 import * as Domain from "@alchemy.run/domain"
-import { VaultSnapshot } from "@checkfu/sdk/Schemas"
+import { VaultSnapshot as PublicVaultSnapshot } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { Vault } from "./Vault.aggregate.ts"
 
-export { VaultSnapshot }
+export const VaultSnapshot = Schema.Struct({
+	...PublicVaultSnapshot.fields,
+	metadata: StoredResourceMetadata,
+})
+export type VaultSnapshot = typeof VaultSnapshot.Type
 
 export class VaultView extends Domain.View("VaultView", {
+	version: 1,
 	from: [Vault],
 	key: Vault,
 	state: Schema.NullOr(VaultSnapshot),
@@ -18,13 +24,21 @@ export class VaultView extends Domain.View("VaultView", {
 						id: ctx.key.id,
 						type: "vault" as const,
 						display_name: e.display_name,
+						metadata: e.metadata,
 						custody: { storing: 0, held: 0, erasing: 0 },
 						created_at: ctx.at,
 						updated_at: ctx.at,
 						archived_at: null,
 					},
 		"vault.renamed": (state, e, ctx) =>
-			state === null ? null : { ...state, display_name: e.display_name, updated_at: ctx.at },
+			state === null
+				? null
+				: {
+						...state,
+						display_name: e.display_name,
+						metadata: e.metadata ?? state.metadata,
+						updated_at: ctx.at,
+					},
 		"vault.credential_attached": (state) =>
 			state === null || state.archived_at
 				? state

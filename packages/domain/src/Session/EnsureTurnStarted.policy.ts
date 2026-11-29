@@ -10,7 +10,7 @@ import { TurnContinued } from "./PauseTurn.command.ts"
 import { RunTurn, segmentKey } from "./RunTurn.saga.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { Session } from "./Session.aggregate.ts"
-import { TurnInput } from "./TurnInput.view.ts"
+import { systemContextForSegment, TurnInput } from "./TurnInput.view.ts"
 
 export const ENSURED_TURN_DEADLINE = "ensured-turn-deadline"
 
@@ -74,6 +74,7 @@ export const ensureTurnStarted = Effect.gen(function* () {
 		if (segment > 1) {
 			yield* unschedule(ensuredDeadline(segment - 1))
 		}
+		const systemContext = systemContextForSegment(state)
 		yield* runs.start(segmentKey(source.id, state.turn, segment), {
 			session_id: source.id,
 			agent_id: state.agent_id,
@@ -82,7 +83,7 @@ export const ensureTurnStarted = Effect.gen(function* () {
 			turn: state.turn,
 			input: state.input,
 			resources: state.resources,
-			...(state.system_context === undefined ? {} : { system_context: state.system_context }),
+			...(systemContext === undefined ? {} : { system_context: systemContext }),
 			...(state.unattended === undefined ? {} : { unattended: state.unattended }),
 			last_reply_turn: state.last_reply_turn,
 			segment,

@@ -27,7 +27,7 @@ const AutomationConfiguration = {
 	name: AutomationName,
 	description: Schema.NullOr(AutomationDescription),
 	text: MessageText,
-	schedule: AutomationSchedule,
+	schedule: Schema.NullOr(AutomationSchedule),
 	session_inputs: Schema.optionalKey(AutomationSessionInputsText),
 }
 

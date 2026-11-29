@@ -254,6 +254,27 @@ describe("the session fold", () => {
 		)
 	})
 
+	it("correlates an MCP result by its MCP call ID", () => {
+		const state = fold([
+			{ type: "session.status_running", turn: 1 },
+			{
+				type: "agent.mcp_tool_use",
+				tool_use_id: "tu_1",
+				mcp_server_name: "docs",
+				name: "search",
+				input: {},
+			},
+			{
+				type: "agent.mcp_tool_result",
+				mcp_tool_use_id: "tu_1",
+				tool_use_id: "legacy_alias",
+				content: text("Found it"),
+				is_error: false,
+			},
+		])
+		expect(state.calls.get("tu_1")?.outcome?.text).toBe("Found it")
+	})
+
 	it("keeps a denied call denied when the error that reports the block arrives", () => {
 		const events: ReadonlyArray<SessionFoldEvent> = [
 			{ type: "session.status_running", turn: 1 },

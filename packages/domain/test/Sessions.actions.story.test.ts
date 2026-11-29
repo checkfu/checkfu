@@ -40,6 +40,7 @@ import {
 import { RunTurn, segmentKey, turnKey } from "../src/Session/RunTurn.saga.ts"
 import { SendUserInterrupt, UserInterrupt } from "../src/Session/SendUserInterrupt.command.ts"
 import {
+	messageContent,
 	SendUserMessage,
 	SessionStatusRunning,
 	UserMessage,
@@ -101,7 +102,7 @@ const started = (id: string) => {
 					title: null,
 				}),
 			),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Go" })),
+			Story.when(new SendUserMessage({ session_id: session.id, content: messageContent("Go") })),
 			Story.then(
 				session,
 				new UserMessage({ content: [{ type: "text", text: "Go" }] }),
@@ -187,7 +188,9 @@ describe("Sessions: a turn that waits on its calls", () => {
 					asked_calls: 1,
 					interrupted: false,
 				}),
-				Story.when(new SendUserMessage({ session_id: session.id, text: "Hurry" })),
+				Story.when(
+					new SendUserMessage({ session_id: session.id, content: messageContent("Hurry") }),
+				),
 				Story.rejected(new SessionAwaitingAction({ session_id: session.id })),
 				Story.when(
 					new AbandonTurn({
@@ -387,6 +390,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 					new UserInterrupt({ segment: 1, turn: 1 }),
 					new SessionStatusIdle({
 						stop_reason: { type: "interrupted" },
+						interrupted_by_user: true,
 						turn: 1,
 						event_ids: encodeToolUseIds(["tu_9"]),
 					}),
@@ -641,6 +645,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 				}),
 				new SessionStatusIdle({
 					stop_reason: { type: "interrupted" },
+					interrupted_by_user: true,
 					turn: 1,
 					event_ids: encodeToolUseIds(["tu_3"]),
 				}),
@@ -667,7 +672,9 @@ describe("Sessions: a turn that waits on its calls", () => {
 		const req2 = `${turnKey(session.id, 2)}:req:1`
 		return story(
 			...steps,
-			Story.when(new SendUserMessage({ session_id: session.id, text: "Then this" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("Then this") }),
+			),
 			Story.then(session, new UserMessage({ content: [{ type: "text", text: "Then this" }] })),
 			...pausedOn(session.id, "tu_4", req1),
 			Story.saga(RunTurn, key, { _tag: "Completed", result: { status: "paused" } }),
@@ -677,6 +684,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 				new UserInterrupt({ segment: 1, turn: 1 }),
 				new SessionStatusIdle({
 					stop_reason: { type: "interrupted" },
+					interrupted_by_user: true,
 					turn: 1,
 					event_ids: encodeToolUseIds(["tu_4"]),
 				}),
@@ -709,12 +717,14 @@ describe("Sessions: a turn that waits on its calls", () => {
 		return story(
 			...steps,
 			...queued.flatMap((text) => [
-				Story.when(new SendUserMessage({ session_id: session.id, text })),
+				Story.when(new SendUserMessage({ session_id: session.id, content: messageContent(text) })),
 				Story.then(session, new UserMessage({ content: [{ type: "text", text }] })),
 			]),
 			...pausedOn(session.id, "tu_6", req1),
 			Story.saga(RunTurn, key, { _tag: "Completed", result: { status: "paused" } }),
-			Story.when(new SendUserMessage({ session_id: session.id, text: "One more" })),
+			Story.when(
+				new SendUserMessage({ session_id: session.id, content: messageContent("One more") }),
+			),
 			Story.rejected(new SessionAwaitingAction({ session_id: session.id })),
 		)
 	})
@@ -731,6 +741,7 @@ describe("Sessions: a turn that waits on its calls", () => {
 				new UserInterrupt({ segment: 1, turn: 1 }),
 				new SessionStatusIdle({
 					stop_reason: { type: "interrupted" },
+					interrupted_by_user: true,
 					turn: 1,
 					event_ids: encodeToolUseIds(["tu_8"]),
 				}),

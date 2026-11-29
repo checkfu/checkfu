@@ -32,6 +32,24 @@ export const MAX_THINKING_TEXT_LENGTH = 16_384
 export const MAX_ERROR_TYPE_LENGTH = 128
 export const MAX_ERROR_MESSAGE_LENGTH = 4096
 
+export const MicroUsd = Schema.Int.check(
+	Schema.isGreaterThanOrEqualTo(0),
+	Schema.isLessThanOrEqualTo(MAX_QUERY_INTEGER),
+).annotate({ description: "Millionths of one US dollar" })
+
+export const ModelRequestCost = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literals(["catalog_estimate", "provider_reported"]),
+		micro_usd: MicroUsd,
+	}),
+	Schema.Struct({ type: Schema.Literal("unknown"), micro_usd: Schema.Null }),
+	Schema.Struct({
+		type: Schema.Literal("cancelled_before_dispatch"),
+		micro_usd: Schema.Literal(0),
+	}),
+])
+export type ModelRequestCost = typeof ModelRequestCost.Type
+
 export const NonEmptyString = Schema.String.check(Schema.isMinLength(1))
 export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
@@ -45,6 +63,7 @@ import {
 	MAX_FILE_MOUNT_RELATIVE_LENGTH,
 	MAX_MOUNT_PATH_LENGTH,
 	SINGLE_PATH_SEGMENT_MESSAGE,
+	isRelativeFileMountPath,
 } from "./PathSegment.ts"
 export { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, MAX_MOUNT_PATH_LENGTH } from "./PathSegment.ts"
 
@@ -412,7 +431,7 @@ export const AgentSnapshot = Schema.Struct({
 	version: PositiveInt,
 	current_version_id: AgentVersionId,
 	name: AgentName,
-	harness: AgentHarness,
+	harness: NonEmptyString,
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),
@@ -1163,6 +1182,7 @@ export const AutomationSnapshot = Schema.Struct({
 export type AutomationSnapshot = typeof AutomationSnapshot.Type
 
 import {
+	MAX_QUERY_INTEGER,
 	MAX_ARTIFACT_CONTENT_TYPE_LENGTH,
 	MAX_ARTIFACT_FILES,
 	MAX_ARTIFACT_NAME_LENGTH,
@@ -1439,6 +1459,14 @@ export const WEBHOOK_EVENT_TYPES = [
 	"automation_run.started",
 	"automation_run.succeeded",
 	"automation_run.failed",
+	"deployment.created",
+	"deployment.updated",
+	"deployment.archived",
+	"deployment.paused",
+	"deployment.unpaused",
+	"deployment_run.started",
+	"deployment_run.succeeded",
+	"deployment_run.failed",
 	"artifact.created",
 	"artifact.version_added",
 	"artifact.published",
@@ -1554,6 +1582,7 @@ export const VaultSnapshot = Schema.Struct({
 	id: VaultId,
 	type: Schema.Literal("vault"),
 	display_name: NonEmptyString,
+	metadata: Schema.optionalKey(ResourceMetadata),
 	custody: VaultCustody,
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
@@ -1640,6 +1669,7 @@ export const MemoryStoreSnapshot = Schema.Struct({
 	type: Schema.Literal("memory_store"),
 	name: MemoryStoreName,
 	description: MemoryStoreDescription,
+	metadata: Schema.optionalKey(ResourceMetadata),
 	created_at: Schema.DateTimeUtc,
 	updated_at: Schema.DateTimeUtc,
 	archived_at: Schema.NullOr(Schema.DateTimeUtc),
@@ -1741,14 +1771,36 @@ export const SkillMountParams = Schema.Struct({
 	),
 })
 
-export const FileMountParams = Schema.Struct({
+const RelativeFileMountPath = ArtifactPath.check(Schema.isMaxLength(MAX_FILE_MOUNT_RELATIVE_LENGTH))
+
+const StoredFileMountParams = Schema.Struct({
 	type: Schema.Literal("file"),
 	file_id: FileId.annotate({
 		description: "File to place in the session's uploads directory, read-only",
 	}),
 	mount_path: Schema.optionalKey(
-		ArtifactPath.check(Schema.isMaxLength(MAX_FILE_MOUNT_RELATIVE_LENGTH)).annotate({
+		RelativeFileMountPath.annotate({
 			description: `Path relative to ${FILE_MOUNT_ROOT}, up to ${MAX_FILE_MOUNT_RELATIVE_LENGTH} UTF-16 code units. Defaults to the file's name.`,
+		}),
+	),
+})
+
+const RootedFileMountPath = Schema.String.check(
+	Schema.isMinLength(2),
+	Schema.isMaxLength(MAX_FILE_MOUNT_RELATIVE_LENGTH + 1),
+	Schema.isPattern(new RegExp(`^/${ARTIFACT_PATH.source.slice(1)}`, "u")),
+	Schema.makeFilter((path) =>
+		isRelativeFileMountPath(path.slice(1))
+			? undefined
+			: "Expected a file path inside the uploads directory",
+	),
+)
+
+export const FileMountParams = Schema.Struct({
+	...StoredFileMountParams.fields,
+	mount_path: Schema.optionalKey(
+		Schema.NullOr(Schema.Union([RelativeFileMountPath, RootedFileMountPath])).annotate({
+			description: `Path under ${FILE_MOUNT_ROOT}, such as /reports/input.csv. Omit it to use the filename, or send null to use the file ID.`,
 		}),
 	),
 })
@@ -1773,14 +1825,23 @@ export const AutomationRepositoryParams = Schema.Struct(
 	Struct.omit(GitHubRepositoryParams.fields, ["authorization_token"]),
 )
 
-export const AutomationSessionResource = Schema.Union([
+const automationSessionMounts = [
 	AutomationRepositoryParams,
 	MemoryStoreParams,
 	ArtifactMountParams,
 	SkillMountParams,
-	FileMountParams,
+] as const
+
+export const AutomationSessionResource = Schema.Union([
+	...automationSessionMounts,
+	StoredFileMountParams,
 ])
 export type AutomationSessionResource = typeof AutomationSessionResource.Type
+
+export const AutomationSessionResourceInput = Schema.Union([
+	...automationSessionMounts,
+	FileMountParams,
+])
 
 export const AutomationCustomTools = Schema.Literals(["refuse", "wait"])
 export type AutomationCustomTools = typeof AutomationCustomTools.Type

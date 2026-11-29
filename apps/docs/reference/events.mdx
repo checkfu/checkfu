@@ -28,46 +28,58 @@ You send these events, and they also appear in the Session's event history.
 | `user.interrupt`          |                                             | Stops the running turn.                                                           |
 | `user.tool_confirmation`  | `tool_use_id`, `result`, `deny_message`     | Allows or denies a waiting `agent.mcp_tool_use`. `deny_message` only with `deny`. |
 | `user.custom_tool_result` | `custom_tool_use_id`, `content`, `is_error` | Answers an `agent.custom_tool_use`.                                               |
-| `system.message`          | `content`                                   | Adds privileged context to the system instructions.                               |
+| `system.message`          | `content`                                   | Adds context to later turns and continuations.                                    |
+
+Receipts and history preserve the submitted text blocks for user messages and custom tool results. The model reads the blocks joined with newlines.
+
+A `system.message` affects turns and continuations whose start follows it in the event history. In a batch that starts a turn, send the system message before the user message to include its context in that turn.
 
 ## Agent events
 
-| Type                    | Fields                                                                                 | Meaning                                                                                  |
-| :---------------------- | :------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------- |
-| `agent.message`         | `content`, `truncated`                                                                 | The agent's reply.                                                                       |
-| `agent.thinking`        |                                                                                        | Marks a thinking step; the reasoning text is only streamed in live previews, not stored. |
-| `agent.tool_use`        | `tool_use_id`, `name`, `input`, `truncated`                                            | A built-in tool call.                                                                    |
-| `agent.tool_result`     | `tool_use_id`, `content`, `is_error`, `rejected`, `truncated`                          | Its result.                                                                              |
-| `agent.mcp_tool_use`    | `tool_use_id`, `mcp_server_name`, `name`, `input`, `evaluated_permission`, `truncated` | An MCP tool call. `ask` means it pauses for confirmation.                                |
-| `agent.mcp_tool_result` | `tool_use_id`, `content`, `is_error`, `rejected`, `truncated`                          | Its result.                                                                              |
-| `agent.custom_tool_use` | `tool_use_id`, `name`, `input`                                                         | A custom tool call for your application to run.                                          |
+| Type                    | Fields                                                                                 | Meaning                                                   |
+| :---------------------- | :------------------------------------------------------------------------------------- | :-------------------------------------------------------- |
+| `agent.message`         | `content`, `truncated`                                                                 | The agent's reply in text blocks.                         |
+| `agent.thinking`        |                                                                                        | Marks the start of a thinking step.                       |
+| `agent.tool_use`        | `tool_use_id`, `name`, `input`, `truncated`                                            | A built-in tool call.                                     |
+| `agent.tool_result`     | `tool_use_id`, `content`, `is_error`, `rejected`, `truncated`                          | Its result.                                               |
+| `agent.mcp_tool_use`    | `tool_use_id`, `mcp_server_name`, `name`, `input`, `evaluated_permission`, `truncated` | An MCP tool call. `ask` means it pauses for confirmation. |
+| `agent.mcp_tool_result` | `mcp_tool_use_id`, `content`, `is_error`, `rejected`, `truncated`                      | Its result.                                               |
+| `agent.custom_tool_use` | `tool_use_id`, `name`, `input`                                                         | A custom tool call for your application to run.           |
 
 On tool use events, `id` equals `tool_use_id`. `rejected` is `unavailable`, `invalid_arguments`, or `blocked`. `truncated: true` marks shortened text or tool inputs.
 
+MCP results use `mcp_tool_use_id` to refer to the tool-use event. The result still carries `tool_use_id` with the same value for existing clients. When reading sessions from an older server, use `tool_use_id` if `mcp_tool_use_id` is absent.
+
 ## Session and span events
 
-| Type                        | Fields                                              | Meaning                                |
-| :-------------------------- | :-------------------------------------------------- | :------------------------------------- |
-| `session.status_running`    | `turn`                                              | A turn started or resumed.             |
-| `session.status_idle`       | `stop_reason`, `turn`, `cancelled_event_ids`        | A turn stopped.                        |
-| `session.error`             | `error`                                             | A turn failed.                         |
-| `session.status_terminated` | `cancelled_event_ids`                               | The Session ended.                     |
-| `session.archived`          |                                                     | The Session was archived. Always last. |
-| `span.model_request_start`  | `model_request_start_id`                            | A model request started.               |
-| `span.model_request_end`    | `model_request_start_id`, `model_usage`, `is_error` | It finished, with token usage.         |
+| Type                        | Fields                                       | Meaning                                |
+| :-------------------------- | :------------------------------------------- | :------------------------------------- |
+| `session.status_running`    | `turn`                                       | A turn started or resumed.             |
+| `session.status_idle`       | `stop_reason`, `turn`, `cancelled_event_ids` | A turn stopped.                        |
+| `session.error`             | `error`                                      | A turn failed.                         |
+| `session.status_terminated` | `cancelled_event_ids`                        | The Session ended.                     |
+| `session.archived`          |                                              | The Session was archived. Always last. |
+| `span.model_request_start`  | `model_request_start_id`                     | A model request started.               |
+| `span.model_request_end`    | `start_event_id`, `model_usage`, `is_error`  | It finished, with token usage.         |
+
+`span.model_request_end.start_event_id` points to the corresponding start event's `id`, including when the start predates the page or stream cursor. The `model_request_start_id` field still carries the request key on both events for clients that join on it.
 
 `cancelled_event_ids` lists tool calls that were still waiting when the turn or Session ended; they can no longer be answered.
 
 ## Stop reasons
 
-| `stop_reason.type`  | Meaning                                         |
-| :------------------ | :---------------------------------------------- |
-| `end_turn`          | The agent finished.                             |
-| `requires_action`   | Paused. Answer every call in `event_ids`.       |
-| `interrupted`       | A `user.interrupt` stopped the turn.            |
-| `retries_exhausted` | The turn failed. A `session.error` precedes it. |
-| `budget_reached`    | The model hit its output length limit.          |
-| `refusal`           | The model refused.                              |
+| `stop_reason.type`  | Meaning                                                                                     |
+| :------------------ | :------------------------------------------------------------------------------------------ |
+| `end_turn`          | The turn finished or applied a user interrupt.                                              |
+| `requires_action`   | Paused. Answer the remaining calls in `event_ids`.                                          |
+| `interrupted`       | The harness stopped the turn. Earlier sessions also used this reason after user interrupts. |
+| `retries_exhausted` | The turn failed. A `session.error` precedes it.                                             |
+| `budget_reached`    | The turn stopped on a spend budget. Earlier sessions also used this reason for output caps. |
+| `refusal`           | The model refused.                                                                          |
+
+A partial tool answer is followed by another `requires_action` event with the remaining call IDs. When the last answer is accepted, the turn resumes. An applied interrupt keeps its `user.interrupt` event before the stop.
+
+An output cap marks the reply with `truncated: true` and ends the turn. A queued message starts the next turn. A refusal or budget stop retains queued messages until a new turn starts.
 
 ## session.error
 
@@ -87,6 +99,8 @@ On tool use events, `id` equals `tool_use_id`. `rejected` is `unavailable`, `inv
 | `terminal`          | The Session ends. `session.status_terminated` follows.      |
 | `retrying`          | Present in the schema for retried failures (informational). |
 
+The `session.status_idle` event includes `stop_details`. It is null when Checkfu has no details to publish.
+
 ## Send events
 
 `POST /v1/sessions/{session_id}/events` with `{ "events": [...] }` returns one receipt per event in `data`. A `user.message` receipt includes `turn` and `queued`.
@@ -98,7 +112,7 @@ On tool use events, `id` equals `tool_use_id`. `rejected` is `unavailable`, `inv
 | `user.message` text            | 16,384 UTF-16 code units, after joining blocks with `\n`           |
 | `user.custom_tool_result` text | 16,384 UTF-16 code units after joining with `\n` (up to 64 blocks) |
 | `system.message`               | 1,000 blocks per event; 100,000 cumulative JSON chars per Session  |
-| `deny_message`                 | 4,096 characters                                                   |
+| `deny_message`                 | 4,096 characters. Null is equivalent to omission.                  |
 | Messages queued behind a turn  | 8. Over it: `429`.                                                 |
 
 | Error                           | Cause                                                                                                                              |
@@ -109,6 +123,8 @@ On tool use events, `id` equals `tool_use_id`. `rejected` is `unavailable`, `inv
 
 To retry safely, give each event an `id` (up to 128 characters) or pass an `Idempotency-Key`; resending returns the original receipts. If a later event in a batch fails (`index > 0`), the error body includes `accepted` (receipts for earlier events) and `failed_index`. If the server could not confirm whether an event was recorded, you get `unconfirmed_index` (including `0`, plus `accepted` when earlier events succeeded); resend with the same IDs.
 
+User messages preserve the order and boundaries of their content blocks in receipts, history, and streams. Keep the same blocks when you retry a message with the same ID or key.
+
 ## List events
 
 ```sh
@@ -116,7 +132,9 @@ curl --fail-with-body "$CHECKFU_BASE_URL/v1/sessions/$SESSION_ID/events?limit=10
   -H "Authorization: Bearer $CHECKFU_API_KEY"
 ```
 
-Query parameters: `limit` (1 to 100, default 50), `order` (`asc` or `desc`), `page` (previous `next_page`), and `types` (repeatable).
+Use `limit` (1 to 100, default 50), `order` (`asc` or `desc` by event sequence), `page` (previous `next_page`), and `types` (repeatable, also accepted as `types[]`).
+
+Filter by processing time with `created_at[gt]`, `created_at[gte]`, `created_at[lt]`, or `created_at[lte]`. Give an ISO 8601 timestamp for each bound. The filter compares the published `processed_at` timestamp and excludes events that are still unprocessed. A filtered page can be short or empty. Follow `next_page` until it is null to finish scanning.
 
 ## Stream events
 
@@ -150,7 +168,7 @@ event: event_delta
 data: {"type":"event_delta","event_id":"sevt_..._agent.message_2_...","delta":{"type":"content_delta","index":0,"content":{"type":"text","text":"Do"}}}
 ```
 
-Previews have no `seq` and do not advance the cursor. Append each delta to block `index`, then replace the preview when the stored `agent.message` with the same `id` arrives. The SDK's `accumulateSessionEvent` handles this for you:
+Previews have no `seq` and do not advance the cursor. Thinking previews send only `event_start`. Append each delta to block `index`. A missing index means block zero. Replace the preview when the stored `agent.message` with the same `id` arrives. The SDK's `accumulateSessionEvent` also clears unfinished previews when a request fails or the turn stops. It marks a committed reply with `settled: true`.
 
 ```ts
 import Checkfu, { accumulateSessionEvent, type SessionMessagePreview } from "@checkfu/sdk"

@@ -133,8 +133,36 @@ const REPOSITORY = {
 }
 
 const STANDING = {
+	"ModelRequest.ARecordedRequestHasItsOwnerAndPricing": "proved",
+	"ModelRequest.OnlyASettledRequestHasKnownUsage": "proved",
+	"ModelRequest.UnknownUsageHasNoAssumedTokens": "proved",
+	"ModelRequest.UnknownCostIsNotZero": "proved",
+	"ModelRequest.CancelledBeforeDispatchHasZeroUsageAndCost": "proved",
+	"ModelRequest.CacheWritesHaveRetentionCounts": "proved",
+	"ModelRequest.TheOwnerAndRequestSequenceNeverChange": "proved",
+	"ModelRequest.PricingNeverChangesAfterTheRequestStarts": "proved",
+	"ModelRequest.SettledUsageNeverChanges": "proved",
+	"SessionUsage.ASettlementHasAStartedRequest": "proved",
+	"SessionUsage.UnpricedRequestsAreSettled": "proved",
+	"SessionUsage.UnreportedUsageIsSettled": "proved",
+	"SessionUsage.CacheWritesHaveRetentionCounts": "proved",
+	"SessionUsage.KnownCostNeverDecreases": "proved",
+	"SessionUsage.RecordingStartNeverMoves": "proved",
+	"SessionUsage.RequestCountsNeverDecrease": "proved",
+	"BeginModelUsage.OnlyTheRunningTurnStartsARequest": "proved",
+	"BeginModelUsage.AStartedRequestBelongsToItsSession": "proved",
+	"BeginModelUsage.RegistrationRetriesDoNotCountAgain": "proved",
+	"BeginModelUsage.TheRecordedPriceIsTheAdmittedPrice": "proved",
+	"SettleModelUsage.SettlementUsesItsOwnSession": "proved",
+	"SettleModelUsage.ARequestContributesAtMostOnce": "proved",
+	"SettleModelUsage.ASettlementKeepsItsPricingSnapshot": "proved",
+	"SettleModelUsage.BothOwnersRecordTheSameUsage": "proved",
+	"SettleModelUsage.KnownCostCountsTheOriginalSettlement": "proved",
+	"SettleModelUsage.UnknownCostRemainsVisible": "proved",
+	"SettleModelUsage.UnknownTokenUsageRemainsVisible": "proved",
 	"Agent.StatusIsKnown": "proved",
-	"Agent.HarnessIsKnown": "proved",
+	"Agent.HarnessIsNamed": "proved",
+	"Agent.VersionChangesUseAnAvailableHarness": "proved",
 	"Agent.CreatedExactlyWhenVersioned": "proved",
 	"Agent.ConfigurationIsStableWithinAVersion": "proved",
 	"Agent.CreatedAgentNeverReturnsToUninitialized": "proved",
@@ -176,7 +204,7 @@ const STANDING = {
 	"Session.StatusRunningCarriesStartedTurn": "proved",
 	"Session.StatusIdleCarriesEndedTurn": "proved",
 	"Session.AbandonedTurnEnds": "proved",
-	"Session.ATruncatedReplyNeverEndsTheTurnAsFinished": "proved",
+	"Session.ATruncatedReplyKeepsItsStopReasonAndFlag": "proved",
 	"Session.AgentMessageEndsTheTurn": "proved",
 	"Session.OpenModelRequestClosedBeforeLeavingRunning": "proved",
 	"Artifact.StatusIsKnown": "proved",
@@ -241,6 +269,7 @@ const STANDING = {
 	"Session.AContinuationKeepsTheTurn": "proved",
 	"Session.APausedTurnGoesOnOnceAnswered": "proved",
 	"Session.AnInterruptEndsAPausedTurn": "proved",
+	"Session.AUserInterruptMarksItsSettledTurn": "proved",
 	"Session.AnInterruptedTurnNeitherWaitsNorGoesOn": "proved",
 	"Session.AnInterruptedTurnStaysInterrupted": "proved",
 	"Session.ADeadlineAbandonsOnlyItsOwnSegment": "proved",
@@ -258,9 +287,11 @@ const STANDING = {
 	"RequestToolAction.ARequestWaitsInItsOwnTurn": "proved",
 	"ConfirmTool.OnlyAPendingCallOfTheRunningTurnIsConfirmed": "proved",
 	"ConfirmTool.AnAnswerMatchesItsSessionAndCall": "proved",
+	"ConfirmTool.APartialAnswerReportsOnlyTheOutstandingCalls": "proved",
 	"ConfirmTool.AnAnswerKeepsTheTurn": "proved",
 	"ReturnCustomToolResult.OnlyAPendingCallOfTheRunningTurnGetsAResult": "proved",
 	"ReturnCustomToolResult.AResultMatchesItsSessionAndCall": "proved",
+	"ReturnCustomToolResult.APartialAnswerReportsOnlyTheOutstandingCalls": "proved",
 	"ReturnCustomToolResult.AResultKeepsTheTurn": "proved",
 	"Automation.StatusIsKnown": "proved",
 	"Automation.NothingRunsBeforeCreation": "proved",
@@ -300,6 +331,8 @@ const STANDING = {
 	"MemoryStore.CountMovesByAtMostOne": "proved",
 	"MemoryStore.TheLayoutChangesExactlyWhenTheCountDoes": "proved",
 	"MemoryStore.UpdateKeepsWhatItDoesNotName": "proved",
+	"MemoryStore.StaleConfigurationCannotChangeIt": "proved",
+	"MemoryStore.OnlyAConfigurationUpdateAdvancesItsVersion": "proved",
 	"Memory.StatusIsKnown": "proved",
 	"Memory.PlacedExactlyWhenWritten": "proved",
 	"Memory.AMemoryNeverLeavesItsPlace": "proved",
@@ -587,6 +620,8 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			"ReturnCustomToolResult",
 			"ArchiveSession",
 			"ClaimIdempotencyKey",
+			"BeginModelUsage",
+			"SettleModelUsage",
 			"AdmitAutomation",
 			"PauseAutomation",
 			"ResumeAutomation",
@@ -653,6 +688,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				require: { proved: PROVED },
 			}).pipe(Effect.provide(NodeServices.layer)),
 		)
+		Effect.runSync(Effect.logInfo(Verify.render(report)))
 		const replyUnreached = report.rules.some(
 			(rule) => rule.name === REPLY_WITNESS && rule.standing === "unreached",
 		)
@@ -674,7 +710,6 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			: []
 		expect(missingReply).toHaveLength(replyUnreached ? 1 : 0)
 		const remaining = report.undone.filter((reason) => !missingReply.includes(reason))
-		Effect.runSync(Effect.logInfo(Verify.render(report)))
 		expect(remaining).toEqual([])
 		expect(Verify.verified({ ...report, undone: remaining })).toBe(true)
 		// The required interrupt recovery test drives this policy even when search leaves it idle.
@@ -710,6 +745,11 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				kind: "projection",
 				name: "Listing",
 				reason: "is not declared in a file the model's file imports",
+			},
+			{
+				kind: "view",
+				name: "ModelUsageHistory",
+				reason: "no rule reads it and no policy reacts to it",
 			},
 			{
 				kind: "view",
@@ -998,6 +1038,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 							next_version_id: v2Id,
 							configuration: {
 								harness: "pi",
+								metadata: "{}",
 								mcp_servers: NO_MCP_SERVERS,
 								tools: NO_AGENT_TOOLS,
 								name: "Post-Admission Agent v2",
@@ -1015,6 +1056,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 							next_version_id: vNoopId,
 							configuration: {
 								harness: "pi",
+								metadata: "{}",
 								mcp_servers: NO_MCP_SERVERS,
 								tools: NO_AGENT_TOOLS,
 								name: "Post-Admission Agent v2",
@@ -1038,10 +1080,16 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					)
 					yield* recordStep("admitted-v2-alongside-v1")
 					yield* sessions.send(
-						new SendUserMessage({ session_id: sessionV1Ref.id, text: "Run on v1" }),
+						new SendUserMessage({
+							session_id: sessionV1Ref.id,
+							content: messageContent("Run on v1"),
+						}),
 					)
 					const queuedSendReceipt = yield* sessions.send(
-						new SendUserMessage({ session_id: sessionV1Ref.id, text: "Queued follow-up on v1" }),
+						new SendUserMessage({
+							session_id: sessionV1Ref.id,
+							content: messageContent("Queued follow-up on v1"),
+						}),
 					)
 					const completedTurnWorld = yield* recordStep("completed-two-turns-on-v1-while-head-is-v2")
 
@@ -1288,7 +1336,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				row.state.name,
 				row.state.agent_version,
 				row.state.activation,
-				row.state.schedule.expression,
+				row.state.schedule?.expression ?? "",
 			]),
 		).toEqual([["Updated Automation", 1, 1, "0 12 * * *"]])
 		expect(
@@ -1454,6 +1502,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 		for (const tamper of [
 			{ system: "Tampered system prompt" },
 			{ model: { id: "tampered-model" } },
+			{ metadata: '{"owner":"tampered"}' },
 			{ id: AgentVersionId.make("aver_tampered") },
 		]) {
 			expect(

@@ -102,9 +102,10 @@ describe("PiSession real Durable Object under workerd", () => {
 				"authored-project-cli",
 				"authored-project-mcp",
 				"output-history-clients",
+				"model-usage-clients",
 			],
 		},
-		async () => {
+		async ({ task }) => {
 			const deadline = Date.now() + 15_000
 			let mcpUrl: string | undefined
 			while (mcpUrl === undefined && Date.now() < deadline) {
@@ -131,11 +132,12 @@ describe("PiSession real Durable Object under workerd", () => {
 					: { kind: "reply", text: "The report is ready." },
 			)
 			try {
-				await authoredProjectJourney({
+				const candidateIntegrity = await authoredProjectJourney({
 					baseUrl,
 					mcpUrl: `${mcpUrl}/mcp`,
 					apiKey: TEST_API_KEY,
 				})
+				Object.assign(task.meta, { candidateIntegrity })
 			} finally {
 				fakeOpenAI.setHandler((req) => ({
 					kind: "reply",
@@ -202,6 +204,10 @@ describe("PiSession real Durable Object under workerd", () => {
 						.filter((event) => event.type === "agent.message")
 						.map((event) => event.content?.[0]?.text),
 				).toEqual([`Recovered: ${followUp}`])
+				const starts = events.filter(({ type }) => type === "span.model_request_start")
+				const ends = events.filter(({ type }) => type === "span.model_request_end")
+				expect(starts).toHaveLength(2)
+				expect(ends.map(({ start_event_id }) => start_event_id)).toEqual(starts.map(({ id }) => id))
 				expect(new Set(events.map((event) => event.id)).size).toBe(events.length)
 			} finally {
 				release()
@@ -224,6 +230,127 @@ describe("PiSession real Durable Object under workerd", () => {
 				],
 			},
 		})
+
+	it(
+		"records each provider request across a paused tool loop with its original pricing",
+		{ timeout: 60_000, tags: ["acceptance", "model-request-accounting"] },
+		async () => {
+			const agent = await createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Source reviewer",
+				model: "gpt-4o-mini",
+				tools: [
+					{
+						type: "custom",
+						name: "source_status",
+						description: "Read source status",
+						input_schema: { type: "object", properties: {} },
+					},
+				],
+			})
+			fakeOpenAI.setHandler((request) =>
+				request.toolOutputs.length === 0
+					? { kind: "tool_call", name: "source_status", arguments: {} }
+					: { kind: "reply", text: "The source is clean.", inputTokens: 21, outputTokens: 7 },
+			)
+			const before = fakeOpenAI.requests.length
+			const session = await createResource<SessionResource>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environmentId,
+				initial_events: [userMessage("Review the source status.")],
+			})
+			try {
+				await expect
+					.poll(
+						async () =>
+							(await listAllEvents(session.id)).findLast(
+								(event) => event.type === "session.status_idle",
+							)?.stop_reason?.type,
+						{ timeout: 20_000 },
+					)
+					.toBe("requires_action")
+				const path = `/v1/sessions/${session.id}/usage`
+				const first = await apiJson<{
+					readonly requests_started: number
+					readonly requests_settled: number
+					readonly known_cost_micro_usd: number
+				}>(path)
+				expect(first.status).toBe(200)
+				expect(first.body).toMatchObject({
+					requests_started: 1,
+					requests_settled: 1,
+					known_cost_micro_usd: 6,
+				})
+				const waiting = (await listAllEvents(session.id)).find(
+					(event) => event.type === "agent.custom_tool_use",
+				)
+				if (waiting?.tool_use_id === undefined) {
+					throw new Error("No pending source tool")
+				}
+				expect((await answer(session.id, waiting.tool_use_id, "Clean")).status).toBe(200)
+				await expect
+					.poll(
+						async () =>
+							(await listAllEvents(session.id)).findLast(
+								(event) => event.type === "session.status_idle",
+							)?.stop_reason?.type,
+						{ timeout: 20_000 },
+					)
+					.toBe("end_turn")
+				const total = await apiJson(path)
+				expect(total.body).toMatchObject({
+					requests_started: 2,
+					requests_settled: 2,
+					unpriced_requests: 0,
+					unreported_usage_requests: 0,
+					known_cost_micro_usd: 14,
+					recorded_usage: { input_tokens: 33, output_tokens: 13 },
+				})
+				const requests = await apiJson<{
+					readonly data: ReadonlyArray<{
+						readonly id: string
+						readonly turn: number
+						readonly status: string
+						readonly pricing: unknown
+						readonly cost: unknown
+					}>
+					readonly next_page: string | null
+				}>(path + "/requests?limit=1")
+				expect(requests.body.data).toHaveLength(1)
+				expect(requests.body.data[0]).toMatchObject({
+					turn: 1,
+					status: "settled",
+					pricing: {
+						source: "@earendil-works/pi-ai@1.7.0",
+						per_million_tokens: { input: 0.15, output: 0.6 },
+					},
+					cost: { type: "catalog_estimate", micro_usd: 6 },
+				})
+				const cursor = requests.body.next_page
+				if (cursor === null) {
+					throw new Error("Missing model usage cursor")
+				}
+				const next = await apiJson<{
+					readonly data: ReadonlyArray<{
+						readonly id: string
+						readonly turn: number
+						readonly cost: unknown
+					}>
+				}>(path + "/requests?limit=1&page=" + encodeURIComponent(cursor))
+				expect(next.body.data).toHaveLength(1)
+				expect(next.body.data[0]).toMatchObject({
+					turn: 1,
+					cost: { type: "catalog_estimate", micro_usd: 8 },
+				})
+				expect(next.body.data[0]?.id).not.toBe(requests.body.data[0]?.id)
+				expect(fakeOpenAI.requests.length - before).toBe(2)
+				expect(JSON.stringify([total.body, requests.body, next.body])).not.toContain(
+					TEST_OPENAI_KEY,
+				)
+			} finally {
+				await apiJson(`/v1/sessions/${session.id}/archive`, { method: "POST" })
+			}
+		},
+	)
 
 	it("finishes an automation run whose tool would wait in a user-started session", async () => {
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
@@ -491,13 +618,19 @@ describe("PiSession real Durable Object under workerd", () => {
 			environment_id: environmentId,
 			initial_events: asInitialEvents(messages),
 		})
-		await waitForSession(session.id, (resource) => resource.turn === 1)
+		await waitForSession(
+			session.id,
+			(resource) => resource.turn === 1 && resource.status === "idle",
+		)
 		const history = await listAllEvents(session.id)
 		const recorded = history.flatMap((event) =>
 			event.type === "user.message" ? [event.content?.[0]?.text] : [],
 		)
 		expect(recorded).toHaveLength(messages.length)
 		expect(recorded.every((message, index) => message === messages[index])).toBe(true)
+		expect(history.find((event) => event.type === "agent.message")?.content).toEqual([
+			{ type: "text", text: "Received." },
+		])
 	}, 60_000)
 
 	it("replays a keyed session admission after its agent is archived", async () => {
@@ -791,13 +924,21 @@ describe("PiSession real Durable Object under workerd", () => {
 		}
 		const data = Uint8Array.from({ length: 300_000 }, (_, index) => (index * 29 + 3) % 256)
 		const key = { "idempotency-key": `file-${crypto.randomUUID()}` }
-		const created = await uploadFile("filename=report.pdf", data, key)
+		const form = new FormData()
+		form.append("file", new Blob([data], { type: "application/pdf" }), "report.pdf")
+		const created = await fetch(`${baseUrl}/v1/files`, {
+			method: "POST",
+			headers: { ...AUTH_HEADERS, ...key },
+			body: form,
+		})
 		expect(created.status, await created.clone().text()).toBe(201)
 		const file = (await created.json()) as StoredFile
 		expect(file).toMatchObject({
 			filename: "report.pdf",
 			content_type: "application/pdf",
+			mime_type: "application/pdf",
 			size: data.byteLength,
+			size_bytes: data.byteLength,
 			sha256: createHash("sha256").update(data).digest("hex"),
 		})
 		const bucket = artifactBucketName(workerStage)
@@ -1065,6 +1206,15 @@ describe("PiSession real Durable Object under workerd", () => {
 
 		const afterTurn1 = await waitForSession(session.id, (s) => s.status === "idle" && s.turn === 1)
 		expect(afterTurn1.status).toBe("idle")
+		const filters = new URLSearchParams({ agent_id: agentId, agent_version: "1", statuses: "idle" })
+		const listed = await pollResourceReady<{ readonly data: ReadonlyArray<SessionResource> }>(
+			`/v1/sessions?${filters}`,
+			(page) => page.data.some(({ id }) => id === session.id),
+		)
+		expect(listed.data.find(({ id }) => id === session.id)).toMatchObject({
+			status: "idle",
+			turn: 1,
+		})
 
 		const eventsAfterTurn1 = await listAllEvents(session.id)
 		expect(eventsAfterTurn1.map((e) => e.type)).toEqual([

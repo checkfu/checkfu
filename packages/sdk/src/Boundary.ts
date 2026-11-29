@@ -8,7 +8,7 @@ import type * as Schema from "effect/Schema"
 import type * as Stream from "effect/Stream"
 import type { CheckfuApi, CheckfuHttpApiClient, SessionStreamEvent } from "./Api.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
-import type { ApiSseError } from "./Sse.ts"
+import type { ApiSseError, UnknownSessionEvent } from "./Sse.ts"
 
 export type IsoDateTimes<T> = T extends DateTime.Utc
 	? string
@@ -121,10 +121,9 @@ export type EndpointSuccess<
 	E extends ApiEndpointName<G>,
 > = HttpApiClient.SuccessType<EndpointProp<ApiEndpoint<G, E>, "~Success">>
 
-export type EndpointSseEvent<
-	G extends ApiGroupName,
-	E extends ApiEndpointName<G>,
-> = UnwrapStreamElement<EndpointSuccess<G, E>>
+export type EndpointSseEvent<G extends ApiGroupName, E extends ApiEndpointName<G>> =
+	| UnwrapStreamElement<EndpointSuccess<G, E>>
+	| (G extends "sessions" ? (E extends "streamEvents" ? UnknownSessionEvent : never) : never)
 
 export type RawSseMethod = (request: {
 	readonly params?: unknown
@@ -164,7 +163,7 @@ export const lookupRawSseMethod = (
 }
 
 export const asEndpointSseStream = <G extends ApiGroupName, E extends ApiEndpointName<G>>(
-	stream: Stream.Stream<SessionStreamEvent, CheckfuSdkError>,
+	stream: Stream.Stream<SessionStreamEvent | UnknownSessionEvent, CheckfuSdkError>,
 ): Stream.Stream<EndpointSseEvent<G, E>, CheckfuSdkError> =>
 	stream as Stream.Stream<EndpointSseEvent<G, E>, CheckfuSdkError>
 

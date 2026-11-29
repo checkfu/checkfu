@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer"
 import * as Redacted from "effect/Redacted"
 import * as Schema from "effect/Schema"
 import * as SqlClient from "effect/sql/SqlClient"
-import { AgentId, ResourceListCursor } from "@checkfu/sdk/Schemas"
+import { AgentId, AutomationId, MemoryStoreId, ResourceListCursor } from "@checkfu/sdk/Schemas"
 import { listingDatabaseProps } from "../src/D1ListingStore.ts"
 import { POSTGRES_LISTING_SCHEMA } from "../src/PostgresListingSchema.ts"
 import { SqlListingStore, listingPage, makeSqlListingStore } from "../src/SqlListingStore.ts"
@@ -21,13 +21,21 @@ import type { Postgres } from "./helpers/DockerPostgres.ts"
 
 const migration = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8")
 
-const sqliteDdl = migration("../migrations/0001_listing.sql")
+const sqliteDdl =
+	migration("../migrations/0001_listing.sql") +
+	migration("../migrations/0002_session_listing_filters.sql") +
+	migration("../migrations/0003_deployment_run_listing.sql")
 
 type D1Database = Effect.Success<Cloudflare.D1.QueryDatabaseClient["raw"]>
 
 const sqliteDatabase = (sqlite: DatabaseSync): D1Database => {
 	const statement = (query: string, values: ReadonlyArray<unknown>) => ({
-		bind: (...next: ReadonlyArray<unknown>) => statement(query, next),
+		bind: (...next: ReadonlyArray<unknown>) => {
+			if (next.length > 100) {
+				throw new Error("D1 supports up to 100 bound parameters per statement.")
+			}
+			return statement(query, next)
+		},
 		all: () =>
 			Promise.resolve({
 				success: true,
@@ -46,6 +54,7 @@ const sqliteDatabase = (sqlite: DatabaseSync): D1Database => {
 const freshSqlite = () => {
 	const sqlite = new DatabaseSync(":memory:")
 	sqlite.exec(sqliteDdl)
+	sqlite.exec(sqliteSessionDdl)
 	return sqlite
 }
 
@@ -61,30 +70,35 @@ afterAll(async () => {
 	await postgres?.stop()
 }, 60_000)
 
-const resetPostgres = Effect.gen(function* () {
+const clearPostgres = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
+	yield* sql.unsafe("DROP TABLE IF EXISTS session_listing_memory")
 	yield* sql.unsafe("DROP TABLE IF EXISTS listing")
+})
+
+const migratePostgres = Effect.gen(function* () {
+	const sql = yield* SqlClient.SqlClient
 	for (const statement of POSTGRES_LISTING_SCHEMA) {
 		yield* sql.unsafe(statement)
 	}
 })
 
+const postgresClient = Layer.unwrap(
+	Effect.sync(() => {
+		if (postgres === undefined) {
+			throw new Error("Postgres did not start.")
+		}
+		return PgClient.layer({ url: Redacted.make(postgres.url) })
+	}),
+)
+
 const stores = {
 	memory: ListingStore.memory,
 	d1: Layer.unwrap(Effect.sync(() => SqlListingStore.pipe(Layer.provide(d1(freshSqlite()))))),
-	postgres: Layer.effect(ListingStore, Effect.andThen(resetPostgres, makeSqlListingStore)).pipe(
-		Layer.provide(
-			Layer.unwrap(
-				Effect.sync(() => {
-					if (postgres === undefined) {
-						throw new Error("Postgres did not start.")
-					}
-					return PgClient.layer({ url: Redacted.make(postgres.url) })
-				}),
-			),
-		),
-		Layer.orDie,
-	),
+	postgres: Layer.effect(
+		ListingStore,
+		clearPostgres.pipe(Effect.andThen(migratePostgres), Effect.andThen(makeSqlListingStore)),
+	).pipe(Layer.provide(postgresClient), Layer.orDie),
 }
 
 const filter = (overrides: Partial<ListingFilter> = {}): ListingFilter => ({
@@ -108,9 +122,137 @@ const row = (
 	agent_id: string | null = null,
 ) => ({ kind, id, created_at, agent_id, status })
 
+it.effect("upgrades retained PostgreSQL listings and supports repeated schema installation", () =>
+	Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* clearPostgres
+		yield* sql.unsafe(POSTGRES_LISTING_SCHEMA[0])
+		yield* sql`INSERT INTO listing ${sql.insert(row("session", "retained", 10, ARCHIVED, "reporter"))}`
+		yield* migratePostgres
+		yield* migratePostgres
+		const listing = yield* makeSqlListingStore
+		const kept = filter({ include_archived: true })
+		expect((yield* listing.page(kept, first)).entries).toEqual([{ id: "retained", created_at: 10 }])
+		expect(ids(yield* listing.page({ ...kept, agent_version: 2 }, first))).toEqual([])
+		yield* listing.record([
+			{
+				...row("session", "retained", 10, LISTED, "reporter"),
+				session_agent_version: 2,
+				memory_store_ids: ["notes"],
+				session_status: { value: "idle", seq: 1 },
+			},
+		])
+		expect(
+			(yield* listing.page({ ...kept, agent_version: 2, memory_store_id: "notes" }, first)).entries,
+		).toEqual([{ id: "retained", created_at: 10 }])
+		expect(ids(yield* listing.page(filter({ memory_store_id: "notes" }), first))).toEqual([])
+	}).pipe(Effect.provide([postgresClient, RuntimeContext.phantom])),
+)
+
 describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 	const provided = <A, E>(effect: Effect.Effect<A, E, ListingStore | RuntimeContext>) =>
 		effect.pipe(Effect.provide([store, RuntimeContext.phantom]))
+
+	it.effect("filters deployment run history by owner, trigger and outcome", () =>
+		provided(
+			Effect.gen(function* () {
+				const listing = yield* ListingStore
+				const scheduled = {
+					kind: "deployment_run",
+					id: "scheduled",
+					created_at: 20,
+					agent_id: "reporter",
+					status: LISTED,
+					deployment_id: "daily",
+					run_trigger: "schedule",
+					run_has_error: true,
+				} as const
+				yield* listing.record([
+					scheduled,
+					{ ...scheduled, id: "manual", run_trigger: "manual", run_has_error: false },
+					{ ...scheduled, id: "different", created_at: 10, deployment_id: "weekly" },
+					{ ...row("session", "opened", 20), deployment_id: "daily" },
+				])
+				yield* listing.record([scheduled])
+				const newest = filter({ kind: "deployment_run", order: "desc" })
+				const head = yield* listing.page(newest, { ...first, take: 1 })
+				expect(ids(head)).toEqual(["scheduled"])
+				expect(
+					ids(yield* listing.page(newest, { ...first, after: head.cursor ?? undefined })),
+				).toEqual(["manual", "different"])
+				expect(
+					ids(yield* listing.page({ ...newest, trigger_type: "manual", has_error: false }, first)),
+				).toEqual(["manual"])
+				expect(
+					ids(yield* listing.page({ ...newest, deployment_id: "weekly", has_error: true }, first)),
+				).toEqual(["different"])
+				expect(
+					ids(
+						yield* listing.page({ ...newest, created_from: 20, trigger_type: "schedule" }, first),
+					),
+				).toEqual(["scheduled"])
+			}),
+		),
+	)
+
+	it.effect(
+		"filters Sessions after replaying retained create events and reordered status changes",
+		() =>
+			provided(
+				Effect.gen(function* () {
+					const listing = yield* ListingStore
+					// A late historical create restores stable identity and position. It cannot undo a newer status.
+					yield* listing.record([
+						{ ...row("session", "seeded", 10), session_status: { value: "running", seq: 6 } },
+					])
+					const created = {
+						...row("session", "seeded", 1, LISTED, "reporter"),
+						session_agent_version: 2,
+						deployment_id: "automatic",
+						memory_store_ids: ["notes"],
+						session_status: { value: "idle", seq: 1 },
+					} as const
+					yield* listing.record([
+						created,
+						created,
+						{ ...row("session", "independent", 2, LISTED, "reporter"), session_agent_version: 1 },
+					])
+					const filters = {
+						agent_id: "reporter",
+						agent_version: 2,
+						deployment_id: "automatic",
+						memory_store_id: "notes",
+					}
+					expect(
+						(yield* listing.page(filter({ ...filters, statuses: ["running"] }), first)).entries,
+					).toEqual([{ id: "seeded", created_at: 1 }])
+					expect(
+						ids(yield* listing.page(filter({ ...filters, statuses: ["idle"] }), first)),
+					).toEqual([])
+					expect(
+						ids(yield* listing.page(filter({ ...filters, memory_store_id: "note" }), first)),
+					).toEqual([])
+					yield* listing.record([
+						{
+							...row("session", "seeded", 12, ARCHIVED),
+							session_status: { value: "terminated", seq: 20 },
+						},
+						{ ...row("session", "seeded", 9), session_status: { value: "idle", seq: 5 } },
+					])
+					expect(
+						ids(yield* listing.page(filter({ ...filters, statuses: ["terminated"] }), first)),
+					).toEqual([])
+					expect(
+						ids(
+							yield* listing.page(
+								filter({ ...filters, statuses: ["terminated", "running"], include_archived: true }),
+								first,
+							),
+						),
+					).toEqual(["seeded"])
+				}),
+			),
+	)
 
 	it.effect("filters by kind, status and agent, and moves a status only forward", () =>
 		provided(
@@ -143,6 +285,14 @@ describe.each(Object.entries(stores))("ListingStore (%s)", (_name, store) => {
 					"s3",
 					"s1",
 				])
+				expect(
+					ids(
+						yield* listing.page(
+							filter({ include_archived: true, created_from: 2, created_through: 2 }),
+							first,
+						),
+					),
+				).toEqual(["s2"])
 				expect(
 					ids(yield* listing.page(filter({ kind: "environment", include_archived: true }), first)),
 				).toEqual([])
@@ -272,6 +422,37 @@ describe("list cursors", () => {
 })
 
 describe("D1 listing queries", () => {
+	it.effect("upgrades retained rows and replays Session filter fields in place", () => {
+		const sqlite = new DatabaseSync(":memory:")
+		sqlite.exec(migration("../migrations/0001_listing.sql"))
+		sqlite.exec(
+			"INSERT INTO listing (kind, id, created_at, agent_id, status) VALUES ('session', 'retained', 10, 'reporter', 1)",
+		)
+		sqlite.exec(migration("../migrations/0002_session_listing_filters.sql"))
+		sqlite.exec(migration("../migrations/0003_deployment_run_listing.sql"))
+		return Effect.gen(function* () {
+			const listing = yield* ListingStore
+			const kept = filter({ include_archived: true })
+			expect(ids(yield* listing.page(kept, first))).toEqual(["retained"])
+			expect(ids(yield* listing.page({ ...kept, agent_version: 2 }, first))).toEqual([])
+			yield* listing.record([
+				{
+					...row("session", "retained", 10, LISTED, "reporter"),
+					session_agent_version: 2,
+					memory_store_ids: ["notes"],
+					session_status: { value: "idle", seq: 1 },
+				},
+			])
+			expect(
+				(yield* listing.page({ ...kept, memory_store_id: "notes", agent_version: 2 }, first))
+					.entries,
+			).toEqual([{ id: "retained", created_at: 10 }])
+			expect(ids(yield* listing.page(filter({ memory_store_id: "notes" }), first))).toEqual([])
+		}).pipe(
+			Effect.provide([SqlListingStore.pipe(Layer.provide(d1(sqlite))), RuntimeContext.phantom]),
+		)
+	})
+
 	it.effect("seek through the partial index that holds only the rows the page may return", () => {
 		const sqlite = freshSqlite()
 		return Effect.gen(function* () {

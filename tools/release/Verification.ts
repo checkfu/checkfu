@@ -23,6 +23,7 @@ const suite = {
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
+	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
@@ -34,6 +35,10 @@ const suite = {
 	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
+	usage: "apps/api/test/Api.model-usage.test.ts",
+	providerUsage: "apps/api/test/PiModelUsage.test.ts",
+	usageUi: "apps/app/test/session-usage.test.tsx",
+	usageProof: "packages/domain/test/ModelUsage.verify.test.ts",
 } as const
 
 interface SurfaceCell {
@@ -57,6 +62,7 @@ interface Journey {
 	readonly surfaces: ReadonlyArray<Surface>
 	readonly boundary: string
 	readonly notApplicable?: string
+	readonly expectedCases?: number
 }
 
 // Only surfaces that perform the promised action belong here. Reading another
@@ -127,6 +133,32 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP, native Workers, storage and Linux workspaces with a scripted model; downloaded code is rerun in an independent Node process",
+	},
+	{
+		id: "model-usage-provider-cancellation",
+		expectedCases: 2,
+		group: "api",
+		file: suite.providerUsage,
+		promise:
+			"Send no provider HTTP request after an interrupted or replaced turn finishes accounting admission",
+		surfaces: [],
+		boundary:
+			"real pinned provider SDK and HTTP transport, production accounting adapter and controlled private admission replies",
+		notApplicable:
+			"This shared dispatch guarantee does not qualify a public ledger or client surface.",
+	},
+	{
+		id: "model-usage-provider-retries",
+		expectedCases: 3,
+		group: "api",
+		file: suite.providerUsage,
+		promise:
+			"Admit every provider HTTP attempt, retain unknown earlier receipts and stop retries when accounting refuses or fails",
+		surfaces: [],
+		boundary:
+			"real pinned provider SDK and guarded HTTP transport, production accounting adapter and counted private recorder",
+		notApplicable:
+			"Provider dispatch is shared backend machinery; this check does not qualify public ledger storage or a client surface.",
 	},
 	{
 		id: "ui-schedule-session",
@@ -200,6 +232,103 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome; production dashboard build, signed-cookie Worker and HTTP/domain; clipboard is covered separately by the DOM adapter",
 		notApplicable: "Only the dashboard renders the example chooser",
+	},
+	{
+		id: "model-usage-mcp",
+		notApplicable: "Only MCP uses MCP protocol discovery and tool argument validation",
+		group: "mcp",
+		file: suite.mcp,
+		promise:
+			"Read recorded cost through the MCP protocol while retaining unavailable prices for unrecorded sessions",
+		surfaces: ["mcp"],
+		boundary:
+			"independent MCP client and production MCP/HTTP/domain; admitted idle session, not model dispatch",
+	},
+	{
+		id: "recorded-model-usage",
+		notApplicable:
+			"HTTP authorization and SDK reads are checked here; installed CLI/MCP queries and YAML runs have a separate native journey",
+		group: "api",
+		file: suite.usage,
+		promise:
+			"Read once-only usage receipts and immutable pricing without treating pending or unpriced requests as free",
+		surfaces: ["api", "sdk"],
+		boundary:
+			"production HTTP and domain handlers with source SDK; controlled receipt writes, not provider dispatch",
+	},
+	{
+		id: "model-usage-display",
+		notApplicable: "Only the dashboard renders cost details and refresh controls",
+		group: "ui",
+		file: suite.usageUi,
+		promise:
+			"Keep unknown costs, pending requests, pagination and refresh failures visible beside a known model cost subtotal",
+		surfaces: ["ui"],
+		boundary:
+			"dashboard DOM and production HTTP client; response fixtures, not a native browser or model runtime",
+	},
+	{
+		id: "model-request-accounting",
+		notApplicable:
+			"Provider dispatch and durable receipts are server behavior; client queries and UI rendering have separate journeys",
+		group: "project",
+		file: suite.project,
+		promise:
+			"Record each generation across a native tool loop with its admitted price and exact token totals",
+		surfaces: ["api"],
+		boundary:
+			"production native Workers and Durable Objects; local provider protocol server, real user tool response and independent receipt reads",
+	},
+	{
+		id: "model-usage-admission-proof",
+		group: "domain",
+		file: suite.usageProof,
+		promise: "Prove that the running session admits a request once and retains its price snapshot",
+		surfaces: [],
+		boundary:
+			"Alchemy/Z3 over both production decisions and their aggregate rules; real-handler concurrent replay is a separate domain test",
+	},
+	{
+		id: "model-usage-settlement-proof",
+		group: "domain",
+		file: suite.usageProof,
+		promise:
+			"Prove usage ownership, once-only settlement and matching receipt and session counters",
+		surfaces: [],
+		boundary:
+			"Alchemy/Z3 over the production settlement decision and aggregate rules; concurrent actual-handler verification is separate",
+	},
+	{
+		id: "model-usage-clients",
+		group: "project",
+		file: suite.project,
+		promise:
+			"Read per-request prices for a YAML-authored run through the installed CLI, SDK and MCP",
+		surfaces: ["yaml", "cli", "sdk", "mcp"],
+		boundary:
+			"native Workers and machine, local provider protocol, installed CLI and independent MCP client; exact saved prices and token totals",
+		notApplicable:
+			"This journey exercises authored runs and client reads; raw HTTP authorization and dashboard rendering have separate journeys",
+	},
+	{
+		id: "model-usage-empty-display",
+		group: "ui",
+		file: suite.usageUi,
+		promise:
+			"Show unavailable cost for a session without recorded requests and defer request history reads",
+		surfaces: ["ui"],
+		boundary: "dashboard DOM and production HTTP client; response fixtures",
+		notApplicable:
+			"Only the dashboard renders cost availability and controls request history loading",
+	},
+	{
+		id: "model-usage-zero-display",
+		group: "ui",
+		file: suite.usageUi,
+		promise: "Display known zero model cost separately from unavailable pricing",
+		surfaces: ["ui"],
+		boundary: "dashboard DOM and production HTTP client; response fixtures",
+		notApplicable: "Only the dashboard formats numeric prices for display",
 	},
 	{
 		id: "installed-entrypoints",
@@ -291,6 +420,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome, production dashboard build, real Worker handler and API domain, loopback origin",
 	},
 	{
+		id: "browser-memory-conflict",
+		group: "browser",
+		file: suite.browserMemory,
+		promise: "Keep a memory draft through a stale save and confirm an overwrite in Chrome",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard and HTTP/domain; independent SDK reads verify identity, versions and content hashes",
+		notApplicable: "The editable draft and overwrite confirmation are dashboard controls",
+	},
+	{
 		id: "browser-file-upload",
 		group: "browser",
 		file: suite.browserFiles,
@@ -348,6 +487,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary: "independent official MCP clients; protocol negotiation and production HTTP/domain",
 	},
 	{
+		id: "deployment-mcp-run",
+		group: "mcp",
+		file: suite.mcp,
+		promise:
+			"Discover a Deployment, start it, then retrieve and replay one settled run through MCP",
+		surfaces: ["mcp"],
+		boundary:
+			"Independent MCP SDK, generated tools and production HTTP/domain; a separate SDK reads the Session",
+		notApplicable: "Only the MCP surface exposes tool discovery and tool calls",
+	},
+	{
 		id: "authored-project-cli",
 		group: "project",
 		file: suite.project,
@@ -402,7 +552,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Refuse stale mount identities and inactive resources at admission commit while allowing a valid older pin",
 		surfaces: ["api"],
 		boundary:
-			"authenticated production HTTP/domain; lifecycle changes injected at admission commit in idle, start and queue modes; in-memory stores, not Worker/storage atomicity",
+			"authenticated production HTTP/domain; lifecycle races in idle, start and queue modes; every file position at the supported cap; in-memory stores, not Worker/storage atomicity",
 	},
 	{
 		id: "artifact-mount",
@@ -575,16 +725,31 @@ export const verificationTags = [
 
 const gaps = [
 	{
+		id: "published-vault-credentials",
+		status: "product gap",
+		reason:
+			"The pinned SDK's vault creation is rejected by the current credential API. A supported package/server pair and its upgrade behavior must be qualified before release.",
+		source: "tools/release/ReleasedClients.ts",
+	},
+	{
+		id: "model-usage-other-harnesses",
+		status: "product gap",
+		reason:
+			"Per-request usage recording is wired to the default harness. Additional harnesses still require dispatch admission and immutable receipt hooks; turn totals do not establish per-request accounting.",
+		source: "apps/api/src/Pi/PiSession.do.ts",
+	},
+	{
 		id: "mcp-oauth-refresh",
 		status: "product gap",
-		reason: "CredentialAuth supports static bearer credentials, not OAuth refresh.",
+		reason:
+			"Owner authorization and automatic refresh are not implemented for managed MCP credentials.",
 		source: "packages/sdk/src/Schemas.ts",
 	},
 	{
 		id: "other-browser-journeys",
 		status: "unverified",
 		reason:
-			"Browser evidence covers a signed-in agent edit and navigation. Session admission, memory editing and other dashboard paths have DOM evidence only.",
+			"Registered Chrome cases cover sign-in, editing conflicts, Session admission, uploads, output history, diagnostics and scheduling. Dashboard paths outside the registered cases still need browser evidence.",
 		source: "apps/app/test/user-journey.test.tsx",
 	},
 	{
@@ -657,7 +822,18 @@ const expectedFile = (journey: Journey, run: Evidence | undefined): string | und
 	return `${cwd}/${journey.file.slice(runner.cwd.length + 1)}`
 }
 
-export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
+const installedPackageGroups: ReadonlySet<Group> = new Set([
+	"clients",
+	"coding-cli-yaml",
+	"coding-sdk-mcp",
+	"project",
+])
+
+export const matrix = (
+	source: Source,
+	evidence: ReadonlyArray<Evidence>,
+	candidateIntegrity?: string,
+) => {
 	const cases = journeys.map((journey) => {
 		const runs = evidence.filter((run) => run.group === journey.group)
 		const run = runs[0]
@@ -679,16 +855,21 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 			(run?.preparation?.exitCode === 0 &&
 				JSON.stringify(run.preparation.command) === JSON.stringify(browserBuildCommand))
 		const registered =
-			assertions.length === 1 &&
-			assertion !== undefined &&
-			assertion.tags.includes("acceptance") &&
-			normalizedPath(assertion.file) === expectedFile(journey, run)
+			assertions.length > 0 &&
+			assertions.length === (journey.expectedCases ?? 1) &&
+			new Set(assertions.map(({ fullName }) => fullName)).size === assertions.length &&
+			assertions.every(
+				(assertion) =>
+					assertion.tags.includes("acceptance") &&
+					normalizedPath(assertion.file) === expectedFile(journey, run),
+			)
 		const status = !registered
 			? "unverified"
-			: assertion.status === "failed"
+			: assertions.some(({ status }) => status === "failed")
 				? "failed"
 				: assertion.status === "passed" &&
 					  prepared &&
+					  installedCandidate &&
 					  run?.exitCode === 0 &&
 					  run.runner?.success === true
 					? "passed"
@@ -703,9 +884,11 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 					? "Required case missing, duplicated or in the wrong file"
 					: !prepared
 						? "Browser execution requires a successful build of the current dashboard"
-						: status === "unverified"
-							? "Case skipped, incomplete or runner failed"
-							: null,
+						: !installedCandidate
+							? "Installed package evidence does not match the qualified release record"
+							: status === "unverified"
+								? "Case skipped, incomplete or runner failed"
+								: null,
 		}
 	})
 	const cellGroups = new Map<string, typeof cases>()
@@ -769,9 +952,13 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 				: [],
 		),
 		...(source.dirty ? [{ id: "dirty-source", reason: "Execution used uncommitted source" }] : []),
+		...(candidateIntegrity === undefined
+			? [{ id: "release-package-record", reason: "No qualified package record was verified" }]
+			: []),
 	]
 	return {
 		source,
+		candidateIntegrity,
 		scope:
 			"Registered release-critical journeys, not an inventory of every public capability. Unregistered surface paths remain unverified.",
 		cells,
