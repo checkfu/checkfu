@@ -67,6 +67,9 @@ const choose = async (container: HTMLElement, label: string, name: string) => {
 }
 
 const open = async (apiFetch: typeof globalThis.fetch, path: string) => {
+	await act(async () => {
+		await import("../src/pages/session-files.tsx")
+	})
 	// The Worker runs in a server realm; a browser's Response hides Set-Cookie.
 	vi.stubGlobal("Request", HttpRequest)
 	vi.stubGlobal("Response", HttpResponse)
@@ -601,15 +604,18 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 							await waitFor(() =>
 								expect(page.router.state.location.pathname).toBe(`/sessions/${session.id}`),
 							)
-							const sessions = (await other.sessions.list()).data
-							expect(sessions).toHaveLength(1)
-							const messages = (await other.sessions.events.list(session.id)).data.filter(
-								(event) => event.type === "user.message",
-							)
-							expect(messages).toHaveLength(1)
-							expect(messages[0]).toMatchObject({ content: [{ type: "text", text: task }] })
-							expect((await other.agents.list()).data).toHaveLength(1)
-							expect((await other.environments.list()).data).toHaveLength(1)
+							await act(async () => {
+								await queryClient.ensureQueryData(sessionOutputsQuery(session.id))
+								const sessions = (await other.sessions.list()).data
+								expect(sessions).toHaveLength(1)
+								const messages = (await other.sessions.events.list(session.id)).data.filter(
+									(event) => event.type === "user.message",
+								)
+								expect(messages).toHaveLength(1)
+								expect(messages[0]).toMatchObject({ content: [{ type: "text", text: task }] })
+								expect((await other.agents.list()).data).toHaveLength(1)
+								expect((await other.environments.list()).data).toHaveLength(1)
+							})
 						} finally {
 							page.unmount()
 							await other.close()
