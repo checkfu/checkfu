@@ -401,7 +401,9 @@ it("only credits a domain claim when its tag is in its own proof file", () => {
 	const mountProof = "test/MountedSession.verify.test.ts"
 	const usageProof = "test/ModelUsage.verify.test.ts"
 	const oauthProof = "test/OAuthGrant.verify.test.ts"
-	expect(groups("domain").files).toEqual([usageProof, oauthProof, fileProof, mountProof])
+	expect(groups("domain").files.toSorted()).toEqual(
+		[usageProof, oauthProof, fileProof, mountProof].toSorted(),
+	)
 	for (const [id, expected, wrong] of [
 		["model-usage-admission-proof", usageProof, fileProof],
 		["model-usage-settlement-proof", usageProof, fileProof],
@@ -529,6 +531,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	}
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
+		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
 		{ id: "model-usage-clients", surfaces: ["yaml", "cli", "sdk", "mcp"], status: "unverified" },
 		{ id: "authored-project-cli", surfaces: ["yaml", "cli"], status: "passed" },
@@ -544,7 +547,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	const failedProducer = matrix(source, [{ ...evidence, exitCode: 1 }])
 	expect(
 		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
-	).toEqual(["unverified", "unverified", "unverified", "unverified", "unverified"])
+	).toEqual(["unverified", "unverified", "unverified", "unverified", "unverified", "unverified"])
 })
 
 it("ignores untagged assertions in a full run but still requires the runner to succeed", () => {

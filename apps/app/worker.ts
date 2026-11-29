@@ -6,7 +6,6 @@ import {
 	SESSION_SECONDS,
 } from "./sessions.ts"
 import { ownerOAuthRoutes } from "./oauth.ts"
-export { authenticateDashboardSession } from "./sessions.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
 
 interface Env {

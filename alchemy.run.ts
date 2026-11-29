@@ -1,7 +1,6 @@
 import { dashboard } from "./apps/app/Website.ts"
 import { AlternateHarnessWorker } from "@checkfu/api/Harness/AlternateHarness"
 import AlternateHarnessWorkerLive from "@checkfu/api/Harness/AlternateHarnessWorker"
-import { fileURLToPath } from "node:url"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import { providers as domainProviders } from "@alchemy.run/domain/Cloudflare"
 import { ApiWorker } from "./apps/api/src/Api.ts"
