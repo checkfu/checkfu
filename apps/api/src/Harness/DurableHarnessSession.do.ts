@@ -161,6 +161,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									endpoint: custom.endpoint,
 									token: Redacted.value(custom.token),
 									history: (request) => alternate.history(request),
+									restoreWorkspace: actions.restoreWorkspace,
 								})
 							}
 						}

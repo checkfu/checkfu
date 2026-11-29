@@ -84,7 +84,12 @@ export const makeHarnessToolActions = (
 	const action = (id: string) => kv.get<ActionRow>(actionKey(id))
 	const save = (id: string, row: ActionRow) => kv.put(actionKey(id), row)
 	const executing = new Map<string, Promise<CapturedResult>>()
-	const finish = (id: string, row: ActionRow, output: WorkspaceToolResult): CapturedResult => {
+	const finish = (
+		id: string,
+		row: ActionRow,
+		output: WorkspaceToolResult,
+		alreadyTruncated?: true,
+	): CapturedResult => {
 		const parts = output.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
 		const text = parts.join("\n")
 		const limit = row.tool.workspace
@@ -93,7 +98,9 @@ export const makeHarnessToolActions = (
 		const bounded = truncateText(text, limit)
 		const captured: CapturedResult = {
 			result: { content: [{ type: "text", text: bounded }], isError: output.isError },
-			...(bounded.length === text.length && parts.length === output.content.length
+			...(!alreadyTruncated &&
+			bounded.length === text.length &&
+			parts.length === output.content.length
 				? {}
 				: { truncated: true }),
 		}
@@ -120,6 +127,36 @@ export const makeHarnessToolActions = (
 		kv.put(key, taskId)
 		return { taskId, fresh: true }
 	}
+
+	const restoreWorkspace = (
+		request: PiTurnRequest,
+		taskId: number,
+		call: WorkspaceToolCall,
+		output: WorkspaceToolResult,
+		truncated?: true,
+	) =>
+		storage.transactionSync(() => {
+			const id = toolUseId(request.turn, taskId)
+			if (
+				action(id) !== undefined ||
+				kv.get<number>(reservationKey(request.operationId, call.id)) !== taskId ||
+				!isJsonObject(call.arguments)
+			) {
+				return
+			}
+			finish(
+				id,
+				{
+					state: "running",
+					operation: request.operationId,
+					providerName: call.name,
+					tool: { name: call.name, server: "", awaits: null, workspace: true },
+					input: call.arguments,
+				},
+				output,
+				truncated,
+			)
+		})
 
 	// The turn coordinator records delivery and the previous event receipt together.
 	const answerCall = (id: string, answer: typeof PiActionAnswer.Type): "delivered" | "gone" => {
@@ -326,5 +363,5 @@ export const makeHarnessToolActions = (
 		}
 		return bounds.events()
 	}
-	return { invoke, answerCall, ready, events }
+	return { invoke, restoreWorkspace, answerCall, ready, events }
 }
