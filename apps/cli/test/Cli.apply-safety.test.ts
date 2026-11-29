@@ -364,6 +364,83 @@ it.each([
 		),
 )
 
+it("rejects repeated JSON members before planning or pruning project ownership", () =>
+	Effect.runPromise(
+		testProject((project) =>
+			Effect.gen(function* () {
+				const { apply, file, fs, write } = project
+				yield* standardProject(project)
+				const lockfile = "checkfu-lock.json"
+				const key = JSON.stringify(`./${reporter}`)
+				const escaped = String.raw`".\u002f${reporter}"`
+				const agent = (id: string) => JSON.stringify({ kind: "agent", id, hash: lockHash })
+				const pending = (key: string) => JSON.stringify({ kind: "agent", key, hash: lockHash })
+				const fields = [
+					`"resources": {${key}: ${agent("agent_first")}, ${key}: ${agent("agent_second")}}`,
+					`"resources": {${key}: ${agent("agent_second")}, ${escaped}: ${agent("agent_first")}}`,
+					`"resources": {}, "pending_creates": {${key}: ${pending("first")}, ${key}: ${pending("second")}}`,
+					`"resources": {${key}: ${agent("agent_first")}}, "resources": {${key}: ${agent("agent_second")}}`,
+					`"resources": {${key}: {"kind":"agent","id":"agent_first","id":"agent_second","hash":"${lockHash}"}}`,
+				]
+				const requests: Array<string> = []
+				const tryFlags = (properties: string, flags: Array<string>) =>
+					Effect.gen(function* () {
+						const contents = `{
+  "version": 1,
+  "base_url": "http://localhost:1337",
+  ${properties}
+}
+`
+						yield* write(lockfile, contents)
+						const result = yield* apply(["."], flags, {
+							interceptFetch: (next, request) => {
+								requests.push(request.method)
+								return next(request)
+							},
+						})
+						expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+						expect(result.stderr).toContain(lockfile)
+						expect(result.stderr).toMatch(/Duplicate object member at line 4, column \d+\./u)
+						expect(requests).toEqual([])
+						expect(yield* fs.readFileString(file(lockfile))).toBe(contents)
+					})
+				for (const properties of fields) {
+					yield* tryFlags(properties, ["--dry-run"])
+					yield* tryFlags(properties, ["--yes"])
+				}
+				yield* fs.remove(file(reporter))
+				yield* fs.remove(file(report))
+				for (const properties of fields) {
+					yield* tryFlags(properties, ["--yes", "--prune"])
+				}
+			}),
+		),
+	))
+
+it("keeps project locks strict JSON and accepts repeated field names in separate objects", () =>
+	Effect.runPromise(
+		Effect.gen(function* () {
+			const state = {
+				version: 1,
+				base_url: "http://localhost:1337",
+				resources: {
+					[`./${reporter}`]: { kind: "agent", id: "agent_first", hash: lockHash },
+					[`./${cloud}`]: { kind: "environment", id: "env_second", hash: lockHash },
+				},
+			} as const
+			const valid = formatProjectLockfile(state)
+			const decode = Schema.decodeEffect(ProjectLockfile)
+			expect(yield* decode(valid)).toEqual(state)
+			for (const malformed of [
+				`// comment\n${valid}`,
+				valid.slice(0, -2) + ",\n}\n",
+				`{"unexpected":${"[".repeat(20_000)}null${"]".repeat(20_000)}}`,
+			]) {
+				expect((yield* Effect.result(decode(malformed)))._tag).toBe("Failure")
+			}
+		}),
+	))
+
 it("validates all settled lock owner kinds before planning, including prune and force", () =>
 	Effect.runPromise(
 		testProject((project) =>

@@ -4,7 +4,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
-import { visit } from "jsonc-parser/lib/esm/main.js"
+import { duplicateJsonMember } from "@checkfu/authoring/json-members"
 import * as YAML from "yaml"
 import { usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
@@ -118,25 +118,6 @@ const requireJsonValue = (value: unknown): StructuredValue => {
 	return value
 }
 
-const rejectDuplicateJsonMembers = (raw: string): void => {
-	const keys: Array<Set<string>> = []
-	visit(raw, {
-		onObjectBegin: () => {
-			keys.push(new Set())
-		},
-		onObjectProperty: (key, _offset, _length, line, column) => {
-			const scope = keys.at(-1)
-			if (scope?.has(key) === true) {
-				throw new Error(`Duplicate object member at line ${line + 1}, column ${column + 1}.`)
-			}
-			scope?.add(key)
-		},
-		onObjectEnd: () => {
-			keys.pop()
-		},
-	})
-}
-
 const parseYamlDocument = (raw: string): ParsedStructuredInput => {
 	const doc = YAML.parseDocument(raw, { logLevel: "error", prettyErrors: false, merge: false })
 	const error =
@@ -172,7 +153,10 @@ export const parseJsonOrYamlDocument = (
 			} catch {
 				return parseYamlDocument(raw)
 			}
-			rejectDuplicateJsonMembers(raw)
+			const duplicate = duplicateJsonMember(raw)
+			if (duplicate !== undefined) {
+				throw new Error(duplicate)
+			}
 			return { value: requireJsonValue(parsed), warnings: [] }
 		},
 		catch: (error) => {

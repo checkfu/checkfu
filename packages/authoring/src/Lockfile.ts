@@ -1,5 +1,6 @@
 import { PositiveInt, ResourceId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import { duplicateJsonMember } from "./JsonMembers.ts"
 import { resourceKinds } from "./Project.ts"
 
 export const projectLockfileName = "checkfu-lock.json"
@@ -86,13 +87,28 @@ const pendingCreates = Schema.Record(Schema.String, PendingCreate).check(
 	resourceOwners((entry: PendingCreate) => `${entry.kind} create request ${entry.key}`),
 )
 
-export const ProjectLockfile = Schema.fromJsonString(
-	Schema.Struct({
-		version: Schema.Literal(1),
-		base_url: Schema.String,
-		resources: settledResources,
-		pending_creates: Schema.optionalKey(pendingCreates),
+export const ProjectLockfile = Schema.String.check(
+	Schema.makeFilter((raw) => {
+		try {
+			return duplicateJsonMember(raw) ?? true
+		} catch (error) {
+			if (error instanceof RangeError) {
+				return "The project lock exceeds JSON parser limits."
+			}
+			throw error
+		}
 	}),
+).pipe(
+	Schema.decodeTo(
+		Schema.fromJsonString(
+			Schema.Struct({
+				version: Schema.Literal(1),
+				base_url: Schema.String,
+				resources: settledResources,
+				pending_creates: Schema.optionalKey(pendingCreates),
+			}),
+		),
+	),
 )
 export type ProjectLockfile = typeof ProjectLockfile.Type
 
