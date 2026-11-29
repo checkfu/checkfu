@@ -26,6 +26,7 @@ import {
 	WebhookDeliveryStoreError,
 } from "../../src/Webhooks/WebhookDeliveryStore.ts"
 import type { WebhookDeliveryRecord } from "../../src/Webhooks/WebhookDeliveryStore.ts"
+import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
 import {
 	WEBHOOK_FANOUT_LISTING_FILTER,
 	WEBHOOK_FANOUT_PAGE_SIZE,
@@ -67,6 +68,7 @@ const FixtureLive = FanoutFixture.make(
 			const state = yield* Cloudflare.DurableObjectState
 			const listing = yield* ListingStore
 			const webhooks = yield* WebhookEndpoint
+			const subscriptions = yield* WebhookSubscriptionHistory
 			const webhookListing = yield* WebhookListingQuery
 			const digest = yield* Digest.Digest
 			const release = yield* Deferred.make<void>()
@@ -126,6 +128,7 @@ const FixtureLive = FanoutFixture.make(
 				state,
 				listing,
 				webhooks,
+				subscriptions,
 				webhookListing,
 				digest,
 				store,
@@ -139,6 +142,7 @@ const FixtureLive = FanoutFixture.make(
 			state,
 			listing,
 			webhooks,
+			subscriptions,
 			webhookListing,
 			digest,
 			store,
@@ -183,6 +187,7 @@ const FixtureLive = FanoutFixture.make(
 							}
 							const result = yield* fanoutWebhookPage(event, page.entries, {
 								webhooks,
+								subscriptions,
 								deliveries: store,
 								digest,
 							})
