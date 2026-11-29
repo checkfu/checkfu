@@ -22,6 +22,44 @@ export const Baseline = Schema.Struct({
 })
 export type Baseline = typeof Baseline.Type
 
+export const compareBaselines = (before: Baseline, after: Baseline) => {
+	const changes = {
+		added: new Array<string>(),
+		removed: new Array<string>(),
+		schema: new Array<string>(),
+		samples: new Array<string>(),
+		both: new Array<string>(),
+	}
+	const ids = new Set([
+		...Object.keys(before.schemas),
+		...Object.keys(before.shapes),
+		...Object.keys(after.schemas),
+		...Object.keys(after.shapes),
+	])
+	for (const id of [...ids].sort()) {
+		if (!Object.hasOwn(before.schemas, id) && !Object.hasOwn(before.shapes, id)) {
+			changes.added.push(id)
+			continue
+		}
+		if (!Object.hasOwn(after.schemas, id) && !Object.hasOwn(after.shapes, id)) {
+			changes.removed.push(id)
+			continue
+		}
+		const schema = before.schemas[id] !== after.schemas[id]
+		const samples = !isDeepStrictEqual(before.shapes[id], after.shapes[id])
+		if (schema && samples) {
+			changes.both.push(id)
+		} else if (schema) {
+			changes.schema.push(id)
+		} else if (samples) {
+			changes.samples.push(id)
+		}
+	}
+	return changes
+}
+
+export const changedShapesSince = (label: string) => `Persisted shapes changed since "${label}".`
+
 export const PersistedLock = Schema.Struct({
 	version: Schema.Literal(1),
 	retired: Schema.Record(Schema.String, Schema.String),
@@ -360,11 +398,10 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 				return ["No baseline has been cut yet."]
 			}
 			const current = yield* cutBaseline(latest.label, latest.cut_at, shapes)
-			const stored = decodeBaselineJson(JSON.stringify(current))
-			return isDeepStrictEqual(latest.schemas, stored.schemas) &&
-				isDeepStrictEqual(latest.shapes, stored.shapes)
+			const changes = compareBaselines(latest, current)
+			return Object.values(changes).every((ids) => ids.length === 0)
 				? []
-				: [`Persisted shapes changed since "${latest.label}".`]
+				: [changedShapesSince(latest.label)]
 		})
 
 	const lockIsCommitted: Effect.Effect<

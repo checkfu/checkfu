@@ -20,6 +20,7 @@ import { FanoutPagePayload } from "../src/Webhooks/FanoutPayloads.ts"
 import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
 import {
 	PersistedServicesLive,
+	compareBaselines,
 	cutBaseline,
 	decodeFailure,
 	lockProblems,
@@ -38,6 +39,60 @@ import {
 	viewShapeId,
 } from "./persisted/Shapes.ts"
 import type { PersistedShape } from "./persisted/Shapes.ts"
+
+it("separates shape fingerprint and sample differences in stable ID order", () => {
+	const sentinel = "fixture sample content"
+	const before = {
+		label: "current",
+		cut_at: "2026-03-01",
+		schemas: {
+			untouched: "same",
+			removed: "old",
+			schema: "before",
+			both: "before",
+			samples: "same",
+		},
+		shapes: {
+			both: ["before"],
+			schema: [sentinel],
+			samples: [sentinel],
+			removed: [],
+			untouched: [{ a: 1, b: 2 }],
+		},
+	}
+	const after = {
+		label: before.label,
+		cut_at: "2026-03-02",
+		schemas: {
+			z_added: "added",
+			both: "after",
+			schema: "after",
+			samples: "same",
+			untouched: "same",
+			a_added: "added",
+		},
+		shapes: {
+			untouched: [{ b: 2, a: 1 }],
+			schema: [sentinel],
+			samples: ["after"],
+			both: ["after"],
+		},
+	}
+	expect(compareBaselines(before, after)).toEqual({
+		added: ["a_added", "z_added"],
+		removed: ["removed"],
+		schema: ["schema"],
+		samples: ["samples"],
+		both: ["both"],
+	})
+	expect(compareBaselines(before, { ...before, label: "new", cut_at: "2026-03-03" })).toEqual({
+		added: [],
+		removed: [],
+		schema: [],
+		samples: [],
+		both: [],
+	})
+})
 
 const shapeOfKind = (kind: PersistedShape["kind"]): PersistedShape => {
 	const shape = persistedShapes.find((candidate) => candidate.kind === kind)

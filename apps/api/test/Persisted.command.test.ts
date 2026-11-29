@@ -85,9 +85,10 @@ describe("persisted command", () => {
 				],
 			})
 			expect(Exit.isFailure(yield* lock.run("cut", "--check"))).toBe(true)
-			expect(printed(yield* TestConsole.errorLines)).toContain(
-				`${shape} changed since baseline "first"`,
-			)
+			const errors = printed(yield* TestConsole.errorLines)
+			expect(errors).toContain(`${shape} changed since baseline "first"`)
+			expect(errors).toContain(`Changes from "first"\nSchema only (1)\n  - ${shape}`)
+			expect(errors).not.toContain("Samples only")
 			expect(lock.writes()).toBe(1)
 		}),
 	)
@@ -100,6 +101,35 @@ describe("persisted command", () => {
 			const errors = printed(yield* TestConsole.errorLines)
 			expect(errors).toContain("Production deploy refused:")
 			expect(errors).toContain("No baseline has been cut yet.")
+		}),
+	)
+
+	it.effect("keeps an incompatible baseline's refusal when preview sampling defects", () =>
+		Effect.gen(function* () {
+			const baseline = {
+				label: "first",
+				cut_at: "2026-11-28T00:00:00.000Z",
+				schemas: {},
+				shapes: {},
+			}
+			const refusal = "event:Removed was stored and nothing reads it now."
+			const run = (problems: ReadonlyArray<string>, sampling: Effect.Effect<never>) =>
+				makePersistedCli({
+					registryProblems: () => [],
+					readLockFile: Effect.succeed({ ...EMPTY, baselines: [baseline] }),
+					writeLockFile: () => Effect.die(new Error("a preview wrote the lock")),
+					cutBaseline: () => sampling,
+					lockProblems: () => Effect.succeed(problems),
+					checkShippedBaseline: Effect.void,
+				})(["cut", "--check"]).pipe(Effect.provide(PersistedServicesLive), Effect.exit)
+			const defect = Effect.die(new Error("cannot sample new shape"))
+			const blocked = yield* run([refusal], defect)
+			expect(Exit.isFailure(blocked) && Cause.hasDies(blocked.cause)).toBe(false)
+			expect(printed(yield* TestConsole.errorLines)).toContain(refusal)
+			const unexpected = yield* run([], defect)
+			expect(Exit.isFailure(unexpected) && Cause.hasDies(unexpected.cause)).toBe(true)
+			const interrupted = yield* run([refusal], Effect.interrupt)
+			expect(Exit.isFailure(interrupted) && Cause.hasInterrupts(interrupted.cause)).toBe(true)
 		}),
 	)
 
@@ -196,6 +226,7 @@ describe("persisted command", () => {
 			})
 
 			let content = yield* Schema.encodeEffect(PersistedLockJson)(EMPTY)
+			let writes = 0
 			const run = (...args: ReadonlyArray<string>) =>
 				runCustom(args).pipe(
 					Effect.provide([
@@ -205,6 +236,7 @@ describe("persisted command", () => {
 							writeFileString: (_path, data) =>
 								Effect.sync(() => {
 									content = data
+									writes += 1
 								}),
 						}),
 					]),
@@ -216,6 +248,32 @@ describe("persisted command", () => {
 			expect(Object.keys(saved.baselines[0]?.shapes ?? {})).toEqual(["event:Custom/created"])
 			expect(saved.baselines[0]?.shapes["event:Custom/created"]).toHaveLength(2)
 			expect(Exit.isSuccess(yield* run("cut", "--check"))).toBe(true)
+			expect(writes).toBe(1)
+			const [baseline] = saved.baselines
+			if (baseline === undefined) {
+				return expect.unreachable("Expected the custom baseline.")
+			}
+			const marker = "synthetic sample must stay private"
+			content = yield* Schema.encodeEffect(PersistedLockJson)({
+				...saved,
+				baselines: [{ ...baseline, shapes: { "event:Custom/created": [{ id: marker }] } }],
+			})
+			expect(Exit.isFailure(yield* run("cut", "--check"))).toBe(true)
+			const errors = printed(yield* TestConsole.errorLines)
+			expect(errors).toContain('Persisted shapes changed since "v1".')
+			expect(errors).toContain('Changes from "v1"\nSamples only (1)\n  - event:Custom/created')
+			expect(errors).not.toContain(marker)
+			expect(writes).toBe(1)
+			expect(Exit.isSuccess(yield* run("cut", "v2"))).toBe(true)
+			expect(printed(yield* TestConsole.logLines)).toContain(
+				'Changes from "v1"\nSamples only (1)\n  - event:Custom/created',
+			)
+			expect(printed(yield* TestConsole.logLines)).not.toContain(marker)
+			const updated = yield* Schema.decodeEffect(PersistedLockJson)(content)
+			expect(updated.baselines.map(({ label }) => label)).toEqual(["v1", "v2"])
+			expect(writes).toBe(2)
+			expect(Exit.isSuccess(yield* run("cut", "--check"))).toBe(true)
+			expect(writes).toBe(2)
 		}),
 	)
 })
