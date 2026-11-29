@@ -17,10 +17,15 @@ const alchemy = (command: "deploy" | "destroy") =>
 		cwd: APP,
 		maxBuffer: 64 * 1024 * 1024,
 		timeout: command === "deploy" ? 360_000 : 120_000,
+		killSignal: "SIGKILL",
 	})
 
 const docker = (args: ReadonlyArray<string>) =>
-	run("docker", args, { timeout: 15_000, maxBuffer: 4 * 1024 * 1024 })
+	run("docker", args, {
+		timeout: 15_000,
+		killSignal: "SIGKILL",
+		maxBuffer: 4 * 1024 * 1024,
+	})
 
 const request = `
 const [url, method, body] = process.argv.slice(1);
