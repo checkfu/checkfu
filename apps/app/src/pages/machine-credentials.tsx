@@ -1,3 +1,5 @@
+import { Button } from "@checkfu/ui/button"
+import { Callout } from "@checkfu/ui/callout"
 import { shortId } from "@checkfu/ui/format"
 import { Field } from "@checkfu/ui/field"
 import { Input } from "@checkfu/ui/input"
@@ -15,10 +17,12 @@ export function MachineCredentialFields({
 	vaults,
 	machine,
 	onMachine,
+	unavailable = [],
 }: {
 	readonly credentials: ReadonlyArray<JsonVaultCredential>
 	readonly vaults: ReadonlyArray<JsonVault>
 	readonly machine: MachineChoices
+	readonly unavailable?: ReadonlyArray<string>
 	readonly onMachine: (next: MachineChoices) => void
 }): React.JSX.Element {
 	const full = Object.keys(machine).length >= MAX_MACHINE_CREDENTIALS
@@ -30,6 +34,22 @@ export function MachineCredentialFields({
 				Requests from the session&apos;s command line tools to a credential&apos;s addresses are
 				sent with that credential. The token is added outside the machine and never enters it.
 			</p>
+			{unavailable.map((id) => (
+				<Callout key={id} tone="error">
+					Machine credential {id} is unavailable in the selected vaults. Select its vault or remove
+					the binding.
+					<Button
+						type="button"
+						size="sm"
+						variant="ghost"
+						onClick={() => {
+							onMachine(Object.fromEntries(Object.entries(machine).filter(([key]) => key !== id)))
+						}}
+					>
+						Remove machine binding
+					</Button>
+				</Callout>
+			))}
 			{usable.length === 0 ? (
 				<p className="text-control text-muted-foreground">
 					{credentials.length === 0

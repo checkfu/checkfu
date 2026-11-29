@@ -2,6 +2,7 @@ import {
 	NO_MACHINE_CREDENTIALS,
 	hasMachineProblem,
 	machineCredentialsOf,
+	missingMachineCredentials,
 } from "./session-machine-choices.ts"
 import type { MachineChoices } from "./session-machine-choices.ts"
 import { Button } from "@checkfu/ui/button"
@@ -180,13 +181,19 @@ export function NewSessionPage({
 		forMachine,
 		machine,
 	})
+	const selectedVaults = new Set(chosenVaults)
+	const machineOptions = choices.credentials.filter((credential) =>
+		selectedVaults.has(credential.vault_id),
+	)
+	const missingMachine = forMachine ? missingMachineCredentials(machine, machineOptions) : []
 	const machineProblem = forMachine && hasMachineProblem(machine)
 	const [interrupted, setInterrupted] = useState<SessionSubmission>()
 	const retry = interrupted?.intent === intent ? interrupted : undefined
 	const canStart =
 		!uploadBlocked &&
 		!machineProblem &&
-		(retry !== undefined || (ready && !blocked && !unchecked && !choices.checking))
+		(retry !== undefined ||
+			(ready && !blocked && !unchecked && !choices.checking && missingMachine.length === 0))
 	const startKey = useSubmissionKey()
 	const start = useAction(
 		async (submission: SessionSubmission) => {
@@ -243,7 +250,7 @@ export function NewSessionPage({
 					}),
 			...mounts,
 			...bindingsOf(servers, chosenVaults, chosenCredentials, choices.credentials),
-			...(forMachine ? machineCredentialsOf(machine, choices.credentials) : {}),
+			...(forMachine ? machineCredentialsOf(machine, machineOptions) : {}),
 		}
 		start.run({ intent, body, key: startKey.keyFor(intent) })
 	}
@@ -358,7 +365,8 @@ export function NewSessionPage({
 						{forMachine ? (
 							<Suspense fallback={<p role="status">Loading machine credentials…</p>}>
 								<MachineCredentialFields
-									credentials={choices.credentials}
+									credentials={machineOptions}
+									unavailable={choices.checking ? [] : missingMachine}
 									vaults={vaultList.items}
 									machine={machine}
 									onMachine={setMachine}
