@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
@@ -16,6 +17,16 @@ const publishedTool = "toolu_published_history"
 const abandonedTool = "toolu_abandoned_history"
 const abandonedPath = "/workspace/abandoned-history-trace.txt"
 
+const declaredTools = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			tools: Schema.optionalKey(Schema.Array(Schema.Struct({ name: Schema.String }))),
+		}),
+	),
+)
+const offersTool = (body: string, name: string) =>
+	declaredTools(body).tools?.some((tool) => tool.name === name) === true
+
 const helpers = () =>
 	piSessionHelpers({
 		baseUrl: () => worker.baseUrl,
@@ -33,7 +44,7 @@ const startHarnesses = (stage?: string) =>
 beforeAll(async () => {
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(({ body, model }) => {
-		if (body.includes("Fetch test order 42.")) {
+		if (body.includes("Fetch test order 42.") && offersTool(body, "lookup_order")) {
 			return body.includes('"tool_use_id":"toolu_lookup_order"')
 				? {
 						text: body.includes("shipped on Tuesday")
@@ -42,7 +53,7 @@ beforeAll(async () => {
 					}
 				: { tool: "lookup_order", id: "toolu_lookup_order", input: { order: "42" } }
 		}
-		if (body.includes("Ask before loading the order.")) {
+		if (body.includes("Ask before loading the order.") && offersTool(body, "mcp__orders__lookup")) {
 			return body.includes('"tool_use_id":"toolu_approve_order"')
 				? {
 						text: body.includes("Restricted by the owner.")
@@ -569,11 +580,16 @@ it(
 					.map(({ content }) => content?.[0]?.text),
 			).toEqual([customResult ? "Order result: shipped on Tuesday" : "Order lookup denied."])
 		}
-		expect(provider.calls.filter(({ body }) => body.includes("Fetch test order 42."))).toHaveLength(
-			4,
-		)
 		expect(
-			provider.calls.filter(({ body }) => body.includes("Ask before loading the order.")),
+			provider.calls.filter(
+				({ body }) => body.includes("Fetch test order 42.") && offersTool(body, "lookup_order"),
+			),
+		).toHaveLength(4)
+		expect(
+			provider.calls.filter(
+				({ body }) =>
+					body.includes("Ask before loading the order.") && offersTool(body, "mcp__orders__lookup"),
+			),
 		).toHaveLength(4)
 		expect(
 			custom.calls.filter(({ input }) => input === "Fetch test order 42.").map(({ step }) => step),
