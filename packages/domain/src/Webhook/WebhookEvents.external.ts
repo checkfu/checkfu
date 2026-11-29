@@ -1,3 +1,4 @@
+import { WEBHOOK_EVENT_TYPES } from "@checkfu/sdk/Schemas"
 import type { WebhookEventType } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
@@ -18,9 +19,23 @@ export const WebhookResourceType = Schema.Literals([
 ])
 export type WebhookResourceType = typeof WebhookResourceType.Type
 
+type DeploymentWebhookAlias = Extract<
+	WebhookEventType,
+	`deployment.${string}` | `deployment_run.${string}`
+>
+
+/** Deployment aliases are selected for a subscriber after the fan-out callback. */
+export const WebhookPublicationEventType = Schema.Literals(
+	WEBHOOK_EVENT_TYPES.filter(
+		(event): event is Exclude<WebhookEventType, DeploymentWebhookAlias> =>
+			!event.startsWith("deployment.") && !event.startsWith("deployment_run."),
+	),
+)
+export type WebhookPublicationEventType = typeof WebhookPublicationEventType.Type
+
 export interface WebhookEventPublication {
 	readonly event_id: string
-	readonly event_type: WebhookEventType
+	readonly event_type: WebhookPublicationEventType
 	readonly resource_type: WebhookResourceType
 	readonly resource_id: string
 	readonly occurred_at: number

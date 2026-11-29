@@ -30,6 +30,21 @@ export const isRelativeFileMountPath = (value: string): boolean =>
 	value.isWellFormed() &&
 	ARTIFACT_PATH.test(value)
 
+export const relativeFileMountPath = (fileId: string, path?: string | null): string | undefined =>
+	path === null ? fileId : path?.replace(/^\//u, "")
+
+export const normalizeFileMount = <Id extends string>({
+	mount_path,
+	...file
+}: {
+	readonly type: "file"
+	readonly file_id: Id
+	readonly mount_path?: string | null
+}) => {
+	const path = relativeFileMountPath(file.file_id, mount_path)
+	return path === undefined ? file : { ...file, mount_path: path }
+}
+
 export const isArtifactMountName = (value: string): boolean =>
 	Array.from(value).length <= MAX_ARTIFACT_MOUNT_NAME_CODE_POINTS &&
 	value.isWellFormed() &&

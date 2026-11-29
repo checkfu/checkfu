@@ -1,4 +1,3 @@
-import { nativeHarness } from "./NativeCli.ts"
 import type { WorkspaceToolCall } from "../Workspace/WorkspaceTools.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
@@ -52,22 +51,6 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					fence,
 					(turn) => run(workspace.enterHarnessWorkspace(session, { turn })),
 					async (first) => {
-						if (nativeHarness(first.harness)) {
-							return {
-								submit: async () => {},
-								settle: (request, signal) =>
-									run(workspace.runNativeWorkspaceTurn(session, request), { signal }),
-								abort: async (operationId: string) => {
-									const turn = alternate.request(operationId)?.turn
-									if (turn === undefined) {
-										return false
-									}
-									await run(workspace.interruptWorkspace(session, { turn }))
-									return true
-								},
-								alarm: async () => {},
-							}
-						}
 						const workspaceTools = await workspaceToolDeclarations()
 						const host = {
 							ctx: raw,

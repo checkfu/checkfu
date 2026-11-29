@@ -1,6 +1,13 @@
 import { expect, it } from "vitest"
 import * as Schema from "effect/Schema"
-import { Evidence, groups, matrix } from "./Verification.ts"
+import {
+	Evidence,
+	browserBuildCommand,
+	groups,
+	journeys,
+	matrix,
+	surfaces,
+} from "./Verification.ts"
 import type { Group, Source } from "./Verification.ts"
 
 const source: Source = { commit: "candidate", fingerprint: "all-source-bytes", dirty: false }
@@ -42,6 +49,96 @@ const execution = (
 })
 const retry = (runs: ReadonlyArray<Evidence>) =>
 	matrix(source, runs).cases.find((row) => row.id === "mcp-uncertain-create")
+
+it("combines only the independently executed coding drivers into their feature's surface cells", () => {
+	const coding = journeys.filter(({ feature }) => feature === "coding-task")
+	const runs = (
+		options: {
+			omit?: string
+			wrongFile?: string
+			failed?: string
+			duplicate?: string
+			build?: "missing" | "failed" | "other"
+		} = {},
+	) => {
+		const evidence: Array<Evidence> = []
+		for (const group of ["machines", "coding-sdk-mcp", "coding-cli-yaml", "browser"] as const) {
+			const results: Array<NonNullable<Evidence["runner"]>["testResults"][number]> = []
+			const run: Evidence = {
+				...execution(),
+				group,
+				command: command(group),
+				...(group !== "browser" || options.build === "missing"
+					? {}
+					: {
+							preparation: {
+								command:
+									options.build === "other" ? ["bun", "build", "elsewhere"] : browserBuildCommand,
+								exitCode: options.build === "failed" ? 1 : 0,
+							},
+						}),
+				runner: { success: true, testResults: results },
+			}
+			for (const journey of coding.filter(
+				(row) => row.group === group && row.id !== options.omit,
+			)) {
+				const result = {
+					name:
+						options.wrongFile === journey.id
+							? "/checkout/apps/app/test/browser-agent-journey.test.ts"
+							: `/checkout/${journey.file}`,
+					assertionResults: [
+						{
+							title: journey.id,
+							fullName: journey.id,
+							status: options.failed === journey.id ? "failed" : "passed",
+							tags: ["acceptance", journey.id],
+							failureMessages: [],
+							meta: {},
+						},
+					],
+				}
+				results.push(result)
+				if (options.duplicate === journey.id) {
+					results.push(result)
+				}
+			}
+			evidence.push(run)
+		}
+		return matrix(source, evidence)
+	}
+	const feature = (result: ReturnType<typeof matrix>) =>
+		result.cells.find(({ id }) => id === "coding-task")
+	const complete = runs()
+	expect(feature(complete)?.surfaces).toEqual(
+		Object.fromEntries(
+			surfaces.map((surface) => [
+				surface,
+				{
+					status: "passed",
+					cases: [surface === "api" ? "coding-task-worker" : `coding-task-${surface}`],
+				},
+			]),
+		),
+	)
+	expect(complete.blockers.some(({ id }) => id === "coding-task")).toBe(false)
+	for (const broken of [{ omit: "coding-task-ui" }, { wrongFile: "coding-task-ui" }]) {
+		const result = runs(broken)
+		expect(feature(result)?.surfaces["api"]?.status).toBe("passed")
+		expect(feature(result)?.surfaces["ui"]?.status).toBe("unverified")
+		expect(result.blockers.some(({ id }) => id === "coding-task")).toBe(true)
+	}
+	for (const build of ["missing", "failed", "other"] as const) {
+		const result = runs({ build })
+		expect(feature(result)?.surfaces["api"]?.status).toBe("passed")
+		expect(feature(result)?.surfaces["ui"]?.status).toBe("unverified")
+		expect(result.blockers.some(({ id }) => id === "coding-task")).toBe(true)
+	}
+	expect(feature(runs({ failed: "coding-task-mcp" }))?.surfaces["mcp"]?.status).toBe("failed")
+	expect(feature(runs({ duplicate: "coding-task-sdk" }))?.surfaces["sdk"]?.status).toBe(
+		"unverified",
+	)
+})
 
 it("requires each admission guard independently and preserves its proof scope", () => {
 	const template = execution().runner?.testResults[0]?.assertionResults[0]
@@ -154,6 +251,7 @@ it("decodes a hosted browser report and credits only the passing case in its own
 		...execution(),
 		group: "browser",
 		command: command("browser"),
+		preparation: { command: browserBuildCommand, exitCode: 0 },
 		runner: {
 			success: true,
 			testResults: [

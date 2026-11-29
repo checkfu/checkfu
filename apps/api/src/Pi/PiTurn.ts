@@ -1,4 +1,4 @@
-import { AgentHarness, EnvironmentConfig } from "@checkfu/sdk/Schemas"
+import { NonEmptyString, EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
 import { AgentToolsText, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
 import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harness.external"
@@ -17,6 +17,7 @@ import {
 	PutOutcome,
 	RetainedBearerTarget,
 	retainedBearer,
+	retainedBearerTargetOf,
 } from "../Connection/SecretCustody.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
@@ -34,7 +35,7 @@ export type McpTurn = typeof McpTurn.Type
 export const MCP_TURN_KEY = "mcp-turn"
 
 export const PiTurnRequest = Schema.Struct({
-	harness: Schema.optionalKey(AgentHarness),
+	harness: Schema.optionalKey(NonEmptyString),
 	operationId: Schema.String,
 	turn: Schema.Finite,
 	provider: Schema.String.check(Schema.isMinLength(1)),
@@ -111,6 +112,18 @@ const PutSecretCall = Schema.Union([
 	Schema.Tuple([Schema.String, Schema.String, LegacyHeldSecret, Schema.String, PutMode]),
 ])
 const parseRetainedTarget = Schema.decodeUnknownSync(RetainedBearerTarget)
+
+export const putSecretArguments = (
+	vaultId: string,
+	credentialId: string,
+	secret: HeldSecret,
+	mode: PutMode,
+): typeof PutSecretCall.Type => {
+	const target = retainedBearerTargetOf(secret.auth)
+	return target === undefined
+		? [vaultId, credentialId, secret, mode]
+		: [vaultId, credentialId, { type: "static_bearer", token: secret.token }, target, mode]
+}
 
 export const scopedSecretCall = (args: typeof PutSecretCall.Type): typeof ScopedSecretCall.Type => {
 	if (args.length === 4) {

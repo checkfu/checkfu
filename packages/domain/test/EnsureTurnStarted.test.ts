@@ -1,3 +1,4 @@
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
 import { NO_AGENT_TOOLS, NO_MCP_SERVERS } from "../src/Mcp/McpServers.ts"
 import { RecordInitialMessagesLive } from "../src/Session/RecordInitialMessages.policy.ts"
 import * as InMemory from "@alchemy.run/domain/InMemory"
@@ -36,6 +37,7 @@ import { EnsureTurnStarted, ensureTurnStarted } from "../src/Session/EnsureTurnS
 import { EnsureTurnStoppedLive } from "../src/Session/EnsureTurnStopped.policy.ts"
 import { DEFAULT_TURN_TIMEOUT_MS, Harness } from "../src/Session/Harness.external.ts"
 import { RunTurnLive } from "../src/Session/RunTurn.saga.ts"
+import { encodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
 import { Session } from "../src/Session/Session.aggregate.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 import { StartTurn, StartTurnLive } from "../src/Session/StartTurn.policy.ts"
@@ -69,7 +71,12 @@ const harnessOf =
 		{
 			heldTurns = [1],
 			slowStop,
-		}: { readonly heldTurns?: ReadonlyArray<number>; readonly slowStop?: number } = {},
+			contexts,
+		}: {
+			readonly heldTurns?: ReadonlyArray<number>
+			readonly slowStop?: number
+			readonly contexts?: Array<string | undefined>
+		} = {},
 	) =>
 	(platform: Platform) =>
 		Harness.toLayer(
@@ -96,13 +103,20 @@ const harnessOf =
 								return yield* platform.control.suspended(Effect.never)
 							}
 						}),
-					runTurn: ({ turn }: { readonly turn: number }) =>
+					runTurn: ({
+						turn,
+						system_context,
+					}: {
+						readonly turn: number
+						readonly system_context?: string
+					}) =>
 						Effect.gen(function* () {
 							if (isStopped(turn)) {
 								calls.push(`refused:${turn}`)
 								return yield* Effect.fail({ _tag: "TurnInterrupted" as const })
 							}
 							calls.push(`run:${turn}`)
+							contexts?.push(system_context)
 							if (hold !== undefined && heldTurns.includes(turn)) {
 								yield* platform.control.suspended(
 									Effect.raceFirst(Deferred.await(hold), Deferred.await(stopOf(turn))),
@@ -185,6 +199,7 @@ const run = <A, E, R>(
 	return Effect.gen(function* () {
 		const domain = yield* CheckfuDomainApi.clientInProcess
 		yield* domain.CreateAgent({
+			metadata: EMPTY_RESOURCE_METADATA,
 			harness: "pi",
 			mcp_servers: NO_MCP_SERVERS,
 			tools: NO_AGENT_TOOLS,
@@ -264,6 +279,39 @@ describe("EnsureTurnStarted", () => {
 						expect(calls).toEqual(["run:1", "reply:1", "run:2", "reply:2"])
 						expect(platform.control.failures).toEqual([])
 					}),
+				),
+			)
+		},
+	)
+
+	it.effect(
+		"replays a delayed start with the system context visible when the segment started",
+		() => {
+			const calls: Array<string> = []
+			const contexts: Array<string | undefined> = []
+			return Effect.flatMap(Deferred.make<void>(), (delayEnsure) =>
+				run(
+					handlersOf({ missStartTurn: true, delayEnsure }),
+					harnessOf(calls, undefined, { contexts }),
+					(platform) =>
+						Effect.gen(function* () {
+							const domain = yield* CheckfuDomainApi.clientInProcess
+							yield* domain.SendUserMessage({ session_id: sessionId, text: "first" })
+							yield* settle(platform)
+							yield* domain.SendSystemMessage({
+								session_id: sessionId,
+								content_json: encodeSystemMessage([{ type: "text", text: "Use metric units." }]),
+							})
+							yield* settle(platform)
+							expect(calls).toEqual([])
+							yield* Deferred.succeed(delayEnsure, undefined)
+							yield* settle(platform)
+							yield* domain.SendUserMessage({ session_id: sessionId, text: "second" })
+							yield* settle(platform)
+							expect(calls).toEqual(["run:1", "reply:1", "run:2", "reply:2"])
+							expect(contexts).toEqual([undefined, "Use metric units."])
+							expect(platform.control.failures).toEqual([])
+						}),
 				),
 			)
 		},

@@ -20,6 +20,7 @@ import {
 	CreateSessionBody,
 	RequestValidation,
 	SessionResource,
+	SessionEventPreview,
 	SessionStatusRunningEvent,
 } from "../src/Api.ts"
 import {
@@ -36,6 +37,7 @@ import {
 	makePromiseSdkRuntime,
 } from "../src/PromiseRuntime.ts"
 import { attachPendingReadiness } from "../src/Runtime.ts"
+import { accumulateSessionEvent } from "../src/SessionEventPreview.ts"
 import type { StreamSseOptions } from "../src/Sse.ts"
 import { DEFAULT_API_URL, makeAuthorizedHttpClient } from "../src/Transport.ts"
 import {
@@ -526,6 +528,62 @@ const makeEffectLayer = (
 			: { autoIdempotencyKey: config.autoIdempotencyKey }),
 		fetch: fetchImpl,
 	})
+
+it("decodes an unindexed text preview delta as the first block", () => {
+	const delta = {
+		type: "event_delta",
+		event_id: "sevt_preview",
+		delta: { type: "content_delta", content: { type: "text", text: "First" } },
+	}
+	const parse = Schema.decodeUnknownSync(SessionEventPreview)
+	expect(parse(delta)).toEqual({
+		...delta,
+		delta: { ...delta.delta, index: 0 },
+	})
+	expect(parse({ ...delta, delta: { ...delta.delta, index: 2 } })).toMatchObject({
+		delta: { index: 2 },
+	})
+})
+
+it("drops an unfinished preview on interrupt or model error and keeps a committed reply", () => {
+	const start = {
+		type: "event_start",
+		event: { type: "agent.message", id: "sevt_reply" },
+	} as const
+	const delta = {
+		type: "event_delta",
+		event_id: "sevt_reply",
+		delta: { type: "content_delta", index: 0, content: { type: "text", text: "Draft" } },
+	} as const
+	const at = { created_at: "2026-01-01T00:00:00.000Z", processed_at: null }
+	const interrupt = { ...at, type: "user.interrupt", id: "sevt_interrupt", seq: 2 } as const
+	const error = {
+		...at,
+		type: "span.model_request_end",
+		id: "sevt_span_end",
+		seq: 3,
+		model_request_start_id: "request",
+		model_usage: { input_tokens: 1, output_tokens: 0 },
+		is_error: true,
+	} as const
+	const reply = {
+		...at,
+		type: "agent.message",
+		id: "sevt_reply",
+		seq: 1,
+		content: [{ type: "text", text: "Committed" }],
+	} as const
+
+	const preview = accumulateSessionEvent(accumulateSessionEvent(undefined, start), delta)
+	expect(preview?.content[0]?.text).toBe("Draft")
+	expect(accumulateSessionEvent(preview, interrupt)).toBeUndefined()
+	expect(accumulateSessionEvent(preview, error)).toBeUndefined()
+	const committed = accumulateSessionEvent(preview, reply)
+	expect(committed?.content[0]?.text).toBe("Committed")
+	expect(accumulateSessionEvent(committed, interrupt)).toBe(committed)
+	expect(accumulateSessionEvent(committed, error)).toBe(committed)
+	expect(accumulateSessionEvent(committed, delta)).toBe(committed)
+})
 
 describe("Resource responses", () => {
 	it("documents the initial message budget and sends full-length messages in order", async () => {
@@ -1979,9 +2037,103 @@ describe("@checkfu/sdk", () => {
 				await client.close()
 			}
 		})
+
+		it("retains future Session events on demand and reconnects using their sequence", async () => {
+			const future = {
+				type: "agent.future_update",
+				seq: 2,
+				id: "sevt_future",
+				payload: { count: 2 },
+			}
+			const cursors: Array<string | null> = []
+			const reply = (body: string) =>
+				new Response(body, {
+					headers: { "content-type": "text/event-stream" },
+				})
+			const collect = async <T>(stream: AsyncIterable<T>): Promise<ReadonlyArray<T>> => {
+				const events: Array<T> = []
+				for await (const event of stream) {
+					events.push(event)
+				}
+				return events
+			}
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseUrl: "http://localhost:1337",
+				fetch: async (input, init) => {
+					const request = toWebRequest(input, init)
+					if (request.url.includes("sess_malformed")) {
+						return reply(sseFrame({ ...future, type: "user.message" }))
+					}
+					if (request.url.includes("sess_strict")) {
+						return reply(sseFrame(future))
+					}
+					const cursor = request.headers.get("last-event-id")
+					cursors.push(cursor)
+					return cursor === null
+						? reply(sseFrame(sampleUserMessageEvent(1)) + sseFrame(future))
+						: reply(sseFrame(future) + sseFrame(sampleArchivedEvent(3)))
+				},
+			})
+			try {
+				const received = await collect(
+					client.sessions.events.stream("sess_1", undefined, {
+						allowUnknownEventTypes: true,
+						baseReconnectDelayMs: 1,
+					}),
+				)
+				expect(received.map(({ type }) => type)).toEqual([
+					"user.message",
+					"unknown_event",
+					"session.archived",
+				])
+				expect(received[1]).toEqual({
+					type: "unknown_event",
+					seq: 2,
+					id: future.id,
+					event_type: future.type,
+					raw: future,
+				})
+				expect(cursors).toEqual([null, "2"])
+				await expect(collect(client.sessions.events.stream("sess_strict"))).rejects.toThrow(
+					/Invalid SSE event payload/,
+				)
+				await expect(
+					collect(
+						client.sessions.events.stream("sess_malformed", undefined, {
+							allowUnknownEventTypes: true,
+						}),
+					),
+				).rejects.toThrow(/Invalid SSE event payload/)
+			} finally {
+				await client.close()
+			}
+		})
 	})
 
 	describe("error guard parity & generated operation bindings", () => {
+		it("keeps the request-options argument and accepts an unpaged session resource response", async () => {
+			const client = new Checkfu({
+				apiKey: "ck_test",
+				baseUrl: "http://localhost:1337",
+				fetch: async (input, init) => {
+					const request = new Request(input, init)
+					expect(new URL(request.url).pathname).toBe("/v1/sessions/sess_1/resources")
+					expect(request.headers.get("x-caller")).toBe("legacy")
+					return Response.json({ data: [] })
+				},
+			})
+			try {
+				const result = await client.sessions.resources.list("sess_1", {
+					headers: { "x-caller": "legacy" },
+				})
+				expect(result.data).toEqual([])
+				expect(result.hasNextPage()).toBe(false)
+			} finally {
+				await client.close()
+			}
+		})
+
 		it("checks APIConnectionError instanceof CheckfuError without matching APIError", () => {
 			const conn = new APIConnectionError({ message: "offline" })
 			expect(conn).toBeInstanceOf(CheckfuError)
@@ -3495,6 +3647,7 @@ describe("@checkfu/sdk", () => {
 			Effect.gen(function* () {
 				let storePolls = 0
 				let memoryPolls = 0
+				const edits: Array<unknown> = []
 				const store = {
 					id: "memstore_1",
 					type: "memory_store",
@@ -3543,6 +3696,14 @@ describe("@checkfu/sdk", () => {
 							? jsonResponse(apiErrorBody("not_found_error", "not found"), 404)
 							: jsonResponse(memory)
 					}
+					if (
+						req.method === "POST" &&
+						url.pathname === "/v1/memory_stores/memstore_1/memories/mem_1"
+					) {
+						edits.push(await req.json())
+						expect(req.headers.get("x-edit")).toBe("notes")
+						return jsonResponse(memory)
+					}
 					return jsonResponse(apiErrorBody("not_found_error", "not found"), 404)
 				}) as typeof globalThis.fetch
 				const pollOpts = {
@@ -3566,6 +3727,12 @@ describe("@checkfu/sdk", () => {
 						pollOpts,
 					)
 					expect(written).toMatchObject({ id: "mem_1", content: "A." })
+					const edit = yield* client.memoryStores.memories.update(
+						"mem_1",
+						{ memory_store_id: "memstore_1", content: "New." },
+						{ withResponse: true, headers: { "x-edit": "notes" } },
+					)
+					expect(edit.data.id).toBe("mem_1")
 				}).pipe(Effect.provide(makeEffectLayer(memoryFetch, { maxRetries: 0 })))
 
 				storePolls = 0
@@ -3592,6 +3759,20 @@ describe("@checkfu/sdk", () => {
 						)
 						expect(written.content).toBe("A.")
 						expect(memoryPolls).toBe(3)
+						expect(
+							(
+								await promiseClient.memoryStores.memories.retrieve("mem_1", {
+									memory_store_id: "memstore_1",
+								})
+							).id,
+						).toBe("mem_1")
+						await promiseClient.memoryStores.memories.update(
+							"memstore_1",
+							"mem_1",
+							{ content: "New." },
+							{ headers: { "x-edit": "notes" } },
+						)
+						expect(edits).toEqual([{ content: "New." }, { content: "New." }])
 					} finally {
 						await promiseClient.close()
 					}

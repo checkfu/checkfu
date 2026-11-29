@@ -319,11 +319,19 @@ it(
 					version: Schema.String,
 					dependencies: Schema.Record(Schema.String, Schema.String),
 					engines: Schema.Struct({ node: Schema.String }),
+					exports: Schema.Record(
+						Schema.String,
+						Schema.Struct({ types: Schema.String, default: Schema.String }),
+					),
 				}),
 			),
 		)(await readFile(join(consumer, "node_modules", "@checkfu", "sdk", "package.json"), "utf8"))
 		expect(sdk.version).toBe(sdkVersion)
 		expect(sdk.engines.node).toBe(">=22.0.0")
+		expect(Object.keys(sdk.exports)).toEqual(
+			expect.arrayContaining([".", "./effect", "./Api", "./MachineCredentialEnv"]),
+		)
+		expect(Object.keys(sdk.exports).some((key) => key.includes("*"))).toBe(false)
 		const cliManifest = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),
 		)(await readFile(join(consumer, "node_modules", "checkfu", "package.json"), "utf8"))
@@ -336,6 +344,18 @@ it(
 			stdio: "inherit",
 			timeout: 30_000,
 		})
+		await execute(
+			consumerNode,
+			[
+				"--input-type=module",
+				"--eval",
+				`import { MACHINE_ENV_NAME, isReservedMachineEnv } from "@checkfu/sdk/MachineCredentialEnv"
+if (!MACHINE_ENV_NAME.test("DEPLOY_TOKEN") || !isReservedMachineEnv("PATH")) {
+	throw new Error("The installed machine credential environment rules did not load.")
+}`,
+			],
+			{ cwd: consumer, env: env(), timeout: 10_000 },
+		)
 		const { stdout } = await execute(join(consumer, "node_modules/.bin/checkfu"), ["--version"], {
 			cwd: consumer,
 			env: env(),
@@ -926,12 +946,37 @@ it(
 					Schema.Struct({
 						agentId: Schema.String,
 						sessionId: Schema.String,
+						userEventId: Schema.String,
 						vaultId: Schema.String,
 						credentialId: Schema.String,
 					}),
 				),
 			)(result)
 			expect(parsed.agentId).toBe(agent.id)
+			const { stdout: history } = await run(releasedCli, [
+				"--base-url",
+				url,
+				"--format",
+				"json",
+				"sessions:events",
+				"list",
+				"--session-id",
+				parsed.sessionId,
+				"--type",
+				"user.message",
+			])
+			expect(JSON.parse(history)).toMatchObject({
+				data: [
+					{
+						id: parsed.userEventId,
+						type: "user.message",
+						content: [
+							{ type: "text", text: "Released client" },
+							{ type: "text", text: "message" },
+						],
+					},
+				],
+			})
 			const { stdout: credentialOutput } = await run(releasedCli, [
 				"--base-url",
 				url,

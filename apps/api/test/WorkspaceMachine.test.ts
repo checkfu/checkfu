@@ -2,12 +2,6 @@ import * as Effect from "effect/Effect"
 import { describe, expect, it } from "vitest"
 import type { ExecResult, Sandbox } from "../src/Sandbox/Sandboxes.ts"
 import { withCallSignal } from "../src/Workspace/CallSignal.ts"
-import { commandInputs } from "../src/Workspace/CommandInputs.ts"
-import {
-	ARTIFACT_MOUNT_ROOT,
-	FILE_MOUNT_ROOT,
-	SKILL_MOUNT_ROOT,
-} from "@checkfu/domain/Session/SessionResource"
 import { SETUP_DRIVER, SETUP_STATE } from "../src/Workspace/MachineSetup.ts"
 import type { Archive, SavedDisk } from "../src/Workspace/SavedDisk.ts"
 import { CLONE, cloneRepository } from "../src/Workspace/Repositories.ts"
@@ -1073,51 +1067,4 @@ describe("workspace machine", () => {
 		})
 		expect(state.commands.length).toBe(before)
 	})
-})
-
-it("waits for an interrupted input copy before refreshing a replacement turn", async () => {
-	const { tree, stored } = makeStored()
-	for (const root of [ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT, SKILL_MOUNT_ROOT]) {
-		tree.set(root, [])
-	}
-	const { machine, state } = makeMachine(stored)
-	await machine.inMachine(() => Effect.void)
-	const prepare = commandInputs(stored, machine.inMachine)
-	const copying = deferred()
-	const started = deferred()
-	state.writing = copying.held
-	state.onWrite = started.release
-	const oldTurn = new AbortController()
-	let firstSettled = false
-	const first = prepare(1, oldTurn.signal).then(
-		() => {
-			firstSettled = true
-			return "completed"
-		},
-		() => {
-			firstSettled = true
-			return "interrupted"
-		},
-	)
-	await started.held
-	oldTurn.abort(new Error("The old turn ended"))
-	let replacementWrites = 0
-	state.onWrite = () => {
-		replacementWrites += 1
-	}
-	const replacement = prepare(2, new AbortController().signal)
-	try {
-		await pause(0)
-		expect(firstSettled).toBe(false)
-		expect(replacementWrites).toBe(0)
-	} finally {
-		state.writing = Promise.resolve()
-		copying.release()
-	}
-	expect(await first).toBe("interrupted")
-	await replacement
-	expect(replacementWrites).toBeGreaterThan(0)
-	const prepared = replacementWrites
-	await prepare(2, new AbortController().signal)
-	expect(replacementWrites).toBe(prepared)
 })

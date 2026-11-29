@@ -4,7 +4,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as Stream from "effect/Stream"
 import type { PreviewPacket } from "./PiEventPreviews.ts"
 import type * as Effect from "effect/Effect"
-import type { PiHarnessCalls, PiTurnOutcome, PiTurnRequest } from "./PiTurn.ts"
+import type { PiHarnessCalls } from "./PiTurn.ts"
 
 export const TURN_CODE_UPDATE_STRATEGY = {
 	mode: "deferred",
@@ -19,10 +19,6 @@ export type PiHarnessShape = {
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
 } & {
 	readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
-	readonly runNativeWorkspaceTurn: (
-		session: string,
-		request: PiTurnRequest,
-	) => Effect.Effect<PiTurnOutcome>
 	readonly enterHarnessWorkspace: (session: string, token: TurnToken) => Effect.Effect<boolean>
 	readonly runHarnessWorkspaceTool: (
 		session: string,

@@ -14,13 +14,15 @@ const story = Story.make(Agents)
 
 const STANDING = {
 	"Agent.StatusIsKnown": "proved",
-	"Agent.HarnessIsKnown": "proved",
+	"Agent.HarnessIsNamed": "proved",
+	"Agent.VersionChangesUseAnAvailableHarness": "proved",
 	"Agent.CreatedExactlyWhenVersioned": "proved",
 	"Agent.ConfigurationIsStableWithinAVersion": "proved",
 	"Agent.CreatedAgentNeverReturnsToUninitialized": "proved",
 	"Agent.ArchivedAgentStaysArchived": "proved",
 	"Agent.VersionGrowsByOneOrNotAtAll": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredServers": "proved",
+	"CreateAgent.NewAgentKeepsItsMetadata": "proved",
 	"CreateAgent.NewAgentKeepsItsDeclaredTools": "proved",
 	"CreateAgent.NewAgentStartsAtVersionOne": "proved",
 	"UpdateAgent.AnExpectedVersionIsTheHeadVersion": "proved",

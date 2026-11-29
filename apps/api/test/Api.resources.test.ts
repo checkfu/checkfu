@@ -136,7 +136,25 @@ describe("Session resources", () => {
 					expect(listed.status).toBe(200)
 					const listedText = yield* Effect.promise(() => listed.text())
 					expect(listedText).not.toContain(TOKEN)
-					expect(JSON.parse(listedText)).toEqual({ data: session.resources })
+					expect(JSON.parse(listedText)).toEqual({ data: session.resources, next_page: null })
+
+					const collection = `/v1/sessions/${session.id}/resources`
+					const first = yield* json<{ readonly next_page: string }>(
+						yield* request(apiFetch, "GET", `${collection}?limit=1`),
+					)
+					expect(first).toEqual({ data: [api], next_page: expect.any(String) })
+					const second = yield* json(
+						yield* request(
+							apiFetch,
+							"GET",
+							`${collection}?limit=1&page=${encodeURIComponent(first.next_page)}`,
+						),
+					)
+					expect(second).toEqual({ data: [docs], next_page: null })
+					for (const query of ["limit=1001", "page=sesrsc_missing"]) {
+						const response = yield* request(apiFetch, "GET", `${collection}?${query}`)
+						expect(response.status).toBe(400)
+					}
 
 					const one = yield* request(
 						apiFetch,

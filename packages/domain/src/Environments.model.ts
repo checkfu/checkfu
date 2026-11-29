@@ -20,6 +20,7 @@ export class Environments extends Domain.Model("Environments", {
 						view.state.id === e.id,
 						view.state.version === e.state.version,
 						view.state.name === e.state.name,
+						view.state.metadata === e.state.metadata,
 						!!view.state.archived_at === (e.state.status === "archived"),
 					].every((ok) => ok)
 				}),
