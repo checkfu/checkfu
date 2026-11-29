@@ -29,6 +29,7 @@ const suite = {
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
 	usage: "apps/api/test/Api.model-usage.test.ts",
+	providerUsage: "apps/api/test/PiModelUsage.test.ts",
 	usageUi: "apps/app/test/session-usage.test.tsx",
 	usageProof: "packages/domain/test/ModelUsage.verify.test.ts",
 } as const
@@ -46,6 +47,18 @@ interface Journey {
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
+	{
+		id: "model-usage-provider-retries",
+		group: "api",
+		file: suite.providerUsage,
+		promise:
+			"Admit every provider HTTP attempt, retain unknown earlier receipts and stop retries when accounting refuses or fails",
+		surfaces: [],
+		boundary:
+			"real pinned provider SDK and guarded HTTP transport, production accounting adapter and counted private recorder",
+		notApplicable:
+			"Provider dispatch is shared backend machinery; this check does not qualify public ledger storage or a client surface.",
+	},
 	{
 		id: "ui-schedule-session",
 		group: "ui",
