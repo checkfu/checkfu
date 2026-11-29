@@ -1,5 +1,4 @@
 import * as Domain from "@alchemy.run/domain"
-import * as Schema from "effect/Schema"
 import { agentConfigurationFields, agentEventConfigurationFields } from "./AgentConfiguration.ts"
 import { PositiveInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"

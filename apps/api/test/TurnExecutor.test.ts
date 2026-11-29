@@ -12,7 +12,7 @@ const call = {
 	input: { id: "42" },
 }
 const usage = { input_tokens: 8, output_tokens: 3 }
-const pause: PiTurnOutcome = { ok: "paused", calls: [call], model_usage: usage }
+const pause: PiTurnOutcome = { ok: "paused", calls: [call] }
 const answer = { type: "result" as const, text: "Found 42", is_error: false }
 const disconnected = () => Effect.die(new Error("Runtime unavailable"))
 
