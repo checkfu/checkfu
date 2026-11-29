@@ -27,6 +27,7 @@ const automation: JsonAutomation = {
 	resources: [],
 	vault_ids: [],
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	custom_tools: "refuse" as const,
 	run_count: 0,
 	revision: 1,

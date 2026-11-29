@@ -12,6 +12,7 @@ import {
 	decodeMcpServerCredentials,
 	decodeMcpServers,
 } from "../src/Mcp/McpServers.ts"
+import { decodeMachineCredentials } from "../src/Session/MachineCredentials.ts"
 import * as InMemory from "@alchemy.run/domain/InMemory"
 import * as Model from "@alchemy.run/domain/Model"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
@@ -639,6 +640,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					upcomingOccurrences,
 					decodeMcpServers,
 					decodeMcpServerCredentials,
+					decodeMachineCredentials,
 					decodeAgentTools,
 					addToolUseId,
 					removeToolUseId,

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { McpServerCredentialsText } from "../Mcp/McpServers.ts"
 import { InitialMessages } from "./InitialMessages.ts"
+import { MachineCredentialsText } from "./MachineCredentials.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionResources } from "./SessionResource.ts"
 import { PositiveInt, ResourceId, SessionTitle, Unattended } from "./SessionTypes.ts"
@@ -16,6 +17,7 @@ export class SessionCreated extends Domain.Event("session.created", {
 	unattended: Schema.optionalKey(Unattended),
 	title: Schema.NullOr(Schema.String),
 	mcp_server_credentials: Schema.optionalKey(McpServerCredentialsText),
+	machine_credentials: Schema.optionalKey(MachineCredentialsText),
 	resources: SessionResources.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	initial_messages: Schema.optionalKey(InitialMessages),
 }) {}
