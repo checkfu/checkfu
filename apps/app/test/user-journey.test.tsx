@@ -569,6 +569,9 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 							)
 							await click(button(page.container, "Create environment"))
 							await waitFor(() =>
+								expect(page.container.querySelector('input[type="file"]')).not.toBeNull(),
+							)
+							await waitFor(() =>
 								expect(button(page.container, "Start session").disabled).toBe(false),
 							)
 							expect(field(page.container, "Task").value).toBe(task)
