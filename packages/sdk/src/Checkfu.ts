@@ -2,6 +2,7 @@ import { ArtifactsWithContent } from "./ArtifactContent.ts"
 import { secret } from "./Secret.ts"
 import { Files } from "./FileTransfer.ts"
 import type { MemorySnapshot, MemoryStoreSnapshot } from "./Schemas.ts"
+import type { ModelRequestUsage, SessionUsage } from "./ModelUsageLedger.ts"
 import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as ManagedRuntime from "effect/ManagedRuntime"
@@ -95,6 +96,8 @@ export type {
 export type JsonAgent = IsoDateTimes<Agent>
 export type JsonEnvironment = IsoDateTimes<Environment>
 export type JsonSession = IsoDateTimes<Session>
+export type JsonSessionUsage = IsoDateTimes<SessionUsage>
+export type JsonModelRequestUsage = IsoDateTimes<ModelRequestUsage>
 export type JsonAutomation = IsoDateTimes<Automation>
 export type JsonArtifact = IsoDateTimes<Artifact>
 export type JsonArtifactSummary = IsoDateTimes<ArtifactSummary>

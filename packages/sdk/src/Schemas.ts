@@ -31,6 +31,20 @@ export const MAX_THINKING_TEXT_LENGTH = 16_384
 export const MAX_ERROR_TYPE_LENGTH = 128
 export const MAX_ERROR_MESSAGE_LENGTH = 4096
 
+export const MicroUsd = Schema.Int.check(
+	Schema.isGreaterThanOrEqualTo(0),
+	Schema.isLessThanOrEqualTo(MAX_QUERY_INTEGER),
+).annotate({ description: "Millionths of one US dollar" })
+
+export const ModelRequestCost = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literals(["catalog_estimate", "provider_reported"]),
+		micro_usd: MicroUsd,
+	}),
+	Schema.Struct({ type: Schema.Literal("unknown"), micro_usd: Schema.Null }),
+])
+export type ModelRequestCost = typeof ModelRequestCost.Type
+
 export const NonEmptyString = Schema.String.check(Schema.isMinLength(1))
 export const NonNegativeInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 export const PositiveInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))
@@ -1118,6 +1132,7 @@ export const AutomationSnapshot = Schema.Struct({
 export type AutomationSnapshot = typeof AutomationSnapshot.Type
 
 import {
+	MAX_QUERY_INTEGER,
 	MAX_ARTIFACT_CONTENT_TYPE_LENGTH,
 	MAX_ARTIFACT_FILES,
 	MAX_ARTIFACT_NAME_LENGTH,

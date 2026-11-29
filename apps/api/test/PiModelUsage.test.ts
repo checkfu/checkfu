@@ -1,0 +1,286 @@
+import { createProviderModels, modelPriceEvidence } from "@checkfu/pi-providers/runtime"
+import type { ProviderSpec } from "@checkfu/pi-providers/catalog"
+import type { Api, AssistantMessage, Model, Usage } from "@earendil-works/pi-ai"
+import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
+import { expect, it } from "vitest"
+import { readFileSync } from "node:fs"
+import type { BeginUsageInput, SettleUsageInput } from "../src/Pi/ModelUsageCalls.ts"
+import { recordModelRequests } from "../src/Pi/PiModelUsage.ts"
+import { requestCost, snapshotRequestPricing } from "../src/Pi/PiRequestPricing.ts"
+
+const config = { env: {} }
+const modelOf = (): Model<Api> => {
+	const model = createProviderModels(config).getModel("openai", "gpt-4o-mini")
+	if (model === undefined) {
+		throw new Error("The pinned catalog fixture is missing.")
+	}
+	return {
+		...model,
+		cost: {
+			input: 2,
+			output: 8,
+			cacheRead: 0.5,
+			cacheWrite: 2.5,
+			tiers: [{ inputTokensAbove: 200_000, input: 4, output: 16, cacheRead: 1, cacheWrite: 5 }],
+		},
+	}
+}
+
+const usage = (changes: Partial<Usage> = {}): Usage => ({
+	input: 10,
+	output: 2,
+	cacheRead: 4,
+	cacheWrite: 5,
+	cacheWrite1h: 2,
+	totalTokens: 21,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	...changes,
+})
+
+const messageOf = (
+	model: Model<Api>,
+	changes: Partial<AssistantMessage> = {},
+): AssistantMessage => ({
+	role: "assistant",
+	content: [{ type: "text", text: "Reviewed the source." }],
+	api: model.api,
+	provider: model.provider,
+	model: model.id,
+	timestamp: Date.now(),
+	stopReason: "stop",
+	usage: usage(),
+	...changes,
+})
+
+it("uses the admitted rates, tiers and cache retention while retaining unknown and reported prices", () => {
+	const model = modelOf()
+	const snapshot = snapshotRequestPricing(model, modelPriceEvidence(config, model))
+	const installed: { readonly name: string; readonly version: string } = JSON.parse(
+		readFileSync(new URL("../package.json", import.meta.resolve("@earendil-works/pi-ai")), "utf8"),
+	)
+	expect(snapshot).toMatchObject({ source: `${installed.name}@${installed.version}` })
+	model.cost.input = 999
+	model.cost.tiers![0]!.input = 999
+	// 10*2 input + 2*8 output + 4*.5 reads + 3*2.5 short writes + 2*2*2 long writes.
+	expect(requestCost(snapshot, usage())).toEqual({ type: "catalog_estimate", micro_usd: 54 })
+	// Exactly 200k input uses base rates; strictly above uses the captured higher tier.
+	expect(
+		requestCost(
+			snapshot,
+			usage({ input: 200_000, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 }),
+		),
+	).toEqual({ type: "catalog_estimate", micro_usd: 400_000 })
+	expect(
+		requestCost(
+			snapshot,
+			usage({ input: 200_001, output: 0, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 }),
+		),
+	).toEqual({ type: "catalog_estimate", micro_usd: 800_004 })
+	const unlisted = createProviderModels(config).getModel("openai", "future-model")!
+	const absent = snapshotRequestPricing(unlisted, modelPriceEvidence(config, unlisted))
+	expect(absent).toEqual({ type: "unknown", reason: "unlisted_model" })
+	expect(requestCost(absent, usage())).toEqual({ type: "unknown", micro_usd: null })
+	expect(
+		requestCost(
+			absent,
+			usage({
+				cost: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					total: 0.0000011,
+					totalFromProvider: true,
+				},
+			}),
+		),
+	).toEqual({ type: "provider_reported", micro_usd: 2 })
+	expect(requestCost(snapshot, null)).toEqual({ type: "unknown", micro_usd: null })
+	expect(
+		requestCost(
+			snapshot,
+			usage({
+				cost: {
+					input: 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					total: -0.00000001,
+					totalFromProvider: true,
+				},
+			}),
+		),
+	).toEqual({ type: "unknown", micro_usd: null })
+	expect(requestCost(snapshot, usage({ input: Number.NaN }))).toEqual({
+		type: "unknown",
+		micro_usd: null,
+	})
+	const custom: ProviderSpec = {
+		id: "local",
+		name: "Local",
+		source: "custom",
+		defaultFormat: "openai-completions",
+		formats: ["openai-completions"],
+		baseUrl: "https://model.test/v1",
+		auth: { kind: "none" },
+		allowUnlistedModels: true,
+	}
+	const customConfig = { env: {}, customProviders: [custom] }
+	const customModel = createProviderModels(customConfig).getModel("local", "gpt-4o-mini")!
+	expect(
+		snapshotRequestPricing(customModel, modelPriceEvidence(customConfig, customModel)),
+	).toEqual({ type: "unknown", reason: "custom_provider" })
+	const zero = { ...model, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }
+	expect(snapshotRequestPricing(zero, modelPriceEvidence(config, zero))).toEqual({
+		type: "unknown",
+		reason: "price_unavailable",
+	})
+	const free = snapshotRequestPricing(zero, {
+		type: "catalog",
+		source: "explicit-free-fixture",
+		explicitlyFree: true,
+	})
+	expect(requestCost(free, usage())).toEqual({ type: "catalog_estimate", micro_usd: 0 })
+})
+
+it("admits before dispatch and settles before a tool loop can observe completion", async () => {
+	const models = createProviderModels(config)
+	const model = modelOf()
+	const begun = Promise.withResolvers<void>()
+	const admission = Promise.withResolvers<void>()
+	const settlement = Promise.withResolvers<void>()
+	const settling = Promise.withResolvers<void>()
+	const starts: Array<BeginUsageInput> = []
+	const finishes: Array<SettleUsageInput> = []
+	let dispatched = 0
+	const dispatchedModels: Array<string> = []
+	models.streamSimple = (admitted) => {
+		dispatched++
+		dispatchedModels.push(admitted.id)
+		const stream = createAssistantMessageEventStream()
+		const message = messageOf(model)
+		stream.push({ type: "start", partial: message })
+		stream.push({ type: "done", reason: "stop", message })
+		return stream
+	}
+	const recorded = recordModelRequests(
+		models,
+		"sess_metered",
+		() => 2,
+		(model) => modelPriceEvidence(config, model),
+		{
+			begin: async (input) => {
+				starts.push(input)
+				begun.resolve()
+				await admission.promise
+			},
+			settle: async (input) => {
+				finishes.push(input)
+				settling.resolve()
+				await settlement.promise
+			},
+		},
+	)
+	const stream = recorded.streamSimple(model, { messages: [] })
+	await begun.promise
+	expect(dispatched).toBe(0)
+	model.cost.input = 1000
+	model.id = "changed-after-admission"
+	admission.resolve()
+	await settling.promise
+	let completed = false
+	const result = stream.result().then((message) => {
+		completed = true
+		return message
+	})
+	await Promise.resolve()
+	expect(completed).toBe(false)
+	expect(finishes[0]).toMatchObject({
+		session_id: "sess_metered",
+		request_id: starts[0]!.request_id,
+		usage_known: true,
+		input_tokens: 10,
+		cache_creation_5m_input_tokens: 3,
+		cache_creation_1h_input_tokens: 2,
+		cost: { type: "catalog_estimate", micro_usd: 54 },
+	})
+	settlement.resolve()
+	expect((await result).content).toEqual([{ type: "text", text: "Reviewed the source." }])
+	expect(dispatched).toBe(1)
+	expect(dispatchedModels).toEqual(["gpt-4o-mini"])
+	expect(JSON.parse(starts[0]!.pricing_json).per_million_tokens.input).toBe(2)
+	// The second generation in this turn gets its own receipt and current price.
+	model.id = "gpt-4o-mini"
+	await recorded.completeSimple(model, { messages: [] })
+	expect(starts).toHaveLength(2)
+	expect(new Set(starts.map((input) => input.request_id)).size).toBe(2)
+	expect(finishes[1]!.cost).toEqual({ type: "catalog_estimate", micro_usd: 14_026 })
+})
+
+it("stops on admission or settlement failure and never invents a free failed response", async () => {
+	const models = createProviderModels(config)
+	const model = modelOf()
+	let dispatched = 0
+	models.streamSimple = () => {
+		dispatched++
+		const stream = createAssistantMessageEventStream()
+		stream.push({ type: "done", reason: "stop", message: messageOf(model) })
+		return stream
+	}
+	const denied = recordModelRequests(
+		models,
+		"sess_denied",
+		() => 1,
+		(model) => modelPriceEvidence(config, model),
+		{
+			begin: () => Promise.reject(new Error("private admission failure")),
+			settle: () => Promise.reject(new Error("Unexpected settlement")),
+		},
+	)
+	const refused = await denied.completeSimple(model, { messages: [] })
+	expect(dispatched).toBe(0)
+	expect(refused.stopReason).toBe("error")
+	expect(JSON.stringify(refused)).not.toContain("private admission failure")
+	const attempts: Array<SettleUsageInput> = []
+	const failed = recordModelRequests(
+		models,
+		"sess_failed",
+		() => 1,
+		(model) => modelPriceEvidence(config, model),
+		{
+			begin: () => Promise.resolve(),
+			settle: (input) => {
+				attempts.push(input)
+				return Promise.reject(new Error("private transport failure"))
+			},
+		},
+	)
+	const lost = await failed.completeSimple(model, { messages: [] })
+	expect(dispatched).toBe(1)
+	expect(lost.stopReason).toBe("error")
+	expect(attempts).toHaveLength(1)
+	expect(attempts[0]!.cost).toEqual({ type: "catalog_estimate", micro_usd: 54 })
+	// A transport throw after admission leaves an explicit unpriced settlement.
+	models.streamSimple = () => {
+		throw new Error("private provider failure")
+	}
+	const missing: Array<SettleUsageInput> = []
+	const unavailable = recordModelRequests(
+		models,
+		"sess_unavailable",
+		() => 1,
+		(model) => modelPriceEvidence(config, model),
+		{
+			begin: () => Promise.resolve(),
+			settle: async (input) => {
+				missing.push(input)
+			},
+		},
+	)
+	expect((await unavailable.completeSimple(model, { messages: [] })).stopReason).toBe("error")
+	expect(missing).toHaveLength(1)
+	expect(missing[0]).toMatchObject({
+		usage_known: false,
+		cost: { type: "unknown", micro_usd: null },
+	})
+})
