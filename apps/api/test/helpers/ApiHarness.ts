@@ -253,7 +253,7 @@ interface ActionDeliveryHooks {
 }
 
 interface PauseHook {
-	before?: (conversation: string) => Effect.Effect<void>
+	before?: (conversation: string) => Effect.Effect<void, HarnessCallFailed>
 }
 
 export interface TestMcpTool {
@@ -737,13 +737,15 @@ export const makePiDurableTestLayer = (
 	}
 	const executorLayer = makePiTurnExecutorLayer(
 		{
-			recoverTurn: (conversation, operationId) =>
+			recoverTurn: (conversation, operationId, _route, segment) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)
 						? Effect.fail(new HarnessCallFailed({ cause: "unreachable in test" }))
 						: !objects.has(conversation)
 							? Effect.succeed(null)
-							: onObject(conversation, (backend) => recoverPiDurableTurn(backend, operationId)),
+							: onObject(conversation, (backend) =>
+									recoverPiDurableTurn(backend, operationId, segment),
+								),
 				),
 			runTurn: (conversation, request) =>
 				Effect.suspend(() => {
@@ -758,10 +760,10 @@ export const makePiDurableTestLayer = (
 					)
 					return onObject(conversation, (backend) => runPiDurableTurn(backend, request))
 				}),
-			pauseUsage: (conversation, operationId, pause) =>
-				onObject(conversation, (backend) => pausePiDurableTurn(backend, operationId, pause)).pipe(
-					Effect.tap(() => pausing.before?.(conversation) ?? Effect.void),
-				),
+			pauseUsage: (conversation, operationId, pause, _route, segment) =>
+				onObject(conversation, (backend) =>
+					pausePiDurableTurn(backend, operationId, pause, segment),
+				).pipe(Effect.tap(() => pausing.before?.(conversation) ?? Effect.void)),
 			answerCall: (conversation, toolUseId, answer) =>
 				Effect.suspend(() =>
 					unreachable.has(conversation)

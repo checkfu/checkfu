@@ -25,10 +25,11 @@ export default AlternateHarnessWorker.make(
 		const sessions = placedStub(yield* DurableHarnessSession, where)
 		return AlternateHarnessWorker.of({
 			runTurn: (session, request) => Effect.orDie(sessions(session).runTurn(request)),
-			recoverTurn: (session, operation) => Effect.orDie(sessions(session).recoverTurn(operation)),
+			recoverTurn: (session, operation, segment) =>
+				Effect.orDie(sessions(session).recoverTurn(operation, segment)),
 			abortTurn: (session, operation) => Effect.orDie(sessions(session).abortTurn(operation)),
-			pauseUsage: (session, operation, pause) =>
-				Effect.orDie(sessions(session).pauseUsage(operation, pause)),
+			pauseUsage: (session, operation, pause, segment) =>
+				Effect.orDie(sessions(session).pauseUsage(operation, pause, segment)),
 			answerCall: (session, toolUseId, answer) =>
 				Effect.orDie(sessions(session).answerCall(toolUseId, answer)),
 			closeUnsubmittedTurn: (session, operation) =>

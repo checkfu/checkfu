@@ -4,8 +4,8 @@
 	"reviewed": {},
 	"baselines": [
 		{
-			"label": "managed-mcp-authorization",
-			"cut_at": "2026-11-29T22:27:42.690Z",
+			"label": "current-schema",
+			"cut_at": "2026-11-29T23:11:09.120Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -296,6 +296,7 @@
 				"saga-step:Checkfu.RunTurn/commit-model-reply": "ff3c38d848945e78f6c08ee43fc0abab0a91803cc94c0584fd95bf0c9b614302",
 				"pi-doc:checkfu.active-usage": "750624acb0f9870650162b438813c95b91c4a6647df6599b09f85d4140dd5479",
 				"pi-doc:checkfu.settled-usage": "83c18d851c10b8c7b0262cc04373e6d8735c781cd0fe85e60cbfcb9b7fed3153",
+				"pi-doc:checkfu.paused-usage": "323956b46276677322465c64f963185ac1bc7b94dc7be6077d9814b901c3de3f",
 				"pi-doc:checkfu.operation-turn": "3c52615cd3f5b578838c3929839b4f5defc8118b208d245904c8f1e34d76db22",
 				"pi-doc:checkfu.session-system-context": "f45e9316164abe2de7d601016d6598c9bd2696418fbe3c860823b553f53d8550",
 				"harness-call:PiHarness.startMcpAuthorization/args": "1df173001c586b2bd185e4ee0683ff79248a3fdd539bdafa613f733e0b8805ef",
@@ -306,19 +307,19 @@
 				"harness-call:PiHarness.confirmMcpAuthorization/result": "e8d1cf3d5ca2b026e6d71eaa373d5a690ba6778686d1c44c1fb3ae40d4d2d4d5",
 				"harness-call:PiHarness.mcpAuthorizationStatus/args": "202fea7b2aedd81e565e7723fba6d42296dc8e5ae0edf99b94f7d7e69c4fce8a",
 				"harness-call:PiHarness.mcpAuthorizationStatus/result": "ce9b3a4de0df688bbc8593eb278853eb89777c8aa466dd3e024ccfa3dc04400a",
-				"harness-call:PiHarness.recoverTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
-				"harness-call:PiHarness.recoverTurn/result": "8b1ec1ac8cf2f01e8ab686daefbf8e2ef65ebbebd0f923a668713c715d2393c1",
+				"harness-call:PiHarness.recoverTurn/args": "ce8472830b8c8fedc073bb34f605ae522e973f363c9ab59e455642750d247026",
+				"harness-call:PiHarness.recoverTurn/result": "73d8d3d617f8252c3fa270782daaedfc9bdf6e26c88145304dc28cf8a992449e",
 				"harness-call:PiHarness.closeUnsubmittedTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.closeUnsubmittedTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
 				"harness-call:PiHarness.runTurn/args": "d9882fb40a76123d629bd38e5281c7eb8f4b3f0a5bfb938ea6487ce2d0f6cc9f",
-				"harness-call:PiHarness.runTurn/result": "de63ccc191c4bf9fc4c89c35f7f76a1a6771920dc034e29221c452b8712e85ac",
+				"harness-call:PiHarness.runTurn/result": "e7160da30d2cd392e18f8918ec23e2b65dc50ec4bf34b40036237469516c9fff",
 				"harness-call:PiHarness.abortTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.abortTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
 				"harness-call:PiHarness.listOutputs/args": "42aedf4c2a50de3a59ca84dc04fdea89bd158d6447ecdd0422886a87a283944b",
 				"harness-call:PiHarness.listOutputs/result": "15da6eaa991cce1f2fd103daf9cd7dc1018c36fb38a74d8432d559ea99bad3ae",
 				"harness-call:PiHarness.readOutputs/args": "4b00d878f038fd0b4b73d5a594bb9785d28590fe4fe1719e6b6b2fc5e9dd0312",
 				"harness-call:PiHarness.readOutputs/result": "ee20dfa5ed377d1219a6f252508ab62e311b347397e281d8d8160f7af2a32114",
-				"harness-call:PiHarness.pauseUsage/args": "76c19a333893f8313f2913195317f2513df7c51761ce29f4a586c304a1241dd9",
+				"harness-call:PiHarness.pauseUsage/args": "41bc070c77c365ffe4abc0096febce0198b2f1c50075e3f5820633155736ced7",
 				"harness-call:PiHarness.pauseUsage/result": "205d233c1096bb94723c9657f0179524959c8e37bf859b0ade85b09c189bdde1",
 				"harness-call:PiHarness.answerCall/args": "a6da3f3f3eea837eedb701d5f270cbb69d2887761d07ea8d6f0dbff03940bc26",
 				"harness-call:PiHarness.answerCall/result": "683129e640251205e556de4ce65bbc46fff03eecdb520b1673343bc07827f208",
@@ -14786,6 +14787,177 @@
 						}
 					}
 				],
+				"pi-doc:checkfu.paused-usage": [
+					{
+						"version": 1,
+						"scope": "session",
+						"family": true,
+						"value": {
+							"usage": {
+								"input_tokens": 97,
+								"output_tokens": 98,
+								"cache_read_input_tokens": 99,
+								"cache_creation_input_tokens": 96,
+								"cache_creation": {
+									"ephemeral_5m_input_tokens": 68,
+									"ephemeral_1h_input_tokens": 54
+								}
+							},
+							"watermark": {
+								"input_tokens": 46,
+								"output_tokens": 0,
+								"cache_read_input_tokens": 5,
+								"cache_creation_input_tokens": 73,
+								"cache_creation_5m_input_tokens": 65,
+								"cache_creation_1h_input_tokens": 94
+							}
+						}
+					},
+					{
+						"version": 1,
+						"scope": "session",
+						"family": true,
+						"value": {
+							"usage": {
+								"input_tokens": 50,
+								"output_tokens": 94,
+								"cache_read_input_tokens": 28,
+								"cache_creation_input_tokens": 5
+							},
+							"watermark": {
+								"input_tokens": 12,
+								"output_tokens": 78,
+								"cache_read_input_tokens": 100,
+								"cache_creation_input_tokens": 83,
+								"cache_creation_5m_input_tokens": 61,
+								"cache_creation_1h_input_tokens": 99
+							}
+						}
+					},
+					{
+						"version": 1,
+						"scope": "session",
+						"family": true,
+						"value": {
+							"usage": {
+								"input_tokens": 1,
+								"output_tokens": 0
+							},
+							"watermark": {
+								"input_tokens": 98,
+								"output_tokens": 47,
+								"cache_read_input_tokens": 57,
+								"cache_creation_input_tokens": 98,
+								"cache_creation_5m_input_tokens": 5,
+								"cache_creation_1h_input_tokens": 0
+							}
+						}
+					},
+					{
+						"version": 1,
+						"scope": "session",
+						"family": true,
+						"value": {
+							"usage": {
+								"input_tokens": 3,
+								"output_tokens": 2,
+								"cache_read_input_tokens": 97
+							},
+							"watermark": {
+								"input_tokens": 60,
+								"output_tokens": 5,
+								"cache_read_input_tokens": 98,
+								"cache_creation_input_tokens": 1,
+								"cache_creation_5m_input_tokens": 98,
+								"cache_creation_1h_input_tokens": 1
+							}
+						}
+					},
+					{
+						"version": 1,
+						"scope": "session",
+						"family": true,
+						"value": {
+							"usage": {
+								"input_tokens": 1,
+								"output_tokens": 99,
+								"cache_read_input_tokens": 69,
+								"cache_creation_input_tokens": 4
+							},
+							"watermark": {
+								"input_tokens": 33,
+								"output_tokens": 1,
+								"cache_read_input_tokens": 4,
+								"cache_creation_input_tokens": 85,
+								"cache_creation_5m_input_tokens": 6,
+								"cache_creation_1h_input_tokens": 1
+							}
+						}
+					},
+					{
+						"version": 1,
+						"scope": "session",
+						"family": true,
+						"value": {
+							"usage": {
+								"input_tokens": 38,
+								"output_tokens": 98
+							},
+							"watermark": {
+								"input_tokens": 68,
+								"output_tokens": 3,
+								"cache_read_input_tokens": 96,
+								"cache_creation_input_tokens": 3,
+								"cache_creation_5m_input_tokens": 96,
+								"cache_creation_1h_input_tokens": 1
+							}
+						}
+					},
+					{
+						"version": 1,
+						"scope": "session",
+						"family": true,
+						"value": {
+							"usage": {
+								"input_tokens": 1,
+								"output_tokens": 2,
+								"cache_read_input_tokens": 5,
+								"cache_creation_input_tokens": 2,
+								"cache_creation": {
+									"ephemeral_5m_input_tokens": 81,
+									"ephemeral_1h_input_tokens": 5
+								}
+							},
+							"watermark": {
+								"input_tokens": 77,
+								"output_tokens": 43,
+								"cache_read_input_tokens": 96,
+								"cache_creation_input_tokens": 25,
+								"cache_creation_5m_input_tokens": 24,
+								"cache_creation_1h_input_tokens": 42
+							}
+						}
+					},
+					{
+						"version": 1,
+						"scope": "session",
+						"family": true,
+						"value": {
+							"usage": {
+								"input_tokens": 94,
+								"output_tokens": 16
+							},
+							"watermark": {
+								"input_tokens": 95,
+								"output_tokens": 45,
+								"cache_read_input_tokens": 100,
+								"cache_creation_input_tokens": 22,
+								"cache_creation_5m_input_tokens": 18,
+								"cache_creation_1h_input_tokens": 6
+							}
+						}
+					}
+				],
 				"pi-doc:checkfu.operation-turn": [
 					{
 						"version": 1,
@@ -15451,36 +15623,41 @@
 				],
 				"harness-call:PiHarness.recoverTurn/args": [
 					[
-						"",
-						""
-					],
-					[
-						"N/XHe4+F",
-						"Pk67O;EsNo"
+						"toString",
+						"toString"
 					],
 					[
 						"",
-						"😀"
+						"4+FR8\"Pk67",
+						3
 					],
 					[
+						"prbWx1DAc0",
+						"0"
+					],
+					[
+						"",
+						"\udc00",
+						50
+					],
+					[
+						"\ud800",
+						"",
+						68
+					],
+					[
+						")-aI[q5uW}",
 						" ",
-						""
+						49
 					],
 					[
-						"4294967295",
-						"\ud800"
+						"$I{i",
+						"\udc00"
 					],
 					[
-						"`w)-aI[q5",
-						">*ZM#}Hi*?"
-					],
-					[
-						"\u0000",
-						"$I{i"
-					],
-					[
-						"G{U%v",
-						"__proto__"
+						"0",
+						"",
+						48
 					]
 				],
 				"harness-call:PiHarness.recoverTurn/result": [
@@ -15708,88 +15885,56 @@
 						"ok": "paused",
 						"calls": [
 							{
-								"tool_use_id": "😀",
-								"awaits": "confirmation",
-								"name": "-h",
-								"mcp_server_name": "😀",
-								"input": {}
-							},
-							{
-								"tool_use_id": "5=7bzkNa9$",
+								"tool_use_id": "",
 								"awaits": "result",
-								"name": "Mk5xhxl)$",
+								"name": "q`ExfE'/L",
 								"mcp_server_name": "",
 								"input": {
-									"`ExfE'/LK": null,
-									"\t": [
-										-8.4e-323,
+									"H983zN.}kG": {},
+									"": [],
+									"\n": -2.5e-323,
+									"\ud800": [],
+									"^z y1i8": {},
+									"JE4b6/G|1f": "toString",
+									"__proto__": [],
+									"\u0000": -1.797693134862315e+308,
+									"toString": null,
+									"@=a+Iz$u)|": true
+								}
+							},
+							{
+								"tool_use_id": "0",
+								"awaits": "confirmation",
+								"name": "\udc00",
+								"mcp_server_name": "prototype",
+								"input": {
+									")MG~#Vb{": {},
+									"toString": "",
+									"?7": null,
+									"prototype": [
+										null,
+										-2.5e-323,
+										"-1",
 										{},
 										{},
 										true,
-										"4b6/G|1fS*",
-										-1.7976931348623157e+308,
-										"toString",
-										null,
-										-1.4448036626893778e-15,
-										[]
+										"<H#]%A((",
+										[],
+										[],
+										true
 									],
-									"": [],
-									"\u0000": -1.797693134862315e+308,
-									"toString": null,
-									"@=a+Iz$u)|": true,
-									"44;NGF{%c": {},
-									"\udc00": [],
-									"4294967295": true,
-									"prototype": "P?4(f00wS9"
+									"": true,
+									"__proto__": true,
+									"😀": null,
+									"-h": null,
+									"5=7bzkNa9$": "Mk5xhxl)$"
 								}
-							},
-							{
-								"tool_use_id": " ",
-								"awaits": "confirmation",
-								"name": "__proto__",
-								"mcp_server_name": "",
-								"input": {
-									"": null,
-									"prototype": 1.2864809366410836e-105,
-									"\t": {}
-								}
-							},
-							{
-								"tool_use_id": "{ytlI1OP9O",
-								"awaits": "result",
-								"name": "H#]",
-								"mcp_server_name": "\u0000",
-								"input": {}
-							},
-							{
-								"tool_use_id": ":",
-								"awaits": "result",
-								"name": "",
-								"mcp_server_name": "",
-								"input": {}
-							},
-							{
-								"tool_use_id": "G$",
-								"awaits": "confirmation",
-								"name": "__proto__",
-								"mcp_server_name": "-1",
-								"input": {}
-							},
-							{
-								"tool_use_id": "{}89H",
-								"awaits": "result",
-								"name": "prototype",
-								"mcp_server_name": "__proto__",
-								"input": {}
-							},
-							{
-								"tool_use_id": "prototype",
-								"awaits": "result",
-								"name": "f)MG~#Vb{",
-								"mcp_server_name": "",
-								"input": {}
 							}
-						]
+						],
+						"pause_usage": {
+							"input_tokens": 100,
+							"output_tokens": 22
+						}
 					}
 				],
 				"harness-call:PiHarness.closeUnsubmittedTurn/args": [
@@ -16303,22 +16448,15 @@
 					{
 						"ok": "paused",
 						"calls": [],
-						"tool_events": [
-							{
-								"type": "tool_use",
-								"tool_use_id": "\ud800",
-								"name": "<]",
-								"input": "{}",
-								"truncated": true,
-								"evaluated_permission": "allow"
-							},
-							{
-								"type": "tool_use",
-								"tool_use_id": "\udc00",
-								"name": "Nb3=YlA'\"T",
-								"input": "{}"
+						"pause_usage": {
+							"input_tokens": 56,
+							"output_tokens": 5,
+							"cache_creation": {
+								"ephemeral_5m_input_tokens": 83,
+								"ephemeral_1h_input_tokens": 4
 							}
-						]
+						},
+						"tool_events": []
 					},
 					{
 						"ok": false,
@@ -16611,6 +16749,55 @@
 						"ok": "paused",
 						"calls": [
 							{
+								"tool_use_id": "Z",
+								"awaits": "confirmation",
+								"name": "",
+								"mcp_server_name": "prototype",
+								"input": {}
+							},
+							{
+								"tool_use_id": "",
+								"awaits": "result",
+								"name": " ",
+								"mcp_server_name": "",
+								"input": {
+									"0": 1.4752603226072055e-298,
+									" ": 1.7976931348623147e+308,
+									"\ud800": {},
+									"": [],
+									"[?": "\t",
+									"4294967295": true
+								}
+							},
+							{
+								"tool_use_id": "\ud800",
+								"awaits": "result",
+								"name": "';4k@p9",
+								"mcp_server_name": "",
+								"input": {
+									"": true,
+									"4]c;i=QhG*": -5.4e-323,
+									"prototype": "toString",
+									"}F{": null,
+									"__proto__": null,
+									"-1": [
+										null,
+										"toString"
+									],
+									"PY5<": {},
+									"R_I": -6.441799485214863e-16,
+									"u": [],
+									";61hKqBo=": -5e-323
+								}
+							},
+							{
+								"tool_use_id": "q47LV&$'",
+								"awaits": "result",
+								"name": "\t",
+								"mcp_server_name": "\ud800",
+								"input": {}
+							},
+							{
 								"tool_use_id": "4294967295",
 								"awaits": "confirmation",
 								"name": "😀",
@@ -16627,150 +16814,394 @@
 								}
 							},
 							{
-								"tool_use_id": "Xp5.a*p~T/",
-								"awaits": "confirmation",
+								"tool_use_id": "😀",
+								"awaits": "result",
 								"name": "",
-								"mcp_server_name": "#T UnO7zN ",
+								"mcp_server_name": "\n",
 								"input": {
-									"": 1.7976931348623151e+308,
-									"\n": "",
-									"4294967295": false,
+									"": -4.403702564559357e+86,
+									"😀": "\ud800",
+									"toString": [],
+									"1YGufkZ": [
+										false,
+										[],
+										"__proto__",
+										-2.450948070960488e+23,
+										"\n",
+										"",
+										{},
+										-9.846686316777701e-55
+									]
+								}
+							},
+							{
+								"tool_use_id": "9oqbl<-7>J",
+								"awaits": "result",
+								"name": "\n",
+								"mcp_server_name": "xZQM/Yt3V]",
+								"input": {
+									"0": [],
+									"": " ",
+									"XS0/m>Y/\\0": 5.098372306962081e+125,
+									"prototype": null,
+									"/CyF;t": false,
+									"4294967295": null,
+									"7zN k": "",
+									"P%": "toString",
 									"y5": -2.5e-323,
 									"'!": {}
 								}
 							},
 							{
-								"tool_use_id": "u",
-								"awaits": "result",
-								"name": "😀",
-								"mcp_server_name": ";61hKqBo=",
-								"input": {}
-							},
-							{
 								"tool_use_id": "toString",
 								"awaits": "result",
-								"name": ",",
-								"mcp_server_name": " ",
-								"input": {
-									"/KDU ": {
-										"c'2b$-iVkq": 8.4e-323
-									},
-									"": null,
-									"\ud800": {
-										"~_';4": [],
-										"\ud800": -1.1198428083529048e-88,
-										"M{I\"c_w4": "",
-										"4294967295": [],
-										" ": -5.4e-323,
-										"prototype": "toString",
-										"}F{": null,
-										"": "\u0000",
-										"__proto__": null
-									},
-									"__proto__": -7.358782664473951e-115,
-									"2Y": -9.383280695452571e+190,
-									"R_I": -6.441799485214863e-16
-								}
-							},
-							{
-								"tool_use_id": "toString",
-								"awaits": "confirmation",
-								"name": "",
-								"mcp_server_name": "v9",
-								"input": {
-									"`x\"q(%KUx'": -5e-324,
-									"ztn9{Xh!67": {},
-									"": [],
-									"\t": {},
-									"😀": -4.4e-323,
-									"> )r>JM&4u": -16.028898123660202,
-									"\u0000": 7.045848551280043e-230,
-									"\udc00": null,
-									"\ud800": false,
-									"H62J/!": []
-								}
-							},
-							{
-								"tool_use_id": "VJ;Jjc\"Fug",
-								"awaits": "confirmation",
-								"name": " ",
-								"mcp_server_name": "@$7+qKf!qJ",
-								"input": {
-									"0": true,
-									"\n": true,
-									"\ud800": null,
-									"": {},
-									"\u0000": false,
-									" ": true,
-									"=S|+M&1{": -6.4e-323,
-									"toString": null,
-									"prototype": [],
-									":CvSxv": true
-								}
-							},
-							{
-								"tool_use_id": "4294967295",
-								"awaits": "confirmation",
-								"name": "",
-								"mcp_server_name": "",
-								"input": {
-									"": "YG",
-									"Zd'F|%+l": null,
-									"KX=`5-dTG#": "\n",
-									"?b;PEgwf}s": [],
-									"#uGvGOfA_t": false,
-									"\ud800": {},
-									"-7>": true,
-									"\n": "\ud800",
-									"M/Yt3": "sMV^++w20k",
-									"S0/m>Y": null
-								}
-							},
-							{
-								"tool_use_id": " ",
-								"awaits": "confirmation",
-								"name": "!46w",
+								"name": "lcPv#uGvG",
 								"mcp_server_name": "toString",
 								"input": {}
 							},
 							{
-								"tool_use_id": "\u0000",
-								"awaits": "confirmation",
-								"name": "~\\",
-								"mcp_server_name": "",
-								"input": {
-									"[aoU*.Nu%l": 8e-323,
-									"\n": 1.8454648673926665e-267,
-									"prototype": null
-								}
+								"tool_use_id": "U1,0,cXQ",
+								"awaits": "result",
+								"name": "\t",
+								"mcp_server_name": "0",
+								"input": {}
+							}
+						],
+						"tool_events": [
+							{
+								"type": "tool_use",
+								"tool_use_id": "toString",
+								"name": "\t",
+								"input": "{\"V3shVMyZ\":\"=bL+/\\\\c\",\"\":{},\"-1\":\" \"}"
 							},
 							{
-								"tool_use_id": "",
-								"awaits": "result",
+								"type": "tool_use",
+								"tool_use_id": "-1",
+								"name": "&",
+								"input": "{}",
+								"truncated": true
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "\t",
+								"content": [],
+								"is_error": false,
+								"rejected": "blocked",
+								"mcp": true
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "2J/!b!?-cW",
+								"name": "😀",
+								"input": "{\"__proto__\":-1.1346593055022447e+21,\"U*.Nu%l7M\":null}",
+								"truncated": true,
+								"mcp_server_name": "kYFfXeWKR"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "😀",
+								"content": [],
+								"is_error": true,
+								"truncated": true
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "-;o",
+								"name": "0",
+								"input": "{\"0\":true,\" \":true,\"\\u0000\":{},\"S|+\":true,\"😀\":-6.4e-323,\"toString\":null,\"prototype\":[],\"\\n\":{},\"CvS\":{},\"\":\"njhe(;npS2\"}"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "q",
+								"content": [],
+								"is_error": true,
+								"truncated": true,
+								"rejected": "invalid_arguments",
+								"mcp": true
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "\udc00",
 								"name": " ",
-								"mcp_server_name": "",
-								"input": {
-									"0": 1.4752603226072055e-298,
-									" ": 1.7976931348623147e+308,
-									"\ud800": {},
-									"": [],
-									"[?": "\t",
-									"4294967295": true
-								}
+								"input": "{}",
+								"mcp_server_name": "CEE2B_O4_q",
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "\u0000",
+								"content": [
+									{
+										"type": "text",
+										"text": "__proto__"
+									},
+									{
+										"type": "text",
+										"text": "\ud800"
+									},
+									{
+										"type": "text",
+										"text": "9{Xh!67~y"
+									},
+									{
+										"type": "text",
+										"text": "\ud800"
+									},
+									{
+										"type": "text",
+										"text": "T#"
+									},
+									{
+										"type": "text",
+										"text": "\udc00"
+									},
+									{
+										"type": "text",
+										"text": "😀"
+									}
+								],
+								"is_error": true
+							},
+							{
+								"type": "tool_use",
+								"tool_use_id": "\t",
+								"name": "!qJ7X44@E,",
+								"input": "{}",
+								"evaluated_permission": "allow"
 							}
 						]
 					},
 					{
 						"ok": "paused",
 						"calls": [],
+						"pause_usage": {
+							"input_tokens": 5,
+							"output_tokens": 8,
+							"cache_read_input_tokens": 97
+						},
 						"tool_events": [
 							{
 								"type": "tool_use",
-								"tool_use_id": "qvBdtOb.?b",
-								"name": "v",
+								"tool_use_id": "h",
+								"name": "\ud800",
 								"input": "{}",
+								"evaluated_permission": "allow"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "0",
+								"content": [
+									{
+										"type": "text",
+										"text": "\ud800"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "prototype"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "a(?)p?d"
+									},
+									{
+										"type": "text",
+										"text": "?j4x"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "😀"
+									},
+									{
+										"type": "text",
+										"text": "\t"
+									}
+								],
+								"is_error": true,
 								"truncated": true,
-								"mcp_server_name": "N"
+								"rejected": "blocked",
+								"mcp": true
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": " ",
+								"content": [
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "NB;c"
+									},
+									{
+										"type": "text",
+										"text": "$Qf1hr^N3S"
+									},
+									{
+										"type": "text",
+										"text": "C(~C"
+									},
+									{
+										"type": "text",
+										"text": "prototype"
+									},
+									{
+										"type": "text",
+										"text": "\ud800"
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": ""
+									}
+								],
+								"is_error": true
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "h",
+								"content": [],
+								"is_error": true
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "\n",
+								"content": [],
+								"is_error": false,
+								"truncated": true,
+								"rejected": "unavailable",
+								"mcp": true
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "4294967295",
+								"content": [
+									{
+										"type": "text",
+										"text": "<@8\\"
+									}
+								],
+								"is_error": false,
+								"rejected": "invalid_arguments"
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "`",
+								"content": [
+									{
+										"type": "text",
+										"text": "6Enz&{y_88"
+									},
+									{
+										"type": "text",
+										"text": " "
+									},
+									{
+										"type": "text",
+										"text": ""
+									},
+									{
+										"type": "text",
+										"text": "\n"
+									},
+									{
+										"type": "text",
+										"text": "\t"
+									},
+									{
+										"type": "text",
+										"text": "\u0000"
+									},
+									{
+										"type": "text",
+										"text": " "
+									},
+									{
+										"type": "text",
+										"text": "\t"
+									},
+									{
+										"type": "text",
+										"text": "__proto__"
+									},
+									{
+										"type": "text",
+										"text": ""
+									}
+								],
+								"is_error": true
+							},
+							{
+								"type": "tool_result",
+								"tool_use_id": "W",
+								"content": [
+									{
+										"type": "text",
+										"text": "toString"
+									},
+									{
+										"type": "text",
+										"text": "\u0000"
+									},
+									{
+										"type": "text",
+										"text": "g/mLe(',"
+									},
+									{
+										"type": "text",
+										"text": "\u0000"
+									},
+									{
+										"type": "text",
+										"text": "CziD3uV!O$"
+									},
+									{
+										"type": "text",
+										"text": "\n"
+									},
+									{
+										"type": "text",
+										"text": "'aP20)3S~\\"
+									},
+									{
+										"type": "text",
+										"text": "\n"
+									},
+									{
+										"type": "text",
+										"text": "😀"
+									},
+									{
+										"type": "text",
+										"text": ""
+									}
+								],
+								"is_error": false,
+								"rejected": "invalid_arguments",
+								"mcp": true
 							}
 						]
 					}
@@ -17278,44 +17709,48 @@
 				],
 				"harness-call:PiHarness.pauseUsage/args": [
 					[
-						"-1",
 						"z'Vi3K$n",
+						"\t",
+						"\u0000"
+					],
+					[
+						"4294967295",
+						"\n",
+						"0",
+						87
+					],
+					[
+						"",
+						"KvEltOMoH",
 						"\t"
 					],
 					[
-						"T;",
-						"\n",
-						"toString"
-					],
-					[
-						"\t",
 						"",
-						"KvEltOMoH"
+						"\ud800",
+						"4294967295"
 					],
 					[
 						"",
+						"\ud800",
 						"",
-						"\ud800"
+						5
 					],
 					[
-						"😀",
-						"",
-						"\ud800"
-					],
-					[
-						"\t",
 						".`(KA|^RBR",
-						"s\\0wDQ"
+						"s\\0wDQ",
+						"%z"
 					],
 					[
-						"lx",
+						"\ud800",
+						"",
+						"Zh$J\"",
+						98
+					],
+					[
+						"__proto__",
+						"uplP4s4",
 						"😀",
-						"Zh$J\""
-					],
-					[
-						"\\wU`",
-						"P4s4I|]n",
-						"😀"
+						84
 					]
 				],
 				"harness-call:PiHarness.pauseUsage/result": [
