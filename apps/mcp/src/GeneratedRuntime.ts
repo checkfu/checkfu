@@ -1,3 +1,4 @@
+import { requestScopedCredentials } from "@checkfu/sdk/CredentialRepresentation"
 import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as HttpClient from "effect/http/HttpClient"
@@ -193,6 +194,7 @@ export const makeToolHandler = (client: HttpClient.HttpClient, tool: GeneratedTo
 					? (self) => self
 					: HttpClientRequest.setHeader("idempotency-key", args.idempotency_key),
 				args.body === undefined ? (self) => self : HttpClientRequest.bodyJsonUnsafe(args.body),
+				requestScopedCredentials,
 			)
 			let successful = false
 			return yield* Effect.gen(function* () {

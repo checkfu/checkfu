@@ -1,3 +1,4 @@
+import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import { AdmitSessionDecision } from "@checkfu/domain/Session/AdmitSession.decision"
 import { describe, expect, it } from "@effect/vitest"
 import * as Digest from "effect/crypto/Digest"
@@ -102,7 +103,7 @@ const world = async <A>(
 							const res = yield* sendRequest(apiFetch, {
 								method,
 								path,
-								headers: { ...AUTH_HEADERS, ...headers },
+								headers: { ...AUTH_HEADERS, [CREDENTIAL_FORMAT_HEADER]: "scoped", ...headers },
 								...(payload === undefined ? {} : { body: payload }),
 							})
 							const text = yield* Effect.promise(() => res.text())
