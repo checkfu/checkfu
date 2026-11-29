@@ -20,7 +20,7 @@ export const AutomationViewState = Schema.Struct({
 export type AutomationSnapshot = typeof AutomationViewState.Type
 
 export class AutomationView extends Domain.View("AutomationView", {
-	version: 6,
+	version: 5,
 	from: [Automation],
 	key: Automation,
 	state: Schema.NullOr(AutomationViewState),

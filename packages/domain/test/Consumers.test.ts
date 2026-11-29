@@ -27,7 +27,6 @@ const SOURCES = [
 	{ name: "TurnInput", version: 6, from: ["Session"] },
 	{ name: "TurnInput", version: 7, from: ["Session"] },
 	{ name: "AutomationView", version: 5, from: ["Automation"] },
-	{ name: "AutomationView", version: 6, from: ["Automation"] },
 	{ name: "AutomationRunView", version: 1, from: ["Automation"] },
 	{ name: "ArtifactVersionView", version: 1, from: ["Artifact"] },
 	{ name: "ArtifactVersionView", version: 2, from: ["Artifact"] },
