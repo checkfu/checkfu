@@ -13,6 +13,7 @@ type ModelAnswer =
 	| { readonly redirect: string }
 	| { readonly text: string }
 	| { readonly tool: string; readonly id: string; readonly input: Schema.JsonObject }
+	| { readonly hold: true }
 
 const decodeModel = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ model: Schema.String })),
@@ -29,6 +30,11 @@ export const startScriptedMessagesServer = async (answer: (call: ModelCall) => M
 			const reply = answer(call)
 			if ("redirect" in reply) {
 				res.writeHead(307, { location: reply.redirect }).end()
+				return
+			}
+			if ("hold" in reply) {
+				res.writeHead(200, { "content-type": "text/event-stream" })
+				res.flushHeaders()
 				return
 			}
 			const events = [

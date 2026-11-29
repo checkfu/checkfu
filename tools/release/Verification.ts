@@ -409,6 +409,15 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; real Alchemy Workers, OpenCode on Durable Object SQLite, workspace and R2; scripted Anthropic protocol",
 	},
 	{
+		id: "opencode-history",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Preserve published OpenCode context across a restart and omit interrupted turns",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP; real OpenCode Durable Object and Worker restart; checks published and interrupted tool history at the scripted Anthropic provider boundary",
+	},
+	{
 		id: "deepseek-session",
 		group: "harnesses",
 		file: suite.harnesses,

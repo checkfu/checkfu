@@ -9,6 +9,13 @@ let redirectTarget: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 
+const publishedInput = "PUBLISHED_HISTORY_MARKER"
+const abandonedInput = "ABANDONED_HISTORY_MARKER"
+const followUpInput = "VERIFY_HISTORY_MARKER"
+const publishedTool = "toolu_published_history"
+const abandonedTool = "toolu_abandoned_history"
+const abandonedPath = "/workspace/abandoned-history-trace.txt"
+
 const helpers = () =>
 	piSessionHelpers({
 		baseUrl: () => worker.baseUrl,
@@ -26,6 +33,27 @@ const startHarnesses = (stage?: string) =>
 beforeAll(async () => {
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(({ body, model }) => {
+		if (body.includes(followUpInput)) {
+			return { text: "I finished the follow-up." }
+		}
+		if (body.includes(abandonedInput)) {
+			return body.includes(`"tool_use_id":"${abandonedTool}"`)
+				? { hold: true }
+				: {
+						tool: "write",
+						id: abandonedTool,
+						input: { path: abandonedPath, content: "Abandoned tool trace.\n" },
+					}
+		}
+		if (body.includes(publishedInput)) {
+			return body.includes(`"tool_use_id":"${publishedTool}"`)
+				? { text: "I published the first reply." }
+				: {
+						tool: "write",
+						id: publishedTool,
+						input: { path: "/workspace/published-history.txt", content: "Published tool trace.\n" },
+					}
+		}
 		if (model === "deepseek-flash") {
 			if (body.includes("Check history after the failure.")) {
 				return { text: "History checked." }
@@ -145,6 +173,65 @@ it(
 		expect(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(3)
+	},
+)
+
+it(
+	"keeps only published OpenCode turns in provider history after a Worker restart",
+	{ tags: ["acceptance", "opencode-history"], timeout: 480_000 },
+	async () => {
+		const { createResource, apiJson, replyAfterTurn, waitForSession, listAllEvents } = helpers()
+		const agent = await createResource<{ id: string }>("/v1/agents", {
+			name: "OpenCode history test agent",
+			harness: "opencode",
+			model: "anthropic/claude-sonnet-5-5",
+		})
+		const environment = await createResource<{ id: string }>("/v1/environments", {
+			name: "OpenCode history test",
+		})
+		const session = await createResource<{ id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		expect(await replyAfterTurn(session.id, publishedInput, 1)).toBe("I published the first reply.")
+		const events = `/v1/sessions/${session.id}/events`
+		const sent = await apiJson(events, {
+			method: "POST",
+			body: {
+				events: [{ type: "user.message", content: [{ type: "text", text: abandonedInput }] }],
+			},
+		})
+		expect(sent.status).toBe(200)
+		await expect
+			.poll(
+				() => provider.calls.some(({ body }) => body.includes(`"tool_use_id":"${abandonedTool}"`)),
+				{ timeout: 30_000 },
+			)
+			.toBe(true)
+		const interrupted = await apiJson(events, {
+			method: "POST",
+			body: { events: [{ type: "user.interrupt" }] },
+		})
+		expect(interrupted.status).toBe(200)
+		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 2, 45_000)
+		expect(
+			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
+		).toHaveLength(1)
+		const stage = worker.stage
+		await worker.halt()
+		worker = await startAlchemyDev("http://127.0.0.1:1", provider.baseUrl, stage, {
+			anthropicBaseUrl: provider.baseUrl,
+			deepSeekBaseUrl: provider.baseUrl,
+		})
+		expect(await replyAfterTurn(session.id, followUpInput, 3)).toBe("I finished the follow-up.")
+		const followUps = provider.calls.filter(({ body }) => body.includes(followUpInput))
+		expect(followUps).toHaveLength(1)
+		const body = followUps[0]?.body ?? ""
+		expect(body).toContain(publishedInput)
+		expect(body).toContain(`"tool_use_id":"${publishedTool}"`)
+		expect(body).not.toContain(abandonedInput)
+		expect(body).not.toContain(abandonedTool)
+		expect(body).not.toContain(abandonedPath)
 	},
 )
 

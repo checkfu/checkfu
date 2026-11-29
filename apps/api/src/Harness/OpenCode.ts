@@ -15,6 +15,8 @@ import type { HarnessTurnDriver } from "./HarnessTurn.ts"
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
+const messageIdOf = (operationId: string) => `msg_${nativeOperationId(operationId)}`
+const isMissingMessage = Schema.is(Schema.TaggedStruct("MessageNotFoundError", {}))
 const decodeJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
 const SessionMessage = Schema.Struct({ id: Schema.String, type: Schema.String })
 const decodeMessages = Schema.decodeUnknownSync(Schema.Array(SessionMessage))
@@ -169,12 +171,37 @@ export const openOpenCode = async (options: {
 			}),
 	})
 	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(harness)
+	const discardUnpublished = (ids: ReadonlyArray<string>, signal: AbortSignal) =>
+		harness.use(async ({ sessions }) => {
+			for (const id of ids) {
+				signal.throwIfAborted()
+				const messageID = messageIdOf(id)
+				try {
+					await sessions.message.get({ sessionID: ROOT_SESSION, messageID }, { signal })
+				} catch (error) {
+					if (isMissingMessage(error)) {
+						continue
+					}
+					throw error
+				}
+				signal.throwIfAborted()
+				// The unpublished IDs form a suffix. Rewind OpenCode's transcript and compaction,
+				// leaving files under the separate Checkfu workspace's ownership.
+				await sessions.revert.stage({ sessionID: ROOT_SESSION, messageID, files: false })
+				await sessions.revert.commit({ sessionID: ROOT_SESSION })
+				return
+			}
+		})
 	return {
 		submit: async (request, signal) => {
 			signal.throwIfAborted()
 			if (options.apiKey === null) {
 				return
 			}
+			if (request.unpublishedOperationIds.length > 0) {
+				await discardUnpublished(request.unpublishedOperationIds, signal)
+			}
+			signal.throwIfAborted()
 			const text =
 				request.systemContext === undefined
 					? request.text
@@ -197,7 +224,8 @@ export const openOpenCode = async (options: {
 					: failedHarnessTurn("opencode_turn_failed", "OpenCode could not complete the turn.")
 			}
 			const messages = await harness.messages()
-			const index = messages.findIndex(({ id: messageId }) => messageId === `msg_${id}`)
+			const messageID = messageIdOf(request.operationId)
+			const index = messages.findIndex(({ id: messageId }) => messageId === messageID)
 			let input = 0
 			let output = 0
 			let cacheRead = 0
