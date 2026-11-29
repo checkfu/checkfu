@@ -2,14 +2,17 @@ import { RecordWebhookOutcome } from "@checkfu/domain/Webhook/RecordWebhookOutco
 import { WebhookEndpoint } from "@checkfu/domain/Webhook/WebhookEndpoint.aggregate"
 import type { WebhookDeliveryId, WebhookId } from "@checkfu/sdk/Schemas"
 import * as Alchemy from "alchemy"
+import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { ObjectHost, ObjectState, reportDefects } from "alchemy/Workers/ObjectHost"
 import * as Cause from "effect/Cause"
 import * as Clock from "effect/Clock"
+import * as Context from "effect/Context"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { callPlacedObject } from "../Placement.ts"
+import type { RetainedWebhookRows } from "./RetainedWebhookSql.ts"
 import type * as WebhookDeliveryEngineModule from "./WebhookDeliveryEngine.ts"
 import type { WebhookDeliveryEngine, WebhookHttpSender } from "./WebhookDeliveryEngine.ts"
 import { WebhookDeliveryStore, WebhookDeliveryStoreError } from "./WebhookDeliveryStore.ts"
@@ -41,7 +44,12 @@ interface DeliverCallbackSlot {
 	current: Alchemy.Callback<WebhookId> | undefined
 }
 
-export const webhookDelivererObject = Effect.map(
+const RetainedQueue = Context.Reference<(() => RetainedWebhookRows) | undefined>(
+	"Checkfu/Webhooks/RetainedQueue",
+	{ defaultValue: () => undefined },
+)
+
+const webhookDelivererObject = Effect.map(
 	Effect.gen(function* () {
 		const webhooks = yield* WebhookEndpoint
 		const mac = yield* Mac.Mac
@@ -52,6 +60,7 @@ export const webhookDelivererObject = Effect.map(
 	({ webhooks, mac, random, masterKey }) =>
 		Effect.gen(function* () {
 			const { storage } = yield* ObjectState
+			const readRetained = yield* RetainedQueue
 			let cachedEngine:
 				| { readonly id: WebhookId; readonly engine: WebhookDeliveryEngine }
 				| undefined
@@ -75,6 +84,18 @@ export const webhookDelivererObject = Effect.map(
 					},
 				)
 
+			const readyEngine = (
+				webhookId: WebhookId,
+				arm: (nextAlarmAt: number | null) => Effect.Effect<void, never, RuntimeContext> = (
+					nextAlarmAt,
+				) => scheduleAt(webhookId, nextAlarmAt),
+			): Effect.Effect<WebhookDeliveryEngine, never, RuntimeContext> =>
+				readRetained === undefined
+					? engineFor(webhookId)
+					: Effect.tap(engineFor(webhookId), (engine) =>
+							engine.restoreRetained(readRetained, arm).pipe(Effect.orDie),
+						)
+
 			const sender: Effect.Effect<WebhookHttpSender> = Effect.gen(function* () {
 				if (cachedSender !== undefined) {
 					return cachedSender
@@ -91,7 +112,7 @@ export const webhookDelivererObject = Effect.map(
 			const onDeliver = yield* Alchemy.makeCallback(
 				DELIVER_CALLBACK,
 				Effect.fn(function* (webhookId: WebhookId) {
-					const engine = yield* engineFor(webhookId)
+					const engine = yield* readyEngine(webhookId, () => Effect.void)
 					const result = yield* engine
 						.drainDue({
 							readEndpoint: webhooks.get(webhookId),
@@ -138,20 +159,25 @@ export const webhookDelivererObject = Effect.map(
 			)
 			callbackRef.current = onDeliver
 
-			const scheduleAt = (webhookId: WebhookId, nextAlarmAt: number | null) =>
+			const scheduleAt = (
+				webhookId: WebhookId,
+				nextAlarmAt: number | null,
+			): Effect.Effect<void, never, RuntimeContext> =>
 				nextAlarmAt === null
 					? Effect.void
-					: onDeliver.schedule(DELIVER_JOB_ID, {
-							at: Math.max(1, nextAlarmAt),
-							payload: webhookId,
-						})
+					: onDeliver
+							.schedule(DELIVER_JOB_ID, {
+								at: Math.max(1, nextAlarmAt),
+								payload: webhookId,
+							})
+							.pipe(Effect.orDie)
 
 			return {
 				enqueue: (webhookId: WebhookId, input: EnqueueWebhookDeliveryInput) =>
 					call(
 						Effect.gen(function* () {
 							const nowMillis = yield* Clock.currentTimeMillis
-							const engine = yield* engineFor(webhookId)
+							const engine = yield* readyEngine(webhookId)
 							return yield* storage.transaction(
 								Effect.gen(function* () {
 									const { record, nextAlarmAt } = yield* engine.enqueue(input, nowMillis)
@@ -165,7 +191,7 @@ export const webhookDelivererObject = Effect.map(
 					call(
 						Effect.gen(function* () {
 							const nowMillis = yield* Clock.currentTimeMillis
-							const engine = yield* engineFor(webhookId)
+							const engine = yield* readyEngine(webhookId)
 							return yield* storage.transaction(engine.listDeliveries(query, nowMillis))
 						}),
 					),
@@ -173,7 +199,7 @@ export const webhookDelivererObject = Effect.map(
 					call(
 						Effect.gen(function* () {
 							const nowMillis = yield* Clock.currentTimeMillis
-							const engine = yield* engineFor(webhookId)
+							const engine = yield* readyEngine(webhookId)
 							return yield* storage.transaction(engine.getDelivery(deliveryId, nowMillis))
 						}),
 					),
@@ -185,7 +211,7 @@ export const webhookDelivererObject = Effect.map(
 					call(
 						Effect.gen(function* () {
 							const nowMillis = yield* Clock.currentTimeMillis
-							const engine = yield* engineFor(webhookId)
+							const engine = yield* readyEngine(webhookId)
 							return yield* storage.transaction(
 								Effect.gen(function* () {
 									const result = yield* engine.redeliver(deliveryId, newDeliveryId, nowMillis)
@@ -201,7 +227,7 @@ export const webhookDelivererObject = Effect.map(
 				purge: (webhookId: WebhookId) =>
 					call(
 						Effect.gen(function* () {
-							const engine = yield* engineFor(webhookId)
+							const engine = yield* readyEngine(webhookId, () => Effect.void)
 							yield* storage.transaction(
 								Effect.gen(function* () {
 									yield* engine.purge
@@ -215,26 +241,35 @@ export const webhookDelivererObject = Effect.map(
 		}),
 )
 
-export const WebhookDeliveryStoreObjects = Layer.effect(
-	WebhookDeliveryStore,
-	Effect.gen(function* () {
-		const host = yield* ObjectHost
-		const deliverers = yield* host.declare(WEBHOOK_DELIVERER_CLASS, yield* webhookDelivererObject)
-		const call = <A>(webhookId: WebhookId, method: string, ...args: ReadonlyArray<unknown>) =>
-			callPlacedObject<A>(deliverers, webhookId, method, webhookId, ...args).pipe(
-				Effect.catchCause((cause) =>
-					Cause.hasInterruptsOnly(cause)
-						? Effect.interrupt
-						: Effect.fail(storeError(Cause.squash(cause))),
-				),
+export const makeWebhookDeliveryStoreObjects = (
+	retainedRows: Effect.Effect<(() => RetainedWebhookRows) | undefined> = Effect.undefined,
+) =>
+	Layer.effect(
+		WebhookDeliveryStore,
+		Effect.gen(function* () {
+			const host = yield* ObjectHost
+			const instance = yield* webhookDelivererObject
+			const deliverers = yield* host.declare(
+				WEBHOOK_DELIVERER_CLASS,
+				instance.pipe(Effect.provideServiceEffect(RetainedQueue, retainedRows)),
 			)
-		return {
-			enqueue: (webhookId, input) => call(webhookId, "enqueue", input),
-			listDeliveries: (webhookId, query) => call(webhookId, "listDeliveries", query),
-			getDelivery: (webhookId, deliveryId) => call(webhookId, "getDelivery", deliveryId),
-			redeliver: (webhookId, deliveryId, newDeliveryId) =>
-				call(webhookId, "redeliver", deliveryId, newDeliveryId),
-			purge: (webhookId) => call(webhookId, "purge"),
-		}
-	}),
-)
+			const call = <A>(webhookId: WebhookId, method: string, ...args: ReadonlyArray<unknown>) =>
+				callPlacedObject<A>(deliverers, webhookId, method, webhookId, ...args).pipe(
+					Effect.catchCause((cause) =>
+						Cause.hasInterruptsOnly(cause)
+							? Effect.interrupt
+							: Effect.fail(storeError(Cause.squash(cause))),
+					),
+				)
+			return {
+				enqueue: (webhookId, input) => call(webhookId, "enqueue", input),
+				listDeliveries: (webhookId, query) => call(webhookId, "listDeliveries", query),
+				getDelivery: (webhookId, deliveryId) => call(webhookId, "getDelivery", deliveryId),
+				redeliver: (webhookId, deliveryId, newDeliveryId) =>
+					call(webhookId, "redeliver", deliveryId, newDeliveryId),
+				purge: (webhookId) => call(webhookId, "purge"),
+			}
+		}),
+	)
+
+export const WebhookDeliveryStoreObjects = makeWebhookDeliveryStoreObjects()

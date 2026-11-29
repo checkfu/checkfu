@@ -19,7 +19,11 @@ import type { CheckfuPiDocSpec } from "../../src/Pi/PiDocRegistry.ts"
 import { PiHarnessCalls } from "../../src/Pi/PiTurn.ts"
 import { CANCELLED_OPS_TABLE } from "../../src/Pi/TurnFence.ts"
 import { WEBHOOK_FANOUT_PAYLOADS } from "../../src/Webhooks/FanoutPayloads.ts"
-import { StoredDelivery, StoredHealthOutcome } from "../../src/Webhooks/WebhookDeliveryEngine.ts"
+import {
+	RetainedWebhookQueueRestored,
+	StoredDelivery,
+	StoredHealthOutcome,
+} from "../../src/Webhooks/WebhookDeliveryEngine.ts"
 import { TURN_CALLS_TABLE } from "../../src/Pi/PiTurnCalls.ts"
 
 export type PersistedSchema = Schema.Codec<unknown, unknown, never, never>
@@ -376,6 +380,11 @@ const SESSION_TABLES: ReadonlyArray<PersistedShape> = [
 ]
 
 const WEBHOOK_RECORDS: ReadonlyArray<PersistedShape> = [
+	{
+		id: "webhook-record:retained-sql-restored",
+		kind: "webhook-record",
+		schema: RetainedWebhookQueueRestored,
+	},
 	{
 		id: "webhook-record:delivery",
 		kind: "webhook-record",

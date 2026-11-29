@@ -2,6 +2,7 @@ import type { WebhookEndpointState } from "@checkfu/domain/Webhook/WebhookEndpoi
 import { SUSTAINED_FAILURE_DISABLE_WINDOW_MS } from "@checkfu/domain/Webhook/WebhookTypes"
 import { WebhookDeliveryId, WebhookEventId, WebhookId } from "@checkfu/sdk/Schemas"
 import { describe, expect, it } from "@effect/vitest"
+import { DatabaseSync } from "node:sqlite"
 import * as Mac from "effect/crypto/Mac"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
@@ -25,6 +26,7 @@ import type {
 	ListWebhookDeliveriesQuery,
 } from "../src/Webhooks/WebhookDeliveryStore.ts"
 import { makeMemoryObjectStorage } from "../src/MemoryObjectStorage.ts"
+import { readRetainedWebhookRows } from "../src/Webhooks/RetainedWebhookSql.ts"
 import {
 	STANDARD_WEBHOOK_HEADERS,
 	deriveWebhookSigningSecret,
@@ -75,6 +77,186 @@ const activeEndpoint = (overrides: Partial<WebhookEndpointState> = {}): WebhookE
 })
 
 const CryptoLive = Mac.layerWebCrypto.pipe(Layer.provide(SecureRandom.layerWebCrypto))
+
+const retainedQueue = () => {
+	const db = new DatabaseSync(":memory:")
+	db.exec(`
+		CREATE TABLE webhook_deliveries (
+			delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL,
+			dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL,
+			attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6,
+			next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER,
+			last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL, completed_at INTEGER
+		);
+		CREATE TABLE webhook_health_outcomes (
+			outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL,
+			observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL
+		);
+	`)
+	return {
+		db,
+		read: () =>
+			readRetainedWebhookRows({
+				exec: (query, ...bindings) => ({ toArray: () => db.prepare(query).all(...bindings) }),
+			}),
+		add: (deliveryId: string, dedupeKey: string, due: number | null) =>
+			db
+				.prepare(
+					`INSERT INTO webhook_deliveries VALUES (
+						?, 'evt_retained', 'session.status_idle', ?, '{"retained":true}', ?,
+						2, 6, ?, ?, ?, ?, ?, ?, ?, ?
+					)`,
+				)
+				.run(
+					deliveryId,
+					dedupeKey,
+					due === null ? "succeeded" : "pending",
+					due,
+					T0 - 100,
+					due === null ? 204 : 503,
+					due === null ? "http_2xx" : "http_5xx",
+					due === null ? null : "Service unavailable",
+					T0 - 1000,
+					T0 - 100,
+					due === null ? T0 - 100 : null,
+				),
+	}
+}
+
+describe("Retained SQLite webhook deliveries", () => {
+	it.effect("restores paged deliveries, pending attempts and health records once", () =>
+		Effect.gen(function* () {
+			yield* TestClock.setTime(T0)
+			const { db, read, add } = retainedQueue()
+			yield* Effect.addFinalizer(() => Effect.sync(() => db.close()))
+			const storage = makeMemoryObjectStorage()
+			const webhookId = WebhookId.make("whe_retained")
+			const engine = makeWebhookDeliveryEngine(webhookId, storage)
+			const pending = WebhookDeliveryId.make("wdel_pending")
+			add(pending, "retained-key", T0)
+			for (let index = 0; index < 34; index += 1) {
+				add(`wdel_done_${index}`, `done-${index}`, null)
+			}
+			db.prepare(
+				"INSERT INTO webhook_health_outcomes VALUES ('retained-outcome', 1, 'failed', ?, ?)",
+			).run(T0 - 100, T0 - 70)
+
+			const alarms: Array<number | null> = []
+			yield* engine.restoreRetained(read, (at) => Effect.sync(() => void alarms.push(at)))
+			expect(alarms).toEqual([T0 - 70])
+			expect(yield* engine.pendingHealthOutcomesCount).toBe(1)
+			expect((yield* engine.listDeliveries({ limit: 50 }, T0)).data).toHaveLength(35)
+			expect(yield* engine.getDelivery(pending, T0)).toMatchObject({
+				id: pending,
+				event_id: "evt_retained",
+				status: "pending",
+				attempt_count: 2,
+			})
+			const duplicate = yield* engine.enqueue(
+				{
+					delivery_id: WebhookDeliveryId.make("wdel_duplicate"),
+					event_id: WebhookEventId.make("evt_retained"),
+					event_type: "session.status_idle",
+					dedupe_key: "retained-key",
+					payload_json: "{}",
+				},
+				T0,
+			)
+			expect(duplicate.record.id).toBe(pending)
+
+			const notifications: Array<string> = []
+			const posts: Array<string> = []
+			const endpoint = activeEndpoint()
+			const drained = yield* engine.drainDue({
+				readEndpoint: Effect.succeed(endpoint),
+				recordOutcome: ({ outcome_id }) =>
+					Effect.sync(() => {
+						notifications.push(outcome_id)
+						return endpoint
+					}),
+				mac: yield* Mac.Mac,
+				masterKey: makeWebhookMasterKey("retained-queue"),
+				sender: {
+					send: (request) =>
+						Effect.sync(() => {
+							posts.push(request.body)
+							return { kind: "response", status: 204 } as const
+						}),
+				},
+			})
+			expect(drained.processed).toBe(1)
+			expect(notifications).toEqual(["retained-outcome"])
+			expect(posts).toEqual(['{"retained":true}'])
+			expect(yield* engine.getDelivery(pending, T0)).toMatchObject({
+				status: "succeeded",
+				attempt_count: 3,
+			})
+			yield* engine.purge
+			const reopened = makeWebhookDeliveryEngine(webhookId, storage)
+			yield* reopened.restoreRetained(read, (at) => Effect.sync(() => void alarms.push(at)))
+			expect(alarms).toEqual([T0 - 70])
+			expect((yield* reopened.listDeliveries({ limit: 50 }, T0)).data).toEqual([])
+			expect(yield* reopened.pendingHealthOutcomesCount).toBe(0)
+		}).pipe(Effect.provide(CryptoLive)),
+	)
+
+	it("rejects conflicting current history without committing any imported rows", () => {
+		const { db, read, add } = retainedQueue()
+		try {
+			const engine = makeWebhookDeliveryEngine(
+				WebhookId.make("whe_conflict"),
+				makeMemoryObjectStorage(),
+			)
+			const current = WebhookDeliveryId.make("wdel_current")
+			const earlier = WebhookDeliveryId.make("wdel_earlier")
+			Effect.runSync(
+				engine.enqueue(
+					{
+						delivery_id: current,
+						event_id: WebhookEventId.make("evt_current"),
+						event_type: "session.status_idle",
+						dedupe_key: "overlap",
+						payload_json: "{}",
+					},
+					T0,
+				),
+			)
+			add(earlier, "earlier", T0)
+			add("wdel_overlap", "overlap", T0)
+			expect(() => Effect.runSync(engine.restoreRetained(read, () => Effect.void))).toThrow(
+				"Retained webhook delivery conflicts with object storage",
+			)
+			expect(Effect.runSync(engine.getDelivery(current, T0))).toMatchObject({ id: current })
+			expect(Effect.runSync(engine.getDelivery(earlier, T0))).toBeNull()
+		} finally {
+			db.close()
+		}
+	})
+
+	it("rolls back the import and leaves it retryable when arming fails", () => {
+		const { db, read, add } = retainedQueue()
+		try {
+			const engine = makeWebhookDeliveryEngine(
+				WebhookId.make("whe_retry"),
+				makeMemoryObjectStorage(),
+			)
+			const pending = WebhookDeliveryId.make("wdel_retry")
+			add(pending, "retry-key", T0)
+			expect(() =>
+				Effect.runSync(engine.restoreRetained(read, () => Effect.die(new Error("arm failed")))),
+			).toThrow("arm failed")
+			expect(Effect.runSync(engine.getDelivery(pending, T0))).toBeNull()
+			Effect.runSync(engine.restoreRetained(read, () => Effect.void))
+			expect(Effect.runSync(engine.getDelivery(pending, T0))).toMatchObject({
+				id: pending,
+				attempt_count: 2,
+			})
+		} finally {
+			db.close()
+		}
+	})
+})
 
 describe("WebhookDeliveryEngine (object storage)", () => {
 	it.effect("does not restore a purged delivery when its receiver returns", () =>
