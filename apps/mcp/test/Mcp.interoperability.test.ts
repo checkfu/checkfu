@@ -72,7 +72,7 @@ it.live(
 						arguments: { path: { session_id: session.id }, query: { limit: 11 } },
 					})
 					expect(refused.isError).toBe(true)
-					expect(await owner.sessions.usage.retrieve(session.id)).toMatchObject(summary)
+					expect(await owner.sessions.usage.retrieve(session.id)).toEqual(summary)
 				} finally {
 					await client.close()
 					await owner.close()
