@@ -13,7 +13,7 @@ import {
 	SessionCredentialFields,
 	suggestedTokens,
 } from "../src/pages/session-bindings.tsx"
-import type { VaultList } from "../src/pages/session-bindings.tsx"
+import type { VaultList } from "../src/vault-list.ts"
 import { credentialsQuery, vaultQuery } from "../src/queries.ts"
 import { reconcile } from "../src/selection.ts"
 import { newQueryClient } from "./dom.tsx"
