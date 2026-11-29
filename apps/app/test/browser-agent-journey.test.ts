@@ -16,7 +16,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
-	"signs in in Chrome, resolves an agent edit conflict and revisits the saved version",
+	"signs in in Chrome, resolves an agent edit conflict, starts a task and opens integration examples",
 	{
 		timeout: 75_000,
 		tags: [
@@ -24,6 +24,7 @@ it.skipIf(!required && !chrome)(
 			"browser-agent-conflict",
 			"browser-task-start",
 			"browser-session-diagnostics",
+			"browser-integration-examples",
 		],
 	},
 	async () => {
@@ -205,6 +206,34 @@ it.skipIf(!required && !chrome)(
 								} finally {
 									await rm(directory, { recursive: true, force: true })
 								}
+								await send("Page.navigate", { url: origin + detail })
+								await view(detail, "v3")
+								const environment = await other.waitForPending(
+									await other.environments.create({ name: "Source workspace" }),
+								)
+								await click("button", "Use with code")
+								await view(detail, "Start a new session using agent v3.")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.querySelector('[aria-label=\"Integration examples\"] code')?.textContent.includes(" +
+												JSON.stringify(environment.id) +
+												")",
+										),
+									"deployment-specific example",
+								)
+								await click("button", "CLI")
+								const example = await evaluate<string>(
+									"document.querySelector('[aria-label=\"Integration examples\"] code').textContent",
+								)
+								expect(example).toContain("https://api.test")
+								expect(example).toContain(agent.id)
+								expect(example).toContain(environment.id)
+								expect(example).toContain('"version":3')
+								expect(example).not.toContain(TEST_API_KEY)
+								expect((await other.sessions.list()).data.map((value) => value.id)).toEqual([
+									session.id,
+								])
 								process.stdout.write(
 									JSON.stringify({ browser: version, routes, persistedVersion: 3 }) + "\n",
 								)

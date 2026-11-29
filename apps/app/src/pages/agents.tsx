@@ -33,6 +33,7 @@ import {
 } from "../agent-draft.ts"
 import type { AgentDraft } from "../agent-draft.ts"
 import { AgentToolsFields, AgentToolsSummary } from "./agent-tools.tsx"
+import { AgentIntegration } from "./agent-integration.tsx"
 
 import { loadAgentSource, readAgentSource } from "../agent-source.ts"
 import type { AgentSourceCodec, AgentSourceReading } from "../agent-source.ts"
@@ -413,6 +414,7 @@ const exportSavedAgent = async (agent: JsonAgent): Promise<void> => {
 
 function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element {
 	const [edit, setEdit] = useState<Edit | null>(null)
+	const [integration, setIntegration] = useState(false)
 	const archive = useAction(checkfu.agents.archive, { invalidates: [["agents"]] })
 	const exportProject = useAction(exportSavedAgent)
 	const archived = agent.archived_at !== null
@@ -428,6 +430,14 @@ function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element 
 				actions={
 					archived || edit !== null ? undefined : (
 						<>
+							<Button
+								variant="outline"
+								size="sm"
+								aria-expanded={integration}
+								onClick={() => setIntegration((shown) => !shown)}
+							>
+								Use with code
+							</Button>
 							<Button
 								variant="outline"
 								size="sm"
@@ -461,6 +471,11 @@ function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element 
 			{exportProject.error === undefined ? null : (
 				<Callout tone="error">{exportProject.error}</Callout>
 			)}
+			{integration && edit === null && !archived ? (
+				<div className="mb-6">
+					<AgentIntegration agent={agent} />
+				</div>
+			) : null}
 			{edit === null ? (
 				<AgentConfiguration agent={agent} />
 			) : (

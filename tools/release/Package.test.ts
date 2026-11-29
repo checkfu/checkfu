@@ -23,6 +23,8 @@ import {
 	repoRoot,
 } from "./Build.ts"
 import { fetchReleasedClients, releasedClients } from "./ReleasedClients.ts"
+import { Checkfu } from "@checkfu/sdk"
+import { integrationExamples } from "../../apps/app/src/integration-examples.ts"
 
 const decodeResourceId = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ id: Schema.String })),
@@ -473,6 +475,93 @@ const withTestApi = (
 		}).pipe(Effect.scoped),
 	)
 
+const runIntegrationExamples = async (
+	directory: string,
+	input: Parameters<typeof integrationExamples>[0],
+) => {
+	const examples = integrationExamples(input)
+	const script = join(directory, "start.mjs")
+	await writeFile(script, examples.TypeScript)
+	const options = {
+		cwd: directory,
+		env: env({
+			CHECKFU_API_KEY: TEST_API_KEY,
+			CHECKFU_CONFIG_DIR: join(directory, "example-config"),
+			PATH: [
+				join(directory, "node_modules", ".bin"),
+				dirname(consumerNode),
+				"/usr/bin",
+				"/bin",
+			].join(":"),
+		}),
+		timeout: 20_000,
+	}
+	const sdk = await execute(consumerNode, [script], options)
+	const ids = [sdk.stdout.trim()]
+	for (const language of ["HTTP", "CLI"] as const) {
+		const child = execute("/bin/sh", [], options)
+		child.child.stdin?.end(examples[language])
+		ids.push(decodeResourceId((await child).stdout).id)
+	}
+	return ids
+}
+
+it(
+	"runs the generated dashboard examples with installed SDK, CLI, and curl and preserves the task and agent pin",
+	{ timeout: 60_000, tags: ["acceptance", "runnable-integration-examples"] },
+	async ({ task }) => {
+		Object.assign(task.meta, {
+			candidateRecord: JSON.parse(await readFile(recordPath, "utf8")),
+			candidateIntegrity: recordIntegrity,
+		})
+		await withTestApi(async (url) => {
+			const observer = new Checkfu({
+				baseUrl: url,
+				apiKey: TEST_API_KEY,
+				allowInsecureHttp: true,
+			})
+			try {
+				const model = (await observer.models.list({ limit: 1 })).data[0]
+				if (model === undefined) {
+					throw new Error("The fixture has no model")
+				}
+				const agent = await observer.waitForPending(
+					await observer.agents.create({ name: "Source reviewer", model: model.id }),
+				)
+				const environment = await observer.waitForPending(
+					await observer.environments.create({ name: "Example workspace" }),
+				)
+				await observer.agents.update(agent.id, { version: 1, system: "Newer instructions" })
+				const injected = join(scratch, "EXAMPLE_SHELL_INJECTION")
+				const message = `  Read O'Brien's "source"; café 🧪\n$(touch '${injected}') \`echo expanded\` $CHECKFU_API_KEY\n</script>  `
+				const ids = await runIntegrationExamples(consumer, {
+					baseUrl: url + "/v1/",
+					agentId: agent.id,
+					version: 1,
+					environmentId: environment.id,
+					task: message,
+				})
+				for (const id of ids) {
+					const session = await observer.sessions.retrieve(id)
+					expect(session.agent).toMatchObject({ id: agent.id, version: 1 })
+					expect(session.environment_id).toBe(environment.id)
+					const messages = await observer.sessions.events.list(id, {
+						order: "asc",
+						types: ["user.message"],
+					})
+					expect(messages.data).toHaveLength(1)
+					expect(messages.data[0]).toMatchObject({ content: [{ type: "text", text: message }] })
+					await observer.sessions.archive(id)
+				}
+				expect(new Set(ids).size).toBe(3)
+				await expect(readFile(injected)).rejects.toMatchObject({ code: "ENOENT" })
+			} finally {
+				await observer.close()
+			}
+		})
+	},
+)
+
 it(
 	"drives installed CLI login and CRUD, and installed Promise/Effect SDK retry, history, errors and event streams against the domain backend",
 	{ timeout: 120_000, tags: ["acceptance", "installed-journeys"] },
@@ -820,6 +909,30 @@ it(
 				Schema.fromJsonString(Schema.Struct({ agentId: Schema.String, sessionId: Schema.String })),
 			)(result)
 			expect(parsed.agentId).toBe(agent.id)
+			const observer = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY, allowInsecureHttp: true })
+			try {
+				const source = await observer.sessions.retrieve(parsed.sessionId)
+				const task = "Read O'Brien's source and keep $CHECKFU_API_KEY literal. 🧪"
+				const examples = await runIntegrationExamples(previous, {
+					baseUrl: url,
+					agentId: agent.id,
+					version: 1,
+					environmentId: source.environment_id,
+					task,
+				})
+				expect(new Set(examples).size).toBe(3)
+				for (const id of examples) {
+					const session = await observer.sessions.retrieve(id)
+					expect(session.agent).toMatchObject({ id: agent.id, version: 1 })
+					expect(session.environment_id).toBe(source.environment_id)
+					const events = await observer.sessions.events.list(id, { types: ["user.message"] })
+					expect(events.data).toHaveLength(1)
+					expect(events.data[0]).toMatchObject({ content: [{ type: "text", text: task }] })
+					await observer.sessions.archive(id)
+				}
+			} finally {
+				await observer.close()
+			}
 			const { stdout: archived } = await run(cli, [
 				"--base-url",
 				url,
