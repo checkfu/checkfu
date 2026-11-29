@@ -87,10 +87,21 @@ it("keeps the prior file tied to its own turn when a later capture is skipped", 
 	}
 })
 
-it("shows a capture published after the initial two-second window without manual refresh", async () => {
+it("shows a late capture after a transient output read failure without manual refresh", async () => {
 	vi.useFakeTimers()
+	const firstRecheck = Date.now() + 400
 	const publishedAt = Date.now() + 5500
-	stubApi(() => ({ body: Date.now() >= publishedAt ? { ...saved, turn: 4 } : saved }))
+	let refused = false
+	stubApi(() => {
+		if (Date.now() >= firstRecheck && !refused) {
+			refused = true
+			return {
+				status: 503,
+				body: { type: "error", error: { type: "api_error", message: "Try again." } },
+			}
+		}
+		return { body: Date.now() >= publishedAt ? { ...saved, turn: 4 } : saved }
+	})
 	const client = newQueryClient()
 	client.setQueryData(sessionOutputsQuery(sessionId).queryKey, saved)
 	const page = await mount(<SessionFiles sessionId={sessionId} turn={4} recovery={0} />, client)
@@ -98,6 +109,7 @@ it("shows a capture published after the initial two-second window without manual
 		await act(async () => {
 			await vi.advanceTimersByTimeAsync(8000)
 		})
+		expect(refused).toBe(true)
 		expect(page.container.textContent).toContain("Saved in turn 4")
 		expect(page.container.textContent).toContain("résumé.csv")
 	} finally {
@@ -121,6 +133,8 @@ it("bounds background capture reads, keeps prior bytes visible and allows manual
 		expect(bounded).toBeGreaterThan(0)
 		expect(bounded).toBeLessThanOrEqual(8)
 		expect(page.container.textContent).toContain("résumé.csv")
+		expect(page.container.textContent).toContain("Automatic checks stopped")
+		expect(page.container.textContent).not.toContain("Waiting for files")
 		await act(async () => {
 			await vi.advanceTimersByTimeAsync(120_000)
 		})

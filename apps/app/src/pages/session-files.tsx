@@ -29,6 +29,7 @@ function CaptureRecheck({
 	readonly turn: number
 }) {
 	const client = useQueryClient()
+	const [stopped, setStopped] = useState(false)
 	useMountEffect(() => {
 		const query = sessionOutputsQuery(sessionId)
 		let active = true
@@ -38,6 +39,8 @@ function CaptureRecheck({
 			const delay = RECHECK_DELAYS[attempts]
 			if (delay !== undefined) {
 				timer = setTimeout(() => void recheck(), delay)
+			} else {
+				setStopped(true)
 			}
 		}
 		const recheck = async () => {
@@ -46,9 +49,19 @@ function CaptureRecheck({
 				return
 			}
 			attempts += 1
-			const next = await client.fetchQuery({ ...query, staleTime: 0 }).catch(() => undefined)
-			if (active && next !== undefined && next.turn < turn) {
-				schedule()
+			try {
+				const next = await client.fetchQuery({ ...query, staleTime: 0 })
+				if (active && next.turn < turn) {
+					schedule()
+				}
+			} catch (error) {
+				if (active) {
+					if (isSignedOut(error)) {
+						setStopped(true)
+					} else {
+						schedule()
+					}
+				}
 			}
 		}
 		schedule()
@@ -57,7 +70,13 @@ function CaptureRecheck({
 			clearTimeout(timer)
 		}
 	})
-	return null
+	return (
+		<p role="status" className="text-sm text-muted-foreground">
+			{stopped
+				? `Automatic checks stopped. Check again for files from turn ${turn}.`
+				: `Waiting for files from turn ${turn}…`}
+		</p>
+	)
 }
 
 type SavedFile = JsonSessionOutputs["files"][number]
@@ -162,11 +181,6 @@ export function SessionFiles({
 			) : null}
 			{lagging ? (
 				<CaptureRecheck key={`${turn}:${recovery}`} sessionId={sessionId} turn={turn} />
-			) : null}
-			{lagging ? (
-				<p role="status" className="text-sm text-muted-foreground">
-					Waiting for files from turn {turn}…
-				</p>
 			) : null}
 			{outputs === undefined || (lagging && outputs.status === "none") ? null : (
 				<CaptureSummary outputs={outputs} />

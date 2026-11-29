@@ -1086,7 +1086,7 @@ describe("custom tools", () => {
 				Effect.gen(function* () {
 					const digest = yield* Digest.Digest
 					const key = { "idempotency-key": "agent-default-1" }
-					const named = { name: "Researcher", model: "gpt-4o-mini" }
+					const named = { name: "Researcher", model: "anthropic/claude-sonnet-5-5" }
 					const created = yield* call("POST", "/v1/agents", named, key)
 					expect(created.status).toBe(201)
 					const empty = yield* call("POST", "/v1/agents", { ...named, tools: [] }, key)
@@ -1097,13 +1097,13 @@ describe("custom tools", () => {
 						"create",
 						"agent",
 						"agent-default-1",
-						'{"description":null,"harness":"pi","model":{"id":"gpt-4o-mini"},"name":"Researcher","system":null}',
+						'{"description":null,"harness":"pi","model":{"id":"anthropic/claude-sonnet-5-5"},"name":"Researcher","system":null}',
 					])
 					expect(sent).toEqual([canonical, canonical, canonical])
 					const differentHarness = yield* call(
 						"POST",
 						"/v1/agents",
-						{ ...named, harness: "codex" },
+						{ ...named, harness: "opencode" },
 						key,
 					)
 					expect(differentHarness.status).toBe(409)

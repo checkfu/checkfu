@@ -197,11 +197,22 @@ it.skipIf(!required && !chrome)(
 							},
 							archive: async () => {
 								await click("Archive")
+								await until(async () => {
+									const result = await apiJson<{ archived_at: string | null }>(
+										`/v1/sessions/${sessionId}`,
+									)
+									return (
+										result.status === 200 &&
+										typeof result.body.archived_at === "string" &&
+										/^\d{4}-\d{2}-\d{2}T/u.test(result.body.archived_at)
+									)
+								}, "archived session")
 								await until(
-									async () =>
-										(await apiJson<{ archived_at: string | null }>(`/v1/sessions/${sessionId}`))
-											.body.archived_at !== null,
-									"archived session",
+									() =>
+										evaluate<boolean>(
+											`![...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Archive')`,
+										),
+									"archive action removed",
 								)
 							},
 						}

@@ -17,9 +17,7 @@ const decodeModel = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ model: Schema.String })),
 )
 
-export const startFakeAnthropicMessagesServer = async (
-	answer: (call: ModelCall) => ModelAnswer,
-) => {
+export const startScriptedMessagesServer = async (answer: (call: ModelCall) => ModelAnswer) => {
 	const calls: Array<ModelCall> = []
 	const server = createServer((req, res) => {
 		void (async () => {

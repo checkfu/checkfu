@@ -481,7 +481,16 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			},
 		],
 	})
-	const page = await open(apiFetch, "/sessions/new")
+	const releaseOutputs = Promise.withResolvers<void>()
+	let requestedOutputs = false
+	const page = await open(async (input, init) => {
+		const url = new URL(typeof input === "string" || "href" in input ? String(input) : input.url)
+		if (/^\/v1\/sessions\/sess_[^/]+\/outputs$/u.test(url.pathname)) {
+			requestedOutputs = true
+			await releaseOutputs.promise
+		}
+		return apiFetch(input, init)
+	}, "/sessions/new")
 	try {
 		await waitFor(() => expect(page.container.querySelector("h1")?.textContent).toBe("New session"))
 		await type(field(page.container, "Title"), "Shared report")
@@ -507,9 +516,13 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 				expect(page.container.querySelector("h1")?.textContent).toBe("Shared report")
 				expect(page.container.textContent).toContain("Read the mounted input and summarize it.")
 				expect(page.router.state.location.pathname).toMatch(/^\/sessions\/sess_/u)
+				expect(requestedOutputs).toBe(true)
+				expect(page.container.textContent).toContain("Loading saved files")
 			},
 			{ timeout: 10_000 },
 		)
+		releaseOutputs.resolve()
+		await waitFor(() => expect(page.container.textContent).not.toContain("Loading saved files"))
 		await act(async () => {
 			const listed = (await otherUser.sessions.list()).data
 			expect(listed).toHaveLength(1)
@@ -537,6 +550,7 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 			})
 		})
 	} finally {
+		releaseOutputs.resolve()
 		page.unmount()
 	}
 }
