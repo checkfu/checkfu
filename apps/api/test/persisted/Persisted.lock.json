@@ -22021,7 +22021,7 @@
 		},
 		{
 			"label": "model-request-usage",
-			"cut_at": "2026-11-29T09:44:17.959Z",
+			"cut_at": "2026-11-29T10:22:27.177Z",
 			"schemas": {
 				"state:Checkfu.Agent": "00f54801d7b688fb58570995145751835ab2bdd67ff31e88d778b352a33bd3f4",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -22112,7 +22112,7 @@
 				"command-reply:Checkfu/FireAutomation": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"scheduled-command:Checkfu.Automation/FireAutomation": "9f7ed24355ddbb7fba104e9a3ce4b1bc1fcdcd49be0430024bda0fb9a49a980a",
 				"command-reply:Checkfu/SuspendAutomation": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"scheduled-command:Checkfu.Automation/SuspendAutomation": "62ebf819ced31a54115e8978b27ff9ac22735b8268440f76504b4f1da3b3cac1",
+				"scheduled-command:Checkfu.Automation/SuspendAutomation": "314ef82e96dba09d4ae33b9e25279cedc4d829652a3a8bf04cabbd19a982610d",
 				"command-reply:Checkfu/RecordAutomationRunStarted": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"scheduled-command:Checkfu.Automation/RecordAutomationRunStarted": "1c25547c72f81421fa3ecb005454621964077ffe6337b9b5a560f410122bed30",
 				"command-reply:Checkfu/RecordAutomationRunFailed": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
@@ -22210,7 +22210,9 @@
 				"policy-delivery:Checkfu.EnsureTurnStarted/Session": "50972129f5a82f0c6addbdd70138b0109343d0d440e79a9808c21e20f0d7c094",
 				"policy-delivery:Checkfu.EnsureTurnStopped/Session": "911b839d3899639da37f5bcf3c7ed546b53b02bfab24fd197879d4fce48fdb8c",
 				"policy-delivery:Checkfu.ArmAutomation/AutomationView": "8c28a5d22fcda0193543139bb636c9bfd6a46b44dc0f6bfead2ac30cf5e0739d",
+				"policy-delivery:Checkfu.EnsureAutomationAlarm/Automation": "e92a38e84554756649c87d5f24dfa03b84a92413b0712c011e58f2b4b65fc36a",
 				"policy-delivery:Checkfu.StartAutomationRun/AutomationView": "8c28a5d22fcda0193543139bb636c9bfd6a46b44dc0f6bfead2ac30cf5e0739d",
+				"policy-delivery:Checkfu.EnsureAutomationRunStarted/Automation": "fb612fdc1fc6c5cb571c53c1b0774bcf5232a000d6344ccbd09f3c1c92895746",
 				"policy-delivery:Checkfu.FreeAutomationSlot/Automation": "04e546463ee4146f94e02f57e424a6c902a613a07e4c88298cd9abc16180a951",
 				"policy-delivery:Checkfu.SaveSessionOutputs/Session": "256a19cb0eed039cbea2c464dd65e825c57baf6b36b71a1cc898eeb9e7cff6da",
 				"policy-delivery:Checkfu.ExpireArtifactReservations/Artifact": "2c4debc1b87204ece46e7d374a7f51c948c9c3dd6f5ecb61ec5ab25dcecf6f46",
@@ -22227,11 +22229,11 @@
 				"saga-input:Checkfu.RunTurn": "d14b5b1613b269e782386dbc0f869509363ff0aa496b33c4b4d7ac8d6ce8f884",
 				"saga-result:Checkfu.RunTurn": "3c8df7c46d31b2029d9557c40023bb9bf6be699ae73785730604c586d7d56d4d",
 				"state:Webhooks.WebhookEndpoint": "42513e12ece950579289bf9adcc879b8311c0c23eeaa1e49b2ed254ea30df2bb",
-				"event:Webhooks.WebhookEndpoint/webhook.created": "ee7244fa3a25a8a99d7ca1fd1b7d92271c78d6aaefe0c7f1dbf92f76d0c780c8",
-				"event:Webhooks.WebhookEndpoint/webhook.updated": "45d766cb1cded140ebe11d5279d21157c8f0127978a8ad3b98ddef47aa68d564",
+				"event:Webhooks.WebhookEndpoint/webhook.created": "c3e3b634409568afc2306aeb6396260c97a1c6bedf2b0c50001a7cd841809196",
+				"event:Webhooks.WebhookEndpoint/webhook.updated": "65d1df42bf93e77bab47a9ecd82e762981c4dbf88d7ee7ec4612e081b6bcd245",
 				"event:Webhooks.WebhookEndpoint/webhook.paused": "379a79cda3f3401c30e8695fc1995a8aa02fa4d6f081271f191eb46ad69e9ab3",
 				"event:Webhooks.WebhookEndpoint/webhook.resumed": "73a72808219b809e90369622789fa929d09dbaf7725a9bd9fb748aec37b5328e",
-				"event:Webhooks.WebhookEndpoint/webhook.secret_rotated": "274eb18cb2c1179f98c6ef5fca0c3f1300279be7598d868862d605598ba93625",
+				"event:Webhooks.WebhookEndpoint/webhook.secret_rotated": "2f51b55f695c89408275a5e01cddd0c9b269887366df3d8bed0b57554dd104c3",
 				"event:Webhooks.WebhookEndpoint/webhook.previous_secret_expired": "4d1baea69e55bf3579af1c3ee8a8d0b4fb13e3438451c222c2a9a2b013699958",
 				"event:Webhooks.WebhookEndpoint/webhook.health_cleared": "acc86bc58f97b3f22415b9ccf96c465db6ccc4c7fda6caf0fc998444c1950935",
 				"event:Webhooks.WebhookEndpoint/webhook.health_reanchored": "fbb3f37eee5e3b3b3b38e4d5aa2ffcd18f60789388dd6fb8906596add5960bed",
@@ -22250,7 +22252,7 @@
 				"scheduled-command:Webhooks.WebhookEndpoint/RecordWebhookOutcome": "b3243c591b770831c5352598d162eac386fdd9a08aefcea4d733b28dfbbc034a",
 				"command-reply:Webhooks/DeleteWebhookEndpoint": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"command-reply:Webhooks/ClaimWebhookIdempotencyKey": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"policy-delivery:Webhooks.ExpirePreviousWebhookSecrets/WebhookEndpoint": "868e59b051a72ae9b7f7f60b0a9d5cfd36d5ed7c6b3997fb54a5498dd696c6ef",
+				"policy-delivery:Webhooks.ExpirePreviousWebhookSecrets/WebhookEndpoint": "979147ef472be63a403e07d17227517327173c6373ccb491e6b792714dd93719",
 				"state:Vaults.Vault": "a3629c857c5bdc582566086a57929ba44ad7ed94651d97a6ba56d8fd73b8273a",
 				"event:Vaults.Vault/vault.created": "2733b73079af265d8c8e7f39ec43d62673c146d29596e0f98b53d459ace552d3",
 				"event:Vaults.Vault/vault.renamed": "ebb9861dc217e650cbb75953f1d61929346d9187cf9a12d5dddac09d3a344648",
@@ -22346,8 +22348,8 @@
 				"harness-call:PiHarness.readSkill/result": "bc81b8f7f11be6c0024e7aa5748b4ec6d074e20e283c276abd8f0f3b372d3d8e",
 				"session-table:checkfu_cancelled_ops": "d43abca2729b5e0291ba93cc99e1d2092709709000e6971ddc184e7144dec7f5",
 				"session-table:checkfu_turn_calls": "cdfd2b569c5aefdfac5dfb98728440cd90e921087f3a3f93efd725108ded6150",
-				"webhook-table:webhook_deliveries": "1fbb780dd42b221427e5d2b7e566dc440a309db38a00aeb43aab1017b2c796cd",
-				"webhook-table:webhook_health_outcomes": "f723fb05c7e6677c59688828987fddf5c885e1b79ee6f64e573b2a8cdeb4d8bb",
+				"webhook-record:delivery": "059d4ac0e9f0a3425f977fbdca146d5b69011212d61d49c41d59c218d22e21ec",
+				"webhook-record:health_outcome": "0359924821cbb3f94375cbba31f48aa3361e64c2c274c166e5fc9cc1c3967bf5",
 				"webhook-callback:WebhookFanout/fanoutPage": "0598fdb498efa3ca3da1b8ab932270ac49ce4c0525e52804c63bffcce7ce8556",
 				"webhook-callback:WebhookFanout/retrySubscriber": "6ba7d12b204ed957eaba7390da2457c401967157231e597af19fb0a28fca7d2b",
 				"vault-table:secrets": "1344e858007723e2ba2f40f5575b9c057ed9e17f1c785bea359e9dc565d9a7e4",
@@ -28170,43 +28172,47 @@
 				"scheduled-command:Checkfu.Automation/SuspendAutomation": [
 					{
 						"_tag": "SuspendAutomation",
+						"automation_id": "__proto__",
+						"reason": "#fQXBYm:eN"
+					},
+					{
+						"_tag": "SuspendAutomation",
 						"automation_id": "0",
-						"reason": "v#fQXBY"
+						"reason": "5K]k6\\}Q",
+						"expected_activation": 6
 					},
 					{
 						"_tag": "SuspendAutomation",
-						"automation_id": "😀",
+						"automation_id": "}pylN4~=Dk",
+						"reason": "njGEfr(",
+						"expected_activation": 6
+					},
+					{
+						"_tag": "SuspendAutomation",
+						"automation_id": "{",
 						"reason": "\n"
 					},
 					{
 						"_tag": "SuspendAutomation",
-						"automation_id": "U}pyl",
-						"reason": "\n"
+						"automation_id": " ",
+						"reason": " "
 					},
 					{
 						"_tag": "SuspendAutomation",
 						"automation_id": "\udc00",
-						"reason": "4294967295"
+						"reason": "0",
+						"expected_activation": 49
 					},
 					{
 						"_tag": "SuspendAutomation",
-						"automation_id": "\t",
-						"reason": "-1"
+						"automation_id": "[q\"GDzWU",
+						"reason": "#9+QF91U`_",
+						"expected_activation": 56
 					},
 					{
 						"_tag": "SuspendAutomation",
-						"automation_id": "+BQNzW(~jS",
-						"reason": "x"
-					},
-					{
-						"_tag": "SuspendAutomation",
-						"automation_id": "k[q\"GD",
-						"reason": "Y*F#9+"
-					},
-					{
-						"_tag": "SuspendAutomation",
-						"automation_id": "\n",
-						"reason": "uH0'{LT[{}"
+						"automation_id": "0",
+						"reason": "\ud800"
 					}
 				],
 				"command-reply:Checkfu/RecordAutomationRunStarted": [
@@ -32877,6 +32883,100 @@
 						"archived_at": "1969-12-31T23:59:59.994Z"
 					}
 				],
+				"policy-delivery:Checkfu.EnsureAutomationAlarm/Automation": [
+					{
+						"_tag": "automation.archived",
+						"capacity_id": ":tIVPf"
+					},
+					{
+						"_tag": "automation.created",
+						"capacity_id": "toString",
+						"name": "񿼮",
+						"description": null,
+						"agent_id": "prototype",
+						"agent_version": 2,
+						"environment_id": "\ud800",
+						"text": "@",
+						"schedule": {
+							"type": "cron",
+							"expression": "\t",
+							"timezone": "-1"
+						},
+						"session_inputs": ""
+					},
+					{
+						"_tag": "automation.unpaused",
+						"activation": 95
+					},
+					{
+						"_tag": "automation.created",
+						"capacity_id": "fK]Ddm~",
+						"name": "+f򎨤(􃷕#",
+						"description": null,
+						"agent_id": "\n",
+						"agent_version": 5,
+						"environment_id": "4T!",
+						"text": "t",
+						"schedule": {
+							"type": "cron",
+							"expression": "\u0000",
+							"timezone": ","
+						},
+						"session_inputs": "-1"
+					},
+					{
+						"_tag": "automation.paused",
+						"reason": "\udc00"
+					},
+					{
+						"_tag": "automation.created",
+						"name": "&q",
+						"description": "􈆬🠰󦆶󁱷",
+						"agent_id": "\ud800",
+						"agent_version": 16,
+						"environment_id": "-1",
+						"text": "4294967295",
+						"schedule": {
+							"type": "cron",
+							"expression": "prototype",
+							"timezone": "\n"
+						}
+					},
+					{
+						"_tag": "automation.updated",
+						"name": "OUe\"q2gcGQ",
+						"description": null,
+						"text": "`RXXk~PMjL",
+						"schedule": {
+							"type": "cron",
+							"expression": "\u0000",
+							"timezone": "D:gr10/"
+						},
+						"agent_version": 24,
+						"agent_id": "z5R#]_n?g8",
+						"environment_id": " ",
+						"revision": 5,
+						"activation": 1,
+						"rescheduled": true
+					},
+					{
+						"_tag": "automation.updated",
+						"name": "udr>ITStr)",
+						"description": null,
+						"text": "O\"+6gIKS",
+						"schedule": {
+							"type": "cron",
+							"expression": "\t",
+							"timezone": "o][0nl"
+						},
+						"agent_version": 95,
+						"agent_id": "toString",
+						"environment_id": "4294967295",
+						"revision": 5,
+						"activation": 19,
+						"rescheduled": false
+					}
+				],
 				"policy-delivery:Checkfu.StartAutomationRun/AutomationView": [
 					{
 						"id": "\udc00",
@@ -33101,6 +33201,64 @@
 						"created_at": "1970-01-01T00:00:00.037Z",
 						"updated_at": "+250323-10-09T16:46:03.289Z",
 						"archived_at": null
+					}
+				],
+				"policy-delivery:Checkfu.EnsureAutomationRunStarted/Automation": [
+					{
+						"_tag": "automation.fired",
+						"run": 20,
+						"session_id": "p",
+						"trigger": "manual",
+						"scheduled_at": null
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 52,
+						"session_id": "_?)V?@y",
+						"trigger": "schedule",
+						"scheduled_at": 32
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 74,
+						"session_id": "'osYWH];`",
+						"trigger": "manual",
+						"scheduled_at": null
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 96,
+						"session_id": "-1",
+						"trigger": "manual",
+						"scheduled_at": null
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 5,
+						"session_id": " x*_wZwDz5",
+						"trigger": "manual",
+						"scheduled_at": 20
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 95,
+						"session_id": "\u0000",
+						"trigger": "schedule",
+						"scheduled_at": null
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 7,
+						"session_id": "prototype",
+						"trigger": "schedule",
+						"scheduled_at": null
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 58,
+						"session_id": "C@A!c1J]",
+						"trigger": "manual",
+						"scheduled_at": 96
 					}
 				],
 				"policy-delivery:Checkfu.FreeAutomationSlot/Automation": [
@@ -34228,117 +34386,117 @@
 				"event:Webhooks.WebhookEndpoint/webhook.created": [
 					{
 						"_tag": "webhook.created",
-						"url": "4294967295",
-						"description": " ",
-						"event_types": "\n",
+						"url": ")/r4)Z[wpu",
+						"description": "",
+						"event_types": "(",
 						"secret_salt": "\udc00"
 					},
 					{
 						"_tag": "webhook.created",
-						"url": "%lv)",
-						"description": "",
-						"event_types": "Q",
-						"secret_salt": "f\"& @>{t  "
+						"url": "vY9jQt",
+						"description": " >t ^.9SH",
+						"event_types": "`",
+						"secret_salt": "\ud800"
 					},
 					{
 						"_tag": "webhook.created",
-						"url": "Qpr@US",
-						"description": "prototype",
-						"event_types": "XoP@SC+7%G",
-						"secret_salt": "t%_=]k'a'5"
-					},
-					{
-						"_tag": "webhook.created",
-						"url": "\t",
-						"description": "",
-						"event_types": "sf`",
-						"secret_salt": "F."
-					},
-					{
-						"_tag": "webhook.created",
-						"url": "F",
-						"description": ">H;Qn4{| 7",
-						"event_types": "\udc00",
-						"secret_salt": "e"
-					},
-					{
-						"_tag": "webhook.created",
-						"url": "G",
-						"description": "toString",
-						"event_types": "E",
-						"secret_salt": "toString"
-					},
-					{
-						"_tag": "webhook.created",
-						"url": "\ud800",
-						"description": "g]X",
+						"url": "r򠡁7y򐎏X",
+						"description": "+%h|t",
 						"event_types": "prototype",
-						"secret_salt": "[i"
+						"secret_salt": "prototype"
 					},
 					{
 						"_tag": "webhook.created",
-						"url": "__proto__",
-						"description": "fI=sm\\",
-						"event_types": "\u0000",
-						"secret_salt": "__proto__"
+						"url": "m",
+						"description": "`t񷧿󟮉񬆡o/",
+						"event_types": "A6K[XQHP)J",
+						"secret_salt": "Y"
+					},
+					{
+						"_tag": "webhook.created",
+						"url": "|>񙪏n񈆼",
+						"description": "7twe:u_W\"5",
+						"event_types": "BHTDn*Y",
+						"secret_salt": "prototype"
+					},
+					{
+						"_tag": "webhook.created",
+						"url": "GgNEfpNTV.",
+						"description": "l,8;z3>-)s",
+						"event_types": "7CeI2Gee#f",
+						"secret_salt": "0"
+					},
+					{
+						"_tag": "webhook.created",
+						"url": "񨿋",
+						"description": "}2iy󡸡(a",
+						"event_types": "prototype",
+						"secret_salt": "k_/raxbs>h"
+					},
+					{
+						"_tag": "webhook.created",
+						"url": "bf=m#!CYCF",
+						"description": "I28:PP",
+						"event_types": "__proto__",
+						"secret_salt": "TY]Iw9w"
 					}
 				],
 				"event:Webhooks.WebhookEndpoint/webhook.updated": [
 					{
 						"_tag": "webhook.updated",
-						"url": "0",
-						"description": "y#u M",
-						"event_types": "\n",
-						"reactivated": true
-					},
-					{
-						"_tag": "webhook.updated",
-						"url": "\n",
-						"description": "prototype",
-						"event_types": "prototype",
-						"reactivated": false
-					},
-					{
-						"_tag": "webhook.updated",
-						"url": "😀",
-						"description": "\t",
-						"event_types": "-1",
-						"reactivated": false
-					},
-					{
-						"_tag": "webhook.updated",
-						"url": "JYc\\f{:,TW",
-						"description": "\ud800",
+						"url": "}yuM/Qr:AI",
+						"description": "",
 						"event_types": "__proto__",
-						"reactivated": false
-					},
-					{
-						"_tag": "webhook.updated",
-						"url": "\n",
-						"description": "4294967295",
-						"event_types": "toString",
 						"reactivated": true
 					},
 					{
 						"_tag": "webhook.updated",
-						"url": "prototype",
-						"description": "prototype",
-						"event_types": "P",
-						"reactivated": false
+						"url": "񤎬",
+						"description": "RpvV8u=A:1",
+						"event_types": "-1",
+						"reactivated": true
 					},
 					{
 						"_tag": "webhook.updated",
-						"url": "\n",
-						"description": "😀",
+						"url": "򊕂",
+						"description": "sPj%-0sqd9",
 						"event_types": "\t",
+						"reactivated": false
+					},
+					{
+						"_tag": "webhook.updated",
+						"url": "cf􅶋",
+						"description": "WnS=-*^!QG",
+						"event_types": "J",
 						"reactivated": true
 					},
 					{
 						"_tag": "webhook.updated",
-						"url": "prototype",
-						"description": "*A8y:`JA6",
+						"url": "8",
+						"description": "0|q}q-^w",
 						"event_types": " ",
 						"reactivated": true
+					},
+					{
+						"_tag": "webhook.updated",
+						"url": "];P3Bpc}pW",
+						"description": "CINV&TOQDM",
+						"event_types": "0",
+						"reactivated": false
+					},
+					{
+						"_tag": "webhook.updated",
+						"url": "񾈴",
+						"description": "",
+						"event_types": "TlJh'8<PF[",
+						"reactivated": true
+					},
+					{
+						"_tag": "webhook.updated",
+						"url": "󧁁",
+						"description": "",
+						"event_types": "😀",
+						"reactivated": false
 					}
 				],
 				"event:Webhooks.WebhookEndpoint/webhook.paused": [
@@ -40732,25 +40890,209 @@
 					"CREATE TABLE IF NOT EXISTS checkfu_turn_calls (turn INTEGER NOT NULL, task_id INTEGER NOT NULL, PRIMARY KEY (turn, task_id))",
 					"CREATE TABLE IF NOT EXISTS checkfu_turn_calls (turn INTEGER NOT NULL, task_id INTEGER NOT NULL, PRIMARY KEY (turn, task_id))"
 				],
-				"webhook-table:webhook_deliveries": [
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)"
+				"webhook-record:delivery": [
+					{
+						"delivery_id": "",
+						"event_id": "toString",
+						"event_type": "\t",
+						"dedupe_key": "",
+						"payload_json": "",
+						"status": "skipped",
+						"attempt_count": 2,
+						"max_attempts": 15,
+						"next_attempt_at": -6,
+						"last_attempt_at": -2,
+						"last_http_status": -21,
+						"last_outcome": "invalid_destination",
+						"last_error": "",
+						"created_at": -6,
+						"updated_at": 100,
+						"completed_at": -4
+					},
+					{
+						"delivery_id": "\u0000",
+						"event_id": "\u0000",
+						"event_type": "\u0000",
+						"dedupe_key": "",
+						"payload_json": ":-fB4",
+						"status": "succeeded",
+						"attempt_count": -14,
+						"max_attempts": 0,
+						"next_attempt_at": null,
+						"last_attempt_at": null,
+						"last_http_status": null,
+						"last_outcome": "network_error",
+						"last_error": null,
+						"created_at": -82,
+						"updated_at": -6,
+						"completed_at": null
+					},
+					{
+						"delivery_id": "%B=ULMP~wB",
+						"event_id": "0",
+						"event_type": "@s!e0DkydQ",
+						"dedupe_key": "4294967295",
+						"payload_json": "4294967295",
+						"status": "succeeded",
+						"attempt_count": -94,
+						"max_attempts": -6,
+						"next_attempt_at": -1,
+						"last_attempt_at": null,
+						"last_http_status": null,
+						"last_outcome": "http_redirect",
+						"last_error": " ",
+						"created_at": -5,
+						"updated_at": -81,
+						"completed_at": null
+					},
+					{
+						"delivery_id": "k6",
+						"event_id": "😀",
+						"event_type": "siE@'PCdQk",
+						"dedupe_key": "BsPowV[h]7",
+						"payload_json": "g0K27rvokW",
+						"status": "succeeded",
+						"attempt_count": -6,
+						"max_attempts": 68,
+						"next_attempt_at": -99,
+						"last_attempt_at": -3,
+						"last_http_status": -67,
+						"last_outcome": null,
+						"last_error": "prototype",
+						"created_at": 0,
+						"updated_at": 95,
+						"completed_at": 67
+					},
+					{
+						"delivery_id": "4294967295",
+						"event_id": "=",
+						"event_type": "YDs%8z4K7o",
+						"dedupe_key": "-9LsUm",
+						"payload_json": "prototype",
+						"status": "succeeded",
+						"attempt_count": 4,
+						"max_attempts": -5,
+						"next_attempt_at": -2,
+						"last_attempt_at": 94,
+						"last_http_status": 1,
+						"last_outcome": null,
+						"last_error": "0",
+						"created_at": 3,
+						"updated_at": 99,
+						"completed_at": null
+					},
+					{
+						"delivery_id": "d",
+						"event_id": "1a}NN@fcMc",
+						"event_type": "\ud800",
+						"dedupe_key": "\t",
+						"payload_json": " ",
+						"status": "skipped",
+						"attempt_count": 42,
+						"max_attempts": -33,
+						"next_attempt_at": null,
+						"last_attempt_at": 99,
+						"last_http_status": -72,
+						"last_outcome": null,
+						"last_error": null,
+						"created_at": -100,
+						"updated_at": 0,
+						"completed_at": null
+					},
+					{
+						"delivery_id": "6c%=fD^+aT",
+						"event_id": "H&[|\"-+~Vn",
+						"event_type": "4m&-U6u^T!",
+						"dedupe_key": "",
+						"payload_json": "\t",
+						"status": "pending",
+						"attempt_count": 79,
+						"max_attempts": -1,
+						"next_attempt_at": null,
+						"last_attempt_at": null,
+						"last_http_status": null,
+						"last_outcome": null,
+						"last_error": null,
+						"created_at": 4,
+						"updated_at": 13,
+						"completed_at": null
+					},
+					{
+						"delivery_id": "\u0000",
+						"event_id": "g'@lh%)[%F",
+						"event_type": "\u0000",
+						"dedupe_key": "-",
+						"payload_json": " ",
+						"status": "pending",
+						"attempt_count": -83,
+						"max_attempts": 0,
+						"next_attempt_at": 69,
+						"last_attempt_at": -31,
+						"last_http_status": 51,
+						"last_outcome": "http_5xx",
+						"last_error": null,
+						"created_at": -60,
+						"updated_at": -1,
+						"completed_at": 5
+					}
 				],
-				"webhook-table:webhook_health_outcomes": [
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+				"webhook-record:health_outcome": [
+					{
+						"outcome_id": "SMf0TE@",
+						"definition_revision": -2,
+						"outcome": "redirect",
+						"observed_at": -31,
+						"created_at": 5
+					},
+					{
+						"outcome_id": " ",
+						"definition_revision": -6,
+						"outcome": "failed",
+						"observed_at": 1,
+						"created_at": 91
+					},
+					{
+						"outcome_id": "GXbi",
+						"definition_revision": 96,
+						"outcome": "failed",
+						"observed_at": 0,
+						"created_at": 95
+					},
+					{
+						"outcome_id": " ",
+						"definition_revision": 6,
+						"outcome": "failed",
+						"observed_at": -5,
+						"created_at": -47
+					},
+					{
+						"outcome_id": "2wC>g8IE-k",
+						"definition_revision": -100,
+						"outcome": "failed",
+						"observed_at": 94,
+						"created_at": 0
+					},
+					{
+						"outcome_id": "}o",
+						"definition_revision": -6,
+						"outcome": "redirect",
+						"observed_at": 28,
+						"created_at": -58
+					},
+					{
+						"outcome_id": "",
+						"definition_revision": 22,
+						"outcome": "redirect",
+						"observed_at": -6,
+						"created_at": -98
+					},
+					{
+						"outcome_id": "pNEq}/28?=",
+						"definition_revision": -4,
+						"outcome": "redirect",
+						"observed_at": 80,
+						"created_at": -95
+					}
 				],
 				"webhook-callback:WebhookFanout/fanoutPage": [
 					{
