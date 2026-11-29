@@ -4,6 +4,7 @@ import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { scrubValue, secretForms } from "./Scrub.ts"
 import { scrubStream } from "./ScrubStream.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
+import type { CredentialResolver } from "./CredentialResolver.ts"
 
 const DROPPED_HEADERS = [
 	CREDENTIAL_HEADER,
@@ -28,13 +29,22 @@ export interface Refused {
 }
 
 export const makeCredentialedFetch =
-	(custody: Pick<SecretCustody, "read" | "ended">, fetchFn: typeof fetch = fetch) =>
+	(
+		custody: Pick<SecretCustody, "read" | "ended">,
+		fetchFn: typeof fetch = fetch,
+		resolve?: CredentialResolver,
+	) =>
 	async (request: Request): Promise<Response | Refused> => {
 		const credentialId = request.headers.get(CREDENTIAL_HEADER)
 		if (credentialId === null || credentialId === "") {
 			return { refused: "The request names no credential.", status: 403 }
 		}
-		const held = custody.read(credentialId)
+		const lease =
+			resolve === undefined ? undefined : await resolve(credentialId, request.url, request.signal)
+		if (lease !== undefined && "refused" in lease) {
+			return { refused: lease.refused, status: 403 }
+		}
+		const held = lease?.held ?? custody.read(credentialId)
 		if (held === null) {
 			return {
 				refused: custody.ended(credentialId)
@@ -59,6 +69,9 @@ export const makeCredentialedFetch =
 			headers.set(name, value)
 		}
 		headers.set("accept-encoding", "identity")
+		if (lease?.valid() === false || request.signal.aborted) {
+			return { refused: "The connection changed before this request.", status: 403 }
+		}
 		const response = await fetchFn(new Request(request, { headers, redirect: "manual" })).catch(
 			() => null,
 		)
@@ -67,6 +80,9 @@ export const makeCredentialedFetch =
 				refused: `The credential ${credentialId} was added, but ${new URL(request.url).origin} could not be reached.`,
 				status: 502,
 			}
+		}
+		if (response.status === 401) {
+			lease?.rejected?.()
 		}
 		const encoding = response.headers.get("content-encoding")?.trim().toLowerCase() ?? ""
 		if (encoding !== "" && encoding !== "identity") {
@@ -104,8 +120,9 @@ export const makeCredentialedFetch =
 export const makeMachineFetch = (
 	custody: Pick<SecretCustody, "read" | "ended">,
 	fetchFn: typeof fetch = fetch,
+	resolve?: CredentialResolver,
 ) => {
-	const credentialed = makeCredentialedFetch(custody, fetchFn)
+	const credentialed = makeCredentialedFetch(custody, fetchFn, resolve)
 	return async (request: Request): Promise<Response> => {
 		const answer = await credentialed(request)
 		return "refused" in answer ? new Response(answer.refused, { status: answer.status }) : answer

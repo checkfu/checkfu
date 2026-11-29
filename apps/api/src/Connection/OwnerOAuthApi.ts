@@ -1,0 +1,174 @@
+import * as Cloudflare from "@alchemy.run/cloudflare"
+import { ConfirmCredentialStored } from "@checkfu/domain/Vault/ConfirmCredentialStored.command"
+import { ConfirmCredentialStoredDecision } from "@checkfu/domain/Vault/ConfirmCredentialStored.decision"
+import { CreateCredential } from "@checkfu/domain/Vault/CreateCredential.command"
+import { CreateCredentialDecision } from "@checkfu/domain/Vault/CreateCredential.decision"
+import { Credential } from "@checkfu/domain/Vault/Credential.aggregate"
+import { CredentialId } from "@checkfu/domain/Vault/Credential.id"
+import {
+	CredentialUrlClaim,
+	credentialClaimId,
+} from "@checkfu/domain/Vault/CredentialUrlClaim.aggregate"
+import { Vault } from "@checkfu/domain/Vault/Vault.aggregate"
+import { VaultId } from "@checkfu/domain/Vault/Vault.id"
+import { decodeCredentialAuth, encodeCredentialAuth } from "@checkfu/domain/Vault/VaultTypes"
+import { BEARER_SEND, credentialBinding } from "@checkfu/sdk/CredentialTarget"
+import type { CredentialAuth } from "@checkfu/sdk/Schemas"
+import * as Cause from "effect/Cause"
+import * as Digest from "effect/crypto/Digest"
+import * as SecureRandom from "effect/crypto/SecureRandom"
+import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
+import { createIdentity } from "../Http/HttpHelpers.ts"
+import { PiHarnessWorker } from "../Pi/PiHarness.ts"
+import { credentialAccessInVault } from "./CredentialCustody.ts"
+import { oauthEndpoint } from "./OAuthHttp.ts"
+import type { OAuthStartRequest, OAuthStartResult, OAuthStatus } from "./OAuthCalls.ts"
+
+const unavailable: OAuthStatus = {
+	state: "unavailable",
+	expires_at: null,
+	issuer: null,
+	server_url: null,
+}
+const refused = (
+	reason: Extract<OAuthStartResult, { readonly type: "refused" }>["reason"],
+	credential_id: string | null,
+): OAuthStartResult => ({ type: "refused", reason, credential_id })
+const safe = <A, E, R>(call: Effect.Effect<A, E, R>, fallback: () => A) =>
+	call.pipe(
+		Effect.catchCause((cause) =>
+			Cause.hasInterruptsOnly(cause) ? Effect.interrupt : Effect.sync(fallback),
+		),
+	)
+
+export const OwnerOAuthApi = Effect.gen(function* () {
+	const harness = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+	const vaults = yield* Vault
+	const credentials = yield* Credential
+	const claims = yield* CredentialUrlClaim
+	const creates = yield* CreateCredentialDecision
+	const stored = yield* ConfirmCredentialStoredDecision
+	const digest = yield* Digest.Digest
+	const random = yield* SecureRandom.SecureRandom
+	return {
+		startMcpAuthorization: (request: OAuthStartRequest) => {
+			let credentialId = request.credential_id
+			const start = Effect.gen(function* () {
+				const vaultId = VaultId.make(request.vault_id)
+				if ((yield* vaults.get(vaultId)).status !== "active") {
+					return refused("unavailable", credentialId)
+				}
+				const server = yield* Effect.try({
+					try: () => oauthEndpoint(request.server_url).href,
+					catch: () => ({ _tag: "InvalidMcpServer" as const }),
+				}).pipe(Effect.orElseSucceed(() => null))
+				if (server === null) {
+					return refused("invalid_server", credentialId)
+				}
+				if (credentialId === null) {
+					const auth: CredentialAuth = {
+						type: "static_secret",
+						scope: { match: "exact", targets: [server] },
+						send: BEARER_SEND,
+					}
+					const identity = yield* createIdentity(digest, random, {
+						resource: "vault_credential",
+						prefix: "vcrd",
+						key: `oauth:${request.attempt}`,
+						scope: [vaultId],
+						body: { vault_id: vaultId, server_url: server, display_name: request.display_name },
+					})
+					const id = CredentialId.make(identity.id)
+					const claimId = yield* credentialClaimId(vaultId, id, auth)
+					const existing = yield* claims.get(claimId)
+					if (existing.holder !== "" && existing.holder !== id) {
+						return refused("already_exists", existing.holder)
+					}
+					yield* creates.send(
+						new CreateCredential({
+							vault_id: vaultId,
+							credential_id: id,
+							auth: encodeCredentialAuth(auth),
+							display_name: request.display_name,
+							url_claim: claimId,
+						}),
+						identity.options,
+					)
+					credentialId = id
+				}
+				const id = CredentialId.make(credentialId)
+				const current = yield* credentials.get(id)
+				if (current.status !== "active" || current.vault_id !== vaultId) {
+					return refused("unavailable", id)
+				}
+				const decoded = decodeCredentialAuth(current.auth)
+				if (Option.isNone(decoded)) {
+					return refused("unavailable", id)
+				}
+				const binding = credentialBinding(decoded.value)
+				if (
+					binding.match !== "exact" ||
+					binding.targets.length !== 1 ||
+					binding.targets[0] !== server
+				) {
+					return refused("changed", id)
+				}
+				const result = yield* harness.startMcpAuthorization(vaultId, {
+					attempt: request.attempt,
+					credential: id,
+					auth: decoded.value,
+					nonce: request.nonce,
+					state: request.state,
+					browser: request.browser,
+					origin: request.origin,
+					scope: request.scope,
+					...(request.client === undefined ? {} : { client: request.client }),
+				})
+				if (result.type !== "redirect") {
+					return result.type === "refused"
+						? { ...result, credential_id: id }
+						: refused("failed", id)
+				}
+				yield* stored.send(new ConfirmCredentialStored({ vault_id: vaultId, credential_id: id }))
+				if ((yield* credentialAccessInVault(vaultId, id)) !== "held") {
+					return refused("unavailable", id)
+				}
+				return { ...result, credential_id: id }
+			})
+			return safe(start, () => refused("failed", credentialId))
+		},
+		stageMcpAuthorization: (
+			vaultId: string,
+			id: string,
+			nonce: string,
+			state: string,
+			code: string | null,
+			issuer: string | null,
+			redirect: string,
+		) =>
+			safe(
+				harness.stageMcpAuthorization(vaultId, id, nonce, state, code, issuer, redirect),
+				() => false,
+			),
+		confirmMcpAuthorization: (vaultId: string, id: string, nonce: string, browser: string) =>
+			safe(
+				harness.confirmMcpAuthorization(vaultId, id, nonce, browser),
+				() =>
+					({
+						type: "refused",
+						reason: "failed",
+					}) as const,
+			),
+		mcpAuthorizationStatus: (vaultId: string, credentialId: string) =>
+			safe(
+				Effect.gen(function* () {
+					if ((yield* credentialAccessInVault(vaultId, credentialId)) === "ended") {
+						return unavailable
+					}
+					return yield* harness.mcpAuthorizationStatus(vaultId, credentialId)
+				}),
+				() => unavailable,
+			),
+	}
+})

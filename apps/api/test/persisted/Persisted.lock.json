@@ -4,8 +4,8 @@
 	"reviewed": {},
 	"baselines": [
 		{
-			"label": "current-schema",
-			"cut_at": "2026-11-29T21:37:11.552Z",
+			"label": "managed-mcp-authorization",
+			"cut_at": "2026-11-29T22:27:42.690Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -298,6 +298,14 @@
 				"pi-doc:checkfu.settled-usage": "83c18d851c10b8c7b0262cc04373e6d8735c781cd0fe85e60cbfcb9b7fed3153",
 				"pi-doc:checkfu.operation-turn": "3c52615cd3f5b578838c3929839b4f5defc8118b208d245904c8f1e34d76db22",
 				"pi-doc:checkfu.session-system-context": "f45e9316164abe2de7d601016d6598c9bd2696418fbe3c860823b553f53d8550",
+				"harness-call:PiHarness.startMcpAuthorization/args": "1df173001c586b2bd185e4ee0683ff79248a3fdd539bdafa613f733e0b8805ef",
+				"harness-call:PiHarness.startMcpAuthorization/result": "e8d1cf3d5ca2b026e6d71eaa373d5a690ba6778686d1c44c1fb3ae40d4d2d4d5",
+				"harness-call:PiHarness.stageMcpAuthorization/args": "ade8e01a3cf26e889795c7bce538c3e80c94053e3d22bee0588066c9d039ce97",
+				"harness-call:PiHarness.stageMcpAuthorization/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
+				"harness-call:PiHarness.confirmMcpAuthorization/args": "c8d541aafa6301c417bd98dc50f9247b1212a3c203490eb5d4035caae2c1ffac",
+				"harness-call:PiHarness.confirmMcpAuthorization/result": "e8d1cf3d5ca2b026e6d71eaa373d5a690ba6778686d1c44c1fb3ae40d4d2d4d5",
+				"harness-call:PiHarness.mcpAuthorizationStatus/args": "202fea7b2aedd81e565e7723fba6d42296dc8e5ae0edf99b94f7d7e69c4fce8a",
+				"harness-call:PiHarness.mcpAuthorizationStatus/result": "ce9b3a4de0df688bbc8593eb278853eb89777c8aa466dd3e024ccfa3dc04400a",
 				"harness-call:PiHarness.recoverTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.recoverTurn/result": "8b1ec1ac8cf2f01e8ab686daefbf8e2ef65ebbebd0f923a668713c715d2393c1",
 				"harness-call:PiHarness.closeUnsubmittedTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
@@ -342,6 +350,10 @@
 				"vault-table:secrets": "43334774d7179f693b6cfeb37a81f94cb6fbd0441522690091fe02e23aacd43f",
 				"vault-table:tombstones": "ab80c9d97c0d9844420019544c8694a44a26f42b9bd7f957453864dd9f4b64f8",
 				"vault-table:vault": "c55afb704028078ad013361d49c793753f5f62b81a4e9460d41fd2963ecab18e",
+				"vault-table:oauth_grants": "ba9b4696980cda12f7c817a31b34bdd630b703d1934c18c127ccda00c0ee9161",
+				"vault-record:oauth_grants@1": "9ea32a666f164352f62c2d1c0ace159113c6b1258d6e726def485cd389911b82",
+				"vault-table:oauth_authorizations_v1": "67deff761b0e93d88b7b0c69e33851c03d31bbb8b467c47ae8372264fb4137e5",
+				"vault-record:oauth_authorizations@1": "8a28734fe46c87a63bf0fdf9a8caf00e382fbbf6ee69cb3609b3d5496a0d85db",
 				"artifact-data-table:documents": "58add860bb6e602a55345104ac6fcd6b255e8fdb514e6802132dbb946505f6e4",
 				"artifact-data-table:order": "2166ff4112b4548d40430050c32639e4412cfd82b57e3f57034e7d18f0a65e32",
 				"artifact-data-table:creates": "bb06fb69307af5022a2a95fa1ae21fb714b6a52c02e0b602a21cb11272363582",
@@ -354,6 +366,14 @@
 				"api-call:Api.beginModelUsage/result": "c33a7e02f30d97fd090512be5fd7006b3dec73278cb8452d727cb57e90d46313",
 				"api-call:Api.settleModelUsage/args": "e17a75c2d71c7d3522cad9e20e1101f68e36aa9b3e587675b48730fbc1f76174",
 				"api-call:Api.settleModelUsage/result": "c33a7e02f30d97fd090512be5fd7006b3dec73278cb8452d727cb57e90d46313",
+				"api-call:Api.startMcpAuthorization/args": "637c0326857bcc0294391bc3d05a96bd390ecff5332d0061fcb7bc420945d0c2",
+				"api-call:Api.startMcpAuthorization/result": "1e92b20f1b97f3a1d30a30c12c138a82feb2510530a41e71d034c7ca99b920b0",
+				"api-call:Api.stageMcpAuthorization/args": "ade8e01a3cf26e889795c7bce538c3e80c94053e3d22bee0588066c9d039ce97",
+				"api-call:Api.stageMcpAuthorization/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
+				"api-call:Api.confirmMcpAuthorization/args": "c8d541aafa6301c417bd98dc50f9247b1212a3c203490eb5d4035caae2c1ffac",
+				"api-call:Api.confirmMcpAuthorization/result": "e8d1cf3d5ca2b026e6d71eaa373d5a690ba6778686d1c44c1fb3ae40d4d2d4d5",
+				"api-call:Api.mcpAuthorizationStatus/args": "202fea7b2aedd81e565e7723fba6d42296dc8e5ae0edf99b94f7d7e69c4fce8a",
+				"api-call:Api.mcpAuthorizationStatus/result": "ce9b3a4de0df688bbc8593eb278853eb89777c8aa466dd3e024ccfa3dc04400a",
 				"api-call:Api.credentialAccess/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"api-call:Api.credentialAccess/result": "69ebc61707c6549ecbca4a8155de1b261246b4cf87bb5485bc90ef961dd7c0ad",
 				"api-call:Api.machineCredentials/args": "b004d702513d177168fe50e40e987659d68efb65c89735f7cf7edf7abcdcc380",
@@ -14906,6 +14926,529 @@
 						}
 					}
 				],
+				"harness-call:PiHarness.startMcpAuthorization/args": [
+					[
+						"C`pER+ZPyS",
+						{
+							"attempt": "<f",
+							"nonce": " ",
+							"state": "R$ ",
+							"browser": "\udc00",
+							"origin": "toString",
+							"scope": "0",
+							"credential": "XG[onWkf",
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "exact",
+									"targets": [
+										"_WIY,,aCy!"
+									]
+								},
+								"send": {
+									"type": "basic",
+									"username": "J_bJ8",
+									"password": "%k$7KIna[$"
+								}
+							}
+						}
+					],
+					[
+						"*5FlN-Ne}X",
+						{
+							"attempt": "prototype",
+							"nonce": " ",
+							"state": "p2BI|$2",
+							"browser": "-1",
+							"origin": "",
+							"scope": "",
+							"client": {
+								"id": "toString",
+								"secret": null
+							},
+							"credential": "mlM1Fgi^gg",
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "exact",
+									"targets": [
+										"_"
+									]
+								},
+								"send": {
+									"type": "basic",
+									"username": "",
+									"password": "hFv{"
+								}
+							}
+						}
+					],
+					[
+						"\ud800",
+						{
+							"attempt": "\n",
+							"nonce": "0",
+							"state": "\ud800",
+							"browser": "R:S;V]D5yW",
+							"origin": "0",
+							"scope": "]EOSzD",
+							"credential": "LnuXn/GHOb",
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "exact",
+									"targets": [
+										"prototype"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "f",
+									"value": "wr"
+								}
+							}
+						}
+					],
+					[
+						"😀",
+						{
+							"attempt": "4294967295",
+							"nonce": "",
+							"state": "__proto__",
+							"browser": " ",
+							"origin": "",
+							"scope": "eNv[go@R*X",
+							"client": {
+								"id": "prototype",
+								"secret": null
+							},
+							"credential": "?Yr^p`Pp'|",
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"5~I}3VDh]m",
+										"'",
+										"😀",
+										"__proto__",
+										" "
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "LtbnLzdldG",
+									"value": "J<vngs"
+								}
+							}
+						}
+					],
+					[
+						"9",
+						{
+							"attempt": "rG;",
+							"nonce": "",
+							"state": "4294967295",
+							"browser": "W",
+							"origin": "\n",
+							"scope": "\"pPOiZ|I{u",
+							"credential": "prototype",
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"\\C:yOEDD05",
+										"!",
+										"ouWFuX",
+										"i"
+									]
+								},
+								"send": {
+									"type": "basic",
+									"username": "",
+									"password": "$)("
+								}
+							}
+						}
+					],
+					[
+						")",
+						{
+							"attempt": "toString",
+							"nonce": "\n",
+							"state": "0",
+							"browser": "",
+							"origin": "",
+							"scope": "-1",
+							"credential": "X",
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"\u0000",
+										"~,7d57{(",
+										"-1",
+										"\u0000",
+										"prototype",
+										"hKi%Tw([[!",
+										"u",
+										"4294967295"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "WP$fZ$95",
+									"value": "S$/+"
+								}
+							}
+						}
+					],
+					[
+						"7",
+						{
+							"attempt": "-jc5Rw6W_j",
+							"nonce": "6FJ=FJ^T]z",
+							"state": "\ud800",
+							"browser": "\n",
+							"origin": " ",
+							"scope": "]wNf\\`T`S#",
+							"credential": "toString",
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"toString",
+										"R4cl`b!s4i",
+										"0~1&"
+									]
+								},
+								"send": {
+									"type": "basic",
+									"username": "",
+									"password": ""
+								}
+							}
+						}
+					],
+					[
+						"q",
+						{
+							"attempt": "😀",
+							"nonce": "__proto__",
+							"state": "",
+							"browser": "Md?@Lb&FeS",
+							"origin": "\t",
+							"scope": " ",
+							"client": {
+								"id": "(9=vnrNF",
+								"secret": "4|k,Pj']7|"
+							},
+							"credential": "0",
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"e",
+										"😀",
+										"\"",
+										"GB><Nc",
+										"9uO}",
+										"c"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "UzGCvQ4r",
+									"value": "uX(_M i`Ds"
+								}
+							}
+						}
+					]
+				],
+				"harness-call:PiHarness.startMcpAuthorization/result": [
+					{
+						"type": "refused",
+						"reason": "failed"
+					},
+					{
+						"type": "refused",
+						"reason": "changed"
+					},
+					{
+						"type": "connected"
+					},
+					{
+						"type": "refused",
+						"reason": "unavailable"
+					},
+					{
+						"type": "connected"
+					},
+					{
+						"type": "refused",
+						"reason": "client_required"
+					},
+					{
+						"type": "connected"
+					},
+					{
+						"type": "redirect",
+						"url": ""
+					}
+				],
+				"harness-call:PiHarness.stageMcpAuthorization/args": [
+					[
+						"\t",
+						" ",
+						")\\ti}8-%65",
+						"",
+						null,
+						"__proto__",
+						" "
+					],
+					[
+						"QEC)8_h#Vd",
+						"\u0000",
+						"",
+						"iO)D",
+						null,
+						null,
+						""
+					],
+					[
+						"\n",
+						"DhX<I2SOfS",
+						"sCuy6kig.~",
+						"U",
+						null,
+						"😀",
+						""
+					],
+					[
+						"\udc00",
+						"Y",
+						"prototype",
+						"__proto__",
+						"\t",
+						null,
+						""
+					],
+					[
+						"toString",
+						"prototype",
+						"prototype",
+						"😀",
+						"\t",
+						null,
+						"2EFTWnv/[G"
+					],
+					[
+						" ",
+						" _?n",
+						"__proto__",
+						"4294967295",
+						null,
+						null,
+						"😀"
+					],
+					[
+						"x|XaQX;qAQ",
+						"toString",
+						"prototype",
+						"",
+						null,
+						"D",
+						"prototype"
+					],
+					[
+						"\udc00",
+						"😀",
+						"\udc00",
+						"😀",
+						"",
+						null,
+						"Avp{p ~X.v"
+					]
+				],
+				"harness-call:PiHarness.stageMcpAuthorization/result": [
+					true,
+					true,
+					false,
+					true,
+					true,
+					true,
+					true,
+					true
+				],
+				"harness-call:PiHarness.confirmMcpAuthorization/args": [
+					[
+						"Fsx",
+						"4294967295",
+						"😀",
+						"BM/0cliFgj"
+					],
+					[
+						"|",
+						"\udc00",
+						"0",
+						"{S"
+					],
+					[
+						"4294967295",
+						"0",
+						"\ud800",
+						"prototype"
+					],
+					[
+						"__proto__",
+						"*V",
+						"-1",
+						"|EP,,>MJ:"
+					],
+					[
+						"\t",
+						":",
+						"\ud800",
+						"JG}yM"
+					],
+					[
+						"H@'fhSAQA",
+						"T",
+						"z-x\\EBeb*",
+						"4294967295"
+					],
+					[
+						"p3v~d}xXCW",
+						"4294967295",
+						"prototype",
+						"!P$j"
+					],
+					[
+						"e#yj7S4>R<",
+						"\n",
+						"",
+						"\udc00"
+					]
+				],
+				"harness-call:PiHarness.confirmMcpAuthorization/result": [
+					{
+						"type": "connected"
+					},
+					{
+						"type": "refused",
+						"reason": "unavailable"
+					},
+					{
+						"type": "redirect",
+						"url": "q"
+					},
+					{
+						"type": "refused",
+						"reason": "reconnect"
+					},
+					{
+						"type": "connected"
+					},
+					{
+						"type": "refused",
+						"reason": "changed"
+					},
+					{
+						"type": "refused",
+						"reason": "client_required"
+					},
+					{
+						"type": "connected"
+					}
+				],
+				"harness-call:PiHarness.mcpAuthorizationStatus/args": [
+					[
+						"X\\eyw=qmK|",
+						"WV,"
+					],
+					[
+						"9Mb,+!@~>b",
+						"-1"
+					],
+					[
+						"\udc00",
+						"sLU}&^NqNo"
+					],
+					[
+						"\u0000",
+						"\t"
+					],
+					[
+						"😀",
+						"#ke#m^~gzO"
+					],
+					[
+						"__proto__",
+						"\udc00"
+					],
+					[
+						" ",
+						"TA2:%t=?[R"
+					],
+					[
+						"-1",
+						"\u0000"
+					]
+				],
+				"harness-call:PiHarness.mcpAuthorizationStatus/result": [
+					{
+						"state": "reconnect",
+						"expires_at": -84,
+						"issuer": "p=p&6[iO",
+						"server_url": null
+					},
+					{
+						"state": "static",
+						"expires_at": null,
+						"issuer": "'jqevBU/~l",
+						"server_url": "\u0000"
+					},
+					{
+						"state": "connected",
+						"expires_at": 97,
+						"issuer": "\u0000",
+						"server_url": "\t"
+					},
+					{
+						"state": "refreshing",
+						"expires_at": null,
+						"issuer": null,
+						"server_url": "0"
+					},
+					{
+						"state": "unavailable",
+						"expires_at": null,
+						"issuer": "|(^7}?rwc1",
+						"server_url": null
+					},
+					{
+						"state": "reconnect",
+						"expires_at": 94,
+						"issuer": null,
+						"server_url": null
+					},
+					{
+						"state": "unavailable",
+						"expires_at": null,
+						"issuer": null,
+						"server_url": null
+					},
+					{
+						"state": "static",
+						"expires_at": null,
+						"issuer": "\t",
+						"server_url": null
+					}
+				],
 				"harness-call:PiHarness.recoverTurn/args": [
 					[
 						"",
@@ -18862,6 +19405,299 @@
 					"CREATE TABLE IF NOT EXISTS vault (id INTEGER PRIMARY KEY CHECK (id = 1), sealed INTEGER NOT NULL)",
 					"CREATE TABLE IF NOT EXISTS vault (id INTEGER PRIMARY KEY CHECK (id = 1), sealed INTEGER NOT NULL)"
 				],
+				"vault-table:oauth_grants": [
+					"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_grants (credential_id TEXT PRIMARY KEY, grant TEXT NOT NULL)"
+				],
+				"vault-record:oauth_grants@1": [
+					{
+						"version": 1,
+						"lifecycle": {
+							"phase": "ready",
+							"epoch": 5424580957675052
+						},
+						"profile": {
+							"server_url": "7",
+							"issuer": "\u0000",
+							"resource": "\\",
+							"authorization_endpoint": "S=0avP",
+							"token_endpoint": "__proto__",
+							"client_id": "$R6q^]",
+							"client_secret": "k%b",
+							"client_auth": "none"
+						},
+						"access_token": null,
+						"refresh_token": "\ud800",
+						"expires_at": 19,
+						"scope": "\t"
+					},
+					{
+						"version": 1,
+						"lifecycle": {
+							"phase": "authorizing",
+							"epoch": 3432359162801852
+						},
+						"profile": {
+							"server_url": "g",
+							"issuer": "'1%f?35NaO",
+							"resource": "0",
+							"authorization_endpoint": "\u0000",
+							"token_endpoint": "0",
+							"client_id": "\t",
+							"client_secret": null,
+							"client_auth": "none"
+						},
+						"access_token": null,
+						"refresh_token": "A$];A$",
+						"expires_at": null,
+						"scope": "@Lc"
+					},
+					{
+						"version": 1,
+						"lifecycle": {
+							"phase": "authorizing",
+							"epoch": 6661556761238697
+						},
+						"profile": null,
+						"access_token": "0",
+						"refresh_token": "\u0000",
+						"expires_at": null,
+						"scope": " "
+					},
+					{
+						"version": 1,
+						"lifecycle": {
+							"phase": "reauthorize",
+							"epoch": 14
+						},
+						"profile": null,
+						"access_token": ">]`",
+						"refresh_token": null,
+						"expires_at": null,
+						"scope": ""
+					},
+					{
+						"version": 1,
+						"lifecycle": {
+							"phase": "ready",
+							"epoch": 47
+						},
+						"profile": {
+							"server_url": "!w?MW^'}cj",
+							"issuer": "0",
+							"resource": "\u0000",
+							"authorization_endpoint": "C,5B",
+							"token_endpoint": "-1",
+							"client_id": "prototype",
+							"client_secret": "\n",
+							"client_auth": "client_secret_post"
+						},
+						"access_token": null,
+						"refresh_token": "0",
+						"expires_at": -28,
+						"scope": "d}A] yb#ty"
+					},
+					{
+						"version": 1,
+						"lifecycle": {
+							"phase": "static",
+							"epoch": 6037049091802049
+						},
+						"profile": {
+							"server_url": "4294967295",
+							"issuer": ";2kxfKLBrH",
+							"resource": ".J|!@WyCN)",
+							"authorization_endpoint": "0",
+							"token_endpoint": "-1",
+							"client_id": "^",
+							"client_secret": null,
+							"client_auth": "client_secret_basic"
+						},
+						"access_token": "OpB[VTrR<`",
+						"refresh_token": null,
+						"expires_at": null,
+						"scope": ""
+					},
+					{
+						"version": 1,
+						"lifecycle": {
+							"phase": "reauthorize",
+							"epoch": 8001911298317690
+						},
+						"profile": null,
+						"access_token": null,
+						"refresh_token": "\udc00",
+						"expires_at": null,
+						"scope": "Kl"
+					},
+					{
+						"version": 1,
+						"lifecycle": {
+							"phase": "authorizing",
+							"epoch": 39
+						},
+						"profile": {
+							"server_url": "\ud800",
+							"issuer": "(MJE :b.Fn",
+							"resource": "\ud800",
+							"authorization_endpoint": "__proto__",
+							"token_endpoint": "😀",
+							"client_id": "j",
+							"client_secret": "\n",
+							"client_auth": "client_secret_post"
+						},
+						"access_token": null,
+						"refresh_token": " ",
+						"expires_at": 99,
+						"scope": ""
+					}
+				],
+				"vault-table:oauth_authorizations_v1": [
+					"CREATE TABLE IF NOT EXISTS oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS oauth_authorizations_v1 (id TEXT PRIMARY KEY, credential_id TEXT NOT NULL, expires INTEGER NOT NULL, record TEXT NOT NULL)"
+				],
+				"vault-record:oauth_authorizations@1": [
+					{
+						"version": 1,
+						"credential": "7|d1vU",
+						"epoch": 5910471313959217,
+						"nonce": "-1",
+						"state": "\ud800",
+						"browser": "4294967295",
+						"redirect": "lP*%r7K{O",
+						"expires": -5,
+						"scope": "toString",
+						"iss_supported": false,
+						"verifier": "0",
+						"code": "-1",
+						"issuer": null,
+						"phase": "received"
+					},
+					{
+						"version": 1,
+						"credential": "\t",
+						"epoch": 38,
+						"nonce": "_Wu(:~}T?Z",
+						"state": "0",
+						"browser": "4294967295",
+						"redirect": "STNE",
+						"expires": -65,
+						"scope": "'D<g&f",
+						"iss_supported": true,
+						"verifier": null,
+						"code": null,
+						"issuer": "-1",
+						"phase": "failed"
+					},
+					{
+						"version": 1,
+						"credential": "-1",
+						"epoch": 9,
+						"nonce": "prototype",
+						"state": "q",
+						"browser": "YP",
+						"redirect": " ",
+						"expires": -1,
+						"scope": "",
+						"iss_supported": true,
+						"verifier": "\udc00",
+						"code": "HRPXUDPU<s",
+						"issuer": "4294967295",
+						"phase": "pending"
+					},
+					{
+						"version": 1,
+						"credential": ":.9\"s$j",
+						"epoch": 994868022625721,
+						"nonce": "-1",
+						"state": "\ud800",
+						"browser": "q",
+						"redirect": "kG&-tZQQ68",
+						"expires": -6,
+						"scope": "[:4N4QK^08",
+						"iss_supported": false,
+						"verifier": "\n",
+						"code": null,
+						"issuer": null,
+						"phase": "pending"
+					},
+					{
+						"version": 1,
+						"credential": " ",
+						"epoch": 284638685568502,
+						"nonce": "__proto__",
+						"state": "\udc00",
+						"browser": "toString",
+						"redirect": "\t",
+						"expires": -2,
+						"scope": "\\*K#Q",
+						"iss_supported": false,
+						"verifier": null,
+						"code": "\ud800",
+						"issuer": "ZsLEqZ2~*P",
+						"phase": "claimed"
+					},
+					{
+						"version": 1,
+						"credential": "xW%w",
+						"epoch": 18,
+						"nonce": "__proto__",
+						"state": "@<i:",
+						"browser": "~",
+						"redirect": "4294967295",
+						"expires": -5,
+						"scope": "\n",
+						"iss_supported": true,
+						"verifier": "ksH'(ok*&/",
+						"code": "4294967295",
+						"issuer": null,
+						"phase": "received"
+					},
+					{
+						"version": 1,
+						"credential": "XhrAk2BE3?",
+						"epoch": 3557616522959519,
+						"nonce": "__proto__",
+						"state": "&bS&c&,mK6",
+						"browser": "8XqO",
+						"redirect": "V",
+						"expires": 96,
+						"scope": "f_b3WDO]",
+						"iss_supported": false,
+						"verifier": null,
+						"code": null,
+						"issuer": null,
+						"phase": "complete"
+					},
+					{
+						"version": 1,
+						"credential": "\udc00",
+						"epoch": 9007199254740965,
+						"nonce": "\"9p/x",
+						"state": "4294967295",
+						"browser": "3igP,",
+						"redirect": "toString",
+						"expires": 96,
+						"scope": " ",
+						"iss_supported": true,
+						"verifier": null,
+						"code": null,
+						"issuer": null,
+						"phase": "failed"
+					}
+				],
 				"artifact-data-table:documents": [
 					"CREATE TABLE IF NOT EXISTS documents (collection TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, body TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (collection, id))",
 					"CREATE TABLE IF NOT EXISTS documents (collection TEXT NOT NULL, id TEXT NOT NULL, seq INTEGER NOT NULL, body TEXT NOT NULL, size INTEGER NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (collection, id))",
@@ -19617,6 +20453,413 @@
 					},
 					{
 						"ok": false
+					}
+				],
+				"api-call:Api.startMcpAuthorization/args": [
+					[
+						{
+							"attempt": "c<NcHzd",
+							"nonce": "prototype",
+							"state": "",
+							"browser": "",
+							"origin": "-1",
+							"scope": "\u0000",
+							"vault_id": "\u0000",
+							"credential_id": "E.",
+							"server_url": "jofgmAcqp{",
+							"display_name": ""
+						}
+					],
+					[
+						{
+							"attempt": "e",
+							"nonce": "",
+							"state": "~='}O9Y%\"u",
+							"browser": "toString",
+							"origin": "",
+							"scope": "prototype",
+							"vault_id": "\udc00",
+							"credential_id": "4294967295",
+							"server_url": "4294967295",
+							"display_name": "\udc00"
+						}
+					],
+					[
+						{
+							"attempt": "D%xm f",
+							"nonce": "\u0000",
+							"state": " ",
+							"browser": "iC-d3joS0!",
+							"origin": "K-;'zZu+AO",
+							"scope": "toString",
+							"vault_id": "nO%CT9 yBk",
+							"credential_id": "/D~HR5XH1",
+							"server_url": "prototype",
+							"display_name": "xAa~MWIeN9"
+						}
+					],
+					[
+						{
+							"attempt": "Wh3y",
+							"nonce": "\ud800",
+							"state": "u[",
+							"browser": "J",
+							"origin": "TuA<tJ)rq>",
+							"scope": "😀",
+							"vault_id": "0",
+							"credential_id": null,
+							"server_url": "\n",
+							"display_name": null
+						}
+					],
+					[
+						{
+							"attempt": " ",
+							"nonce": "\udc00",
+							"state": "1LO,5eq\"Z-",
+							"browser": "rpi",
+							"origin": "0",
+							"scope": "",
+							"vault_id": "toString",
+							"credential_id": null,
+							"server_url": "toString",
+							"display_name": null
+						}
+					],
+					[
+						{
+							"attempt": "-1",
+							"nonce": "",
+							"state": "prototype",
+							"browser": "4294967295",
+							"origin": "",
+							"scope": "T,W",
+							"vault_id": "Taw*7",
+							"credential_id": null,
+							"server_url": "__proto__",
+							"display_name": "?:=Nu]*8,J"
+						}
+					],
+					[
+						{
+							"attempt": "@",
+							"nonce": "",
+							"state": "\udc00",
+							"browser": "\u0000",
+							"origin": "LAU+vl)^r",
+							"scope": "; )b",
+							"vault_id": ";w`Y{4`G,Q",
+							"credential_id": "2=(.",
+							"server_url": "%XsMk@KDNe",
+							"display_name": "(}"
+						}
+					],
+					[
+						{
+							"attempt": "4294967295",
+							"nonce": "-1",
+							"state": "__proto__",
+							"browser": "\udc00",
+							"origin": "))>E5O0Q>",
+							"scope": "4294967295",
+							"vault_id": "Vd",
+							"credential_id": null,
+							"server_url": "😀",
+							"display_name": null
+						}
+					]
+				],
+				"api-call:Api.startMcpAuthorization/result": [
+					{
+						"type": "redirect",
+						"url": "\ud800",
+						"credential_id": "&"
+					},
+					{
+						"type": "refused",
+						"reason": "client_required",
+						"credential_id": "-1",
+						"redirect_uri": "bE~_Qmp^(6"
+					},
+					{
+						"type": "redirect",
+						"url": "-1",
+						"credential_id": "{"
+					},
+					{
+						"type": "refused",
+						"reason": "invalid_server",
+						"credential_id": "\ud800",
+						"redirect_uri": "(wd#"
+					},
+					{
+						"type": "redirect",
+						"url": "0",
+						"credential_id": "w@$6rAcx7"
+					},
+					{
+						"type": "redirect",
+						"url": "4294967295",
+						"credential_id": "Q.!+"
+					},
+					{
+						"type": "redirect",
+						"url": "6]b5,J]QHw",
+						"credential_id": "0"
+					},
+					{
+						"type": "redirect",
+						"url": "",
+						"credential_id": "k).?9XSn%D"
+					}
+				],
+				"api-call:Api.stageMcpAuthorization/args": [
+					[
+						"y",
+						"\u0000",
+						"😀",
+						"",
+						null,
+						null,
+						"hdng'-h/%}"
+					],
+					[
+						"o",
+						"g%63AH_sjP",
+						"-1",
+						"",
+						null,
+						null,
+						""
+					],
+					[
+						"\t",
+						"t$8Kfx)4(>",
+						"\udc00",
+						"-1",
+						" ",
+						"",
+						"<(|44W0n%p"
+					],
+					[
+						"😀",
+						" ",
+						"4294967295",
+						"__proto__",
+						null,
+						"__proto__",
+						""
+					],
+					[
+						"__proto__",
+						"\t",
+						"",
+						"__proto__",
+						null,
+						"-1",
+						"Bfh2/b?{GY"
+					],
+					[
+						"jO%",
+						"<dfAA0HOwp",
+						"prototype",
+						"0",
+						null,
+						"",
+						"prototype"
+					],
+					[
+						"prototype",
+						"prototype",
+						"0",
+						"\ud800",
+						"",
+						null,
+						"H"
+					],
+					[
+						"l",
+						"\udc00",
+						"s{xj82",
+						"\t",
+						null,
+						"\udc00",
+						"oq<U6':v"
+					]
+				],
+				"api-call:Api.stageMcpAuthorization/result": [
+					false,
+					false,
+					true,
+					true,
+					false,
+					true,
+					false,
+					true
+				],
+				"api-call:Api.confirmMcpAuthorization/args": [
+					[
+						"-1",
+						"😀",
+						"lpe",
+						"bJ7"
+					],
+					[
+						"&O$@bJJ0Th",
+						"\ud800",
+						"\t",
+						"gNS\"9m(l/L"
+					],
+					[
+						"[@",
+						"😀",
+						"",
+						"O"
+					],
+					[
+						"0",
+						"\udc00",
+						"\n",
+						"\ud800"
+					],
+					[
+						"S&.gv>[\\!k",
+						"VFNM{cR7",
+						"-",
+						"Mlv~}hk$' "
+					],
+					[
+						"!D_z",
+						"\u0000",
+						"toString",
+						"\u0000"
+					],
+					[
+						"*gAdJr22ZK",
+						"4294967295",
+						"\t",
+						""
+					],
+					[
+						"{ln<9x@W X",
+						"!UnE)ejwh?",
+						"",
+						"prototype"
+					]
+				],
+				"api-call:Api.confirmMcpAuthorization/result": [
+					{
+						"type": "redirect",
+						"url": "😀"
+					},
+					{
+						"type": "redirect",
+						"url": "/-\"zbHG"
+					},
+					{
+						"type": "connected"
+					},
+					{
+						"type": "connected"
+					},
+					{
+						"type": "refused",
+						"reason": "unavailable"
+					},
+					{
+						"type": "refused",
+						"reason": "reconnect"
+					},
+					{
+						"type": "connected"
+					},
+					{
+						"type": "refused",
+						"reason": "changed"
+					}
+				],
+				"api-call:Api.mcpAuthorizationStatus/args": [
+					[
+						"__proto__",
+						"\n"
+					],
+					[
+						"}",
+						"yC\\X5/QJ8w"
+					],
+					[
+						"=\"8-G-nz1",
+						"toString"
+					],
+					[
+						"aVnWjQ",
+						"jC4p"
+					],
+					[
+						"-1",
+						"R!5\\Fc.'3:"
+					],
+					[
+						"N",
+						"4294967295"
+					],
+					[
+						"{",
+						";u9`_"
+					],
+					[
+						"'^Py6+9,4",
+						"+"
+					]
+				],
+				"api-call:Api.mcpAuthorizationStatus/result": [
+					{
+						"state": "connected",
+						"expires_at": -1,
+						"issuer": "u!-71R\"<t.",
+						"server_url": null
+					},
+					{
+						"state": "static",
+						"expires_at": 6,
+						"issuer": "l,rxe,?|\"",
+						"server_url": "prototype"
+					},
+					{
+						"state": "static",
+						"expires_at": 43,
+						"issuer": null,
+						"server_url": null
+					},
+					{
+						"state": "authorizing",
+						"expires_at": -100,
+						"issuer": null,
+						"server_url": "4294967295"
+					},
+					{
+						"state": "unavailable",
+						"expires_at": null,
+						"issuer": null,
+						"server_url": "qT!ri4N7sx"
+					},
+					{
+						"state": "connected",
+						"expires_at": -32,
+						"issuer": "toString",
+						"server_url": null
+					},
+					{
+						"state": "connected",
+						"expires_at": null,
+						"issuer": null,
+						"server_url": null
+					},
+					{
+						"state": "reconnect",
+						"expires_at": -83,
+						"issuer": null,
+						"server_url": null
 					}
 				],
 				"api-call:Api.credentialAccess/args": [

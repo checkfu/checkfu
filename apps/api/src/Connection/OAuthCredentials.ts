@@ -1,0 +1,225 @@
+import type { CredentialResolution, CredentialResolver } from "./CredentialResolver.ts"
+import { staticCredential } from "./CredentialResolver.ts"
+import type { makeOAuthGrantStore, StoredOAuthGrant } from "./OAuthGrantStore.ts"
+import { refreshOAuthTokens } from "./OAuthHttp.ts"
+import type { SecretCustody } from "./SecretCustody.ts"
+import type { OAuthStatus } from "./OAuthCalls.ts"
+
+const AUTHORIZE = "This connection needs authorization. Reconnect it from the dashboard."
+const CHANGED = "The connection changed before the request could be sent. Try again."
+
+const waiting = <A>(promise: Promise<A>, signal?: AbortSignal): Promise<A> => {
+	if (signal === undefined) {
+		return promise
+	}
+	signal.throwIfAborted()
+	return new Promise((resolve, reject) => {
+		const aborted = () => reject(signal.reason)
+		signal.addEventListener("abort", aborted, { once: true })
+		void promise.then(
+			(value) => {
+				signal.removeEventListener("abort", aborted)
+				resolve(value)
+			},
+			(error: unknown) => {
+				signal.removeEventListener("abort", aborted)
+				reject(error)
+			},
+		)
+	})
+}
+
+export const makeOAuthCredentials = (
+	custody: Pick<SecretCustody, "read" | "ended">,
+	grants: ReturnType<typeof makeOAuthGrantStore>,
+	options: {
+		readonly fetch: typeof fetch
+		readonly now: () => number
+		readonly live: (credentialId: string) => Promise<boolean>
+		readonly retain: (promise: Promise<void>) => void
+	},
+) => {
+	const flights = new Map<
+		string,
+		{ readonly epoch: number; readonly abort: AbortController; readonly promise: Promise<boolean> }
+	>()
+	const owns = (credentialId: string, epoch: number, phase: "ready" | "refreshing") => {
+		const current = grants.read(credentialId)
+		return (
+			current.type === "held" &&
+			current.grant.lifecycle.phase === phase &&
+			current.grant.lifecycle.epoch === epoch
+		)
+	}
+	const refresh = (credentialId: string, ready: StoredOAuthGrant): Promise<boolean> | null => {
+		const grant = grants.beginRefresh(credentialId, ready.lifecycle.epoch)
+		if (grant === null) {
+			return null
+		}
+		const epoch = grant.lifecycle.epoch
+		const abort = new AbortController()
+		const promise = Promise.resolve().then(async () => {
+			try {
+				const tokens = await refreshOAuthTokens(grant, {
+					fetch: options.fetch,
+					now: options.now,
+					signal: abort.signal,
+					mayDispatch: async () =>
+						(await options.live(credentialId)) && owns(credentialId, epoch, "refreshing"),
+				})
+				return grants.commitRefresh(credentialId, epoch, tokens)
+			} catch {
+				grants.lose(credentialId, epoch)
+				return false
+			} finally {
+				if (flights.get(credentialId)?.epoch === epoch) {
+					flights.delete(credentialId)
+				}
+			}
+		})
+		flights.set(credentialId, { epoch, abort, promise })
+		// A caller cancelling its tool must not strand a rotating refresh token.
+		options.retain(
+			promise.then(
+				() => undefined,
+				() => undefined,
+			),
+		)
+		return promise
+	}
+	const resolve: CredentialResolver = async (credentialId, url, signal) => {
+		try {
+			let refreshed = false
+			for (;;) {
+				signal?.throwIfAborted()
+				const base = staticCredential(custody, credentialId, url)
+				if ("refused" in base) {
+					return base
+				}
+				const current = grants.read(credentialId)
+				const grant = current.type === "held" ? current.grant : null
+				if (
+					current.type === "missing" ||
+					grant?.lifecycle.phase === "static" ||
+					grant?.lifecycle.phase === "erased"
+				) {
+					const epoch = grant?.lifecycle.epoch
+					const valid = () => {
+						const next = grants.read(credentialId)
+						return (
+							base.valid() &&
+							(epoch === undefined
+								? next.type === "missing"
+								: next.type === "held" &&
+									next.grant.lifecycle.epoch === epoch &&
+									(next.grant.lifecycle.phase === "static" ||
+										next.grant.lifecycle.phase === "erased"))
+						)
+					}
+					return (await options.live(credentialId)) && valid()
+						? { held: base.held, valid }
+						: { refused: CHANGED }
+				}
+				if (grant === null || grant.profile?.server_url !== new URL(url).href) {
+					return { refused: AUTHORIZE }
+				}
+				const { epoch, phase } = grant.lifecycle
+				if (
+					phase === "refreshing" ||
+					(phase === "ready" && grant.expires_at !== null && grant.expires_at <= options.now())
+				) {
+					if (refreshed) {
+						return { refused: AUTHORIZE }
+					}
+					const inFlight = flights.get(credentialId)
+					const promise =
+						phase === "refreshing"
+							? inFlight?.epoch === epoch
+								? inFlight.promise
+								: null
+							: refresh(credentialId, grant)
+					if (promise === null) {
+						grants.lose(credentialId, epoch)
+						return { refused: AUTHORIZE }
+					}
+					if (!(await waiting(promise, signal))) {
+						return { refused: AUTHORIZE }
+					}
+					refreshed = true
+					continue
+				}
+				if (phase !== "ready" || grant.access_token === null) {
+					return { refused: AUTHORIZE }
+				}
+				const token = grant.access_token
+				const valid = () => {
+					const next = grants.read(credentialId)
+					return (
+						base.valid() &&
+						next.type === "held" &&
+						next.grant.lifecycle.phase === "ready" &&
+						next.grant.lifecycle.epoch === epoch &&
+						next.grant.access_token === token &&
+						(next.grant.expires_at === null || next.grant.expires_at > options.now())
+					)
+				}
+				if (!(await options.live(credentialId)) || !valid()) {
+					return { refused: CHANGED }
+				}
+				return {
+					held: { auth: base.held.auth, token },
+					valid,
+					rejected: () => {
+						grants.rejectAccess(credentialId, epoch, token)
+					},
+				} satisfies CredentialResolution
+			}
+		} catch {
+			return { refused: AUTHORIZE }
+		}
+	}
+	return {
+		resolve,
+		status: (credentialId: string): OAuthStatus => {
+			const current = grants.read(credentialId)
+			const empty = { expires_at: null, issuer: null, server_url: null }
+			if (current.type === "unavailable") {
+				return { ...empty, state: "unavailable" }
+			}
+			if (current.type === "invalid") {
+				return { ...empty, state: "reconnect" }
+			}
+			if (current.type === "missing") {
+				return { ...empty, state: "static" }
+			}
+			const { grant } = current
+			const { phase, epoch } = grant.lifecycle
+			if (phase === "static" || phase === "erased") {
+				return { ...empty, state: "static" }
+			}
+			if (
+				(phase === "refreshing" && flights.get(credentialId)?.epoch !== epoch) ||
+				(phase === "ready" &&
+					grant.refresh_token === null &&
+					grant.expires_at !== null &&
+					grant.expires_at <= options.now())
+			) {
+				grants.lose(credentialId, epoch)
+				return { ...empty, state: "reconnect" }
+			}
+			return {
+				state: phase === "ready" ? "connected" : phase === "reauthorize" ? "reconnect" : phase,
+				expires_at: grant.expires_at,
+				issuer: grant.profile?.issuer ?? null,
+				server_url: grant.profile?.server_url ?? null,
+			}
+		},
+		changed: (credentialId?: string): void => {
+			for (const [id, flight] of flights) {
+				if (credentialId === undefined || credentialId === id) {
+					flight.abort.abort()
+				}
+			}
+		},
+	}
+}
