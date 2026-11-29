@@ -24,7 +24,15 @@ jobs:
         with:
           node-version: "24"
       - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Read historical persisted values with the current models
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Preserve compatibility evidence even when the current baseline is re-cut.
+          git show 749a93fcda039dc6a239347f3f8a1984e858e551:apps/api/test/persisted/Persisted.lock.json \
+            | bun --no-env-file --config=/dev/null apps/api/test/persisted/CheckRetained.ts
       - name: Check the contract of the merge candidate
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
