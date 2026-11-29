@@ -28,6 +28,7 @@ const session: JsonSession = {
 	environment_id: "env_1",
 	resources: [],
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	usage: {
 		input_tokens: 10,
 		output_tokens: 4,

@@ -2090,6 +2090,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							description:
 								"Explicit credentials for named servers. An explicit binding wins over vault matching.",
 						},
+						machine_credentials: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									credential_id: {
+										type: "string",
+										minLength: 1,
+									},
+									env: {
+										type: "string",
+										maxLength: 64,
+										pattern: "^[A-Z_][A-Z0-9_]*$",
+									},
+								},
+								required: ["credential_id"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+							description:
+								"Credentials from the automation's vaults for each run's machine, as on session create. Each is checked when a run starts, so an archived credential refuses the run.",
+						},
 						custom_tools: {
 							type: "string",
 							enum: ["refuse", "wait"],
@@ -2780,6 +2802,27 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							},
 							maxItems: 20,
 							description: "Explicit credentials for later runs, replacing the whole list.",
+						},
+						machine_credentials: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									credential_id: {
+										type: "string",
+										minLength: 1,
+									},
+									env: {
+										type: "string",
+										maxLength: 64,
+										pattern: "^[A-Z_][A-Z0-9_]*$",
+									},
+								},
+								required: ["credential_id"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+							description: "Machine credentials for later runs, replacing the whole list.",
 						},
 						custom_tools: {
 							type: "string",
@@ -4077,6 +4120,28 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							maxItems: 20,
 							description:
 								"Explicit credentials for named servers. An explicit binding wins over vault matching.",
+						},
+						machine_credentials: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									credential_id: {
+										type: "string",
+										minLength: 1,
+									},
+									env: {
+										type: "string",
+										maxLength: 64,
+										pattern: "^[A-Z_][A-Z0-9_]*$",
+									},
+								},
+								required: ["credential_id"],
+								additionalProperties: false,
+							},
+							maxItems: 16,
+							description:
+								"Credentials with a prefix scope from the session's vaults, for the session's machine. A request from the machine's command line tools that matches a credential's scope is sent with that credential, added outside the machine; the token never enters the machine. With env, the machine gets that variable set to a placeholder for tools that expect a token variable. A mounted repository's requests keep the repository's own token.",
 						},
 						resources: {
 							type: "array",

@@ -5,6 +5,7 @@ import {
 	decodeMcpServerCredentials,
 	decodeMcpServers,
 } from "../src/Mcp/McpServers.ts"
+import { decodeMachineCredentials } from "../src/Session/MachineCredentials.ts"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
@@ -30,6 +31,7 @@ describe("Sessions Z3 formal verification", () => {
 					opaque: [
 						decodeMcpServers,
 						decodeMcpServerCredentials,
+						decodeMachineCredentials,
 						decodeAgentTools,
 						addToolUseId,
 						removeToolUseId,

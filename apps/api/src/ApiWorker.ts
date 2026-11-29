@@ -1,3 +1,4 @@
+import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
 import { SessionPreviewSource } from "./Http/SessionPreviewSource.ts"
 import { fileURLToPath } from "node:url"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -236,7 +237,7 @@ const SkillReaderLive = Layer.effect(
 
 const CheckfuLive = Checkfu.layer(
 	CheckfuHandlersLive.pipe(
-		Layer.provide(PiDurableHarnessLive),
+		Layer.provide(PiDurableHarnessLive.pipe(Layer.provide(VaultsLive))),
 		Layer.provide(OutputsSaverLive),
 		Layer.provide(
 			SessionInputsLive.pipe(Layer.provide(VaultsLive), Layer.provide(SkillReaderLive)),
@@ -258,6 +259,7 @@ const CheckfuLive = Checkfu.layer(
 const HarnessLive = PiDurableHarnessLive.pipe(
 	Layer.provide([PiTurnExecutorLive, SessionWorkspacesLive]),
 	Layer.provide(CheckfuLive),
+	Layer.provide(VaultsLive),
 )
 
 const PiPreviewSourceLive = Layer.effect(
@@ -338,6 +340,7 @@ export default ApiWorker.make(
 			Effect.provideService(RuntimeContext, yield* Cloudflare.Worker),
 		)
 		const memory = yield* SessionMemoryAccess.pipe(Effect.provide(services))
+		const machineCredentials = yield* MachineCredentialAccess.pipe(Effect.provide(services))
 		const artifacts = yield* SessionArtifactAccess.pipe(Effect.provide(services))
 		const saves = yield* Effect.cached(
 			Effect.promise(() => import("./SessionArtifactSaves.ts")).pipe(
@@ -364,6 +367,7 @@ export default ApiWorker.make(
 			...handler,
 			credentialAccess: (vaultId, credentialId) =>
 				fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
+			machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId, { wait: true })),
 			artifactData: (address, call) =>
 				fromContent(Effect.flatMap(visitorData, (serve) => serve(address, call))),
 			resolveArtifactVersion: (...args) => fromContent(resolveArtifactVersion(...args)),

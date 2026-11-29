@@ -189,6 +189,20 @@ export function AutomationContextSummary({
 						</ul>
 					)}
 				</Description>
+				<Description label="Machine credentials">
+					{automation.machine_credentials.length === 0 ? (
+						"None"
+					) : (
+						<ul>
+							{automation.machine_credentials.map((binding) => (
+								<li key={binding.credential_id}>
+									{shortId(binding.credential_id)}
+									{binding.env === null ? null : <> · ${binding.env}</>}
+								</li>
+							))}
+						</ul>
+					)}
+				</Description>
 				<Description label="Application tools">
 					{automation.custom_tools === "wait"
 						? "Wait for the application to respond"

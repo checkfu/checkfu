@@ -16,6 +16,7 @@ const expected = {
 	resolvePublication: ["content", null],
 	artifactData: ["content", { status: 404, body: '{"error":{"message":"Not found."}}' }],
 	memoryMounts: ["harness", []],
+	machineCredentials: ["harness", []],
 	memoryList: ["harness", []],
 	memoryStat: ["harness", null],
 	memoryRead: ["harness", null],

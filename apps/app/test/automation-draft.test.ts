@@ -27,6 +27,7 @@ const automation: JsonAutomation = {
 	resources: [],
 	vault_ids: [],
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	custom_tools: "refuse" as const,
 	run_count: 0,
 	revision: 1,
@@ -125,7 +126,14 @@ it("clears each saved input explicitly when the user removes it", () => {
 	expect(
 		changesOf(opened, {
 			...opened,
-			context: { resources: [], vaultIds: [], bindings: [], customTools: "refuse" },
+			context: {
+				resources: [],
+				vaultIds: [],
+				bindings: [],
+				forMachine: false,
+				machine: {},
+				customTools: "refuse",
+			},
 		}),
 	).toEqual({
 		resources: [],

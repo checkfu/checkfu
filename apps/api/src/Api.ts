@@ -2,6 +2,7 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
+import { MachineCredentialBinding } from "./Workspace/MachineCredentials.ts"
 import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
 import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
@@ -45,6 +46,10 @@ export const ApiCalls = {
 	credentialAccess: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: CredentialAccess,
+	},
+	machineCredentials: {
+		args: Schema.Tuple([Schema.String]),
+		result: Schema.Array(MachineCredentialBinding),
 	},
 	resolveArtifactVersion: {
 		args: Schema.Tuple([Schema.String, Schema.Int]),

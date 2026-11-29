@@ -9,13 +9,18 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
 import * as Predicate from "effect/Predicate"
+import { Connection } from "../Connection/Connection.do.ts"
+import { placedStub, placement } from "../Placement.ts"
 import { Sandboxes, machineIdle } from "../Sandbox/Sandboxes.ts"
+import { machineEnvironment, withMachineCredentials } from "./MachineCredentials.ts"
+import type { MachineCredentialBinding } from "./MachineCredentials.ts"
 import { createMachineEgress, isAllowedHost, pinnedAllowedHosts } from "./MachineEgress.ts"
 import {
 	GITHUB_HOST,
 	cloneRepository,
 	githubBaseUrl,
 	repositoryTokenGate,
+	mountedRepository,
 	withRepositoryCredentials,
 } from "./Repositories.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
@@ -70,6 +75,7 @@ const isScriptOutputPath = (path: string): boolean =>
 	path.startsWith(`${SCRIPT_OUTPUT_DIRECTORY}/`) && !path.split("/").includes("..")
 const ENVIRONMENT_CONFIG = "environment-config"
 const ALLOWED_HOSTS = "allowed-hosts"
+const MACHINE_CREDENTIALS = "machine-credentials"
 const SLEEP = "sleep"
 const MEMORY_ROOT = "/mnt/memory"
 const MEMORY_RECEIPTS = "memory-receipts"
@@ -175,9 +181,11 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 			idleAfter: Effect.orDie(machineIdle),
 			baseUrl: githubBaseUrl,
 			api: bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker)),
+			connections: Connection,
+			where: Effect.orDie(placement),
 			services: Effect.context<never>(),
 		}),
-		({ state, sandboxes, idleAfter, baseUrl, api, services }) =>
+		({ state, sandboxes, idleAfter, baseUrl, api, connections, where, services }) =>
 			Effect.gen(function* () {
 				const { storage } = state.raw
 				const tokens = yield* repositoryTokenGate(
@@ -222,6 +230,20 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						preparedEnvironment(),
 						storage.kv.get<ReadonlyArray<string> | null>(ALLOWED_HOSTS),
 					)
+				const machineCredentials = (): ReadonlyArray<MachineCredentialBinding> =>
+					storage.kv.get<ReadonlyArray<MachineCredentialBinding>>(MACHINE_CREDENTIALS) ?? []
+				const refreshMachineCredentials = async (signal: AbortSignal): Promise<void> => {
+					const bound = await call(api.machineCredentials(sessionId), { signal }).catch(
+						(error: unknown) => {
+							void runPromise(Effect.logWarning("Machine credentials not read", sessionId, error))
+							return undefined
+						},
+					)
+					if (bound !== undefined) {
+						storage.kv.put(MACHINE_CREDENTIALS, bound)
+					}
+				}
+				const vaultConnection = placedStub(connections, where)
 				const open = async () => {
 					const [{ Workspace, PASSTHROUGH_WALK_LIMIT }, { createPiTools }, { makeMemoryMount }] =
 						await Promise.all([
@@ -330,16 +352,40 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 						fork(stayAwake)
 					},
 					setup: () => environmentConfig()?.setup ?? null,
+					environment: () => machineEnvironment(machineCredentials()),
 				})
 				const mounted = (): ReadonlyArray<RepositoryMount> =>
 					storage.kv.get<ReadonlyArray<RepositoryMount>>(REPOSITORIES) ?? []
 				const egress = createMachineEgress({
 					allowedHosts,
-					fetch: withRepositoryCredentials({
-						repositories: mounted,
-						token: (resourceId) => storage.kv.get<string>(tokenKey(resourceId)),
-						baseUrl,
-						fetch: (request) => fetch(request),
+					fetch: withMachineCredentials({
+						bindings: machineCredentials,
+						reserved: (request) => mountedRepository(mounted(), request.url) !== undefined,
+						viaVault: async (binding, request) => {
+							const access = await call(
+								api.credentialAccess(binding.vault_id, binding.credential_id),
+							).catch(() => "unknown" as const)
+							if (access !== "held") {
+								return new Response(
+									`The credential ${binding.credential_id} can't be used right now: ${access === "ended" ? "it or its vault was archived or deleted" : access === "empty" ? "it holds no token" : "its state could not be read"}.`,
+									{ status: 403 },
+								)
+							}
+							return runPromise(
+								vaultConnection(binding.vault_id)
+									.fetch(HttpServerRequest.fromWeb(request))
+									.pipe(
+										Effect.map((response) => HttpServerResponse.toWeb(response)),
+										Effect.orDie,
+									),
+							)
+						},
+						fetch: withRepositoryCredentials({
+							repositories: mounted,
+							token: (resourceId) => storage.kv.get<string>(tokenKey(resourceId)),
+							baseUrl,
+							fetch: (request) => fetch(request),
+						}),
 					}),
 				})
 				const fence = makeTurnFence<WorkspaceToolResult>({
@@ -361,6 +407,7 @@ export const SessionWorkspaceLive = SessionWorkspace.make(
 					signal: AbortSignal,
 				): Promise<WorkspacePreparation> => {
 					storage.kv.put(REPOSITORIES, repositories)
+					await refreshMachineCredentials(signal)
 					for (const repository of repositories) {
 						if (signal.aborted) {
 							return INTERRUPTED

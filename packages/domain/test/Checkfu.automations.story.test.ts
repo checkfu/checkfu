@@ -744,6 +744,7 @@ describe("Checkfu automations", () => {
 			],
 			vault_ids: [],
 			mcp_server_credentials: [],
+			machine_credentials: [],
 			custom_tools: "wait",
 		}
 		const memoryMount = {
