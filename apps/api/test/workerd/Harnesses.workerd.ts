@@ -248,10 +248,7 @@ it(
 		).toHaveLength(1)
 		const stage = worker.stage
 		await worker.halt()
-		worker = await startAlchemyDev("http://127.0.0.1:1", provider.baseUrl, stage, {
-			anthropicBaseUrl: provider.baseUrl,
-			deepSeekBaseUrl: provider.baseUrl,
-		})
+		worker = await startHarnesses(stage)
 		expect(await replyAfterTurn(session.id, followUpInput, 3)).toBe("I finished the follow-up.")
 		const followUps = provider.calls.filter(({ body }) => body.includes(followUpInput))
 		expect(followUps).toHaveLength(1)
@@ -483,8 +480,12 @@ it(
 			{ prompt: "Fetch test order 42.", event: "agent.custom_tool_use" },
 			{ prompt: "Ask before loading the order.", event: "agent.mcp_tool_use" },
 		] as const
-		const sessions: Array<{ id: string; event: (typeof cases)[number]["event"]; action: string }> =
-			[]
+		const sessions: Array<{
+			id: string
+			harness: string
+			event: (typeof cases)[number]["event"]
+			action: string
+		}> = []
 		for (const model of models) {
 			const agent = await createResource("/v1/agents", {
 				name: "Durable orders",
@@ -541,7 +542,12 @@ it(
 					throw new Error(`Missing tool action from ${model.harness}.`)
 				}
 				expect((await waiting()).filter(({ type }) => type === "agent.message")).toEqual([])
-				sessions.push({ id: session.id, event: entry.event, action: pending.tool_use_id })
+				sessions.push({
+					id: session.id,
+					harness: model.harness,
+					event: entry.event,
+					action: pending.tool_use_id,
+				})
 			}
 		}
 
@@ -573,6 +579,10 @@ it(
 				90_000,
 			)
 			const events = await listAllEvents(session.id)
+			expect(
+				events.filter(({ type }) => type === "session.error"),
+				session.harness,
+			).toEqual([])
 			expect(events.filter(({ type }) => type === session.event)).toHaveLength(1)
 			expect(
 				events
