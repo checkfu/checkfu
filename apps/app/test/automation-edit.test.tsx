@@ -5,10 +5,12 @@ import type { UpdateAutomationBody } from "@checkfu/sdk/Api"
 import { strFromU8, unzipSync } from "fflate"
 import { parseProjectDocument } from "@checkfu/authoring/document"
 import type { JsonAutomation } from "@checkfu/sdk/client"
+import { act } from "react"
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { fireEvent, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { checkfu } from "../src/api.ts"
+import type { JsonAutomationRun } from "../src/api.ts"
 import { NewAutomationPage } from "../src/pages/automation-form.tsx"
 import { AutomationView } from "../src/pages/automations.tsx"
 import { automationQuery, environmentChoices } from "../src/queries.ts"
@@ -320,6 +322,94 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 	document.body.innerHTML = ""
 })
+
+it("shows guidance for the recorded pause reason and follows the current server status", async () => {
+	const queryClient = newQueryClient()
+	let current: JsonAutomation = {
+		...automation,
+		status: "paused",
+		pause_reason: "schedule_exhausted",
+	}
+	const archivedStoreRun = {
+		id: "arun_" + automation.id + "_1",
+		type: "automation_run",
+		automation_id: automation.id,
+		run: 1,
+		status: "failed",
+		trigger: { type: "schedule", scheduled_at: automation.created_at },
+		agent: automation.agent,
+		session_id: null,
+		error: { type: "resource_unavailable", message: "Memory store mem_1 is archived." },
+		created_at: automation.created_at,
+	} satisfies JsonAutomationRun
+	let accepted = false
+	let staleReads = 0
+	const sent = stubApi(({ method, path }) => {
+		if (method === "POST" && path === endpoint + "/unpause") {
+			accepted = true
+			return {
+				status: 202,
+				body: { id: automation.id, type: "automation", pending: true },
+			}
+		}
+		if (path.startsWith(endpoint + "/runs")) {
+			return { body: { data: [archivedStoreRun], next_page: null } }
+		}
+		if (accepted && path === endpoint && current.status === "paused") {
+			staleReads += 1
+		}
+		return { body: path === endpoint ? current : emptyPage }
+	})
+	const page = await mount(<AutomationUnderTest />, queryClient)
+	try {
+		const shows = (copy: string) =>
+			waitFor(() => expect(page.container.textContent).toContain(copy))
+		await shows("The schedule has no upcoming runs")
+		const refresh = async (reason: string | null, status: JsonAutomation["status"] = "paused") => {
+			current = { ...current, status, pause_reason: reason }
+			await act(async () => {
+				await queryClient.invalidateQueries({ queryKey: automationQuery(automation.id).queryKey })
+			})
+		}
+		for (const [reason, copy] of [
+			["agent_unavailable", "The selected agent or version is unavailable"],
+			["environment_unavailable", "The selected environment is unavailable"],
+			["resource_unavailable", "An input required to start the session is unavailable"],
+			["unrecognized_reason", "This automation is paused (unrecognized_reason)"],
+			[null, "This automation is paused. Check its latest run"],
+		] as const) {
+			await refresh(reason)
+			await shows(copy)
+			expect(page.container.textContent).not.toContain("The schedule has no upcoming runs")
+		}
+		await shows(archivedStoreRun.error.message)
+		await refresh("manual")
+		await waitFor(() =>
+			expect(page.container.textContent).not.toContain("This automation is paused."),
+		)
+		await refresh("schedule_exhausted", "archived")
+		await waitFor(() =>
+			expect(page.container.textContent).not.toContain("The schedule has no upcoming runs"),
+		)
+		await refresh("schedule_exhausted")
+		await shows("The schedule has no upcoming runs")
+		expect(sent.filter(({ method }) => method === "POST")).toEqual([])
+		await click(button(page.container, "Resume"))
+		await waitFor(() => expect(staleReads).toBeGreaterThan(0))
+		expect(button(page.container, "Resume").disabled).toBe(true)
+		await shows("The schedule has no upcoming runs")
+		current = { ...current, status: "active", pause_reason: null }
+		await waitFor(() => expect(button(page.container, "Pause").disabled).toBe(false))
+		await waitFor(() =>
+			expect(page.container.textContent).not.toContain("The schedule has no upcoming runs"),
+		)
+		expect(sent.filter(({ method }) => method === "POST").map(({ path }) => path)).toEqual([
+			endpoint + "/unpause",
+		])
+	} finally {
+		page.unmount()
+	}
+}, 30_000)
 
 it("refuses invalid archive guards locally without sending any writes", async () => {
 	const sent = stubApi(() => ({ body: automation }))
