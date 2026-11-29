@@ -9,7 +9,7 @@ import { Environment } from "@checkfu/domain/Environment/Environment.aggregate"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
 import { File } from "@checkfu/domain/File/File.aggregate"
 import { FileId } from "@checkfu/domain/File/File.id"
-import { bindMcpServers, encodeAgentTools } from "@checkfu/domain/Mcp/McpServers"
+import { bindMcpServers, encodeAgentTools, openApiServers } from "@checkfu/domain/Mcp/McpServers"
 import { DEFAULT_TURN_TIMEOUT_MS, boundedHarness } from "@checkfu/domain/Session/Harness.external"
 import type {
 	HarnessReply,
@@ -546,13 +546,13 @@ export const PiDurableHarnessLive = boundedHarness(
 					const machine = describeMachineCredentials(prepared.machine_credentials)
 					const systemContext = [mounts, machine, args.system_context].filter(Boolean).join("\n\n")
 
+					const toolServers = [...version.mcp_servers, ...openApiServers(version.tools)]
 					const mcp =
-						version.mcp_servers.length === 0 ||
-						!sessionWasAdmitted(yield* sessions.get(args.session_id))
+						toolServers.length === 0 || !sessionWasAdmitted(yield* sessions.get(args.session_id))
 							? undefined
 							: {
 									servers: bindMcpServers(
-										version.mcp_servers,
+										toolServers,
 										(yield* sessionViews
 											.waitFor(
 												Session.ref(args.session_id),

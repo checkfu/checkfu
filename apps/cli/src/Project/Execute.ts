@@ -13,6 +13,7 @@ import {
 	confirmCreateReplay,
 	createResource,
 	fingerprint,
+	matchesConfiguration,
 	readRemote,
 	resourceRevision,
 	updateResource,
@@ -36,8 +37,8 @@ const isRejectedCreate = (error: unknown, fresh: boolean): boolean =>
 					error.error.code === ERROR_CODES.automationScheduleUnusable)) ||
 			(fresh && [400, 401, 404, 413, 415].includes(apiErrorStatus(error)))))
 
-const matchesDefinition = (hash: string) => (resource: Resource) =>
-	resource.archived_at === null && hashOf(resource) === hash
+const matchesDefinition = (desired: Definition) => (resource: Resource) =>
+	resource.archived_at === null && matchesConfiguration(resource, desired)
 
 const pendingCreate = Effect.fnUntraced(function* (
 	source: ProjectResource,
@@ -104,7 +105,7 @@ export const executePlan = (
 			desired: Definition,
 			current: Resource,
 		) {
-			const matches = matchesDefinition(fingerprint(desired))
+			const matches = matchesDefinition(desired)
 			if (matches(current)) {
 				return current
 			}
@@ -242,7 +243,7 @@ export const executePlan = (
 				resources[file] = { kind: requestBody.kind, id: created.id, hash: requestHash }
 				delete pendingCreates[file]
 				yield* save
-				const matches = matchesDefinition(requestHash)
+				const matches = matchesDefinition(requestBody)
 				confirmed =
 					pending === undefined
 						? yield* awaitResource(api, created, matches)
@@ -254,8 +255,9 @@ export const executePlan = (
 				}
 				confirmed = row.action === "unchanged" ? current : yield* reconcile(file, desired, current)
 			}
-			if (resources[file]?.hash !== hash || resources[file]?.id !== confirmed.id) {
-				resources[file] = { kind: confirmed.type, id: confirmed.id, hash: hashOf(confirmed) }
+			const confirmedHash = hashOf(confirmed)
+			if (resources[file]?.hash !== confirmedHash || resources[file]?.id !== confirmed.id) {
+				resources[file] = { kind: confirmed.type, id: confirmed.id, hash: confirmedHash }
 				yield* save
 			}
 			applied.set(
