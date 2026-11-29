@@ -836,6 +836,147 @@ describe("@checkfu/sdk", () => {
 		})
 	})
 
+	it.each([
+		{
+			name: "a self-link",
+			transcript: [{ request: "10", received: 1, next: "10" }],
+			cycle: true,
+		},
+		{
+			name: "a cycle across two pages",
+			transcript: [
+				{ request: "10", received: 1, next: "11" },
+				{ request: "11", received: 2, next: "10" },
+			],
+			cycle: true,
+		},
+		{
+			name: "an ordinary last page",
+			transcript: [
+				{ request: null, received: 1, next: "11" },
+				{ request: "11", received: 2, next: null },
+			],
+			cycle: false,
+		},
+	])(
+		"keeps the same automatic pagination prefix for $name (cursor cycle)",
+		async ({ transcript, cycle }) => {
+			const fixture = () => {
+				const requests: Array<string | null> = []
+				const fetch: typeof globalThis.fetch = async (input, init) => {
+					const token = new URL(toWebRequest(input, init).url).searchParams.get("page")
+					const response = transcript[requests.length]
+					requests.push(token)
+					expect(token).toBe(response?.request)
+					if (response === undefined) {
+						throw new Error("The traversal requested an extra page.")
+					}
+					return jsonResponse({
+						data: [sampleUserMessageEvent(response.received)],
+						next_page: response.next,
+					})
+				}
+				return { requests, fetch }
+			}
+			const expectedItems = transcript.map(({ received }) => received)
+			const expectedRequests = transcript.map(({ request }) => request)
+			const params = { page: transcript[0]?.request ?? undefined }
+
+			for (const mode of ["pages", "items"] as const) {
+				const promised = fixture()
+				const client = new Checkfu({
+					apiKey: "ck_test_key",
+					baseUrl: "http://localhost:1337",
+					fetch: promised.fetch,
+				})
+				const delivered: Array<number> = []
+				try {
+					const page = await client.sessions.events.list("sess_1", params)
+					expect(page.data.map(({ seq }) => seq)).toEqual([expectedItems[0]])
+					expect(promised.requests).toEqual([expectedRequests[0]])
+					const consume = async () => {
+						if (mode === "pages") {
+							for await (const next of page.iterPages()) {
+								delivered.push(...next.data.map(({ seq }) => seq))
+							}
+						} else {
+							for await (const next of page) {
+								delivered.push(next.seq)
+							}
+						}
+					}
+					if (cycle) {
+						await expect(consume()).rejects.toBeInstanceOf(PaginationCursorCycleError)
+					} else {
+						await consume()
+					}
+					expect(delivered).toEqual(expectedItems)
+					expect(promised.requests).toEqual(expectedRequests)
+				} finally {
+					await client.close()
+				}
+
+				const effected = fixture()
+				const observed: Array<number> = []
+				const outcome = await Effect.runPromise(
+					Effect.gen(function* () {
+						const effect = yield* CheckfuClient
+						const stream =
+							mode === "pages"
+								? Stream.map(effect.sessions.events.listPages("sess_1", params), (page) =>
+										page.data.map(({ seq }) => seq),
+									)
+								: Stream.map(effect.sessions.events.listStream("sess_1", params), ({ seq }) => [
+										seq,
+									])
+						return yield* Effect.result(
+							Stream.runForEach(stream, (seqs) =>
+								Effect.sync(() => {
+									observed.push(...seqs)
+								}),
+							),
+						)
+					}).pipe(Effect.provide(makeEffectLayer(effected.fetch))),
+				)
+				if (cycle) {
+					expect(outcome._tag === "Failure" ? outcome.failure : null).toBeInstanceOf(
+						PaginationCursorCycleError,
+					)
+				} else {
+					expect(outcome._tag).toBe("Success")
+				}
+				expect(observed).toEqual(expectedItems)
+				expect(effected.requests).toEqual(expectedRequests)
+			}
+
+			const early = fixture()
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseUrl: "http://localhost:1337",
+				fetch: early.fetch,
+			})
+			try {
+				const seen: Array<number> = []
+				for await (const event of client.sessions.events.list("sess_1", params)) {
+					seen.push(event.seq)
+					break
+				}
+				expect(seen).toEqual([expectedItems[0]])
+				expect(early.requests).toEqual([expectedRequests[0]])
+			} finally {
+				await client.close()
+			}
+			const earlyEffect = fixture()
+			const first = await Effect.runPromise(
+				Effect.flatMap(CheckfuClient, (effect) =>
+					Stream.runCollect(Stream.take(effect.sessions.events.listStream("sess_1", params), 1)),
+				).pipe(Effect.provide(makeEffectLayer(earlyEffect.fetch))),
+			)
+			expect(first.map(({ seq }) => seq)).toEqual([expectedItems[0]])
+			expect(earlyEffect.requests).toEqual([expectedRequests[0]])
+		},
+	)
+
 	describe("Effect-native CheckfuClient", () => {
 		it.effect(
 			"supports full resource operations, DateTime.Utc decoding, headers, and withResponse",

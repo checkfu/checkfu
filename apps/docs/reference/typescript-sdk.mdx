@@ -154,6 +154,8 @@ if (page.hasNextPage()) await page.getNextPage()
 
 In Effect, paginated `list` methods return one page, `listPages` returns a `Stream` of pages, and `listStream` returns a `Stream` of items. For `sessions.resources.list`, omitting `limit` returns all remaining resources.
 
+Automatic traversal yields each decoded page or its items before following its next cursor. If that cursor has already been used in the traversal, the next pull raises `PaginationCursorCycleError` without sending another request.
+
 ## Per-request options
 
 ```ts
