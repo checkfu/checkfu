@@ -207,6 +207,16 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"automations_runAutomation",
 				"automations_unpauseAutomation",
 				"automations_updateAutomation",
+				"deploymentRuns_list",
+				"deploymentRuns_retrieve",
+				"deployments_archive",
+				"deployments_create",
+				"deployments_list",
+				"deployments_pause",
+				"deployments_retrieve",
+				"deployments_run",
+				"deployments_unpause",
+				"deployments_update",
 				"environments_archiveEnvironment",
 				"environments_createEnvironment",
 				"environments_deleteEnvironment",
@@ -309,6 +319,16 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				automations_runAutomation: "writes, destructive, not repeatable",
 				automations_unpauseAutomation: "writes, destructive, not repeatable",
 				automations_updateAutomation: "writes, destructive, not repeatable",
+				deploymentRuns_list: "read-only, additive, repeatable",
+				deploymentRuns_retrieve: "read-only, additive, repeatable",
+				deployments_archive: "writes, destructive, repeatable",
+				deployments_create: "writes, additive, repeatable",
+				deployments_list: "read-only, additive, repeatable",
+				deployments_pause: "writes, destructive, not repeatable",
+				deployments_retrieve: "read-only, additive, repeatable",
+				deployments_run: "writes, destructive, not repeatable",
+				deployments_unpause: "writes, destructive, not repeatable",
+				deployments_update: "writes, destructive, not repeatable",
 				environments_archiveEnvironment: "writes, destructive, repeatable",
 				environments_createEnvironment: "writes, additive, not repeatable",
 				environments_deleteEnvironment: "writes, destructive, repeatable",
@@ -600,6 +620,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				const environment = { path: { environment_id: "env_1" } }
 				const session = { path: { session_id: "sess_1" } }
 				const automation = { path: { automation_id: "auto_1" } }
+				const deployment = { path: { deployment_id: "auto_1" } }
 				const artifact = { path: { artifact_id: "art_1" } }
 				const file = { path: { file_id: "file_1" } }
 				const artifactVersion = { path: { artifact_id: "art_1", version: 1 } }
@@ -659,6 +680,26 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 					automations_runAutomation: automation,
 					automations_unpauseAutomation: automation,
 					automations_updateAutomation: { ...automation, body: { name: "Renamed" } },
+					deploymentRuns_list: { query: { deployment_id: "auto_1", trigger_type: "manual" } },
+					deploymentRuns_retrieve: { path: { deployment_run_id: "arun_auto_1_1" } },
+					deployments_archive: deployment,
+					deployments_create: {
+						body: {
+							name: "On-demand report",
+							agent: { type: "agent", id: "agent_1", version: 1 },
+							environment_id: "env_1",
+							initial_events: [
+								{ type: "user.message", content: [{ type: "text", text: "Report." }] },
+							],
+						},
+						idempotency_key: "create-on-demand-report",
+					},
+					deployments_list: { query: { limit: 5 } },
+					deployments_pause: deployment,
+					deployments_retrieve: deployment,
+					deployments_run: deployment,
+					deployments_unpause: deployment,
+					deployments_update: { ...deployment, body: { name: "Renamed" } },
 					environments_archiveEnvironment: environment,
 					environments_createEnvironment: { body: { name: "default", config } },
 					environments_deleteEnvironment: environment,
@@ -821,6 +862,8 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 			"artifacts_unpublishArtifact",
 			"automations_createAutomation",
 			"automations_runAutomation",
+			"deployments_create",
+			"deployments_run",
 			"environments_createEnvironment",
 			"memoryStores_createMemoryStore",
 			"sessions_createSession",

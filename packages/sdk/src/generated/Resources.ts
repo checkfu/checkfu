@@ -2911,7 +2911,7 @@ export class EffectDeploymentsResource {
 							executeWithRetries(
 								this.#runtime,
 								"checkfu.deployments.archive",
-								"pre-commit-only",
+								"idempotent",
 								options,
 								() =>
 									this.#runtime.raw.automations.archiveDeployment({

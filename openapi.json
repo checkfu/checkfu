@@ -34689,7 +34689,7 @@
 				},
 				"x-checkfu-mcp": {
 					"name": "deployments_run",
-					"destructive": false
+					"destructive": true
 				}
 			}
 		},
@@ -37338,7 +37338,8 @@
 				"x-checkfu-mcp": {
 					"name": "deployments_archive",
 					"destructive": true
-				}
+				},
+				"x-checkfu-idempotent": true
 			}
 		},
 		"/v1/artifacts": {

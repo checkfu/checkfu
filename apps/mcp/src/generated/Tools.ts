@@ -3027,7 +3027,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		method: "POST",
 		path: "/v1/deployments/{deployment_id}/archive",
 		readOnly: false,
-		idempotent: false,
+		idempotent: true,
 		destructive: true,
 		inputSchema: {
 			type: "object",
@@ -3623,7 +3623,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		path: "/v1/deployments/{deployment_id}/run",
 		readOnly: false,
 		idempotent: false,
-		destructive: false,
+		destructive: true,
 		inputSchema: {
 			type: "object",
 			properties: {

@@ -3371,7 +3371,7 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-group-name": "deployments",
 				"x-forge-method-name": "run",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "runDeployment" },
-				"x-checkfu-mcp": { name: "deployments_run", destructive: false },
+				"x-checkfu-mcp": { name: "deployments_run", destructive: true },
 			}),
 	)
 	.add(
@@ -3417,6 +3417,7 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "archive",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "archiveDeployment" },
 				"x-checkfu-mcp": { name: "deployments_archive", destructive: true },
+				"x-checkfu-idempotent": true,
 			}),
 	)
 	.annotate(OpenApi.Description, "Run agents on a schedule and inspect their runs")
