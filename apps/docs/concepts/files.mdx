@@ -73,13 +73,25 @@ To reuse a saved File in the dashboard, choose **Use in new session** in the sou
 
 ## Files from Session outputs
 
-When a turn ends with `end_turn`, `budget_reached`, or `refusal`, Checkfu saves each file the agent wrote to `/mnt/session/outputs` as a File (subject to [Session output limits](/reference/limits#session-outputs)). Read the File list with a checkout-built SDK:
+When a turn ends with `end_turn`, `budget_reached`, or `refusal`, Checkfu captures `/mnt/session/outputs` after the Session goes idle, subject to [Session output limits](/reference/limits#session-outputs). Other stop reasons produce no capture. The latest output record includes the turn and status of the most recent capture attempt.
 
 ```ts
+const wantedTurn = 4
 const outputs = await client.sessions.outputs.retrieve(session.id)
-for (const file of outputs.files) console.log(file.id, file.filename)
+if (outputs.turn === wantedTurn && outputs.status === "saved") {
+	for (const file of outputs.files) console.log(file.id, file.filename)
+} else if (outputs.turn === wantedTurn && outputs.status === "skipped") {
+	console.log("Capture skipped", outputs.reason)
+}
 ```
 
-Every turn that ends with one of those stop reasons records an outcome, `saved` or `skipped`, shortly after the Session goes idle; other turns record nothing. The outputs belong to turn `n` once `outputs.turn` is at least `n`. To be told instead of polling, subscribe a [Webhook](/concepts/webhooks) to `session.outputs_recorded`.
+- A lower `outputs.turn` means the latest capture attempt precedes the turn you want. Check the turn's stop reason before waiting for a capture.
+- A matching turn with status `saved` lists the currently available Files from that turn's capture. Unchanged files can retain their IDs. The `skipped` array lists individual paths omitted during the capture.
+- A matching turn with status `skipped` has a `reason` for the whole capture. Its File list shows the currently available Files from the last successful capture.
+- A higher `outputs.turn` means the latest record has advanced. Use the Session's output history to find the earlier capture.
+
+Call `client.sessions.outputs.history(session.id, { order: "desc" })` to list captures from newest to oldest. Follow `next_page` until you find the requested `turn` or reach the end. A skipped history entry has a `reason` and an empty File list. The latest record and history both omit Files deleted after capture.
+
+To refresh when an outcome is recorded, subscribe a [Webhook](/concepts/webhooks) to `session.outputs_recorded`.
 
 For results too large to save as session outputs, have the agent save an [Artifact](/concepts/artifacts) with `save_artifact`.

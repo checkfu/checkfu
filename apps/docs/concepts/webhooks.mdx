@@ -178,7 +178,7 @@ A wildcard subscription also receives new event types as they are added. Use the
 
 Webhooks can arrive out of order. Read the turn number from the Session history. For work that depends on a particular turn completing, find its `end_turn` event and record the Session ID and turn so you can process it once.
 
-A `session.outputs_recorded` notification means that turn's [outputs](/concepts/files#files-from-session-outputs) were saved or skipped.
+A `session.outputs_recorded` notification means an [output capture](/concepts/files#files-from-session-outputs) was saved or skipped. Use the event ID for deduplication and the Session ID in `data.id` to refresh the latest record. A delayed delivery can arrive after a newer capture. Check `turn` and `status`, and use output history to find an earlier capture.
 
 Each payload identifies what happened and which resource changed, plus the parent ID for nested resources (`vault_id` on `vault_credential.*`, `automation_id` on `automation_run.*`). Fetch the resource from the API for full details:
 
