@@ -1,3 +1,4 @@
+import * as Boolean from "effect/Boolean"
 import * as Cron from "effect/Cron"
 import * as DateTime from "effect/DateTime"
 import * as Option from "effect/Option"
@@ -83,8 +84,10 @@ export const changesSchedule = (
 	schedule: CronSchedule | null,
 	current: { readonly schedule_expression: string; readonly schedule_timezone: string },
 ): boolean =>
-	(schedule?.expression ?? "") !== current.schedule_expression ||
-	(schedule?.timezone ?? "") !== current.schedule_timezone
+	Boolean.some([
+		(schedule?.expression ?? "") !== current.schedule_expression,
+		(schedule?.timezone ?? "") !== current.schedule_timezone,
+	])
 
 export const isUsableSchedule = (expression: string, timezone: string): boolean =>
 	Option.isSome(parseInZone(expression, timezone))

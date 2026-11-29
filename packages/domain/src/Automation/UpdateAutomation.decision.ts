@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import * as Boolean from "effect/Boolean"
 import { Agent } from "../Agent/Agent.aggregate.ts"
 import { Environment } from "../Environment/Environment.aggregate.ts"
 import { agentRefusal, environmentRefusal } from "../Session/AdmissionRefusal.ts"
@@ -36,10 +37,13 @@ export class UpdateAutomationDecision extends Domain.Decision(UpdateAutomation, 
 			})
 		}
 		const agentVersion = cmd.agent_version ?? agent.state.version
-		const agentChanged = cmd.agent_id !== current.agent_id || agentVersion !== current.agent_version
+		const agentChanged = Boolean.some([
+			cmd.agent_id !== current.agent_id,
+			agentVersion !== current.agent_version,
+		])
 		const environmentChanged = cmd.environment_id !== current.environment_id
 		const scheduleChanged = changesSchedule(cmd.schedule, current)
-		if (!cmd.content_changed && !agentChanged && !environmentChanged && !scheduleChanged) {
+		if (!Boolean.some([cmd.content_changed, agentChanged, environmentChanged, scheduleChanged])) {
 			return []
 		}
 		if (
