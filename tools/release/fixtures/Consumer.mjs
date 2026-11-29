@@ -96,6 +96,36 @@ try {
 		headers: { authorization: `Bearer ${apiKey}` },
 	})
 	assert.equal(unmarked.status, 406)
+	const originalSecret = "fixture-installed-sdk-secret"
+	const replacementSecret = "fixture-installed-sdk-replacement"
+	let listed
+	for await (const entry of client.vaults.credentials.list(vault.id)) {
+		if (entry.id === credential.id) {
+			listed = entry
+			break
+		}
+	}
+	assert.ok(listed)
+	const rotated = await client.waitForPending(
+		await client.vaults.credentials.update(vault.id, credential.id, {
+			display_name: "Installed SDK credential rotated",
+			token: Redacted.make(replacementSecret),
+		}),
+	)
+	assert.equal(rotated.display_name, "Installed SDK credential rotated")
+	assert.equal(rotated.custody, "held")
+	const archivedCredential = await client.waitForPending(
+		await client.vaults.credentials.archive(vault.id, credential.id),
+	)
+	assert.ok(archivedCredential.archived_at)
+	assert.equal(archivedCredential.custody, "erased")
+	for (const entry of [credential, effectCredential, listed, rotated, archivedCredential]) {
+		assert.equal(entry.id, credential.id)
+		assert.deepEqual(entry.auth, scopedAuth)
+		const json = JSON.stringify(entry)
+		assert.ok(!json.includes(originalSecret))
+		assert.ok(!json.includes(replacementSecret))
+	}
 	const binary = new Uint8Array([0, 127, 255, 128])
 	const uploaded = await client.files.upload({
 		filename: "fixture.bin",
@@ -211,6 +241,75 @@ try {
 		streamed.push(event)
 	}
 	assert.equal(streamed.filter((event) => event.type === "agent.message").length, 1)
+	const blocks = await client.waitForPending(
+		await client.sessions.create({ agent: first.id, environment_id: environment.id }),
+	)
+	const readUntil = async (type, after) => {
+		const controller = new AbortController()
+		const seen = []
+		try {
+			const resumed = await client.sessions.events.stream(blocks.id, {
+				after,
+				signal: controller.signal,
+			})
+			for await (const event of resumed) {
+				assert.ok(event.seq > (seen.at(-1)?.seq ?? after ?? 0))
+				seen.push(event)
+				if (event.type === type) {
+					return seen
+				}
+			}
+			throw new Error(`The stream ended before ${type}`)
+		} finally {
+			controller.abort()
+		}
+	}
+	const content = [
+		{ type: "text", text: "Installed client" },
+		{ type: "text", text: "message" },
+	]
+	await client.sessions.events.send(blocks.id, { events: [{ type: "user.message", content }] })
+	const sentEvents = await readUntil("user.message")
+	const sent = sentEvents.at(-1)
+	assert.deepEqual(sent.content, content)
+	const resumedEvents = await readUntil("session.status_idle", sent.seq)
+	const reply = resumedEvents.find((event) => event.type === "agent.message")
+	assert.deepEqual(reply?.content, [{ type: "text", text: "Echo: Installed client\nmessage" }])
+	assert.equal(resumedEvents.at(-1).stop_reason.type, "end_turn")
+	const blockHistory = await client.sessions.events.list(blocks.id)
+	assert.deepEqual(blockHistory.data.find((event) => event.id === sent.id)?.content, content)
+	for (const event of [...sentEvents, ...resumedEvents]) {
+		assert.ok(
+			blockHistory.data.some((row) => row.id === event.id && row.seq === event.seq),
+			event.id,
+		)
+	}
+	const newest = await client.waitForPending(
+		await client.sessions.create({ agent: first.id, environment_id: environment.id }),
+	)
+	const listSessionIds = async () =>
+		(await client.sessions.list({ agent_id: first.id, limit: 100 })).data.map(({ id }) => id)
+	let ids = await listSessionIds()
+	for (let attempt = 0; attempt < 40; attempt++) {
+		if (ids.includes(blocks.id) && ids.includes(newest.id)) {
+			break
+		}
+		await new Promise((resolve) => {
+			setTimeout(resolve, 25)
+		})
+		ids = await listSessionIds()
+	}
+	const firstSessionPage = await client.sessions.list({
+		agent_id: first.id,
+		limit: 1,
+		order: "desc",
+	})
+	assert.ok(firstSessionPage.hasNextPage())
+	const nextSessionPage = await firstSessionPage.getNextPage()
+	assert.deepEqual(
+		new Set([...firstSessionPage.data, ...nextSessionPage.data].map(({ id }) => id)),
+		new Set([blocks.id, newest.id]),
+	)
 	process.stdout.write(
 		JSON.stringify({
 			agent_id: first.id,
