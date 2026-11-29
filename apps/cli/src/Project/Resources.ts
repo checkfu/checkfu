@@ -14,6 +14,7 @@ import {
 	canonicalProjectJson,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { DEFAULT_ENVIRONMENT_CONFIG } from "@checkfu/sdk/EnvironmentDefaults"
 import { AgentId, AutomationId, EnvironmentId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
@@ -34,8 +35,46 @@ import type { CliFailure } from "../Errors.ts"
 import type { Definition } from "./Source.ts"
 
 export type Resource = Agent | Environment | Automation
-export const fingerprint = (value: unknown): string =>
-	createHash("sha256").update(canonicalProjectJson(value)).digest("hex")
+const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject =>
+	typeof value === "object" && value !== null && !Array.isArray(value)
+
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex")
+
+const isJsonArray = (value: Schema.Json | undefined): value is Schema.JsonArray =>
+	Array.isArray(value)
+
+const withoutDerivedSchema = (operation: Schema.Json): Schema.Json => {
+	if (!isJsonObject(operation)) {
+		return operation
+	}
+	const { input_schema: _derived, ...kept } = operation
+	return kept
+}
+
+const importedForm = (entry: Schema.JsonObject): Schema.JsonObject => {
+	if (entry["type"] !== "openapi_toolset") {
+		return entry
+	}
+	const { source, operations, base_url, document, ...rest } = entry
+	if (isJsonObject(source) && operations !== undefined) {
+		return Object.fromEntries([...Object.entries(rest), ...Object.entries(source)])
+	}
+	if (document !== undefined) {
+		return {
+			...rest,
+			...(base_url === undefined ? {} : { base_url }),
+			document_sha256: sha256(canonicalProjectJson(document)),
+		}
+	}
+	return isJsonArray(operations)
+		? Object.fromEntries([
+				...Object.entries(entry),
+				["operations", operations.map(withoutDerivedSchema)],
+			])
+		: entry
+}
+
+export const fingerprint = (value: unknown): string => sha256(canonicalJson(value, importedForm))
 
 export const remoteBody = (resource: Resource): Definition => {
 	const { name, description } = resource

@@ -978,3 +978,170 @@ describe("MCP tool registry", () => {
 		expect(files?.tools?.map((tool) => tool.name)).toEqual(["mcp__files__read"])
 	})
 })
+
+const BILLING = {
+	openapi: "3.1.0",
+	info: { title: "Billing", version: "1" },
+	servers: [{ url: "https://billing.example.com/v1" }],
+	paths: {
+		"/invoices/{id}": {
+			get: {
+				operationId: "getInvoice",
+				summary: "Read one invoice",
+				parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+				responses: { "200": { description: "ok" } },
+			},
+		},
+		"/invoices": {
+			post: {
+				operationId: "createInvoice",
+				tags: ["writes"],
+				requestBody: {
+					required: true,
+					content: { "application/json": { schema: { type: "object" } } },
+				},
+				responses: { "201": { description: "created" } },
+			},
+		},
+	},
+}
+
+describe("OpenAPI toolsets on agents", () => {
+	it("reads the document once, pins its operations to the version, and takes them back unchanged", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const created = yield* call("POST", "/v1/agents", {
+					name: "Billing",
+					model: "gpt-4o-mini",
+					tools: [{ type: "openapi_toolset", name: "billing", document: BILLING }],
+				})
+				expect(created.status).toBe(201)
+				const [stored] = created.body.tools
+				expect(stored).toMatchObject({
+					type: "openapi_toolset",
+					name: "billing",
+					base_url: "https://billing.example.com/v1",
+				})
+				expect(stored.document).toBeUndefined()
+				expect(stored.operations).toHaveLength(2)
+				expect(stored.operations).toMatchObject([{ name: "getInvoice" }, { name: "createInvoice" }])
+				const again = yield* call("POST", `/v1/agents/${created.body.id}`, {
+					version: 1,
+					tools: created.body.tools,
+				})
+				expect(again.status).toBe(200)
+				expect(again.body.tools).toEqual(created.body.tools)
+				const chosen = yield* call("POST", `/v1/agents/${created.body.id}`, {
+					tools: [
+						{
+							type: "openapi_toolset",
+							name: "billing",
+							base_url: "https://billing.example.com/v2",
+							include: { tags: ["writes"] },
+							document: BILLING,
+						},
+					],
+				})
+				expect(chosen.status).toBe(200)
+				expect(chosen.body.tools[0]).toMatchObject({
+					base_url: "https://billing.example.com/v2",
+					operations: [{ name: "createInvoice", method: "post", path: "/invoices" }],
+				})
+			}),
+		)
+	})
+
+	it("refuses a document it cannot use, one with no base URL, and a name an MCP server holds", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const create = (
+					tool: { readonly document: object; readonly base_url?: string },
+					mcp_servers: ReadonlyArray<unknown> = [],
+				) =>
+					call("POST", "/v1/agents", {
+						name: "Billing",
+						model: "gpt-4o-mini",
+						mcp_servers,
+						tools: [{ type: "openapi_toolset", name: "billing", ...tool }],
+					})
+				const swagger = yield* create({ document: { swagger: "2.0", paths: {} } })
+				expect(swagger.status).toBe(400)
+				expect(swagger.body.error.message).toContain("Swagger 2.0")
+				const unplaced = yield* create({ document: { ...BILLING, servers: [] } })
+				expect(unplaced.status).toBe(400)
+				expect(unplaced.body.error.message).toContain("base_url")
+				const plain = yield* create({ document: BILLING, base_url: "http://billing.example.com" })
+				expect(plain.status).toBe(400)
+				const shared = yield* create({ document: BILLING }, [
+					{ type: "url", name: "billing", url: DOCS },
+				])
+				expect(shared.status).toBe(400)
+				expect(shared.body.error.message).toContain("mcp__billing__")
+			}),
+		)
+	})
+
+	it("binds a session's prefix-scope credential to the toolset by name, never by vault alone", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const agent = yield* call("POST", "/v1/agents", {
+					name: "Billing",
+					model: "gpt-4o-mini",
+					tools: [{ type: "openapi_toolset", name: "billing", document: BILLING }],
+				})
+				const env = yield* environment(call)
+				const vault = yield* call("POST", "/v1/vaults", { display_name: "Team" })
+				const token = (match: "exact" | "prefix", targets: ReadonlyArray<string>) =>
+					call("POST", `/v1/vaults/${vault.body.id}/credentials`, {
+						auth: {
+							type: "static_secret",
+							scope: { match, targets },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							token: TOKEN,
+						},
+					})
+				const prefix = yield* token("prefix", ["https://billing.example.com/"])
+				const exact = yield* token("exact", ["https://billing.example.com/v1"])
+				const create = (credential_id?: string) =>
+					call("POST", "/v1/sessions", {
+						agent: agent.body.id,
+						environment_id: env.id,
+						vault_ids: [vault.body.id],
+						...(credential_id === undefined
+							? {}
+							: { mcp_server_credentials: [{ mcp_server_name: "billing", credential_id }] }),
+					})
+				const byVault = yield* create()
+				expect(byVault.status).toBe(201)
+				expect(byVault.body.mcp_server_credentials).toEqual([])
+				const named = yield* create(prefix.body.id)
+				expect(named.status).toBe(201)
+				expect(named.body.mcp_server_credentials).toEqual([
+					{ mcp_server_name: "billing", credential_id: prefix.body.id, vault_id: vault.body.id },
+				])
+				const wrong = yield* create(exact.body.id)
+				expect(wrong.status).toBe(400)
+				expect(wrong.body.error.code).toBe("mcp_server_credential_invalid")
+			}),
+		)
+	})
+
+	it("refuses a session whose environment's network rules do not allow the API", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const agent = yield* call("POST", "/v1/agents", {
+					name: "Billing",
+					model: "gpt-4o-mini",
+					tools: [{ type: "openapi_toolset", name: "billing", document: BILLING }],
+				})
+				const env = yield* environment(call, limited(["other.example.com"]))
+				const session = yield* call("POST", "/v1/sessions", {
+					agent: agent.body.id,
+					environment_id: env.id,
+				})
+				expect(session.status).toBe(400)
+				expect(session.body.error.code).toBe("mcp_server_blocked")
+			}),
+		)
+	})
+})

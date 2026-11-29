@@ -36,6 +36,30 @@ const agent = (
 })
 
 describe("agent drafts", () => {
+	it("keeps an OpenAPI toolset it cannot edit through an edit and a concurrent change", () => {
+		const billing = {
+			type: "openapi_toolset" as const,
+			name: "billing",
+			base_url: "https://billing.example.com/v1",
+			operations: [
+				{
+					name: "getInvoice",
+					description: "Read one invoice",
+					method: "get" as const,
+					path: "/invoices",
+					parameters: [],
+					input_schema: { type: "object" },
+				},
+			],
+		}
+		const saved = agent(1, { tools: [billing] })
+		const draft = { ...draftOf(saved), name: "Renamed" }
+		expect(editSourceBody(draft).tools).toEqual([billing])
+		expect(changesFrom(saved, draft)).toEqual({ name: "Renamed" })
+		const latest = agent(2, { system: "Be thorough.", tools: [billing] })
+		expect(editSourceBody(rebase(saved, draft, latest).draft).tools).toEqual([billing])
+	})
+
 	it("sends nothing for an unedited agent, even with padding in its name", () => {
 		const base = agent(1, {})
 		expect(changesFrom(base, draftOf(base))).toEqual({})

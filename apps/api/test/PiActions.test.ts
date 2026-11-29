@@ -382,6 +382,7 @@ describe("an operation that waits on a custom tool", () => {
 					},
 				],
 				vaults: {
+					api: async () => ({ ok: false, message: "unexpected API call" }),
 					list: async () => {
 						listings++
 						return {

@@ -44,6 +44,7 @@ import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatal
 import { CheckfuApi } from "./Api.ts"
 import { hydratePage, listPage, makeLister } from "./Listing.ts"
 import { CustomToolFaults } from "./ToolSchemas.ts"
+import { OpenApiDocumentFetch, importedTools } from "./OpenApiTools.ts"
 import {
 	reusedKey,
 	archiveAndRead,
@@ -100,6 +101,12 @@ const toolsetsNameServers = (tools: ReadonlyArray<AgentTool>, servers: ReadonlyA
 					`mcp_toolset names "${tool.mcp_server_name}", which is not one of the agent's MCP servers.`,
 				)
 			}
+			if (tool.type === "openapi_toolset" && servers.includes(tool.name)) {
+				return yield* reject(
+					400,
+					`openapi_toolset "${tool.name}" has the name of one of the agent's MCP servers; their tools would share mcp__${tool.name}__.`,
+				)
+			}
 		}
 	})
 
@@ -127,7 +134,7 @@ const declaredTools = (tools: ReadonlyArray<AgentTool>, servers: ReadonlyArray<s
 		if (text === undefined) {
 			return yield* reject(
 				400,
-				`The agent's tools are more than ${MAX_AGENT_TOOLS_TEXT_LENGTH} characters of JSON.`,
+				`The agent's tools are more than ${MAX_AGENT_TOOLS_TEXT_LENGTH} characters of JSON.${tools.some((tool) => tool.type === "openapi_toolset") ? " Keep fewer operations of an openapi_toolset with include." : ""}`,
 			)
 		}
 		return { tools, text }
@@ -148,6 +155,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 			providedIsSupportedModel === defaultIsSupportedModel
 				? (modelId: string) => resolveCatalogModel(modelId, customProviders) !== null
 				: providedIsSupportedModel
+		const documentFetch = yield* OpenApiDocumentFetch
+		const imported = (tools: Parameters<typeof importedTools>[0], servers: ReadonlyArray<string>) =>
+			importedTools(tools, servers).pipe(Effect.provideService(OpenApiDocumentFetch, documentFetch))
 		const list = yield* makeLister
 		const automationViews = yield* AutomationView
 		const guardedArchive = yield* ArchiveAgentIfCurrentDecision
@@ -309,9 +319,10 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						tools: toolInput,
 					} = normalizeAgentCreateBody(payload)
 					const mcpServers = yield* declaredMcpServers(mcp_servers ?? [])
+					const serverNames = mcpServers.servers.map((server) => server.name)
 					const tools = yield* declaredTools(
-						toolInput ?? [],
-						mcpServers.servers.map((server) => server.name),
+						yield* imported(toolInput ?? [], serverNames),
+						serverNames,
 					)
 					const identity = yield* createIdentity(digest, random, {
 						resource: "agent",
@@ -436,7 +447,9 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						declared?.servers ?? (head === undefined ? [] : decodeMcpServers(head.mcp_servers))
 					).map((server) => server.name)
 					const tools =
-						toolsInput === undefined ? undefined : yield* declaredTools(toolsInput, serverNames)
+						toolsInput === undefined
+							? undefined
+							: yield* declaredTools(yield* imported(toolsInput, serverNames), serverNames)
 					if (toolsInput === undefined && head !== undefined) {
 						yield* toolsetsNameServers(decodeAgentTools(head.tools), serverNames)
 					}

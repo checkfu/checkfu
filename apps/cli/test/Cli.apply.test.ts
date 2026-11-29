@@ -1,5 +1,6 @@
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
+import { OpenApiDocumentFetch } from "@checkfu/api/Http/OpenApiTools"
 import {
 	agentProjectFiles,
 	automationProjectFiles,
@@ -31,6 +32,145 @@ const plan = (result: CliRunResult) => {
 }
 
 describe("YAML projects", () => {
+	it("settles an agent whose OpenAPI toolset is read from a document, with no new version on the next apply", async () => {
+		const billing = {
+			openapi: "3.1.0",
+			info: { title: "Billing", version: "1" },
+			servers: [{ url: "https://billing.example.com/v1" }],
+			paths: {
+				"/invoices/{id}": {
+					get: {
+						operationId: "getInvoice",
+						parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }],
+						responses: { "200": { description: "ok" } },
+					},
+				},
+			},
+		}
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeProjectTestServer().pipe(
+						Effect.provideService(OpenApiDocumentFetch, async () => Response.json(billing)),
+					)
+					const fs = yield* FileSystem.FileSystem
+					const path = yield* Path.Path
+					const root = yield* fs.makeTempDirectoryScoped()
+					const lock = path.join(root, "checkfu-lock.json")
+					yield* fs.makeDirectory(path.join(root, "agents"))
+					const tools = [
+						{ type: "openapi_toolset", name: "inline", document: billing },
+						{
+							type: "openapi_toolset",
+							name: "remote",
+							document_url: "https://billing.example.com/openapi.json",
+							include: { operations: ["getInvoice"] },
+						},
+					]
+					yield* fs.writeFileString(
+						path.join(root, "agents", "billing.md"),
+						`---\n${stringify({ name: "Billing", model: "fixture-model", tools })}---\n\nAnswer.\n`,
+					)
+					const apply = (...flags: Array<string>) =>
+						cli.run(["apply", "--lock-file", lock, ...flags, root], {
+							fileSystem: NodeFileSystem.layer,
+						})
+					expect(plan(yield* apply("--yes"))).toMatchObject([
+						{ file: "./agents/billing.md", action: "create" },
+					])
+					const writes: Array<string> = []
+					const again = yield* cli.run(["apply", "--lock-file", lock, "--yes", root], {
+						fileSystem: NodeFileSystem.layer,
+						interceptFetch: (next, request) => {
+							if (request.method !== "GET") {
+								writes.push(`${request.method} ${new URL(request.url).pathname}`)
+							}
+							return next(request)
+						},
+					})
+					expect(plan(again)).toMatchObject([{ file: "./agents/billing.md", action: "unchanged" }])
+					expect(writes).toEqual([])
+					billing.paths["/invoices/{id}"].get.operationId = "readInvoice"
+					yield* fs.writeFileString(
+						path.join(root, "agents", "billing.md"),
+						`---\n${stringify({ name: "Billing", model: "fixture-model", tools: [tools[0]] })}---\n\nAnswer.\n`,
+					)
+					expect(plan(yield* apply("--dry-run"))).toMatchObject([
+						{ file: "./agents/billing.md", action: "update", fields: ["tools"] },
+					])
+				}),
+			).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+		)
+	})
+
+	it.each([
+		[
+			"with",
+			{
+				type: "object",
+				properties: { path: { type: "object", properties: { id: { type: "string" } } } },
+			},
+		],
+		["without", undefined],
+	] as const)(
+		"settles an agent whose OpenAPI operations are given directly, %s an input_schema",
+		async (_label, input_schema) => {
+			await Effect.runPromise(
+				Effect.scoped(
+					Effect.gen(function* () {
+						const cli = yield* makeProjectTestServer()
+						const fs = yield* FileSystem.FileSystem
+						const path = yield* Path.Path
+						const root = yield* fs.makeTempDirectoryScoped()
+						const lock = path.join(root, "checkfu-lock.json")
+						yield* fs.makeDirectory(path.join(root, "agents"))
+						const tools = [
+							{
+								type: "openapi_toolset",
+								name: "billing",
+								base_url: "https://billing.example.com/v1",
+								operations: [
+									{
+										name: "getInvoice",
+										description: "Read one invoice",
+										method: "get",
+										path: "/invoices/{id}",
+										parameters: [
+											{ name: "id", in: "path", required: true, style: "simple", explode: false },
+										],
+										...(input_schema === undefined ? {} : { input_schema }),
+									},
+								],
+							},
+						]
+						yield* fs.writeFileString(
+							path.join(root, "agents", "billing.md"),
+							`---\n${stringify({ name: "Billing", model: "fixture-model", tools })}---\n\nAnswer.\n`,
+						)
+						const fileSystem = NodeFileSystem.layer
+						expect(
+							plan(yield* cli.run(["apply", "--lock-file", lock, "--yes", root], { fileSystem })),
+						).toMatchObject([{ file: "./agents/billing.md", action: "create" }])
+						const writes: Array<string> = []
+						const again = yield* cli.run(["apply", "--lock-file", lock, "--yes", root], {
+							fileSystem,
+							interceptFetch: (next, request) => {
+								if (request.method !== "GET") {
+									writes.push(`${request.method} ${new URL(request.url).pathname}`)
+								}
+								return next(request)
+							},
+						})
+						expect(plan(again)).toMatchObject([
+							{ file: "./agents/billing.md", action: "unchanged" },
+						])
+						expect(writes).toEqual([])
+					}),
+				).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+			)
+		},
+	)
+
 	it("refuses duplicate owners in a project lock before reading or changing a resource", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

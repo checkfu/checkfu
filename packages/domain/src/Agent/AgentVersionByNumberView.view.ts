@@ -30,7 +30,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 export type AgentVersionSnapshot = typeof AgentVersionSnapshot.Type
 
 export class AgentVersionByNumberView extends Domain.View("AgentVersionByNumberView", {
-	version: 4,
+	version: 5,
 	from: [Agent],
 	key: AgentVersionLookupId,
 	keyOf: {

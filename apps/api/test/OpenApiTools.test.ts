@@ -1,0 +1,275 @@
+import { createHash } from "node:crypto"
+import type { AgentToolInput } from "@checkfu/sdk/Api"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
+import type { OpenApiOperation } from "@checkfu/sdk/Schemas"
+import type * as Schema from "effect/Schema"
+import { describe, expect, it } from "@effect/vitest"
+import * as Effect from "effect/Effect"
+import * as Exit from "effect/Exit"
+import {
+	OpenApiDocumentFetch,
+	importedTools,
+	publicDocumentHost,
+} from "../src/Http/OpenApiTools.ts"
+import { CustomToolFaults } from "../src/Http/ToolSchemas.ts"
+import { customToolFaults } from "../src/Pi/PiToolSchema.ts"
+
+const billing = (parameterSchema: Schema.JsonObject = { type: "string" }): Schema.JsonObject => ({
+	openapi: "3.1.0",
+	info: { title: "Billing", version: "1" },
+	servers: [{ url: "https://billing.example.com/v1" }],
+	paths: {
+		"/invoices/{id}": {
+			get: {
+				operationId: "getInvoice",
+				parameters: [{ name: "id", in: "path", required: true, schema: parameterSchema }],
+				responses: { "200": { description: "ok" } },
+			},
+		},
+	},
+})
+
+const run = (tools: ReadonlyArray<AgentToolInput>, send?: typeof fetch) =>
+	Effect.runPromiseExit(
+		importedTools(tools, []).pipe(
+			Effect.provideService(CustomToolFaults, (checked, taken) =>
+				Effect.succeed(customToolFaults(checked, taken)),
+			),
+			Effect.provideService(OpenApiDocumentFetch, send ?? (async () => Response.json(billing()))),
+			Effect.annotateLogs("request_id", "req_test"),
+		),
+	)
+
+const refusal = async (tools: ReadonlyArray<AgentToolInput>, send?: typeof fetch) => {
+	const exit = await run(tools, send)
+	if (Exit.isSuccess(exit)) {
+		throw new Error("expected a refusal")
+	}
+	return JSON.stringify(exit.cause)
+}
+
+const fromUrl = (
+	document_url = "https://billing.example.com/openapi.json",
+	name = "billing",
+): AgentToolInput => ({ type: "openapi_toolset", name, document_url })
+
+describe("importing an openapi_toolset at version create", () => {
+	it("records where the operations came from", async () => {
+		const document = billing()
+		const exit = await run([
+			{ type: "openapi_toolset", name: "inline", document },
+			fromUrl(undefined, "remote"),
+		])
+		expect(
+			Exit.isSuccess(exit) && exit.value.map((tool) => "source" in tool && tool.source),
+		).toEqual([
+			{ document_sha256: createHash("sha256").update(canonicalJson(document)).digest("hex") },
+			{ document_url: "https://billing.example.com/openapi.json" },
+		])
+	})
+
+	it("refuses an operation whose schema cannot be checked, and says how to leave it out", async () => {
+		const message = await refusal([
+			{
+				type: "openapi_toolset",
+				name: "billing",
+				document: billing({ type: "string", pattern: "(?i)inv" }),
+			},
+		])
+		expect(message).toContain(String.raw`Operation \"getInvoice\"`)
+		expect(message).toContain("include")
+	})
+
+	it("rebuilds a supplied operation's input schema from its parameters and body", async () => {
+		const exit = await run([
+			{
+				type: "openapi_toolset",
+				name: "billing",
+				base_url: "https://billing.example.com/v1",
+				operations: [
+					{
+						name: "getInvoice",
+						description: "",
+						method: "get",
+						path: "/invoices/{id}",
+						parameters: [
+							{ name: "id", in: "path", required: true, style: "simple", explode: false },
+						],
+						input_schema: {
+							type: "object",
+							properties: {
+								path: { type: "object", properties: { id: { type: "string", minLength: 3 } } },
+								smuggled: { type: "string" },
+							},
+						},
+					},
+				],
+			},
+		])
+		expect(Exit.isSuccess(exit) && exit.value[0]).toMatchObject({
+			operations: [
+				{
+					input_schema: {
+						type: "object",
+						properties: {
+							path: {
+								type: "object",
+								properties: { id: { type: "string", minLength: 3 } },
+								required: ["id"],
+								additionalProperties: false,
+							},
+						},
+						required: ["path"],
+						additionalProperties: false,
+					},
+				},
+			],
+		})
+		expect(JSON.stringify(Exit.isSuccess(exit) && exit.value)).not.toContain("smuggled")
+	})
+
+	it("refuses supplied operations that need a credential header or put a body on a GET", async () => {
+		const operation: OpenApiOperation = {
+			name: "getInvoice",
+			description: "",
+			method: "get",
+			path: "/invoices",
+			parameters: [],
+			input_schema: { type: "object" },
+		}
+		const supplied = (overrides: Partial<OpenApiOperation>): AgentToolInput => ({
+			type: "openapi_toolset",
+			name: "billing",
+			base_url: "https://billing.example.com/v1",
+			operations: [{ ...operation, ...overrides }],
+		})
+		expect(
+			await refusal([
+				supplied({
+					parameters: [
+						{
+							name: "Authorization",
+							in: "header",
+							required: true,
+							style: "simple",
+							explode: false,
+						},
+					],
+				}),
+			]),
+		).toContain("set by the connection")
+		expect(
+			await refusal([supplied({ body: { content_type: "application/json", required: false } })]),
+		).toContain("cannot carry a body")
+	})
+
+	it("calls an API only on a public host, whether base_url is given or read from the document", async () => {
+		expect(
+			await refusal([
+				{
+					type: "openapi_toolset",
+					name: "billing",
+					base_url: "https://10.0.0.5/v1",
+					document: billing(),
+				},
+			]),
+		).toContain("public internet host")
+		expect(
+			await refusal([
+				{
+					type: "openapi_toolset",
+					name: "billing",
+					base_url: "https://metadata.google.internal/v1",
+					operations: [
+						{
+							name: "getInvoice",
+							description: "",
+							method: "get",
+							path: "/invoices",
+							parameters: [],
+						},
+					],
+				},
+			]),
+		).toContain("public internet host")
+		const internal: Schema.JsonObject = {
+			openapi: "3.1.0",
+			info: { title: "Billing", version: "1" },
+			servers: [{ url: "https://billing.internal/v1" }],
+			paths: { "/invoices": { get: { responses: { "200": { description: "ok" } } } } },
+		}
+		expect(
+			await refusal([{ type: "openapi_toolset", name: "billing", document: internal }]),
+		).toContain("needs a base_url")
+	})
+
+	it("reads a document only from a public host", async () => {
+		for (const url of [
+			"https://127.0.0.1/openapi.json",
+			"https://[::1]/openapi.json",
+			"https://localhost/openapi.json",
+			"https://api.localhost/openapi.json",
+			"https://billing.internal/openapi.json",
+			"https://printer.local/openapi.json",
+			"https://metadata.google.internal/openapi.json",
+			"https://intranet/openapi.json",
+		]) {
+			expect(publicDocumentHost(url), url).toBe(false)
+		}
+		expect(publicDocumentHost("https://billing.example.com/openapi.json")).toBe(true)
+		let asked = false
+		const message = await refusal(
+			[fromUrl("https://169.254.169.254/latest/openapi.json")],
+			async () => {
+				asked = true
+				return Response.json(billing())
+			},
+		)
+		expect(asked).toBe(false)
+		expect(message).toContain("public internet name")
+	})
+
+	it("answers a short reason without echoing what the host sent", async () => {
+		const redirect = await refusal(
+			[fromUrl()],
+			async () =>
+				new Response(null, {
+					status: 302,
+					headers: { location: "https://evil.example/secret-path" },
+				}),
+		)
+		expect(redirect).not.toContain("secret-path")
+		expect(redirect).toContain("redirects")
+		const remoteRef = await refusal([fromUrl()], async () =>
+			Response.json({
+				openapi: "3.1.0",
+				info: { title: "Billing", version: "1" },
+				servers: [{ url: "https://billing.example.com/v1" }],
+				paths: {
+					"/a": { get: { responses: {}, parameters: [{ $ref: "https://evil.example/leak" }] } },
+				},
+			}),
+		)
+		expect(remoteRef).not.toContain("evil.example")
+		expect(remoteRef).toContain("refers to other documents")
+	})
+
+	it("turns a connection lost mid-document into a refusal, not a defect", async () => {
+		const exit = await run(
+			[fromUrl()],
+			async () =>
+				new Response(
+					new ReadableStream({
+						start: (controller) => {
+							controller.enqueue(new TextEncoder().encode('{"openapi":'))
+							controller.error(new Error("reset"))
+						},
+					}),
+				),
+		)
+		expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain(
+			"stopped answering before the document ended",
+		)
+		expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toContain("Fail")
+	})
+})

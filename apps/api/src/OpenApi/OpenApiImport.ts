@@ -1,0 +1,461 @@
+import type { OpenApiOperation, OpenApiParameter } from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import type * as JsonSchema from "effect/JsonSchema"
+import * as Schema from "effect/Schema"
+import { dereference, loadDocument } from "./OpenApiDocument.ts"
+import { inputEnvelope, operationProblem } from "./OpenApiEnvelope.ts"
+import { makeSchemaBundler, truncate } from "./OpenApiSchemas.ts"
+import type { ConvertedSchema } from "./OpenApiSchemas.ts"
+import {
+	CREDENTIAL_HEADERS,
+	DEFAULT_OPENAPI_LIMITS,
+	HEADER_NAME,
+	HTTP_METHODS,
+	MAX_TOOL_NAME_LENGTH,
+	OpenApiImportError,
+	TRANSPORT_HEADERS,
+	isJsonArray,
+	isJsonObject,
+} from "./OpenApiTypes.ts"
+import type { OpenApiLimits } from "./OpenApiTypes.ts"
+
+type HttpMethod = (typeof HTTP_METHODS)[number]
+type ParameterStyle = OpenApiParameter["style"]
+
+export interface OpenApiSelection {
+	readonly operations?: ReadonlyArray<string>
+	readonly tags?: ReadonlyArray<string>
+}
+
+export interface OpenApiImported {
+	readonly servers: ReadonlyArray<string>
+	readonly operations: ReadonlyArray<OpenApiOperation>
+	readonly skipped: ReadonlyArray<{
+		readonly method: string
+		readonly path: string
+		readonly reason: string
+	}>
+}
+
+interface Parameter {
+	readonly spec: OpenApiParameter
+	readonly schema: Schema.Json | undefined
+	readonly description: string | undefined
+}
+
+interface Body {
+	readonly contentType: string
+	readonly required: boolean
+	readonly schema: Schema.Json | undefined
+}
+
+interface Skip {
+	readonly skip: string
+}
+
+interface Shape {
+	readonly parameters: ReadonlyArray<Parameter>
+	readonly body: Body | undefined
+}
+
+const isSchemaJson = Schema.is(Schema.JsonObject)
+
+const jsonObjectOr = (value: unknown, fallback: Schema.JsonObject): Schema.JsonObject =>
+	isSchemaJson(value) ? value : fallback
+
+const MAX_SKIPPED = 100
+const JSON_MEDIA_TYPE = /^application\/(?:[\w.-]+\+)?json$/iu
+
+const text = (value: Schema.Json | undefined): string | undefined =>
+	typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined
+
+const identifier = (value: string): string =>
+	value.replaceAll(/[^A-Za-z0-9]+/gu, "_").replaceAll(/^_+|_+$/gu, "")
+
+const fnv1a = (value: string): string => {
+	let hash = 0x81_1c_9d_c5
+	for (let index = 0; index < value.length; index += 1) {
+		hash = Math.imul(hash ^ value.charCodeAt(index), 0x01_00_01_93)
+	}
+	return (hash >>> 0).toString(16).padStart(8, "0")
+}
+
+const nameOperations = (
+	entries: ReadonlyArray<{
+		readonly method: string
+		readonly path: string
+		readonly operationId: Schema.Json | undefined
+	}>,
+): Array<string> => {
+	const taken = new Set<string>()
+	return entries.map(({ method, path, operationId }) => {
+		const fromId = typeof operationId === "string" ? identifier(operationId) : ""
+		const chosen = /[A-Za-z]/u.test(fromId) ? fromId : identifier(`${method}_${path}`)
+		const base = /^[0-9]/u.test(chosen) ? `_${chosen}` : chosen
+		const hash = fnv1a(`${method} ${path}`)
+		let name =
+			base.length <= MAX_TOOL_NAME_LENGTH && !taken.has(base)
+				? base
+				: `${base.slice(0, MAX_TOOL_NAME_LENGTH - 9)}_${hash}`
+		for (let attempt = 2; taken.has(name); attempt += 1) {
+			const suffix = `_${hash}_${attempt}`
+			name = `${base.slice(0, MAX_TOOL_NAME_LENGTH - suffix.length)}${suffix}`
+		}
+		taken.add(name)
+		return name
+	})
+}
+
+const jsonMedia = (content: Schema.Json | undefined) => {
+	if (!isJsonObject(content)) {
+		return undefined
+	}
+	const types = Object.keys(content)
+		.map((key) => ({ key, type: (key.split(";")[0] ?? "").trim().toLowerCase() }))
+		.filter(({ type }) => JSON_MEDIA_TYPE.test(type))
+	const chosen = types.find(({ type }) => type === "application/json") ?? types[0]
+	if (chosen === undefined) {
+		return undefined
+	}
+	const media = content[chosen.key]
+	return { contentType: chosen.type, schema: isJsonObject(media) ? media["schema"] : undefined }
+}
+
+const parameterStyle = (
+	location: OpenApiParameter["in"],
+	style: Schema.Json | undefined,
+): ParameterStyle | undefined => {
+	if (style === undefined) {
+		return location === "query" ? "form" : "simple"
+	}
+	if (location === "query") {
+		return style === "form" ||
+			style === "spaceDelimited" ||
+			style === "pipeDelimited" ||
+			style === "deepObject"
+			? style
+			: undefined
+	}
+	return style === "simple" ? "simple" : undefined
+}
+
+const selects = (selection: OpenApiSelection, name: string, tags: ReadonlyArray<string>) =>
+	(selection.operations?.includes(name) ?? false) ||
+	(selection.tags?.some((tag) => tags.includes(tag)) ?? false)
+
+export const importOpenApi = (
+	input: string | Schema.JsonObject,
+	include?: OpenApiSelection,
+	overrides: Partial<OpenApiLimits> = {},
+): Effect.Effect<OpenApiImported, OpenApiImportError> =>
+	Effect.gen(function* () {
+		const limits = { ...DEFAULT_OPENAPI_LIMITS, ...overrides }
+		const document = yield* loadDocument(input, limits)
+		const { root } = document
+		const bundler = makeSchemaBundler(document, limits)
+
+		const components = isJsonObject(root["components"]) ? root["components"] : {}
+		const schemes = isJsonObject(components["securitySchemes"]) ? components["securitySchemes"] : {}
+		const credentialHeaders = new Set(CREDENTIAL_HEADERS)
+		const credentialQueries = new Set<string>()
+		for (const raw of Object.values(schemes)) {
+			const scheme = dereference(root, raw)
+			const name = text(scheme?.["name"])
+			if (scheme?.["type"] === "apiKey" && name !== undefined) {
+				if (scheme["in"] === "header") {
+					credentialHeaders.add(name.toLowerCase())
+				} else if (scheme["in"] === "query") {
+					credentialQueries.add(name)
+				}
+			}
+		}
+
+		const readParameters = (
+			pathItem: Schema.JsonObject,
+			operation: Schema.JsonObject,
+			pathTemplate: string,
+		): ReadonlyArray<Parameter> | Skip => {
+			const declared = new Map<string, Schema.JsonObject>()
+			for (const list of [pathItem["parameters"], operation["parameters"]]) {
+				for (const raw of isJsonArray(list) ? list : []) {
+					const parameter = dereference(root, raw)
+					if (parameter !== undefined) {
+						declared.set(`${String(parameter["in"])}:${String(parameter["name"])}`, parameter)
+					}
+				}
+			}
+			const variables = new Set(
+				[...pathTemplate.matchAll(/\{([^{}]*)\}/gu)].map((match) => match[1] ?? ""),
+			)
+			const parameters: Array<Parameter> = []
+			for (const parameter of declared.values()) {
+				const location = parameter["in"]
+				const name = parameter["name"]
+				if (
+					typeof name !== "string" ||
+					name.length === 0 ||
+					name.length > 256 ||
+					(location !== "path" && location !== "query" && location !== "header") ||
+					(location === "path" && !variables.has(name))
+				) {
+					continue
+				}
+				const lower = name.toLowerCase()
+				if (
+					(location === "header" &&
+						(credentialHeaders.has(lower) || TRANSPORT_HEADERS.has(lower))) ||
+					(location === "query" && credentialQueries.has(name))
+				) {
+					continue
+				}
+				const required = location === "path" || parameter["required"] === true
+				const media = jsonMedia(parameter["content"])
+				const style =
+					parameter["schema"] === undefined && media !== undefined
+						? "json"
+						: parameterStyle(location, parameter["style"])
+				if (
+					style === undefined ||
+					(parameter["schema"] === undefined && media === undefined) ||
+					(location === "header" && !HEADER_NAME.test(name))
+				) {
+					if (required) {
+						return {
+							skip: `The ${location} parameter "${name}" is sent in a way that is not supported.`,
+						}
+					}
+					continue
+				}
+				parameters.push({
+					spec: {
+						name,
+						in: location,
+						required,
+						style,
+						explode:
+							typeof parameter["explode"] === "boolean" ? parameter["explode"] : style === "form",
+					},
+					schema: parameter["schema"] ?? media?.schema,
+					description: text(parameter["description"]),
+				})
+				if (location === "path") {
+					variables.delete(name)
+				}
+			}
+			for (const name of variables) {
+				parameters.push({
+					spec: { name, in: "path", required: true, style: "simple", explode: false },
+					schema: { type: "string" },
+					description: undefined,
+				})
+			}
+			return parameters.length > 64
+				? { skip: "The operation has more than 64 parameters." }
+				: parameters
+		}
+
+		const readShape = (
+			path: string,
+			pathItem: Schema.JsonObject,
+			operation: Schema.JsonObject,
+		): Shape | Skip => {
+			if (!path.startsWith("/") || /[?#]/u.test(path) || path.length > 2048) {
+				return { skip: "The path is not a plain path template." }
+			}
+			const parameters = readParameters(pathItem, operation, path)
+			if ("skip" in parameters) {
+				return parameters
+			}
+			const body = dereference(root, operation["requestBody"])
+			const media = jsonMedia(body?.["content"])
+			const required = body?.["required"] === true
+			if (body !== undefined && media === undefined && required) {
+				return { skip: "The request body is not JSON." }
+			}
+			return {
+				parameters,
+				body:
+					media === undefined
+						? undefined
+						: { contentType: media.contentType, required, schema: media.schema },
+			}
+		}
+
+		const found: Array<{
+			readonly method: HttpMethod
+			readonly path: string
+			readonly pathItem: Schema.JsonObject
+			readonly operation: Schema.JsonObject
+		}> = []
+		for (const [path, rawItem] of Object.entries(
+			isJsonObject(root["paths"]) ? root["paths"] : {},
+		)) {
+			const pathItem = dereference(root, rawItem)
+			if (pathItem === undefined) {
+				continue
+			}
+			for (const method of HTTP_METHODS) {
+				const operation = pathItem[method]
+				if (isJsonObject(operation)) {
+					found.push({ method, path, pathItem, operation })
+				}
+			}
+		}
+		const names = nameOperations(
+			found.map(({ method, path, operation }) => ({
+				method,
+				path,
+				operationId: operation["operationId"],
+			})),
+		)
+
+		const bundle = (
+			schema: JsonSchema.JsonSchema,
+			roots: ReadonlyArray<ConvertedSchema>,
+		): JsonSchema.JsonSchema => {
+			const definitions = bundler.definitions(roots)
+			return definitions === undefined ? schema : { ...schema, $defs: definitions }
+		}
+
+		const outputSchema = (responses: Schema.Json | undefined) => {
+			const schemas = Object.entries(isJsonObject(responses) ? responses : {}).flatMap(
+				([status, raw]) => {
+					const media = /^2(?:\d\d|XX)$/iu.test(status)
+						? jsonMedia(dereference(root, raw)?.["content"])
+						: undefined
+					return media?.schema === undefined ? [] : [media.schema]
+				},
+			)
+			if (schemas.length !== 1) {
+				return undefined
+			}
+			const converted = bundler.convert(schemas[0])
+			return bundle(converted.schema, [converted])
+		}
+
+		const inputSchema = ({ parameters, body }: Shape): JsonSchema.JsonSchema => {
+			const roots: Array<ConvertedSchema> = []
+			const groups = new Map<
+				string,
+				{ properties: Array<[string, JsonSchema.JsonSchema]>; required: Array<string> }
+			>()
+			for (const { spec, schema, description } of parameters) {
+				const converted = bundler.convert(schema)
+				roots.push(converted)
+				const key = spec.in === "header" ? "headers" : spec.in
+				const group = groups.get(key) ?? { properties: [], required: [] }
+				groups.set(key, group)
+				group.properties.push([
+					spec.name,
+					description === undefined || converted.schema["description"] !== undefined
+						? converted.schema
+						: {
+								...converted.schema,
+								description: truncate(description, limits.maxSchemaDescriptionLength),
+							},
+				])
+				if (spec.required) {
+					group.required.push(spec.name)
+				}
+			}
+			const properties: Array<[string, JsonSchema.JsonSchema]> = []
+			const required: Array<string> = []
+			for (const key of ["path", "query", "headers"]) {
+				const group = groups.get(key)
+				if (group === undefined) {
+					continue
+				}
+				properties.push([
+					key,
+					{
+						type: "object",
+						properties: Object.fromEntries(group.properties),
+						...(group.required.length === 0 ? {} : { required: group.required }),
+						additionalProperties: false,
+					},
+				])
+				if (group.required.length > 0) {
+					required.push(key)
+				}
+			}
+			if (body !== undefined) {
+				const converted = bundler.convert(body.schema)
+				roots.push(converted)
+				properties.push(["body", converted.schema])
+				if (body.required) {
+					required.push("body")
+				}
+			}
+			return bundle(
+				{
+					type: "object",
+					properties: Object.fromEntries(properties),
+					...(required.length === 0 ? {} : { required }),
+					additionalProperties: false,
+				},
+				roots,
+			)
+		}
+
+		const operations: Array<OpenApiOperation> = []
+		const skipped: Array<OpenApiImported["skipped"][number]> = []
+		for (const [index, { method, path, pathItem, operation }] of found.entries()) {
+			const name = names[index] ?? ""
+			const tags = (isJsonArray(operation["tags"]) ? operation["tags"] : []).filter(
+				(tag) => typeof tag === "string",
+			)
+			if (include !== undefined && !selects(include, name, tags)) {
+				continue
+			}
+			const shape = readShape(path, pathItem, operation)
+			if ("skip" in shape) {
+				if (skipped.length < MAX_SKIPPED) {
+					skipped.push({ method, path: truncate(path, 200), reason: shape.skip })
+				}
+				continue
+			}
+			if (operations.length >= limits.maxOperations) {
+				return yield* new OpenApiImportError({
+					reason: "too_many_operations",
+					message: `The document has more than ${limits.maxOperations} usable operations. Choose some with include.`,
+				})
+			}
+			const summary = text(operation["summary"])
+			const description = text(operation["description"])
+			const output = outputSchema(operation["responses"])
+			const candidate: OpenApiOperation = {
+				name,
+				description: truncate(
+					[summary, description === summary ? undefined : description]
+						.filter((part) => part !== undefined)
+						.join("\n\n") || `${method.toUpperCase()} ${path}`,
+					limits.maxDescriptionLength,
+				),
+				method,
+				path,
+				parameters: shape.parameters.map(({ spec }) => spec),
+				...(shape.body === undefined
+					? {}
+					: { body: { content_type: shape.body.contentType, required: shape.body.required } }),
+				input_schema: jsonObjectOr(inputSchema(shape), { type: "object" }),
+				...(output === undefined || !isSchemaJson(output) ? {} : { output_schema: output }),
+			}
+			const problem = operationProblem(candidate)
+			if (problem !== undefined) {
+				if (skipped.length < MAX_SKIPPED) {
+					skipped.push({ method, path: truncate(path, 200), reason: problem })
+				}
+				continue
+			}
+			operations.push({ ...candidate, input_schema: inputEnvelope(candidate) })
+		}
+
+		return {
+			servers: (isJsonArray(root["servers"]) ? root["servers"] : []).flatMap((server) => {
+				const url = isJsonObject(server) ? text(server["url"]) : undefined
+				return url === undefined ? [] : [url]
+			}),
+			operations,
+			skipped,
+		}
+	})
