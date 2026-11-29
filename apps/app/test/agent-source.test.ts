@@ -1,7 +1,11 @@
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import * as codec from "@checkfu/authoring/document"
+import { agentProjectDefinition, canonicalProjectJson } from "@checkfu/authoring/project"
+import { CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAgent } from "@checkfu/sdk/client"
+import * as Schema from "effect/Schema"
 import { strFromU8, unzipSync } from "fflate"
+import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
 import { bodyOf, changesFromSource, draftOf, editSourceBody } from "../src/agent-draft.ts"
 import { agentProjectArchive } from "../src/agent-export.ts"
@@ -131,6 +135,53 @@ describe("dashboard agent definitions", () => {
 					hash: expect.stringMatching(/^[a-f0-9]{64}$/u),
 				},
 			},
+		})
+	})
+
+	it.each([
+		["isolated high surrogate", "memo📎".slice(0, -1)],
+		["isolated low surrogate", "\uDC00"],
+		["valid astral pair", "📎"],
+		["literal replacement character", "\uFFFD"],
+	])("preserves an Agent with %s through the archive bytes and lock", async (_label, unit) => {
+		const decode = Schema.decodeUnknownSync(Schema.fromJsonString(CreateAgentBody))
+		const original = decode(
+			JSON.stringify({
+				name: `Pinned ${unit}`,
+				model: agent.model,
+				description: `Description ${unit}`,
+				system: `Keep ${unit} and \\uD83D literally.`,
+				mcp_servers: agent.mcp_servers,
+				tools: agent.tools,
+			}),
+		)
+		const saved = {
+			...agent,
+			name: original.name,
+			description: original.description ?? null,
+			system: original.system ?? null,
+		}
+		const zip = await agentProjectArchive(saved, "https://api.checkfu.test/")
+		const files = unzipSync(zip.contents)
+		const file = Object.keys(files).find((path) => path.endsWith(".md"))
+		if (file === undefined) {
+			throw new Error("The Agent archive did not contain its Markdown definition.")
+		}
+		const source = strFromU8(files[file] ?? new Uint8Array())
+		const parsed = codec.parseAgentDefinition(source)
+		expect(parsed).toMatchObject({
+			name: original.name,
+			description: original.description,
+			system: original.system,
+		})
+		expect(source).toContain("https://api.checkfu.test/schemas/apply/agent.json")
+		const hash = createHash("sha256")
+			.update(canonicalProjectJson(agentProjectDefinition(parsed)))
+			.digest("hex")
+		const lock: unknown = JSON.parse(strFromU8(files["checkfu-lock.json"] ?? new Uint8Array()))
+		expect(lock).toMatchObject({
+			base_url: "https://api.checkfu.test",
+			resources: { [`./${file}`]: { id: saved.id, hash } },
 		})
 	})
 })
