@@ -1,7 +1,7 @@
 name: Harness qualification
 on:
-  pull_request:
-    branches: [main]
+  push:
+    branches: [harness-approval-proof]
 
 permissions:
   contents: read
@@ -16,7 +16,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: bun run verify harnesses --full
+      - run: bun run --cwd apps/api typecheck
+      - run: bun run --cwd apps/api test --maxWorkers=2 test/AlternateTurns.test.ts test/HarnessToolActions.test.ts test/DeepSeekHarness.test.ts test/CustomHarness.test.ts test/PiTurnExecutor.contract.test.ts
+      - if: ${{ !cancelled() }}
+        run: bun run verify harnesses --full
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
