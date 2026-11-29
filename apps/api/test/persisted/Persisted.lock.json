@@ -4,8 +4,8 @@
 	"reviewed": {},
 	"baselines": [
 		{
-			"label": "machine-credentials",
-			"cut_at": "2026-11-29T10:43:43.541Z",
+			"label": "machine-credential-authority",
+			"cut_at": "2026-11-29T11:10:01.232Z",
 			"schemas": {
 				"state:Checkfu.Agent": "00f54801d7b688fb58570995145751835ab2bdd67ff31e88d778b352a33bd3f4",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -306,7 +306,7 @@
 				"harness-call:PiHarness.customToolFaults/args": "b53afccf23cb5f4307879674a3000966d018f6290ee0196472b0f05125c8cada",
 				"harness-call:PiHarness.customToolFaults/result": "d17b37cbf9f998fb2e064df838b83a31090ff508eb20016133bc826e6f37eab8",
 				"harness-call:PiHarness.prepareWorkspace/args": "955f17970bdb5540d55351ba8a6ed488571003fcb78b3a1b72b05a9b1b4a6273",
-				"harness-call:PiHarness.prepareWorkspace/result": "7766884fff82492ae0fe7a66c17208a264dc4728b3f0638ef620b8742710ea03",
+				"harness-call:PiHarness.prepareWorkspace/result": "c8d135a8727bf1568915e2c18e015024cd9c9601899cb2f7820512ebbe923c73",
 				"harness-call:PiHarness.storeRepositoryToken/args": "8c23d1df92ccde8fe045a853745a7f368f664801f7e1fc135d1a4592fe584326",
 				"harness-call:PiHarness.storeRepositoryToken/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"harness-call:PiHarness.interruptWorkspace/args": "1334d907ee74dccb22c5fbeabff8aa978f38189d02d483d4104c9199b76251d2",
@@ -17644,11 +17644,77 @@
 				"harness-call:PiHarness.prepareWorkspace/result": [
 					{
 						"ok": false,
-						"resource_id": "\u0000",
-						"message": "prototype"
+						"interrupted": true
 					},
 					{
-						"ok": true
+						"ok": true,
+						"machine_credentials": [
+							{
+								"credential_id": "",
+								"vault_id": "wtH,'s52=4",
+								"env": "\\Ca",
+								"match": "prefix",
+								"targets": [
+									"kyl\"i+9cpI",
+									"j",
+									"",
+									"\ud800",
+									"\t",
+									"",
+									"-rw##%$f+N",
+									"#6lGfG7"
+								]
+							},
+							{
+								"credential_id": "OC)2fw9Q(*",
+								"vault_id": "toString",
+								"env": "\udc00",
+								"match": "prefix",
+								"targets": [
+									"mR.(m f",
+									"(txAFlt1Zr",
+									"\ud800",
+									"",
+									"0",
+									"JMfy8Co*~9",
+									":?RTWj>tr]",
+									"",
+									"",
+									"]-9I04pV"
+								]
+							},
+							{
+								"credential_id": "R'H?M8M'",
+								"vault_id": "",
+								"env": null,
+								"match": "prefix",
+								"targets": []
+							},
+							{
+								"credential_id": "V$5X|l5_{i",
+								"vault_id": "",
+								"env": "",
+								"match": "prefix",
+								"targets": [
+									"rn1/DEnIlK",
+									"😀",
+									"",
+									"-1",
+									"\n",
+									"%!S{N^8",
+									"+/k:",
+									"PX:L;+~Y.^",
+									"__proto__"
+								]
+							},
+							{
+								"credential_id": "oCDg*&R:A",
+								"vault_id": "",
+								"env": "6\"ox",
+								"match": "prefix",
+								"targets": []
+							}
+						]
 					},
 					{
 						"ok": false,
@@ -17657,22 +17723,153 @@
 					},
 					{
 						"ok": false,
-						"interrupted": true
-					},
-					{
-						"ok": true
-					},
-					{
-						"ok": false,
-						"interrupted": true
-					},
-					{
-						"ok": false,
-						"interrupted": true
+						"credentials_unavailable": true
 					},
 					{
 						"ok": true,
-						"environment_config": null
+						"machine_credentials": []
+					},
+					{
+						"ok": false,
+						"credentials_unavailable": true
+					},
+					{
+						"ok": false,
+						"credentials_unavailable": true
+					},
+					{
+						"ok": true,
+						"environment_config": {
+							"type": "cloud",
+							"networking": {
+								"type": "unrestricted"
+							},
+							"setup": {
+								"packages": {
+									"apt": [
+										"ri",
+										"qf",
+										"as",
+										"qzdyf1vi0h",
+										"yq-9hneu",
+										"a+",
+										"l2",
+										"ps.f5-k",
+										"ce-udjgz46",
+										"3zniybaa"
+									],
+									"pip": [
+										"sUkK[5]==M",
+										"rau",
+										"W54ZhuwyT0",
+										"i",
+										"y",
+										"W"
+									]
+								},
+								"script": "N"
+							}
+						},
+						"machine_credentials": [
+							{
+								"credential_id": "cW38J$5a#%",
+								"vault_id": " ",
+								"env": null,
+								"match": "prefix",
+								"targets": []
+							},
+							{
+								"credential_id": "__proto__",
+								"vault_id": "",
+								"env": null,
+								"match": "prefix",
+								"targets": [
+									"__proto__",
+									"y@bm",
+									"-1",
+									" ",
+									"",
+									""
+								]
+							},
+							{
+								"credential_id": "",
+								"vault_id": "\n",
+								"env": "😀",
+								"match": "prefix",
+								"targets": []
+							},
+							{
+								"credential_id": "toString",
+								"vault_id": "|~&?w0#&l,",
+								"env": "",
+								"match": "prefix",
+								"targets": [
+									"",
+									"0",
+									"LWdO~Tx_K8",
+									" ",
+									"\n",
+									"pp/Qe`\"am[",
+									"x$}Sb\\nXX-",
+									"^$|:",
+									"\udc00",
+									"\"it"
+								]
+							},
+							{
+								"credential_id": "0",
+								"vault_id": "\udc00",
+								"env": null,
+								"match": "prefix",
+								"targets": [
+									"!3}Y"
+								]
+							},
+							{
+								"credential_id": "",
+								"vault_id": "Y2#FTB-^Px",
+								"env": null,
+								"match": "prefix",
+								"targets": [
+									"__proto__",
+									"I",
+									"",
+									"Q|e^=VJHSy",
+									")cDhC",
+									"S",
+									"[GCED/",
+									"__proto__",
+									"-1",
+									"prototype"
+								]
+							},
+							{
+								"credential_id": "\n",
+								"vault_id": "^a7[{5'OE",
+								"env": null,
+								"match": "prefix",
+								"targets": []
+							},
+							{
+								"credential_id": "A",
+								"vault_id": "",
+								"env": null,
+								"match": "prefix",
+								"targets": [
+									"toString",
+									"0#_",
+									"Ff*70",
+									"\ud800",
+									"",
+									"4294967295",
+									"\udc00",
+									"3U*g_S",
+									"4F",
+									"\udc00"
+								]
+							}
+						]
 					}
 				],
 				"harness-call:PiHarness.storeRepositoryToken/args": [
