@@ -86,6 +86,7 @@ const STANDING = {
 	"Agent.CreatedAgentNeverReturnsToUninitialized": "proved",
 	"Agent.CreatedExactlyWhenVersioned": "proved",
 	"Agent.StatusIsKnown": "proved",
+	"Agent.HarnessIsKnown": "proved",
 	"Agent.VersionGrowsByOneOrNotAtAll": "proved",
 	"Automation.AFailedRunPausesOnlyAnActiveAutomation": "proved",
 	"Automation.AFailedRunPausesOnlyWhenUnrecoverableAtTheCurrentRevision": "proved",

@@ -1,3 +1,4 @@
+import { AlternateHarnessWorker } from "../src/Harness/AlternateHarness.ts"
 import * as Stream from "effect/Stream"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -42,6 +43,7 @@ const PlannedWorkspace = SessionWorkspace.make(
 		Effect.succeed({
 			fetch: planOnly(),
 			enter: planOnly,
+			runNativeTurn: planOnly,
 			interrupt: planOnly,
 			runTool: planOnly,
 			stopTask: planOnly,
@@ -204,6 +206,11 @@ describe("PiProviderRuntime", () => {
 							yield* PiSession
 							return PiHarnessWorker.of({
 								watchPreviews: () => Stream.empty,
+								runNativeWorkspaceTurn: () =>
+									Effect.succeed({ ok: false, error: { _tag: "TurnInterrupted" } }),
+								enterHarnessWorkspace: () => Effect.succeed(true),
+								runHarnessWorkspaceTool: () => Effect.succeed({ content: [], isError: false }),
+								stopHarnessWorkspaceTask: () => Effect.void,
 								recoverTurn: () => Effect.succeed(null),
 								closeUnsubmittedTurn: () => Effect.succeed(false),
 								runTurn: () => Effect.die(new Error("plan only")),
@@ -237,6 +244,7 @@ describe("PiProviderRuntime", () => {
 						},
 						Effect.gen(function* () {
 							yield* Cloudflare.Worker(ApiWorker.LogicalId, { main: import.meta.url })
+							yield* Cloudflare.Worker(AlternateHarnessWorker.LogicalId, { main: import.meta.url })
 							yield* PiHarnessWorker
 						}).pipe(Effect.provide(worker)),
 					)

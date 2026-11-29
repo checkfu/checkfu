@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
+import type * as Schema from "effect/Schema"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -276,3 +277,193 @@ it("refuses a candidate SDK build that exits without producing anything", async 
 		)
 	})
 }, 30_000)
+it("records outbound operations separately from inbound routes and envelope schemas", () =>
+	withInputs(async (root, sdk) => {
+		const header = { in: "header", name: "webhook-id", required: true, schema: { type: "string" } }
+		const post = {
+			parameters: [header],
+			requestBody: {
+				content: { "application/json": { schema: { $ref: "#/components/schemas/Envelope" } } },
+			},
+			responses: { "204": { description: "Processed" } },
+		}
+		const response = (type: string, description = "Response header") => ({
+			headers: { description: { description, schema: { type } } },
+		})
+		const collision = {
+			parameters: { post: { responses: { "200": response("string") } } },
+			POST: { parameters: [header] },
+		}
+		const envelope = { type: "object", required: ["id"], properties: { id: { type: "string" } } }
+		const writeApi = (webhooks: Schema.JsonObject, schema = envelope) =>
+			writeFile(
+				join(root, "openapi.json"),
+				JSON.stringify({
+					paths: { event: { post } },
+					webhooks,
+					components: { schemas: { Envelope: schema } },
+				}),
+			)
+		await writeApi({
+			...collision,
+			event: { post },
+			referenced: { $ref: "#/components/pathItems/Delivery" },
+		})
+		const before = await collectContract(root, sdk)
+		expect(Object.keys(before.entries)).toEqual(
+			expect.arrayContaining([
+				"HTTP POST event",
+				"HTTP webhook operation POST event",
+				"HTTP webhook path $ref referenced",
+				"HTTP webhook operation POST parameters",
+				"HTTP webhook path parameters POST",
+				"HTTP component schemas/Envelope",
+			]),
+		)
+		const diff = async (webhooks: Schema.JsonObject, schema = envelope) => {
+			await writeApi(
+				Object.fromEntries([
+					["referenced", { $ref: "#/components/pathItems/Delivery" }],
+					...Object.entries(collision),
+					...Object.entries(webhooks),
+				]),
+				schema,
+			)
+			return diffContract(before, await collectContract(root, sdk))
+		}
+		for (const change of [
+			{ parameters: [{ ...header, required: false }] },
+			{ parameters: [{ ...header, name: "different-id" }] },
+			{
+				requestBody: {
+					content: { "application/json": { schema: { $ref: "#/components/schemas/Other" } } },
+				},
+			},
+			{ responses: { "202": { description: "Processed" } } },
+		]) {
+			expect(await diff({ event: { post: { ...post, ...change } } })).toEqual([
+				"~ HTTP webhook operation POST event",
+			])
+		}
+		expect(
+			await diff({
+				event: { post },
+				parameters: { post: { responses: { "201": response("string") } } },
+			}),
+		).toEqual(["~ HTTP webhook operation POST parameters"])
+		expect(
+			await diff({
+				event: { post },
+				parameters: { post: { responses: { "200": response("integer") } } },
+			}),
+		).toEqual(["~ HTTP webhook operation POST parameters"])
+		expect(
+			await diff({
+				event: { post },
+				parameters: { post: { responses: { "200": response("string", "Documentation only") } } },
+			}),
+		).toEqual([])
+		const inline = (required: string) => ({
+			requestBody: {
+				content: {
+					"application/json": {
+						schema: {
+							type: "object",
+							properties: {
+								description: { type: "string" },
+								id: { type: "string" },
+								date: { type: "string" },
+							},
+							dependentRequired: { description: [required] },
+							dependentSchemas: { description: { required: [required] } },
+						},
+					},
+				},
+			},
+			responses: post.responses,
+		})
+		await writeApi({ event: { post: inline("id") } })
+		const dependencies = await collectContract(root, sdk)
+		await writeApi({ event: { post: inline("date") } })
+		expect(diffContract(dependencies, await collectContract(root, sdk))).toEqual([
+			"~ HTTP webhook operation POST event",
+		])
+		expect(await diff({ event: { get: post, post } })).toEqual([
+			"+ HTTP webhook operation GET event",
+		])
+		expect(await diff({ event: {} })).toEqual(["- HTTP webhook operation POST event"])
+		expect(
+			await diff({
+				event: {
+					summary: "A delivery",
+					post: {
+						responses: { "204": { description: "Accepted" } },
+						requestBody: post.requestBody,
+						parameters: post.parameters,
+					},
+				},
+			}),
+		).toEqual([])
+		expect(await diff({ event: { post } }, { ...envelope, required: [] })).toEqual([
+			"~ HTTP component schemas/Envelope",
+		])
+	}))
+
+it("tracks Node export condition and fallback order while sorting independent subpaths", () =>
+	withInputs(async (root, sdk) => {
+		const packageDir = join(root, "node_modules", "fixture-sdk")
+		await mkdir(packageDir, { recursive: true })
+		await Promise.all([
+			writeFile(join(packageDir, "first.js"), 'export default "first"'),
+			writeFile(join(packageDir, "second.js"), 'export default "second"'),
+		])
+		const shape = async (exports: Schema.JsonObject) => {
+			const manifest = JSON.stringify({ name: "fixture-sdk", type: "module", exports })
+			await Promise.all([
+				writeFile(join(packageDir, "package.json"), manifest),
+				writeFile(join(sdk, "package.json"), manifest),
+			])
+			return collectContract(root, sdk)
+		}
+		const load = (subpath: string) =>
+			execFileSync(
+				"node",
+				[
+					"--input-type=module",
+					"-e",
+					`process.stdout.write((await import(${JSON.stringify("fixture-sdk" + subpath)})).default)`,
+				],
+				{ cwd: root, encoding: "utf8", timeout: 10_000 },
+			)
+		const first = "./first.js"
+		const second = "./second.js"
+		const targets = {
+			".": { node: first, default: second },
+			"./nested": { node: { import: first, default: second }, default: second },
+			"./array": [first, second],
+			"./exact": second,
+			"./*": first,
+			"./blocked": null,
+		}
+		const before = await shape(targets)
+		expect([load(""), load("/nested"), load("/array"), load("/exact"), load("/matched")]).toEqual([
+			"first",
+			"first",
+			"first",
+			"second",
+			"first",
+		])
+		for (const [field, subpath, reordered] of [
+			[".", "", { default: second, node: first }],
+			["./nested", "/nested", { node: { default: second, import: first }, default: second }],
+			["./array", "/array", [second, first]],
+		] as const) {
+			expect(diffContract(before, await shape({ ...targets, [field]: reordered }))).toEqual([
+				"~ SDK exports",
+			])
+			expect(load(subpath)).toBe("second")
+		}
+		const reversed = await shape(Object.fromEntries(Object.entries(targets).toReversed()))
+		expect(diffContract(before, reversed)).toEqual([])
+		expect([load("/exact"), load("/matched")]).toEqual(["second", "first"])
+	}))

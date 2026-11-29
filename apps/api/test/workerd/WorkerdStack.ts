@@ -283,6 +283,8 @@ export const waitForDocker = async (
 }
 
 interface WorkerdDevOptions {
+	readonly anthropicBaseUrl?: string
+	readonly deepSeekBaseUrl?: string
 	readonly fixture?: typeof webhookFanoutFixture
 	readonly webhookEgressUrl?: string
 }
@@ -323,12 +325,21 @@ export const startAlchemyDev = async (
 				`CHECKFU_API_KEY=${TEST_API_KEY}`,
 				`OPENAI_API_KEY=${TEST_OPENAI_KEY}`,
 				`ANTHROPIC_API_KEY=${TEST_ANTHROPIC_KEY}`,
+				...(options?.deepSeekBaseUrl === undefined
+					? []
+					: [
+							"DEEPSEEK_API_KEY=deepseek-test-key",
+							`CHECKFU_DEEPSEEK_BASE_URL=${options.deepSeekBaseUrl}`,
+						]),
 				`OPENROUTER_API_KEY=${TEST_OPENROUTER_KEY}`,
 				`CLOUDFLARE_AI_API_KEY=${TEST_CLOUDFLARE_AI_KEY}`,
 				`CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY=${TEST_CUSTOM_API_KEY}`,
 				`CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET=${TEST_CUSTOM_HEADER_SECRET}`,
 				`CHECKFU_PROVIDERS='${customProvidersJson}'`,
 				`CHECKFU_OPENAI_BASE_URL=${openAIBaseUrl}`,
+				...(options?.anthropicBaseUrl === undefined
+					? []
+					: [`CHECKFU_ANTHROPIC_BASE_URL=${options.anthropicBaseUrl}`]),
 				"CHECKFU_PUBLISH_DOMAIN=pages.example",
 				"CHECKFU_API_DOMAIN=none",
 				"CHECKFU_MCP_DOMAIN=none",
@@ -350,6 +361,8 @@ export const startAlchemyDev = async (
 	delete childEnv.CHECKFU_API_KEY
 	delete childEnv.OPENAI_API_KEY
 	delete childEnv.ANTHROPIC_API_KEY
+	delete childEnv.DEEPSEEK_API_KEY
+	delete childEnv.CHECKFU_DEEPSEEK_BASE_URL
 	delete childEnv.OPENROUTER_API_KEY
 	delete childEnv.CLOUDFLARE_AI_API_KEY
 	delete childEnv.CLOUDFLARE_API_KEY
@@ -359,6 +372,7 @@ export const startAlchemyDev = async (
 	delete childEnv.CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY
 	delete childEnv.CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET
 	delete childEnv.CHECKFU_OPENAI_BASE_URL
+	delete childEnv.CHECKFU_ANTHROPIC_BASE_URL
 	delete childEnv.CHECKFU_OPENROUTER_BASE_URL
 	delete childEnv.CHECKFU_CLOUDFLARE_AI_GATEWAY_BASE_URL
 	delete childEnv.CHECKFU_CLOUDFLARE_WORKERS_AI_BASE_URL
@@ -406,6 +420,7 @@ export const startAlchemyDev = async (
 	let harnessUrl: string | null = null
 	let startupError: Error | null = null
 	let harnessReady = fixture !== undefined
+	let alternateReady = fixture !== undefined
 	let resolveReady!: (url: string) => void
 	let rejectReady!: (err: Error) => void
 	const ready = new Promise<string>((res, rej) => {
@@ -415,8 +430,11 @@ export const startAlchemyDev = async (
 
 	const inspectLine = (line: string) => {
 		const clean = stripAnsi(line)
-		if (clean.includes("ERROR:") && clean.includes("[PiHarnessWorker]")) {
-			startupError = new Error(`PiHarnessWorker failed during startup: ${clean}`)
+		if (
+			clean.includes("ERROR:") &&
+			(clean.includes("[PiHarnessWorker]") || clean.includes("[AlternateHarnessWorker]"))
+		) {
+			startupError = new Error(`Harness Worker failed during startup:\n${logs.join("")}`)
 			rejectReady(startupError)
 			return
 		}
@@ -433,7 +451,10 @@ export const startAlchemyDev = async (
 			harnessUrl = harness
 			harnessReady = true
 		}
-		if (apiUrl !== null && harnessReady && readyUrl === null) {
+		if (clean.includes("[AlternateHarnessWorker] ready at ")) {
+			alternateReady = true
+		}
+		if (apiUrl !== null && harnessReady && alternateReady && readyUrl === null) {
 			readyUrl = apiUrl
 			resolveReady(readyUrl)
 		}
@@ -488,7 +509,7 @@ export const startAlchemyDev = async (
 		if (readyUrl === null) {
 			rejectReady(new Error(`Timed out waiting for alchemy dev\n${logs.join("")}`))
 		}
-	}, 180_000)
+	}, 360_000)
 
 	const halt = async () => {
 		clearTimeout(startupTimer)
@@ -503,10 +524,11 @@ export const startAlchemyDev = async (
 	try {
 		const baseUrl = await ready
 		clearTimeout(startupTimer)
-		const healthDeadline = Date.now() + 10_000
+		const healthDeadline = Date.now() + 60_000
+		let lastProbe = "No Worker replied."
 		while (Date.now() < healthDeadline) {
 			if (startupError !== null) {
-				throw new Error("PiHarnessWorker failed during startup", { cause: startupError })
+				throw new Error("Harness Worker failed during startup.", { cause: startupError })
 			}
 			if (childState.spawnError !== null) {
 				throw new Error(`alchemy dev errored during health probe: ${childState.spawnError.message}`)
@@ -522,30 +544,36 @@ export const startAlchemyDev = async (
 			}
 			try {
 				const res = await fetch(`${baseUrl}/health`, {
-					signal: AbortSignal.timeout(Math.min(2000, remainingMs)),
+					signal: AbortSignal.timeout(Math.min(10_000, remainingMs)),
 				})
 				void res.body?.cancel().catch(() => undefined)
+				lastProbe = `GET /health returned ${res.status}.`
 				if (res.status === 200) {
 					if (fixture === undefined) {
 						const auth = await fetch(`${baseUrl}/v1/agents`, {
 							headers: AUTH_HEADERS,
-							signal: AbortSignal.timeout(2000),
+							signal: AbortSignal.timeout(10_000),
 						})
 						void auth.body?.cancel().catch(() => undefined)
 						if (auth.status !== 200 || harnessUrl === null) {
+							lastProbe = `GET /v1/agents returned ${auth.status}.`
+							await sleep(100)
 							continue
 						}
 						// The production harness returns 404 without a sandbox egress
 						// context. This reaches its fetch handler, unlike a ready log.
-						const harness = await fetch(harnessUrl, { signal: AbortSignal.timeout(2000) })
+						const harness = await fetch(harnessUrl, { signal: AbortSignal.timeout(10_000) })
 						void harness.body?.cancel().catch(() => undefined)
 						if (harness.status !== 404) {
+							lastProbe = `GET PiHarnessWorker returned ${harness.status}.`
+							await sleep(100)
 							continue
 						}
 					}
 					return { baseUrl, logs, stage, stop, halt }
 				}
-			} catch {
+			} catch (error) {
+				lastProbe = String(error)
 				const sleepMs = Math.min(100, healthDeadline - Date.now())
 				if (sleepMs > 0) {
 					await sleep(sleepMs)
@@ -557,7 +585,7 @@ export const startAlchemyDev = async (
 				await sleep(sleepMs)
 			}
 		}
-		throw new Error(`Worker at ${baseUrl} did not respond 200 on /health\n${logs.join("")}`)
+		throw new Error(`Worker at ${baseUrl} did not become ready. ${lastProbe}\n${logs.join("")}`)
 	} catch (error) {
 		await stop()
 		throw error

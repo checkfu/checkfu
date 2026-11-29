@@ -119,7 +119,7 @@ Every interface talks to the same API.
 
 | Resource | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| **Agent** | `/v1/agents` | Model, system prompt, MCP servers, custom tools, and approval rules; versioned on edit. |
+| **Agent** | `/v1/agents` | Harness, model, instructions, and tools. Configuration is versioned on edit. |
 | **Environment** | `/v1/environments` | Sandbox networking policy (`unrestricted`, or `limited` host/MCP/package allowlists). |
 | **Session** | `/v1/sessions` | Conversation, `/workspace` filesystem, and shell bound to an agent, environment, and mounts. |
 | **Memory store** | `/v1/memory_stores` | Cross-session UTF-8 files with SHA-256 preconditions, mounted at `/mnt/memory/<name>`. |
@@ -132,6 +132,34 @@ Every interface talks to the same API.
 Retrieve saved session outputs from `GET /v1/sessions/{session_id}/outputs` and use each returned File ID to download its bytes from `GET /v1/files/{file_id}/content`.
 
 Inspect webhook deliveries with `checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID"`.
+
+## Agent harnesses
+
+Choose a harness when creating or updating an agent in the dashboard, CLI, API, or project YAML. A session continues to use the harness and model from its pinned agent version.
+
+| Harness | Model example | Credential | Where it runs |
+| :--- | :--- | :--- | :--- |
+| `pi` (default) | `gpt-5.4` | Model provider key | Durable Object |
+| `opencode` | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY` | Durable Object |
+| `deepseek` | `deepseek-flash` | `DEEPSEEK_API_KEY` | Durable Object |
+| `codex` | `openai/gpt-5.4` | `OPENAI_API_KEY` | Session workspace container |
+| `claude-code` | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY` | Session workspace container |
+
+```sh
+checkfu agents create --name Reviewer --harness opencode --model anthropic/claude-sonnet-5-5
+```
+
+OpenCode and DeepSeek call Checkfu's workspace tools on demand. Text and durable filesystem operations can run without a Linux container. A shell command or repository checkout starts one. Codex and Claude Code use their native tools within the session's Linux workspace. Model credentials enter requests at the Worker proxy.
+
+All harnesses can save files under `/mnt/session/outputs`. Pi also supports configured MCP servers, approvals, and custom tools. Files, artifacts, skills, and memory mounts are available to the Durable Object harnesses. Native harnesses support repository mounts.
+
+Run the harness acceptance suite with local workerd and scripted model endpoints.
+
+```sh
+bun run test:workerd test/workerd/Harnesses.workerd.ts
+```
+
+On Apple silicon, set `ALCHEMY_LOCAL_CONTAINER_PLATFORM=host` to run the Linux containers natively on arm64.
 
 ## Architecture
 
