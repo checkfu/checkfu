@@ -1,15 +1,23 @@
 // @vitest-environment happy-dom
 import { Checkfu } from "@checkfu/sdk"
+import { File as HttpFile } from "node:buffer"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router"
-import { fireEvent, render, waitFor } from "@testing-library/react"
+import { fireEvent, getByRole, render, waitFor } from "@testing-library/react"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 import { EventSource as HttpEventSource } from "eventsource"
 import { act } from "react"
 import { Headers as HttpHeaders, Request as HttpRequest, Response as HttpResponse } from "undici"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { sessionOutputsQuery } from "../src/queries.ts"
+import {
+	agentChoices,
+	agentQuery,
+	environmentChoices,
+	fileQuery,
+	sessionOutputsQuery,
+} from "../src/queries.ts"
 import { queryClient, router as configuredRouter } from "../src/router.tsx"
 import dashboard from "../worker.ts"
 import { button, click, settle, type } from "./dom.tsx"
@@ -84,9 +92,19 @@ const open = async (apiFetch: typeof globalThis.fetch, path: string) => {
 	}
 	let cookie = ""
 	const fetchDashboard: typeof globalThis.fetch = async (input, init) => {
+		const body = init?.body
+		// The DOM and Node use different Blob implementations; model the bytes sent over HTTP.
+		const transport =
+			body !== undefined &&
+			body !== null &&
+			typeof body === "object" &&
+			"arrayBuffer" in body &&
+			typeof body.arrayBuffer === "function"
+				? { ...init, body: new Uint8Array(await body.arrayBuffer()) }
+				: init
 		const request = new Request(
 			typeof input === "string" || "href" in input ? new URL(String(input), ORIGIN) : input,
-			init,
+			transport,
 		)
 		const headers = request.headers
 		if (cookie !== "") {
@@ -94,6 +112,10 @@ const open = async (apiFetch: typeof globalThis.fetch, path: string) => {
 		}
 		if (request.method !== "GET" && request.method !== "HEAD") {
 			headers.set("origin", ORIGIN)
+		}
+		if (request.method === "POST" && new URL(request.url).pathname === "/v1/files") {
+			// A browser's HTTP transport supplies this header for a File body.
+			headers.set("content-length", String((await request.clone().arrayBuffer()).byteLength))
 		}
 		const response = await dashboard.fetch(request, env)
 		const saved = response.headers.get("set-cookie")
@@ -372,6 +394,298 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 	}
 }
 
+const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
+	vi.stubGlobal("Request", HttpRequest)
+	vi.stubGlobal("Response", HttpResponse)
+	vi.stubGlobal("Headers", HttpHeaders)
+	const owner = new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
+	const model = (await owner.models.list({ limit: 1 })).data[0]
+	if (model === undefined) {
+		throw new Error("The fixture deployment has no model")
+	}
+	const agent = await owner.waitForPending(
+		await owner.agents.create({
+			name: "Source reviewer",
+			model: model.id,
+			mcp_servers: [{ type: "url", name: "docs", url: "https://docs.example/mcp" }],
+		}),
+	)
+	const environment = await owner.waitForPending(
+		await owner.environments.create({ name: "Review workspace" }),
+	)
+	const spareAgent = await owner.waitForPending(
+		await owner.agents.create({ name: "Second reviewer", model: model.id }),
+	)
+	const spareEnvironment = await owner.waitForPending(
+		await owner.environments.create({ name: "Second workspace" }),
+	)
+	const memory = await owner.memoryStores.create({ name: "Review notes" })
+	const vault = await owner.waitForPending(
+		await owner.vaults.create({ display_name: "Review access" }),
+	)
+	const credential = await owner.waitForPending(
+		await owner.vaults.credentials.create(vault.id, {
+			display_name: "Docs access",
+			auth: {
+				type: "static_bearer",
+				mcp_server_url: "https://docs.example/mcp",
+				token: Redacted.make("fixture-docs-secret"),
+			},
+		}),
+	)
+	const writes: Array<{ readonly key: string | null; readonly body: unknown }> = []
+	let loseOpeningReply = true
+	let choicesUnavailable = false
+	let reorderChoices = false
+	const uploadGate = Promise.withResolvers<void>()
+	let uploading = false
+	const interrupted: typeof globalThis.fetch = async (input, init) => {
+		const request =
+			typeof input === "object" && "method" in input ? input : new Request(input, init)
+		const path = new URL(request.url).pathname
+		if (request.method === "GET" && (path === "/v1/agents" || path === "/v1/environments")) {
+			if (choicesUnavailable) {
+				return Response.json({ data: [], next_page: null })
+			}
+			return Response.json({
+				data:
+					path === "/v1/agents"
+						? reorderChoices
+							? [spareAgent, agent]
+							: [agent, spareAgent]
+						: reorderChoices
+							? [spareEnvironment, environment]
+							: [environment, spareEnvironment],
+				next_page: null,
+			})
+		}
+		const create = request.method === "POST" && new URL(request.url).pathname === "/v1/automations"
+		if (create) {
+			writes.push({
+				key: request.headers.get("idempotency-key"),
+				body: await request.clone().json(),
+			})
+		}
+		const response = await apiFetch(input, init)
+		if (request.method === "POST" && new URL(request.url).pathname === "/v1/files") {
+			uploading = true
+			await uploadGate.promise
+		}
+		if (create && loseOpeningReply && response.ok) {
+			loseOpeningReply = false
+			await response.body?.cancel()
+			return new Response(null, { status: 503 })
+		}
+		return response
+	}
+	const page = await open(interrupted, "/automations/new")
+	const exerciseRepositoryEditor = async (submitLabel: string) => {
+		await click(button(page.container, "Repository"))
+		await type(field(page.container, "URL"), "https://github.com/example/source")
+		await choose(page.container, "Checkout", "Branch")
+		expect(field(page.container, "Branch name").value).toBe("")
+		expect(button(page.container, submitLabel).disabled).toBe(true)
+		await type(field(page.container, "Branch name"), "report")
+		await click(getByRole(page.container, "button", { name: "Remove repository" }))
+	}
+	const refreshChoices = () =>
+		act(async () => {
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: agentChoices.queryKey }),
+				queryClient.invalidateQueries({ queryKey: environmentChoices.queryKey }),
+			])
+		})
+	const expectOriginalChoices = () => {
+		expect(getByRole<HTMLSelectElement>(page.container, "combobox", { name: "Agent" }).value).toBe(
+			agent.id,
+		)
+		expect(
+			getByRole<HTMLSelectElement>(page.container, "combobox", { name: "Environment" }).value,
+		).toBe(environment.id)
+	}
+	try {
+		await waitFor(() =>
+			expect(page.container.querySelector("h1")?.textContent).toBe("New automation"),
+		)
+		await type(field(page.container, "Name"), "Review source daily")
+		await type(
+			field(page.container, "Message"),
+			"Review the mounted source and retain useful notes.",
+		)
+		expectOriginalChoices()
+		reorderChoices = true
+		await refreshChoices()
+		expect(queryClient.getQueryData(agentChoices.queryKey)?.pages[0]?.data[0]?.id).toBe(
+			spareAgent.id,
+		)
+		expect(queryClient.getQueryData(environmentChoices.queryKey)?.pages[0]?.data[0]?.id).toBe(
+			spareEnvironment.id,
+		)
+		expectOriginalChoices()
+		await exerciseRepositoryEditor("Create automation")
+		await click(button(page.container, "Memory store"))
+		await choose(page.container, "Store", "Review notes")
+		const instructions = "  Keep exact code indentation.\n\n"
+		await type(field(page.container, "Instructions"), "Temporary instructions")
+		await waitFor(() => expect(page.container.querySelector('input[type="file"]')).not.toBeNull())
+		const input = page.container.querySelector<HTMLInputElement>('input[type="file"]')
+		if (input === null) {
+			throw new Error("No upload control")
+		}
+		const bytes =
+			"export const total = (values: number[]) => values.reduce((a, b) => a + b, 0)\n// café\n"
+		fireEvent.change(input, {
+			target: { files: [new HttpFile([bytes], "total.ts", { type: "text/plain" })] },
+		})
+		await waitFor(() => expect(uploading).toBe(true))
+		expect(button(page.container, "Create automation").disabled).toBe(true)
+		await type(field(page.container, "Instructions"), instructions)
+		uploadGate.resolve()
+		await waitFor(() => expect(page.container.textContent).toContain("total.ts · read-only"))
+		await type(field(page.container, "File mount path"), "input/total.ts")
+		const vaultControl = [...page.container.querySelectorAll("label")].find(
+			(label) => label.textContent === "Review access",
+		)?.control
+		if (vaultControl === null || vaultControl === undefined) {
+			throw new Error("No vault choice")
+		}
+		await click(vaultControl)
+		await choose(page.container, "Credential for docs", "Docs access")
+		await choose(page.container, "Application tools", "Wait for my application")
+		await click(button(page.container, "Create automation"))
+		await waitFor(() => expect(page.container.querySelector('[role="alert"]')).not.toBeNull())
+		expect((await owner.automations.list()).data).toHaveLength(1)
+		expect(field(page.container, "Name").value).toBe("Review source daily")
+		// The first write committed. The visible Agent advances before the same submission retries.
+		await owner.waitForPending(
+			await owner.agents.update(agent.id, {
+				version: 1,
+				name: "Source reviewer v2",
+				mcp_servers: [],
+			}),
+		)
+		await act(async () => {
+			await queryClient.invalidateQueries({
+				queryKey: agentQuery(agent.id).queryKey,
+				refetchType: "all",
+			})
+		})
+		await waitFor(() =>
+			expect(queryClient.getQueryData(agentQuery(agent.id).queryKey)?.version).toBe(2),
+		)
+		expectOriginalChoices()
+		choicesUnavailable = true
+		await refreshChoices()
+		expect(queryClient.getQueryData(agentChoices.queryKey)?.pages[0]?.data).toEqual([])
+		expect(queryClient.getQueryData(environmentChoices.queryKey)?.pages[0]?.data).toEqual([])
+		expect(page.container.textContent).toContain("Retry uses agent v1 from the original request.")
+		expectOriginalChoices()
+		expect(button(page.container, "Create automation").disabled).toBe(false)
+		await click(button(page.container, "Create automation"))
+		await waitFor(() =>
+			expect(page.container.querySelector("h1")?.textContent).toBe("Review source daily"),
+		)
+		expect(writes).toHaveLength(2)
+		expect(writes[0]?.key).toBeTruthy()
+		expect(writes[1]).toEqual(writes[0])
+		choicesUnavailable = false
+		await refreshChoices()
+		const saved = (await owner.automations.list()).data[0]
+		if (saved === undefined) {
+			throw new Error("No saved automation")
+		}
+		const uploaded = (await owner.files.list()).data[0]
+		if (uploaded === undefined) {
+			throw new Error("No saved source file")
+		}
+		expect(saved.agent).toEqual({ id: agent.id, version: 1 })
+		expect(saved.vault_ids).toEqual([vault.id])
+		expect(saved.mcp_server_credentials).toEqual([
+			{ mcp_server_name: "docs", credential_id: credential.id },
+		])
+		expect(saved.custom_tools).toBe("wait")
+		expect(saved.resources).toEqual([
+			{
+				type: "memory_store",
+				memory_store_id: memory.id,
+				access: "read_write",
+				instructions: instructions.trim(),
+			},
+			{ type: "file", file_id: uploaded.id, mount_path: "input/total.ts" },
+		])
+		const content = await apiFetch(`https://api.test/v1/files/${uploaded.id}/content`, {
+			headers: { authorization: `Bearer ${TEST_API_KEY}` },
+		})
+		expect(await content.text()).toBe(bytes)
+		expect(page.container.querySelector('[aria-label="Run context"]')?.textContent).toContain(
+			"input/total.ts",
+		)
+		expect(page.container.textContent).not.toContain("fixture-docs-secret")
+		await click(button(page.container, "Edit"))
+		await waitFor(() => expect(page.container.textContent).toContain("Runs use agent v1."))
+		const selected = [...page.container.querySelectorAll("label")].find(
+			(label) => label.textContent === "Agent",
+		)?.control
+		if (selected?.tagName !== "SELECT") {
+			throw new Error("No agent selector")
+		}
+		expect((selected as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(
+			`Source reviewer (${model.id})`,
+		)
+		await waitFor(() => expect(page.container.textContent).toContain("total.ts · read-only"))
+		await exerciseRepositoryEditor("Save")
+		await type(field(page.container, "File mount path"), "input/review.ts")
+		await owner.waitForPending(
+			await owner.automations.update(saved.id, {
+				revision: saved.revision,
+				vault_ids: [],
+				custom_tools: "refuse",
+			}),
+		)
+		await click(button(page.container, "Save"))
+		await waitFor(() => expect(page.container.querySelector("form")).toBeNull())
+		await waitFor(() => expect(button(page.container, "Use v2")).toBeTruthy())
+		const changed = await owner.automations.retrieve(saved.id)
+		expect(changed.agent).toEqual(saved.agent)
+		expect(changed.vault_ids).toEqual([])
+		expect(changed.custom_tools).toBe("refuse")
+		expect(changed.mcp_server_credentials).toEqual(saved.mcp_server_credentials)
+		expect(changed.resources).toEqual([
+			saved.resources[0],
+			{ type: "file", file_id: uploaded.id, mount_path: "input/review.ts" },
+		])
+		// The domain accepts a rename even after an untouched mount disappears.
+		await owner.files.delete(uploaded.id)
+		await waitFor(
+			async () =>
+				await expect(owner.files.retrieve(uploaded.id)).rejects.toBeInstanceOf(
+					Checkfu.NotFoundError,
+				),
+		)
+		await click(button(page.container, "Edit"))
+		await waitFor(() => expect(page.container.textContent).toContain("Saved credential"))
+		await act(async () => {
+			await queryClient.invalidateQueries({ queryKey: fileQuery(uploaded.id).queryKey })
+		})
+		await waitFor(() =>
+			expect(queryClient.getQueryState(fileQuery(uploaded.id).queryKey)?.status).toBe("error"),
+		)
+		expect(button(page.container, "Save").disabled).toBe(false)
+		await type(field(page.container, "Name"), "Reviewed source daily")
+		await click(button(page.container, "Save"))
+		await waitFor(() =>
+			expect(page.container.querySelector("h1")?.textContent).toBe("Reviewed source daily"),
+		)
+		const renamed = await owner.automations.retrieve(saved.id)
+		expect(renamed.mcp_server_credentials).toEqual(saved.mcp_server_credentials)
+		expect(renamed.resources).toEqual(changed.resources)
+	} finally {
+		uploadGate.resolve()
+		page.unmount()
+		await owner.close()
+	}
+}
+
 const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 	vi.stubGlobal("Request", HttpRequest)
 	vi.stubGlobal("Response", HttpResponse)
@@ -526,6 +840,19 @@ afterEach(() => {
 
 describe("dashboard journeys through the production HTTP boundary and domain", () => {
 	it(
+		"creates automation context, retries a lost opening reply, and preserves pinned inputs through concurrent edits",
+		{ timeout: 30_000, tags: ["acceptance", "ui-automation-context"] },
+		async () => {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const server = yield* makeTestServer
+					yield* Effect.promise(() => automationContextJourney(server.apiFetch))
+				}).pipe(Effect.scoped),
+			)
+			expect(consoleErrors).toEqual([])
+		},
+	)
+	it(
 		"creates missing setup inline and recovers a committed task start without sending it twice",
 		{ timeout: 25_000, tags: ["acceptance", "ui-task-start"] },
 		async () => {
@@ -538,22 +865,34 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 							apiKey: TEST_API_KEY,
 							fetch: apiFetch,
 						})
+						const writes: Array<{ readonly key: string | null; readonly body: string }> = []
 						let loseReply = true
 						const interrupted: typeof globalThis.fetch = async (input, init) => {
-							const url = new URL(
-								typeof input === "object" && "url" in input ? input.url : String(input),
-							)
-							const method =
-								init?.method ??
-								(typeof input === "object" && "method" in input ? input.method : "GET")
+							const request =
+								typeof input === "object" && "method" in input ? input : new Request(input, init)
+							const opening =
+								request.method === "POST" && new URL(request.url).pathname === "/v1/sessions"
+							if (opening) {
+								writes.push({
+									key: request.headers.get("idempotency-key"),
+									body: await request.clone().text(),
+								})
+							}
 							const response = await apiFetch(input, init)
-							if (method === "POST" && url.pathname === "/v1/sessions" && loseReply) {
+							if (opening && loseReply) {
+								expect(response.ok).toBe(true)
 								loseReply = false
 								await response.body?.cancel()
 								throw new TypeError("Connection interrupted after the session was accepted.")
 							}
 							return response
 						}
+						await act(async () => {
+							await Promise.all([
+								import("../src/session-setup.tsx"),
+								import("../src/file-upload.tsx"),
+							])
+						})
 						const page = await open(interrupted, "/sessions/new")
 						const task = "Fix the failing test.\n\n  Keep the existing public behavior.\n"
 						try {
@@ -569,8 +908,34 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 							)
 							await click(button(page.container, "Create environment"))
 							await waitFor(() =>
+								expect(page.container.querySelector('input[type="file"]')).not.toBeNull(),
+							)
+							await waitFor(() =>
 								expect(button(page.container, "Start session").disabled).toBe(false),
 							)
+							const agent = (await other.agents.list()).data[0]
+							const environment = (await other.environments.list()).data[0]
+							if (agent === undefined || environment === undefined) {
+								throw new Error("The inline setup did not create both resources.")
+							}
+							await act(async () => {
+								await other.waitForPending(
+									await other.agents.create({ name: "Another agent", model: agent.model.id }),
+								)
+								await other.waitForPending(
+									await other.environments.create({ name: "Another workspace" }),
+								)
+								await Promise.all([
+									queryClient.invalidateQueries({ queryKey: agentChoices.queryKey }),
+									queryClient.invalidateQueries({ queryKey: environmentChoices.queryKey }),
+								])
+							})
+							const selected = (label: string) =>
+								[...page.container.querySelectorAll("label")].find(
+									(element) => element.textContent === label,
+								)?.control
+							expect(selected("Agent")).toMatchObject({ value: agent.id })
+							expect(selected("Environment")).toMatchObject({ value: environment.id })
 							expect(field(page.container, "Task").value).toBe(task)
 							await click(button(page.container, "Start session"))
 							await waitFor(() => expect(loseReply).toBe(false))
@@ -584,6 +949,20 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 							if (session === undefined) {
 								throw new Error("The task session was not persisted.")
 							}
+							await act(async () => {
+								await other.waitForPending(
+									await other.agents.update(agent.id, { version: 1, name: "Assistant v2" }),
+								)
+							})
+							await waitFor(
+								async () => {
+									await act(async () => {
+										await queryClient.invalidateQueries({ queryKey: agentChoices.queryKey })
+									})
+									expect(page.container.textContent).toContain("Assistant v2")
+								},
+								{ timeout: 5000 },
+							)
 							const navigate = page.router.navigate
 							const loaded = Promise.withResolvers<void>()
 							const navigation = vi
@@ -608,13 +987,19 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 								await queryClient.ensureQueryData(sessionOutputsQuery(session.id))
 								const sessions = (await other.sessions.list()).data
 								expect(sessions).toHaveLength(1)
+								expect(writes).toHaveLength(2)
+								expect(writes[0]?.key).toEqual(expect.any(String))
+								expect(writes[1]).toEqual(writes[0])
+								const opened = await other.sessions.retrieve(session.id)
+								expect(opened.agent).toMatchObject({ id: agent.id, version: 1 })
+								expect(opened.environment_id).toBe(environment.id)
 								const messages = (await other.sessions.events.list(session.id)).data.filter(
 									(event) => event.type === "user.message",
 								)
 								expect(messages).toHaveLength(1)
 								expect(messages[0]).toMatchObject({ content: [{ type: "text", text: task }] })
-								expect((await other.agents.list()).data).toHaveLength(1)
-								expect((await other.environments.list()).data).toHaveLength(1)
+								expect((await other.agents.list()).data).toHaveLength(2)
+								expect((await other.environments.list()).data).toHaveLength(2)
 							})
 						} finally {
 							page.unmount()

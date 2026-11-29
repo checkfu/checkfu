@@ -6,8 +6,10 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
+import { gzipSync } from "node:zlib"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import { packTar } from "modern-tar"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { makeTestServer, TEST_API_KEY } from "../../apps/mcp/test/helpers/McpHarness.ts"
 import {
@@ -222,6 +224,82 @@ it(
 		await expect(result).rejects.toMatchObject({
 			stderr: expect.not.stringContaining("commits/main"),
 		})
+	},
+)
+
+it.skipIf(
+	(process.platform !== "linux" && process.platform !== "darwin") ||
+		(process.arch !== "arm64" && process.arch !== "x64"),
+)(
+	"checks the current managed deployment protocol before preparing the runtime",
+	{ timeout: 30_000, tags: ["acceptance", "managed-launcher-protocol"] },
+	async () => {
+		const { commit } = Schema.decodeSync(
+			Schema.fromJsonString(Schema.Struct({ commit: Schema.String })),
+		)(await readFile(recordPath, "utf8"))
+		const manifest = Schema.decodeSync(
+			Schema.fromJsonString(
+				Schema.Struct({
+					protocol: Schema.Int,
+					runtime: Schema.Struct({
+						version: Schema.String,
+						targets: Schema.Record(
+							Schema.String,
+							Schema.Struct({ url: Schema.String, integrity: Schema.String }),
+						),
+					}),
+				}),
+			),
+		)(await readFile(join(repoRoot, "checkfu.deployment.json"), "utf8"))
+		const runtimeUrls = new Set(Object.values(manifest.runtime.targets).map(({ url }) => url))
+		const requestsRuntime = (stderr: string) =>
+			stderr.split("\n").some((line) => runtimeUrls.has(line))
+		const sourceUrl = `https://codeload.github.com/checkfu/checkfu/tar.gz/${commit}`
+		const deploy = async (protocol: number) => {
+			const body = JSON.stringify({ ...manifest, protocol })
+			const archive = gzipSync(
+				await packTar([
+					{
+						header: {
+							name: "source/checkfu.deployment.json",
+							type: "file",
+							size: Buffer.byteLength(body),
+						},
+						body,
+					},
+				]),
+			).toString("base64")
+			const module = new URL(
+				`data:text/javascript,${encodeURIComponent(`
+				globalThis.fetch = async (url) => {
+					process.stderr.write(String(url) + "\\n")
+					return String(url) === ${JSON.stringify(sourceUrl)}
+						? new Response(Buffer.from(${JSON.stringify(archive)}, "base64"))
+						: new Response(null, { status: 503 })
+				}
+			`)}`,
+			)
+			return execute(
+				consumerNode,
+				["--import", module.href, cli, "deploy", "--yes", "--stage", "qualification"],
+				{
+					cwd: consumer,
+					env: env({ CHECKFU_CONFIG_DIR: join(scratch, `protocol-${protocol}`) }),
+					timeout: 15_000,
+				},
+			)
+		}
+		const rejected = Schema.decodeUnknownSync(
+			Schema.Struct({ code: Schema.Int, stderr: Schema.String }),
+		)
+		const mismatched = await deploy(1).catch(rejected)
+		expect(mismatched).toMatchObject({
+			code: 2,
+			stderr: expect.stringContaining("different deployment protocols"),
+		})
+		expect(requestsRuntime(mismatched.stderr)).toBe(false)
+		const matched = await deploy(manifest.protocol).catch(rejected)
+		expect(requestsRuntime(matched.stderr)).toBe(true)
 	},
 )
 

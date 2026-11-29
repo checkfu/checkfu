@@ -28,6 +28,10 @@ const SessionFiles = lazy(async () => ({
 	default: (await import("./session-files.tsx")).SessionFiles,
 }))
 
+const SessionDiagnostics = lazy(async () => ({
+	default: (await import("./session-diagnostics.tsx")).SessionDiagnostics,
+}))
+
 const detail = getRouteApi("/_app/sessions/$sessionId")
 
 export function SessionPage(): React.JSX.Element {
@@ -54,6 +58,7 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 	const { status, turn } = session
 	const waiting = calls.waiting.size
 	const [text, setText] = useState("")
+	const [showDetails, setShowDetails] = useState(false)
 	const sendKey = useSubmissionKey()
 	const send = useAction(
 		async (message: string) => {
@@ -138,6 +143,21 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 					) : undefined
 				}
 			/>
+			<div className="my-3">
+				<Button
+					size="sm"
+					variant="outline"
+					aria-expanded={showDetails}
+					onClick={() => setShowDetails(!showDetails)}
+				>
+					{showDetails ? "Hide details" : "Session details"}
+				</Button>
+			</div>
+			{showDetails ? (
+				<Suspense fallback={<p role="status">Loading session details…</p>}>
+					<SessionDiagnostics session={session} />
+				</Suspense>
+			) : null}
 			{[
 				reconnecting ? "Live updates were interrupted. Reconnecting…" : undefined,
 				send.error,

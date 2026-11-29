@@ -56,7 +56,7 @@ const withWebhooks = (spec: OpenApi.OpenAPISpec) => {
 	}
 }
 
-export const buildOpenApiJson = <Id extends string, Groups extends HttpApiGroup.Constraint>(
+const buildOpenApiJson = <Id extends string, Groups extends HttpApiGroup.Constraint>(
 	api?: HttpApi.HttpApi<Id, Groups>,
 ): string =>
 	`${JSON.stringify(api === undefined ? withWebhooks(OpenApi.fromApi(CheckfuApi, { includeAnnotationKey })) : OpenApi.fromApi(api, { includeAnnotationKey }), null, 2)}\n`

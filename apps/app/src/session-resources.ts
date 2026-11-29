@@ -35,7 +35,7 @@ export type ResourceDraft =
 
 export type ResourceType = ResourceDraft["type"]
 
-export type CreateSessionRequest = typeof CreateSessionBody.Encoded
+type CreateSessionRequest = typeof CreateSessionBody.Encoded
 
 export type ResourceBody = NonNullable<CreateSessionRequest["resources"]>[number]
 
@@ -176,8 +176,8 @@ export const resourceBody = (draft: ResourceDraft): ResourceBody => {
 	}
 }
 
-export const resourceIdentity = (draft: ResourceDraft): ResourceBody =>
-	resourceBody(draft.type === "github_repository" ? { ...draft, token: "" } : draft)
+export const resourceIdentity = (draft: ResourceDraft) =>
+	draft.type === "github_repository" ? { ...draft, token: draft.token !== "" } : draft
 
 export type SessionResourceItem = JsonSession["resources"][number]
 

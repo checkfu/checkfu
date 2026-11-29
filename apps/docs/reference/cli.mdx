@@ -13,6 +13,8 @@ checkfu sessions connect "$SESSION_ID"
 
 The CLI requires Node.js 22.0.0 or later. Run `checkfu <command> --help` to see any command's flags.
 
+For a managed deployment, [install the CLI built from the server source](/self-hosting/deploy#install-the-cli).
+
 ## Connect to a deployment
 
 `checkfu deploy` saves a connection for the deployment it creates. For an existing deployment, run `login` with its API URL: it reads `CHECKFU_API_KEY` or prompts for it, verifies it, and saves both. `checkfu logout` removes the saved connection. The CLI stores one connection at a time in `$CHECKFU_CONFIG_DIR`, then `$XDG_CONFIG_HOME/checkfu`, or `~/.config/checkfu` by default.

@@ -14,11 +14,7 @@ import {
 	PublicationAddress,
 } from "@checkfu/sdk/Schemas"
 
-export {
-	DEFAULT_LINK_TTL_SECONDS,
-	MAX_LINK_TTL_SECONDS,
-	MIN_LINK_TTL_SECONDS,
-} from "@checkfu/sdk/Schemas"
+export { DEFAULT_LINK_TTL_SECONDS, MAX_LINK_TTL_SECONDS } from "@checkfu/sdk/Schemas"
 
 export const CONTENT_PATH_PREFIX = "/a/"
 

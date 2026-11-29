@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema"
 import fc from "fast-check"
 import { REDACTED, scrubValue, secretForms } from "../src/Connection/Scrub.ts"
 import { makeSecretCustody } from "../src/Connection/SecretCustody.ts"
+import type { HeldSecret } from "../src/Connection/SecretCustody.ts"
 import { makeVaultConnection, makeVaultMcp } from "../src/Connection/VaultMcp.ts"
 import type { VaultMcp } from "../src/Connection/VaultMcp.ts"
 import { MAX_TOOL_LIST_BYTES, mcpExtension, mcpRegistry } from "../src/Pi/PiMcp.ts"
@@ -20,10 +21,11 @@ import {
 	McpCallOutcome,
 	McpListOutcome,
 	mcpCallScope,
+	NO_CREDENTIAL,
 } from "../src/Pi/PiMcpTypes.ts"
 import type { McpToolDescriptor } from "../src/Pi/PiMcpTypes.ts"
 import { startFakeMcpServer } from "./workerd/FakeMcpServer.ts"
-import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+import { exactToken, makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
 import { startScriptedMcpServer } from "./workerd/ScriptedMcpServer.ts"
 
 const TOKEN = "tok/live+SECRET&do not=leak"
@@ -52,9 +54,7 @@ type Stored = Record<string, { readonly target: string; readonly token: string }
 const custodyOf = (stored: Stored) => ({
 	read: (credentialId: string) => {
 		const kept = stored[credentialId]
-		return kept === undefined || kept === "empty"
-			? null
-			: { secret: { type: "static_bearer" as const, token: kept.token }, target: kept.target }
+		return kept === undefined || kept === "empty" ? null : exactToken(kept.token, kept.target)
 	},
 	ended: (credentialId: string) => stored[credentialId] === undefined,
 })
@@ -168,7 +168,7 @@ describe("A vault speaking MCP", () => {
 		const vault = makeVaultMcp(custodyOf({ cred_1: { target: URL_, token: TOKEN } }), fetchFn)
 		expect(
 			asCall(await vault.call("cred_1", "s", "https://evil.example/mcp", echo, {}, callId())),
-		).toMatchObject({ ok: false, message: expect.stringContaining("different MCP server") })
+		).toMatchObject({ ok: false, message: expect.stringContaining("not for this address") })
 		expect(seen).toEqual([])
 		expect(asCall(await vault.call("cred_1", "s", URL_, echo, {}, callId())).ok).toBe(false)
 		expect(seen.length).toBeGreaterThan(0)
@@ -189,14 +189,14 @@ describe("A vault speaking MCP", () => {
 		const vault = makeVaultMcp(custody)
 		const connection = makeVaultConnection(custody, vault)
 		const ROTATED = "tok_rotated_SECRET_9f8e"
-		await connection.put("cred_1", { type: "static_bearer", token: TOKEN }, server.url, "create")
+		await connection.put("cred_1", exactToken(TOKEN, server.url), "create")
 		expect(
 			asCall(await within(vault.call("cred_1", "s", server.url, echo, {}, callId()))),
 		).toMatchObject({
 			ok: true,
 		})
 		expect(server.methods.filter((method) => method === "initialize")).toHaveLength(1)
-		await connection.put("cred_1", { type: "static_bearer", token: ROTATED }, server.url, "replace")
+		await connection.put("cred_1", exactToken(ROTATED, server.url), "replace")
 		expect(
 			asCall(await within(vault.call("cred_1", "s", server.url, echo, {}, callId()))),
 		).toMatchObject({
@@ -429,14 +429,101 @@ describe("A vault speaking MCP", () => {
 		expect(server.methods.slice(sent)).not.toContain("tools/call")
 	})
 
+	it("sends an API token only to an address under one of its targets, as its send rule says", async () => {
+		const server = await scripted()
+		const origin = new URL(server.url).origin
+		const holding = (send: HeldSecret["auth"]["send"], targets: ReadonlyArray<string>) =>
+			makeVaultMcp({
+				read: () => ({
+					auth: { type: "static_secret", scope: { match: "prefix", targets }, send },
+					token: TOKEN,
+				}),
+				ended: () => false,
+			})
+		const call = (vault: ReturnType<typeof makeVaultMcp>) =>
+			vault.call("cred_1", "s", server.url, echo, { text: "x" }, callId())
+
+		const header = holding({ type: "header", name: "Authorization", value: "Bearer {token}" }, [
+			`${origin}/`,
+		])
+		expect(asCall(await call(header))).toMatchObject({ ok: true })
+		expect(server.tokens.at(-1)).toBe(TOKEN)
+
+		const basic = holding({ type: "basic", username: "{token}", password: "X" }, [`${origin}/`])
+		expect(asCall(await call(basic))).toMatchObject({ ok: true })
+		expect(server.authorizations.at(-1)).toBe(`Basic ${btoa(`${TOKEN}:X`)}`)
+		const echoed = await basic.call(
+			"cred_1",
+			"s",
+			server.url,
+			echo,
+			{ text: btoa(`${TOKEN}:X`) },
+			callId(),
+		)
+		expect(asCall(echoed)).toMatchObject({ ok: true })
+		expect(JSON.stringify(echoed)).not.toContain(btoa(`${TOKEN}:X`))
+
+		const sent = server.methods.length
+		const elsewhere = holding({ type: "header", name: "Authorization", value: "Bearer {token}" }, [
+			`${origin}/other`,
+			"https://api.example.com/",
+		])
+		expect(asCall(await call(elsewhere))).toMatchObject({
+			ok: false,
+			message: expect.stringContaining("not for this address"),
+		})
+		expect(server.methods.length).toBe(sent)
+		expect(JSON.stringify(await call(elsewhere))).not.toContain(TOKEN)
+	})
+
+	it("sends an MCP server token only to its exact URL, query included", async () => {
+		const server = await scripted()
+		const stored = `${server.url}?tenant=a`
+		const vault = makeVaultMcp({
+			read: () => exactToken(TOKEN, stored),
+			ended: () => false,
+		})
+		const sent = server.methods.length
+		for (const url of [`${server.url}?tenant=b`, `${server.url}/admin`, server.url]) {
+			expect(
+				asCall(await vault.call("cred_1", "s", url, echo, { text: "x" }, callId())),
+			).toMatchObject({
+				ok: false,
+				message: expect.stringContaining("not for this address"),
+			})
+		}
+		expect(server.methods.length).toBe(sent)
+	})
+
+	it("keeps one upstream session per MCP server when two servers share one API token", async () => {
+		const first = await scripted()
+		const second = await scripted()
+		const targets = [`${new URL(first.url).origin}/`, `${new URL(second.url).origin}/`]
+		const vault = makeVaultMcp({
+			read: () => ({
+				auth: {
+					type: "static_secret",
+					scope: { match: "prefix", targets },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				},
+				token: TOKEN,
+			}),
+			ended: () => false,
+		})
+		for (const server of [first, second, first, second, first]) {
+			expect(
+				asCall(await vault.call("cred_1", "s", server.url, echo, { text: "x" }, callId())),
+			).toMatchObject({ ok: true })
+		}
+		expect(first.methods.filter((method) => method === "initialize")).toHaveLength(1)
+		expect(second.methods.filter((method) => method === "initialize")).toHaveLength(1)
+	})
+
 	it("reads the secret as each request leaves: a rotation is used at once, and an erase stops the next request", async () => {
 		const server = await scripted()
 		let kept: { readonly token: string } | "empty" | "ended" = { token: TOKEN }
 		const vault = makeVaultMcp({
-			read: () =>
-				typeof kept === "string"
-					? null
-					: { secret: { type: "static_bearer", token: kept.token }, target: server.url },
+			read: () => (typeof kept === "string" ? null : exactToken(kept.token, server.url)),
 			ended: () => kept === "ended",
 		})
 		const call = async () =>
@@ -828,7 +915,7 @@ describe("A session's MCP servers", () => {
 				return new Response("slow down", { status: 429, headers: { "retry-after": "30" } })
 			}) as typeof fetch
 			const error = yield* Effect.flip(
-				connectMcp("https://docs.mcp.example/mcp", () => ({ token: null }), fetchFn).pipe(
+				connectMcp("https://docs.mcp.example/mcp", () => NO_CREDENTIAL, fetchFn).pipe(
 					Effect.scoped,
 					Effect.provideService(McpCall, mcpCallScope(1, MAX_MCP_RESPONSE_BYTES)),
 				),
@@ -887,7 +974,7 @@ describe("A session's MCP servers", () => {
 			elsewhere.mcp,
 			turn([{ name: "docs", url: server.url, credential_id: "cred_1", vault_id: "vlt_1" }]),
 		)
-		expect(elsewhere.describe("docs")).toContain("different MCP server")
+		expect(elsewhere.describe("docs")).toContain("not for this address")
 		const gone = session({})
 		await prepare(
 			gone.mcp,

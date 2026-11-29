@@ -1,85 +1,15 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
-import { createServer } from "node:http"
-import { extname, resolve } from "node:path"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
 import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import dashboard from "../worker.ts"
 import { until, withChrome } from "./helpers/Chrome.ts"
-
-const dist = resolve(import.meta.dirname, "../dist")
-const assetTypes = new Map([
-	[".html", "text/html"],
-	[".js", "text/javascript"],
-	[".css", "text/css"],
-	[".svg", "image/svg+xml"],
-	[".woff2", "font/woff2"],
-])
-
-const assets: typeof globalThis.fetch = async (request) => {
-	const { pathname } = new URL(
-		typeof request === "object" && "url" in request ? request.url : String(request),
-	)
-	const path = /^\/assets\/[\w.-]+$/u.test(pathname) ? pathname.slice(1) : "index.html"
-	const content = await readFile(resolve(dist, path))
-	return new Response(new Uint8Array(content), {
-		headers: { "content-type": assetTypes.get(extname(path)) ?? "application/octet-stream" },
-	})
-}
-
-const withDashboard = async <A>(
-	apiFetch: typeof globalThis.fetch,
-	run: (origin: string) => Promise<A>,
-): Promise<A> => {
-	let origin = ""
-	const fixture = createServer((incoming, outgoing) => {
-		void (async () => {
-			const method = incoming.method ?? "GET"
-			const headers = new Headers()
-			for (const [key, value] of incoming.headersDistinct
-				? Object.entries(incoming.headersDistinct)
-				: []) {
-				for (const field of value ?? []) {
-					headers.append(key, field)
-				}
-			}
-			const chunks: Array<Buffer> = []
-			for await (const part of incoming) {
-				chunks.push(Buffer.from(part))
-			}
-			const request = new Request(new URL(incoming.url ?? "/", origin), {
-				method,
-				headers,
-				...(chunks.length === 0 ? {} : { body: new Uint8Array(Buffer.concat(chunks)) }),
-			})
-			const response = await dashboard.fetch(request, {
-				CHECKFU_API_KEY: TEST_API_KEY,
-				API: { fetch: apiFetch },
-				ASSETS: { fetch: assets },
-			})
-			outgoing.writeHead(response.status, Object.fromEntries(response.headers))
-			outgoing.end(Buffer.from(await response.arrayBuffer()))
-		})().catch(() => {
-			outgoing.writeHead(500).end("Dashboard test server failed.")
-		})
-	})
-	try {
-		await new Promise<void>((listen, reject) => {
-			fixture.once("error", reject)
-			fixture.listen(0, "127.0.0.1", listen)
-		})
-		const address = fixture.address()
-		assert.ok(address !== null && typeof address === "object")
-		origin = "http://app-" + address.port + ".localhost:" + address.port
-		return await run(origin)
-	} finally {
-		fixture.close()
-		fixture.closeAllConnections()
-	}
-}
+import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
@@ -87,7 +17,15 @@ const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
 	"signs in in Chrome, resolves an agent edit conflict and revisits the saved version",
-	{ timeout: 75_000, tags: ["acceptance", "browser-agent-conflict", "browser-task-start"] },
+	{
+		timeout: 75_000,
+		tags: [
+			"acceptance",
+			"browser-agent-conflict",
+			"browser-task-start",
+			"browser-session-diagnostics",
+		],
+	},
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
@@ -224,6 +162,49 @@ it.skipIf(!required && !chrome)(
 								)
 								expect(messages).toHaveLength(1)
 								expect(messages[0]).toMatchObject({ content: [{ type: "text", text: task }] })
+								await until(
+									async () => (await other.sessions.retrieve(session.id)).status === "idle",
+									"the completed session",
+								)
+								await send("Page.navigate", { url: origin + path })
+								await view(path, "Fix the failing test.")
+								await click("button", "Session details")
+								await view(path, "events through sequence")
+								const directory = await mkdtemp(join(tmpdir(), "session-trace-"))
+								try {
+									await send("Browser.setDownloadBehavior", {
+										behavior: "allow",
+										downloadPath: directory,
+									})
+									await click("button", "Export trace")
+									const exported = await until(
+										() =>
+											readFile(join(directory, session.id + "-trace.json"), "utf8").catch(
+												() => undefined,
+											),
+										"the downloaded trace",
+									)
+									const parsed: unknown = JSON.parse(exported)
+									const trace = Schema.decodeUnknownSync(
+										Schema.Struct({
+											type: Schema.Literal("session_trace"),
+											through_seq: Schema.Finite,
+											events: Schema.Array(
+												Schema.Struct({ id: Schema.String, seq: Schema.Finite }),
+											),
+										}),
+									)(parsed)
+									const actual = (await other.sessions.events.list(session.id)).data.toSorted(
+										(left, right) => left.seq - right.seq,
+									)
+									expect(trace.events.map((event) => event.id)).toEqual(
+										actual.map((event) => event.id),
+									)
+									expect(trace.through_seq).toBe(actual.at(-1)?.seq)
+									expect(exported).not.toContain(TEST_API_KEY)
+								} finally {
+									await rm(directory, { recursive: true, force: true })
+								}
 								process.stdout.write(
 									JSON.stringify({ browser: version, routes, persistedVersion: 3 }) + "\n",
 								)

@@ -1,6 +1,8 @@
 import * as Domain from "@alchemy.run/domain"
+import type * as Policy from "@alchemy.run/domain/Policy"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import { AutomationArchived } from "./ArchiveAutomation.command.ts"
 import { Automation } from "./Automation.aggregate.ts"
 import { SCHEDULE_EXHAUSTED } from "./AutomationTypes.ts"
@@ -15,57 +17,102 @@ import { AutomationUpdated } from "./UpdateAutomation.command.ts"
 
 export const NEXT_FIRING = "next-firing"
 
+export const nextFiringKey = (activation: number, scheduledAt: number): string =>
+	`${NEXT_FIRING}:${activation}:${scheduledAt}`
+
+const armEvents = [
+	AutomationCreated,
+	AutomationUnpaused,
+	AutomationUpdated,
+	AutomationFired,
+	AutomationPaused,
+	AutomationArchived,
+] as const
+
 export class ArmAutomation extends Domain.Policy("ArmAutomation", {
 	from: AutomationView,
-	on: [
-		AutomationCreated,
-		AutomationUnpaused,
-		AutomationUpdated,
-		AutomationFired,
-		AutomationPaused,
-		AutomationArchived,
-	],
+	on: armEvents,
 }) {}
 
-export const ArmAutomationLive = ArmAutomation.toLayer(
-	Effect.gen(function* () {
-		const automations = yield* Automation
-		return Effect.fn(function* ({ source, state, event }) {
-			if (state === null) {
-				return
-			}
-			if (event._tag === "automation.paused" || event._tag === "automation.archived") {
-				yield* automations
-					.unschedule(source.id, NEXT_FIRING)
+type ArmTrigger = Pick<Policy.TriggerOf<typeof ArmAutomation>, "source" | "state" | "event">
+
+const reconcileAutomationAlarm = Effect.gen(function* () {
+	const automations = yield* Automation
+	return Effect.fn(function* ({ source, state, event }: ArmTrigger) {
+		if (state === null) {
+			return
+		}
+		const next = state.upcoming[0]
+		if (state.status !== "active") {
+			const unschedule = (key: string) =>
+				automations
+					.unschedule(source.id, key)
 					.pipe(
 						Effect.catchTag(
 							["AlreadyExecuted", "AlreadyCancelled", "NotScheduled"],
 							() => Effect.void,
 						),
 					)
-				return
+			yield* unschedule(NEXT_FIRING)
+			if (next !== undefined) {
+				yield* unschedule(nextFiringKey(state.activation, next))
 			}
-			if (event._tag === "automation.fired" && event.trigger === "manual") {
-				return
-			}
-			if (event._tag === "automation.updated" && !event.rescheduled) {
-				return
-			}
-			const next = state.upcoming[0]
-			if (next === undefined) {
-				yield* automations.send(
-					new SuspendAutomation({ automation_id: source.id, reason: SCHEDULE_EXHAUSTED }),
-				)
-				return
-			}
-			yield* automations.schedule(
-				new FireAutomation({
+			return
+		}
+		if (event._tag === "automation.fired" && event.trigger === "manual") {
+			return
+		}
+		if (event._tag === "automation.updated" && !event.rescheduled) {
+			return
+		}
+		const current = yield* automations.get(source.id)
+		if (current.status !== "active" || current.activation !== state.activation) {
+			return
+		}
+		if (next === undefined) {
+			yield* automations.send(
+				new SuspendAutomation({
 					automation_id: source.id,
-					activation: state.activation,
-					scheduled_at: next,
+					reason: SCHEDULE_EXHAUSTED,
+					expected_activation: state.activation,
 				}),
-				{ at: DateTime.makeUnsafe(next), commandId: NEXT_FIRING },
 			)
+			return
+		}
+		if (next <= current.last_scheduled_at) {
+			return
+		}
+		yield* automations.schedule(
+			new FireAutomation({
+				automation_id: source.id,
+				activation: state.activation,
+				scheduled_at: next,
+			}),
+			{ at: DateTime.makeUnsafe(next), commandId: nextFiringKey(state.activation, next) },
+		)
+	})
+})
+
+export const ArmAutomationLive = ArmAutomation.toLayer(reconcileAutomationAlarm)
+
+export class EnsureAutomationAlarm extends Domain.Policy("EnsureAutomationAlarm", {
+	from: Automation,
+	on: armEvents,
+}) {}
+
+export const EnsureAutomationAlarmLive = EnsureAutomationAlarm.toLayer(
+	Effect.gen(function* () {
+		const views = yield* AutomationView
+		const reconcile = yield* reconcileAutomationAlarm
+		return Effect.fn(function* ({ source, envelope, event }) {
+			const state = Option.getOrNull(
+				yield* views
+					.get(source, {
+						atLeast: { stream: envelope.stream, version: envelope.seq },
+					})
+					.pipe(Effect.orDie),
+			)
+			yield* reconcile({ source, state, event })
 		})
 	}),
 )

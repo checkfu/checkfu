@@ -259,6 +259,14 @@ export default defineConfig({
 			},
 		},
 		{
+			files: ["apps/api/src/MemoryObjectStorage.ts"],
+			rules: {
+				"typescript/no-unsafe-type-assertion": "off",
+				"typescript/no-unnecessary-type-assertion": "off",
+				"quality/no-unsafe-dictionary-type": "off",
+			},
+		},
+		{
 			files: ["packages/sdk/src/Api.ts", "packages/domain/src/**/*.external.ts"],
 			rules: {
 				"effecttsgo/leaking-requirements": "off",

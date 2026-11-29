@@ -26,7 +26,7 @@ export class ArchiveCredentialDecision extends Domain.Decision(ArchiveCredential
 				credential.state.status === "",
 				credential.state.status === "deleted",
 				credential.state.vault_id !== vault.id,
-				credential.state.mcp_server_url !== cmd.mcp_server_url,
+				credential.state.url_claim !== cmd.url_claim,
 			].some((gone) => gone)
 		) {
 			return new CredentialNotFound({ credential_id: credential.id })

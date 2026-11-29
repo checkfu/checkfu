@@ -1,5 +1,11 @@
 import * as Domain from "@alchemy.run/domain"
-import { ArmAutomation, ArmAutomationLive } from "./Automation/ArmAutomation.policy.ts"
+import * as Layer from "effect/Layer"
+import {
+	ArmAutomation,
+	ArmAutomationLive,
+	EnsureAutomationAlarm,
+	EnsureAutomationAlarmLive,
+} from "./Automation/ArmAutomation.policy.ts"
 import { Automation } from "./Automation/Automation.aggregate.ts"
 import { AutomationRunView } from "./Automation/AutomationRunView.view.ts"
 import { AutomationView } from "./Automation/AutomationView.view.ts"
@@ -7,7 +13,7 @@ import { AutomationView } from "./Automation/AutomationView.view.ts"
 export class Automations extends Domain.Model("Automations", {
 	aggregates: [Automation],
 	views: [AutomationView, AutomationRunView],
-	policies: [ArmAutomation],
+	policies: [ArmAutomation, EnsureAutomationAlarm],
 	invariants: {
 		AutomationViewMatchesAutomation: (m) =>
 			[
@@ -65,4 +71,4 @@ export class AutomationsApi extends Domain.Api("AutomationsApi", {
 	views: ["AutomationView", "AutomationRunView"],
 }) {}
 
-export const AutomationsHandlersLive = ArmAutomationLive
+export const AutomationsHandlersLive = Layer.merge(ArmAutomationLive, EnsureAutomationAlarmLive)

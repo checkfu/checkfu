@@ -6,7 +6,7 @@ import type { Socket } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
-export interface RecordedGitRequest {
+interface RecordedGitRequest {
 	readonly method: string
 	readonly path: string
 	readonly authorization: string | undefined

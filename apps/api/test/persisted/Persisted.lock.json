@@ -5,16 +5,16 @@
 	"baselines": [
 		{
 			"label": "webhook-domain-bounds",
-			"cut_at": "2026-11-29T08:57:14.495Z",
+			"cut_at": "2026-11-29T10:03:23.475Z",
 			"schemas": {
 				"state:Checkfu.Agent": "00f54801d7b688fb58570995145751835ab2bdd67ff31e88d778b352a33bd3f4",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
 				"event:Checkfu.Agent/agent.created": "09d20bd66cdd1deedd5487fe64b0918106c3b1d2f98257207ca6d8d38ddbb0ae",
 				"event:Checkfu.Agent/agent.updated": "059d625a1443504eb752b642d8006b9577d64db5d834b8a2c0033eaf326377eb",
 				"command-reply:Checkfu/ArchiveAgent": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"state:Checkfu.Environment": "1aa539aaad2cbe1c5cd1af794ddc567682c1c5f35c95b6bc05f2001d762a7fde",
-				"event:Checkfu.Environment/environment.created": "b60f7ea7dd7b67d23286de6aab10444c8655b3b8a86a83fc7c2a1292b630caf9",
-				"event:Checkfu.Environment/environment.updated": "297557bf2d815e74147e8d41c852b83f2b99749476a6abc37431e556912dd204",
+				"state:Checkfu.Environment": "0be4ba08588d55d23fb8cf3d7d89da6841e52c5fc10b79fef83af36840df086f",
+				"event:Checkfu.Environment/environment.created": "8d3bdd9d7444fadf11f3c67122a2af459b4a48df9a09ba6827cd80b7a5c939e4",
+				"event:Checkfu.Environment/environment.updated": "e9f72f7738d315399b25704b77760c4a349a3d4aef38e13d01d8e36cdcaf3ae0",
 				"event:Checkfu.Environment/environment.archived": "cc40307a097fb02a89b0665b3b30d55b529c5c22181145057e4c8342f0bb7e76",
 				"event:Checkfu.Environment/environment.deleted": "d8cc5c454e7e4a7da5915e355883b5e36af2c92eced63ec03032fd4f5e663a45",
 				"command-reply:Checkfu/CreateEnvironment": "10e48fa01759f910250d262f57fbc7db43e63b384b33b800c7ce34fbc37e0983",
@@ -90,7 +90,7 @@
 				"command-reply:Checkfu/FireAutomation": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"scheduled-command:Checkfu.Automation/FireAutomation": "9f7ed24355ddbb7fba104e9a3ce4b1bc1fcdcd49be0430024bda0fb9a49a980a",
 				"command-reply:Checkfu/SuspendAutomation": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"scheduled-command:Checkfu.Automation/SuspendAutomation": "62ebf819ced31a54115e8978b27ff9ac22735b8268440f76504b4f1da3b3cac1",
+				"scheduled-command:Checkfu.Automation/SuspendAutomation": "314ef82e96dba09d4ae33b9e25279cedc4d829652a3a8bf04cabbd19a982610d",
 				"command-reply:Checkfu/RecordAutomationRunStarted": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"scheduled-command:Checkfu.Automation/RecordAutomationRunStarted": "1c25547c72f81421fa3ecb005454621964077ffe6337b9b5a560f410122bed30",
 				"command-reply:Checkfu/RecordAutomationRunFailed": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
@@ -170,7 +170,7 @@
 				"view:Checkfu.SessionOutputHistory@v1": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Checkfu.AgentView@v3": "118a2b6d8066032e89c7e47e1fc19a8e83c089f39cd5b063d9f682491f82329f",
 				"view:Checkfu.AgentVersionByNumberView@v4": "c0116151c98a3a04e724bac074a1757ca57cdaecba68f2439156c7fb54d06bf5",
-				"view:Checkfu.EnvironmentView@v0": "0347b87a4b5a89e6dbaad3339fa6322eabc86ad4d28ba6f48721955efd8d58b7",
+				"view:Checkfu.EnvironmentView@v1": "ab252cb1b2680689abc6d5ebfc8519d62dd6b148f15e6c7ab98ccb298e73af24",
 				"view:Checkfu.SessionView@v6": "dff0c79e18e1323cf00a7df5a4caac8342bede966889cad429bee66f99afdecb",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
 				"view:Checkfu.TurnInput@v7": "d84df090d5982a73712b7bb91c9701779f95295f3be064b25f9546f83e7fa16b",
@@ -185,20 +185,22 @@
 				"policy-delivery:Checkfu.EnsureTurnStarted/Session": "50972129f5a82f0c6addbdd70138b0109343d0d440e79a9808c21e20f0d7c094",
 				"policy-delivery:Checkfu.EnsureTurnStopped/Session": "911b839d3899639da37f5bcf3c7ed546b53b02bfab24fd197879d4fce48fdb8c",
 				"policy-delivery:Checkfu.ArmAutomation/AutomationView": "8c28a5d22fcda0193543139bb636c9bfd6a46b44dc0f6bfead2ac30cf5e0739d",
+				"policy-delivery:Checkfu.EnsureAutomationAlarm/Automation": "e92a38e84554756649c87d5f24dfa03b84a92413b0712c011e58f2b4b65fc36a",
 				"policy-delivery:Checkfu.StartAutomationRun/AutomationView": "8c28a5d22fcda0193543139bb636c9bfd6a46b44dc0f6bfead2ac30cf5e0739d",
+				"policy-delivery:Checkfu.EnsureAutomationRunStarted/Automation": "fb612fdc1fc6c5cb571c53c1b0774bcf5232a000d6344ccbd09f3c1c92895746",
 				"policy-delivery:Checkfu.FreeAutomationSlot/Automation": "04e546463ee4146f94e02f57e424a6c902a613a07e4c88298cd9abc16180a951",
 				"policy-delivery:Checkfu.SaveSessionOutputs/Session": "256a19cb0eed039cbea2c464dd65e825c57baf6b36b71a1cc898eeb9e7cff6da",
 				"policy-delivery:Checkfu.ExpireArtifactReservations/Artifact": "2c4debc1b87204ece46e7d374a7f51c948c9c3dd6f5ecb61ec5ab25dcecf6f46",
 				"policy-delivery:Checkfu.ReleaseArtifactBytes/Artifact": "0477bfb7e6de3eb5c7426bbf46219105ac0b0628d2a4718a3b68eabceefa927b",
 				"policy-delivery:Checkfu.ExpireFileReservations/File": "d951fbd467e214195ff7deae09aa0b6f98712dd79d1c84ce4eeecf0ffadb932d",
 				"policy-delivery:Checkfu.ReleaseFileBytes/File": "961c35cf6b9d19dcd8802f695f23e10c0892d5678bcd9df446d57ebba4e1842e",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
-				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "7f9c0ef771312e8abe0232fc9019d7527b4f9403c3cc413ca2a32637c22b1500",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
+				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "61a90622a7a85e580509c59687288d8be510d09b2ba7ceb09d69d13c9ea9ce6b",
 				"saga-input:Checkfu.RunTurn": "d14b5b1613b269e782386dbc0f869509363ff0aa496b33c4b4d7ac8d6ce8f884",
 				"saga-result:Checkfu.RunTurn": "3c8df7c46d31b2029d9557c40023bb9bf6be699ae73785730604c586d7d56d4d",
 				"state:Webhooks.WebhookEndpoint": "42513e12ece950579289bf9adcc879b8311c0c23eeaa1e49b2ed254ea30df2bb",
@@ -246,9 +248,9 @@
 				"scheduled-command:Vaults.Vault/ConfirmVaultSealed": "39e58d5ccb24957d1233c943710015cd69856c7fcba6b6f6d722d4e6a620807d",
 				"command-reply:Vaults/RetryVaultSeal": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"scheduled-command:Vaults.Vault/RetryVaultSeal": "13a8da589405291917e143657fa7f3a4717f4aa46b59c1335518dcb628016dc4",
-				"state:Vaults.Credential": "1d52288474c2c9db5cb8363af4a07c5a8f8cb5fb87aa2fd31f5931bf2534f1f7",
+				"state:Vaults.Credential": "c3d883aa659dcfcf66819f648a0407588910209814f6e094b27013251ee832c7",
 				"event:Vaults.Credential/vault_credential.erasure_retry_due": "19853b37f1ef258458895b3aac0b825fafbe004e48b79b0fcf4c4bfac9b6d163",
-				"event:Vaults.Credential/vault_credential.created": "247c98c85fe9cc090d6f5766fd31efc5f8cad2823044e1aa2335cfbe43b8ba64",
+				"event:Vaults.Credential/vault_credential.created": "bca614e7039703ab960331dd81a7113271aee51ec22bb2e8b9deb9a84ce5e948",
 				"event:Vaults.Credential/vault_credential.renamed": "9eb1eb9f7c92acdb9e0b377381e0fbc60eea7410a57ab2f1838b6271cc361a6c",
 				"event:Vaults.Credential/vault_credential.rotated": "a8bb10c84121528eb8f1d14eb46d1afe5c1dfa634e4010568837fa1a8d29b0e2",
 				"event:Vaults.Credential/vault_credential.archived": "7fc575df979ebca9b7b1f04663264a1f9a0ddd763a9b0788d889efcdb44f1990",
@@ -269,12 +271,12 @@
 				"command-reply:Vaults/UpdateCredential": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"command-reply:Vaults/RotateCredential": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Vaults.VaultView@v0": "9538828b23881b16c803fadcc84da14478ca8cc6c6bc7ec6908a8f56feae793d",
-				"view:Vaults.CredentialView@v0": "4ca23f7c777b52fa88113863346fac20e63c34cec0cc196d37de789cc6fb27ba",
+				"view:Vaults.CredentialView@v1": "39270f5cdce9667ad0c1aac6e54c56cf8a65d92e4b87137d8773608247c469e4",
 				"policy-delivery:Vaults.RetireReleasedCredentials/Vault": "99c74eb1c88f27bc411292c9726e31cee4fc634c8a4ae70d4ad9150564212a23",
 				"policy-delivery:Vaults.SettleCredentialSecret/Credential": "15a90870cf0cf7abe5ba8c5f72d8f8e9289e98fc0ec26d463b62e95d83d3867c",
 				"policy-delivery:Vaults.SealEndedVault/Vault": "ff7ed59d57964bc2022c89a9d8f11399d9fd6c7776cc4523fc8b4721964b3405",
-				"policy-delivery:Vaults.PublishVaultWebhookEvents/Vault": "c63218df1b0a30b459b85e90ddbb989fda7fbd4aab437590b3ae12a5bbca73c7",
-				"policy-delivery:Vaults.PublishVaultWebhookEvents/Credential": "c63218df1b0a30b459b85e90ddbb989fda7fbd4aab437590b3ae12a5bbca73c7",
+				"policy-delivery:Vaults.PublishVaultWebhookEvents/Vault": "7bdddf1b25421a132fe9f0495fbedf35cb5d82925be8fa1fec37087bc3fae0a3",
+				"policy-delivery:Vaults.PublishVaultWebhookEvents/Credential": "7bdddf1b25421a132fe9f0495fbedf35cb5d82925be8fa1fec37087bc3fae0a3",
 				"saga-step:Checkfu.RunTurn/start-model-request": "ff3c38d848945e78f6c08ee43fc0abab0a91803cc94c0584fd95bf0c9b614302",
 				"saga-step:Checkfu.RunTurn/run-harness-turn": "285ef5d16d135b821b2cf60f2ceab8407fe454eb066accb0599549f068b1ce30",
 				"saga-step:Checkfu.RunTurn/pause-turn": "ff3c38d848945e78f6c08ee43fc0abab0a91803cc94c0584fd95bf0c9b614302",
@@ -303,15 +305,15 @@
 				"harness-call:PiHarness.answerCall/result": "683129e640251205e556de4ce65bbc46fff03eecdb520b1673343bc07827f208",
 				"harness-call:PiHarness.customToolFaults/args": "b53afccf23cb5f4307879674a3000966d018f6290ee0196472b0f05125c8cada",
 				"harness-call:PiHarness.customToolFaults/result": "d17b37cbf9f998fb2e064df838b83a31090ff508eb20016133bc826e6f37eab8",
-				"harness-call:PiHarness.prepareWorkspace/args": "55ac703f95328e05f8aed7d59a5663129ccc8b5ea18758970e86d2d34e4ed094",
-				"harness-call:PiHarness.prepareWorkspace/result": "1ae72962711178f460ec0aecacd63f638d92b07227110c21cf4e2fc6e62908ee",
+				"harness-call:PiHarness.prepareWorkspace/args": "955f17970bdb5540d55351ba8a6ed488571003fcb78b3a1b72b05a9b1b4a6273",
+				"harness-call:PiHarness.prepareWorkspace/result": "7766884fff82492ae0fe7a66c17208a264dc4728b3f0638ef620b8742710ea03",
 				"harness-call:PiHarness.storeRepositoryToken/args": "8c23d1df92ccde8fe045a853745a7f368f664801f7e1fc135d1a4592fe584326",
 				"harness-call:PiHarness.storeRepositoryToken/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"harness-call:PiHarness.interruptWorkspace/args": "1334d907ee74dccb22c5fbeabff8aa978f38189d02d483d4104c9199b76251d2",
 				"harness-call:PiHarness.interruptWorkspace/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"harness-call:PiHarness.discardWorkspace/args": "b004d702513d177168fe50e40e987659d68efb65c89735f7cf7edf7abcdcc380",
 				"harness-call:PiHarness.discardWorkspace/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"harness-call:PiHarness.putSecret/args": "5eb8868a710b0ad671caebebe46b719a3c9af658f6aa72c1be535131a9d34317",
+				"harness-call:PiHarness.putSecret/args": "cc7e608e49e641918fea0a87f374c812b2d42e46ac8ab6594ebdc578de9c9f28",
 				"harness-call:PiHarness.putSecret/result": "928768ba965a8a04b0609c863b2603efd8046c041e504513bf11a4cefc3748ce",
 				"harness-call:PiHarness.eraseSecret/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.eraseSecret/result": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
@@ -321,11 +323,11 @@
 				"harness-call:PiHarness.readSkill/result": "bc81b8f7f11be6c0024e7aa5748b4ec6d074e20e283c276abd8f0f3b372d3d8e",
 				"session-table:checkfu_cancelled_ops": "d43abca2729b5e0291ba93cc99e1d2092709709000e6971ddc184e7144dec7f5",
 				"session-table:checkfu_turn_calls": "cdfd2b569c5aefdfac5dfb98728440cd90e921087f3a3f93efd725108ded6150",
-				"webhook-table:webhook_deliveries": "1fbb780dd42b221427e5d2b7e566dc440a309db38a00aeb43aab1017b2c796cd",
-				"webhook-table:webhook_health_outcomes": "f723fb05c7e6677c59688828987fddf5c885e1b79ee6f64e573b2a8cdeb4d8bb",
+				"webhook-record:delivery": "059d4ac0e9f0a3425f977fbdca146d5b69011212d61d49c41d59c218d22e21ec",
+				"webhook-record:health_outcome": "0359924821cbb3f94375cbba31f48aa3361e64c2c274c166e5fc9cc1c3967bf5",
 				"webhook-callback:WebhookFanout/fanoutPage": "0598fdb498efa3ca3da1b8ab932270ac49ce4c0525e52804c63bffcce7ce8556",
 				"webhook-callback:WebhookFanout/retrySubscriber": "6ba7d12b204ed957eaba7390da2457c401967157231e597af19fb0a28fca7d2b",
-				"vault-table:secrets": "d4894ded0eb2cb54ec3d3b25722abfee87e716d814f6fa2faa8756089a41a1f2",
+				"vault-table:secrets": "1344e858007723e2ba2f40f5575b9c057ed9e17f1c785bea359e9dc565d9a7e4",
 				"vault-table:tombstones": "ab80c9d97c0d9844420019544c8694a44a26f42b9bd7f957453864dd9f4b64f8",
 				"vault-table:vault": "c55afb704028078ad013361d49c793753f5f62b81a4e9460d41fd2963ecab18e",
 				"artifact-data-table:documents": "58add860bb6e602a55345104ac6fcd6b255e8fdb514e6802132dbb946505f6e4",
@@ -775,7 +777,21 @@
 									"type": "limited",
 									"allow_mcp_servers": true,
 									"allow_package_managers": true,
-									"allowed_hosts": []
+									"allowed_hosts": [
+										"`UC-=CdU)5",
+										" Mz$r1[MIE",
+										"In!ocZ '",
+										"\t",
+										"-1",
+										"\udc00",
+										"NHE|j",
+										"d/j_8F",
+										"-1",
+										"__proto__"
+									]
+								},
+								"setup": {
+									"script": "q]413{Ce"
 								}
 							}
 						}
@@ -790,7 +806,20 @@
 							"config": {
 								"type": "cloud",
 								"networking": {
-									"type": "unrestricted"
+									"type": "limited",
+									"allow_mcp_servers": false,
+									"allow_package_managers": true,
+									"allowed_hosts": [
+										"4294967295",
+										"8&eR$LMCrn",
+										"q;8@CrH9Oc",
+										"😀",
+										"__proto__",
+										",\"R;h?E",
+										"\u0000",
+										"-1",
+										"7{KQWx"
+									]
 								}
 							}
 						}
@@ -805,7 +834,10 @@
 							"config": {
 								"type": "cloud",
 								"networking": {
-									"type": "unrestricted"
+									"type": "limited",
+									"allow_mcp_servers": false,
+									"allow_package_managers": false,
+									"allowed_hosts": []
 								}
 							}
 						}
@@ -873,19 +905,9 @@
 								"type": "limited",
 								"allow_mcp_servers": true,
 								"allow_package_managers": true,
-								"allowed_hosts": [
-									"}",
-									"A&+u$lj",
-									",{,gk7K(N",
-									"\u0000",
-									"Y*X]",
-									"HA:(b1NxA)",
-									"\u0000",
-									" ",
-									"v9`S-n9Q7X",
-									"😀"
-								]
-							}
+								"allowed_hosts": []
+							},
+							"setup": {}
 						}
 					},
 					{
@@ -908,10 +930,10 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
-								"allowed_hosts": []
+								"type": "unrestricted"
+							},
+							"setup": {
+								"script": "4294967295"
 							}
 						}
 					},
@@ -923,11 +945,9 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
-								"allowed_hosts": []
-							}
+								"type": "unrestricted"
+							},
+							"setup": {}
 						}
 					},
 					{
@@ -939,20 +959,23 @@
 							"type": "cloud",
 							"networking": {
 								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
+								"allow_mcp_servers": false,
+								"allow_package_managers": true,
 								"allowed_hosts": [
-									"z",
-									"4294967295",
-									"G",
-									"4294967295",
-									"dxo2U+A(",
-									"7",
-									"\u0000",
-									"Fl",
-									"\u0000",
-									"7XE"
+									"\t",
+									"`",
+									"\ud800",
+									"\n",
+									"kdxo2U+A",
+									"toString",
+									"49yg)Fl\"8z",
+									"XEj+|Ig&\\k",
+									"HwMT0I"
 								]
+							},
+							"setup": {
+								"packages": {},
+								"script": "\t"
 							}
 						}
 					},
@@ -965,20 +988,35 @@
 							"type": "cloud",
 							"networking": {
 								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
-								"allowed_hosts": [
-									"😀",
-									"cOs6",
-									"D \\75}~@4+",
-									"4294967295",
-									"0",
-									"i[Q*!\"E{Kk",
-									"P>b?,?^I?G",
-									"-1",
-									"|[*O",
-									"b"
-								]
+								"allow_mcp_servers": false,
+								"allow_package_managers": true,
+								"allowed_hosts": []
+							},
+							"setup": {
+								"packages": {
+									"apt": [
+										"0+",
+										"za1i",
+										"frh+cepf9b",
+										"fdcyy1p6mm",
+										"q6+prn4j3z",
+										"r31qdh3tr4",
+										"xz0",
+										"k.lp+0w",
+										"nr0l4k",
+										"ok.o9y"
+									],
+									"npm": [
+										"@2ynw/1j",
+										"@0y8jado/3",
+										"il",
+										"6",
+										"@57b9iqp/b",
+										"5"
+									],
+									"pip": []
+								},
+								"script": "4294967295"
 							}
 						}
 					},
@@ -990,7 +1028,15 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": false,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"\ud800",
+									"F",
+									"\n",
+									"prototype"
+								]
 							}
 						}
 					},
@@ -1028,7 +1074,21 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"+M6eay",
+									" ",
+									"*/",
+									"__proto__",
+									"L",
+									"__proto__",
+									"__proto__",
+									"\n",
+									"😀",
+									"\" e_u}o"
+								]
 							}
 						}
 					},
@@ -1040,7 +1100,21 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": false,
+								"allowed_hosts": [
+									"i(gG(O",
+									"+)5$$6T=fE",
+									"NK[0u$%:m^",
+									" ",
+									" ",
+									"`ffPff}{5",
+									"😀",
+									"toString",
+									"M>8r>*-<*/",
+									"7"
+								]
 							}
 						}
 					},
@@ -1065,9 +1139,26 @@
 							"type": "cloud",
 							"networking": {
 								"type": "limited",
-								"allow_mcp_servers": true,
-								"allow_package_managers": false,
-								"allowed_hosts": []
+								"allow_mcp_servers": false,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"I",
+									"\udc00"
+								]
+							},
+							"setup": {
+								"packages": {
+									"apt": [
+										"4ih4qmscbz",
+										"hq",
+										"y5",
+										"i0crtrom79",
+										"98y4z",
+										"ctxv",
+										"ry"
+									]
+								},
+								"script": "4294967295"
 							}
 						}
 					},
@@ -1091,11 +1182,9 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "limited",
-								"allow_mcp_servers": false,
-								"allow_package_managers": true,
-								"allowed_hosts": []
-							}
+								"type": "unrestricted"
+							},
+							"setup": {}
 						}
 					},
 					{
@@ -5426,43 +5515,47 @@
 				"scheduled-command:Checkfu.Automation/SuspendAutomation": [
 					{
 						"_tag": "SuspendAutomation",
+						"automation_id": "__proto__",
+						"reason": "#fQXBYm:eN"
+					},
+					{
+						"_tag": "SuspendAutomation",
 						"automation_id": "0",
-						"reason": "v#fQXBY"
+						"reason": "5K]k6\\}Q",
+						"expected_activation": 6
 					},
 					{
 						"_tag": "SuspendAutomation",
-						"automation_id": "😀",
+						"automation_id": "}pylN4~=Dk",
+						"reason": "njGEfr(",
+						"expected_activation": 6
+					},
+					{
+						"_tag": "SuspendAutomation",
+						"automation_id": "{",
 						"reason": "\n"
 					},
 					{
 						"_tag": "SuspendAutomation",
-						"automation_id": "U}pyl",
-						"reason": "\n"
+						"automation_id": " ",
+						"reason": " "
 					},
 					{
 						"_tag": "SuspendAutomation",
 						"automation_id": "\udc00",
-						"reason": "4294967295"
+						"reason": "0",
+						"expected_activation": 49
 					},
 					{
 						"_tag": "SuspendAutomation",
-						"automation_id": "\t",
-						"reason": "-1"
+						"automation_id": "[q\"GDzWU",
+						"reason": "#9+QF91U`_",
+						"expected_activation": 56
 					},
 					{
 						"_tag": "SuspendAutomation",
-						"automation_id": "+BQNzW(~jS",
-						"reason": "x"
-					},
-					{
-						"_tag": "SuspendAutomation",
-						"automation_id": "k[q\"GD",
-						"reason": "Y*F#9+"
-					},
-					{
-						"_tag": "SuspendAutomation",
-						"automation_id": "\n",
-						"reason": "uH0'{LT[{}"
+						"automation_id": "0",
+						"reason": "\ud800"
 					}
 				],
 				"command-reply:Checkfu/RecordAutomationRunStarted": [
@@ -8826,77 +8919,53 @@
 						"created_at": "1969-12-31T23:59:59.986Z"
 					}
 				],
-				"view:Checkfu.EnvironmentView@v0": [
-					null,
-					null,
-					null,
+				"view:Checkfu.EnvironmentView@v1": [
 					{
-						"id": ")",
+						"id": "5+Ea,",
 						"type": "environment",
-						"version": 5,
-						"name": "u+E~D-s$E-",
+						"version": 3,
+						"name": "r7-",
 						"description": null,
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "limited",
-								"allow_mcp_servers": false,
-								"allow_package_managers": false,
-								"allowed_hosts": [
-									"2",
-									"qQjSc{]Yz(",
-									"\udc00",
-									"`--X(_/)",
-									"A",
-									"l",
-									"-1",
-									"{Jxe)O=",
-									"s>OY.E*E@x"
-								]
-							}
-						},
-						"created_at": "1969-12-31T23:59:59.999Z",
-						"updated_at": "-116827-08-15T07:30:38.873Z",
-						"archived_at": "1969-12-31T23:59:59.993Z"
-					},
-					null,
-					{
-						"id": "X\"o!mTNWqi",
-						"type": "environment",
-						"version": 36,
-						"name": "vZ$.k",
-						"description": "]Q",
-						"config": {
-							"type": "cloud",
-							"networking": {
 								"type": "unrestricted"
+							},
+							"setup": {
+								"script": "*K"
 							}
 						},
-						"created_at": "1969-12-31T23:59:59.989Z",
-						"updated_at": "1970-01-01T00:00:00.032Z",
+						"created_at": "+144097-12-30T21:15:49.981Z",
+						"updated_at": "1970-01-01T00:00:00.037Z",
 						"archived_at": null
 					},
+					null,
+					null,
+					null,
 					{
-						"id": "Jq>IP;GE",
+						"id": "I",
 						"type": "environment",
-						"version": 46,
-						"name": "󋽽򁱪",
+						"version": 91,
+						"name": "\"^{z;#",
 						"description": null,
 						"config": {
 							"type": "cloud",
 							"networking": {
 								"type": "unrestricted"
+							},
+							"setup": {
+								"script": "gk;N5_o!N["
 							}
 						},
-						"created_at": "1969-12-31T23:59:59.964Z",
-						"updated_at": "-271821-04-20T00:00:00.046Z",
-						"archived_at": "1970-01-01T00:00:00.000Z"
+						"created_at": "-271821-04-20T00:00:00.036Z",
+						"updated_at": "-241478-09-07T02:48:18.147Z",
+						"archived_at": "-215701-07-29T20:50:19.923Z"
 					},
 					{
-						"id": "Wf`SY.C ",
+						"id": "toString",
 						"type": "environment",
-						"version": 2,
-						"name": "eKGlr|f",
+						"version": 84,
+						"name": "𔶦H򸌾H=򪗘h",
 						"description": null,
 						"config": {
 							"type": "cloud",
@@ -8904,10 +8973,12 @@
 								"type": "unrestricted"
 							}
 						},
-						"created_at": "+275760-09-12T23:59:59.956Z",
-						"updated_at": "-271821-04-20T00:00:00.048Z",
-						"archived_at": "-143302-06-09T19:18:30.107Z"
-					}
+						"created_at": "1969-12-31T23:59:59.956Z",
+						"updated_at": "1970-01-01T00:00:00.012Z",
+						"archived_at": "1970-01-01T00:00:00.025Z"
+					},
+					null,
+					null
 				],
 				"view:Checkfu.SessionView@v6": [
 					{
@@ -10109,6 +10180,100 @@
 						"archived_at": "1969-12-31T23:59:59.994Z"
 					}
 				],
+				"policy-delivery:Checkfu.EnsureAutomationAlarm/Automation": [
+					{
+						"_tag": "automation.archived",
+						"capacity_id": ":tIVPf"
+					},
+					{
+						"_tag": "automation.created",
+						"capacity_id": "toString",
+						"name": "񿼮",
+						"description": null,
+						"agent_id": "prototype",
+						"agent_version": 2,
+						"environment_id": "\ud800",
+						"text": "@",
+						"schedule": {
+							"type": "cron",
+							"expression": "\t",
+							"timezone": "-1"
+						},
+						"session_inputs": ""
+					},
+					{
+						"_tag": "automation.unpaused",
+						"activation": 95
+					},
+					{
+						"_tag": "automation.created",
+						"capacity_id": "fK]Ddm~",
+						"name": "+f򎨤(􃷕#",
+						"description": null,
+						"agent_id": "\n",
+						"agent_version": 5,
+						"environment_id": "4T!",
+						"text": "t",
+						"schedule": {
+							"type": "cron",
+							"expression": "\u0000",
+							"timezone": ","
+						},
+						"session_inputs": "-1"
+					},
+					{
+						"_tag": "automation.paused",
+						"reason": "\udc00"
+					},
+					{
+						"_tag": "automation.created",
+						"name": "&q",
+						"description": "􈆬🠰󦆶󁱷",
+						"agent_id": "\ud800",
+						"agent_version": 16,
+						"environment_id": "-1",
+						"text": "4294967295",
+						"schedule": {
+							"type": "cron",
+							"expression": "prototype",
+							"timezone": "\n"
+						}
+					},
+					{
+						"_tag": "automation.updated",
+						"name": "OUe\"q2gcGQ",
+						"description": null,
+						"text": "`RXXk~PMjL",
+						"schedule": {
+							"type": "cron",
+							"expression": "\u0000",
+							"timezone": "D:gr10/"
+						},
+						"agent_version": 24,
+						"agent_id": "z5R#]_n?g8",
+						"environment_id": " ",
+						"revision": 5,
+						"activation": 1,
+						"rescheduled": true
+					},
+					{
+						"_tag": "automation.updated",
+						"name": "udr>ITStr)",
+						"description": null,
+						"text": "O\"+6gIKS",
+						"schedule": {
+							"type": "cron",
+							"expression": "\t",
+							"timezone": "o][0nl"
+						},
+						"agent_version": 95,
+						"agent_id": "toString",
+						"environment_id": "4294967295",
+						"revision": 5,
+						"activation": 19,
+						"rescheduled": false
+					}
+				],
 				"policy-delivery:Checkfu.StartAutomationRun/AutomationView": [
 					{
 						"id": "\udc00",
@@ -10333,6 +10498,64 @@
 						"created_at": "1970-01-01T00:00:00.037Z",
 						"updated_at": "+250323-10-09T16:46:03.289Z",
 						"archived_at": null
+					}
+				],
+				"policy-delivery:Checkfu.EnsureAutomationRunStarted/Automation": [
+					{
+						"_tag": "automation.fired",
+						"run": 20,
+						"session_id": "p",
+						"trigger": "manual",
+						"scheduled_at": null
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 52,
+						"session_id": "_?)V?@y",
+						"trigger": "schedule",
+						"scheduled_at": 32
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 74,
+						"session_id": "'osYWH];`",
+						"trigger": "manual",
+						"scheduled_at": null
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 96,
+						"session_id": "-1",
+						"trigger": "manual",
+						"scheduled_at": null
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 5,
+						"session_id": " x*_wZwDz5",
+						"trigger": "manual",
+						"scheduled_at": 20
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 95,
+						"session_id": "\u0000",
+						"trigger": "schedule",
+						"scheduled_at": null
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 7,
+						"session_id": "prototype",
+						"trigger": "schedule",
+						"scheduled_at": null
+					},
+					{
+						"_tag": "automation.fired",
+						"run": 58,
+						"session_id": "C@A!c1J]",
+						"trigger": "manual",
+						"scheduled_at": 96
 					}
 				],
 				"policy-delivery:Checkfu.FreeAutomationSlot/Automation": [
@@ -10577,7 +10800,21 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": false,
+								"allowed_hosts": [
+									"\ud800",
+									"np;G2s",
+									"0",
+									";",
+									"itFj*_m",
+									"\n",
+									"/<",
+									"uVXpVt",
+									"\udc00",
+									"\u0000"
+								]
 							}
 						}
 					},
@@ -10592,7 +10829,20 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"0",
+									"-1",
+									"0",
+									"\ud800",
+									"r",
+									"L(~1S",
+									"-1",
+									"\n",
+									"4294967295"
+								]
 							}
 						}
 					}
@@ -10652,7 +10902,21 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"prototype",
+									"prototype",
+									"L{qXk2^Xm!",
+									" ",
+									"]",
+									" ",
+									"prototype",
+									"wNe]4K-=J,",
+									": {3]B?1gC",
+									"\n"
+								]
 							}
 						}
 					}
@@ -10674,7 +10938,17 @@
 						"config": {
 							"type": "cloud",
 							"networking": {
-								"type": "unrestricted"
+								"type": "limited",
+								"allow_mcp_servers": true,
+								"allow_package_managers": true,
+								"allowed_hosts": [
+									"R#8d&_&V'A",
+									"0",
+									"\udc00",
+									"\u0000",
+									"__proto__",
+									"~IRWV_+["
+								]
 							}
 						}
 					},
@@ -10843,20 +11117,16 @@
 							"type": "cloud",
 							"networking": {
 								"type": "limited",
-								"allow_mcp_servers": true,
+								"allow_mcp_servers": false,
 								"allow_package_managers": false,
 								"allowed_hosts": [
-									"😀",
-									"\u0000",
-									"4294967295",
-									")",
-									"0[Yy8i$7@",
-									">",
-									"-~97Wm/f{",
-									"\t",
-									"1",
-									"-1"
+									"8P[FB)f\\n0",
+									"8i$7@Sl$>{"
 								]
+							},
+							"setup": {
+								"packages": {},
+								"script": "W"
 							}
 						}
 					},
@@ -12748,9 +13018,10 @@
 						"state": {
 							"status": "archived",
 							"vault_id": "\udc00",
-							"mcp_server_url": "__proto__",
-							"previous": "4294967295",
-							"custody": "held"
+							"url_claim": "__proto__",
+							"auth": "4294967295",
+							"previous": " ",
+							"custody": "erasing"
 						}
 					},
 					{
@@ -12758,8 +13029,9 @@
 						"state": {
 							"status": "archived",
 							"vault_id": "\u0000",
-							"mcp_server_url": "",
-							"previous": "",
+							"url_claim": "",
+							"auth": "",
+							"previous": " ",
 							"custody": ""
 						}
 					},
@@ -12768,9 +13040,10 @@
 						"state": {
 							"status": "active",
 							"vault_id": "",
-							"mcp_server_url": "Jy8seq*",
-							"previous": "G",
-							"custody": "held"
+							"url_claim": "Jy8seq*",
+							"auth": "G",
+							"previous": "\"8M",
+							"custody": ""
 						}
 					},
 					{
@@ -12778,9 +13051,10 @@
 						"state": {
 							"status": "",
 							"vault_id": "0",
-							"mcp_server_url": "\t",
-							"previous": "0",
-							"custody": "erasing"
+							"url_claim": "\t",
+							"auth": "0",
+							"previous": "",
+							"custody": ""
 						}
 					},
 					{
@@ -12788,9 +13062,10 @@
 						"state": {
 							"status": "",
 							"vault_id": "ETW",
-							"mcp_server_url": "\u0000",
-							"previous": "",
-							"custody": "held"
+							"url_claim": "\u0000",
+							"auth": "",
+							"previous": "toString",
+							"custody": "erased"
 						}
 					},
 					{
@@ -12798,9 +13073,10 @@
 						"state": {
 							"status": "deleted",
 							"vault_id": "",
-							"mcp_server_url": "",
-							"previous": "0",
-							"custody": ""
+							"url_claim": "",
+							"auth": "0",
+							"previous": "\u0000",
+							"custody": "erasing"
 						}
 					},
 					{
@@ -12808,9 +13084,10 @@
 						"state": {
 							"status": "archived",
 							"vault_id": "",
-							"mcp_server_url": "1+5eiZj",
-							"previous": "",
-							"custody": "storing"
+							"url_claim": "1+5eiZj",
+							"auth": "",
+							"previous": " ",
+							"custody": "erased"
 						}
 					},
 					{
@@ -12818,9 +13095,10 @@
 						"state": {
 							"status": "archived",
 							"vault_id": "9iH7&Fl-$B",
-							"mcp_server_url": "\t",
-							"previous": "{\"h:xHQB$B",
-							"custody": "storing"
+							"url_claim": "\t",
+							"auth": "{\"h:xHQB$B",
+							"previous": "\udc00",
+							"custody": ""
 						}
 					}
 				],
@@ -12862,82 +13140,66 @@
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": "~gjY[0.U=",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "4294967295"
-						},
+						"auth": "4294967295",
 						"display_name": "\udc00",
-						"previous": ""
+						"previous": "",
+						"url_claim": "{@7ZYb-h/n"
 					},
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": "m`",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "g"
-						},
+						"auth": "g",
 						"display_name": "__proto__",
-						"previous": ",> c+SlA}#"
+						"previous": ",> c+SlA}#",
+						"url_claim": "\t"
 					},
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": "=Fx^<yEbRX",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "0"
-						},
+						"auth": "0",
 						"display_name": null,
-						"previous": "|3"
+						"previous": "|3",
+						"url_claim": "\n"
 					},
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": "4294967295",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "prototype"
-						},
+						"auth": "prototype",
 						"display_name": "4294967295",
-						"previous": "C&#"
+						"previous": "C&#",
+						"url_claim": "ium\\_'4'2+"
 					},
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": "vkyh|uzwh",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "\udc00"
-						},
+						"auth": "\udc00",
 						"display_name": null,
-						"previous": "N("
+						"previous": "N(",
+						"url_claim": "-1"
 					},
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": " 1#z",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": ":4z=HyZcE"
-						},
+						"auth": ":4z=HyZcE",
 						"display_name": "",
-						"previous": "\udc00"
+						"previous": "\udc00",
+						"url_claim": "__proto__"
 					},
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": ">",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "prototype"
-						},
+						"auth": "prototype",
 						"display_name": null,
-						"previous": ""
+						"previous": "",
+						"url_claim": "N"
 					},
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": "__proto__",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "HX@1^_PV:,"
-						},
+						"auth": "HX@1^_PV:,",
 						"display_name": "\n",
-						"previous": ">r@,?f`rby"
+						"previous": ">r@,?f`rby",
+						"url_claim": "__proto__"
 					}
 				],
 				"event:Vaults.Credential/vault_credential.renamed": [
@@ -13436,79 +13698,54 @@
 						"archived_at": null
 					}
 				],
-				"view:Vaults.CredentialView@v0": [
+				"view:Vaults.CredentialView@v1": [
 					{
 						"id": "\t",
 						"type": "vault_credential",
-						"vault_id": "4294967295",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "uNU"
-						},
-						"display_name": "q",
-						"custody": "erasing",
-						"created_at": "+126060-09-01T17:47:49.488Z",
-						"updated_at": "+038819-06-20T15:04:44.183Z",
-						"archived_at": "1970-01-01T00:00:00.009Z"
-					},
-					{
-						"id": "__proto__",
-						"type": "vault_credential",
-						"vault_id": "|33??",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "\t"
-						},
-						"display_name": null,
-						"custody": "erasing",
-						"created_at": "1969-12-31T23:59:59.977Z",
-						"updated_at": "-271821-04-20T00:00:00.034Z",
-						"archived_at": null
+						"vault_id": "\t",
+						"auth": "&L&|I4N?+t",
+						"display_name": " ",
+						"custody": "held",
+						"created_at": "1970-01-01T00:00:00.048Z",
+						"updated_at": "+267374-08-16T15:25:49.218Z",
+						"archived_at": "-118052-11-19T04:15:49.534Z"
 					},
 					null,
-					null,
 					{
-						"id": "😀",
+						"id": "-1",
 						"type": "vault_credential",
-						"vault_id": "h",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "\t"
-						},
-						"display_name": null,
+						"vault_id": "[k~.wL0'No",
+						"auth": ".",
+						"display_name": "",
 						"custody": "storing",
-						"created_at": "1970-01-01T00:00:00.026Z",
-						"updated_at": "-238019-04-09T10:41:43.136Z",
-						"archived_at": null
+						"created_at": "-082711-11-11T23:11:46.160Z",
+						"updated_at": "+105574-04-18T04:26:49.997Z",
+						"archived_at": "-069725-09-27T03:48:00.277Z"
 					},
 					null,
+					null,
 					{
-						"id": "H,",
+						"id": ".')FTv^di5",
 						"type": "vault_credential",
-						"vault_id": "😀",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "toString"
-						},
-						"display_name": "{z.JqKSb'?",
-						"custody": "storing",
-						"created_at": "-234114-12-14T02:04:37.699Z",
-						"updated_at": "+275760-09-12T23:59:59.985Z",
-						"archived_at": "+079278-11-05T21:19:14.088Z"
-					},
-					{
-						"id": "2",
-						"type": "vault_credential",
-						"vault_id": "5=w=i,cv22",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "\u0000"
-						},
-						"display_name": "__proto__",
+						"vault_id": "prototype",
+						"auth": "prototype",
+						"display_name": "kfB!LVUT2^",
 						"custody": "erased",
-						"created_at": "+275760-09-12T23:59:59.983Z",
-						"updated_at": "1969-12-31T23:59:59.965Z",
-						"archived_at": "+014768-03-05T12:39:12.039Z"
+						"created_at": "+275760-09-12T23:59:59.958Z",
+						"updated_at": "1969-12-31T23:59:59.971Z",
+						"archived_at": null
+					},
+					null,
+					{
+						"id": "\ud800",
+						"type": "vault_credential",
+						"vault_id": "\udc00",
+						"auth": "\ud800",
+						"display_name": "f|{}0",
+						"custody": "erasing",
+						"created_at": "-176728-07-13T03:52:16.095Z",
+						"updated_at": "+275760-09-12T23:59:59.960Z",
+						"archived_at": null
 					}
 				],
 				"policy-delivery:Vaults.RetireReleasedCredentials/Vault": [
@@ -13643,12 +13880,10 @@
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": "__proto__",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "__proto__"
-						},
+						"auth": "__proto__",
 						"display_name": "\ud800",
-						"previous": ")CG0VnnH=a"
+						"previous": ")CG0VnnH=a",
+						"url_claim": "qdc&IE{dO`"
 					},
 					{
 						"_tag": "vault_credential.archived",
@@ -13671,12 +13906,10 @@
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": "\n",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "w1nArN@[2["
-						},
+						"auth": "w1nArN@[2[",
 						"display_name": null,
-						"previous": ")U*+0}IG-Q"
+						"previous": ")U*+0}IG-Q",
+						"url_claim": "__proto__"
 					},
 					{
 						"_tag": "vault.archived",
@@ -13685,12 +13918,10 @@
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": "__proto__",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "\udc00"
-						},
+						"auth": "\udc00",
 						"display_name": null,
-						"previous": ""
+						"previous": "",
+						"url_claim": "\n"
 					},
 					{
 						"_tag": "vault.deleted",
@@ -13703,12 +13934,10 @@
 					{
 						"_tag": "vault_credential.created",
 						"vault_id": "q3Ex*O.|ah",
-						"auth": {
-							"type": "static_bearer",
-							"mcp_server_url": "`Vbss<|WIB"
-						},
+						"auth": "`Vbss<|WIB",
 						"display_name": null,
-						"previous": "0"
+						"previous": "0",
+						"url_claim": "__proto__"
 					}
 				],
 				"saga-step:Checkfu.RunTurn/start-model-request": [
@@ -16993,383 +17222,350 @@
 				],
 				"harness-call:PiHarness.prepareWorkspace/args": [
 					[
-						"toString",
+						")n*(P",
 						{
-							"turn": 4.19177049349828e+212
-						},
-						[],
-						null
-					],
-					[
-						"prototype",
-						{
-							"turn": -1.3004206971738986e+260
+							"turn": 6.447002092671215e+210
 						},
 						[
 							{
-								"id": "\u0000",
-								"url": "ot2\"nPL?|",
-								"mount_path": "eun-8FH",
+								"id": "",
+								"url": "0",
+								"mount_path": " W`et\\VJ;,",
+								"checkout": {
+									"type": "commit",
+									"sha": "01b46eff0b5662c718441a3445992d0988b3a1c5"
+								},
+								"access": "read_only",
+								"requires_token": true
+							}
+						],
+						null,
+						null
+					],
+					[
+						"",
+						{
+							"turn": 1.7976931348623137e+308
+						},
+						[],
+						[
+							"gzkPV n!r ",
+							"%Z]]9#B4)x",
+							",h&:S",
+							"%H|r)DLEXt",
+							"%$i",
+							"--xxZed>g\\",
+							" ",
+							"4294967295",
+							"Z@#!7Q+NeJ",
+							"@3}VriNe_I"
+						]
+					],
+					[
+						"0",
+						{
+							"turn": 4.4195549621953566e-75
+						},
+						[],
+						null,
+						null
+					],
+					[
+						"",
+						{
+							"turn": -1.7976931348623141e+308
+						},
+						[],
+						[
+							"\t",
+							" ",
+							"prototype",
+							"ahdLP5tGtU"
+						],
+						{
+							"type": "cloud",
+							"networking": {
+								"type": "limited",
+								"allow_mcp_servers": false,
+								"allow_package_managers": false,
+								"allowed_hosts": [
+									"\n",
+									"4294967295",
+									"\udc00",
+									"f#*\"G`7Y|.",
+									"l",
+									"v@9b0!.0"
+								]
+							},
+							"setup": {}
+						}
+					],
+					[
+						"z4M+@YToot",
+						{
+							"turn": 6.4e-323
+						},
+						[
+							{
+								"id": "eun-8FH",
+								"url": "']j8",
+								"mount_path": "",
+								"checkout": null,
+								"access": "read_only",
+								"requires_token": true
+							},
+							{
+								"id": "\ud800",
+								"url": "toString",
+								"mount_path": "2=~rk\"%=$f",
+								"checkout": {
+									"type": "commit",
+									"sha": "6580c04be0fbfb8046483eea1ceb77c40c389679"
+								},
+								"access": "read_write"
+							},
+							{
+								"id": "NWhI7])N",
+								"url": "😀",
+								"mount_path": "yBh<'Za=lR",
+								"checkout": {
+									"type": "branch",
+									"name": "4294967295"
+								},
+								"access": "read_write"
+							},
+							{
+								"id": "\t",
+								"url": "\udc00",
+								"mount_path": "-1",
 								"checkout": null,
 								"access": "read_only"
 							},
 							{
-								"id": "prototype",
-								"url": "",
-								"mount_path": "4294967295",
-								"checkout": null,
-								"access": "read_write"
-							}
-						],
-						[
-							"\\2=~",
-							""
-						]
-					],
-					[
-						"4294967295",
-						{
-							"turn": -2.1215835561348527e-100
-						},
-						[
-							{
 								"id": "",
-								"url": "eq",
-								"mount_path": "\n",
-								"checkout": null,
-								"access": "read_write"
-							}
-						],
-						null
-					],
-					[
-						" 8]&J]r1Z*",
-						{
-							"turn": -1.149180543448453e-65
-						},
-						[
-							{
-								"id": "5hb",
-								"url": "$",
-								"mount_path": "Vg7%KGED",
-								"checkout": {
-									"type": "commit",
-									"sha": "d82381e90584ae0b776dea873e8e753d55545822"
-								},
-								"access": "read_only",
-								"requires_token": true
-							},
-							{
-								"id": "bheB67h",
-								"url": "😀",
-								"mount_path": ">lOPXEKvg",
+								"url": "+{R1",
+								"mount_path": "dTjXpsTtoQ",
 								"checkout": {
 									"type": "branch",
-									"name": "0"
+									"name": "WrAk|Yz`t"
 								},
+								"access": "read_write",
+								"requires_token": true
+							},
+							{
+								"id": "15PJRWoko,",
+								"url": "prototype",
+								"mount_path": "",
+								"checkout": null,
 								"access": "read_only",
 								"requires_token": true
 							},
 							{
-								"id": "",
-								"url": "{7U}E}-Q^N",
-								"mount_path": "\t",
+								"id": "\n",
+								"url": "gIbO/?*",
+								"mount_path": "-1",
 								"checkout": null,
 								"access": "read_write"
 							},
 							{
+								"id": "`]/rpR",
+								"url": "4294967295",
+								"mount_path": "\u0000",
+								"checkout": null,
+								"access": "read_only",
+								"requires_token": true
+							},
+							{
+								"id": "\udc00",
+								"url": "F;_,j1 %=",
+								"mount_path": " ",
+								"checkout": null,
+								"access": "read_write"
+							},
+							{
+								"id": "\\T n",
+								"url": "4294967295",
+								"mount_path": "0",
+								"checkout": {
+									"type": "branch",
+									"name": "G"
+								},
+								"access": "read_only"
+							}
+						],
+						null,
+						{
+							"type": "cloud",
+							"networking": {
+								"type": "unrestricted"
+							},
+							"setup": {}
+						}
+					],
+					[
+						"",
+						{
+							"turn": -5.982383969641699e+195
+						},
+						[
+							{
+								"id": "eq",
+								"url": "\n",
+								"mount_path": "Xx%,@ [<#/",
+								"checkout": {
+									"type": "branch",
+									"name": "R"
+								},
+								"access": "read_write"
+							},
+							{
+								"id": "FGUqU0\"k\\R",
+								"url": "6xx:{l#>_ ",
+								"mount_path": "",
+								"checkout": {
+									"type": "branch",
+									"name": "+"
+								},
+								"access": "read_write",
+								"requires_token": true
+							},
+							{
+								"id": "LSa",
+								"url": "JRtKltz0je",
+								"mount_path": "toString",
+								"checkout": {
+									"type": "commit",
+									"sha": "bbe37985fc0f5692ed2a538568bf7495872b3d97"
+								},
+								"access": "read_only"
+							},
+							{
 								"id": "",
-								"url": "9pD$bL",
-								"mount_path": "0(ZKo{ck",
+								"url": "\ud800",
+								"mount_path": "",
+								"checkout": null,
+								"access": "read_write"
+							},
+							{
+								"id": "\n",
+								"url": "\udc00",
+								"mount_path": "d,7",
+								"checkout": {
+									"type": "commit",
+									"sha": "93c3c213fdefa6f0a1ec1316745a6ce455dbefe8"
+								},
+								"access": "read_only"
+							},
+							{
+								"id": "\udc00",
+								"url": "4294967295",
+								"mount_path": "",
+								"checkout": null,
+								"access": "read_only"
+							},
+							{
+								"id": "\t",
+								"url": "0",
+								"mount_path": "\n",
 								"checkout": {
 									"type": "branch",
 									"name": "\udc00"
 								},
-								"access": "read_only",
+								"access": "read_write",
 								"requires_token": true
 							},
 							{
-								"id": "\\uS0mqi^",
-								"url": "",
-								"mount_path": "l4l 0i",
+								"id": "T7h)l[XG6'",
+								"url": "\ud800",
+								"mount_path": " ",
 								"checkout": null,
 								"access": "read_only",
 								"requires_token": true
 							},
 							{
 								"id": "",
-								"url": "😀",
-								"mount_path": "\n",
+								"url": "",
+								"mount_path": "FF<BHL?.Q6",
 								"checkout": {
 									"type": "commit",
-									"sha": "1222713280a7db6bd64de25d203a8f7b4f26e661"
+									"sha": "9d2663c6aafe9f650635dfaf3cd4aabce3a247ad"
 								},
-								"access": "read_write"
+								"access": "read_write",
+								"requires_token": true
 							},
 							{
-								"id": "prototype",
-								"url": "\u0000",
-								"mount_path": "\n",
-								"checkout": {
-									"type": "branch",
-									"name": "P"
-								},
-								"access": "read_write"
+								"id": "6xp_^^s-]$",
+								"url": "-1",
+								"mount_path": "toString",
+								"checkout": null,
+								"access": "read_write",
+								"requires_token": true
+							}
+						],
+						[]
+					],
+					[
+						"4<o!",
+						{
+							"turn": -2.752620702324275e+116
+						},
+						[
+							{
+								"id": "xy%?/",
+								"url": "_J98aNZn]p",
+								"mount_path": "xMu5c((UWP",
+								"checkout": null,
+								"access": "read_write",
+								"requires_token": true
 							},
 							{
 								"id": "\n",
-								"url": "__proto__",
-								"mount_path": "7BX",
+								"url": "J",
+								"mount_path": "",
 								"checkout": {
-									"type": "commit",
-									"sha": "55a897caa68a8d89b04ae08316deba606b244ccc"
+									"type": "branch",
+									"name": "DF(B9"
 								},
 								"access": "read_only",
 								"requires_token": true
+							},
+							{
+								"id": "__proto__",
+								"url": "\ud800",
+								"mount_path": "s_+",
+								"checkout": {
+									"type": "commit",
+									"sha": "4e389300d452a8808a388cfc86b45eac4d1bbf49"
+								},
+								"access": "read_only",
+								"requires_token": true
+							},
+							{
+								"id": ">cW)T*",
+								"url": "cF",
+								"mount_path": "|PBT4MJBG}",
+								"checkout": null,
+								"access": "read_only"
 							},
 							{
 								"id": "\u0000",
-								"url": "GfdI3\\msn\"",
-								"mount_path": "",
-								"checkout": null,
-								"access": "read_write"
-							}
-						],
-						null
-					],
-					[
-						"prototype",
-						{
-							"turn": -5232239.594657307
-						},
-						[
-							{
-								"id": "😀",
-								"url": "0",
-								"mount_path": "prototype",
-								"checkout": {
-									"type": "commit",
-									"sha": "b5b4c856bf0aac2f99721ac09ab5242b79bd6b0f"
-								},
-								"access": "read_only"
-							},
-							{
-								"id": ":",
-								"url": "$y>J'",
-								"mount_path": "sQJ25Ybi}h",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "😀",
-								"url": " ",
-								"mount_path": "\u0000",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							}
-						],
-						null
-					],
-					[
-						"__proto__",
-						{
-							"turn": 4.9967298046102505e-278
-						},
-						[
-							{
-								"id": "😀",
-								"url": "\u0000",
-								"mount_path": "wjLxy%?/h:",
-								"checkout": {
-									"type": "commit",
-									"sha": "4b9a717318830e29b45614bac8e1f4e389300d45"
-								},
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "TKS~$f",
-								"url": "j2aS\"Q",
-								"mount_path": "~BhrQ5EE",
-								"checkout": null,
-								"access": "read_only"
-							},
-							{
-								"id": "",
-								"url": "1hq<9mI",
-								"mount_path": "",
-								"checkout": null,
-								"access": "read_write"
-							},
-							{
-								"id": "8dZT({mY",
-								"url": "prototype",
-								"mount_path": "*Nj1cFT>G|",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "-1",
-								"url": "}wmA",
-								"mount_path": "\u0000",
-								"checkout": null,
-								"access": "read_only",
-								"requires_token": true
-							},
-							{
-								"id": "/&9JD@DPPh",
-								"url": "J",
-								"mount_path": "fK}jf/Pa:I",
-								"checkout": null,
-								"access": "read_only",
-								"requires_token": true
-							},
-							{
-								"id": "a",
-								"url": "3VC^,6xe",
-								"mount_path": "bbmi@LF*|r",
-								"checkout": {
-									"type": "commit",
-									"sha": "0ab7158508396c741a849b2332a6f8d45772572e"
-								},
-								"access": "read_write"
-							},
-							{
-								"id": "",
-								"url": "1u~`P6oQzJ",
-								"mount_path": "0}",
-								"checkout": {
-									"type": "commit",
-									"sha": "9d90a37ee251129158706b33403cfba9db34ae27"
-								},
-								"access": "read_write"
-							},
-							{
-								"id": "\n",
-								"url": "y)+CuJV",
-								"mount_path": "`8",
-								"checkout": {
-									"type": "branch",
-									"name": "}T4"
-								},
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "toString",
-								"url": "\u0000",
-								"mount_path": "&htAtVk3J",
+								"url": "eIz/&9",
+								"mount_path": "DPP",
 								"checkout": null,
 								"access": "read_only"
 							}
 						],
+						[],
 						null
 					],
 					[
-						"\t",
+						"&",
 						{
-							"turn": -1.7637205891905912e-203
+							"turn": 3.0358485626778817e-171
 						},
 						[
 							{
-								"id": "-1",
-								"url": "\n",
-								"mount_path": "ry<Gg22(V",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "W",
-								"url": "0",
-								"mount_path": "",
-								"checkout": {
-									"type": "commit",
-									"sha": "29c0fb6e57bd9fd1d575ed91e2b6d96e930ef225"
-								},
-								"access": "read_only"
-							},
-							{
-								"id": "^",
-								"url": "C2HkPVjlm0",
-								"mount_path": "4294967295",
-								"checkout": null,
-								"access": "read_only",
-								"requires_token": true
-							},
-							{
-								"id": "",
-								"url": "toString",
-								"mount_path": "\n",
-								"checkout": {
-									"type": "commit",
-									"sha": "2a8e1935a23deaf4a78fc8ede1aa0295a306939f"
-								},
-								"access": "read_only"
-							},
-							{
-								"id": "",
-								"url": "f|qvB",
-								"mount_path": "QVxPNT.d:#",
-								"checkout": null,
-								"access": "read_only"
-							},
-							{
-								"id": "LM }2\\r",
-								"url": "\n",
-								"mount_path": "",
-								"checkout": null,
-								"access": "read_only"
-							},
-							{
-								"id": "aL.",
-								"url": "",
-								"mount_path": "<ar9^TN",
-								"checkout": null,
-								"access": "read_write"
-							},
-							{
-								"id": "0",
-								"url": "peHHv*`H",
-								"mount_path": "\ud800",
-								"checkout": null,
-								"access": "read_only"
-							},
-							{
-								"id": "8",
-								"url": "tR",
-								"mount_path": "\n",
-								"checkout": {
-									"type": "commit",
-									"sha": "dd93122841c1ce70e1d7df1bed7648d614011e23"
-								},
-								"access": "read_write"
-							},
-							{
-								"id": "e[@<W_]",
-								"url": "))",
-								"mount_path": "",
-								"checkout": {
-									"type": "commit",
-									"sha": "f589b98bc820f15719e4bd49aea32c09612ebc72"
-								},
-								"access": "read_only",
-								"requires_token": true
-							}
-						],
-						null
-					],
-					[
-						"q0&XZK",
-						{
-							"turn": 5.320206121027413e-200
-						},
-						[
-							{
-								"id": "",
+								"id": "_02",
 								"url": "prototype",
 								"mount_path": "F)",
 								"checkout": null,
@@ -17418,30 +17614,6 @@
 								"mount_path": "",
 								"checkout": null,
 								"access": "read_only"
-							},
-							{
-								"id": "G[5)",
-								"url": "",
-								"mount_path": "prototype",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "😀",
-								"url": "",
-								"mount_path": "hO3t:3E-L{",
-								"checkout": null,
-								"access": "read_write",
-								"requires_token": true
-							},
-							{
-								"id": "😀",
-								"url": "?%XuA>*~",
-								"mount_path": " ",
-								"checkout": null,
-								"access": "read_only",
-								"requires_token": true
 							}
 						],
 						null
@@ -17477,7 +17649,8 @@
 						"interrupted": true
 					},
 					{
-						"ok": true
+						"ok": true,
+						"environment_config": null
 					}
 				],
 				"harness-call:PiHarness.storeRepositoryToken/args": [
@@ -17641,81 +17814,190 @@
 						"M/cH!S~%=^",
 						"@'",
 						{
-							"type": "static_bearer",
-							"token": "4294967295"
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "exact",
+									"targets": [
+										"w[=dB"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "$",
+									"value": "jM0xa"
+								}
+							},
+							"token": "T*<xF%aQq:"
 						},
-						"",
-						"replace"
+						"create"
 					],
 					[
 						"\u0000",
 						"",
 						{
-							"type": "static_bearer",
-							"token": ""
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"&9U34V8{"
+									]
+								},
+								"send": {
+									"type": "basic",
+									"username": "pS'O{ ",
+									"password": "Ud(H1T&y)J"
+								}
+							},
+							"token": "'ju,,CaO8-"
 						},
-						"&9U34V8",
 						"replace"
 					],
 					[
 						"lK-@=B\"WOS",
 						"4Wa",
 						{
-							"type": "static_bearer",
-							"token": "%Kmqcg\\h k"
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"-1",
+										"g\\h kocr",
+										"s'\\hFk+\\",
+										"toString",
+										"|",
+										"0",
+										"gcom!/I9MP",
+										"prototype"
+									]
+								},
+								"send": {
+									"type": "basic",
+									"username": "",
+									"password": "|lF-7`@*s"
+								}
+							},
+							"token": "\n"
 						},
-						"oPbs'\\hFk",
-						"create"
-					],
-					[
-						"",
-						">d+qp<",
-						{
-							"type": "static_bearer",
-							"token": " "
-						},
-						"toString",
 						"replace"
 					],
 					[
 						"vREK,AB\\",
 						"s89",
 						{
-							"type": "static_bearer",
-							"token": "X"
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"'",
+										"\udc00"
+									]
+								},
+								"send": {
+									"type": "basic",
+									"username": "",
+									"password": "Zp4%wHZv`J"
+								}
+							},
+							"token": ""
 						},
-						"\udc00",
 						"create"
-					],
-					[
-						"Ki{~0Vdtv<",
-						"\udc00",
-						{
-							"type": "static_bearer",
-							"token": "__proto__"
-						},
-						"prototype",
-						"replace"
 					],
 					[
 						"\u0000",
 						"😀",
 						{
-							"type": "static_bearer",
-							"token": "Vb"
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"W_)7",
+										" "
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "`^J5-D9*",
+									"value": ""
+								}
+							},
+							"token": "__proto__"
 						},
-						"__proto__",
 						"replace"
 					],
 					[
 						"\u0000",
 						"aHhYA(F4@n",
 						{
-							"type": "static_bearer",
-							"token": "EbJbK"
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "prefix",
+									"targets": [
+										"toString",
+										"toString",
+										"\t",
+										"amV.",
+										"\udc00"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "D",
+									"value": "N9n61hj"
+								}
+							},
+							"token": "😀"
 						},
-						"prototype",
+						"create"
+					],
+					[
+						"",
+						"b^EIU3-:T(",
+						{
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "exact",
+									"targets": [
+										":"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "_",
+									"value": "y6/E/i|-4-"
+								}
+							},
+							"token": ""
+						},
 						"replace"
+					],
+					[
+						"prototype",
+						"_",
+						{
+							"auth": {
+								"type": "static_secret",
+								"scope": {
+									"match": "exact",
+									"targets": [
+										"meB4J"
+									]
+								},
+								"send": {
+									"type": "header",
+									"name": "%",
+									"value": "%og"
+								}
+							},
+							"token": "\u0000"
+						},
+						"create"
 					]
 				],
 				"harness-call:PiHarness.putSecret/result": [
@@ -17905,25 +18187,209 @@
 					"CREATE TABLE IF NOT EXISTS checkfu_turn_calls (turn INTEGER NOT NULL, task_id INTEGER NOT NULL, PRIMARY KEY (turn, task_id))",
 					"CREATE TABLE IF NOT EXISTS checkfu_turn_calls (turn INTEGER NOT NULL, task_id INTEGER NOT NULL, PRIMARY KEY (turn, task_id))"
 				],
-				"webhook-table:webhook_deliveries": [
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)",
-					"CREATE TABLE IF NOT EXISTS webhook_deliveries (delivery_id TEXT PRIMARY KEY, event_id TEXT NOT NULL, event_type TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE, payload_json TEXT NOT NULL, status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 6, next_attempt_at INTEGER, last_attempt_at INTEGER, last_http_status INTEGER, last_outcome TEXT, last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, completed_at INTEGER)"
+				"webhook-record:delivery": [
+					{
+						"delivery_id": "",
+						"event_id": "toString",
+						"event_type": "\t",
+						"dedupe_key": "",
+						"payload_json": "",
+						"status": "skipped",
+						"attempt_count": 2,
+						"max_attempts": 15,
+						"next_attempt_at": -6,
+						"last_attempt_at": -2,
+						"last_http_status": -21,
+						"last_outcome": "invalid_destination",
+						"last_error": "",
+						"created_at": -6,
+						"updated_at": 100,
+						"completed_at": -4
+					},
+					{
+						"delivery_id": "\u0000",
+						"event_id": "\u0000",
+						"event_type": "\u0000",
+						"dedupe_key": "",
+						"payload_json": ":-fB4",
+						"status": "succeeded",
+						"attempt_count": -14,
+						"max_attempts": 0,
+						"next_attempt_at": null,
+						"last_attempt_at": null,
+						"last_http_status": null,
+						"last_outcome": "network_error",
+						"last_error": null,
+						"created_at": -82,
+						"updated_at": -6,
+						"completed_at": null
+					},
+					{
+						"delivery_id": "%B=ULMP~wB",
+						"event_id": "0",
+						"event_type": "@s!e0DkydQ",
+						"dedupe_key": "4294967295",
+						"payload_json": "4294967295",
+						"status": "succeeded",
+						"attempt_count": -94,
+						"max_attempts": -6,
+						"next_attempt_at": -1,
+						"last_attempt_at": null,
+						"last_http_status": null,
+						"last_outcome": "http_redirect",
+						"last_error": " ",
+						"created_at": -5,
+						"updated_at": -81,
+						"completed_at": null
+					},
+					{
+						"delivery_id": "k6",
+						"event_id": "😀",
+						"event_type": "siE@'PCdQk",
+						"dedupe_key": "BsPowV[h]7",
+						"payload_json": "g0K27rvokW",
+						"status": "succeeded",
+						"attempt_count": -6,
+						"max_attempts": 68,
+						"next_attempt_at": -99,
+						"last_attempt_at": -3,
+						"last_http_status": -67,
+						"last_outcome": null,
+						"last_error": "prototype",
+						"created_at": 0,
+						"updated_at": 95,
+						"completed_at": 67
+					},
+					{
+						"delivery_id": "4294967295",
+						"event_id": "=",
+						"event_type": "YDs%8z4K7o",
+						"dedupe_key": "-9LsUm",
+						"payload_json": "prototype",
+						"status": "succeeded",
+						"attempt_count": 4,
+						"max_attempts": -5,
+						"next_attempt_at": -2,
+						"last_attempt_at": 94,
+						"last_http_status": 1,
+						"last_outcome": null,
+						"last_error": "0",
+						"created_at": 3,
+						"updated_at": 99,
+						"completed_at": null
+					},
+					{
+						"delivery_id": "d",
+						"event_id": "1a}NN@fcMc",
+						"event_type": "\ud800",
+						"dedupe_key": "\t",
+						"payload_json": " ",
+						"status": "skipped",
+						"attempt_count": 42,
+						"max_attempts": -33,
+						"next_attempt_at": null,
+						"last_attempt_at": 99,
+						"last_http_status": -72,
+						"last_outcome": null,
+						"last_error": null,
+						"created_at": -100,
+						"updated_at": 0,
+						"completed_at": null
+					},
+					{
+						"delivery_id": "6c%=fD^+aT",
+						"event_id": "H&[|\"-+~Vn",
+						"event_type": "4m&-U6u^T!",
+						"dedupe_key": "",
+						"payload_json": "\t",
+						"status": "pending",
+						"attempt_count": 79,
+						"max_attempts": -1,
+						"next_attempt_at": null,
+						"last_attempt_at": null,
+						"last_http_status": null,
+						"last_outcome": null,
+						"last_error": null,
+						"created_at": 4,
+						"updated_at": 13,
+						"completed_at": null
+					},
+					{
+						"delivery_id": "\u0000",
+						"event_id": "g'@lh%)[%F",
+						"event_type": "\u0000",
+						"dedupe_key": "-",
+						"payload_json": " ",
+						"status": "pending",
+						"attempt_count": -83,
+						"max_attempts": 0,
+						"next_attempt_at": 69,
+						"last_attempt_at": -31,
+						"last_http_status": 51,
+						"last_outcome": "http_5xx",
+						"last_error": null,
+						"created_at": -60,
+						"updated_at": -1,
+						"completed_at": 5
+					}
 				],
-				"webhook-table:webhook_health_outcomes": [
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS webhook_health_outcomes (outcome_id TEXT PRIMARY KEY, definition_revision INTEGER NOT NULL, outcome TEXT NOT NULL, observed_at INTEGER NOT NULL, created_at INTEGER NOT NULL)"
+				"webhook-record:health_outcome": [
+					{
+						"outcome_id": "SMf0TE@",
+						"definition_revision": -2,
+						"outcome": "redirect",
+						"observed_at": -31,
+						"created_at": 5
+					},
+					{
+						"outcome_id": " ",
+						"definition_revision": -6,
+						"outcome": "failed",
+						"observed_at": 1,
+						"created_at": 91
+					},
+					{
+						"outcome_id": "GXbi",
+						"definition_revision": 96,
+						"outcome": "failed",
+						"observed_at": 0,
+						"created_at": 95
+					},
+					{
+						"outcome_id": " ",
+						"definition_revision": 6,
+						"outcome": "failed",
+						"observed_at": -5,
+						"created_at": -47
+					},
+					{
+						"outcome_id": "2wC>g8IE-k",
+						"definition_revision": -100,
+						"outcome": "failed",
+						"observed_at": 94,
+						"created_at": 0
+					},
+					{
+						"outcome_id": "}o",
+						"definition_revision": -6,
+						"outcome": "redirect",
+						"observed_at": 28,
+						"created_at": -58
+					},
+					{
+						"outcome_id": "",
+						"definition_revision": 22,
+						"outcome": "redirect",
+						"observed_at": -6,
+						"created_at": -98
+					},
+					{
+						"outcome_id": "pNEq}/28?=",
+						"definition_revision": -4,
+						"outcome": "redirect",
+						"observed_at": 80,
+						"created_at": -95
+					}
 				],
 				"webhook-callback:WebhookFanout/fanoutPage": [
 					{
@@ -18112,14 +18578,14 @@
 					}
 				],
 				"vault-table:secrets": [
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)",
-					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL, target TEXT NOT NULL)"
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)",
+					"CREATE TABLE IF NOT EXISTS secrets (credential_id TEXT PRIMARY KEY, secret TEXT NOT NULL)"
 				],
 				"vault-table:tombstones": [
 					"CREATE TABLE IF NOT EXISTS tombstones (credential_id TEXT PRIMARY KEY)",

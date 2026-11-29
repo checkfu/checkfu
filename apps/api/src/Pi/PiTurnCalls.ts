@@ -53,5 +53,3 @@ export const turnCallLog = (sql: SqlExecutor): ((turn: number) => TurnCalls) => 
 			].map((row) => decodePlaced(row).task_id),
 	})
 }
-
-export type TurnCallLog = ReturnType<typeof turnCallLog>

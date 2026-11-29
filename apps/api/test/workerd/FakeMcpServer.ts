@@ -8,7 +8,7 @@ import {
 } from "@modelcontextprotocol/server"
 import { z } from "zod"
 
-export interface RecordedMcpToolCall {
+interface RecordedMcpToolCall {
 	readonly tool: string
 	readonly arguments: unknown
 	readonly token: string | undefined

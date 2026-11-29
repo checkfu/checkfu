@@ -34,7 +34,8 @@ const request: fc.Arbitrary<CredentialRequest> = fc
 			mcp_server_name: `s${pair.server}`,
 			credential_id: `cred_x${pair.credential}`,
 			vault_id: pair.target === null ? null : `vlt_x${pair.credential}`,
-			target: pair.target === null ? null : url(pair.target),
+			match: "exact" as const,
+			targets: pair.target === null ? null : [url(pair.target)],
 		})),
 		vaults: named
 			.filter((index) => index < vaults.length)
@@ -75,7 +76,7 @@ describe("The credential each MCP server gets", () => {
 					if (named !== undefined) {
 						expect(given?.credential_id).toBe(named.credential_id)
 						expect(given?.vault_id).toBe(named.vault_id)
-						expect(named.target).toBe(server.url)
+						expect(named.targets).toContain(server.url)
 					} else if (matches.size === 0) {
 						expect(given).toBeUndefined()
 					} else {
@@ -101,9 +102,10 @@ describe("The credential each MCP server gets", () => {
 				const names = input.explicit.map((pair) => pair.mcp_server_name)
 				const duplicate = new Set(names).size !== names.length
 				const unknown = names.some((name) => !input.servers.some((s) => s.name === name))
-				const mistargeted = input.explicit.some(
-					(pair) => input.servers.find((s) => s.name === pair.mcp_server_name)?.url !== pair.target,
-				)
+				const mistargeted = input.explicit.some((pair) => {
+					const serverUrl = input.servers.find((s) => s.name === pair.mcp_server_name)?.url
+					return serverUrl === undefined || !(pair.targets ?? []).includes(serverUrl)
+				})
 				const ambiguous = input.servers.filter(
 					(server) => !names.includes(server.name) && matchesIn(input, server.name).size > 1,
 				)
@@ -193,5 +195,51 @@ describe("The credential each MCP server gets", () => {
 		] as const) {
 			expect(mcpHostAllowed(limited(false, [configured]), requested)).toBe(allowed)
 		}
+	})
+})
+
+describe("a credential named for an MCP server by its targets", () => {
+	const server = { type: "url" as const, name: "docs", url: "https://docs.example.com/mcp/v1" }
+	const named = (targets: ReadonlyArray<string>, match: "exact" | "prefix" = "prefix") =>
+		resolveMcpServerCredentials({
+			servers: [server],
+			explicit: [
+				{ mcp_server_name: "docs", credential_id: "vcrd_1", vault_id: "vlt_1", match, targets },
+			],
+			vaults: [],
+		})
+
+	it("binds when a target is a path prefix of the server URL", () => {
+		expect(named(["https://docs.example.com/mcp"])).toEqual(
+			Result.succeed([{ mcp_server_name: "docs", credential_id: "vcrd_1", vault_id: "vlt_1" }]),
+		)
+	})
+
+	it("refuses a target that only shares the start of a path segment", () => {
+		expect(Result.isFailure(named(["https://docs.example.com/mc"]))).toBe(true)
+		expect(Result.isFailure(named(["https://other.example.com/mcp"]))).toBe(true)
+	})
+
+	it("binds an MCP server token only to its exact URL, query included", () => {
+		const tenant = { ...server, url: "https://docs.example.com/mcp?tenant=a" }
+		const exact = (url: string, target: string) =>
+			resolveMcpServerCredentials({
+				servers: [{ ...tenant, url }],
+				explicit: [
+					{
+						mcp_server_name: "docs",
+						credential_id: "vcrd_1",
+						vault_id: "vlt_1",
+						match: "exact",
+						targets: [target],
+					},
+				],
+				vaults: [],
+			})
+		expect(Result.isSuccess(exact(tenant.url, tenant.url))).toBe(true)
+		expect(Result.isFailure(exact("https://docs.example.com/mcp?tenant=b", tenant.url))).toBe(true)
+		expect(
+			Result.isFailure(exact("https://docs.example.com/mcp/admin", "https://docs.example.com/mcp")),
+		).toBe(true)
 	})
 })

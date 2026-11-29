@@ -1,3 +1,4 @@
+import type { EnvironmentConfig } from "@checkfu/sdk/Schemas"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 
 const notAllowed = (host: string) =>
@@ -19,6 +20,37 @@ export const PACKAGE_REGISTRY_HOSTS: ReadonlyArray<string> = [
 	"repo1.maven.org",
 	"deb.debian.org",
 ]
+
+export const SETUP_REGISTRY_HOSTS: Readonly<Record<"apt" | "npm" | "pip", ReadonlyArray<string>>> =
+	{
+		apt: PACKAGE_REGISTRY_HOSTS.filter((host) => host === "deb.debian.org"),
+		npm: PACKAGE_REGISTRY_HOSTS.filter((host) => host === "registry.npmjs.org"),
+		pip: PACKAGE_REGISTRY_HOSTS.filter(
+			(host) => host === "pypi.org" || host === "files.pythonhosted.org",
+		),
+	}
+
+export const allowedHostsOf = (config: EnvironmentConfig | null): ReadonlyArray<string> | null =>
+	config === null
+		? []
+		: config.networking.type === "limited"
+			? [
+					...config.networking.allowed_hosts,
+					...(config.networking.allow_package_managers ? PACKAGE_REGISTRY_HOSTS : []),
+				]
+			: null
+
+export const pinnedAllowedHosts = (
+	pinned:
+		| { readonly hosts: ReadonlyArray<string> | null; readonly config?: EnvironmentConfig | null }
+		| undefined,
+	legacy: ReadonlyArray<string> | null | undefined,
+): ReadonlyArray<string> | null => {
+	if (pinned === undefined) {
+		return legacy === undefined ? [] : legacy
+	}
+	return pinned.config === undefined ? pinned.hosts : allowedHostsOf(pinned.config)
+}
 
 export interface MachineNetwork {
 	readonly allowedHosts: () => ReadonlyArray<string> | null

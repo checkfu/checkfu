@@ -1,3 +1,9 @@
+import {
+	MAX_CREDENTIAL_TARGET_LENGTH,
+	MAX_CREDENTIAL_TARGETS,
+	MAX_SEND_TEMPLATE_LENGTH,
+} from "@checkfu/sdk/CredentialTarget"
+import * as Option from "effect/Option"
 import * as Domain from "@alchemy.run/domain"
 import { Story } from "@alchemy.run/domain/Story"
 import { describe, expect, it } from "@effect/vitest"
@@ -31,7 +37,7 @@ import {
 	CredentialAttached,
 	CredentialCreated,
 	CredentialLimitReached,
-	CredentialUrlConflict,
+	CredentialClaimTaken,
 } from "../src/Vault/CreateCredential.command.ts"
 import { CreateVault, VaultAlreadyExists, VaultCreated } from "../src/Vault/CreateVault.command.ts"
 import { Credential } from "../src/Vault/Credential.aggregate.ts"
@@ -61,7 +67,12 @@ import {
 	SettleCredentialSecret,
 	SettleCredentialSecretLive,
 } from "../src/Vault/SettleCredentialSecret.policy.ts"
-import { MAX_MCP_SERVER_URL_LENGTH, MAX_VAULT_CREDENTIALS } from "../src/Vault/VaultTypes.ts"
+import {
+	MAX_MCP_SERVER_URL_LENGTH,
+	MAX_VAULT_CREDENTIALS,
+	decodeCredentialAuth,
+	encodeCredentialAuth,
+} from "../src/Vault/VaultTypes.ts"
 import { VaultView } from "../src/Vault/VaultView.view.ts"
 import { ListVaultsLive } from "../src/Vault/ListVaults.query.ts"
 import { ListCredentialsLive } from "../src/Vault/ListCredentials.query.ts"
@@ -97,7 +108,12 @@ const t0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")
 const t1 = DateTime.makeUnsafe("2026-01-01T00:05:00.000Z")
 const t2 = DateTime.makeUnsafe("2026-01-01T00:10:00.000Z")
 
-const bearer = (mcp_server_url: string) => ({ type: "static_bearer" as const, mcp_server_url })
+const bearer = (mcp_server_url: string) =>
+	({
+		type: "static_secret",
+		scope: { match: "exact", targets: [mcp_server_url] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+	}) as const
 const GITHUB = bearer("https://mcp.github.example/mcp")
 const LINEAR = bearer("https://mcp.linear.example/mcp")
 
@@ -106,14 +122,39 @@ const credential = Credential.ref("vcrd_001")
 
 const created = Story.given(vault, new VaultCreated({ display_name: "Alice" }))
 
+it("round-trips a complete credential policy at the supported scope and template limits", () => {
+	const targets = Array.from({ length: MAX_CREDENTIAL_TARGETS }, (_, index) => {
+		const prefix = `https://api.example.com/${index}/`
+		return prefix + "a".repeat(MAX_CREDENTIAL_TARGET_LENGTH - prefix.length)
+	})
+	const template = "{token}"
+	const auth = {
+		type: "static_secret",
+		scope: { match: "prefix", targets },
+		send: {
+			type: "basic",
+			username: template + "x".repeat(MAX_SEND_TEMPLATE_LENGTH - template.length),
+			password: "y".repeat(MAX_SEND_TEMPLATE_LENGTH),
+		},
+	} as const
+	expect(decodeCredentialAuth(encodeCredentialAuth(auth))).toEqual(Option.some(auth))
+	expect(decodeCredentialAuth("invalid policy")).toEqual(Option.none())
+})
+
 const urlOf = (auth: typeof GITHUB) =>
-	CredentialUrlClaim.ref(urlClaimOf(vault.id, auth.mcp_server_url))
+	CredentialUrlClaim.ref(urlClaimOf(vault.id, auth.scope.targets[0]))
 
 const holding = (ref: typeof credential, auth: typeof GITHUB, previous = "") => [
 	Story.given(vault, new CredentialAttached({ credential_id: ref.id })),
 	Story.given(
 		ref,
-		new CredentialCreated({ vault_id: vault.id, auth, display_name: null, previous }),
+		new CredentialCreated({
+			vault_id: vault.id,
+			auth: encodeCredentialAuth(auth),
+			url_claim: urlClaimOf(vault.id, auth.scope.targets[0]),
+			display_name: null,
+			previous,
+		}),
 	),
 	Story.given(urlOf(auth), new CredentialUrlClaimed({ credential_id: ref.id })),
 	Story.given(ref, new CredentialSecretStored()),
@@ -124,16 +165,14 @@ const archive = (ref: typeof credential, auth: typeof GITHUB, vault_id = vault.i
 	new ArchiveCredential({
 		vault_id,
 		credential_id: ref.id,
-		mcp_server_url: auth.mcp_server_url,
-		url_claim: urlClaimOf(vault_id, auth.mcp_server_url),
+		url_claim: urlClaimOf(vault_id, auth.scope.targets[0]),
 	})
 
 const remove = (ref: typeof credential, auth: typeof GITHUB, vault_id = vault.id) =>
 	new DeleteCredential({
 		vault_id,
 		credential_id: ref.id,
-		mcp_server_url: auth.mcp_server_url,
-		url_claim: urlClaimOf(vault_id, auth.mcp_server_url),
+		url_claim: urlClaimOf(vault_id, auth.scope.targets[0]),
 	})
 
 const sealed = [
@@ -233,9 +272,9 @@ describe("Vaults", () => {
 				new CreateCredential({
 					vault_id: vault.id,
 					credential_id: credential.id,
-					auth: GITHUB,
+					auth: encodeCredentialAuth(GITHUB),
 					display_name: "GitHub (work)",
-					url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
+					url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 				}),
 			),
 			Story.then(vault, new CredentialAttached({ credential_id: credential.id })),
@@ -243,7 +282,8 @@ describe("Vaults", () => {
 				credential,
 				new CredentialCreated({
 					vault_id: vault.id,
-					auth: GITHUB,
+					auth: encodeCredentialAuth(GITHUB),
+					url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 					display_name: "GitHub (work)",
 					previous: "",
 				}),
@@ -259,7 +299,7 @@ describe("Vaults", () => {
 			Story.state(credential, {
 				status: "active",
 				vault_id: vault.id,
-				mcp_server_url: GITHUB.mcp_server_url,
+				url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 				previous: "",
 				custody: "storing",
 			}),
@@ -268,7 +308,7 @@ describe("Vaults", () => {
 				id: credential.id,
 				type: "vault_credential",
 				vault_id: vault.id,
-				auth: GITHUB,
+				auth: encodeCredentialAuth(GITHUB),
 				display_name: "GitHub (work)",
 				custody: "storing",
 				created_at: t0,
@@ -295,7 +335,8 @@ describe("Vaults", () => {
 				credential,
 				new CredentialCreated({
 					vault_id: vault.id,
-					auth: GITHUB,
+					auth: encodeCredentialAuth(GITHUB),
+					url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 					display_name: null,
 					previous: "",
 				}),
@@ -320,9 +361,9 @@ describe("Vaults", () => {
 		const attempt = new CreateCredential({
 			vault_id: vault.id,
 			credential_id: credential.id,
-			auth: GITHUB,
+			auth: encodeCredentialAuth(GITHUB),
 			display_name: null,
-			url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
+			url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 		})
 		return story(
 			Story.when(attempt),
@@ -347,25 +388,25 @@ describe("Vaults", () => {
 				new CreateCredential({
 					vault_id: vault.id,
 					credential_id: second.id,
-					auth: GITHUB,
+					auth: encodeCredentialAuth(GITHUB),
 					display_name: null,
-					url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
+					url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 				}),
 			),
 			Story.rejected(
-				new CredentialUrlConflict({
+				new CredentialClaimTaken({
 					vault_id: vault.id,
 					credential_id: credential.id,
-					mcp_server_url: GITHUB.mcp_server_url,
+					url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 				}),
 			),
 			Story.when(
 				new CreateCredential({
 					vault_id: vault.id,
 					credential_id: credential.id,
-					auth: LINEAR,
+					auth: encodeCredentialAuth(LINEAR),
 					display_name: null,
-					url_claim: urlClaimOf(vault.id, LINEAR.mcp_server_url),
+					url_claim: urlClaimOf(vault.id, LINEAR.scope.targets[0]),
 				}),
 			),
 			Story.rejected(new CredentialAlreadyExists({ credential_id: credential.id })),
@@ -373,9 +414,9 @@ describe("Vaults", () => {
 				new CreateCredential({
 					vault_id: vault.id,
 					credential_id: second.id,
-					auth: LINEAR,
+					auth: encodeCredentialAuth(LINEAR),
 					display_name: null,
-					url_claim: urlClaimOf(vault.id, LINEAR.mcp_server_url),
+					url_claim: urlClaimOf(vault.id, LINEAR.scope.targets[0]),
 				}),
 			),
 			Story.then(vault, new CredentialAttached({ credential_id: second.id })),
@@ -383,7 +424,8 @@ describe("Vaults", () => {
 				second,
 				new CredentialCreated({
 					vault_id: vault.id,
-					auth: LINEAR,
+					auth: encodeCredentialAuth(LINEAR),
+					url_claim: urlClaimOf(vault.id, LINEAR.scope.targets[0]),
 					display_name: null,
 					previous: credential.id,
 				}),
@@ -403,9 +445,9 @@ describe("Vaults", () => {
 			const attempt = new CreateCredential({
 				vault_id: vault.id,
 				credential_id: extra.id,
-				auth: GITHUB,
+				auth: encodeCredentialAuth(GITHUB),
 				display_name: null,
-				url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
+				url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 			})
 			const first = held[0]
 			if (first === undefined) {
@@ -431,7 +473,8 @@ describe("Vaults", () => {
 					extra,
 					new CredentialCreated({
 						vault_id: vault.id,
-						auth: GITHUB,
+						auth: encodeCredentialAuth(GITHUB),
+						url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 						display_name: null,
 						previous: held.at(-1)?.ref.id ?? "",
 					}),
@@ -525,9 +568,9 @@ describe("Vaults", () => {
 					new CreateCredential({
 						vault_id: vault.id,
 						credential_id: replacement.id,
-						auth: GITHUB,
+						auth: encodeCredentialAuth(GITHUB),
 						display_name: null,
-						url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
+						url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 					}),
 				),
 				Story.then(vault, new CredentialAttached({ credential_id: replacement.id })),
@@ -535,7 +578,8 @@ describe("Vaults", () => {
 					replacement,
 					new CredentialCreated({
 						vault_id: vault.id,
-						auth: GITHUB,
+						auth: encodeCredentialAuth(GITHUB),
+						url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 						display_name: null,
 						previous: credential.id,
 					}),
@@ -616,9 +660,9 @@ describe("Vaults", () => {
 					new CreateCredential({
 						vault_id: vault.id,
 						credential_id: credential.id,
-						auth: GITHUB,
+						auth: encodeCredentialAuth(GITHUB),
 						display_name: null,
-						url_claim: urlClaimOf(vault.id, GITHUB.mcp_server_url),
+						url_claim: urlClaimOf(vault.id, GITHUB.scope.targets[0]),
 					}),
 				),
 				Story.rejected(new CredentialAlreadyExists({ credential_id: credential.id })),
