@@ -41,6 +41,10 @@ export const ModelRequestCost = Schema.Union([
 		micro_usd: MicroUsd,
 	}),
 	Schema.Struct({ type: Schema.Literal("unknown"), micro_usd: Schema.Null }),
+	Schema.Struct({
+		type: Schema.Literal("cancelled_before_dispatch"),
+		micro_usd: Schema.Literal(0),
+	}),
 ])
 export type ModelRequestCost = typeof ModelRequestCost.Type
 

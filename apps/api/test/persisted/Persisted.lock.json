@@ -22218,7 +22218,7 @@
 		},
 		{
 			"label": "model-request-usage",
-			"cut_at": "2026-11-29T13:08:18.668Z",
+			"cut_at": "2026-11-29T13:29:55.302Z",
 			"schemas": {
 				"state:Checkfu.Agent": "00f54801d7b688fb58570995145751835ab2bdd67ff31e88d778b352a33bd3f4",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -22280,9 +22280,9 @@
 				"command-reply:Checkfu/ClaimIdempotencyKey": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"state:Checkfu.SystemContext": "f4cfe62552a6b1f09a515e6db685d3792a3ad71dafde95208a4cc82a6b619834",
 				"event:Checkfu.SystemContext/system_context.appended": "117a07411f1aec5097bcb0690efe32bb950a7be221ff5c75dad3244c1014739c",
-				"state:Checkfu.ModelRequest": "eaa8deb936dbab5b4602a5a2595cc48a19dee2b9afbe52e884b23e40a44761fc",
+				"state:Checkfu.ModelRequest": "d6add341c0fe39797e67454ee6f6718561266ef4dedc6f928d0f429db68b5379",
 				"event:Checkfu.ModelRequest/model_request.started": "efd2ac1cd440a96c5dc662cfb700f26a6efbaed283071f698a32b62f27f4eed0",
-				"event:Checkfu.ModelRequest/model_request.settled": "39405669a711a248e33fe420367ee8f7bfd95a7ce1dfdf0a9d28248841c518ac",
+				"event:Checkfu.ModelRequest/model_request.settled": "6c640304cdfa88c84937c45492ba0092674421fb22543c81db6702de9f38cd9f",
 				"state:Checkfu.SessionUsage": "c838d9ad79b9c9166afe5c0d457605fb5df973566a97a5013966eae767cf43d8",
 				"event:Checkfu.SessionUsage/session_usage.request_counted": "b4e996282374aa9e7678207335a965cc6c02ba621d43dd8411230f3c8aa4bc0f",
 				"event:Checkfu.SessionUsage/session_usage.settlement_counted": "20f53535f37dc95c72391c94a4063a118deb25c0786a38ecaa8b6049a31d875a",
@@ -22562,7 +22562,7 @@
 				"signed-link:ArtifactLink/claims": "3b41f2427ee48e75df932685fec24ac94e9d2edeb0bcd6b5833cd27eb5a4ba72",
 				"api-call:Api.beginModelUsage/args": "122300a146d07654f93aab55b961095e19c38c55a5dd5aee0d75ab459d5b2933",
 				"api-call:Api.beginModelUsage/result": "c33a7e02f30d97fd090512be5fd7006b3dec73278cb8452d727cb57e90d46313",
-				"api-call:Api.settleModelUsage/args": "46cf1469f7a7996b11f87b131d9ec98907d428c6da7c168285b903b6eca707a9",
+				"api-call:Api.settleModelUsage/args": "e17a75c2d71c7d3522cad9e20e1101f68e36aa9b3e587675b48730fbc1f76174",
 				"api-call:Api.settleModelUsage/result": "c33a7e02f30d97fd090512be5fd7006b3dec73278cb8452d727cb57e90d46313",
 				"api-call:Api.credentialAccess/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"api-call:Api.credentialAccess/result": "69ebc61707c6549ecbca4a8155de1b261246b4cf87bb5485bc90ef961dd7c0ad",
@@ -26635,7 +26635,7 @@
 							"cache_creation_5m_input_tokens": 97,
 							"cache_creation_1h_input_tokens": 98,
 							"cost_micro_usd": null,
-							"cost_source": "unknown",
+							"cost_source": "cancelled_before_dispatch",
 							"started_at": 92,
 							"settled_at": 53
 						}
@@ -26658,7 +26658,7 @@
 							"cache_creation_5m_input_tokens": 63,
 							"cache_creation_1h_input_tokens": 98,
 							"cost_micro_usd": null,
-							"cost_source": "unknown",
+							"cost_source": "cancelled_before_dispatch",
 							"started_at": 0,
 							"settled_at": 2
 						}
@@ -26704,7 +26704,7 @@
 							"cache_creation_5m_input_tokens": 2,
 							"cache_creation_1h_input_tokens": 86,
 							"cost_micro_usd": null,
-							"cost_source": "unknown",
+							"cost_source": "cancelled_before_dispatch",
 							"started_at": 6,
 							"settled_at": 93
 						}
@@ -26727,7 +26727,7 @@
 							"cache_creation_5m_input_tokens": 28,
 							"cache_creation_1h_input_tokens": 6,
 							"cost_micro_usd": 999999999999975,
-							"cost_source": "unknown",
+							"cost_source": "cancelled_before_dispatch",
 							"started_at": 2,
 							"settled_at": 68
 						}
@@ -26864,7 +26864,7 @@
 						"cache_creation_5m_input_tokens": 6,
 						"cache_creation_1h_input_tokens": 0,
 						"cost_micro_usd": 999999999999999,
-						"cost_source": "unknown"
+						"cost_source": "cancelled_before_dispatch"
 					},
 					{
 						"_tag": "model_request.settled",
@@ -26876,7 +26876,7 @@
 						"cache_creation_5m_input_tokens": 65,
 						"cache_creation_1h_input_tokens": 31,
 						"cost_micro_usd": 999999999999989,
-						"cost_source": "provider_reported"
+						"cost_source": "unknown"
 					},
 					{
 						"_tag": "model_request.settled",
@@ -26888,7 +26888,7 @@
 						"cache_creation_5m_input_tokens": 96,
 						"cache_creation_1h_input_tokens": 97,
 						"cost_micro_usd": null,
-						"cost_source": "unknown"
+						"cost_source": "cancelled_before_dispatch"
 					},
 					{
 						"_tag": "model_request.settled",
@@ -26936,7 +26936,7 @@
 						"cache_creation_5m_input_tokens": 95,
 						"cache_creation_1h_input_tokens": 8,
 						"cost_micro_usd": 13,
-						"cost_source": "unknown"
+						"cost_source": "cancelled_before_dispatch"
 					},
 					{
 						"_tag": "model_request.settled",
@@ -26948,7 +26948,7 @@
 						"cache_creation_5m_input_tokens": 5,
 						"cache_creation_1h_input_tokens": 34,
 						"cost_micro_usd": null,
-						"cost_source": "provider_reported"
+						"cost_source": "unknown"
 					}
 				],
 				"state:Checkfu.SessionUsage": [
@@ -42326,8 +42326,8 @@
 							"request_id": " ",
 							"usage_known": false,
 							"cost": {
-								"type": "unknown",
-								"micro_usd": null
+								"type": "cancelled_before_dispatch",
+								"micro_usd": 0
 							},
 							"input_tokens": 6,
 							"output_tokens": 7,
@@ -42343,15 +42343,15 @@
 							"request_id": "-1",
 							"usage_known": true,
 							"cost": {
-								"type": "catalog_estimate",
-								"micro_usd": 586144783276251
+								"type": "unknown",
+								"micro_usd": null
 							},
-							"input_tokens": 68,
-							"output_tokens": 1,
-							"cache_read_input_tokens": 94,
-							"cache_creation_input_tokens": 1,
-							"cache_creation_5m_input_tokens": 5,
-							"cache_creation_1h_input_tokens": 43
+							"input_tokens": 4,
+							"output_tokens": 98,
+							"cache_read_input_tokens": 1,
+							"cache_creation_input_tokens": 94,
+							"cache_creation_5m_input_tokens": 1,
+							"cache_creation_1h_input_tokens": 5
 						}
 					],
 					[
@@ -42377,8 +42377,8 @@
 							"request_id": "\ud800",
 							"usage_known": true,
 							"cost": {
-								"type": "unknown",
-								"micro_usd": null
+								"type": "cancelled_before_dispatch",
+								"micro_usd": 0
 							},
 							"input_tokens": 99,
 							"output_tokens": 99,
@@ -42394,8 +42394,8 @@
 							"request_id": "__proto__",
 							"usage_known": true,
 							"cost": {
-								"type": "unknown",
-								"micro_usd": null
+								"type": "cancelled_before_dispatch",
+								"micro_usd": 0
 							},
 							"input_tokens": 3,
 							"output_tokens": 94,

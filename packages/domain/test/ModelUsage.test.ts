@@ -178,6 +178,8 @@ it.effect(
 			})
 			const unreported = new BeginModelUsage({ ...initial, request_id: "request_unreported" })
 			yield* begin.send(unreported)
+			const cancelled = new BeginModelUsage({ ...initial, request_id: "request_cancelled" })
+			yield* begin.send(cancelled)
 			yield* sessions.send(new SendUserInterrupt({ session_id: owner }))
 			expect(
 				yield* Effect.result(
@@ -222,9 +224,31 @@ it.effect(
 				cost_source: "unknown",
 				cost_micro_usd: null,
 			})
+			const cancellation = {
+				session_id: owner,
+				request_id: cancelled.request_id,
+				usage_known: true,
+				...emptyTokenCounts,
+				cost: { type: "cancelled_before_dispatch", micro_usd: 0 } as const,
+			}
+			expect(
+				yield* Effect.result(
+					settle.send(new SettleModelUsage({ ...cancellation, input_tokens: 1 })),
+				),
+			).toMatchObject({
+				_tag: "Failure",
+				failure: { _tag: "ModelUsageConflict" },
+			})
+			yield* settle.send(new SettleModelUsage(cancellation))
+			expect(yield* requests.get(cancelled.request_id)).toMatchObject({
+				status: "settled",
+				usage_known: true,
+				cost_source: "cancelled_before_dispatch",
+				cost_micro_usd: 0,
+			})
 			expect(yield* usage.get(owner)).toMatchObject({
-				requests_started: 3,
-				requests_settled: 3,
+				requests_started: 4,
+				requests_settled: 4,
 				known_cost_micro_usd: 42,
 				input_tokens: 200,
 				output_tokens: 40,

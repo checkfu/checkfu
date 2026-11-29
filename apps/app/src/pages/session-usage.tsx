@@ -145,7 +145,9 @@ function RequestDetails({ request }: { readonly request: Receipt }) {
 			? "Pending"
 			: request.cost.type === "unknown"
 				? "Cost unavailable"
-				: `${request.cost.type === "provider_reported" ? "Reported" : "Estimated"} ${usd(request.cost.micro_usd)}`
+				: request.cost.type === "cancelled_before_dispatch"
+					? "Cancelled before dispatch"
+					: `${request.cost.type === "provider_reported" ? "Reported" : "Estimated"} ${usd(request.cost.micro_usd)}`
 	return (
 		<details className="min-w-0 rounded-md border p-3">
 			<summary className="cursor-pointer break-words">

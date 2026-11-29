@@ -42,6 +42,18 @@ const countsOf = (message: AssistantMessage | null) => {
 	}
 }
 
+const cancelledRequest = {
+	usage_known: true,
+	...emptyTokenCounts,
+	cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
+} as const
+
+const unknownRequest = {
+	usage_known: false,
+	...emptyTokenCounts,
+	cost: { type: "unknown", micro_usd: null },
+} as const
+
 const failed = (model: Model<Api>): AssistantMessage => ({
 	role: "assistant",
 	content: [],
@@ -72,6 +84,7 @@ export const recordModelRequests = (
 ): MutableModels => {
 	const observe = <TApi extends Api>(
 		model: Model<TApi>,
+		signal: AbortSignal | undefined,
 		start: (admitted: Model<TApi>, observe: ProviderRequestObserver) => AssistantMessageEventStream,
 	) => {
 		const output = createAssistantMessageEventStream()
@@ -99,13 +112,21 @@ export const recordModelRequests = (
 			let admitted = false
 			let settling = false
 			let dispatched = false
+			let cancelled = false
 			let accountingFailed = false
 			let transport: Promise<void> = Promise.resolve()
+			const ensureActive = () => {
+				if (signal?.aborted === true || turn() !== input.turn) {
+					cancelled = !dispatched
+					throw new Error("The model request's turn has ended.")
+				}
+			}
 			const observe: ProviderRequestObserver = (send) => {
 				const sent = transport.then(async () => {
 					if (accountingFailed) {
 						throw new Error("Model usage could not be recorded. The request was stopped.")
 					}
+					ensureActive()
 					if (dispatched) {
 						// A retry or codec fallback has no usage receipt for the earlier
 						// attempt. Keep that uncertainty and admit the next dispatch anew.
@@ -114,12 +135,12 @@ export const recordModelRequests = (
 							await recorder.settle({
 								session_id,
 								request_id,
-								usage_known: false,
-								...emptyTokenCounts,
-								cost: { type: "unknown", micro_usd: null },
+								...unknownRequest,
 							})
 							request_id = crypto.randomUUID()
 							admitted = false
+							dispatched = false
+							ensureActive()
 							await recorder.begin({ ...input, request_id })
 							admitted = true
 							settling = false
@@ -128,6 +149,7 @@ export const recordModelRequests = (
 							throw new Error("Model usage could not be recorded. The request was stopped.")
 						}
 					}
+					ensureActive()
 					dispatched = true
 					return send()
 				})
@@ -138,8 +160,10 @@ export const recordModelRequests = (
 				return sent
 			}
 			try {
+				ensureActive()
 				await recorder.begin(input)
 				admitted = true
+				ensureActive()
 				const source = start(admittedModel, observe)
 				let terminal = false
 				for await (const event of source) {
@@ -154,13 +178,17 @@ export const recordModelRequests = (
 						await recorder.settle({
 							session_id,
 							request_id,
-							...counts,
-							cost: requestCost(
-								pricing,
-								counts.usage_known || message.usage.cost.totalFromProvider === true
-									? message.usage
-									: null,
-							),
+							...(cancelled
+								? cancelledRequest
+								: {
+										...counts,
+										cost: requestCost(
+											pricing,
+											counts.usage_known || message.usage.cost.totalFromProvider === true
+												? message.usage
+												: null,
+										),
+									}),
 						})
 						terminal = true
 					}
@@ -178,9 +206,7 @@ export const recordModelRequests = (
 						await recorder.settle({
 							session_id,
 							request_id,
-							usage_known: false,
-							...emptyTokenCounts,
-							cost: { type: "unknown", micro_usd: null },
+							...(cancelled ? cancelledRequest : unknownRequest),
 						})
 					} catch {
 						/* Keep the pending receipt visible. */
@@ -196,11 +222,11 @@ export const recordModelRequests = (
 	const recorded: MutableModels = {
 		...models,
 		streamSimple: (model, context, options) =>
-			observe(model, (admitted, observer) =>
+			observe(model, options?.signal, (admitted, observer) =>
 				models.streamSimple(admitted, context, observeProviderRequests(options, observer)),
 			),
 		stream: (model, context, options) =>
-			observe(model, (admitted, observer) =>
+			observe(model, options?.signal, (admitted, observer) =>
 				models.stream(admitted, context, observeProviderRequests(options, observer)),
 			),
 		completeSimple: (model, context, options) =>
