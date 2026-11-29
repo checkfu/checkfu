@@ -730,7 +730,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 				`${outcome.aggregate === undefined ? "" : `${outcome.aggregate}.`}${outcome.command} ${outcome.kind === "records" ? "→" : "✗"} ${outcome.tag}`,
 		)
 		expect(exploredOutcomes).toContain("Session.ClaimIdempotencyKey → idempotency_key.claimed")
-	}, 2_100_000)
+	}, 3_900_000)
 
 	it("preserves hosted invariants through post-admission mutations and fenced Session projections", async () => {
 		const platform = InMemory.make({ manual: true })

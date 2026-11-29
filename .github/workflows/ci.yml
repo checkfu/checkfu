@@ -150,6 +150,26 @@ jobs:
           RESULT: ${{ needs.domain-proofs.result }}
 
   # The unified Checkfu proof alone takes up to twenty minutes, so it runs beside the other proofs.
+  trial-checkfu-lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: env -u CI -u GITHUB_ACTIONS bun x vitest run test/Checkfu.verify.test.ts -t "proves every aggregate" --testTimeout=3900000
+        working-directory: packages/domain
+        env:
+          CHECKFU_PROVE: "1"
+      - if: always()
+        run: git diff --stat && git diff packages/domain/test/Checkfu.verify.lock.json | head -80
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: checkfu-verify-lock
+          path: packages/domain/test/Checkfu.verify.lock.json
+
   domain-checkfu:
     runs-on: ubuntu-latest
     timeout-minutes: 40
