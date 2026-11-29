@@ -63,6 +63,7 @@ const withFiles = <A>(
 			headers?: Record<string, string>,
 		) => Effect.Effect<Response>
 	}) => Effect.Effect<A>,
+	beforePut: (reservation: number) => Effect.Effect<void> = () => Effect.void,
 ) => {
 	const { layer, closeAll, fileStore } = makePiDurableTestLayer(async (model) =>
 		makeAssistantReply(model, null, "ok", 1, 1),
@@ -74,6 +75,8 @@ const withFiles = <A>(
 			const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 				Effect.provideService(FileStore, {
 					...storage,
+					put: (id, reservation, body, size) =>
+						Effect.andThen(beforePut(reservation), storage.put(id, reservation, body, size)),
 					content: (id, range) =>
 						Effect.gen(function* () {
 							const transfer = { range, size: 0 }
@@ -420,34 +423,41 @@ describe("Files API", () => {
 			}),
 		))
 
-	it("keeps the bytes of the upload that created the file when two share a key", () =>
-		withFiles(({ call, upload, store }) =>
-			Effect.gen(function* () {
-				const key = { "idempotency-key": "contended" }
-				const slow = bytesOf(4000, 1)
-				const quick = bytesOf(4000, 2)
-				const storing = yield* Deferred.make<void>()
-				const proceed = yield* Deferred.make<void>()
-				store.setBeforeStore(
-					Effect.andThen(Deferred.succeed(storing, undefined), Deferred.await(proceed)),
-				)
-				const first = yield* Effect.forkChild(upload("filename=a.bin", slow, key))
-				yield* Deferred.await(storing)
-				const second = yield* Effect.forkChild(upload("filename=a.bin", quick, key))
-				yield* Effect.sleep("50 millis")
-				yield* Deferred.succeed(proceed, undefined)
-				const lost = yield* Fiber.join(first)
-				const won = yield* Fiber.join(second)
-				expect(lost.status).toBe(503)
-				expect(won.status).toBe(201)
-				const file = yield* json<FileBody>(won)
-				expect(file.sha256).toBe(sha256(quick))
-				const download = yield* call("GET", `/v1/files/${file.id}/content`)
-				expect(new Uint8Array(yield* Effect.promise(() => download.arrayBuffer()))).toEqual(quick)
-				expect((yield* upload("filename=a.bin", slow, key)).status).toBe(409)
-				expect((yield* upload("filename=a.bin", quick, key)).status).toBe(201)
-			}),
-		))
+	it("keeps the bytes of the upload that created the file when two share a key", () => {
+		const secondReserved = Deferred.makeUnsafe<void>()
+		return withFiles(
+			({ call, upload, store }) =>
+				Effect.gen(function* () {
+					const key = { "idempotency-key": "contended" }
+					const slow = bytesOf(4000, 1)
+					const quick = bytesOf(4000, 2)
+					const storing = yield* Deferred.make<void>()
+					const proceed = yield* Deferred.make<void>()
+					store.setBeforeStore(
+						Effect.andThen(Deferred.succeed(storing, undefined), Deferred.await(proceed)),
+					)
+					const first = yield* Effect.forkChild(upload("filename=a.bin", slow, key))
+					yield* Deferred.await(storing)
+					const second = yield* Effect.forkChild(upload("filename=a.bin", quick, key))
+					yield* Deferred.await(secondReserved)
+					yield* Deferred.succeed(proceed, undefined)
+					const lost = yield* Fiber.join(first)
+					const won = yield* Fiber.join(second)
+					expect(lost.status).toBe(503)
+					expect(won.status).toBe(201)
+					const file = yield* json<FileBody>(won)
+					expect(file.sha256).toBe(sha256(quick))
+					const download = yield* call("GET", `/v1/files/${file.id}/content`)
+					expect(new Uint8Array(yield* Effect.promise(() => download.arrayBuffer()))).toEqual(quick)
+					expect((yield* upload("filename=a.bin", slow, key)).status).toBe(409)
+					expect((yield* upload("filename=a.bin", quick, key)).status).toBe(201)
+				}),
+			(reservation) =>
+				reservation === 2
+					? Effect.asVoid(Deferred.succeed(secondReserved, undefined))
+					: Effect.void,
+		)
+	})
 
 	it("answers an upload that finished after its retry created the file with that file", () =>
 		withFiles(({ upload, store }) =>
