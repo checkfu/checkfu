@@ -635,6 +635,7 @@ export const Source = Schema.Struct({
 	dirty: Schema.Boolean,
 })
 export type Source = typeof Source.Type
+export const browserBuildCommand = ["bun", "run", "--cwd", "apps/app", "build"] as const
 export const Evidence = Schema.Struct({
 	group: Schema.Literals(groupNames),
 	source: Source,
@@ -644,6 +645,9 @@ export const Evidence = Schema.Struct({
 	node: Schema.String,
 	platform: Schema.String,
 	command: Schema.Array(Schema.String),
+	preparation: Schema.optionalKey(
+		Schema.Struct({ command: Schema.Array(Schema.String), exitCode: Schema.Int }),
+	),
 	exitCode: Schema.Int,
 	runner: Schema.NullOr(RunnerReport),
 })
@@ -689,6 +693,10 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 				) ?? [])
 			: []
 		const assertion = assertions[0]
+		const prepared =
+			journey.group !== "browser" ||
+			(run?.preparation?.exitCode === 0 &&
+				JSON.stringify(run.preparation.command) === JSON.stringify(browserBuildCommand))
 		const registered =
 			assertions.length === 1 &&
 			assertion !== undefined &&
@@ -698,7 +706,10 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 			? "unverified"
 			: assertion.status === "failed"
 				? "failed"
-				: assertion.status === "passed" && run?.exitCode === 0 && run.runner?.success === true
+				: assertion.status === "passed" &&
+					  prepared &&
+					  run?.exitCode === 0 &&
+					  run.runner?.success === true
 					? "passed"
 					: "unverified"
 		return {
@@ -709,9 +720,11 @@ export const matrix = (source: Source, evidence: ReadonlyArray<Evidence>) => {
 				? "Missing, duplicate or different-source execution"
 				: !registered
 					? "Required case missing, duplicated or in the wrong file"
-					: status === "unverified"
-						? "Case skipped, incomplete or runner failed"
-						: null,
+					: !prepared
+						? "Browser execution requires a successful build of the current dashboard"
+						: status === "unverified"
+							? "Case skipped, incomplete or runner failed"
+							: null,
 		}
 	})
 	const cellGroups = new Map<string, typeof cases>()

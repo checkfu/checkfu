@@ -1,6 +1,13 @@
 import { expect, it } from "vitest"
 import * as Schema from "effect/Schema"
-import { Evidence, groups, journeys, matrix, surfaces } from "./Verification.ts"
+import {
+	Evidence,
+	browserBuildCommand,
+	groups,
+	journeys,
+	matrix,
+	surfaces,
+} from "./Verification.ts"
 import type { Group, Source } from "./Verification.ts"
 
 const source: Source = { commit: "candidate", fingerprint: "all-source-bytes", dirty: false }
@@ -46,7 +53,13 @@ const retry = (runs: ReadonlyArray<Evidence>) =>
 it("combines only the independently executed coding drivers into their feature's surface cells", () => {
 	const coding = journeys.filter(({ feature }) => feature === "coding-task")
 	const runs = (
-		options: { omit?: string; wrongFile?: string; failed?: string; duplicate?: string } = {},
+		options: {
+			omit?: string
+			wrongFile?: string
+			failed?: string
+			duplicate?: string
+			build?: "missing" | "failed" | "other"
+		} = {},
 	) => {
 		const evidence: Array<Evidence> = []
 		for (const group of ["machines", "coding-sdk-mcp", "coding-cli-yaml", "browser"] as const) {
@@ -55,6 +68,15 @@ it("combines only the independently executed coding drivers into their feature's
 				...execution(),
 				group,
 				command: command(group),
+				...(group !== "browser" || options.build === "missing"
+					? {}
+					: {
+							preparation: {
+								command:
+									options.build === "other" ? ["bun", "build", "elsewhere"] : browserBuildCommand,
+								exitCode: options.build === "failed" ? 1 : 0,
+							},
+						}),
 				runner: { success: true, testResults: results },
 			}
 			for (const journey of coding.filter(
@@ -102,6 +124,12 @@ it("combines only the independently executed coding drivers into their feature's
 	expect(complete.blockers.some(({ id }) => id === "coding-task")).toBe(false)
 	for (const broken of [{ omit: "coding-task-ui" }, { wrongFile: "coding-task-ui" }]) {
 		const result = runs(broken)
+		expect(feature(result)?.surfaces["api"]?.status).toBe("passed")
+		expect(feature(result)?.surfaces["ui"]?.status).toBe("unverified")
+		expect(result.blockers.some(({ id }) => id === "coding-task")).toBe(true)
+	}
+	for (const build of ["missing", "failed", "other"] as const) {
+		const result = runs({ build })
 		expect(feature(result)?.surfaces["api"]?.status).toBe("passed")
 		expect(feature(result)?.surfaces["ui"]?.status).toBe("unverified")
 		expect(result.blockers.some(({ id }) => id === "coding-task")).toBe(true)
@@ -223,6 +251,7 @@ it("decodes a hosted browser report and credits only the passing case in its own
 		...execution(),
 		group: "browser",
 		command: command("browser"),
+		preparation: { command: browserBuildCommand, exitCode: 0 },
 		runner: {
 			success: true,
 			testResults: [

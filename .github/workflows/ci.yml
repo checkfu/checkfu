@@ -300,12 +300,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - if: matrix.group == 'browser'
-        name: Build dashboard and locate Chrome
+        name: Locate Chrome
         run: |
           chrome=$(command -v google-chrome)
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
-          bun run --cwd apps/app build
       - run: bun run verify ${{ matrix.group }}
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
