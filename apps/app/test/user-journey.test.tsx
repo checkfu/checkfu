@@ -536,6 +536,15 @@ const automationContextJourney = async (apiFetch: typeof globalThis.fetch) => {
 		)
 		await click(button(page.container, "Edit"))
 		await waitFor(() => expect(page.container.textContent).toContain("Runs use agent v1."))
+		const selected = [...page.container.querySelectorAll("label")].find(
+			(label) => label.textContent === "Agent",
+		)?.control
+		if (selected?.tagName !== "SELECT") {
+			throw new Error("No agent selector")
+		}
+		expect((selected as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(
+			`Source reviewer (${model.id})`,
+		)
 		await waitFor(() => expect(page.container.textContent).toContain("total.ts · read-only"))
 		await type(field(page.container, "File mount path"), "input/review.ts")
 		await owner.waitForPending(
