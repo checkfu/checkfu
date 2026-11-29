@@ -96,7 +96,11 @@ it("requires installed-client journeys to use the exact qualified package record
 	const installedGroups = ["clients", "coding-sdk-mcp", "coding-cli-yaml", "project"] as const
 	const integrity = "sha512-qualified"
 	for (const group of installedGroups) {
-		const journey = journeys.find((entry) => entry.group === group)!
+		const journey = journeys.find(
+			(entry) =>
+				entry.group === group &&
+				entry.surfaces.some((surface) => surface !== "api" && surface !== "ui"),
+		)!
 		const run = (observedIntegrity?: string): Evidence => ({
 			...execution(),
 			group,
@@ -135,6 +139,38 @@ it("requires installed-client journeys to use the exact qualified package record
 			})
 		}
 	}
+})
+
+it("requires every distinct case of a registered journey to pass", () => {
+	const journey = journeys.find((row) => (row.expectedCases ?? 1) > 1)!
+	const count = journey.expectedCases!
+	const run = (lastStatus: string, omit = false): Evidence => ({
+		...execution(),
+		group: journey.group,
+		command: command(journey.group),
+		runner: {
+			success: true,
+			testResults: [
+				{
+					name: `/checkout/${journey.file}`,
+					assertionResults: Array.from({ length: count - (omit ? 1 : 0) }, (_, index) => ({
+						title: `case ${index}`,
+						fullName: `distinct case ${index}`,
+						status: index === count - 1 ? lastStatus : "passed",
+						tags: ["acceptance", journey.id],
+						failureMessages: [],
+						meta: {},
+					})),
+				},
+			],
+		},
+	})
+	const status = (evidence: Evidence) =>
+		matrix(source, [evidence]).cases.find((row) => row.id === journey.id)?.status
+	expect(status(run("passed"))).toBe("passed")
+	expect(status(run("failed"))).toBe("failed")
+	expect(status(run("skipped"))).toBe("unverified")
+	expect(status(run("passed", true))).toBe("unverified")
 })
 
 it("combines only the independently executed coding drivers into their feature's surface cells", () => {
