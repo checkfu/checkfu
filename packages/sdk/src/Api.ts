@@ -741,16 +741,20 @@ const CreateSessionResources = Schema.Array(CreateSessionResource).check(
 	Schema.isMaxLength(MAX_SESSION_RESOURCES),
 )
 
+const AutomationResourcesInput = Schema.toEncoded(AutomationSessionInputs.fields.resources)
+const AutomationVaultIdsInput = Schema.toEncoded(SessionVaultIds)
+const AutomationCredentialBindingsInput = Schema.toEncoded(McpServerCredentialBindings)
+
 const automationSessionFields = {
-	resources: CreateSessionResources.annotate({
+	resources: AutomationResourcesInput.annotate({
 		description:
 			"Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token. An artifact or skill without a version mounts the version that is current when the run starts.",
 	}),
-	vault_ids: SessionVaultIds.annotate({
+	vault_ids: AutomationVaultIdsInput.annotate({
 		description:
 			"Vaults whose credentials each run's session may use. Credentials are matched to the agent's MCP servers when each run starts, so a rotated or added credential applies to the next run.",
 	}),
-	mcp_server_credentials: McpServerCredentialBindings.annotate({
+	mcp_server_credentials: AutomationCredentialBindingsInput.annotate({
 		description:
 			"Explicit credentials for named servers. An explicit binding wins over vault matching.",
 	}),
@@ -873,16 +877,18 @@ export const UpdateAutomationBody = Schema.Struct({
 		}),
 	),
 	resources: Schema.optionalKey(
-		CreateSessionResources.annotate({
+		AutomationResourcesInput.annotate({
 			description:
 				"Resources for later runs' sessions, replacing the whole list. A run already started keeps its own.",
 		}),
 	),
 	vault_ids: Schema.optionalKey(
-		SessionVaultIds.annotate({ description: "Vaults for later runs, replacing the whole list." }),
+		AutomationVaultIdsInput.annotate({
+			description: "Vaults for later runs, replacing the whole list.",
+		}),
 	),
 	mcp_server_credentials: Schema.optionalKey(
-		McpServerCredentialBindings.annotate({
+		AutomationCredentialBindingsInput.annotate({
 			description: "Explicit credentials for later runs, replacing the whole list.",
 		}),
 	),

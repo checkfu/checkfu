@@ -552,8 +552,16 @@ describe("Cloudflare Forge pipeline", () => {
 		expect(cliCommands).not.toContain('FlagInt("version")')
 		expect(cliCommands).not.toContain('FlagString("authorization-token")')
 		expect(cliCommands).not.toContain('FlagString("auth")')
-		expect(cliCommands).not.toContain('"flagName":"resources"')
-		expect(cliCommands).not.toContain('FlagString("resources")')
+		const createSessionCommand = cliCommands.slice(
+			cliCommands.indexOf("const sessionsCreateCommandSpec"),
+			cliCommands.indexOf("const sessionsListCommandSpec"),
+		)
+		expect(createSessionCommand).not.toContain('"flagName":"resources"')
+		expect(createSessionCommand).not.toContain('FlagString("resources")')
+		expect(
+			cliCommands.match(/"flagName":"resources","wireName":"resources","location":"body"/gu),
+		).toHaveLength(2)
+		expect(cliCommands.match(/FlagString\("resources"\)/gu)).toHaveLength(2)
 
 		const secret = { format: "password", writeOnly: true, "x-forge-sensitive": true }
 		for (const [path, token] of [
