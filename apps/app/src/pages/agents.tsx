@@ -1,9 +1,10 @@
-import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
+import { AGENT_HARNESSES, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { shortId, timeAgo } from "@checkfu/ui/format"
-import { Input, Textarea } from "@checkfu/ui/input"
+import { Input, Select, Textarea } from "@checkfu/ui/input"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
 import { DataTable } from "@checkfu/ui/table"
 import type { CreateAgentBody } from "@checkfu/sdk/Api"
@@ -38,6 +39,16 @@ import { loadAgentSource, readAgentSource } from "../agent-source.ts"
 import type { AgentSourceCodec, AgentSourceReading } from "../agent-source.ts"
 import { AgentConfigurationView, AgentModeControl, AgentSourceFields } from "../agent-yaml.tsx"
 
+const isAgentHarness = (value: string): value is AgentHarness =>
+	AGENT_HARNESSES.some((harness) => harness === value)
+const harnessLabels = {
+	pi: "Pi",
+	opencode: "OpenCode",
+	codex: "Codex",
+	"claude-code": "Claude Code",
+	deepseek: "DeepSeek",
+} satisfies Record<AgentHarness, string>
+
 const list = getRouteApi("/_app/agents/")
 const detail = getRouteApi("/_app/agents/$agentId")
 
@@ -52,7 +63,7 @@ export function AgentsPage(): React.JSX.Element {
 		<>
 			<PageHeader
 				title="Agents"
-				description="A model and its instructions. Every update makes a new version."
+				description="Configure a harness, model, and instructions. Changes create a new agent version."
 				actions={
 					<Button size="sm" asChild>
 						<Link to="/agents/new">
@@ -227,6 +238,24 @@ function AgentForm<Saved>({
 						<Field label="Name">
 							<Input required value={draft.name} onChange={set("name")} />
 						</Field>
+						<Field label="Harness">
+							<Select
+								value={draft.harness}
+								onChange={(event) => {
+									const harness = event.target.value
+									if (isAgentHarness(harness)) {
+										setSource(undefined)
+										onChange({ ...draft, harness })
+									}
+								}}
+							>
+								{AGENT_HARNESSES.map((harness) => (
+									<option key={harness} value={harness}>
+										{harnessLabels[harness]}
+									</option>
+								))}
+							</Select>
+						</Field>
 						<ModelField value={draft.model} onChange={set("model")} />
 						<Field label="System prompt">
 							<Textarea rows={8} value={draft.system ?? ""} onChange={set("system")} />
@@ -337,6 +366,7 @@ function AgentConfiguration({ agent }: { readonly agent: JsonAgent }): React.JSX
 	return (
 		<AgentConfigurationView agent={agent}>
 			<DescriptionList>
+				<Description label="Harness">{harnessLabels[agent.harness]}</Description>
 				<Description label="Model">
 					<span className="font-mono">{agent.model.id}</span>
 				</Description>

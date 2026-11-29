@@ -16,6 +16,7 @@ export class CreateAgentDecision extends Domain.Decision(CreateAgent, {
 					version: 1,
 					version_id: cmd.version_id,
 					name: cmd.name,
+					harness: cmd.harness,
 					model: cmd.model,
 					system: cmd.system,
 					description: cmd.description,
@@ -32,6 +33,7 @@ export class CreateAgentDecision extends Domain.Decision(CreateAgent, {
 				after.agent.status === "active",
 				after.agent.version === 1,
 				after.agent.current_version_id === command.version_id,
+				after.agent.harness === command.harness,
 			].every((ok) => ok),
 		NewAgentKeepsItsDeclaredServers: ({ before, after, command }) =>
 			before.agent.status !== "" || after.agent.mcp_servers === command.mcp_servers,

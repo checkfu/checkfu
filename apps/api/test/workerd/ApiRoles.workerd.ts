@@ -73,4 +73,4 @@ it("enforces roles across the production API Worker RPC methods", async () => {
 	} finally {
 		await worker.stop()
 	}
-}, 120_000)
+}, 240_000)

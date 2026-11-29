@@ -1107,6 +1107,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 
 					const spaceReceipt = yield* createAgent.send(
 						new CreateAgent({
+							harness: "pi",
 							mcp_servers: NO_MCP_SERVERS,
 							tools: NO_AGENT_TOOLS,
 							agent_id: AgentId.make("team A"),
@@ -1119,6 +1120,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					)
 					const literalReceipt = yield* createAgent.send(
 						new CreateAgent({
+							harness: "pi",
 							mcp_servers: NO_MCP_SERVERS,
 							tools: NO_AGENT_TOOLS,
 							agent_id: AgentId.make("team%20A"),
@@ -1766,7 +1768,10 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 								agent_id: AgentId.make(agentId),
 								expected_version: from,
 								next_version_id: AgentVersionId.make(`aver_race_v${from + 1}`),
-								changes: {
+								configuration: {
+									harness: "pi",
+									mcp_servers: NO_MCP_SERVERS,
+									tools: NO_AGENT_TOOLS,
 									name: `Agent v${from + 1}`,
 									model: { id: "gpt-4o-mini" },
 									system: "Updated system",
@@ -2686,6 +2691,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const createAgent = yield* CreateAgentDecision
 					yield* createAgent.send(
 						new CreateAgent({
+							harness: "pi",
 							mcp_servers: NO_MCP_SERVERS,
 							tools: NO_AGENT_TOOLS,
 							agent_id: atLimitAgent,
