@@ -138,6 +138,34 @@ jobs:
           RESULT: ${{ needs.domain-proofs.result }}
 
   # The unified Checkfu proof alone takes about ten minutes, so it runs beside the other proofs.
+  trial-checkfu-profile:
+    name: trial checkfu (${{ matrix.ref }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [now, before]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - if: matrix.ref == 'before'
+        run: |
+          cp tools/trial/prof.py /tmp/prof.py
+          git checkout 70d244854
+          mkdir -p tools/trial && cp /tmp/prof.py tools/trial/prof.py
+      - uses: ./.github/actions/setup
+      - run: |
+          d=$(readlink -f packages/domain/node_modules/@alchemy.run/domain)
+          grep -c current.feasible "$d/lib/Explore.js"
+          python3 -I tools/trial/prof.py "$d/lib/Explore/internal/ModelSearch.js" "$d/lib/Prove/internal/Induction.js"
+      - run: bun x vitest run test/Checkfu.verify.test.ts -t "proves every aggregate" --disable-console-intercept --testTimeout=2700000
+        working-directory: packages/domain
+        env:
+          CHECKFU_PROVE: "1"
+
   domain-checkfu:
     runs-on: ubuntu-latest
     timeout-minutes: 25
