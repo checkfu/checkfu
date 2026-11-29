@@ -1,4 +1,5 @@
 import { CheckfuFetchError, createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
+import { showsChanges } from "./automation-receipt.ts"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
@@ -14,8 +15,6 @@ import type {
 	UpdateEnvironmentBody,
 	UpdateMemoryBody,
 } from "@checkfu/sdk/Api"
-import { changesOf, conflictsOf, draftOf, showsChanges } from "./automation-draft.ts"
-import type { AutomationDraft } from "./automation-draft.ts"
 import type {
 	JsonAgent,
 	JsonArtifact,
@@ -96,7 +95,7 @@ const settled = async <T>(
 	throw new AcceptedReceipt(result.id, check, cause)
 }
 
-const requireAutomationRevision = (revision: number): number => {
+export const requireAutomationRevision = (revision: number): number => {
 	if (!Number.isSafeInteger(revision) || revision < 1) {
 		throw new Error(
 			"The API did not return a usable automation revision. Your edits are still here.",
@@ -454,6 +453,36 @@ export const checkfu = {
 				query: { order: "desc", limit: 100, ...(page === undefined ? {} : { page }) },
 				...withSignal(signal),
 			}),
+		startingEvents: async (session_id: string, signal?: AbortSignal) => {
+			let page: string | undefined
+			const seen = new Set<string>()
+			for (;;) {
+				const result = await request("sessions.events.list", {
+					path: { session_id },
+					query: {
+						order: "asc",
+						limit: 1,
+						types: ["user.message"],
+						...(page === undefined ? {} : { page }),
+					},
+					...withSignal(signal),
+				})
+				const task = result.data.find((event) => event.type === "user.message")
+				if (task !== undefined) {
+					return [{ type: "user.message" as const, content: task.content }]
+				}
+				if (result.next_page === null) {
+					return []
+				}
+				if (seen.has(result.next_page)) {
+					throw new Error(
+						"Could not load the session's first message: the history cursor repeated.",
+					)
+				}
+				seen.add(result.next_page)
+				page = result.next_page
+			}
+		},
 		streamUrl: (session_id: string, after: number) =>
 			operationUrl("sessions.events.stream", {
 				path: { session_id },
@@ -549,57 +578,6 @@ export const checkfu = {
 			}),
 		delete: (artifact_id: string) => request("artifacts.delete", { path: { artifact_id } }),
 	},
-}
-
-export interface AutomationEditReview {
-	readonly latest: JsonAutomation
-	readonly conflicts: ReadonlyArray<ReturnType<typeof conflictsOf>[number]>
-}
-
-const refreshAutomationAfterConflict = async (
-	current: JsonAutomation,
-	error: CheckfuFetchError,
-) => {
-	for (let attempt = 0; attempt <= 2; attempt++) {
-		const latest = await retrieveAutomation(current.id)
-		if (latest.status === "archived") {
-			break
-		}
-		if (requireAutomationRevision(latest.revision) > current.revision) {
-			return latest
-		}
-		if (attempt < 2) {
-			await pause()
-		}
-	}
-	throw error
-}
-
-export const saveAutomationEdit = async (
-	base: JsonAutomation,
-	draft: AutomationDraft,
-): Promise<AutomationEditReview | undefined> => {
-	const changes = changesOf(draftOf(base), draft)
-	if (Object.keys(changes).length === 0) {
-		return undefined
-	}
-	let current = base
-	for (let attempt = 0; ; attempt++) {
-		try {
-			await checkfu.automations.update(base.id, { ...changes, revision: current.revision })
-			return undefined
-		} catch (error) {
-			if (!(error instanceof CheckfuFetchError) || error.status !== 409) {
-				throw error
-			}
-			const latest = await refreshAutomationAfterConflict(current, error)
-			const conflicts = conflictsOf(base, latest, changes)
-			if (conflicts.length > 0 || attempt === 1) {
-				return { latest, conflicts }
-			}
-			current = latest
-		}
-	}
 }
 
 export const errorMessage = (error: unknown): string =>

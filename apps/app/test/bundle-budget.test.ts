@@ -31,6 +31,12 @@ beforeAll(async () => {
 	manifest = JSON.parse(
 		readFileSync(join(outDir, ".vite", "manifest.json"), "utf8"),
 	) as typeof manifest
+	// Compression is shared build work, not a route assertion. Measure each emitted asset once.
+	for (const chunk of Object.values(manifest)) {
+		for (const file of [chunk.file, ...(chunk.css ?? [])]) {
+			brotliOf(file)
+		}
+	}
 }, 120_000)
 
 afterAll(() => rmSync(outDir, { recursive: true, force: true }))

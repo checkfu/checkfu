@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
+import { CredentialId } from "../../../packages/domain/src/Vault/Credential.id.ts"
 import { Checkfu } from "@checkfu/sdk"
+import { FileId, VaultId } from "@checkfu/sdk/Schemas"
 import { File as HttpFile } from "node:buffer"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router"
 import { fireEvent, getByRole, render, waitFor } from "@testing-library/react"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
 import { EventSource as HttpEventSource } from "eventsource"
 import { act } from "react"
 import { Headers as HttpHeaders, Request as HttpRequest, Response as HttpResponse } from "undici"
@@ -41,7 +44,9 @@ const field = (container: HTMLElement, label: string) => {
 		element === undefined ||
 		!["INPUT", "TEXTAREA"].includes(element.tagName)
 	) {
-		throw new Error(`No field labelled ${label}`)
+		throw new Error(
+			`No field labelled ${label}. Visible page: ${container.textContent?.slice(0, 5000)}`,
+		)
 	}
 	return element as HTMLInputElement | HTMLTextAreaElement
 }
@@ -80,8 +85,13 @@ const open = async (
 	publicApiUrl = () => "https://api.test",
 ) => {
 	await act(async () => {
-		await import("../src/pages/session-files.tsx")
-		await import("../src/pages/automation-form.tsx")
+		await Promise.all([
+			import("../src/pages/session-files.tsx"),
+			import("../src/pages/automation-form.tsx"),
+			import("../src/pages/resource-editor.tsx"),
+			import("../src/pages/saved-file-fields.tsx"),
+			import("../src/pages/session-bindings.tsx"),
+		])
 	})
 	// The Worker runs in a server realm; a browser's Response hides Set-Cookie.
 	vi.stubGlobal("Request", HttpRequest)
@@ -173,6 +183,24 @@ const open = async (
 			queryClient.clear()
 			container.remove()
 		},
+	}
+}
+
+const clickAndNavigate = async (page: Awaited<ReturnType<typeof open>>, element: HTMLElement) => {
+	const navigate = page.router.navigate
+	const loaded = Promise.withResolvers<void>()
+	const navigation = vi.spyOn(page.router, "navigate").mockImplementationOnce((options) => {
+		const destination = navigate(options)
+		loaded.resolve(destination)
+		return destination
+	})
+	try {
+		await act(async () => {
+			element.click()
+			await loaded.promise
+		})
+	} finally {
+		navigation.mockRestore()
 	}
 }
 
@@ -488,6 +516,309 @@ const sessionJourney = async (apiFetch: typeof globalThis.fetch) => {
 		})
 	} finally {
 		page.unmount()
+	}
+}
+
+const scheduleSessionJourney = async (apiFetch: typeof globalThis.fetch) => {
+	vi.stubGlobal("Request", HttpRequest)
+	vi.stubGlobal("Response", HttpResponse)
+	vi.stubGlobal("Headers", HttpHeaders)
+	const owner = new Checkfu({ baseUrl: "https://api.test", apiKey: TEST_API_KEY, fetch: apiFetch })
+	try {
+		const models = (await owner.models.list({ limit: 2 })).data
+		const model = models[0]
+		const replacementModel = models[1]
+		if (model === undefined || replacementModel === undefined) {
+			throw new Error("No fixture model")
+		}
+		const agent = await owner.waitForPending(
+			await owner.agents.create({
+				name: "Repository reviewer",
+				model: model.id,
+				mcp_servers: [{ type: "url", name: "docs", url: "https://docs.example/mcp" }],
+			}),
+		)
+		const environment = await owner.waitForPending(
+			await owner.environments.create({ name: "Review environment" }),
+		)
+		const memory = await owner.memoryStores.create({ name: "Shared notes" })
+		const artifact = await owner.artifacts.create({
+			name: "Review guide",
+			files: [{ path: "guide.md", content: "Original guide." }],
+		})
+		const skill = await owner.artifacts.create({
+			name: "Review skill",
+			files: [
+				{
+					path: "SKILL.md",
+					content:
+						"---\nname: source-review\ndescription: Review source carefully.\n---\n\nKeep literal code.",
+				},
+			],
+		})
+		const sourceBytes = new TextEncoder().encode("export const value = 42\n\n")
+		const upload = await apiFetch("https://api.test/v1/files?filename=source.ts", {
+			method: "POST",
+			headers: {
+				authorization: `Bearer ${TEST_API_KEY}`,
+				"content-type": "application/octet-stream",
+				"content-length": String(sourceBytes.byteLength),
+			},
+			body: sourceBytes,
+		})
+		expect(upload.status).toBe(201)
+		const uploaded = Schema.decodeUnknownSync(Schema.Struct({ id: FileId }))(await upload.json())
+		const vault = await owner.waitForPending(
+			await owner.vaults.create({ display_name: "Docs access" }),
+		)
+		const credential = await owner.waitForPending(
+			await owner.vaults.credentials.create(vault.id, {
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: ["https://docs.example/mcp"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token: Redacted.make("fixture-schedule-docs-secret"),
+				},
+			}),
+		)
+		const machineVault = await owner.waitForPending(
+			await owner.vaults.create({ display_name: "Machine access" }),
+		)
+		const machineCredential = await owner.waitForPending(
+			await owner.vaults.credentials.create(machineVault.id, {
+				display_name: "Source service",
+				auth: {
+					type: "static_secret",
+					scope: { match: "prefix", targets: ["https://source.example/"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token: Redacted.make("fixture-schedule-machine-secret"),
+				},
+			}),
+		)
+
+		const task = {
+			type: "user.message" as const,
+			content: [
+				{ type: "text" as const, text: "  Review the mounted source café.\n" },
+				{ type: "text" as const, text: "Keep literal code and version pins.\n" },
+			],
+		}
+		const source = await owner.waitForPending(
+			await owner.sessions.create({
+				title: "Review source",
+				agent: agent.id,
+				environment_id: environment.id,
+				initial_events: [task],
+				vault_ids: [VaultId.make(vault.id), VaultId.make(machineVault.id)],
+				machine_credentials: [
+					{ credential_id: CredentialId.make(machineCredential.id), env: "SOURCE_TOKEN" },
+				],
+				resources: [
+					{
+						type: "github_repository",
+						url: "https://github.com/acme/source",
+						checkout: { type: "commit", sha: "a".repeat(40) },
+						mount_path: "/workspace/source",
+						access: "read_only",
+						authorization_token: "fixture-session-repository-secret",
+					},
+					{
+						type: "memory_store",
+						memory_store_id: memory.id,
+						access: "read_only",
+						instructions: "  Keep the source indentation.\n",
+					},
+					{ type: "artifact", artifact_id: artifact.id, version: 1, mount_path: "guides" },
+					{ type: "skill", artifact_id: skill.id, version: 1 },
+					{ type: "file", file_id: FileId.make(uploaded.id), mount_path: "input/source.ts" },
+				],
+			}),
+		)
+		await owner.sessions.events.send(source.id, {
+			events: [
+				{
+					type: "user.message",
+					content: [{ type: "text", text: "A later follow-up is not the recurring task." }],
+				},
+			],
+		})
+		await waitFor(async () => {
+			const current = await owner.sessions.retrieve(source.id)
+			expect([current.status, current.turn]).toEqual(["idle", 2])
+		})
+		const originalEvents = (await owner.sessions.events.list(source.id, { order: "asc" })).data
+		const admittedTask = originalEvents.find((event) => event.type === "user.message")
+		if (admittedTask === undefined) {
+			throw new Error("The source session has no persisted task")
+		}
+		expect(admittedTask.content.map((block) => block.text).join("\n")).toBe(
+			task.content.map((block) => block.text).join("\n"),
+		)
+		await owner.waitForPending(
+			await owner.agents.update(agent.id, {
+				version: 1,
+				name: "Reviewer v2",
+				model: replacementModel.id,
+				mcp_servers: [],
+			}),
+		)
+		await owner.artifacts.versions.create(artifact.id, {
+			version: 1,
+			files: [{ path: "guide.md", content: "A newer guide." }],
+		})
+		const writes: Array<{ readonly key: string | null; readonly body: string }> = []
+		const loseFirstSaveReply: typeof globalThis.fetch = async (input, init) => {
+			const request =
+				typeof input === "object" && "method" in input ? input : new Request(input, init)
+			const creating =
+				request.method === "POST" && new URL(request.url).pathname === "/v1/automations"
+			if (creating) {
+				writes.push({
+					key: request.headers.get("idempotency-key"),
+					body: await request.clone().text(),
+				})
+			}
+			const response = await apiFetch(input, init)
+			if (creating && writes.length === 1 && response.ok) {
+				await response.body?.cancel()
+				return new Response(null, { status: 503 })
+			}
+			return response
+		}
+		const page = await open(loseFirstSaveReply, `/sessions/${source.id}`)
+		try {
+			await waitFor(() =>
+				expect(page.container.querySelector("h1")?.textContent).toBe("Review source"),
+			)
+			await waitFor(() => expect(page.container.textContent).toContain("No files saved yet."))
+			await clickAndNavigate(page, link(page.container, "Schedule this session"))
+			await waitFor(() =>
+				expect(page.container.querySelector("h1")?.textContent).toBe("New automation"),
+			)
+			expect(page.router.state.location.search).toEqual({ from_session: source.id })
+			expect(field(page.container, "Name").value).toBe("Review source")
+			expect(field(page.container, "Message").value).toBe(
+				task.content.map((block) => block.text).join("\n"),
+			)
+			await waitFor(() =>
+				expect(field(page.container, "File mount path").value).toBe("input/source.ts"),
+			)
+			await waitFor(() => {
+				expect(button(page.container, "Create automation").disabled).toBe(true)
+				expect(
+					[...page.container.querySelectorAll("label")].some(
+						(label) => label.textContent === "Docs access",
+					),
+				).toBe(true)
+			})
+			await waitFor(() =>
+				expect(page.container.textContent).toContain("Machine credential bindings were copied"),
+			)
+			expect(writes).toHaveLength(0)
+			await click(field(page.container, "Machine access"))
+			await waitFor(() => expect(button(page.container, "Create automation").disabled).toBe(false))
+
+			await act(async () => {
+				expect((await owner.automations.list()).data).toEqual([])
+			})
+			expect(field(page.container, "Mount directory").value).toBe("guides")
+			expect(page.container.textContent).toContain("Runs use agent v1.")
+			const selectedAgent = [...page.container.querySelectorAll("label")].find(
+				(label) => label.textContent === "Agent",
+			)?.control
+			if (selectedAgent?.tagName !== "SELECT") {
+				throw new Error("No agent selector")
+			}
+			expect((selectedAgent as HTMLSelectElement).selectedOptions[0]?.textContent).toBe(
+				`Repository reviewer (${model.id})`,
+			)
+			expect(page.container.textContent).toContain("Repository credentials are not copied")
+			expect(page.container.querySelector('input[type="password"]')).toBeNull()
+			await type(field(page.container, "Schedule"), "17 9 * * 1-5")
+			await type(field(page.container, "Timezone"), "UTC")
+			await waitFor(() => expect(button(page.container, "Create automation").disabled).toBe(false))
+			await click(button(page.container, "Create automation"))
+			await waitFor(async () => {
+				expect(writes).toHaveLength(1)
+				expect(button(page.container, "Create automation").disabled).toBe(false)
+				expect((await owner.automations.list()).data).toHaveLength(1)
+			})
+			await clickAndNavigate(page, button(page.container, "Create automation"))
+			await waitFor(() =>
+				expect(page.container.querySelector("h1")?.textContent).toBe("Review source"),
+			)
+			await waitFor(() => expect(page.container.textContent).toContain("No runs yet."))
+			await waitFor(() => expect(button(page.container, "Use v2")).toBeTruthy())
+			expect(writes).toHaveLength(2)
+			expect(writes[0]?.key).toEqual(expect.any(String))
+			expect(writes[1]).toEqual(writes[0])
+			const savedAutomations = (await owner.automations.list()).data
+			expect(savedAutomations).toHaveLength(1)
+			const automation = savedAutomations[0]
+			if (automation === undefined) {
+				throw new Error("No automation was created")
+			}
+			expect(automation.agent).toEqual({ id: agent.id, version: 1 })
+			expect(automation.environment_id).toBe(environment.id)
+			expect(automation.initial_events).toEqual([
+				{
+					type: "user.message",
+					content: [
+						{ type: "text", text: admittedTask.content.map((block) => block.text).join("\n") },
+					],
+				},
+			])
+			expect(automation.schedule).toEqual({
+				type: "cron",
+				expression: "17 9 * * 1-5",
+				timezone: "UTC",
+			})
+			expect(automation.vault_ids).toEqual([machineVault.id])
+			expect(automation.machine_credentials).toEqual([
+				{ credential_id: CredentialId.make(machineCredential.id), env: "SOURCE_TOKEN" },
+			])
+			expect(automation.mcp_server_credentials).toEqual([
+				{ mcp_server_name: "docs", credential_id: credential.id },
+			])
+			expect(automation.resources).toEqual([
+				{
+					type: "github_repository",
+					url: "https://github.com/acme/source",
+					checkout: { type: "commit", sha: "a".repeat(40) },
+					mount_path: "/workspace/source",
+					access: "read_only",
+				},
+				{
+					type: "memory_store",
+					memory_store_id: memory.id,
+					access: "read_only",
+					instructions: "  Keep the source indentation.\n",
+				},
+				{ type: "artifact", artifact_id: artifact.id, version: 1, mount_path: "guides" },
+				{ type: "skill", artifact_id: skill.id, version: 1 },
+				{ type: "file", file_id: uploaded.id, mount_path: "input/source.ts" },
+			])
+			expect((await owner.sessions.retrieve(source.id)).resources).toEqual(source.resources)
+			expect((await owner.sessions.retrieve(source.id)).machine_credentials).toEqual(
+				source.machine_credentials,
+			)
+			expect((await owner.sessions.events.list(source.id, { order: "asc" })).data).toEqual(
+				originalEvents,
+			)
+			expect(JSON.stringify([automation, page.container.textContent])).not.toContain(
+				"fixture-session-repository-secret",
+			)
+			expect(JSON.stringify([automation, page.container.textContent])).not.toContain(
+				"fixture-schedule-docs-secret",
+			)
+			expect(JSON.stringify([automation, page.container.textContent])).not.toContain(
+				"fixture-schedule-machine-secret",
+			)
+		} finally {
+			page.unmount()
+		}
+	} finally {
+		await owner.close()
 	}
 }
 
@@ -841,23 +1172,7 @@ const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 			return apiFetch(request)
 		}
 		const page = await open(browserFetch, path)
-		const clickAndNavigate = async (element: HTMLElement) => {
-			const navigate = page.router.navigate
-			const loaded = Promise.withResolvers<void>()
-			const navigation = vi.spyOn(page.router, "navigate").mockImplementationOnce((options) => {
-				const destination = navigate(options)
-				loaded.resolve(destination)
-				return destination
-			})
-			try {
-				await act(async () => {
-					element.click()
-					await loaded.promise
-				})
-			} finally {
-				navigation.mockRestore()
-			}
-		}
+
 		try {
 			const fileAction = () =>
 				page.container.querySelector<HTMLAnchorElement>(
@@ -873,7 +1188,7 @@ const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 			)
 			action.focus()
 			expect(document.activeElement).toBe(action)
-			await clickAndNavigate(action)
+			await clickAndNavigate(page, action)
 			await waitFor(() => expect(page.container.textContent).toContain("source.bin · read-only"))
 			expect(page.router.state.location.pathname).toBe("/sessions/new")
 			expect(
@@ -885,7 +1200,7 @@ const fileJourney = async (apiFetch: typeof globalThis.fetch) => {
 			expect(button(page.container, "Start session").disabled).toBe(true)
 			await type(field(page.container, "File mount path"), "reference/source.bin")
 			await type(field(page.container, "Title"), "Uses saved File")
-			await clickAndNavigate(button(page.container, "Start session"))
+			await clickAndNavigate(page, button(page.container, "Start session"))
 			await waitFor(() => {
 				expect(page.container.querySelector("h1")?.textContent).toBe("Uses saved File")
 				expect(page.router.state.location.pathname).toMatch(/^\/sessions\/sess_/u)
@@ -937,6 +1252,19 @@ afterEach(() => {
 })
 
 describe("dashboard journeys through the production HTTP boundary and domain", () => {
+	it(
+		"schedules a session's first task with its admitted versions, paths and exact credential choices",
+		{ timeout: 30_000, tags: ["acceptance", "ui-schedule-session"] },
+		async () => {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const server = yield* makeTestServer
+					yield* Effect.promise(() => scheduleSessionJourney(server.apiFetch))
+				}).pipe(Effect.scoped),
+			)
+			expect(consoleErrors).toEqual([])
+		},
+	)
 	it(
 		"copies deployment-specific runnable examples for the selected environment and agent version without creating a session",
 		{ timeout: 20_000, tags: ["acceptance", "ui-integration-examples"] },
