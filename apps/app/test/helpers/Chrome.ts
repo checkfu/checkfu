@@ -149,6 +149,7 @@ export const openDevtools = async (url: string) => {
 export const withChrome = async <A>(
 	executable: string,
 	run: (browser: Awaited<ReturnType<typeof openDevtools>>, version: string) => Promise<A>,
+	options: { readonly arguments?: ReadonlyArray<string> } = {},
 ): Promise<A> => {
 	const directory = await mkdtemp(join(tmpdir(), "checkfu-chrome-"))
 	const child = spawn(
@@ -161,6 +162,7 @@ export const withChrome = async <A>(
 			"--remote-debugging-port=0",
 			"--user-data-dir=" + directory,
 			...(process.env["CI"] === "true" && process.platform === "linux" ? ["--no-sandbox"] : []),
+			...(options.arguments ?? []),
 			"about:blank",
 		],
 		{ stdio: "ignore" },

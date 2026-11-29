@@ -1,0 +1,217 @@
+import assert from "node:assert/strict"
+import { execFile } from "node:child_process"
+import { createHash, X509Certificate } from "node:crypto"
+import { once } from "node:events"
+import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { createServer as httpServer } from "node:http"
+import type { IncomingMessage, ServerResponse } from "node:http"
+import { createServer as httpsServer } from "node:https"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { text } from "node:stream/consumers"
+import { promisify } from "node:util"
+import { makeOAuthProvider } from "../../../api/test/helpers/OAuthProvider.ts"
+import { startScriptedMcpServer } from "../../../api/test/workerd/ScriptedMcpServer.ts"
+
+const execute = promisify(execFile)
+const headersOf = (request: IncomingMessage) => {
+	const headers = new Headers()
+	for (const [key, values] of Object.entries(request.headersDistinct)) {
+		for (const value of values ?? []) {
+			headers.append(key, value)
+		}
+	}
+	return headers
+}
+const webRequest = async (request: IncomingMessage, url: string): Promise<Request> => {
+	const body = await text(request)
+	return new Request(url, {
+		method: request.method ?? "GET",
+		redirect: "manual",
+		headers: headersOf(request),
+		...(body === "" ? {} : { body }),
+	})
+}
+const reply = async (response: ServerResponse, value: Response) => {
+	response.writeHead(value.status, Object.fromEntries(value.headers))
+	if (value.body !== null) {
+		for await (const chunk of value.body) {
+			if (!response.write(chunk)) {
+				await once(response, "drain")
+			}
+		}
+	}
+	response.end()
+}
+const portOf = (server: ReturnType<typeof httpServer>): number => {
+	const address = server.address()
+	assert.ok(address !== null && typeof address !== "string")
+	return address.port
+}
+
+export const withOAuthBrowser = async <A>(
+	run: (fixture: {
+		readonly origin: string
+		readonly providerUrl: string
+		readonly browserArguments: ReadonlyArray<string>
+		readonly provider: ReturnType<typeof makeOAuthProvider>
+		readonly mcp: Awaited<ReturnType<typeof startScriptedMcpServer>>
+		readonly callbacks: ReadonlyArray<{ readonly session: boolean; readonly attempt: boolean }>
+		readonly confirmations: ReadonlyArray<{ readonly session: boolean }>
+		readonly attach: (gateway: string) => void
+	}) => Promise<A>,
+): Promise<A> => {
+	const directory = await mkdtemp(join(tmpdir(), "oauth-browser-"))
+	const mcp = await startScriptedMcpServer({ protocolVersion: "2026-07-28" })
+	let secure: ReturnType<typeof httpsServer> | undefined
+	let network: ReturnType<typeof httpServer> | undefined
+	try {
+		const key = join(directory, "key.pem")
+		const cert = join(directory, "cert.pem")
+		await execute("openssl", [
+			"req",
+			"-x509",
+			"-newkey",
+			"rsa:2048",
+			"-nodes",
+			"-keyout",
+			key,
+			"-out",
+			cert,
+			"-days",
+			"1",
+			"-subj",
+			"/CN=dashboard.workspace.test",
+			"-addext",
+			"subjectAltName=DNS:dashboard.workspace.test,DNS:auth.provider.test,DNS:tools.resource.test",
+		])
+		let gateway: string | undefined
+		const approvals = new Map<string, URL>()
+		const callbacks: Array<{ readonly session: boolean; readonly attempt: boolean }> = []
+		const confirmations: Array<{ readonly session: boolean }> = []
+		const handleProvider = async (request: Request): Promise<Response> => {
+			assert.ok(provider)
+			if (
+				request.url === provider.server &&
+				provider.accepts(request.headers.get("authorization"))
+			) {
+				return fetch(new Request(mcp.url, request))
+			}
+			return provider.fetch(request)
+		}
+		secure = httpsServer(
+			{ key: await readFile(key), cert: await readFile(cert) },
+			(incoming, outgoing) => {
+				void (async () => {
+					assert.ok(provider)
+					const url = new URL(incoming.url ?? "/", `https://${incoming.headers.host ?? "invalid"}`)
+					if (url.hostname === "dashboard.workspace.test") {
+						assert.ok(gateway)
+						const request = await webRequest(incoming, gateway + url.pathname + url.search)
+						const headers = new Headers(request.headers)
+						headers.set("x-fixture-dashboard-origin", url.origin)
+						const cookie = request.headers.get("cookie") ?? ""
+						if (url.pathname.startsWith("/connections/callback")) {
+							callbacks.push({
+								session: cookie.includes("__Host-checkfu_session="),
+								attempt: cookie.includes("__Host-checkfu_oauth_"),
+							})
+						}
+						if (url.pathname === "/connections/confirm" && request.method === "POST") {
+							confirmations.push({ session: cookie.includes("__Host-checkfu_session=") })
+						}
+						return reply(outgoing, await fetch(new Request(request, { headers })))
+					}
+					if (url.origin === provider.issuer && url.pathname === "/authorize") {
+						const ticket = crypto.randomUUID()
+						approvals.set(ticket, url)
+						return reply(
+							outgoing,
+							new Response(
+								`<!doctype html><html lang="en"><title>Authorize tools</title><h1>Allow access to tools</h1><p>Allow reading tools and keeping the connection signed in.</p><form method="post" action="/approve"><input type="hidden" name="ticket" value="${ticket}"><button>Allow access</button></form></html>`,
+								{ headers: { "content-type": "text/html", "cache-control": "no-store" } },
+							),
+						)
+					}
+					if (
+						url.origin === provider.issuer &&
+						url.pathname === "/approve" &&
+						incoming.method === "POST"
+					) {
+						const ticket = new URLSearchParams(await text(incoming)).get("ticket") ?? ""
+						const authorization = approvals.get(ticket)
+						assert.ok(authorization)
+						approvals.delete(ticket)
+						return reply(
+							outgoing,
+							new Response(null, {
+								status: 303,
+								headers: {
+									location: provider.authorize(authorization).href,
+									"cache-control": "no-store",
+									"referrer-policy": "no-referrer",
+								},
+							}),
+						)
+					}
+					return reply(outgoing, await handleProvider(await webRequest(incoming, url.href)))
+				})().catch(() => {
+					outgoing.writeHead(500).end("The browser fixture failed.")
+				})
+			},
+		)
+		await new Promise<void>((resolve, reject) => {
+			secure?.once("error", reject)
+			secure?.listen(0, "127.0.0.1", resolve)
+		})
+		const port = portOf(secure)
+		const provider = makeOAuthProvider({
+			now: Date.now,
+			server: `https://tools.resource.test:${port}/mcp`,
+			issuer: `https://auth.provider.test:${port}`,
+			lifetimeSeconds: 2,
+		})
+		network = httpServer((incoming, outgoing) => {
+			void (async () => {
+				const target = incoming.headers["x-fixture-provider-url"]
+				assert.equal(typeof target, "string")
+				const url = new URL(String(target))
+				assert.ok(["tools.resource.test", "auth.provider.test"].includes(url.hostname))
+				return reply(outgoing, await handleProvider(await webRequest(incoming, url.href)))
+			})().catch(() => {
+				outgoing.writeHead(500).end("The provider fixture failed.")
+			})
+		})
+		await new Promise<void>((resolve, reject) => {
+			network?.once("error", reject)
+			network?.listen(0, "127.0.0.1", resolve)
+		})
+		const certificate = new X509Certificate(await readFile(cert))
+		const spki = createHash("sha256")
+			.update(certificate.publicKey.export({ type: "spki", format: "der" }))
+			.digest("base64")
+		return await run({
+			origin: `https://dashboard.workspace.test:${port}`,
+			providerUrl: `http://127.0.0.1:${portOf(network)}`,
+			provider,
+			mcp,
+			callbacks,
+			confirmations,
+			attach: (url) => {
+				gateway = url
+			},
+			browserArguments: [
+				"--ignore-certificate-errors-spki-list=" + spki,
+				"--host-resolver-rules=MAP dashboard.workspace.test 127.0.0.1,MAP auth.provider.test 127.0.0.1,MAP tools.resource.test 127.0.0.1",
+				"--no-proxy-server",
+			],
+		})
+	} finally {
+		secure?.closeAllConnections()
+		secure?.close()
+		network?.closeAllConnections()
+		network?.close()
+		await mcp.close()
+		await rm(directory, { recursive: true, force: true })
+	}
+}

@@ -4,11 +4,14 @@ const invalid = () => Response.json({ error: "invalid_grant" }, { status: 400 })
 // custody, PKCE generation, callbacks and refresh admission remain production code.
 export const makeOAuthProvider = (settings: {
 	readonly now: () => number
+	readonly server?: string
+	readonly issuer?: string
+	readonly lifetimeSeconds?: number
 	readonly identifiesIssuer?: boolean
 	readonly requiresClient?: boolean
 }) => {
-	const server = "https://tools.resource.test/mcp"
-	const issuer = "https://auth.provider.test"
+	const server = settings.server ?? "https://tools.resource.test/mcp"
+	const issuer = settings.issuer ?? "https://auth.provider.test"
 	const identifiesIssuer = settings.identifiesIssuer !== false
 	const codes = new Map<string, URL>()
 	const requests: Array<Request> = []
@@ -19,13 +22,16 @@ export const makeOAuthProvider = (settings: {
 	let refresh: string | undefined
 	const tokens = () => {
 		sequence += 1
-		access = { token: `private-access-${sequence}`, expires: settings.now() + 60_000 }
+		access = {
+			token: `private-access-${sequence}`,
+			expires: settings.now() + 1000 * (settings.lifetimeSeconds ?? 60),
+		}
 		refresh = `private-refresh-${sequence}`
 		return Response.json({
 			access_token: access.token,
 			refresh_token: refresh,
 			token_type: "Bearer",
-			expires_in: 60,
+			expires_in: settings.lifetimeSeconds ?? 60,
 			scope: "tools:read offline_access",
 		})
 	}
@@ -37,11 +43,11 @@ export const makeOAuthProvider = (settings: {
 			return new Response(null, {
 				status: 401,
 				headers: {
-					"www-authenticate": `Bearer resource_metadata="https://tools.resource.test/.well-known/oauth-protected-resource", scope="tools:read"`,
+					"www-authenticate": `Bearer resource_metadata="${new URL(server).origin}/.well-known/oauth-protected-resource", scope="tools:read"`,
 				},
 			})
 		}
-		if (url.href === "https://tools.resource.test/.well-known/oauth-protected-resource") {
+		if (url.href === new URL(server).origin + "/.well-known/oauth-protected-resource") {
 			return Response.json({ resource: server, authorization_servers: [issuer] })
 		}
 		if (url.href === issuer + "/.well-known/oauth-authorization-server") {

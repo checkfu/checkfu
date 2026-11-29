@@ -290,6 +290,7 @@ interface WorkerdDevOptions {
 	readonly deepSeekBaseUrl?: string
 	readonly fixture?: typeof webhookFanoutFixture
 	readonly webhookEgressUrl?: string
+	readonly oauthProviderUrl?: string
 }
 
 export const startAlchemyDev = async (
@@ -354,6 +355,9 @@ export const startAlchemyDev = async (
 				"CHECKFU_MCP_DOMAIN=none",
 				`CHECKFU_GITHUB_BASE_URL=${gitHubBaseUrl}`,
 				"CHECKFU_MACHINE_IDLE=10 seconds",
+				...(options?.oauthProviderUrl === undefined
+					? []
+					: [`OAUTH_PROVIDER_URL=${options.oauthProviderUrl}`]),
 				...(options?.webhookEgressUrl === undefined
 					? []
 					: [`CHECKFU_WEBHOOK_EGRESS_URL=${options.webhookEgressUrl}`]),

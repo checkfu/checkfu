@@ -49,6 +49,7 @@ const suite = {
 	oauthOwner: "apps/api/test/OAuthOwner.test.ts",
 	oauthDashboard: "apps/app/test/oauth.test.ts",
 	oauthForm: "apps/app/test/mcp-connection.test.tsx",
+	oauthBrowser: "apps/app/test/browser-oauth-connection.test.ts",
 } as const
 
 interface SurfaceCell {
@@ -214,6 +215,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"production owner controller, SDK protocol and SQLite custody with a PKCE-validating authorization server boundary",
 		notApplicable:
 			"The controller requires separate native Worker, domain-producer and browser qualification.",
+	},
+	{
+		id: "browser-mcp-oauth",
+		group: "browser",
+		file: suite.oauthBrowser,
+		promise:
+			"Authorize a server in Chrome, use its MCP tools in an agent turn, refresh an expired token and refuse further requests after revocation",
+		surfaces: ["ui", "api"],
+		boundary:
+			"Chrome across distinct HTTPS sites, production dashboard and native API/harness/Connection Workers, durable SQLite and a real Linux workspace; external authorization server and model are protocol fixtures",
 	},
 	{
 		id: "oauth-dashboard-http",
@@ -948,9 +959,9 @@ const gaps = [
 	},
 	{
 		id: "mcp-oauth-refresh",
-		status: "product gap",
+		status: "unverified",
 		reason:
-			"Private grant storage and request refresh are verified separately. Owners still cannot authorize an MCP server from the app.",
+			"Owner authorization, request refresh and a native browser driver are implemented. Native browser qualification and OAuth use through SDK, CLI, YAML and MCP clients remain required.",
 		source: "apps/api/src/Connection/Connection.do.ts",
 	},
 	{
