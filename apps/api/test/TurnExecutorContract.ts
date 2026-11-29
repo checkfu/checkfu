@@ -79,6 +79,7 @@ export interface ExecutorFactory<Executor extends LifecycleExecutor = TurnExecut
 export const scriptedToolUsage = { input: 3, output: 5 }
 
 interface TurnExecutorClause<Executor extends LifecycleExecutor> {
+	readonly id: string
 	readonly name: string
 	readonly check: (
 		make: ExecutorFactory<Executor>,
@@ -158,6 +159,7 @@ const within = <A, E, R>(
 
 export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<LifecycleExecutor>> = [
 	{
+		id: "finish",
 		name: "a turn finishes with the model's reply",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
@@ -169,6 +171,7 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 			}),
 	},
 	{
+		id: "recover",
 		name: "a finished turn is recovered by its operation id, and an unknown one is not",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
@@ -206,6 +209,7 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 			}),
 	},
 	{
+		id: "replay",
 		name: "running an operation again returns its outcome without asking the model again",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
@@ -222,6 +226,7 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 			}),
 	},
 	{
+		id: "conversation-history",
 		name: "turns of one conversation see what earlier turns said",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
@@ -250,6 +255,7 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 			}),
 	},
 	{
+		id: "interrupt",
 		name: "aborting a running turn ends it as interrupted",
 		check: ({ make, model, providerStartTimeout = "10 seconds" }, conversation) =>
 			Effect.gen(function* () {
@@ -303,6 +309,7 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 	TurnExecutorClause<TurnExecutorService>
 > = [
 	{
+		id: "tool-continuation",
 		name: "a call to a custom tool parks the turn until the caller answers with its result",
 		check: ({ make, model, parkedUsage = scriptedToolUsage }, conversation) =>
 			Effect.gen(function* () {
@@ -342,6 +349,7 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 			}),
 	},
 	{
+		id: "tool-conversation-scope",
 		name: "a call can only be answered in the conversation where it is parked",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {

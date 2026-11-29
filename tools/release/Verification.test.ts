@@ -221,6 +221,39 @@ it("requires every distinct case of a registered journey to pass", () => {
 	expect(status(run("passed", true))).toBe("unverified")
 })
 
+it("requires the exact set of harness contract clauses independently of test titles", () => {
+	const journey = journeys.find(({ id }) => id === "deepseek-turn-executor")!
+	const clauses = journey.requiredClauses!
+	const status = (reported: ReadonlyArray<string | undefined>) => {
+		const run: Evidence = {
+			...execution(),
+			group: journey.group,
+			command: command(journey.group),
+			runner: {
+				success: true,
+				testResults: [
+					{
+						name: `/checkout/${journey.file}`,
+						assertionResults: reported.map((clause, index) => ({
+							title: `renamed case ${index}`,
+							fullName: `distinct renamed case ${index}`,
+							status: "passed",
+							tags: ["acceptance", journey.id],
+							failureMessages: [],
+							meta: clause === undefined ? {} : { contractClause: clause },
+						})),
+					},
+				],
+			},
+		}
+		return matrix(source, [run]).cases.find(({ id }) => id === journey.id)?.status
+	}
+	expect(status([...clauses].reverse())).toBe("passed")
+	expect(status([...clauses.slice(1), clauses[1]])).toBe("unverified")
+	expect(status([...clauses.slice(1), "unexpected"])).toBe("unverified")
+	expect(status([...clauses.slice(1), undefined])).toBe("unverified")
+})
+
 it("combines only the independently executed coding drivers into their feature's surface cells", () => {
 	const coding = journeys.filter(({ feature }) => feature === "coding-task")
 	const runs = (
