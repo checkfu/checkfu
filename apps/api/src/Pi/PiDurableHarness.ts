@@ -1,7 +1,10 @@
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
-import type { TurnExecutorService } from "../Harness/TurnExecutor.ts"
+import type {
+	RecoveredTurn,
+	TurnControlRoute,
+	TurnExecutorService,
+} from "../Harness/TurnExecutor.ts"
 import { MachineCredentialAccess } from "../MachineCredentialAccess.ts"
 import { describeMachineCredentials } from "../Workspace/MachineCredentials.ts"
 import { resolveHarnessModel, supportsHarnessModel } from "../Harness/AgentHarnessAdmission.ts"
@@ -402,10 +405,10 @@ export const PiDurableHarnessLive = boundedHarness(
 			args: TurnArgs & {
 				readonly conversation: string
 				readonly operationId: string
-				readonly harness: AgentHarness | null
+				readonly route: TurnControlRoute | null
 			},
-			outcome: PiTurnOutcome,
-			again: Effect.Effect<PiTurnOutcome, HarnessUnavailable>,
+			outcome: RecoveredTurn,
+			again: (route: TurnControlRoute) => Effect.Effect<RecoveredTurn, HarnessUnavailable>,
 		): Effect.Effect<HarnessReply, TurnOutcomeError | HarnessUnavailable | TurnPaused> =>
 			Effect.gen(function* () {
 				if (outcome.ok === true) {
@@ -416,20 +419,24 @@ export const PiDurableHarnessLive = boundedHarness(
 					yield* record(args, outcome.tool_events ?? [])
 					return yield* Effect.fail(outcome.error)
 				}
+				const route = outcome.runtime ?? args.route
+				if (route === null) {
+					return yield* Effect.fail<HarnessUnavailable>({ _tag: "HarnessUnavailable" })
+				}
 				yield* record(args, outcome.tool_events ?? [])
 				const answers = yield* waitOn(args, outcome.calls)
 				if (answers.length > 0) {
 					yield* Effect.forEach(
 						answers,
 						({ tool_use_id, answer }) =>
-							withRetry(executor.answerCall(args.conversation, tool_use_id, answer, args.harness)),
+							withRetry(executor.answerCall(args.conversation, tool_use_id, answer, route)),
 						{ discard: true },
 					).pipe(Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })))
-					return yield* settled(args, yield* again, again)
+					return yield* settled({ ...args, route }, yield* again(route), again)
 				}
 				const pause = outcome.calls.map((call) => call.tool_use_id).join(",")
 				const model_usage = yield* withRetry(
-					executor.pauseUsage(args.conversation, args.operationId, pause, args.harness),
+					executor.pauseUsage(args.conversation, args.operationId, pause, route),
 				).pipe(Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })))
 				return yield* Effect.fail<TurnPaused>({ _tag: "TurnPaused", model_usage })
 			})
@@ -451,24 +458,24 @@ export const PiDurableHarnessLive = boundedHarness(
 						segment: args.segment,
 						conversation,
 						operationId,
-						harness: selection,
+						route: selection,
 					}
 
-					const recover = withRetry(
-						executor.recoverTurn(conversation, operationId, selection),
-					).pipe(
-						Effect.tapError((error) =>
-							Effect.logError("Harness unreachable", conversation, error.cause),
-						),
-						Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
-					)
-					const again = recover.pipe(
-						Effect.filterOrFail(
-							(outcome): outcome is PiTurnOutcome => outcome !== null,
-							(): HarnessUnavailable => ({ _tag: "HarnessUnavailable" }),
-						),
-					)
-					const recovered = yield* recover
+					const recover = (route: TurnControlRoute | null) =>
+						withRetry(executor.recoverTurn(conversation, operationId, route)).pipe(
+							Effect.tapError((error) =>
+								Effect.logError("Harness unreachable", conversation, error.cause),
+							),
+							Effect.mapError((): HarnessUnavailable => ({ _tag: "HarnessUnavailable" })),
+						)
+					const again = (route: TurnControlRoute) =>
+						recover(route).pipe(
+							Effect.filterOrFail(
+								(outcome): outcome is RecoveredTurn => outcome !== null,
+								(): HarnessUnavailable => ({ _tag: "HarnessUnavailable" }),
+							),
+						)
+					const recovered = yield* recover(selection)
 					if (recovered !== null) {
 						return yield* settled(turnArgs, recovered, again)
 					}

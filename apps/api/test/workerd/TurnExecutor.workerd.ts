@@ -8,7 +8,7 @@ import { createServer } from "node:http"
 import { text as requestText } from "node:stream/consumers"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { HarnessCallFailed } from "../../src/HarnessCall.ts"
-import { PiRecoveredTurn, PiTurnOutcome } from "../../src/Pi/PiTurn.ts"
+import { PiTurnOutcome } from "../../src/Pi/PiTurn.ts"
 import {
 	seenInMessages,
 	turnExecutorLifecycleContract,
@@ -210,7 +210,19 @@ const execute = <A>(probe: TurnProbe, decode: (input: unknown) => A) =>
 	})
 
 const decodeOutcome = Schema.decodeUnknownSync(PiTurnOutcome)
-const decodeRecovery = Schema.decodeUnknownSync(PiRecoveredTurn)
+const [Reply, Failure, Pause] = PiTurnOutcome.members
+const decodeRecovery = Schema.decodeUnknownSync(
+	Schema.NullOr(
+		Schema.Union([
+			Reply,
+			Failure,
+			Pause.mapFields((fields) => ({
+				...fields,
+				runtime: Schema.optionalKey(Schema.Literals(["pi", "alternate"])),
+			})),
+		]),
+	),
+)
 const decodeAborted = Schema.decodeUnknownSync(Schema.Literal(true))
 const decodeUsage = Schema.decodeUnknownSync(ModelUsage)
 const decodeDelivery = Schema.decodeUnknownSync(Schema.Literals(["delivered", "gone"]))

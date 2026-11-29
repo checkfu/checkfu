@@ -46,6 +46,13 @@ export const toolError = (text: string): WorkspaceToolResult => ({
 	isError: true,
 })
 
+const toolResult = (value: WorkspaceToolResult, taskId?: number): HarnessToolOutcome => ({
+	kind: "result",
+	result: value,
+	managed: true,
+	...(taskId === undefined ? {} : { taskId }),
+})
+
 const actionKey = (id: string) => `harness-action:${id}`
 const reservationKey = (operation: string, providerCallId: string) =>
 	`harness-tool:${JSON.stringify([operation, providerCallId])}`
@@ -60,6 +67,18 @@ export const makeHarnessToolActions = (
 	const { kv } = storage
 	const action = (id: string) => kv.get<ActionRow>(actionKey(id))
 	const save = (id: string, row: ActionRow) => kv.put(actionKey(id), row)
+	const executing = new Map<string, Promise<WorkspaceToolResult>>()
+	const finish = (id: string, row: ActionRow, output: WorkspaceToolResult): WorkspaceToolResult => {
+		const text = output.content
+			.flatMap((part) => (part.type === "text" ? [part.text] : []))
+			.join("\n")
+		const bounded = {
+			content: [{ type: "text" as const, text: truncateText(text, MAX_TOOL_RESULT_TEXT_LENGTH) }],
+			isError: output.isError,
+		}
+		save(id, { ...row, state: "finished", result: bounded })
+		return bounded
+	}
 
 	// Call inside the transaction that records admission, before any workspace or remote effect.
 	const reserve = (request: PiTurnRequest, providerCallId: string) => {
@@ -105,27 +124,23 @@ export const makeHarnessToolActions = (
 		tool: ManagedTool,
 		signal: AbortSignal,
 	): Promise<HarnessToolOutcome> => {
-		const result = (value: WorkspaceToolResult, taskId?: number): HarnessToolOutcome => ({
-			kind: "result",
-			result: value,
-			managed: true,
-			...(taskId === undefined ? {} : { taskId }),
-		})
 		const input = call.arguments
 		if (!isJsonObject(input)) {
-			return result(toolError("Tool arguments must be a JSON object."))
+			return toolResult(toolError("Tool arguments must be a JSON object."))
 		}
 		if (
 			tool.awaits !== null &&
 			(!validActionName(tool.name) || JSON.stringify(input).length > MAX_ACTION_INPUT_JSON_LENGTH)
 		) {
-			return result(toolError("The tool call is too large to ask a person about."))
+			return toolResult(toolError("The tool call is too large to ask a person about."))
 		}
 		if (request.unattended !== undefined && tool.awaits === "confirmation") {
-			return result(toolError("This tool needs a person's approval and the Session is unattended."))
+			return toolResult(
+				toolError("This tool needs a person's approval and the Session is unattended."),
+			)
 		}
 		if (request.unattended?.custom_tools === "refuse" && tool.awaits === "result") {
-			return result(
+			return toolResult(
 				toolError("This tool needs a result from the owner and the Session is unattended."),
 			)
 		}
@@ -161,14 +176,19 @@ export const makeHarnessToolActions = (
 			return { id, taskId: slot.taskId, row }
 		})
 		if (reserved === undefined) {
-			return result(toolError("This turn cannot accept the tool call."))
+			return toolResult(toolError("This turn cannot accept the tool call."))
 		}
 		const { id, taskId, row } = reserved
 		if (row.state === "finished") {
-			return result(row.result, taskId)
+			return toolResult(row.result, taskId)
 		}
 		if (row.state === "running") {
-			return result(toolError("The tool was already attempted. Its result is unavailable."), taskId)
+			const running = executing.get(id)
+			const output =
+				running === undefined
+					? finish(id, row, toolError("The tool was already attempted. Its result is unavailable."))
+					: await running
+			return toolResult(output, taskId)
 		}
 		if (row.tool.awaits !== null && row.answer === undefined) {
 			return {
@@ -183,39 +203,38 @@ export const makeHarnessToolActions = (
 			}
 		}
 
-		let output: WorkspaceToolResult
 		if (row.answer?.type === "result") {
-			output = {
-				content: [{ type: "text", text: row.answer.text }],
+			const output = {
+				content: [{ type: "text" as const, text: row.answer.text }],
 				isError: row.answer.is_error,
 			}
-		} else if (row.answer?.type === "confirmation" && !row.answer.allow) {
+			return toolResult(finish(id, row, output), taskId)
+		}
+		if (row.answer?.type === "confirmation" && !row.answer.allow) {
 			const message = row.answer.deny_message
-			output = toolError(
+			const output = toolError(
 				message === "" ? "The user denied this call." : `The user denied this call: ${message}`,
 			)
-		} else if (tool.execute === undefined) {
-			output = toolError("This tool is no longer available.")
-		} else {
-			save(id, { ...row, state: "running" })
+			return toolResult(finish(id, row, output), taskId)
+		}
+		const { execute } = tool
+		if (execute === undefined) {
+			return toolResult(finish(id, row, toolError("This tool is no longer available.")), taskId)
+		}
+		save(id, { ...row, state: "running" })
+		const running = (async () => {
 			await storage.sync()
 			signal.throwIfAborted()
 			if (isCancelled(request.operationId)) {
-				return result(toolError("The tool was interrupted before it ran."), taskId)
+				return toolError("The tool was interrupted before it ran.")
 			}
-			output = await tool
-				.execute(row.input, signal)
-				.catch(() => toolError("The tool could not complete."))
-		}
-		const text = output.content
-			.flatMap((part) => (part.type === "text" ? [part.text] : []))
-			.join("\n")
-		const bounded = {
-			content: [{ type: "text" as const, text: truncateText(text, MAX_TOOL_RESULT_TEXT_LENGTH) }],
-			isError: output.isError,
-		}
-		save(id, { ...row, state: "finished", result: bounded })
-		return result(bounded, taskId)
+			const output = await execute(row.input, signal).catch(() =>
+				toolError("The tool could not complete."),
+			)
+			return finish(id, row, output)
+		})().finally(() => executing.delete(id))
+		executing.set(id, running)
+		return toolResult(await running, taskId)
 	}
 
 	const events = (request: PiTurnRequest): ReadonlyArray<ToolEvent> => {
@@ -246,6 +265,9 @@ export const makeHarnessToolActions = (
 				task_id: taskId,
 				content: row.result.content.flatMap((part) => (part.type === "text" ? [part] : [])),
 				is_error: row.result.isError,
+				...(row.answer?.type === "confirmation" && !row.answer.allow
+					? { rejected: "blocked" as const }
+					: {}),
 				...(row.tool.awaits === "confirmation" ? { use_published: true } : {}),
 			})
 		}
