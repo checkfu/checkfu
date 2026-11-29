@@ -1,1 +1,1 @@
-export { WebhookDeliveryId, WebhookEventId, WebhookId } from "@checkfu/sdk/Schemas"
+export { WebhookDeliveryId, WebhookId } from "@checkfu/sdk/Schemas"

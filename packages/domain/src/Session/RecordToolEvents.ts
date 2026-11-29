@@ -17,7 +17,6 @@ export {
 	toolUseId,
 	toolUseOf,
 	turnCalls,
-	type McpToolOf,
 	type ToolEventBounds,
 	type TranscriptToolResult,
 	type TranscriptToolUse,
