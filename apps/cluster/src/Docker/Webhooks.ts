@@ -12,6 +12,6 @@ export const Pool = ClusterDocker.SwarmPool("Runners", { replicas: 2 }).pipe(
 
 export default hostWebhooks(
 	DomainCluster.layerEntities().pipe(
-		Layer.provide(Cluster.layerObjectHost("Checkfu", { main: import.meta.url, pool: Pool })),
+		Layer.provideMerge(Cluster.layerObjectHost("Checkfu", { main: import.meta.url, pool: Pool })),
 	),
 )

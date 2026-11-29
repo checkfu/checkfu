@@ -6,6 +6,11 @@ import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as SqlClient from "effect/sql/SqlClient"
+import { onceSucceeded } from "./OnceSucceeded.ts"
+
+export const ClusterDatabase = SQL.PostgresLayer({
+	url: Effect.orDie(Config.Redacted("CLUSTER_DATABASE_URL")),
+})
 
 const migrate = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
@@ -24,8 +29,8 @@ export const PostgresListing = Layer.effect(
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const store = yield* makeSqlListingStore
-		const migrated = yield* Effect.cached(
-			Effect.orDie(Effect.provideService(migrate, SqlClient.SqlClient, sql)),
+		const migrated = Effect.orDie(
+			yield* onceSucceeded(Effect.provideService(migrate, SqlClient.SqlClient, sql)),
 		)
 		return ListingStore.of({
 			record: (changes) => Effect.andThen(migrated, store.record(changes)),
@@ -33,10 +38,4 @@ export const PostgresListing = Layer.effect(
 			get: (kind, id) => Effect.andThen(migrated, store.get(kind, id)),
 		})
 	}),
-).pipe(
-	Layer.provide(
-		SQL.PostgresLayer({
-			url: Effect.orDie(Config.Redacted("CLUSTER_DATABASE_URL")),
-		}),
-	),
-)
+).pipe(Layer.provide(ClusterDatabase))
