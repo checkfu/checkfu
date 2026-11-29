@@ -1009,6 +1009,10 @@
 			"SettleModelUsage.UnknownTokenUsageRemainsVisible": {
 				"kind": "transition",
 				"source": "({ before, after, command }) =>\n\t\t\tafter.usage.unreported_usage_requests ===\n\t\t\tbefore.usage.unreported_usage_requests +\n\t\t\t\t(before.request.status === \"pending\" && !command.usage_known ? 1 : 0)"
+			},
+			"ModelRequest.CancelledBeforeDispatchHasZeroUsageAndCost": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts.cost_source !== \"cancelled_before_dispatch\" ||\n\t\t\t[\n\t\t\t\ts.status === \"settled\",\n\t\t\t\ts.usage_known,\n\t\t\t\ts.cost_micro_usd === 0,\n\t\t\t\ts.input_tokens === 0,\n\t\t\t\ts.output_tokens === 0,\n\t\t\t\ts.cache_read_input_tokens === 0,\n\t\t\t\ts.cache_creation_input_tokens === 0,\n\t\t\t\ts.cache_creation_5m_input_tokens === 0,\n\t\t\t\ts.cache_creation_1h_input_tokens === 0,\n\t\t\t].every((ok) => ok)"
 			}
 		}
 	}
