@@ -551,10 +551,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								: named.description,
 						mcp_servers: declared?.text ?? head.mcp_servers,
 						tools: tools?.text ?? head.tools,
-						metadata:
-							metadataPatch === undefined
-								? head.metadata
-								: yield* applyMetadataPatch(head.metadata, metadataPatch),
+						metadata,
 					}
 					const receipt = yield* updateAgent.send(
 						new UpdateAgent({

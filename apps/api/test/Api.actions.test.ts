@@ -374,7 +374,9 @@ it("preserves user message blocks on send, history, and retries", async () => {
 			const retried = yield* send(call, id, [original])
 			expect(retried.status).toBe(200)
 			expect(retried.body.data).toEqual(submitted.body.data)
-			const repartitioned = yield* send(call, id, [{ ...message("first\nsecond"), id: original.id }])
+			const repartitioned = yield* send(call, id, [
+				{ ...message("first\nsecond"), id: original.id },
+			])
 			expect(repartitioned.status).toBe(409)
 		}),
 	)
