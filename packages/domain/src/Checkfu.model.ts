@@ -1,5 +1,12 @@
 import { SendSystemMessageDecision } from "./Session/SendSystemMessage.decision.ts"
 import { SystemContext } from "./Session/SystemContext.aggregate.ts"
+import { ModelRequest } from "./Usage/ModelRequest.aggregate.ts"
+import { SessionUsage } from "./Usage/SessionUsage.aggregate.ts"
+import { ModelUsageHistory } from "./Usage/ModelUsageHistory.view.ts"
+import {
+	BeginModelUsageDecision,
+	SettleModelUsageDecision,
+} from "./Usage/RecordModelUsage.decision.ts"
 import * as Domain from "@alchemy.run/domain"
 import * as Layer from "effect/Layer"
 import { Agent } from "./Agent/Agent.aggregate.ts"
@@ -98,6 +105,8 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		Environment,
 		Session,
 		SystemContext,
+		ModelRequest,
+		SessionUsage,
 		ToolConfirmation,
 		Automation,
 		AutomationCapacity,
@@ -108,6 +117,8 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		Memory,
 	],
 	decisions: [
+		BeginModelUsageDecision,
+		SettleModelUsageDecision,
 		CreateAgentDecision,
 		UpdateAgentDecision,
 		AdmitSessionDecision,
@@ -128,6 +139,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		DeleteMemoryDecision,
 	],
 	views: [
+		ModelUsageHistory,
 		SessionOutputHistory,
 		AgentView,
 		AgentVersionByNumberView,
@@ -209,6 +221,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 						(view.state.system ?? "") === a.state.system,
 						(view.state.description !== null) === a.state.has_description,
 						(view.state.description ?? "") === a.state.description,
+						view.state.metadata === a.state.metadata,
 						!!view.state.archived_at === (a.state.status === "archived"),
 					].every((ok) => ok)
 				}),
@@ -241,6 +254,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 						(head.state.system ?? "") === a.state.system,
 						(head.state.description !== null) === a.state.has_description,
 						(head.state.description ?? "") === a.state.description,
+						head.state.metadata === a.state.metadata,
 					].every((ok) => ok)
 				}),
 				m.AgentVersionByNumberView.every((v) =>
@@ -262,6 +276,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 							source.model.id === v.state.model.id,
 							source.system === v.state.system,
 							source.description === v.state.description,
+							source.metadata === v.state.metadata,
 						].every((ok) => ok)
 					}),
 				),
@@ -277,6 +292,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 						view.state.id === e.id,
 						view.state.version === e.state.version,
 						view.state.name === e.state.name,
+						view.state.metadata === e.state.metadata,
 						!!view.state.archived_at === (e.state.status === "archived"),
 					].every((ok) => ok)
 				}),
@@ -513,6 +529,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 					return [
 						view.state.name === store.state.name,
 						view.state.description === store.state.description,
+						view.state.metadata === store.state.metadata,
 						!!view.state.archived_at === (store.state.status === "archived"),
 					].every((ok) => ok)
 				}),
@@ -565,6 +582,8 @@ export class CheckfuDomainApi extends Domain.Api("CheckfuDomainApi", {
 		"ReturnCustomToolResult",
 		"ArchiveSession",
 		"ClaimIdempotencyKey",
+		"BeginModelUsage",
+		"SettleModelUsage",
 		"AdmitAutomation",
 		"PauseAutomation",
 		"ResumeAutomation",

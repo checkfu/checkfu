@@ -26,6 +26,7 @@ import {
 	WebhookDeliveryStoreError,
 } from "../../src/Webhooks/WebhookDeliveryStore.ts"
 import type { WebhookDeliveryRecord } from "../../src/Webhooks/WebhookDeliveryStore.ts"
+import { WebhookSubscriptionHistory } from "@checkfu/domain/Webhook/WebhookSubscriptionHistory.view"
 import {
 	WEBHOOK_FANOUT_LISTING_FILTER,
 	WEBHOOK_FANOUT_PAGE_SIZE,
@@ -41,6 +42,8 @@ const retrySubscriberCount = WEBHOOK_FANOUT_PAGE_SIZE * 2 + 1
 interface DeliveryAttempt {
 	readonly webhookId: WebhookId
 	readonly deliveryId: string
+	readonly eventType: string
+	readonly payload: string
 }
 
 export interface FanoutStatus {
@@ -67,6 +70,7 @@ const FixtureLive = FanoutFixture.make(
 			const state = yield* Cloudflare.DurableObjectState
 			const listing = yield* ListingStore
 			const webhooks = yield* WebhookEndpoint
+			const subscriptions = yield* WebhookSubscriptionHistory
 			const webhookListing = yield* WebhookListingQuery
 			const digest = yield* Digest.Digest
 			const release = yield* Deferred.make<void>()
@@ -76,7 +80,12 @@ const FixtureLive = FanoutFixture.make(
 			const store: WebhookDeliveryStore["Service"] = {
 				enqueue: (webhookId, input) =>
 					Effect.gen(function* () {
-						const attempt = { webhookId, deliveryId: input.delivery_id }
+						const attempt = {
+							webhookId,
+							deliveryId: input.delivery_id,
+							eventType: input.event_type,
+							payload: input.payload_json,
+						}
 						attempts.push(attempt)
 						if (webhookId === retrySubscriberId) {
 							if (!failedOnce) {
@@ -126,6 +135,7 @@ const FixtureLive = FanoutFixture.make(
 				state,
 				listing,
 				webhooks,
+				subscriptions,
 				webhookListing,
 				digest,
 				store,
@@ -139,6 +149,7 @@ const FixtureLive = FanoutFixture.make(
 			state,
 			listing,
 			webhooks,
+			subscriptions,
 			webhookListing,
 			digest,
 			store,
@@ -153,13 +164,15 @@ const FixtureLive = FanoutFixture.make(
 						Effect.gen(function* () {
 							if (event === undefined) {
 								for (let index = 0; index < retrySubscriberCount; index++) {
+									const webhook_id = subscriberId(index)
 									const receipt = yield* webhooks
 										.send(
 											new CreateWebhookEndpoint({
-												webhook_id: subscriberId(index),
+												webhook_id,
 												url: "https://receiver.example.test/callback",
 												description: "Fan-out fixture subscriber",
-												event_types: "agent.created",
+												event_types:
+													webhook_id === retrySubscriberId ? "deployment_run.succeeded" : "*",
 												secret_salt: "0123456789abcdef0123456789abcdef",
 											}),
 										)
@@ -168,9 +181,10 @@ const FixtureLive = FanoutFixture.make(
 								}
 								event = {
 									event_id: eventId,
-									event_type: "agent.created",
-									resource_type: "agent",
-									resource_id: "agent_fanout_retry_fixture",
+									event_type: "automation_run.succeeded",
+									resource_type: "automation_run",
+									resource_id: "arun_auto_fanout_retry_fixture_1",
+									automation_id: "auto_fanout_retry_fixture",
 									occurred_at: yield* Clock.currentTimeMillis,
 								}
 							}
@@ -183,6 +197,7 @@ const FixtureLive = FanoutFixture.make(
 							}
 							const result = yield* fanoutWebhookPage(event, page.entries, {
 								webhooks,
+								subscriptions,
 								deliveries: store,
 								digest,
 							})

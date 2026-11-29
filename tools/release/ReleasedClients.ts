@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { integrityOf } from "./Build.ts"
 
@@ -21,24 +21,37 @@ export const releasedClients = [
 	},
 ] as const
 
-export const fetchReleasedClients = async (directory: string) => {
-	await mkdir(directory, { recursive: true })
-	return Promise.all(
+const download = async (release: (typeof releasedClients)[number]) => {
+	const response = await fetch(release.url, {
+		redirect: "error",
+		signal: AbortSignal.timeout(20_000),
+	})
+	if (!response.ok) {
+		throw new Error(`Cannot download ${release.name}@${release.version}: HTTP ${response.status}`)
+	}
+	return new Uint8Array(await response.arrayBuffer())
+}
+
+export const fetchReleasedClients = async (
+	directory: string,
+	archiveDirectory = process.env["CHECKFU_RELEASED_CLIENTS_DIR"],
+) => {
+	const cohort = await Promise.all(
 		releasedClients.map(async (release) => {
-			const response = await fetch(release.url, {
-				redirect: "error",
-				signal: AbortSignal.timeout(20_000),
-			})
-			if (!response.ok) {
-				throw new Error(
-					`Cannot download ${release.name}@${release.version}: HTTP ${response.status}`,
-				)
-			}
-			const bytes = new Uint8Array(await response.arrayBuffer())
+			const bytes =
+				archiveDirectory === undefined
+					? await download(release)
+					: await readFile(join(archiveDirectory, release.file))
 			if (integrityOf(bytes) !== release.integrity) {
 				throw new Error(`Integrity mismatch for ${release.name}@${release.version}`)
 			}
-			const path = join(directory, release.file)
+			return { file: release.file, bytes }
+		}),
+	)
+	await mkdir(directory, { recursive: true })
+	return Promise.all(
+		cohort.map(async ({ file, bytes }) => {
+			const path = join(directory, file)
 			await writeFile(path, bytes, { flag: "wx" })
 			return path
 		}),

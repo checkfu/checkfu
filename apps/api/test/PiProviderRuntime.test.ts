@@ -43,7 +43,6 @@ const PlannedWorkspace = SessionWorkspace.make(
 		Effect.succeed({
 			fetch: planOnly(),
 			enter: planOnly,
-			runNativeTurn: planOnly,
 			interrupt: planOnly,
 			runTool: planOnly,
 			stopTask: planOnly,
@@ -84,6 +83,9 @@ describe("PiProviderRuntime", () => {
 					}
 					createModels() {
 						return createProviderModels({ env: {} })
+					}
+					pricingFor() {
+						return { type: "unknown", reason: "price_unavailable" } as const
 					}
 					checkCredentials(provider: string): ProviderCredentialCheck {
 						if (provider === this.#allowedProvider) {
@@ -206,8 +208,6 @@ describe("PiProviderRuntime", () => {
 							yield* PiSession
 							return PiHarnessWorker.of({
 								watchPreviews: () => Stream.empty,
-								runNativeWorkspaceTurn: () =>
-									Effect.succeed({ ok: false, error: { _tag: "TurnInterrupted" } }),
 								enterHarnessWorkspace: () => Effect.succeed(true),
 								runHarnessWorkspaceTool: () => Effect.succeed({ content: [], isError: false }),
 								stopHarnessWorkspaceTask: () => Effect.void,

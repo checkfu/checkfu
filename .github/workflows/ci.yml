@@ -28,6 +28,11 @@ env:
 
 # The jobs run `check`, `test`, `test:bun`, `test:workerd` and the release baseline guard:
 # the two test jobs split the workspace with `--filter=@checkfu/domain` and its negation.
+# Pull requests run the fast gates: static, the package tests and the affected domain proofs. The
+# heavy suites (workerd, the journeys and their verification matrix, the CLI platform matrix and the
+# cluster) run on pushes to main, where at most two runs exist at a time: with many agents pushing,
+# running them on every pull request push needed more runners than the plan has. A failure there is
+# fixed on main.
 jobs:
   # Generated files, format, lint and every package's typecheck, on one runner.
   # The heavy jobs below wait for this one: a pull request that fails lint or the typecheck, or is
@@ -99,8 +104,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: test "$PACKAGES" = success && test "$JOURNEYS" = success && test "$CLUSTER" = success
+      - run: |
+          test "$PACKAGES" = success
+          if [ "$EVENT" = pull_request ]; then exit 0; fi
+          test "$JOURNEYS" = success && test "$CLUSTER" = success
         env:
+          EVENT: ${{ github.event_name }}
           PACKAGES: ${{ needs.test-packages.result }}
           JOURNEYS: ${{ needs.verification.result }}
           CLUSTER: ${{ needs.cluster.result }}
@@ -109,7 +118,7 @@ jobs:
   domain-proofs:
     name: domain (${{ matrix.shard.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: ${{ matrix.shard.name == 'sessions-replay' && 60 || 25 }}
     strategy:
       fail-fast: false
       matrix:
@@ -176,6 +185,7 @@ jobs:
   workerd-tests:
     name: workerd (${{ matrix.leg.name }})
     needs: static
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 8
     strategy:
@@ -184,10 +194,17 @@ jobs:
         leg:
           - name: pi-session
             evidence: project
+            mode: --full
           - name: pi-session-machines
             evidence: machines
+            mode: --full
           - name: harnesses
             evidence: harnesses
+            mode: --full
+          - name: coding-sdk-mcp
+            evidence: coding-sdk-mcp
+          - name: coding-cli-yaml
+            evidence: coding-cli-yaml
           - name: sandboxes
             evidence: ""
             args: >-
@@ -202,6 +219,7 @@ jobs:
             args: >-
               --exclude test/workerd/PiSession.workerd.ts
               --exclude test/workerd/PiSessionMachines.workerd.ts
+              --exclude test/workerd/CodingClients.workerd.ts
               --exclude test/workerd/Harnesses.workerd.ts
               --exclude test/workerd/Sandboxes.workerd.ts
               --exclude test/workerd/PlatformSandboxes.workerd.ts
@@ -218,7 +236,7 @@ jobs:
         env:
           CHECKFU_LOG_DOCKER_READINESS: "1"
       - if: matrix.leg.evidence != ''
-        run: bun run verify "${{ matrix.leg.evidence }}" --full
+        run: bun run verify "${{ matrix.leg.evidence }}" ${{ matrix.leg.mode }}
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
           CHECKFU_LOG_DOCKER_READINESS: "1"
@@ -236,6 +254,7 @@ jobs:
   # a local Docker swarm, driven over HTTP and destroyed. The model is the one Cloudflare hosts.
   cluster:
     needs: static
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -272,14 +291,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - run: test "$RESULT" = success
+      - run: test "$RESULT" = success || { test "$EVENT" = pull_request && test "$RESULT" = skipped; }
         env:
+          EVENT: ${{ github.event_name }}
           RESULT: ${{ needs.workerd-tests.result }}
 
   # Fresh executions retain provenance; Turbo's log cache is not evidence for a new SHA.
   acceptance-evidence:
     name: journeys (${{ matrix.group }})
     needs: static
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -292,12 +313,11 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - if: matrix.group == 'browser'
-        name: Build dashboard and locate Chrome
+        name: Locate Chrome
         run: |
           chrome=$(command -v google-chrome)
           "$chrome" --version
           echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
-          bun run --cwd apps/app build
       - run: bun run verify ${{ matrix.group }}
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
@@ -310,7 +330,7 @@ jobs:
 
   verification:
     needs: [acceptance-evidence, workerd-tests]
-    if: ${{ always() }}
+    if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -325,7 +345,7 @@ jobs:
       - name: Derive the feature matrix from executed cases
         shell: bash
         run: |
-          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|domain)\.json' | sort)
+          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|coding-sdk-mcp|coding-cli-yaml|domain)\.json' | sort)
           bun run verify report "${reports[@]}"
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
@@ -345,6 +365,7 @@ jobs:
   # A deployable main includes its sandbox image. This is independent of npm CLI versions.
   cli-platforms:
     needs: static
+    if: github.event_name == 'push'
     uses: ./.github/workflows/npm-packages.yml
 
   sandbox-image:

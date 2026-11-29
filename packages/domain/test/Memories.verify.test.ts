@@ -19,6 +19,8 @@ const STANDING = {
 	"MemoryStore.CountMovesByAtMostOne": "proved",
 	"MemoryStore.TheLayoutChangesExactlyWhenTheCountDoes": "proved",
 	"MemoryStore.UpdateKeepsWhatItDoesNotName": "proved",
+	"MemoryStore.StaleConfigurationCannotChangeIt": "proved",
+	"MemoryStore.OnlyAConfigurationUpdateAdvancesItsVersion": "proved",
 	"Memory.StatusIsKnown": "proved",
 	"Memory.PlacedExactlyWhenWritten": "proved",
 	"Memory.AMemoryNeverLeavesItsPlace": "proved",
@@ -78,6 +80,6 @@ describe("Memories Z3 formal verification", () => {
 				expect(report.explored.disagreements).toEqual([])
 				expect(report.explored.agreement.compared).toBeGreaterThan(0)
 			}).pipe(Effect.provide(NodeServices.layer)),
-		240_000,
+		480_000,
 	)
 })

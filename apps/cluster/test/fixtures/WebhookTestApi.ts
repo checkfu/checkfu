@@ -1,7 +1,11 @@
 import * as Docker from "@alchemy.run/docker"
 import { WebhookDeliveryStore } from "@checkfu/api/Webhooks/WebhookDeliveryStore"
-import { WebhookEvents, WebhookResourceType } from "@checkfu/domain/Webhook/WebhookEvents.external"
-import { WebhookEventType, WebhookId } from "@checkfu/sdk/Schemas"
+import {
+	WebhookEvents,
+	WebhookPublicationEventType,
+	WebhookResourceType,
+} from "@checkfu/domain/Webhook/WebhookEvents.external"
+import { WebhookId } from "@checkfu/sdk/Schemas"
 import * as Http from "alchemy/Http"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
@@ -19,7 +23,7 @@ const fixtureToken = Config.Redacted("CHECKFU_CLUSTER_FIXTURE_TOKEN").pipe(Effec
 
 const PublishedEvent = Schema.Struct({
 	event_id: Schema.String,
-	event_type: WebhookEventType,
+	event_type: WebhookPublicationEventType,
 	resource_type: WebhookResourceType,
 	resource_id: Schema.String,
 	occurred_at: Schema.Int,

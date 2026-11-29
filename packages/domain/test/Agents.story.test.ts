@@ -30,6 +30,8 @@ import {
 	encodeMcpServers,
 } from "../src/Mcp/McpServers.ts"
 
+import { EMPTY_RESOURCE_METADATA } from "../src/ResourceMetadata.ts"
+
 const story = Story.make(Agents)
 
 const t0 = DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")
@@ -38,6 +40,7 @@ const t2 = DateTime.makeUnsafe("2026-01-01T00:10:00.000Z")
 
 const standardConfiguration = {
 	harness: "pi",
+	metadata: EMPTY_RESOURCE_METADATA,
 	model: { id: "gpt-5.4" },
 	system: null,
 	description: null,
@@ -48,7 +51,7 @@ const standardConfiguration = {
 describe("Agents", () => {
 	it("reads stored Agent facts from before harness selection", () => {
 		const codec = Schema.toCodecJson(Schema.Union([AgentCreated, AgentUpdated]))
-		const { harness: _harness, ...stored } = standardConfiguration
+		const { harness: _harness, metadata: _metadata, ...stored } = standardConfiguration
 		for (const [_tag, version] of [
 			["agent.created", 1],
 			["agent.updated", 2],
@@ -62,13 +65,17 @@ describe("Agents", () => {
 			}
 			const event = Schema.decodeSync(codec)(fact)
 			expect(event.harness).toBe("pi")
-			expect(Schema.encodeSync(codec)(event)).toEqual({ ...fact, harness: "pi" })
+			expect(Schema.encodeSync(codec)(event)).toEqual({
+				...fact,
+				harness: "pi",
+				metadata: EMPTY_RESOURCE_METADATA,
+			})
 		}
 	})
 
 	it("recovers an earlier Agent snapshot and writes the current version", () => {
 		const codec = Schema.toCodecJson(AgentStateSnapshot)
-		const { harness: _harness, ...initial } = Agent.definition.initial
+		const { harness: _harness, metadata: _metadata, ...initial } = Agent.definition.initial
 		const retained = {
 			...initial,
 			status: "active",
@@ -78,28 +85,117 @@ describe("Agents", () => {
 			model_id: "gpt-5.4",
 		}
 		const state = Schema.decodeSync(codec)({ schema_version: 1, state: retained })
-		expect(state).toEqual({ ...retained, harness: "pi" })
-		expect(Schema.encodeSync(codec)(state)).toEqual({ schema_version: 2, state })
+		expect(state).toEqual({ ...retained, harness: "pi", metadata: EMPTY_RESOURCE_METADATA })
+		expect(Schema.encodeSync(codec)(state)).toEqual({ schema_version: 3, state })
+		for (const harness of AGENT_HARNESSES) {
+			const versioned = Schema.decodeSync(codec)({
+				schema_version: 2,
+				state: { ...retained, harness },
+			})
+			expect(versioned).toEqual({ ...retained, harness, metadata: EMPTY_RESOURCE_METADATA })
+			expect(Schema.encodeSync(codec)(versioned)).toEqual({ schema_version: 3, state: versioned })
+		}
 		expect(() => Schema.decodeSync(codec)({ schema_version: 2, state: retained })).toThrow()
+		expect(
+			Schema.decodeSync(codec)({
+				schema_version: 3,
+				state: { ...retained, harness: "pi" },
+			}),
+		).toEqual({ ...retained, harness: "pi", metadata: EMPTY_RESOURCE_METADATA })
 	})
 
-	it("round-trips known harnesses and refuses unknown persisted harness values", () => {
+	it("round-trips retained harness labels and refuses empty ones in snapshots", () => {
 		const encode = Schema.encodeSync(AgentState)
 		const decode = Schema.decodeUnknownSync(AgentState)
-		for (const harness of AGENT_HARNESSES) {
+		for (const harness of [...AGENT_HARNESSES, "retained-harness"]) {
 			const state = { ...Agent.definition.initial, harness }
 			expect(decode(encode(state))).toEqual(state)
 		}
-		const invalid = { ...Agent.definition.initial, harness: "unknown" }
+		const invalid = { ...Agent.definition.initial, harness: "" }
 		expect(() => encode(invalid)).toThrow()
 		expect(() => decode(invalid)).toThrow()
 	})
+
+	it.effect(
+		"replays a retained harness label without admitting it on newly written versions",
+		() => {
+			const agent = Agent.ref("agent_retained_harness")
+			const first = AgentVersionId.make("aver_retained_harness")
+			const second = AgentVersionId.make("aver_migrated_harness")
+			const historicalHarness = "retained-harness"
+			const config = { ...standardConfiguration, name: "Retained agent" }
+			const snapshot = { ...Agent.definition.initial, harness: historicalHarness }
+			const decodeSnapshot = Schema.decodeSync(AgentStateSnapshot)
+			const { metadata: _metadata, ...versionTwo } = snapshot
+			expect(decodeSnapshot({ schema_version: 2, state: versionTwo })).toEqual(snapshot)
+			const { harness: _harness, ...versionOne } = versionTwo
+			expect(decodeSnapshot({ schema_version: 1, state: versionOne })).toEqual({
+				...snapshot,
+				harness: "pi",
+				metadata: EMPTY_RESOURCE_METADATA,
+			})
+			const currentSnapshot = { ...snapshot, metadata: '{"purpose":"retention"}' }
+			expect(decodeSnapshot({ schema_version: 3, state: currentSnapshot })).toEqual(currentSnapshot)
+			const { harness: _originalHarness, ...oldConfiguration } = config
+			expect(
+				Schema.decodeSync(AgentCreated)({
+					_tag: "agent.created",
+					...oldConfiguration,
+					version: 1,
+					version_id: first,
+				}),
+			).toMatchObject({ harness: "pi" })
+			expect(() =>
+				Schema.decodeUnknownSync(CreateAgent)({
+					_tag: "CreateAgent",
+					...config,
+					agent_id: agent.id,
+					version_id: first,
+					harness: historicalHarness,
+				}),
+			).toThrow()
+			return story(
+				Story.given(
+					agent,
+					new AgentCreated({
+						...config,
+						harness: historicalHarness,
+						version: 1,
+						version_id: first,
+					}),
+				),
+				Story.view(AgentView, agent, { version: 1, harness: historicalHarness }),
+				Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
+					id: first,
+					harness: historicalHarness,
+				}),
+				Story.when(
+					new UpdateAgent({
+						agent_id: agent.id,
+						expected_version: 1,
+						next_version_id: second,
+						configuration: config,
+					}),
+				),
+				Story.then(agent, new AgentUpdated({ ...config, version: 2, version_id: second })),
+				Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
+					id: first,
+					harness: historicalHarness,
+				}),
+				Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 2), {
+					id: second,
+					harness: "pi",
+				}),
+			)
+		},
+	)
 
 	it.effect("keeps the harness on each version after a harness-only update", () => {
 		const agent = Agent.ref("agent_harness")
 		const first = AgentVersionId.make("aver_harness_first")
 		const second = AgentVersionId.make("aver_harness_second")
 		const configuration = {
+			metadata: EMPTY_RESOURCE_METADATA,
 			name: "Reviewer",
 			model: { id: "anthropic/claude-sonnet-5-5" },
 			system: null,
@@ -189,6 +285,7 @@ describe("Agents", () => {
 			const initialTools = encodeAgentTools(tools)!
 			const updatedTools = encodeAgentTools(changedTools)!
 			const initial = {
+				metadata: EMPTY_RESOURCE_METADATA,
 				name: "Support",
 				model: { id: "gpt-5.4" },
 				system: null,

@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema"
-import { WebhookEventType } from "./Schemas.ts"
+import { NonEmptyString, WebhookEventType } from "./Schemas.ts"
 
 export const DEFAULT_WEBHOOK_TOLERANCE_SECONDS = 300
 
@@ -28,6 +28,22 @@ export const WebhookEventEnvelope = Schema.Struct({
 export type WebhookEventEnvelope = typeof WebhookEventEnvelope.Type
 
 const decodeEnvelope = Schema.decodeUnknownSync(WebhookEventEnvelope)
+const decodeRawEnvelope = Schema.decodeUnknownSync(Schema.JsonObject)
+const decodeSignedEnvelope = Schema.decodeUnknownSync(
+	Schema.Struct({
+		type: Schema.Literal("event"),
+		id: NonEmptyString,
+		created_at: NonEmptyString,
+		data: Schema.JsonObject,
+	}),
+)
+const decodeEventIdentity = Schema.decodeUnknownSync(
+	Schema.Struct({
+		type: NonEmptyString,
+		id: NonEmptyString,
+	}),
+)
+const isWebhookEventType = Schema.is(WebhookEventType)
 const utf8 = new TextEncoder()
 
 export type WebhookHeaderBag =
@@ -81,6 +97,18 @@ export interface VerifyWebhookOptions {
 	readonly secret: string
 	readonly nowSeconds?: number
 	readonly toleranceSeconds?: number
+}
+
+export interface UnwrapWebhookOptions extends VerifyWebhookOptions {
+	readonly allowUnknownEventTypes?: boolean | undefined
+}
+
+export interface UnknownWebhookEventEnvelope {
+	readonly type: "unknown_event"
+	readonly id: string
+	readonly created_at: string
+	readonly event_type: string
+	readonly raw: Schema.JsonObject
 }
 
 /**
@@ -156,11 +184,21 @@ export const verifyWebhookSignature = async (
  * Verifies the Standard Webhooks signature and replay window, then decodes and
  * returns the typed webhook event envelope.
  */
-export const unwrapWebhookEvent = async (
+export function unwrapWebhookEvent(
 	payload: string | Uint8Array,
 	headers: WebhookHeaderBag,
-	options: VerifyWebhookOptions,
-): Promise<WebhookEventEnvelope> => {
+	options: UnwrapWebhookOptions & { readonly allowUnknownEventTypes?: false | undefined },
+): Promise<WebhookEventEnvelope>
+export function unwrapWebhookEvent(
+	payload: string | Uint8Array,
+	headers: WebhookHeaderBag,
+	options: UnwrapWebhookOptions,
+): Promise<WebhookEventEnvelope | UnknownWebhookEventEnvelope>
+export async function unwrapWebhookEvent(
+	payload: string | Uint8Array,
+	headers: WebhookHeaderBag,
+	options: UnwrapWebhookOptions,
+): Promise<WebhookEventEnvelope | UnknownWebhookEventEnvelope> {
 	const valid = await verifyWebhookSignature(payload, headers, options)
 	if (!valid) {
 		throw new Error("Invalid webhook signature or expired timestamp.")
@@ -169,5 +207,20 @@ export const unwrapWebhookEvent = async (
 		typeof payload === "string"
 			? payload
 			: new TextDecoder("utf-8", { fatal: true }).decode(payload)
-	return decodeEnvelope(JSON.parse(text))
+	const json: unknown = JSON.parse(text)
+	if (options.allowUnknownEventTypes !== true) {
+		return decodeEnvelope(json)
+	}
+	const raw = decodeRawEnvelope(json)
+	const signed = decodeSignedEnvelope(raw)
+	const identity = decodeEventIdentity(signed.data)
+	return isWebhookEventType(identity.type)
+		? decodeEnvelope(json)
+		: {
+				type: "unknown_event",
+				id: signed.id,
+				created_at: signed.created_at,
+				event_type: identity.type,
+				raw,
+			}
 }
