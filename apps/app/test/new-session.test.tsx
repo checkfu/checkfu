@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-// DOM checks load editors up front; the native browser journey covers cold chunk loading.
-import "../src/pages/resource-editor.tsx"
-import "../src/pages/saved-file-fields.tsx"
-import "../src/pages/session-bindings.tsx"
-import "../src/pages/machine-credentials.tsx"
-import "../src/file-upload.tsx"
 import type {
 	JsonAgent,
 	JsonArtifact,
@@ -932,7 +926,7 @@ it.each(["deleted", "archived"] as const)(
 		const api = server()
 		const mounted = await open()
 		await click(button(mounted.container, "Memory store"))
-		await choose(chosenMount(mounted.container, notes.id), notes.id)
+		await choose(await vi.waitFor(() => chosenMount(mounted.container, notes.id)), notes.id)
 		expect(button(mounted.container, START).disabled).toBe(false)
 		api.state.memoryStores = []
 		api.state.existing.memoryStores = state === "deleted" ? [] : [{ ...notes, archived_at: AT }]
@@ -952,7 +946,7 @@ it.each(["Artifact files", "Skill"] as const)(
 		const api = server()
 		const mounted = await open()
 		await click(button(mounted.container, type))
-		await choose(chosenMount(mounted.container, report.id), report.id)
+		await choose(await vi.waitFor(() => chosenMount(mounted.container, report.id)), report.id)
 		expect(button(mounted.container, START).disabled).toBe(false)
 		api.state.artifacts = []
 		api.state.mountListsDown = true
@@ -996,19 +990,23 @@ it("starts with two same-name Artifacts in distinct directories after correcting
 	for (const _ of [report, previous]) {
 		await click(button(container, "Artifact files"))
 	}
-	const pickers = [...container.querySelectorAll("select")].filter((select) =>
-		[...select.options].some((option) => option.value === previous.id),
+	const { first, second, today, yesterday, todayVersion, yesterdayVersion } = await vi.waitFor(
+		() => {
+			const [first, second] = [...container.querySelectorAll("select")].filter((select) =>
+				[...select.options].some((option) => option.value === previous.id),
+			)
+			const inputs = (label: string) =>
+				[...container.querySelectorAll("input")].filter((input) =>
+					Array.from(input.labels ?? []).some((element) => element.textContent === label),
+				)
+			const [today, yesterday] = inputs("Mount directory")
+			const [todayVersion, yesterdayVersion] = inputs("Version")
+			if (!first || !second || !today || !yesterday || !todayVersion || !yesterdayVersion) {
+				throw new Error("Missing Artifact resource fields.")
+			}
+			return { first, second, today, yesterday, todayVersion, yesterdayVersion }
+		},
 	)
-	const inputs = (label: string) =>
-		[...container.querySelectorAll("input")].filter((input) =>
-			Array.from(input.labels ?? []).some((element) => element.textContent === label),
-		)
-	const [first, second] = pickers
-	const [today, yesterday] = inputs("Mount directory")
-	const [todayVersion, yesterdayVersion] = inputs("Version")
-	if (!first || !second || !today || !yesterday || !todayVersion || !yesterdayVersion) {
-		throw new Error("Missing Artifact resource fields.")
-	}
 	expect([...first.options].map((option) => option.textContent)).toEqual([
 		"Choose an artifact",
 		`Report (v2) · ${report.id}`,
@@ -1055,7 +1053,7 @@ it("displays the checked version even when the picker still has an older listing
 	api.state.existing.artifacts = [{ ...report, version: 3 }]
 	const mounted = await open()
 	await click(button(mounted.container, "Artifact files"))
-	await choose(chosenMount(mounted.container, report.id), report.id)
+	await choose(await vi.waitFor(() => chosenMount(mounted.container, report.id)), report.id)
 	expect(chosenMount(mounted.container, report.id).selectedOptions[0]?.textContent).toBe(
 		`Report (v3) · ${report.id}`,
 	)
@@ -1073,7 +1071,9 @@ it.each([
 		state.fileStatus = status
 		const page = await open(fileId)
 		try {
-			await vi.waitFor(() => expect(page.container.textContent).toContain(message))
+			await vi.waitFor(() => expect(page.container.textContent).toContain(message), {
+				timeout: 5000,
+			})
 			expect(button(page.container, "Start session").disabled).toBe(true)
 			expect(started()).toEqual([])
 			expect(page.container.querySelector('[aria-label="Remove file"]')).not.toBeNull()
@@ -1213,14 +1213,17 @@ it("retries the same Session with a corrected repository credential", async () =
 	try {
 		const { container } = page
 		await click(button(container, "Repository"))
-		const url = [...container.querySelectorAll("label")].find(
-			(label) => label.textContent === "URL",
-		)?.control
-		const token = container.querySelector<HTMLInputElement>('input[type="password"]')
-		if (url?.tagName !== "INPUT" || token === null) {
-			throw new Error("Expected URL and token inputs for the repository.")
-		}
-		await type(url as HTMLInputElement, "https://github.com/example/source")
+		const { url, token } = await vi.waitFor(() => {
+			const url = [...container.querySelectorAll("label")].find(
+				(label) => label.textContent === "URL",
+			)?.control
+			const token = container.querySelector<HTMLInputElement>('input[type="password"]')
+			if (url?.tagName !== "INPUT" || token === null) {
+				throw new Error("Expected URL and token inputs for the repository.")
+			}
+			return { url: url as HTMLInputElement, token }
+		})
+		await type(url, "https://github.com/example/source")
 		await type(token, "first-fixture-token")
 		api.state.createStatus = 503
 		await click(button(container, "Start session"))
