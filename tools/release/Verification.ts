@@ -766,6 +766,15 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; real Alchemy Workers and Durable Objects, scripted versioned harness endpoint, workspace and R2",
 	},
 	{
+		id: "harness-workspace-data",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Append distinct documents across turns and replay a caller-supplied key",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, custom harness and workspace Durable Objects, and independent Artifact Data reads",
+	},
+	{
 		id: "managed-harness-tools",
 		group: "harnesses",
 		file: suite.harnesses,

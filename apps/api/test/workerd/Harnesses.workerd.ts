@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema"
+import type { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
@@ -40,6 +41,50 @@ const startHarnesses = (stage?: string) =>
 		deepSeekBaseUrl: provider.baseUrl,
 		customHarness: custom.registration,
 	})
+
+const artifactDataScript = (request: CustomHarnessRequest): CustomHarnessResponse | undefined => {
+	const seed = "Seed workspace data."
+	const append = /^Append workspace data (same|different|keyed)\.$/u.exec(request.input)
+	if (request.input !== seed && append === null) {
+		return undefined
+	}
+	const results = request.tool_results
+	const last = results.at(-1)
+	if (last?.is_error || (request.input === seed ? results.length === 2 : results.length === 1)) {
+		return { version: 1, type: "reply", text: last?.text ?? "" }
+	}
+	if (request.input !== seed) {
+		const row = append?.[1]
+		return {
+			version: 1,
+			type: "tool_call",
+			id: "append",
+			name: "artifact_data",
+			arguments: {
+				name: "Workspace data",
+				collection: "rows",
+				operation: "add",
+				data: row ?? "",
+				...(row === "keyed" ? { key: "same-explicit-append" } : {}),
+			},
+		}
+	}
+	return results.length === 0
+		? {
+				version: 1,
+				type: "tool_call",
+				id: "write",
+				name: "write",
+				arguments: { path: "/mnt/session/outputs/identity.txt", content: "workspace data\n" },
+			}
+		: {
+				version: 1,
+				type: "tool_call",
+				id: "save",
+				name: "save_artifact",
+				arguments: { name: "Workspace data", directory: "/mnt/session/outputs" },
+			}
+}
 
 beforeAll(async () => {
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
@@ -133,7 +178,7 @@ beforeAll(async () => {
 				: "OpenCode remembered indigo.",
 		}
 	})
-	custom = await startScriptedCustomHarnessServer()
+	custom = await startScriptedCustomHarnessServer(artifactDataScript)
 	worker = await startHarnesses()
 }, 480_000)
 
@@ -424,6 +469,52 @@ it(
 		expect(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(3)
+	},
+)
+
+it(
+	"scopes implicit workspace data keys to the turn and honors explicit keys across turns",
+	{ tags: ["acceptance", "harness-workspace-data"], timeout: 300_000 },
+	async () => {
+		const { createResource, apiJson, replyAfterTurn } = helpers()
+		const agent = await createResource<{ id: string }>("/v1/agents", {
+			name: "Workspace data identity",
+			harness: "custom",
+			model: "research-v1",
+		})
+		const environment = await createResource<{ id: string }>("/v1/environments", {
+			name: "Workspace data identity",
+		})
+		const session = await createResource<{ id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const saved = await replyAfterTurn(session.id, "Seed workspace data.", 1)
+		expect(saved).toMatch(/Saved "Workspace data" as artifact art_[0-9a-f]{32}/u)
+		const artifactId = /art_[0-9a-f]{32}/u.exec(saved)?.[0]
+		const append = async (value: string, turn: number) => {
+			const reply = await replyAfterTurn(session.id, `Append workspace data ${value}.`, turn)
+			expect(reply).toContain(`"data":"${value}"`)
+			const id = /"id":"(doc_[0-9a-f]+)"/u.exec(reply)?.[1]
+			expect(id).toBeDefined()
+			return id
+		}
+		const first = await append("same", 2)
+		const second = await append("same", 3)
+		expect(second).not.toBe(first)
+		const third = await append("different", 4)
+		const keyed = await append("keyed", 5)
+		expect(await append("keyed", 6)).toBe(keyed)
+		const rows = await apiJson<{ data: ReadonlyArray<{ id: string; data: string }> }>(
+			`/v1/artifacts/${artifactId}/data/rows`,
+		)
+		expect(rows.status).toBe(200)
+		expect(rows.body.data.map(({ id, data }) => ({ id, data }))).toEqual([
+			{ id: first, data: "same" },
+			{ id: second, data: "same" },
+			{ id: third, data: "different" },
+			{ id: keyed, data: "keyed" },
+		])
 	},
 )
 
