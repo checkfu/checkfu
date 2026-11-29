@@ -31,6 +31,7 @@ type SavedAutomation = Pick<
 	| "resources"
 	| "vault_ids"
 	| "mcp_server_credentials"
+	| "machine_credentials"
 	| "custom_tools"
 >
 
@@ -38,6 +39,7 @@ export const automationSessionDefaults = {
 	resources: [],
 	vault_ids: [],
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	custom_tools: "refuse",
 } as const
 
@@ -54,6 +56,7 @@ export const savedAutomationDefinition = ({
 	resources,
 	vault_ids,
 	mcp_server_credentials,
+	machine_credentials,
 	custom_tools,
 }: SavedAutomation) => ({
 	kind: "automation" as const,
@@ -67,6 +70,7 @@ export const savedAutomationDefinition = ({
 		...unlessEmpty("resources", resources),
 		...unlessEmpty("vault_ids", vault_ids),
 		...unlessEmpty("mcp_server_credentials", mcp_server_credentials),
+		...unlessEmpty("machine_credentials", machine_credentials),
 		...(custom_tools === automationSessionDefaults.custom_tools ? {} : { custom_tools }),
 	},
 })
@@ -81,6 +85,7 @@ export const automationProjectDefinition = ({
 	resources,
 	vault_ids,
 	mcp_server_credentials,
+	machine_credentials,
 	custom_tools,
 }: CreateAutomationBody) => ({
 	kind: "automation" as const,
@@ -106,6 +111,7 @@ export const automationProjectDefinition = ({
 		...(resources === undefined ? {} : { resources }),
 		...(vault_ids === undefined ? {} : { vault_ids }),
 		...(mcp_server_credentials === undefined ? {} : { mcp_server_credentials }),
+		...unlessEmpty("machine_credentials", machine_credentials),
 		...(custom_tools === undefined ? {} : { custom_tools }),
 	},
 })

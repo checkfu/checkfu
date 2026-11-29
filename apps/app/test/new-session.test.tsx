@@ -1,10 +1,4 @@
 // @vitest-environment happy-dom
-// DOM checks load editors up front; the native browser journey covers cold chunk loading.
-import "../src/pages/resource-editor.tsx"
-import "../src/pages/saved-file-fields.tsx"
-import "../src/pages/session-bindings.tsx"
-import "../src/pages/machine-credentials.tsx"
-import "../src/file-upload.tsx"
 import type {
 	JsonAgent,
 	JsonArtifact,
@@ -12,7 +6,7 @@ import type {
 	JsonVault,
 	JsonVaultCredential,
 } from "@checkfu/sdk/client"
-import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
+import { MAX_MACHINE_CREDENTIALS, MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import { onlineManager } from "@tanstack/react-query"
 import { act, Suspense } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -123,6 +117,18 @@ const server = () => {
 		if (method === "POST") {
 			if (state.createStatus === 503) {
 				return down
+			}
+			if (state.createStatus === 400) {
+				return {
+					status: 400,
+					body: {
+						error: {
+							type: "invalid_request_error",
+							code: "machine_credential_invalid",
+							message: "The selected machine credential is no longer available.",
+						},
+					},
+				}
 			}
 			if (state.createStatus === 404) {
 				state.fileStatus = 404
@@ -419,6 +425,82 @@ describe("choosing vaults for a session", () => {
 		await check(mounted.container, many[0]?.display_name ?? "")
 		expect(boxOf(last?.display_name ?? "")?.disabled).toBe(false)
 		mounted.unmount()
+	})
+})
+
+describe("choosing credentials for the machine", () => {
+	const prefixCredential = (id: string, vaultId: string): JsonVaultCredential => {
+		const base = credential(id, vaultId)
+		return {
+			...base,
+			auth: { ...base.auth, scope: { match: "prefix", targets: ["https://mcp.github.com/"] } },
+		}
+	}
+
+	it("keeps the explicit MCP binding after removing its vault without sending a machine grant", async () => {
+		const { state, started } = server()
+		const work = prefixCredential("vcrd_work", "vlt_work")
+		state.credentials.set(work.vault_id, [work])
+		state.existing.credentials = [work]
+		const { container, unmount } = await open()
+		try {
+			await check(container, "Use vault credentials from the session")
+			await check(container, "Vault vlt_work")
+			await choose(credentialSelect(container), work.id)
+			await check(container, "Credential vcrd_work")
+			await check(container, "Vault vlt_work")
+			await vi.waitFor(() => expect(button(container, START).disabled).toBe(true))
+			expect(credentialSelect(container).value).toBe(work.id)
+			await click(button(container, "Remove credential"))
+			await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+			await submit(container.querySelector("form"))
+			expect(started().map(({ body }) => body)).toEqual([
+				{
+					agent: { type: "agent", id: "agent_1", version: 1 },
+					environment_id: "env_1",
+					title: null,
+					mcp_server_credentials: [{ mcp_server_name: "github", credential_id: work.id }],
+				},
+			])
+		} finally {
+			unmount()
+		}
+	})
+
+	it("blocks an over-limit selection when a previously selected vault is restored", async () => {
+		const { state, started } = server()
+		const work = Array.from({ length: MAX_MACHINE_CREDENTIALS }, (_, index) =>
+			prefixCredential(`vcrd_work_${String(index).padStart(2, "0")}`, "vlt_work"),
+		)
+		const personal = prefixCredential("vcrd_personal", "vlt_personal")
+		state.credentials.set("vlt_work", work)
+		state.credentials.set("vlt_personal", [personal])
+		const { container, unmount } = await open()
+		try {
+			await check(container, "Use vault credentials from the session")
+			await check(container, "Vault vlt_work")
+			for (const selected of work) {
+				await check(container, `Credential ${selected.id}`)
+			}
+			await check(container, "Vault vlt_work")
+			await check(container, "Vault vlt_personal")
+			await check(container, `Credential ${personal.id}`)
+			await check(container, "Vault vlt_work")
+			await vi.waitFor(() =>
+				expect(container.textContent).toContain(`at most ${MAX_MACHINE_CREDENTIALS} credentials`),
+			)
+			expect(button(container, START).disabled).toBe(true)
+			await submit(container.querySelector("form"))
+			expect(started()).toEqual([])
+			await check(container, `Credential ${personal.id}`)
+			await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+			await submit(container.querySelector("form"))
+			expect(started()[0]?.body).toMatchObject({
+				machine_credentials: work.map(({ id }) => ({ credential_id: id })),
+			})
+		} finally {
+			unmount()
+		}
 	})
 })
 
@@ -844,7 +926,10 @@ it.each(["deleted", "archived"] as const)(
 		const api = server()
 		const mounted = await open()
 		await click(button(mounted.container, "Memory store"))
-		await choose(chosenMount(mounted.container, notes.id), notes.id)
+		await choose(
+			await vi.waitFor(() => chosenMount(mounted.container, notes.id), { timeout: 5000 }),
+			notes.id,
+		)
 		expect(button(mounted.container, START).disabled).toBe(false)
 		api.state.memoryStores = []
 		api.state.existing.memoryStores = state === "deleted" ? [] : [{ ...notes, archived_at: AT }]
@@ -864,7 +949,7 @@ it.each(["Artifact files", "Skill"] as const)(
 		const api = server()
 		const mounted = await open()
 		await click(button(mounted.container, type))
-		await choose(chosenMount(mounted.container, report.id), report.id)
+		await choose(await vi.waitFor(() => chosenMount(mounted.container, report.id)), report.id)
 		expect(button(mounted.container, START).disabled).toBe(false)
 		api.state.artifacts = []
 		api.state.mountListsDown = true
@@ -908,19 +993,23 @@ it("starts with two same-name Artifacts in distinct directories after correcting
 	for (const _ of [report, previous]) {
 		await click(button(container, "Artifact files"))
 	}
-	const pickers = [...container.querySelectorAll("select")].filter((select) =>
-		[...select.options].some((option) => option.value === previous.id),
+	const { first, second, today, yesterday, todayVersion, yesterdayVersion } = await vi.waitFor(
+		() => {
+			const [first, second] = [...container.querySelectorAll("select")].filter((select) =>
+				[...select.options].some((option) => option.value === previous.id),
+			)
+			const inputs = (label: string) =>
+				[...container.querySelectorAll("input")].filter((input) =>
+					Array.from(input.labels ?? []).some((element) => element.textContent === label),
+				)
+			const [today, yesterday] = inputs("Mount directory")
+			const [todayVersion, yesterdayVersion] = inputs("Version")
+			if (!first || !second || !today || !yesterday || !todayVersion || !yesterdayVersion) {
+				throw new Error("Missing Artifact resource fields.")
+			}
+			return { first, second, today, yesterday, todayVersion, yesterdayVersion }
+		},
 	)
-	const inputs = (label: string) =>
-		[...container.querySelectorAll("input")].filter((input) =>
-			Array.from(input.labels ?? []).some((element) => element.textContent === label),
-		)
-	const [first, second] = pickers
-	const [today, yesterday] = inputs("Mount directory")
-	const [todayVersion, yesterdayVersion] = inputs("Version")
-	if (!first || !second || !today || !yesterday || !todayVersion || !yesterdayVersion) {
-		throw new Error("Missing Artifact resource fields.")
-	}
 	expect([...first.options].map((option) => option.textContent)).toEqual([
 		"Choose an artifact",
 		`Report (v2) · ${report.id}`,
@@ -967,7 +1056,7 @@ it("displays the checked version even when the picker still has an older listing
 	api.state.existing.artifacts = [{ ...report, version: 3 }]
 	const mounted = await open()
 	await click(button(mounted.container, "Artifact files"))
-	await choose(chosenMount(mounted.container, report.id), report.id)
+	await choose(await vi.waitFor(() => chosenMount(mounted.container, report.id)), report.id)
 	expect(chosenMount(mounted.container, report.id).selectedOptions[0]?.textContent).toBe(
 		`Report (v3) · ${report.id}`,
 	)
@@ -985,7 +1074,9 @@ it.each([
 		state.fileStatus = status
 		const page = await open(fileId)
 		try {
-			await vi.waitFor(() => expect(page.container.textContent).toContain(message))
+			await vi.waitFor(() => expect(page.container.textContent).toContain(message), {
+				timeout: 5000,
+			})
 			expect(button(page.container, "Start session").disabled).toBe(true)
 			expect(started()).toEqual([])
 			expect(page.container.querySelector('[aria-label="Remove file"]')).not.toBeNull()
@@ -1125,14 +1216,17 @@ it("retries the same Session with a corrected repository credential", async () =
 	try {
 		const { container } = page
 		await click(button(container, "Repository"))
-		const url = [...container.querySelectorAll("label")].find(
-			(label) => label.textContent === "URL",
-		)?.control
-		const token = container.querySelector<HTMLInputElement>('input[type="password"]')
-		if (url?.tagName !== "INPUT" || token === null) {
-			throw new Error("Expected URL and token inputs for the repository.")
-		}
-		await type(url as HTMLInputElement, "https://github.com/example/source")
+		const { url, token } = await vi.waitFor(() => {
+			const url = [...container.querySelectorAll("label")].find(
+				(label) => label.textContent === "URL",
+			)?.control
+			const token = container.querySelector<HTMLInputElement>('input[type="password"]')
+			if (url?.tagName !== "INPUT" || token === null) {
+				throw new Error("Expected URL and token inputs for the repository.")
+			}
+			return { url: url as HTMLInputElement, token }
+		})
+		await type(url, "https://github.com/example/source")
 		await type(token, "first-fixture-token")
 		api.state.createStatus = 503
 		await click(button(container, "Start session"))
@@ -1173,3 +1267,67 @@ it("retries the same Session with a corrected repository credential", async () =
 		page.unmount()
 	}
 })
+
+it.each(["revoked elsewhere", "removed from the selected vaults", "refused on retry"] as const)(
+	"keeps a machine credential %s visible and blocks start until it is removed",
+	async (change) => {
+		const api = server()
+		api.state.agent = { ...agent, mcp_servers: [] }
+		const machine = {
+			...credential("vcrd_source", "vlt_work"),
+			auth: {
+				type: "static_secret" as const,
+				scope: { match: "prefix" as const, targets: ["https://source.example/"] },
+				send: { type: "header" as const, name: "Authorization", value: "Bearer {token}" },
+			},
+		}
+		api.state.credentials.set("vlt_work", [machine])
+		api.state.existing.credentials = [machine]
+		const mounted = await open()
+		try {
+			await check(mounted.container, "Use vault credentials from the session's machine")
+			await check(mounted.container, "Vault vlt_work")
+			await check(mounted.container, "Credential vcrd_source")
+			expect(button(mounted.container, "Start session").disabled).toBe(false)
+
+			if (change === "refused on retry") {
+				api.state.createStatus = 503
+				await click(button(mounted.container, "Start session"))
+				await vi.waitFor(() => expect(mounted.container.textContent).toContain("Unavailable."))
+			}
+			if (change !== "removed from the selected vaults") {
+				api.state.credentials.set("vlt_work", [])
+				api.state.existing.credentials = []
+				await refetch(mounted)
+			} else {
+				await check(mounted.container, "Vault vlt_work")
+			}
+			if (change === "refused on retry") {
+				expect(button(mounted.container, "Start session").disabled).toBe(false)
+				api.state.createStatus = 400
+				await click(button(mounted.container, "Start session"))
+				await vi.waitFor(() =>
+					expect(mounted.container.textContent).toContain(
+						"The selected machine credential is no longer available.",
+					),
+				)
+				const [original, retry] = api.started()
+				expect(original?.headers.get("idempotency-key")).toEqual(expect.any(String))
+				expect(retry).toEqual(original)
+				api.state.createStatus = 200
+			}
+			const attempts = change === "refused on retry" ? 2 : 0
+			expect(button(mounted.container, "Start session").disabled).toBe(true)
+			expect(mounted.container.textContent).toContain("vcrd_source")
+			await submit(mounted.container.querySelector("form"))
+			expect(api.started()).toHaveLength(attempts)
+			await click(button(mounted.container, "Remove credential"))
+			expect(button(mounted.container, "Start session").disabled).toBe(false)
+			await submit(mounted.container.querySelector("form"))
+			expect(api.started()).toHaveLength(attempts + 1)
+			expect(api.started()[attempts]?.body).not.toHaveProperty("machine_credentials")
+		} finally {
+			mounted.unmount()
+		}
+	},
+)

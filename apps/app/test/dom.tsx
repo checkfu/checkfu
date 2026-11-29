@@ -19,8 +19,13 @@ export interface Request {
 	readonly headers: Headers
 }
 
+interface ApiReply {
+	readonly status?: number
+	readonly body: unknown
+}
+
 export const stubApi = (
-	reply: (request: Request) => { readonly status?: number; readonly body: unknown },
+	reply: (request: Request) => ApiReply | Promise<ApiReply>,
 ): ReadonlyArray<Request> => {
 	const sent: Array<Request> = []
 	vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) => {
@@ -32,7 +37,7 @@ export const stubApi = (
 			headers: new Headers(init.headers),
 		}
 		sent.push(request)
-		const { status = 200, body } = reply(request)
+		const { status = 200, body } = await reply(request)
 		return new Response(JSON.stringify(body), {
 			status,
 			headers: { "content-type": "application/json" },

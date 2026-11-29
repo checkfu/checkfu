@@ -119,8 +119,13 @@ describe("the machine credentials a session asks for", () => {
 		"lowercase",
 		"1TOKEN",
 		"",
+		"A".repeat(65),
 	])("refuses %s as a variable name", (name) => {
 		expect(Schema.is(MachineCredentialEnv)(name)).toBe(false)
+	})
+
+	it("accepts a machine credential variable name of 64 characters", () => {
+		expect(Schema.is(MachineCredentialEnv)("A".repeat(64))).toBe(true)
 	})
 
 	it("takes at most 16 credentials", () => {

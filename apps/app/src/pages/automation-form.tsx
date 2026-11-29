@@ -21,6 +21,7 @@ import { useAction, useSubmissionKey } from "../use-action.ts"
 import type { SessionScheduleSeed } from "../session-schedule.ts"
 import { AutomationContextFields } from "./automation-context-fields.tsx"
 import { useAutomationContext } from "./automation-context-state.ts"
+import { shownMachine } from "./session-machine-choices.ts"
 
 const unavailable = (options: Choices<{ readonly id: string }>) =>
 	options.items.length === 0 &&
@@ -34,6 +35,8 @@ const requiresContextValidation = (saved: AutomationDraft | undefined, draft: Au
 	saved.agentPin?.version !== draft.agentPin?.version ||
 	saved.environmentId !== draft.environmentId ||
 	canonicalProjectJson(saved.context) !== canonicalProjectJson(draft.context)
+
+const focusContext = (section: HTMLElement | null) => section?.focus()
 
 function SelectedAgentStatus({
 	retry,
@@ -95,9 +98,14 @@ export function AutomationForm({
 	const set = (changes: Partial<AutomationDraft>) =>
 		onChange((current) => ({ ...current, ...changes }))
 	const shown = selectedAgent.data
-	const context = useAutomationContext(draft.context, shown)
+	const context = useAutomationContext(draft.context, shown, seedReferences !== undefined)
 	const [uploadBlocked, setUploadBlocked] = useState(false)
+	const [contextRevealed, setContextRevealed] = useState(false)
+	const showContext = seedReferences === undefined || contextRevealed
 	const needsContext = requiresContextValidation(saved, draft)
+	const contextChecking =
+		context.choices.checking ||
+		[...context.checks.values()].some((check) => check.state === "pending")
 	const canSubmit =
 		!pending &&
 		!uploadBlocked &&
@@ -134,6 +142,10 @@ export function AutomationForm({
 				} else if (shown !== undefined) {
 					onSubmit({
 						...draft,
+						context: {
+							...draft.context,
+							machine: shownMachine(draft.context.machine, context.machineCredentials),
+						},
 						agentId: agent.id,
 						agentPin: { id: shown.id, version: shown.version },
 						environmentId: environment.id,
@@ -174,16 +186,43 @@ export function AutomationForm({
 					describe={(option) => option.label}
 				/>
 				<SelectedAgentStatus retry={retry} selectedAgent={selectedAgent} />
-				<AutomationContextFields
-					context={draft.context}
-					onChange={(update) =>
-						onChange((current) => ({ ...current, context: update(current.context) }))
-					}
-					agent={shown}
-					state={context}
-					onUploadBlocked={setUploadBlocked}
-					error={error}
-				/>
+				{showContext ? null : (
+					<div>
+						<Button
+							type="button"
+							variant="ghost"
+							aria-expanded={false}
+							onClick={() => setContextRevealed(true)}
+						>
+							Resources and credentials
+						</Button>
+						{retry !== undefined || context.ready ? null : (
+							<p role="status" className="text-sm text-muted-foreground">
+								{contextChecking
+									? "Checking copied resources and credentials…"
+									: "Review resources and credentials to continue."}
+							</p>
+						)}
+					</div>
+				)}
+				{showContext ? (
+					<section
+						aria-label={contextRevealed ? "Resources and credentials" : undefined}
+						tabIndex={contextRevealed ? -1 : undefined}
+						ref={contextRevealed ? focusContext : undefined}
+					>
+						<AutomationContextFields
+							context={draft.context}
+							onChange={(update) =>
+								onChange((current) => ({ ...current, context: update(current.context) }))
+							}
+							agent={shown}
+							state={context}
+							onUploadBlocked={setUploadBlocked}
+							error={error}
+						/>
+					</section>
+				) : null}
 				<Field label="Message" description="What each run's session starts with.">
 					<Textarea
 						required

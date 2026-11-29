@@ -73,6 +73,7 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import {
@@ -482,6 +483,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler
 					const session = yield* createIdleSession(apiFetch)
+					preparations.push({ ok: true, environment_config: null })
 					yield* sendAndSettle(apiFetch, session.id, ["Hello."], 1)
 					expect(workspaceCalls).toEqual([`prepare ${session.id} 1`])
 					expect(preparedWorkspaces).toEqual([
@@ -502,6 +504,85 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					expect(events.data.at(-1)?.stop_reason).toEqual({ type: "interrupted" })
 					expect(events.data.some(({ type }) => type === "session.error")).toBe(false)
 					expect(modelCalls).toBe(1)
+
+					preparations.push({ ok: false, credentials_unavailable: true })
+					yield* sendAndSettle(apiFetch, session.id, ["Try again."], 3)
+					const unavailable = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${session.id}/events`,
+						headers: AUTH_HEADERS,
+					})
+					const result = (yield* Effect.promise(() => unavailable.json())) as {
+						data: ReadonlyArray<{ type: string; error?: unknown }>
+					}
+					expect(result.data.filter(({ type }) => type === "session.error")).toMatchObject([
+						{ error: { type: "machine_credentials_unavailable" } },
+					])
+					expect(modelCalls).toBe(1)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("keeps granted credentials when an older workspace omits them from its reply", async () => {
+		const prompts: Array<string> = []
+		const { layer, closeAll, preparations } = makePiDurableTestLayer(async (model, context) => {
+			prompts.push(extractSystemText(context))
+			return makeAssistantReply(model, null, "ok", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const client = yield* makeApiTestClient(apiFetch)
+					const agent = yield* client.agents.create({
+						headers: {},
+						payload: { name: "Deploy agent", model: "gpt-4o-mini" },
+					})
+					const environment = yield* client.environments.create({
+						headers: {},
+						payload: { name: "Deploy environment" },
+					})
+					const vault = yield* client.vaults.create({
+						headers: {},
+						payload: { display_name: "Release" },
+					})
+					if ("pending" in vault) {
+						throw new Error("Vault creation is still pending.")
+					}
+					const credential = yield* client.vaults.createCredential({
+						headers: {},
+						params: { vault_id: vault.id },
+						payload: {
+							auth: {
+								type: "static_secret",
+								token: Redacted.make("test-release-token"),
+								scope: { match: "prefix", targets: ["https://api.github.com/"] },
+								send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							},
+						},
+					})
+					if ("pending" in credential) {
+						throw new Error("Credential creation is still pending.")
+					}
+					const session = yield* client.sessions.create({
+						headers: {},
+						payload: {
+							agent: agent.id,
+							environment_id: environment.id,
+							vault_ids: [vault.id],
+							machine_credentials: [{ credential_id: credential.id, env: "GH_TOKEN" }],
+						},
+					})
+
+					preparations.push({ ok: true, environment_config: null })
+					yield* sendAndSettle(apiFetch, session.id, ["Check the release."], 1)
+					expect(prompts).toHaveLength(1)
+					expect(prompts[0]).toContain("https://api.github.com/")
+					expect(prompts[0]).toContain("$GH_TOKEN")
+					expect(prompts[0]).not.toContain("test-release-token")
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

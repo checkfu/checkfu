@@ -14,7 +14,7 @@ import * as Schema from "effect/Schema"
 import { ERROR_CODES } from "./ErrorCodes.ts"
 import type { ErrorCode } from "./ErrorCodes.ts"
 import { CLIENT_EVENT_ID_MAX_LENGTH } from "./IdempotencyKey.ts"
-import { BEARER_SEND, CredentialSendInput, CredentialTargetsInput } from "./CredentialTarget.ts"
+import { CredentialSendInput, CredentialTargetsInput } from "./CredentialTarget.ts"
 import * as SchemaGetter from "effect/SchemaGetter"
 import * as Struct from "effect/Struct"
 import {
@@ -1031,35 +1031,8 @@ const ScopedCredentialAuthInput = Schema.Struct({
 	}),
 }).annotate({ description: "The credential's fixed targets, send rule, and token" })
 
-const LegacyBearerAuthInput = Schema.Struct({
-	type: Schema.Literal("static_bearer"),
-	mcp_server_url: Schema.String,
-	token: CredentialSecret.annotate({
-		description: "Bearer token for the MCP server. Never returned.",
-	}),
-})
-	.annotate({
-		description:
-			"Earlier form of an exact-scope credential: the token is sent as a bearer token to this one MCP server URL. Read back as static_secret.",
-	})
-	.pipe(
-		Schema.decodeTo(ScopedCredentialAuthInput, {
-			decode: SchemaGetter.transform((legacy) => ({
-				type: "static_secret" as const,
-				scope: { match: "exact" as const, targets: [legacy.mcp_server_url] as const },
-				send: BEARER_SEND,
-				token: legacy.token,
-			})),
-			encode: SchemaGetter.transform((scoped) => ({
-				type: "static_bearer" as const,
-				mcp_server_url: scoped.scope.targets[0] ?? "",
-				token: scoped.token,
-			})),
-		}),
-	)
-
 export const CreateCredentialBody = Schema.Struct({
-	auth: Schema.Union([ScopedCredentialAuthInput, LegacyBearerAuthInput]),
+	auth: ScopedCredentialAuthInput,
 	display_name: Schema.optionalKey(
 		Schema.NullOr(CredentialDisplayName).annotate({
 			description: "Human-readable credential name",

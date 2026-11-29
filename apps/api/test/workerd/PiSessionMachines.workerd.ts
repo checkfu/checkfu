@@ -525,7 +525,12 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				const credential = await createResource<{ readonly id: string }>(
 					`/v1/vaults/${vault.id}/credentials`,
 					{
-						auth: { type: "static_bearer", token, mcp_server_url: mcp.url },
+						auth: {
+							type: "static_secret",
+							scope: { match: "exact", targets: [mcp.url] },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							token,
+						},
 					},
 				)
 				const agent = await createResource<{ readonly id: string }>("/v1/agents", {

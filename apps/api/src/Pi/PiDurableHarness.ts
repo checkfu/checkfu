@@ -307,8 +307,8 @@ export const PiDurableHarnessLive = boundedHarness(
 		const workspaces = yield* SessionWorkspaces
 		const customProviders = yield* configuredApiCustomProviders
 		const sessions = yield* Session
-		const sessionViews = yield* SessionView
 		const machineCredentialsOf = yield* MachineCredentialAccess
+		const sessionViews = yield* SessionView
 		const confirmations = yield* ToolConfirmation
 		const requestAction = yield* RequestToolActionDecision
 		const publishMcpResult = yield* PublishMcpToolResultDecision
@@ -506,12 +506,27 @@ export const PiDurableHarnessLive = boundedHarness(
 					if (!prepared.ok && "interrupted" in prepared) {
 						return yield* Effect.fail<TurnInterrupted>({ _tag: "TurnInterrupted" })
 					}
-					if (!prepared.ok) {
+					if (!prepared.ok && "resource_id" in prepared) {
 						const failed = repositories.find(({ id }) => id === prepared.resource_id)
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "repository_unavailable",
 							message: `Could not clone ${failed?.url ?? prepared.resource_id}: ${prepared.message}`,
+							terminal: false,
+						})
+					}
+					// A workspace from an earlier build omits bindings from its reply.
+					const machineCredentials = prepared.ok
+						? (prepared.machine_credentials ??
+							(yield* machineCredentialsOf(args.session_id).pipe(
+								Effect.catchDefect(() => Effect.succeed(null)),
+							)))
+						: null
+					if (!prepared.ok || machineCredentials === null) {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "machine_credentials_unavailable",
+							message: "The session's machine credentials could not be read. Retry the turn.",
 							terminal: false,
 						})
 					}
@@ -537,9 +552,7 @@ export const PiDurableHarnessLive = boundedHarness(
 						files,
 						stores.length < attachedStores.length,
 					)
-					const machine = describeMachineCredentials(
-						yield* machineCredentialsOf(args.session_id, { wait: false }),
-					)
+					const machine = describeMachineCredentials(machineCredentials)
 					const systemContext = [mounts, machine, args.system_context].filter(Boolean).join("\n\n")
 
 					const mcp =
@@ -670,7 +683,7 @@ export const PiDurableHarnessLive = boundedHarness(
 
 const NO_WORKSPACES: SessionWorkspacesService = {
 	prepareWorkspace: (_sessionId, _token, _repositories, _hosts, config) =>
-		Effect.succeed({ ok: true, environment_config: config ?? null }),
+		Effect.succeed({ ok: true, environment_config: config ?? null, machine_credentials: [] }),
 	storeRepositoryToken: () => Effect.void,
 	interruptWorkspace: () => Effect.void,
 	listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),

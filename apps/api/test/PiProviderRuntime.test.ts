@@ -209,7 +209,11 @@ describe("PiProviderRuntime", () => {
 								runTurn: () => Effect.die(new Error("plan only")),
 								abortTurn: () => Effect.succeed(false),
 								prepareWorkspace: (_sessionId, _token, _repositories, _hosts, config) =>
-									Effect.succeed({ ok: true, environment_config: config ?? null }),
+									Effect.succeed({
+										ok: true,
+										environment_config: config ?? null,
+										machine_credentials: [],
+									}),
 								storeRepositoryToken: () => Effect.void,
 								interruptWorkspace: () => Effect.void,
 								listOutputs: () => Effect.succeed({ ok: true, files: [], skipped: [] }),
