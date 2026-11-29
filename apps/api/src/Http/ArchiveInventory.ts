@@ -2,6 +2,8 @@ import { AgentId } from "@checkfu/domain/Agent/Agent.id"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import type { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { MAX_LIVE_AUTOMATIONS } from "@checkfu/domain/Automation/AutomationCapacity.aggregate"
+import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
+import type { AutomationCapacityId } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationDependencyInUse } from "@checkfu/domain/Automation/GuardedArchives"
 import type { AutomationReference } from "@checkfu/domain/Automation/GuardedArchives"
 import { EnvironmentId } from "@checkfu/domain/Environment/Environment.id"
@@ -36,21 +38,18 @@ export const withArchiveInventory = <A, E, R>(
 	views: Effect.Success<typeof AutomationView>,
 	send: (
 		inventory: ReadonlyArray<AutomationReference>,
-		scope: {
-			readonly capacity_id: string
-			readonly include_default_capacity?: true
-		},
+		capacityId: AutomationCapacityId,
 	) => Effect.Effect<A, E, R>,
 ) =>
 	Effect.gen(function* () {
 		const scope = yield* AutomationCapacityScope
-		if (scope.archiveInventory !== undefined) {
+		if (scope.capacityId !== undefined) {
 			const ids = yield* scope.archiveInventory
-			if (ids === null || ids.length > 2 * MAX_LIVE_AUTOMATIONS) {
+			if (ids === null || ids.length > MAX_LIVE_AUTOMATIONS) {
 				return yield* reject(503, inventoryUnavailable)
 			}
 			return {
-				scope,
+				capacityId: scope.capacityId,
 				inventory: yield* Effect.forEach(
 					ids,
 					(id) => readAutomationSnapshot(views, id, inventoryUnavailable),
@@ -64,9 +63,9 @@ export const withArchiveInventory = <A, E, R>(
 		if (page.next_page !== null) {
 			return yield* reject(503, inventoryUnavailable)
 		}
-		return { scope, inventory: page.data }
+		return { capacityId: AUTOMATION_CAPACITY, inventory: page.data }
 	}).pipe(
-		Effect.flatMap(({ scope, inventory }) =>
+		Effect.flatMap(({ capacityId, inventory }) =>
 			send(
 				inventory.map(({ id, revision, agent_id, environment_id }) => ({
 					id,
@@ -74,10 +73,7 @@ export const withArchiveInventory = <A, E, R>(
 					agent_id,
 					environment_id,
 				})),
-				{
-					capacity_id: scope.capacityId,
-					...(scope.includeDefaultCapacity === true ? { include_default_capacity: true } : {}),
-				},
+				capacityId,
 			),
 		),
 		Effect.retry({
