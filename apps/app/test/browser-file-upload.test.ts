@@ -156,6 +156,39 @@ it.skipIf(!required && !chrome)(
 										expect(file.filename).toBe(input.name)
 										expect(Buffer.from(await owner.files.content(file.id))).toEqual(input.bytes)
 									}
+									await send("Page.navigate", { url: origin + "/sessions/new" })
+									await contains("New session")
+									await until(
+										() => evaluate<boolean>("document.querySelector('input[type=file]') !== null"),
+										"file attachment control",
+									)
+									const document = await send("DOM.getDocument")
+									assert.ok(document?.root)
+									const field = await send("DOM.querySelector", {
+										nodeId: document.root.nodeId,
+										selector: "input[type=file]",
+									})
+									assert.ok(field?.nodeId)
+									await send("DOM.setFileInputFiles", {
+										nodeId: field.nodeId,
+										files: [join(directory, "sum.ts")],
+									})
+									await contains("sum.ts · read-only")
+									const removed = (await owner.files.list()).data.find(
+										(file) => !files.some((original) => original.id === file.id),
+									)
+									assert.ok(removed)
+									await owner.files.delete(removed.id)
+									await click("Start session")
+									await contains("This saved file is no longer available.")
+									expect(
+										await evaluate<boolean>(
+											"Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Start session').disabled",
+										),
+									).toBe(true)
+									expect((await owner.sessions.list()).data.map((value) => value.id)).toEqual([
+										session.id,
+									])
 								}),
 							)
 						} finally {
