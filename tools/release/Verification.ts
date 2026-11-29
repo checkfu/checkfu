@@ -295,6 +295,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary: "independent official MCP clients; protocol negotiation and production HTTP/domain",
 	},
 	{
+		id: "deployment-mcp-run",
+		group: "mcp",
+		file: suite.mcp,
+		promise:
+			"Discover a Deployment, start it, then retrieve and replay one settled run through MCP",
+		surfaces: ["mcp"],
+		boundary:
+			"Independent MCP SDK, generated tools and production HTTP/domain; a separate SDK reads the Session",
+		notApplicable: "Only the MCP surface exposes tool discovery and tool calls",
+	},
+	{
 		id: "authored-project-cli",
 		group: "project",
 		file: suite.project,
