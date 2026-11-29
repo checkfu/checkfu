@@ -43,6 +43,7 @@ export interface SessionEventItem {
 }
 
 interface ApiRequestOptions {
+	readonly signal?: AbortSignal | undefined
 	readonly method?: string
 	readonly body?: unknown
 	readonly headers?: Readonly<Record<string, string>>
@@ -622,6 +623,7 @@ export const apiAt = (baseUrl: () => string) => {
 		}
 		return fetch(`${baseUrl()}${path}`, {
 			method: init?.method ?? "GET",
+			signal: init?.signal,
 			headers,
 			...(init?.body === undefined ? {} : { body: JSON.stringify(init.body) }),
 		})

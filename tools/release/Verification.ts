@@ -11,7 +11,8 @@ const groupRunners = {
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
-	coding: { cwd: "apps/api", script: "test:workerd" },
+	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
+	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
 	domain: { cwd: "packages/domain", script: "test" },
 } as const
 export type Group = keyof typeof groupRunners
@@ -75,7 +76,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "coding-task-sdk",
 		feature: "coding-task",
-		group: "coding",
+		group: "coding-sdk-mcp",
 		file: suite.codingClients,
 		promise:
 			"Fix a mounted coding project, follow up and independently execute both saved versions through sdk",
@@ -86,7 +87,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "coding-task-cli",
 		feature: "coding-task",
-		group: "coding",
+		group: "coding-cli-yaml",
 		file: suite.codingClients,
 		promise:
 			"Fix a mounted coding project, follow up and independently execute both saved versions through cli",
@@ -97,7 +98,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "coding-task-yaml",
 		feature: "coding-task",
-		group: "coding",
+		group: "coding-cli-yaml",
 		file: suite.codingClients,
 		promise:
 			"Fix a mounted coding project, follow up and independently execute both saved versions through yaml",
@@ -108,7 +109,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "coding-task-mcp",
 		feature: "coding-task",
-		group: "coding",
+		group: "coding-sdk-mcp",
 		file: suite.codingClients,
 		promise:
 			"Fix a mounted coding project, follow up and independently execute both saved versions through mcp",
@@ -570,6 +571,12 @@ export const groups = (group: Group) => {
 	return {
 		cwd,
 		script,
+		tagsFilter:
+			group === "coding-sdk-mcp"
+				? "coding-task-sdk || coding-task-mcp"
+				: group === "coding-cli-yaml"
+					? "coding-task-cli || coding-task-yaml"
+					: "acceptance",
 		files: [...files].map((file) => {
 			if (!file.startsWith(`${cwd}/`)) {
 				throw new Error(`Verification file ${file} is outside the runner directory ${cwd}`)

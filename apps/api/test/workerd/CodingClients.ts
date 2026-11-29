@@ -62,7 +62,12 @@ export const installCodingClients = async () => {
 			root,
 			evidence: JSON.parse(await readFile(candidates.recordPath, "utf8")) as unknown,
 			close: () => rm(root, { recursive: true, force: true }),
-			connect: async (baseUrl: string, agent: string, environment_id: string) => {
+			connect: async (
+				baseUrl: string,
+				agent: string,
+				environment_id: string,
+				signal?: AbortSignal,
+			) => {
 				await writeFile(
 					join(config, "config.json"),
 					JSON.stringify({ url: baseUrl, api_key: TEST_API_KEY }),
@@ -77,6 +82,7 @@ export const installCodingClients = async () => {
 						cwd: consumer,
 						env: cliProcessEnv({ CHECKFU_CONFIG_DIR: config }),
 						timeout: 30_000,
+						signal,
 					})
 					child.child.stdin?.end(
 						body === undefined ? "" : yaml ? stringify(body) : JSON.stringify(body),
@@ -87,6 +93,7 @@ export const installCodingClients = async () => {
 					const child = execute(process.execPath, [bridge, baseUrl, TEST_API_KEY, operation], {
 						cwd: consumer,
 						timeout: 30_000,
+						signal,
 					})
 					child.child.stdin?.end(JSON.stringify(body))
 					return JSON.parse((await child).stdout) as T

@@ -20,7 +20,7 @@ it.skipIf(!required && !chrome)(
 		timeout: 240_000,
 		tags: ["acceptance", "coding-task-ui"],
 	},
-	async ({ task }) => {
+	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native browser coding journey")
 		const directory = await mkdtemp(join(tmpdir(), "browser-coding-"))
 		const stack = await startPiSessionStack()
@@ -212,6 +212,7 @@ it.skipIf(!required && !chrome)(
 								environmentId,
 								model: fakeOpenAI,
 								driver,
+								signal,
 							})
 						} catch (error) {
 							Object.assign(task.meta, {

@@ -62,8 +62,14 @@ export const codingJourney = async (options: {
 	readonly agentId: string
 	readonly environmentId: string
 	readonly model: FakeOpenAIResponsesServer
+	readonly signal?: AbortSignal
+	readonly progress?: (phase: string) => void
 	readonly driver?: CodingDriver
 }) => {
+	const progress = (phase: string) => {
+		options.signal?.throwIfAborted()
+		options.progress?.(phase)
+	}
 	const helpers = piSessionHelpers({
 		baseUrl: () => options.baseUrl,
 		agentId: () => options.agentId,
@@ -121,8 +127,14 @@ export const codingJourney = async (options: {
 		return driver.outputs(id)
 	}
 	const replyAfterTurn = async (id: string, text: string, turn: number) => {
+		progress(`send turn ${turn}`)
 		await driver.send(id, text)
-		await waitForSession(id, (state) => state.status === "idle" && state.turn === turn, 240_000)
+		await waitForSession(
+			id,
+			(state) => state.status === "idle" && state.turn === turn,
+			240_000,
+			options.signal,
+		)
 		await expect
 			.poll(
 				async () =>
@@ -135,6 +147,7 @@ export const codingJourney = async (options: {
 				?.content?.[0]?.text ?? ""
 		)
 	}
+	progress("upload source files")
 	const sourceFiles = []
 	for (const [filename, text] of [
 		["sum.mjs", broken],
@@ -143,6 +156,7 @@ export const codingJourney = async (options: {
 		const file = await driver.upload(filename, new TextEncoder().encode(text))
 		sourceFiles.push({ ...file, filename, text })
 	}
+	progress("create session")
 	const session = await driver.create(
 		sourceFiles.map((file) => ({
 			type: "file",
@@ -220,6 +234,7 @@ export const codingJourney = async (options: {
 	}
 	expect(await readArtifact(1, "sum.mjs")).toBe(fixed)
 	expect(await readArtifact(1, "sum.test.mjs")).toBe(tests)
+	progress("read first capture")
 	const first = await outputsAt(session.id, 1)
 	expect(first.files.map(({ origin }) => origin.path).toSorted()).toEqual([
 		"sum.mjs",
@@ -230,6 +245,7 @@ export const codingJourney = async (options: {
 		const directory = await mkdtemp(join(tmpdir(), "coding-result-"))
 		try {
 			for (const file of files) {
+				progress(`download ${file.origin.path}`)
 				const bytes = Buffer.from(await driver.download(file.id))
 				if (file.origin.path === "sum.mjs") {
 					expect(bytes.toString()).toBe(fixed)
@@ -275,6 +291,7 @@ export const codingJourney = async (options: {
 	expect(await readArtifact(1, "sum.test.mjs")).toBe(tests)
 	const second = await outputsAt(session.id, 2)
 	await independentlyRun(second.files, moreTests)
+	progress("read retained history")
 	const history = await driver.history(session.id)
 	expect(history.data.map(({ turn }) => turn).toSorted((a, b) => a - b)).toEqual([1, 2])
 	expect(history.data.find(({ turn }) => turn === 1)?.files.map(({ id }) => id)).toEqual(
@@ -302,6 +319,7 @@ export const codingJourney = async (options: {
 		.at(-1)
 	expect(refused?.is_error, JSON.stringify(refused)).toBe(true)
 	expect(refused?.content?.[0]?.text).not.toContain(broken.trimEnd())
+	progress("archive session")
 	await driver.archive(session.id)
 	expect(
 		(await apiJson<SessionResource>(`/v1/sessions/${session.id}`)).body.archived_at,

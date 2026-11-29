@@ -56,7 +56,7 @@ const run = async (group: Group, directory: string, full: boolean) => {
 		join(root, spec.cwd),
 		spec.script,
 		...spec.files,
-		...(full ? [] : ["--tagsFilter", "acceptance"]),
+		...(full ? [] : ["--tagsFilter", spec.tagsFilter]),
 		"--reporter=default",
 		"--reporter=json",
 		`--outputFile.json=${raw}`,

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, it } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { codingJourney } from "./CodingJourney.ts"
 import { startPiSessionStack } from "./PiSessionStack.ts"
@@ -6,26 +6,38 @@ import { stripAnsi } from "./WorkerdStack.ts"
 
 describe("coding through real clients and native Workers", () => {
 	let installed: Awaited<ReturnType<typeof installCodingClients>>
-	let stack: Awaited<ReturnType<typeof startPiSessionStack>>
+	let stack: Awaited<ReturnType<typeof startPiSessionStack>> | undefined
 	beforeAll(async () => {
 		installed = await installCodingClients()
 	}, 120_000)
-	beforeAll(async () => {
+	beforeEach(async () => {
 		stack = await startPiSessionStack()
 	}, 240_000)
 	afterAll(async () => {
-		await stack?.worker.stop()
-		await stack?.fakeOpenAI.close()
-		await stack?.fakeGitHub.close()
 		await installed?.close()
 	}, 30_000)
-	afterEach(({ task }) => {
+	afterEach(async ({ task }) => {
+		if (stack === undefined) {
+			return
+		}
 		Object.assign(task.meta, {
 			packages: installed?.evidence,
-			workerLogs: stack?.worker.logs.join("").slice(-30_000),
-			modelRequests: stack?.fakeOpenAI.requests.length,
+			workerLogs: stack.worker.logs.join("").slice(-30_000),
+			workerLifecycle: stripAnsi(stack.worker.logs.join(""))
+				.split("\n")
+				.filter((line) =>
+					/reload|changed|watch|ready at|\[(ApiWorker|PiHarnessWorker)\] (create|update)/iu.test(
+						line,
+					),
+				)
+				.slice(-100),
+			modelRequests: stack.fakeOpenAI.requests.length,
 		})
-	})
+		await stack.worker.stop()
+		await stack.fakeOpenAI.close()
+		await stack.fakeGitHub.close()
+		stack = undefined
+	}, 30_000)
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
 		it(
 			`fixes and independently reruns a mounted project through ${surface}`,
@@ -33,9 +45,14 @@ describe("coding through real clients and native Workers", () => {
 				timeout: 180_000,
 				tags: ["acceptance", `coding-task-${surface}`],
 			},
-			async () => {
+			async ({ task, signal }) => {
+				const phases: Array<{ phase: string; at: number }> = []
+				Object.assign(task.meta, { phases })
+				if (stack === undefined) {
+					throw new Error("The native coding stack did not start")
+				}
 				const { worker, fakeOpenAI, agentId, environmentId } = stack
-				const clients = await installed.connect(worker.baseUrl, agentId, environmentId)
+				const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
 				const mcpUrl = stripAnsi(worker.logs.join("")).match(
 					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
 				)?.[1]
@@ -57,6 +74,10 @@ describe("coding through real clients and native Workers", () => {
 						environmentId,
 						model: fakeOpenAI,
 						driver,
+						signal,
+						progress: (phase) => {
+							phases.push({ phase, at: Date.now() })
+						},
 					})
 				} finally {
 					await mcp?.close()
