@@ -170,7 +170,12 @@ export const readSetupResult = (
 export const runSetup = (
 	sandbox: Sandbox,
 	setup: EnvironmentSetup,
-	options: { readonly now: () => number; readonly seconds?: number; readonly signal?: AbortSignal },
+	options: {
+		readonly now: () => number
+		readonly seconds?: number
+		readonly signal?: AbortSignal
+		readonly env?: Readonly<Record<string, string>>
+	},
 ): Effect.Effect<SetupOutcome | undefined> =>
 	Effect.gen(function* () {
 		const cancelled = () => options.signal?.aborted === true
@@ -198,7 +203,7 @@ export const runSetup = (
 						seconds: limit,
 						bytes: TAIL_BYTES + 1024,
 						lines: TAIL_BYTES + 1024,
-						env: { DEBIAN_FRONTEND: "noninteractive" },
+						env: { ...options.env, DEBIAN_FRONTEND: "noninteractive" },
 						killImmediately: true,
 					},
 					options.signal,

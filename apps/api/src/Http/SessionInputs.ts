@@ -1,3 +1,6 @@
+import { encodeMachineCredentials } from "@checkfu/domain/Session/MachineCredentials"
+import { resolveMachineCredentials } from "../Workspace/MachineCredentials.ts"
+import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { statusOf } from "@checkfu/sdk/Api"
 import { credentialBinding } from "@checkfu/sdk/CredentialTarget"
 import type { ApiError } from "@checkfu/sdk/Api"
@@ -141,6 +144,10 @@ export const makeSessionInputs = Effect.gen(function* () {
 				readonly mcp_server_name: string
 				readonly credential_id: string
 			}>
+			readonly machine_credentials?: ReadonlyArray<{
+				readonly credential_id: string
+				readonly env?: string | undefined
+			}>
 		},
 	) =>
 		Effect.gen(function* () {
@@ -219,7 +226,25 @@ export const makeSessionInputs = Effect.gen(function* () {
 			if (text === undefined) {
 				return yield* reject(400, "The session's MCP server credentials are too long.")
 			}
-			return { agent_version: pinned, text }
+			const requested = payload.machine_credentials ?? []
+			if (requested.length === 0) {
+				return { agent_version: pinned, text, machine: undefined }
+			}
+			const places = yield* Effect.forEach(requested, (asked) => placeOf(asked.credential_id))
+			const machine = resolveMachineCredentials({
+				requested,
+				vaultIds: payload.vault_ids ?? [],
+				places,
+				allowedHosts: allowedHostsOf(environment.config ?? null),
+			})
+			if (Result.isFailure(machine)) {
+				return yield* reject(400, machine.failure, { code: ERROR_CODES.machineCredentialInvalid })
+			}
+			const machineText = encodeMachineCredentials(machine.success)
+			if (machineText === undefined) {
+				return yield* reject(400, "The session's machine credentials are too long.")
+			}
+			return { agent_version: pinned, text, machine: machineText }
 		})
 
 	const artifactVersion = Effect.fn(function* (wanted: {
@@ -378,6 +403,7 @@ export const makeSessionInputs = Effect.gen(function* () {
 			)
 			return {
 				mcp_server_credentials: given.text,
+				...(given.machine === undefined ? {} : { machine_credentials: given.machine }),
 				resources: yield* decodeResources(placed).pipe(
 					Effect.catchTag("SchemaError", (error) => reject(400, error.message)),
 				),
@@ -446,6 +472,9 @@ export const SessionInputsLive = SessionInputs.toLayer(
 							environment_id: BoundedEnvironmentId.make(args.environment_id),
 							title: args.title,
 							mcp_server_credentials: given.mcp_server_credentials,
+							...("machine_credentials" in given
+								? { machine_credentials: given.machine_credentials }
+								: {}),
 							resources: given.resources,
 							initial: { type: "start", content: messageContent(args.text) },
 						}),

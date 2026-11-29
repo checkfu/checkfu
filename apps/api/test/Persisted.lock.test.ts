@@ -635,6 +635,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 						"artifactMounts",
 						"artifactRead",
 						"credentialAccess",
+						"machineCredentials",
 						"memoryList",
 						"memoryMounts",
 						"memoryRead",

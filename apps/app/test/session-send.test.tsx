@@ -28,6 +28,7 @@ const session = {
 	},
 	environment_id: "env_1",
 	mcp_server_credentials: [],
+	machine_credentials: [],
 	resources: [],
 	usage: { input_tokens: 1, output_tokens: 1 },
 	created_at: AT,

@@ -2469,6 +2469,7 @@ describe("CLI sessions:events and sessions connect", () => {
 						id: "sess_subproc",
 						type: "session",
 						mcp_server_credentials: [],
+						machine_credentials: [],
 						resources: [],
 						status: "idle",
 						agent: {
@@ -3321,6 +3322,7 @@ describe("CLI sessions:events and sessions connect", () => {
 							id: "sess_pty",
 							type: "session",
 							mcp_server_credentials: [],
+							machine_credentials: [],
 							resources: [],
 							status: "running",
 							turn: 1,
@@ -4748,6 +4750,7 @@ print(json.dumps({"rc": p.returncode, "timedOut": timed_out, "output": out.decod
 						id: "sess_env",
 						type: "session",
 						mcp_server_credentials: [],
+						machine_credentials: [],
 						resources: [],
 						status: "idle",
 						turn: 0,
