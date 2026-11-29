@@ -1,6 +1,5 @@
 # Contract changes and changes to their enforcement require the contract owner.
 /contracts/ @andyrewlee
-/AGENTS.md @andyrewlee
 /.github/CODEOWNERS @andyrewlee
 /.github/workflows/ @andyrewlee
 /.github/actions/setup/ @andyrewlee
