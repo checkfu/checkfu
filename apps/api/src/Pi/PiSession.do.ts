@@ -1,3 +1,5 @@
+import { AlternateHarnessWorker } from "../Harness/AlternateHarness.ts"
+import { failedHarnessTurn, interruptedTurn } from "../Harness/HarnessTurn.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type {
 	CloudflareAiBindingLike,
@@ -192,13 +194,16 @@ const piSessionInit = Effect.gen(function* () {
 	const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 	const sandboxes = yield* codemodeSandboxes
 	const where = yield* Effect.orDie(placement)
-	return { state, providerRuntime, workspaces, connections, api, sandboxes, where }
+	const alternate = yield* Cloudflare.Workers.bindWorker(
+		Cloudflare.Worker.ref(AlternateHarnessWorker),
+	)
+	return { state, providerRuntime, workspaces, connections, api, sandboxes, where, alternate }
 })
 
 export const PiSessionLive = PiSession.make(
 	Effect.map(
 		piSessionInit,
-		({ state, providerRuntime, workspaces, connections, api, sandboxes, where }) =>
+		({ state, providerRuntime, workspaces, connections, api, sandboxes, where, alternate }) =>
 			Effect.gen(function* () {
 				const rawCtx = state.raw
 				const sessionId = rawCtx.id.name
@@ -420,15 +425,50 @@ export const PiSessionLive = PiSession.make(
 					mcpToolOf: (name) => mcp?.toolOf(name),
 				}
 
+				const ownerKey = "checkfu-session-harness"
+				const alternateOwnsSession = () => {
+					const owner = rawCtx.storage.kv.get(ownerKey)
+					return owner !== undefined && owner !== "pi"
+				}
+				const runTurn = (request: PiTurnRequest) =>
+					Effect.suspend(() => {
+						const harness = request.harness ?? "pi"
+						const owner = rawCtx.storage.kv.get<string>(ownerKey)
+						if (owner !== undefined && owner !== harness) {
+							return Effect.succeed(
+								failedHarnessTurn(
+									"harness_mismatch",
+									"The session is bound to a different harness.",
+									true,
+								),
+							)
+						}
+						if (fence.isCancelled(request.operationId)) {
+							return Effect.succeed(interruptedTurn)
+						}
+						rawCtx.storage.kv.put(ownerKey, harness)
+						return harness !== "pi"
+							? Effect.orDie(alternate.runTurn(sessionId, request))
+							: runPiDurableTurn(backend, request)
+					})
+
 				return {
 					watchPreviews: (askedSessionId) =>
 						askedSessionId === sessionId ? Stream.fromPubSub(previews) : Stream.empty,
 					alarm: () => Effect.promise(() => lifecycle.alarm()),
-					recoverTurn: (operationId) => recoverPiDurableTurn(backend, operationId),
+					recoverTurn: (operationId) =>
+						!alternateOwnsSession()
+							? recoverPiDurableTurn(backend, operationId)
+							: Effect.orDie(alternate.recoverTurn(sessionId, operationId)),
 					closeUnsubmittedTurn: (operationId) =>
-						closeUnsubmittedPiDurableTurn(backend, operationId, (id) => fence.markCancelled(id)),
-					runTurn: (request) => runPiDurableTurn(backend, request),
-					abortTurn: (operationId) => abortPiDurableTurn(backend, operationId),
+						!alternateOwnsSession()
+							? closeUnsubmittedPiDurableTurn(backend, operationId, (id) => fence.markCancelled(id))
+							: Effect.orDie(alternate.closeUnsubmittedTurn(sessionId, operationId)),
+					runTurn,
+					abortTurn: (operationId) =>
+						!alternateOwnsSession()
+							? abortPiDurableTurn(backend, operationId)
+							: Effect.orDie(alternate.abortTurn(sessionId, operationId)),
 					pauseUsage: (operationId, pause) => pausePiDurableTurn(backend, operationId, pause),
 					answerCall: (toolUseId, answer) => answerPiDurableCall(backend, toolUseId, answer),
 				}

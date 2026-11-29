@@ -10,6 +10,7 @@ const groupRunners = {
 	api: { cwd: "apps/api", script: "test" },
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
+	harnesses: { cwd: "apps/api", script: "test:workerd" },
 	domain: { cwd: "packages/domain", script: "test" },
 } as const
 export type Group = keyof typeof groupRunners
@@ -26,6 +27,7 @@ const suite = {
 	outputBrowser: "apps/app/test/browser-output-history.test.ts",
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
+	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
 } as const
@@ -290,6 +292,35 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["mcp"],
 		boundary:
 			"independent MCP client reads pins established by CLI apply, writes a competing edit and observes one winning revision; local Alchemy Workers and DOs",
+	},
+	{
+		id: "opencode-session",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Keep an OpenCode session on its pinned agent version across turns and save exact workspace output bytes",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP; real Alchemy Workers, OpenCode on Durable Object SQLite, workspace and R2; scripted Anthropic protocol",
+	},
+	{
+		id: "deepseek-session",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Run DeepSeek Harness and retain the conversation across turns",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP; actual DeepSeek loop, Durable Object SQLite, scripted DeepSeek Messages provider",
+	},
+	{
+		id: "native-harness-sessions",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Resume Codex and Claude Code sessions and forward requests with the scoped model credential",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP; real Linux workspace container and CLI binaries; scripted OpenAI and Anthropic providers",
 	},
 	{
 		id: "file-mount",

@@ -78,6 +78,14 @@ const agentsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "harness",
+			flagName: "harness",
+			wireName: "harness",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "model",
 			flagName: "model",
 			wireName: "model",
@@ -140,6 +148,10 @@ const agentsCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(FlagWithDescription("Human-readable agent name"), FlagOptional),
+		harness: FlagLiterals("harness", ["pi", "codex", "claude-code", "deepseek", "opencode"]).pipe(
+			FlagWithDescription("Agent harness. Defaults to pi."),
+			FlagOptional,
+		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
@@ -340,6 +352,14 @@ const agentsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "harness",
+			flagName: "harness",
+			wireName: "harness",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "model",
 			flagName: "model",
 			wireName: "model",
@@ -400,6 +420,10 @@ const agentsUpdateCommand = CommandMake(
 			FlagOptional,
 		),
 		name: FlagString("name").pipe(FlagWithDescription("Updated agent name"), FlagOptional),
+		harness: FlagLiterals("harness", ["pi", "codex", "claude-code", "deepseek", "opencode"]).pipe(
+			FlagWithDescription("Agent harness for the new version"),
+			FlagOptional,
+		),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(

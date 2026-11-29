@@ -1011,6 +1011,49 @@ const BILLING = {
 }
 
 describe("OpenAPI toolsets on agents", () => {
+	it("validates harness support before importing a toolset and keeps the committed version on refusal", async () => {
+		const tools = [
+			{
+				type: "openapi_toolset",
+				name: "billing",
+				document_url: "https://billing.example.com/openapi.json",
+			},
+		]
+		let imports = 0
+		await world(
+			(call) =>
+				Effect.gen(function* () {
+					const codex = { harness: "codex", model: "openai/gpt-5.4" }
+					const unsupported = yield* call("POST", "/v1/agents", {
+						name: "Billing",
+						...codex,
+						tools,
+					})
+					expect(unsupported.status).toBe(400)
+					expect(imports).toBe(0)
+					const created = yield* call("POST", "/v1/agents", {
+						name: "Billing",
+						model: "gpt-4o-mini",
+						tools,
+					})
+					expect(created.status).toBe(201)
+					const agent = `/v1/agents/${created.body.id}`
+					const incompatible = yield* call("POST", agent, { ...codex, version: 1 })
+					expect(incompatible.status).toBe(400)
+					const edited = yield* call("POST", agent, { ...codex, version: 1, tools: [] })
+					expect(edited.body).toMatchObject({ version: 2, harness: "codex", tools: [] })
+					const rejected = yield* call("POST", agent, { version: 2, tools })
+					expect(rejected.status).toBe(400)
+					expect(imports).toBe(1)
+				}),
+			undefined,
+			async () => {
+				imports++
+				return Response.json(BILLING)
+			},
+		)
+	})
+
 	it("replays a keyed create from its committed source without fetching the document again", async () => {
 		const headers = { "idempotency-key": "openapi-billing-agent" }
 		let imports = 0

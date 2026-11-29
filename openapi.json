@@ -414,6 +414,10 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
+										"harness": {
+											"type": "string",
+											"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+										},
 										"model": {
 											"type": "object",
 											"properties": {
@@ -871,6 +875,7 @@
 										"type",
 										"version",
 										"name",
+										"harness",
 										"model",
 										"system",
 										"description",
@@ -1356,6 +1361,11 @@
 										"minLength": 1,
 										"maxLength": 256,
 										"description": "Human-readable agent name"
+									},
+									"harness": {
+										"type": "string",
+										"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"],
+										"description": "Agent harness. Defaults to pi."
 									},
 									"model": {
 										"anyOf": [
@@ -2122,6 +2132,10 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
+													"harness": {
+														"type": "string",
+														"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+													},
 													"model": {
 														"type": "object",
 														"properties": {
@@ -2585,6 +2599,7 @@
 													"type",
 													"version",
 													"name",
+													"harness",
 													"model",
 													"system",
 													"description",
@@ -3034,6 +3049,10 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
+										"harness": {
+											"type": "string",
+											"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+										},
 										"model": {
 											"type": "object",
 											"properties": {
@@ -3491,6 +3510,7 @@
 										"type",
 										"version",
 										"name",
+										"harness",
 										"model",
 										"system",
 										"description",
@@ -3911,6 +3931,10 @@
 											"minLength": 1,
 											"maxLength": 256
 										},
+										"harness": {
+											"type": "string",
+											"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+										},
 										"model": {
 											"type": "object",
 											"properties": {
@@ -4368,6 +4392,7 @@
 										"type",
 										"version",
 										"name",
+										"harness",
 										"model",
 										"system",
 										"description",
@@ -4865,6 +4890,11 @@
 										"minLength": 1,
 										"maxLength": 256,
 										"description": "Updated agent name"
+									},
+									"harness": {
+										"type": "string",
+										"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"],
+										"description": "Agent harness for the new version"
 									},
 									"model": {
 										"anyOf": [
@@ -5626,6 +5656,10 @@
 														"minLength": 1,
 														"maxLength": 256
 													},
+													"harness": {
+														"type": "string",
+														"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+													},
 													"model": {
 														"type": "object",
 														"properties": {
@@ -6089,6 +6123,7 @@
 													"type",
 													"version",
 													"name",
+													"harness",
 													"model",
 													"system",
 													"description",
@@ -6539,6 +6574,10 @@
 											"type": "string",
 											"minLength": 1,
 											"maxLength": 256
+										},
+										"harness": {
+											"type": "string",
+											"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
 										},
 										"model": {
 											"type": "object",
@@ -6997,6 +7036,7 @@
 										"type",
 										"version",
 										"name",
+										"harness",
 										"model",
 										"system",
 										"description",
@@ -11912,6 +11952,10 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
+												"harness": {
+													"type": "string",
+													"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -12347,6 +12391,7 @@
 												"type",
 												"version",
 												"name",
+												"harness",
 												"model",
 												"system",
 												"description",
@@ -13915,6 +13960,10 @@
 																"minLength": 1,
 																"maxLength": 256
 															},
+															"harness": {
+																"type": "string",
+																"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+															},
 															"model": {
 																"type": "object",
 																"properties": {
@@ -14350,6 +14399,7 @@
 															"type",
 															"version",
 															"name",
+															"harness",
 															"model",
 															"system",
 															"description",
@@ -15326,6 +15376,10 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
+												"harness": {
+													"type": "string",
+													"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -15761,6 +15815,7 @@
 												"type",
 												"version",
 												"name",
+												"harness",
 												"model",
 												"system",
 												"description",
@@ -16693,6 +16748,10 @@
 													"minLength": 1,
 													"maxLength": 256
 												},
+												"harness": {
+													"type": "string",
+													"enum": ["pi", "codex", "claude-code", "deepseek", "opencode"]
+												},
 												"model": {
 													"type": "object",
 													"properties": {
@@ -17128,6 +17187,7 @@
 												"type",
 												"version",
 												"name",
+												"harness",
 												"model",
 												"system",
 												"description",
