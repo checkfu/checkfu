@@ -87,7 +87,7 @@ const model = "browser-journey-model"
 
 it.skipIf(!required && !chrome)(
 	"signs in in Chrome, resolves an agent edit conflict and revisits the saved version",
-	{ timeout: 75_000, tags: ["acceptance", "browser-agent-conflict"] },
+	{ timeout: 75_000, tags: ["acceptance", "browser-agent-conflict", "browser-task-start"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
@@ -193,6 +193,37 @@ it.skipIf(!required && !chrome)(
 										"document.body.innerText.includes(" + JSON.stringify(draft) + ")",
 									),
 								).toBe(true)
+								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await view("/sessions/new", "Task")
+								const task = "Fix the failing test.\nKeep the public behavior unchanged."
+								await fill("textarea", task)
+								await click("button", "Create environment")
+								await click("button", "Start session")
+								const session = await until(
+									async () => (await other.sessions.list()).data[0],
+									"the created task session",
+								)
+								const path = "/sessions/" + session.id
+								await view(path, "Fix the failing test.")
+								const beforeReload = await evaluate<number>("performance.timeOrigin")
+								await send("Page.reload")
+								await until(
+									() => evaluate<boolean>(`performance.timeOrigin !== ${beforeReload}`),
+									"a fresh page after reload",
+								)
+								await view(path, "Fix the failing test.")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.querySelector('textarea[aria-label=\"Message\"]') !== null",
+										),
+									"the restored composer",
+								)
+								const messages = (await other.sessions.events.list(session.id)).data.filter(
+									(event) => event.type === "user.message",
+								)
+								expect(messages).toHaveLength(1)
+								expect(messages[0]).toMatchObject({ content: [{ type: "text", text: task }] })
 								process.stdout.write(
 									JSON.stringify({ browser: version, routes, persistedVersion: 3 }) + "\n",
 								)

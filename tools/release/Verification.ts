@@ -96,6 +96,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"happy-dom; production router/forms, signed-cookie Worker and HTTP/domain; not a browser",
 	},
 	{
+		id: "ui-task-start",
+		group: "ui",
+		file: suite.ui,
+		promise:
+			"Create missing setup inline and recover a committed first task without duplicate sessions or messages",
+		surfaces: ["ui"],
+		boundary:
+			"happy-dom; production routing, signed-cookie Worker and HTTP/domain; lost committed response; not agent execution",
+		notApplicable:
+			"The dashboard alone creates inline setup forms; initial-message recovery for other clients has independent coverage",
+	},
+	{
 		id: "browser-agent-conflict",
 		notApplicable: "Only the dashboard signs in and navigates through browser history",
 		group: "browser",
@@ -104,6 +116,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard build, real Worker handler and API domain, loopback origin",
+	},
+	{
+		id: "browser-task-start",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Start a task with inline environment setup and retain its message and composer after reloading Chrome",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard build and HTTP/domain; bounded echo runtime, not coding execution",
+		notApplicable: "Only the dashboard has browser reload and inline setup controls",
 	},
 	{
 		id: "ui-agent-conflict",

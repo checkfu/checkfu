@@ -523,6 +523,104 @@ afterEach(() => {
 
 describe("dashboard journeys through the production HTTP boundary and domain", () => {
 	it(
+		"creates missing setup inline and recovers a committed task start without sending it twice",
+		{ timeout: 25_000, tags: ["acceptance", "ui-task-start"] },
+		async () => {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { apiFetch } = yield* makeTestServer
+					yield* Effect.promise(async () => {
+						const other = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						let loseReply = true
+						const interrupted: typeof globalThis.fetch = async (input, init) => {
+							const url = new URL(
+								typeof input === "object" && "url" in input ? input.url : String(input),
+							)
+							const method =
+								init?.method ??
+								(typeof input === "object" && "method" in input ? input.method : "GET")
+							const response = await apiFetch(input, init)
+							if (method === "POST" && url.pathname === "/v1/sessions" && loseReply) {
+								loseReply = false
+								await response.body?.cancel()
+								throw new TypeError("Connection interrupted after the session was accepted.")
+							}
+							return response
+						}
+						const page = await open(interrupted, "/sessions/new")
+						const task = "Fix the failing test.\n\n  Keep the existing public behavior.\n"
+						try {
+							await waitFor(() =>
+								expect(page.container.querySelector("h1")?.textContent).toBe("New session"),
+							)
+							await type(field(page.container, "Task"), task)
+							await waitFor(() => expect(button(page.container, "Create agent")).toBeDefined())
+							await type(field(page.container, "Model"), "gpt-6.2-sol")
+							await click(button(page.container, "Create agent"))
+							await waitFor(() =>
+								expect(page.container.textContent).not.toContain("Create your first agent"),
+							)
+							await click(button(page.container, "Create environment"))
+							await waitFor(() =>
+								expect(button(page.container, "Start session").disabled).toBe(false),
+							)
+							expect(field(page.container, "Task").value).toBe(task)
+							await click(button(page.container, "Start session"))
+							await waitFor(() => expect(loseReply).toBe(false))
+							await waitFor(() =>
+								expect(page.container.querySelector('[role="alert"]')).not.toBeNull(),
+							)
+							expect(field(page.container, "Task").value).toBe(task)
+							const accepted = (await other.sessions.list()).data
+							expect(accepted).toHaveLength(1)
+							const session = accepted[0]
+							if (session === undefined) {
+								throw new Error("The task session was not persisted.")
+							}
+							const navigate = page.router.navigate
+							const loaded = Promise.withResolvers<void>()
+							const navigation = vi
+								.spyOn(page.router, "navigate")
+								.mockImplementationOnce((options) => {
+									const destination = navigate(options)
+									loaded.resolve(destination)
+									return destination
+								})
+							try {
+								await act(async () => {
+									button(page.container, "Start session").click()
+									await loaded.promise
+								})
+							} finally {
+								navigation.mockRestore()
+							}
+							await waitFor(() =>
+								expect(page.router.state.location.pathname).toBe(`/sessions/${session.id}`),
+							)
+							const sessions = (await other.sessions.list()).data
+							expect(sessions).toHaveLength(1)
+							const messages = (await other.sessions.events.list(session.id)).data.filter(
+								(event) => event.type === "user.message",
+							)
+							expect(messages).toHaveLength(1)
+							expect(messages[0]).toMatchObject({ content: [{ type: "text", text: task }] })
+							expect((await other.agents.list()).data).toHaveLength(1)
+							expect((await other.environments.list()).data).toHaveLength(1)
+						} finally {
+							page.unmount()
+							await other.close()
+						}
+					})
+				}).pipe(Effect.scoped),
+			)
+			expect(consoleErrors).toEqual([])
+		},
+	)
+	it(
 		"opens a draft from a saved File row and admits its identity without moving bytes",
 		{ timeout: 25_000 },
 		async () => {
