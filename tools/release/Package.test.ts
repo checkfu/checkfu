@@ -28,6 +28,11 @@ const decodeResourceId = Schema.decodeSync(
 const decodeCoverage = Schema.decodeSync(
 	Schema.fromJsonString(Schema.Struct({ commands: Schema.Array(Schema.String) })),
 )
+const decodePublication = Schema.decodeUnknownSync(
+	Schema.Struct({
+		publication: Schema.NullOr(Schema.Struct({ address: Schema.String })),
+	}),
+)
 const execute = promisify(execFile)
 const consumerNode = process.env["CHECKFU_TEST_NODE"] ?? process.execPath
 let scratch: string
@@ -54,6 +59,48 @@ const installTarballs = (directory: string, tarballs: ReadonlyArray<string>) =>
 		["install", "--prefer-offline", "--ignore-scripts", "--no-audit", "--no-fund", ...tarballs],
 		{ cwd: directory, stdio: "pipe", timeout: 60_000 },
 	)
+
+const revokeDocumentedAddress = async (
+	apiFetch: (request: Request) => Promise<Response>,
+	request: Request,
+	replace: boolean,
+) => {
+	const route = new URL(request.url)
+	const artifact = new URL(route.pathname.replace(/\/publication$/u, ""), route)
+	const headers = { authorization: `Bearer ${TEST_API_KEY}`, "content-type": "application/json" }
+	const current = async () => {
+		const response = await apiFetch(new Request(artifact, { headers }))
+		expect(response.status).toBe(200)
+		return decodePublication(await response.json()).publication
+	}
+	const original = await current()
+	if (original === null) {
+		throw new Error("The example did not publish an address.")
+	}
+	if (replace) {
+		const publication = new URL(route.pathname, route)
+		const removed = await apiFetch(new Request(publication, { method: "DELETE", headers }))
+		expect(removed.status).toBe(200)
+		await removed.body?.cancel()
+		const published = await apiFetch(
+			new Request(publication, { method: "POST", headers, body: "{}" }),
+		)
+		expect(published.status).toBe(200)
+		await published.body?.cancel()
+	}
+	const before = await current()
+	const result = await apiFetch(request)
+	return {
+		result,
+		revocation: {
+			original,
+			before,
+			after: await current(),
+			query: [...route.searchParams],
+			status: result.status,
+		},
+	}
+}
 
 beforeAll(async () => {
 	scratch = await mkdtemp(join(tmpdir(), "checkfu-npm-contract-"))
@@ -272,7 +319,10 @@ it(
 
 const withTestApi = (
 	use: (url: string) => Promise<void>,
-	observe?: (request: Request) => Promise<void>,
+	forward?: (
+		request: Request,
+		apiFetch: (request: Request) => Promise<Response>,
+	) => Promise<Response>,
 ) =>
 	Effect.runPromise(
 		Effect.gen(function* () {
@@ -297,10 +347,9 @@ const withTestApi = (
 						signal: abort.signal,
 						...(chunks.length === 0 ? {} : { body: Buffer.concat(chunks) }),
 					})
-					if (observe !== undefined) {
-						await observe(forwarded)
-					}
-					const result = await api.apiFetch(forwarded)
+					const result = await (forward === undefined
+						? api.apiFetch(forwarded)
+						: forward(forwarded, api.apiFetch))
 					response.writeHead(result.status, Object.fromEntries(result.headers))
 					response.flushHeaders()
 					const reader = result.body?.getReader()
@@ -360,6 +409,8 @@ it(
 		})
 		const dashboardRequests: Array<{ method: string; path: string; body: unknown }> = []
 		let trackDashboard = false
+		let publicationCase: { readonly replace: boolean } | undefined
+		const revocations: Array<Awaited<ReturnType<typeof revokeDocumentedAddress>>["revocation"]> = []
 		const exercise = async (url: string) => {
 			const config = join(scratch, "config")
 			const hostile = join(scratch, "hostile")
@@ -508,6 +559,45 @@ it(
 				},
 				{ method: "POST", path: `${dashboardPath}/publication`, body: { access: "read" } },
 			])
+			const publishExample = guide.split("```ts publish.mts\n")[1]?.split("\n```")[0]
+			if (publishExample === undefined) {
+				throw new Error("Expected a named publish.mts example.")
+			}
+			await writeFile(join(dashboardProject, "publish.mts"), publishExample)
+			const runPublish = (replace: boolean) => {
+				publicationCase = { replace }
+				return execute(
+					consumerNode,
+					[fileURLToPath(import.meta.resolve("tsx/cli")), "publish.mts"],
+					{
+						cwd: dashboardProject,
+						env: env({ CHECKFU_API_KEY: TEST_API_KEY, CHECKFU_BASE_URL: url }),
+						timeout: 20_000,
+					},
+				).finally(() => {
+					publicationCase = undefined
+				})
+			}
+			expect((await runPublish(false)).stdout).toContain("\nunpublished\n")
+			await expect(runPublish(true)).rejects.toMatchObject({ code: 1 })
+			expect(revocations).toHaveLength(2)
+			const [matching, stale] = revocations
+			if (matching === undefined || stale === undefined) {
+				throw new Error("Expected two revocation requests from the example.")
+			}
+			expect(matching).toMatchObject({
+				query: [["if_current", matching.original.address]],
+				before: matching.original,
+				after: null,
+				status: 200,
+			})
+			expect(stale.before?.address).toBeDefined()
+			expect(stale.before?.address).not.toBe(stale.original.address)
+			expect(stale).toMatchObject({
+				query: [["if_current", stale.original.address]],
+				after: stale.before,
+				status: 409,
+			})
 			const journey = await execute(
 				consumerNode,
 				[join(consumer, "Cli.mjs"), cli, url, TEST_API_KEY, hostile],
@@ -531,16 +621,31 @@ it(
 			await run(["logout"])
 			await expect(run(["agents", "list"])).rejects.toMatchObject({ code: 2 })
 		}
-		const observeDashboard = async (request: Request) => {
+		const forward = async (request: Request, apiFetch: (request: Request) => Promise<Response>) => {
+			const route = new URL(request.url)
 			if (trackDashboard) {
 				dashboardRequests.push({
 					method: request.method,
-					path: new URL(request.url).pathname,
+					path: route.pathname,
 					body: request.body === null ? undefined : await request.clone().json(),
 				})
 			}
+			if (
+				publicationCase === undefined ||
+				request.method !== "DELETE" ||
+				!route.pathname.endsWith("/publication")
+			) {
+				return apiFetch(request)
+			}
+			const { result, revocation } = await revokeDocumentedAddress(
+				apiFetch,
+				request,
+				publicationCase.replace,
+			)
+			revocations.push(revocation)
+			return result
 		}
-		await withTestApi(exercise, observeDashboard)
+		await withTestApi(exercise, forward)
 	},
 )
 
