@@ -1,6 +1,8 @@
 import { ArchiveSession } from "@checkfu/domain/Session/ArchiveSession.command"
 import type { RecordToolCall } from "@checkfu/domain/Session/RecordToolCall.command"
 import { toolCallCommandId } from "@checkfu/domain/Session/RecordToolEvents"
+import { PublishMcpToolResultDecision } from "@checkfu/domain/Session/PublishMcpToolResult.decision"
+import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggregate"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import { toolUseIdFromEvent } from "@checkfu/domain/Session/Session.id"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
@@ -799,6 +801,12 @@ describe("Recording a settled turn's tool calls", () => {
 			events,
 		).pipe(
 			Effect.provideService(Session, sessions),
+			Effect.provideService(ToolConfirmation, {
+				get: () => Effect.die(new Error("Unexpected result without a tool use")),
+			} as unknown as ToolConfirmation["Service"]),
+			Effect.provideService(PublishMcpToolResultDecision, {
+				send: () => Effect.die(new Error("Unexpected result publication")),
+			}),
 			Effect.provideService(HarnessLimits, {
 				attempts: 3,
 				baseDelay: "1 millis",

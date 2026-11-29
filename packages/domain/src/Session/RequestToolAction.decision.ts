@@ -5,7 +5,11 @@ import { Session, sessionWasAdmitted } from "./Session.aggregate.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "./SessionNotRunning.rejection.ts"
 import { StaleTurn } from "./StaleTurn.rejection.ts"
-import { ToolConfirmation, ToolConfirmationRequested } from "./ToolConfirmation.aggregate.ts"
+import {
+	McpToolResultTrackingStarted,
+	ToolConfirmation,
+	ToolConfirmationRequested,
+} from "./ToolConfirmation.aggregate.ts"
 import { UnknownModelRequest } from "./UnknownModelRequest.rejection.ts"
 
 export class RequestToolActionDecision extends Domain.Decision(RequestToolAction, {
@@ -57,6 +61,7 @@ export class RequestToolActionDecision extends Domain.Decision(RequestToolAction
 					awaits: cmd.awaits,
 				}),
 			),
+			...(cmd.awaits === "confirmation" ? [call.record(new McpToolResultTrackingStarted())] : []),
 			session.record(use),
 		]
 	},

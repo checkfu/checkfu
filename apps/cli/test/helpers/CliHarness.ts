@@ -25,6 +25,7 @@ import type {
 	TurnFailed,
 	TurnInterrupted,
 } from "@checkfu/domain/Session/Harness.external"
+import { PublishMcpToolResultDecision } from "@checkfu/domain/Session/PublishMcpToolResult.decision"
 import { recordToolEvents } from "@checkfu/domain/Session/RecordToolEvents"
 import { RequestToolAction } from "@checkfu/domain/Session/RequestToolAction.command"
 import { RequestToolActionDecision } from "@checkfu/domain/Session/RequestToolAction.decision"
@@ -32,6 +33,7 @@ import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
 import { Session } from "@checkfu/domain/Session/Session.aggregate"
 import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import type { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
+import { ToolConfirmation } from "@checkfu/domain/Session/ToolConfirmation.aggregate"
 import * as ByteSize from "effect/ByteSize"
 import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import { Vaults, VaultsHandlersLive } from "@checkfu/domain/Vaults.model"
@@ -191,6 +193,8 @@ export const makeTestServer = (handler?: ModelHandler) =>
 			Effect.gen(function* () {
 				const sessions = yield* Session
 				const requestAction = yield* RequestToolActionDecision
+				const confirmations = yield* ToolConfirmation
+				const publishResult = yield* PublishMcpToolResultDecision
 				return {
 					runTurn: (args: ModelTurnInput & { readonly segment: number }) =>
 						Effect.gen(function* () {
@@ -202,7 +206,11 @@ export const makeTestServer = (handler?: ModelHandler) =>
 									session_id: args.session_id,
 									turn: args.turn,
 									events: effective.toolEvents(args),
-								}).pipe(Effect.provideService(Session, sessions))
+								}).pipe(
+									Effect.provideService(Session, sessions),
+									Effect.provideService(ToolConfirmation, confirmations),
+									Effect.provideService(PublishMcpToolResultDecision, publishResult),
+								)
 								return yield* effective.generate(args)
 							}
 							for (const call of asks) {

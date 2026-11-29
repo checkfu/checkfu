@@ -57,6 +57,6 @@ export class RecordToolResult extends Domain.Command("RecordToolResult", {
 		model_request_start_id: NonEmptyString,
 		result: ToolResult,
 	},
-	events: [AgentToolResult, AgentMcpToolResult],
+	events: [AgentMcpToolResult],
 	rejects: [SessionNotFound, SessionNotRunning, StaleTurn, UnknownModelRequest],
 }) {}

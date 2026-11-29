@@ -198,6 +198,22 @@ const requireRunningTurn = (
 	return state
 }
 
+export const requireOpenModelRequest = (
+	state: SessionState,
+	sessionId: SessionId,
+	turn: number,
+	requestId: string,
+) => {
+	const running = requireRunningTurn(state, sessionId, turn)
+	if (running._tag !== "Running" || running.open_model_request_id === requestId) {
+		return running
+	}
+	return new UnknownModelRequest({
+		session_id: sessionId,
+		model_request_start_id: requestId,
+	})
+}
+
 export class Session extends Domain.Aggregate("Session", {
 	id: SessionId,
 	state: SessionStateSnapshot,
@@ -536,15 +552,9 @@ export class Session extends Domain.Aggregate("Session", {
 		},
 
 		RecordToolCall: (state, cmd, ctx) => {
-			const running = requireRunningTurn(state, ctx.id, cmd.turn)
+			const running = requireOpenModelRequest(state, ctx.id, cmd.turn, cmd.model_request_start_id)
 			if (running._tag !== "Running") {
 				return running
-			}
-			if (running.open_model_request_id !== cmd.model_request_start_id) {
-				return new UnknownModelRequest({
-					session_id: ctx.id,
-					model_request_start_id: cmd.model_request_start_id,
-				})
 			}
 			const { call } = cmd
 			const use = {
@@ -575,15 +585,12 @@ export class Session extends Domain.Aggregate("Session", {
 		},
 
 		RecordToolResult: (state, cmd, ctx) => {
-			const running = requireRunningTurn(state, ctx.id, cmd.turn)
+			const running = requireOpenModelRequest(state, ctx.id, cmd.turn, cmd.model_request_start_id)
 			if (running._tag !== "Running") {
 				return running
 			}
-			if (running.open_model_request_id !== cmd.model_request_start_id) {
-				return new UnknownModelRequest({
-					session_id: ctx.id,
-					model_request_start_id: cmd.model_request_start_id,
-				})
+			if (cmd.result.mcp !== true) {
+				return []
 			}
 			const result = {
 				tool_use_id: cmd.result.tool_use_id,
@@ -592,9 +599,7 @@ export class Session extends Domain.Aggregate("Session", {
 				...(cmd.result.truncated === true ? { truncated: true as const } : {}),
 				...(cmd.result.rejected === undefined ? {} : { rejected: cmd.result.rejected }),
 			}
-			return [
-				cmd.result.mcp === true ? new AgentMcpToolResult(result) : new AgentToolResult(result),
-			]
+			return [new AgentMcpToolResult(result)]
 		},
 
 		PauseTurn: (state, cmd, ctx) => {

@@ -25,6 +25,14 @@ export class ToolConfirmationAnswered extends Domain.Event("tool_confirmation.an
 	deny_message: DenyMessage,
 }) {}
 
+export class McpToolResultTrackingStarted extends Domain.Event(
+	"tool_confirmation.mcp_result_tracking_started",
+) {}
+
+export class McpToolResultPublished extends Domain.Event(
+	"tool_confirmation.mcp_result_published",
+) {}
+
 export class ToolResultReturned extends Domain.Event("tool_confirmation.returned", {
 	text: ToolResultText,
 	is_error: Schema.Boolean,
@@ -39,6 +47,7 @@ export const ToolConfirmationState = Schema.Struct({
 	deny_message: Schema.String,
 	result_text: Schema.String,
 	result_is_error: Schema.Boolean,
+	mcp_result_published: Schema.optionalKey(Schema.Boolean),
 })
 export type ToolConfirmationState = typeof ToolConfirmationState.Type
 
@@ -60,7 +69,13 @@ export class ToolConfirmation extends Domain.Aggregate("ToolConfirmation", {
 		result_text: "",
 		result_is_error: false,
 	},
-	events: [ToolConfirmationRequested, ToolConfirmationAnswered, ToolResultReturned],
+	events: [
+		ToolConfirmationRequested,
+		ToolConfirmationAnswered,
+		ToolResultReturned,
+		McpToolResultTrackingStarted,
+		McpToolResultPublished,
+	],
 	invariants: {
 		OnlyADenialCarriesAMessage: (s) =>
 			[s.status === "denied", s.deny_message === ""].some((ok) => ok),
@@ -115,6 +130,17 @@ export class ToolConfirmation extends Domain.Aggregate("ToolConfirmation", {
 						status: e.result === "allow" ? ("allowed" as const) : ("denied" as const),
 						deny_message: e.result === "allow" ? "" : e.deny_message,
 					}
+				: state,
+		"tool_confirmation.mcp_result_tracking_started": (state) =>
+			state.status === "pending" &&
+			state.awaits === "confirmation" &&
+			state.mcp_result_published === undefined
+				? { ...state, mcp_result_published: false }
+				: state,
+		"tool_confirmation.mcp_result_published": (state) =>
+			state.mcp_result_published === false &&
+			(state.status === "allowed" || state.status === "denied")
+				? { ...state, mcp_result_published: true }
 				: state,
 		"tool_confirmation.returned": (state, e) =>
 			state.status === "pending" && state.awaits === "result"

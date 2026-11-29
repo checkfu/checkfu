@@ -66,6 +66,7 @@ import { AdmitMountedSessionDecision } from "./Session/AdmitMountedSession.decis
 import { AdmitSessionDecision } from "./Session/AdmitSession.decision.ts"
 import { SaveSessionOutputs, SaveSessionOutputsLive } from "./Session/SaveSessionOutputs.policy.ts"
 import { ConfirmToolDecision } from "./Session/ConfirmTool.decision.ts"
+import { PublishMcpToolResultDecision } from "./Session/PublishMcpToolResult.decision.ts"
 import { RequestToolActionDecision } from "./Session/RequestToolAction.decision.ts"
 import { ReturnCustomToolResultDecision } from "./Session/ReturnCustomToolResult.decision.ts"
 import { RunTurn, RunTurnLive } from "./Session/RunTurn.saga.ts"
@@ -108,6 +109,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 		OpenAutomationSessionDecision,
 		UpdateAutomationDecision,
 		RequestToolActionDecision,
+		PublishMcpToolResultDecision,
 		SendSystemMessageDecision,
 		ConfirmToolDecision,
 		ReturnCustomToolResultDecision,

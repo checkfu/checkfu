@@ -56,13 +56,26 @@ import {
 } from "../src/Session/RecordModelRequestStart.command.ts"
 import {
 	AgentMcpToolResult,
+	AgentMcpToolUse,
 	AgentToolResult,
 	AgentToolUse,
 	RecordToolCall,
 	RecordToolResult,
 } from "../src/Session/RecordToolCall.command.ts"
-import { boundToolEvents, recordToolEvents, toolUseId } from "../src/Session/RecordToolEvents.ts"
+import {
+	boundToolEvents,
+	recordToolEvents,
+	toolResultCommandId,
+	toolUseId,
+} from "../src/Session/RecordToolEvents.ts"
 import { RunTurn, RunTurnLive, turnKey } from "../src/Session/RunTurn.saga.ts"
+import { UserToolConfirmation } from "../src/Session/ConfirmTool.command.ts"
+import {
+	ToolConfirmation,
+	ToolConfirmationAnswered,
+	ToolConfirmationRequested,
+} from "../src/Session/ToolConfirmation.aggregate.ts"
+import { toolConfirmationId } from "../src/Session/ToolConfirmation.id.ts"
 import { SendUserInterrupt, UserInterrupt } from "../src/Session/SendUserInterrupt.command.ts"
 import {
 	PendingMessageQueueFull,
@@ -3545,6 +3558,12 @@ describe("Sessions", () => {
 					createdEvent,
 					new UserMessage({ content: [{ type: "text", text: "Hi" }] }),
 					new SessionStatusRunning({ turn: 1 }),
+					new AgentMcpToolUse({
+						tool_use_id: toolUseId(1, 4),
+						mcp_server_name: "docs",
+						name: "search",
+						input: {},
+					}),
 				),
 				Story.when(record("req_1", true)),
 				Story.rejected(
@@ -3562,7 +3581,7 @@ describe("Sessions", () => {
 				Story.when(record("req_1", true)),
 				Story.then(session, new AgentMcpToolResult(recorded)),
 				Story.when(record("req_1", false)),
-				Story.then(session, new AgentToolResult(recorded)),
+				Story.then(session),
 				Story.when(record("req_other", true)),
 				Story.rejected(
 					new UnknownModelRequest({ session_id: session.id, model_request_start_id: "req_other" }),
@@ -3570,6 +3589,91 @@ describe("Sessions", () => {
 			)
 		},
 	)
+
+	it("retains the original receipt for a result published by a legacy session", async () => {
+		const memory = InMemory.make({ manual: true })
+		const layer = Sessions.layer(
+			Layer.mergeAll(
+				StartTurnNoopLayer,
+				RunTurn.toLayer(Effect.succeed(() => Effect.succeed({ status: "completed" as const }))),
+			),
+		).pipe(Layer.provide(Layer.mergeAll(memory.layer, HarnessNoopLayer)))
+		const session = Session.ref("sess_legacy_tool_result")
+		const id = toolUseId(1, 1)
+		const owner = ToolConfirmation.ref(toolConfirmationId(session.id, id))
+		const requestId = `${turnKey(session.id, 1)}:req:1`
+		const result = {
+			type: "tool_result",
+			tool_use_id: id,
+			content: [{ type: "text", text: "legacy result" }],
+			is_error: false,
+			mcp: true,
+		} as const
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const sessions = yield* Session
+				const confirmations = yield* ToolConfirmation
+				const views = yield* SessionView
+				yield* sessions.import(
+					session,
+					[
+						createdEvent,
+						new UserMessage({ content: [{ type: "text", text: "Go" }] }),
+						new SessionStatusRunning({ turn: 1 }),
+						new SpanModelRequestStart({ model_request_start_id: requestId }),
+						new AgentMcpToolUse({
+							tool_use_id: id,
+							mcp_server_name: "docs",
+							name: "search",
+							input: {},
+							evaluated_permission: "ask",
+						}),
+						new UserToolConfirmation({
+							tool_use_id: id,
+							result: "allow",
+							processed_at: DateTime.makeUnsafe("2026-01-01T00:00:00Z"),
+						}),
+					],
+					{ commandId: "legacy-session" },
+				)
+				yield* confirmations.import(
+					owner,
+					[
+						new ToolConfirmationRequested({
+							session_id: session.id,
+							tool_use_id: id,
+							turn: 1,
+							awaits: "confirmation",
+						}),
+						new ToolConfirmationAnswered({ result: "allow", deny_message: "" }),
+					],
+					{ commandId: "legacy-confirmation" },
+				)
+				expect((yield* confirmations.get(owner)).mcp_result_published).toBeUndefined()
+				yield* sessions.send(
+					new RecordToolResult({
+						session_id: session.id,
+						turn: 1,
+						model_request_start_id: requestId,
+						result,
+					}),
+					{ commandId: toolResultCommandId(id) },
+				)
+				yield* recordToolEvents({
+					segment: 1,
+					session_id: session.id,
+					turn: 1,
+					events: [result, { ...result, tool_use_id: "unknown" }],
+				})
+				yield* memory.control.drain
+				const page = yield* views.list(session)
+				const published = page.entries.flatMap(({ event }) =>
+					event._tag === "agent.mcp_tool_result" ? [event.tool_use_id] : [],
+				)
+				expect(published).toEqual([id])
+			}).pipe(Effect.provide(layer)),
+		)
+	})
 
 	it("publishes a turn's tool events once each, ahead of its reply, and nothing after the turn has ended", async () => {
 		const memory = InMemory.make({ manual: true })

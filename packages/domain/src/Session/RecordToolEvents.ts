@@ -4,6 +4,13 @@ import { segmentKey } from "./RunTurn.saga.ts"
 import { Session } from "./Session.aggregate.ts"
 import type { SessionId } from "./Session.id.ts"
 import type { ToolCall, ToolEvent, ToolResult } from "./SessionTypes.ts"
+import {
+	PublishMcpToolResult,
+	PublishMcpToolResultDecision,
+	canPublishMcpResult,
+} from "./PublishMcpToolResult.decision.ts"
+import { ToolConfirmation } from "./ToolConfirmation.aggregate.ts"
+import { toolConfirmationId } from "./ToolConfirmation.id.ts"
 
 export {
 	boundToolEvents,
@@ -70,24 +77,43 @@ export const recordToolEvents = Effect.fn("Session.recordToolEvents")(function* 
 	readonly events: ReadonlyArray<ToolEvent>
 }) {
 	const sessions = yield* Session
+	const confirmations = yield* ToolConfirmation
+	const publish = yield* PublishMcpToolResultDecision
 	const segment = args.segment
 	const requestId = `${segmentKey(args.session_id, args.turn, segment)}:req:${segment}`
 	yield* Effect.forEach(
 		toolRecordsOf(args.events),
-		(record) => {
-			const request = {
-				session_id: args.session_id,
-				turn: args.turn,
-				model_request_start_id: requestId,
-			}
-			return record.type === "call"
-				? sessions.send(new RecordToolCall({ ...request, call: record.call }), {
+		(record) =>
+			Effect.gen(function* () {
+				const request = {
+					session_id: args.session_id,
+					turn: args.turn,
+					model_request_start_id: requestId,
+				}
+				if (record.type === "call") {
+					return yield* sessions.send(new RecordToolCall({ ...request, call: record.call }), {
 						commandId: toolCallCommandId(record.call.tool_use_id),
 					})
-				: sessions.send(new RecordToolResult({ ...request, result: record.result }), {
+				}
+				if (record.result.mcp !== true) {
+					return
+				}
+				const command = new PublishMcpToolResult({ ...request, result: record.result })
+				const callId = toolConfirmationId(args.session_id, record.result.tool_use_id)
+				const call = yield* confirmations.get(ToolConfirmation.ref(callId))
+				if (!canPublishMcpResult(call, command)) {
+					return
+				}
+				// Calls admitted before result tracking keep the original owner receipt.
+				if (call.mcp_result_published === undefined) {
+					return yield* sessions.send(new RecordToolResult({ ...request, result: record.result }), {
 						commandId: toolResultCommandId(record.result.tool_use_id),
 					})
-		},
+				}
+				yield* publish.send(command, {
+					commandId: toolResultCommandId(JSON.stringify([callId, requestId])),
+				})
+			}),
 		{ discard: true },
 	).pipe(
 		Effect.catchTag(
