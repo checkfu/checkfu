@@ -4,7 +4,8 @@ import { Context } from "@deepseek-ai/cordis"
 import AgentRegistry from "@deepseek-ai/dsh-agent"
 import type { AgentHandle } from "@deepseek-ai/dsh-agent"
 import AgentLoop from "@deepseek-ai/dsh-agent-loop"
-import LlmRuntime, { createUserMessage } from "@deepseek-ai/dsh-llm"
+import LlmRuntime, { createUserMessage, freezeMessage } from "@deepseek-ai/dsh-llm"
+import type { UserMessage } from "@deepseek-ai/dsh-llm"
 import {
 	DeepSeekAdapter,
 	DeepSeekFileStore,
@@ -19,20 +20,20 @@ import ToolRuntime from "@deepseek-ai/dsh-tools"
 import * as Schema from "effect/Schema"
 import type { PiTurnOutcome, PiTurnRequest } from "../../Pi/PiTurn.ts"
 import { SESSION_OUTPUTS_PATH } from "../../Workspace/SessionOutputs.ts"
-import type {
-	WorkspaceTool,
-	WorkspaceToolCall,
-	WorkspaceToolResult,
-} from "../../Workspace/WorkspaceTools.ts"
+import type { WorkspaceTool } from "../../Workspace/WorkspaceTools.ts"
+import type { HarnessToolHost } from "../HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn } from "../HarnessTurn.ts"
 import type { HarnessTurnDriver } from "../HarnessTurn.ts"
-import { omitUnpublishedTurns, operationEvents, operationStart } from "./History.ts"
-import type { DeepSeekOperation } from "./History.ts"
+import { latestSegment, omitUnpublishedTurns, operationStart, segmentEvents } from "./History.ts"
+import type { DeepSeekOperation, DeepSeekSegment } from "./History.ts"
+import { applyToolResult, parkedModelCalls, toolText } from "./ParkedTools.ts"
+import type { ParkedTools } from "./ParkedTools.ts"
 import { durableSessionLog } from "./SessionLog.ts"
 import { fetch as workerdFetch } from "./WorkerdTransport.ts"
 
 const PROVIDER = "deepseek"
 const key = (operationId: string) => `dsh-operation:${operationId}`
+const parkedKey = (operationId: string) => `dsh-parked:${operationId}`
 type DeepSeekAnonymousId = ReturnType<
 	ConstructorParameters<typeof DeepSeekAdapter>[0]["resolveUserId"]
 >
@@ -40,6 +41,26 @@ const isDeepSeekAnonymousId = (value: unknown): value is DeepSeekAnonymousId =>
 	typeof value === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value)
 
 const decodeJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
+
+const assistantParts = (events: ReadonlyArray<SessionEvent>) =>
+	events.flatMap((event) => (event.type === "assistant/message" ? [event.data] : []))
+
+const usageOf = (parts: ReturnType<typeof assistantParts>) =>
+	parts.reduce(
+		(total, { usage }) => ({
+			input_tokens: total.input_tokens + (usage?.inputTokens ?? 0),
+			output_tokens: total.output_tokens + (usage?.outputTokens ?? 0),
+			cache_read_input_tokens: total.cache_read_input_tokens + (usage?.cacheReadTokens ?? 0),
+			cache_creation_input_tokens:
+				total.cache_creation_input_tokens + (usage?.cacheWriteTokens ?? 0),
+		}),
+		{
+			input_tokens: 0,
+			output_tokens: 0,
+			cache_read_input_tokens: 0,
+			cache_creation_input_tokens: 0,
+		},
+	)
 
 const resultOf = (events: ReadonlyArray<SessionEvent>): PiTurnOutcome => {
 	const ended = events.find(({ type }) => type === "turn/end")
@@ -53,34 +74,20 @@ const resultOf = (events: ReadonlyArray<SessionEvent>): PiTurnOutcome => {
 	if (reason.kind === "error") {
 		return failedHarnessTurn("deepseek_turn_failed", "DeepSeek could not complete the turn.")
 	}
-	const parts = events.flatMap((event) =>
-		event.type === "assistant/message" && event.data.turn === ended.data.turn ? [event.data] : [],
-	)
+	const parts = assistantParts(events)
 	const text =
 		parts
 			.at(-1)
 			?.message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
 			.join("\n") ?? ""
 	const bounded = truncateText(text, MAX_MESSAGE_TEXT_LENGTH)
-	const usage = parts.reduce(
-		(total, { usage }) => ({
-			input: total.input + (usage?.inputTokens ?? 0),
-			output: total.output + (usage?.outputTokens ?? 0),
-			read: total.read + (usage?.cacheReadTokens ?? 0),
-			write: total.write + (usage?.cacheWriteTokens ?? 0),
-		}),
-		{ input: 0, output: 0, read: 0, write: 0 },
-	)
 	return {
 		ok: true,
 		reply: {
 			thinking: null,
 			text: bounded,
 			...(bounded === text ? {} : { truncated: true as const }),
-			input_tokens: usage.input,
-			output_tokens: usage.output,
-			cache_read_input_tokens: usage.read,
-			cache_creation_input_tokens: usage.write,
+			...usageOf(parts),
 			stop_reason: { type: reason.kind === "max-tokens" ? "budget_reached" : "end_turn" },
 		},
 	}
@@ -93,17 +100,16 @@ export const openDeepSeek = async (options: {
 		}
 	}
 	readonly first: PiTurnRequest
-	readonly workspaceTools: ReadonlyArray<WorkspaceTool>
+	readonly tools: HarnessToolHost
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
-	readonly execute: (
-		request: PiTurnRequest,
-		call: WorkspaceToolCall,
-		signal: AbortSignal,
-	) => Promise<WorkspaceToolResult>
 }): Promise<HarnessTurnDriver> => {
 	const { storage } = options.ctx
 	const readOperation = (operationId: string) => storage.kv.get<DeepSeekOperation>(key(operationId))
+	const readParked = (operationId: string) => {
+		const parked = storage.kv.get<ParkedTools>(parkedKey(operationId))
+		return parked !== undefined && parked.tools.length > 0 ? parked : undefined
+	}
 	const id = SessionId("checkfu")
 	const host = new Context()
 	await host.plugin(LlmRuntime)
@@ -136,7 +142,9 @@ export const openDeepSeek = async (options: {
 	host.llm.registerAdapter([PROVIDER], adapter)
 	await host.plugin(AgentLoop, { agents: [] })
 
-	let current: { readonly request: PiTurnRequest; readonly handle: AgentHandle } | undefined
+	let current:
+		| { readonly request: PiTurnRequest; readonly handle: AgentHandle; readonly start: number }
+		| undefined
 	const agentOptions = { provider: PROVIDER, model: options.first.modelId, maxTokens: 8192 }
 	const setup = (context: Context) => {
 		context.systemPrompt.section({
@@ -153,40 +161,57 @@ export const openDeepSeek = async (options: {
 					.filter(Boolean)
 					.join("\n\n"),
 		})
-		for (const tool of options.workspaceTools) {
-			context.tools.register({
-				name: tool.name,
-				description: tool.description,
-				parameters: decodeJsonObject(tool.parameters),
-				output: {
-					schema: { type: "string" },
-					render: (_, value) => [{ type: "text", text: String(value) }],
-				},
-				execute: async (input, execution) => {
-					const request = current?.request
-					if (request === undefined) {
-						throw new Error("No DeepSeek turn owns this tool call.")
-					}
-					const result = await options.execute(
-						request,
-						{
+	}
+	let registrations: Array<() => void> = []
+	const registerTools = (context: Context, tools: ReadonlyArray<WorkspaceTool>) => {
+		for (const release of registrations) {
+			release()
+		}
+		registrations = []
+		for (const tool of tools) {
+			registrations.push(
+				context.tools.register({
+					name: tool.name,
+					description: tool.description,
+					parameters: decodeJsonObject(tool.parameters),
+					output: {
+						schema: { type: "string" },
+						render: (_, value) => [{ type: "text", text: String(value) }],
+					},
+					execute: async (input, execution) => {
+						const active = current
+						if (active === undefined) {
+							throw new Error("No DeepSeek turn owns this tool call.")
+						}
+						const { request, start } = active
+						const call = {
 							id: execution.callId,
 							name: tool.name,
 							arguments: decodeJsonObject(input),
-						},
-						execution.signal,
-					)
-					const text = result.content
-						.flatMap((part) => (part.type === "text" ? [part.text] : []))
-						.join("\n")
-					if (result.isError) {
-						throw new Error(text || "Workspace tool failed.")
-					}
-					return text
-				},
-			})
+						}
+						// Persist the native assistant and tool call before the host can act on it.
+						await log.flush()
+						const outcome = await options.tools.call(request, call, execution.signal)
+						if (outcome.kind === "paused") {
+							const parked = readParked(request.operationId)
+							storage.kv.put(parkedKey(request.operationId), {
+								start,
+								tools: [...(parked?.tools ?? []), { call, action: outcome.action }],
+							} satisfies ParkedTools)
+							execution.concludeTurn()
+							return "Waiting for the Checkfu tool result."
+						}
+						const text = toolText(outcome.result)
+						if (outcome.result.isError) {
+							throw new Error(text || "Workspace tool failed.")
+						}
+						return text
+					},
+				}),
+			)
 		}
 	}
+
 	const log = host.sessionPersistence
 	let owner: Promise<AgentHandle> | undefined
 	const openAgent = async () =>
@@ -219,6 +244,7 @@ export const openDeepSeek = async (options: {
 					)
 				} finally {
 					owner = undefined
+					registrations = []
 				}
 				throw error
 			} finally {
@@ -228,10 +254,94 @@ export const openDeepSeek = async (options: {
 		})()
 		return finishing
 	}
+	const readLog = async (offset: number, signal: AbortSignal) => {
+		await using reader = await log.open(id, "read", { signal })
+		return (await reader.read(offset, -1, { signal })).events
+	}
+	const wake = async (
+		handle: AgentHandle,
+		request: PiTurnRequest,
+		segment: DeepSeekSegment,
+		message: UserMessage,
+	) => {
+		current = { request, handle, start: segment.start }
+		try {
+			handle.agent.followup(message)
+		} catch (error) {
+			await finish(handle)
+			throw error
+		}
+	}
+	const resume = async (
+		request: PiTurnRequest,
+		operation: Exclude<DeepSeekOperation, number>,
+		parked: ParkedTools,
+		handle: AgentHandle,
+		signal: AbortSignal,
+	) => {
+		const events = await readLog(parked.start, signal)
+		const modelCalls = parkedModelCalls(events, parked)
+		const outcomes = await Promise.all(
+			parked.tools.map(({ call }) => options.tools.call(request, call, signal)),
+		)
+		signal.throwIfAborted()
+		if (outcomes.some((outcome) => outcome.kind === "paused")) {
+			storage.kv.put(parkedKey(request.operationId), {
+				...parked,
+				tools: parked.tools.map(({ call }, index) => {
+					const outcome = outcomes[index]
+					return { call, action: outcome?.kind === "paused" ? outcome.action : null }
+				}),
+			} satisfies ParkedTools)
+			return
+		}
+		const previous = operation.continuations ?? []
+		const prepared = previous.at(-1)
+		const message =
+			prepared?.preparing === true
+				? freezeMessage({
+						id: prepared.messageId,
+						role: "user",
+						content: [],
+						source: { kind: "user" },
+					})
+				: createUserMessage({ content: [], source: { kind: "user" } })
+		const segment = {
+			start: prepared?.preparing === true ? prepared.start : handle.agent.session.seq,
+			messageId: message.id,
+		}
+		const prefix = prepared?.preparing === true ? previous.slice(0, -1) : previous
+		// Keep the same cursor and wake identity if a restart interrupts preparation.
+		storage.kv.put(key(request.operationId), {
+			...operation,
+			continuations: [...prefix, { ...segment, preparing: true }],
+		} satisfies DeepSeekOperation)
+		for (const [index, modelCall] of modelCalls.entries()) {
+			const outcome = outcomes[index]
+			if (outcome?.kind !== "result") {
+				throw new Error("DeepSeek did not receive a result for a parked tool.")
+			}
+			applyToolResult(handle.agent.session, events, modelCall, outcome.result)
+		}
+		await finish(handle)
+		signal.throwIfAborted()
+		// The next native request can start only after all tool results are durable.
+		storage.transactionSync(() => {
+			storage.kv.put(key(request.operationId), {
+				...operation,
+				continuations: [...prefix, segment],
+			} satisfies DeepSeekOperation)
+			storage.kv.put(parkedKey(request.operationId), { ...parked, tools: [] } satisfies ParkedTools)
+		})
+		// An empty user message wakes the native loop and has no blocks on the wire.
+		await wake(handle, request, segment, message)
+	}
 	return {
 		submit: async (request, signal) => {
 			signal.throwIfAborted()
-			if (options.apiKey === null || readOperation(request.operationId) !== undefined) {
+			const operation = readOperation(request.operationId)
+			const parked = readParked(request.operationId)
+			if (options.apiKey === null || (operation !== undefined && parked === undefined)) {
 				return
 			}
 			// Schedule recovery before publishing the start cursor or entering model code.
@@ -239,48 +349,43 @@ export const openDeepSeek = async (options: {
 			signal.throwIfAborted()
 			const opening = getAgent()
 			const handle = await opening
-			const unpublished = request.unpublishedOperationIds.flatMap((operationId) => {
-				const operation = readOperation(operationId)
-				return operation === undefined ? [] : [operation]
-			})
-			const offset = unpublished.reduce<number>((earliest, operation) => {
-				return Math.min(earliest, operationStart(operation))
-			}, handle.agent.session.seq)
-			let history: ReadonlyArray<SessionEvent> = []
-			if (unpublished.length > 0) {
-				await using reader = await log.open(id, "read", { signal })
-				history = (await reader.read(offset, -1, { signal })).events
+			const tools = await options.tools.list(request, signal)
+			signal.throwIfAborted()
+			if (current !== undefined || owner !== opening) {
+				throw new Error("The DeepSeek agent is not available for submission.")
 			}
+			registerTools(handle.agent.ctx, tools)
+			if (operation !== undefined) {
+				if (typeof operation !== "number" && parked !== undefined) {
+					await resume(request, operation, parked, handle, signal)
+				}
+				return
+			}
+			const unpublished = request.unpublishedOperationIds.flatMap((operationId) => {
+				const old = readOperation(operationId)
+				return old === undefined ? [] : [old]
+			})
+			const offset = unpublished.reduce<number>((earliest, old) => {
+				return Math.min(earliest, operationStart(old))
+			}, handle.agent.session.seq)
+			const history = unpublished.length === 0 ? [] : await readLog(offset, signal)
 			signal.throwIfAborted()
 			if (readOperation(request.operationId) !== undefined) {
 				return
 			}
-			if (current !== undefined) {
-				throw new Error("A DeepSeek turn is already running.")
+			if (current !== undefined || owner !== opening) {
+				throw new Error("The DeepSeek agent is not available for submission.")
 			}
-			if (owner !== opening) {
-				throw new Error("The DeepSeek agent changed before submission.")
-			}
-			if (history.length > 0) {
-				omitUnpublishedTurns(handle.agent.session, history, offset, unpublished)
-			}
+			omitUnpublishedTurns(handle.agent.session, history, offset, unpublished)
 			const message = createUserMessage({
 				content: [{ type: "text", text: request.text }],
 				source: { kind: "user" },
 			})
-			storage.kv.put(key(request.operationId), {
-				start: handle.agent.session.seq,
-				messageId: message.id,
-			} satisfies DeepSeekOperation)
-			current = { request, handle }
-			try {
-				handle.agent.followup(message)
-			} catch (error) {
-				await finish(handle)
-				throw error
-			}
+			const segment = { start: handle.agent.session.seq, messageId: message.id }
+			storage.kv.put(key(request.operationId), segment satisfies DeepSeekOperation)
+			await wake(handle, request, segment, message)
 		},
-		settle: async (request) => {
+		settle: async (request, signal) => {
 			if (options.apiKey === null) {
 				return failedHarnessTurn(
 					"missing_credentials",
@@ -298,10 +403,14 @@ export const openDeepSeek = async (options: {
 				// Opening a fresh owner repairs an incomplete turn in the saved log.
 				await getAgent()
 			}
-			await using reader = await log.open(id, "read")
-			const offset = operationStart(operation)
-			const { events } = await reader.read(offset)
-			return resultOf(operationEvents(events, offset, operation))
+			const segment = latestSegment(operation)
+			const offset = operationStart(segment)
+			const nativeEvents = segmentEvents(await readLog(offset, signal), offset, segment)
+			const parked = readParked(request.operationId)
+			const calls = parked?.tools.flatMap(({ action }) => (action === null ? [] : [action])) ?? []
+			return calls.length > 0
+				? { ok: "paused", calls, model_usage: usageOf(assistantParts(nativeEvents)) }
+				: resultOf(nativeEvents)
 		},
 		abort: async (operationId) => {
 			if (current?.request.operationId === operationId) {
