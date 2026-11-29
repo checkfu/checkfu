@@ -1,0 +1,7 @@
+{
+	"before": "9e1f4aeeb7c23709bdbc36ebc6ac502d16a4ce3190ce7a8a43b98f8d9f2db2e9",
+	"after": "506faf1e54dae11c45359f110ba5e8f99596f22fee7213d12717581d3d4ba93a",
+	"change": "The SDK export fingerprint preserves the order in which Node evaluates conditions and fallback targets.",
+	"compatibility": "The packaged SDK uses its existing entry points and Node resolution rules. The fingerprint now captures which target takes priority.",
+	"evidence": "Contract.test.ts runs a real Node consumer for changed condition order, nested conditions, ordered fallbacks, and reordered independent subpaths. The packaged SDK baseline check passes."
+}
