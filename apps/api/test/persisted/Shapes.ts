@@ -11,6 +11,10 @@ import { ApiCalls } from "../../src/Api.ts"
 import { DOCUMENT_TABLES } from "../../src/ArtifactData/ArtifactDocuments.ts"
 import { CUSTODY_TABLES } from "../../src/Connection/SecretCustody.ts"
 import { OAUTH_GRANTS_TABLE, StoredOAuthGrant } from "../../src/Connection/OAuthGrantStore.ts"
+import {
+	OAUTH_AUTHORIZATIONS_TABLE,
+	OAuthAuthorizationAttempt,
+} from "../../src/Connection/OAuthAuthorizations.ts"
 import { ArtifactManifest } from "../../src/Artifacts/ArtifactFiles.ts"
 import { OwnerMarks } from "@checkfu/domain/Bytes/ByteOwnership"
 import { ArtifactLinkClaims } from "../../src/Content/ArtifactLink.ts"
@@ -471,6 +475,16 @@ export const persistedShapes: ReadonlyArray<PersistedShape> = [
 		schema: Schema.Literal(OAUTH_GRANTS_TABLE),
 	},
 	{ id: "vault-record:oauth_grants@1", kind: "vault-record", schema: StoredOAuthGrant },
+	{
+		id: "vault-table:oauth_authorizations_v1",
+		kind: "vault-table",
+		schema: Schema.Literal(OAUTH_AUTHORIZATIONS_TABLE),
+	},
+	{
+		id: "vault-record:oauth_authorizations@1",
+		kind: "vault-record",
+		schema: OAuthAuthorizationAttempt,
+	},
 	...ARTIFACT_DATA_TABLES,
 	...ARTIFACT_OBJECTS,
 	...ARTIFACT_MARKS,

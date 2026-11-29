@@ -110,10 +110,16 @@ export const makeOAuthGrantStore = (
 		epoch: number,
 		tokens: OAuthTokenPair,
 		transition: (state: OAuthLifecycle, epoch: number) => OAuthLifecycle,
+		hooks?: { readonly admitted?: () => boolean; readonly committed?: () => void },
 	): boolean =>
 		sql.transaction(() => {
 			const current = read(credentialId)
-			if (!active(credentialId) || current.type !== "held" || current.grant.profile === null) {
+			if (
+				!active(credentialId) ||
+				current.type !== "held" ||
+				current.grant.profile === null ||
+				hooks?.admitted?.() === false
+			) {
 				return false
 			}
 			const { grant } = current
@@ -129,17 +135,27 @@ export const makeOAuthGrantStore = (
 				scope: tokens.scope,
 				lifecycle: next,
 			})
+			hooks?.committed?.()
 			return true
 		})
 
 	return {
 		read: (credentialId: string) =>
 			active(credentialId) ? read(credentialId) : { type: "unavailable" as const },
-		beginAuthorization: (credentialId: string, profile: OAuthProfile): number | null =>
+		beginAuthorization: (
+			credentialId: string,
+			profile: OAuthProfile,
+			hooks?: { readonly admitted?: () => boolean; readonly committed?: (epoch: number) => void },
+		): number | null =>
 			sql.transaction(() => {
 				const current = read(credentialId)
 				const held = secrets.read(credentialId)
-				if (secrets.ended(credentialId) || held === null || current.type === "invalid") {
+				if (
+					secrets.ended(credentialId) ||
+					held === null ||
+					current.type === "invalid" ||
+					hooks?.admitted?.() === false
+				) {
 					return null
 				}
 				const binding = credentialBinding(held.auth)
@@ -159,10 +175,15 @@ export const makeOAuthGrantStore = (
 					return null
 				}
 				write(credentialId, { ...cleared(next), profile })
+				hooks?.committed?.(next.epoch)
 				return next.epoch
 			}),
-		commitAuthorization: (credentialId: string, epoch: number, tokens: OAuthTokenPair) =>
-			commit(credentialId, epoch, tokens, oauthAuthorizationCommitted),
+		commitAuthorization: (
+			credentialId: string,
+			epoch: number,
+			tokens: OAuthTokenPair,
+			hooks?: { readonly admitted?: () => boolean; readonly committed?: () => void },
+		) => commit(credentialId, epoch, tokens, oauthAuthorizationCommitted, hooks),
 		beginRefresh: (credentialId: string, epoch: number): StoredOAuthGrant | null =>
 			sql.transaction(() => {
 				const current = read(credentialId)

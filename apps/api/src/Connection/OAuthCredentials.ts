@@ -138,9 +138,7 @@ export const makeOAuthCredentials = (
 								: null
 							: refresh(credentialId, grant)
 					if (promise === null) {
-						if (phase === "refreshing") {
-							grants.lose(credentialId, epoch)
-						}
+						grants.lose(credentialId, epoch)
 						return { refused: AUTHORIZE }
 					}
 					if (!(await waiting(promise, signal))) {

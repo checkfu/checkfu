@@ -44,6 +44,7 @@ const suite = {
 	oauthStorage: "apps/api/test/OAuthGrantStore.test.ts",
 	oauthDispatch: "apps/api/test/OAuthCredentials.test.ts",
 	oauthProof: "packages/domain/test/OAuthGrant.verify.test.ts",
+	oauthAuthorization: "apps/api/test/OAuthAuthorization.test.ts",
 } as const
 
 interface SurfaceCell {
@@ -135,6 +136,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-grant-storage",
+		expectedCases: 9,
 		group: "api",
 		file: suite.oauthStorage,
 		promise:
@@ -147,6 +149,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-request-dispatch",
+		expectedCases: 28,
 		group: "api",
 		file: suite.oauthDispatch,
 		promise:
@@ -168,6 +171,19 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Alchemy/Z3 against the exact lifecycle functions used by the private SQL writer, with bounded sequence exploration and real-code agreement",
 		notApplicable:
 			"The proof covers lifecycle transitions; SQL atomicity, token erasure, HTTP and browser cookies require execution checks.",
+	},
+	{
+		id: "oauth-authorization-protocol",
+		expectedCases: 15,
+		group: "api",
+		file: suite.oauthAuthorization,
+		promise:
+			"Discover and pin an OAuth issuer and resource, require PKCE and validate the callback issuer before redeeming a code",
+		surfaces: [],
+		boundary:
+			"production discovery and code exchange through the pinned OAuth SDK with a controlled authorization-server HTTP boundary",
+		notApplicable:
+			"Protocol execution does not establish owner browser binding, callback cookies or the dashboard flow.",
 	},
 	{
 		id: "coding-task-worker",
@@ -990,6 +1006,7 @@ export const matrix = (
 			journey.group !== "browser" ||
 			(run?.preparation?.exitCode === 0 &&
 				JSON.stringify(run.preparation.command) === JSON.stringify(browserBuildCommand))
+
 		const registered =
 			assertions.length > 0 &&
 			assertions.length === (journey.expectedCases ?? 1) &&

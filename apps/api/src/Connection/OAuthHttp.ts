@@ -21,7 +21,7 @@ export const oauthEndpoint = (value: string): URL => {
 	return url
 }
 
-const scopes = (value: string): ReadonlyArray<string> => {
+export const oauthScopes = (value: string): ReadonlyArray<string> => {
 	if (value.length > 8192 || /[^\u0020\u0021\u0023-\u005B\u005D-\u007E]/u.test(value)) {
 		throw new Error("The authorization server returned invalid permissions.")
 	}
@@ -64,6 +64,20 @@ const bounded = async (response: Response): Promise<Response> => {
 	return new Response(bytes, { status: response.status, headers: response.headers })
 }
 
+export const oauthFetch =
+	(fetchFn: typeof fetch, signal?: AbortSignal): typeof fetch =>
+	async (input, init) => {
+		oauthEndpoint(
+			typeof input === "object" && "url" in input && typeof input.url === "string"
+				? input.url
+				: String(input),
+		)
+		const timeout = AbortSignal.timeout(HTTP_TIMEOUT_MS)
+		const deadline = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+		deadline.throwIfAborted()
+		return bounded(await fetchFn(input, { ...init, redirect: "manual", signal: deadline }))
+	}
+
 export const refreshOAuthTokens = async (
 	grant: StoredOAuthGrant,
 	options: {
@@ -81,7 +95,7 @@ export const refreshOAuthTokens = async (
 	oauthEndpoint(profile.issuer)
 	oauthEndpoint(profile.resource)
 	oauthEndpoint(profile.authorization_endpoint)
-	const approved = new Set(scopes(grant.scope))
+	const approved = new Set(oauthScopes(grant.scope))
 	const { refreshAuthorization } = await import("@modelcontextprotocol/client")
 	let sentAt = options.now()
 	let dispatched = false
@@ -124,7 +138,7 @@ export const refreshOAuthTokens = async (
 	})
 	if (
 		tokens.token_type.toLowerCase() !== "bearer" ||
-		scopes(tokens.scope ?? grant.scope).some((scope) => !approved.has(scope))
+		oauthScopes(tokens.scope ?? grant.scope).some((scope) => !approved.has(scope))
 	) {
 		throw new Error("The authorization server changed the approved grant.")
 	}
@@ -140,6 +154,6 @@ export const refreshOAuthTokens = async (
 		access_token: tokens.access_token,
 		refresh_token: tokens.refresh_token ?? grant.refresh_token,
 		expires_at: expiresAt,
-		scope: scopes(tokens.scope ?? grant.scope).join(" "),
+		scope: oauthScopes(tokens.scope ?? grant.scope).join(" "),
 	}
 }

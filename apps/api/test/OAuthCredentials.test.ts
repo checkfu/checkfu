@@ -60,6 +60,7 @@ const fixture = (
 		readonly fetch?: typeof fetch
 		readonly live?: () => Promise<boolean>
 		readonly expires?: number | null
+		readonly refresh?: string | null
 	} = {},
 ) => {
 	const db = makeCustodyDatabase()
@@ -76,6 +77,7 @@ const fixture = (
 		epoch === null ||
 		!grants.commitAuthorization(credential, epoch, {
 			...original,
+			refresh_token: options.refresh === undefined ? original.refresh_token : options.refresh,
 			expires_at: options.expires === undefined ? original.expires_at : options.expires,
 		})
 	) {
@@ -102,6 +104,21 @@ describe(
 	"managed OAuth credentials at request dispatch",
 	{ tags: ["acceptance", "oauth-request-dispatch"] },
 	() => {
+		it("requires reauthorization when a rejected access token has no refresh token", async () => {
+			const f = fixture({ expires: null, refresh: null })
+			const lease = await f.credentials.resolve(credential, server)
+			if ("refused" in lease) {
+				throw new Error(lease.refused)
+			}
+			lease.rejected?.()
+			expect(await f.credentials.resolve(credential, server)).toHaveProperty("refused")
+			expect(f.sent).toHaveLength(0)
+			expect(f.grants.read(credential)).toMatchObject({
+				type: "held",
+				grant: { lifecycle: { phase: "reauthorize" }, access_token: null, refresh_token: null },
+			})
+		})
+
 		it.each([
 			"http://auth.example/token",
 			"https://localhost/token",

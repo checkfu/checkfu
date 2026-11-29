@@ -311,6 +311,55 @@ it("combines only the independently executed coding drivers into their feature's
 	)
 })
 
+it("requires every OAuth dispatch case with distinct identities, matching source and the registered owning file", () => {
+	const template = execution()
+	const assertion = template.runner!.testResults[0]!.assertionResults[0]!
+	const run = (
+		names: ReadonlyArray<string>,
+		statuses = names.map(() => "passed"),
+		file = "/checkout/apps/api/test/OAuthCredentials.test.ts",
+	) => {
+		const input: Evidence = {
+			...template,
+			group: "api",
+			command: command("api"),
+			runner: {
+				success: true,
+				testResults: [
+					{
+						name: file,
+						assertionResults: names.map((name, index) => ({
+							...assertion,
+							fullName: name,
+							status: statuses[index]!,
+							tags: ["acceptance", "oauth-request-dispatch"],
+						})),
+					},
+				],
+			},
+		}
+		return matrix(source, [input]).cases.find(({ id }) => id === "oauth-request-dispatch")?.status
+	}
+	const names = Array.from({ length: 28 }, (_, i) => `case ${i}`)
+	expect(run(names)).toBe("passed")
+	expect(run(names.slice(1))).toBe("unverified")
+	expect(run([...names, "extra"])).toBe("unverified")
+	expect(run(names.map(() => "duplicate"))).toBe("unverified")
+	expect(
+		run(
+			names,
+			names.map((_, i) => (i === 0 ? "failed" : "passed")),
+		),
+	).toBe("failed")
+	expect(
+		run(
+			names,
+			names.map((_, i) => (i === 0 ? "skipped" : "passed")),
+		),
+	).toBe("unverified")
+	expect(run(names, undefined, "/checkout/other.test.ts")).toBe("unverified")
+})
+
 it("requires each admission guard independently and preserves its proof scope", () => {
 	const template = execution().runner?.testResults[0]?.assertionResults[0]
 	expect(template).toBeDefined()
