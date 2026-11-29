@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
+import { access, readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { extname, resolve } from "node:path"
 import { once } from "node:events"
@@ -31,6 +31,11 @@ export const withDashboard = async <A>(
 	run: (origin: string) => Promise<A>,
 	apiKey = TEST_API_KEY,
 ): Promise<A> => {
+	await access(resolve(dist, "index.html")).catch((error: unknown) => {
+		throw new Error("Build the dashboard with bun run --cwd apps/app build before opening it.", {
+			cause: error,
+		})
+	})
 	let origin = ""
 	const fixture = createServer((incoming, outgoing) => {
 		void (async () => {

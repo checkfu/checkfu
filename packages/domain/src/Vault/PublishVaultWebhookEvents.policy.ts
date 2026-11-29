@@ -1,11 +1,13 @@
 import * as Domain from "@alchemy.run/domain"
 import type * as Policy from "@alchemy.run/domain/Policy"
-import type { WebhookEventType } from "@checkfu/sdk/Schemas"
 import * as DateTime from "effect/DateTime"
 import * as Effect from "effect/Effect"
 import * as Schedule from "effect/Schedule"
 import { WebhookEvents } from "../Webhook/WebhookEvents.external.ts"
-import type { WebhookResourceType } from "../Webhook/WebhookEvents.external.ts"
+import type {
+	WebhookPublicationEventType,
+	WebhookResourceType,
+} from "../Webhook/WebhookEvents.external.ts"
 import { CredentialArchived } from "./ArchiveCredential.command.ts"
 import { VaultArchived } from "./ArchiveVault.command.ts"
 import { CredentialCreated } from "./CreateCredential.command.ts"
@@ -35,7 +37,7 @@ export class PublishVaultWebhookEvents extends Domain.Policy(
 ) {}
 
 interface VaultWebhookNotification {
-	readonly event_type: WebhookEventType
+	readonly event_type: WebhookPublicationEventType
 	readonly resource_type: WebhookResourceType
 	readonly resource_id: string
 	readonly vault_id?: string

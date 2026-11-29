@@ -4,6 +4,7 @@ import type {
 	WebhookDeliveryOutcome,
 	WebhookDeliveryStatus,
 	WebhookEventId,
+	WebhookEventType,
 	WebhookId,
 } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
@@ -83,7 +84,12 @@ export class WebhookDeliveryStore extends Context.Service<
 
 export const WEBHOOK_TEST_EVENT_TYPE = "webhook.test"
 
-export const buildWebhookEventEnvelopeJson = (event: WebhookEventPublication): string =>
+export const buildWebhookEventEnvelopeJson = (
+	event: Omit<WebhookEventPublication, "event_type"> & {
+		readonly event_type: WebhookEventType
+		readonly deployment_id?: string
+	},
+): string =>
 	JSON.stringify({
 		type: "event",
 		id: event.event_id,
@@ -93,6 +99,7 @@ export const buildWebhookEventEnvelopeJson = (event: WebhookEventPublication): s
 			id: event.resource_id,
 			...(event.vault_id === undefined ? {} : { vault_id: event.vault_id }),
 			...(event.automation_id === undefined ? {} : { automation_id: event.automation_id }),
+			...(event.deployment_id === undefined ? {} : { deployment_id: event.deployment_id }),
 		},
 	})
 

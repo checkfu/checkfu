@@ -407,6 +407,17 @@ export const checkfu = {
 	},
 	vaults,
 	sessions: {
+		usage: (session_id: string, signal?: AbortSignal) =>
+			request("sessions.usage.retrieve", {
+				path: { session_id },
+				...withSignal(signal),
+			}),
+		usageRequests: (session_id: string, page?: string, signal?: AbortSignal) =>
+			request("sessions.usage.requests.list", {
+				path: { session_id },
+				query: { limit: 10, ...(page === undefined ? {} : { page }) },
+				...withSignal(signal),
+			}),
 		outputHistory: (session_id: string, page?: string, signal?: AbortSignal) =>
 			request("sessions.outputs.history", {
 				path: { session_id },

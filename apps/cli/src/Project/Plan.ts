@@ -44,6 +44,10 @@ export const pendingDefinition = (source: ProjectResource, pending: PendingCreat
 		if (pending.kind !== "automation") {
 			return undefined
 		}
+		if (field === "resources" || field === "vault_ids") {
+			const id = pending.dependencies.attachments?.[target]
+			return id === undefined ? undefined : { id }
+		}
 		const binding = pending.dependencies[field]
 		return binding.path === target ? binding : undefined
 	}
@@ -173,7 +177,10 @@ export const planProject = (
 						file,
 						action: "skipped",
 						id: entry.id,
-						reason: "Source file is missing. Use --prune to archive it.",
+						reason:
+							entry.kind === "memory_store" || entry.kind === "vault"
+								? "Source file is missing. Archive the resource explicitly if it is no longer needed."
+								: "Source file is missing. Use --prune to archive it.",
 					},
 					remote: null,
 				})
@@ -181,6 +188,16 @@ export const planProject = (
 				const remote = yield* readRemote(api, entry.kind, entry.id)
 				if (remote === null || remote.archived_at !== null) {
 					removed.push({ row: { file, action: "forget", id: entry.id }, remote: null })
+				} else if (remote.type === "memory_store" || remote.type === "vault") {
+					removed.push({
+						row: {
+							file,
+							action: "blocked",
+							id: entry.id,
+							reason: "Archive the resource explicitly if it is no longer needed.",
+						},
+						remote,
+					})
 				} else if (hashOf(remote) !== entry.hash && !options.force) {
 					removed.push({
 						row: {
@@ -261,8 +278,12 @@ export const planProject = (
 			}
 			for (const [file, pending] of Object.entries(state.pending_creates ?? {})) {
 				if (!selected.has(file) && pending.kind === "automation") {
-					const { agent, environment_id } = pending.dependencies
-					checkDependencies(file, [agent.id, environment_id.id])
+					const { agent, environment_id, attachments } = pending.dependencies
+					checkDependencies(file, [
+						agent.id,
+						environment_id.id,
+						...Object.values(attachments ?? {}),
+					])
 				}
 			}
 		}

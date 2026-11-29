@@ -31,7 +31,9 @@ interface FileBody {
 	readonly type: string
 	readonly filename: string
 	readonly content_type: string
+	readonly mime_type: string
 	readonly size: number
+	readonly size_bytes: number
 	readonly sha256: string
 	readonly origin: {
 		readonly type: string
@@ -64,16 +66,21 @@ const SAVE_CUT_OFF = "400 millis"
 
 const sha256 = (text: string): string => createHash("sha256").update(text, "utf8").digest("hex")
 
-const saved = (sessionId: string, turn: number, path: string, content: string, type: string) => ({
-	id: expect.stringMatching(/^file_[0-9a-f]{32}$/),
-	type: "file",
-	filename: path.slice(path.lastIndexOf("/") + 1),
-	content_type: type,
-	size: Buffer.byteLength(content),
-	sha256: sha256(content),
-	origin: { type: "session", session_id: sessionId, turn, path },
-	created_at: expect.any(String),
-})
+const saved = (sessionId: string, turn: number, path: string, content: string, type: string) => {
+	const size = Buffer.byteLength(content)
+	return {
+		id: expect.stringMatching(/^file_[0-9a-f]{32}$/),
+		type: "file",
+		filename: path.slice(path.lastIndexOf("/") + 1),
+		content_type: type,
+		mime_type: type,
+		size,
+		size_bytes: size,
+		sha256: sha256(content),
+		origin: { type: "session", session_id: sessionId, turn, path },
+		created_at: expect.any(String),
+	}
+}
 
 const request = (apiFetch: ApiFetch, method: string, path: string, body?: unknown) =>
 	sendRequest(apiFetch, {

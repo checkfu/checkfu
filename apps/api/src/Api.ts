@@ -6,6 +6,7 @@ import { MachineCredentialBinding } from "./Workspace/MachineCredentials.ts"
 import { SessionArtifactCalls } from "./Workspace/SessionArtifacts.ts"
 import { SessionArtifactToolCalls } from "./Workspace/SessionArtifactTool.ts"
 import { SessionMemoryCalls } from "./Workspace/SessionMemory.ts"
+import { ModelUsageCalls } from "./Pi/ModelUsageCalls.ts"
 
 export class ArtifactVersionNotReady extends Schema.TaggedError<
 	ArtifactVersionNotReady,
@@ -43,6 +44,7 @@ export const CredentialAccess = Schema.Literals(["held", "empty", "ended"])
 export type CredentialAccess = typeof CredentialAccess.Type
 
 export const ApiCalls = {
+	...ModelUsageCalls,
 	credentialAccess: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: CredentialAccess,
