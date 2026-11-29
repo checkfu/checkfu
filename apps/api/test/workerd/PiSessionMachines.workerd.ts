@@ -26,6 +26,11 @@ import {
 } from "./WorkerdStack.ts"
 import { piSessionHelpers, savedPaths, startPiSessionStack } from "./PiSessionStack.ts"
 
+const historyMessages = (events: ReadonlyArray<SessionEventItem>) =>
+	events.flatMap(({ type, content }) =>
+		type === "user.message" || type === "agent.message" ? [{ type, content }] : [],
+	)
+
 const sendData = (root: string, path: string, method = "GET", data?: unknown, key?: string) =>
 	fetch(new URL(`_/data/${path}`, root), {
 		method,
@@ -98,6 +103,111 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			})
 		}
 	})
+
+	it("reopens Agent and Session history in the same native deployment and extends it once", async () => {
+		const source = await apiJson<{ readonly model: { readonly id: string } }>(
+			`/v1/agents/${agentId}`,
+		)
+		expect(source.status).toBe(200)
+		const firstPrompt = "Use the original history instructions."
+		const nextPrompt = "Use the revised history instructions."
+		const agent = await createResource<{ readonly id: string; readonly version: number }>(
+			"/v1/agents",
+			{
+				name: "Durable history",
+				model: source.body.model,
+				system: firstPrompt,
+			},
+		)
+		const session = await createResource<SessionResource>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environmentId,
+		})
+		fakeOpenAI.setHandler((request) => ({
+			kind: "reply",
+			text: `Reply to ${request.lastUserText}`,
+		}))
+		const send = async (text: string, turn: number) => {
+			const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [userMessage(text)] },
+			})
+			expect(sent.status).toBe(200)
+			await waitForSession(
+				session.id,
+				(resource) => resource.status === "idle" && resource.turn === turn,
+			)
+		}
+		const assertListed = async (kind: "agents" | "sessions", id: string) => {
+			const listed = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+				`/v1/${kind}?limit=100`,
+			)
+			expect(listed.status).toBe(200)
+			expect(listed.body.data.map((item) => item.id)).toContain(id)
+		}
+		await send("Keep this event.", 1)
+		const history = await listAllEvents(session.id)
+		expect(historyMessages(history)).toEqual([
+			{ type: "user.message", content: [{ type: "text", text: "Keep this event." }] },
+			{ type: "agent.message", content: [{ type: "text", text: "Reply to Keep this event." }] },
+		])
+		const advanced = await apiJson(`/v1/agents/${agent.id}`, {
+			method: "POST",
+			body: { version: agent.version, system: nextPrompt },
+		})
+		expect(advanced.status).toBe(200)
+		expect(advanced.body).toMatchObject({ version: agent.version + 1, system: nextPrompt })
+		await haltWorker?.()
+		const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, stage)
+		baseUrl = worker.baseUrl
+		stopWorker = worker.stop
+		haltWorker = worker.halt
+		workerLogs = worker.logs
+		const reopened = await apiJson(`/v1/agents/${agent.id}`)
+		expect(reopened.status).toBe(200)
+		expect(reopened.body).toMatchObject({
+			id: agent.id,
+			version: agent.version + 1,
+			system: nextPrompt,
+		})
+		const original = await apiJson(`/v1/agents/${agent.id}?version=${agent.version}`)
+		expect(original.status).toBe(200)
+		expect(original.body).toMatchObject({
+			id: agent.id,
+			version: agent.version,
+			system: firstPrompt,
+		})
+		await waitForSession(
+			session.id,
+			(resource) => resource.status === "idle" && resource.turn === 1,
+		)
+		const reopenedSession = await apiJson(`/v1/sessions/${session.id}`)
+		expect(reopenedSession.status).toBe(200)
+		expect(reopenedSession.body).toMatchObject({
+			id: session.id,
+			agent: { id: agent.id, version: agent.version, system: firstPrompt },
+		})
+		await assertListed("agents", agent.id)
+		await assertListed("sessions", session.id)
+		expect(await listAllEvents(session.id)).toEqual(history)
+		const requestOffset = fakeOpenAI.requests.length
+		await send("Add the next event.", 2)
+		const resumed = fakeOpenAI.requests
+			.slice(requestOffset)
+			.find((request) => request.lastUserText === "Add the next event.")
+		const instructions = resumed?.messages
+			.filter((message) => message.role === "system" || message.role === "developer")
+			.map((message) => message.text)
+			.join("\n")
+		expect(instructions).toContain(firstPrompt)
+		expect(instructions).not.toContain(nextPrompt)
+		const extended = await listAllEvents(session.id)
+		expect(extended.slice(0, history.length)).toEqual(history)
+		expect(historyMessages(extended.slice(history.length))).toEqual([
+			{ type: "user.message", content: [{ type: "text", text: "Add the next event." }] },
+			{ type: "agent.message", content: [{ type: "text", text: "Reply to Add the next event." }] },
+		])
+	}, 240_000)
 
 	it("reaches memory stores in a turn Pi resumes after the Workers restart mid-turn", async () => {
 		const store = await createResource<{ readonly id: string }>("/v1/memory_stores", {
