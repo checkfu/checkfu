@@ -4368,10 +4368,22 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							},
 							description: "Return events with one of these types.",
 						},
+						"created_at[gt]": {
+							type: "string",
+						},
+						"created_at[gte]": {
+							type: "string",
+						},
+						"created_at[lt]": {
+							type: "string",
+						},
+						"created_at[lte]": {
+							type: "string",
+						},
 						order: {
 							type: "string",
 							enum: ["asc", "desc"],
-							description: "Sort order: asc or desc",
+							description: "Order of the persisted event sequence: asc or desc",
 						},
 					},
 					required: [],
@@ -4636,6 +4648,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 												minItems: 1,
 												maxItems: 1000,
+												description:
+													"Adds context to turns and continuations whose start follows this message.",
 											},
 										},
 										required: ["type", "content"],
@@ -4665,9 +4679,17 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												enum: ["allow", "deny"],
 											},
 											deny_message: {
-												type: "string",
-												maxLength: 4096,
-												description: "Why the call was denied; the model reads it",
+												anyOf: [
+													{
+														type: "string",
+														maxLength: 4096,
+													},
+													{
+														type: "null",
+													},
+												],
+												description:
+													"Why the call was denied. Null is equivalent to omitting the message.",
 											},
 										},
 										required: ["type", "tool_use_id", "result"],

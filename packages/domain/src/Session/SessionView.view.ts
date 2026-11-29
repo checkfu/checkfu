@@ -29,12 +29,18 @@ import { addModelUsage } from "./SessionTypes.ts"
 export { SessionSnapshot }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 6,
+	version: 7,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionSnapshot),
 	initial: null,
 	emit: {
+		"turn.pending_tool_answers_changed": (event) =>
+			new SessionStatusIdle({
+				turn: event.turn,
+				stop_reason: { type: "requires_action" },
+				event_ids: event.event_ids,
+			}),
 		"user.message": (event, { before }) =>
 			before === null ? event : new UserMessage({ content: event.content, turn: before.turn + 1 }),
 	},

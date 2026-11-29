@@ -432,6 +432,23 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				expect.objectContaining({ type: "user.message" }),
 				expect.objectContaining({ type: "agent.message" }),
 			])
+			const readSpans = Schema.decodeUnknownEffect(
+				Schema.Tuple([
+					Schema.Struct({ type: Schema.Literal("span.model_request_start"), id: Schema.String }),
+					Schema.Struct({
+						type: Schema.Literal("span.model_request_end"),
+						start_event_id: Schema.String,
+					}),
+				]),
+			)
+			const [start, end] = yield* callOk(client, "sessions_listEvents", {
+				path,
+				query: { types: ["span.model_request_start", "span.model_request_end"] },
+			}).pipe(
+				Effect.flatMap((page) => readSpans(page["data"])),
+				Effect.retry(Schedule.max([Schedule.spaced("20 millis"), Schedule.recurs(200)])),
+			)
+			expect(end.start_event_id).toBe(start.id)
 		}).pipe(Effect.scoped),
 	)
 

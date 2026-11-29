@@ -62,6 +62,7 @@ export class SendUserMessage extends Domain.Command("SendUserMessage", {
 	input: {
 		session_id: SessionId,
 		text: MessageText,
+		content: Schema.optionalKey(UserMessageContent),
 	},
 	events: [UserMessage, SessionStatusRunning],
 	rejects: [

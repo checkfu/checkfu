@@ -6,7 +6,7 @@ import type { Stream } from "effect/Stream"
 import { decodeResponse } from "effect/http-api/HttpApiClient"
 
 import { CheckfuApi } from "../Api.ts"
-import type { SessionEvent } from "../Api.ts"
+import type { SessionEvent, SessionStreamEvent } from "../Api.ts"
 import type { CheckfuSdkError } from "../Errors.ts"
 import {
 	executePaginatedPromise,
@@ -15,6 +15,7 @@ import {
 } from "../PromiseRuntime.ts"
 import type {
 	APIPromise,
+	AnyPromiseStreamOptions,
 	CursorPage,
 	EventStreamPromise,
 	PagePromise,
@@ -40,6 +41,7 @@ import {
 } from "../Runtime.ts"
 import type {
 	AnyRequestOptions,
+	AnySessionEventsStreamOptions,
 	EffectSdkRuntime,
 	EndpointBody,
 	EndpointJsonBody,
@@ -3842,6 +3844,18 @@ export class EffectSessionsEventsResource {
 										...(params?.["page"] === undefined ? {} : { page: params["page"] }),
 										...(params?.["limit"] === undefined ? {} : { limit: params["limit"] }),
 										...(params?.["types"] === undefined ? {} : { types: params["types"] }),
+										...(params?.["created_at[gt]"] === undefined
+											? {}
+											: { "created_at[gt]": params["created_at[gt]"] }),
+										...(params?.["created_at[gte]"] === undefined
+											? {}
+											: { "created_at[gte]": params["created_at[gte]"] }),
+										...(params?.["created_at[lt]"] === undefined
+											? {}
+											: { "created_at[lt]": params["created_at[lt]"] }),
+										...(params?.["created_at[lte]"] === undefined
+											? {}
+											: { "created_at[lte]": params["created_at[lte]"] }),
 										...(params?.["order"] === undefined ? {} : { order: params["order"] }),
 									},
 									responseMode: "decoded-and-response",
@@ -3949,12 +3963,17 @@ export class EffectSessionsEventsResource {
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
 		params?: { readonly after?: number | undefined },
 		options?: SessionEventsStreamOptions,
+	): Stream<SessionStreamEvent, CheckfuSdkError>
+	stream(
+		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
+		params?: { readonly after?: number | undefined },
+		options?: AnySessionEventsStreamOptions,
 	): Stream<EndpointSseEvent<"sessions", "streamEvents">, CheckfuSdkError>
 	/** Follow a session's event stream over server-sent events (SSE). Pass after to resume from a sequence number. */
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
 		params?: { readonly after?: number | undefined },
-		options?: SessionEventsStreamOptions,
+		options?: AnySessionEventsStreamOptions,
 	): Stream<EndpointSseEvent<"sessions", "streamEvents">, CheckfuSdkError> {
 		return executeEndpointSseEffect(
 			this.#runtime,
@@ -6768,12 +6787,17 @@ export class SessionsEventsResource {
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
 		params?: { readonly after?: number | undefined },
 		options?: PromiseStreamOptions,
+	): EventStreamPromise<IsoDateTimes<SessionStreamEvent>>
+	stream(
+		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
+		params?: { readonly after?: number | undefined },
+		options?: AnyPromiseStreamOptions,
 	): EventStreamPromise<IsoDateTimes<EndpointSseEvent<"sessions", "streamEvents">>>
 	/** Follow a session's event stream over server-sent events (SSE). Pass after to resume from a sequence number. */
 	stream(
 		sessionId: PathParam<"sessions", "streamEvents", "session_id">,
 		params?: { readonly after?: number | undefined },
-		options?: PromiseStreamOptions,
+		options?: AnyPromiseStreamOptions,
 	): EventStreamPromise<IsoDateTimes<EndpointSseEvent<"sessions", "streamEvents">>> {
 		return executeSseStreamPromise(this.#runtime, options, (effectRuntime, effectStreamOpts) =>
 			new EffectSessionsEventsResource(effectRuntime).stream(sessionId, params, effectStreamOpts),

@@ -28,6 +28,7 @@ import type {
 	EffectSdkRuntime,
 	IsoDateTimes,
 	RequestOptions,
+	AnySessionEventsStreamOptions,
 	SessionEventsStreamOptions,
 	WithResponse,
 } from "./Runtime.ts"
@@ -39,6 +40,10 @@ export interface PromiseRequestOptions<Key extends string = string> extends Requ
 }
 
 export interface PromiseStreamOptions extends SessionEventsStreamOptions {
+	readonly signal?: AbortSignal | undefined
+}
+
+export type AnyPromiseStreamOptions = AnySessionEventsStreamOptions & {
 	readonly signal?: AbortSignal | undefined
 }
 
@@ -593,10 +598,10 @@ export const executePaginatedPromise = <Item, Key extends string = never>(
 
 export const executeSseStreamPromise = <Event>(
 	runtime: PromiseSdkRuntime,
-	streamOptions: PromiseStreamOptions | undefined,
+	streamOptions: AnyPromiseStreamOptions | undefined,
 	buildStream: (
 		effectRuntime: EffectSdkRuntime,
-		effectStreamOpts: SessionEventsStreamOptions,
+		effectStreamOpts: AnySessionEventsStreamOptions,
 	) => Stream.Stream<Event, CheckfuSdkError>,
 ): EventStreamPromise<IsoDateTimes<Event>> => {
 	const promise = (async (): Promise<EventStream<IsoDateTimes<Event>>> => {

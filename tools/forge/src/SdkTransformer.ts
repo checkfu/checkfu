@@ -111,6 +111,7 @@ const generateResourcesFile = (
 	const runtimeMod = module("../Runtime.ts")
 	const promiseRuntimeMod = module("../PromiseRuntime.ts")
 	const SessionEvent = module("../Api.ts").ident("SessionEvent").ty()
+	const SessionStreamEvent = module("../Api.ts").ident("SessionStreamEvent").ty()
 
 	const EffectType = effectMod.ident("Effect").ty()
 	const EffectFlatMap = effectMod.ident("flatMap").as("EffectFlatMap")
@@ -119,6 +120,7 @@ const generateResourcesFile = (
 	const CheckfuSdkError = errorsMod.ident("CheckfuSdkError").ty()
 
 	const AnyRequestOptions = runtimeMod.ident("AnyRequestOptions").ty()
+	const AnySessionEventsStreamOptions = runtimeMod.ident("AnySessionEventsStreamOptions").ty()
 	const EffectSdkRuntime = runtimeMod.ident("EffectSdkRuntime").ty()
 	const EndpointBody = runtimeMod.ident("EndpointBody").ty()
 	const EndpointJsonSuccess = runtimeMod.ident("EndpointJsonSuccess").ty()
@@ -156,6 +158,7 @@ const generateResourcesFile = (
 	const withResolvedIdempotencyKey = runtimeMod.ident("withResolvedIdempotencyKey")
 
 	const APIPromise = promiseRuntimeMod.ident("APIPromise").ty()
+	const AnyPromiseStreamOptions = promiseRuntimeMod.ident("AnyPromiseStreamOptions").ty()
 	const CursorPage = promiseRuntimeMod.ident("CursorPage").ty()
 	const EventStreamPromise = promiseRuntimeMod.ident("EventStreamPromise").ty()
 	const PagePromise = promiseRuntimeMod.ident("PagePromise").ty()
@@ -234,23 +237,27 @@ const generateResourcesFile = (
 
 		if (op.kind === "sse") {
 			if (op.operationId === "sessions.events.stream") {
-				for (const previews of [false, true]) {
+				for (const kind of ["events", "previews", "unknown"] as const) {
 					out(op.methodName, "(")
 					out.indent(() => {
 						out("sessionId: ", PathParam, "<", g, ", ", e, ', "session_id">,')
 						out("params?: { readonly after?: number | undefined },")
 						out(
 							"options?: ",
-							SessionEventsStreamOptions,
-							previews ? "," : " & { readonly event_deltas?: undefined },",
+							kind === "unknown" ? AnySessionEventsStreamOptions : SessionEventsStreamOptions,
+							kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
 						)
 					})
 					out(
 						"): ",
 						StreamType,
 						"<",
-						previews ? EndpointSseEvent : SessionEvent,
-						...(previews ? ["<", g, ", ", e, ">"] : []),
+						kind === "unknown"
+							? EndpointSseEvent
+							: kind === "previews"
+								? SessionStreamEvent
+								: SessionEvent,
+						...(kind === "unknown" ? ["<", g, ", ", e, ">"] : []),
 						", ",
 						CheckfuSdkError,
 						">",
@@ -276,7 +283,7 @@ const generateResourcesFile = (
 						out("params?: ", RelaxOptionalProps, "<", EndpointQuery, "<", g, ", ", e, ">>,")
 					}
 				}
-				out("options?: ", SessionEventsStreamOptions, ",")
+				out("options?: ", AnySessionEventsStreamOptions, ",")
 			})
 			out("): ", StreamType, "<", EndpointSseEvent, "<", g, ", ", e, ">, ", CheckfuSdkError, "> {")
 			out.indent(() => {
@@ -759,15 +766,15 @@ const generateResourcesFile = (
 
 		if (op.kind === "sse") {
 			if (op.operationId === "sessions.events.stream") {
-				for (const previews of [false, true]) {
+				for (const kind of ["events", "previews", "unknown"] as const) {
 					out(op.methodName, "(")
 					out.indent(() => {
 						out("sessionId: ", PathParam, "<", g, ", ", e, ', "session_id">,')
 						out("params?: { readonly after?: number | undefined },")
 						out(
 							"options?: ",
-							PromiseStreamOptions,
-							previews ? "," : " & { readonly event_deltas?: undefined },",
+							kind === "unknown" ? AnyPromiseStreamOptions : PromiseStreamOptions,
+							kind === "events" ? " & { readonly event_deltas?: undefined }," : ",",
 						)
 					})
 					out(
@@ -776,8 +783,12 @@ const generateResourcesFile = (
 						"<",
 						IsoDateTimes,
 						"<",
-						previews ? EndpointSseEvent : SessionEvent,
-						...(previews ? ["<", g, ", ", e, ">"] : []),
+						kind === "unknown"
+							? EndpointSseEvent
+							: kind === "previews"
+								? SessionStreamEvent
+								: SessionEvent,
+						...(kind === "unknown" ? ["<", g, ", ", e, ">"] : []),
 						">>",
 					)
 				}
@@ -801,7 +812,7 @@ const generateResourcesFile = (
 						out("params?: ", RelaxOptionalProps, "<", EndpointQuery, "<", g, ", ", e, ">>,")
 					}
 				}
-				out("options?: ", PromiseStreamOptions, ",")
+				out("options?: ", AnyPromiseStreamOptions, ",")
 			})
 			out(
 				"): ",

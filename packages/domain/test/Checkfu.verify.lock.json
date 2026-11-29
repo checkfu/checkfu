@@ -874,9 +874,9 @@
 				"kind": "transition",
 				"source": "({ before, after, command }) => {\n\t\t\tif (command._tag !== \"UnpublishArtifact\" || command.if_current === undefined) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn [\n\t\t\t\tafter.publication_token === before.publication_token,\n\t\t\t\tbefore.publication_token === command.if_current,\n\t\t\t].some((ok) => ok)\n\t\t}"
 			},
-			"Session.ATruncatedReplyNeverEndsTheTurnAsFinished": {
+			"Session.ATruncatedReplyKeepsItsStopReasonAndFlag": {
 				"kind": "transition",
-				"source": "({ command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tcommand.truncated !== true ||\n\t\t\tevents.every(\n\t\t\t\t(event) => event._tag !== \"session.status_idle\" || event.stop_reason.type !== \"end_turn\",\n\t\t\t)"
+				"source": "({ command, events }) =>\n\t\t\tcommand._tag !== \"CommitModelReply\" ||\n\t\t\tcommand.truncated !== true ||\n\t\t\tevents.length === 0 ||\n\t\t\t(events.some((event) => event._tag === \"agent.message\" && event.truncated === true) &&\n\t\t\t\tevents.some(\n\t\t\t\t\t(event) =>\n\t\t\t\t\t\tevent._tag === \"session.status_idle\" &&\n\t\t\t\t\t\tevent.stop_reason.type === command.stop_reason.type,\n\t\t\t\t))"
 			},
 			"WriteMemory.AnExclusivePreconditionNeverOverwrites": {
 				"kind": "transition",
@@ -897,6 +897,18 @@
 			"PublishMcpToolResult.OnlyTheAuthorizedCallPublishesAResult": {
 				"kind": "transition",
 				"source": "({ before, after, command, events }) =>\n\t\t\tevents.length === 0 ||\n\t\t\t[\n\t\t\t\tbefore.call.mcp_result_published === false,\n\t\t\t\tbefore.call.session_id === command.session_id,\n\t\t\t\tbefore.call.tool_use_id === command.result.tool_use_id,\n\t\t\t\tbefore.call.turn === command.turn,\n\t\t\t\tbefore.call.awaits === \"confirmation\",\n\t\t\t\tbefore.call.status === \"allowed\" || before.call.status === \"denied\",\n\t\t\t\tcommand.result.mcp === true,\n\t\t\t\tbefore.session._tag === \"Running\" &&\n\t\t\t\t\tbefore.session.open_model_request_id === command.model_request_start_id &&\n\t\t\t\t\tbefore.session.turn === command.turn,\n\t\t\t\tafter.call.mcp_result_published === true,\n\t\t\t].every((ok) => ok)"
+			},
+			"ConfirmTool.APartialAnswerReportsOnlyTheOutstandingCalls": {
+				"kind": "transition",
+				"source": "({ before, after, events }) => {\n\t\t\tconst refreshed = events.find((event) => event._tag === \"turn.pending_tool_answers_changed\")\n\t\t\tif (\n\t\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t\t!before.session.paused ||\n\t\t\t\tbefore.session.awaiting_calls <= 1\n\t\t\t) {\n\t\t\t\treturn refreshed === undefined\n\t\t\t}\n\t\t\treturn (\n\t\t\t\trefreshed !== undefined &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.session.paused &&\n\t\t\t\trefreshed.turn === after.session.turn &&\n\t\t\t\trefreshed.event_ids === after.session.awaiting_ids\n\t\t\t)\n\t\t}"
+			},
+			"ReturnCustomToolResult.APartialAnswerReportsOnlyTheOutstandingCalls": {
+				"kind": "transition",
+				"source": "({ before, after, events }) => {\n\t\t\tconst refreshed = events.find((event) => event._tag === \"turn.pending_tool_answers_changed\")\n\t\t\tif (\n\t\t\t\tbefore.session._tag !== \"Running\" ||\n\t\t\t\t!before.session.paused ||\n\t\t\t\tbefore.session.awaiting_calls <= 1\n\t\t\t) {\n\t\t\t\treturn refreshed === undefined\n\t\t\t}\n\t\t\treturn (\n\t\t\t\trefreshed !== undefined &&\n\t\t\t\tafter.session._tag === \"Running\" &&\n\t\t\t\tafter.session.paused &&\n\t\t\t\trefreshed.turn === after.session.turn &&\n\t\t\t\trefreshed.event_ids === after.session.awaiting_ids\n\t\t\t)\n\t\t}"
+			},
+			"Session.AUserInterruptMarksItsSettledTurn": {
+				"kind": "transition",
+				"source": "({ before, events }) =>\n\t\t\tevents.every(\n\t\t\t\t(event) =>\n\t\t\t\t\tevent._tag !== \"session.status_idle\" ||\n\t\t\t\t\t(event.interrupted_by_user === true) ===\n\t\t\t\t\t\t(event.stop_reason.type === \"interrupted\" &&\n\t\t\t\t\t\t\tbefore._tag === \"Running\" &&\n\t\t\t\t\t\t\t(before.interrupted || events.some((entry) => entry._tag === \"user.interrupt\"))),\n\t\t\t)"
 			}
 		}
 	}

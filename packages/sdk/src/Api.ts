@@ -926,7 +926,9 @@ export const SendSessionEventsBody = Schema.Struct({
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
 				type: Schema.Literal("system.message"),
-				content: SystemMessageContent,
+				content: SystemMessageContent.annotate({
+					description: "Adds context to turns and continuations whose start follows this message.",
+				}),
 			}),
 			Schema.Struct({
 				id: Schema.optionalKey(ClientEventId),
@@ -936,7 +938,9 @@ export const SendSessionEventsBody = Schema.Struct({
 				}),
 				result: ToolConfirmationResult,
 				deny_message: Schema.optionalKey(
-					DenyMessage.annotate({ description: "Why the call was denied; the model reads it" }),
+					Schema.NullOr(DenyMessage).annotate({
+						description: "Why the call was denied. Null is equivalent to omitting the message.",
+					}),
 				),
 			}),
 			Schema.Struct({
@@ -1762,6 +1766,7 @@ export const AgentMcpToolUseSessionEvent = wireSessionEvent("agent.mcp_tool_use"
 export const AgentMcpToolResultSessionEvent = wireSessionEvent("agent.mcp_tool_result", {
 	...SessionEventFields["agent.mcp_tool_result"],
 	tool_use_id: ToolUseEventId,
+	mcp_tool_use_id: Schema.optionalKey(ToolUseEventId),
 }).annotate({
 	description: `Records what an MCP call the model made returned, or, with rejected, why it did not run. ${TOOL_CALL_RECORD}`,
 })
@@ -1773,16 +1778,24 @@ export const AgentMessageSessionEvent = wireSessionEvent(
 	"agent.message",
 	SessionEventFields["agent.message"],
 ).annotate({ description: "The agent's response, with text content blocks." })
-export const SpanModelRequestEndEvent = wireSessionEvent(
-	"span.model_request_end",
-	SessionEventFields["span.model_request_end"],
-).annotate({ description: "A model request finished. Includes token usage in model_usage." })
+export const SpanModelRequestEndEvent = wireSessionEvent("span.model_request_end", {
+	...SessionEventFields["span.model_request_end"],
+	start_event_id: Schema.optionalKey(NonEmptyString),
+}).annotate({ description: "A model request finished. Includes token usage in model_usage." })
 export const SessionStatusIdleEvent = wireSessionEvent("session.status_idle", {
 	...SessionEventFields["session.status_idle"],
 	stop_reason: Schema.Union([StopReason, RequiresActionStopReason]),
+	stop_details: Schema.NullOr(
+		Schema.Struct({
+			type: Schema.Literal("refusal"),
+			category: Schema.NullOr(Schema.String),
+			explanation: Schema.NullOr(Schema.String),
+		}),
+	).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 	cancelled_event_ids: Schema.optionalKey(CancelledEventIds),
 }).annotate({
-	description: "The agent stopped processing a turn. See stop_reason for why it stopped.",
+	description:
+		"The agent stopped processing a turn. An applied user.interrupt ends the turn with stop_reason.type end_turn. An output cap ends the turn with end_turn and a truncated agent.message. A pause or a change to its pending calls uses requires_action.",
 })
 export const SessionErrorSessionEvent = wireSessionEvent(
 	"session.error",
@@ -1837,7 +1850,7 @@ export const SessionEventPreview = Schema.Union([
 		event_id: Schema.String,
 		delta: Schema.Struct({
 			type: Schema.Literal("content_delta"),
-			index: NonNegativeInt,
+			index: NonNegativeInt.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
 			content: Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }),
 		}),
 	}),
@@ -1923,6 +1936,16 @@ export const CursorFromString = Schema.String.check(Schema.isPattern(/^\d{1,15}$
 const EventListPage = Schema.String.check(Schema.isPattern(/^\d{1,15}$/u)).annotate({
 	description: "Opaque pagination cursor from the previous response's next_page.",
 })
+
+const EventTimestampBound = Schema.optionalKey(
+	Schema.DateTimeUtcFromString.annotate({
+		description: "Compare against the event's processed_at timestamp.",
+	}),
+)
+
+export const SessionEventTypes = Schema.Array(
+	Schema.Literals(SessionEvent.members.map((event) => event.fields.type.literal)),
+)
 
 const EventListLimitFromString = Schema.String.check(Schema.isPattern(/^(?:[1-9]\d?|100)$/u))
 	.annotate({ description: "Maximum number of events to return (1-100)" })
@@ -2550,14 +2573,16 @@ const Sessions = HttpApiGroup.make("sessions")
 				page: Schema.optionalKey(EventListPage),
 				limit: Schema.optionalKey(EventListLimitFromString),
 				types: Schema.optionalKey(
-					Schema.Array(
-						Schema.Literals(SessionEvent.members.map((event) => event.fields.type.literal)),
-					).annotate({
-						description: "Return events with one of these types.",
-					}),
+					SessionEventTypes.annotate({ description: "Return events with one of these types." }),
 				),
+				"created_at[gt]": EventTimestampBound,
+				"created_at[gte]": EventTimestampBound,
+				"created_at[lt]": EventTimestampBound,
+				"created_at[lte]": EventTimestampBound,
 				order: Schema.optionalKey(
-					Schema.Literals(["asc", "desc"]).annotate({ description: "Sort order: asc or desc" }),
+					Schema.Literals(["asc", "desc"]).annotate({
+						description: "Order of the persisted event sequence: asc or desc",
+					}),
 				),
 			},
 			success: ListSessionEventsResponse,

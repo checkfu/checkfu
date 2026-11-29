@@ -64,6 +64,7 @@ import * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Sse from "effect/encoding/Sse"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Option from "effect/Option"
@@ -102,7 +103,14 @@ import { toolConfirmationId } from "@checkfu/domain/Session/ToolConfirmation.id"
 import { fileResource } from "./FileResources.ts"
 import { makeSessionInputs, repositoryName } from "./SessionInputs.ts"
 import { AgentVersionWaitTimeout } from "./AgentsHandlers.ts"
-import { CheckfuApi, CursorFromString, SessionEvent, apiError, statusOf } from "./Api.ts"
+import {
+	CheckfuApi,
+	CursorFromString,
+	SessionEvent,
+	SessionEventTypes,
+	apiError,
+	statusOf,
+} from "./Api.ts"
 import type {
 	ClientEventId,
 	CreateSessionResource,
@@ -179,7 +187,11 @@ const sessionEventCommandId = (
 
 type PreparedEvent =
 	| { readonly type: "user.interrupt" }
-	| { readonly type: "user.message"; readonly text: string }
+	| {
+			readonly type: "user.message"
+			readonly text: string
+			readonly content: ReadonlyArray<TextBlock>
+	  }
 	| { readonly type: "system.message"; readonly content: ReadonlyArray<TextBlock> }
 	| {
 			readonly type: "user.tool_confirmation"
@@ -191,6 +203,7 @@ type PreparedEvent =
 			readonly type: "user.custom_tool_result"
 			readonly custom_tool_use_id: string
 			readonly text: string
+			readonly content: ReadonlyArray<TextBlock>
 			readonly is_error: boolean
 	  }
 
@@ -199,6 +212,7 @@ const readToolUseId = (sessionId: string, eventId: string) =>
 		Effect.catch(() => reject(400, "Invalid tool use ID.")),
 	)
 
+// Text-equivalent retries keep their original fingerprint and return the committed blocks.
 const eventFields = (item: PreparedEvent) => {
 	switch (item.type) {
 		case "user.interrupt":
@@ -300,6 +314,9 @@ const eventTypeFilters = {
 	"session.archived": { _tag: "session.archived" },
 } as const satisfies { readonly [Type in SessionEventType]: { readonly _tag: Type } }
 
+const epochMillisOr = (value: DateTime.Utc | undefined, fallback: number) =>
+	value === undefined ? fallback : DateTime.toEpochMillis(value)
+
 export interface SessionEventEntry {
 	readonly envelope: {
 		readonly id: string
@@ -319,6 +336,7 @@ const isSessionEvent = Schema.is(SessionEvent)
 export const serializeSessionEvent = (
 	{ envelope, event }: SessionEventEntry,
 	completedAt?: DateTime.Utc | null,
+	startEventId?: string,
 ): SessionEvent => {
 	const { id, commandId, seq, at } = envelope
 	const { _tag: type, ...fields } = event
@@ -365,12 +383,16 @@ export const serializeSessionEvent = (
 						type,
 						stop_reason: { type: "requires_action", event_ids: unanswered },
 						turn: event.turn,
+						stop_details: null,
 					}
 				: {
 						...base,
 						type,
-						stop_reason: { type: event.stop_reason.type },
+						stop_reason: {
+							type: event.interrupted_by_user === true ? "end_turn" : event.stop_reason.type,
+						},
 						turn: event.turn,
+						stop_details: null,
 						...(unanswered.length === 0 ? {} : { cancelled_event_ids: unanswered }),
 					}
 		}
@@ -384,6 +406,28 @@ export const serializeSessionEvent = (
 		}
 		case "session.archived":
 			return { ...base, type }
+		case "span.model_request_end":
+			return {
+				...base,
+				type,
+				model_request_start_id: event.model_request_start_id,
+				model_usage: event.model_usage,
+				is_error: event.is_error,
+				...(startEventId === undefined ? {} : { start_event_id: startEventId }),
+			}
+		case "agent.mcp_tool_result": {
+			const useId = toolUseEventId(id, event.tool_use_id)
+			return {
+				...base,
+				type,
+				tool_use_id: useId,
+				mcp_tool_use_id: useId,
+				content: event.content,
+				is_error: event.is_error,
+				...(event.truncated === true ? { truncated: true as const } : {}),
+				...(event.rejected === undefined ? {} : { rejected: event.rejected }),
+			}
+		}
 		default: {
 			const payload = { ...base, type, ...fields }
 			if ("tool_use_id" in payload) {
@@ -468,6 +512,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}),
 				(cache) => (entry: SessionEventEntry) => {
 					const event = entry.event
+					if (event._tag === "span.model_request_end") {
+						const id = SessionId.make(entry.envelope.id)
+						return sessionViews
+							.list(Session.ref(id), {
+								after: entry.envelope.seq,
+								order: "desc",
+								take: 1,
+								where: {
+									_tag: "span.model_request_start",
+									model_request_start_id: event.model_request_start_id,
+								},
+							})
+							.pipe(
+								Effect.map(({ entries: [start] }) =>
+									serializeSessionEvent(
+										entry,
+										undefined,
+										start === undefined ? undefined : sessionEventId(id, start.envelope.seq),
+									),
+								),
+							)
+					}
 					const turn =
 						event._tag === "user.message" || event._tag === "user.interrupt"
 							? event.turn
@@ -995,7 +1061,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							continue
 						}
 						if (event.type === "user.tool_confirmation") {
-							if (event.result === "allow" && event.deny_message !== undefined) {
+							if (
+								event.result === "allow" &&
+								event.deny_message !== undefined &&
+								event.deny_message !== null
+							) {
 								return yield* reject(
 									400,
 									`events[${index}] has a deny_message but allows the call.`,
@@ -1025,6 +1095,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								commandId,
 								custom_tool_use_id: yield* readToolUseId(id, event.custom_tool_use_id),
 								text: resultText,
+								content: event.content,
 								is_error: event.is_error === true,
 							})
 							continue
@@ -1047,7 +1118,13 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								),
 							),
 						)
-						prepared.push({ type: event.type, eventId: event.id, commandId, text })
+						prepared.push({
+							type: event.type,
+							eventId: event.id,
+							commandId,
+							text,
+							content: event.content,
+						})
 					}
 
 					if (idempotencyKey !== undefined) {
@@ -1146,22 +1223,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																confirmation_id: toolConfirmationId(id, item.custom_tool_use_id),
 																custom_tool_use_id: item.custom_tool_use_id,
 																text: item.text,
+																content: item.content,
 																is_error: item.is_error,
 															}),
 															sendOptions,
 														),
 													),
-													Effect.map((receipt) => ({
-														type: "user.custom_tool_result" as const,
-														id: eventId,
-														processed_at:
-															receipt.events.find(
-																(event) => event._tag === "user.custom_tool_result",
-															)?.processed_at ?? null,
-														custom_tool_use_id: toolUseEventId(id, item.custom_tool_use_id),
-														content: [{ type: "text" as const, text: item.text }],
-														...(item.is_error ? { is_error: true } : {}),
-													})),
+													Effect.flatMap((receipt) => {
+														const committed = receipt.events.find(
+															(event) => event._tag === "user.custom_tool_result",
+														)
+														if (committed === undefined) {
+															return eventConflict
+														}
+														return Effect.succeed({
+															type: "user.custom_tool_result" as const,
+															id: eventId,
+															processed_at: committed.processed_at,
+															custom_tool_use_id: toolUseEventId(id, committed.custom_tool_use_id),
+															content: committed.content,
+															...(committed.is_error ? { is_error: true } : {}),
+														})
+													}),
 												),
 											)
 										: item.type === "user.interrupt"
@@ -1183,7 +1266,11 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 											: yield* settled(
 													sessions
 														.send(
-															new SendUserMessage({ session_id: id, text: item.text }),
+															new SendUserMessage({
+																session_id: id,
+																text: item.text,
+																content: item.content,
+															}),
 															sendOptions,
 														)
 														.pipe(
@@ -1193,7 +1280,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																)
 																if (
 																	committed?._tag !== "user.message" ||
-																	committed.content[0]?.text !== item.text
+																	committed.content.map(({ text }) => text).join("\n") !== item.text
 																) {
 																	return eventConflict
 																}
@@ -1211,7 +1298,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 																	processed_at: null,
 																	turn: receipt.reply.turn,
 																	queued,
-																	content: [{ type: "text" as const, text: item.text }],
+																	content: committed.content,
 																})
 															}),
 														),
@@ -1236,22 +1323,57 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					return { data: accepted }
 				}).pipe(handled),
 			)
-			.handle("listEvents", ({ params, query }) =>
+			.handle("listEvents", ({ params, query, request }) =>
 				Effect.gen(function* () {
 					yield* existing(params.session_id)
 					const after = query.page === undefined ? undefined : Number(query.page)
+					const bracketedTypes = HttpServerRequest.toURL(request).pipe(
+						Option.map((url) => url.searchParams.getAll("types[]")),
+						Option.getOrElse((): Array<string> => []),
+					)
+					const additionalTypes = yield* Schema.decodeUnknownEffect(SessionEventTypes)(
+						bracketedTypes,
+					).pipe(Effect.catch(() => reject(400, "Invalid session event type.")))
+					const types = [...(query.types ?? []), ...additionalTypes]
+					const gt = query["created_at[gt]"]
+					const gte = query["created_at[gte]"]
+					const lt = query["created_at[lt]"]
+					const lte = query["created_at[lte]"]
+					const hasBounds =
+						gt !== undefined || gte !== undefined || lt !== undefined || lte !== undefined
+					const afterExclusive = epochMillisOr(gt, -Infinity)
+					const afterInclusive = epochMillisOr(gte, -Infinity)
+					const beforeExclusive = epochMillisOr(lt, Infinity)
+					const beforeInclusive = epochMillisOr(lte, Infinity)
 					const page = yield* sessionViews.list(Session.ref(params.session_id), {
 						...(after === undefined ? {} : { after }),
 						take: query.limit ?? 50,
 						order: query.order ?? "asc",
-						...(query.types === undefined || query.types.length === 0
+						...(types.length === 0
 							? {}
-							: { where: { OR: query.types.map((type) => eventTypeFilters[type]) } }),
+							: { where: { OR: types.map((type) => eventTypeFilters[type]) } }),
 					})
 					const publishedEvent = yield* publishedEvents(page.entries.length, false)
+					const readEvent = hasBounds
+						? (entry: SessionEventEntry) =>
+								publishedEvent(entry).pipe(
+									Effect.map((event) => {
+										if (event.processed_at === null) {
+											return null
+										}
+										const processed = DateTime.toEpochMillis(event.processed_at)
+										return processed > afterExclusive &&
+											processed >= afterInclusive &&
+											processed < beforeExclusive &&
+											processed <= beforeInclusive
+											? event
+											: null
+									}),
+								)
+						: publishedEvent
 					const { data, lastHandled, firstOmitted } = yield* hydratePage(
 						page.entries,
-						publishedEvent,
+						readEvent,
 						historyDataBytes,
 					)
 					// The sequence bound is exclusive in both orders.

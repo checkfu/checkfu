@@ -13,6 +13,7 @@ const at = "2026-11-24T00:00:00.000Z"
 const idle: JsonSessionEvent = {
 	id: "evt_pause",
 	type: "session.status_idle",
+	stop_details: null,
 	seq: 4,
 	turn: 1,
 	created_at: at,

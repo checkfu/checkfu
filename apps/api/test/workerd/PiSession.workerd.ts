@@ -202,6 +202,10 @@ describe("PiSession real Durable Object under workerd", () => {
 						.filter((event) => event.type === "agent.message")
 						.map((event) => event.content?.[0]?.text),
 				).toEqual([`Recovered: ${followUp}`])
+				const starts = events.filter(({ type }) => type === "span.model_request_start")
+				const ends = events.filter(({ type }) => type === "span.model_request_end")
+				expect(starts).toHaveLength(2)
+				expect(ends.map(({ start_event_id }) => start_event_id)).toEqual(starts.map(({ id }) => id))
 				expect(new Set(events.map((event) => event.id)).size).toBe(events.length)
 			} finally {
 				release()
@@ -491,13 +495,19 @@ describe("PiSession real Durable Object under workerd", () => {
 			environment_id: environmentId,
 			initial_events: asInitialEvents(messages),
 		})
-		await waitForSession(session.id, (resource) => resource.turn === 1)
+		await waitForSession(
+			session.id,
+			(resource) => resource.turn === 1 && resource.status === "idle",
+		)
 		const history = await listAllEvents(session.id)
 		const recorded = history.flatMap((event) =>
 			event.type === "user.message" ? [event.content?.[0]?.text] : [],
 		)
 		expect(recorded).toHaveLength(messages.length)
 		expect(recorded.every((message, index) => message === messages[index])).toBe(true)
+		expect(history.find((event) => event.type === "agent.message")?.content).toEqual([
+			{ type: "text", text: "Received." },
+		])
 	}, 60_000)
 
 	it("replays a keyed session admission after its agent is archived", async () => {

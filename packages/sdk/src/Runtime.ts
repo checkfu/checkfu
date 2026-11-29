@@ -42,7 +42,7 @@ import {
 } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
 import { snapshotSessionStreamOptions, streamApiSse, streamSessionEvents } from "./Sse.ts"
-import type { StreamSessionEventsOptions } from "./Sse.ts"
+import type { AnySessionEventsStreamOptions, StreamSessionEventsOptions } from "./Sse.ts"
 import {
 	CurrentRequestTransportMeta,
 	forbidIdempotencyKey,
@@ -218,6 +218,7 @@ export interface WithResponse<A> {
 }
 
 export type SessionEventsStreamOptions = StreamSessionEventsOptions
+export type { AnySessionEventsStreamOptions } from "./Sse.ts"
 
 export interface WaitForPendingOptions<T> {
 	readonly timeout?: Duration.Input | undefined
@@ -605,7 +606,7 @@ export const executeEndpointSseEffect = <G extends ApiGroupName, E extends ApiEn
 	endpoint: E,
 	rawParams: Readonly<Record<string, string>>,
 	rawQuery: Readonly<Record<string, string | number | boolean | undefined>> | undefined,
-	options?: SessionEventsStreamOptions,
+	options?: AnySessionEventsStreamOptions,
 ): Stream.Stream<EndpointSseEvent<G, E>, CheckfuSdkError> => {
 	if (group === "sessions" && endpoint === "streamEvents") {
 		const sessionId = rawParams["session_id"] ?? ""

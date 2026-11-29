@@ -758,7 +758,8 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 				text: "Partial reply",
 				input_tokens: 132,
 				output_tokens: 8,
-				stop_reason: { type: "budget_reached" },
+				truncated: true,
+				stop_reason: { type: "end_turn" },
 			},
 		})
 
