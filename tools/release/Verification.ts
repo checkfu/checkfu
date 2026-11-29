@@ -641,8 +641,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Start a task with inline environment setup and retain its message and composer after reloading Chrome",
 		surfaces: ["ui"],
-		boundary:
-			"Chrome, production dashboard build and HTTP/domain; bounded echo runtime, not coding execution",
+		boundary: "Chrome, production Dashboard build, HTTP and domain with a bounded echo runtime",
 		notApplicable: "Only the dashboard has browser reload and inline setup controls",
 	},
 	{
@@ -1073,7 +1072,7 @@ const gaps = [
 		id: "other-browser-journeys",
 		status: "unverified",
 		reason:
-			"Registered Chrome cases cover sign-in, editing conflicts, Session admission, uploads, output history, diagnostics and scheduling. Dashboard paths outside the registered cases still need browser evidence.",
+			"Correcting a refused Session has DOM evidence. This path still needs browser coverage.",
 		source: "apps/app/test/user-journey.test.tsx",
 	},
 	{
