@@ -24,18 +24,27 @@ const migrate = Effect.gen(function* () {
 	)
 })
 
-export const PostgresListing = Layer.effect(
-	ListingStore,
+export const initializedListing = <E>(
+	store: ListingStore["Service"],
+	initialize: Effect.Effect<unknown, E>,
+) =>
 	Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		const store = yield* makeSqlListingStore
-		const migrated = Effect.orDie(
-			yield* onceSucceeded(Effect.provideService(migrate, SqlClient.SqlClient, sql)),
-		)
+		const migrated = Effect.orDie(yield* onceSucceeded(initialize))
 		return ListingStore.of({
 			record: (changes) => Effect.andThen(migrated, store.record(changes)),
 			page: (filter, page) => Effect.andThen(migrated, store.page(filter, page)),
 			get: (kind, id) => Effect.andThen(migrated, store.get(kind, id)),
 		})
+	})
+
+export const PostgresListing = Layer.effect(
+	ListingStore,
+	Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		const store = yield* makeSqlListingStore
+		return yield* initializedListing(
+			store,
+			Effect.provideService(migrate, SqlClient.SqlClient, sql),
+		)
 	}),
 ).pipe(Layer.provide(ClusterDatabase))

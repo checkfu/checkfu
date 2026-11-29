@@ -10,7 +10,7 @@
 	},
 	"scripts": {
 		"typecheck": "effect-tsgo tsc --noEmit",
-		"test:cluster": "vitest run --no-allowOnly test/Cluster.integ.ts"
+		"test:cluster": "vitest run --no-allowOnly test/Cluster.integ.ts test/ListingInitialization.integ.ts"
 	},
 	"dependencies": {
 		"@alchemy.run/docker": "catalog:",
