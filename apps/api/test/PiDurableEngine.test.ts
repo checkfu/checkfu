@@ -23,7 +23,7 @@ import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
-import { PiHarnessCalls, PiTurnReply } from "../src/Pi/PiTurn.ts"
+import { PiHarnessCalls, PiTurnReply, PiTurnRequest } from "../src/Pi/PiTurn.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
@@ -52,7 +52,7 @@ import {
 	runPiDurableTurn,
 } from "../src/Pi/PiDurableEngine.ts"
 import type { PiDurableBackend } from "../src/Pi/PiDurableEngine.ts"
-import type { PiTurnOutcome, PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { PiTurnOutcome } from "../src/Pi/PiTurn.ts"
 import {
 	CLOUDFLARE_AI_GATEWAY_BASE_URL_ENV,
 	CLOUDFLARE_WORKERS_AI_BASE_URL_ENV,
@@ -95,6 +95,26 @@ import {
 	reportPauseMeasurement,
 	waitForPauseProbe,
 } from "./helpers/PiPauseProbe.ts"
+
+it("reads legacy unattended harness work with the default refusal policy", () => {
+	const legacy = {
+		operationId: "turn:1",
+		turn: 1,
+		provider: "fixture",
+		modelId: "fixture",
+		system: null,
+		text: "Run the report.",
+		unpublishedOperationIds: [],
+		unattended: true,
+	}
+	const decode = Schema.decodeUnknownSync(PiTurnRequest)
+	const recovered = decode(legacy)
+	expect(recovered.unattended).toEqual({ custom_tools: "refuse" })
+	expect(Schema.encodeSync(PiTurnRequest)(recovered).unattended).toEqual({ custom_tools: "refuse" })
+	expect(decode({ ...legacy, unattended: { custom_tools: "wait" } }).unattended).toEqual({
+		custom_tools: "wait",
+	})
+})
 
 it("rejects invalid token counts on the harness reply wire", () => {
 	const reply = {
