@@ -19,6 +19,7 @@ const session: JsonSession = {
 		id: "agent_1",
 		version: 2,
 		name: "Developer",
+		harness: "pi",
 		model: { id: "fixture" },
 		system: null,
 		description: null,

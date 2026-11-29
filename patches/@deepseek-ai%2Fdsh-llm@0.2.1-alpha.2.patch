@@ -1,0 +1,19 @@
+diff --git a/lib/index.js b/lib/index.js
+index 9c153764aafea37c266270535b3cbffe37d2664f..97ed563686159802f0c2ea4af35a19f5a2fa5a28 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -1,4 +1,4 @@
+-import { createRequire } from "node:module";
++import manifest from "../package.json" with { type: "json" };
+ import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
+ import { assertNever, deepFreeze, snapshotJsonValue } from "@deepseek-ai/dsh-util-values";
+ import { randomUUID } from "@deepseek-ai/dsh-util-crypto";
+@@ -845,7 +845,7 @@ function projectToolUpdates(messages, tools, toolUpdate, history) {
+ * App-attribution vocabulary for provider requests.
+ * @module @deepseek-ai/dsh-llm/attribution
+ */
+-const { version } = createRequire(import.meta.url)("../package.json");
++const { version } = manifest;
+ /**
+ * The harness's own identity: the default every adapter sends. Deployments
+ * that need a white-label identity pass their own {@link AppIdentity} to

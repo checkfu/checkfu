@@ -60,6 +60,7 @@ describe("ListResources", () => {
 			const config = { type: "cloud" as const, networking: { type: "unrestricted" as const } }
 			for (const n of [1, 2]) {
 				yield* domain.CreateAgent({
+					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					agent_id: AgentId.make(`agent_list_${n}`),

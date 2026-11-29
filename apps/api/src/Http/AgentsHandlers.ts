@@ -1,3 +1,10 @@
+import {
+	resolveHarnessModel,
+	supportsDeclaredTools,
+	supportsHarnessModel,
+} from "../Harness/AgentHarnessAdmission.ts"
+import { AgentHarness } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	ArchiveAgentIfCurrent,
@@ -82,6 +89,8 @@ const unsupportedModel = (model: AgentModel, emptyCreate = false) =>
 
 const versionPage = (id: AgentId, version: number): string =>
 	`page_${encodeURIComponent(id)}:${version}`
+
+const decodeAgentHarness = Schema.decodeUnknownSync(AgentHarness)
 
 const declaredMcpServers = (servers: ReadonlyArray<McpServer>) =>
 	Effect.gen(function* () {
@@ -202,6 +211,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					...Struct.omit(head, ["current_version_id"]),
 					version,
 					name: snapshot.name,
+					harness: snapshot.harness,
 					model: snapshot.model,
 					system: snapshot.system,
 					description: snapshot.description,
@@ -221,10 +231,33 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* readVersion(head, version)
 			})
 
-		const supported = (model: AgentModel) =>
-			model.id.length <= MAX_MODEL_ID_LENGTH && isSupportedModel(model.id)
-				? Effect.void
-				: unsupportedModel(model)
+		const validateExecution = (
+			harness: AgentHarness,
+			model: AgentModel,
+			servers: number,
+			tools: number,
+			emptyCreate = false,
+		) =>
+			Effect.gen(function* () {
+				const target = resolveHarnessModel(
+					harness,
+					model.id,
+					resolveCatalogModel(model.id, customProviders),
+				)
+				const supportsModel = harness === "deepseek" ? target !== null : isSupportedModel(model.id)
+				if (model.id.length > MAX_MODEL_ID_LENGTH || !supportsModel) {
+					return yield* unsupportedModel(model, emptyCreate)
+				}
+				if (!supportsHarnessModel(harness, target)) {
+					return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
+				}
+				if ((servers > 0 || tools > 0) && !supportsDeclaredTools(harness)) {
+					return yield* reject(
+						400,
+						`Harness "${harness}" does not support declared MCP servers or custom tools.`,
+					)
+				}
+			})
 
 		const loadCommittedAgentVersion = (
 			id: AgentId,
@@ -278,6 +311,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					type: "agent" as const,
 					version: minted.version,
 					name: minted.name,
+					harness: minted.harness,
 					model: minted.model,
 					system: minted.system,
 					description: minted.description,
@@ -318,6 +352,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const idempotencyKey = headers["idempotency-key"]
 					const {
 						name,
+						harness,
 						model,
 						system,
 						description,
@@ -332,6 +367,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						key: idempotencyKey,
 						body: {
 							name,
+							harness,
 							model,
 							system,
 							description,
@@ -346,13 +382,14 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							: yield* idempotentId(digest, "aver", ["create", "agent", "version", idempotencyKey]),
 					)
 					const existing = idempotencyKey === undefined ? undefined : yield* agents.get(id)
-					if (existing === undefined) {
-						yield* supported(model)
-					} else if (
-						(model.id.length > MAX_MODEL_ID_LENGTH || !isSupportedModel(model.id)) &&
-						existing.status === ""
-					) {
-						return yield* unsupportedModel(model, true)
+					if (existing === undefined || existing.status === "") {
+						yield* validateExecution(
+							harness,
+							model,
+							mcpServers.servers.length,
+							toolInput?.length ?? 0,
+							idempotencyKey !== undefined,
+						)
 					}
 					const toolsText =
 						existing !== undefined && existing.status !== ""
@@ -366,6 +403,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								agent_id: id,
 								version_id: versionId,
 								name,
+								harness,
 								model,
 								system,
 								description,
@@ -429,57 +467,72 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 						tools: toolsInput,
 						...named
 					} = payload
-					const model = modelInput === undefined ? undefined : normalizeAgentModel(modelInput)
-					if (model !== undefined) {
-						yield* supported(model)
+					const head = yield* agents.get(id)
+					if (head.status === "") {
+						return yield* new AgentNotFound({ agent_id: id })
+					}
+					if (head.status !== "active") {
+						return yield* new AgentArchivedError({ agent_id: id })
+					}
+					if (version !== undefined && head.version !== version) {
+						return yield* new AgentVersionConflict({
+							agent_id: id,
+							expected_version: version,
+							current_version: head.version,
+						})
 					}
 					const declared = servers === undefined ? undefined : yield* declaredMcpServers(servers)
-					const head =
-						servers === undefined && toolsInput === undefined ? undefined : yield* agents.get(id)
-					if (head !== undefined) {
-						if (head.status === "") {
-							return yield* new AgentNotFound({ agent_id: id })
+					const serverNames = (declared?.servers ?? decodeMcpServers(head.mcp_servers)).map(
+						(server) => server.name,
+					)
+					const savedTools = decodeAgentTools(head.tools)
+					const harness = named.harness ?? decodeAgentHarness(head.harness)
+					const model =
+						modelInput === undefined ? { id: head.model_id } : normalizeAgentModel(modelInput)
+					if (
+						named.harness !== undefined ||
+						modelInput !== undefined ||
+						declared !== undefined ||
+						toolsInput !== undefined
+					) {
+						if (toolsInput === undefined) {
+							yield* toolsetsNameServers(savedTools, serverNames)
 						}
-						if (head.status !== "active") {
-							return yield* new AgentArchivedError({ agent_id: id })
-						}
-						if (version !== undefined && head.version !== version) {
-							return yield* new AgentVersionConflict({
-								agent_id: id,
-								expected_version: version,
-								current_version: head.version,
-							})
-						}
+						yield* validateExecution(
+							harness,
+							model,
+							serverNames.length,
+							toolsInput?.length ?? savedTools.length,
+						)
 					}
-					const serverNames = (
-						declared?.servers ?? (head === undefined ? [] : decodeMcpServers(head.mcp_servers))
-					).map((server) => server.name)
 					const tools =
 						toolsInput === undefined
 							? undefined
 							: yield* declaredTools(
-									yield* imported(
-										toolsInput,
-										serverNames,
-										head === undefined ? [] : decodeAgentTools(head.tools),
-									),
+									yield* imported(toolsInput, serverNames, savedTools),
 									serverNames,
 								)
-					if (toolsInput === undefined && head !== undefined) {
-						yield* toolsetsNameServers(decodeAgentTools(head.tools), serverNames)
+					const configuration = {
+						name: named.name ?? head.name,
+						harness,
+						model,
+						system:
+							named.system === undefined ? (head.has_system ? head.system : null) : named.system,
+						description:
+							named.description === undefined
+								? head.has_description
+									? head.description
+									: null
+								: named.description,
+						mcp_servers: declared?.text ?? head.mcp_servers,
+						tools: tools?.text ?? head.tools,
 					}
-					const fields = {
-						...named,
-						...(declared === undefined ? {} : { mcp_servers: declared.text }),
-						...(tools === undefined ? {} : { tools: tools.text }),
-					}
-					const expectedVersion = version ?? head?.version
 					const receipt = yield* updateAgent.send(
 						new UpdateAgent({
 							agent_id: id,
-							...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }),
+							expected_version: head.version,
 							next_version_id: AgentVersionId.make(yield* randomId(random, "aver")),
-							changes: model === undefined ? fields : { ...fields, model },
+							configuration,
 						}),
 					)
 					const result = yield* loadCommittedAgentVersion(

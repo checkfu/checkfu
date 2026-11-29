@@ -138,6 +138,7 @@ const world = [
 	Story.given(
 		agent,
 		new AgentCreated({
+			harness: "pi",
 			mcp_servers: NO_MCP_SERVERS,
 			tools: NO_AGENT_TOOLS,
 			version: 1,
@@ -433,6 +434,7 @@ describe("Checkfu automations", () => {
 				Story.given(
 					other,
 					new AgentCreated({
+						harness: "pi",
 						mcp_servers: NO_MCP_SERVERS,
 						tools: NO_AGENT_TOOLS,
 						version: 1,
@@ -508,6 +510,7 @@ describe("Checkfu automations", () => {
 			Story.given(
 				agent,
 				new AgentUpdated({
+					harness: "pi",
 					mcp_servers: NO_MCP_SERVERS,
 					tools: NO_AGENT_TOOLS,
 					version: 2,
