@@ -1,4 +1,11 @@
-import { MAX_SESSION_FILES } from "@checkfu/sdk/Schemas"
+import type { CreateSessionBody } from "@checkfu/sdk/Api"
+import {
+	FileId,
+	MAX_SESSION_ARTIFACTS,
+	MAX_SESSION_FILES,
+	MAX_SESSION_MEMORY_STORES,
+	MAX_SESSION_SKILLS,
+} from "@checkfu/sdk/Schemas"
 import { expect, it } from "vitest"
 import { AUTH_HEADERS, apiAt, startAlchemyDev } from "./WorkerdStack.ts"
 
@@ -78,86 +85,129 @@ it("keeps a never-admitted reservation out of native Session reads and D1 pages"
 	}
 }, 240_000)
 
-it("rejects a File deleted after resolving every mount at capacity in native storage", async () => {
-	const worker = await startAdmissionFixture()
-	const { apiFetch, apiJson } = apiAt(() => worker.baseUrl)
-	try {
-		const agent = await apiJson<{ readonly id: string }>("/v1/agents", {
-			method: "POST",
-			body: { name: "Mounted admission", model: "gpt-4o-mini" },
-		})
-		expect(agent.status).toBe(201)
-		const environment = await apiJson<{ readonly id: string }>("/v1/environments", {
-			method: "POST",
-			body: { name: "Mounted admission" },
-		})
-		expect(environment.status).toBe(201)
+const mountLimits = [
+	{ type: "file", count: MAX_SESSION_FILES },
+	{ type: "artifact", count: MAX_SESSION_ARTIFACTS },
+	{ type: "skill", count: MAX_SESSION_SKILLS },
+	{ type: "memory_store", count: MAX_SESSION_MEMORY_STORES },
+] as const
 
-		const mounts = []
-		for (let index = 0; index <= MAX_SESSION_FILES; index += 1) {
-			const name = `file-${index}.txt`
-			const upload = await fetch(`${worker.baseUrl}/v1/files?filename=${name}`, {
-				method: "POST",
-				headers: { ...AUTH_HEADERS, "content-type": "text/plain" },
-				body: name,
-			})
-			expect(upload.status, name).toBe(201)
-			const file = (await upload.json()) as { readonly id: string }
-			mounts.push({ type: "file", file_id: file.id, mount_path: name })
+type MountInput = NonNullable<CreateSessionBody["resources"]>[number]
+
+it(
+	"refuses retired owners after resolving mixed mounts at every guarded resource limit",
+	{ timeout: 240_000, tags: ["acceptance", "mixed-mount-capacity"] },
+	async () => {
+		const worker = await startAdmissionFixture()
+		const { apiFetch, apiJson } = apiAt(() => worker.baseUrl)
+		const create = async (path: string, body: unknown) => {
+			const response = await apiJson<{ readonly id: string }>(path, { method: "POST", body })
+			expect(response.status, JSON.stringify(response.body)).toBe(201)
+			return response.body.id
 		}
-		expect(new Set(mounts.map(({ file_id }) => file_id)).size).toBe(MAX_SESSION_FILES + 1)
-		const stale = mounts[MAX_SESSION_FILES - 1]
-		if (stale === undefined) {
-			throw new Error("Expected a File at the admission limit.")
-		}
-		const session = { agent: agent.body.id, environment_id: environment.body.id }
-		const headers = { "x-checkfu-fixture-stale-file": stale.file_id }
-		const overCapacity = await apiFetch("/v1/sessions", {
-			method: "POST",
-			body: { ...session, resources: mounts },
-			headers,
-		})
-		expect(overCapacity.status, await overCapacity.text()).toBe(400)
-		expect(overCapacity.headers.get("x-checkfu-fixture-session")).toBeNull()
-
-		const refused = await apiFetch("/v1/sessions", {
-			method: "POST",
-			body: { ...session, resources: mounts.slice(0, MAX_SESSION_FILES) },
-			headers,
-		})
-		expect(refused.status, await refused.clone().text()).toBe(404)
-		expect(await refused.json()).toMatchObject({
-			error: { message: `File ${stale.file_id} not found.` },
-		})
-		const refusedId = refused.headers.get("x-checkfu-fixture-session")
-		expect(refusedId).toMatch(/^sess_/)
-		expect(refused.headers.get("x-checkfu-fixture-session-state")).toBe("Uninitialized")
-		expect((await apiFetch(`/v1/sessions/${refusedId}/events`)).status).toBe(404)
-		expect((await apiFetch(`/v1/files/${stale.file_id}`)).status).toBe(404)
-
-		const restored = mounts.filter((mount) => mount !== stale)
-		const admit = () =>
-			apiJson<{
-				readonly id: string
-				readonly resources: ReadonlyArray<{ readonly file_id: string }>
-			}>("/v1/sessions", {
-				method: "POST",
-				body: { ...session, resources: restored },
-				headers: { "idempotency-key": "restored-file-mounts" },
+		const createMount = async (type: (typeof mountLimits)[number]["type"], index: number) => {
+			const name = `capacity-${type.replace("_", "-")}-${index}`
+			if (type === "file") {
+				const response = await fetch(`${worker.baseUrl}/v1/files?filename=${name}.txt`, {
+					method: "POST",
+					headers: { ...AUTH_HEADERS, "content-type": "text/plain" },
+					body: name,
+				})
+				expect(response.status, name).toBe(201)
+				const { id } = (await response.json()) as { readonly id: string }
+				return { id, input: { type, file_id: FileId.make(id) } satisfies MountInput }
+			}
+			if (type === "memory_store") {
+				const id = await create("/v1/memory_stores", { name })
+				return { id, input: { type, memory_store_id: id } satisfies MountInput }
+			}
+			const id = await create("/v1/artifacts", {
+				name,
+				files: [
+					{
+						path: "SKILL.md",
+						content: `---\nname: ${name}\ndescription: Admission fixture\n---\n# Fixture`,
+					},
+				],
 			})
-		const admitted = await admit()
-		expect(admitted.status).toBe(201)
-		expect(admitted.body.resources.map(({ file_id }) => file_id)).toEqual(
-			restored.map(({ file_id }) => file_id),
-		)
-		expect(await admit()).toMatchObject({ status: 201, body: { id: admitted.body.id } })
+			return { id, input: { type, artifact_id: id, version: 1 } satisfies MountInput }
+		}
+		try {
+			const agent = await create("/v1/agents", { name: "Mounted admission", model: "gpt-4o-mini" })
+			const environment = await create("/v1/environments", { name: "Mounted admission" })
+			const mounts: Array<{ id: string; input: MountInput }> = []
+			const longest = Math.max(...mountLimits.map(({ count }) => count))
+			for (let index = 0; index < longest; index++) {
+				const batch = mountLimits.filter(({ count }) => index < count)
+				mounts.push(...(await Promise.all(batch.map(({ type }) => createMount(type, index)))))
+			}
+			const guardedCapacity = mountLimits.reduce((sum, { count }) => sum + count, 0)
+			expect(new Set(mounts.map(({ id }) => id)).size).toBe(guardedCapacity)
+			const body = () => ({
+				agent,
+				environment_id: environment,
+				resources: mounts.map(({ input }) => input),
+			})
+			const extraFile = await createMount("file", MAX_SESSION_FILES)
+			const initial = body()
+			const overCapacity = await apiFetch("/v1/sessions", {
+				method: "POST",
+				body: { ...initial, resources: [...initial.resources, extraFile.input] },
+				headers: { "x-checkfu-fixture-stale-owner": extraFile.id },
+			})
+			expect(overCapacity.status, await overCapacity.text()).toBe(400)
+			expect(overCapacity.headers.get("x-checkfu-fixture-session")).toBeNull()
 
-		const listed = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
-			"/v1/sessions",
-		)
-		expect(listed.status).toBe(200)
-		expect(listed.body.data.map(({ id }) => id)).toEqual([admitted.body.id])
-	} finally {
-		await worker.stop()
-	}
-}, 240_000)
+			for (const { type, count } of mountLimits) {
+				const index = mounts.findLastIndex(({ input }) => input.type === type)
+				const stale = mounts[index]
+				if (stale === undefined) {
+					throw new Error(`Expected a ${type} at the admission limit.`)
+				}
+				const response = await apiFetch("/v1/sessions", {
+					method: "POST",
+					body: body(),
+					headers: { "x-checkfu-fixture-stale-owner": stale.id },
+				})
+				const error: unknown = await response.json()
+				const message =
+					type === "memory_store"
+						? `Memory store ${stale.id} is archived.`
+						: `${type === "file" ? "File" : "Artifact"} ${stale.id} not found.`
+				expect(response.status, JSON.stringify(error)).toBe(type === "memory_store" ? 409 : 404)
+				expect(error).toMatchObject({ error: { message } })
+				const refusedId = response.headers.get("x-checkfu-fixture-session")
+				expect(refusedId).toMatch(/^sess_/)
+				expect(response.headers.get("x-checkfu-fixture-session-state")).toBe("Uninitialized")
+				expect(response.headers.get("x-checkfu-fixture-mount-count")).toBe(String(guardedCapacity))
+				expect((await apiFetch(`/v1/sessions/${refusedId}/events`)).status).toBe(404)
+				mounts[index] = type === "file" ? extraFile : await createMount(type, count)
+			}
+
+			const admit = () =>
+				apiJson<{ readonly id: string; readonly resources: ReadonlyArray<unknown> }>(
+					"/v1/sessions",
+					{ method: "POST", body: body(), headers: { "idempotency-key": "restored-mixed-mounts" } },
+				)
+			const admitted = await admit()
+			expect(admitted.status, JSON.stringify(admitted.body)).toBe(201)
+			expect(admitted.body.resources).toMatchObject(body().resources)
+			expect(await admit()).toMatchObject({ status: 201, body: { id: admitted.body.id } })
+
+			await expect
+				.poll(
+					async () => {
+						const listed = await apiJson<{ readonly data: ReadonlyArray<{ readonly id: string }> }>(
+							"/v1/sessions",
+						)
+						expect(listed.status).toBe(200)
+						return listed.body.data.map(({ id }) => id)
+					},
+					{ timeout: 15_000 },
+				)
+				.toEqual([admitted.body.id])
+		} finally {
+			await worker.stop()
+		}
+	},
+)

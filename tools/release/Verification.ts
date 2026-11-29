@@ -27,6 +27,7 @@ const suite = {
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
+	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
 	outputs: "apps/api/test/Api.outputs.test.ts",
 	outputUi: "apps/app/test/session-files.test.tsx",
 	outputBrowser: "apps/app/test/browser-output-history.test.ts",
@@ -659,6 +660,15 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated production HTTP/domain; lifecycle races in idle, start and queue modes; every file position at the supported cap; in-memory stores, not Worker/storage atomicity",
+	},
+	{
+		id: "mixed-mount-capacity",
+		group: "machines",
+		file: suite.mountedAdmission,
+		promise: "Refuse a retired owner at mixed mount capacity and admit the repaired request once",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, native Workerd Durable Objects and D1, all guarded resource limits at once",
 	},
 	{
 		id: "artifact-mount",
