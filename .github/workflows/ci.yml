@@ -8,8 +8,12 @@ on:
 permissions:
   contents: read
 
+# A pull request cancels its older run. Main never cancels a run, so each run it starts finishes and
+# qualifies its commit, but only the newest waiting run is kept: while one main run is going, a newer
+# push replaces the one waiting behind it. The newest commit is always qualified, and main never
+# holds more than two runs' worth of runners.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
