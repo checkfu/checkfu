@@ -37,8 +37,9 @@ it.each(["pi", "alternate"] as const)(
 		const otherRecovery = vi.fn(disconnected)
 		const debit = vi.fn(() => Effect.succeed(usage))
 		const deliver = vi.fn(() => Effect.succeed("delivered" as const))
+		const recover = vi.fn(() => Effect.succeed(pause))
 		const owner = runtime({
-			recoverTurn: () => Effect.succeed(pause),
+			recoverTurn: recover,
 			pauseUsage: debit,
 			answerCall: deliver,
 		})
@@ -49,20 +50,21 @@ it.each(["pi", "alternate"] as const)(
 		})
 		const executor =
 			scope === "pi" ? makeTurnExecutor(owner, other) : makeTurnExecutor(other, owner)
-		const receipt = await Effect.runPromise(executor.recoverTurn("session", "turn:1", null))
+		const receipt = await Effect.runPromise(executor.recoverTurn("session", "turn:1", null, 3))
 		expect(receipt).toMatchObject({ ...pause, runtime: scope })
 		if (receipt?.runtime === undefined) {
 			throw new Error("Recovered pause has no owner")
 		}
 		await expect(
 			Effect.runPromise(
-				executor.pauseUsage("session", "turn:1", call.tool_use_id, receipt.runtime),
+				executor.pauseUsage("session", "turn:1", call.tool_use_id, receipt.runtime, 3),
 			),
 		).resolves.toEqual(usage)
 		await expect(
 			Effect.runPromise(executor.answerCall("session", call.tool_use_id, answer, receipt.runtime)),
 		).resolves.toBe("delivered")
-		expect(debit).toHaveBeenCalledExactlyOnceWith("session", "turn:1", call.tool_use_id)
+		expect(recover).toHaveBeenCalledExactlyOnceWith("session", "turn:1", 3)
+		expect(debit).toHaveBeenCalledExactlyOnceWith("session", "turn:1", call.tool_use_id, 3)
 		expect(deliver).toHaveBeenCalledExactlyOnceWith("session", call.tool_use_id, answer)
 		expect(otherRecovery).toHaveBeenCalledTimes(1)
 		expect(otherPause).not.toHaveBeenCalled()
