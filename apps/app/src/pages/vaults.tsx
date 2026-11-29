@@ -423,7 +423,7 @@ function SecretInput({
 	)
 }
 
-export const sendRuleOf = (credential: JsonVaultCredential): string => {
+const sendRuleOf = (credential: JsonVaultCredential): string => {
 	const { send } = credential.auth
 	return send.type === "header"
 		? `${send.name}: ${send.value}`

@@ -549,7 +549,7 @@ const rejectedStream = (model: Model<Api>, errorMessage: string) => {
 const mismatchedApiStream = (model: Model<Api>, expected: WireFormat) =>
 	rejectedStream(model, `Model "${model.id}" uses API "${model.api}", expected "${expected}".`)
 
-export const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderStreams => ({
+const createAnthropicMessagesWire = (wireOptions?: WireFormatOptions): ProviderStreams => ({
 	stream: (model, context, options) => {
 		if (!hasApi(model, "anthropic-messages")) {
 			return mismatchedApiStream(model, "anthropic-messages")
