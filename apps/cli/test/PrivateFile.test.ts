@@ -12,7 +12,10 @@ import { basename, join } from "node:path"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import * as NodePath from "@effect/platform-node/NodePath"
 import { describe, expect, it } from "@effect/vitest"
+import * as ConfigProvider from "effect/ConfigProvider"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as PlatformError from "effect/PlatformError"
@@ -23,10 +26,57 @@ import {
 	restrictToOwner,
 	writePrivate,
 } from "../src/PrivateFile.ts"
+import { removeSavedConnectionIf } from "../src/SavedConnection.ts"
 
 const RealFiles = Layer.merge(NodeFileSystem.layer, NodePath.layer)
 
 describe("private files", () => {
+	it.live("holds the saved connection lock until a cancelled unlink settles", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const directory = yield* fs.makeTempDirectoryScoped({ prefix: "checkfu-connection-" })
+				const config = join(directory, "config.json")
+				const lock = join(directory, ".connection.lock")
+				const original = '{"url":"https://checkfu.test","api_key":"ck_first"}'
+				yield* fs.writeFileString(config, original)
+				const started = yield* Deferred.make<void>()
+				const finish = Promise.withResolvers<void>()
+				const fileSystem = {
+					...fs,
+					remove: (file: string, options?: Parameters<typeof fs.remove>[1]) =>
+						file === config
+							? Deferred.succeed(started, undefined).pipe(
+									Effect.andThen(Effect.promise(() => finish.promise)),
+									Effect.andThen(fs.remove(file, options)),
+								)
+							: fs.remove(file, options),
+				}
+				const environment = ConfigProvider.layer(
+					ConfigProvider.fromUnknown({ CHECKFU_CONFIG_DIR: directory }),
+				)
+				const remove = removeSavedConnectionIf(() => true).pipe(Effect.provide(environment))
+				const held = yield* Effect.forkChild(
+					remove.pipe(Effect.provideService(FileSystem.FileSystem, fileSystem)),
+				)
+				try {
+					yield* Deferred.await(started)
+					held.interruptUnsafe(yield* Effect.fiberId)
+					yield* Effect.yieldNow
+					const contention = yield* Effect.flip(remove)
+					expect(contention.message).toContain(`Another Checkfu command holds ${lock}`)
+					expect(contention.message).toContain("confirm the command is no longer running")
+					expect(yield* fs.readFileString(config)).toBe(original)
+				} finally {
+					finish.resolve()
+				}
+				yield* Fiber.await(held)
+				expect(yield* fs.exists(config)).toBe(false)
+				expect(yield* fs.exists(lock)).toBe(false)
+			}),
+		).pipe(Effect.provide(RealFiles)),
+	)
+
 	it.live("replaces a world-readable file with an owner-only one and leaves nothing behind", () =>
 		Effect.gen(function* () {
 			const directory = mkdtempSync(join(tmpdir(), "checkfu-private-"))

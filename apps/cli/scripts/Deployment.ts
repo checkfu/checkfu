@@ -13,8 +13,8 @@ import {
 	DEPLOY_SOURCE_REVISION,
 	MANAGED_DEPLOYMENT,
 	beginApply,
-	clearRevisions,
 	confirmApply,
+	markDestroy,
 } from "../src/Deployment/Revision.ts"
 import { CliFailure, configError, isCliFailure } from "../src/Errors.ts"
 import { writeStderrLine } from "../src/TerminalOutput.ts"
@@ -31,13 +31,19 @@ const journalWrite = (write: () => Promise<void>) =>
 	})
 
 export const deploymentJournal = (
-	operation: "deploy" | "destroy",
+	operation: { readonly type: "deploy" } | { readonly type: "destroy"; readonly stage: string },
 	dataRoot: string,
 	source: Parameters<typeof beginApply>[1],
 ): ApplyJournal => ({
-	before: operation === "deploy" ? journalWrite(() => beginApply(dataRoot, source)) : Effect.void,
+	before: journalWrite(() =>
+		operation.type === "deploy"
+			? beginApply(dataRoot, source)
+			: markDestroy(dataRoot, operation.stage, source, "applying"),
+	),
 	after: journalWrite(() =>
-		operation === "deploy" ? confirmApply(dataRoot, source) : clearRevisions(dataRoot),
+		operation.type === "deploy"
+			? confirmApply(dataRoot, source)
+			: markDestroy(dataRoot, operation.stage, source, "confirmed"),
 	),
 })
 
@@ -124,10 +130,11 @@ const operation = (name: "deploy" | "destroy") =>
 				)
 			}
 			const envFile = input.envFile.value
-			const journal = deploymentJournal(name, dirname(envFile), {
-				revision: revision.value,
-				image: image.value,
-			})
+			const journal = deploymentJournal(
+				name === "deploy" ? { type: "deploy" } : { type: "destroy", stage: input.stage },
+				dirname(envFile),
+				{ revision: revision.value, image: image.value },
+			)
 			yield* writeStderrLine(`Planning ${name} for "${input.stage}"…`)
 			const stack = yield* Alchemist.importStack("alchemy.run.ts")
 			const plan = yield* Alchemist.plan({
