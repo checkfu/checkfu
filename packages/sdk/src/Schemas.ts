@@ -6,6 +6,7 @@ import {
 	MAX_MACHINE_CREDENTIAL_ENV_LENGTH,
 	isReservedMachineEnv,
 } from "./MachineCredentialEnv.ts"
+import { isLocalOrPrivateHost } from "./WebhookUrl.ts"
 
 export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 
@@ -25,7 +26,6 @@ export const MAX_TIMEZONE_LENGTH = 64
 export const MAX_IDENTIFIER_LENGTH = 256
 export const MAX_TITLE_LENGTH = 1024
 export const MAX_SESSION_INITIAL_EVENTS = 50
-export const MAX_MESSAGE_TEXT_LENGTH = 16_384
 export const MAX_THINKING_TEXT_LENGTH = 16_384
 export const MAX_ERROR_TYPE_LENGTH = 128
 export const MAX_ERROR_MESSAGE_LENGTH = 4096
@@ -110,6 +110,7 @@ export type AgentModel = typeof AgentModel.Type
 
 export const MAX_MCP_SERVER_URL_LENGTH = 2048
 export const MAX_MCP_SERVERS = 20
+export const MAX_OPENAPI_TOOLSETS = 20
 export const MAX_MCP_SERVER_NAME_LENGTH = 32
 
 export const McpServerUrl = Schema.String.check(
@@ -142,7 +143,7 @@ export const McpServerCredential = Schema.Struct({
 export type McpServerCredential = typeof McpServerCredential.Type
 
 export const McpServerCredentials = Schema.Array(McpServerCredential).check(
-	Schema.isMaxLength(MAX_MCP_SERVERS),
+	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_OPENAPI_TOOLSETS),
 )
 
 export const MachineCredentialEnv = Schema.String.check(
@@ -222,11 +223,151 @@ export const CustomTool = Schema.Struct({
 })
 export type CustomTool = typeof CustomTool.Type
 
-export const AgentTool = Schema.Union([McpToolset, CustomTool])
+export const MAX_OPENAPI_OPERATIONS = 256
+export const MAX_OPENAPI_OPERATION_NAME_LENGTH = 64
+export const MAX_OPENAPI_DESCRIPTION_LENGTH = 1024
+export const MAX_OPENAPI_PATH_LENGTH = 2048
+export const MAX_OPENAPI_PARAMETERS = 64
+
+export const OpenApiBaseUrl = Schema.String.check(
+	Schema.isMaxLength(MAX_MCP_SERVER_URL_LENGTH),
+	Schema.makeFilter((url: string) => {
+		const parsed = URL.canParse(url) ? new URL(url) : undefined
+		return (
+			(parsed !== undefined &&
+				parsed.protocol === "https:" &&
+				parsed.username === "" &&
+				parsed.password === "" &&
+				parsed.search === "" &&
+				parsed.hash === "" &&
+				!isLocalOrPrivateHost(parsed.hostname) &&
+				!url.includes("?") &&
+				!url.includes("#")) ||
+			"A base_url uses a public HTTPS address with only a server and optional path."
+		)
+	}),
+).annotate({
+	description:
+		"The public HTTPS origin and path where the API is served. All calls use this origin and stay under this path.",
+})
+
+export const OpenApiOperationName = Schema.String.check(
+	Schema.isMaxLength(MAX_OPENAPI_OPERATION_NAME_LENGTH),
+	Schema.isPattern(/^[A-Za-z_][A-Za-z0-9_]*$/u, {
+		expected: "a letter or underscore, then letters, digits and underscores",
+	}),
+)
+
+export const OpenApiMethod = Schema.Literals([
+	"get",
+	"put",
+	"post",
+	"delete",
+	"options",
+	"head",
+	"patch",
+])
+export type OpenApiMethod = typeof OpenApiMethod.Type
+
+export const OpenApiParameter = Schema.Struct({
+	name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+	in: Schema.Literals(["path", "query", "header"]),
+	required: Schema.Boolean,
+	style: Schema.Literals([
+		"simple",
+		"form",
+		"spaceDelimited",
+		"pipeDelimited",
+		"deepObject",
+		"json",
+	]),
+	explode: Schema.Boolean,
+})
+export type OpenApiParameter = typeof OpenApiParameter.Type
+
+export const OpenApiOperation = Schema.Struct({
+	name: OpenApiOperationName,
+	description: Schema.String.check(Schema.isMaxLength(MAX_OPENAPI_DESCRIPTION_LENGTH)),
+	method: OpenApiMethod,
+	path: Schema.String.check(
+		Schema.isMaxLength(MAX_OPENAPI_PATH_LENGTH),
+		Schema.isPattern(/^\/[^?#]*$/u, { expected: "a path starting with a slash, without a query" }),
+	),
+	parameters: Schema.Array(OpenApiParameter).check(Schema.isMaxLength(MAX_OPENAPI_PARAMETERS)),
+	body: Schema.optionalKey(
+		Schema.Struct({
+			content_type: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+			required: Schema.Boolean,
+		}),
+	),
+	input_schema: Schema.JsonObject,
+	output_schema: Schema.optionalKey(Schema.JsonObject),
+}).annotate({
+	description:
+		"One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>.",
+})
+export type OpenApiOperation = typeof OpenApiOperation.Type
+
+export const OpenApiSelection = Schema.Struct({
+	operations: Schema.optionalKey(
+		Schema.Array(OpenApiOperationName).check(Schema.isMaxLength(MAX_OPENAPI_OPERATIONS)),
+	),
+	tags: Schema.optionalKey(
+		Schema.Array(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128))).check(
+			Schema.isMaxLength(64),
+		),
+	),
+}).annotate({
+	description:
+		"Keeps only the operations with one of these names (operationId, or method and path when it has none) or tags.",
+})
+export type OpenApiSelection = typeof OpenApiSelection.Type
+
+export const OpenApiDocumentSha256 = Schema.String.check(
+	Schema.isPattern(/^[0-9a-f]{64}$/u, { expected: "64 lowercase hexadecimal characters" }),
+)
+
+const OpenApiSourceFields = {
+	include: Schema.optionalKey(OpenApiSelection),
+	base_url: Schema.optionalKey(OpenApiBaseUrl),
+}
+
+export const OpenApiSource = Schema.Union([
+	Schema.Struct({ document_url: OpenApiBaseUrl, ...OpenApiSourceFields }),
+	Schema.Struct({ document_sha256: OpenApiDocumentSha256, ...OpenApiSourceFields }),
+]).annotate({
+	description:
+		"What the operations were read from: the document_url, or the SHA-256 of the inline document's canonical JSON (keys sorted), with the include and base_url the request gave.",
+})
+export type OpenApiSource = typeof OpenApiSource.Type
+
+export const OpenApiToolset = Schema.Struct({
+	type: Schema.Literal("openapi_toolset"),
+	name: McpServerName,
+	base_url: OpenApiBaseUrl,
+	source: Schema.optionalKey(OpenApiSource),
+	operations: Schema.Array(OpenApiOperation).check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_OPENAPI_OPERATIONS),
+		Schema.makeFilter(
+			(operations) =>
+				new Set(operations.map((operation) => operation.name)).size === operations.length ||
+				"Operations must have distinct names.",
+		),
+	),
+	default_config: McpToolset.fields.default_config.annotate({
+		description:
+			"Applies to operations without their own configuration. Operations require confirmation by default.",
+	}),
+	configs: McpToolset.fields.configs,
+})
+export type OpenApiToolset = typeof OpenApiToolset.Type
+
+export const AgentTool = Schema.Union([McpToolset, CustomTool, OpenApiToolset])
 export type AgentTool = typeof AgentTool.Type
 
 export const AgentTools = Schema.Array(AgentTool).check(
-	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS),
+	Schema.isMaxLength(MAX_MCP_SERVERS + MAX_CUSTOM_TOOLS + MAX_OPENAPI_TOOLSETS),
 )
 
 export const AgentSnapshot = Schema.Struct({
@@ -982,6 +1123,7 @@ import {
 	MAX_ARTIFACT_PATH_LENGTH,
 	MAX_FILE_NAME_LENGTH,
 	MAX_INLINE_TOTAL_BYTES,
+	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_SESSION_VAULTS,
 	MAX_MACHINE_CREDENTIALS,
 } from "./Limits.ts"
@@ -1570,7 +1712,7 @@ export const McpServerCredentialBindings = Schema.Array(
 		mcp_server_name: McpServerName,
 		credential_id: CredentialId,
 	}),
-).check(Schema.isMaxLength(MAX_MCP_SERVERS))
+).check(Schema.isMaxLength(MAX_MCP_SERVERS + MAX_OPENAPI_TOOLSETS))
 
 export const SessionVaultIds = Schema.Array(VaultId).check(Schema.isMaxLength(MAX_SESSION_VAULTS))
 

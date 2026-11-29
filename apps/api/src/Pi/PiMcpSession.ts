@@ -1,9 +1,25 @@
-import { MAX_MCP_SERVERS, McpServerBinding, mcpHostAllowed } from "@checkfu/domain/Mcp/McpServers"
-import type { AgentTool } from "@checkfu/domain/Mcp/McpServers"
+import {
+	MAX_MCP_SERVERS,
+	McpServerBinding,
+	mcpHostAllowed,
+	openApiToolsets,
+} from "@checkfu/domain/Mcp/McpServers"
+import type { AgentTool, OpenApiToolset } from "@checkfu/domain/Mcp/McpServers"
 import type { Extension } from "@earendil-works/pi-durable"
+import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
+import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type { CredentialAccess } from "../Api.ts"
+import {
+	API_CALL_TIMEOUT_MS,
+	ApiAnswer,
+	fetchAnswer,
+	outcomeOf,
+	uncertainApiAnswer,
+} from "../OpenApi/OpenApiCall.ts"
+import type { ApiRequest } from "../OpenApi/OpenApiCall.ts"
+import { buildRequest } from "../OpenApi/OpenApiRequest.ts"
 import {
 	MAX_TOOL_LIST_BYTES,
 	cacheableTools,
@@ -85,6 +101,12 @@ export interface SessionVaults {
 		args: Schema.JsonObject,
 		signal: AbortSignal | undefined,
 	) => Promise<McpCallOutcome>
+	readonly api: (
+		vaultId: string,
+		credentialId: string,
+		request: ApiRequest,
+		signal: AbortSignal | undefined,
+	) => Promise<ApiAnswer | McpFailure>
 }
 
 export interface VaultMcpRemote {
@@ -104,10 +126,16 @@ export interface VaultMcpRemote {
 		callId: string,
 	) => Promise<Schema.Json>
 	readonly mcpCancel: (callId: string) => Promise<void>
+	readonly apiCall: (
+		credentialId: string,
+		request: ApiRequest,
+		callId: string,
+	) => Promise<Schema.Json>
 }
 
 const decodeList = Schema.decodeUnknownOption(McpListOutcome)
 const decodeCall = Schema.decodeUnknownOption(McpCallOutcome)
+const decodeAnswer = Schema.decodeUnknownOption(ApiAnswer)
 const unreadable = (): McpFailure => ({
 	ok: false,
 	message: "The MCP server's answer could not be returned.",
@@ -132,6 +160,7 @@ export const vaultsOver = (
 		signal: AbortSignal | undefined,
 		decode: (answer: Schema.Json) => Option.Option<A>,
 		ask: (vault: VaultMcpRemote, callId: string) => Promise<Schema.Json>,
+		responseFailure?: McpFailure,
 	): Promise<A | McpFailure> => {
 		const { promise: gaveUp, resolve } = Promise.withResolvers<McpFailure>()
 		let cancel: (() => void) | undefined
@@ -155,14 +184,17 @@ export const vaultsOver = (
 			cancel = () => {
 				vault.mcpCancel(callId).catch(() => undefined)
 			}
-			return Option.getOrElse(decode(await ask(vault, callId)), unreadable)
+			return Option.getOrElse(
+				decode(await ask(vault, callId)),
+				() => responseFailure ?? unreadable(),
+			)
 		}
 		if (signal?.aborted === true) {
 			return INTERRUPTED
 		}
 		signal?.addEventListener("abort", giveUp, { once: true })
 		try {
-			return await Promise.race([perform().catch(unreached), gaveUp])
+			return await Promise.race([perform().catch(() => responseFailure ?? unreached()), gaveUp])
 		} finally {
 			signal?.removeEventListener("abort", giveUp)
 		}
@@ -175,6 +207,15 @@ export const vaultsOver = (
 		call: (vaultId, credentialId, url, tool, args, signal) =>
 			asked(vaultId, credentialId, signal, decodeCall, (vault, callId) =>
 				vault.mcpCall(credentialId, sessionKey, url, tool, args, callId),
+			),
+		api: (vaultId, credentialId, request, signal) =>
+			asked(
+				vaultId,
+				credentialId,
+				signal,
+				decodeAnswer,
+				(vault, callId) => vault.apiCall(credentialId, request, callId),
+				uncertainApiAnswer(request.method, "The API response could not be read."),
 			),
 	}
 }
@@ -239,6 +280,11 @@ export const makeSessionMcp = (options: {
 			return refused === undefined ? NO_CREDENTIAL : { refused }
 		},
 	})
+
+	const apiOf = (binding: McpServerBinding): OpenApiToolset | undefined =>
+		openApiToolsets(options.agentTools()).find(
+			(toolset) => toolset.name === binding.name && toolset.base_url === binding.url,
+		)
 
 	const catalogOf = (binding: McpServerBinding): typeof CatalogEntry.Type | undefined => {
 		const text = kv.get(catalogKey(binding.name))
@@ -343,6 +389,9 @@ export const makeSessionMcp = (options: {
 	}
 
 	const needsListing = (binding: McpServerBinding, turn: typeof Brought.Type): boolean => {
+		if (apiOf(binding) !== undefined) {
+			return false
+		}
 		const entry = catalogOf(binding)
 		if (entry === undefined) {
 			return true
@@ -356,22 +405,87 @@ export const makeSessionMcp = (options: {
 
 	const servers = () =>
 		withinCatalog(
-			current().servers.map((binding) => ({
-				binding,
-				tools: catalogOf(binding)?.catalog ?? {
-					status: "unavailable" as const,
-					reason: "it has not been reached yet",
-				},
-			})),
+			current().servers.map((binding) => {
+				const api = apiOf(binding)
+				return {
+					binding,
+					tools:
+						api !== undefined
+							? {
+									status: "listed" as const,
+									tools: api.operations.map((operation) => ({
+										name: operation.name,
+										description: operation.description,
+										inputSchema: operation.input_schema,
+										...(operation.output_schema === undefined
+											? {}
+											: { outputSchema: operation.output_schema }),
+									})),
+								}
+							: (catalogOf(binding)?.catalog ?? {
+									status: "unavailable" as const,
+									reason: "it has not been reached yet",
+								}),
+				}
+			}),
 		)
 
 	let registry: McpRegistry = mcpRegistry(servers(), options.agentTools())
+
+	const send = options.fetch ?? fetch
+
+	const callApi = async (
+		toolset: OpenApiToolset,
+		binding: McpServerBinding,
+		tool: McpToolDescriptor,
+		args: Schema.JsonObject,
+		signal: AbortSignal | undefined,
+	): Promise<McpCallOutcome> => {
+		const operation = toolset.operations.find((declared) => declared.name === tool.name)
+		if (operation === undefined) {
+			return { ok: false, message: `${tool.name} is not an operation of ${toolset.name}.` }
+		}
+		const built = Effect.runSync(Effect.result(buildRequest(operation, args, toolset.base_url)))
+		if (Result.isFailure(built)) {
+			return { ok: false, message: built.failure.message }
+		}
+		const request: ApiRequest = {
+			...built.success,
+			headers: built.success.headers.map(([name, value]) => [name, value] as const),
+		}
+		const { vault_id, credential_id } = binding
+		const timedOut = uncertainApiAnswer(
+			request.method,
+			`The API did not answer within ${API_CALL_TIMEOUT_MS / 1000} seconds.`,
+		)
+		const answer =
+			credential_id === null
+				? await withMcpDeadline(
+						(deadline) => fetchAnswer(send, request, deadline),
+						signal,
+						API_CALL_TIMEOUT_MS,
+						timedOut,
+					)
+				: vault_id === null
+					? { ok: false as const, message: MCP_CREDENTIAL_ENDED }
+					: await withMcpDeadline(
+							(deadline) => options.vaults.api(vault_id, credential_id, request, deadline),
+							signal,
+							API_CALL_TIMEOUT_MS,
+							timedOut,
+						)
+		return answer.ok ? outcomeOf(operation, answer) : answer
+	}
 
 	const dispatch: McpDispatch = async (binding, tool, args, signal) => {
 		const turn = options.admittedTurn()
 		const refused = refusal(binding, turn, signal)
 		if (refused !== undefined) {
 			return { ok: false, message: refused }
+		}
+		const toolset = apiOf(binding)
+		if (toolset !== undefined) {
+			return callApi(toolset, binding, tool, args, signal)
 		}
 		if (binding.credential_id === null) {
 			const scope = mcpCallScope(turn, MAX_MCP_RESPONSE_BYTES, signal)
@@ -391,7 +505,15 @@ export const makeSessionMcp = (options: {
 		extensions: (): ReadonlyArray<Extension> => {
 			const kept = servers()
 			registry = mcpRegistry(kept, options.agentTools())
-			return kept.map(({ binding, tools }) => mcpExtension(binding, tools, registry, dispatch))
+			return kept.map(({ binding, tools }) =>
+				mcpExtension(
+					binding,
+					tools,
+					registry,
+					dispatch,
+					apiOf(binding) === undefined ? "MCP server" : "HTTP API",
+				),
+			)
 		},
 		toolOf: (name: string) => registry.toolOf(name),
 		publish: (turn: number, mcp: McpTurn): boolean => {

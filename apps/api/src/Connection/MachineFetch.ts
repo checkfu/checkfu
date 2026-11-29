@@ -5,8 +5,6 @@ import { scrubValue, secretForms } from "./Scrub.ts"
 import { scrubStream } from "./ScrubStream.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
 
-const refused = (message: string): Response => new Response(message, { status: 403 })
-
 const DROPPED_HEADERS = [
 	CREDENTIAL_HEADER,
 	"authorization",
@@ -24,24 +22,33 @@ const DROPPED_HEADERS = [
 const COMPRESSED =
 	"The service answered with a compressed body, which can't be checked for the credential."
 
-export const makeMachineFetch =
+export interface Refused {
+	readonly refused: string
+	readonly status: 403 | 502
+}
+
+export const makeCredentialedFetch =
 	(custody: Pick<SecretCustody, "read" | "ended">, fetchFn: typeof fetch = fetch) =>
-	async (request: Request): Promise<Response> => {
+	async (request: Request): Promise<Response | Refused> => {
 		const credentialId = request.headers.get(CREDENTIAL_HEADER)
 		if (credentialId === null || credentialId === "") {
-			return refused("The request names no credential.")
+			return { refused: "The request names no credential.", status: 403 }
 		}
 		const held = custody.read(credentialId)
 		if (held === null) {
-			return refused(
-				custody.ended(credentialId)
+			return {
+				refused: custody.ended(credentialId)
 					? `The credential ${credentialId} can't be used right now: it or its vault was archived or deleted.`
 					: `The credential ${credentialId} can't be used right now: it holds no token. Send its token again with an update to the credential.`,
-			)
+				status: 403,
+			}
 		}
 		const binding = credentialBinding(held.auth)
 		if (!matchesBinding(binding, request.url)) {
-			return refused(`The credential ${credentialId} is not for ${new URL(request.url).origin}.`)
+			return {
+				refused: `The credential ${credentialId} is not for ${new URL(request.url).origin}.`,
+				status: 403,
+			}
 		}
 		const added = sendHeaders(binding.send, held.token)
 		const headers = new Headers(request.headers)
@@ -56,15 +63,15 @@ export const makeMachineFetch =
 			() => null,
 		)
 		if (response === null) {
-			return new Response(
-				`The credential ${credentialId} was added, but ${new URL(request.url).origin} could not be reached.`,
-				{ status: 502 },
-			)
+			return {
+				refused: `The credential ${credentialId} was added, but ${new URL(request.url).origin} could not be reached.`,
+				status: 502,
+			}
 		}
 		const encoding = response.headers.get("content-encoding")?.trim().toLowerCase() ?? ""
 		if (encoding !== "" && encoding !== "identity") {
-			await response.body?.cancel().catch(() => undefined)
-			return new Response(COMPRESSED, { status: 502 })
+			void response.body?.cancel().catch(() => undefined)
+			return { refused: COMPRESSED, status: 502 }
 		}
 		const secrets = sentSecrets(binding.send, held.token)
 		const scrub = scrubValue(secrets)
@@ -93,3 +100,14 @@ export const makeMachineFetch =
 			headers: answered,
 		})
 	}
+
+export const makeMachineFetch = (
+	custody: Pick<SecretCustody, "read" | "ended">,
+	fetchFn: typeof fetch = fetch,
+) => {
+	const credentialed = makeCredentialedFetch(custody, fetchFn)
+	return async (request: Request): Promise<Response> => {
+		const answer = await credentialed(request)
+		return "refused" in answer ? new Response(answer.refused, { status: answer.status }) : answer
+	}
+}
