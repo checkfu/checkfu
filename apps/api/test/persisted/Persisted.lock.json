@@ -1,7 +1,12 @@
 {
 	"version": 1,
 	"retired": {},
-	"reviewed": {},
+	"reviewed": {
+		"policy-delivery:Checkfu.StartTurn/TurnInput": {
+			"schema": "7182e0e73e71162d6d8df6469f952644ed3d089112f2871fff3f807ae6ec1831",
+			"reason": "TurnInput v10 preserves the prior encoded fields and permits an absent turn_system_context in older queued deliveries. Both start policies use systemContextForSegment: an absent field uses the retained system_context, while explicit null preserves a turn that started without context. The view version advances to 10; the policy name and key are unchanged. Sessions.story.test.ts covers retained context, explicit null and an explicit captured value; the archived 18-cut reader check verifies stored samples."
+		}
+	},
 	"baselines": [
 		{
 			"label": "current-schema",
