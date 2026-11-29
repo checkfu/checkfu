@@ -1,8 +1,8 @@
-import { constants, lstatSync } from "node:fs"
-import { copyFile, mkdir, mkdtemp, open, readdir, rm, unlink } from "node:fs/promises"
+import { constants } from "node:fs"
+import { copyFile, mkdir, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
-import { validateOutputDirectory } from "./VerifyDirectory.ts"
+import { reserveOutput, validateOutputDirectory } from "./VerifyDirectory.ts"
 
 const RESERVATION = ".checkfu-candidate.lock"
 const unsafe = (path: string) =>
@@ -48,22 +48,16 @@ export const prepareCandidateDirectory = async (
 	const directory = validateCandidateDestination(root, destination, outputs)
 	await mkdir(directory, { recursive: true })
 	const lock = join(directory, RESERVATION)
-	const reservation = await open(lock, "wx", 0o600).catch((error: unknown) => {
-		if (error instanceof Error && "code" in error && error.code === "EEXIST") {
-			throw new Error(
+	const reservation = await reserveOutput(
+		lock,
+		(cause) =>
+			new Error(
 				`Package preparation holds ${lock}. Wait for it to finish or choose a fresh empty directory.`,
-				{ cause: error },
-			)
-		}
-		throw error
-	})
-	const owner = await reservation.stat({ bigint: true })
-	const ownsReservation = () => {
-		const current = lstatSync(lock, { bigint: true, throwIfNoEntry: false })
-		return current?.dev === owner.dev && current.ino === owner.ino
-	}
+				{ cause },
+			),
+	)
 	const requireOwner = () => {
-		if (!ownsReservation()) {
+		if (!reservation.owns()) {
 			throw new Error(`Package preparation no longer owns ${lock}. Choose a fresh empty directory.`)
 		}
 	}
@@ -97,12 +91,6 @@ export const prepareCandidateDirectory = async (
 			await rm(staging, { recursive: true, force: true })
 		}
 	} finally {
-		try {
-			if (ownsReservation()) {
-				await unlink(lock)
-			}
-		} finally {
-			await reservation.close()
-		}
+		await reservation.release()
 	}
 }
