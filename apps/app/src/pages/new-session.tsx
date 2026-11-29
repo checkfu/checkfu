@@ -320,8 +320,15 @@ export function NewSessionPage({
 				startKey.settle()
 				return session
 			} catch (error) {
-				if (fileId !== undefined && error instanceof ApiError && error.status === 404) {
-					void queryClient.invalidateQueries({ queryKey: fileQuery(fileId).queryKey, exact: true })
+				if (error instanceof ApiError && error.status === 404) {
+					for (const resource of resources) {
+						if (resource.type === "file") {
+							void queryClient.invalidateQueries({
+								queryKey: fileQuery(resource.fileId).queryKey,
+								exact: true,
+							})
+						}
+					}
 				}
 				throw error
 			}
@@ -371,7 +378,9 @@ export function NewSessionPage({
 					className="max-w-2xl"
 					onSubmit={(event) => {
 						event.preventDefault()
-						start.run()
+						if (canStart) {
+							start.run()
+						}
 					}}
 				>
 					<fieldset disabled={start.blocked} className="min-w-0 space-y-4">

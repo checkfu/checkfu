@@ -3,9 +3,12 @@ import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { Input } from "@checkfu/ui/input"
-import { useState } from "react"
+import { useMountEffect } from "@checkfu/ui/use-mount-effect"
+import { useMutation } from "@tanstack/react-query"
+import { useRef, useState } from "react"
 import type * as React from "react"
-import { useAction, useSubmissionKey } from "./use-action.ts"
+import { errorMessage } from "./api.ts"
+import { useSubmissionKey } from "./use-action.ts"
 
 interface UploadedFile {
 	readonly id: string
@@ -20,7 +23,11 @@ const isUploadedFile = (value: unknown): value is UploadedFile =>
 	"filename" in value &&
 	typeof value.filename === "string"
 
-async function uploadFile(file: File, idempotencyKey: string): Promise<UploadedFile> {
+async function uploadFile(
+	file: File,
+	idempotencyKey: string,
+	signal: AbortSignal,
+): Promise<UploadedFile> {
 	if (file.size > MAX_FILE_BYTES) {
 		throw new Error(`A file may be at most ${MAX_FILE_BYTES / 1024 / 1024} MiB.`)
 	}
@@ -32,6 +39,7 @@ async function uploadFile(file: File, idempotencyKey: string): Promise<UploadedF
 		method: "POST",
 		headers: { "content-type": "application/octet-stream", "idempotency-key": idempotencyKey },
 		body: file,
+		signal,
 	})
 	if (response.status === 401) {
 		throw new Error("Sign in again to upload files.")
@@ -57,22 +65,55 @@ export function FileUpload({
 	const [selection, setSelection] = useState(0)
 	const [inputKey, setInputKey] = useState(0)
 	const key = useSubmissionKey()
-	const upload = useAction(
-		async (chosen: File, revision: number) => {
-			onBlockedChange(true)
-			return uploadFile(chosen, key.keyFor({ selection: revision }))
-		},
-		{
-			then: (saved) => {
-				key.settle()
-				setFile(undefined)
-				setSelection((value) => value + 1)
-				setInputKey((value) => value + 1)
-				onUploaded(saved)
+	const active = useRef<AbortController>(undefined)
+	useMountEffect(() => {
+		return () => {
+			if (active.current !== undefined) {
+				active.current.abort()
+				active.current = undefined
 				onBlockedChange(false)
-			},
+			}
+		}
+	})
+	const upload = useMutation({
+		networkMode: "always",
+		mutationFn: ({
+			file,
+			id,
+			controller,
+		}: {
+			file: File
+			id: string
+			controller: AbortController
+		}) => uploadFile(file, id, controller.signal),
+		onSuccess: (saved, { controller }) => {
+			if (active.current !== controller) {
+				return
+			}
+			active.current = undefined
+			key.settle()
+			setFile(undefined)
+			setInputKey((value) => value + 1)
+			onUploaded(saved)
+			onBlockedChange(false)
 		},
-	)
+	})
+	const attach = (chosen: File, revision: number) => {
+		active.current?.abort()
+		const controller = new AbortController()
+		active.current = controller
+		onBlockedChange(true)
+		upload.mutate({ file: chosen, id: key.keyFor({ selection: revision }), controller })
+	}
+	const cancel = () => {
+		active.current?.abort()
+		active.current = undefined
+		upload.reset()
+		key.settle()
+		setFile(undefined)
+		setInputKey((value) => value + 1)
+		onBlockedChange(false)
+	}
 	return (
 		<div className="space-y-2 rounded-lg border p-3">
 			<Field
@@ -82,15 +123,15 @@ export function FileUpload({
 				<Input
 					key={inputKey}
 					type="file"
-					disabled={upload.pending}
+					disabled={upload.isPending}
 					onChange={(event) => {
 						const chosen = event.target.files?.[0]
 						setFile(chosen)
 						setSelection(selection + 1)
 						if (chosen !== undefined) {
-							upload.run(chosen, selection + 1)
+							attach(chosen, selection + 1)
 						} else {
-							onBlockedChange(false)
+							cancel()
 						}
 					}}
 				/>
@@ -100,28 +141,18 @@ export function FileUpload({
 					<Button
 						type="button"
 						size="sm"
-						disabled={upload.pending}
-						onClick={() => upload.run(file, selection)}
+						disabled={upload.isPending}
+						onClick={() => attach(file, selection)}
 					>
-						{upload.pending ? `Uploading ${file.name}…` : `Retry ${file.name}`}
+						{upload.isPending ? `Uploading ${file.name}…` : `Retry ${file.name}`}
 					</Button>
-					<Button
-						type="button"
-						size="sm"
-						variant="ghost"
-						disabled={upload.pending}
-						onClick={() => {
-							setFile(undefined)
-							setInputKey((value) => value + 1)
-							onBlockedChange(false)
-						}}
-					>
+					<Button type="button" size="sm" variant="ghost" onClick={cancel}>
 						Cancel attachment
 					</Button>
 				</div>
 			)}
-			{file === undefined || upload.error === undefined ? null : (
-				<Callout tone="error">{upload.error}</Callout>
+			{file === undefined || upload.error === null ? null : (
+				<Callout tone="error">{errorMessage(upload.error)}</Callout>
 			)}
 		</div>
 	)
