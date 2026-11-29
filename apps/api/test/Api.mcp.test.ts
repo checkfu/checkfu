@@ -140,7 +140,12 @@ const credentialIn = (call: Call, url = DOCS) =>
 		const vault = yield* call("POST", "/v1/vaults", { display_name: "Team" })
 		expect(vault.status).toBe(201)
 		const credential = yield* call("POST", `/v1/vaults/${vault.body.id}/credentials`, {
-			auth: { type: "static_bearer", token: TOKEN, mcp_server_url: url },
+			auth: {
+				type: "static_secret",
+				scope: { match: "exact", targets: [url] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+				token: TOKEN,
+			},
 		})
 		expect(credential.status).toBe(201)
 		return { vault: vault.body.id as string, credential: credential.body.id as string }
@@ -251,6 +256,58 @@ describe("Session credentials", () => {
 		)
 	})
 
+	it("binds a server to an API token named for it whose target is a prefix of the server URL, and never by vault alone", async () => {
+		await world((call) =>
+			Effect.gen(function* () {
+				const agent = yield* agentWith(call, [{ type: "url", name: "docs", url: DOCS }])
+				const env = yield* environment(call)
+				const vault = yield* call("POST", "/v1/vaults", { display_name: "Team" })
+				const token = (targets: ReadonlyArray<string>) =>
+					call("POST", `/v1/vaults/${vault.body.id}/credentials`, {
+						auth: {
+							type: "static_secret",
+							scope: { match: "prefix", targets },
+							send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+							token: TOKEN,
+						},
+					})
+				const prefix = yield* token(["https://docs.mcp.example/"])
+				const other = yield* token(["https://docs.mcp.example/other"])
+				expect([prefix.status, other.status]).toEqual([201, 201])
+				const create = (extra: {
+					readonly mcp_server_credentials?: ReadonlyArray<{
+						readonly mcp_server_name: string
+						readonly credential_id: string
+					}>
+				}) =>
+					call("POST", "/v1/sessions", {
+						agent: agent.id,
+						environment_id: env.id,
+						vault_ids: [vault.body.id],
+						...extra,
+					})
+
+				const byVault = yield* create({})
+				expect(byVault.status).toBe(201)
+				expect(byVault.body.mcp_server_credentials).toEqual([])
+
+				const named = yield* create({
+					mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: prefix.body.id }],
+				})
+				expect(named.status).toBe(201)
+				expect(named.body.mcp_server_credentials).toEqual([
+					{ mcp_server_name: "docs", credential_id: prefix.body.id, vault_id: vault.body.id },
+				])
+
+				const mismatched = yield* create({
+					mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: other.body.id }],
+				})
+				expect(mismatched.status).toBe(400)
+				expect(mismatched.body.error.code).toBe("mcp_server_credential_invalid")
+			}),
+		)
+	})
+
 	it("binds a server to the credential holding its URL while that credential's token is still being stored", async () => {
 		await world((call, vaults) =>
 			Effect.gen(function* () {
@@ -261,7 +318,12 @@ describe("Session credentials", () => {
 				const path = `/v1/vaults/${vault}/credentials`
 				vaults.unreachable.add(vault)
 				const storing = yield* call("POST", path, {
-					auth: { type: "static_bearer", token: TOKEN, mcp_server_url: DOCS },
+					auth: {
+						type: "static_secret",
+						scope: { match: "exact", targets: [DOCS] },
+						send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+						token: TOKEN,
+					},
 				})
 				expect(storing.status).toBe(503)
 				const credential = /vcrd_[0-9a-f]+/u.exec(JSON.stringify(storing.body))?.[0] ?? ""
@@ -279,7 +341,7 @@ describe("Session credentials", () => {
 
 				vaults.unreachable.clear()
 				const stored = yield* call("POST", `${path}/${credential}`, {
-					auth: { type: "static_bearer", token: TOKEN },
+					token: TOKEN,
 				})
 				expect(stored.status).toBe(200)
 				expect((yield* call("GET", `${path}/${credential}`)).body.custody).toBe("held")

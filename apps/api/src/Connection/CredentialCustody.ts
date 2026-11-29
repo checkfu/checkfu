@@ -22,7 +22,6 @@ export interface ConnectionExecutorService {
 		vaultId: string,
 		credentialId: string,
 		secret: HeldSecret,
-		target: string,
 		mode: PutMode,
 	) => Effect.Effect<PutOutcome, ConnectionCallFailed>
 	readonly erase: (
@@ -69,8 +68,7 @@ export const CredentialSecretsLive = CredentialSecrets.toLayer(
 					.put(
 						args.vault_id,
 						args.credential_id,
-						{ type: "static_bearer", token: Redacted.value(args.secret) },
-						args.mcp_server_url,
+						{ auth: args.auth, token: Redacted.value(args.secret) },
 						args.mode,
 					)
 					.pipe(Effect.catchTag("ConnectionCallFailed", unavailable("put", args.credential_id))),

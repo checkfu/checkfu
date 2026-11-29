@@ -14,7 +14,17 @@ import {
 	vaultsPage,
 } from "../src/queries.ts"
 import { routeTree } from "../src/routeTree.gen.ts"
-import { button, click, mount, newQueryClient, settle, stubApi, submit, type } from "./dom.tsx"
+import {
+	button,
+	choose,
+	click,
+	mount,
+	newQueryClient,
+	settle,
+	stubApi,
+	submit,
+	type,
+} from "./dom.tsx"
 
 const AT = "2026-11-24T00:00:00.000Z"
 const TOKEN = "sk-live-do-not-show-9f3a"
@@ -34,7 +44,11 @@ const credential: JsonVaultCredential = {
 	type: "vault_credential",
 	vault_id: "vlt_1",
 	display_name: "GitHub",
-	auth: { type: "static_bearer", mcp_server_url: "https://mcp.example.com/mcp" },
+	auth: {
+		type: "static_secret",
+		scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
+		send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+	},
 	custody: "held",
 	created_at: AT,
 	updated_at: AT,
@@ -121,13 +135,90 @@ describe("vault pages", () => {
 			path: "/v1/vaults/vlt_1/credentials",
 			body: {
 				display_name: "Linear",
-				auth: { type: "static_bearer", token: TOKEN, mcp_server_url: "https://mcp.linear.app/mcp" },
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: ["https://mcp.linear.app/mcp"] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token: TOKEN,
+				},
 			},
 		})
 		expect(page.container.textContent).toContain("Linear")
 		expect(held(page.container, queryClient)).not.toContain(TOKEN)
 		page.unmount()
 	})
+
+	it.each([
+		{
+			sendAs: "header",
+			send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+			shown: "Authorization: Bearer {token}",
+		},
+		{
+			sendAs: "basic",
+			send: { type: "basic", username: "{token}", password: "X" },
+			shown: "Basic auth, user {token}",
+		},
+	])(
+		"creates an API token for other services, sent as a $sendAs",
+		async ({ sendAs, send, shown }) => {
+			const saved: JsonVaultCredential = {
+				...credential,
+				id: "vcrd_api",
+				display_name: "Billing API",
+				auth: {
+					type: "static_secret",
+					scope: {
+						match: "prefix",
+						targets: ["https://api.billing.example/v1/", "https://files.billing.example/"],
+					},
+					send: send as Extract<JsonVaultCredential["auth"], { type: "static_secret" }>["send"],
+				},
+			}
+			const sent = stubApi((request) =>
+				request.method === "POST" ? { body: saved } : { body: pageOf([saved]) },
+			)
+			const queryClient = withCredentials([])
+			const page = await mount(<VaultView vault={vault} />, queryClient)
+			const form = [...page.container.querySelectorAll("form")].find((candidate) =>
+				candidate.textContent?.includes("Add a credential"),
+			)
+			const [kind] = [...(form?.querySelectorAll("select") ?? [])]
+			await choose(kind ?? null, "prefix")
+			expect(form?.querySelector('input[type="url"]')).toBeNull()
+			const [name] = [...(form?.querySelectorAll<HTMLInputElement>("input:not([type])") ?? [])]
+			await type(name ?? null, "Billing API")
+			await type(
+				form?.querySelector("textarea") ?? null,
+				"https://api.billing.example/v1/\n\nhttps://files.billing.example/",
+			)
+			if (sendAs === "basic") {
+				await choose([...(form?.querySelectorAll("select") ?? [])][1] ?? null, "basic")
+			}
+			await type(form?.querySelector('input[type="password"]') ?? null, TOKEN)
+			await submit(form)
+
+			expect(sent.find((request) => request.method === "POST")).toMatchObject({
+				path: "/v1/vaults/vlt_1/credentials",
+				body: {
+					display_name: "Billing API",
+					auth: {
+						type: "static_secret",
+						scope: {
+							match: "prefix",
+							targets: ["https://api.billing.example/v1/", "https://files.billing.example/"],
+						},
+						send,
+						token: TOKEN,
+					},
+				},
+			})
+			await waitFor(() => expect(page.container.textContent).toContain(shown))
+			expect(page.container.textContent).toContain("https://files.billing.example/")
+			expect(held(page.container, queryClient)).not.toContain(TOKEN)
+			page.unmount()
+		},
+	)
 
 	it("waits for a pending credential create until its token is stored", async () => {
 		const consoleErrors = vi.spyOn(console, "error")
@@ -465,7 +556,7 @@ describe("vault pages", () => {
 
 		expect(sent.find((request) => request.method === "POST")).toMatchObject({
 			path: "/v1/vaults/vlt_1/credentials/vcrd_1",
-			body: { auth: { type: "static_bearer", token: TOKEN } },
+			body: { token: TOKEN },
 		})
 		expect(page.container.querySelector('td input[type="password"]')).toBeNull()
 		expect(held(page.container, queryClient)).not.toContain(TOKEN)
@@ -787,7 +878,7 @@ describe("vault pages", () => {
 				} else {
 					await type(
 						page.container.querySelector('input[type="url"]'),
-						credential.auth.mcp_server_url,
+						"https://mcp.example.com/mcp",
 					)
 				}
 				const field = page.container.querySelector<HTMLInputElement>(

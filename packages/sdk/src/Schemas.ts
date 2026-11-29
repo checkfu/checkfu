@@ -1,5 +1,8 @@
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
+import { CredentialSend, CredentialTargets } from "./CredentialTarget.ts"
+
+export { matchesAnyTarget, matchesBinding } from "./CredentialTarget.ts"
 
 export const MAX_AGENT_NAME_LENGTH = 256
 export const MAX_AGENT_DESCRIPTION_LENGTH = 2048
@@ -1277,12 +1280,14 @@ export const CredentialDisplayName = Schema.String.check(
 	Schema.isMinLength(1),
 	Schema.isMaxCodePoints(MAX_CREDENTIAL_DISPLAY_NAME_LENGTH),
 )
-export const StaticBearerAuth = Schema.Struct({
-	type: Schema.Literal("static_bearer"),
-	mcp_server_url: McpServerUrl,
+export const CredentialAuth = Schema.Struct({
+	type: Schema.Literal("static_secret"),
+	scope: Schema.Union([
+		Schema.Struct({ match: Schema.Literal("exact"), targets: Schema.Tuple([McpServerUrl]) }),
+		Schema.Struct({ match: Schema.Literal("prefix"), targets: CredentialTargets }),
+	]),
+	send: CredentialSend,
 })
-
-export const CredentialAuth = Schema.Union([StaticBearerAuth])
 export type CredentialAuth = typeof CredentialAuth.Type
 
 export const MIN_CREDENTIAL_SECRET_LENGTH = 8

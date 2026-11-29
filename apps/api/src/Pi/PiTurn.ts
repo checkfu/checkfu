@@ -145,7 +145,7 @@ export const PiHarnessCalls = {
 	interruptWorkspace: { args: Schema.Tuple([Schema.String, TurnToken]), result: Schema.Void },
 	discardWorkspace: { args: Schema.Tuple([Schema.String]), result: Schema.Void },
 	putSecret: {
-		args: Schema.Tuple([Schema.String, Schema.String, HeldSecret, Schema.String, PutMode]),
+		args: Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode]),
 		result: PutOutcome,
 	},
 	eraseSecret: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Void },

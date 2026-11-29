@@ -1,4 +1,5 @@
 import { Button } from "@checkfu/ui/button"
+import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { shortId } from "@checkfu/ui/format"
@@ -12,7 +13,6 @@ import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import { Link } from "@tanstack/react-router"
 import type * as React from "react"
 import type { VaultList } from "../vault-list.ts"
-import { canonicalServerUrl } from "../mcp-url.ts"
 import { credentialQuery, credentialsQuery, lookup, vaultQuery } from "../queries.ts"
 import type { Lookup } from "../queries.ts"
 import { reconcile } from "../selection.ts"
@@ -26,15 +26,21 @@ export interface ExplicitCredential {
 
 export type ExplicitCredentials = Readonly<Record<string, ExplicitCredential>>
 
-export const isFor = (credential: JsonVaultCredential, server: Server): boolean => {
-	const stored = canonicalServerUrl(credential.auth.mcp_server_url)
-	return stored !== undefined && stored === canonicalServerUrl(server.url)
-}
+export const isFor = (credential: JsonVaultCredential, server: Server): boolean =>
+	matchesBinding(credential.auth.scope, server.url)
 
 const usable = (credential: JsonVaultCredential): boolean => credential.custody === "held"
 
 const activeOf = (vaults: ReadonlyArray<JsonVault>): ReadonlyArray<JsonVault> =>
 	vaults.filter((vault) => vault.archived_at === null)
+
+export const suggestedTokens = (
+	server: Server,
+	credentials: ReadonlyArray<JsonVaultCredential>,
+): ReadonlyArray<JsonVaultCredential> => {
+	const choices = choicesFor(server, credentials)
+	return choices.every((credential) => credential.auth.scope.match === "prefix") ? choices : []
+}
 
 const choicesFor = (
 	server: Server,
@@ -427,6 +433,14 @@ export function SessionCredentialFields({
 								))}
 							</Select>
 						</Field>
+						{chosen === undefined && suggestedTokens(server, credentials).length > 0 ? (
+							<Callout>
+								{suggestedTokens(server, credentials).length === 1
+									? "An API token in the chosen vaults matches this server."
+									: "API tokens in the chosen vaults match this server."}{" "}
+								API tokens are never matched from the vaults: choose one above to use it.
+							</Callout>
+						) : null}
 						{unresolved ? (
 							<p className="text-control text-muted-foreground">
 								Select its vault to view or replace this saved credential, or choose automatic

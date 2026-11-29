@@ -26,8 +26,6 @@ const passesOut = (name: string): boolean => {
 	return lower === "accept" || lower === "content-type" || lower.startsWith("mcp-")
 }
 
-const BEARER = "Bearer "
-
 const decodeCancellation = Schema.decodeUnknownOption(
 	Schema.fromJsonString(
 		Schema.Struct({
@@ -87,11 +85,12 @@ const leaving = (target: string, exit: McpExit, fetchFn: typeof fetch): HttpClie
 			const headers = new Headers(
 				Object.entries(request.headers).filter(([name]) => passesOut(name)),
 			)
-			if (pass.token !== null) {
-				headers.set("authorization", `${BEARER}${pass.token}`)
-				const sent = headers.get("authorization") ?? ""
-				call.sent.add(pass.token)
-				call.sent.add(sent.startsWith(BEARER) ? sent.slice(BEARER.length) : sent)
+			for (const [name, value] of pass.headers) {
+				headers.set(name, value)
+				call.sent.add(value)
+			}
+			for (const secret of pass.secrets) {
+				call.sent.add(secret)
 			}
 			const response = yield* Effect.tryPromise({
 				try: () =>

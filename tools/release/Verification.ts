@@ -175,6 +175,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Only the dashboard has browser reload and inline setup controls",
 	},
 	{
+		id: "browser-session-diagnostics",
+		group: "browser",
+		file: suite.browser,
+		promise: "Inspect a session in Chrome and download its complete captured event history",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome native download; production dashboard Worker and HTTP/domain; independent SDK compares persisted event identities",
+		notApplicable: "Only the dashboard has a session details panel and browser trace download",
+	},
+	{
 		id: "ui-agent-conflict",
 		group: "ui",
 		file: suite.ui,
