@@ -346,11 +346,11 @@ const settledRuns = (apiFetch: ApiFetch, automationId: string, count: number) =>
 		}),
 	)
 
-it("recovers committed opening when the same automation firing is redelivered", () => {
+it("replays committed Automation creation after a saved input is removed", () => {
 	const runtime = InMemory.make({ now: () => Date.parse(NOW) })
-	const interrupted = Deferred.makeUnsafe<void>()
-	const redelivery = Deferred.makeUnsafe<Effect.Effect<void>>()
-	let stopFirstReport = true
+	const resolving = Deferred.makeUnsafe<void>()
+	const release = Deferred.makeUnsafe<void>()
+	let blockNextLookup = false
 	const layer = Layer.effect(
 		Platform,
 		Effect.map(Platform, (platform) => ({
@@ -360,127 +360,262 @@ it("recovers committed opening when the same automation firing is redelivered", 
 					...host,
 					aggregate: (aggregate, kit) =>
 						Effect.map(host.aggregate(aggregate, kit), (store) =>
-							kit.name !== "Automation"
+							kit.name !== "MemoryStore"
 								? store
 								: {
 										...store,
-										send: (id, command, meta) =>
+										state: (id) =>
 											Effect.suspend(() => {
-												if (
-													stopFirstReport &&
-													Predicate.hasProperty(command, "_tag") &&
-													command._tag === "RecordAutomationRunStarted"
-												) {
-													stopFirstReport = false
-													return Deferred.succeed(interrupted, undefined).pipe(
-														Effect.andThen(
-															Effect.die(
-																new Error("Stopped after committing the automation session"),
-															),
-														),
-													)
+												if (!blockNextLookup) {
+													return store.state(id)
 												}
-												return store.send(id, command, meta)
+												blockNextLookup = false
+												return Deferred.succeed(resolving, undefined).pipe(
+													Effect.andThen(Deferred.await(release)),
+													Effect.andThen(store.state(id)),
+												)
 											}),
-									},
-						),
-					policy: (policy, kit) =>
-						Effect.map(host.policy(policy, kit), (store) =>
-							kit.name !== "StartAutomationRun"
-								? store
-								: {
-										receive: (delivery) => {
-											const receive = store.receive(delivery)
-											return Deferred.succeed(redelivery, receive).pipe(Effect.andThen(receive))
-										},
 									},
 						),
 				})),
 		})),
 	).pipe(Layer.provideMerge(runtime.layer))
-
 	return run(
 		(apiFetch) =>
 			Effect.gen(function* () {
 				const { agentId, environmentId } = yield* prerequisites(apiFetch)
-				const text = "Write the recovery report."
-				const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
-					name: "Recovery report",
+				const memory = yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/memory_stores", {
+					name: "Saved notes",
+				})
+				expect(memory.status).toBe(201)
+				const body = {
+					name: "Saved report",
 					agent: agentId,
 					environment_id: environmentId,
-					initial_events: message(text),
+					resources: [{ type: "memory_store", memory_store_id: memory.body.id }],
+					initial_events: message("Write the report."),
 					schedule: weekdayMornings,
-				})
-				expect(created.status).toBe(201)
-				const id = created.body.id
-				const automation = yield* Automation
-				const readAutomation = automation.get(AutomationId.make(id))
-				const first = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
-				const firstSession = `sess_${id}_1`
-				expect(first.body).toMatchObject({ status: "queued", session_id: firstSession })
-				yield* Deferred.await(interrupted).pipe(Effect.timeout("3 seconds"), Effect.orDie)
-				expect(yield* readAutomation).toMatchObject({ runs: 1, reported: 0 })
-				expect(
-					runtime.control.commits
-						.filter((commit) => commit.aggregate === "Session" && commit.id === firstSession)
-						.slice(0, 3)
-						.map((commit) => commit.index),
-				).toEqual([0, 1, 2])
-				expect((yield* call(apiFetch, "GET", `/v1/sessions/${firstSession}`)).status).toBe(200)
-
-				yield* Effect.flatten(Deferred.await(redelivery))
-				const recovered = yield* settledRuns(apiFetch, id, 1)
-				expect(recovered.body.data).toEqual([
-					expect.objectContaining({
-						run: 1,
-						status: "started",
-						session_id: firstSession,
-						error: null,
-					}),
-				])
-				expect(yield* readAutomation).toMatchObject({ runs: 1, reported: 1 })
-
-				const second = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
-				const secondSession = `sess_${id}_2`
-				expect(second.body).toMatchObject({ status: "queued", session_id: secondSession })
-				const settled = yield* settledRuns(apiFetch, id, 2)
-				expect(
-					settled.body.data.map((entry) => [
-						entry.run,
-						entry.status,
-						entry.session_id,
-						entry.error,
-					]),
-				).toEqual([
-					[1, "started", firstSession, null],
-					[2, "started", secondSession, null],
-				])
-				expect(yield* readAutomation).toMatchObject({ runs: 2, reported: 2 })
-				expect(
-					runtime.control.commits.filter(
-						(commit) => commit.aggregate === "Automation" && commit.id === id,
-					),
-				).toHaveLength(5)
-				expect(runtime.control.failures).toHaveLength(1)
-				for (const session of [firstSession, secondSession]) {
-					yield* waitForSession(
-						apiFetch,
-						session,
-						(state) => state.status === "idle" && state.turn === 1,
-					)
-					const events = yield* call<{
-						data: ReadonlyArray<{ type: string; content?: ReadonlyArray<{ text: string }> }>
-					}>(apiFetch, "GET", `/v1/sessions/${session}/events`)
-					expect(
-						events.body.data
-							.filter((event) => event.type === "user.message")
-							.map((event) => event.content?.[0]?.text),
-					).toEqual([text])
 				}
-			}),
+				const send = (key: string, inputs = body) =>
+					call<AutomationBody>(apiFetch, "POST", "/v1/automations", inputs, {
+						"idempotency-key": key,
+					})
+				blockNextLookup = true
+				const inFlight = yield* Effect.forkChild(send("saved-input-replay"))
+				yield* Deferred.await(resolving).pipe(Effect.timeout("3 seconds"), Effect.orDie)
+				const created = yield* send("saved-input-replay")
+				expect(created.status).toBe(201)
+				const deleted = yield* call(apiFetch, "DELETE", `/v1/memory_stores/${memory.body.id}`)
+				expect(deleted.status).toBe(200)
+				yield* Deferred.succeed(release, undefined)
+				const concurrent = yield* Fiber.join(inFlight)
+				expect(concurrent.status).toBe(201)
+				expect(concurrent.body.id).toBe(created.body.id)
+				const replayed = yield* send("saved-input-replay")
+				expect(replayed.status).toBe(201)
+				expect(replayed.body.id).toBe(created.body.id)
+				expect(
+					(yield* send("saved-input-replay", { ...body, name: "Another report" })).status,
+				).toBe(409)
+				expect((yield* send("saved-input-different")).status).toBe(404)
+			}).pipe(Effect.ensuring(Deferred.succeed(release, undefined))),
 		{ ...runtime, layer },
 	)
 })
+
+it("rejects an overlapping set of resolved mounts when saving Automation inputs", () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const repositories = ["report", "notes"].map((name) => ({
+				type: "github_repository",
+				url: `https://github.com/acme/${name}`,
+				mount_path: "/workspace/shared",
+			}))
+			const body = {
+				name: "Overlapping mounts",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Write the report."),
+				schedule: weekdayMornings,
+			}
+			const response = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
+				...body,
+				resources: repositories,
+			})
+			expect(response.status).toBe(400)
+			const [repository] = repositories
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				...body,
+				resources: [repository],
+			})
+			expect(created.status).toBe(201)
+			const path = `/v1/automations/${created.body.id}`
+			expect((yield* call(apiFetch, "POST", path, { resources: repositories })).status).toBe(400)
+			const saved = yield* call<AutomationBody>(apiFetch, "GET", path)
+			expect(saved.body).toMatchObject({ resources: [repository] })
+		}),
+	))
+
+it.each([false, true])(
+	"recovers committed opening when the same automation firing is redelivered with mounts %s",
+	(mounted) => {
+		const runtime = InMemory.make({ now: () => Date.parse(NOW) })
+		const interrupted = Deferred.makeUnsafe<void>()
+		const redelivery = Deferred.makeUnsafe<Effect.Effect<void>>()
+		let stopFirstReport = true
+		const layer = Layer.effect(
+			Platform,
+			Effect.map(Platform, (platform) => ({
+				...platform,
+				model: (model) =>
+					Effect.map(platform.model(model), (host) => ({
+						...host,
+						aggregate: (aggregate, kit) =>
+							Effect.map(host.aggregate(aggregate, kit), (store) =>
+								kit.name !== "Automation"
+									? store
+									: {
+											...store,
+											send: (id, command, meta) =>
+												Effect.suspend(() => {
+													if (
+														stopFirstReport &&
+														Predicate.hasProperty(command, "_tag") &&
+														command._tag === "RecordAutomationRunStarted"
+													) {
+														stopFirstReport = false
+														return Deferred.succeed(interrupted, undefined).pipe(
+															Effect.andThen(
+																Effect.die(
+																	new Error("Stopped after committing the automation session"),
+																),
+															),
+														)
+													}
+													return store.send(id, command, meta)
+												}),
+										},
+							),
+						policy: (policy, kit) =>
+							Effect.map(host.policy(policy, kit), (store) =>
+								kit.name !== "StartAutomationRun"
+									? store
+									: {
+											receive: (delivery) => {
+												const receive = store.receive(delivery)
+												return Deferred.succeed(redelivery, receive).pipe(Effect.andThen(receive))
+											},
+										},
+							),
+					})),
+			})),
+		).pipe(Layer.provideMerge(runtime.layer))
+
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const text = "Write the recovery report."
+					const memory = mounted
+						? yield* call<{ readonly id: string }>(apiFetch, "POST", "/v1/memory_stores", {
+								name: "Recovery notes",
+							})
+						: undefined
+					if (memory !== undefined) {
+						expect(memory.status).toBe(201)
+					}
+					const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Recovery report",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message(text),
+						schedule: weekdayMornings,
+						...(memory === undefined
+							? {}
+							: {
+									resources: [{ type: "memory_store", memory_store_id: memory.body.id }],
+								}),
+					})
+					expect(created.status).toBe(201)
+					const id = created.body.id
+					const automation = yield* Automation
+					const readAutomation = automation.get(AutomationId.make(id))
+					const first = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
+					const firstSession = `sess_${id}_1`
+					expect(first.body).toMatchObject({ status: "queued", session_id: firstSession })
+					yield* Deferred.await(interrupted).pipe(Effect.timeout("3 seconds"), Effect.orDie)
+					expect(yield* readAutomation).toMatchObject({ runs: 1, reported: 0 })
+					expect(
+						runtime.control.commits
+							.filter((commit) => commit.aggregate === "Session" && commit.id === firstSession)
+							.slice(0, 3)
+							.map((commit) => commit.index),
+					).toEqual([0, 1, 2])
+					expect((yield* call(apiFetch, "GET", `/v1/sessions/${firstSession}`)).status).toBe(200)
+					if (memory !== undefined) {
+						const deleted = yield* call(apiFetch, "DELETE", `/v1/memory_stores/${memory.body.id}`)
+						expect(deleted.status).toBe(200)
+					}
+
+					yield* Effect.flatten(Deferred.await(redelivery))
+					const recovered = yield* settledRuns(apiFetch, id, 1)
+					expect(recovered.body.data).toEqual([
+						expect.objectContaining({
+							run: 1,
+							status: "started",
+							session_id: firstSession,
+							error: null,
+						}),
+					])
+					expect(yield* readAutomation).toMatchObject({ runs: 1, reported: 1 })
+					if (memory !== undefined) {
+						expect((yield* call(apiFetch, "GET", `/v1/sessions/${firstSession}`)).status).toBe(200)
+						return
+					}
+
+					const second = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
+					const secondSession = `sess_${id}_2`
+					expect(second.body).toMatchObject({ status: "queued", session_id: secondSession })
+					const settled = yield* settledRuns(apiFetch, id, 2)
+					expect(
+						settled.body.data.map((entry) => [
+							entry.run,
+							entry.status,
+							entry.session_id,
+							entry.error,
+						]),
+					).toEqual([
+						[1, "started", firstSession, null],
+						[2, "started", secondSession, null],
+					])
+					expect(yield* readAutomation).toMatchObject({ runs: 2, reported: 2 })
+					expect(
+						runtime.control.commits.filter(
+							(commit) => commit.aggregate === "Automation" && commit.id === id,
+						),
+					).toHaveLength(5)
+					expect(runtime.control.failures).toHaveLength(1)
+					for (const session of [firstSession, secondSession]) {
+						yield* waitForSession(
+							apiFetch,
+							session,
+							(state) => state.status === "idle" && state.turn === 1,
+						)
+						const events = yield* call<{
+							data: ReadonlyArray<{ type: string; content?: ReadonlyArray<{ text: string }> }>
+						}>(apiFetch, "GET", `/v1/sessions/${session}/events`)
+						expect(
+							events.body.data
+								.filter((event) => event.type === "user.message")
+								.map((event) => event.content?.[0]?.text),
+						).toEqual([text])
+					}
+				}),
+			{ ...runtime, layer },
+		)
+	},
+)
 
 describe("Automations API", () => {
 	it("guards dependency archives against a missed create or an automation repoint", () =>
@@ -754,7 +889,8 @@ describe("Automations API", () => {
 					],
 				})
 				expect(withToken.status).toBe(400)
-				expect(withToken.body.error.message).toContain("cannot carry authorization_token")
+				expect(withToken.body.error.message).toContain("authorization_token")
+				expect(withToken.body.error.message).not.toContain("ghp_secret")
 				const missingStore = yield* call<ErrorBody>(apiFetch, "POST", "/v1/automations", {
 					...fields,
 					resources: [{ type: "memory_store", memory_store_id: "memstore_missing" }],

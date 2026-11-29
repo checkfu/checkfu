@@ -1552,6 +1552,14 @@ const automationsCreateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "resources",
+			flagName: "resources",
+			wireName: "resources",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "vaultIds",
 			flagName: "vault-ids",
 			wireName: "vault_ids",
@@ -1623,6 +1631,13 @@ const automationsCreateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		resources: FlagString("resources").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Repositories, memory stores, artifacts, skills and files to mount in each run's session. An automation stores no secrets, so a repository here cannot carry authorization_token. An artifact or skill without a version mounts the version that is current when the run starts. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
@@ -1654,7 +1669,7 @@ const automationsCreateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsCreateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Create an automation that runs an agent on a cron schedule. Each run starts a new session in the configured environment and sends the initial events. (accepts flags and/or JSON/YAML on stdin; resources is read only from stdin because it carries a secret)",
+		"Create an automation that runs an agent on a cron schedule. Each run starts a new session in the configured environment and sends the initial events. (accepts flags and/or JSON/YAML on stdin)",
 	),
 	CommandWithExamples([
 		{
@@ -1959,6 +1974,14 @@ const automationsUpdateCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "resources",
+			flagName: "resources",
+			wireName: "resources",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+		{
 			propName: "vaultIds",
 			flagName: "vault-ids",
 			wireName: "vault_ids",
@@ -2030,6 +2053,13 @@ const automationsUpdateCommand = CommandMake(
 			),
 			FlagOptional,
 		),
+		resources: FlagString("resources").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription(
+				"Resources for later runs' sessions, replacing the whole list. A run already started keeps its own. (JSON, YAML, or @file)",
+			),
+			FlagOptional,
+		),
 		vaultIds: FlagString("vault-ids").pipe(
 			FlagWithMetavar("JSON|YAML|@FILE"),
 			FlagWithDescription(
@@ -2054,7 +2084,7 @@ const automationsUpdateCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationsUpdateCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. (accepts flags and/or JSON/YAML on stdin; resources is read only from stdin because it carries a secret)",
+		"Change any of an automation's fields; the ones left out keep their values. Changes apply to runs that start after the update, and on an active automation a new schedule replaces the next firing. An archived automation can't be updated. (accepts flags and/or JSON/YAML on stdin)",
 	),
 )
 

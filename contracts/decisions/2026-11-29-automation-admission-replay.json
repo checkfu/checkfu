@@ -1,0 +1,7 @@
+{
+	"before": "6fb1b839aa82c02ba3428c4b9d4dc217859c19fd2ba989948e5db3a68ce66223",
+	"after": "27e71eafa758e2960005ae6482d5aaa62a684fa8d2fe3201fa4295de5c8c2030",
+	"change": "Automation creation and Session admission for a run recover committed command receipts before reading mutable resources. Create and update validate the full mount layout. The request contract excludes repository tokens and accepts resource and credential IDs returned by the SDK.",
+	"compatibility": "Automation resources support public repositories. The request parser rejects authorization_token. A repeated idempotency key returns the committed response for the same body or a conflict for a different body.",
+	"evidence": "The Automation API suite covers concurrent and late replay after resource removal, mounted and unmounted run redelivery, conflicting mount paths on create and update, and rejection of repository tokens. The documented SDK update example compiles under strict TypeScript."
+}
