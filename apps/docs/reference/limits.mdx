@@ -127,7 +127,7 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 | Per caller network (IPv4 address or IPv6 `/64`) per Artifact | 120 calls per minute                    |
 | Per Artifact, all callers                                    | 1,200 reads and 1,200 writes per minute |
 
-Exceeding either rate limit returns `429` with `Retry-After: 60`. See the [Artifact document write limits](#artifacts) for request body and stored document sizes.
+Each deployment has its own counters. Limits are approximate and apply separately in each Cloudflare location. Exceeding either limit returns `429` with `Retry-After: 60`. A limiter error does not block the request. The other limiter can still return `429`. See the [Artifact document write limits](#artifacts) for request body and stored document sizes.
 
 ## Streams and MCP
 
