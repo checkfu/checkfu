@@ -37,7 +37,8 @@ describe("Sessions Z3 formal verification, replayed", () => {
 					story,
 					instances: 1,
 					depth: 2,
-					budget: 40_000,
+					// The command explores both retained single-text messages and explicit blocks.
+					budget: 60_000,
 					faults: { redeliver: true, reorder: true, rerun: false },
 					walks: { count: 0 },
 					opaque: [
