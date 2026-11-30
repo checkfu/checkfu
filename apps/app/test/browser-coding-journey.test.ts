@@ -474,7 +474,15 @@ it.skipIf(!required && !chrome)(
 									await send("Input.insertText", { text })
 									await click("Send")
 								},
-								visibleReply: contains,
+								visibleReply: async (snippets) => {
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('[aria-label="Session transcript"] > li')]
+											.some(row => row.firstElementChild?.firstElementChild?.textContent === "Agent"
+												&& ${JSON.stringify(snippets)}.every(snippet => row.innerText.includes(snippet)))`),
+										"the agent reply with both mounted versions",
+									)
+								},
 							},
 						})
 					}),

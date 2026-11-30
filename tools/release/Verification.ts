@@ -1436,18 +1436,15 @@ export const journeys: ReadonlyArray<Journey> = [
 
 export const groups = (group: Group) => {
 	const { cwd, script } = groupRunners[group]
-	const files = new Set(
-		journeys.flatMap((journey) => (journey.group === group ? [journey.file] : [])),
-	)
+	const selected = journeys.filter((journey) => journey.group === group)
+	const files = new Set(selected.map((journey) => journey.file))
 	return {
 		cwd,
 		script,
 		tagsFilter:
-			group === "coding-sdk-mcp"
-				? "coding-task-sdk || coding-task-mcp || automation-schedule-sdk || automation-schedule-mcp"
-				: group === "coding-cli-yaml"
-					? "coding-task-cli || coding-task-yaml || automation-schedule-cli-yaml"
-					: "acceptance",
+			group === "coding-sdk-mcp" || group === "coding-cli-yaml"
+				? selected.map((journey) => journey.id).join(" || ")
+				: "acceptance",
 		files: [...files].map((file) => {
 			if (!file.startsWith(`${cwd}/`)) {
 				throw new Error(`Verification file ${file} is outside the runner directory ${cwd}`)

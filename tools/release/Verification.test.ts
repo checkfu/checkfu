@@ -275,6 +275,23 @@ it("requires the exact set of harness contract clauses independently of test tit
 	expect(status([...clauses.slice(1), undefined])).toBe("unverified")
 })
 
+it("selects the versioned mount cases in the default coding runs", () => {
+	const installed = groups("coding-sdk-mcp").tagsFilter.split(" || ")
+	const commands = groups("coding-cli-yaml").tagsFilter.split(" || ")
+	for (const feature of ["artifact-mount", "skill-mount"]) {
+		for (const surface of ["api", "sdk", "mcp"]) {
+			expect(installed).toContain(`${feature}-${surface}`)
+			expect(commands).not.toContain(`${feature}-${surface}`)
+		}
+		for (const surface of ["cli", "yaml"]) {
+			expect(commands).toContain(`${feature}-${surface}`)
+			expect(installed).not.toContain(`${feature}-${surface}`)
+		}
+	}
+	expect(installed).toContain("automation-schedule-sdk")
+	expect(commands).toContain("automation-schedule-cli-yaml")
+})
+
 it("combines only the independently executed coding drivers into their feature's surface cells", () => {
 	const coding = journeys.filter(({ feature }) => feature === "coding-task")
 	const runs = (

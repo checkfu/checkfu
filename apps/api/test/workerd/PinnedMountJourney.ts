@@ -10,7 +10,7 @@ export type VersionedMount = Extract<ResourceInput, { readonly type: "artifact" 
 export interface VersionedMountDriver {
 	readonly create: (resources: ReadonlyArray<VersionedMount>) => Promise<{ readonly id: string }>
 	readonly send: (id: string, text: string) => Promise<void>
-	readonly visibleReply?: (text: string) => Promise<void>
+	readonly visibleReply?: (snippets: ReadonlyArray<string>) => Promise<void>
 }
 
 const artifactPath = "/mnt/artifacts/reading-list-reference/list.txt"
@@ -137,10 +137,11 @@ export const pinnedMountJourney = async (options: {
 		const replies = events.filter(({ type }) => type === "agent.message")
 		expect(replies).toHaveLength(1)
 		const text = replies[0]?.content?.[0]?.text ?? ""
-		expect(text).toContain(artifactText(version).trim())
-		expect(text).toContain(`Use reading brief revision ${version}.`)
-		await driver.visibleReply?.(artifactText(version).trim())
-		await driver.visibleReply?.(`Use reading brief revision ${version}.`)
+		const snippets = [artifactText(version).trim(), `Use reading brief revision ${version}.`]
+		for (const snippet of snippets) {
+			expect(text).toContain(snippet)
+		}
+		await driver.visibleReply?.(snippets)
 		for (const owner of owners) {
 			const reread = await apiFetch(
 				`/v1/artifacts/${owner.id}/versions/${version}/content?file=${owner.path}`,
