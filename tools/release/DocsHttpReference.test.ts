@@ -34,7 +34,7 @@ const keysIn = (source: string) =>
 		.sort(alphabetical)
 const codesIn = (source: string) =>
 	[...source.matchAll(/^\|\s*`([a-z_]+)`\s*\|\s*`[0-9]{3}`/gmu)]
-		.map(([, code]) => code)
+		.flatMap(([, code]) => (code === undefined ? [] : [code]))
 		.sort(alphabetical)
 
 it("documents every method accepting an idempotency key with its requiredness", () => {
