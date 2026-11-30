@@ -5,7 +5,11 @@ import { SessionNotFound } from "../Session/SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "../Session/SessionNotRunning.rejection.ts"
 import { SessionAwaitingAction } from "../Session/SessionAwaitingAction.rejection.ts"
 import { StaleTurn } from "../Session/StaleTurn.rejection.ts"
-import { ModelRequestSettled, ModelRequestStarted } from "./ModelRequest.aggregate.ts"
+import {
+	ModelRequestAdmissionClosed,
+	ModelRequestSettled,
+	ModelRequestStarted,
+} from "./ModelRequest.aggregate.ts"
 import { UsageRequestCounted, UsageSettlementCounted } from "./SessionUsage.aggregate.ts"
 import {
 	ModelRequestCost,
@@ -46,6 +50,7 @@ export const settleModelUsageInput = {
 	session_id: SessionId,
 	request_id: NonEmptyString,
 	usage_known: Schema.Boolean,
+	close_unadmitted: Schema.optionalKey(Schema.Literal(true)),
 	cost: ModelRequestCost,
 	...TokenCounts,
 }
@@ -67,6 +72,6 @@ export class BeginModelUsage extends Domain.Command("BeginModelUsage", {
 
 export class SettleModelUsage extends Domain.Command("SettleModelUsage", {
 	input: settleModelUsageInput,
-	events: [ModelRequestSettled, UsageSettlementCounted],
+	events: [ModelRequestAdmissionClosed, ModelRequestSettled, UsageSettlementCounted],
 	rejects: [ModelUsageConflict, ModelUsageCapacityReached],
 }) {}

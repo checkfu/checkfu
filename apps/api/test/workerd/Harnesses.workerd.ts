@@ -1539,6 +1539,11 @@ it(
 			"I finished after the restart.",
 		)
 		const afterCrash = await modelReceipts(heldSession.id)
+		const heldDispatches = provider.calls
+			.slice(firstRequest)
+			.filter(({ body }) => body.includes(crashInput) || body.includes(afterCrashInput))
+		expect(afterCrash).toHaveLength(heldDispatches.length)
+		expect(afterCrash.every(({ status }) => status === "settled")).toBe(true)
 		expect(afterCrash.find(({ id }) => id === crashedId)).toMatchObject({
 			turn: 1,
 			status: "settled",

@@ -41,7 +41,7 @@ export const modelUsageResource = (
 	id: string,
 	state: typeof ModelRequestState.Type,
 ): ModelRequestUsage | null => {
-	if (state.status === "" || state.session_id !== session_id) {
+	if (state.status === "" || state.status === "closed" || state.session_id !== session_id) {
 		return null
 	}
 	return {

@@ -5,7 +5,12 @@ import { SessionNotFound } from "../Session/SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "../Session/SessionNotRunning.rejection.ts"
 import { SessionAwaitingAction } from "../Session/SessionAwaitingAction.rejection.ts"
 import { StaleTurn } from "../Session/StaleTurn.rejection.ts"
-import { ModelRequest, ModelRequestSettled, ModelRequestStarted } from "./ModelRequest.aggregate.ts"
+import {
+	ModelRequest,
+	ModelRequestAdmissionClosed,
+	ModelRequestSettled,
+	ModelRequestStarted,
+} from "./ModelRequest.aggregate.ts"
 import {
 	BeginModelUsage,
 	ModelUsageCapacityReached,
@@ -94,11 +99,14 @@ export class SettleModelUsageDecision extends Domain.Decision(SettleModelUsage, 
 	reads: { usage: SessionUsage, request: ModelRequest },
 	keyOf: (cmd) => ({ usage: cmd.session_id, request: cmd.request_id }),
 	decide: ({ usage, request }, cmd) => {
-		if (request.state.status === "" || request.state.session_id !== usage.id) {
+		if (request.state.status !== "" && request.state.session_id !== usage.id) {
 			return new ModelUsageConflict({ request_id: request.id })
 		}
 		if (request.state.status === "settled") {
 			return []
+		}
+		if (cmd.close_unadmitted === true && cmd.cost.type !== "cancelled_before_dispatch") {
+			return new ModelUsageConflict({ request_id: request.id })
 		}
 		if (
 			cmd.cache_creation_input_tokens !==
@@ -121,6 +129,14 @@ export class SettleModelUsageDecision extends Domain.Decision(SettleModelUsage, 
 		}
 		if (cmd.cost.type === "cancelled_before_dispatch" && !cmd.usage_known) {
 			return new ModelUsageConflict({ request_id: request.id })
+		}
+		if (request.state.status === "") {
+			return cmd.close_unadmitted === true
+				? [request.record(new ModelRequestAdmissionClosed({ session_id: usage.id }))]
+				: new ModelUsageConflict({ request_id: request.id })
+		}
+		if (request.state.status === "closed") {
+			return cmd.close_unadmitted === true ? [] : new ModelUsageConflict({ request_id: request.id })
 		}
 		if (usage.state.requests_settled >= usage.state.requests_started) {
 			return new ModelUsageConflict({ request_id: request.id })
@@ -168,8 +184,13 @@ export class SettleModelUsageDecision extends Domain.Decision(SettleModelUsage, 
 		]
 	},
 	transitions: {
-		SettlementUsesItsOwnSession: ({ before, command }) =>
-			before.request.session_id === command.session_id,
+		SettlementUsesItsOwnSession: ({ after, command }) =>
+			after.request.session_id === command.session_id,
+		ClosingUnadmittedRequestsDoesNotCountUsage: ({ before, after }) =>
+			before.request.status !== "" ||
+			(after.request.status === "closed" &&
+				after.usage.requests_started === before.usage.requests_started &&
+				after.usage.requests_settled === before.usage.requests_settled),
 		ARequestContributesAtMostOnce: ({ before, after }) =>
 			after.usage.requests_settled ===
 			before.usage.requests_settled + (before.request.status === "pending" ? 1 : 0),
