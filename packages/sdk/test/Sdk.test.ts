@@ -3157,6 +3157,39 @@ describe("@checkfu/sdk", () => {
 			}
 		})
 
+		it.each(["unary", "page"] as const)(
+			"retains a %s raw response obtained before disposal",
+			async (kind) => {
+				let requests = 0
+				const agent = sampleAgent()
+				const payload = kind === "unary" ? agent : { data: [agent], next_page: null }
+				const source = ` \n${JSON.stringify(payload, null, 2)}\n`
+				const client = new Checkfu({
+					apiKey: "ck_test_key",
+					baseUrl: "http://localhost:1337",
+					fetch: async () => {
+						requests += 1
+						return new Response(source, {
+							headers: { "content-type": "application/json", "request-id": "req_inspection" },
+						})
+					},
+				})
+				try {
+					const call = kind === "unary" ? client.agents.retrieve(agent.id) : client.agents.list()
+					await call
+					const response =
+						kind === "unary" ? (await call.withResponse()).response : await call.asResponse()
+					await client.close()
+					expect(response.status).toBe(200)
+					expect(response.headers.get("request-id")).toBe("req_inspection")
+					expect(await response.text()).toBe(source)
+					expect(requests).toBe(1)
+				} finally {
+					await client.close()
+				}
+			},
+		)
+
 		it("handles immediate aborts during Promise stream initialization without hanging or fetching", async () => {
 			let fetches = 0
 			const mockFetch = (async () => {

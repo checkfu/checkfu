@@ -165,6 +165,16 @@ const result = yield * client.agents.retrieve(agentId, undefined, { withResponse
 
 Unary and paginated methods accept `headers`, `timeout`, `maxRetries`, and (in the Promise client) `signal`. Endpoints that support `Idempotency-Key` also accept `idempotencyKey`; passing `idempotencyKey` to an endpoint that does not support it throws `CheckfuConfigError`.
 
+Use `asResponse()` or `withResponse()` before closing the Promise client, even if you already awaited the call. Keep the returned `Response` if you need to inspect it after `close()`.
+
+```ts
+const call = client.agents.list({ limit: 1 })
+const page = await call
+const response = await call.asResponse()
+await client.close()
+console.log(page.data.length, response.headers.get("request-id"))
+```
+
 `sessions.events.stream` takes stream-specific options instead: `headers`, `event_deltas`, `openTimeoutMs`, `idleTimeoutMs`, `maxReconnectAttempts`, `baseReconnectDelayMs`, `onOpen`, and (in the Promise client) `signal`.
 
 ## Retries
