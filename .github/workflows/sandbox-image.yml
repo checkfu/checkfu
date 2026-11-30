@@ -5,15 +5,13 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# The CLI selects main immediately. Publish its content-addressed images without
-# queueing behind the verification workflow. Keep at most one pending publication.
-concurrency:
-  group: sandbox-image-publication
-  cancel-in-progress: false
-
 jobs:
   sandbox-image:
     if: github.ref == 'refs/heads/main'
+    # A coalesced run builds current main after it gets a runner.
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && 'sandbox-image-publication' || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -22,14 +20,72 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          ref: refs/heads/main
           persist-credentials: false
       - uses: ./.github/actions/setup
       - name: Identify the sandbox image build contexts
         id: image
         run: |
-          echo "workspace=$(bun apps/cli/scripts/Image.ts)" >> "$GITHUB_OUTPUT"
-          echo "native=$(bun apps/cli/scripts/Image.ts --native)" >> "$GITHUB_OUTPUT"
+          git rev-parse HEAD
+          workspace_tag=$(bun apps/cli/scripts/Image.ts)
+          native_tag=$(bun apps/cli/scripts/Image.ts --native)
+          printf 'workspace=%s\nnative=%s\n' "$workspace_tag" "$native_tag" >> "$GITHUB_OUTPUT"
+      - name: Check which images need publication
+        id: registry
+        env:
+          WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
+          NATIVE_TAG: ${{ steps.image.outputs.native }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          workspace_status=$(bun --no-env-file apps/cli/scripts/SandboxPublication.ts "$WORKSPACE_TAG")
+          native_status=$(bun --no-env-file apps/cli/scripts/SandboxPublication.ts "$NATIVE_TAG")
+          printf 'workspace=%s\nnative=%s\n' "$workspace_status" "$native_status" >> "$GITHUB_OUTPUT"
+      - name: Build and verify missing images
+        env:
+          WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
+          NATIVE_TAG: ${{ steps.image.outputs.native }}
+          WORKSPACE_STATUS: ${{ steps.registry.outputs.workspace }}
+          NATIVE_STATUS: ${{ steps.registry.outputs.native }}
+        shell: bash
+        run: |
+          build() {
+            local tag="$1"
+            shift
+            docker build --platform linux/amd64 \
+              --label org.opencontainers.image.source=https://github.com/checkfu/checkfu \
+              --tag "ghcr.io/checkfu/sandbox:$tag" "$@"
+          }
+
+          if [[ "$WORKSPACE_STATUS" == missing ]]; then
+            build "$WORKSPACE_TAG" apps/api/src/Sandbox/image
+            docker run --rm --network none "ghcr.io/checkfu/sandbox:$WORKSPACE_TAG" \
+              sh -euc 'node --version && git --version && tar --version && zstd --version'
+          fi
+
+          if [[ "$NATIVE_STATUS" == missing ]]; then
+            bun run --cwd packages/native-harness test
+            build "$NATIVE_TAG" --file packages/native-harness/Dockerfile .
+            native_container=$(docker run -d --network none \
+              --env CHECKFU_NATIVE_CONTROL_TOKEN=local-image-check "ghcr.io/checkfu/sandbox:$NATIVE_TAG")
+            trap 'docker rm -f "$native_container" >/dev/null' EXIT
+            if ! docker exec "$native_container" node --input-type=module -e '
+              import { setTimeout } from "node:timers/promises"
+              const deadline = performance.now() + 45_000
+              while (performance.now() < deadline) {
+                const response = await fetch("http://127.0.0.1:8080/step", {
+                  signal: AbortSignal.timeout(500),
+                }).catch(() => undefined)
+                if (response?.status === 401) process.exit(0)
+                await setTimeout(250)
+              }
+              throw new Error("The native server did not start and reject an unauthenticated request.")
+            '; then
+              docker logs "$native_container" >&2
+              exit 1
+            fi
+          fi
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        if: steps.registry.outputs.workspace == 'missing' || steps.registry.outputs.native == 'missing'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -38,24 +94,16 @@ jobs:
         env:
           WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
           NATIVE_TAG: ${{ steps.image.outputs.native }}
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WORKSPACE_STATUS: ${{ steps.registry.outputs.workspace }}
+          NATIVE_STATUS: ${{ steps.registry.outputs.native }}
         shell: bash
         run: |
-          publish() {
-            local tag="$1"
-            shift
-            local image="ghcr.io/checkfu/sandbox:$tag"
-            local available
-            available="$(bun --no-env-file apps/cli/scripts/SandboxPublication.ts "$tag")"
-            if [[ "$available" == missing ]]; then
-              docker build --platform linux/amd64 \
-                --label org.opencontainers.image.source=https://github.com/checkfu/checkfu \
-                --tag "$image" "$@"
-              docker push "$image"
-            fi
-          }
-          publish "$WORKSPACE_TAG" apps/api/src/Sandbox/image
-          publish "$NATIVE_TAG" --file packages/native-harness/Dockerfile .
+          if [[ "$WORKSPACE_STATUS" == missing ]]; then
+            docker push "ghcr.io/checkfu/sandbox:$WORKSPACE_TAG"
+          fi
+          if [[ "$NATIVE_STATUS" == missing ]]; then
+            docker push "ghcr.io/checkfu/sandbox:$NATIVE_TAG"
+          fi
       - name: Check both images anonymously
         env:
           WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
