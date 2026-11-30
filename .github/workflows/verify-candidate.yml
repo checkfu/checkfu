@@ -34,6 +34,7 @@ permissions:
 concurrency:
   group: candidate-${{ github.actor }}-${{ inputs.group || 'browser' }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   verify:
