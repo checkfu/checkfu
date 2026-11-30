@@ -5,15 +5,21 @@ import type { SessionEventPreview, SessionPreviewType } from "@checkfu/sdk/Api"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 
+export interface PreviewRequest {
+	readonly turn: number
+	readonly segment: number
+}
+
 export interface PreviewPacket {
 	readonly event: SessionEventPreview
 	readonly offset: number
+	readonly request: PreviewRequest
 }
 
 export const observeSessionPreviews = (
 	source: AssistantMessageEventStream,
 	sessionId: string,
-	turn: number,
+	request: PreviewRequest,
 	publish: (packet: PreviewPacket) => void,
 ): AssistantMessageEventStream => {
 	const original = source[Symbol.asyncIterator].bind(source)
@@ -29,10 +35,10 @@ export const observeSessionPreviews = (
 				event.type === "text_delta"
 			) {
 				const type = event.type === "thinking_start" ? "agent.thinking" : "agent.message"
-				const id = modelEventId(sessionId, turn, event.partial.timestamp, type)
+				const id = modelEventId(sessionId, request.turn, event.partial.timestamp, type)
 				if (!started.has(type)) {
 					started.add(type)
-					publish({ event: { type: "event_start", event: { type, id } }, offset: 0 })
+					publish({ request, event: { type: "event_start", event: { type, id } }, offset: 0 })
 				}
 				if (event.type === "text_delta" && textSize < MAX_MESSAGE_TEXT_LENGTH) {
 					const text = truncateText(event.delta, MAX_MESSAGE_TEXT_LENGTH - textSize)
@@ -42,6 +48,7 @@ export const observeSessionPreviews = (
 						textSize += text.length
 						offset += 1
 						publish({
+							request,
 							event: {
 								type: "event_delta",
 								event_id: id,
@@ -64,15 +71,13 @@ export const observeSessionPreviews = (
 export const previewModelRequests = (
 	models: MutableModels,
 	sessionId: string,
-	turn: () => number,
+	request: () => PreviewRequest | undefined,
 	publish: (packet: PreviewPacket) => void,
 ): MutableModels => ({
 	...models,
-	streamSimple: (model, context, options) =>
-		observeSessionPreviews(
-			models.streamSimple(model, context, options),
-			sessionId,
-			turn(),
-			publish,
-		),
+	streamSimple: (model, context, options) => {
+		const owner = request()
+		const source = models.streamSimple(model, context, options)
+		return owner === undefined ? source : observeSessionPreviews(source, sessionId, owner, publish)
+	},
 })

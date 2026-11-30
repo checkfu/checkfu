@@ -5,7 +5,7 @@
 	"baselines": [
 		{
 			"label": "current-schema",
-			"cut_at": "2026-11-29T23:56:18.215Z",
+			"cut_at": "2026-11-30T05:39:12.281Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -342,6 +342,7 @@
 				"harness-call:PiHarness.readSkill/args": "b004d702513d177168fe50e40e987659d68efb65c89735f7cf7edf7abcdcc380",
 				"harness-call:PiHarness.readSkill/result": "bc81b8f7f11be6c0024e7aa5748b4ec6d074e20e283c276abd8f0f3b372d3d8e",
 				"harness-record:action": "b5f67d528c9022ff493e6aada81c2e2617015a0df561fe83e16dc26f03cb1485",
+				"harness-record:pi-admitted-execution": "a2e747fb00d84a5aea51b04df6185cadffd8b3f708a51f6703b79dbe72d2240d",
 				"harness-record:outcome": "139a16ad439516ea614c8ef3189bbc412c2fe5cdcb55c575d28018bd82fd9e0e",
 				"harness-record:pause": "aa2f683164e3c25469157ff028e927b5672fa306114927e00654f8f5505c5694",
 				"harness-record:pause-usage": "205d233c1096bb94723c9657f0179524959c8e37bf859b0ade85b09c189bdde1",
@@ -19684,6 +19685,48 @@
 							"deny_message": ""
 						},
 						"state": "running"
+					}
+				],
+				"harness-record:pi-admitted-execution": [
+					{
+						"turn": 100,
+						"operationId": "\\",
+						"segment": 98
+					},
+					{
+						"turn": 41,
+						"operationId": "toString",
+						"segment": 5
+					},
+					{
+						"turn": 80,
+						"operationId": "( ",
+						"segment": 3
+					},
+					{
+						"turn": 4,
+						"operationId": "toString",
+						"segment": 16
+					},
+					{
+						"turn": 29,
+						"operationId": "wQgB{Qp\"}",
+						"segment": 6
+					},
+					{
+						"turn": 100,
+						"operationId": " ",
+						"segment": 62
+					},
+					{
+						"turn": 2,
+						"operationId": "gpt",
+						"segment": 5
+					},
+					{
+						"turn": 14,
+						"operationId": "M2q\")dB",
+						"segment": 96
 					}
 				],
 				"harness-record:outcome": [

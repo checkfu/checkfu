@@ -74,6 +74,7 @@ import * as Fiber from "effect/Fiber"
 import * as Layer from "effect/Layer"
 import * as Logger from "effect/Logger"
 import * as Option from "effect/Option"
+import * as Queue from "effect/Queue"
 import * as Redacted from "effect/Redacted"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -101,6 +102,8 @@ import {
 import { SessionPreviewSource } from "../src/Http/SessionPreviewSource.ts"
 import { serializeSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
+import type { PreviewPacket } from "../src/Pi/PiEventPreviews.ts"
+import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
 import {
 	AUTH_HEADERS,
 	createIdleSession,
@@ -208,6 +211,221 @@ describe("Session admission fences", () => {
 })
 
 describe("Session event batching, interrupts, and SSE streaming", () => {
+	it("opens the committed stream while the optional preview resume lookup is held", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "unused", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const views = yield* SessionView
+					const waiting = yield* Deferred.make<void>()
+					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(SessionView, {
+							...views,
+							list: (ref, options) =>
+								options?.order === "desc"
+									? Deferred.succeed(waiting, undefined).pipe(Effect.andThen(Effect.never))
+									: views.list(ref, options),
+						}),
+					)
+					const session = yield* createIdleSession(apiFetch)
+					const id = SessionId.make(session.id)
+					const sessions = yield* Session
+					const before = yield* sessions.import(id, [testNotice("Already seen")], {
+						commandId: "preview-resume-seen",
+						expectedVersion: 1,
+					})
+					yield* views.get(Session.ref(id), { atLeast: before })
+					const resume = (yield* views.snapshot(Session.ref(id))).cursor
+					expect(resume).toBeGreaterThan(0)
+					const committed = yield* sessions.import(id, [testNotice("Committed while opening")], {
+						commandId: "preview-resume-notice",
+						expectedVersion: before.version,
+					})
+					yield* views.get(Session.ref(id), { atLeast: committed })
+					const response = yield* sendRequest(apiFetch, {
+						method: "GET",
+						path: `/v1/sessions/${id}/events/stream?event_deltas%5B%5D=agent.message`,
+						headers: { ...AUTH_HEADERS, "last-event-id": String(resume) },
+					}).pipe(Effect.timeout("5 seconds"))
+					expect(response.status).toBe(200)
+					const body = response.body
+					if (body === null) {
+						throw new Error("Expected the response stream.")
+					}
+					const reader = yield* Effect.acquireRelease(
+						Effect.sync(() => body.getReader()),
+						(reader) => Effect.promise(() => reader.cancel()),
+					)
+					const received = yield* Effect.forkScoped(Effect.promise(() => reader.read()))
+					yield* Deferred.await(waiting).pipe(Effect.timeout("5 seconds"))
+					const chunk = yield* Fiber.join(received).pipe(Effect.timeout("5 seconds"))
+					expect(new TextDecoder().decode(chunk.value)).toContain("Committed while opening")
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	}, 30_000)
+
+	it.each([false, true])(
+		"orders resumed previews across requests after an earlier interrupt: %s",
+		async (interrupted) => {
+			const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+				makeAssistantReply(model, null, "unused", 1, 1),
+			)
+			try {
+				await Effect.runPromise(
+					Effect.gen(function* () {
+						const queue = yield* Queue.bounded<PreviewPacket>(16)
+						const arrived = yield* Deferred.make<void>()
+						const { fetch: apiFetch } = yield* makeApiHandler.pipe(
+							Effect.provideService(SessionPreviewSource, () =>
+								Stream.fromQueue(queue).pipe(
+									Stream.tap((packet) =>
+										packet.offset === 1 && packet.request.turn === 2
+											? Deferred.succeed(arrived, undefined)
+											: Effect.void,
+									),
+								),
+							),
+						)
+						const session = yield* createIdleSession(apiFetch)
+						const id = SessionId.make(session.id)
+						const sessions = yield* Session
+						const views = yield* SessionView
+						const model_request_start_id = (turn: number, segment: number) =>
+							`${segmentKey(id, turn, segment)}:req:${segment}`
+						const start = (turn: number, segment: number) =>
+							new SpanModelRequestStart({
+								model_request_start_id: model_request_start_id(turn, segment),
+							})
+						const initial = yield* sessions.import(
+							id,
+							[
+								new SessionStatusRunning({ turn: 1 }),
+								...(interrupted ? [new UserInterrupt({ turn: 1, segment: 1 })] : []),
+								start(1, 1),
+							],
+							{
+								commandId: "preview-first-request",
+								expectedVersion: 1,
+							},
+						)
+						yield* views.get(Session.ref(id), { atLeast: initial })
+						const prior = yield* views.snapshot(Session.ref(id))
+						const response = yield* sendRequest(apiFetch, {
+							method: "GET",
+							path: `/v1/sessions/${id}/events/stream?event_deltas%5B%5D=agent.message`,
+							headers: { ...AUTH_HEADERS, "last-event-id": String(prior.cursor) },
+						})
+						expect(response.status).toBe(200)
+						const firstDraft = Promise.withResolvers<void>()
+						const reader = yield* Effect.forkScoped(
+							Effect.promise(() =>
+								readSseUntil(response, (event) => {
+									if (event.type === "event_delta" && event.event_id === "draft-one") {
+										firstDraft.resolve()
+									}
+									return event.type === "session.archived"
+								}),
+							),
+						)
+						const preview = (draft: string, turn: number, segment: number) =>
+							Queue.offerAll(queue, [
+								{
+									request: { turn, segment },
+									offset: 0,
+									event: { type: "event_start", event: { type: "agent.message", id: draft } },
+								},
+								{
+									request: { turn, segment },
+									offset: 1,
+									event: {
+										type: "event_delta",
+										event_id: draft,
+										delta: {
+											type: "content_delta",
+											index: 0,
+											content: { type: "text", text: draft },
+										},
+									},
+								},
+							])
+						yield* preview("draft-one", 1, 1)
+						if (!interrupted) {
+							yield* Effect.promise(() => firstDraft.promise).pipe(Effect.timeout("10 seconds"))
+						}
+						yield* preview("draft-continuation", 1, 2)
+						yield* preview("draft-next-turn", 2, 1)
+						yield* Deferred.await(arrived).pipe(Effect.timeout("10 seconds"))
+						const end = (turn: number, segment: number) =>
+							new SpanModelRequestEnd({
+								model_request_start_id: model_request_start_id(turn, segment),
+								model_usage: { input_tokens: 0, output_tokens: 0 },
+								is_error: true,
+							})
+						const idle = (turn: number, type: "requires_action" | "end_turn") =>
+							new SessionStatusIdle({
+								turn,
+								stop_reason: { type },
+								event_ids: encodeToolUseIds([]),
+							})
+						yield* sessions.import(
+							id,
+							[
+								end(1, 1),
+								idle(1, "requires_action"),
+								new SessionStatusRunning({ turn: 1 }),
+								start(1, 2),
+								new UserInterrupt({ turn: 1, segment: 2 }),
+								end(1, 2),
+								idle(1, "end_turn"),
+								new SessionStatusRunning({ turn: 2 }),
+								start(2, 1),
+								end(2, 1),
+								idle(2, "end_turn"),
+								new SessionArchived({}),
+							],
+							{ commandId: "preview-following-requests", expectedVersion: initial.version },
+						)
+						const frames = yield* Fiber.join(reader).pipe(Effect.timeout("10 seconds"))
+						expect(frames.map(({ event }) => event)).toEqual([
+							...(interrupted ? [] : ["event_start", "event_delta"]),
+							"span.model_request_end",
+							"session.status_idle",
+							"session.status_running",
+							"span.model_request_start",
+							"event_start",
+							"event_delta",
+							"user.interrupt",
+							"span.model_request_end",
+							"session.status_idle",
+							"session.status_running",
+							"span.model_request_start",
+							"event_start",
+							"event_delta",
+							"span.model_request_end",
+							"session.status_idle",
+							"session.archived",
+						])
+						expect(
+							frames.filter(({ event }) => event === "event_delta").map(({ data }) => data),
+						).toMatchObject([
+							...(interrupted ? [] : [{ event_id: "draft-one" }]),
+							{ event_id: "draft-continuation" },
+							{ event_id: "draft-next-turn" },
+						])
+					}).pipe(Effect.scoped, Effect.provide(layer)),
+				)
+			} finally {
+				await closeAll()
+			}
+		},
+		30_000,
+	)
+
 	it("subscribes to Pi previews only for Sessions pinned to Pi and streams committed events for both harnesses", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),

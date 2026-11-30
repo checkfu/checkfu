@@ -4,6 +4,8 @@ import { InfiniteQueryObserver } from "@tanstack/react-query"
 import { waitFor } from "@testing-library/react"
 import { act } from "react"
 import { afterEach, expect, it, vi } from "vitest"
+import { Transcript } from "../src/pages/transcript.tsx"
+import { previewEvents } from "./transcript-fixture.ts"
 import { useSessionEvents } from "../src/pages/use-session-events.ts"
 import { transcriptCursorBlocked, transcriptQuery } from "../src/queries.ts"
 import { button, click, mount, newQueryClient, settle, stubApi } from "./dom.tsx"
@@ -128,6 +130,116 @@ it.each(["live answer", "termination", "navigation"] as const)(
 			if (stop !== "navigation") {
 				page.unmount()
 			}
+			client.clear()
+		}
+	},
+)
+
+const stoppingEvent = { id: "evt_stop", seq: 4, created_at: at, processed_at: at }
+const spanEnd = {
+	...stoppingEvent,
+	type: "span.model_request_end",
+	is_error: true,
+	model_usage: { input_tokens: 0, output_tokens: 0 },
+	model_request_start_id: "model_request_fixture",
+	start_event_id: "evt_start",
+} as const satisfies JsonSessionEvent
+
+it.each([
+	{ ...stoppingEvent, type: "user.interrupt" },
+	{
+		...stoppingEvent,
+		type: "session.status_idle",
+		turn: 2,
+		stop_details: null,
+		stop_reason: { type: "end_turn" },
+	},
+	{
+		...stoppingEvent,
+		type: "session.error",
+		error: {
+			type: "model_failed",
+			message: "Cannot continue.",
+			retry_status: { type: "exhausted" },
+		},
+	},
+	{ ...stoppingEvent, type: "session.status_terminated" },
+	{ ...stoppingEvent, type: "session.archived" },
+	spanEnd,
+	{ ...spanEnd, is_error: false },
+] as const satisfies ReadonlyArray<JsonSessionEvent>)(
+	"clears an unfinished preview on $type and keeps stored replies",
+	async (stop) => {
+		const client = newQueryClient()
+		const stored = {
+			id: "evt_stored",
+			seq: 1,
+			type: "agent.message",
+			created_at: at,
+			processed_at: at,
+			content: [{ type: "text", text: "Previously committed" }],
+		} as const satisfies JsonSessionEvent
+		client.setQueryData(transcriptQuery(id).queryKey, {
+			pages: [{ data: [stored], next_page: null }],
+			pageParams: [undefined],
+		})
+		let live: LiveSource | undefined
+		class PreviewSource extends LiveSource {
+			constructor() {
+				super()
+				live = this
+			}
+		}
+		vi.stubGlobal("EventSource", PreviewSource)
+		function Preview() {
+			const state = useSessionEvents({ session, onSnapshotChange: () => undefined })
+			return <Transcript events={state.events} preview={state.preview} />
+		}
+		const emit = <T extends { readonly type: string }>(event: T) => {
+			if (live === undefined) {
+				throw new Error("The transcript did not open a live source.")
+			}
+			live.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event) }))
+		}
+		const page = await mount(<Preview />, client)
+		try {
+			await act(async () => {
+				for (const frame of previewEvents("evt_draft", "Unfinished reply")) {
+					emit(frame)
+				}
+			})
+			expect(page.container.textContent).toContain("Unfinished reply")
+			await act(async () => {
+				emit({ ...stored, id: "evt_previous", seq: 2 })
+			})
+			expect(page.container.textContent).toContain("Unfinished reply")
+			await act(async () => {
+				emit(stop)
+			})
+			expect(page.container.textContent).not.toContain("Unfinished reply")
+			expect(page.container.textContent).toContain("Previously committed")
+
+			if (stop.type === "user.interrupt") {
+				await act(async () => {
+					for (const frame of previewEvents("evt_next", "Next reply")) {
+						emit(frame)
+					}
+				})
+				expect(page.container.textContent).toContain("Next reply")
+				await act(async () => {
+					emit({
+						...stored,
+						id: "evt_next",
+						seq: 5,
+						content: [{ type: "text", text: "Next reply" }],
+					})
+				})
+				await waitFor(() =>
+					expect(page.container.textContent?.match(/Next reply/gu)).toHaveLength(1),
+				)
+			}
+		} finally {
+			page.unmount()
 			client.clear()
 		}
 	},
