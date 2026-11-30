@@ -2,7 +2,7 @@ import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import {
 	AgentDescription,
-	AgentHarness,
+	NonEmptyString,
 	AgentMetadata,
 	AgentModel,
 	AgentName,
@@ -28,7 +28,7 @@ export const AgentVersionSnapshot = Schema.Struct({
 	type: Schema.Literal("agent"),
 	version: PositiveInt,
 	name: AgentName,
-	harness: AgentHarness,
+	harness: NonEmptyString,
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),

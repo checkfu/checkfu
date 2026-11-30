@@ -2,12 +2,11 @@ import * as Domain from "@alchemy.run/domain"
 import { AgentSnapshot as PublicAgentSnapshot } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { decodeAgentTools, decodeMcpServers } from "../Mcp/McpServers.ts"
-import { AgentHarness, AgentMetadata, AgentModel } from "./AgentTypes.ts"
+import { AgentMetadata, AgentModel } from "./AgentTypes.ts"
 import { Agent } from "./Agent.aggregate.ts"
 
 export const AgentSnapshot = Schema.Struct({
 	...PublicAgentSnapshot.fields,
-	harness: AgentHarness,
 	model: AgentModel,
 	metadata: AgentMetadata,
 })

@@ -3,7 +3,7 @@ import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
-import { AgentHarness, AgentMetadata, NonNegativeInt } from "./AgentTypes.ts"
+import { AgentMetadata, NonEmptyString, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
 import { AgentArchived, ArchiveAgent } from "./ArchiveAgent.command.ts"
@@ -15,7 +15,7 @@ export const AgentState = Schema.Struct({
 	version: NonNegativeInt,
 	current_version_id: Schema.String,
 	name: Schema.String,
-	harness: AgentHarness,
+	harness: NonEmptyString,
 	model_id: Schema.String,
 	provider_credential_id: Schema.String,
 	has_system: Schema.Boolean,
