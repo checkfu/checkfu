@@ -681,8 +681,8 @@ export const runsScript =
 			: ({ kind: "reply", text: "Done." } as const)
 
 export const userMessage = (text: string) => ({
-	type: "user.message",
-	content: [{ type: "text", text }],
+	type: "user.message" as const,
+	content: [{ type: "text" as const, text }],
 })
 
 export const apiAt = (baseUrl: () => string) => {

@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
-import type { CreateDeploymentBody, CreateSessionBody } from "@checkfu/sdk/Api"
+import type { AutomationRunQueued, CreateDeploymentBody, CreateSessionBody } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
 import { expect } from "vitest"
@@ -13,7 +13,9 @@ import { stageVerificationPackages } from "../../../../tools/release/Build.ts"
 import { cliProcessEnv } from "../../../cli/test/helpers/ProcessEnv.ts"
 import type { CodingDriver } from "./CodingJourney.ts"
 import type { SavedOutputs } from "./PiSessionStack.ts"
-import { AUTH_HEADERS, TEST_API_KEY } from "./WorkerdStack.ts"
+import { automationBody } from "./ScheduledAutomationJourney.ts"
+import type { ScheduleDriver } from "./ScheduledAutomationJourney.ts"
+import { AUTH_HEADERS, TEST_API_KEY, userMessage } from "./WorkerdStack.ts"
 
 const execute = promisify(execFile)
 const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
@@ -146,15 +148,40 @@ export const installCodingClients = async () => {
 						await cli(["sessions", "archive", "--session-id", id])
 					},
 				})
+				const sdkSchedule: ScheduleDriver = {
+					upload: async (filename, text) =>
+						(await sdkDriver.upload(filename, new TextEncoder().encode(text))).id,
+					create: async (input) =>
+						(
+							await sdk<{ readonly id: string }>("createAutomation", {
+								body: automationBody(input),
+								idempotencyKey: crypto.randomUUID(),
+							})
+						).id,
+					edit: async (id, revision, message) => {
+						await sdk("editAutomation", {
+							id,
+							body: { revision, initial_events: [userMessage(message)] },
+						})
+					},
+					run: async (id) => {
+						const input = { id, idempotencyKey: crypto.randomUUID() }
+						const queued = await sdk<typeof AutomationRunQueued.Encoded>("runAutomation", input)
+						expect(await sdk("runAutomation", input)).toEqual(queued)
+						return queued
+					},
+				}
 				return {
 					sdk: sdkDriver,
+					sdkSchedule,
 					cli: cliDriver(false),
 					yaml: cliDriver(true),
 					applyAutomation: async (body: typeof CreateDeploymentBody.Encoded) => {
 						const project = join(root, "project")
 						const directory = join(project, "automations")
 						await mkdir(directory, { recursive: true })
-						await writeFile(join(directory, "connected.yaml"), stringify(body))
+						const file = join(directory, "connected.yaml")
+						await writeFile(file, stringify(body))
 						const apply = <T>(flags: ReadonlyArray<string>) =>
 							cli<T>(["apply", ".", ...flags], undefined, { cwd: project })
 						const preview = await apply<ReadonlyArray<{ readonly action: string }>>(["--dry-run"])
@@ -175,8 +202,33 @@ export const installCodingClients = async () => {
 						).toEqual(["unchanged"])
 						return {
 							id,
-							run: () =>
-								cli<{ readonly run: number }>(["automations", "run", "--automation-id", id]),
+							updateMessage: async (message: string) => {
+								await writeFile(
+									file,
+									stringify({ ...body, initial_events: [userMessage(message)] }),
+								)
+								const preview = await apply<ReadonlyArray<{ readonly action: string }>>([
+									"--dry-run",
+								])
+								expect(preview.map(({ action }) => action)).toEqual(["update"])
+								const applied = await apply<
+									ReadonlyArray<{ readonly action: string; readonly id: string }>
+								>(["--yes"])
+								expect(applied).toMatchObject([{ action: "update", id }])
+							},
+							run: async () => {
+								const args = [
+									"automations",
+									"run",
+									"--automation-id",
+									id,
+									"--idempotency-key",
+									crypto.randomUUID(),
+								]
+								const queued = await cli<typeof AutomationRunQueued.Encoded>(args)
+								expect(await cli(args)).toEqual(queued)
+								return queued
+							},
 							archive: () => cli(["automations", "archive", "--automation-id", id]),
 						}
 					},
@@ -243,5 +295,40 @@ export const codingMcpClient = async (
 			await call("sessions_archiveSession", { path: { session_id } })
 		},
 	}
-	return { driver, close: () => client.close() }
+	const schedule: ScheduleDriver = {
+		upload: async (filename, text) =>
+			(await driver.upload(filename, new TextEncoder().encode(text))).id,
+		create: async (input) => {
+			const discovered = await client.listTools()
+			expect(discovered.tools.map(({ name }) => name)).toEqual(
+				expect.arrayContaining([
+					"automations_createAutomation",
+					"automations_updateAutomation",
+					"automations_runAutomation",
+				]),
+			)
+			return (
+				await call<{ readonly id: string }>("automations_createAutomation", {
+					body: automationBody(input),
+					idempotency_key: crypto.randomUUID(),
+				})
+			).id
+		},
+		edit: async (automation_id, revision, message) => {
+			await call("automations_updateAutomation", {
+				path: { automation_id },
+				body: { revision, initial_events: [userMessage(message)] },
+			})
+		},
+		run: async (automation_id) => {
+			const args = { path: { automation_id }, idempotency_key: crypto.randomUUID() }
+			const queued = await call<typeof AutomationRunQueued.Encoded>(
+				"automations_runAutomation",
+				args,
+			)
+			expect(await call("automations_runAutomation", args)).toEqual(queued)
+			return queued
+		},
+	}
+	return { driver, schedule, close: () => client.close() }
 }
