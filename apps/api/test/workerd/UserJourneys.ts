@@ -145,13 +145,20 @@ export const authoredProjectJourney = async (options: {
 			"--automation-id",
 			automationId,
 		)
-		await expect
-			.poll(async () => (await sdk.automations.runs.list(automationId)).data[0]?.session_id, {
-				timeout: 10_000,
-			})
-			.toBeTruthy()
+		const retrieved = await cli(
+			"automations:runs",
+			"retrieve",
+			"--automation-id",
+			automationId,
+			"--run",
+			String(queued.run),
+		)
 		const run = await sdk.automations.runs.retrieve(automationId, queued.run)
 		expect(run.status).toBe("started")
+		expect(retrieved).toEqual(run)
+		expect(
+			await call({ name: "automations_getRun", arguments: { path: { ...path, run: queued.run } } }),
+		).toEqual(run)
 		if (run.session_id === null) {
 			throw new Error("The started run has no session")
 		}

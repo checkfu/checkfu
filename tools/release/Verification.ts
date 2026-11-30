@@ -725,7 +725,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "project",
 		file: suite.project,
 		promise:
-			"Preview, apply, run and prune an authored project while preserving pinned history, output bytes and competing edits",
+			"Preview, apply, run and immediately read an authored project's queued run, then prune while preserving pinned history, output bytes and competing edits",
 		surfaces: ["yaml", "cli"],
 		boundary:
 			"installed candidate CLI with authored Markdown and YAML; independent SDK and HTTP verify stored history and output bytes; local Alchemy Workers, DOs, R2 and sandbox",
@@ -736,7 +736,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "project",
 		file: suite.project,
 		promise:
-			"Read automation pins, edit an agent and enforce the revision when CLI and MCP compete",
+			"Read automation pins and queued runs, edit an agent and enforce the revision when CLI and MCP compete",
 		surfaces: ["mcp"],
 		boundary:
 			"independent MCP client reads pins established by CLI apply, writes a competing edit and observes one winning revision; local Alchemy Workers and DOs",

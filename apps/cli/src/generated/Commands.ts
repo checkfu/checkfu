@@ -2280,7 +2280,9 @@ const automationsRunsRetrieveCommand = CommandMake(
 	},
 	(flags) => invokeGeneratedOperation(automationsRunsRetrieveCommandSpec, flags),
 ).pipe(
-	CommandWithDescription("Get a run by number. Returns 404 immediately until its result appears."),
+	CommandWithDescription(
+		"Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
+	),
 )
 
 const deploymentRunsListCommandSpec: GeneratedOperationDescriptor = {

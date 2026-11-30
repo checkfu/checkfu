@@ -3474,7 +3474,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "Retrieve an automation run")
 			.annotate(
 				OpenApi.Description,
-				"Get a run by number. Returns 404 immediately until its result appears.",
+				"Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automations.runs",
