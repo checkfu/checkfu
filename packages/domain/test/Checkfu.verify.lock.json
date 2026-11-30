@@ -936,7 +936,7 @@
 			},
 			"ModelRequest.ARecordedRequestHasItsOwnerAndPricing": {
 				"kind": "invariant",
-				"source": "(s) =>\n\t\t\ts.status === \"\" ||\n\t\t\t[s.session_id !== \"\", s.sequence > 0, s.turn > 0, s.pricing_json !== \"\"].every((ok) => ok)"
+				"source": "(s) =>\n\t\t\ts.status === \"\" ||\n\t\t\ts.status === \"closed\" ||\n\t\t\t[s.session_id !== \"\", s.sequence > 0, s.turn > 0, s.pricing_json !== \"\"].every((ok) => ok)"
 			},
 			"ModelRequest.OnlyASettledRequestHasKnownUsage": {
 				"kind": "invariant",
@@ -1012,7 +1012,7 @@
 			},
 			"SettleModelUsage.SettlementUsesItsOwnSession": {
 				"kind": "transition",
-				"source": "({ before, command }) =>\n\t\t\tbefore.request.session_id === command.session_id"
+				"source": "({ after, command }) =>\n\t\t\tafter.request.session_id === command.session_id"
 			},
 			"SettleModelUsage.ARequestContributesAtMostOnce": {
 				"kind": "transition",
@@ -1057,6 +1057,22 @@
 			"Session.StartedAndStoppedTurnsNameTheirRuntime": {
 				"kind": "transition",
 				"source": "({ before, after, events }) =>\n\t\t\tevents.every((event) => {\n\t\t\t\tif (event._tag === \"session.status_running\") {\n\t\t\t\t\treturn after._tag === \"Running\" && sameSessionRuntime(event.runtime, after.runtime)\n\t\t\t\t}\n\t\t\t\tif (\n\t\t\t\t\tevent._tag === \"user.interrupt\" ||\n\t\t\t\t\tevent._tag === \"turn.abandoned\" ||\n\t\t\t\t\tevent._tag === \"session.status_terminated\"\n\t\t\t\t) {\n\t\t\t\t\treturn (\n\t\t\t\t\t\t(before._tag === \"Running\" || before._tag === \"Idle\") &&\n\t\t\t\t\t\tsameSessionRuntime(event.runtime, before.runtime)\n\t\t\t\t\t)\n\t\t\t\t}\n\t\t\t\treturn true\n\t\t\t})"
+			},
+			"ModelRequest.UninitializedRequestsHaveNoOwnerOrSequence": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts.status !== \"\" || (s.session_id === \"\" && s.sequence === 0 && s.turn === 0)"
+			},
+			"ModelRequest.ClosedAdmissionHasAnOwnerAndNoRequestSequence": {
+				"kind": "invariant",
+				"source": "(s) =>\n\t\t\ts.status !== \"closed\" || (s.session_id !== \"\" && s.sequence === 0 && s.turn === 0)"
+			},
+			"ModelRequest.ClosedAdmissionCannotStart": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.status !== \"closed\" || after.status === \"closed\""
+			},
+			"SettleModelUsage.ClosingUnadmittedRequestsDoesNotCountUsage": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore.request.status !== \"\" ||\n\t\t\t(after.request.status === \"closed\" &&\n\t\t\t\tafter.usage.requests_started === before.usage.requests_started &&\n\t\t\t\tafter.usage.requests_settled === before.usage.requests_settled)"
 			}
 		}
 	}
