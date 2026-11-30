@@ -114,6 +114,88 @@ const standardProject = ({ write }: Fixture) =>
 		yield* write(report, reportSource("Morning report"))
 	})
 
+it(
+	"shows each deferred attachment by its project path before applying the Automation update",
+	() =>
+		Effect.runPromise(
+			testProject((project) =>
+				Effect.gen(function* () {
+					const { apply, run, write } = project
+					yield* standardProject(project)
+					const originalStore = "memory_stores/existing.yaml"
+					const originalVault = "vaults/existing.yaml"
+					yield* write(originalStore, "name: Existing store\n")
+					yield* write(originalVault, "display_name: Existing vault\n")
+					const initial = rows(yield* apply([report, originalStore, originalVault]))
+					const id = idOf(initial, report)
+					const store = idOf(initial, originalStore)
+					const vault = idOf(initial, originalVault)
+
+					const stores = ["memory_stores/a.yaml", "memory_stores/b.yaml"] as const
+					const vaults = ["vaults/first.yaml", "vaults/second.yaml"] as const
+					for (const path of stores) {
+						yield* write(path, "name: " + path + "\n")
+					}
+					for (const path of vaults) {
+						yield* write(path, "display_name: " + path + "\n")
+					}
+					const proposed =
+						reportSource("Morning report") +
+						`vault_ids: [../${vaults[0]}, ${vault}, ../${vaults[1]}]\n` +
+						`resources:\n` +
+						`  - {type: memory_store, memory_store_id: ../${stores[0]}, instructions: Read first}\n` +
+						`  - {type: memory_store, memory_store_id: ../${originalStore}}\n` +
+						`  - {type: memory_store, memory_store_id: ../${stores[1]}, instructions: Read second}\n`
+					yield* write(report, proposed)
+
+					const writes: Array<string> = []
+					const preview = yield* apply([report], ["--dry-run"], {
+						interceptFetch: (next, request) => {
+							if (request.method !== "GET") {
+								writes.push(request.method)
+							}
+							return next(request)
+						},
+					})
+					const row = rows(preview).find(({ file }) => file === `./${report}`)
+					expect(row).toMatchObject({
+						action: "update",
+						id,
+						changes: {
+							vault_ids: { from: [], to: [`./${vaults[0]}`, vault, `./${vaults[1]}`] },
+							resources: {
+								from: [],
+								to: [
+									{ memory_store_id: `./${stores[0]}`, instructions: "Read first" },
+									{ memory_store_id: store },
+									{ memory_store_id: `./${stores[1]}`, instructions: "Read second" },
+								],
+							},
+						},
+					})
+					expect(writes).toEqual([])
+					const applied = rows(yield* apply([report]))
+					const result = yield* run(["automations", "retrieve", "--automation-id", id])
+					expect(result.exitCode).toBe(0)
+					expect(JSON.parse(result.stdout)).toMatchObject({
+						vault_ids: [idOf(applied, vaults[0]), vault, idOf(applied, vaults[1])],
+						resources: [
+							{ memory_store_id: idOf(applied, stores[0]), instructions: "Read first" },
+							{ memory_store_id: store },
+							{ memory_store_id: idOf(applied, stores[1]), instructions: "Read second" },
+						],
+					})
+					expect(
+						rows(yield* apply([report], ["--dry-run"])).every(
+							({ action }) => action === "unchanged",
+						),
+					).toBe(true)
+				}),
+			),
+		),
+	30_000,
+)
+
 it.each([
 	{ choice: "Cancel", exitCode: 0, message: "Cancelled. Nothing was applied." },
 	{

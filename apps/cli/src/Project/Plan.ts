@@ -308,6 +308,18 @@ export const planProject = (
 
 export type ProjectPlan = Effect.Success<ReturnType<typeof planProject>>
 
+const attachmentPaths = (
+	references: ProjectResource["references"],
+	field: "resources" | "vault_ids",
+) =>
+	new Map(
+		references.flatMap((reference) =>
+			reference.field === field && reference.index !== undefined
+				? [[reference.index, reference.target] as const]
+				: [],
+		),
+	)
+
 export const detailedPlan = (plan: ProjectPlan) => [
 	...plan.resources.map(({ row, source, current, desired, deferredReferences, pending }) => {
 		const deferred = new Set(deferredReferences.map(({ field }) => field))
@@ -325,6 +337,27 @@ export const detailedPlan = (plan: ProjectPlan) => [
 			const after = new Map<string, unknown>(
 				Object.entries(configurationFields(desired.kind, desired.body)),
 			)
+			if (desired.kind === "automation") {
+				const memoryPaths = attachmentPaths(deferredReferences, "resources")
+				const vaultPaths = attachmentPaths(deferredReferences, "vault_ids")
+				if (memoryPaths.size > 0) {
+					after.set(
+						"resources",
+						desired.body.resources?.map((mount, index) => {
+							const path = memoryPaths.get(index)
+							return path !== undefined && mount.type === "memory_store"
+								? { ...mount, memory_store_id: path }
+								: mount
+						}),
+					)
+				}
+				if (vaultPaths.size > 0) {
+					after.set(
+						"vault_ids",
+						desired.body.vault_ids?.map((id, index) => vaultPaths.get(index) ?? id),
+					)
+				}
+			}
 			return {
 				...row,
 				changes: Object.fromEntries(
