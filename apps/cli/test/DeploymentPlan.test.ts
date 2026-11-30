@@ -118,6 +118,7 @@ it.live(
 			const source = (key: string) => ({
 				revision: key.repeat(40),
 				image: `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${key.repeat(64)}`,
+				nativeImage: `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${"d".repeat(64)}`,
 			})
 			const journal = (key: string) => deploymentJournal({ type: "deploy" }, dataRoot, source(key))
 			const readJournal = Effect.promise(() => readRevisions(dataRoot))

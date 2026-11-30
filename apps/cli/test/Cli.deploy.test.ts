@@ -1724,6 +1724,7 @@ describe("checkfu destroy", () => {
 			const source = {
 				revision,
 				image: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+				nativeImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"b".repeat(64)}`,
 			}
 			const connection = createHash("sha256")
 				.update(JSON.stringify([DEPLOYED_URL, TEST_API_KEY]))

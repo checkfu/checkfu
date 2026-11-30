@@ -25,7 +25,7 @@ import { STAGE_PATTERN, stagePathComponent } from "./Stage.ts"
 const decodeActive = Schema.decodeUnknownSync(Schema.Struct({ stage: Schema.String }))
 const decodeManifest = Schema.decodeUnknownSync(
 	Schema.Struct({
-		protocol: Schema.Literals([2, 3]),
+		protocol: Schema.Literal(3),
 		runtime: Schema.Struct({
 			version: Schema.String,
 			targets: Schema.Record(
@@ -49,13 +49,9 @@ const incompatibleProtocol = (cause?: unknown) =>
 		{ cause },
 	)
 
-const readManifest = async (file: string, retained: boolean) => {
+const readManifest = async (file: string) => {
 	try {
-		const manifest = await readJson(file, decodeManifest)
-		if (manifest.protocol !== 3 && !retained) {
-			throw incompatibleProtocol()
-		}
-		return manifest
+		return await readJson(file, decodeManifest)
 	} catch (error) {
 		throw Schema.isSchemaError(error) ? incompatibleProtocol(error) : error
 	}
@@ -250,14 +246,14 @@ const prepareSource = async (
 				baseline_sha256: files["apps/api/test/persisted/Persisted.lock.json"],
 			})
 			// Validate the supported deployment protocol before executing downloaded code.
-			await readManifest(join(temporary, "checkfu.deployment.json"), retained !== null)
+			await readManifest(join(temporary, "checkfu.deployment.json"))
 			await rm(root, { force: true, recursive: true })
 			await rename(temporary, root)
 		} finally {
 			await rm(temporary, { force: true, recursive: true })
 		}
 	}
-	const manifest = await readManifest(join(root, "checkfu.deployment.json"), retained !== null)
+	const manifest = await readManifest(join(root, "checkfu.deployment.json"))
 	const runtime = await installRuntime(
 		join(base, "runtimes"),
 		manifest.runtime,

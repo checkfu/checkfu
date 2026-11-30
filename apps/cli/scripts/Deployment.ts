@@ -106,7 +106,7 @@ const flags = {
 export const requirePlannedSandbox = (
 	plan: Alchemist.StackPlan,
 	image: string,
-	nativeImage?: string,
+	nativeImage: string,
 ) =>
 	Effect.gen(function* () {
 		const managed = yield* Config.Boolean(MANAGED_DEPLOYMENT).pipe(Config.withDefault(false))
@@ -115,7 +115,7 @@ export const requirePlannedSandbox = (
 		if (
 			!managed ||
 			!Option.contains(plannedImage, image) ||
-			Option.getOrUndefined(plannedNative) !== nativeImage
+			!Option.contains(plannedNative, nativeImage)
 		) {
 			return yield* configError(
 				`The deployment plan changed the managed sandbox settings. Remove ${MANAGED_DEPLOYMENT} and the image overrides (${DEPLOY_SANDBOX_IMAGE}, ${DEPLOY_NATIVE_IMAGE}) from the stage .env and retry.`,
@@ -135,9 +135,14 @@ const operation = (name: "deploy" | "destroy") =>
 			const revision = yield* Config.option(Config.String(DEPLOY_SOURCE_REVISION))
 			const image = yield* Config.option(Config.String(DEPLOY_SANDBOX_IMAGE))
 			const nativeImage = yield* Config.option(Config.String(DEPLOY_NATIVE_IMAGE))
-			if (Option.isNone(revision) || Option.isNone(image) || Option.isNone(input.envFile)) {
+			if (
+				Option.isNone(revision) ||
+				Option.isNone(image) ||
+				Option.isNone(nativeImage) ||
+				Option.isNone(input.envFile)
+			) {
 				return yield* configError(
-					"The managed deployment is missing its source revision, sandbox image, or stage settings.",
+					"The managed deployment requires a source revision, both sandbox images, and stage settings.",
 				)
 			}
 			const envFile = input.envFile.value
@@ -147,7 +152,7 @@ const operation = (name: "deploy" | "destroy") =>
 				{
 					revision: revision.value,
 					image: image.value,
-					...(Option.isNone(nativeImage) ? {} : { nativeImage: nativeImage.value }),
+					nativeImage: nativeImage.value,
 				},
 			)
 			yield* writeStderrLine(`Planning ${name} for "${input.stage}"…`)
@@ -160,7 +165,7 @@ const operation = (name: "deploy" | "destroy") =>
 				envFile,
 				updateStateStore: true,
 			})
-			yield* requirePlannedSandbox(plan, image.value, Option.getOrUndefined(nativeImage))
+			yield* requirePlannedSandbox(plan, image.value, nativeImage.value)
 			return yield* applyManagedPlan(plan, name, input.yes, journal)
 		}).pipe(
 			Alchemist.onEvent((event) =>

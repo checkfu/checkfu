@@ -14,7 +14,7 @@ export const SandboxImage = Schema.String.check(
 const Source = Schema.Struct({
 	revision,
 	image: SandboxImage,
-	nativeImage: Schema.optionalKey(SandboxImage),
+	nativeImage: SandboxImage,
 })
 type Source = typeof Source.Type
 const Destroy = Schema.Struct({
