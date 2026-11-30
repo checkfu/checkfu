@@ -55,6 +55,8 @@
 		"@effect/platform-bun": "catalog:",
 		"@effect/sql-pg": "catalog:",
 		"@effect/vitest": "catalog:",
+		"@emulators/core": "catalog:",
+		"@emulators/github": "catalog:",
 		"@modelcontextprotocol/server": "catalog:",
 		"fast-check": "catalog:",
 		"vitest": "catalog:",
