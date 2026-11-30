@@ -237,6 +237,25 @@ it.skipIf(!required && !chrome)(
 						}, "the created session")
 						await contains("echo:first-connection")
 						await api.waitForSession(id, (state) => state.status === "idle" && state.turn === 1)
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const summary = [...document.querySelectorAll("details > summary")]
+										.find(control => control.firstElementChild?.textContent === "codemode");
+									const row = summary?.parentElement;
+									if (!(row instanceof HTMLDetailsElement)) return false;
+									if (!row.open) {
+										summary.click();
+										return false;
+									}
+									return [...row.querySelectorAll("p")].some(label =>
+										label.textContent === "Result" &&
+										label.nextElementSibling?.matches("pre") &&
+										label.nextElementSibling.innerText.includes("echo:first-connection")
+									);
+								})()`),
+							"the connected tool result in the transcript",
+						)
 						expect(await api.apiJson(`/v1/sessions/${id}`)).toMatchObject({
 							status: 200,
 							body: {
