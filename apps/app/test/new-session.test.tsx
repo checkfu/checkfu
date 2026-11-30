@@ -97,6 +97,8 @@ const server = () => {
 			["vlt_personal", [credential("vcrd_personal", "vlt_personal")]],
 		]),
 		agent,
+		pinnedOwner: undefined as JsonAgent | undefined,
+		pinnedOwnerRead: undefined as Promise<{ status?: number; body: unknown }> | undefined,
 		paginateResources: false,
 		others: [] as ReadonlyArray<JsonAgent>,
 		failing: new Set<string>(),
@@ -147,6 +149,12 @@ const server = () => {
 				return {
 					...gone,
 					body: { error: { type: "not_found_error", message: "Saved file has been deleted." } },
+				}
+			}
+			if (state.createStatus === 409) {
+				return {
+					status: 409,
+					body: { error: { type: "invalid_request_error", message: "Agent is archived." } },
 				}
 			}
 			return state.createStatus === 202
@@ -227,6 +235,9 @@ const server = () => {
 			}
 			return { body: page([{ id: "env_1", type: "environment", name: "Default" }]) }
 		}
+		if (path === `/v1/agents/${state.agent.id}`) {
+			return state.pinnedOwnerRead ?? { body: state.pinnedOwner ?? state.agent }
+		}
 		if (path.startsWith("/v1/agents") && state.paginateResources) {
 			return path.includes("page=next")
 				? { body: page(state.others) }
@@ -237,15 +248,97 @@ const server = () => {
 	return { state, fileId, sent, started: () => sent.filter((request) => request.method === "POST") }
 }
 
-const open = async (fileId?: string) => {
+const open = async (fileId?: string, initialAgent?: JsonAgent) => {
 	const mounted = await mount(
 		<Suspense fallback={null}>
-			<NewSessionPage fileId={fileId} />
+			<NewSessionPage fileId={fileId} {...(initialAgent === undefined ? {} : { initialAgent })} />
 		</Suspense>,
 	)
 	await settle()
 	return mounted
 }
+
+it("keeps the exact pinned retry until the Agent owner confirms archival", async () => {
+	const api = server()
+	api.state.agent = { ...agent, version: 3, mcp_servers: [] }
+	const pinned = { ...api.state.agent, version: 2 }
+	const replacement = {
+		...api.state.agent,
+		id: "agent_replacement",
+		name: "Replacement",
+		version: 5,
+	}
+	api.state.others = [replacement]
+	const mounted = await open(undefined, pinned)
+	try {
+		const { container } = mounted
+		const screen = within(container)
+		const start = () => button(container, "Start session")
+		const choice = screen.getByRole<HTMLSelectElement>("combobox", { name: "Agent" })
+		await vi.waitFor(() => expect(start().disabled).toBe(false))
+		expect(choice.selectedOptions[0]?.textContent).toContain("v2")
+
+		api.state.createStatus = 503
+		await submit(container.querySelector("form"))
+		await vi.waitFor(() => expect(start().disabled).toBe(false))
+		api.state.createStatus = 409
+		api.state.pinnedOwner = { ...api.state.agent, archived_at: AT }
+		await submit(container.querySelector("form"))
+		await vi.waitFor(() => expect(choice.querySelector(`option[value="${pinned.id}"]`)).toBeNull())
+		expect(start().disabled).toBe(true)
+		const previous = api.started()
+		expect(previous).toHaveLength(2)
+		expect(previous[0]?.body).toMatchObject({ agent: { type: "agent", id: pinned.id, version: 2 } })
+		expect(previous[1]?.body).toEqual(previous[0]?.body)
+		const heldKey = previous[0]?.headers.get("idempotency-key")
+		expect(heldKey).toBeTruthy()
+		expect(previous[1]?.headers.get("idempotency-key")).toBe(heldKey)
+
+		api.state.createStatus = 201
+		await choose(choice, replacement.id)
+		await vi.waitFor(() => expect(start().disabled).toBe(false))
+		await submit(container.querySelector("form"))
+		expect(api.started()[2]?.body).toMatchObject({
+			agent: { type: "agent", id: replacement.id, version: 5 },
+		})
+		expect(api.started()[2]?.headers.get("idempotency-key")).not.toBe(heldKey)
+	} finally {
+		mounted.unmount()
+	}
+})
+
+it("waits for the current Agent lookup and lets the user recover from a failed check", async () => {
+	const api = server()
+	const lookup = Promise.withResolvers<{ status: number; body: unknown }>()
+	api.state.agent = { ...agent, version: 3, mcp_servers: [] }
+	api.state.pinnedOwnerRead = lookup.promise
+	const pinned = { ...api.state.agent, version: 2 }
+	const mounted = await open(undefined, pinned)
+	try {
+		const screen = within(mounted.container)
+		const start = () => button(mounted.container, "Start session")
+		await screen.findByText("Checking the Agent…")
+		expect(start().disabled).toBe(true)
+		await act(async () =>
+			lookup.resolve({
+				status: 503,
+				body: { error: { type: "api_error", message: "Unavailable." } },
+			}),
+		)
+		const retry = await screen.findByRole<HTMLButtonElement>("button", {
+			name: "Retry Agent check",
+		})
+		expect(start().disabled).toBe(true)
+		expect(api.started()).toEqual([])
+		api.state.pinnedOwnerRead = undefined
+		await click(retry)
+		await vi.waitFor(() => expect(start().disabled).toBe(false))
+		await submit(mounted.container.querySelector("form"))
+		expect(api.started()[0]?.body).toMatchObject({ agent: { id: pinned.id, version: 2 } })
+	} finally {
+		mounted.unmount()
+	}
+})
 
 const selectAttachment = async (container: HTMLElement): Promise<void> => {
 	const input = await vi.waitFor(async () => {
