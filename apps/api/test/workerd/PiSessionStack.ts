@@ -208,7 +208,10 @@ export const piSessionHelpers = (at: {
 	}
 }
 
-export const startPiSessionStack = async () => {
+export const startPiSessionStack = async (options?: {
+	readonly signal?: AbortSignal
+	readonly logs?: Array<string>
+}) => {
 	const cleanup: Array<() => Promise<void>> = []
 	try {
 		const fakeOpenAI = await startFakeOpenAIResponsesServer((req) => ({
@@ -223,7 +226,7 @@ export const startPiSessionStack = async () => {
 			{ name: "acme/secret", files: { "KEYS.md": "do not read\n" }, token: "ghp_another_token" },
 		])
 		cleanup.push(() => fakeGitHub.close())
-		const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl)
+		const worker = await startAlchemyDev(fakeOpenAI.baseUrl, fakeGitHub.baseUrl, undefined, options)
 		cleanup.push(() => worker.stop())
 		const { createResource } = piSessionHelpers({
 			baseUrl: () => worker.baseUrl,

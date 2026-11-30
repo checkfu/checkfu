@@ -23,8 +23,11 @@ it.skipIf(!required && !chrome)(
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native browser coding journey")
 		const directory = await mkdtemp(join(tmpdir(), "browser-coding-"))
-		const stack = await startPiSessionStack()
+		const logs: Array<string> = []
+		Object.assign(task.meta, { workerLogs: logs })
+		let stack: Awaited<ReturnType<typeof startPiSessionStack>> | undefined
 		try {
+			stack = await startPiSessionStack({ signal, logs })
 			const { worker, agentId, environmentId, fakeOpenAI } = stack
 			const { apiJson, apiFetch } = piSessionHelpers({
 				baseUrl: () => worker.baseUrl,
@@ -243,12 +246,12 @@ it.skipIf(!required && !chrome)(
 			)
 		} finally {
 			Object.assign(task.meta, {
-				workerLogs: stack.worker.logs.join("").slice(-30_000),
-				modelRequests: stack.fakeOpenAI.requests.length,
+				workerLogs: logs.join("").slice(-30_000),
+				modelRequests: stack?.fakeOpenAI.requests.length ?? 0,
 			})
-			await stack.worker.stop()
-			await stack.fakeOpenAI.close()
-			await stack.fakeGitHub.close()
+			await stack?.worker.stop()
+			await stack?.fakeOpenAI.close()
+			await stack?.fakeGitHub.close()
 			await rm(directory, { recursive: true, force: true })
 		}
 	},
