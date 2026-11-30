@@ -66,6 +66,7 @@ it.skipIf(!required && !chrome)(
 						await click("Sign in")
 						await contains("New session")
 						let sessionId = ""
+						let previousMessage: string | undefined
 						const files = new Map<string, { readonly turn: number; readonly filename: string }>()
 						const remember = (capture: SavedOutputs) => {
 							for (const file of capture.files) {
@@ -124,21 +125,48 @@ it.skipIf(!required && !chrome)(
 										).body.data.find((file) => file.filename === filename && !before.has(file.id)),
 									"uploaded file identity",
 								)
-								await evaluate(
-									`(() => { const field = Array.from(document.querySelectorAll('label')).filter(label => label.textContent.trim() === 'File mount path').map(label => label.control).find(input => input.placeholder === ${JSON.stringify(filename)}); field.focus(); field.select() })()`,
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const label = [...document.querySelectorAll('label')].find(label =>
+												label.textContent.trim() === 'File mount path' && label.control?.placeholder === ${JSON.stringify(filename)}
+											);
+											if (!label) return false;
+											label.control.focus();
+											label.control.select();
+											return true;
+										})()`),
+									`mount path for ${filename}`,
 								)
 								await send("Input.insertText", { text: `source/${filename}` })
 								return uploaded
 							},
-							create: async () => {
+							create: async (resources) => {
 								await click("Start session")
 								sessionId = await until(async () => {
 									const path = await evaluate<string>("location.pathname")
 									return path.startsWith("/sessions/sess_") ? path.split("/").at(-1) : undefined
 								}, "created session navigation")
+								const admitted = await apiJson<{ readonly resources: ReadonlyArray<unknown> }>(
+									`/v1/sessions/${sessionId}`,
+								)
+								expect(admitted.status).toBe(200)
+								expect(admitted.body.resources).toHaveLength(resources.length)
+								for (const resource of resources) {
+									expect(admitted.body.resources).toContainEqual(
+										expect.objectContaining({
+											...resource,
+											mount_path: `/mnt/session/uploads/${resource.mount_path}`,
+										}),
+									)
+								}
 								return { id: sessionId }
 							},
 							send: async (_id, text) => {
+								if (previousMessage !== undefined) {
+									await send("Page.navigate", { url: `${origin}/sessions/${sessionId}` })
+									await contains(previousMessage)
+								}
 								await until(
 									() =>
 										evaluate<boolean>(
@@ -151,6 +179,7 @@ it.skipIf(!required && !chrome)(
 								)
 								await send("Input.insertText", { text })
 								await click("Send")
+								previousMessage = text
 							},
 							outputs: async () => {
 								const capture = await until(async () => {
