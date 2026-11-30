@@ -60,22 +60,6 @@ export const webUrl = (url: string): string | undefined => {
 		: undefined
 }
 
-export const expiry = (iso: string, now = Date.now()): string => {
-	const ms = new Date(iso).getTime() - now
-	if (ms <= 0) {
-		return "Expired"
-	}
-	const m = Math.round(ms / 60_000)
-	if (m < 1) {
-		return "Expires in under a minute"
-	}
-	if (m < 60) {
-		return `Expires in ${m}m`
-	}
-	const h = Math.round(m / 60)
-	return h < 48 ? `Expires in ${h}h` : `Expires in ${Math.round(h / 24)}d`
-}
-
 export interface ArtifactSearch {
 	readonly version?: number
 	readonly path?: string

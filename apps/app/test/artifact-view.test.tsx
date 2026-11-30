@@ -4,7 +4,6 @@ import {
 	artifactSearch,
 	byteSize,
 	downloadUrl,
-	expiry,
 	fileView,
 	previewable,
 	publicationLabel,
@@ -70,15 +69,6 @@ describe("artifact labels", () => {
 		expect(byteSize(1536)).toBe("1.5 KB")
 		expect(byteSize(4 * 1024 * 1024)).toBe("4.0 MB")
 		expect(byteSize(20 * 1024 * 1024)).toBe("20 MB")
-	})
-
-	it("says when a link expires", () => {
-		const now = Date.parse("2026-11-24T00:00:00.000Z")
-		expect(expiry("2026-11-24T00:10:00.000Z", now)).toBe("Expires in 10m")
-		expect(expiry("2026-11-24T01:00:00.000Z", now)).toBe("Expires in 1h")
-		expect(expiry("2026-12-01T00:00:00.000Z", now)).toBe("Expires in 7d")
-		expect(expiry("2026-11-24T00:00:20.000Z", now)).toBe("Expires in under a minute")
-		expect(expiry("2026-11-23T23:59:00.000Z", now)).toBe("Expired")
 	})
 
 	it("opens only web addresses", () => {

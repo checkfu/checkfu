@@ -7,6 +7,7 @@ import { shortId, timeAgo } from "@checkfu/ui/format"
 import { Input, Select } from "@checkfu/ui/input"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
 import { DataTable } from "@checkfu/ui/table"
+import { useMountEffect } from "@checkfu/ui/use-mount-effect"
 import type { ArtifactFileContent } from "@checkfu/sdk/Api"
 import { grantAt } from "@checkfu/sdk/ArtifactAccess"
 
@@ -21,7 +22,6 @@ import type * as React from "react"
 import {
 	byteSize,
 	downloadUrl,
-	expiry,
 	fileView,
 	previewable,
 	publicationLabel,
@@ -545,16 +545,65 @@ function LinkSection({
 				</Button>
 			</div>
 			{create.error === undefined ? null : <Callout tone="error">{create.error}</Callout>}
-			{link === null ? null : <Address url={link.url} />}
+			{link === null ? null : <ViewingLink key={`${link.url}/${link.expires_at}`} receipt={link} />}
+		</section>
+	)
+}
+
+function ViewingLink({ receipt }: { readonly receipt: JsonArtifactLink }): React.JSX.Element {
+	const deadline = Date.parse(receipt.expires_at)
+	const [expired, setExpired] = useState(() => !Number.isFinite(deadline) || Date.now() >= deadline)
+	useMountEffect(() => {
+		if (expired) {
+			return
+		}
+		let timer: ReturnType<typeof setTimeout>
+		const recheck = () => {
+			clearTimeout(timer)
+			const remaining = deadline - Date.now()
+			if (remaining <= 0) {
+				setExpired(true)
+			} else {
+				timer = setTimeout(recheck, remaining)
+			}
+		}
+		timer = setTimeout(recheck, Math.max(0, deadline - Date.now()))
+		window.addEventListener("focus", recheck)
+		document.addEventListener("visibilitychange", recheck)
+		return () => {
+			clearTimeout(timer)
+			window.removeEventListener("focus", recheck)
+			document.removeEventListener("visibilitychange", recheck)
+		}
+	})
+	return (
+		<>
+			{expired ? null : (
+				<div
+					onClickCapture={(event) => {
+						if (Date.now() >= deadline) {
+							event.preventDefault()
+							event.stopPropagation()
+							setExpired(true)
+						}
+					}}
+				>
+					<Address url={receipt.url} />
+				</div>
+			)}
 			<p role="status" className="text-xs text-muted-foreground">
-				{link === null ? null : (
+				{expired ? (
+					`Viewing link for v${receipt.version} expired.`
+				) : (
 					<>
-						Link ready for v{link.version} · {expiry(link.expires_at)} ·{" "}
-						{ACCESS_LEVELS.find((level) => level.value === link.access)?.label}
+						Link ready for v{receipt.version} · Expires{" "}
+						<time dateTime={receipt.expires_at}>{new Date(deadline).toLocaleString()}</time>
+						{" · "}
+						{ACCESS_LEVELS.find((level) => level.value === receipt.access)?.label}
 					</>
 				)}
 			</p>
-		</section>
+		</>
 	)
 }
 
