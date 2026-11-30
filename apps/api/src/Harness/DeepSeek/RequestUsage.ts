@@ -1,8 +1,12 @@
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
+import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import type { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import type { StreamChunk } from "@deepseek-ai/dsh-llm"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
+import * as Sse from "effect/encoding/Sse"
 import { AsyncLocalStorage } from "node:async_hooks"
 import type { ModelUsageRecorder } from "../../Pi/ModelUsageCalls.ts"
 
@@ -15,7 +19,85 @@ interface Attempt {
 	readonly id: string
 	readonly admission: Promise<void>
 	dispatched: boolean
+	matchesUsage?: (usage: Usage) => boolean
 	settlement?: Promise<void>
+}
+
+const usageCounters = Schema.Struct({
+	input_tokens: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_QUERY_INTEGER })),
+	),
+	output_tokens: Schema.optionalKey(
+		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_QUERY_INTEGER })),
+	),
+})
+
+const decodeUsageFrame = Schema.decodeUnknownOption(
+	Schema.fromJsonString(
+		Schema.Union([
+			Schema.Struct({
+				type: Schema.Literal("message_start"),
+				message: Schema.Struct({ usage: Schema.optionalKey(usageCounters) }),
+			}),
+			Schema.Struct({
+				type: Schema.Literal("message_delta"),
+				delta: Schema.Struct({ stop_reason: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
+				usage: Schema.optionalKey(usageCounters),
+			}),
+			Schema.Struct({ type: Schema.Literal("message_stop") }),
+		]),
+	),
+)
+
+// The adapter validates the totals but fills omitted counters with zero. Observe field
+// presence on the wire before handing the same bytes to the adapter.
+const observeUsagePresence = (body: ReadableStream<Uint8Array>) => {
+	let inputTokens: number | undefined
+	let terminalOutputTokens: number | undefined
+	let observing = true
+	let stopped = false
+	const decoder = new TextDecoder()
+	const parser = Sse.makeParser(
+		(event) => {
+			if (
+				stopped ||
+				event._tag !== "Event" ||
+				!["message", "message_start", "message_delta", "message_stop"].includes(event.event)
+			) {
+				return
+			}
+			const frame = Option.getOrUndefined(decodeUsageFrame(event.data))
+			if (frame?.type === "message_stop") {
+				stopped = true
+				return
+			}
+			const usage = frame?.type === "message_start" ? frame.message.usage : frame?.usage
+			inputTokens = usage?.input_tokens ?? inputTokens
+			if (frame?.type === "message_delta" && typeof frame.delta.stop_reason === "string") {
+				terminalOutputTokens = usage?.output_tokens
+			}
+		},
+		{ maxEventSize: MAX_NATIVE_REQUEST_BYTES },
+	)
+	const stream = body.pipeThrough(
+		new TransformStream<Uint8Array, Uint8Array>({
+			transform(bytes, controller) {
+				if (observing && !stopped) {
+					const error = parser.feed(decoder.decode(bytes, { stream: true }))
+					if (error !== undefined || stopped) {
+						observing = false
+						parser.reset()
+					}
+				}
+				controller.enqueue(bytes)
+			},
+		}),
+	)
+	return {
+		stream,
+		matches: (usage: Usage) =>
+			stopped && inputTokens === usage.inputTokens && terminalOutputTokens === usage.outputTokens,
+	}
 }
 
 const knownUsage = (usage: Usage | undefined) => {
@@ -30,7 +112,7 @@ const knownUsage = (usage: Usage | undefined) => {
 	]
 	return counts.every(
 		(count) => Number.isSafeInteger(count) && count >= 0 && count <= MAX_QUERY_INTEGER,
-	) && counts.some((count) => count > 0)
+	)
 		? usage
 		: undefined
 }
@@ -66,7 +148,10 @@ export const recordRequestsForTurn = (options: {
 			}
 			current.settlement ??= current.admission
 				.then(() => {
-					const usage = knownUsage(reported)
+					const usage =
+						reported !== undefined && current.matchesUsage?.(reported) === true
+							? knownUsage(reported)
+							: undefined
 					const cacheWrite = usage?.cacheWriteTokens ?? 0
 					return record.settle({
 						session_id,
@@ -98,7 +183,7 @@ export const recordRequestsForTurn = (options: {
 			await settle()
 			check(signal)
 			const request_id = crypto.randomUUID()
-			const request = {
+			const request: Attempt = {
 				id: request_id,
 				admission: record
 					.begin({ session_id, request_id, turn, provider, model, pricing_json })
@@ -109,7 +194,13 @@ export const recordRequestsForTurn = (options: {
 			await request.admission
 			check(signal)
 			request.dispatched = true
-			return send()
+			const response = await send()
+			if (!response.ok || response.body === null) {
+				return response
+			}
+			const usage = observeUsagePresence(response.body)
+			request.matchesUsage = usage.matches
+			return new Response(usage.stream, response)
 		}
 		const iterator = source[Symbol.asyncIterator]()
 		try {
