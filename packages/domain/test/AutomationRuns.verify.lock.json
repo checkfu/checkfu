@@ -433,6 +433,22 @@
 			"Agent.VersionChangesUseAnAvailableHarness": {
 				"kind": "transition",
 				"source": "({ before, after }) =>\n\t\t\t[\n\t\t\t\tbefore.version === after.version,\n\t\t\t\tAGENT_HARNESSES.some((name) => name === after.harness),\n\t\t\t].some((ok) => ok)"
+			},
+			"Session.OnlyAnIdleSessionChangesRuntime": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\t!events.some((event) => event._tag === \"session.runtime_selected\") ||\n\t\t\t(before._tag === \"Idle\" && after._tag === \"Idle\" && before.turn === after.turn)"
+			},
+			"Session.RuntimeSelectionAdvancesGeneration": {
+				"kind": "transition",
+				"source": "({ before, after, events }) => {\n\t\t\tconst selection = events.find((event) => event._tag === \"session.runtime_selected\")\n\t\t\tif (selection === undefined) {\n\t\t\t\treturn true\n\t\t\t}\n\t\t\treturn (\n\t\t\t\tbefore._tag === \"Idle\" &&\n\t\t\t\tafter._tag === \"Idle\" &&\n\t\t\t\tselection.generation === (before.runtime?.generation ?? 0) + 1 &&\n\t\t\t\tsameSessionRuntime(selection, after.runtime)\n\t\t\t)\n\t\t}"
+			},
+			"Session.RunningTurnsKeepTheirRuntime": {
+				"kind": "transition",
+				"source": "({ before, after }) =>\n\t\t\tbefore._tag !== \"Running\" ||\n\t\t\tafter._tag !== \"Running\" ||\n\t\t\tsameSessionRuntime(before.runtime, after.runtime)"
+			},
+			"Session.StartedAndStoppedTurnsNameTheirRuntime": {
+				"kind": "transition",
+				"source": "({ before, after, events }) =>\n\t\t\tevents.every((event) => {\n\t\t\t\tif (event._tag === \"session.status_running\") {\n\t\t\t\t\treturn after._tag === \"Running\" && sameSessionRuntime(event.runtime, after.runtime)\n\t\t\t\t}\n\t\t\t\tif (\n\t\t\t\t\tevent._tag === \"user.interrupt\" ||\n\t\t\t\t\tevent._tag === \"turn.abandoned\" ||\n\t\t\t\t\tevent._tag === \"session.status_terminated\"\n\t\t\t\t) {\n\t\t\t\t\treturn (\n\t\t\t\t\t\t(before._tag === \"Running\" || before._tag === \"Idle\") &&\n\t\t\t\t\t\tsameSessionRuntime(event.runtime, before.runtime)\n\t\t\t\t\t)\n\t\t\t\t}\n\t\t\t\treturn true\n\t\t\t})"
 			}
 		}
 	}
