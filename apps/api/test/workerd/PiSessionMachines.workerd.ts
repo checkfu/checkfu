@@ -1891,9 +1891,14 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 	}, 30_000)
 
 	it("previews model text live and reconciles it to the buffered event", async () => {
+		const partialShown = Promise.withResolvers<void>()
 		fakeOpenAI.setHandler(async () => {
 			await sleep(300)
-			return { kind: "reply", text: "Live preview." }
+			return {
+				kind: "reply",
+				text: "Live preview.",
+				holdAfter: { splitAt: "Live ".length, release: partialShown.promise },
+			}
 		})
 		const session = await createSession()
 		const client = new Checkfu({ baseUrl, apiKey: TEST_API_KEY })
@@ -1908,6 +1913,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			})
 			let eventId: string | undefined
 			let preview: SessionMessagePreview | undefined
+			let sawPartial = false
 			let final:
 				| { readonly id: string; readonly content: ReadonlyArray<{ readonly text: string }> }
 				| undefined
@@ -1917,7 +1923,11 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 				}
 				if (event.type === "event_start" || event.type === "event_delta") {
 					expect(final).toBeUndefined()
-					preview = accumulateSessionEvent(preview, event)
+				}
+				preview = accumulateSessionEvent(preview, event)
+				if (!sawPartial && preview?.content[0]?.text === "Live ") {
+					sawPartial = true
+					partialShown.resolve()
 				}
 				if (event.type === "agent.message") {
 					final = event
@@ -1926,6 +1936,8 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					break
 				}
 			}
+			expect(sawPartial).toBe(true)
+			expect(preview).toMatchObject({ id: eventId, settled: true })
 			expect(preview?.content[0]?.text).toBe("Live preview.")
 			expect(final?.id).toBe(eventId)
 			expect(final?.content).toEqual([{ type: "text", text: "Live preview." }])
@@ -1943,6 +1955,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			}
 			expect(filtered).toEqual(["user.message", "agent.message"])
 		} finally {
+			partialShown.resolve()
 			await client.close()
 		}
 	}, 30_000)
