@@ -17,7 +17,7 @@ import {
 	ListAutomationRuns,
 	ReloadAutomation,
 } from "../effect-ui/AutomationReads.ts"
-import { CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -363,12 +363,22 @@ export const Automation = Html.component({
 				)
 			if (automation.type === "deployment") {
 				const status = automation.archived_at === null ? automation.status : "archived"
+				const endpoint = hrefWith("/integrations", { automation: automation.id })
 				return h.div.attrs(sx(styles.main)).children(
 					PageHeader(h, {
 						title: automation.name,
 						id: automation.id,
 						breadcrumb: [link("/integrations", "Integrations")],
 						...(automation.description === null ? {} : { description: automation.description }),
+						...(status === "active"
+							? {
+									actions: [
+										actionLink(h, endpoint, Message.Link({ href: endpoint }), "outline").children(
+											"Connect endpoint",
+										),
+									],
+								}
+							: {}),
 						accessory: [
 							Chip(
 								h,
@@ -403,6 +413,7 @@ export const Automation = Html.component({
 				automation.status === "paused" ? pauseGuidance(automation.pause_reason) : undefined
 			const zone = automation.schedule.timezone
 			const queued = model.queuedRun
+			const endpoint = hrefWith("/integrations", { automation: automation.id })
 			const stillQueued = queued !== null && !runs?.items.some(({ run }) => run === queued)
 			return h.div.children(
 				model.receipt === null
@@ -449,6 +460,16 @@ export const Automation = Html.component({
 										.on("click", Message.Export())
 										.children(model.exporting ? "Exporting…" : "Export as code"),
 									action("run", "Run now", "default"),
+									...(automation.status === "active"
+										? [
+												actionLink(
+													h,
+													endpoint,
+													Message.Link({ href: endpoint }),
+													"outline",
+												).children("Connect endpoint"),
+											]
+										: []),
 									automation.status === "paused"
 										? action("resume", "Resume", "outline")
 										: action("pause", "Pause", "outline"),

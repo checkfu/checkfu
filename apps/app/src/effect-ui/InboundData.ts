@@ -1,6 +1,6 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { apiRequest, deploymentApiUrl } from "../api.ts"
+import { ApiError, apiRequest, checkfu, deploymentApiUrl } from "../api.ts"
 import { pageBindings } from "../inbound-endpoints.ts"
 import { CollectionError, CatalogChanged, collectionError } from "./Collection.ts"
 
@@ -72,22 +72,36 @@ export class ReadEndpointUrl extends Query.Service<ReadEndpointUrl>()("dashboard
 export class EndpointAutomationChoices extends Query.Service<EndpointAutomationChoices>()(
 	"dashboard/EndpointAutomationChoices",
 	{
+		args: { selected: Schema.optionalKey(Schema.String) },
 		success: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
 		error: CollectionError,
 		tags: [CatalogChanged],
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(() =>
+	static readonly layer = this.toLayer(({ selected }) =>
 		Effect.tryPromise({
 			try: async (signal) => {
 				const { data } = await apiRequest("deployments.list", {
 					query: { limit: 100, order: "desc" },
 					signal,
 				})
-				return data
+				const choices = data
 					.filter(({ status, archived_at }) => status === "active" && archived_at === null)
 					.map(({ id, name }) => ({ id, name }))
+				if (selected !== undefined && !choices.some(({ id }) => id === selected)) {
+					try {
+						const saved = await checkfu.deployments.retrieve(selected, signal)
+						if (saved.status === "active" && saved.archived_at === null) {
+							return [{ id: saved.id, name: saved.name }, ...choices]
+						}
+					} catch (error) {
+						if (!(error instanceof ApiError) || error.status !== 404) {
+							throw error
+						}
+					}
+				}
+				return choices
 			},
 			catch: collectionError,
 		}),

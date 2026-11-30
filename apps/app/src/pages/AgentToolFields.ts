@@ -47,7 +47,7 @@ export function AgentToolFields<M>(
 		toolSection(
 			h,
 			"MCP servers",
-			"Servers whose tools the agent may use. A session binds each to a credential from its vaults.",
+			"Add the server here, then select its vault when starting a session or configuring an automation.",
 			[
 				...draft.servers.map((server, index) => {
 					const problem = problems.servers.get(index)
@@ -64,6 +64,9 @@ export function AgentToolFields<M>(
 				Button(h, { variant: "outline", size: "sm" })
 					.on("click", () => change({ ...draft, servers: [...draft.servers, newServer()] }))
 					.children(Plus(h), "Add server"),
+				h.a
+					.attrs({ href: "/vaults", target: "_blank", rel: "noopener", ...sx(ui.link) })
+					.children("Manage connection credentials (new tab)"),
 			],
 		),
 		toolSection(

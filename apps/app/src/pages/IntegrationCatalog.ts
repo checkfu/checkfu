@@ -11,7 +11,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Schema } from "effect"
 import { actionLink, routeLink } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
-import { isSource } from "../inbound-endpoints.ts"
+import { isSource } from "../incoming-setup-paths.ts"
 import { mcpConnector } from "../mcp-connectors.ts"
 import { isProvider } from "../model-provider-credentials.ts"
 
@@ -69,6 +69,7 @@ const surfaceNames = {
 const Message = UiSchema.TaggedEnum({
 	SelectedFilter: { kind: Filter },
 	ChangedSearch: { query: Schema.String },
+	ToggleAvailable: {},
 	Navigate: { href: Schema.String },
 })
 
@@ -111,21 +112,30 @@ const searchText = ({ id, name, domain, categories }: CatalogEntry) =>
 
 export const IntegrationCatalog = Html.component({
 	name: "IntegrationCatalog",
-	model: Schema.Struct({ kind: Filter, query: Schema.String }),
+	model: Schema.Struct({ kind: Filter, query: Schema.String, availableOnly: Schema.Boolean }),
 	message: Message,
 	restore: false,
 }).make({
-	init: () => ({ kind: "all", query: "" }),
+	init: () => ({ kind: "all", query: "", availableOnly: false }),
 	update: {
 		SelectedFilter: ($, { kind }) => $.evolve({ kind }),
 		ChangedSearch: ($, { query }) => $.evolve({ query }),
+		ToggleAvailable: ($) => $.evolve({ availableOnly: !$.model.availableOnly }),
 		Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 	},
-	view: (h, { kind, query }) => {
+	view: (h, { kind, query, availableOnly }) => {
 		const candidates = kind === "all" ? catalog : catalogByKind[kind]
 		const term = query.trim().toLowerCase()
 		const results = candidates
 			.filter((entry) => searchText(entry).includes(term))
+			.map((entry) => ({
+				...entry,
+				rows: entry.capabilities
+					.filter((capability) => kind === "all" || capability.kind === kind)
+					.map(({ surface }) => ({ surface, action: setupAction(entry.id, entry.name, surface) }))
+					.filter(({ action }) => !availableOnly || action !== undefined),
+			}))
+			.filter(({ rows }) => rows.length > 0)
 			.sort((left, right) => left.name.localeCompare(right.name))
 		return h.div.attrs(sx(styles.root)).children(
 			PageHeader(h, {
@@ -155,6 +165,10 @@ export const IntegrationCatalog = Html.component({
 							.on("click", Message.SelectedFilter({ kind: filter }))
 							.children(filterNames[filter]),
 					),
+					Button(h, { size: "sm", variant: "outline" })
+						.attrs({ "aria-pressed": String(availableOnly) })
+						.on("click", Message.ToggleAvailable())
+						.children("Setup available"),
 				),
 			h.p
 				.attrs({ role: "status", ...sx(ui.hint) })
@@ -166,7 +180,7 @@ export const IntegrationCatalog = Html.component({
 			results.length === 0
 				? null
 				: h.ul.attrs(sx(styles.results)).children(
-						results.map(({ id, name, source, capabilities }) =>
+						results.map(({ id, name, source, rows }) =>
 							h.li
 								.key(id)
 								.attrs(sx(styles.entry))
@@ -186,27 +200,24 @@ export const IntegrationCatalog = Html.component({
 													.children("Source YAML"),
 									),
 									h.ul.attrs(sx(styles.capabilities)).children(
-										capabilities
-											.filter((capability) => kind === "all" || capability.kind === kind)
-											.map(({ surface }) => {
-												const action = setupAction(id, name, surface)
-												return h.li
-													.key(surface)
-													.attrs(sx(styles.row))
-													.children(
-														h.span.attrs(sx(ui.hint)).children(surfaceNames[surface]),
-														action === undefined
-															? h.span.attrs(sx(ui.hint)).children("Catalog only")
-															: actionLink(
-																	h,
-																	action.href,
-																	Message.Navigate({ href: action.href }),
-																	"outline",
-																)
-																	.attr("aria-label", action.accessibleName)
-																	.children(action.label),
-													)
-											}),
+										rows.map(({ surface, action }) =>
+											h.li
+												.key(surface)
+												.attrs(sx(styles.row))
+												.children(
+													h.span.attrs(sx(ui.hint)).children(surfaceNames[surface]),
+													action === undefined
+														? h.span.attrs(sx(ui.hint)).children("Catalog only")
+														: actionLink(
+																h,
+																action.href,
+																Message.Navigate({ href: action.href }),
+																"outline",
+															)
+																.attr("aria-label", action.accessibleName)
+																.children(action.label),
+												),
+										),
 									),
 								),
 						),
