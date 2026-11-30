@@ -16,6 +16,7 @@ const startAdmissionFixture = () => {
 			config: "apps/api/test/workerd/SessionAdmissionFixture.stack.ts",
 			stack: "SessionAdmissionFixture",
 			worker: "SessionAdmissionTestWorker",
+			harness: true,
 		},
 	})
 }

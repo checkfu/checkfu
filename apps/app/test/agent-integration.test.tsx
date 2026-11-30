@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { JsonEnvironment } from "@checkfu/sdk/client"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render } from "@testing-library/react"
@@ -8,9 +9,22 @@ import { environmentChoices } from "../src/queries.ts"
 import { type } from "./dom.tsx"
 
 it("uses the chosen Environment and hides all snippets for an over-limit task", async () => {
-	const first = { id: "env_first", name: "Shared workspace", archived_at: null }
-	const second = { ...first, id: "env_second" }
 	const date = "2026-11-29T00:00:00Z"
+	const first: JsonEnvironment = {
+		id: "env_first",
+		type: "environment",
+		version: 1,
+		name: "Shared workspace",
+		description: null,
+		config: {
+			type: "cloud",
+			networking: { type: "unrestricted" },
+		},
+		created_at: date,
+		updated_at: date,
+		archived_at: null,
+	}
+	const second = { ...first, id: "env_second" }
 	const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
 	queryClient.setQueryData(environmentChoices.queryKey, {
 		pages: [{ data: [first, second], next_page: null }],
