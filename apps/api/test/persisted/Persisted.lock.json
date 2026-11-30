@@ -4,8 +4,8 @@
 	"reviewed": {},
 	"baselines": [
 		{
-			"label": "session-runtime-selection",
-			"cut_at": "2026-11-30T06:22:43.802Z",
+			"label": "artifact-collection-counts",
+			"cut_at": "2026-11-30T07:08:26.195Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -367,6 +367,7 @@
 				"artifact-data-table:documents": "58add860bb6e602a55345104ac6fcd6b255e8fdb514e6802132dbb946505f6e4",
 				"artifact-data-table:order": "2166ff4112b4548d40430050c32639e4412cfd82b57e3f57034e7d18f0a65e32",
 				"artifact-data-table:creates": "bb06fb69307af5022a2a95fa1ae21fb714b6a52c02e0b602a21cb11272363582",
+				"artifact-data-table:collectionCounts": "5abf5fd21e71d4287857e682d4742c65136e0dbbe868f3b2a122668daceb0599",
 				"artifact-data-table:totals": "9888a31a136a4a8da91d10543de18990e80e614ad40a03125bc3ece192261eef",
 				"artifact-object:manifest": "96b92e6d7f5776a9f40fdabce0058bc1719854304fbfd0378478e6cd7d4790c8",
 				"artifact-marks:ArtifactObjects/marks": "9a4479672513953d36a3a251b5b8a587a32072053f5b328e271ddb9e0f78e078",
@@ -23108,6 +23109,16 @@
 					"CREATE TABLE IF NOT EXISTS document_creates (collection TEXT NOT NULL, id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (collection, id))",
 					"CREATE TABLE IF NOT EXISTS document_creates (collection TEXT NOT NULL, id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (collection, id))",
 					"CREATE TABLE IF NOT EXISTS document_creates (collection TEXT NOT NULL, id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (collection, id))"
+				],
+				"artifact-data-table:collectionCounts": [
+					"CREATE TABLE IF NOT EXISTS collection_counts (collection TEXT PRIMARY KEY, documents INTEGER NOT NULL CHECK (documents > 0)) WITHOUT ROWID",
+					"CREATE TABLE IF NOT EXISTS collection_counts (collection TEXT PRIMARY KEY, documents INTEGER NOT NULL CHECK (documents > 0)) WITHOUT ROWID",
+					"CREATE TABLE IF NOT EXISTS collection_counts (collection TEXT PRIMARY KEY, documents INTEGER NOT NULL CHECK (documents > 0)) WITHOUT ROWID",
+					"CREATE TABLE IF NOT EXISTS collection_counts (collection TEXT PRIMARY KEY, documents INTEGER NOT NULL CHECK (documents > 0)) WITHOUT ROWID",
+					"CREATE TABLE IF NOT EXISTS collection_counts (collection TEXT PRIMARY KEY, documents INTEGER NOT NULL CHECK (documents > 0)) WITHOUT ROWID",
+					"CREATE TABLE IF NOT EXISTS collection_counts (collection TEXT PRIMARY KEY, documents INTEGER NOT NULL CHECK (documents > 0)) WITHOUT ROWID",
+					"CREATE TABLE IF NOT EXISTS collection_counts (collection TEXT PRIMARY KEY, documents INTEGER NOT NULL CHECK (documents > 0)) WITHOUT ROWID",
+					"CREATE TABLE IF NOT EXISTS collection_counts (collection TEXT PRIMARY KEY, documents INTEGER NOT NULL CHECK (documents > 0)) WITHOUT ROWID"
 				],
 				"artifact-data-table:totals": [
 					"CREATE TABLE IF NOT EXISTS totals (id INTEGER PRIMARY KEY CHECK (id = 1), next_seq INTEGER NOT NULL, bytes INTEGER NOT NULL, erased INTEGER NOT NULL)",
