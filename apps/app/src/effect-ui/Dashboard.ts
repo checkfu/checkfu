@@ -98,9 +98,11 @@ const DashboardMessage = UiSchema.TaggedEnum({
 })
 
 class DashboardSession extends Query.Service<DashboardSession>()("dashboard/DashboardSession", {
+	args: { visit: Schema.Int },
 	success: Schema.Boolean,
 	error: Schema.String,
 	staleTime: 0,
+	idleTimeToLive: 0,
 }) {
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({ try: signedIn, catch: errorMessage }),
@@ -108,14 +110,16 @@ class DashboardSession extends Query.Service<DashboardSession>()("dashboard/Dash
 }
 
 class ReloadSession extends Command.Service<ReloadSession>()("dashboard/ReloadSession", {
-	invalidates: () => [DashboardSession.entry({})],
+	args: { visit: Schema.Int },
+	invalidates: (args) => [DashboardSession.entry(args)],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
 class EndSession extends Command.Service<EndSession>()("dashboard/EndSession", {
+	args: { visit: Schema.Int },
 	success: DashboardMessage,
-	invalidates: () => [DashboardSession.entry({})],
+	invalidates: (args) => [DashboardSession.entry(args)],
 }) {
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({ try: signOut, catch: errorMessage }).pipe(
@@ -147,13 +151,12 @@ class ApplyTheme extends Command.Service<ApplyTheme>()("dashboard/ApplyTheme", {
 
 class ReturnToSignIn extends Command.Service<ReturnToSignIn>()("dashboard/ReturnToSignIn", {}) {
 	static readonly layer = this.toLayer(
-		Effect.map(
-			Router.Router,
-			(router) => () =>
-				router.navigate(hrefWith("/sign-in", signInSearch(router.location().url)), {
-					replace: true,
-				}),
-		),
+		Effect.map(Router.Router, (router) => () => {
+			const { url, hash } = router.location()
+			return router.navigate(hrefWith("/sign-in", signInSearch(url + hash)), {
+				replace: true,
+			})
+		}),
 	)
 }
 
@@ -232,6 +235,8 @@ export const Dashboard = Html.component({
 	model: Schema.Struct({
 		route: DashboardRoute,
 		theme: Theme,
+		visit: Schema.Int,
+		authorized: Schema.Boolean,
 		sessionEnded: Schema.Boolean,
 		visitedArtifact: Schema.Boolean,
 		signOutError: Schema.NullOr(Schema.String),
@@ -241,7 +246,10 @@ export const Dashboard = Html.component({
 	queries: {
 		session: {
 			query: DashboardSession,
-			args: ({ model }) => (model.route._tag === "SignIn" || model.sessionEnded ? undefined : {}),
+			args: ({ model }) =>
+				model.route._tag === "SignIn" || model.sessionEnded ? undefined : { visit: model.visit },
+			dropPrevious: true,
+			restore: false,
 			onChange: (result) =>
 				DashboardMessage.CheckedSession({
 					signedIn: AsyncResult.isSuccess(result) && !result.waiting ? result.value : null,
@@ -253,6 +261,8 @@ export const Dashboard = Html.component({
 		init: ({ props }) => ({
 			route: props.route,
 			theme: props.theme,
+			visit: 0,
+			authorized: false,
 			sessionEnded: false,
 			visitedArtifact: props.route._tag === "ArtifactDetail",
 			signOutError: null,
@@ -269,6 +279,10 @@ export const Dashboard = Html.component({
 			ChangedRoute: ($, { route }) =>
 				$.evolve({
 					route,
+					visit:
+						DashboardRoute.printPath(route) === DashboardRoute.printPath($.model.route)
+							? $.model.visit
+							: $.model.visit + 1,
 					sessionEnded: false,
 					visitedArtifact: $.model.visitedArtifact || route._tag === "ArtifactDetail",
 				}),
@@ -277,23 +291,27 @@ export const Dashboard = Html.component({
 					return $.model
 				}
 				if (!signedIn) {
-					return $.run(ReturnToSignIn.make())
+					return $.evolve({ authorized: false, visitedArtifact: false }).run(ReturnToSignIn.make())
 				}
+				const authorized = $.evolve({ authorized: true })
 				return $.model.route._tag === "Home"
-					? $.run(Navigate.make({ href: "/sessions", replace: true }))
-					: $.model
+					? authorized.run(Navigate.make({ href: "/sessions", replace: true }))
+					: authorized
 			},
-			ClickedRetry: ($) => $.run(ReloadSession.make()),
-			ClickedSignOut: ($) => $.evolve({ signOutError: null }).run(EndSession.make()),
+			ClickedRetry: ($) => $.run(ReloadSession.make({ visit: $.model.visit })),
+			ClickedSignOut: ($) =>
+				$.evolve({ signOutError: null }).run(EndSession.make({ visit: $.model.visit })),
 			SucceededSignOut: ($) =>
-				$.evolve({ sessionEnded: true }).run(Navigate.make({ href: "/sign-in", replace: true })),
+				$.evolve({ authorized: false, sessionEnded: true, visitedArtifact: false }).run(
+					Navigate.make({ href: "/sign-in", replace: true }),
+				),
 			FailedSignOut: ($, { message }) => $.evolve({ signOutError: message }),
 			ClickedTheme: ($) => {
 				const theme = $.model.theme === "dark" ? "light" : "dark"
 				return $.evolve({ theme }).run(ApplyTheme.make({ theme }))
 			},
 		},
-		view: (h, { route, theme, sessionEnded, signOutError, visitedArtifact }) => {
+		view: (h, { route, theme, authorized, sessionEnded, signOutError, visitedArtifact }) => {
 			const fallback = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 				h.p
 					.attr("role", "status")
@@ -307,23 +325,22 @@ export const Dashboard = Html.component({
 				return SignIn(h, { props: redirect === undefined ? {} : { redirect }, fallback })
 			}
 			const session = h.queries.session
-			const ready =
-				!sessionEnded && AsyncResult.isSuccess(session) && !session.waiting && session.value
-			if (!ready || route._tag === "Home") {
-				const error = Option.getOrUndefined(AsyncResult.error(h.queries.session))
-				return h.main
-					.attrs(sx(shellStyles.main))
-					.children(
-						error === undefined
-							? null
-							: Callout(h, "error", [
-									error,
-									" ",
-									Button(h, { variant: "outline", size: "sm" })
-										.on("click", DashboardMessage.ClickedRetry())
-										.children("Try again"),
-								]),
-					)
+			const access = Option.getOrUndefined(AsyncResult.value(session))
+			const ready = access === true
+			const sessionStatus = () => {
+				const error = Option.getOrUndefined(AsyncResult.error(session))
+				return error === undefined
+					? h.p.attr("role", "status").children("Checking session…")
+					: Callout(h, "error", [
+							error,
+							" ",
+							Button(h, { variant: "outline", size: "sm" })
+								.on("click", DashboardMessage.ClickedRetry())
+								.children("Try again"),
+						])
+			}
+			if (sessionEnded || access === false || (!authorized && !ready) || route._tag === "Home") {
+				return h.main.attrs(sx(shellStyles.main)).children(sessionStatus())
 			}
 			const active = DashboardRoute.printPath(route)
 			const nextTheme = theme === "dark" ? "light" : "dark"
@@ -497,13 +514,14 @@ export const Dashboard = Html.component({
 				),
 				h.main.attrs(sx(shellStyles.main)).children(
 					signOutError === null ? null : Callout(h, "error", [signOutError]),
-					content(),
+					!ready || AsyncResult.isFailure(session) ? sessionStatus() : null,
+					ready ? content() : null,
 					visitedArtifact
 						? ArtifactOutlet(h, {
 								key: "artifact-outlet",
 								props: {
 									location:
-										route._tag === "ArtifactDetail"
+										ready && route._tag === "ArtifactDetail"
 											? {
 													id: route.params.id,
 													...artifactSearch({
