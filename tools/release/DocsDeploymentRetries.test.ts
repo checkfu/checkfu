@@ -87,14 +87,15 @@ it("retries the actual SDK examples across process restarts with the same saved 
 			join(directory, "node_modules"),
 			"junction",
 		)
-		writeFileSync(join(directory, "server.ts"), server)
+		const serverScript = join(directory, "server.ts")
+		writeFileSync(serverScript, server)
 		const examples = blocks("ts TypeScript")
 		expect(examples).toHaveLength(2)
 		for (const [index, source] of examples.entries()) {
 			writeFileSync(join(directory, "example-" + index + ".ts"), source)
 		}
 		const run = (index: number, createKey: string, runKey: string, drop = false) =>
-			spawnSync("bun", [join(directory, "server.ts"), `./example-${index}.ts`], {
+			spawnSync("bun", [serverScript, `./example-${index}.ts`], {
 				cwd: directory,
 				encoding: "utf8",
 				timeout: 12_000,
