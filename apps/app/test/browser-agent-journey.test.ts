@@ -262,6 +262,11 @@ it.skipIf(!required && !chrome)(
 								await click("a", "Schedule this session")
 								await view("/automations/new", "Each run starts a new workspace.")
 								expect((await other.automations.list()).data).toHaveLength(0)
+								await click("button", "Resources and credentials")
+								await view("/automations/new", "Application tools")
+								await evaluate(
+									"(() => { const field = document.querySelector('#automation-tools'); field.value = 'wait'; field.dispatchEvent(new Event('change', { bubbles: true })); })()",
+								)
 								await click("button", "Create automation")
 								const automation = await until(
 									async () => (await other.automations.list()).data[0],
@@ -277,8 +282,19 @@ it.skipIf(!required && !chrome)(
 									resources: [],
 									vault_ids: [],
 									mcp_server_credentials: [],
+									custom_tools: "wait",
 								})
 
+								await click("button", "Pause")
+								await until(
+									async () => (await other.automations.retrieve(automation.id)).status === "paused",
+									"the paused automation",
+								)
+								await click("button", "Resume")
+								await until(
+									async () => (await other.automations.retrieve(automation.id)).status === "active",
+									"the resumed automation",
+								)
 								await click("button", "Edit")
 								await until(
 									() =>

@@ -1,3 +1,4 @@
+import { openEffectScreen } from "../../../effect-ui/legacy-handoff.ts"
 import type * as React from "react"
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
@@ -36,17 +37,21 @@ const sessionSearch = ({
 }
 
 export const Route = createFileRoute("/_app/sessions/new")({
+	beforeLoad: openEffectScreen,
 	validateSearch: sessionSearch,
 	loaderDeps: ({ search }) => ({ agent: search.agent, version: search.agent_version }),
-	loader: ({ context, deps }) =>
-		Promise.all([
-			context.queryClient.ensureInfiniteQueryData(agentChoices),
-			context.queryClient.ensureInfiniteQueryData(environmentChoices),
-			deps.agent === undefined
-				? undefined
-				: context.queryClient.ensureQueryData(agentQuery(deps.agent, deps.version)),
-		]),
-	component: NewSessionRoute,
+	loader:
+		import.meta.env.MODE === "test"
+			? ({ context, deps }) =>
+					Promise.all([
+						context.queryClient.ensureInfiniteQueryData(agentChoices),
+						context.queryClient.ensureInfiniteQueryData(environmentChoices),
+						deps.agent === undefined
+							? undefined
+							: context.queryClient.ensureQueryData(agentQuery(deps.agent, deps.version)),
+					])
+			: () => undefined,
+	component: import.meta.env.MODE === "test" ? NewSessionRoute : () => null,
 })
 
 function NewSessionRoute(): React.JSX.Element {

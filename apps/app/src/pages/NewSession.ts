@@ -1,0 +1,1031 @@
+import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
+import { MAX_MESSAGE_TEXT_LENGTH, MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
+import { PageHeader } from "@checkfu/ui/collection"
+import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Schema } from "effect"
+import {
+	ApiError,
+	checkfu,
+	errorMessage,
+	isAcceptedReceipt,
+	isSignedOut,
+	newIdempotencyKey,
+} from "../api.ts"
+import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
+import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import {
+	CheckWorkspaceCredentials,
+	ReloadWorkspaceCredentials,
+	credentialKey,
+	credentialsProblem,
+	findServers,
+	uncheckedCredentials,
+	workspaceBindings,
+} from "../effect-ui/WorkspaceCredentials.ts"
+import {
+	AddKind,
+	GetMountChecks,
+	ListWorkspaceItems,
+	ReloadMountChecks,
+	ReloadWorkspaceItems,
+	ResourceRow,
+	SessionResourceInput,
+	Workspace,
+	WorkspaceItem,
+	emptyWorkspace,
+	mountArgs,
+} from "../effect-ui/WorkspaceData.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { signInSearch } from "../return-to.ts"
+import { emptyDraft, resourceBody, resourceIdentity } from "../session-resources.ts"
+import { WorkspaceResources } from "./WorkspaceResources.ts"
+import { WorkspaceCredentialFields } from "./WorkspaceCredentialFields.ts"
+import { workspaceMachine } from "./workspace-machine.ts"
+import { WorkspaceFileUpload, WorkspaceSavedFiles } from "./WorkspaceFiles.ts"
+import { SessionsChanged } from "../effect-ui/SessionCache.ts"
+import { chosenItem, workspaceChoice } from "./WorkspaceSelections.ts"
+import { mountStatus } from "./workspace-mount-status.ts"
+
+const SessionResourceSetup = Component.lazy("SessionResourceSetup", () =>
+	import("./SessionResourceSetup.ts").then(({ SessionResourceSetup }) => SessionResourceSetup),
+)
+
+const styles = stylex.create({
+	form: { maxWidth: "42rem", display: "flex", flexDirection: "column", gap: space.xl },
+	fields: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.xl },
+	row: { display: "flex", alignItems: "center", gap: space.md },
+})
+
+const Pin = Schema.Struct({ id: Schema.String, version: Schema.Finite })
+const Search = Schema.Struct({
+	file: Schema.optionalKey(Schema.String),
+	agent: Schema.optionalKey(Schema.String),
+	agent_version: Schema.optionalKey(Schema.String),
+})
+type Search = typeof Search.Type
+const parsePin = ({ agent, agent_version }: Search) => {
+	if (agent === undefined && agent_version === undefined) {
+		return null
+	}
+	const version = Number(agent_version)
+	return agent === undefined ||
+		agent === "" ||
+		!Number.isSafeInteger(version) ||
+		version < 1 ||
+		version > MAX_QUERY_INTEGER
+		? false
+		: { id: agent, version }
+}
+const Kind = Schema.Literals(["agent", "environment"])
+type Kind = typeof Kind.Type
+const ListState = Schema.Struct({
+	items: Schema.Array(WorkspaceItem),
+	more: Schema.Boolean,
+	waiting: Schema.Boolean,
+	failed: Schema.NullOr(Schema.String),
+})
+const Choice = Schema.Struct({ id: Schema.String, name: Schema.String, version: Schema.Finite })
+const SessionLink = (id: string) => `/sessions/${encodeURIComponent(id)}`
+const sessionHref = (search: Search) => hrefWith("/sessions/new", search)
+const Receipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
+const SessionRequest = Schema.Struct({
+	agent: Schema.Struct({
+		type: Schema.Literal("agent"),
+		id: Schema.String,
+		version: Schema.Finite,
+	}),
+	environment_id: Schema.String,
+	title: Schema.NullOr(Schema.String),
+	initial_events: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				type: Schema.Literal("user.message"),
+				content: Schema.Array(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })),
+			}),
+		),
+	),
+	resources: Schema.optionalKey(Schema.Array(SessionResourceInput)),
+	vault_ids: Schema.optionalKey(Schema.Array(Schema.String)),
+	mcp_server_credentials: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				mcp_server_name: Schema.String,
+				credential_id: Schema.String,
+			}),
+		),
+	),
+	machine_credentials: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				credential_id: Schema.String,
+				env: Schema.optionalKey(Schema.String),
+			}),
+		),
+	),
+})
+const StartAttempt = Schema.Struct({
+	intent: Schema.String,
+	body: SessionRequest,
+	key: Schema.String,
+	retry: Schema.Boolean,
+	refused: Schema.Boolean,
+})
+const Model = Schema.Struct({
+	agent: Schema.NullOr(Schema.String),
+	environment: Schema.NullOr(Schema.String),
+	createdAgent: Schema.NullOr(Choice),
+	createdEnvironment: Schema.NullOr(Choice),
+	creatingAgent: Schema.Boolean,
+	creatingEnvironment: Schema.Boolean,
+	task: Schema.String,
+	title: Schema.String,
+	workspace: Workspace,
+	filePath: Schema.NullOr(Schema.Struct({ id: Schema.String, value: Schema.String })),
+	choosingFile: Schema.Boolean,
+	uploadBlocked: Schema.Boolean,
+	saving: Schema.Boolean,
+	attempt: Schema.NullOr(StartAttempt),
+	error: Schema.NullOr(Schema.String),
+	errorCode: Schema.NullOr(Schema.String),
+	receipt: Schema.NullOr(Receipt),
+})
+type Model = typeof Model.Type
+const Props = Schema.Struct({
+	search: Search,
+	pin: Schema.NullOr(Pin),
+	agents: ListState,
+	environments: ListState,
+})
+type Props = typeof Props.Type
+const Message = UiSchema.TaggedEnum({
+	ChangedChoice: { kind: Kind, id: Schema.String },
+	StartSetup: { kind: Kind },
+	RefusedSetup: { kind: Kind },
+	SetupSelected: { kind: Kind, choice: Choice },
+	RetryList: { kind: Kind },
+	MoreList: { kind: Kind },
+	ChangedTask: { value: Schema.String },
+	ChangedTitle: { value: Schema.String },
+	ReplaceWorkspace: { workspace: Workspace },
+	AddedResource: { kind: AddKind },
+	ChangedResource: { row: ResourceRow },
+	RemovedResource: { key: Schema.String },
+	RetryMounts: {},
+	RetryAgent: {},
+	OpenMemory: {},
+	ToggleFiles: {},
+	FileSelected: { id: Schema.String },
+	UploadBlocked: { blocked: Schema.Boolean },
+	RetryCredentials: {},
+	RetryVaults: {},
+	MoreVaults: {},
+	Submit: {},
+	Saved: { id: Schema.String },
+	Accepted: { receipt: Receipt },
+	Failed: {
+		message: Schema.String,
+		code: Schema.NullOr(Schema.String),
+		status: Schema.Finite,
+		signedOut: Schema.Boolean,
+		clear: Schema.Boolean,
+	},
+	CheckReceipt: {},
+	Checked: { id: Schema.String, visible: Schema.Boolean, signedOut: Schema.Boolean },
+	Navigate: { href: Schema.String },
+})
+const ListEvent = UiSchema.TaggedEnum({ More: { kind: Kind }, Retry: { kind: Kind } })
+
+class StartSession extends Command.Service<StartSession>()("dashboard/StartSession", {
+	args: StartAttempt,
+	success: Message,
+	invalidates: () => [SessionsChanged],
+}) {
+	static readonly layer = this.toLayer(({ key, body }) =>
+		Effect.promise(async () => {
+			try {
+				const session = await checkfu.sessions.create(body, key)
+				return Message.Saved({ id: session.id })
+			} catch (error) {
+				if (isAcceptedReceipt(error)) {
+					return Message.Accepted({
+						receipt: { id: error.id, signedOut: isSignedOut(error.cause) },
+					})
+				}
+				const status = error instanceof ApiError ? error.status : 0
+				const code = error instanceof ApiError ? (error.code ?? null) : null
+				return Message.Failed({
+					message: errorMessage(error),
+					status,
+					code,
+					signedOut: isSignedOut(error),
+					clear:
+						status === 404 || (status === 400 && code === ERROR_CODES.machineCredentialInvalid),
+				})
+			}
+		}),
+	)
+}
+class CheckSession extends Command.Service<CheckSession>()("dashboard/CheckStartSession", {
+	args: { id: Schema.String },
+	success: Message,
+	invalidates: () => [SessionsChanged],
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.promise(async (signal) => {
+			try {
+				await checkfu.sessions.retrieve(id, signal)
+				return Message.Checked({ id, visible: true, signedOut: false })
+			} catch (error) {
+				return Message.Checked({ id, visible: false, signedOut: isSignedOut(error) })
+			}
+		}),
+	)
+}
+
+const existing = (items: ReadonlyArray<WorkspaceItem>) => {
+	const first = items[0]
+	return first === undefined || first.version === null
+		? null
+		: { id: first.id, name: first.name, version: first.version }
+}
+
+const previewItem = ({ id, name, version }: typeof Choice.Type, model?: string): WorkspaceItem => ({
+	id,
+	name,
+	version,
+	archived: false,
+	size: null,
+	...(model === undefined ? {} : { model }),
+})
+const withPreview = (list: ReadonlyArray<WorkspaceItem>, created: typeof Choice.Type | null) =>
+	created === null || list.some(({ id }) => id === created.id)
+		? list
+		: [...list, previewItem(created)]
+const attachment = (fileId: string, mountPath = ""): ResourceRow => ({
+	type: "file",
+	key: fileId,
+	fileId,
+	mountPath,
+})
+const resourcesOf = (model: Model, search: Search) =>
+	search.file === undefined || search.file === ""
+		? model.workspace.resources
+		: [
+				...model.workspace.resources.filter(({ key }) => key !== search.file),
+				attachment(search.file, model.filePath?.id === search.file ? model.filePath.value : ""),
+			]
+const agentIdOf = (model: Model, props: Props) =>
+	model.agent ?? props.pin?.id ?? props.agents.items[0]?.id ?? ""
+const environmentIdOf = (model: Model, props: Props) =>
+	model.environment ?? props.environments.items[0]?.id ?? ""
+const selectedAgentKey = (model: Model, props: Props) => {
+	const id = agentIdOf(model, props)
+	return id === ""
+		? undefined
+		: { id, ...(props.pin?.id !== id ? {} : { version: props.pin.version }) }
+}
+const sessionState = (
+	model: Model,
+	props: Props,
+	queries: {
+		readonly agent: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
+		readonly owner: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
+		readonly mounts: Component.QueryResultOf<Component.QueryOne<typeof GetMountChecks>>
+		readonly environment: Component.QueryResultOf<
+			Component.QueryOne<typeof CheckCreatedEnvironment>
+		>
+		readonly credentials: Component.QueryResultOf<
+			Component.QueryOne<typeof CheckWorkspaceCredentials>
+		>
+	},
+) => {
+	const agentId = agentIdOf(model, props)
+	const environmentId = environmentIdOf(model, props)
+	const agent = valueOf(queries.agent)
+	const pinned = props.pin?.id === agentId
+	const owner = valueOf(queries.owner)
+	const ownerGone =
+		pinned &&
+		(errorOf(queries.owner)?.unavailable === true ||
+			(owner !== undefined && owner.archived_at !== null))
+	const checking =
+		queries.agent.waiting || (pinned && (queries.owner.waiting || owner === undefined))
+	const resources = resourcesOf(model, props.search)
+	const mounts = mountStatus(resources, valueOf(queries.mounts) ?? [], queries.mounts.waiting)
+	const credentials = valueOf(queries.credentials) ?? uncheckedCredentials
+	const environments = environmentOptions(
+		props,
+		model,
+		valueOf(queries.environment),
+		errorOf(queries.environment)?.unavailable === true,
+	)
+	const environment = chosenItem(environments, environmentId)
+	const { workspace } = model
+	const checkingCredentials =
+		(workspace.vaultIds.length > 0 || Object.keys(workspace.explicit).length > 0) &&
+		(queries.credentials.waiting || valueOf(queries.credentials) === undefined)
+	const task = model.task.trim() === "" ? undefined : model.task
+	const title = model.title.trim() || null
+	const intent = JSON.stringify({
+		agentId,
+		environmentId,
+		task,
+		title,
+		mounts: resources.map(resourceIdentity),
+		vaultIds: workspace.vaultIds,
+		explicit: workspace.explicit,
+		forMachine: workspace.forMachine,
+		machine: workspace.machine,
+	})
+	const noAgent = ownerGone || agent?.archived_at !== null
+	const retry =
+		model.attempt?.intent === intent &&
+		model.attempt.retry &&
+		!(model.attempt.refused && (noAgent || environment === undefined))
+			? model.attempt
+			: null
+	const machine = workspaceMachine(workspace, credentials.items)
+	const credentialProblem = credentialsProblem(credentials)
+	const taskError =
+		task !== undefined && task.length > MAX_MESSAGE_TEXT_LENGTH
+			? `Enter up to ${MAX_MESSAGE_TEXT_LENGTH.toLocaleString("en-US")} UTF-16 code units.`
+			: undefined
+	const ready =
+		agent !== undefined &&
+		!noAgent &&
+		!checking &&
+		environment !== undefined &&
+		mounts.valid &&
+		!credentialProblem.failed &&
+		!credentialProblem.gone &&
+		!checkingCredentials &&
+		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
+	const request: typeof SessionRequest.Type | undefined =
+		!ready || agent === undefined
+			? undefined
+			: {
+					agent: { type: "agent", id: agent.id, version: agent.version },
+					environment_id: environmentId,
+					title,
+					...(task === undefined
+						? {}
+						: {
+								initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
+							}),
+					...(resources.length === 0 ? {} : { resources: resources.map(resourceBody) }),
+					...workspaceBindings(
+						findServers(agent),
+						workspace.vaultIds,
+						workspace.explicit,
+						credentials.items,
+					),
+					...(workspace.forMachine && machine.bindings.length > 0
+						? { machine_credentials: machine.bindings }
+						: {}),
+				}
+	return {
+		agent,
+		agentId,
+		ownerGone,
+		checking,
+		resources,
+		mounts,
+		credentials,
+		checkingCredentials,
+		environments,
+		request,
+		retry,
+		intent,
+		taskError,
+		credentialProblem,
+		canStart:
+			!model.uploadBlocked && taskError === undefined && (retry !== null || request !== undefined),
+	}
+}
+
+class CheckCreatedEnvironment extends Query.Service<CheckCreatedEnvironment>()(
+	"dashboard/CheckCreatedSessionEnvironment",
+	{
+		args: { id: Schema.String },
+		success: Schema.NullOr(Choice),
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const row = await checkfu.environments.retrieve(id, signal)
+				return row.archived_at === null ? { id, name: row.name, version: row.version } : null
+			},
+			catch: collectionError,
+		}),
+	)
+}
+
+class RefreshCreatedEnvironment extends Command.Service<RefreshCreatedEnvironment>()(
+	"dashboard/RefreshCreatedSessionEnvironment",
+	{
+		args: { id: Schema.String },
+		invalidates: (args) => [CheckCreatedEnvironment.entry(args)],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+const environmentOptions = (
+	props: Props,
+	model: Model,
+	confirmed: typeof Choice.Type | null | undefined,
+	gone: boolean,
+) => {
+	const created = model.createdEnvironment
+	if (created === null) {
+		return props.environments.items
+	}
+	if (gone || confirmed === null) {
+		return props.environments.items.filter(({ id }) => id !== created.id)
+	}
+	return withPreview(props.environments.items, confirmed ?? created)
+}
+
+const SessionForm = Html.component({
+	name: "SessionStartForm",
+	props: Props,
+	model: Model,
+	message: Message,
+	events: ListEvent,
+	restore: false,
+	queries: {
+		agent: {
+			query: GetAgent,
+			args: ({ model, props }) => selectedAgentKey(model, props),
+			dropPrevious: true,
+		},
+		owner: {
+			query: GetAgent,
+			args: ({ model, props }) =>
+				props.pin === null || agentIdOf(model, props) !== props.pin.id
+					? undefined
+					: { id: props.pin.id },
+			dropPrevious: true,
+		},
+		mounts: {
+			query: GetMountChecks,
+			args: ({ model, props }) => {
+				const args = mountArgs(resourcesOf(model, props.search))
+				return args.refs.length > 0 ? args : undefined
+			},
+			dropPrevious: true,
+		},
+		environment: {
+			query: CheckCreatedEnvironment,
+			args: ({ model }) =>
+				model.createdEnvironment === null ? undefined : { id: model.createdEnvironment.id },
+			dropPrevious: true,
+		},
+		vaults: {
+			query: ListWorkspaceItems,
+			args: ({ model: { workspace }, queries }) =>
+				findServers(valueOf(queries.agent)).length > 0 ||
+				workspace.forMachine ||
+				workspace.vaultIds.length > 0
+					? { kind: "vaults" as const }
+					: undefined,
+		},
+		credentials: {
+			query: CheckWorkspaceCredentials,
+			args: ({ model: { workspace }, queries }) =>
+				workspace.vaultIds.length > 0 || Object.keys(workspace.explicit).length > 0
+					? credentialKey(workspace, valueOf(queries.agent))
+					: undefined,
+			dropPrevious: true,
+		},
+	},
+})
+	.make({
+		init: ({ props }) => ({
+			agent: props.pin?.id ?? props.agents.items[0]?.id ?? null,
+			environment: props.environments.items[0]?.id ?? null,
+			createdAgent: null,
+			createdEnvironment: null,
+			creatingAgent: false,
+			creatingEnvironment: false,
+			task: "",
+			title: "",
+			workspace: emptyWorkspace,
+			filePath: null,
+			choosingFile: false,
+			uploadBlocked: false,
+			saving: false,
+			attempt: null,
+			error: null,
+			errorCode: null,
+			receipt: null,
+		}),
+		update: {
+			ChangedChoice: ($, { kind, id }) =>
+				kind === "agent"
+					? $.evolve({
+							agent: id,
+							workspace: { ...emptyWorkspace, resources: $.model.workspace.resources },
+						})
+					: $.evolve({ environment: id }),
+			StartSetup: ($, { kind }) =>
+				kind === "agent"
+					? $.evolve({ creatingAgent: true })
+					: $.evolve({ creatingEnvironment: true }),
+			RefusedSetup: ($, { kind }) =>
+				kind === "agent"
+					? $.evolve({ creatingAgent: false })
+					: $.evolve({ creatingEnvironment: false }),
+			SetupSelected: ($, { kind, choice }) =>
+				kind === "agent"
+					? $.evolve({ creatingAgent: false, createdAgent: choice, agent: choice.id })
+					: $.evolve({
+							creatingEnvironment: false,
+							createdEnvironment: choice,
+							environment: choice.id,
+						}),
+			RetryList: ($, { kind }) => $.emit(ListEvent.Retry({ kind })),
+			MoreList: ($, { kind }) => $.emit(ListEvent.More({ kind })),
+			ChangedTask: ($, { value }) => $.evolve({ task: value }),
+			ChangedTitle: ($, { value }) => $.evolve({ title: value }),
+			ReplaceWorkspace: ($, { workspace }) => $.evolve({ workspace }),
+			AddedResource: ($, { kind }) =>
+				$.evolve({
+					workspace: {
+						...$.model.workspace,
+						resources: [
+							...$.model.workspace.resources,
+							{ ...emptyDraft(kind), key: newIdempotencyKey() },
+						],
+					},
+				}),
+			ChangedResource: ($, { row }) =>
+				row.type === "file" && row.fileId === $.props.search.file
+					? $.evolve({ filePath: { id: row.fileId, value: row.mountPath } })
+					: $.evolve({
+							workspace: {
+								...$.model.workspace,
+								resources: $.model.workspace.resources.map((item) =>
+									item.key === row.key ? row : item,
+								),
+							},
+						}),
+			RemovedResource: ($, { key }) =>
+				key === $.props.search.file
+					? $.evolve({ filePath: null }).run(
+							Navigate.make({
+								href: sessionHref({
+									...($.props.search.agent === undefined ? {} : { agent: $.props.search.agent }),
+									...($.props.search.agent_version === undefined
+										? {}
+										: { agent_version: $.props.search.agent_version }),
+								}),
+								replace: true,
+							}),
+						)
+					: $.evolve({
+							workspace: {
+								...$.model.workspace,
+								resources: $.model.workspace.resources.filter((item) => item.key !== key),
+							},
+						}),
+			RetryMounts: ($) =>
+				$.run(ReloadMountChecks.make(mountArgs(resourcesOf($.model, $.props.search)))),
+			RetryAgent: ($) => {
+				const key = selectedAgentKey($.model, $.props)
+				return key === undefined
+					? $.model
+					: $.run(RefreshAgent.make(key), RefreshAgent.make({ id: key.id }))
+			},
+			OpenMemory: ($) => $.run(Navigate.make({ href: "/memory-stores/new" })),
+			ToggleFiles: ($) => $.evolve({ choosingFile: !$.model.choosingFile }),
+			FileSelected: ($, { id }) =>
+				$.evolve({
+					uploadBlocked: false,
+					choosingFile: false,
+					workspace: {
+						...$.model.workspace,
+						resources: resourcesOf($.model, $.props.search).some(({ key }) => id === key)
+							? $.model.workspace.resources
+							: [...$.model.workspace.resources, attachment(id)],
+					},
+				}),
+			UploadBlocked: ($, { blocked }) => $.evolve({ uploadBlocked: blocked }),
+			MoreVaults: ($) => $.loadMore("vaults"),
+			RetryVaults: ($) =>
+				valueOf($.queries.vaults)?.more._tag === "Failed"
+					? $.loadMore("vaults")
+					: $.run(ReloadWorkspaceItems.make({ kind: "vaults" as const })),
+			RetryCredentials: ($) =>
+				$.run(
+					ReloadWorkspaceCredentials.make(
+						credentialKey($.model.workspace, valueOf($.queries.agent)),
+					),
+				),
+			Submit: ($) => {
+				const { model, props, queries } = $
+				if (model.saving || model.receipt !== null) {
+					return model
+				}
+				const info = sessionState(model, props, queries)
+				if (!info.canStart) {
+					return model
+				}
+				const key = model.attempt?.intent === info.intent ? model.attempt.key : newIdempotencyKey()
+				const attempt =
+					info.retry ??
+					(info.request === undefined
+						? null
+						: {
+								key,
+								intent: info.intent,
+								body: info.request,
+								retry: false,
+								refused: false,
+							})
+				if (attempt === null) {
+					return model
+				}
+				return $.evolve({ saving: true, attempt, error: null, errorCode: null }).run(
+					StartSession.make(attempt),
+				)
+			},
+			Saved: ($, { id }) =>
+				$.evolve({ saving: false, receipt: null }).run(Navigate.make({ href: SessionLink(id) })),
+			Accepted: ($, { receipt }) => $.evolve({ receipt, saving: false, attempt: null }),
+			Failed: ($, { message, code, status, signedOut, clear }) => {
+				if (signedOut) {
+					return $.evolve({ saving: false }).run(
+						Navigate.make({
+							href: hrefWith("/sign-in", signInSearch(sessionHref($.props.search))),
+							replace: true,
+						}),
+					)
+				}
+				const before = $.model.attempt
+				const attempt =
+					clear || before === null
+						? null
+						: {
+								...before,
+								retry: before.retry || status === 0 || status >= 500,
+								refused: before.refused || status === 409,
+							}
+				const next = $.evolve({ saving: false, error: message, errorCode: code, attempt })
+				if (status !== 404 && status !== 409) {
+					return next
+				}
+				const id = agentIdOf($.model, $.props)
+				return next.run(
+					ReloadWorkspaceItems.make({ kind: "environments" as const }),
+					ReloadWorkspaceItems.make({ kind: "agents" as const }),
+					ReloadMountChecks.make(mountArgs(resourcesOf($.model, $.props.search))),
+					...(id === "" ? [] : [RefreshAgent.make({ id })]),
+					...($.model.createdEnvironment === null
+						? []
+						: [RefreshCreatedEnvironment.make({ id: $.model.createdEnvironment.id })]),
+				)
+			},
+			CheckReceipt: ($) =>
+				$.model.receipt === null || $.model.saving
+					? $.model
+					: $.evolve({ saving: true }).run(CheckSession.make({ id: $.model.receipt.id })),
+			Checked: ($, { id, visible, signedOut }) =>
+				visible
+					? $.evolve({ saving: false, receipt: null }).run(Navigate.make({ href: SessionLink(id) }))
+					: $.evolve({ saving: false, receipt: { id, signedOut } }),
+			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
+		},
+		view: (h, model) => {
+			const { props, queries } = h
+			const info = sessionState(model, props, queries)
+			const {
+				agent: current,
+				agentId: id,
+				ownerGone,
+				checking,
+				resources,
+				mounts,
+				credentials,
+				checkingCredentials,
+				environments,
+			} = info
+			const vaults = valueOf(queries.vaults)
+			const servers = findServers(current)
+			const agentItems = withPreview(props.agents.items, model.createdAgent).filter(
+				(item) =>
+					item.id !== id || (!ownerGone && (current === undefined || current.archived_at === null)),
+			)
+			const agents =
+				current !== undefined && current.archived_at === null && !ownerGone
+					? [previewItem(current, current.model.id), ...agentItems.filter((item) => item.id !== id)]
+					: agentItems
+			const needsAgent =
+				model.creatingAgent ||
+				(id === "" &&
+					agents.length === 0 &&
+					!props.agents.waiting &&
+					!props.agents.more &&
+					props.agents.failed === null)
+			const needsEnvironment =
+				model.creatingEnvironment ||
+				(environmentIdOf(model, props) === "" &&
+					environments.length === 0 &&
+					!props.environments.waiting &&
+					!props.environments.more &&
+					props.environments.failed === null)
+			const setup = info.retry === null && (needsAgent || needsEnvironment)
+			const selectedError =
+				model.error !== null &&
+				model.errorCode !== null &&
+				[
+					ERROR_CODES.mcpServerBlocked,
+					ERROR_CODES.mcpServerCredentialInvalid,
+					ERROR_CODES.mcpServerCredentialsAmbiguous,
+				].some((code) => code === model.errorCode)
+					? servers.find(
+							({ name }) => name === /MCP server "([^"]+)"/u.exec(model.error ?? "")?.[1],
+						)
+					: undefined
+			const blocked = model.saving || model.receipt !== null
+			const choice = (
+				kind: Kind,
+				items: ReadonlyArray<WorkspaceItem>,
+				value: string,
+				list: typeof ListState.Type,
+			) =>
+				workspaceChoice(
+					h,
+					kind,
+					items,
+					value,
+					{ ...list, error: list.failed ?? undefined },
+					{
+						select: (id) => Message.ChangedChoice({ kind, id }),
+						more: Message.MoreList({ kind }),
+						retry: Message.RetryList({ kind }),
+					},
+				)
+			const setupChoice = (kind: Kind, options: ReadonlyArray<WorkspaceItem>) =>
+				SessionResourceSetup(h, {
+					key: kind,
+					props: { kind, existing: existing(options) },
+					onEmit: {
+						Started: ({ kind }) => Message.StartSetup({ kind }),
+						Refused: ({ kind }) => Message.RefusedSetup({ kind }),
+						Selected: ({ kind, choice }) => Message.SetupSelected({ kind, choice }),
+					},
+				})
+			return h.div.attrs(sx(styles.form)).children(
+				model.receipt === null
+					? null
+					: Callout(h, "info", [
+							h.p
+								.attr("role", "status")
+								.children(`Session accepted for ${model.receipt.id}. It is not visible yet.`),
+							h.div.attrs(sx(styles.row)).children(
+								Button(h, { variant: "outline", size: "sm" })
+									.disabled(model.saving)
+									.on("click", Message.CheckReceipt())
+									.children(model.saving ? "Checking…" : "Check change"),
+								routeLink(
+									h,
+									SessionLink(model.receipt.id),
+									Message.Navigate({ href: SessionLink(model.receipt.id) }),
+								)
+									.attrs(sx(ui.underlined))
+									.children("Open resource"),
+								model.receipt.signedOut
+									? h.a
+											.attrs({
+												href: "/sign-in",
+												target: "_blank",
+												rel: "noopener noreferrer",
+												...sx(ui.underlined),
+											})
+											.children("Sign in (new tab)")
+									: null,
+							),
+						]),
+				Field(
+					h,
+					{
+						id: "session-task",
+						label: "Task",
+						description: "Optional. The first message sent when this session starts.",
+						...(info.taskError === undefined ? {} : { error: info.taskError }),
+					},
+					(attrs) => [
+						Textarea(h, { invalid: info.taskError !== undefined })
+							.attrs({ ...attrs, rows: "4", placeholder: "Describe what you want the agent to do" })
+							.disabled(blocked)
+							.value(model.task)
+							.on("input", ({ value }) => Message.ChangedTask({ value })),
+					],
+				),
+				setup
+					? h.div
+							.attrs(sx(styles.fields))
+							.children(
+								needsAgent ? setupChoice("agent", agents) : null,
+								needsEnvironment ? setupChoice("environment", environments) : null,
+							)
+					: h.form.on("submit", Message.Submit()).children(
+							h.fieldset
+								.attrs(sx(styles.fields))
+								.disabled(blocked)
+								.children(
+									choice("agent", agents, id, props.agents),
+									errorOf(queries.agent) === undefined && errorOf(queries.owner) === undefined
+										? checking && !ownerGone
+											? h.p
+													.attrs({ role: "status", ...sx(ui.controlHint) })
+													.children("Checking the Agent…")
+											: null
+										: Callout(h, "error", [
+												ownerGone
+													? "This Agent is no longer available."
+													: "Could not check this Agent.",
+												Button(h, { variant: "outline", size: "sm" })
+													.on("click", Message.RetryAgent())
+													.children("Retry Agent check"),
+											]),
+									choice(
+										"environment",
+										environments,
+										environmentIdOf(model, props),
+										props.environments,
+									),
+									Field(h, { id: "session-title", label: "Title" }, (attrs) => [
+										Input(h)
+											.attrs(attrs)
+											.value(model.title)
+											.on("input", ({ value }) => Message.ChangedTitle({ value })),
+									]),
+									WorkspaceResources(h, resources, mounts.checks, mounts.errors, {
+										tokens: true,
+										add: (kind) => Message.AddedResource({ kind }),
+										change: (row) => Message.ChangedResource({ row }),
+										remove: (key) => Message.RemovedResource({ key }),
+										retry: Message.RetryMounts(),
+										openMemory: Message.OpenMemory(),
+									}),
+									WorkspaceFileUpload(h, {
+										onEmit: {
+											Uploaded: ({ id }) => Message.FileSelected({ id }),
+											Blocked: ({ blocked }) => Message.UploadBlocked({ blocked }),
+										},
+									}),
+									Button(h, { size: "sm", variant: "outline" })
+										.attr("aria-expanded", String(model.choosingFile))
+										.on("click", Message.ToggleFiles())
+										.children(model.choosingFile ? "Close saved Files" : "Choose a saved File"),
+									model.choosingFile
+										? WorkspaceSavedFiles(h, {
+												props: {
+													excluded: resources.flatMap((row) =>
+														row.type === "file" ? [row.fileId] : [],
+													),
+												},
+												onEmit: { Picked: ({ id }) => Message.FileSelected({ id }) },
+											})
+										: null,
+									WorkspaceCredentialFields(
+										h,
+										model.workspace,
+										servers,
+										{
+											items: (vaults?.items ?? []).filter(({ archived }) => !archived),
+											waiting: queries.vaults.waiting,
+											more: vaults !== undefined && vaults.more._tag !== "End",
+											error: errorOf(queries.vaults)?.message,
+											moreError:
+												vaults?.more._tag === "Failed" ? vaults.more.error.message : undefined,
+										},
+										credentials,
+										checkingCredentials,
+										{
+											change: (workspace) => Message.ReplaceWorkspace({ workspace }),
+											retry: Message.RetryCredentials(),
+											retryVaults: Message.RetryVaults(),
+											moreVaults: Message.MoreVaults(),
+										},
+										selectedError === undefined || model.error === null
+											? undefined
+											: { server: selectedError.name, message: model.error },
+									),
+									model.error === null || selectedError !== undefined
+										? null
+										: Callout(h, "error", [model.error]),
+									info.credentialProblem.gone
+										? Callout(h, "error", [
+												"A vault or credential chosen above is no longer available. Remove or replace it to start the session.",
+											])
+										: null,
+									info.credentialProblem.failed
+										? Callout(h, "error", [
+												"A vault or credential chosen above could not be checked. Retry it, or remove it, to start the session.",
+											])
+										: null,
+									Button(h, { type: "submit" })
+										.disabled(blocked || !info.canStart)
+										.children(model.saving ? "Starting session…" : "Start session"),
+								),
+						),
+			)
+		},
+	})
+	.pipe(
+		Component.provide([
+			GetAgent.layer,
+			RefreshAgent.layer,
+			GetMountChecks.layer,
+			ReloadMountChecks.layer,
+			ListWorkspaceItems.layer,
+			ReloadWorkspaceItems.layer,
+			CheckWorkspaceCredentials.layer,
+			ReloadWorkspaceCredentials.layer,
+			CheckCreatedEnvironment.layer,
+			RefreshCreatedEnvironment.layer,
+			StartSession.layer,
+			CheckSession.layer,
+		]),
+	)
+
+const PageMessage = UiSchema.TaggedEnum({
+	Sessions: {},
+	More: { kind: Kind },
+	Retry: { kind: Kind },
+})
+export const NewSession = Html.component({
+	name: "NewSession",
+	props: Search,
+	model: Schema.Null,
+	message: PageMessage,
+	restore: false,
+	queries: {
+		agents: { query: ListWorkspaceItems, args: () => ({ kind: "agents" as const }) },
+		environments: { query: ListWorkspaceItems, args: () => ({ kind: "environments" as const }) },
+	},
+})
+	.make({
+		init: () => null,
+		update: {
+			Sessions: ($) => $.run(Navigate.make({ href: "/sessions" })),
+			More: ($, { kind }) => $.loadMore(kind === "agent" ? "agents" : "environments"),
+			Retry: ($, { kind }) => {
+				const key = kind === "agent" ? "agents" : "environments"
+				return valueOf($.queries[key])?.more._tag === "Failed"
+					? $.loadMore(key)
+					: $.run(ReloadWorkspaceItems.make({ kind: key }))
+			},
+		},
+		view: (h) => {
+			const pin = parsePin(h.props)
+			const agents = valueOf(h.queries.agents)
+			const environments = valueOf(h.queries.environments)
+			const list = (
+				query: typeof h.queries.agents,
+				value: typeof agents,
+			): typeof ListState.Type => ({
+				items: (value?.items ?? []).filter(({ archived }) => !archived),
+				more: value !== undefined && value.more._tag !== "End",
+				waiting: query.waiting || value?.more._tag === "Loading",
+				failed:
+					errorOf(query)?.message ??
+					(value?.more._tag === "Failed" ? value.more.error.message : null),
+			})
+			return h.div.children(
+				PageHeader(h, {
+					title: "New session",
+					breadcrumb: [routeLink(h, "/sessions", PageMessage.Sessions()).children("Sessions")],
+				}),
+				pin === false
+					? Callout(h, "error", ["Choose an agent and a positive version number."])
+					: SessionForm(h, {
+							key: pin === null ? "session" : `${pin.id}:${pin.version}`,
+							props: {
+								search: h.props,
+								pin,
+								agents: list(h.queries.agents, agents),
+								environments: list(h.queries.environments, environments),
+							},
+							onEmit: {
+								More: ({ kind }) => PageMessage.More({ kind }),
+								Retry: ({ kind }) => PageMessage.Retry({ kind }),
+							},
+						}),
+			)
+		},
+	})
+	.pipe(Component.provide([ListWorkspaceItems.layer, ReloadWorkspaceItems.layer]))

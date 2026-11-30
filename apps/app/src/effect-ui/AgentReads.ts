@@ -1,0 +1,122 @@
+import { Command, Query } from "@effect/ui"
+import { Effect, Schema } from "effect"
+import { checkfu } from "../api.ts"
+import { CollectionError, collectionError } from "./Collection.ts"
+
+const PermissionConfig = {
+	enabled: Schema.optionalKey(Schema.Boolean),
+	permission_policy: Schema.optionalKey(
+		Schema.Struct({ type: Schema.Literals(["always_allow", "always_ask"]) }),
+	),
+}
+const ToolConfigs = Schema.optionalKey(
+	Schema.Array(Schema.Struct({ name: Schema.String, ...PermissionConfig })),
+)
+export const McpToolset = Schema.Struct({
+	type: Schema.Literal("mcp_toolset"),
+	mcp_server_name: Schema.String,
+	default_config: Schema.optionalKey(Schema.Struct(PermissionConfig)),
+	configs: ToolConfigs,
+})
+export const CustomTool = Schema.Struct({
+	type: Schema.Literal("custom"),
+	name: Schema.String,
+	description: Schema.String,
+	input_schema: Schema.JsonObject,
+})
+export const OpenApiSelection = Schema.Struct({
+	operations: Schema.optionalKey(Schema.Array(Schema.String)),
+	tags: Schema.optionalKey(Schema.Array(Schema.String)),
+})
+export const OpenApiOperation = Schema.Struct({
+	name: Schema.String,
+	description: Schema.String,
+	method: Schema.Literals(["get", "put", "post", "delete", "options", "head", "patch"]),
+	path: Schema.String,
+	parameters: Schema.Array(
+		Schema.Struct({
+			name: Schema.String,
+			in: Schema.Literals(["path", "query", "header"]),
+			required: Schema.Boolean,
+			explode: Schema.Boolean,
+			style: Schema.Literals([
+				"simple",
+				"form",
+				"spaceDelimited",
+				"pipeDelimited",
+				"deepObject",
+				"json",
+			]),
+		}),
+	),
+	body: Schema.optionalKey(
+		Schema.Struct({ content_type: Schema.String, required: Schema.Boolean }),
+	),
+	input_schema: Schema.JsonObject,
+	output_schema: Schema.optionalKey(Schema.JsonObject),
+})
+const OpenApiSource = {
+	include: Schema.optionalKey(OpenApiSelection),
+	base_url: Schema.optionalKey(Schema.String),
+}
+export const OpenApiToolset = Schema.Struct({
+	type: Schema.Literal("openapi_toolset"),
+	name: Schema.String,
+	base_url: Schema.String,
+	source: Schema.optionalKey(
+		Schema.Union([
+			Schema.Struct({ document_url: Schema.String, ...OpenApiSource }),
+			Schema.Struct({ document_sha256: Schema.String, ...OpenApiSource }),
+		]),
+	),
+	operations: Schema.Array(OpenApiOperation),
+	default_config: Schema.optionalKey(Schema.Struct(PermissionConfig)),
+	configs: ToolConfigs,
+})
+export const ResourceMetadata = Schema.Record(Schema.String, Schema.String)
+export const Agent = Schema.Struct({
+	id: Schema.String,
+	type: Schema.Literal("agent"),
+	version: Schema.Finite,
+	name: Schema.String,
+	harness: Schema.String,
+	model: Schema.Struct({
+		id: Schema.String,
+		provider_credential_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	}),
+	system: Schema.NullOr(Schema.String),
+	description: Schema.NullOr(Schema.String),
+	mcp_servers: Schema.Array(
+		Schema.Struct({ type: Schema.Literal("url"), name: Schema.String, url: Schema.String }),
+	),
+	tools: Schema.Array(Schema.Union([McpToolset, CustomTool, OpenApiToolset])),
+	metadata: Schema.optionalKey(ResourceMetadata),
+	created_at: Schema.String,
+	updated_at: Schema.String,
+	archived_at: Schema.NullOr(Schema.String),
+})
+export const AgentKey = Schema.Struct({
+	id: Schema.String,
+	version: Schema.optionalKey(Schema.Finite),
+})
+
+export class GetAgent extends Query.Service<GetAgent>()("dashboard/GetAgent", {
+	args: AgentKey,
+	success: Agent,
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ id, version }) =>
+		Effect.tryPromise({
+			try: (signal) => checkfu.agents.retrieve(id, { version, signal }),
+			catch: collectionError,
+		}),
+	)
+}
+
+export class RefreshAgent extends Command.Service<RefreshAgent>()("dashboard/RefreshAgent", {
+	args: AgentKey,
+	invalidates: (args) => [GetAgent.entry(args)],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}

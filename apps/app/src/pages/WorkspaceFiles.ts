@@ -1,0 +1,161 @@
+import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { sx } from "@checkfu/ui/sx"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, Subscription, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Schema, Stream } from "effect"
+import { errorMessage, newIdempotencyKey } from "../api.ts"
+import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
+
+const styles = stylex.create({
+	stack: { display: "flex", flexDirection: "column", gap: space.md },
+	upload: {
+		borderRadius: radius.lg,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		padding: space.lg,
+	},
+	row: { display: "flex", gap: space.md },
+})
+const Attempt = Schema.Struct({ key: Schema.String, name: Schema.String })
+const FileRef = Schema.instanceOf(File)
+const Message = UiSchema.TaggedEnum({
+	Picked: { file: FileRef },
+	Retry: {},
+	Cancel: {},
+	Uploaded: { key: Schema.String, id: Schema.String },
+	Failed: { key: Schema.String, error: Schema.String },
+})
+const UploadEvents = UiSchema.TaggedEnum({
+	Uploaded: { id: Schema.String },
+	Blocked: { blocked: Schema.Boolean },
+})
+
+// A File is needed to retry the same upload. It stays outside the serializable
+// model and is released on completion, cancellation, or component exit.
+const attempts = new Map<string, File>()
+class Upload extends Command.Service<Upload>()("dashboard/UploadWorkspaceFile", {
+	args: { attempt: Attempt, file: Schema.optionalKey(FileRef) },
+	success: Message,
+	mode: "switch",
+	invalidates: () => [ListWorkspaceItems.entry({ kind: "files" as const })],
+}) {
+	static readonly layer = this.toLayer(({ attempt, file }) =>
+		Effect.promise(async (signal) => {
+			try {
+				const chosen = file ?? attempts.get(attempt.key)
+				if (chosen === undefined) {
+					return Message.Failed({
+						key: attempt.key,
+						error: "Choose the File again before retrying.",
+					})
+				}
+				attempts.set(attempt.key, chosen)
+				const { uploadFile } = await import("../file-upload-api.ts")
+				const saved = await uploadFile(chosen, attempt.key, signal)
+				attempts.delete(attempt.key)
+				return Message.Uploaded({ key: attempt.key, id: saved.id })
+			} catch (error) {
+				return Message.Failed({ key: attempt.key, error: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+export const WorkspaceFileUpload = Html.component({
+	name: "WorkspaceFileUpload",
+	model: Schema.Struct({
+		attempt: Schema.NullOr(Attempt),
+		pending: Schema.Boolean,
+		error: Schema.NullOr(Schema.String),
+	}),
+	message: Message,
+	events: UploadEvents,
+	restore: false,
+})
+	.make({
+		init: () => ({ attempt: null, pending: false, error: null }),
+		subscriptions: ({ model }) =>
+			model.attempt === null
+				? []
+				: [
+						Subscription.make("workspace-upload", model.attempt.key, () => {
+							const key = model.attempt?.key
+							return Stream.fromEffect(
+								Effect.acquireUseRelease(
+									Effect.void,
+									() => Effect.never,
+									() =>
+										Effect.sync(() => {
+											if (key !== undefined) {
+												attempts.delete(key)
+											}
+										}),
+								),
+							)
+						}),
+					],
+		update: {
+			Picked: ($, { file }) => {
+				const attempt = { key: newIdempotencyKey(), name: file.name }
+				return $.evolve({ attempt, pending: true, error: null })
+					.emit(UploadEvents.Blocked({ blocked: true }))
+					.run(Upload.make({ attempt, file }))
+			},
+			Retry: ($) =>
+				$.model.pending || $.model.attempt === null
+					? $.model
+					: $.evolve({ pending: true, error: null }).run(Upload.make({ attempt: $.model.attempt })),
+			Cancel: ($) =>
+				$.evolve({ attempt: null, pending: false, error: null })
+					.run(Command.interrupt(Upload))
+					.emit(UploadEvents.Blocked({ blocked: false })),
+			Uploaded: ($, { key, id }) =>
+				$.model.attempt?.key !== key
+					? $.model
+					: $.evolve({ attempt: null, pending: false, error: null }).emit(
+							UploadEvents.Uploaded({ id }),
+						),
+			Failed: ($, { key, error }) =>
+				$.model.attempt?.key === key ? $.evolve({ pending: false, error }) : $.model,
+		},
+		view: (h, { attempt, pending, error }) =>
+			h.div.attrs(sx(styles.stack, styles.upload)).children(
+				Field(
+					h,
+					{
+						id: "workspace-upload",
+						label: "Attach a file",
+						description: "Uploaded files are mounted read-only under /mnt/session/uploads.",
+					},
+					(attrs) => [
+						Input(h)
+							.attrs({ ...attrs, type: "file" })
+							.value("")
+							.disabled(pending)
+							.on("change", ({ files }) =>
+								files[0] === undefined ? Message.Cancel() : Message.Picked({ file: files[0] }),
+							),
+					],
+				),
+				attempt === null
+					? null
+					: h.div.attrs(sx(styles.row)).children(
+							Button(h, { size: "sm" })
+								.disabled(pending)
+								.on("click", Message.Retry())
+								.children(pending ? `Uploading ${attempt.name}…` : `Retry ${attempt.name}`),
+							Button(h, { size: "sm", variant: "ghost" })
+								.on("click", Message.Cancel())
+								.children("Cancel attachment"),
+						),
+				error === null ? null : Callout(h, "error", [error]),
+			),
+	})
+	.pipe(Component.provide(Upload.layer))
+
+export const WorkspaceSavedFiles = Component.lazy("WorkspaceSavedFiles", () =>
+	import("./WorkspaceSavedFiles.ts").then(({ WorkspaceSavedFiles }) => WorkspaceSavedFiles),
+)

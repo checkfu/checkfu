@@ -1,3 +1,4 @@
+import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { Chip, DataTable, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { shortId, timeAgo } from "@checkfu/ui/format"
@@ -40,6 +41,7 @@ const SessionRow = Schema.Struct({
 
 export class ListSessions extends Query.Service<ListSessions>()("dashboard/ListSessions", {
 	args: SessionsProps,
+	tags: [SessionsChanged],
 	success: Schema.Struct({
 		data: Schema.Array(SessionRow),
 		next_page: Schema.NullOr(Schema.String),

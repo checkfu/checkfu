@@ -10,16 +10,12 @@ const COLD_ENTRY_JS = 151_000
 const ROUTE_JS = 50_000
 const FIRST_VIEW_CSS = 20_000
 
-// These editor chunks render as soon as a workspace with an Agent and Environment opens the form.
-const CREATE_FORM_CHUNKS = [
-	"src/pages/resource-editor.tsx",
-	"src/pages/session-bindings.tsx",
-	"src/file-upload.tsx",
-] as const
-
 const NATIVE_PAGES = new Map<string, string>([
 	["src/routes/sign-in.tsx", "src/pages/SignIn.ts"],
 	["src/routes/_app/sessions/index.tsx", "src/pages/Sessions.ts"],
+	["src/routes/_app/sessions/new.tsx", "src/pages/NewSession.ts"],
+	["src/routes/_app/automations/new.tsx", "src/pages/NewAutomation.ts"],
+	["src/routes/_app/automations/$automationId.tsx", "src/pages/Automation.ts"],
 	["src/routes/_app/agents/new.tsx", "src/pages/NewAgent.ts"],
 	["src/routes/_app/agents/$agentId.tsx", "src/pages/Agent.ts"],
 	["src/routes/_app/artifacts/$artifactId.tsx", "src/pages/Artifact.ts"],
@@ -37,11 +33,6 @@ const NATIVE_PAGES = new Map<string, string>([
 	...catalogPaths.map(
 		(kind) => [`src/routes/_app/${kind}/index.tsx`, "src/effect-ui/NativeCatalog.ts"] as const,
 	),
-])
-
-const INITIAL_DYNAMIC_CHUNKS = new Map<string, ReadonlyArray<string>>([
-	["src/routes/_app/automations/new.tsx", CREATE_FORM_CHUNKS],
-	["src/routes/_app/sessions/new.tsx", CREATE_FORM_CHUNKS],
 ])
 
 interface Chunk {
@@ -170,7 +161,7 @@ describe("first view", () => {
 	})
 
 	it.each(ROUTES)("keeps a cold load of %s within budget", (route) => {
-		expectWithinBudget(route, route, INITIAL_DYNAMIC_CHUNKS.get(route) ?? [])
+		expectWithinBudget(route, route, [])
 	})
 
 	it("keeps the form opened from a session within budget", () => {

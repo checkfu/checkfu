@@ -1,0 +1,88 @@
+import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import type { Html } from "@effect/ui/html"
+import type { WorkspaceItem } from "../effect-ui/WorkspaceData.ts"
+
+export const chosenItem = (items: ReadonlyArray<WorkspaceItem>, chosen: string | null) =>
+	chosen === null ? items[0] : items.find(({ id }) => id === chosen)
+
+export function workspaceChoice<M>(
+	h: Html.H<M>,
+	kind: "agent" | "environment",
+	items: ReadonlyArray<WorkspaceItem>,
+	selected: string,
+	list: {
+		readonly more: boolean
+		readonly waiting: boolean
+		readonly error?: string | undefined
+	},
+	actions: {
+		readonly select: (id: string) => M
+		readonly more: M
+		readonly retry: M
+	},
+) {
+	const label = kind === "agent" ? "Agent" : "Environment"
+	const title = (item: WorkspaceItem) =>
+		kind === "agent" && item.version !== null
+			? `${item.name} v${item.version}${item.model === undefined ? "" : ` (${item.model})`}`
+			: item.name
+	const counts = new Map<string, number>()
+	for (const item of items) {
+		const text = title(item)
+		counts.set(text, (counts.get(text) ?? 0) + 1)
+	}
+	const unavailable = selected !== "" && !items.some(({ id }) => id === selected)
+	return [
+		Field(
+			h,
+			{
+				id: `workspace-${kind}`,
+				label,
+				...(unavailable && !list.waiting
+					? { error: `The selected ${label.toLowerCase()} is no longer available. Choose another.` }
+					: {}),
+			},
+			(attrs) => [
+				Select(h)
+					.attrs(attrs)
+					.value(selected)
+					.on("change", ({ value }) => actions.select(value))
+					.children(
+						h.option
+							.attrs({ value: "", disabled: "" })
+							.children(`Choose an ${label.toLowerCase()}`),
+						unavailable ? h.option.attr("value", selected).children(selected) : null,
+						items.map((item) => {
+							const text = title(item)
+							return h.option
+								.key(item.id)
+								.attr("value", item.id)
+								.children((counts.get(text) ?? 0) > 1 ? `${text} · ${item.id}` : text)
+						}),
+					),
+			],
+		),
+		list.error === undefined
+			? null
+			: Callout(h, "error", [
+					list.error,
+					" ",
+					Button(h, { size: "sm", variant: "outline" })
+						.on("click", actions.retry)
+						.children("Retry"),
+				]),
+		list.more && list.error === undefined
+			? Button(h, { size: "sm", variant: "outline" })
+					.disabled(list.waiting)
+					.on("click", actions.more)
+					.children(`Load more ${label.toLowerCase()}s`)
+			: null,
+		list.waiting
+			? h.p
+					.attrs({ role: "status", ...sx(ui.controlHint) })
+					.children(`Loading ${label.toLowerCase()}s…`)
+			: null,
+	]
+}

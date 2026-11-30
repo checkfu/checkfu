@@ -10,6 +10,7 @@ const nativePaths: ReadonlySet<string> = new Set([
 	"/",
 	"/sign-in",
 	"/sessions",
+	"/sessions/new",
 	"/vaults",
 	"/vaults/new",
 	"/environments/new",
@@ -21,7 +22,7 @@ export const usesEffectUI = (pathname: string) => {
 	const path = pathname.replace(/\/$/u, "") || "/"
 	return (
 		nativePaths.has(path) ||
-		/^\/(?:environments|artifacts|agents|vaults)\/[^/]+$/u.test(path) ||
+		/^\/(?:environments|artifacts|agents|vaults|automations)\/[^/]+$/u.test(path) ||
 		/^\/memory-stores\/[^/]+(?:\/memories\/[^/]+)?$/u.test(path) ||
 		/^\/webhooks(?:\/[^/]+(?:\/deliveries\/[^/]+)?)?$/u.test(path)
 	)

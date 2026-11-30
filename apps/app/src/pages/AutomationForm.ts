@@ -1,0 +1,782 @@
+import { canonicalProjectJson } from "@checkfu/authoring/project"
+import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { screen, space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, UiSchema } from "@effect/ui"
+import { Html, HtmlCommand } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Schema } from "effect"
+import {
+	ApiError,
+	checkfu,
+	errorMessage,
+	isAcceptedReceipt,
+	isSignedOut,
+	newIdempotencyKey,
+} from "../api.ts"
+import { draftOf, emptyDraft, localTimezone } from "../automation-form-draft.ts"
+import type { AutomationDraft } from "../automation-form-draft.ts"
+import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
+import { Automation, Draft, ScheduleSeed } from "../effect-ui/AutomationData.ts"
+import { AutomationChanged } from "../effect-ui/AutomationCache.ts"
+import { CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import {
+	CheckWorkspaceCredentials,
+	ReloadWorkspaceCredentials,
+	credentialKey,
+	credentialsProblem,
+	findServers,
+	uncheckedCredentials,
+} from "../effect-ui/WorkspaceCredentials.ts"
+import {
+	GetMountChecks,
+	ListWorkspaceItems,
+	ReloadMountChecks,
+	ReloadWorkspaceItems,
+	mountArgs,
+} from "../effect-ui/WorkspaceData.ts"
+import type { ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
+import type { Text } from "./automation-form-messages.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { signInSearch } from "../return-to.ts"
+import { emptyDraft as emptyResource } from "../session-resources.ts"
+import { Conflict, Message, Receipt } from "./automation-form-messages.ts"
+import { workspaceMachine } from "./workspace-machine.ts"
+import { workspaceChoice } from "./WorkspaceSelections.ts"
+import { mountStatus } from "./workspace-mount-status.ts"
+
+const ContextEditor = Component.lazy("AutomationContextEditor", () =>
+	import("./AutomationContextEditor.ts").then(
+		({ AutomationContextEditor }) => AutomationContextEditor,
+	),
+)
+
+const styles = stylex.create({
+	form: { maxWidth: "42rem" },
+	fields: { display: "flex", flexDirection: "column", gap: space.xl, minWidth: 0 },
+	smallFields: { display: "flex", flexDirection: "column", gap: space.lg },
+	columns: {
+		display: "grid",
+		gap: space.xl,
+		gridTemplateColumns: { default: "1fr", [screen.sm]: "repeat(2, minmax(0, 1fr))" },
+	},
+	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
+	notice: { maxWidth: "42rem", marginBottom: space.xl },
+})
+
+const Attempt = Schema.Struct({ intent: Schema.String, key: Schema.String, submitted: Draft })
+const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { id: Schema.String } })
+const Props = Schema.Struct({
+	initial: Schema.NullOr(Automation),
+	seed: Schema.NullOr(ScheduleSeed),
+})
+const Model = Schema.Struct({
+	base: Schema.NullOr(Automation),
+	draft: Draft,
+	contextOpen: Schema.Boolean,
+	choosingFile: Schema.Boolean,
+	uploadBlocked: Schema.Boolean,
+	pending: Schema.Boolean,
+	attempt: Schema.NullOr(Attempt),
+	review: Schema.NullOr(Schema.Array(Conflict)),
+	receipt: Schema.NullOr(Receipt),
+	error: Schema.NullOr(Schema.String),
+})
+type Model = typeof Model.Type
+const ContextSection = Html.ref("AutomationForm.context", "section")
+const queryNames = { agent: "agents", environment: "environments", vault: "vaults" } as const
+const automationHref = (id: string) => `/automations/${encodeURIComponent(id)}`
+const workspaceOf = (draft: AutomationDraft): Workspace => ({
+	resources: draft.context.resources,
+	vaultIds: draft.context.vaultIds,
+	explicit: Object.fromEntries(
+		draft.context.bindings.map(({ mcp_server_name, ...binding }) => [mcp_server_name, binding]),
+	),
+	forMachine: draft.context.forMachine,
+	machine: draft.context.machine,
+})
+const withWorkspace = (
+	draft: AutomationDraft,
+	{ resources, vaultIds, explicit, forMachine, machine }: Workspace,
+): AutomationDraft => ({
+	...draft,
+	context: {
+		resources,
+		vaultIds,
+		forMachine,
+		machine,
+		customTools: draft.context.customTools,
+		bindings: Object.entries(explicit).map(([mcp_server_name, binding]) => ({
+			mcp_server_name,
+			...binding,
+		})),
+	},
+})
+const changesContext = (base: AutomationDraft | undefined, draft: AutomationDraft) =>
+	base === undefined ||
+	base.agentId !== draft.agentId ||
+	base.agentPin?.version !== draft.agentPin?.version ||
+	base.environmentId !== draft.environmentId ||
+	canonicalProjectJson(base.context) !== canonicalProjectJson(draft.context)
+const intentOf = (draft: AutomationDraft) => canonicalProjectJson(draft)
+const retryOf = (model: Model, draft: AutomationDraft) =>
+	model.attempt?.intent === intentOf(draft) ? model.attempt : null
+
+class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
+	args: { base: Schema.NullOr(Automation), seed: Schema.NullOr(ScheduleSeed), attempt: Attempt },
+	success: Message,
+	invalidates: () => [CatalogChanged, AutomationChanged],
+}) {
+	static readonly layer = this.toLayer(({ base, seed, attempt }) =>
+		Effect.promise(async () => {
+			const { submitted } = attempt
+			try {
+				if (base === null) {
+					const { scheduledBody } = await import("../automation-draft.ts")
+					const automation = await checkfu.automations.create(
+						scheduledBody(submitted, seed ?? undefined),
+						attempt.key,
+					)
+					return Message.Saved({ id: automation.id })
+				}
+				const [{ saveAutomationEdit }, { rebaseDraft }] = await Promise.all([
+					import("../automation-edit.ts"),
+					import("../automation-draft.ts"),
+				])
+				const review = await saveAutomationEdit(base, submitted)
+				return review === undefined
+					? Message.Saved({ id: base.id })
+					: Message.Review({
+							latest: review.latest,
+							draft: rebaseDraft(draftOf(base), submitted, draftOf(review.latest)),
+							conflicts: review.conflicts,
+						})
+			} catch (error) {
+				if (isAcceptedReceipt(error)) {
+					return Message.Accepted({
+						receipt: { id: error.id, signedOut: isSignedOut(error.cause), submitted },
+					})
+				}
+				return Message.Failed({
+					message: errorMessage(error),
+					signedOut: isSignedOut(error),
+					code: error instanceof ApiError ? (error.code ?? null) : null,
+					missing: error instanceof ApiError && error.status === 404,
+				})
+			}
+		}),
+	)
+}
+class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAutomationFormReceipt", {
+	args: { receipt: Receipt, base: Schema.NullOr(Automation) },
+	success: Message,
+	invalidates: () => [CatalogChanged, AutomationChanged],
+}) {
+	static readonly layer = this.toLayer(({ receipt, base }) =>
+		Effect.promise(async (signal) => {
+			let visible = false
+			let signedOut = false
+			try {
+				const saved = await checkfu.automations.retrieve(receipt.id, signal)
+				if (base === null) {
+					visible = true
+				} else if (saved.revision > base.revision) {
+					const [{ showsChanges }, { changesOf }] = await Promise.all([
+						import("../automation-receipt.ts"),
+						import("../automation-draft.ts"),
+					])
+					visible = showsChanges(saved, changesOf(draftOf(base), receipt.submitted))
+				}
+			} catch (error) {
+				signedOut = isSignedOut(error)
+			}
+			return Message.Checked({ id: receipt.id, visible, signedOut })
+		}),
+	)
+}
+
+export const AutomationForm = Html.component({
+	name: "AutomationForm",
+	props: Props,
+	model: Model,
+	message: Message,
+	events: Events,
+	restore: false,
+	queries: {
+		agents: { query: ListWorkspaceItems, args: () => ({ kind: "agents" as const }) },
+		environments: { query: ListWorkspaceItems, args: () => ({ kind: "environments" as const }) },
+		agent: {
+			query: GetAgent,
+			args: ({ model: { draft, base }, props, queries }) => {
+				const id =
+					draft.agentId || valueOf(queries.agents)?.items.find(({ archived }) => !archived)?.id
+				const pin = draft.agentPin
+				return id === undefined || id === ""
+					? undefined
+					: {
+							id,
+							...(pin?.id === id && (props.seed !== null || base?.agent.id === id)
+								? { version: pin.version }
+								: {}),
+						}
+			},
+			dropPrevious: true,
+		},
+		owner: {
+			query: GetAgent,
+			args: ({ model }) => (model.draft.agentId === "" ? undefined : { id: model.draft.agentId }),
+			dropPrevious: true,
+		},
+		mounts: {
+			query: GetMountChecks,
+			args: ({ model: { draft } }) => {
+				const args = mountArgs(draft.context.resources)
+				return args.refs.length === 0 ? undefined : args
+			},
+			dropPrevious: true,
+		},
+		vaults: {
+			query: ListWorkspaceItems,
+			args: ({ model: { draft }, queries }) =>
+				findServers(valueOf(queries.agent)).length > 0 ||
+				draft.context.forMachine ||
+				draft.context.vaultIds.length > 0
+					? { kind: "vaults" as const }
+					: undefined,
+		},
+		credentials: {
+			query: CheckWorkspaceCredentials,
+			args: ({ model: { draft }, queries }) =>
+				draft.context.vaultIds.length > 0 || draft.context.bindings.length > 0
+					? credentialKey(workspaceOf(draft), valueOf(queries.agent))
+					: undefined,
+			dropPrevious: true,
+		},
+	},
+})
+	.make({
+		init: ({ props }) => ({
+			base: props.initial,
+			draft:
+				props.initial !== null
+					? draftOf(props.initial)
+					: (props.seed?.draft ?? emptyDraft(localTimezone())),
+			contextOpen: props.initial !== null,
+			choosingFile: false,
+			uploadBlocked: false,
+			pending: false,
+			attempt: null,
+			review: null,
+			receipt: null,
+			error: null,
+		}),
+		update: {
+			ChangeText: ($, { field, value }) =>
+				$.evolve({ draft: { ...$.model.draft, [field]: value } }),
+			ChangeChoice: ($, { kind, id }) =>
+				$.evolve({
+					draft:
+						kind === "agent"
+							? { ...$.model.draft, agentId: id, agentPin: undefined }
+							: { ...$.model.draft, environmentId: id },
+				}),
+			ChangeWorkspace: ($, { workspace }) =>
+				$.evolve({ draft: withWorkspace($.model.draft, workspace) }),
+			ChangeTools: ($, { value }) =>
+				$.evolve({
+					draft: { ...$.model.draft, context: { ...$.model.draft.context, customTools: value } },
+				}),
+			AddedResource: ($, { kind }) => {
+				const workspace = workspaceOf($.model.draft)
+				return $.evolve({
+					draft: withWorkspace($.model.draft, {
+						...workspace,
+						resources: [
+							...workspace.resources,
+							{ ...emptyResource(kind), key: newIdempotencyKey() },
+						],
+					}),
+				})
+			},
+			ChangedResource: ($, { row }) => {
+				const workspace = workspaceOf($.model.draft)
+				return $.evolve({
+					draft: withWorkspace($.model.draft, {
+						...workspace,
+						resources: workspace.resources.map((item) => (item.key === row.key ? row : item)),
+					}),
+				})
+			},
+			RemovedResource: ($, { key }) => {
+				const workspace = workspaceOf($.model.draft)
+				return $.evolve({
+					draft: withWorkspace($.model.draft, {
+						...workspace,
+						resources: workspace.resources.filter((item) => item.key !== key),
+					}),
+				})
+			},
+			ToggleContext: ($) =>
+				$.evolve({ contextOpen: true }).run(
+					HtmlCommand.focus(ContextSection, () => Component.noop),
+				),
+			ToggleFiles: ($) => $.evolve({ choosingFile: !$.model.choosingFile }),
+			FileSelected: ($, { id }) => {
+				const workspace = workspaceOf($.model.draft)
+				const exists = workspace.resources.some((row) => row.type === "file" && row.fileId === id)
+				const resources: ReadonlyArray<ResourceRow> = exists
+					? workspace.resources
+					: [...workspace.resources, { type: "file", key: id, fileId: id, mountPath: "" }]
+				return $.evolve({
+					choosingFile: false,
+					uploadBlocked: false,
+					draft: withWorkspace($.model.draft, { ...workspace, resources }),
+				})
+			},
+			UploadBlocked: ($, { blocked }) => $.evolve({ uploadBlocked: blocked }),
+			RemoveBinding: ($, { name }) =>
+				$.evolve({
+					draft: {
+						...$.model.draft,
+						context: {
+							...$.model.draft.context,
+							bindings: $.model.draft.context.bindings.filter(
+								({ mcp_server_name }) => name !== mcp_server_name,
+							),
+						},
+					},
+				}),
+			More: ($, { kind }) => $.loadMore(queryNames[kind]),
+			Retry: ($, { kind }) => {
+				const key = queryNames[kind]
+				return valueOf($.queries[key])?.more._tag === "Failed"
+					? $.loadMore(key)
+					: $.run(ReloadWorkspaceItems.make({ kind: key }))
+			},
+			RetryAgent: ($) => {
+				const id =
+					$.model.draft.agentId ||
+					valueOf($.queries.agents)?.items.find(({ archived }) => !archived)?.id
+				const pin = $.model.draft.agentPin
+				return id === undefined
+					? $.model
+					: $.run(
+							RefreshAgent.make({ id }),
+							...(pin?.id === id ? [RefreshAgent.make({ id, version: pin.version })] : []),
+						)
+			},
+			RetryMounts: ($) => $.run(ReloadMountChecks.make(mountArgs($.model.draft.context.resources))),
+			RetryCredentials: ($) =>
+				$.run(
+					ReloadWorkspaceCredentials.make(
+						credentialKey(workspaceOf($.model.draft), valueOf($.queries.agent)),
+					),
+				),
+			Submit: ($) => {
+				const context = formState($.model, $.queries)
+				if (!context.canSubmit) {
+					return $.model
+				}
+				const { draft, agent, machine, needsContext, retry } = context
+				const submitted =
+					retry?.submitted ??
+					(needsContext && agent !== undefined
+						? {
+								...draft,
+								agentPin: { id: agent.id, version: agent.version },
+								context: {
+									...draft.context,
+									machine: Object.fromEntries(
+										machine.bindings.map(({ credential_id, env }) => [credential_id, env ?? ""]),
+									),
+								},
+							}
+						: draft)
+				const attempt = retry ?? { intent: intentOf(draft), key: newIdempotencyKey(), submitted }
+				return $.evolve({ pending: true, attempt, error: null }).run(
+					Save.make({ base: $.model.base, seed: $.props.seed, attempt }),
+				)
+			},
+			Saved: ($, { id }) => $.evolve({ pending: false, receipt: null }).emit(Events.Saved({ id })),
+			Review: ($, { latest, draft, conflicts }) =>
+				$.evolve({ base: latest, draft, review: conflicts, pending: false, attempt: null }),
+			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
+			Failed: ($, { message, signedOut, missing }) => {
+				const base = $.model.base
+				if (signedOut) {
+					const path =
+						base !== null
+							? automationHref(base.id)
+							: hrefWith("/automations/new", { from_session: $.props.seed?.sessionId })
+					return $.evolve({ pending: false }).run(
+						Navigate.make({ href: hrefWith("/sign-in", signInSearch(path)), replace: true }),
+					)
+				}
+				const next = $.evolve({ pending: false, error: message })
+				return !missing
+					? next
+					: next.run(
+							ReloadMountChecks.make(mountArgs($.model.draft.context.resources)),
+							ReloadWorkspaceItems.make({ kind: "environments" as const }),
+							ReloadWorkspaceItems.make({ kind: "agents" as const }),
+						)
+			},
+			CheckReceipt: ($) =>
+				$.model.receipt === null || $.model.pending
+					? $.model
+					: $.evolve({ pending: true }).run(
+							CheckReceipt.make({ receipt: $.model.receipt, base: $.model.base }),
+						),
+			Checked: ($, { id, visible, signedOut }) => {
+				const receipt = $.model.receipt
+				return visible
+					? $.evolve({ pending: false, receipt: null }).emit(Events.Saved({ id }))
+					: $.evolve({
+							pending: false,
+							receipt: receipt === null ? null : { ...receipt, signedOut },
+						})
+			},
+			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
+			Cancel: ($) => $.emit(Events.Closed()),
+		},
+		view: (h, model) => {
+			const state = formState(model, h.queries)
+			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
+				state
+			const agents = valueOf(h.queries.agents)
+			const environments = valueOf(h.queries.environments)
+			const vaults = valueOf(h.queries.vaults)
+			const modelText = errorOf(h.queries.agent)?.message
+			const waiting = state.agent === undefined || h.queries.agent.waiting
+			const blocked = model.pending || model.receipt !== null
+			const text = (
+				field: Exclude<typeof Text.Type, "message">,
+				label: string,
+				options: { required?: boolean; description?: string } = {},
+			) =>
+				Field(
+					h,
+					{
+						id: `automation-${field}`,
+						label,
+						...(options.description === undefined ? {} : { description: options.description }),
+					},
+					(attrs) => [
+						Input(h)
+							.attrs({ ...attrs, required: options.required ? "" : undefined })
+							.value(draft[field])
+							.on("input", ({ value }) => Message.ChangeText({ field, value })),
+					],
+				)
+			const picker = (kind: "agent" | "environment", value: string) => {
+				const query = kind === "agent" ? h.queries.agents : h.queries.environments
+				const pages = kind === "agent" ? agents : environments
+				return workspaceChoice(
+					h,
+					kind,
+					(pages?.items ?? []).filter(({ archived }) => !archived),
+					value,
+					{
+						more: pages !== undefined && pages.more._tag !== "End",
+						waiting: query.waiting || pages?.more._tag === "Loading",
+						error:
+							errorOf(query)?.message ??
+							(pages?.more._tag === "Failed" ? pages.more.error.message : undefined),
+					},
+					{
+						select: (id) => Message.ChangeChoice({ kind, id }),
+						more: Message.More({ kind }),
+						retry: Message.Retry({ kind }),
+					},
+				)
+			}
+			const link = (path: string, title: string) =>
+				routeLink(h, path, Message.Navigate({ href: path }))
+					.attrs(sx(ui.underlined))
+					.children(title)
+			const empty = (pages: typeof agents) =>
+				pages?.more._tag === "End" && pages.items.every(({ archived }) => archived)
+			return h.div.attrs(sx(styles.form)).children(
+				model.receipt === null
+					? null
+					: Callout(h, "info", [
+							h.p
+								.attr("role", "status")
+								.children(`Change accepted for ${model.receipt.id}. It is not visible yet.`),
+							h.div.attrs(sx(styles.row)).children(
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(model.pending)
+									.on("click", Message.CheckReceipt())
+									.children(model.pending ? "Checking…" : "Check change"),
+								model.base === null
+									? link(automationHref(model.receipt.id), "Open resource")
+									: null,
+								model.receipt.signedOut
+									? h.a
+											.attrs({
+												href: "/sign-in",
+												target: "_blank",
+												rel: "noopener noreferrer",
+												...sx(ui.underlined),
+											})
+											.children("Sign in (new tab)")
+									: null,
+							),
+						]),
+				model.review === null
+					? null
+					: Callout(h, "error", [
+							h.p.children(
+								model.review.length === 0
+									? "The automation changed again while saving. Your edits are still here."
+									: "These fields changed while you were editing. Review the latest values before saving your edits.",
+							),
+							model.review.length === 0
+								? null
+								: h.ul.children(
+										model.review.map(({ label, value }) =>
+											h.li
+												.key(label)
+												.children(
+													h.strong.children(label),
+													" ",
+													h.span.attrs(sx(ui.preserveLines)).children(value || "None"),
+												),
+										),
+									),
+						]),
+				model.base === null && retry === null && (empty(agents) || empty(environments))
+					? Callout(h, "info", [
+							"An automation needs an ",
+							link("/agents/new", "agent"),
+							" and an ",
+							link("/environments/new", "environment"),
+							".",
+						])
+					: h.form.on("submit", Message.Submit()).children(
+							h.fieldset
+								.attrs(sx(styles.fields))
+								.disabled(blocked)
+								.children(
+									text("name", "Name", { required: true }),
+									text("description", "Description"),
+									picker("agent", draft.agentId),
+									picker("environment", draft.environmentId),
+									retry?.submitted.agentPin !== undefined
+										? h.p
+												.attrs(sx(ui.hint))
+												.children(
+													`Retry uses agent v${retry.submitted.agentPin.version} from the original request.`,
+												)
+										: modelText !== undefined
+											? Callout(h, "error", [
+													`The agent could not be loaded: ${modelText} `,
+													Button(h, { variant: "outline", size: "sm" })
+														.on("click", Message.RetryAgent())
+														.children("Retry"),
+												])
+											: waiting
+												? h.p.attr("role", "status").children("Loading agent configuration…")
+												: h.p
+														.attrs(sx(ui.hint))
+														.children(`Runs use agent v${state.agent?.version}.`),
+									model.contextOpen
+										? h.section
+												.ref(ContextSection)
+												.attrs({
+													id: "automation-context",
+													"aria-label": "Resources and credentials",
+													tabindex: "-1",
+													...sx(styles.smallFields),
+												})
+												.children(
+													ContextEditor(h, {
+														props: {
+															workspace,
+															servers,
+															credentials,
+															mountChecks: [...mounts.checks],
+															mountErrors: [...mounts.errors],
+															unused,
+															checkingCredentials,
+															customTools: draft.context.customTools,
+															choosingFile: model.choosingFile,
+															vaultOptions: {
+																items: (vaults?.items ?? []).filter(({ archived }) => !archived),
+																waiting: h.queries.vaults.waiting,
+																more: vaults !== undefined && vaults.more._tag !== "End",
+																error: errorOf(h.queries.vaults)?.message,
+																moreError:
+																	vaults?.more._tag === "Failed"
+																		? vaults.more.error.message
+																		: undefined,
+															},
+														},
+														onEmit: (message) => message,
+														fallback: () =>
+															h.p
+																.attr("role", "status")
+																.children("Loading resources and credentials…"),
+													}),
+												)
+										: h.div.children(
+												Button(h, { variant: "ghost" })
+													.attr("aria-expanded", "false")
+													.on("click", Message.ToggleContext())
+													.children("Resources and credentials"),
+												!state.ready && retry === null
+													? h.p
+															.attrs({ role: "status", ...sx(ui.hint) })
+															.children(
+																h.queries.mounts.waiting || checkingCredentials
+																	? "Checking copied resources and credentials…"
+																	: "Review resources and credentials to continue.",
+															)
+													: null,
+											),
+									Field(
+										h,
+										{
+											id: "automation-message",
+											label: "Message",
+											description: "What each run’s session starts with.",
+										},
+										(attrs) => [
+											Textarea(h)
+												.attrs({ ...attrs, required: "" })
+												.value(draft.message)
+												.on("input", ({ value }) =>
+													Message.ChangeText({ field: "message", value }),
+												),
+										],
+									),
+									h.div.attrs(sx(styles.columns)).children(
+										text("expression", "Schedule", {
+											required: true,
+											description:
+												"A five-field cron expression that names one minute, such as 0 9 * * 1-5.",
+										}),
+										text("timezone", "Timezone", {
+											required: true,
+											description: "An IANA name, such as America/New_York.",
+										}),
+									),
+									model.error === null ? null : Callout(h, "error", [model.error]),
+									h.div.attrs(sx(styles.row)).children(
+										Button(h, { type: "submit" })
+											.disabled(!state.canSubmit)
+											.children(
+												model.base === null
+													? "Create automation"
+													: model.review === null
+														? "Save"
+														: "Save my edits",
+											),
+										model.base === null
+											? null
+											: Button(h, { variant: "outline" })
+													.on("click", Message.Cancel())
+													.children("Cancel"),
+									),
+								),
+						),
+			)
+		},
+	})
+	.pipe(
+		Component.provide([
+			GetAgent.layer,
+			RefreshAgent.layer,
+			ListWorkspaceItems.layer,
+			ReloadWorkspaceItems.layer,
+			GetMountChecks.layer,
+			ReloadMountChecks.layer,
+			CheckWorkspaceCredentials.layer,
+			ReloadWorkspaceCredentials.layer,
+			Save.layer,
+			CheckReceipt.layer,
+		]),
+	)
+
+function formState(
+	model: Model,
+	queries: {
+		readonly agents: Component.QueryResultOf<Component.QueryOne<typeof ListWorkspaceItems>>
+		readonly environments: Component.QueryResultOf<Component.QueryOne<typeof ListWorkspaceItems>>
+		readonly agent: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
+		readonly owner: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
+		readonly mounts: Component.QueryResultOf<Component.QueryOne<typeof GetMountChecks>>
+		readonly credentials: Component.QueryResultOf<
+			Component.QueryOne<typeof CheckWorkspaceCredentials>
+		>
+	},
+) {
+	const listOf = (query: typeof queries.agents) =>
+		(valueOf(query)?.items ?? []).filter(({ archived }) => !archived)
+	const agent = valueOf(queries.agent)
+	const agents = listOf(queries.agents)
+	const environments = listOf(queries.environments)
+	const draft = {
+		...model.draft,
+		agentId: model.draft.agentId || agents[0]?.id || "",
+		environmentId: model.draft.environmentId || environments[0]?.id || "",
+	}
+	const retry = model.base === null ? retryOf(model, draft) : null
+	const workspace = workspaceOf(draft)
+	const mounts = mountStatus(
+		workspace.resources,
+		valueOf(queries.mounts) ?? [],
+		queries.mounts.waiting,
+	)
+	const credentials = valueOf(queries.credentials) ?? uncheckedCredentials
+	const checkingCredentials =
+		(workspace.vaultIds.length > 0 || Object.keys(workspace.explicit).length > 0) &&
+		(queries.credentials.waiting || valueOf(queries.credentials) === undefined)
+	const servers = findServers(agent)
+	const unused =
+		agent === undefined
+			? []
+			: Object.keys(workspace.explicit).filter(
+					(name) => !servers.some((entry) => entry.name === name),
+				)
+	const machine = workspaceMachine(workspace, credentials.items)
+	const problem = credentialsProblem(credentials)
+	const needsContext = changesContext(model.base === null ? undefined : draftOf(model.base), draft)
+	const ready =
+		mounts.valid &&
+		!checkingCredentials &&
+		!problem.gone &&
+		!problem.failed &&
+		unused.length === 0 &&
+		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
+	const owner = valueOf(queries.owner)
+	const agentActive =
+		agent !== undefined &&
+		agent.archived_at === null &&
+		!queries.agent.waiting &&
+		(owner === undefined || owner.archived_at === null) &&
+		errorOf(queries.owner)?.unavailable !== true
+	const environmentActive = environments.some(({ id }) => id === draft.environmentId)
+	const canSubmit =
+		!model.pending &&
+		model.receipt === null &&
+		!model.uploadBlocked &&
+		(retry !== null || !needsContext || (ready && agentActive && environmentActive))
+	return {
+		draft,
+		workspace,
+		mounts,
+		credentials,
+		checkingCredentials,
+		servers,
+		unused,
+		retry,
+		machine,
+		needsContext,
+		ready,
+		agent,
+		canSubmit,
+	}
+}

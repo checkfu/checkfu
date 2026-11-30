@@ -1,6 +1,6 @@
 import { Button, Callout } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
-import { Logo } from "@checkfu/ui/logo-view"
+import { Logo } from "./Logo.ts"
 import { shellStyles } from "@checkfu/ui/shell-styles"
 import { sx } from "@checkfu/ui/sx"
 import { STORAGE_KEY } from "@checkfu/ui/theme-script"
@@ -21,6 +21,15 @@ const SignIn = Component.lazy("SignIn", () =>
 )
 const Sessions = Component.lazy("Sessions", () =>
 	import("../pages/Sessions.ts").then(({ SessionsPage }) => SessionsPage),
+)
+const NewSession = Component.lazy("NewSession", () =>
+	import("../pages/NewSession.ts").then(({ NewSession }) => NewSession),
+)
+const NewAutomation = Component.lazy("NewAutomation", () =>
+	import("../pages/NewAutomation.ts").then(({ NewAutomation }) => NewAutomation),
+)
+const Automation = Component.lazy("Automation", () =>
+	import("../pages/Automation.ts").then(({ Automation }) => Automation),
 )
 const Catalog = Component.lazy("Catalog", () =>
 	import("./NativeCatalog.ts").then(({ NativeCatalog }) => NativeCatalog),
@@ -362,6 +371,18 @@ export const Dashboard = Html.component({
 							props: route.params,
 							fallback,
 						})
+					case "NewSession":
+						return NewSession(h, { props: route.search, fallback })
+					case "NewAutomation":
+						return NewAutomation(h, {
+							props:
+								route.search.from_session === undefined || route.search.from_session === ""
+									? {}
+									: { fromSession: route.search.from_session },
+							fallback,
+						})
+					case "Automation":
+						return Automation(h, { key: route.params.id, props: route.params, fallback })
 					case "Sessions": {
 						const { page, status } = sessionListSearch(route.search)
 						return Sessions(h, {

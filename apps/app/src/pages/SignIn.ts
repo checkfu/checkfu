@@ -1,6 +1,6 @@
 import { Button, Field, Input } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
-import { Logo } from "@checkfu/ui/logo-view"
+import { Logo } from "../effect-ui/Logo.ts"
 import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, UiSchema } from "@effect/ui"

@@ -1,11 +1,10 @@
 import type { CreateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonSession } from "@checkfu/sdk/client"
 import { ARTIFACT_MOUNT_ROOT, FILE_MOUNT_ROOT } from "@checkfu/sdk/PathSegment"
-import { queryOptions } from "@tanstack/react-query"
 import { checkfu } from "./api.ts"
 import { emptyContext, resourceDraftsOf } from "./automation-context.ts"
-import { emptyDraft, localTimezone } from "./automation-draft.ts"
-import type { AutomationDraft } from "./automation-draft.ts"
+import { emptyDraft, localTimezone } from "./automation-form-draft.ts"
+import type { AutomationDraft } from "./automation-form-draft.ts"
 import { sessionTitle } from "./session-title.ts"
 
 type Resource = JsonSession["resources"][number]
@@ -98,14 +97,10 @@ const scheduleSeed = (
 	}
 }
 
-export const sessionScheduleQuery = (id: string) =>
-	queryOptions({
-		queryKey: ["session-schedule", id],
-		queryFn: async ({ signal }) => {
-			const [session, events] = await Promise.all([
-				checkfu.sessions.retrieve(id, signal),
-				checkfu.sessions.startingEvents(id, signal),
-			])
-			return scheduleSeed(session, events)
-		},
-	})
+export const loadSessionSchedule = async (id: string, signal?: AbortSignal) => {
+	const [session, events] = await Promise.all([
+		checkfu.sessions.retrieve(id, signal),
+		checkfu.sessions.startingEvents(id, signal),
+	])
+	return scheduleSeed(session, events)
+}
