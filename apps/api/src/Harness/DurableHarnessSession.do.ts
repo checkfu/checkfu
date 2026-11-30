@@ -236,6 +236,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									...host,
 									apiKey: anthropic === null ? null : Redacted.value(anthropic),
 									baseUrl,
+									usage: { session, record: modelUsage },
 									readRequest: (id) => alternate.request(id),
 								})
 							}

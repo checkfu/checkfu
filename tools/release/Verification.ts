@@ -1033,6 +1033,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; real OpenCode Durable Object and Worker restart; checks published and interrupted tool history at the scripted Anthropic provider boundary",
 	},
 	{
+		id: "opencode-request-accounting",
+		notApplicable:
+			"Separate journeys verify client queries and UI rendering. This checks provider dispatch and durable receipts.",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Attribute every OpenCode dispatch, retry, and compaction request to its initiating turn",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP and production Workers and Durable Objects. The provider fixture forces retries and context overflow, and the recovered turn saves bytes through its workspace tool.",
+	},
+	{
 		id: "deepseek-session",
 		group: "harnesses",
 		file: suite.harnesses,
@@ -1429,8 +1441,8 @@ const gaps = [
 		id: "model-usage-other-harnesses",
 		status: "product gap",
 		reason:
-			"The default, both native SDK harnesses and the Messages harness record per-request usage. OpenCode and the custom harness still require dispatch admission and immutable receipt hooks.",
-		source: "apps/api/src/Pi/PiSession.do.ts",
+			"The custom harness still needs dispatch admission and immutable receipts for each model request.",
+		source: "apps/api/src/Harness/CustomHarness.ts",
 	},
 	{
 		id: "mounted-admission-proof",

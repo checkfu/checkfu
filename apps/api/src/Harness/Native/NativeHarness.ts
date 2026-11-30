@@ -13,7 +13,7 @@ import type { HarnessToolHost } from "../HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn } from "../HarnessTurn.ts"
 import type { HarnessTurnDriver } from "../HarnessTurn.ts"
 import type { makeHarnessToolActions } from "../ToolActions.ts"
-import { nativeModelPrice } from "./NativeModel.ts"
+import { providerModelPrice } from "../ProviderModelUsage.ts"
 import type { NativeModelBinding } from "./NativeModel.ts"
 import type { makeNativeRelay } from "./NativeRelay.ts"
 
@@ -38,7 +38,7 @@ export const openNativeHarness = (options: {
 	const retainedSession = (operation: string) => storage.kv.get<string>(sessionKey(operation))
 	const usage = (operation: string, segment: number): ModelUsage =>
 		storage.kv.get<ModelUsage>(usageKey(operation, segment)) ?? zeroUsage
-	const pricing = nativeModelPrice(options.binding.provider, options.first.modelId)
+	const pricing = providerModelPrice(options.binding.provider, options.first.modelId)
 	const closeTranscript = (operation: string) => {
 		const session = retainedSession(operation)
 		if (session !== undefined) {

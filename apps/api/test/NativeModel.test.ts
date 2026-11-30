@@ -1,13 +1,14 @@
+import { providerModelPrice } from "../src/Harness/ProviderModelUsage.ts"
 import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
 import { expect, it, vi } from "vitest"
-import { makeNativeModel, nativeModelPrice } from "../src/Harness/Native/NativeModel.ts"
+import { makeNativeModel } from "../src/Harness/Native/NativeModel.ts"
 import type { NativeModelScope } from "../src/Harness/Native/NativeModel.ts"
 import { startFakeOpenAIResponsesServer } from "./workerd/FakeOpenAIResponsesServer.ts"
 
 const tool = "cf0_lookup"
 const model = "gpt-5.4"
 const session = "sess_00000000000000000000000000000000"
-const pricing = nativeModelPrice("openai", model)
+const pricing = providerModelPrice("openai", model)
 
 const request = () =>
 	new Request("http://checkfu-native.internal/v1/responses", {
@@ -442,7 +443,7 @@ it.each([
 					session,
 					turn: 1,
 					model: messagesModel,
-					pricing: nativeModelPrice("anthropic", messagesModel),
+					pricing: providerModelPrice("anthropic", messagesModel),
 					history: [],
 					names: new Set(),
 					active: () => true,

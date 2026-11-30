@@ -1,10 +1,10 @@
+import { providerModelPrice } from "../src/Harness/ProviderModelUsage.ts"
 import { NATIVE_RELAY_ORIGIN, nativeToolAliases } from "@checkfu/native-harness/protocol"
 import type { NativeStepRequest } from "@checkfu/native-harness/protocol"
 import type * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
 import { makeDocumentsSqlite } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
 import { makeNativeRelay } from "../src/Harness/Native/NativeRelay.ts"
-import { nativeModelPrice } from "../src/Harness/Native/NativeModel.ts"
 
 it("replays only the original Claude tool receipt and never dispatches a tool or a model", async () => {
 	const begin = vi.fn(async () => {})
@@ -47,7 +47,7 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 				endpoint: "https://provider.test/v1/messages",
 				key: "test",
 			},
-			pricing: nativeModelPrice("anthropic", "claude-sonnet-4-6"),
+			pricing: providerModelPrice("anthropic", "claude-sonnet-4-6"),
 			signal: AbortSignal.timeout(10_000),
 			observed: () => {},
 		})
@@ -105,7 +105,7 @@ it("streams an ordered transcript snapshot and preserves scope, retries and clea
 		},
 		storedSession: key.sessionId,
 		binding: { provider: "anthropic", endpoint: "https://provider.test/v1/messages", key: "test" },
-		pricing: nativeModelPrice("anthropic", "claude-sonnet-4-6"),
+		pricing: providerModelPrice("anthropic", "claude-sonnet-4-6"),
 		signal: AbortSignal.timeout(10_000),
 		observed: () => {},
 	})

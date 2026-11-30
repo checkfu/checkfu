@@ -11,6 +11,10 @@ interface ModelCall {
 }
 type ModelAnswer =
 	| { readonly redirect: string }
+	| {
+			readonly status: 400 | 429
+			readonly error: { readonly type: string; readonly message: string }
+	  }
 	| { readonly held: () => void }
 	| ({
 			readonly usage?: {
@@ -57,6 +61,11 @@ export const startScriptedMessagesServer = async (
 			}
 			if ("redirect" in reply) {
 				res.writeHead(307, { location: reply.redirect }).end()
+				return
+			}
+			if ("status" in reply) {
+				res.writeHead(reply.status, { "content-type": "application/json", "retry-after": "0" })
+				res.end(JSON.stringify({ type: "error", error: reply.error }))
 				return
 			}
 			if ("hold" in reply) {
