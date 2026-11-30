@@ -431,40 +431,46 @@ it.skipIf(!required && !chrome)(
 
 								await send("Page.navigate", { url: origin + detail })
 								await view(detail, "v3")
-								await click("button", "Use with code")
-								await view(detail, "Start a new session using agent v3.")
-								await until(
-									() =>
-										evaluate<boolean>(
-											"Array.from(document.querySelector('[aria-label=\"Integration examples\"] select')?.options ?? []).some(option => option.value === " +
-												JSON.stringify(environment.id) +
-												")",
-										),
-									"the available example environment",
-								)
-								await evaluate(
-									"(() => { const select = document.querySelector('[aria-label=\"Integration examples\"] select'); select.value = " +
-										JSON.stringify(environment.id) +
-										"; select.dispatchEvent(new Event('change', { bubbles: true })); })()",
-								)
-								await until(
-									() =>
-										evaluate<boolean>(
-											"document.querySelector('[aria-label=\"Integration examples\"] code')?.textContent.includes(" +
-												JSON.stringify(environment.id) +
-												")",
-										),
-									"deployment-specific example",
-								)
-								await click("button", "CLI")
-								const example = await evaluate<string>(
-									"document.querySelector('[aria-label=\"Integration examples\"] code').textContent",
-								)
-								expect(example).toContain("https://api.test")
-								expect(example).toContain(agent.id)
-								expect(example).toContain(environment.id)
-								expect(example).toContain('"version":3')
-								expect(example).not.toContain(TEST_API_KEY)
+								const verifyCliExample = async (revision: number) => {
+									await click("button", "Use with code")
+									await view(detail, `Start a new session using agent v${revision}.`)
+									await until(
+										() =>
+											evaluate<boolean>(
+												"Array.from(document.querySelector('[aria-label=\"Integration examples\"] select')?.options ?? []).some(option => option.value === " +
+													JSON.stringify(environment.id) +
+													")",
+											),
+										"the available example environment",
+									)
+									await evaluate(
+										"(() => { const select = document.querySelector('[aria-label=\"Integration examples\"] select'); select.value = " +
+											JSON.stringify(environment.id) +
+											"; select.dispatchEvent(new Event('change', { bubbles: true })); })()",
+									)
+									await until(
+										() =>
+											evaluate<boolean>(
+												"document.querySelector('[aria-label=\"Integration examples\"] code')?.textContent.includes(" +
+													JSON.stringify(environment.id) +
+													")",
+											),
+										"deployment-specific example",
+									)
+									await click("button", "CLI")
+									const example = await evaluate<string>(
+										"document.querySelector('[aria-label=\"Integration examples\"] code').textContent",
+									)
+									expect(example).toContain("https://api.test")
+									expect(example).toContain(agent.id)
+									expect(example).toContain(environment.id)
+									expect(example).toContain(`"version":${revision}`)
+									expect(example).not.toContain(TEST_API_KEY)
+								}
+								await verifyCliExample(3)
+								await click("a", "View revision 2")
+								await view(detail, "Read-only revision")
+								await verifyCliExample(2)
 								expect((await other.sessions.list()).data.map((value) => value.id)).toEqual([
 									session.id,
 								])

@@ -301,9 +301,14 @@ export const AgentPage = Html.component({
 				Message.Link({ href: start }),
 				"default",
 			).children("Start session")
+			const useWithCode = Button(h, { size: "sm", variant: "outline" })
+				.attr("aria-expanded", String(examples))
+				.on("click", Message.ToggleExamples())
+				.children("Use with code")
 			const actions = readOnly
 				? [
 						active ? startSession : null,
+						active ? useWithCode : null,
 						actionLink<Message>(h, current, Message.Link({ href: current }), "outline").children(
 							"View current agent",
 						),
@@ -311,10 +316,7 @@ export const AgentPage = Html.component({
 				: active && !editing
 					? [
 							startSession,
-							Button(h, { size: "sm", variant: "outline" })
-								.attr("aria-expanded", String(examples))
-								.on("click", Message.ToggleExamples())
-								.children("Use with code"),
+							useWithCode,
 							Button(h, { size: "sm", variant: "outline" })
 								.disabled(exporting || !isAgentHarness(agent.harness))
 								.on("click", Message.Export())
@@ -376,7 +378,7 @@ export const AgentPage = Html.component({
 				}),
 				archiveError === null || receipt !== null ? null : Callout(h, "error", [archiveError]),
 				exportError === null ? null : Callout(h, "error", [exportError]),
-				examples && !editing && active && !readOnly
+				examples && !editing && active
 					? h.div.attrs(sx(styles.body)).children(
 							AgentExamples(h, {
 								props: { id: agent.id, version: agent.version },
