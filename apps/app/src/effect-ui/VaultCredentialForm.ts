@@ -105,7 +105,10 @@ const basicLabel = (label: string, value: string) =>
 
 export const VaultCredentialForm = Html.component({
 	name: "VaultCredentialForm",
-	props: Schema.Struct({ vaultId: Schema.String }),
+	props: Schema.Struct({
+		vaultId: Schema.String,
+		initialConnector: Schema.optionalKey(Schema.String),
+	}),
 	model: Schema.Struct({
 		fields: Fields,
 		attempt: Schema.NullOr(Attempt),
@@ -121,8 +124,11 @@ export const VaultCredentialForm = Html.component({
 	restore: false,
 })
 	.make({
-		init: () => ({
-			fields: initial,
+		init: ({ props }) => ({
+			fields: {
+				...initial,
+				server: bearerConnectors.find(([id]) => id === props.initialConnector)?.[1].mcp.url ?? "",
+			},
 			attempt: null,
 			uncertain: [],
 			receipt: null,

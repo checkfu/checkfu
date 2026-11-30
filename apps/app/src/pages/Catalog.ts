@@ -17,6 +17,7 @@ import {
 	routeLink,
 } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
 const styles = stylex.create({ root: { display: "contents" } })
@@ -30,7 +31,14 @@ export const CatalogKind = Schema.Literals([
 	"memory-stores",
 ])
 export type CatalogKind = typeof CatalogKind.Type
-const CatalogProps = Schema.Struct({ kind: CatalogKind, page: Schema.optionalKey(Schema.String) })
+const CatalogPage = Schema.Struct({ kind: CatalogKind, page: Schema.optionalKey(Schema.String) })
+const CatalogProps = Schema.Struct({
+	...CatalogPage.fields,
+	connector: Schema.optionalKey(Schema.String),
+})
+
+const listing = ({ kind, page }: typeof CatalogProps.Type): typeof CatalogPage.Type =>
+	page === undefined ? { kind } : { kind, page }
 
 const BadgeTone = Schema.Literals(["green", "yellow", "gray", "neutral"])
 const CatalogRow = Schema.Struct({
@@ -123,7 +131,7 @@ const configuration = {
 >
 
 export class ListCatalog extends Query.Service<ListCatalog>()("dashboard/ListCatalog", {
-	args: CatalogProps,
+	args: CatalogPage,
 	success: Schema.Struct({ rows: Schema.Array(CatalogRow), next: Schema.NullOr(Schema.String) }),
 	error: CollectionError,
 	tags: [CatalogChanged],
@@ -131,7 +139,7 @@ export class ListCatalog extends Query.Service<ListCatalog>()("dashboard/ListCat
 }) {}
 
 class ReloadCatalog extends Command.Service<ReloadCatalog>()("dashboard/ReloadCatalog", {
-	args: CatalogProps,
+	args: CatalogPage,
 	invalidates: (args) => [ListCatalog.entry(args)],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
@@ -178,7 +186,7 @@ export const Catalog = Html.component({
 	queries: {
 		catalog: {
 			query: ListCatalog,
-			args: ({ props }) => props,
+			args: ({ props }) => listing(props),
 			onChange: (result) =>
 				CatalogMessage.ChangedCatalogQuery({
 					signedOut: Option.getOrUndefined(AsyncResult.error(result))?.signedOut === true,
@@ -190,7 +198,7 @@ export const Catalog = Html.component({
 		init: () => ({}),
 		update: {
 			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
-			ClickedRetry: ($) => $.run(ReloadCatalog.make($.props)),
+			ClickedRetry: ($) => $.run(ReloadCatalog.make(listing($.props))),
 			ChangedCatalogQuery: ($, { signedOut }) =>
 				!signedOut
 					? $.model
@@ -198,24 +206,33 @@ export const Catalog = Html.component({
 							Navigate.make({
 								href: hrefWith(
 									"/sign-in",
-									signInSearch(hrefWith(`/${$.props.kind}`, { page: $.props.page })),
+									signInSearch(
+										hrefWith(`/${$.props.kind}`, {
+											page: $.props.page,
+											connector: $.props.connector,
+										}),
+									),
 								),
 								replace: true,
 							}),
 						),
 		},
 		view: (h) => {
-			const { kind, page } = h.props
+			const { kind, page, connector } = h.props
 			const { title, description, create, headings, empty } = configuration[kind]
+			const entry = mcpConnector(connector)
 			const result = Option.getOrUndefined(AsyncResult.value(h.queries.catalog))
 			const error = Option.getOrUndefined(AsyncResult.error(h.queries.catalog))
 			const path = `/${kind}`
-			const newPath = `${path}/new`
+			const newPath = hrefWith(`${path}/new`, { connector })
 			const link = (href: string) => CatalogMessage.ClickedLink({ href })
 			return h.div.attrs(sx(styles.root)).children(
 				PageHeader(h, {
 					title,
-					description,
+					description:
+						entry === undefined
+							? description
+							: `Choose a vault for ${entry.name} or create one to continue.`,
 					...(create === null
 						? {}
 						: {
@@ -249,7 +266,8 @@ export const Catalog = Html.component({
 									key: "name",
 									heading: "Name",
 									cell: ({ id, name }) => {
-										const href = `${path}/${encodeURIComponent(id)}`
+										const target = hrefWith(`${path}/${encodeURIComponent(id)}`, { connector })
+										const href = connector === undefined ? target : target + "#vault-credentials"
 										return routeLink(h, href, link(href)).attrs(sx(ui.link)).children(name)
 									},
 								},
@@ -263,8 +281,8 @@ export const Catalog = Html.component({
 				result === undefined
 					? null
 					: Pager(h, {
-							newest: page === undefined ? null : path,
-							next: result.next === null ? null : hrefWith(path, { page: result.next }),
+							newest: page === undefined ? null : hrefWith(path, { connector }),
+							next: result.next === null ? null : hrefWith(path, { page: result.next, connector }),
 							onNavigate: link,
 						}),
 			)

@@ -38,15 +38,26 @@ export const DashboardRoute = Route.union({
 	Memory: Route.make("/memory-stores", { search: { page } }),
 	NewEnvironment: Route.make("/environments/new"),
 	Environment: Route.make("/environments/:id", { params: { id: Schema.String } }),
-	Vaults: Route.make("/vaults", { search: { page } }),
-	NewVault: Route.make("/vaults/new"),
-	VaultDetail: Route.make("/vaults/:vaultId", { params: { vaultId: Schema.String } }),
+	Vaults: Route.make("/vaults", {
+		search: {
+			page,
+			provider: Schema.optionalKey(Schema.String),
+			connector: Schema.optionalKey(Schema.String),
+		},
+	}),
+	NewVault: Route.make("/vaults/new", { search: { connector: Schema.optionalKey(Schema.String) } }),
+	VaultDetail: Route.make("/vaults/:vaultId", {
+		params: { vaultId: Schema.String },
+		search: { connector: Schema.optionalKey(Schema.String) },
+	}),
 	NewMemoryStore: Route.make("/memory-stores/new"),
 	MemoryStore: Route.make("/memory-stores/:store", { params: { store: Schema.String } }),
 	MemoryEntry: Route.make("/memory-stores/:store/memories/:id", {
 		params: { store: Schema.String, id: Schema.String },
 	}),
-	Integrations: Route.make("/integrations"),
+	Integrations: Route.make("/integrations", {
+		search: { view: Schema.optionalKey(Schema.String), source: Schema.optionalKey(Schema.String) },
+	}),
 	Webhooks: Route.make("/webhooks"),
 	Webhook: Route.make("/webhooks/:endpoint", { params: { endpoint: Schema.String } }),
 	WebhookDelivery: Route.make("/webhooks/:endpoint/deliveries/:delivery", {

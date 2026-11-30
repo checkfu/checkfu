@@ -185,4 +185,10 @@ describe("first view", () => {
 			"src/session-schedule.ts",
 		])
 	})
+
+	it("keeps the integration catalog within budget", () => {
+		expectWithinBudget("src/routes/_app/integrations.tsx", "Integration catalog", [
+			"src/pages/IntegrationCatalog.ts",
+		])
+	})
 })

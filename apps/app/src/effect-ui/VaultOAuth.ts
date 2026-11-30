@@ -136,6 +136,7 @@ export const VaultOAuth = Html.component({
 		vaultId: Schema.String,
 		credentialId: Schema.optionalKey(Schema.String),
 		serverUrl: Schema.optionalKey(Schema.String),
+		initialConnector: Schema.optionalKey(Schema.String),
 	}),
 	model: Schema.Struct({
 		open: Schema.Boolean,
@@ -162,17 +163,20 @@ export const VaultOAuth = Html.component({
 	},
 })
 	.make({
-		init: () => ({
-			open: false,
-			advanced: false,
-			connecting: false,
-			version: 0,
-			connector: "",
-			reservation: null,
-			callback: null,
-			error: null,
-			values: initial,
-		}),
+		init: ({ props }) => {
+			const selected = connectors.find(([id]) => id === props.initialConnector)
+			return {
+				open: selected !== undefined,
+				advanced: false,
+				connecting: false,
+				version: 0,
+				connector: selected?.[0] ?? "",
+				reservation: null,
+				callback: null,
+				error: null,
+				values: { ...initial, server: selected?.[1].mcp.url ?? "", name: selected?.[1].name ?? "" },
+			}
+		},
 		update: {
 			Toggled: ($) =>
 				$.model.connecting
