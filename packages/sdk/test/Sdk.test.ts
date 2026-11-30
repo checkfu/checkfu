@@ -2726,6 +2726,9 @@ describe("@checkfu/sdk", () => {
 				"artifacts.uploadBlob",
 				"files.content",
 				"files.upload",
+				"provider_credentials.create",
+				"provider_credentials.list",
+				"provider_credentials.revoke",
 			])
 			const expectedEndpoints = Object.entries(CheckfuApi.groups)
 				.filter(([group]) => !ungenerated.has(group))
