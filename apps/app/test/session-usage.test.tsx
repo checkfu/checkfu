@@ -1,16 +1,19 @@
 // @vitest-environment happy-dom
-import { act, waitFor } from "@testing-library/react"
+import { Component } from "@effect/ui"
+import { BrowserHost, Html } from "@effect/ui/html"
+import { waitFor } from "@testing-library/react"
+import { Effect, Exit, Scheduler, Schema, Scope } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
-import { SessionUsage } from "../src/pages/session-usage.tsx"
-import { refreshSessionSnapshot } from "../src/queries.ts"
-import { button, click, mount, stubApi } from "./dom.tsx"
+import { RefreshSession } from "../src/effect-ui/SessionData.ts"
+import { SessionUsage } from "../src/pages/SessionUsage.ts"
+import { button, stubApi } from "./dom.tsx"
 
-const session = { id: "sess_usage", status: "idle" as const, archived_at: null }
+const sessionId = "sess_usage"
 const at = "2026-11-28T00:00:00Z"
 const empty = {
 	type: "session_usage",
 	scope: "recorded_requests",
-	session_id: session.id,
+	session_id: sessionId,
 	requests_started: 0,
 	requests_settled: 0,
 	unpriced_requests: 0,
@@ -22,7 +25,7 @@ const empty = {
 const priced = {
 	type: "model_request_usage",
 	id: "priced",
-	session_id: session.id,
+	session_id: sessionId,
 	sequence: 1,
 	turn: 1,
 	provider: "openai",
@@ -48,12 +51,47 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
+const Usage = Html.component({
+	name: "SessionUsageFixture",
+	model: Schema.Null,
+	message: Schema.Literal("refresh"),
+	restore: false,
+})
+	.make({
+		init: () => null,
+		update: ($) => $.run(RefreshSession.make({ sessionId })),
+		view: (h) => SessionUsage(h, { props: { sessionId, running: false } }),
+	})
+	.pipe(Component.provide(RefreshSession.layer))
+
+const mountUsage = async () => {
+	const container = document.createElement("div")
+	const scope = Scope.makeUnsafe()
+	document.body.append(container)
+	const unmount = async () => {
+		await Effect.runPromise(Scope.close(scope, Exit.void))
+		container.remove()
+	}
+	try {
+		const root = await Effect.runPromise(
+			BrowserHost.mountEffect(Usage, {}, container).pipe(
+				Effect.provideService(Scope.Scope, scope),
+				Effect.provideService(Scheduler.Scheduler, new Scheduler.MixedScheduler("sync")),
+			),
+		)
+		return { container, refresh: () => root.send("refresh"), unmount }
+	} catch (error) {
+		await unmount()
+		throw error
+	}
+}
+
 it(
 	"shows unavailable cost for a session with no recording and loads history only when opened",
 	{ tags: ["acceptance", "model-usage-empty-display"] },
 	async () => {
 		const requests = stubApi(() => ({ body: empty }))
-		const page = await mount(<SessionUsage session={session} />)
+		const page = await mountUsage()
 		try {
 			await waitFor(() =>
 				expect(page.container.textContent).toContain("No model requests have been recorded"),
@@ -61,10 +99,10 @@ it(
 			expect(page.container.textContent).toContain("Cost unavailable")
 			expect(page.container.textContent).not.toContain("$0")
 			expect(requests.map((request) => request.path)).toHaveLength(1)
-			expect(requests[0]!.path).toContain(`/sessions/${session.id}/usage`)
+			expect(requests[0]!.path).toContain(`/sessions/${sessionId}/usage`)
 			expect(requests[0]!.path).not.toContain("/requests")
 		} finally {
-			page.unmount()
+			await page.unmount()
 		}
 	},
 )
@@ -129,33 +167,33 @@ it(
 				},
 			}
 		})
-		const page = await mount(<SessionUsage session={session} />)
+		const page = await mountUsage()
 		try {
 			await waitFor(() => expect(page.container.textContent).toContain("Known subtotal $0.000036"))
 			expect(page.container.textContent).toContain(
 				"1 pending; 1 unpriced; 1 without reported token usage",
 			)
 			expect(requests).toHaveLength(1)
-			await click(button(page.container, "Show requests"))
+			button(page.container, "Show requests").click()
 			await waitFor(() => expect(page.container.querySelectorAll("details")).toHaveLength(2))
 			expect(page.container.textContent).toContain("Estimated $0.000036")
 			expect(page.container.textContent).toContain("Pending")
 			expect(page.container.textContent).toContain("Saved prices per million tokens")
 			expect(page.container.textContent).toContain("saved-catalog")
-			await click(button(page.container, "Load more requests"))
+			button(page.container, "Load more requests").click()
 			await waitFor(() => expect(page.container.querySelectorAll("details")).toHaveLength(3))
 			expect(page.container.textContent).toContain("Pricing unavailable: custom provider")
 			expect(page.container.textContent).toContain("Token usage unavailable")
 			expect(page.container.textContent).toContain("Cost unavailable")
 			expect(requests.some((request) => request.path.includes("page=2"))).toBe(true)
 			failing = true
-			await click(button(page.container, "Refresh usage"))
+			button(page.container, "Refresh usage").click()
 			await waitFor(() => expect(page.container.querySelector('[role="alert"]')).not.toBeNull())
 			expect(page.container.textContent).toContain("Known subtotal $0.000036")
 			expect(page.container.querySelectorAll("details")).toHaveLength(3)
 			expect(page.container.textContent).not.toContain("Known subtotal $0.00 ·")
 		} finally {
-			page.unmount()
+			await page.unmount()
 		}
 	},
 )
@@ -173,12 +211,12 @@ it(
 				recorded_since: at,
 			},
 		}))
-		const page = await mount(<SessionUsage session={session} />)
+		const page = await mountUsage()
 		try {
 			await waitFor(() => expect(page.container.textContent).toContain("Known subtotal $0.00"))
 			expect(page.container.textContent).not.toContain("Cost unavailable")
 		} finally {
-			page.unmount()
+			await page.unmount()
 		}
 	},
 )
@@ -212,42 +250,47 @@ it("refreshes all visible receipt pages when the Session snapshot is invalidated
 					},
 				}
 	})
-	const page = await mount(<SessionUsage session={session} />)
-	const refreshSnapshot = () =>
-		act(async () => {
-			await refreshSessionSnapshot(page.queryClient, session.id)
-		})
+	const page = await mountUsage()
 	try {
 		await waitFor(() => expect(page.container.textContent).toContain("2 recorded requests"))
-		await refreshSnapshot()
+		page.refresh()
+		await waitFor(() => expect(requests).toHaveLength(2))
 		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(0)
-		await click(button(page.container, "Show requests"))
+		button(page.container, "Show requests").click()
 		await waitFor(() => expect(page.container.textContent).toContain("Pending"))
-		await click(button(page.container, "Load more requests"))
+		button(page.container, "Load more requests").click()
 		await waitFor(() => expect(page.container.querySelectorAll("details")).toHaveLength(2))
 		settled = true
-		await refreshSnapshot()
+		page.refresh()
 		await waitFor(() => expect(page.container.textContent).toContain("0 pending"))
 		await waitFor(() => expect(page.container.textContent).not.toContain("Pending"))
 		expect(page.container.querySelectorAll("details")).toHaveLength(2)
 		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(4)
 	} finally {
-		page.unmount()
+		await page.unmount()
 	}
 })
 
-it("finishes paging before reconciling a settlement that arrived during that read", async () => {
+it("preserves refreshed receipts when a superseded page responds late", async () => {
 	let settled = false
-	let readingOlder = false
-	const older = Promise.withResolvers<void>()
+	let olderReads = 0
+	const original = Promise.withResolvers<void>()
+	const refreshed = Promise.withResolvers<void>()
 	const requests = stubApi(async ({ path }) => {
 		if (!path.includes("/requests")) {
 			return { body: { ...empty, requests_started: 2, requests_settled: settled ? 2 : 1 } }
 		}
 		if (path.includes("page=")) {
-			readingOlder = true
-			await older.promise
-			return { body: { data: [{ ...priced, id: "older", sequence: 2 }], next_page: null } }
+			const firstRead = ++olderReads === 1
+			await (firstRead ? original.promise : refreshed.promise)
+			return {
+				body: {
+					data: [
+						{ ...priced, id: "older", sequence: 2, model: firstRead ? "superseded" : "refreshed" },
+					],
+					next_page: null,
+				},
+			}
 		}
 		const first = settled
 			? priced
@@ -259,27 +302,40 @@ it("finishes paging before reconciling a settlement that arrived during that rea
 				}
 		return { body: { data: [first], next_page: "2" } }
 	})
-	const page = await mount(<SessionUsage session={session} />)
+	const browserFetch = vi.spyOn(globalThis, "fetch")
+	const page = await mountUsage()
 	try {
-		await click(button(page.container, "Show requests"))
+		button(page.container, "Show requests").click()
 		await waitFor(() => expect(page.container.textContent).toContain("Pending"))
-		await click(button(page.container, "Load more requests"))
-		await waitFor(() => expect(readingOlder).toBe(true))
+		button(page.container, "Load more requests").click()
+		await waitFor(() => expect(olderReads).toBe(1))
+		const originalRead = browserFetch.mock.calls.findIndex(
+			([input]) => String(input).includes("/requests?") && String(input).includes("page="),
+		)
+		const signal = browserFetch.mock.calls[originalRead]?.[1]?.signal
+		expect(signal?.aborted).toBe(false)
 		settled = true
-		const done = refreshSessionSnapshot(page.queryClient, session.id)
+		page.refresh()
 		await waitFor(() => expect(page.container.textContent).toContain("0 pending"))
-		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(2)
-		expect(button(page.container, "Load more requests").disabled).toBe(true)
-		await act(async () => {
-			older.resolve()
-			await done
+		await waitFor(() => expect(olderReads).toBe(2))
+		expect(signal?.aborted).toBe(true)
+		expect(page.container.querySelectorAll("details")).toHaveLength(1)
+		refreshed.resolve()
+		await waitFor(() => expect(page.container.textContent).toContain("/refreshed"))
+		original.resolve()
+		await browserFetch.mock.results[originalRead]?.value
+		await new Promise<void>((done) => {
+			setTimeout(done, 0)
 		})
-		await waitFor(() => expect(page.container.textContent).not.toContain("Pending"))
+		expect(page.container.textContent).not.toContain("/superseded")
+		expect(page.container.textContent).not.toContain("Pending")
+		expect(page.container.textContent).toContain("/refreshed")
 		expect(page.container.querySelectorAll("details")).toHaveLength(2)
 		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(4)
 	} finally {
-		older.resolve()
-		page.unmount()
+		original.resolve()
+		refreshed.resolve()
+		await page.unmount()
 	}
 })
 
@@ -293,22 +349,22 @@ it("keeps a history error inside the visible history and distinguishes an empty 
 			? { status: 503, body: { error: { type: "api_error", message: "Receipts unavailable." } } }
 			: { body: { data: [priced], next_page: null } }
 	})
-	const page = await mount(<SessionUsage session={session} />)
+	const page = await mountUsage()
 	try {
-		await click(button(page.container, "Show requests"))
+		button(page.container, "Show requests").click()
 		await waitFor(() => expect(page.container.textContent).toContain("Receipts unavailable."))
 		expect(page.container.textContent).toContain("2 recorded requests")
 		expect(page.container.textContent).not.toContain("No recorded requests.")
-		await click(button(page.container, "Hide requests"))
-		expect(page.container.textContent).not.toContain("Receipts unavailable.")
-		await click(button(page.container, "Show requests"))
+		button(page.container, "Hide requests").click()
+		await waitFor(() => expect(page.container.textContent).not.toContain("Receipts unavailable."))
+		button(page.container, "Show requests").click()
 		await waitFor(() => expect(page.container.textContent).toContain("Receipts unavailable."))
 		failing = false
-		await click(button(page.container, "Refresh usage"))
+		button(page.container, "Refresh usage").click()
 		await waitFor(() => expect(page.container.textContent).toContain("Estimated $0.000036"))
 		expect(page.container.textContent).not.toContain("Receipts unavailable.")
 	} finally {
-		page.unmount()
+		await page.unmount()
 	}
 })
 
@@ -316,11 +372,11 @@ it("reports an empty history only after a successful read", async () => {
 	stubApi(({ path }) => ({
 		body: path.includes("/requests") ? { data: [], next_page: null } : empty,
 	}))
-	const page = await mount(<SessionUsage session={session} />)
+	const page = await mountUsage()
 	try {
-		await click(button(page.container, "Show requests"))
+		button(page.container, "Show requests").click()
 		await waitFor(() => expect(page.container.textContent).toContain("No recorded requests."))
 	} finally {
-		page.unmount()
+		await page.unmount()
 	}
 })
