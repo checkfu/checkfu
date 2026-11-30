@@ -1071,7 +1071,15 @@ describe("tool calls that wait on an answer", () => {
 						yield* Effect.gen(function* () {
 							expect((yield* send(call, id, [message(prompt)])).status).toBe(200)
 							yield* Deferred.await(enteredRead)
-							const action = find(yield* events(call, id), type)
+							const action = find(
+								yield* until(
+									call,
+									id,
+									(all) => all.some((e) => e.type === type),
+									`no ${type} event`,
+								),
+								type,
+							)
 							expect((yield* send(call, id, [{ type: "user.interrupt" }])).status).toBe(200)
 							yield* Deferred.await(enteredAbort)
 							const during = yield* events(call, id)
