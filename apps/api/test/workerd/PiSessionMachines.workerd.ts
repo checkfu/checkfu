@@ -818,7 +818,20 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					expect((await owner.automations.runs.list(automationId)).data).toHaveLength(2)
 					const laterSession = await owner.sessions.retrieve(queued.body.session_id)
 					expect(laterSession.agent).toEqual(session.agent)
-					expect(laterSession.resources).toEqual(session.resources)
+					expect(laterSession.resources).toHaveLength(session.resources.length)
+					for (const [index, mount] of laterSession.resources.entries()) {
+						const previous = session.resources[index]
+						if (previous === undefined) {
+							throw new Error("The later run has an unexpected mount")
+						}
+						expect(session.resources.map(({ id }) => id)).not.toContain(mount.id)
+						expect(mount).toEqual({
+							...previous,
+							id: mount.id,
+							created_at: mount.created_at,
+							updated_at: mount.updated_at,
+						})
+					}
 					expect(laterSession.mcp_server_credentials).toEqual(session.mcp_server_credentials)
 					const laterEvents = await listAllEvents(queued.body.session_id)
 					expect(laterEvents.filter((event) => event.type === "user.message")).toEqual([
