@@ -14,6 +14,7 @@ import { join } from "node:path"
 import * as Config from "effect/Config"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
+import * as Deferred from "effect/Deferred"
 import * as Stream from "effect/Stream"
 import { readDotEnvValue, setDotEnvValue } from "../src/Commands/Deploy.ts"
 import { makeGithubDistribution } from "../src/Deployment/Distribution.ts"
@@ -211,6 +212,64 @@ describe("checkfu deploy", () => {
 				expect(reads).toEqual([])
 				expect(files).toEqual(checkout)
 			}
+		}),
+	)
+
+	it.live("shows sandbox image progress before the registry helper has finished", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const observed = yield* Deferred.make<void>()
+			const calls: Array<ReadonlyArray<string>> = []
+			const spawn = fakeAlchemy(calls)
+			const progress = "Uploading the native sandbox image (part 2 of 5, 1 MiB)."
+			const encode = (line: string) => new TextEncoder().encode(line)
+			const result = yield* cli.run(["deploy", "--yes"], {
+				checkout: { managed: true },
+				env: deployEnv,
+				files: virtualFiles(checkout),
+				onStderrChunk: (chunk) =>
+					chunk.includes(progress)
+						? Deferred.succeed(observed, undefined).pipe(Effect.asVoid)
+						: Effect.void,
+				spawn: (args) => {
+					const value = spawn(args)
+					if (args[1] !== "query" || args[2] !== "image") {
+						return value
+					}
+					return {
+						...value,
+						stdout: Stream.concat(
+							Stream.make(
+								encode(
+									'@checkfu-image-progress {"image":"private_registry_value","action":"checking"}\n',
+								),
+								encode('@checkfu-image-progress {"image":"native","action":"uploading","index":2,'),
+								encode('"total":5,"bytes":1048576}\n'),
+							),
+							Stream.fromEffect(
+								Deferred.await(observed).pipe(
+									Effect.as(encode("stdout" in value ? value.stdout : "")),
+									Effect.timeoutOrElse({
+										duration: "2 seconds",
+										orElse: () =>
+											Effect.succeed(
+												encode(
+													'@checkfu {"status":"error","message":"No progress before completion"}\n',
+												),
+											),
+									}),
+								),
+							),
+						),
+					}
+				},
+			})
+			expect(result.exitCode, result.errorMessage).toBe(0)
+			expect(result.stderr).toContain(progress)
+			expect(result.stderr).not.toContain("private_registry_value")
+			expect(result.stderr).not.toContain(ALCHEMY_NOISE.trim())
+			expect(result.stdout).not.toContain("sandbox image")
+			expect(calls.some(([command]) => command === "deploy")).toBe(true)
 		}),
 	)
 

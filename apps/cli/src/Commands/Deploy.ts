@@ -34,6 +34,7 @@ import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import type * as Scope from "effect/Scope"
 import * as Stdio from "effect/Stdio"
+import * as Stream from "effect/Stream"
 import { explicitBaseUrl, isSendableApiKey, normalizeApiUrl, verifyApiKey } from "../Client.ts"
 import {
 	DEPLOY_NATIVE_IMAGE,
@@ -44,6 +45,11 @@ import {
 	readRevisions,
 } from "../Deployment/Revision.ts"
 import type { Destroy } from "../Deployment/Revision.ts"
+import {
+	SANDBOX_IMAGE_PROGRESS_PREFIX,
+	decodeSandboxImageProgress,
+	formatSandboxImageProgress,
+} from "../Deployment/SandboxImageProgress.ts"
 import { STAGE_PATTERN, stagePathComponent } from "../Deployment/Stage.ts"
 import {
 	INTERRUPTED_EXIT_CODE,
@@ -410,14 +416,14 @@ const ask = <A>(
 ): Effect.Effect<
 	A | { readonly status: "error"; readonly message: string },
 	never,
-	ChildProcessSpawner.ChildProcessSpawner | Path.Path
+	ChildProcessSpawner.ChildProcessSpawner | Path.Path | Stdio.Stdio
 > =>
 	Effect.gen(function* () {
 		const path = yield* Path.Path
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 		const [name = "", ...rest] = question
-		const stdout = yield* spawner
-			.string(
+		const answer = yield* spawner
+			.streamLines(
 				ChildProcess.make(
 					target.checkout.runtime,
 					[
@@ -431,10 +437,24 @@ const ask = <A>(
 					{ ...inCheckout(target), stdin: "ignore", stderr: "ignore" },
 				),
 			)
-			.pipe(Effect.mapError((error) => `the query could not be run (${error.message})`))
-		const line = stdout.split("\n").findLast((candidate) => candidate.startsWith(ANSWER_PREFIX))
+			.pipe(
+				Stream.tap((line) =>
+					name !== "image" || !line.startsWith(SANDBOX_IMAGE_PROGRESS_PREFIX)
+						? Effect.void
+						: Option.match(
+								decodeSandboxImageProgress(line.slice(SANDBOX_IMAGE_PROGRESS_PREFIX.length)),
+								{
+									onNone: () => Effect.void,
+									onSome: (progress) => writeStderrLine(formatSandboxImageProgress(progress)),
+								},
+							),
+				),
+				Stream.filter((line) => line.startsWith(ANSWER_PREFIX)),
+				Stream.runLast,
+				Effect.mapError((error) => `the query could not be run (${error.message})`),
+			)
 		return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(answers))(
-			line?.slice(ANSWER_PREFIX.length),
+			Option.getOrUndefined(answer)?.slice(ANSWER_PREFIX.length),
 		).pipe(
 			Effect.mapError(() =>
 				target.checkout.managed

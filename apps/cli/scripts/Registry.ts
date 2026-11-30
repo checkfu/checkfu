@@ -3,6 +3,7 @@ import * as Data from "effect/Data"
 import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { readResponseBytes } from "../src/Deployment/ResponseBytes.ts"
+import type { ImageCopyProgress } from "../src/Deployment/SandboxImageProgress.ts"
 
 const DIGEST = /^sha256:[a-f0-9]{64}$/
 // The sandbox has one selected platform. Bound the index and image manifest independently.
@@ -167,11 +168,13 @@ export const copySandboxImage = async (
 	target: RegistryTarget,
 	request: typeof fetch = fetch,
 	signal: AbortSignal = AbortSignal.timeout(15 * 60_000),
+	onProgress?: (progress: ImageCopyProgress) => void,
 ): Promise<string> => {
 	const deadlineSignal = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
 	if (!validSandboxTag.test(tag)) {
 		throw new Error("Invalid sandbox image version.")
 	}
+	onProgress?.({ action: "checking" })
 	const repository = sandboxRepository
 	const tokenResponse = await request(
 		`${ghcr}/token?service=ghcr.io&scope=repository:${repository}:pull`,
@@ -231,10 +234,12 @@ export const copySandboxImage = async (
 	}
 	const present = await push(`${destination}/manifests/${manifestDigest}`, { method: "HEAD" })
 	if (present.status === 200) {
+		onProgress?.({ action: "available" })
 		return `${target.origin.replace(/^https:\/\//, "")}/${target.repository}@${manifestDigest}`
 	}
 	await checked(present, [404])
-	for (const descriptor of [manifest.config, ...manifest.layers]) {
+	const parts = [manifest.config, ...manifest.layers]
+	for (const [index, descriptor] of parts.entries()) {
 		if (
 			!Number.isSafeInteger(descriptor.size) ||
 			descriptor.size < 0 ||
@@ -247,6 +252,8 @@ export const copySandboxImage = async (
 			continue
 		}
 		await checked(exists, [404])
+		const part = { index: index + 1, total: parts.length, bytes: descriptor.size }
+		onProgress?.({ action: "downloading", ...part })
 		const blob = await responseBytes(
 			await source(`blobs/${descriptor.digest}`),
 			descriptor.size,
@@ -255,6 +262,7 @@ export const copySandboxImage = async (
 		if (blob.length !== descriptor.size || digestOf(blob) !== descriptor.digest) {
 			throw new Error(LAYER_INTEGRITY_FAILURE)
 		}
+		onProgress?.({ action: "uploading", ...part })
 		const uploadStart = new URL(`${destination}/blobs/uploads/`)
 		const start = await checked(await push(uploadStart.href, { method: "POST" }), [202])
 		const location = start.headers.get("location")
