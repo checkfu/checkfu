@@ -636,6 +636,62 @@ it.each(["fresh", "lost success", "unconfirmed"] as const)(
 	30_000,
 )
 
+it(
+	"recovers a pending Agent only with the same normalized harness",
+	() =>
+		Effect.runPromise(
+			testProject(({ apply, readLock, run, write }) =>
+				Effect.gen(function* () {
+					const source = agentSource("Reporter")
+					const requests: Array<{ readonly key: string | null; readonly body: string }> = []
+					const applyAgent = (lose: boolean, flags = ["--yes"]) =>
+						apply([reporter], flags, {
+							interceptFetch: async (next, request) => {
+								if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/agents") {
+									return next(request)
+								}
+								requests.push({
+									key: request.headers.get("idempotency-key"),
+									body: await request.clone().text(),
+								})
+								const response = await next(request)
+								if (lose) {
+									expect(response.ok).toBe(true)
+									await response.arrayBuffer()
+									throw new Error("The committed Agent response was lost.")
+								}
+								return response
+							},
+						})
+					yield* write(reporter, source)
+					expect((yield* applyAgent(true)).exitCode).toBe(RETRY_EXIT_CODE)
+					expect(requests).toHaveLength(1)
+					expect(JSON.parse(requests[0]?.body ?? "{}")).toMatchObject({ harness: "pi" })
+					const pending = (yield* readLock).pending_creates
+					expect(pending?.[`./${reporter}`]).toMatchObject({ key: requests[0]?.key })
+
+					yield* write(reporter, source + "harness: deepseek\n")
+					expect((yield* applyAgent(false, ["--yes", "--force"])).exitCode).toBe(USAGE_EXIT_CODE)
+					expect((yield* readLock).pending_creates).toEqual(pending)
+					expect(requests).toHaveLength(1)
+
+					yield* write(reporter, source + "harness: pi\n")
+					const id = idOf(rows(yield* applyAgent(false)), reporter)
+					expect(requests).toEqual([requests[0], requests[0]])
+					expect(yield* readLock).not.toHaveProperty("pending_creates")
+					expect(rows(yield* applyAgent(false))).toMatchObject([{ action: "unchanged", id }])
+					expect(requests).toHaveLength(2)
+					const listed = yield* run(["agents", "list"])
+					expect(listed.exitCode).toBe(0)
+					expect(JSON.parse(listed.stdout)).toMatchObject({
+						data: [expect.objectContaining({ id, harness: "pi", version: 1 })],
+					})
+				}),
+			),
+		),
+	30_000,
+)
+
 it("clears a pending Automation create when admission rejects an archived Agent", () =>
 	Effect.runPromise(
 		testProject((project) =>
