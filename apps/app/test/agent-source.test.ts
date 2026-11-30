@@ -53,6 +53,53 @@ describe("dashboard agent definitions", () => {
 		expect(JSON.stringify(normalizeAgentCreateBody(source))).toBe(identity)
 	})
 
+	it("preserves metadata and all authored OpenAPI input forms after a form edit", () => {
+		const metadata = { team: "reporting", source: "portal" }
+		const tools = [
+			{
+				type: "openapi_toolset",
+				name: "remote",
+				document_url: "https://reports.example/openapi.json",
+				default_config: { enabled: false },
+			},
+			{
+				type: "custom",
+				name: "review",
+				description: "Review the report.",
+				input_schema: { type: "object" },
+			},
+			{
+				type: "openapi_toolset",
+				name: "inline",
+				document: { openapi: "3.1.0", info: { title: "Reports", version: "1" }, paths: {} },
+			},
+			{
+				type: "openapi_toolset",
+				name: "direct",
+				base_url: "https://reports.example",
+				operations: [
+					{
+						name: "listReports",
+						description: "List reports.",
+						method: "get",
+						path: "/reports",
+						parameters: [],
+					},
+				],
+			},
+		] as const
+		const authored = { name: "Original", model: "fixture-model", metadata, tools }
+		const source = codec.parseAgentDefinition(codec.agentDefinitionYaml(authored))
+		const body = bodyOf({ ...draftOf(source), name: "Renamed" })
+		expect(body).toMatchObject({ name: "Renamed", metadata, tools })
+		expect(body.tools).toEqual(tools)
+		expect(codec.parseAgentDefinition(codec.agentDefinitionYaml(body))).toMatchObject({
+			name: "Renamed",
+			metadata,
+			tools,
+		})
+	})
+
 	it("round-trips a custom harness and its model between an Agent, form and YAML", () => {
 		const saved = {
 			...agent,

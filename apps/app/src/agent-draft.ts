@@ -1,11 +1,11 @@
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
 import {
 	DEFAULT_AGENT_HARNESS,
 	isAgentHarness,
 	normalizeAgentCreateBody,
 } from "@checkfu/sdk/AgentInput"
-import type { CreateAgentBody } from "@checkfu/sdk/Api"
+import type { AgentToolInput, CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { parseJsonObject } from "./json-boundary.ts"
 
@@ -21,12 +21,7 @@ export const isPolicy = (value: string): value is Policy =>
 
 type StoredToolset = Extract<JsonAgent["tools"][number], { readonly type: "mcp_toolset" }>
 type StoredCustomTool = Extract<JsonAgent["tools"][number], { readonly type: "custom" }>
-type StoredOpenApi = Extract<JsonAgent["tools"][number], { readonly type: "openapi_toolset" }>
-
-const isStoredApi = (tool: NonNullable<CreateAgentBody["tools"]>[number]): tool is StoredOpenApi =>
-	tool.type === "openapi_toolset" &&
-	"operations" in tool &&
-	tool.operations.every((operation) => operation.input_schema !== undefined)
+type OpenApiTool = Extract<AgentToolInput, { readonly type: "openapi_toolset" }>
 
 const schemaText = (schema: unknown): string => JSON.stringify(schema, null, 2)
 
@@ -61,9 +56,10 @@ export interface AgentDraft {
 	readonly model: string
 	readonly system: string | null
 	readonly description: string | null
+	readonly metadata?: ResourceMetadata | undefined
 	readonly servers: ReadonlyArray<ServerDraft>
 	readonly customTools: ReadonlyArray<CustomToolDraft>
-	readonly apis?: ReadonlyArray<StoredOpenApi>
+	readonly apis?: ReadonlyArray<OpenApiTool>
 	readonly toolOrder: ReadonlyArray<string>
 	readonly savedName?: string | undefined
 	readonly savedModel?: string | undefined
@@ -149,6 +145,7 @@ export const draftOf = ({
 		toolOrder: (agent.tools ?? []).map(toolKey),
 		system: agent.system,
 		description: agent.description,
+		...(input.metadata === undefined ? {} : { metadata: input.metadata }),
 		servers: (agent.mcp_servers ?? []).map(({ name, url }) => {
 			const toolset = (agent.tools ?? []).flatMap((tool) =>
 				tool.type === "mcp_toolset" && tool.mcp_server_name === name ? [tool] : [],
@@ -162,7 +159,7 @@ export const draftOf = ({
 				stored: toolset,
 			}
 		}),
-		apis: (agent.tools ?? []).filter(isStoredApi),
+		apis: (agent.tools ?? []).filter((tool) => tool.type === "openapi_toolset"),
 		customTools: (agent.tools ?? []).flatMap((tool) =>
 			tool.type === "custom"
 				? [
@@ -303,12 +300,10 @@ const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {
 		...draft.customTools.map((custom) => ({ tool: customToolOf(custom), saved: custom.stored })),
 		...(draft.apis ?? []).map((api) => ({ tool: api, saved: api })),
 	]
-	if (preserveSaved) {
-		const positions = new Map(draft.toolOrder.map((key, index) => [key, index]))
-		const position = ({ tool, saved }: (typeof candidates)[number]): number =>
-			positions.get(toolKey(saved ?? tool)) ?? draft.toolOrder.length
-		candidates.sort((a, b) => position(a) - position(b))
-	}
+	const positions = new Map(draft.toolOrder.map((key, index) => [key, index]))
+	const position = ({ tool, saved }: (typeof candidates)[number]): number =>
+		positions.get(toolKey(saved ?? tool)) ?? draft.toolOrder.length
+	candidates.sort((a, b) => position(a) - position(b))
 	return candidates.map(({ tool }) => tool)
 }
 
@@ -320,6 +315,7 @@ export const bodyOf = (draft: AgentDraft) => ({
 	model: draft.model.trim(),
 	system: draft.system,
 	description: draft.description,
+	...(draft.metadata === undefined ? {} : { metadata: draft.metadata }),
 	mcp_servers: serversOf(draft, false),
 	tools: toolsOf(draft, false),
 })
@@ -333,6 +329,7 @@ export const editSourceBody = (draft: AgentDraft) =>
 		model: exactOrTrimmed(draft.model, draft.savedModel),
 		system: draft.system,
 		description: draft.description,
+		...(draft.metadata === undefined ? {} : { metadata: draft.metadata }),
 		mcp_servers: serversOf(draft, true),
 		tools: toolsOf(draft, true),
 	}) satisfies CreateAgentBody
@@ -340,16 +337,83 @@ export const editSourceBody = (draft: AgentDraft) =>
 export const changesFrom = (base: JsonAgent, draft: AgentDraft) =>
 	changesFromSource(base, editSourceBody(draft))
 
+const metadataMap = (metadata: ResourceMetadata | undefined) =>
+	new Map(Object.entries(metadata ?? {}))
+
+const metadataEdits = (
+	before: ResourceMetadata | undefined,
+	after: ResourceMetadata | undefined,
+) => {
+	const base = metadataMap(before)
+	const desired = metadataMap(after)
+	return [...new Set([...base.keys(), ...desired.keys()])].flatMap((key) => {
+		const next = desired.get(key)
+		return base.get(key) === next ? [] : [[key, next ?? null] as const]
+	})
+}
+
+const rebaseMetadata = (
+	before: ResourceMetadata | undefined,
+	mine: ResourceMetadata | undefined,
+	latest: ResourceMetadata | undefined,
+) => {
+	const base = metadataMap(before)
+	const current = metadataMap(latest)
+	let overlapping = false
+	for (const [key, value] of metadataEdits(before, mine)) {
+		const saved = current.get(key)
+		overlapping ||= saved !== base.get(key) && (saved ?? null) !== value
+		if (value === null) {
+			current.delete(key)
+		} else {
+			current.set(key, value)
+		}
+	}
+	return { metadata: current.size === 0 ? undefined : Object.fromEntries(current), overlapping }
+}
+
+const rebaseOpenApi = (
+	before: AgentDraft["apis"],
+	mine: AgentDraft["apis"],
+	latest: AgentDraft["apis"],
+) => {
+	const byName = (tools: AgentDraft["apis"]) =>
+		new Map((tools ?? []).map((tool) => [tool.name, tool] as const))
+	const base = byName(before)
+	const desired = byName(mine)
+	const current = byName(latest)
+	const overlapping: Array<string> = []
+	for (const name of new Set([...base.keys(), ...desired.keys()])) {
+		const previous = base.get(name)
+		const edited = desired.get(name)
+		const saved = current.get(name)
+		if (same(edited, previous) || same(edited, saved)) {
+			continue
+		}
+		if (!same(previous, saved)) {
+			overlapping.push(`OpenAPI tool ${name}`)
+		}
+		if (edited === undefined) {
+			current.delete(name)
+		} else {
+			current.set(name, edited)
+		}
+	}
+	return { tools: [...current.values()], overlapping }
+}
+
 export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 	const body = normalizeAgentCreateBody(source)
 	const servers = body.mcp_servers ?? []
 	const tools = body.tools ?? []
+	const metadata = metadataEdits(from.metadata, body.metadata)
 	return {
 		...(body.name === from.name ? {} : { name: body.name }),
 		...(body.harness === from.harness ? {} : { harness: body.harness }),
 		...(body.model.id === from.model.id ? {} : { model: body.model }),
 		...(body.system === from.system ? {} : { system: body.system }),
 		...(body.description === from.description ? {} : { description: body.description }),
+		...(metadata.length === 0 ? {} : { metadata: Object.fromEntries(metadata) }),
 		...(same(servers, from.mcp_servers) && same(tools, from.tools)
 			? {}
 			: { mcp_servers: servers, tools }),
@@ -498,6 +562,8 @@ const reconcileOrder = (
 export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): Rebased => {
 	const was = draftOf(base)
 	const current = draftOf(latest)
+	const metadata = rebaseMetadata(base.metadata, draft.metadata, latest.metadata)
+	const apis = rebaseOpenApi(was.apis, draft.apis, current.apis)
 	const tools = reconcileOrder(was.toolOrder, draft.toolOrder, current.toolOrder)
 	const known = new Set(was.servers.map((server) => server.row))
 	const newServerRows = new Map(
@@ -571,6 +637,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 			savedModel: changedDraft("model").savedModel,
 			system: changedDraft("system").system,
 			description: changedDraft("description").description,
+			...(metadata.metadata === undefined ? {} : { metadata: metadata.metadata }),
 			servers: [
 				...serverOrder.chosen.flatMap((row) => {
 					const kept = known.has(row) ? carried.get(row) : (mine.get(row) ?? theirs.get(row))
@@ -591,11 +658,13 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 						})),
 			],
 			customTools: changedDraft("customTools").customTools,
-			apis: current.apis ?? [],
+			apis: apis.tools,
 			toolOrder: tools.chosen,
 		},
 		overlapping: [
 			...fields.flatMap((field) => (sameField(current, was, field) ? [] : [FIELD_LABELS[field]])),
+			...(metadata.overlapping ? ["metadata"] : []),
+			...apis.overlapping,
 			...(tools.conflicted ? ["tool order"] : []),
 			...(serverOrder.conflicted ? ["MCP server order"] : []),
 			...overlapping,
