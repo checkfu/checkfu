@@ -34,7 +34,7 @@ After installing the checkout-built CLI package, run this command from any direc
 checkfu deploy
 ```
 
-The CLI signs in to your Cloudflare account, prompts privately for a model provider key, deploys Checkfu, and saves the connection. Your account needs Workers Paid and R2 enabled. The installed launcher downloads its deployment runtime and dependencies into its private cache.
+The CLI signs in to your Cloudflare account, deploys Checkfu, and saves the connection. It prompts privately for a model provider key if you have not configured a provider or registered a custom harness. Your account needs Workers Paid and R2 enabled. The installed launcher downloads its deployment runtime and dependencies into its private cache.
 
 `checkfu deploy` fetches the latest `origin/main` commit and uses that commit throughout the deployment. Run it again to update the server; no CLI update is needed for ordinary server changes. To update the CLI itself, build and install the package from a current checkout.
 
@@ -49,6 +49,6 @@ checkfu deploy --stage live
 
 Destroy asks for confirmation. Pass `--yes` to approve it in a script. The second command creates the live stage again. Destroy uses the recorded source revision and sandbox image. If an upgrade was interrupted, run `checkfu deploy --stage <name>` from the same configuration directory to finish it. Run it again afterwards to pick up newer commits. Use `deploy` for updates.
 
-Non-interactive deployments require `--yes` before preparation begins. For unattended initial deployment, export a model provider key (for example `OPENAI_API_KEY`), `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID`, then run `checkfu deploy --yes`. The CLI generates and saves a stable Checkfu API key. Export `CHECKFU_API_KEY` as well if you need to supply your own. Deployment on macOS and Linux arm64/x64 is supported; Windows deployment is not yet qualified.
+Non-interactive deployments require `--yes` before preparation begins. For unattended initial deployment, export `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Supply a model provider key such as `OPENAI_API_KEY`, or export both `CHECKFU_CUSTOM_HARNESS_URL` and `CHECKFU_CUSTOM_HARNESS_TOKEN` for a harness that manages its own model credentials. Run `checkfu deploy --yes`. The CLI generates and saves a stable Checkfu API key. Export `CHECKFU_API_KEY` as well if you need to supply your own. Deployment on macOS and Linux arm64/x64 is supported; Windows deployment is not yet qualified.
 
 See the [project documentation](https://github.com/checkfu/checkfu#readme) for provider configuration and project examples.
