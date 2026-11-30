@@ -298,7 +298,7 @@
     "@alchemy.run/cloudflare": "https://pkg.alchemy.run/@alchemy.run/cloudflare/-/e1dd1b2d61a0b7e27472c351591ac6bef25cddd8b452174dcda95afec05d41c2.tgz",
     "@alchemy.run/docker": "https://pkg.alchemy.run/@alchemy.run/docker/-/02d4991b2eb032eb7464a8312e9244b9a9a025547966aa753d01ef6f27602abe.tgz",
     "@alchemy.run/domain": "https://pkg.alchemy.run/@alchemy.run/domain/-/4966ecacab5132c7df86e2f82e7f8e7f2d8f8462f95c3ce6217fe846348bdc1d.tgz",
-    "@checkfu/integrations": "github:checkfu/integrations#d8bb92cf8207e3743f79b1be33fd21bc40a94198",
+    "@checkfu/integrations": "github:checkfu/integrations#737f4f224d62ca86fbb8b89b86118afc52849611",
     "@cloudflare/computer": "0.11.4",
     "@cloudflare/forge": "0.3.0",
     "@distilled.cloud/cloudflare": "https://pkg.alchemy.run/@distilled.cloud/cloudflare/-/55b682d9ade478c8eaa1642d38571da6487a1e0949085cc4bda60f8fb948b290.tgz",
@@ -500,7 +500,7 @@
 
     "@checkfu/forge": ["@checkfu/forge@workspace:tools/forge"],
 
-    "@checkfu/integrations": ["@checkfu/integrations@github:checkfu/integrations#d8bb92c", {}, "checkfu-integrations-d8bb92c", "sha512-vJe86bdLFr3OPgAoSp6ZTTq/KRfAZ/1hRUli8M6oY0WflDYNGYo0TOgRQNX4VwFYZLonDPm7ixn/bHdt7vj2dA=="],
+    "@checkfu/integrations": ["@checkfu/integrations@github:checkfu/integrations#737f4f2", {}, "checkfu-integrations-737f4f2", "sha512-zM4BpHCkBozhK7+P1cJH3zXV+LeX7Q2G6elz5+DKEnvcGX2tgOvH8XJ1cCzudnUqL6ZwFWbJRXTIKjbe4a5kYw=="],
 
     "@checkfu/mcp": ["@checkfu/mcp@workspace:apps/mcp"],
 
