@@ -1178,6 +1178,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"public SDK Session stream and durable tool actions; a custom harness streams across two steps with separately held preview frames",
 	},
 	{
+		id: "native-harness-receipt-recovery",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Recover a dispatched provider receipt after a hard restart and complete the next turn once",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP with Workerd, a native container and a held provider stream. Crash and restart the same stage, then read both receipts and compare provider dispatches.",
+		notApplicable:
+			"The harness recovers receipts on the server. Client usage reads have separate journeys.",
+	},
+	{
 		id: "native-harness-interrupt-history",
 		group: "harnesses",
 		file: suite.harnesses,

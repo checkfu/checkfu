@@ -67,6 +67,8 @@ export const openNativeHarness = (options: {
 				...(truncated === undefined ? {} : { truncated }),
 			}),
 			exchange: async (prompt, turn, signal, segment) => {
+				await options.relay.recoverUsage()
+				signal.throwIfAborted()
 				const common = {
 					turn: turn.turn,
 					model: prompt.model,
