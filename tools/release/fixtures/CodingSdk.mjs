@@ -26,6 +26,10 @@ const operations = {
 	}),
 	remove: () => client.files.delete(input.id),
 	archive: () => client.sessions.archive(input.id),
+	archiveMcpAccess: () =>
+		input.target === "vault"
+			? client.vaults.archive(input.vault)
+			: client.vaults.credentials.archive(input.vault, input.credential),
 	createAutomation: async () =>
 		client.waitForPending(
 			await client.automations.create(input.body, { idempotencyKey: input.idempotencyKey }),

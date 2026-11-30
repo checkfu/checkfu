@@ -10,6 +10,7 @@ import { codingJourney } from "./CodingJourney.ts"
 import { pinnedMountJourney } from "./PinnedMountJourney.ts"
 import { automationBody, scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
+import { withStaticMcpConnection } from "./StaticMcpRevocationJourney.ts"
 import { stripAnsi } from "./WorkerdStack.ts"
 
 const mcpAddress = (logs: ReadonlyArray<string>) =>
@@ -43,6 +44,52 @@ describe("coding through real clients and native Workers", () => {
 		await stopStack()
 		await installed?.close()
 	}, 30_000)
+	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
+		it(
+			`stops an active session from calling a tool after revocation through ${surface}`,
+			{ timeout: 120_000, tags: ["acceptance", `static-mcp-revocation-${surface}`] },
+			async ({ signal }) => {
+				if (stack === undefined) {
+					throw new Error("The native coding stack did not start")
+				}
+				const { worker, environmentId } = stack
+				await withStaticMcpConnection(stack, async ({ agent, vault, credential }, _, verify) => {
+					const base = worker.baseUrl
+					const bindings = {
+						mcp_server_credentials: [{ mcp_server_name: "reading", credential_id: credential }],
+					}
+					if (surface === "mcp") {
+						const mcpUrl = mcpAddress(worker.logs)
+						if (mcpUrl === undefined) {
+							throw new Error("MCP Worker did not announce its address")
+						}
+						const mcp = await codingMcpClient(`${mcpUrl}/mcp`, base, agent, environmentId, bindings)
+						try {
+							const session = await mcp.driver.create([])
+							await verify({
+								session: session.id,
+								target: "credential",
+								send: (prompt) => mcp.driver.send(session.id, prompt),
+								archive: () => mcp.archiveMcpCredential(vault, credential),
+							})
+						} finally {
+							await mcp.close()
+						}
+						return
+					}
+					const clients = await installed.connect(base, agent, environmentId, signal, bindings)
+					const session = await clients[surface].create([])
+					const target = surface === "cli" ? "credential" : "vault"
+					await verify({
+						session: session.id,
+						target,
+						send: (prompt) => clients[surface].send(session.id, prompt),
+						archive: () => clients.archiveMcpAccess(surface, target, vault, credential),
+					})
+				})
+			},
+		)
+	}
 	afterEach(async ({ task }) => {
 		if (stack === undefined) {
 			return

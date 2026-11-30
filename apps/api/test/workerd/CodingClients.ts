@@ -212,6 +212,29 @@ export const installCodingClients = async () => {
 								: cli(["agents", "create"], body, { yaml: surface === "yaml" })),
 						),
 					streamSession,
+					archiveMcpAccess: async (
+						surface: "sdk" | "cli" | "yaml",
+						target: "vault" | "credential",
+						vault: string,
+						credential: string,
+					) => {
+						if (surface === "sdk") {
+							await sdk("archiveMcpAccess", { target, vault, credential })
+							return
+						}
+						await cli(
+							target === "vault"
+								? ["vaults", "archive", "--vault-id", vault]
+								: [
+										"vaults:credentials",
+										"archive",
+										"--vault-id",
+										vault,
+										"--credential-id",
+										credential,
+									],
+						)
+					},
 					applyAutomation: async (body: typeof CreateDeploymentBody.Encoded) => {
 						const project = join(root, "project")
 						const directory = join(project, "automations")
@@ -373,6 +396,12 @@ export const codingMcpClient = async (
 			const { tools } = await client.listTools()
 			expect(tools.some(({ name }) => name === "agents_createAgent")).toBe(true)
 			return decodeId(await call("agents_createAgent", { body }))
+		},
+		archiveMcpCredential: async (vault_id: string, credential_id: string) => {
+			const name = "vaults_archiveCredential"
+			const { tools } = await client.listTools()
+			expect(tools.some((tool) => tool.name === name)).toBe(true)
+			await call(name, { path: { vault_id, credential_id } })
 		},
 		close: () => client.close(),
 	}
