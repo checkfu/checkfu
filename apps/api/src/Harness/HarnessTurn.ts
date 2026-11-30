@@ -31,9 +31,16 @@ export const failedHarnessTurn = (
 	error_type: string,
 	message: string,
 	terminal = false,
+	model_usage?: ModelUsage,
 ): PiTurnOutcome => ({
 	ok: false,
-	error: { _tag: "TurnFailed", error_type, message, terminal },
+	error: {
+		_tag: "TurnFailed",
+		error_type,
+		message,
+		terminal,
+		...(model_usage === undefined ? {} : { model_usage }),
+	},
 })
 
 export const nativeOperationId = (operationId: string): string => operationId.replace(":", "-")

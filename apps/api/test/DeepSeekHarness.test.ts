@@ -170,6 +170,76 @@ it.each(["sync", "event write"])(
 	},
 )
 
+it.each([
+	"before a model response",
+	"after a successful tool step",
+	"after a parked tool resumes",
+] as const)("retains only recorded usage when the DeepSeek provider fails %s", async (scenario) => {
+	const usage = {
+		input_tokens: 19,
+		output_tokens: 7,
+		cache_read_input_tokens: 5,
+		cache_creation_input_tokens: 3,
+	}
+	const tool = {
+		name: "read_report",
+		description: "Read the report.",
+		parameters: { type: "object" },
+	}
+	const redirect = { redirect: "http://127.0.0.1:1/v1/messages" }
+	const provider = await startScriptedMessagesServer(({ body }) =>
+		scenario === "before a model response" || body.includes('"type":"tool_result"')
+			? redirect
+			: { tool: tool.name, id: "toolu_read_report", input: {}, usage },
+	)
+	let paused = scenario === "after a parked tool resumes"
+	const action = {
+		tool_use_id: "tu_read_report",
+		awaits: "result",
+		name: tool.name,
+		mcp_server_name: "",
+		input: {},
+	} as const
+	try {
+		const { driver, reopen } = await fixture(provider.baseUrl, undefined, undefined, undefined, {
+			list: async () => [tool],
+			call: async () =>
+				paused
+					? { kind: "paused", action }
+					: {
+							kind: "result",
+							result: { content: [{ type: "text", text: "Read." }], isError: false },
+						},
+		})
+		const { signal } = new AbortController()
+		await driver.submit(first, signal)
+		const initial = await driver.settle(first, signal)
+		if (paused) {
+			expect(initial).toMatchObject({ ok: "paused", model_usage: usage })
+			paused = false
+			await driver.submit(first, signal)
+		}
+		const failed =
+			scenario === "after a parked tool resumes" ? await driver.settle(first, signal) : initial
+		expect(failed).toEqual({
+			ok: false,
+			error: {
+				_tag: "TurnFailed",
+				error_type: "deepseek_turn_failed",
+				message: "DeepSeek could not complete the turn.",
+				terminal: false,
+				...(scenario === "after a successful tool step" ? { model_usage: usage } : {}),
+			},
+		})
+		const recovered = await reopen()
+		await recovered.submit(first, signal)
+		expect(await recovered.settle(first, signal)).toEqual(failed)
+		expect(provider.calls).toHaveLength(scenario === "before a model response" ? 1 : 2)
+	} finally {
+		await provider.close()
+	}
+})
+
 it("omits an unpublished DeepSeek turn after reopening the stored transcript", async () => {
 	const failed = {
 		...first,

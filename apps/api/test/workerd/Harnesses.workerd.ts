@@ -866,7 +866,7 @@ it(
 	"replays published DeepSeek tool history across a restart and omits the failed turn",
 	{ tags: ["acceptance", "deepseek-history"], timeout: 480_000 },
 	async () => {
-		const { createResource, replyAfterTurn, listAllEvents } = helpers()
+		const { apiJson, createResource, replyAfterTurn, listAllEvents } = helpers()
 		const agent = await createResource("/v1/agents", {
 			name: "DeepSeek history test",
 			harness: "deepseek",
@@ -880,15 +880,22 @@ it(
 		expect(await replyAfterTurn(session.id, "Save the animal.", 1)).toBe("I saved the animal.")
 		const failed = "Unpublished DeepSeek history request."
 		await replyAfterTurn(session.id, failed, 2)
-		expect(await listAllEvents(session.id)).toContainEqual(
-			expect.objectContaining({ type: "session.error" }),
-		)
+		const events = await listAllEvents(session.id)
+		expect(events).toContainEqual(expect.objectContaining({ type: "session.error" }))
+		expect(
+			events.filter(({ type, is_error }) => type === "span.model_request_end" && is_error),
+		).toMatchObject([{ model_usage: { input_tokens: 19, output_tokens: 7 } }])
+		const sessionPath = `/v1/sessions/${session.id}`
+		const settledUsage = { input_tokens: 57, output_tokens: 21 }
+		expect((await apiJson(sessionPath)).body).toMatchObject({ usage: settledUsage })
 		expect(provider.calls.findLast(({ body }) => body.includes(failed))?.body).toContain(
 			'"tool_use_id":"toolu_deepseek_unpublished"',
 		)
 
 		await worker.halt()
 		worker = await startHarnesses(worker.stage)
+		expect((await apiJson(sessionPath)).body).toMatchObject({ usage: settledUsage })
+		expect(provider.calls.filter(({ body }) => body.includes(failed))).toHaveLength(2)
 		const followUp = "Check history after the failure."
 		expect(await replyAfterTurn(session.id, followUp, 3)).toBe("History checked.")
 		const next = provider.calls.find(({ body }) => body.includes(followUp))?.body

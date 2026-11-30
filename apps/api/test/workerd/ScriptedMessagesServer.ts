@@ -12,8 +12,15 @@ interface ModelCall {
 type ModelAnswer =
 	| { readonly redirect: string }
 	| { readonly held: () => void }
-	| { readonly text: string; readonly stop?: "max_tokens" }
-	| { readonly tool: string; readonly id: string; readonly input: Schema.JsonObject }
+	| ({
+			readonly usage?: {
+				readonly cache_read_input_tokens: number
+				readonly cache_creation_input_tokens: number
+			}
+	  } & (
+			| { readonly text: string; readonly stop?: "max_tokens" }
+			| { readonly tool: string; readonly id: string; readonly input: Schema.JsonObject }
+	  ))
 	| { readonly hold: true }
 
 const decodeModel = Schema.decodeUnknownSync(
@@ -59,8 +66,8 @@ export const startScriptedMessagesServer = async (
 						usage: {
 							input_tokens: 19,
 							output_tokens: 0,
-							cache_read_input_tokens: 0,
-							cache_creation_input_tokens: 0,
+							cache_read_input_tokens: reply.usage?.cache_read_input_tokens ?? 0,
+							cache_creation_input_tokens: reply.usage?.cache_creation_input_tokens ?? 0,
 						},
 					},
 				},
