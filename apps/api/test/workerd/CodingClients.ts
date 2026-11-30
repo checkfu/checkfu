@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -153,6 +153,30 @@ export const installCodingClients = async () => {
 						await cli(["sessions", "archive", "--session-id", id])
 					},
 				})
+				const streamSession = (surface: "sdk" | "cli", id: string) => {
+					const args =
+						surface === "sdk"
+							? [bridge, baseUrl, TEST_API_KEY, "stream"]
+							: [
+									binary,
+									"--format",
+									"json",
+									"sessions:events",
+									"stream",
+									"--session-id",
+									id,
+									"--event-deltas",
+									"agent.message",
+								]
+					const child = spawn(process.execPath, args, {
+						cwd: consumer,
+						env: cliProcessEnv({ CHECKFU_CONFIG_DIR: config }),
+						stdio: ["pipe", "pipe", "inherit"],
+						signal,
+					})
+					child.stdin.end(surface === "sdk" ? JSON.stringify({ id }) : "")
+					return child
+				}
 				const sdkSchedule: ScheduleDriver = {
 					upload: async (filename, text) =>
 						(await sdkDriver.upload(filename, new TextEncoder().encode(text))).id,
@@ -187,6 +211,7 @@ export const installCodingClients = async () => {
 								? sdk("createAgent", body)
 								: cli(["agents", "create"], body, { yaml: surface === "yaml" })),
 						),
+					streamSession,
 					applyAutomation: async (body: typeof CreateDeploymentBody.Encoded) => {
 						const project = join(root, "project")
 						const directory = join(project, "automations")

@@ -108,6 +108,14 @@ const features = {
 		promise:
 			"Use the Agent's selected model credential, then refuse further turns after revocation without making another provider request or changing recorded usage",
 	},
+	"live-reply": {
+		promise:
+			"Observe tentative text before a reply finishes, then retain only the one committed message",
+		notApplicable: {
+			mcp: "MCP lists saved Session events and has no tool for a live reply subscription",
+			yaml: "Project and request YAML can start a turn; live replies are a stream with no request body",
+		},
+	},
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
 	},
@@ -1077,6 +1085,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "harness-live-previews",
+		feature: "live-reply",
 		group: "harnesses",
 		file: suite.harnesses,
 		requiredClauses: AGENT_HARNESSES,
@@ -1085,6 +1094,29 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"public SDK streaming requests follow actual Workers and native SDK containers; scripted providers hold the final text until the first preview is observed",
+	},
+	...(["sdk", "cli"] as const).map((surface): Journey => ({
+		id: `live-reply-${surface}`,
+		feature: "live-reply",
+		group: surface === "sdk" ? "coding-sdk-mcp" : "coding-cli-yaml",
+		file: suite.codingClients,
+		usesPackageCandidates: true,
+		promise:
+			"Receive tentative text from the installed package, then read the final event and independently verify the saved reply",
+		surfaces: [surface],
+		boundary:
+			"Installed SDK or CLI stream against native Workers and sandbox, held provider response, and independent HTTP history",
+	})),
+	{
+		id: "live-reply-ui",
+		feature: "live-reply",
+		group: "browser",
+		file: suite.codingBrowser,
+		promise:
+			"Show the reply while it arrives, replace the provisional row, and reload the saved reply once",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome on the native coding journey with a held provider response and independent HTTP history",
 	},
 	{
 		id: "harness-preview-approval",
