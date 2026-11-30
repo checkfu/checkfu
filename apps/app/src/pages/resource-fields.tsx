@@ -32,7 +32,7 @@ export default function ResourceFields({
 		case "file":
 			return (
 				<Suspense fallback={<p role="status">Checking saved file…</p>}>
-					<SavedFileFields draft={draft} check={check} onChange={onChange} />
+					<SavedFileFields draft={draft} check={check} error={mountError} onChange={onChange} />
 				</Suspense>
 			)
 		case "github_repository": {

@@ -287,6 +287,62 @@ const editor = async ({
 	}
 }
 
+it("preserves both Automation upload IDs while correcting overlapping paths", async () => {
+	const page = await editor()
+	const fetch = globalThis.fetch
+	const ids = ["file_one", "file_two"]
+	let uploads = 0
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		if (typeof input === "string" && input.startsWith("/v1/files?")) {
+			return Response.json({ id: ids[uploads++], filename: "report.csv" }, { status: 201 })
+		}
+		if (typeof input === "string" && ids.some((id) => input === `/v1/files/${id}`)) {
+			return Response.json({ type: "file", id: input.split("/").at(-1), filename: "report.csv" })
+		}
+		return fetch(input, init)
+	})
+	try {
+		const screen = within(page.container)
+		for (const id of ids) {
+			const input = await waitFor(() => {
+				const field = page.container.querySelector('input[type="file"]')
+				if (field === null) {
+					throw new Error(`Missing file upload for ${id}.`)
+				}
+				return field
+			})
+			await act(async () =>
+				fireEvent.change(input, { target: { files: [new File([id], "report.csv")] } }),
+			)
+		}
+		await waitFor(() =>
+			expect(screen.getAllByRole("textbox", { name: "File mount path" })).toHaveLength(2),
+		)
+		const paths = screen.getAllByRole<HTMLInputElement>("textbox", { name: "File mount path" })
+		await waitFor(() =>
+			expect(paths.map((input) => input.getAttribute("aria-invalid"))).toEqual(["true", "true"]),
+		)
+		await type(paths[1]!, "report.csv/weekly")
+		expect(paths.map((input) => input.getAttribute("aria-invalid"))).toEqual(["true", "true"])
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()).toEqual([])
+		await type(paths[0]!, "q1/report.csv")
+		await type(paths[1]!, "q2/report.csv")
+		await submit(page.container.querySelector("form"))
+		expect(page.writes()).toEqual([
+			expect.objectContaining({
+				resources: [
+					{ type: "file", file_id: ids[0], mount_path: "q1/report.csv" },
+					{ type: "file", file_id: ids[1], mount_path: "q2/report.csv" },
+				],
+			}),
+		])
+		expect(uploads).toBe(2)
+	} finally {
+		page.unmount()
+	}
+})
+
 it("keeps the saved Agent pin and stable selection when namesakes load during editing", async () => {
 	const page = await editor({ paginateChoices: true })
 	try {

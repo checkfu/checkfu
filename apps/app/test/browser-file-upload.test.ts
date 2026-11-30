@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
@@ -23,14 +23,22 @@ it.skipIf(!required && !chrome)(
 		const directory = await mkdtemp(join(tmpdir(), "session-input-"))
 		const inputs = [
 			{
+				folder: "first",
 				name: "sum.ts",
+				mount: "sum.ts",
 				bytes: Buffer.from("export const sum = (a: number, b: number) => a + b\n// café\n"),
 			},
-			{ name: "sample.bin", bytes: Buffer.from([0, 1, 255, 128, 10]) },
+			{
+				folder: "second",
+				name: "sum.ts",
+				mount: "incoming/sum.ts",
+				bytes: Buffer.from([0, 1, 255, 128, 10]),
+			},
 		]
 		try {
 			for (const input of inputs) {
-				await writeFile(join(directory, input.name), input.bytes)
+				await mkdir(join(directory, input.folder))
+				await writeFile(join(directory, input.folder, input.name), input.bytes)
 			}
 			await Effect.runPromise(
 				Effect.gen(function* () {
@@ -125,7 +133,7 @@ it.skipIf(!required && !chrome)(
 										assert.ok(field?.nodeId)
 										await send("DOM.setFileInputFiles", {
 											nodeId: field.nodeId,
-											files: [join(directory, input.name)],
+											files: [join(directory, input.folder, input.name)],
 										})
 										if (input === inputs[0]) {
 											await contains("The file could not be uploaded")
@@ -138,6 +146,16 @@ it.skipIf(!required && !chrome)(
 										}
 										await contains(input.name + " · read-only")
 									}
+									await contains("Choose File paths that are neither equal nor inside one another.")
+									expect(
+										await evaluate<boolean>(
+											"Array.from(document.querySelectorAll('button')).find(button => button.textContent.trim() === 'Start session').disabled",
+										),
+									).toBe(true)
+									await evaluate(
+										"Array.from(document.querySelectorAll('label')).filter(label => label.textContent.trim() === 'File mount path')[1].control.focus()",
+									)
+									await send("Input.insertText", { text: inputs[1]!.mount })
 									await click("Start session")
 									await until(
 										() => evaluate<boolean>("document.querySelector('[role=alert]') !== null"),
@@ -183,7 +201,8 @@ it.skipIf(!required && !chrome)(
 									for (const input of inputs) {
 										const resource = saved.resources.find(
 											(value) =>
-												value.type === "file" && value.mount_path.endsWith("/" + input.name),
+												value.type === "file" &&
+												value.mount_path === "/mnt/session/uploads/" + input.mount,
 										)
 										assert.ok(resource?.type === "file")
 										const file = files.find((value) => value.id === resource.file_id)
@@ -206,7 +225,7 @@ it.skipIf(!required && !chrome)(
 									assert.ok(field?.nodeId)
 									await send("DOM.setFileInputFiles", {
 										nodeId: field.nodeId,
-										files: [join(directory, "sum.ts")],
+										files: [join(directory, "first", "sum.ts")],
 									})
 									await contains("sum.ts · read-only")
 									const removed = (await owner.files.list()).data.find(

@@ -6,8 +6,8 @@ import {
 	hasMachineProblem,
 	machineCredentialsInVaults,
 } from "./session-machine-choices.ts"
-import { checkoutError, fileMountError, namesResource } from "../session-resources.ts"
-import { artifactMountErrors, useMountChecks } from "./resource-checks.ts"
+import { checkoutError, namesResource } from "../session-resources.ts"
+import { resourceMountErrors, useMountChecks } from "./resource-checks.ts"
 import {
 	credentialServers,
 	hasFailedLookup,
@@ -22,7 +22,7 @@ export function useAutomationContext(
 	requiresMachineReview: boolean,
 ) {
 	const checks = useMountChecks(context.resources)
-	const errors = artifactMountErrors(context.resources)
+	const errors = resourceMountErrors(context.resources, checks)
 	const servers = credentialServers(agent)
 	const explicit: ExplicitCredentials = Object.fromEntries(
 		context.bindings.map((binding) => [
@@ -53,7 +53,6 @@ export function useAutomationContext(
 			(resource) =>
 				namesResource(resource) &&
 				checkoutError(resource) === undefined &&
-				fileMountError(resource) === undefined &&
 				(resource.type === "github_repository"
 					? resource.token === ""
 					: checks.get(resource.key)?.state === "active"),
