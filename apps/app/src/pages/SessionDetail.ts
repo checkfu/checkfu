@@ -41,13 +41,16 @@ import {
 } from "../effect-ui/SessionData.ts"
 import { SessionTranscript, TranscriptMatchRef, transcriptMatches } from "./SessionTranscript.ts"
 import { SessionOutput } from "./SessionOutput.ts"
-import { SessionUsage } from "./SessionUsage.ts"
 
 const SessionResources = Component.lazy("SessionResources", () =>
 	import("./SessionResources.ts").then(({ SessionResources }) => SessionResources),
 )
 const SessionDiagnostics = Component.lazy("SessionDiagnostics", () =>
 	import("./SessionDiagnostics.ts").then(({ SessionDiagnostics }) => SessionDiagnostics),
+)
+
+const SessionUsage = Component.lazy("SessionUsage", () =>
+	import("./SessionUsage.ts").then(({ SessionUsage }) => SessionUsage),
 )
 
 const styles = stylex.create({
@@ -557,6 +560,7 @@ export const SessionDetail = Html.component({
 					: null,
 				SessionUsage(h, {
 					props: { sessionId: session.id, running: !archived && session.status === "running" },
+					fallback: () => h.p.attr("role", "status").children("Loading model usage…"),
 				}),
 				session.resources.length +
 					session.machine_credentials.length +

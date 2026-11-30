@@ -155,6 +155,13 @@ it.skipIf(!required && !chrome)(
 								&& document.querySelector('[aria-label="Session transcript"] mark') === null`),
 								"cleared search and highlight",
 							)
+							await until(
+								() =>
+									evaluate<boolean>(
+										'document.body.innerText.includes("Cost unavailable · 0 recorded requests")',
+									),
+								"model usage to load alongside the transcript",
+							)
 						}),
 					)
 				})
