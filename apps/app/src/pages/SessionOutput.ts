@@ -171,41 +171,18 @@ class RefreshPreview extends Command.Service<RefreshPreview>()("dashboard/Refres
 
 const DownloadResult = Schema.Struct({ error: Schema.NullOr(Schema.String), stale: Schema.Boolean })
 
-async function downloadOutput(
-	id: string,
-	filename: string,
-	signal: AbortSignal,
-): Promise<typeof DownloadResult.Type> {
-	const url = `/v1/files/${encodeURIComponent(id)}/content`
-	const response = await fetch(url, { method: "HEAD", signal }).catch(() => null)
-	if (signal.aborted) {
-		return { error: null, stale: false }
-	}
-	if (response?.status === 401) {
-		return { error: "Sign in again to download saved files.", stale: false }
-	}
-	if (response?.status === 404) {
-		return { error: `${filename} is no longer available.`, stale: true }
-	}
-	if (response?.ok !== true) {
-		return { error: `Could not check ${filename}. Try downloading it again.`, stale: false }
-	}
-	const link = document.createElement("a")
-	link.href = url
-	link.download = ""
-	document.body.append(link)
-	link.click()
-	link.remove()
-	return { error: null, stale: false }
-}
-
 class DownloadFile extends Command.Service<DownloadFile>()("dashboard/DownloadSessionFile", {
 	args: { id: Schema.String, filename: Schema.String },
 	success: DownloadResult,
 	mode: "switch",
 }) {
 	static readonly layer = this.toLayer(({ id, filename }) =>
-		Effect.promise((signal) => downloadOutput(id, filename, signal)),
+		Effect.promise(async (signal) => {
+			const module = await import("../session-file-download.ts").catch(() => null)
+			return module === null
+				? { error: "Could not start the download. Try again.", stale: false }
+				: module.downloadSessionFile(id, filename, signal)
+		}),
 	)
 }
 

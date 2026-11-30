@@ -288,6 +288,32 @@ it("discards a download queued while offline if the operator leaves the session"
 	}
 })
 
+it("cancels a native download preflight when the Files panel closes", async () => {
+	let signal: AbortSignal | null | undefined
+	const response = Promise.withResolvers<Response>()
+	vi.stubGlobal("fetch", (_path: string, init: RequestInit) => {
+		expect(init.method).toBe("HEAD")
+		signal = init.signal
+		return response.promise
+	})
+	const download = vi
+		.spyOn(HTMLAnchorElement.prototype, "click")
+		.mockImplementation(() => undefined)
+	await withOutput(saved, async (container) => {
+		const control = container.querySelector<HTMLButtonElement>(
+			`[aria-label="Download ${file.filename}"]`,
+		)
+		expect(control).not.toBeNull()
+		control?.click()
+		await waitFor(() => expect(signal?.aborted).toBe(false))
+	})
+	expect(signal?.aborted).toBe(true)
+	response.resolve(new Response(null, { status: 200 }))
+	await response.promise
+	await Promise.resolve()
+	expect(download).not.toHaveBeenCalled()
+})
+
 it("reports a malformed capture response without interrupting the session view", async () => {
 	stubApi(() => ({ body: { type: "session", id: sessionId } }))
 	const page = await mount(<SessionFiles sessionId={sessionId} turn={0} recovery={0} />)
