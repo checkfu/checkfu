@@ -39,6 +39,7 @@ const suite = {
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
 	browserCredentials: "apps/app/test/browser-provider-credential.test.ts",
+	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
@@ -88,6 +89,10 @@ interface Feature {
 }
 
 const features = {
+	"static-mcp-revocation": {
+		promise:
+			"Use an MCP tool with a static credential, then stop requests from the same Session after its credential or vault is revoked",
+	},
 	"automation-scheduled-context": {
 		promise:
 			"Fire a real schedule, read unchanged uploaded bytes, write mounted memory and call MCP with the selected credential",
@@ -1582,12 +1587,37 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "mcp-revocation",
+		feature: "static-mcp-revocation",
 		group: "machines",
 		file: suite.machines,
 		promise: "Stop sending a credential once its credential or vault is revoked",
 		surfaces: ["api"],
 		boundary: "real Workers/sandbox; independent upstream request/token counts",
 	},
+	{
+		id: "static-mcp-revocation-ui",
+		feature: "static-mcp-revocation",
+		group: "browser",
+		file: suite.browserStaticMcp,
+		promise:
+			"Archive a vault from the dashboard and see the next tool request refused in the same Session",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, dashboard Worker, native Session runtime, separate HTTP state reads, and upstream request counts",
+	},
+	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
+		id: `static-mcp-revocation-${surface}`,
+		feature: "static-mcp-revocation",
+		group: surface === "cli" || surface === "yaml" ? "coding-cli-yaml" : "coding-sdk-mcp",
+		file: suite.codingClients,
+		usesPackageCandidates: true,
+		promise: "Bind a static MCP credential, use it, and refuse the same tool after an archive",
+		surfaces: [surface],
+		boundary:
+			surface === "yaml"
+				? "Installed CLI submits the YAML session and both YAML prompts; CLI archive, native Workers, independent state reads and upstream request counts"
+				: "Installed clients or an independent MCP client archive a vault or credential; native Workers, separate HTTP state reads and upstream request counts",
+	})),
 	{
 		id: "file-domain-proof",
 		group: "domain",
