@@ -19,6 +19,63 @@ it("loads exact source text without interpreting its markup", async () => {
 	})
 })
 
+it.each([
+	["text/plain; charset=windows-1252", [99, 97, 102, 233], "café"],
+	["text/plain; ; charset=windows-1252;", [99, 97, 102, 233], "café"],
+	['text/plain; title="note; charset=utf-8"; CHARSET="windows-1252"', [99, 97, 102, 233], "café"],
+	["text/plain; charset=utf-16le", [99, 0, 97, 0, 102, 0, 233, 0], "café"],
+	["text/plain; charset=unknown", [99, 97, 102, 195, 169], "café"],
+	["text/plain; charset=", [99, 97, 102, 195, 169], "café"],
+	['text/plain; charset="windows-1252', [99, 97, 102, 195, 169], "café"],
+	["text/plain; metadata-charSet=windows-1252", [99, 97, 102, 195, 169], "café"],
+	["text/plain; charset=UTF-8", [99, 97, 102, 233], "caf�"],
+] as const)("decodes text using saved metadata %s", async (content_type, bytes, text) => {
+	vi.stubGlobal(
+		"fetch",
+		async () =>
+			new Response(Uint8Array.from(bytes), {
+				headers: { "content-type": "text/plain; charset=utf-8" },
+			}),
+	)
+	expect(
+		await loadFilePreview(
+			{ ...file, content_type, size: bytes.length },
+			new AbortController().signal,
+		),
+	).toEqual({ kind: "text", text, truncated: false })
+})
+
+it.each([
+	["utf8", 65_535, [240, 159, 152, 128], 65_535],
+	["UTF-16LE", 65_534, [61, 216, 0, 222], 32_767],
+] as const)(
+	"omits a split %s character only when the byte cap cuts through it",
+	async (charset, prefix, suffix, length) => {
+		const bytes = new Uint8Array(prefix + suffix.length).fill(97)
+		if (charset === "UTF-16LE") {
+			for (let index = 1; index < prefix; index += 2) {
+				bytes[index] = 0
+			}
+		}
+		bytes.set(suffix, prefix)
+		vi.stubGlobal("fetch", async () => new Response(bytes))
+		expect(
+			await loadFilePreview(
+				{ ...file, content_type: `text/plain; charset=${charset}`, size: bytes.length },
+				new AbortController().signal,
+			),
+		).toEqual({ kind: "text", text: "a".repeat(length), truncated: true })
+		const tail = bytes.subarray(prefix)
+		vi.stubGlobal("fetch", async () => new Response(tail))
+		expect(
+			await loadFilePreview(
+				{ ...file, content_type: `text/plain; charset=${charset}`, size: tail.length },
+				new AbortController().signal,
+			),
+		).toEqual({ kind: "text", text: "😀", truncated: false })
+	},
+)
+
 it("bounds the downloaded and retained preview when a server ignores Range", async () => {
 	let cancelled = false
 	let requests = 0

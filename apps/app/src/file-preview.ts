@@ -35,6 +35,32 @@ const base64 = (bytes: Uint8Array): string => {
 
 const previewFailure = () => new Error("Could not load the preview. Try again.")
 
+const textDecoderFor = (contentType: string): TextDecoder => {
+	const first = contentType.indexOf(";")
+	if (first === -1) {
+		return new TextDecoder()
+	}
+	const parameter =
+		/;\s*(?:([!#$%&'*+\-.^_`|~0-9A-Za-z]+)\s*=\s*(?:"((?:[^"\\\r\n]|\\[^\r\n])*)"|([!#$%&'*+\-.^_`|~0-9A-Za-z]+))\s*)?(?=;|$)/uy
+	parameter.lastIndex = first
+	for (
+		let match = parameter.exec(contentType);
+		match !== null;
+		match = parameter.exec(contentType)
+	) {
+		if (match[1]?.toLowerCase() !== "charset") {
+			continue
+		}
+		const label = match[2]?.replaceAll(/\\([^\r\n])/gu, "$1") ?? match[3]
+		try {
+			return new TextDecoder(label)
+		} catch {
+			return new TextDecoder()
+		}
+	}
+	return new TextDecoder()
+}
+
 const checkPreviewResponse = (response: Response, fileSize: number, prefixSize: number) => {
 	const coding = response.headers.get("content-encoding")?.trim().toLowerCase()
 	const identity = coding === undefined || coding === "identity"
@@ -143,7 +169,9 @@ export async function loadFilePreview(
 	const truncated = file.size > limit
 	return {
 		kind,
-		text: new TextDecoder().decode(bytes.subarray(0, Math.min(size, limit)), { stream: truncated }),
+		text: textDecoderFor(file.content_type).decode(bytes.subarray(0, Math.min(size, limit)), {
+			stream: truncated,
+		}),
 		truncated,
 	}
 }
