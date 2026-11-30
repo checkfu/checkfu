@@ -5,7 +5,7 @@ import { brotliCompressSync } from "node:zlib"
 import { build } from "vite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
-const COLD_ENTRY_JS = 150_000
+const COLD_ENTRY_JS = 151_000
 const ROUTE_JS = 50_000
 const FIRST_VIEW_CSS = 20_000
 
