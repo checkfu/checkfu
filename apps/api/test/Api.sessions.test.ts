@@ -102,6 +102,7 @@ import {
 import { SessionPreviewSource } from "../src/Http/SessionPreviewSource.ts"
 import { serializeSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
+import { conversationName } from "../src/Harness/RuntimeConversation.ts"
 import type { PreviewPacket } from "../src/Pi/PiEventPreviews.ts"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
 import {
@@ -113,6 +114,7 @@ import {
 	makeAssistantReply,
 	makePiDurableTestLayer,
 	readSseUntil,
+	waitForSession,
 	sendAndSettle,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
@@ -568,6 +570,92 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
+			await closeAll()
+		}
+	}, 30_000)
+
+	it("subscribes to the admitted Pi generation when a turn starts during event catch-up", async () => {
+		const modelRelease = Promise.withResolvers<void>()
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) => {
+			await modelRelease.promise
+			return makeAssistantReply(model, null, "Ready", 1, 1)
+		})
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch: apiFetch } = yield* makeApiHandler
+					const session = yield* createIdleSession(apiFetch)
+					const id = SessionId.make(session.id)
+					const sessions = yield* Session
+					const views = yield* SessionView
+					const notice = yield* sessions.import(id, [testNotice("Already committed")], {
+						commandId: "preview-catchup-notice",
+						expectedVersion: 1,
+					})
+					yield* views.get(Session.ref(id), { atLeast: notice })
+					const catchup = yield* Deferred.make<void>()
+					const release = yield* Deferred.make<void>()
+					const subscribed = yield* Deferred.make<string>()
+					const { fetch: sseFetch } = yield* makeApiHandler.pipe(
+						Effect.provideService(SessionView, {
+							...views,
+							list: (ref, options) =>
+								Deferred.succeed(catchup, undefined).pipe(
+									Effect.andThen(Deferred.await(release)),
+									Effect.andThen(views.list(ref, options)),
+								),
+						}),
+						Effect.provideService(SessionPreviewSource, (lane) => {
+							if (lane !== id) {
+								Deferred.doneUnsafe(subscribed, Effect.succeed(lane))
+							}
+							return Stream.empty
+						}),
+					)
+					const path = `/v1/sessions/${id}`
+					const stream = yield* sendRequest(sseFetch, {
+						method: "GET",
+						path: path + "/events/stream?event_deltas%5B%5D=agent.message",
+						headers: AUTH_HEADERS,
+					})
+					expect(stream.status).toBe(200)
+					const read = yield* Effect.forkScoped(
+						Effect.promise(() =>
+							readSseUntil(stream, (event) => event.type === "session.status_idle"),
+						),
+					)
+					yield* Deferred.await(catchup).pipe(Effect.timeout("5 seconds"))
+					const selected = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: path + "/runtime",
+						headers: AUTH_HEADERS,
+						body: { harness: "pi", model: "gpt-4o-mini" },
+					})
+					expect(selected.status).toBe(200)
+					const sent = yield* sendRequest(apiFetch, {
+						method: "POST",
+						path: path + "/events",
+						headers: AUTH_HEADERS,
+						body: { events: [{ type: "user.message", content: messageContent("Begin") }] },
+					})
+					expect(sent.ok).toBe(true)
+					yield* waitForSession(
+						apiFetch,
+						id,
+						(head) => head.status === "running" && head.turn === 1,
+					)
+					yield* Deferred.succeed(release, undefined)
+					expect(yield* Deferred.await(subscribed).pipe(Effect.timeout("5 seconds"))).toBe(
+						conversationName(id, 1),
+					)
+					modelRelease.resolve()
+					expect((yield* Fiber.join(read)).map(({ event }) => event)).toContain(
+						"session.status_running",
+					)
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			modelRelease.resolve()
 			await closeAll()
 		}
 	}, 30_000)

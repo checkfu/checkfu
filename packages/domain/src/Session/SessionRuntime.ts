@@ -5,6 +5,7 @@ export const sameSessionRuntime = (
 	left: SessionRuntime | undefined,
 	right: SessionRuntime | undefined,
 ) =>
-	left?.generation === right?.generation &&
-	left?.harness === right?.harness &&
-	left?.model.id === right?.model.id
+	left === right ||
+	(left?.generation === right?.generation &&
+		left?.harness === right?.harness &&
+		left?.model.id === right?.model.id)

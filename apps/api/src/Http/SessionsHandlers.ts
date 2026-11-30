@@ -1699,29 +1699,28 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								)
 							: Stream.empty
 					const pinned = head.state
-					const pinnedIsPi =
-						pinned === null || deltaTypes.length === 0
-							? false
-							: yield* resolvePinnedAgent(pinned.agent_id, pinned.agent_version).pipe(
-									Effect.map((agent) => agent.harness === "pi"),
-									Effect.orElseSucceed(() => false),
+					const pinnedPreviews =
+						pinned === null
+							? Stream.empty
+							: Stream.unwrap(
+									resolvePinnedAgent(pinned.agent_id, pinned.agent_version).pipe(
+										Effect.map((agent) =>
+											agent.harness === "pi" ? watchPreviews(id) : Stream.empty,
+										),
+									),
 								)
-					const previewName = (runtime: SessionSnapshot["runtime"]): string | null =>
-						runtime === undefined
-							? pinnedIsPi
-								? id
-								: null
-							: runtime.harness === "pi"
-								? conversationName(id, runtime.generation)
-								: null
-					const preview = yield* SubscriptionRef.make(previewName(pinned?.runtime))
+					const preview = yield* SubscriptionRef.make(pinned?.runtime)
 					const previews = SubscriptionRef.changes(preview).pipe(
-						Stream.changes,
-						Stream.switchMap((lane) =>
-							lane === null
-								? Stream.empty
-								: watchPreviews(lane).pipe(Stream.catchCause(() => Stream.empty)),
-						),
+						Stream.changesWith((from, to) => from?.generation === to?.generation),
+						Stream.switchMap((runtime) => {
+							const source =
+								runtime === undefined
+									? pinnedPreviews
+									: runtime.harness === "pi"
+										? watchPreviews(conversationName(id, runtime.generation))
+										: Stream.empty
+							return source.pipe(Stream.catchCause(() => Stream.empty))
+						}),
 						Stream.filter(() => caughtUp),
 						Stream.map((packet) => ({ type: "preview", packet }) as const),
 					)
@@ -1753,11 +1752,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						Stream.takeUntil((entry) => entry.event._tag === "session.archived"),
 						Stream.filter((entry) => entry.envelope.seq > from),
 						Stream.tap(({ event, envelope }) =>
-							caughtUp &&
 							deltaTypes.length > 0 &&
 							envelope.seq > head.cursor &&
 							event._tag === "session.status_running"
-								? SubscriptionRef.set(preview, previewName(event.runtime))
+								? SubscriptionRef.set(preview, event.runtime)
 								: Effect.void,
 						),
 						Stream.mapEffect((entry) =>

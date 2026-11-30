@@ -1325,9 +1325,20 @@ describe("CLI sessions:events and sessions connect", () => {
 					expect(atPause.stderr).toContain(`[waits] docs: deploy (${deploy})`)
 					expect(atPause.stderr).toContain(`[waits] docs: notify (${notify})`)
 
+					// Compare restored state before either connection receives new events.
+					const quietStream = () =>
+						new Response(new ReadableStream<Uint8Array>(), {
+							headers: { "content-type": "text/event-stream; charset=utf-8" },
+						})
 					const pastAnswer = yield* cli.run(
 						["sessions", "connect", "--session-id", sessionId, "--after", String(answerSeq)],
-						{ stdin: "" },
+						{
+							stdin: "",
+							interceptFetch: (next, request) =>
+								new URL(request.url).pathname.endsWith("/events/stream")
+									? Promise.resolve(quietStream())
+									: next(request),
+						},
 					)
 					expect(pastAnswer.exitCode).toBe(0)
 					expect(pastAnswer.stderr).toContain(`[waits] docs: notify (${notify})`)
@@ -1359,8 +1370,7 @@ describe("CLI sessions:events and sessions connect", () => {
 							interceptFetch: (next, request) => {
 								const url = new URL(request.url)
 								if (url.pathname.endsWith("/events/stream")) {
-									url.searchParams.set("after", String(answerSeq))
-									return next(new Request(url, request))
+									return Promise.resolve(quietStream())
 								}
 								if (request.method !== "GET" || !url.pathname.endsWith("/events")) {
 									return next(request)
