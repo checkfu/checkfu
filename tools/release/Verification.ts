@@ -792,6 +792,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; actual DeepSeek loop, Durable Object SQLite, scripted DeepSeek Messages provider",
 	},
 	{
+		id: "deepseek-output-cap",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise: "Finish an output-limited DeepSeek turn and start its queued message",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP; real Workerd Session and DeepSeek loop with a scripted provider output limit",
+		notApplicable: "This case exercises Session history and queued input through HTTP",
+	},
+	{
 		id: "deepseek-history",
 		group: "harnesses",
 		file: suite.harnesses,
