@@ -11,8 +11,6 @@ import { join } from "node:path"
 import { text } from "node:stream/consumers"
 import { it } from "node:test"
 import { runClaudeStep } from "../src/Claude.ts"
-import type { ClaudeStepRequest } from "../src/Claude.ts"
-import { withClaudeRelay } from "../src/ClaudeRelay.ts"
 
 const model = "claude-sonnet-4-6"
 const token = "test-model-route-token"
@@ -190,13 +188,10 @@ await it(
 				transcript,
 				signal: AbortSignal.timeout(45_000),
 			}
-			const run = (resume: boolean, input: ClaudeStepRequest["input"]) =>
-				withClaudeRelay(request.relay, request.signal, (origin) =>
-					runClaudeStep({ ...request, resume, input, relay: { origin, token } }),
-				)
-			let outcome = await run(false, {
-				type: "prompt",
-				text: "Find the receipts for orders 42, 43, and 44.",
+			let outcome = await runClaudeStep({
+				...request,
+				resume: false,
+				input: { type: "prompt", text: "Find the receipts for orders 42, 43, and 44." },
 			})
 			assert.deepEqual(replayed, [])
 			assert.ok(entries.size > 0)
@@ -208,11 +203,10 @@ await it(
 					arguments: lookup.arguments,
 				})
 				admitted = lookup
-				outcome = await run(true, {
-					type: "tool_result",
-					id: lookup.id,
-					alias,
-					arguments: lookup.arguments,
+				outcome = await runClaudeStep({
+					...request,
+					resume: true,
+					input: { type: "tool_result", id: lookup.id, alias, arguments: lookup.arguments },
 				})
 			}
 			assert.deepEqual(outcome, { type: "reply", text: reply })
@@ -234,59 +228,6 @@ await it(
 				server.close(() => resolve())
 			})
 			await rm(cwd, { recursive: true, force: true })
-		}
-	},
-)
-
-await it(
-	"keeps the Claude loopback relay scoped to an admitted step and cancels its stream",
-	{
-		timeout: 10_000,
-	},
-	async () => {
-		let requests = 0
-		const closed = Promise.withResolvers<void>()
-		const upstream = createServer((request, response) => {
-			requests += 1
-			assert.equal(request.url, "/v1/messages?beta=true")
-			assert.equal(request.headers.authorization, `Bearer ${token}`)
-			response.once("close", closed.resolve)
-			response.writeHead(200, { "content-type": "text/event-stream" })
-			response.write("data: first\n\n")
-		})
-		upstream.listen(0, "127.0.0.1")
-		await once(upstream, "listening")
-		try {
-			const address = upstream.address()
-			assert.ok(address !== null && typeof address !== "string")
-			const step = new AbortController()
-			const relay = { origin: `http://127.0.0.1:${address.port}`, token }
-			const endpoint = await withClaudeRelay(relay, step.signal, async (origin) => {
-				const post = (path: string, key: string) =>
-					fetch(`${origin}${path}`, {
-						method: "POST",
-						headers: { authorization: `Bearer ${key}` },
-						body: "{}",
-					})
-				assert.equal((await post("/mcp", "other-step")).status, 404)
-				assert.equal((await post("/transcript/load", token)).status, 404)
-				assert.equal((await post("/v1/messages?beta=false", token)).status, 404)
-				assert.equal(requests, 0)
-				const response = await post("/v1/messages?beta=true", token)
-				assert.equal(response.headers.get("content-type"), "text/event-stream")
-				assert.ok(response.body !== null)
-				const reader = response.body.getReader()
-				const chunk = await reader.read()
-				assert.equal(new TextDecoder().decode(chunk.value), "data: first\n\n")
-				step.abort()
-				await closed.promise
-				return origin
-			})
-			await assert.rejects(fetch(endpoint))
-			assert.equal(requests, 1)
-		} finally {
-			upstream.closeAllConnections()
-			upstream.close()
 		}
 	},
 )

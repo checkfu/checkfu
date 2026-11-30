@@ -3,8 +3,6 @@ import { timingSafeEqual } from "node:crypto"
 import { createServer } from "node:http"
 import type { IncomingMessage } from "node:http"
 import { runClaudeStep } from "./Claude.ts"
-import type { ClaudeStepRequest } from "./Claude.ts"
-import { withClaudeRelay } from "./ClaudeRelay.ts"
 import { runCodexStep } from "./Codex.ts"
 import {
 	isNativeEngineFailure,
@@ -60,23 +58,33 @@ const runStep = (step: NativeStepRequest, signal: AbortSignal): Promise<NativeSt
 		model: step.model,
 		instructions: step.instructions,
 		sessionId: step.nativeSession,
+		relay,
 		toolAliases: new Map(tools.map(({ alias, name }) => [alias, name])),
 		transcript: remoteTranscript(relay.origin, relay.token, signal),
 		signal,
 	}
-	const run = (resume: boolean, input: ClaudeStepRequest["input"]) =>
-		withClaudeRelay(relay, signal, (origin) =>
-			runClaudeStep({ ...common, resume, input, relay: { ...relay, origin } }),
-		)
 	const result = step.results.at(-1)
 	if (result === undefined) {
-		return run(false, { type: "prompt", text: step.input })
+		return runClaudeStep({
+			...common,
+			resume: false,
+			input: { type: "prompt", text: step.input },
+		})
 	}
 	const alias = tools.find(({ name }) => name === result.name)?.alias
 	if (alias === undefined) {
 		throw new Error("The tool result does not belong to the admitted catalog.")
 	}
-	return run(true, { type: "tool_result", id: result.id, alias, arguments: result.arguments })
+	return runClaudeStep({
+		...common,
+		resume: true,
+		input: {
+			type: "tool_result",
+			id: result.id,
+			alias,
+			arguments: result.arguments,
+		},
+	})
 }
 
 let active = false
