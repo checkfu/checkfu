@@ -291,7 +291,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome across distinct HTTPS sites, built dashboard assets and production dashboard Worker with app-only API service binding, native API/harness/Connection Workers, durable SQLite and a real Linux workspace; external authorization server and model are protocol fixtures",
 		notApplicable:
-			"Chrome exercises authorization, credential selection and session startup. Direct HTTP drives follow-up turns and verifies saved pins and tool execution.",
+			"Chrome exercises authorization, credential selection, session startup and transcript inspection. Direct HTTP reads the saved bindings and drives follow-up turns.",
 	},
 	{
 		id: "oauth-client-bindings",
