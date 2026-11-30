@@ -331,11 +331,11 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-dashboard-form",
-		expectedCases: 2,
+		expectedCases: 4,
 		group: "ui",
 		file: suite.oauthForm,
 		promise:
-			"Retry connection setup using the reserved credential, display the exact callback and clear the manually entered client secret",
+			"Keep the submitted OAuth settings together, discard stale replies and retry manual setup with the reserved credential, exact callback and cleared secret",
 		surfaces: ["ui"],
 		boundary:
 			"React DOM, real form submission and controlled dashboard HTTP responses; browser authorization is a separate journey",

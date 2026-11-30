@@ -163,11 +163,16 @@ function ConnectionForm({
 	const [clientId, setClientId] = useState("")
 	const [advanced, setAdvanced] = useState(false)
 	const [callback, setCallback] = useState<string>()
+	const form = useRef<HTMLFormElement>(null)
 	const secret = useRef<HTMLInputElement>(null)
 	const target = credentialId === undefined ? (catalogUrl ?? server.trim()) : serverUrl
 	const defaultScope = defaultMcpOAuthScopes(target)
 	const connect = useAction(
 		async () => {
+			const submittedForm = form.current
+			if (submittedForm === null) {
+				return
+			}
 			const password = secret.current?.value ?? ""
 			if (secret.current !== null) {
 				secret.current.value = ""
@@ -183,108 +188,117 @@ function ConnectionForm({
 					client_secret: password,
 				}),
 			)
-			if (result.credential !== undefined) {
-				onReserve(result.credential, target)
+			if (form.current === submittedForm) {
+				if (result.credential !== undefined) {
+					onReserve(result.credential, target)
+				}
+				if (result.type === "redirect") {
+					window.location.assign(result.url)
+					return
+				}
+				if (result.reason === "client_required") {
+					setAdvanced(true)
+					setCallback(result.redirect)
+				}
+				throw new Error(
+					reasons.get(result.reason) ??
+						"The server could not be connected. Check the URL and client details, then try again.",
+				)
 			}
-			if (result.type === "redirect") {
-				window.location.assign(result.url)
-				return
-			}
-			if (result.reason === "client_required") {
-				setAdvanced(true)
-				setCallback(result.redirect)
-			}
-			throw new Error(
-				reasons.get(result.reason) ??
-					"The server could not be connected. Check the URL and client details, then try again.",
-			)
 		},
 		{ invalidates: [["vaults", "credentials", vaultId], vaultQuery(vaultId).queryKey] },
 	)
 	return (
 		<form
-			className="max-w-lg space-y-3 rounded-lg border p-4"
+			ref={form}
+			className="max-w-lg rounded-lg border p-4"
 			onSubmit={(event) => {
 				event.preventDefault()
 				connect.run()
 			}}
 		>
-			<p className="text-sm text-muted-foreground">
-				Sign in with the server to let sessions use its tools. Credentials are saved privately in
-				this vault.
-			</p>
-			{credentialId === undefined ? (
-				<McpConnectorField
-					url={catalogUrl ?? ""}
-					auth="oauth"
-					onChange={(_, entry) => {
-						setCatalogUrl(entry?.mcp.url)
-						setName(entry?.name ?? "")
-						setScope("")
-						setClientId("")
-						setAdvanced(false)
-						setCallback(undefined)
-						if (secret.current !== null) {
-							secret.current.value = ""
-						}
-					}}
-				/>
-			) : null}
-			<Field label="Server URL">
-				<Input
-					type="url"
-					required
-					value={credentialId === undefined ? (catalogUrl ?? server) : serverUrl}
-					disabled={credentialId !== undefined}
-					readOnly={catalogUrl !== undefined && credentialId === undefined}
-					onChange={(event) => setServer(event.target.value)}
-					placeholder="https://tools.example.com/mcp"
-				/>
-			</Field>
-			{newCredential ? (
-				<Field label="Connection name">
+			<fieldset disabled={connect.pending} className="min-w-0 space-y-3">
+				<p className="text-sm text-muted-foreground">
+					Sign in with the server to let sessions use its tools. Credentials are saved privately in
+					this vault.
+				</p>
+				{credentialId === undefined ? (
+					<McpConnectorField
+						url={catalogUrl ?? ""}
+						auth="oauth"
+						onChange={(_, entry) => {
+							setCatalogUrl(entry?.mcp.url)
+							setName(entry?.name ?? "")
+							setScope("")
+							setClientId("")
+							setAdvanced(false)
+							setCallback(undefined)
+							if (secret.current !== null) {
+								secret.current.value = ""
+							}
+						}}
+					/>
+				) : null}
+				<Field label="Server URL">
 					<Input
-						value={name}
-						onChange={(event) => setName(event.target.value)}
-						placeholder="Optional"
+						type="url"
+						required
+						value={credentialId === undefined ? (catalogUrl ?? server) : serverUrl}
+						disabled={credentialId !== undefined}
+						readOnly={catalogUrl !== undefined && credentialId === undefined}
+						onChange={(event) => setServer(event.target.value)}
+						placeholder="https://tools.example.com/mcp"
 					/>
 				</Field>
-			) : null}
-			<details open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
-				<summary className="cursor-pointer text-sm">Advanced OAuth settings</summary>
-				<div className="mt-3 space-y-3">
-					<Field label="Scopes">
+				{newCredential ? (
+					<Field label="Connection name">
 						<Input
-							value={scope}
-							onChange={(event) => setScope(event.target.value)}
-							placeholder={defaultScope || "Use the server’s default scopes"}
+							value={name}
+							onChange={(event) => setName(event.target.value)}
+							placeholder="Optional"
 						/>
 					</Field>
-					{callback === undefined ? null : (
-						<Field label="Redirect URI">
-							<Input readOnly value={callback} onFocus={(event) => event.currentTarget.select()} />
+				) : null}
+				<details open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
+					<summary className="cursor-pointer text-sm">Advanced OAuth settings</summary>
+					<div className="mt-3 space-y-3">
+						<Field label="Scopes">
+							<Input
+								value={scope}
+								onChange={(event) => setScope(event.target.value)}
+								placeholder={defaultScope || "Use the server’s default scopes"}
+							/>
 						</Field>
-					)}
-					<Field label="OAuth client ID">
-						<Input
-							value={clientId}
-							onChange={(event) => setClientId(event.target.value)}
-							autoComplete="off"
-						/>
-					</Field>
-					<Field label="OAuth client secret">
-						<Input ref={secret} type="password" autoComplete="new-password" />
-					</Field>
-					<p className="text-xs text-muted-foreground">
-						Most servers configure the client automatically. Try connecting first to discover any
-						registration requirements.
-					</p>
-				</div>
-			</details>
-			{connect.error === undefined ? null : <Callout tone="error">{connect.error}</Callout>}
-			<Button type="submit" disabled={connect.pending}>
-				{connect.pending ? "Connecting…" : "Continue to sign in"}
-			</Button>
+						{callback === undefined ? null : (
+							<Field label="Redirect URI">
+								<Input
+									readOnly
+									value={callback}
+									onFocus={(event) => event.currentTarget.select()}
+								/>
+							</Field>
+						)}
+						<Field label="OAuth client ID">
+							<Input
+								value={clientId}
+								onChange={(event) => setClientId(event.target.value)}
+								autoComplete="off"
+							/>
+						</Field>
+						<Field label="OAuth client secret">
+							<Input ref={secret} type="password" autoComplete="new-password" />
+						</Field>
+						<p className="text-xs text-muted-foreground">
+							Most servers configure the client automatically. Try connecting first to discover any
+							registration requirements.
+						</p>
+					</div>
+				</details>
+				{connect.error === undefined ? null : <Callout tone="error">{connect.error}</Callout>}
+				<Button type="submit" disabled={connect.pending}>
+					{connect.pending ? "Connecting…" : "Continue to sign in"}
+				</Button>
+			</fieldset>
 		</form>
 	)
 }
