@@ -105,10 +105,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.codingBrowser,
 		promise:
-			"Fix a mounted coding project in Chrome, follow up and independently execute both downloaded versions",
+			"Fix a mounted coding project in Chrome, follow up and independently execute both downloaded versions, and see live reply text reconcile to one saved message",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome and production dashboard build connected to native Workers and Linux machine; real upload, message, history, download and archive controls; source revocation and independent state observation use HTTP; scripted provider",
+			"Chrome and production dashboard build connected to native Workers and Linux machine; real upload, message, history, download and archive controls; independent event reads and a scripted provider that holds the final text",
 	},
 	{
 		id: "coding-task-sdk",

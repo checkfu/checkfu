@@ -29,7 +29,7 @@ it.skipIf(!required && !chrome)(
 		try {
 			stack = await startPiSessionStack({ signal, logs })
 			const { worker, agentId, environmentId, fakeOpenAI } = stack
-			const { apiJson, apiFetch } = piSessionHelpers({
+			const { apiJson, apiFetch, listAllEvents, waitForSession } = piSessionHelpers({
 				baseUrl: () => worker.baseUrl,
 				agentId: () => agentId,
 				environmentId: () => environmentId,
@@ -259,6 +259,63 @@ it.skipIf(!required && !chrome)(
 								driver,
 								signal,
 							})
+							await send("Page.navigate", { url: origin + "/sessions/new" })
+							await contains("New session")
+							previousMessage = undefined
+							const { id } = await driver.create([])
+							const prompt = "Write a one-sentence update about the report."
+							const partial = "The revised report"
+							const reply = `${partial} is ready to review.`
+							const suffix = Promise.withResolvers<void>()
+							fakeOpenAI.setHandler(() => ({
+								kind: "reply",
+								text: reply,
+								holdAfter: { splitAt: partial.length, release: suffix.promise },
+							}))
+							try {
+								await driver.send(id, prompt)
+								await fakeOpenAI.waitForRequest(({ lastUserText }) => lastUserText === prompt)
+								await contains(partial)
+								expect(
+									await evaluate<boolean>(`(() => {
+										const row = Array.from(document.querySelectorAll("li")).find(
+											(candidate) => candidate.textContent?.includes(${JSON.stringify(partial)}),
+										)
+										if (row === undefined) return false
+										globalThis.checkfuPreviewRow = row
+										return true
+									})()`),
+								).toBe(true)
+								expect(await evaluate<string>('document.body?.innerText ?? ""')).not.toContain(
+									reply,
+								)
+								expect(
+									(await listAllEvents(id)).filter(({ type }) => type === "agent.message"),
+								).toEqual([])
+							} finally {
+								suffix.resolve()
+							}
+							await waitForSession(id, (state) => state.status === "idle" && state.turn === 1)
+							await until(
+								() => evaluate<boolean>("globalThis.checkfuPreviewRow?.isConnected === false"),
+								"the committed reply replaces the provisional transcript row",
+							)
+							await contains(reply)
+							const expectSingleReply = async () => {
+								const displayed = await evaluate<string>('document.body?.innerText ?? ""')
+								expect(displayed.split(partial)).toHaveLength(2)
+								expect(displayed).toContain(reply)
+							}
+							await expectSingleReply()
+							expect(
+								(await listAllEvents(id))
+									.filter(({ type }) => type === "agent.message")
+									.map(({ content }) => content?.map(({ text }) => text).join("")),
+							).toEqual([reply])
+							await send("Page.navigate", { url: `${origin}/sessions/${id}` })
+							await contains(reply)
+							await expectSingleReply()
+							await driver.archive(id)
 						} catch (error) {
 							Object.assign(task.meta, {
 								browserText: await evaluate<string>('document.body?.innerText ?? ""'),
