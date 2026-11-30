@@ -22,9 +22,7 @@ For a managed deployment, [install the CLI built from a current checkout](/self-
 
 `checkfu deploy` saves a connection for the deployment it creates. For an existing deployment, run `login` with its API URL. It reads `CHECKFU_API_KEY` or prompts for it, verifies it, and saves both. `checkfu logout` removes the saved connection. The CLI stores one connection in the absolute `CHECKFU_CONFIG_DIR` you select. Otherwise it uses the first available absolute location from `$XDG_CONFIG_HOME/checkfu`, `$APPDATA/checkfu`, `$HOME/.config/checkfu`, or `$USERPROFILE/.config/checkfu`.
 
-The API URL comes from the first of `--base-url`, `CHECKFU_BASE_URL`, the saved connection, or `http://localhost:1337`. The key comes from `CHECKFU_API_KEY`, or the saved key if the saved URL matches. The CLI never sends a saved key to a different URL.
-
-Before switching deployments, check the command's `--base-url` and the shell's `CHECKFU_BASE_URL` in that order. The most recent successful `deploy` or `login` in the selected configuration directory reports its target URL. A `CHECKFU_CONFIG_DIR` override selects the saved connection in that directory. Provide a `CHECKFU_API_KEY` for an explicit target when its URL differs from the saved connection. A key's availability in the shell does not verify it with the deployment.
+The API URL resolves in order from `--base-url`, `CHECKFU_BASE_URL`, the saved connection in the active config directory, or `http://localhost:1337`. The key comes from `CHECKFU_API_KEY`, or the saved key when the target URL matches the saved connection (the CLI never sends a saved key to a different URL). When targeting a different URL with `--base-url` or `CHECKFU_BASE_URL`, either run `checkfu login` for it or export its `CHECKFU_API_KEY`.
 
 ## Global flags
 
@@ -50,7 +48,7 @@ checkfu agents create < agent.yaml
 checkfu agents update --agent-id "$AGENT_ID" --system @prompt.md
 ```
 
-Writes that accept one take `--idempotency-key`. `sessions:events send`, `automations create`, and `files upload` generate a key if omitted and print it to stderr. Paginated list commands take `--limit` and `--page`. `sessions:resources list` returns all remaining resources when you omit `--limit`.
+Writes that accept one take `--idempotency-key`. `sessions:events send`, `deployments create`, `automations create`, and `files upload` generate a key if omitted and print it to stderr. Paginated list commands take `--limit` and `--page`. `sessions:resources list` returns all remaining resources when you omit `--limit`.
 
 ## Sessions
 

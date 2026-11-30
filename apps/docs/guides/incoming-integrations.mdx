@@ -37,20 +37,20 @@ For tools, choose **Notion** under **Vaults → Connect an MCP server** and sign
 With your Checkfu API key, create a binding for the deployment.
 
 ```sh
-curl --fail-with-body "$CHECKFU_BASE_URL/v1/inbound_bindings" \
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"type":"webhook","deployment_id":"YOUR_DEPLOYMENT_ID"}'
 ```
 
-Use the returned `path` with your Checkfu API URL. Copy the `signing_secret` into the sender's secret store when it is returned. The sender supplies `webhook-id`, `webhook-timestamp` and `webhook-signature` using the exact request bytes. Keep the same delivery ID on retries. Checkfu returns the same run and session IDs when a delivery is repeated. The signature covers the payload, which selects no deployment settings or agent instructions. [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md)
+Append the returned `path` to your Checkfu API URL and save `signing_secret` in the sender's secret store (it is returned once). Sign requests over the exact body bytes with `webhook-id`, `webhook-timestamp`, and `webhook-signature` per the [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md). Reuse `webhook-id` on retries to get back the same run and session IDs. Inbound payloads only trigger the deployment; they cannot override deployment settings or agent instructions.
 
 ## Discord
 
-Create a Discord application and register a guild slash command named `checkfu`. Use the application's public key from the Discord Developer Portal to create a binding. The guild and channel IDs limit where the command can start runs. [Discord application commands](https://docs.discord.com/developers/interactions/application-commands)
+Create a Discord application and register a guild slash command named `checkfu`. Bind the deployment with the application's public key and the allowed guild and channel IDs ([Discord application commands](https://docs.discord.com/developers/interactions/application-commands)):
 
 ```sh
-curl --fail-with-body "$CHECKFU_BASE_URL/v1/inbound_bindings" \
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{

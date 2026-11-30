@@ -26,13 +26,13 @@ npm install -g "$packages"/checkfu-[0-9]*.tgz
 checkfu deploy
 ```
 
-`deploy` signs in to Cloudflare, prompts for a provider key, deploys the latest `origin/main` commit, prints your API, MCP, and Dashboard URLs, and saves credentials in `~/.config/checkfu`. Run `checkfu deploy` again to update the server. To update the CLI itself, build and install the package from a current checkout.
+`deploy` signs in to Cloudflare, deploys the latest `origin/main` commit, prints your API, MCP, and Dashboard URLs, and saves your connection in `~/.config/checkfu`. Add a model provider key under **Vaults** in the dashboard (or export `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` before deploying). Run `checkfu deploy` again to update the server; rebuild the tarball from a current checkout to update the CLI itself.
 
 ## Interfaces
 
-Every interface talks to the same API.
+Every interface calls the same HTTP API.
 
-- **CLI ([`apps/cli`](apps/cli/README.md)):** Interactive sessions, resource commands, `--format`, and GJSON `--transform`.
+- **CLI ([`apps/cli`](apps/cli/README.md)):** Deployments, interactive sessions, resource commands, `--format`, and GJSON `--transform`.
 
   ```sh
   checkfu agents create --name Assistant --model your-model-id
@@ -41,7 +41,7 @@ Every interface talks to the same API.
   checkfu sessions connect <session-id>
   ```
 
-- The [SDK](packages/sdk/README.md) provides Promise and Effect clients. Run `npm install @checkfu/sdk` and set `CHECKFU_API_KEY` in your environment.
+- **TypeScript SDK ([`packages/sdk`](packages/sdk/README.md)):** Promise and Effect clients (`npm install @checkfu/sdk`).
 
   ```ts
   import Checkfu from "@checkfu/sdk"
@@ -68,7 +68,7 @@ Every interface talks to the same API.
   }
   ```
 
-  A `requires_action` stop pauses the turn. Send the matching tool answers and reopen the stream with `{ after: event.seq }` from the pause. Other idle reasons end the turn, and a terminal failure can end the session. An archived session's stream closes once its final events have been read.
+  A `requires_action` stop pauses the turn until you send the matching tool answers and reopen the stream with `{ after: event.seq }`. Other idle reasons settle the turn, and archived sessions close the stream once their final events are read.
 
 - **HTTP API (`/v1/*`):** REST + SSE with `Authorization: Bearer $CHECKFU_API_KEY`, plus `GET /openapi.json` for client generation.
 
@@ -77,11 +77,11 @@ Every interface talks to the same API.
     -H "Authorization: Bearer $CHECKFU_API_KEY"
   ```
 
-- **MCP** exposes Checkfu operations as tools. Connect an HTTP MCP client to `https://your-mcp.workers.dev/mcp` with `Authorization: Bearer $CHECKFU_API_KEY`. With `@modelcontextprotocol/client`, set `{ versionNegotiation: { mode: "auto" } }`.
+- **MCP:** Exposes Checkfu operations as tools at `https://your-mcp.workers.dev/mcp` (`Authorization: Bearer $CHECKFU_API_KEY`). With `@modelcontextprotocol/client`, set `{ versionNegotiation: { mode: "auto" } }`.
 
-- Open the **Dashboard** URL printed by `deploy` and sign in with `CHECKFU_API_KEY` to edit resources, manage artifact publications and grants, and watch live session transcripts.
+- **Dashboard:** Sign in at the URL printed by `deploy` with `CHECKFU_API_KEY` to edit resources, manage credentials and artifact publications, watch live sessions, or export agents as code.
 
-- Use **YAML and Markdown** with `checkfu apply` to reconcile agent, environment, and automation files through `checkfu-lock.json`. The dashboard can edit these resources and export agents as code.
+- **YAML and Markdown ([Agents as code](apps/docs/guides/agents-as-code.mdx)):** Reconcile Agent, Environment, Deployment, Memory Store, and Vault files through `checkfu-lock.json`.
 
   ```md
   ---
@@ -93,23 +93,6 @@ Every interface talks to the same API.
   Answer support questions and cite the source you used.
   ```
 
-  ```yaml
-  # environments/cloud.yaml
-  name: Cloud
-  ```
-
-  ```yaml
-  # yaml-language-server: $schema=https://your-api.workers.dev/schemas/apply/automation.json
-  # automations/report.yaml
-  name: Weekday report
-  agent: ../agents/support.md
-  environment_id: ../environments/cloud.yaml
-  initial_events:
-    - type: user.message
-      content: [{ type: text, text: Write the daily support report. }]
-  schedule: { type: cron, expression: "0 9 * * 1-5", timezone: America/New_York }
-  ```
-
   ```sh
   checkfu apply . --dry-run
   checkfu apply . --yes
@@ -119,23 +102,19 @@ Every interface talks to the same API.
 
 | Resource | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| **Agent** | `/v1/agents` | Harness, model, instructions, and tools. Configuration is versioned on edit. |
-| **Environment** | `/v1/environments` | Sandbox networking policy (`unrestricted`, or `limited` host/MCP/package allowlists). |
-| **Session** | `/v1/sessions` | Conversation, `/workspace` filesystem, and shell bound to an agent, environment, and mounts. |
+| **Agent** | `/v1/agents` | Harness, model, instructions, and tools. Every edit saves a new version. |
+| **Environment** | `/v1/environments` | Sandbox setup and networking policy (`unrestricted`, or `limited` host/MCP/package allowlists). |
+| **Session** | `/v1/sessions` | Conversation, `/workspace` filesystem, and Linux shell bound to a pinned Agent version, Environment, and mounts. |
 | **Memory store** | `/v1/memory_stores` | Cross-session UTF-8 files with SHA-256 preconditions, mounted at `/mnt/memory/<name>`. |
-| **File** | `/v1/files` | Immutable uploaded or generated bytes. Attach them to a session or use them to build an Artifact version. |
-| **Artifact** | `/v1/artifacts` | Versioned file sets with their own document collections. Mount a version in a session, share it by signed link, or publish it as a sandboxed site. |
-| **Vault** | `/v1/vaults` | Holds MCP bearer secrets by credential ID in the vault’s `Connection` Durable Object. Archiving or deleting a credential blocks new MCP requests from using its secret and starts erasure. Archiving or deleting a vault does this for all its credentials. Erasure can finish in the background. |
-| **Automation** | `/v1/automations` | Cron (with IANA timezone) or manual session triggers with pinned agent versions and run history. |
-| **Webhook** | `/v1/webhooks` | HMAC-signed event subscriptions with Durable Object fan-out, retries, and delivery history. |
-
-Retrieve saved session outputs from `GET /v1/sessions/{session_id}/outputs` and use each returned File ID to download its bytes from `GET /v1/files/{file_id}/content`.
-
-Inspect webhook deliveries with `checkfu webhooks:deliveries list --webhook-id "$WEBHOOK_ID"`.
+| **File** | `/v1/files` | Immutable uploaded bytes or saved `/mnt/session/outputs` (`GET /v1/sessions/{id}/outputs` -> `GET /v1/files/{id}/content`). |
+| **Artifact** | `/v1/artifacts` | Versioned file sets with document collections. Mount in a session, share by signed link, or publish as a sandboxed site. |
+| **Vault** | `/v1/vaults` | Scoped secrets and OAuth connectors for MCP servers, OpenAPI toolsets, and workspace requests, isolated in a `Connection` Durable Object. Model provider keys live at `/v1/provider_credentials`. |
+| **Deployment** | `/v1/deployments` | Scheduled (cron with IANA timezone), manual, or [incoming integration](apps/docs/guides/incoming-integrations.mdx) (`/v1/inbound_bindings` for GitHub, Linear, Notion, Discord, and signed webhooks) session runs (`/v1/automations` remains supported). |
+| **Webhook** | `/v1/webhooks` | Standard Webhooks HMAC-signed event subscriptions with Durable Object fan-out, retries, and delivery history. |
 
 ## Agent harnesses
 
-Choose a harness when creating or updating an Agent in the dashboard, CLI, API, or project YAML. A Session starts with the harness and model from its pinned Agent version. While it is idle, you can [choose the next turn’s harness and model](apps/docs/concepts/sessions.mdx#change-harness-or-model) and keep the same Agent version.
+Choose a harness when creating or updating an Agent. A Session starts with the harness and model from its pinned Agent version; while idle, you can [choose the next turn's harness and model](apps/docs/concepts/sessions.mdx#change-harness-or-model) without changing the Agent version.
 
 | Harness | Model example | Credential | Where it runs |
 | :--- | :--- | :--- | :--- |
@@ -149,15 +128,7 @@ Choose a harness when creating or updating an Agent in the dashboard, CLI, API, 
 checkfu agents create --name Reviewer --harness opencode --model anthropic/claude-sonnet-5-5
 ```
 
-Durable Objects coordinate turns. Pi, OpenCode, and DeepSeek also run their engine there. The two provider SDK engines run in the native harness container, which managed deployments load by image digest. Custom harnesses run at the HTTPS endpoint you configure. Every harness uses Checkfu’s workspace tools and supports configured MCP servers, OpenAPI tools, approvals, and custom tools. Sessions can mount Files, Artifacts, Skills, and Memory Stores and save files under `/mnt/session/outputs`. See the [custom harness guide](apps/docs/guides/bring-a-custom-harness.mdx) for setup and an example Worker.
-
-Run the harness acceptance suite with local workerd and scripted model endpoints.
-
-```sh
-bun run verify harnesses --full
-```
-
-On Apple silicon, set `ALCHEMY_LOCAL_CONTAINER_PLATFORM=host` to run the Linux containers natively on arm64.
+Every harness shares Checkfu's workspace tools, mounts, MCP and OpenAPI toolsets, approvals, and custom tools. Managed deployments pin the native harness container by image digest. See [Bring a custom harness](apps/docs/guides/bring-a-custom-harness.mdx) for the HTTP protocol and an example Worker.
 
 ## Architecture
 
@@ -200,7 +171,7 @@ Browser viewers ──► ContentWorker ──► R2 file and site bytes
         ├── save_artifact           ──► Save a workspace directory as an Artifact version
         ├── artifact_data           ──► Read and write collections on an Artifact saved in this session
         ├── Pi codemode (JS scripts) ──► CodemodeSandboxWorker (QuickJS, no network/timers, journaled)
-        ├── MCP tools                ──► Connection DO (attaches vault bearer token; enforces approvals)
+        ├── MCP & OpenAPI tools      ──► Connection DO (attaches scoped vault credential; enforces approvals)
         └── Custom tools             ──► Pauses session (requires_action, $0 compute) until app posts result
 ```
 
@@ -218,25 +189,9 @@ bun run dev
 - `bun run check` / `bun run typecheck`: Lint, format, directive, and full TypeScript checks
 - `bun run test`: Unit tests (`CHECKFU_PROVE=1` includes the Z3 domain proofs run in CI)
 - `bun run test:bun` / `bun run test:workerd`: Bun and `workerd` integration tests
-- `bun run persisted:check`: Verify stored-data compatibility against committed baselines
-- `bun run release:build --qualify <directory>`: Build and qualify `checkfu` and `@checkfu/sdk` release tarballs
-- `bun run release:build --verify <directory>`: Verify the digests of qualified release tarballs
-
-Prepare release tarballs in an empty ignored directory, such as `bun run release:build --prepare dist/release-candidate`, or use an empty directory outside the checkout. If an interrupted run leaves files in that directory, use a fresh empty directory for the retry.
-
-For a release, run the installed-client journeys against the same tarballs that passed package qualification. Use an absolute package directory and keep the integrity printed by `--prepare`.
-
-```sh
-bun run release:build --prepare "$packages"
-bun run release:build --qualify-prepared "$packages" "$integrity"
-CHECKFU_RELEASE_CANDIDATES="$packages/candidates.json" \
-  CHECKFU_RELEASE_CANDIDATES_INTEGRITY="$integrity" \
-  CHECKFU_VERIFICATION_DIR="$evidence" bun run verify all
-bun run verify release "$packages" "$integrity" \
-  "$evidence"/{clients,ui,browser,mcp,api,project,machines,harnesses,coding-sdk-mcp,coding-cli-yaml,domain}.json
-```
-
-The release command verifies the qualified record and both tarballs before importing results. It measures the generated public surfaces and the exact SDK archive against the protected baseline. The matrix requires each installed-client journey to use that record and every result to come from the same clean source commit.
+- `bun run verify harnesses --full`: Full harness acceptance suite (`ALCHEMY_LOCAL_CONTAINER_PLATFORM=host` on Apple silicon)
+- `bun run contract:check` / `bun run persisted:check`: Verify public API/SDK/CLI/MCP and stored-data compatibility baselines
+- `bun run release:build --prepare <dir>`: Build `checkfu` and `@checkfu/sdk` tarballs into an empty directory (`--qualify` and `bun run verify` run the full release gate)
 
 ### Layout
 
@@ -245,8 +200,10 @@ The release command verifies the qualified record and both tarballs before impor
 - [`apps/cli`](apps/cli): `checkfu` CLI
 - [`apps/docs`](apps/docs): Mintlify source for [docs.checkfu.com](https://docs.checkfu.com)
 - [`apps/mcp`](apps/mcp): Generated HTTP MCP Worker
+- [`contracts`](contracts): Public API, SDK, CLI, MCP, and schema compatibility baselines
 - [`packages/authoring`](packages/authoring): Markdown/YAML project parser, validator, and `checkfu-lock.json` codec
 - [`packages/domain`](packages/domain): Event-sourced aggregates, decisions, policies, sagas, views, and Z3 proofs
+- [`packages/native-harness`](packages/native-harness): Container runtime for the native provider SDK harnesses
 - [`packages/pi-providers`](packages/pi-providers): Model catalog, custom provider manifests, and wire adapters
 - [`packages/sdk`](packages/sdk): Effect and Promise SDKs, plus `CheckfuApi`
 - [`packages/snapshots`](packages/snapshots): Versioned snapshot codecs

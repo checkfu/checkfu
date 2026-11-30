@@ -55,7 +55,7 @@ FILE_ID=$(checkfu --transform id -r files upload ./report.pdf) &&
 
 The API accepts a raw octet stream up to 100 MiB or a multipart request with one `file` part up to 16 MiB. To retry an upload safely, reuse the idempotency key with the same filename, media type, and bytes.
 
-The CLI prints a generated `Idempotency-Key` to stderr before uploading. If the upload’s outcome is uncertain, rerun the command with `--idempotency-key` set to that value and keep the original file and options.
+The CLI prints a generated `Idempotency-Key` to stderr before uploading. If the upload's outcome is uncertain, rerun the command with `--idempotency-key` set to that value and keep the original file and options.
 
 The HTTP example saves the completed download after curl succeeds. A failed transfer removes its temporary file. Choose an unused filename for each download.
 
@@ -106,7 +106,7 @@ The agent reads it at `/mnt/session/uploads/q3/report.pdf`. A leading slash star
 
 The agent's file tools can read uploads directly. To pass an upload to `bash`, the agent first copies it into `/workspace`.
 
-To reuse a saved File in the dashboard, choose **Use in new session** in the source session’s Files panel. Review the read-only mount and start the new session when you are ready. The new session references the same File.
+To reuse a saved File in the dashboard, choose **Use in new session** in the source session's Files panel. Review the read-only mount and start the new session when you are ready. The new session references the same File.
 
 ## Files from Session outputs
 
