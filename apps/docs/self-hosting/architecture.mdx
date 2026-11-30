@@ -5,17 +5,19 @@ description: "The Workers, Durable Objects, and storage a Checkfu deployment cre
 
 A deployment creates seven Workers. All API traffic goes through `ApiWorker`, which the other public Workers call over service bindings (`ContentWorker` also reads artifact bytes directly from R2).
 
-| Worker                   | Role                                                                                                                                             |
-| :----------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ApiWorker`              | Serves `/v1/*`, `/openapi.json`, and `/schemas/apply/*`, checks the API key, and hosts resource records, Files, Artifacts, and webhook delivery. |
-| `McpWorker`              | Serves the MCP server at `/mcp`.                                                                                                                 |
-| `App`                    | Serves the [Dashboard](/dashboard) and forwards signed-in browser requests to `ApiWorker` with the deployment's API key.                         |
-| `ContentWorker`          | Serves Artifact viewing links and published sites.                                                                                               |
-| `PiHarnessWorker`        | Runs Pi turns and hosts the workspace service and Vault connections used by every harness. Private service binding.                              |
-| `AlternateHarnessWorker` | Runs DeepSeek and OpenCode turns and calls the operator’s custom harness endpoint. Private service binding.                                      |
-| `CodemodeSandboxWorker`  | Runs `codemode` JavaScript scripts in QuickJS. No public address.                                                                                |
+| Worker                   | Role                                                                                                                                                             |
+| :----------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ApiWorker`              | Serves `/v1/*`, `/openapi.json`, and `/schemas/apply/*`, checks the API key, and hosts resource records, Files, Artifacts, and webhook delivery.                 |
+| `McpWorker`              | Serves the MCP server at `/mcp`.                                                                                                                                 |
+| `App`                    | Serves the [Dashboard](/dashboard) and forwards signed-in browser requests to `ApiWorker` with the deployment's API key.                                         |
+| `ContentWorker`          | Serves Artifact viewing links and published sites.                                                                                                               |
+| `PiHarnessWorker`        | Runs Pi turns and hosts the workspace service and Vault connections used by every harness. Private service binding.                                              |
+| `AlternateHarnessWorker` | Runs DeepSeek and OpenCode in Durable Objects, Codex App Server and the Claude Agent SDK in containers, and custom harnesses over HTTP. Private service binding. |
+| `CodemodeSandboxWorker`  | Runs `codemode` JavaScript scripts in QuickJS. No public address.                                                                                                |
 
-The API routes each turn using the Session’s pinned Agent version. Both runtime Workers use the same workspace service. A Session can start a Linux container on demand. The container has no direct internet access; its HTTP and HTTPS traffic is proxied through `PiHarnessWorker`, which enforces the [Environment](/concepts/environments)'s networking policy.
+The API routes each turn using the Session’s pinned Agent version. Both runtime Workers use the same workspace service. A Session starts its Linux workspace container when it needs filesystem or shell access. `PiHarnessWorker` proxies the workspace container's HTTP and HTTPS traffic under the [Environment](/concepts/environments)'s networking policy.
+
+Codex and Claude Code use an additional container for the native SDK process. The process sees the admitted tool catalog and sends model requests through `AlternateHarnessWorker`. Checkfu holds the provider credentials and executes tool calls through its workspace and Vault services.
 
 ## Where data lives
 

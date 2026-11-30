@@ -1,0 +1,17 @@
+**
+!package.json
+!bun.lock
+!patches/
+!patches/**
+!apps/
+!apps/*/
+!apps/*/package.json
+!packages/
+!packages/*/
+!packages/*/package.json
+!packages/native-harness/src/
+!packages/native-harness/src/**
+!tools/
+!tools/*/
+!tools/*/package.json
+**/node_modules

@@ -3,6 +3,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import * as Base64Url from "effect/encoding/Base64Url"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import {
 	DEEPSEEK_HARNESS_MODELS,
 	resolveHarnessModel,
@@ -27,17 +28,21 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 	Effect.gen(function* () {
 		const providers = yield* configuredApiCustomProviders
 		const ids = suggestedCatalogModelIds(providers)
-		const openCode = ids.filter((id) =>
-			supportsHarnessModel(
-				"opencode",
-				resolveHarnessModel("opencode", id, resolveCatalogModel(id, providers)),
-			),
-		)
+		const modelsFor = (harness: AgentHarness) =>
+			ids.filter((id) =>
+				supportsHarnessModel(
+					harness,
+					resolveHarnessModel(harness, id, resolveCatalogModel(id, providers)),
+				),
+			)
+		const anthropic = modelsFor("opencode")
 		const byHarness = {
 			pi: ids,
 			deepseek: DEEPSEEK_HARNESS_MODELS,
-			opencode: openCode,
+			opencode: anthropic,
 			custom: [],
+			codex: modelsFor("codex"),
+			"claude-code": anthropic,
 		}
 		return handlers.handle("list", ({ query }) =>
 			Effect.gen(function* () {

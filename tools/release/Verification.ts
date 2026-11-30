@@ -774,7 +774,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Run the same Automation for each harness with GitHub, skills, uploads and memory, enforce tool policy, and read back the exact saved Artifact",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP, actual Worker harnesses and workspace, scripted models, counted MCP and Git endpoints, and an independent Artifact file read; OpenAPI covers unattended refusal",
+			"authenticated HTTP, actual Workers and native SDK containers, scripted providers, counted MCP and Git endpoints, and an independent Artifact file read; OpenAPI covers unattended refusal",
 	},
 	{
 		id: "opencode-session",
@@ -876,10 +876,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "alternate-approved-after-restart",
 		group: "harnesses",
 		file: suite.harnesses,
-		promise: "Execute a DeepSeek or custom harness approval once after a same-stage restart",
+		promise:
+			"Execute an approved Connection call once after a same-stage restart on DeepSeek, custom, Codex, and Claude Code",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP, native Workers and Durable Objects, scripted provider and custom endpoint, and an independently observed Connection tool call",
+			"authenticated HTTP, Durable Objects and native SDK containers, scripted providers and custom endpoint, and independently counted Connection effects",
 	},
 	{
 		id: "deepseek-turn-executor",

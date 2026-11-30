@@ -10,7 +10,7 @@
 		},
 		"harness": {
 			"type": "string",
-			"enum": ["pi", "deepseek", "opencode", "custom"],
+			"enum": ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"],
 			"description": "Agent harness. Defaults to pi."
 		},
 		"model": {

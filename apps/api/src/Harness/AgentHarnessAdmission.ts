@@ -7,7 +7,8 @@ export const supportsHarnessModel = (
 ): boolean =>
 	harness === "pi" ||
 	(harness === "custom" && model?.provider === "custom") ||
-	(harness === "opencode" && model?.provider === "anthropic") ||
+	((harness === "opencode" || harness === "claude-code") && model?.provider === "anthropic") ||
+	(harness === "codex" && model?.provider === "openai") ||
 	(harness === "deepseek" && model?.provider === "deepseek")
 
 export const DEEPSEEK_HARNESS_MODELS = ["deepseek-flash", "deepseek-v4-pro"] as const

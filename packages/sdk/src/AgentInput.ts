@@ -1,7 +1,14 @@
 import type { CreateAgentBody } from "./Api.ts"
 import type { AgentHarness, AgentModel } from "./Schemas.ts"
 
-export const AGENT_HARNESSES = ["pi", "deepseek", "opencode", "custom"] as const
+export const AGENT_HARNESSES = [
+	"pi",
+	"deepseek",
+	"opencode",
+	"custom",
+	"codex",
+	"claude-code",
+] as const
 export const DEFAULT_AGENT_HARNESS = AGENT_HARNESSES[0]
 
 export const isAgentHarness = (value: string): value is AgentHarness =>

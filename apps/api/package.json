@@ -19,6 +19,7 @@
 		"@alchemy.run/domain": "catalog:",
 		"@checkfu/authoring": "workspace:*",
 		"@checkfu/domain": "workspace:*",
+		"@checkfu/native-harness": "workspace:*",
 		"@checkfu/pi-providers": "workspace:*",
 		"@checkfu/sdk": "workspace:*",
 		"@checkfu/snapshots": "workspace:*",

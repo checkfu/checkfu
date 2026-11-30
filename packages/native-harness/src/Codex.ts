@@ -1,0 +1,272 @@
+import { CodexAppServerClient } from "@jaminzhou/codex-app-server-client"
+import type { v2 } from "@jaminzhou/codex-app-server-client/protocol"
+import * as Schema from "effect/Schema"
+import { mkdtemp, realpath, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { nativeToolAliases } from "./Protocol.ts"
+
+const provider = "checkfu"
+const routeToken = "CHECKFU_CODEX_ROUTE_TOKEN"
+const codexVersion = "0.160.1"
+const codexPath = fileURLToPath(
+	new URL("./bin/codex.js", import.meta.resolve("@openai/codex/package.json")),
+)
+
+const decodeArguments = Schema.decodeUnknownSync(Schema.JsonObject)
+const decodeThread = Schema.decodeUnknownSync(
+	Schema.Struct({
+		thread: Schema.Struct({ id: Schema.String, cliVersion: Schema.String }),
+		cwd: Schema.String,
+		model: Schema.String,
+		modelProvider: Schema.String,
+		approvalPolicy: Schema.Literal("never"),
+		sandbox: Schema.Struct({
+			type: Schema.Literal("readOnly"),
+			networkAccess: Schema.Literal(false),
+		}),
+	}),
+)
+
+export interface CodexStepRequest {
+	readonly cwd: string
+	readonly model: string
+	readonly instructions: string
+	readonly input: string
+	readonly history: ReadonlyArray<{ readonly role: "user" | "assistant"; readonly text: string }>
+	readonly tools: ReadonlyArray<{
+		readonly name: string
+		readonly description: string
+		readonly parameters: Schema.JsonObject
+	}>
+	readonly results: ReadonlyArray<{
+		readonly id: string
+		readonly name: string
+		readonly arguments: Schema.JsonObject
+		readonly text: string
+		readonly isError: boolean
+	}>
+	readonly relay: { readonly origin: string; readonly token: string }
+	readonly signal: AbortSignal
+}
+
+type ToolCall = {
+	readonly type: "tool_call"
+	readonly id: string
+	readonly name: string
+	readonly arguments: Schema.JsonObject
+}
+
+export type CodexStepResult = { readonly type: "reply"; readonly text: string } | ToolCall
+
+const modelMessage = (role: "user" | "assistant", text: string) => ({
+	type: "message",
+	role,
+	content: [{ type: role === "user" ? "input_text" : "output_text", text }],
+})
+
+const historyItems = (
+	{ history, input, results }: CodexStepRequest,
+	aliases: ReadonlyMap<string, string>,
+) => {
+	const earlier = history.map(({ role, text }) => modelMessage(role, text))
+	if (results.length === 0) {
+		return earlier
+	}
+	return [
+		...earlier,
+		modelMessage("user", input),
+		...results.flatMap(({ id, name, arguments: input, text, isError }) => {
+			const alias = aliases.get(name)
+			if (alias === undefined) {
+				throw new Error("A retained Codex result has no admitted tool.")
+			}
+			return [
+				{ type: "function_call", call_id: id, name: alias, arguments: JSON.stringify(input) },
+				{
+					type: "function_call_output",
+					call_id: id,
+					output: isError ? `Tool error: ${text}` : text,
+				},
+			]
+		}),
+	]
+}
+
+export const runCodexStep = async (request: CodexStepRequest): Promise<CodexStepResult> => {
+	const { model, instructions, tools, relay, signal, results } = request
+	signal.throwIfAborted()
+	const cwd = await realpath(request.cwd)
+	const configDir = await mkdtemp(join(tmpdir(), "checkfu-codex-"))
+	const binding = `model_providers.${provider}`
+	const catalog = nativeToolAliases(tools)
+	const names = new Map(catalog.map(({ name, alias }) => [alias, name]))
+	const aliases = new Map(catalog.map(({ name, alias }) => [name, alias]))
+	// The app-server client merges this override with the daemon's environment.
+	const environment: NodeJS.ProcessEnv = {}
+	for (const name of Object.keys(process.env)) {
+		environment[name] = undefined
+	}
+	const native = new CodexAppServerClient({
+		codexPath,
+		cwd,
+		capabilities: { experimentalApi: true },
+		configOverrides: [
+			`${binding}.name="Checkfu model route"`,
+			`${binding}.base_url=${JSON.stringify(new URL("/v1", relay.origin).href)}`,
+			`${binding}.wire_api="responses"`,
+			`${binding}.env_key="${routeToken}"`,
+			`${binding}.requires_openai_auth=false`,
+			'shell_environment_policy.inherit="core"',
+			"skills.bundled.enabled=false",
+		],
+		env: {
+			...environment,
+			PATH: process.env["PATH"] ?? "/usr/local/bin:/usr/bin:/bin",
+			CODEX_HOME: configDir,
+			CODEX_APP_SERVER_DISABLE_MANAGED_CONFIG: "1",
+			[routeToken]: relay.token,
+		},
+	})
+	const completion = Promise.withResolvers<CodexStepResult>()
+	const closeTool = Promise.withResolvers<v2.DynamicToolCallResponse>()
+	let threadId: string | undefined
+	let requestedTurn: string | undefined
+	let waiting = false
+	const messages = new Map<string, string>()
+	const reject = (message: string) => completion.reject(new Error(message))
+	const abort = () => completion.reject(signal.reason)
+	// Install the observer before opening the thread. The engine may emit a request
+	// before the RPC that started the turn resolves.
+	void completion.promise.catch(() => undefined)
+	signal.addEventListener("abort", abort, { once: true })
+	native.onServerRequest((call) => {
+		if (call.method !== "item/tool/call") {
+			reject("Codex requested an action outside the Checkfu tool catalog.")
+		}
+		return closeTool.promise
+	})
+	native.onServerRequest("item/tool/call", (params) => {
+		const name = names.get(params.tool)
+		if (
+			waiting ||
+			params.threadId !== threadId ||
+			params.namespace !== null ||
+			name === undefined ||
+			results.some((result) => result.id === params.callId)
+		) {
+			reject("Codex requested an unavailable or repeated tool call.")
+			return closeTool.promise
+		}
+		waiting = true
+		requestedTurn = params.turnId
+		completion.resolve({
+			type: "tool_call",
+			id: params.callId,
+			name,
+			arguments: decodeArguments(params.arguments),
+		})
+		return closeTool.promise
+	})
+	native.onNotification("item/completed", (params) => {
+		const { item } = params
+		if (params.threadId === threadId && item.type === "agentMessage") {
+			messages.set(item.id, item.text)
+		}
+	})
+	native.onNotification("turn/completed", (params) => {
+		if (params.threadId !== threadId || waiting) {
+			return
+		}
+		requestedTurn = params.turn.id
+		if (params.turn.status !== "completed") {
+			reject("Codex did not complete the admitted step.")
+			return
+		}
+		completion.resolve({ type: "reply", text: [...messages.values()].join("\n\n") })
+	})
+	native.onError((error) => completion.reject(error))
+	try {
+		signal.throwIfAborted()
+		await native.connect()
+		signal.throwIfAborted()
+		const options = { signal }
+		const thread = decodeThread(
+			await native.request(
+				"thread/start",
+				{
+					cwd,
+					model,
+					modelProvider: provider,
+					sandbox: "read-only",
+					approvalPolicy: "never",
+					ephemeral: true,
+					developerInstructions: instructions,
+					config: {
+						web_search: "disabled",
+						features: {
+							multi_agent: false,
+							apps: false,
+							plugins: false,
+							browser_use: false,
+							computer_use: false,
+							view_image: false,
+							image_generation: false,
+						},
+					},
+					dynamicTools: catalog.map(({ name, alias, description, parameters }) => ({
+						type: "function",
+						name: alias,
+						description: `Checkfu tool ${name}. ${description}`,
+						inputSchema: parameters,
+					})),
+				},
+				options,
+			),
+		)
+		if (
+			thread.thread.cliVersion !== codexVersion ||
+			thread.model !== model ||
+			thread.modelProvider !== provider ||
+			thread.cwd !== cwd
+		) {
+			throw new Error("Codex returned an unexpected model, path, or runtime version.")
+		}
+		threadId = thread.thread.id
+		const items = historyItems(request, aliases)
+		if (items.length > 0) {
+			await native.request("thread/inject_items", { threadId, items }, options)
+		}
+		const started = await native.turnStart(
+			{
+				threadId,
+				input: [
+					{
+						type: "text",
+						text:
+							results.length === 0
+								? request.input
+								: "Continue the user's request with the Checkfu tool results in the conversation.",
+						text_elements: [],
+					},
+				],
+			},
+			options,
+		)
+		const result = await completion.promise
+		if (requestedTurn !== started.turn.id) {
+			throw new Error("Codex returned a result from a different turn.")
+		}
+		signal.throwIfAborted()
+		return result
+	} finally {
+		signal.removeEventListener("abort", abort)
+		try {
+			await native.close()
+		} finally {
+			closeTool.resolve({ success: false, contentItems: [] })
+			await rm(configDir, { recursive: true, force: true })
+		}
+	}
+}

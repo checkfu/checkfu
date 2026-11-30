@@ -1,0 +1,152 @@
+import { truncateText } from "@checkfu/domain/Session/TextBounds"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import type { DurableObjectState } from "@alchemy.run/cloudflare"
+import type { NativeStepRequest, NativeStepResult } from "@checkfu/native-harness/protocol"
+import { CUSTOM_HARNESS_VERSION } from "@checkfu/sdk/CustomHarness"
+import { addModelUsage } from "@checkfu/sdk/Schemas"
+import type { ModelUsage } from "@checkfu/sdk/Schemas"
+import type { PiTurnRequest } from "../../Pi/PiTurn.ts"
+import { openCustomHarness } from "../CustomHarness.ts"
+import type { HarnessToolHost } from "../HarnessTools.ts"
+import { failedHarnessTurn, interruptedTurn } from "../HarnessTurn.ts"
+import type { HarnessTurnDriver } from "../HarnessTurn.ts"
+import type { makeHarnessToolActions } from "../ToolActions.ts"
+import { nativeModelPrice } from "./NativeModel.ts"
+import type { NativeModelBinding } from "./NativeModel.ts"
+import type { makeNativeRelay } from "./NativeRelay.ts"
+
+type RawObject = DurableObjectState["Service"]["raw"]
+const sessionKey = (operation: string) => `native-session:${operation}`
+const usageKey = (operation: string, segment: number) => `native-usage:${operation}:${segment}`
+const zeroUsage = { input_tokens: 0, output_tokens: 0 }
+
+export const openNativeHarness = (options: {
+	readonly ctx: RawObject
+	readonly first: PiTurnRequest
+	readonly harness: NativeStepRequest["harness"]
+	readonly tools: HarnessToolHost
+	readonly binding: NativeModelBinding
+	readonly relay: ReturnType<typeof makeNativeRelay>
+	readonly send: (step: NativeStepRequest, signal: AbortSignal) => Promise<NativeStepResult>
+	readonly history: Parameters<typeof openCustomHarness>[0]["history"]
+	readonly restoreWorkspace: ReturnType<typeof makeHarnessToolActions>["restoreWorkspace"]
+}): HarnessTurnDriver => {
+	const { storage } = options.ctx
+	const retainedSession = (operation: string) => storage.kv.get<string>(sessionKey(operation))
+	const usage = (operation: string, segment: number): ModelUsage =>
+		storage.kv.get<ModelUsage>(usageKey(operation, segment)) ?? zeroUsage
+	const pricing = nativeModelPrice(options.binding.provider, options.first.modelId)
+	const closeTranscript = (operation: string) => {
+		const session = retainedSession(operation)
+		if (session !== undefined) {
+			options.relay.clear(session)
+			storage.kv.delete(sessionKey(operation))
+		}
+	}
+	const driver = openCustomHarness({
+		ctx: options.ctx,
+		first: options.first,
+		tools: options.tools,
+		history: options.history,
+		restoreWorkspace: options.restoreWorkspace,
+		step: async (prompt, turn, signal, segment) => {
+			const common = {
+				turn: turn.turn,
+				model: prompt.model,
+				instructions: [prompt.system, prompt.system_context].filter(Boolean).join("\n\n"),
+				input: prompt.input,
+				history: prompt.history.flatMap(({ user, assistant }) => [
+					{ role: "user" as const, text: user },
+					{ role: "assistant" as const, text: assistant },
+				]),
+				tools: prompt.tools,
+				results: prompt.tool_results.map(({ id, name, arguments: args, text, is_error }) => ({
+					id,
+					name,
+					arguments: args,
+					text,
+					isError: is_error,
+				})),
+			}
+			const storedSession =
+				options.harness === "claude-code"
+					? (retainedSession(turn.operationId) ?? crypto.randomUUID())
+					: undefined
+			if (storedSession !== undefined) {
+				storage.kv.put(sessionKey(turn.operationId), storedSession)
+				await storage.sync()
+			}
+			signal.throwIfAborted()
+			const lease = options.relay.open({
+				step: { ...common, harness: options.harness },
+				storedSession,
+				binding: options.binding,
+				pricing,
+				signal,
+				observed: (count) =>
+					storage.kv.put(
+						usageKey(turn.operationId, segment),
+						addModelUsage(usage(turn.operationId, segment), count),
+					),
+			})
+			try {
+				const response = await options.send(
+					storedSession === undefined
+						? { ...common, harness: "codex", relayToken: lease.token }
+						: {
+								...common,
+								harness: "claude-code",
+								nativeSession: storedSession,
+								relayToken: lease.token,
+							},
+					signal,
+				)
+				if (response.type === "reply") {
+					const text = truncateText(response.text, MAX_MESSAGE_TEXT_LENGTH)
+					return {
+						ok: true,
+						reply: {
+							thinking: null,
+							text,
+							...(text === response.text ? {} : { truncated: true as const }),
+							...zeroUsage,
+							stop_reason: { type: "end_turn" },
+						},
+					}
+				}
+				return { ...response, version: CUSTOM_HARNESS_VERSION }
+			} catch {
+				return signal.aborted
+					? interruptedTurn
+					: failedHarnessTurn(
+							"native_harness_unavailable",
+							"The native harness could not complete the step.",
+						)
+			} finally {
+				lease.close()
+			}
+		},
+	})
+	return {
+		...driver,
+		settle: async (turn, signal, segment = 1) => {
+			const result = await driver.settle(turn, signal, segment)
+			if (result === null) {
+				return null
+			}
+			const model_usage = usage(turn.operationId, segment)
+			if (result.ok === "paused") {
+				return { ...result, model_usage }
+			}
+			closeTranscript(turn.operationId)
+			return result.ok
+				? { ...result, reply: { ...result.reply, ...model_usage } }
+				: { ...result, error: { ...result.error, model_usage } }
+		},
+		abort: async (operation) => {
+			const closed = await driver.abort(operation)
+			closeTranscript(operation)
+			return closed
+		},
+	}
+}
