@@ -587,8 +587,11 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 	)
 
 	it(
-		"fires a scheduled automation with original file bytes, writable memory and its explicit MCP credential",
-		{ timeout: 180_000, tags: ["acceptance", "automation-scheduled-context"] },
+		"fires a scheduled automation and reuses its saved context in a distinct later run",
+		{
+			timeout: 180_000,
+			tags: ["acceptance", "automation-scheduled-context", "automation-context-reuse"],
+		},
 		async () => {
 			const token = "tok_scheduled_mcp_secret"
 			const mcp = await startFakeMcpServer([token], { modern: true })
@@ -626,6 +629,10 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					],
 				})
 				const prompt = "Review the scheduled source, record a note and consult docs."
+				const laterPrompt =
+					"Read the original source and the earlier review, then save a follow-up note and consult docs."
+				const firstNote = "Verified the mounted source."
+				const laterNote = "Verified the earlier review and unchanged source. Café 🧪"
 				const steps: ReadonlyArray<FakeOpenAIAction> = [
 					{
 						kind: "tool_call",
@@ -647,8 +654,13 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 						name: "write",
 						arguments: {
 							path: "/mnt/memory/scheduled-notes/review.md",
-							content: "Verified the mounted source.",
+							content: firstNote,
 						},
+					},
+					{
+						kind: "tool_call",
+						name: "tool_search",
+						arguments: { query: "docs echo" },
 					},
 					{
 						kind: "tool_call",
@@ -658,14 +670,49 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 						},
 					},
 				]
-				fakeOpenAI.setHandler((request) =>
-					request.lastUserText === prompt
-						? (steps[request.toolOutputs.length] ?? {
+				const laterSteps: ReadonlyArray<FakeOpenAIAction> = [
+					{
+						kind: "tool_call",
+						name: "read",
+						arguments: { path: "/mnt/session/uploads/source.ts" },
+					},
+					{
+						kind: "tool_call",
+						name: "read",
+						arguments: { path: "/mnt/memory/scheduled-notes/review.md" },
+					},
+					{
+						kind: "tool_call",
+						name: "write",
+						arguments: { path: "/mnt/memory/scheduled-notes/review.md", content: laterNote },
+					},
+					{
+						kind: "tool_call",
+						name: "tool_search",
+						arguments: { query: "docs echo" },
+					},
+					{
+						kind: "tool_call",
+						name: "codemode",
+						arguments: {
+							code: 'return await tools.mcp__docs__echo({ text: "follow-up-review" });',
+						},
+					},
+				]
+				fakeOpenAI.setHandler((request) => {
+					const actions =
+						request.lastUserText === prompt
+							? steps
+							: request.lastUserText === laterPrompt
+								? laterSteps
+								: undefined
+					return actions === undefined
+						? { kind: "reply", text: "Unexpected scheduled input" }
+						: (actions[request.toolOutputs.length] ?? {
 								kind: "reply",
 								text: request.toolOutputs.join(" | "),
 							})
-						: { kind: "reply", text: "Unexpected scheduled input" },
-				)
+				})
 				// Leave time for admission before the next real minute boundary. No run endpoint or alarm shortcut is used.
 				const firing = new Date(Math.ceil((Date.now() + 30_000) / 60_000) * 60_000)
 				const path = "/v1/automations"
@@ -731,13 +778,80 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					expect(reply).toContain("read-only mount")
 					expect(reply).toContain("echo:scheduled-review")
 					expect(await fileBytes(file.id)).toEqual(Buffer.from(source))
-					expect(await storedMemories(store.id)).toEqual({
-						"/review.md": "Verified the mounted source.",
-					})
+					expect(await storedMemories(store.id)).toEqual({ "/review.md": firstNote })
 					expect(mcp.calls.map((call) => [call.tool, call.arguments, call.token])).toEqual([
 						["echo", { text: "scheduled-review" }, token],
 					])
 					expect(JSON.stringify([session, events, workerLogs])).not.toContain(token)
+
+					const saved = await owner.automations.retrieve(automationId)
+					const changed = await apiJson(`/v1/automations/${automationId}`, {
+						method: "POST",
+						body: { revision: saved.revision, initial_events: [userMessage(laterPrompt)] },
+					})
+					expect([200, 202], JSON.stringify(changed.body)).toContain(changed.status)
+					const queued = await apiJson<{
+						readonly id: string
+						readonly run: number
+						readonly session_id: string
+					}>(`/v1/automations/${automationId}/run`, {
+						method: "POST",
+						headers: { "idempotency-key": "follow-up-source-context" },
+					})
+					expect(queued.status, JSON.stringify(queued.body)).toBe(201)
+					expect(queued.body.run).toBe(run.run + 1)
+					expect(queued.body.id).not.toBe(run.id)
+					expect(queued.body.session_id).not.toBe(run.session_id)
+					await waitForSession(
+						queued.body.session_id,
+						(value) => value.status === "idle" && value.turn === 1,
+						30_000,
+					)
+					const later = await owner.automations.runs.retrieve(automationId, queued.body.run)
+					expect(later).toMatchObject({
+						id: queued.body.id,
+						status: "started",
+						trigger: { type: "manual" },
+						session_id: queued.body.session_id,
+					})
+					expect(await owner.automations.runs.retrieve(automationId, run.run)).toEqual(run)
+					expect((await owner.automations.runs.list(automationId)).data).toHaveLength(2)
+					const laterSession = await owner.sessions.retrieve(queued.body.session_id)
+					expect(laterSession.agent).toEqual(session.agent)
+					expect(laterSession.resources).toHaveLength(session.resources.length)
+					for (const [index, mount] of laterSession.resources.entries()) {
+						const previous = session.resources[index]
+						if (previous === undefined) {
+							throw new Error("The later run has an unexpected mount")
+						}
+						expect(session.resources.map(({ id }) => id)).not.toContain(mount.id)
+						expect(mount).toEqual({
+							...previous,
+							id: mount.id,
+							created_at: mount.created_at,
+							updated_at: mount.updated_at,
+						})
+					}
+					expect(laterSession.mcp_server_credentials).toEqual(session.mcp_server_credentials)
+					const laterEvents = await listAllEvents(queued.body.session_id)
+					expect(laterEvents.filter((event) => event.type === "user.message")).toEqual([
+						expect.objectContaining({ content: [{ type: "text", text: laterPrompt }] }),
+					])
+					const laterReply = laterEvents.filter((event) => event.type === "agent.message").at(-1)
+						?.content?.[0]?.text
+					expect(laterReply).toContain(source.trimEnd())
+					expect(laterReply).toContain(firstNote)
+					expect(laterReply).toContain("echo:follow-up-review")
+					expect(historyMessages(await listAllEvents(run.session_id))).toEqual(
+						historyMessages(events),
+					)
+					expect(await fileBytes(file.id)).toEqual(Buffer.from(source))
+					expect(await storedMemories(store.id)).toEqual({ "/review.md": laterNote })
+					expect(mcp.calls.map((call) => [call.tool, call.arguments, call.token])).toEqual([
+						["echo", { text: "scheduled-review" }, token],
+						["echo", { text: "follow-up-review" }, token],
+					])
+					expect(JSON.stringify([laterSession, laterEvents, workerLogs])).not.toContain(token)
 				} finally {
 					await owner.close()
 				}
