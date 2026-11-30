@@ -30,6 +30,7 @@ const open = async ({
 	currentVersion = 3,
 	initialSearch = "",
 	onVersionRead,
+	database = { bytes: 0, collections: [] },
 	linkExpiresAt = () => new Date(Date.now() + 3_600_000).toISOString(),
 }: {
 	readonly refuse?: boolean
@@ -39,6 +40,16 @@ const open = async ({
 	readonly currentVersion?: number
 	readonly initialSearch?: string
 	readonly onVersionRead?: (version: number) => Promise<void>
+	readonly database?:
+		| {
+				readonly bytes: number
+				readonly collections: ReadonlyArray<{
+					name: string
+					documents: number
+					bytes: number
+				} | null>
+		  }
+		| "unavailable"
 	readonly linkExpiresAt?: () => string
 } = {}) => {
 	const file = {
@@ -83,6 +94,11 @@ const open = async ({
 		}
 		if (path === artifactPath && method === "DELETE") {
 			return { body: { id: artifact.id, type: "artifact_deleted" } }
+		}
+		if (path === `${artifactPath}/data` && method === "GET") {
+			return database === "unavailable"
+				? { status: 503, body: { error: { type: "api_error", message: "Summary failed." } } }
+				: { body: { type: "artifact_database", artifact_id: artifact.id, ...database } }
 		}
 		if (path === artifactPath && method === "GET") {
 			return failRefresh && artifact.publication === null
@@ -475,6 +491,38 @@ it("describes erasure of every version and database document before deletion", a
 	await click(button(page.container, "Delete artifact"))
 	await waitFor(() => expect(page.deletions()).toBe(1))
 })
+
+it.each([
+	{
+		database: {
+			bytes: 1536,
+			collections: [
+				{ name: "responses", documents: 1, bytes: 1024 },
+				{ name: "votes", documents: 1, bytes: 512 },
+			],
+		},
+		summary: "currently has 2 documents (1.5 KB)",
+	},
+	{ database: { bytes: 0, collections: [] }, summary: "currently has no documents" },
+	{ database: "unavailable" as const, summary: "database size is unavailable" },
+	{ database: { bytes: 0, collections: [null] }, summary: "database size is unavailable" },
+])(
+	"shows the whole Artifact database only inside the delete confirmation ($summary)",
+	async ({ database, summary }) => {
+		const page = await open({ database, initialSearch: "?version=1" })
+		const summaryReads = () =>
+			page.sent.filter(({ path, method }) => path === `${artifactPath}/data` && method === "GET")
+		expect(summaryReads()).toHaveLength(0)
+		await click(button(page.container, "Delete"))
+		await waitFor(() => expect(page.container.textContent).toContain(summary))
+		expect(summaryReads()).toHaveLength(1)
+		expect(button(page.container, "Delete artifact").disabled).toBe(false)
+		const cancel = button(page.container, "Cancel")
+		expect(document.activeElement).toBe(cancel)
+		await click(cancel)
+		expect(page.deletions()).toBe(0)
+	},
+)
 
 it("removes a revoked address even if the detail refresh fails", async () => {
 	const page = await open({ failRefresh: true })

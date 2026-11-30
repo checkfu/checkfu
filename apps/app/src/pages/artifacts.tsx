@@ -31,6 +31,7 @@ import { ApiError, checkfu, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonArtifactLink } from "../api.ts"
 import { Pager } from "../pager.tsx"
 import {
+	artifactDatabaseQuery,
 	artifactFileQuery,
 	artifactQuery,
 	artifactsPage,
@@ -206,6 +207,7 @@ function ArtifactView({
 				>
 					Delete {artifact.name}, every version of its files, and all documents in its database? Its
 					public address and every viewing link stop working at once. This cannot be undone.
+					<ArtifactDatabaseSummary artifactId={artifact.id} />
 				</Confirm>
 			) : null}
 			{remove.error === undefined ? null : <Callout tone="error">{remove.error}</Callout>}
@@ -220,6 +222,30 @@ function ArtifactView({
 			<LinkSection key={`${artifact.id}@${version}`} artifactId={artifact.id} version={version} />
 			<PublicationSection artifact={artifact} version={version} />
 		</>
+	)
+}
+
+function ArtifactDatabaseSummary({
+	artifactId,
+}: {
+	readonly artifactId: string
+}): React.JSX.Element {
+	const summary = useQuery(artifactDatabaseQuery(artifactId))
+	let status = "Checking the Artifact database…"
+	if (!summary.isFetching && summary.isError) {
+		status = "The Artifact database size is unavailable. Deleting still removes all its documents."
+	}
+	if (!summary.isFetching && summary.isSuccess) {
+		const { documents: count } = summary.data
+		status =
+			count === 0
+				? "The Artifact database currently has no documents."
+				: `The Artifact database currently has ${count.toLocaleString()} ${count === 1 ? "document" : "documents"} (${byteSize(summary.data.bytes)}).`
+	}
+	return (
+		<span className="mt-2 block" role="status">
+			{status}
+		</span>
 	)
 }
 

@@ -249,6 +249,36 @@ const vaults = {
 
 const isObject = (value: unknown): value is object => typeof value === "object" && value !== null
 
+const isNonNegativeInteger = (value: unknown): value is number =>
+	typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+
+const artifactDatabaseSummary = (data: unknown, id: string) => {
+	if (
+		!isObject(data) ||
+		!("type" in data) ||
+		data.type !== "artifact_database" ||
+		!("artifact_id" in data) ||
+		data.artifact_id !== id ||
+		!("bytes" in data) ||
+		!isNonNegativeInteger(data.bytes) ||
+		!("collections" in data) ||
+		!Array.isArray(data.collections)
+	) {
+		throw new Error("The Artifact database summary is unavailable.")
+	}
+	let documents = 0
+	for (const item of data.collections as ReadonlyArray<unknown>) {
+		if (!isObject(item) || !("documents" in item) || !isNonNegativeInteger(item.documents)) {
+			throw new Error("The Artifact database summary is unavailable.")
+		}
+		documents += item.documents
+	}
+	if (!Number.isSafeInteger(documents)) {
+		throw new Error("The Artifact database summary is unavailable.")
+	}
+	return { bytes: data.bytes, documents }
+}
+
 const isSavedFile = (file: unknown): boolean =>
 	isObject(file) &&
 	"id" in file &&
@@ -605,6 +635,11 @@ export const checkfu = {
 			request("artifacts.list", { query: newestFirst(page), ...withSignal(signal) }),
 		retrieve: (artifact_id: string, signal?: AbortSignal): Promise<JsonArtifact> =>
 			request("artifacts.retrieve", { path: { artifact_id }, ...withSignal(signal) }),
+		database: async (artifact_id: string, signal?: AbortSignal) =>
+			artifactDatabaseSummary(
+				await request("artifacts.data.describe", { path: { artifact_id }, ...withSignal(signal) }),
+				artifact_id,
+			),
 		version: (artifact_id: string, version: number, signal?: AbortSignal) =>
 			request("artifacts.versions.retrieve", {
 				path: { artifact_id, version },
