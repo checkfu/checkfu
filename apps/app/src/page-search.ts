@@ -1,10 +1,14 @@
-import { SessionStatus } from "@checkfu/sdk/Schemas"
-import * as Schema from "effect/Schema"
+import type { SessionStatus } from "@checkfu/sdk/Schemas"
 
 export const pageSearch = (search: { readonly page?: unknown }): { readonly page?: string } =>
 	typeof search.page === "string" ? { page: search.page } : {}
 
-const isSessionStatus = Schema.is(SessionStatus)
+const sessionStatuses = { idle: true, running: true, terminated: true } satisfies Record<
+	SessionStatus,
+	true
+>
+const isSessionStatus = (value: unknown): value is SessionStatus =>
+	typeof value === "string" && Object.hasOwn(sessionStatuses, value)
 
 export interface SessionListSearch {
 	readonly page?: string | undefined
