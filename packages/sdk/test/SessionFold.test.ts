@@ -327,6 +327,37 @@ describe("the session fold", () => {
 		expect(calls.get("tu_2")?.status).toBe("error")
 	})
 
+	it("preserves the supplied custom tool block separators in either arrival order", () => {
+		const use = {
+			type: "agent.custom_tool_use",
+			tool_use_id: "tu_1",
+			name: "lookup",
+			input: {},
+		} as const satisfies SessionFoldEvent
+		for (const [blocks, expected] of [
+			[[], ""],
+			[["approved"], "approved"],
+			[["approved\nfiles", "", "archived"], "approved\nfiles\n\narchived"],
+		] as const) {
+			const result = {
+				type: "user.custom_tool_result",
+				custom_tool_use_id: "tu_1",
+				content: blocks.flatMap(text),
+				is_error: true,
+			} as const satisfies SessionFoldEvent
+			for (const order of [
+				[use, result],
+				[result, use],
+			]) {
+				expect(fold(order).calls.get("tu_1")?.answer).toEqual({
+					kind: "result",
+					text: expected,
+					isError: true,
+				})
+			}
+		}
+	})
+
 	it("subtracts each answer from a pause, and lets go of what it kept for the call", () => {
 		const paused: ReadonlyArray<SessionFoldEvent> = [
 			{ type: "session.status_running", turn: 2 },

@@ -199,7 +199,10 @@ describe("tool calls", () => {
 					...event<"user.custom_tool_result">({
 						type: "user.custom_tool_result",
 						custom_tool_use_id: "tu_3",
-						content: [{ type: "text", text: "refunded" }],
+						content: [
+							{ type: "text", text: "approved files" },
+							{ type: "text", text: "archived files" },
+						],
 					}),
 					processed_at: "2026-11-24T00:00:00.750Z",
 				},
@@ -208,7 +211,7 @@ describe("tool calls", () => {
 		)
 		expect(answered).toContain("Your application answered")
 		expect(answered).toContain("Elapsed, including application response")
-		expect(answered).toContain("refunded")
+		expect(answered).toContain("approved files\narchived files")
 		expect(answered).not.toContain("Send result")
 	})
 
