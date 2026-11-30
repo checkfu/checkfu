@@ -58,6 +58,7 @@ it.skipIf(!required && !chrome)(
 						config: "apps/api/test/workerd/OAuthBrowser.stack.ts",
 						stack: "OAuthBrowser",
 						worker: "OAuthBrowserGateway",
+						harness: true,
 					},
 					oauthProviderUrl: fixture.providerUrl,
 				})
