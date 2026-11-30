@@ -72,7 +72,7 @@ it.skipIf(!required && !chrome)(
 							}
 							return capture
 						}
-						const history = async () => {
+						const showHistory = async () => {
 							if (
 								await evaluate<boolean>(
 									"Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === 'Output history')",
@@ -81,16 +81,33 @@ it.skipIf(!required && !chrome)(
 								await click("Output history")
 							}
 							await click("Refresh history")
-							const result = (
-								await apiJson<{ readonly data: ReadonlyArray<SavedOutputs> }>(
-									`/v1/sessions/${sessionId}/outputs/history`,
-								)
-							).body
-							for (const capture of result.data) {
-								remember(capture)
-								await contains(`Turn ${capture.turn} · Saved`)
+						}
+						const history: CodingDriver["history"] = async (id, { order, limit, page }) => {
+							await showHistory()
+							const query = new URLSearchParams({ order, limit: String(limit) })
+							if (page !== undefined) {
+								query.set("page", page)
 							}
-							return result
+							const response = await apiJson<Awaited<ReturnType<CodingDriver["history"]>>>(
+								`/v1/sessions/${id}/outputs/history?${query}`,
+							)
+							expect(response.status).toBe(200)
+							for (const capture of response.body.data) {
+								remember(capture)
+								const labels = capture.files.map(({ origin }) => `Download ${origin.path}`).sort()
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const section = document.querySelector('[aria-label="Output capture from turn ${capture.turn}"]');
+											if (!section?.innerText.includes("Turn ${capture.turn} · Saved")) return false;
+											const names = [...section.querySelectorAll('button[aria-label^="Download "]')]
+												.map(button => button.getAttribute('aria-label')).sort();
+											return JSON.stringify(names) === JSON.stringify(${JSON.stringify(labels)});
+										})()`),
+									`saved file actions for turn ${capture.turn}`,
+								)
+							}
+							return response.body
 						}
 						const driver: CodingDriver = {
 							upload: async (filename, bytes) => {
@@ -194,7 +211,7 @@ it.skipIf(!required && !chrome)(
 							},
 							history,
 							download: async (id) => {
-								await history()
+								await showHistory()
 								const file = files.get(id)
 								assert.ok(file)
 								const target = join(directory, crypto.randomUUID())
@@ -211,8 +228,16 @@ it.skipIf(!required && !chrome)(
 										eventsEnabled: true,
 										downloadPath: target,
 									})
-									await evaluate(
-										`document.querySelector('[aria-label="Output capture from turn ${file.turn}"]').querySelector('[aria-label="Download ${file.filename}"]').click()`,
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const section = document.querySelector('[aria-label="Output capture from turn ${file.turn}"]');
+												const button = section?.querySelector('[aria-label="Download ${file.filename}"]');
+												if (!button || button.disabled) return false;
+												button.click();
+												return true;
+											})()`),
+										`download action for ${file.filename} from turn ${file.turn}`,
 									)
 									await until(() => done, "completed browser download")
 									return await readFile(join(target, file.filename))
