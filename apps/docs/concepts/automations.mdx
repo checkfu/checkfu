@@ -62,7 +62,7 @@ By default a Deployment refuses custom tool calls. Set `custom_tools: "wait"` if
 
 ## Run and inspect a Deployment
 
-A manual run works while the Deployment is paused and leaves its schedule as configured. Use a stable idempotency key to recover the same run after an uncertain response.
+A manual run works while the Deployment is paused and leaves its schedule as configured. You can also trigger an on-demand Deployment from GitHub, Linear, Notion, Discord, or a signed webhook; see [Start a deployment from an incoming integration](/guides/incoming-integrations). Use a stable idempotency key to recover the same run after an uncertain response.
 
 Save a separate key for each intended run before sending it. For example, run `uuidgen > .report-run-key` once for a new run, then read that file for every retry. Keep the Deployment ID with the key.
 

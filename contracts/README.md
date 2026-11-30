@@ -20,9 +20,9 @@ Review the decision against the candidate that will merge. Use focused runtime j
 
 ### Changes to the collector
 
-When editing the contract collector, regenerate the baseline with the candidate collector. The pull request runs the transition validator from the base revision. It runs the candidate package builder and both collectors in separate processes and requires a package and a valid snapshot from each applicable step. The validator reads both baselines and the candidate decisions from fixed Git revisions before building the SDK. It checks that tracked files stay unchanged throughout collection. Both collectors measure the same candidate SDK and repository files. The workflow executes repository build and collector code, and the contract owner reviews changes to that code and its enforcement. The base collector checks the public changes it can see. It then runs the candidate collector against that same tree and checks changes in measurement. The workflow separately runs the candidate's baseline check, which is also used after merge.
+When editing the contract collector, regenerate `contracts/baseline.json` with the candidate collector. In CI, the transition validator runs from the base revision, builds the candidate SDK, and runs both the base and candidate collectors in separate processes against the same candidate tree while verifying tracked files stay clean. The base collector checks public contract changes; the candidate collector checks measurement changes (new coverage, removed coverage, or revised fingerprints).
 
-Add a decision for each nonempty comparison using its printed digests. Review the base collector’s public changes first, then review the measurement changes for new coverage, lost coverage, or a revised fingerprint. Include evidence for any observable product changes in either comparison. After rebasing, regenerate the baseline and update the decisions using the new comparison outputs.
+Add a decision file under `contracts/decisions/` for each nonempty comparison using the digests printed by CI. Review public contract changes first, then measurement changes, with runtime evidence for any observable behavior change. After rebasing, regenerate the baseline and update the decision digests.
 
 ## Inspect a changed entry
 
