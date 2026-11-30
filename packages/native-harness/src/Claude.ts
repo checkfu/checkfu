@@ -29,8 +29,6 @@ export interface ClaudeStepRequest {
 				readonly id: string
 				readonly alias: string
 				readonly arguments: Schema.JsonObject
-				readonly text: string
-				readonly isError: boolean
 		  }
 	readonly relay: { readonly origin: string; readonly token: string }
 	readonly toolAliases: ReadonlyMap<string, string>
