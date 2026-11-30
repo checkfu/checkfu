@@ -40,6 +40,8 @@ export default defineConfig(({ mode }) => ({
 			build: {
 				rolldownOptions: {
 					output: {
+						// Chunk URLs also appear in the route preload table.
+						chunkFileNames: "assets/[hash].js",
 						codeSplitting: {
 							groups: [
 								{
