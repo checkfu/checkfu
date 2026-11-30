@@ -53,6 +53,7 @@ const suite = {
 	automationApi: "apps/api/test/Api.automations.test.ts",
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
+	piReceiptRecovery: "apps/api/test/workerd/PiModelReceiptRecovery.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	upgrade: "apps/api/test/workerd/SessionUpgrade.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
@@ -1252,6 +1253,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authenticated HTTP with Workerd, a native container and a held provider stream. Crash and restart the same stage, then read both receipts and compare provider dispatches.",
 		notApplicable:
 			"The harness recovers receipts on the server. Client usage reads have separate journeys.",
+	},
+	{
+		id: "pi-receipt-recovery",
+		group: "machines",
+		file: suite.piReceiptRecovery,
+		promise:
+			"Settle the original Pi request after a Worker crash and record the automatic retry and follow-up separately",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, two held provider responses, a same-stage Workerd crash, and independent reads of dispatches, transcript and durable receipts.",
+		notApplicable:
+			"The server recovers the original provider receipt. Installed clients and the dashboard exercise usage reads separately.",
 	},
 	{
 		id: "native-harness-interrupt-history",

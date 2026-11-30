@@ -57,6 +57,7 @@ import { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime
 import type { SessionMcp } from "./PiMcpSession.ts"
 import { previewModelRequests } from "./PiEventPreviews.ts"
 import { recordModelRequests } from "./PiModelUsage.ts"
+import { makePiUsageReceipts } from "./PiUsageReceipts.ts"
 import type { PreviewPacket } from "../Harness/TurnPreviews.ts"
 import { createCheckfuRegistry } from "./PiRefusals.ts"
 import { MCP_TURN_KEY, PiAdmittedExecution } from "./PiTurn.ts"
@@ -393,6 +394,24 @@ export const PiSessionLive = PiSession.make(
 					)
 				}
 
+				const modelUsage = makePiUsageReceipts(rawCtx.storage, {
+					begin: async (input) => {
+						const receipt = await runPromise(
+							api.beginModelUsage(input).pipe(Effect.retry({ times: 2 })),
+						)
+						if (!receipt.ok) {
+							throw new Error("Model usage admission refused.")
+						}
+					},
+					settle: async (input) => {
+						const receipt = await runPromise(
+							api.settleModelUsage(input).pipe(Effect.retry({ times: 2 })),
+						)
+						if (!receipt.ok) {
+							throw new Error("Model usage settlement refused.")
+						}
+					},
+				})
 				// PiHarness calls this factory again when it reopens after a storage error.
 				const harness = new PiHarnessClass({
 					harness: ({ storage, context, onWake }) => {
@@ -402,24 +421,7 @@ export const PiSessionLive = PiSession.make(
 								sessionId,
 								admittedTurn,
 								(model) => sessionProviders.pricingFor(model),
-								{
-									begin: async (input) => {
-										const receipt = await runPromise(
-											api.beginModelUsage(input).pipe(Effect.retry({ times: 2 })),
-										)
-										if (!receipt.ok) {
-											throw new Error("Model usage admission refused.")
-										}
-									},
-									settle: async (input) => {
-										const receipt = await runPromise(
-											api.settleModelUsage(input).pipe(Effect.retry({ times: 2 })),
-										)
-										if (!receipt.ok) {
-											throw new Error("Model usage settlement refused.")
-										}
-									},
-								},
+								modelUsage,
 							),
 							sessionId,
 							admittedExecution,
@@ -532,7 +534,14 @@ export const PiSessionLive = PiSession.make(
 				return {
 					watchPreviews: (askedSessionId) =>
 						askedSessionId === rawCtx.id.name ? Stream.fromPubSub(previews) : Stream.empty,
-					alarm: () => Effect.promise(() => lifecycle.alarm()),
+					alarm: () =>
+						Effect.promise(async () => {
+							try {
+								await modelUsage.recover()
+							} finally {
+								await lifecycle.alarm()
+							}
+						}),
 					recoverTurn: (operationId, segment) =>
 						recoverPiDurableTurn(backend, operationId, segment),
 					closeUnsubmittedTurn: (operationId) =>
