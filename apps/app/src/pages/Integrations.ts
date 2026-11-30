@@ -221,7 +221,7 @@ export const Integrations = Html.component({
 					actions: [actionLink(h, "/vaults", navigate("/vaults"), "outline").children("Vaults")],
 				}),
 				h.form
-					.key(version)
+					.key(String(version))
 					.attrs(sx(styles.card, styles.editor))
 					.on("submit", ({ fields }) => Message.Create({ fields }))
 					.children(

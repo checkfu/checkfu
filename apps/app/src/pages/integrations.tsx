@@ -1,4 +1,4 @@
-import { Button } from "@checkfu/ui/button"
+import { Button, buttonProps } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { Input, Select } from "@checkfu/ui/input"
@@ -62,9 +62,9 @@ export function IntegrationsPage() {
 				title="Integrations"
 				description="Receive events and Discord commands. Manage model keys and tool connections in Vaults."
 				actions={
-					<Button asChild variant="outline" size="sm">
-						<Link to="/vaults">Vaults</Link>
-					</Button>
+					<Link to="/vaults" {...buttonProps({ variant: "outline", size: "sm" })}>
+						Vaults
+					</Link>
 				}
 			/>
 			<EndpointForm

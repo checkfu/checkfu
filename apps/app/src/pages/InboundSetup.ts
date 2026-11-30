@@ -118,7 +118,7 @@ export const InboundSetup = Html.component({
 						.attrs(sx(ui.body, styles.summary))
 						.children(h.props.needsSecret ? "Set signing secret" : "Replace signing secret"),
 					h.form
-						.key(form)
+						.key(String(form))
 						.attrs(sx(styles.form))
 						.on("submit", ({ fields }) =>
 							Message.SubmitSecret({ secret: Redacted.make(fields.signing_secret ?? "") }),
