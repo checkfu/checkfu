@@ -1755,8 +1755,10 @@ it(
 		await expect
 			.poll(() => requestsOf(deepSeekReceiptCrashPrompt).length, { timeout: 30_000 })
 			.toBe(1)
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 15_000 })
+			.toMatchObject([{ turn: 1, status: "pending", usage: null }])
 		const pending = await modelReceipts(session.id)
-		expect(pending).toMatchObject([{ turn: 1, status: "pending", usage: null }])
 
 		const stage = worker.stage
 		await worker.crash()
@@ -1772,16 +1774,18 @@ it(
 		)
 		expect(requestsOf(deepSeekReceiptCrashPrompt)).toHaveLength(1)
 		expect(requestsOf(deepSeekReceiptFollowUp)).toHaveLength(1)
-		expect(await modelReceipts(session.id)).toMatchObject([
-			{
-				id: pending[0]?.id,
-				turn: 1,
-				status: "settled",
-				usage: null,
-				cost: { type: "unknown", micro_usd: null },
-			},
-			{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
-		])
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 15_000 })
+			.toMatchObject([
+				{
+					id: pending[0]?.id,
+					turn: 1,
+					status: "settled",
+					usage: null,
+					cost: { type: "unknown", micro_usd: null },
+				},
+				{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			])
 	},
 )
 
