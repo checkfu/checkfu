@@ -40,6 +40,7 @@ interface Pending {
 }
 
 const request = createFetchClient()
+export { request as apiRequest }
 
 const isPending = <T>(value: T | Pending): value is Pending =>
 	typeof value === "object" && value !== null && "pending" in value && value.pending === true

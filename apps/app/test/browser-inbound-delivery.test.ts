@@ -1,0 +1,214 @@
+import assert from "node:assert/strict"
+import { createHmac } from "node:crypto"
+import { expect, it } from "vitest"
+import { startFakeOpenAIResponsesServer } from "../../api/test/workerd/FakeOpenAIResponsesServer.ts"
+import { piSessionHelpers } from "../../api/test/workerd/PiSessionStack.ts"
+import { startAlchemyDev, TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
+import { until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"creates a signed endpoint in Chrome, opens the resulting automation run, and revokes the endpoint",
+	{ timeout: 420_000, tags: ["acceptance", "browser-inbound-delivery"] },
+	async ({ signal, task }) => {
+		assert.ok(chrome, "Set CHROME_PATH for the incoming endpoint journey.")
+		const automationName = "Reading list arrivals"
+		const prompt = "Prepare the reading list for review."
+		const reply = "The reading list is ready for review."
+		const provider = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: reply }))
+		const logs: Array<string> = []
+		Object.assign(task.meta, { workerLogs: logs })
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
+				oauthProviderUrl: provider.baseUrl,
+				signal,
+				logs,
+				fixture: {
+					config: "apps/api/test/workerd/InboundFixture.stack.ts",
+					stack: "InboundFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const agent = await api.createResource<{ readonly id: string }>("/v1/agents", {
+				name: "Reading list helper",
+				model: "gpt-4o-mini",
+			})
+			const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
+				name: "Reading list workspace",
+			})
+			const created = await api.apiJson<{ readonly id: string }>("/v1/deployments", {
+				method: "POST",
+				headers: { "idempotency-key": "reading-list-arrivals" },
+				body: {
+					name: automationName,
+					agent: agent.id,
+					environment_id: environment.id,
+					initial_events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }],
+				},
+			})
+			expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
+			const deployment = await api.pollResourceReady<{
+				readonly id: string
+				readonly status: string
+			}>(`/v1/deployments/${created.body.id}`, (resource) => resource.status === "active")
+			const forward: typeof fetch = (input, init) => {
+				const request = new Request(input, init)
+				const { pathname, search } = new URL(request.url)
+				return fetch(new Request(baseUrl + pathname + search, request))
+			}
+			await withDashboard(
+				forward,
+				(origin) =>
+					withChrome(chrome, async ({ evaluate, send }, browserVersion) => {
+						Object.assign(task.meta, { browserVersion })
+						const go = (path: string) => send("Page.navigate", { url: origin + path })
+						const contains = (text: string) =>
+							until(
+								() =>
+									evaluate<boolean>(`document.body?.innerText.includes(${JSON.stringify(text)})`),
+								text,
+							)
+						const click = (name: string, selector = "button") =>
+							until(
+								() =>
+									evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some(control => {
+										if (control.disabled || control.textContent.trim() !== ${JSON.stringify(name)}) return false;
+										control.click();
+										return true;
+									})`),
+								name,
+							)
+						const fill = async (selector: string, value: string) => {
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const input = document.querySelector(${JSON.stringify(selector)});
+										if (!input || input.disabled) return false;
+										input.focus();
+										return true;
+									})()`),
+								selector,
+							)
+							await send("Input.insertText", { text: value })
+						}
+						const field = (label: string) =>
+							`[...document.querySelectorAll("label")].find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control`
+
+						await go("/integrations")
+						await contains("Sign in")
+						await fill('input[name="key"]', TEST_API_KEY)
+						await click("Sign in")
+						await contains("No incoming endpoints.")
+						await until(
+							() =>
+								evaluate<boolean>(`[...document.querySelectorAll("datalist option")].some(option =>
+									option.value === ${JSON.stringify(deployment.id)} && option.textContent.trim() === ${JSON.stringify(automationName)}
+								)`),
+							"the saved automation in the endpoint form",
+						)
+						await fill('input[name="deployment_id"]', deployment.id)
+						await click("Create endpoint")
+						await contains("Signed webhook endpoint created")
+						const endpoint = await until(
+							() =>
+								evaluate<string | undefined>(`[...document.querySelectorAll("input[readonly]")]
+									.find(input => input.value.startsWith(${JSON.stringify(baseUrl + "/")}))?.value`),
+							"the public endpoint URL",
+						)
+						const secret = await evaluate<string | undefined>(`${field("Signing secret")}?.value`)
+						assert.ok(
+							typeof secret === "string" && secret.startsWith("whsec_"),
+							"A webhook creation must show its signing secret.",
+						)
+						await click("Done")
+						await go("/integrations")
+						await contains("Signed webhook")
+						await until(
+							() =>
+								evaluate<boolean>(`[...document.querySelectorAll('section[aria-label="Incoming endpoints"] input[readonly]')]
+									.some(input => input.value === ${JSON.stringify(endpoint)})`),
+							"the saved endpoint after reload",
+						)
+						expect(await evaluate<boolean>(`Boolean(${field("Signing secret")})`)).toBe(false)
+
+						const body = '{"event":"reading_list.updated"}\n'
+						const deliver = (id: string) => {
+							const timestamp = String(Math.floor(Date.now() / 1000))
+							const key = Buffer.from(secret.slice("whsec_".length), "base64")
+							const signature = createHmac("sha256", key)
+								.update(`${id}.${timestamp}.${body}`)
+								.digest("base64")
+							return fetch(endpoint, {
+								method: "POST",
+								body,
+								signal,
+								headers: {
+									"webhook-id": id,
+									"webhook-timestamp": timestamp,
+									"webhook-signature": `v1,${signature}`,
+								},
+							})
+						}
+						const accepted = await deliver("reading_list_1")
+						expect(accepted.status, await accepted.clone().text()).toBe(200)
+						const received = (await accepted.json()) as { readonly session_id: string }
+						await api.waitForSession(
+							received.session_id,
+							(session) => session.status === "idle" && session.turn === 1,
+							60_000,
+							signal,
+						)
+						expect(provider.requests.map((request) => request.lastUserText)).toEqual([prompt])
+						await click("Automation", 'section[aria-label="Incoming endpoints"] a')
+						await contains(automationName)
+						const sessionLink = `table a[href="/sessions/${received.session_id}"]`
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const link = document.querySelector(${JSON.stringify(sessionLink)});
+									if (!link) return false;
+									link.click();
+									return true;
+								})()`),
+							"the run's session link",
+						)
+						await contains(reply)
+
+						await go("/integrations")
+						await click("Revoke")
+						await click("Revoke endpoint")
+						await contains("No incoming endpoints.")
+						expect((await deliver("reading_list_2")).status).toBe(404)
+						await go("/integrations")
+						await contains("No incoming endpoints.")
+						const runs = await api.apiJson<{ readonly data: ReadonlyArray<unknown> }>(
+							`/v1/deployment_runs?deployment_id=${deployment.id}`,
+						)
+						expect(runs.status).toBe(200)
+						expect(runs.body.data).toEqual([
+							expect.objectContaining({ session_id: received.session_id }),
+						])
+					}),
+				TEST_API_KEY,
+				baseUrl,
+			)
+		} finally {
+			try {
+				await worker?.stop()
+			} finally {
+				await provider.close()
+			}
+		}
+	},
+)
