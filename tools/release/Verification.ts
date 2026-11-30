@@ -346,6 +346,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome exercises authorization, credential selection, session startup and transcript inspection. Direct HTTP reads the saved bindings and drives follow-up turns.",
 	},
 	{
+		id: "browser-oauth-revokes-credential",
+		group: "browser",
+		file: suite.oauthBrowser,
+		usesPackageCandidates: true,
+		promise:
+			"Refuse credential use across active sessions after the dashboard archives the OAuth connection",
+		surfaces: ["api", "ui", "sdk", "cli", "yaml", "mcp"],
+		boundary:
+			"Chrome archives the credential and sees the rejected follow-up. Installed clients and authenticated HTTP send follow-up tasks to existing sessions. Native Workers and sandbox with independent provider and tool call counts.",
+	},
+	{
 		id: "oauth-client-bindings",
 		group: "browser",
 		file: suite.oauthBrowser,

@@ -12,13 +12,43 @@ import { withOAuthBrowser } from "./helpers/OAuthBrowser.ts"
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
+type Browser = Parameters<Parameters<typeof withChrome>[1]>[0]
+
+const browserControls = ({ send, evaluate }: Pick<Browser, "send" | "evaluate">) => {
+	const click = (text: string, tag: "button" | "a" = "button", within = "body") =>
+		until(
+			() =>
+				evaluate<boolean>(
+					`Array.from(document.querySelectorAll(${JSON.stringify(within + " " + tag)})).some(control => { if(control.textContent.trim() !== ${JSON.stringify(text)} || control.disabled) return false; control.click(); return true })`,
+				),
+			text,
+		)
+	const fill = async (selector: string, value: string) => {
+		await until(
+			() =>
+				evaluate<boolean>(
+					`(() => { const field = document.querySelector(${JSON.stringify(selector)}); if(!field) return false; field.focus(); return true })()`,
+				),
+			selector,
+		)
+		await send("Input.insertText", { text: value })
+	}
+	return { click, fill }
+}
+
 it.skipIf(!required && !chrome)(
 	"connects an MCP server and starts a tool-using session in Chrome, refreshes automatically and refuses it after revocation",
 	{
 		// Cold harness Worker startup takes 1.5 to 3 minutes on a CI runner and the scheduled
 		// run waits up to 105 seconds for its minute boundary, so 240 seconds left no headroom.
 		timeout: 420_000,
-		tags: ["acceptance", "browser-mcp-oauth", "oauth-client-bindings", "oauth-authored-automation"],
+		tags: [
+			"acceptance",
+			"browser-mcp-oauth",
+			"oauth-client-bindings",
+			"oauth-authored-automation",
+			"browser-oauth-revokes-credential",
+		],
 	},
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native owner authorization journey")
@@ -108,24 +138,7 @@ it.skipIf(!required && !chrome)(
 								throw await failure(error)
 							}
 						}
-						const click = (text: string, tag: "button" | "a" = "button") =>
-							until(
-								() =>
-									evaluate<boolean>(
-										`Array.from(document.querySelectorAll(${JSON.stringify(tag)})).some(control => { if(control.textContent.trim() !== ${JSON.stringify(text)} || control.disabled) return false; control.click(); return true })`,
-									),
-								text,
-							)
-						const fill = async (selector: string, value: string) => {
-							await until(
-								() =>
-									evaluate<boolean>(
-										`(() => { const field = document.querySelector(${JSON.stringify(selector)}); if(!field) return false; field.focus(); return true })()`,
-									),
-								selector,
-							)
-							await send("Input.insertText", { text: value })
-						}
+						const { click, fill } = browserControls({ send, evaluate })
 						const choose = (label: string, value: string) =>
 							until(
 								() =>
@@ -281,10 +294,10 @@ it.skipIf(!required && !chrome)(
 					},
 					{ arguments: fixture.browserArguments },
 				)
-				const firstReplies = async () =>
+				const agentReplies = async () =>
 					(await api.listAllEvents(session.id)).filter(({ type }) => type === "agent.message")
-				await expect.poll(async () => (await firstReplies()).length, { timeout: 10_000 }).toBe(1)
-				const first = (await firstReplies())[0]?.content?.[0]?.text ?? ""
+				await expect.poll(async () => (await agentReplies()).length, { timeout: 10_000 }).toBe(1)
+				const first = (await agentReplies())[0]?.content?.[0]?.text ?? ""
 				const instructions = JSON.stringify(model.requests[0]?.body.instructions)
 				const unavailable = instructions?.indexOf("not available") ?? -1
 				expect(
@@ -423,25 +436,73 @@ it.skipIf(!required && !chrome)(
 						.toContain("echo:scheduled-after-expiry")
 					expect(fixture.provider.counts().refreshes).toBeGreaterThan(rotations)
 					await automation.archive()
-					const second = await api.replyAfterTurn(session.id, "after-refresh", 2)
-					expect(second).toContain("echo:after-refresh")
-					expect(fixture.provider.counts().refreshes).toBeGreaterThan(rotations)
-					expect(fixture.provider.counts().exchanges).toBe(1)
-					for (const { prompt, text } of await replies(2, "refreshed")) {
-						expect(text).toContain(`echo:${prompt}`)
-					}
 					const expectedTools = ["echo", "leak", ...Array.from({ length: 10 }, () => "echo")]
-					expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(expectedTools)
-					const revoked = await api.apiFetch(
-						`/v1/vaults/${vault.id}/credentials/${credential.id}/archive`,
-						{ method: "POST" },
+					const networkBefore = await withChrome(
+						chrome,
+						async ({ send, evaluate }) => {
+							const { click, fill } = browserControls({ send, evaluate })
+							const sessionUrl = fixture.origin + "/sessions/" + session.id
+							const visible = (text: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`document.body.innerText.includes(${JSON.stringify(text)})`),
+									text,
+								)
+							const sendTask = async (prompt: string, turn: number) => {
+								await fill('textarea[aria-label="Message"]', prompt)
+								await click("Send")
+								await api.waitForSession(
+									session.id,
+									(state) => state.status === "idle" && state.turn === turn,
+									30_000,
+									signal,
+								)
+								const recent = await until(async () => {
+									const replies = await agentReplies()
+									return replies.length === turn ? replies.at(-1)?.content?.[0]?.text : undefined
+								}, `the agent reply for turn ${turn}`)
+								await visible(recent)
+								return recent
+							}
+
+							progress("use the refreshed credential from Chrome")
+							await send("Page.navigate", { url: sessionUrl })
+							await fill('input[name="key"]', TEST_API_KEY)
+							await click("Sign in")
+							expect(await sendTask("after-refresh", 2)).toContain("echo:after-refresh")
+							expect(fixture.provider.counts().refreshes).toBeGreaterThan(rotations)
+							expect(fixture.provider.counts().exchanges).toBe(1)
+							for (const { prompt, text } of await replies(2, "refreshed")) {
+								expect(text).toContain(`echo:${prompt}`)
+							}
+							expect(fixture.mcp.calls.map(({ tool }) => tool)).toEqual(expectedTools)
+
+							progress("archive the credential from Chrome")
+							await send("Page.navigate", { url: fixture.origin + "/vaults/" + vault.id })
+							await click("Archive", "button", "#vault-credentials")
+							await visible("Archived")
+							await until(async () => {
+								const details = await api.apiJson<{ readonly archived_at: string | null }>(
+									`/v1/vaults/${vault.id}/credentials/${credential.id}`,
+								)
+								expect(details.status).toBe(200)
+								return typeof details.body.archived_at === "string"
+							}, "the archived credential receipt")
+							const requestsBefore = fixture.provider.requests.length
+
+							await send("Page.navigate", { url: sessionUrl })
+							const last = await sendTask("after-revocation", 3)
+							expect(last).not.toContain("echo:after-revocation")
+							expect(last).toMatch(/credential|archiv|unavailable|refused/iu)
+							expect(fixture.provider.requests).toHaveLength(requestsBefore)
+							return requestsBefore
+						},
+						{ arguments: fixture.browserArguments },
 					)
-					expect([200, 202]).toContain(revoked.status)
-					const networkBefore = fixture.provider.requests.length
-					const last = await api.replyAfterTurn(session.id, "after-revocation", 3)
-					expect(last).not.toContain("echo:after-revocation")
-					expect(last).toMatch(/credential|archiv|unavailable|refused/iu)
-					expect(fixture.provider.requests).toHaveLength(networkBefore)
+					const apiReply = await api.replyAfterTurn(session.id, "api-after-revocation", 4)
+					await expect.poll(async () => (await agentReplies()).length).toBe(4)
+					expect(apiReply).not.toContain("echo:api-after-revocation")
+					expect(apiReply).toMatch(/credential|archiv|unavailable|refused/iu)
 					for (const { prompt, text } of await replies(3, "revoked")) {
 						expect(text).not.toContain(`echo:${prompt}`)
 						expect(text).toMatch(/credential|archiv|unavailable|refused/iu)
