@@ -68,6 +68,7 @@ describe("Agents", () => {
 			expect(event.harness).toBe("pi")
 			expect(Schema.encodeSync(codec)(event)).toEqual({
 				...fact,
+				model: { ...fact.model, provider_credential_id: "" },
 				harness: "pi",
 				metadata: EMPTY_RESOURCE_METADATA,
 			})
@@ -76,7 +77,12 @@ describe("Agents", () => {
 
 	it("recovers an earlier Agent snapshot and writes the current version", () => {
 		const codec = Schema.toCodecJson(AgentStateSnapshot)
-		const { harness: _harness, metadata: _metadata, ...initial } = Agent.definition.initial
+		const {
+			harness: _harness,
+			metadata: _metadata,
+			provider_credential_id: _credential,
+			...initial
+		} = Agent.definition.initial
 		const retained = {
 			...initial,
 			status: "active",
@@ -86,15 +92,25 @@ describe("Agents", () => {
 			model_id: "gpt-5.4",
 		}
 		const state = Schema.decodeSync(codec)({ schema_version: 1, state: retained })
-		expect(state).toEqual({ ...retained, harness: "pi", metadata: EMPTY_RESOURCE_METADATA })
-		expect(Schema.encodeSync(codec)(state)).toEqual({ schema_version: 3, state })
+		expect(state).toEqual({
+			...retained,
+			harness: "pi",
+			metadata: EMPTY_RESOURCE_METADATA,
+			provider_credential_id: "",
+		})
+		expect(Schema.encodeSync(codec)(state)).toEqual({ schema_version: 4, state })
 		for (const harness of AGENT_HARNESSES) {
 			const versioned = Schema.decodeSync(codec)({
 				schema_version: 2,
 				state: { ...retained, harness },
 			})
-			expect(versioned).toEqual({ ...retained, harness, metadata: EMPTY_RESOURCE_METADATA })
-			expect(Schema.encodeSync(codec)(versioned)).toEqual({ schema_version: 3, state: versioned })
+			expect(versioned).toEqual({
+				...retained,
+				harness,
+				metadata: EMPTY_RESOURCE_METADATA,
+				provider_credential_id: "",
+			})
+			expect(Schema.encodeSync(codec)(versioned)).toEqual({ schema_version: 4, state: versioned })
 		}
 		expect(() => Schema.decodeSync(codec)({ schema_version: 2, state: retained })).toThrow()
 		expect(
@@ -102,7 +118,57 @@ describe("Agents", () => {
 				schema_version: 3,
 				state: { ...retained, harness: "pi" },
 			}),
-		).toEqual({ ...retained, harness: "pi", metadata: EMPTY_RESOURCE_METADATA })
+		).toEqual({
+			...retained,
+			harness: "pi",
+			metadata: EMPTY_RESOURCE_METADATA,
+			provider_credential_id: "",
+		})
+	})
+
+	it.effect("pins a new agent version when only its inference credential changes", () => {
+		const agent = Agent.ref("agent_key_change")
+		const first = AgentVersionId.make("aver_key_first")
+		const second = AgentVersionId.make("aver_key_second")
+		const one = "pcrd_00000000000000000000000000000001"
+		const two = "pcrd_00000000000000000000000000000002"
+		const config = { ...standardConfiguration, name: "Provider key example" }
+		return story(
+			Story.given(
+				agent,
+				new AgentCreated({
+					...config,
+					model: { ...config.model, provider_credential_id: one },
+					version: 1,
+					version_id: first,
+				}),
+			),
+			Story.when(
+				new UpdateAgent({
+					agent_id: agent.id,
+					expected_version: 1,
+					next_version_id: second,
+					configuration: { ...config, model: { ...config.model, provider_credential_id: two } },
+				}),
+			),
+			Story.then(
+				agent,
+				new AgentUpdated({
+					...config,
+					model: { ...config.model, provider_credential_id: two },
+					version: 2,
+					version_id: second,
+				}),
+			),
+			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
+				id: first,
+				model: { ...config.model, provider_credential_id: one },
+			}),
+			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 2), {
+				id: second,
+				model: { ...config.model, provider_credential_id: two },
+			}),
+		)
 	})
 
 	it("round-trips retained harness labels and refuses empty ones in snapshots", () => {
@@ -482,7 +548,7 @@ describe("Agents", () => {
 				version: 1,
 				current_version_id: v1,
 				name: "Coding Assistant",
-				model: { id: "gpt-5.4" },
+				model: { id: "gpt-5.4", provider_credential_id: "" },
 				system: "You are helpful.",
 				description: "General coding agent",
 				created_at: t0,
@@ -495,7 +561,7 @@ describe("Agents", () => {
 				type: "agent",
 				version: 1,
 				name: "Coding Assistant",
-				model: { id: "gpt-5.4" },
+				model: { id: "gpt-5.4", provider_credential_id: "" },
 				system: "You are helpful.",
 				description: "General coding agent",
 				created_at: t0,
@@ -583,7 +649,7 @@ describe("Agents", () => {
 				version: 2,
 				current_version_id: v2,
 				name: "Reviewer",
-				model: { id: "gpt-5.4" },
+				model: { id: "gpt-5.4", provider_credential_id: "" },
 				system: "Review every pull request carefully.",
 				description: "Code reviewer",
 				created_at: t0,
@@ -596,7 +662,7 @@ describe("Agents", () => {
 				type: "agent",
 				version: 1,
 				name: "Reviewer",
-				model: { id: "gpt-5.4" },
+				model: { id: "gpt-5.4", provider_credential_id: "" },
 				system: null,
 				description: null,
 				created_at: t0,
@@ -607,7 +673,7 @@ describe("Agents", () => {
 				type: "agent",
 				version: 2,
 				name: "Reviewer",
-				model: { id: "gpt-5.4" },
+				model: { id: "gpt-5.4", provider_credential_id: "" },
 				system: "Review every pull request carefully.",
 				description: "Code reviewer",
 				created_at: t1,
@@ -722,7 +788,7 @@ describe("Agents", () => {
 				version: 1,
 				current_version_id: v1,
 				name: "Worker",
-				model: { id: "gpt-5.4" },
+				model: { id: "gpt-5.4", provider_credential_id: "" },
 				system: "Run tasks.",
 				description: null,
 				created_at: t0,
@@ -853,7 +919,7 @@ describe("Agents", () => {
 				version: 9,
 				current_version_id: v[8]!,
 				name: "Planner III",
-				model: { id: "gpt-5.5" },
+				model: { id: "gpt-5.5", provider_credential_id: "" },
 				system: null,
 				description: "",
 				created_at: t0,
@@ -866,7 +932,7 @@ describe("Agents", () => {
 				type: "agent",
 				version: 2,
 				name: "Planner II",
-				model: { id: "gpt-5.4" },
+				model: { id: "gpt-5.4", provider_credential_id: "" },
 				system: "Plan.",
 				description: "Plans work",
 				created_at: t1,
@@ -917,6 +983,7 @@ describe("Agents", () => {
 				version: 1,
 				current_version_id: v1,
 				...head,
+				model: { ...head.model, provider_credential_id: "" },
 				created_at: t0,
 				updated_at: t0,
 				archived_at: null,

@@ -1,5 +1,5 @@
 import type { CreateAgentBody } from "./Api.ts"
-import type { AgentHarness, AgentModel } from "./Schemas.ts"
+import type { AgentHarness, AgentModelWithCredential } from "./Schemas.ts"
 
 export const AGENT_HARNESSES = [
 	"pi",
@@ -14,8 +14,9 @@ export const DEFAULT_AGENT_HARNESS = AGENT_HARNESSES[0]
 export const isAgentHarness = (value: string): value is AgentHarness =>
 	AGENT_HARNESSES.some((harness) => harness === value)
 
-export const normalizeAgentModel = (input: string | AgentModel): AgentModel =>
-	typeof input === "string" ? { id: input } : input
+export const normalizeAgentModel = (
+	input: string | AgentModelWithCredential,
+): AgentModelWithCredential => (typeof input === "string" ? { id: input } : input)
 
 export const normalizeAgentCreateBody = ({
 	name,

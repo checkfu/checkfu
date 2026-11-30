@@ -1,6 +1,8 @@
+import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { resolveHarnessModel, supportsHarnessModel } from "../Harness/AgentHarnessAdmission.ts"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, AgentModelWithCredential } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import {
 	ArchiveAgentIfCurrent,
@@ -80,7 +82,7 @@ export const IsSupportedAgentModel = Context.Reference<(modelId: string) => bool
 	{ defaultValue: () => defaultIsSupportedModel },
 )
 
-const unsupportedModel = (model: AgentModel, emptyCreate = false) =>
+const unsupportedModel = (model: AgentModelWithCredential, emptyCreate = false) =>
 	reject(
 		400,
 		model.id.length > MAX_MODEL_ID_LENGTH
@@ -149,8 +151,17 @@ const declaredTools = (tools: ReadonlyArray<AgentTool>, servers: ReadonlyArray<s
 		return { tools, text }
 	})
 
+const storedModel = (model: AgentModelWithCredential): AgentModel => ({
+	id: model.id,
+	provider_credential_id: model.provider_credential_id ?? "",
+})
+
+const publicModel = ({ id, provider_credential_id }: AgentModel): AgentModelWithCredential =>
+	provider_credential_id === "" ? { id } : { id, provider_credential_id }
+
 const publicAgent = ({ metadata, current_version_id: _versionId, ...agent }: AgentSnapshot) => ({
 	...agent,
+	model: publicModel(agent.model),
 	...resourceMetadataFields(metadata),
 })
 
@@ -218,7 +229,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					version,
 					name: snapshot.name,
 					harness: snapshot.harness,
-					model: snapshot.model,
+					model: publicModel(snapshot.model),
 					system: snapshot.system,
 					description: snapshot.description,
 					mcp_servers: snapshot.mcp_servers,
@@ -238,7 +249,11 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				return yield* readVersion(head, version)
 			})
 
-		const validateExecution = (harness: AgentHarness, model: AgentModel, emptyCreate = false) =>
+		const validateExecution = (
+			harness: AgentHarness,
+			model: AgentModelWithCredential,
+			emptyCreate = false,
+		) =>
 			Effect.gen(function* () {
 				const target = resolveHarnessModel(
 					harness,
@@ -257,6 +272,18 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				}
 				if (!supportsHarnessModel(harness, target)) {
 					return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
+				}
+				const credentialId = model.provider_credential_id
+				if (credentialId !== undefined && credentialId !== null) {
+					if (harness !== "pi") {
+						return yield* reject(400, "Choose the Pi harness to use a dashboard model credential.")
+					}
+					const registry = yield* ProviderCredentialRegistry
+					const credential =
+						registry === null ? null : yield* registry.getProviderCredential(credentialId)
+					if (credential === null || credential.provider !== target?.provider) {
+						return yield* reject(400, "Select an active credential for the model's provider.")
+					}
 				}
 			})
 
@@ -313,7 +340,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					version: minted.version,
 					name: minted.name,
 					harness: minted.harness,
-					model: minted.model,
+					model: publicModel(minted.model),
 					system: minted.system,
 					description: minted.description,
 					mcp_servers: minted.mcp_servers,
@@ -404,7 +431,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 								version_id: versionId,
 								name,
 								harness,
-								model,
+								model: storedModel(model),
 								system,
 								description,
 								mcp_servers: mcpServers.text,
@@ -494,8 +521,18 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					if (!isAgentHarness(harness)) {
 						return yield* reject(400, "Choose an available harness to update this agent.")
 					}
-					const model =
+					const submittedModel =
 						modelInput === undefined ? { id: head.model_id } : normalizeAgentModel(modelInput)
+					const credentialId =
+						submittedModel.provider_credential_id === undefined
+							? head.provider_credential_id === ""
+								? undefined
+								: ProviderCredentialId.make(head.provider_credential_id)
+							: submittedModel.provider_credential_id
+					const model = {
+						id: submittedModel.id,
+						...(credentialId === undefined ? {} : { provider_credential_id: credentialId }),
+					}
 					if (
 						named.harness !== undefined ||
 						modelInput !== undefined ||
@@ -517,7 +554,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 					const configuration = {
 						name: named.name ?? head.name,
 						harness,
-						model,
+						model: storedModel(model),
 						system:
 							named.system === undefined ? (head.has_system ? head.system : null) : named.system,
 						description:

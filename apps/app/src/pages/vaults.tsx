@@ -1,3 +1,4 @@
+import { ProviderCredentialsPanel } from "../provider-credentials.tsx"
 import { McpConnection } from "../mcp-connection.tsx"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -92,6 +93,7 @@ export function VaultsPage(): React.JSX.Element {
 				]}
 			/>
 			<Pager next={page.next_page} paged={search.page !== undefined} />
+			<ProviderCredentialsPanel />
 		</>
 	)
 }

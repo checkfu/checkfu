@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { COMPATIBILITY_DATE, TRACE_SAMPLING_RATE } from "../Compatibility.ts"
 import { Connection } from "../Connection/Connection.do.ts"
+import { PROVIDER_CREDENTIAL_REGISTRY } from "../Connection/ProviderCredentialRegistry.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { PiHarnessWorker, TURN_CODE_UPDATE_STRATEGY } from "./PiHarness.ts"
 import { piHarnessAiBindingProps } from "./PiModels.ts"
@@ -34,7 +35,14 @@ export const piHarnessImplementation = Effect.gen(function* () {
 	const piSession = placedStub(yield* PiSession, where)
 	const workspace = placedStub(yield* SessionWorkspace, where)
 	const connection = placedStub(yield* Connection, where)
+	const providerCredentials = () => connection(PROVIDER_CREDENTIAL_REGISTRY)
 	return PiHarnessWorker.of({
+		listProviderCredentials: () => Effect.orDie(providerCredentials().listProviderCredentials()),
+		getProviderCredential: (id) => Effect.orDie(providerCredentials().getProviderCredential(id)),
+		createProviderCredential: (...args) =>
+			Effect.orDie(providerCredentials().createProviderCredential(...args)),
+		revokeProviderCredential: (id) =>
+			Effect.orDie(providerCredentials().revokeProviderCredential(id)),
 		startMcpAuthorization: (vaultId, request) =>
 			Effect.orDie(connection(vaultId).startMcpAuthorization(request)),
 		stageMcpAuthorization: (vaultId, ...args) =>
@@ -53,6 +61,8 @@ export const piHarnessImplementation = Effect.gen(function* () {
 		mcpCancel: (vault, ...args) => Effect.orDie(connection(vault).mcpCancel(...args)),
 		apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
 		runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
+		runManagedProviderTurn: (conversation, request) =>
+			Effect.orDie(piSession(conversation).runTurn(request)),
 		abortTurn: (conversation, operationId) =>
 			Effect.orDie(piSession(conversation).abortTurn(operationId)),
 		enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),

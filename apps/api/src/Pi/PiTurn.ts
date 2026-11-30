@@ -1,10 +1,11 @@
-import { EnvironmentConfig, NonEmptyString } from "@checkfu/sdk/Schemas"
+import { EnvironmentConfig, NonEmptyString, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { ModelUsage, PositiveInt } from "@checkfu/domain/Session/SessionTypes"
 import {
 	HarnessActionAnswer,
 	HarnessRecoveredTurn,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
+	ManagedProviderTurnRequest,
 } from "../Harness/TurnContract.ts"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
@@ -25,6 +26,12 @@ export const PiAdmittedExecution = Schema.Struct({
 	turn: PositiveInt,
 	operationId: NonEmptyString,
 	segment: PositiveInt,
+	modelCredential: Schema.optionalKey(
+		Schema.Struct({
+			id: ProviderCredentialId,
+			provider: NonEmptyString,
+		}),
+	),
 })
 export type PiAdmittedExecution = typeof PiAdmittedExecution.Type
 
@@ -68,6 +75,10 @@ export const PiHarnessCalls = {
 		result: Schema.Boolean,
 	},
 	runTurn: { args: Schema.Tuple([Schema.String, HarnessTurnRequest]), result: HarnessTurnOutcome },
+	runManagedProviderTurn: {
+		args: Schema.Tuple([Schema.String, ManagedProviderTurnRequest]),
+		result: HarnessTurnOutcome,
+	},
 	abortTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Boolean },
 	listOutputs: {
 		args: Schema.Tuple([Schema.String, Schema.Int]),

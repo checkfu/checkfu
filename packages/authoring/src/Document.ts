@@ -92,7 +92,12 @@ export const agentDefinitionYaml = ({
 		{
 			name,
 			...(harness === undefined || harness === "pi" ? {} : { harness }),
-			model: typeof model === "string" ? model : model.id,
+			model:
+				typeof model === "string"
+					? model
+					: model.provider_credential_id === undefined
+						? model.id
+						: model,
 			...(description === undefined || description === null ? {} : { description }),
 			...(system === undefined || system === null ? {} : { system }),
 			...(metadata && Object.keys(metadata).length > 0 ? { metadata } : {}),

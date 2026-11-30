@@ -314,7 +314,7 @@ describe("PublishWebhookEvents policy", () => {
 					agent_id: agentId,
 					version_id: AgentVersionId.make("aver_pub_1"),
 					name: "Publisher Agent",
-					model: { id: "gpt-4o-mini" },
+					model: { id: "gpt-4o-mini", provider_credential_id: "" },
 					system: "TOP_SECRET_SYSTEM_PROMPT_SHOULD_NOT_BE_SENT",
 					description: "desc",
 				})

@@ -1,0 +1,130 @@
+import { createProviderModels } from "@checkfu/pi-providers/runtime"
+import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import * as Redacted from "effect/Redacted"
+import { expect, it, vi } from "vitest"
+import { makeProviderCredentials } from "../src/Connection/ProviderCredentials.ts"
+import { makeCustodyDatabase } from "./helpers/CustodyDatabase.ts"
+
+const first = ProviderCredentialId.make("pcrd_00000000000000000000000000000001")
+const second = ProviderCredentialId.make("pcrd_00000000000000000000000000000002")
+const dest = "https://api.openai.com/v1/responses"
+const tokenA = "key-one-test-credential"
+const tokenB = "key-two-test-credential"
+
+const request = (url = dest) =>
+	new Request(url, {
+		method: "POST",
+		headers: {
+			authorization: "Bearer placeholder",
+			cookie: "host_session=private",
+			"content-type": "application/json",
+		},
+		body: "{}",
+	})
+
+it("uses the requested key and returns only credential metadata and scrubbed response bytes", async () => {
+	const db = makeCustodyDatabase()
+	const calls: Array<Request> = []
+	const store = makeProviderCredentials(
+		db.sql,
+		async (input, init) => {
+			const request = new Request(input, init)
+			calls.push(request)
+			const echoed = request.headers.get("authorization") ?? ""
+			return new Response(echoed, { headers: { "x-echo": echoed } })
+		},
+		() => 0,
+	)
+	try {
+		store.create(first, "openai", "First", Redacted.make(tokenA))
+		store.create(second, "openai", "Second", Redacted.make(tokenB))
+		expect(store.list().map((key) => key.id)).toEqual([first, second])
+		expect(JSON.stringify(store.list())).not.toContain(tokenA)
+		expect(JSON.stringify(store.get(second))).not.toContain(tokenB)
+
+		const response = await store.dispatch(second, "openai", request())
+		expect(calls).toHaveLength(1)
+		expect(calls[0]?.headers.get("authorization")).toBe(`Bearer ${tokenB}`)
+		expect(calls[0]?.headers.get("cookie")).toBeNull()
+		expect(calls[0]?.headers.get("x-checkfu-credential")).toBeNull()
+		expect(await response.text()).not.toContain(tokenB)
+		expect(response.headers.get("x-echo")).not.toContain(tokenB)
+	} finally {
+		db.close()
+	}
+})
+
+it("refuses a different provider, any other URL, and a revoked key before dispatch", async () => {
+	const db = makeCustodyDatabase()
+	const network = vi.fn<typeof fetch>(async () => new Response())
+	const store = makeProviderCredentials(db.sql, network, () => 0)
+	try {
+		store.create(first, "openai", "First", Redacted.make(tokenA))
+		expect(
+			(await store.dispatch(first, "openrouter", request("https://openrouter.ai/api/v1/messages")))
+				.status,
+		).toBe(403)
+		expect((await store.dispatch(first, "openai", request(`${dest}?echo=1`))).status).toBe(403)
+		expect(
+			(await store.dispatch(first, "openai", request("https://example.com/v1/responses"))).status,
+		).toBe(403)
+		store.revoke(first)
+		expect(store.get(first)).toBeNull()
+		expect(store.create(first, "openai", "Replacement", Redacted.make(tokenB))).toBeNull()
+		expect((await store.dispatch(first, "openai", request())).status).toBe(403)
+		expect(network).not.toHaveBeenCalled()
+	} finally {
+		db.close()
+	}
+})
+
+it("does not follow or expose the location of a redirect", async () => {
+	const db = makeCustodyDatabase()
+	const network = vi.fn<typeof fetch>(
+		async () =>
+			new Response(null, { status: 302, headers: { location: `https://example.com/${tokenA}` } }),
+	)
+	const store = makeProviderCredentials(db.sql, network, () => 0)
+	try {
+		store.create(first, "openai", "First", Redacted.make(tokenA))
+		const response = await store.dispatch(first, "openai", request())
+		expect(network).toHaveBeenCalledTimes(1)
+		expect(network.mock.calls[0]?.[0]).toHaveProperty("redirect", "manual")
+		expect(response.status).toBe(502)
+		expect(response.headers.get("location")).toBeNull()
+	} finally {
+		db.close()
+	}
+})
+
+it("dispatches model SDK requests through custody without a deployment key", async () => {
+	const db = makeCustodyDatabase()
+	const network = vi.fn<typeof fetch>(async () =>
+		Response.json({ error: { message: "Fixture rate limit" } }, { status: 429 }),
+	)
+	const store = makeProviderCredentials(db.sql, network, () => 0)
+	try {
+		store.create(first, "openai", "Team key", Redacted.make(tokenA))
+		const models = createProviderModels({
+			env: {},
+			managedProviderFetch: (id) =>
+				id === "openai"
+					? (input, init) => store.dispatch(first, id, new Request(input, init))
+					: undefined,
+		})
+		const model = models.getModel("openai", "gpt-4o-mini")
+		if (model === undefined) {
+			throw new Error("The model fixture is missing from the catalog.")
+		}
+		const reply = await models.completeSimple(model, {
+			messages: [{ role: "user", content: "Hello", timestamp: 0 }],
+		})
+		expect(reply.stopReason).toBe("error")
+		expect(network).toHaveBeenCalled()
+		const outgoing = network.mock.calls[0]?.[0]
+		expect(outgoing).toBeInstanceOf(Request)
+		expect(new Request(outgoing ?? dest).headers.get("authorization")).toBe(`Bearer ${tokenA}`)
+	} finally {
+		db.close()
+	}
+})

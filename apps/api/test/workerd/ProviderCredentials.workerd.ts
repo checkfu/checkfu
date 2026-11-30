@@ -1,0 +1,92 @@
+import { expect, it } from "vitest"
+import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import { piSessionHelpers } from "./PiSessionStack.ts"
+import { startAlchemyDev } from "./WorkerdStack.ts"
+
+it("uses each agent's chosen key and refuses a revoked key before another request", async ({
+	signal,
+}) => {
+	const provider = await startFakeOpenAIResponsesServer((request) => ({
+		kind: "reply",
+		text: `Echo: ${request.lastUserText}`,
+		inputTokens: 17,
+		outputTokens: 9,
+	}))
+	let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+	try {
+		worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
+			canonicalOpenAI: true,
+			oauthProviderUrl: `${provider.baseUrl}/responses`,
+			signal,
+			fixture: {
+				config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
+				stack: "ProviderCredentialsFixture",
+				worker: "ApiWorker",
+				harness: true,
+			},
+		})
+		const api = piSessionHelpers({
+			baseUrl: () => worker?.baseUrl ?? "",
+			agentId: () => "",
+			environmentId: () => "",
+		})
+		const path = "/v1/provider_credentials"
+		expect((await fetch(`${worker.baseUrl}${path}`)).status).toBe(401)
+		const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
+			name: "Provider key test",
+		})
+		const one = "pcrd_00000000000000000000000000000001"
+		const two = "pcrd_00000000000000000000000000000002"
+		const tokenOne = "provider-fixture-one"
+		const tokenTwo = "provider-fixture-two"
+		let lastSession = ""
+		for (const [id, key] of [
+			[one, tokenOne],
+			[two, tokenTwo],
+		] as const) {
+			const result = await api.apiFetch(`${path}/${id}`, {
+				method: "PUT",
+				body: { provider: "openai", display_name: id, key },
+			})
+			expect(result.status, await result.clone().text()).toBe(200)
+			expect(await result.text()).not.toContain(key)
+			const agent = await api.createResource<{ readonly id: string }>("/v1/agents", {
+				name: id,
+				model: { id: "gpt-4o-mini", provider_credential_id: id },
+			})
+			const session = await api.createResource<{ readonly id: string }>("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+			})
+			lastSession = session.id
+			const reply = await api.replyAfterTurn(session.id, id, 1)
+			expect(
+				reply,
+				JSON.stringify({
+					requests: provider.requests.length,
+					events: await api.listAllEvents(session.id),
+				}),
+			).toBe(`Echo: ${id}`)
+		}
+		expect(provider.requests.map((request) => request.authorization)).toEqual([
+			`Bearer ${tokenOne}`,
+			`Bearer ${tokenTwo}`,
+		])
+		expect((await api.apiFetch(`${path}/${two}`, { method: "DELETE" })).status).toBe(204)
+		const listed = await api.apiFetch(path)
+		expect(await listed.text()).not.toContain(tokenTwo)
+		const rejected = await api.apiFetch("/v1/agents", {
+			method: "POST",
+			body: { name: "Revoked", model: { id: "gpt-4o-mini", provider_credential_id: two } },
+		})
+		expect(rejected.status).toBe(400)
+		await api.replyAfterTurn(lastSession, "This turn uses a revoked key", 2)
+		expect(
+			(await api.listAllEvents(lastSession)).some((event) => event.type === "session.error"),
+		).toBe(true)
+		expect(provider.requests).toHaveLength(2)
+	} finally {
+		await worker?.stop()
+		await provider.close()
+	}
+}, 300_000)

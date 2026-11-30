@@ -159,7 +159,7 @@ const agentsCreateCommand = CommandMake(
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				"Model ID string or model object ({id}) (accepts value, JSON/YAML object, or @file)",
+				"Model ID string or an object with an ID and optional provider credential (accepts value, JSON/YAML object, or @file)",
 			),
 			FlagOptional,
 		),
@@ -435,7 +435,7 @@ const agentsUpdateCommand = CommandMake(
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
-				"Updated model ID string or model object ({id}) (accepts value, JSON/YAML object, or @file)",
+				"Updated model ID string or an object with an ID and optional provider credential (accepts value, JSON/YAML object, or @file)",
 			),
 			FlagOptional,
 		),

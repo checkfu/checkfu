@@ -302,6 +302,7 @@ interface WorkerdDevOptions {
 	readonly fixture?: typeof webhookFanoutFixture & { readonly harness?: boolean }
 	readonly webhookEgressUrl?: string
 	readonly oauthProviderUrl?: string
+	readonly canonicalOpenAI?: boolean
 	readonly viteAllowedHost?: string
 	readonly signal?: AbortSignal
 	readonly logs?: Array<string>
@@ -343,7 +344,7 @@ export const startAlchemyDev = async (
 			envFile,
 			[
 				`CHECKFU_API_KEY=${TEST_API_KEY}`,
-				`OPENAI_API_KEY=${TEST_OPENAI_KEY}`,
+				...(options?.canonicalOpenAI === true ? [] : [`OPENAI_API_KEY=${TEST_OPENAI_KEY}`]),
 				`ANTHROPIC_API_KEY=${TEST_ANTHROPIC_KEY}`,
 				...(options?.deepSeekBaseUrl === undefined
 					? []
@@ -356,7 +357,7 @@ export const startAlchemyDev = async (
 				`CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY=${TEST_CUSTOM_API_KEY}`,
 				`CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET=${TEST_CUSTOM_HEADER_SECRET}`,
 				`CHECKFU_PROVIDERS='${customProvidersJson}'`,
-				`CHECKFU_OPENAI_BASE_URL=${openAIBaseUrl}`,
+				...(options?.canonicalOpenAI === true ? [] : [`CHECKFU_OPENAI_BASE_URL=${openAIBaseUrl}`]),
 				...(options?.customHarness === undefined
 					? []
 					: [

@@ -1,3 +1,4 @@
+import type { PiHarnessShape } from "../Pi/PiHarness.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import { DEFAULT_AGENT_HARNESS, isAgentHarness } from "@checkfu/sdk/AgentInput"
@@ -59,7 +60,7 @@ export class TurnExecutor extends Context.Service<TurnExecutor, TurnExecutorServ
 ) {}
 
 export const makeTurnExecutor = (
-	pi: AlternateHarnessShape,
+	pi: AlternateHarnessShape & Partial<Pick<PiHarnessShape, "runManagedProviderTurn">>,
 	alternate: AlternateHarnessShape,
 ): TurnExecutorService => {
 	const runtimes = { pi, alternate }
@@ -75,6 +76,19 @@ export const makeTurnExecutor = (
 						true,
 					),
 				)
+			}
+			const modelCredentialId = request.modelCredentialId
+			if (modelCredentialId !== undefined) {
+				const run = pi.runManagedProviderTurn
+				return harness !== DEFAULT_AGENT_HARNESS || run === undefined
+					? Effect.succeed(
+							failedHarnessTurn(
+								"managed_provider_unavailable",
+								"The harness cannot use the selected provider credential.",
+								true,
+							),
+						)
+					: harnessCall(Effect.suspend(() => run(conversation, { ...request, modelCredentialId })))
 			}
 			return harnessCall(Effect.suspend(() => owner(harness).runTurn(conversation, request))).pipe(
 				Effect.withSpan("TurnExecutor.runTurn"),

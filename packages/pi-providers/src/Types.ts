@@ -94,6 +94,8 @@ export interface CloudflareAiBindingLike {
 }
 
 export interface ProviderRuntimeConfig {
+	/** Returns an inference transport bound to the current admitted operation. */
+	readonly managedProviderFetch?: (provider: string) => typeof fetch | undefined
 	readonly env: Readonly<Record<string, string | undefined>>
 	readonly aiBinding?: CloudflareAiBindingLike | null
 	readonly baseUrlOverrides?: Readonly<Record<string, string | null | undefined>>

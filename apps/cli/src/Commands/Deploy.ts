@@ -7,7 +7,6 @@ import {
 	assertCloudflareWorkerEnvByteLimit,
 	checkProviderCredentials,
 	findProvider,
-	inferProviderForApiKey,
 	parseCustomProvidersManifest,
 	providerRequiredSecretEnvs,
 	serializeCustomProviderCatalog,
@@ -19,7 +18,6 @@ import { createHash } from "node:crypto"
 import * as Command from "effect/cli/Command"
 import * as Hex from "effect/encoding/Hex"
 import * as Flag from "effect/cli/Flag"
-import * as Prompt from "effect/cli/Prompt"
 import * as Config from "effect/Config"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Context from "effect/Context"
@@ -31,7 +29,6 @@ import * as Option from "effect/Option"
 import * as Path from "effect/Path"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
-import * as Redacted from "effect/Redacted"
 import * as Ref from "effect/Ref"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
@@ -117,20 +114,8 @@ export const MODEL_PROVIDERS: ReadonlyArray<ModelProvider> = [
 	{ name: "DeepSeek", env: "DEEPSEEK_API_KEY", model: "deepseek-flash", harness: "deepseek" },
 ]
 
-const OPENAI_PROVIDER = singleKeyProvider("openai")
 const CUSTOM_HARNESS_URL_ENV = "CHECKFU_CUSTOM_HARNESS_URL"
 const CUSTOM_HARNESS_TOKEN_ENV = "CHECKFU_CUSTOM_HARNESS_TOKEN"
-
-export const providerForKey = (key: string): ModelProvider => {
-	const inferred = inferProviderForApiKey(key)
-	if (inferred !== undefined) {
-		const matched = MODEL_PROVIDERS.find((candidate) => candidate.name === inferred.name)
-		if (matched !== undefined) {
-			return matched
-		}
-	}
-	return OPENAI_PROVIDER
-}
 
 export interface Checkout {
 	readonly root: string
@@ -491,28 +476,6 @@ const generateApiKey = Effect.map(
 	(bytes) => `ck_${Hex.encode(bytes)}`,
 )
 
-const promptForProviderKey = (retry: string) =>
-	Effect.gen(function* () {
-		const stdio = yield* Stdio.Stdio
-		if (!(yield* stdio.stdinIsTerminal)) {
-			const envList = [...MODEL_PROVIDERS.map((provider) => provider.env), "CLOUDFLARE_GATEWAY_ID"]
-			return yield* configError(
-				`No model provider key found. Export ${envList.slice(0, -1).join(", ")}, or ${envList.at(-1)} and run \`${retry}\` again.`,
-			)
-		}
-		const key = yield* Prompt.run(
-			Prompt.Hidden({
-				message:
-					"Paste an Anthropic, OpenAI, or OpenRouter API key (your agents call the model with it)",
-				validate: (value) =>
-					value.trim().length === 0
-						? Effect.fail("An API key is required.")
-						: Effect.succeed(value),
-			}),
-		).pipe(Effect.mapError(() => interrupted("Deploy cancelled.")))
-		return Redacted.value(key).trim()
-	})
-
 const syncEnvEntry = (
 	contents: string,
 	name: string,
@@ -791,12 +754,6 @@ const prepareEnvFile = (envFile: string, retry: string, managed = false) =>
 			}
 		}
 
-		if (provider === undefined) {
-			const key = yield* promptForProviderKey(retry)
-			provider = providerForKey(key)
-			contents = yield* setDotEnvValue(contents, provider.env, key)
-		}
-
 		if (!isSendableApiKey(apiKey)) {
 			return yield* configError(
 				`${API_KEY_ENV} cannot be sent in an HTTP header: it must be printable ASCII with no spaces or line breaks. Nothing was deployed.`,
@@ -1025,9 +982,9 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 		const file = yield* writeSavedConnection({ url, api_key: apiKey })
 
 		const starterModel =
-			provider.model !== undefined
+			provider?.model !== undefined
 				? formatShellArg(provider.model)
-				: provider.id === undefined
+				: provider?.id === undefined
 					? "<model-id>"
 					: `${provider.id}/<model-id>`
 		const exported = yield* explicitBaseUrl(Option.none())
@@ -1044,13 +1001,20 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 				...(app === undefined ? [] : [`  Dashboard  ${app.replace(/\/+$/, "")}`]),
 				...(mcp === undefined ? [] : [`  MCP        ${mcp.replace(/\/+$/, "")}/mcp`]),
 				"",
-				"Next, create an agent, an environment, and a session, then connect to it:",
-				"",
-				`  ${COMMAND} agents create --name Assistant${provider.harness === undefined ? "" : ` --harness ${provider.harness}`} --model ${starterModel}`,
-				`  ${COMMAND} environments create --name default`,
-				`  ${COMMAND} sessions create --agent <agent-id> --environment-id <environment-id>`,
-				`  ${COMMAND} sessions connect <session-id>`,
-				"",
+				...(provider === undefined
+					? [
+							"Add a model provider credential under Vaults in the dashboard, then select it on an agent.",
+							"",
+						]
+					: [
+							"Next, create an agent, an environment, and a session, then connect to it:",
+							"",
+							`  ${COMMAND} agents create --name Assistant${provider.harness === undefined ? "" : ` --harness ${provider.harness}`} --model ${starterModel}`,
+							`  ${COMMAND} environments create --name default`,
+							`  ${COMMAND} sessions create --agent <agent-id> --environment-id <environment-id>`,
+							`  ${COMMAND} sessions connect <session-id>`,
+							"",
+						]),
 				...(elsewhere
 					? [
 							`This shell exports a different Checkfu URL. Unset it, or add \`--base-url ${url}\` after \`${COMMAND}\`.`,
