@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { setTimeout as delay } from "node:timers/promises"
 import { expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "../../api/test/workerd/CodingClients.ts"
 import type { CodingDriver } from "../../api/test/workerd/CodingJourney.ts"
@@ -61,7 +60,6 @@ it.skipIf(!required && !chrome)(
 						worker: "OAuthBrowserGateway",
 					},
 					oauthProviderUrl: fixture.providerUrl,
-					viteAllowedHost: "dashboard.workspace.test",
 				})
 				fixture.attach(worker.baseUrl)
 				Object.assign(task.meta, { workerLogs: worker.logs })
@@ -286,6 +284,9 @@ it.skipIf(!required && !chrome)(
 					for (const { prompt, text } of await replies(1, "connected")) {
 						expect(text).toContain(`echo:${prompt}`)
 					}
+					const scheduledAt = Math.ceil((Date.now() + 45_000) / 60_000) * 60_000
+					const scheduledTime = new Date(scheduledAt).toISOString()
+					const rotations = fixture.provider.counts().refreshes
 					const automation = await clients.applyAutomation({
 						name: "Connected tools automation",
 						agent: agent.id,
@@ -293,27 +294,35 @@ it.skipIf(!required && !chrome)(
 						initial_events: [
 							{
 								type: "user.message",
-								content: [{ type: "text", text: "automation-after-expiry" }],
+								content: [{ type: "text", text: "scheduled-after-expiry" }],
 							},
 						],
-						schedule: { type: "cron", expression: "17 0 1 1 *", timezone: "UTC" },
+						schedule: {
+							type: "cron",
+							expression: `${new Date(scheduledAt).getUTCMinutes()} * * * *`,
+							timezone: "UTC",
+						},
 						...bindings,
 					})
-					const rotations = fixture.provider.counts().refreshes
-					progress("wait for token expiry")
-					await delay(31_000, undefined, { signal })
-					progress("trigger authored automation")
-					const queued = await automation.run()
-					const runPath = `/v1/automations/${automation.id}/runs/${queued.run}`
+					progress("wait for scheduled automation after token expiry")
+					type ScheduledRun = {
+						readonly session_id: string | null
+						readonly trigger: { readonly type: string; readonly scheduled_at?: string }
+					}
+					const scheduledRuns = async () =>
+						(
+							await api.apiJson<{ readonly data: ReadonlyArray<ScheduledRun> }>(
+								`/v1/automations/${automation.id}/runs`,
+							)
+						).body.data
 					await expect
-						.poll(
-							async () =>
-								(await api.apiJson<{ readonly session_id: string | null }>(runPath)).body
-									.session_id,
-							{ timeout: 30_000 },
-						)
-						.toBeTruthy()
-					const run = (await api.apiJson<{ readonly session_id: string | null }>(runPath)).body
+						.poll(async () => (await scheduledRuns()).length, {
+							timeout: Math.max(30_000, scheduledAt - Date.now() + 30_000),
+						})
+						.toBe(1)
+					const run = (await scheduledRuns())[0]
+					assert.ok(run)
+					expect(run.trigger).toEqual({ type: "schedule", scheduled_at: scheduledTime })
 					assert.ok(run.session_id)
 					const automationSessionId = run.session_id
 					await api.waitForSession(
@@ -326,7 +335,7 @@ it.skipIf(!required && !chrome)(
 						.poll(async () => JSON.stringify(await api.listAllEvents(automationSessionId)), {
 							timeout: 10_000,
 						})
-						.toContain("echo:automation-after-expiry")
+						.toContain("echo:scheduled-after-expiry")
 					expect(fixture.provider.counts().refreshes).toBeGreaterThan(rotations)
 					await automation.archive()
 					const second = await api.replyAfterTurn(session.id, "after-refresh", 2)
@@ -363,6 +372,7 @@ it.skipIf(!required && !chrome)(
 					).not.toMatch(/private-(?:access|refresh|code)-/u)
 					Object.assign(task.meta, {
 						authorizationRequests: fixture.provider.counts(),
+						scheduledTrigger: run.trigger,
 						mcpCalls: fixture.mcp.calls.length,
 						packages: installed.evidence,
 						candidateIntegrity: installed.candidateIntegrity,

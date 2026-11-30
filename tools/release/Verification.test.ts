@@ -362,9 +362,6 @@ it("requires OAuth evidence on the surfaces each journey exercises", () => {
 		}
 		expect(report.blockers.some((blocker) => blocker.id === id)).toBe(true)
 	}
-	expect(report.gaps.find((gap) => gap.id === "mcp-oauth-refresh")?.reason).toContain(
-		"Automatic cron delivery",
-	)
 })
 
 it("requires every OAuth dispatch case with distinct identities, matching source and the registered owning file", () => {
@@ -552,7 +549,9 @@ it("keeps untouched surfaces, actual browser behavior and unsupported promises o
 	const cell = report.cells.find((row) => row.promise.includes("lost committed"))
 	expect(cell?.surfaces["mcp"]).toMatchObject({ status: "passed" })
 	expect(cell?.surfaces["ui"]).toMatchObject({ status: "unverified" })
-	expect(report.gaps.map((gap) => gap.id)).toContain("mcp-oauth-refresh")
+	expect(report.cases.find((row) => row.id === "oauth-authored-automation")?.status).toBe(
+		"unverified",
+	)
 	expect(report.cases.find((row) => row.id === "deployment-source")?.status).toBe("unverified")
 	expect(report.blockers.map((blocker) => blocker.id)).toContain("deployment-source")
 	expect(report.releaseQualified).toBe(false)

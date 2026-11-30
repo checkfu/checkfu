@@ -274,7 +274,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authorize a server in Chrome, use its MCP tools in an agent turn, refresh an expired token and refuse further requests after revocation",
 		surfaces: ["ui", "api"],
 		boundary:
-			"Chrome across distinct HTTPS sites, native dashboard/API/harness/Connection Workers, durable SQLite and a real Linux workspace; dashboard runs in Vite dev mode, external authorization server and model are protocol fixtures",
+			"Chrome across distinct HTTPS sites, built dashboard assets and production dashboard Worker with app-only API service binding, native API/harness/Connection Workers, durable SQLite and a real Linux workspace; external authorization server and model are protocol fixtures",
 		notApplicable:
 			"Browser authorization uses the Dashboard, with direct HTTP evidence for tool execution",
 	},
@@ -287,7 +287,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Bind a connected credential through installed SDK, CLI JSON/YAML requests and management MCP; execute real tools before and after token refresh, and refuse requests after revocation",
 		surfaces: ["sdk", "cli", "yaml", "mcp"],
 		boundary:
-			"candidate archives installed outside the checkout, native API/management MCP/harness/Connection Workers and protocol authorization server; independent HTTP history observations; YAML covers CLI request bodies, project authoring and scheduled refresh require separate qualification",
+			"candidate archives installed outside the checkout, native API/management MCP/harness/Connection Workers and protocol authorization server; independent HTTP history observations; YAML covers CLI request bodies; project authoring and cron delivery have a separate journey",
 		notApplicable:
 			"This case exercises credential bindings through installed clients and management MCP",
 	},
@@ -297,11 +297,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.oauthBrowser,
 		usesPackageCandidates: true,
 		promise:
-			"Preview and apply an unchanged YAML automation, trigger it with the installed CLI after token expiry and execute its bound MCP tool without signing in again",
+			"Preview and apply a YAML automation, preserve unchanged reapply, and execute its bound MCP tool from a real cron run after token expiry without signing in again",
 		surfaces: ["yaml", "cli"],
 		boundary:
-			"real project YAML, installed CLI archive, native automation/session/harness/Connection Workers; public HTTP run and event observations; manual trigger, not cron alarm delivery",
-		notApplicable: "Project authoring and the manual trigger use YAML and the installed CLI",
+			"real project YAML and installed CLI archive; native cron alarm delivery without a manual trigger or clock substitution; independent HTTP observations require the exact scheduled trigger, tool response, one sign-in and rotated grant",
+		notApplicable: "Project authoring uses YAML and the installed CLI; cron delivery is internal",
 	},
 	{
 		id: "oauth-dashboard-http",
@@ -1092,13 +1092,6 @@ const gaps = [
 		reason:
 			"Per-request usage recording is wired to the default harness. Additional harnesses still require dispatch admission and immutable receipt hooks; turn totals do not establish per-request accounting.",
 		source: "apps/api/src/Pi/PiSession.do.ts",
-	},
-	{
-		id: "mcp-oauth-refresh",
-		status: "unverified",
-		reason:
-			"Owner authorization, installed-client credential bindings and a manually triggered YAML automation have native drivers. Automatic cron delivery with an expired grant still requires independent qualification.",
-		source: "apps/api/src/Connection/Connection.do.ts",
 	},
 	{
 		id: "automation-inputs-cross-run-proof",
