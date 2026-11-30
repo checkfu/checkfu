@@ -12,8 +12,8 @@ import type { ToolEvent } from "@checkfu/domain/Session/SessionTypes"
 import { PositiveInt } from "@checkfu/sdk/Schemas"
 import * as Hex from "effect/encoding/Hex"
 import * as Schema from "effect/Schema"
-import { PiActionAnswer, turnOperationId } from "../Pi/PiTurn.ts"
-import type { PiParkedCall, PiTurnRequest } from "../Pi/PiTurn.ts"
+import { HarnessActionAnswer, turnOperationId } from "./TurnContract.ts"
+import type { HarnessParkedCall, HarnessTurnRequest } from "./TurnContract.ts"
 import { workspaceOutputLimits } from "../Workspace/WorkspaceTools.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import type { HarnessToolOutcome } from "./HarnessTools.ts"
@@ -29,7 +29,7 @@ export type ManagedToolResult = WorkspaceToolResult & { readonly truncated?: tru
 export interface ManagedTool {
 	readonly name: string
 	readonly server: string
-	readonly awaits: PiParkedCall["awaits"] | null
+	readonly awaits: HarnessParkedCall["awaits"] | null
 	readonly execute?: (
 		arguments_: Schema.JsonObject,
 		signal: AbortSignal,
@@ -50,7 +50,7 @@ const Action = {
 	}),
 	input: Schema.JsonObject,
 	inputHash: Schema.optionalKey(Schema.String),
-	answer: Schema.optionalKey(PiActionAnswer),
+	answer: Schema.optionalKey(HarnessActionAnswer),
 }
 const CapturedResult = Schema.Struct({
 	result: Schema.Struct({
@@ -141,7 +141,7 @@ export const makeHarnessToolActions = (
 	}
 
 	// Call inside the transaction that records admission, before any workspace or remote effect.
-	const reserve = (request: PiTurnRequest, providerCallId: string) => {
+	const reserve = (request: HarnessTurnRequest, providerCallId: string) => {
 		if (isCancelled(request.operationId)) {
 			return undefined
 		}
@@ -168,7 +168,7 @@ export const makeHarnessToolActions = (
 	}
 
 	const restoreWorkspace = (
-		request: PiTurnRequest,
+		request: HarnessTurnRequest,
 		taskId: number,
 		call: WorkspaceToolCall,
 		output: WorkspaceToolResult,
@@ -198,7 +198,10 @@ export const makeHarnessToolActions = (
 		})
 
 	// The turn coordinator records delivery and the previous event receipt together.
-	const answerCall = (id: string, answer: typeof PiActionAnswer.Type): "delivered" | "gone" => {
+	const answerCall = (
+		id: string,
+		answer: typeof HarnessActionAnswer.Type,
+	): "delivered" | "gone" => {
 		const row = action(id)
 		if (row === undefined || row.tool.awaits !== answer.type || isCancelled(row.operation)) {
 			return "gone"
@@ -216,7 +219,7 @@ export const makeHarnessToolActions = (
 	const ready = (id: string): boolean => action(id)?.answer !== undefined
 
 	const invoke = async (
-		request: PiTurnRequest,
+		request: HarnessTurnRequest,
 		call: WorkspaceToolCall,
 		tool: ToolTarget,
 		signal: AbortSignal,
@@ -348,7 +351,7 @@ export const makeHarnessToolActions = (
 	}
 
 	const events = (
-		request: PiTurnRequest,
+		request: HarnessTurnRequest,
 		reported: ReadonlySet<string> = new Set(),
 	): ReadonlyArray<ToolEvent> => {
 		const calls = callsFor(request.turn)

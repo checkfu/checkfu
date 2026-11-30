@@ -6,7 +6,7 @@ import type { SessionRequest } from "@opencode/plugin/promise/session"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
-import type { PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { HarnessTurnRequest } from "./TurnContract.ts"
 import { modelToolText } from "./HarnessTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
@@ -43,12 +43,12 @@ const decodeUsage = Schema.decodeUnknownOption(
 
 export const openOpenCode = async (options: {
 	readonly ctx: DurableObjectState["Service"]["raw"]
-	readonly first: PiTurnRequest
+	readonly first: HarnessTurnRequest
 	readonly publishedSeed?: ReadonlyArray<PublishedTurn>
 	readonly tools: HarnessToolHost
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
-	readonly readRequest: (operationId: string) => PiTurnRequest | undefined
+	readonly readRequest: (operationId: string) => HarnessTurnRequest | undefined
 }): Promise<HarnessTurnDriver> => {
 	const [
 		{ Lifecycle },
@@ -273,13 +273,13 @@ export const openOpenCode = async (options: {
 				return
 			}
 		})
-	const assertActive = (request: PiTurnRequest, signal: AbortSignal) => {
+	const assertActive = (request: HarnessTurnRequest, signal: AbortSignal) => {
 		signal.throwIfAborted()
 		if (pauses.active() !== request.operationId) {
 			throw new Error("OpenCode's active operation changed before submission.")
 		}
 	}
-	const refreshTools = async (request: PiTurnRequest, signal: AbortSignal) => {
+	const refreshTools = async (request: HarnessTurnRequest, signal: AbortSignal) => {
 		if (catalogOperation === request.operationId) {
 			return
 		}

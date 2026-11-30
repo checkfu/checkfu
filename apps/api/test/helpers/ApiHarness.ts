@@ -59,7 +59,7 @@ import {
 	recoverPiDurableTurn,
 	runPiDurableTurn,
 } from "../../src/Pi/PiDurableEngine.ts"
-import type { PiTurnRequest } from "../../src/Pi/PiTurn.ts"
+import type { HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
 import { PiDurableHarnessLive, makePiTurnExecutorLayer } from "../../src/Pi/PiDurableHarness.ts"
 import { HarnessCallFailed, HarnessLimits, harnessCall } from "../../src/HarnessCall.ts"
 import { makeSessionOutputs, SESSION_OUTPUTS_PATH } from "../../src/Workspace/SessionOutputs.ts"
@@ -405,7 +405,7 @@ export const makePiDurableTestLayer = (
 		return {
 			registry: built,
 			mcpToolOf: toolOf,
-			publishMcp: async (request: PiTurnRequest) => {
+			publishMcp: async (request: HarnessTurnRequest) => {
 				if (request.tools !== undefined && !agentToolsBySession.has(sessionId)) {
 					agentToolsBySession.set(sessionId, request.tools)
 					install()
@@ -479,7 +479,7 @@ export const makePiDurableTestLayer = (
 			return yield* Effect.raceFirst(Fiber.join(running), Deferred.await(gone))
 		}).pipe(Effect.provideService(AbortGrace, "30 millis"))
 
-	const requests: Array<PiTurnRequest> = []
+	const requests: Array<HarnessTurnRequest> = []
 	const forgetPiState = async (sessionId: string) => {
 		const existing = objects.get(sessionId)
 		objects.delete(sessionId)

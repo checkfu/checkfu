@@ -11,7 +11,7 @@ import fc from "fast-check"
 import { readTurnToolEvents, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
 import { createCheckfuRegistry } from "../src/Pi/PiRefusals.ts"
 import { STORAGE_ROW_BYTES, serializedBytes } from "../src/Pi/PiResultBounds.ts"
-import type { PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 import { makeAssistantReply, makeScriptedPiModels } from "./helpers/ApiHarness.ts"
 import { createInMemoryPiDurableBackend, storedWrites } from "./helpers/InMemoryPiBackend.ts"
 
@@ -157,7 +157,7 @@ const schemaResultOf = (args: WorkArgs): ToolExecutionResult => {
 
 const runTurn = async (rounds: ReadonlyArray<PlannedRound>) => {
 	const ran: Array<Ran> = []
-	const request: PiTurnRequest = {
+	const request: HarnessTurnRequest = {
 		operationId: "turn:1",
 		unpublishedOperationIds: [],
 		turn: 1,

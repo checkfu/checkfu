@@ -10,7 +10,7 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import { HarnessCallFailed, harnessCall } from "../HarnessCall.ts"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
-import type { PiActionAnswer, PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { HarnessActionAnswer, HarnessTurnOutcome, HarnessTurnRequest } from "./TurnContract.ts"
 import { AlternateHarnessWorker } from "./AlternateHarness.ts"
 import type { AlternateHarnessShape } from "./AlternateHarness.ts"
 import { failedHarnessTurn } from "./HarnessTurn.ts"
@@ -20,14 +20,14 @@ type TurnRuntime = "pi" | "alternate"
 // Allow a second receipt to expose conflicting ownership without making a healthy
 // owner wait for a Worker that cannot respond.
 const ownershipCheckGrace = "1 second"
-export type RecoveredTurn = PiTurnOutcome & { readonly runtime?: TurnRuntime }
+export type RecoveredTurn = HarnessTurnOutcome & { readonly runtime?: TurnRuntime }
 export type TurnControlRoute = AgentHarness | TurnRuntime
 
 export interface TurnExecutorService {
 	readonly runTurn: (
 		conversation: string,
-		request: PiTurnRequest,
-	) => Effect.Effect<PiTurnOutcome, HarnessCallFailed>
+		request: HarnessTurnRequest,
+	) => Effect.Effect<HarnessTurnOutcome, HarnessCallFailed>
 	readonly recoverTurn: (
 		conversation: string,
 		operationId: string,
@@ -49,7 +49,7 @@ export interface TurnExecutorService {
 	readonly answerCall: (
 		conversation: string,
 		toolUseId: string,
-		answer: typeof PiActionAnswer.Type,
+		answer: typeof HarnessActionAnswer.Type,
 		route: TurnControlRoute,
 	) => Effect.Effect<"delivered" | "gone", HarnessCallFailed>
 }

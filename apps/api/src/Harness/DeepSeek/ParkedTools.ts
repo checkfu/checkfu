@@ -1,12 +1,12 @@
 import { createSystemMessage, createToolResultMessage } from "@deepseek-ai/dsh-llm"
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session"
-import type { PiParkedCall } from "../../Pi/PiTurn.ts"
+import type { HarnessParkedCall } from "../TurnContract.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../../Workspace/WorkspaceTools.ts"
 import { modelToolText } from "../HarnessTools.ts"
 
 export interface ParkedTool {
 	readonly call: WorkspaceToolCall
-	readonly action: PiParkedCall | null
+	readonly action: HarnessParkedCall | null
 }
 
 export interface ParkedTools {

@@ -9,7 +9,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { TurnExecutor, TurnExecutorLive } from "../../src/Harness/TurnExecutor.ts"
-import { PiActionAnswer, PiTurnRequest } from "../../src/Pi/PiTurn.ts"
+import { HarnessActionAnswer, HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
 
 const operationFields = {
 	conversation: Schema.String,
@@ -21,7 +21,7 @@ const TurnProbe = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literal("run"),
 		conversation: Schema.String,
-		request: PiTurnRequest,
+		request: HarnessTurnRequest,
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("recover"),
@@ -46,7 +46,7 @@ const TurnProbe = Schema.Union([
 		conversation: Schema.String,
 		harness: Route,
 		toolUseId: Schema.String,
-		answer: PiActionAnswer,
+		answer: HarnessActionAnswer,
 	}),
 ])
 export type TurnProbe = typeof TurnProbe.Type

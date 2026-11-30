@@ -3,13 +3,18 @@ import * as Schema from "effect/Schema"
 import { toolUseOf } from "@checkfu/domain/Session/ToolEventBounds"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { ModelUsage, PositiveInt, addModelUsage } from "@checkfu/sdk/Schemas"
-import { PiPausedTurn, PiSettledTurn, PiTurnRequest, turnOperationId } from "../Pi/PiTurn.ts"
-import type { PiActionAnswer, PiTurnOutcome } from "../Pi/PiTurn.ts"
+import {
+	HarnessPausedTurn,
+	HarnessSettledTurn,
+	HarnessTurnRequest,
+	turnOperationId,
+} from "./TurnContract.ts"
+import type { HarnessActionAnswer, HarnessTurnOutcome } from "./TurnContract.ts"
 import type { makeHarnessToolActions } from "./ToolActions.ts"
 import type { SqliteTurnFence } from "../Pi/TurnFence.ts"
 import { readHarnessRecord } from "./StoredHarnessRecord.ts"
 import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
-import type { AlternateHarness, HarnessTurnDriver, HarnessTurnOutcome } from "./HarnessTurn.ts"
+import type { AlternateHarness, HarnessDriverOutcome, HarnessTurnDriver } from "./HarnessTurn.ts"
 
 const HARNESS = "checkfu-session-harness"
 const requestKey = (id: string) => `harness-operation:${id}`
@@ -19,20 +24,20 @@ const eventKey = (id: string) => `harness-reported-tools:${id}`
 const legacyUsageKey = (id: string, pause: string) => `harness-pause-usage:${id}:${pause}`
 const usageKey = (id: string, segment: number) => `harness-span-usage:${id}:${segment}`
 const zeroUsage: ModelUsage = { input_tokens: 0, output_tokens: 0 }
-type Paused = Extract<PiTurnOutcome, { readonly ok: "paused" }>
+type Paused = Extract<HarnessTurnOutcome, { readonly ok: "paused" }>
 export const HarnessPauseRow = Schema.Struct({
-	outcome: PiPausedTurn,
+	outcome: HarnessPausedTurn,
 	usage: ModelUsage,
 	charged: Schema.Boolean,
 	sealedSegment: Schema.optionalKey(PositiveInt),
 })
 type Pause = typeof HarnessPauseRow.Type
 const readPause = readHarnessRecord(HarnessPauseRow)
-const readOutcome = readHarnessRecord(PiSettledTurn)
+const readOutcome = readHarnessRecord(HarnessSettledTurn)
 const readUsage = readHarnessRecord(ModelUsage)
 const readReported = readHarnessRecord(Schema.Array(Schema.String))
 
-type AlternateTurnRequest = PiTurnRequest & { readonly harness: AlternateHarness }
+type AlternateTurnRequest = HarnessTurnRequest & { readonly harness: AlternateHarness }
 type DurableStorage = DurableObjectState["Service"]["raw"]["storage"]
 type TurnStorage = Pick<DurableStorage, "transactionSync"> & {
 	readonly kv: Pick<DurableStorage["kv"], "get" | "put">
@@ -48,7 +53,7 @@ type TurnCancellation = {
 	readonly controller: AbortController
 	submission?: Promise<void>
 }
-const isTurnRequest = Schema.is(PiTurnRequest)
+const isTurnRequest = Schema.is(HarnessTurnRequest)
 const validTurn = (turn: number) => Number.isSafeInteger(turn) && turn > 0
 const mismatch = () =>
 	failedHarnessTurn("harness_mismatch", "The session is bound to a different harness.", true)
@@ -63,7 +68,7 @@ export const makeAlternateTurns = (
 ) => {
 	const active = new Map<
 		string,
-		{ readonly outcome: Promise<PiTurnOutcome>; readonly cancellation: TurnCancellation }
+		{ readonly outcome: Promise<HarnessTurnOutcome>; readonly cancellation: TurnCancellation }
 	>()
 	const aborting = new Map<string, Promise<boolean>>()
 	let driver: Promise<HarnessTurnDriver> | undefined
@@ -75,7 +80,7 @@ export const makeAlternateTurns = (
 		return driver
 	}
 	const harness = () => storage.kv.get<unknown>(HARNESS)
-	const admits = (value: PiTurnRequest): value is AlternateTurnRequest => {
+	const admits = (value: HarnessTurnRequest): value is AlternateTurnRequest => {
 		const { harness: requested } = value
 		if (
 			!validTurn(value.turn) ||
@@ -99,7 +104,7 @@ export const makeAlternateTurns = (
 			? pending
 			: undefined
 	}
-	const history = (input: PiTurnRequest) => {
+	const history = (input: HarnessTurnRequest) => {
 		if (input.published !== undefined) {
 			return input.published
 		}
@@ -135,7 +140,7 @@ export const makeAlternateTurns = (
 		storage.kv.put(eventKey(id), [...known])
 		return { ...pause, outcome }
 	}
-	const answerCall = (id: string, answer: typeof PiActionAnswer.Type) =>
+	const answerCall = (id: string, answer: typeof HarnessActionAnswer.Type) =>
 		storage.transactionSync(() => {
 			const call = toolUseOf(id)
 			if (call === undefined) {
@@ -212,9 +217,9 @@ export const makeAlternateTurns = (
 		})
 	const finalize = (
 		id: string,
-		outcome: HarnessTurnOutcome,
+		outcome: HarnessDriverOutcome,
 		usageIsSegmentTotal = false,
-	): PiTurnOutcome =>
+	): HarnessTurnOutcome =>
 		storage.transactionSync(() => {
 			const existing = receipt(id)
 			if (existing !== undefined) {
@@ -298,11 +303,11 @@ export const makeAlternateTurns = (
 		stop.keepAlive(stopping.catch(() => undefined))
 		return stopping
 	}
-	const cancelledOutcome = async (id: string): Promise<PiTurnOutcome> => {
+	const cancelledOutcome = async (id: string): Promise<HarnessTurnOutcome> => {
 		await abort(id)
 		return interruptedTurn
 	}
-	const run = async (input: PiTurnRequest, segment?: number): Promise<PiTurnOutcome> => {
+	const run = async (input: HarnessTurnRequest, segment?: number): Promise<HarnessTurnOutcome> => {
 		if (!validTurn(input.turn)) {
 			return failedHarnessTurn("invalid_turn", "A Session turn must be a positive integer.", true)
 		}
@@ -426,14 +431,14 @@ export const makeAlternateTurns = (
 			fence.markCancelled(id)
 			return true
 		},
-		recover: (id: string, segment?: number): Promise<PiTurnOutcome | null> => {
+		recover: (id: string, segment?: number): Promise<HarnessTurnOutcome | null> => {
 			const usage = segment === undefined ? undefined : enterSegment(id, segment)
 			if (usage !== undefined) {
 				return Promise.resolve({
 					ok: "paused",
 					calls: [],
 					pause_usage: usage,
-				} satisfies PiTurnOutcome)
+				} satisfies HarnessTurnOutcome)
 			}
 			const existing = receipt(id)
 			if (existing !== undefined) {

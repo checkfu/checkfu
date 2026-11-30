@@ -3,9 +3,9 @@ import { expect, it, vi } from "vitest"
 import { makeManagedToolHost } from "../src/Harness/ManagedToolHost.ts"
 import { makeHarnessToolActions } from "../src/Harness/ToolActions.ts"
 import type { McpCallOutcome } from "../src/Pi/PiMcpTypes.ts"
-import type { PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 
-const request: PiTurnRequest = {
+const request: HarnessTurnRequest = {
 	harness: "custom",
 	operationId: "turn:1",
 	turn: 1,

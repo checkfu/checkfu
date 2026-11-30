@@ -10,9 +10,9 @@ import { expect, it, vi } from "vitest"
 import { CUSTOM_HARNESS_STEP_TIMEOUT_MS, openCustomHarness } from "../src/Harness/CustomHarness.ts"
 import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
 import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
-import type { PiParkedCall, PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { HarnessParkedCall, HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 
-const input: PiTurnRequest = {
+const input: HarnessTurnRequest = {
 	operationId: "turn:2",
 	turn: 2,
 	provider: "fixture",
@@ -54,7 +54,7 @@ const lookupCall = {
 	name: lookup.name,
 	arguments: { order: "7" },
 } as const
-const action: PiParkedCall = {
+const action: HarnessParkedCall = {
 	tool_use_id: "tu_2_5",
 	awaits: "result",
 	name: lookup.name,

@@ -52,7 +52,11 @@ import { recordModelRequests } from "./PiModelUsage.ts"
 import type { PreviewPacket } from "./PiEventPreviews.ts"
 import { createCheckfuRegistry } from "./PiRefusals.ts"
 import { MCP_TURN_KEY, PiAdmittedExecution } from "./PiTurn.ts"
-import type { PiActionAnswer, PiTurnOutcome, PiTurnRequest } from "./PiTurn.ts"
+import type {
+	HarnessActionAnswer,
+	HarnessTurnOutcome,
+	HarnessTurnRequest,
+} from "../Harness/TurnContract.ts"
 import { turnCallLog } from "./PiTurnCalls.ts"
 import { SqliteTurnFence } from "./TurnFence.ts"
 
@@ -170,9 +174,9 @@ export interface PiSessionShape {
 	readonly recoverTurn: (
 		operationId: string,
 		segment?: number,
-	) => Effect.Effect<PiTurnOutcome | null>
+	) => Effect.Effect<HarnessTurnOutcome | null>
 	readonly closeUnsubmittedTurn: (operationId: string) => Effect.Effect<boolean>
-	readonly runTurn: (request: PiTurnRequest) => Effect.Effect<PiTurnOutcome>
+	readonly runTurn: (request: HarnessTurnRequest) => Effect.Effect<HarnessTurnOutcome>
 	readonly abortTurn: (operationId: string) => Effect.Effect<boolean>
 	readonly pauseUsage: (
 		operationId: string,
@@ -181,16 +185,16 @@ export interface PiSessionShape {
 	) => Effect.Effect<ModelUsage>
 	readonly answerCall: (
 		toolUseId: string,
-		answer: typeof PiActionAnswer.Type,
+		answer: typeof HarnessActionAnswer.Type,
 	) => Effect.Effect<"delivered" | "gone">
 }
 
 export class PiSession extends Cloudflare.DurableObject<PiSession, PiSessionShape>()("PiSession") {}
 
 export const runPiSessionTurn = (
-	request: PiTurnRequest,
+	request: HarnessTurnRequest,
 	backend: PiDurableBackend,
-): Effect.Effect<PiTurnOutcome> =>
+): Effect.Effect<HarnessTurnOutcome> =>
 	!Number.isSafeInteger(request.turn) || request.turn <= 0
 		? Effect.succeed(
 				failedHarnessTurn("invalid_turn", "A Session turn must be a positive integer.", true),

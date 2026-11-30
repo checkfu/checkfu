@@ -1,26 +1,26 @@
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
-import type { PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { HarnessTurnOutcome, HarnessTurnRequest } from "./TurnContract.ts"
 
 export type AlternateHarness = Exclude<AgentHarness, "pi">
 
-export type HarnessParkedOutcome = Extract<PiTurnOutcome, { readonly ok: "paused" }> & {
+export type HarnessParkedOutcome = Extract<HarnessTurnOutcome, { readonly ok: "paused" }> & {
 	readonly model_usage?: ModelUsage
 }
 
-export type HarnessTurnOutcome =
-	| Exclude<PiTurnOutcome, { readonly ok: "paused" }>
+export type HarnessDriverOutcome =
+	| Exclude<HarnessTurnOutcome, { readonly ok: "paused" }>
 	| HarnessParkedOutcome
 
 export interface HarnessTurnDriver {
 	/** By default, settlement reports usage since its preceding settlement. */
 	readonly usageIsSegmentTotal?: true
-	readonly submit: (request: PiTurnRequest, signal: AbortSignal) => Promise<void>
+	readonly submit: (request: HarnessTurnRequest, signal: AbortSignal) => Promise<void>
 	readonly settle: (
-		request: PiTurnRequest,
+		request: HarnessTurnRequest,
 		signal: AbortSignal,
 		segment?: number,
-	) => Promise<HarnessTurnOutcome | null>
+	) => Promise<HarnessDriverOutcome | null>
 	readonly abort: (operationId: string) => Promise<boolean>
 	readonly alarm: () => Promise<void>
 }
@@ -28,14 +28,14 @@ export interface HarnessTurnDriver {
 export const interruptedTurn = {
 	ok: false,
 	error: { _tag: "TurnInterrupted" },
-} as const satisfies PiTurnOutcome
+} as const satisfies HarnessTurnOutcome
 
 export const failedHarnessTurn = (
 	error_type: string,
 	message: string,
 	terminal = false,
 	model_usage?: ModelUsage,
-): PiTurnOutcome => ({
+): HarnessTurnOutcome => ({
 	ok: false,
 	error: {
 		_tag: "TurnFailed",

@@ -48,7 +48,7 @@ import {
 	pauseTurnUsage,
 	settleTurnUsage,
 } from "./PiTurnUsage.ts"
-import type { PiTurnOutcome, PiTurnRequest } from "./PiTurn.ts"
+import type { HarnessTurnOutcome, HarnessTurnRequest } from "../Harness/TurnContract.ts"
 
 export interface PiDurableBackend {
 	readonly withLock: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
@@ -75,8 +75,8 @@ export interface PiDurableBackend {
 	) => Promise<SignalResult>
 	readonly reset: Effect.Effect<never>
 	readonly turnCalls?: (turn: number) => TurnCalls
-	readonly publishMcp?: (request: PiTurnRequest) => Promise<boolean>
-	readonly discoverMcp?: (request: PiTurnRequest, signal: AbortSignal) => Promise<void>
+	readonly publishMcp?: (request: HarnessTurnRequest) => Promise<boolean>
+	readonly discoverMcp?: (request: HarnessTurnRequest, signal: AbortSignal) => Promise<void>
 	readonly untilCancelled?: <A>(
 		operationId: string,
 		work: (cancelled: AbortSignal) => Promise<A>,
@@ -357,7 +357,7 @@ const omitTurnEntries = async (
 	await submission.wait(BACKGROUND_CONTEXT)
 }
 
-const seedPublishedHistory = async (pi: Harness, request: PiTurnRequest): Promise<void> => {
+const seedPublishedHistory = async (pi: Harness, request: HarnessTurnRequest): Promise<void> => {
 	if (request.published === undefined) {
 		return
 	}
@@ -545,7 +545,7 @@ type PiTurnAdmission = boolean | "missing_key" | "turn_conflict"
 
 const admitPiTurn = (
 	backend: PiDurableBackend,
-	request: PiTurnRequest,
+	request: HarnessTurnRequest,
 ): Effect.Effect<PiTurnAdmission> =>
 	Effect.acquireUseRelease(
 		Effect.sync(() => {
@@ -573,7 +573,7 @@ const admitPiTurn = (
 
 const admitPiTurnUnderWay = (
 	backend: PiDurableBackend,
-	request: PiTurnRequest,
+	request: HarnessTurnRequest,
 ): Effect.Effect<PiTurnAdmission> => {
 	const operationId = request.operationId
 	const system = request.systemContext
@@ -706,7 +706,7 @@ const observeAdmittedPiTurn = Effect.fn("PiDurableEngine.observeAdmittedTurn")(f
 	backend: PiDurableBackend,
 	operationId: string,
 	providerForLog: string,
-): Effect.fn.Return<PiTurnOutcome> {
+): Effect.fn.Return<HarnessTurnOutcome> {
 	const turn = yield* Effect.promise(async () => operationTurn(await backend.pi(), operationId))
 	if (turn === undefined) {
 		return {
@@ -748,7 +748,7 @@ const settledOutcome = (
 		| { readonly status: "done" }
 		| { readonly status: "unanswered"; readonly reason?: string },
 	providerForLog: string,
-): Effect.Effect<PiTurnOutcome> =>
+): Effect.Effect<HarnessTurnOutcome> =>
 	Effect.gen(function* () {
 		const restoredLimit = yield* RestoredHistoryLimit
 		if (settled.status === "unanswered") {
@@ -823,7 +823,7 @@ export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(fun
 	backend: PiDurableBackend,
 	operationId: string,
 	segment?: number,
-): Effect.fn.Return<PiTurnOutcome | null> {
+): Effect.fn.Return<HarnessTurnOutcome | null> {
 	let underWay = admissionsOf(backend).get(operationId)
 	while (underWay !== undefined && underWay.size > 0) {
 		yield* Effect.forEach([...underWay], Deferred.await, { discard: true })
@@ -861,8 +861,8 @@ export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(fun
 
 export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 	backend: PiDurableBackend,
-	request: PiTurnRequest,
-): Effect.fn.Return<PiTurnOutcome> {
+	request: HarnessTurnRequest,
+): Effect.fn.Return<HarnessTurnOutcome> {
 	const operationId = request.operationId
 	const admitted = yield* admitPiTurn(backend, request)
 	if (admitted === "missing_key") {

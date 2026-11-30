@@ -25,7 +25,8 @@ import * as Logger from "effect/Logger"
 import * as Redacted from "effect/Redacted"
 import * as References from "effect/References"
 import * as Schema from "effect/Schema"
-import { PiHarnessCalls, PiTurnReply } from "../src/Pi/PiTurn.ts"
+import { PiHarnessCalls } from "../src/Pi/PiTurn.ts"
+import { HarnessTurnReply } from "../src/Harness/TurnContract.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	PI_DEFAULT_COMPACTION_MIN_CONTEXT_WINDOW,
@@ -54,7 +55,7 @@ import {
 	runPiDurableTurn,
 } from "../src/Pi/PiDurableEngine.ts"
 import type { PiDurableBackend } from "../src/Pi/PiDurableEngine.ts"
-import type { PiTurnOutcome, PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { HarnessTurnOutcome, HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 import {
 	CLOUDFLARE_AI_GATEWAY_BASE_URL_ENV,
 	CLOUDFLARE_WORKERS_AI_BASE_URL_ENV,
@@ -106,7 +107,7 @@ it("rejects invalid token counts on the harness reply wire", () => {
 		output_tokens: 2,
 		stop_reason: { type: "end_turn" },
 	}
-	const validReply = Schema.is(PiTurnReply)
+	const validReply = Schema.is(HarnessTurnReply)
 	expect(validReply(reply)).toBe(true)
 	expect(validReply({ ...reply, input_tokens: -1 })).toBe(false)
 	expect(validReply({ ...reply, output_tokens: 1.5 })).toBe(false)
@@ -771,7 +772,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 		const rest = "\uDE00" + "y".repeat(MAX_MESSAGE_TEXT_LENGTH * 3)
 		const firstThought = "t".repeat(MAX_THINKING_TEXT_LENGTH - 1)
 		const nextThought = "u".repeat(MAX_THINKING_TEXT_LENGTH * 3)
-		const asWire = Schema.decodeSync(Schema.fromJsonString(Schema.toCodecJson(PiTurnReply)))
+		const asWire = Schema.decodeSync(Schema.fromJsonString(Schema.toCodecJson(HarnessTurnReply)))
 		const oversized = mapAssistantMessageToOutcome(
 			{
 				...okMsg,
@@ -961,7 +962,7 @@ describe("PiDurableEngine storage, compaction, and provider error classification
 })
 
 describe("turn engine", () => {
-	const turnRequest = (turn: number, text: string): PiTurnRequest => ({
+	const turnRequest = (turn: number, text: string): HarnessTurnRequest => ({
 		operationId: `turn:${turn}`,
 		unpublishedOperationIds: [],
 		turn,
@@ -1616,7 +1617,7 @@ describe("turn engine", () => {
 		try {
 			const running = Effect.runPromise(runPiDurableTurn(slowEntry, turnRequest(1, "hello")))
 			await entered
-			let recovered: PiTurnOutcome | null | "pending" = "pending"
+			let recovered: HarnessTurnOutcome | null | "pending" = "pending"
 			const recovering = Effect.runPromise(recoverPiDurableTurn(slowEntry, "turn:1")).then(
 				(result) => {
 					recovered = result
@@ -2228,7 +2229,7 @@ describe("turn engine", () => {
 			undefined,
 			() => keyed,
 		)
-		const turn = (number: number): PiTurnRequest => ({
+		const turn = (number: number): HarnessTurnRequest => ({
 			operationId: `turn:${number}`,
 			unpublishedOperationIds: [],
 			turn: number,
@@ -2612,7 +2613,7 @@ describe("turn engine", () => {
 					Effect.die(new Error("The Pi session object was reset")),
 				),
 			})
-		const turn = (number: number, text: string): PiTurnRequest => ({
+		const turn = (number: number, text: string): HarnessTurnRequest => ({
 			operationId: `turn:${number}`,
 			unpublishedOperationIds: [],
 			turn: number,
@@ -2668,7 +2669,7 @@ describe("turn engine", () => {
 				return makeAssistantReply(model, null, `Echo: ${prompt}`, 1, 1)
 			}),
 		)
-		const turn = (number: number, text: string): PiTurnRequest => ({
+		const turn = (number: number, text: string): HarnessTurnRequest => ({
 			operationId: `turn:${number}`,
 			unpublishedOperationIds: [],
 			turn: number,
@@ -2753,7 +2754,7 @@ describe("turn engine", () => {
 				discovered.push(request.turn)
 			},
 		}
-		const turn = (number: number, text: string, allowed: string): PiTurnRequest => ({
+		const turn = (number: number, text: string, allowed: string): HarnessTurnRequest => ({
 			operationId: `turn:${number}`,
 			unpublishedOperationIds: [],
 			turn: number,
@@ -2867,7 +2868,7 @@ describe("turn engine", () => {
 			prompts.push(text)
 			return makeAssistantReply(model, null, `Echo ${text}`, 1, 1)
 		})
-		const turn = (number: number, text: string): PiTurnRequest => ({
+		const turn = (number: number, text: string): HarnessTurnRequest => ({
 			operationId: `turn:${number}`,
 			unpublishedOperationIds: [],
 			turn: number,
@@ -2877,7 +2878,7 @@ describe("turn engine", () => {
 			text,
 		})
 		const first = await createInMemoryPiDurableBackend(models)
-		const runBinding = (request: PiTurnRequest) =>
+		const runBinding = (request: HarnessTurnRequest) =>
 			Effect.runPromise(runPiSessionTurn(request, first))
 		for (const number of [-1, 0, 1.5]) {
 			expect(await runBinding(turn(number, "invalid"))).toMatchObject({
@@ -3094,7 +3095,7 @@ describe("turn engine", () => {
 			number: number,
 			text: string,
 			unpublished: ReadonlyArray<number> = [],
-		): PiTurnRequest => ({
+		): HarnessTurnRequest => ({
 			operationId: `turn:${number}`,
 			turn: number,
 			provider: "openai",
@@ -3404,7 +3405,7 @@ describe("turn engine", () => {
 				return real.wait(operationId, signal)
 			},
 		}
-		const turn = (number: number, text: string): PiTurnRequest => ({
+		const turn = (number: number, text: string): HarnessTurnRequest => ({
 			operationId: `turn:${number}`,
 			unpublishedOperationIds: [],
 			turn: number,
@@ -3479,7 +3480,7 @@ describe("turn engine", () => {
 				return real.wait(operationId, signal)
 			},
 		}
-		const turn = (number: number, text: string): PiTurnRequest => ({
+		const turn = (number: number, text: string): HarnessTurnRequest => ({
 			operationId: `turn:${number}`,
 			unpublishedOperationIds: [],
 			turn: number,

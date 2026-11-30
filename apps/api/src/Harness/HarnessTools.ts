@@ -1,6 +1,6 @@
 import { MAX_TOOL_RESULT_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
-import type { PiParkedCall, PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { HarnessParkedCall, HarnessTurnRequest } from "./TurnContract.ts"
 import type {
 	WorkspaceTool,
 	WorkspaceToolCall,
@@ -13,7 +13,7 @@ export type HarnessToolOutcome =
 			readonly result: WorkspaceToolResult
 			readonly truncated?: true
 	  }
-	| { readonly kind: "paused"; readonly action: PiParkedCall }
+	| { readonly kind: "paused"; readonly action: HarnessParkedCall }
 
 export const modelToolText = (result: WorkspaceToolResult, truncated?: true): string => {
 	const text = result.content
@@ -29,11 +29,11 @@ export const modelToolText = (result: WorkspaceToolResult, truncated?: true): st
 
 export interface HarnessToolHost {
 	readonly list: (
-		request: PiTurnRequest,
+		request: HarnessTurnRequest,
 		signal?: AbortSignal,
 	) => Promise<ReadonlyArray<WorkspaceTool>>
 	readonly call: (
-		request: PiTurnRequest,
+		request: HarnessTurnRequest,
 		call: WorkspaceToolCall,
 		signal: AbortSignal,
 	) => Promise<HarnessToolOutcome>

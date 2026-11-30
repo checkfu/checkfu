@@ -6,10 +6,10 @@ import { expect, it, vi } from "vitest"
 import { openDeepSeek } from "../src/Harness/DeepSeek/DeepSeek.ts"
 import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
 import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
-import type { PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 import { startScriptedMessagesServer } from "./workerd/ScriptedMessagesServer.ts"
 
-const first: PiTurnRequest = {
+const first: HarnessTurnRequest = {
 	harness: "deepseek",
 	operationId: "turn:1",
 	turn: 1,

@@ -23,10 +23,10 @@ import {
 } from "../src/Pi/PiProviderRuntime.ts"
 import type { PiSessionProviders } from "../src/Pi/PiProviderRuntime.ts"
 import { PiSession, PiSessionLive, makePiHarnessBackend } from "../src/Pi/PiSession.do.ts"
-import type { PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 import { ApiWorker } from "../src/Api.ts"
 
-const makeTurnRequest = (turn: number, provider = "openai"): PiTurnRequest => ({
+const makeTurnRequest = (turn: number, provider = "openai"): HarnessTurnRequest => ({
 	operationId: `turn:${turn}`,
 	unpublishedOperationIds: [],
 	turn,

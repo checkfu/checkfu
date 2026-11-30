@@ -5,7 +5,7 @@ import { formats } from "@earendil-works/pi-schema/formats"
 import type * as Schema from "effect/Schema"
 import type { SessionMcp } from "../Pi/PiMcpSession.ts"
 import type { McpCallOutcome } from "../Pi/PiMcpTypes.ts"
-import type { PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { HarnessTurnRequest } from "./TurnContract.ts"
 import type { WorkspaceTool } from "../Workspace/WorkspaceTools.ts"
 import type { HarnessToolHost, HarnessToolOutcome } from "./HarnessTools.ts"
 import { toolError } from "./ToolActions.ts"
@@ -50,14 +50,14 @@ export const makeManagedToolHost = (options: {
 }): HarnessToolHost => {
 	const names = new Set(options.workspace.map(({ name }) => name))
 	let admitted:
-		| { readonly request: PiTurnRequest; readonly declared: ReadonlyArray<AgentTool> }
+		| { readonly request: HarnessTurnRequest; readonly declared: ReadonlyArray<AgentTool> }
 		| undefined
 	let mcp: SessionMcp | undefined
 	let current:
 		| { readonly operation: string; readonly catalog: Promise<ReadonlyMap<string, Registration>> }
 		| undefined
 
-	const build = async (request: PiTurnRequest, signal?: AbortSignal) => {
+	const build = async (request: HarnessTurnRequest, signal?: AbortSignal) => {
 		const declared = request.tools === undefined ? [] : decodeAgentTools(request.tools)
 		admitted = { request, declared }
 		const tools = new Map<string, Registration>()
@@ -106,7 +106,7 @@ export const makeManagedToolHost = (options: {
 		return tools
 	}
 
-	const catalog = (request: PiTurnRequest, signal?: AbortSignal) => {
+	const catalog = (request: HarnessTurnRequest, signal?: AbortSignal) => {
 		if (current?.operation === request.operationId) {
 			return current.catalog
 		}

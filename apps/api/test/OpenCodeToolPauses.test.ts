@@ -3,9 +3,9 @@ import type { SessionRequest } from "@opencode/plugin/promise/session"
 import { expect, it, vi } from "vitest"
 import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
 import { openCodeToolPauses } from "../src/Harness/OpenCodeToolPauses.ts"
-import type { PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 
-const turn: PiTurnRequest = {
+const turn: HarnessTurnRequest = {
 	harness: "opencode",
 	operationId: "turn:1",
 	turn: 1,

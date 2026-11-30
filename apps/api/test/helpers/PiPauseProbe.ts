@@ -4,7 +4,7 @@ import * as Fiber from "effect/Fiber"
 import { vi } from "vitest"
 import { recoverPiDurableTurn, runPiDurableTurn } from "../../src/Pi/PiDurableEngine.ts"
 import type { PiDurableBackend } from "../../src/Pi/PiDurableEngine.ts"
-import type { PiTurnOutcome, PiTurnRequest } from "../../src/Pi/PiTurn.ts"
+import type { HarnessTurnOutcome, HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
 import type { InMemoryPiDurableBackend } from "./InMemoryPiBackend.ts"
 
 export type WaitPath = "fresh" | "recovery"
@@ -32,7 +32,7 @@ export const waitForPauseProbe = <A>(result: Promise<A>, phase: string): Promise
 export const observePauseWait = async (
 	raw: InMemoryPiDurableBackend,
 	path: WaitPath,
-	request: PiTurnRequest,
+	request: HarnessTurnRequest,
 ) => {
 	const submission = vi.spyOn(raw.storage, "submissionByRequest")
 	const inspection = vi.spyOn(await raw.pi(), "inspect")
@@ -67,7 +67,7 @@ export const observePauseWait = async (
 				return raw.abort(operationId)
 			}),
 	}
-	const waitEntered = (fiber: Fiber.Fiber<PiTurnOutcome | null>) =>
+	const waitEntered = (fiber: Fiber.Fiber<HarnessTurnOutcome | null>) =>
 		waitForPauseProbe(
 			Promise.race([
 				entered.promise,
@@ -80,7 +80,7 @@ export const observePauseWait = async (
 	return {
 		start: async () => {
 			let before = counts()
-			let fiber: Fiber.Fiber<PiTurnOutcome | null> = Effect.runFork(
+			let fiber: Fiber.Fiber<HarnessTurnOutcome | null> = Effect.runFork(
 				runPiDurableTurn(backend, request),
 			)
 			let atWait: ReturnType<typeof counts>
