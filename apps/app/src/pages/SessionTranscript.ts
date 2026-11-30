@@ -168,6 +168,7 @@ function entry<M>(
 			}
 			const edit = answer(call.id)
 			return SessionToolCall(h, {
+				key: String(event.seq),
 				props: {
 					call,
 					elapsed: elapsed.get(call.id) ?? null,

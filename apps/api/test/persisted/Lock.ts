@@ -97,14 +97,19 @@ export const SAMPLES_PER_SHAPE = 8
 
 const textEncoder = new TextEncoder()
 
-const retainedBaselineProblems = (lock: PersistedLock) =>
+interface RetainedBaseline {
+	readonly revision: string
+	readonly baselineSha256: string
+}
+
+const retainedBaselineProblems = (lock: PersistedLock, anchor: RetainedBaseline) =>
 	Effect.gen(function* () {
 		const first = lock.baselines[0]
 		const digest = yield* Digest.Digest
 		const sha256 = yield* digest.digestHex(Digest.sha256, textEncoder.encode(JSON.stringify(first)))
-		return sha256 === retainedRelease.baselineSha256
+		return sha256 === anchor.baselineSha256
 			? []
-			: [`Preserve the first retained baseline from ${retainedRelease.revision}.`]
+			: [`Preserve the first retained baseline from ${anchor.revision}.`]
 	})
 
 export const readPersistedLock = (file: string) =>
@@ -136,6 +141,7 @@ export interface PersistedLockConfig<Kind extends string> {
 	readonly samplesPerShape?: number
 	readonly maxDiscards?: number
 	readonly allowManagedDeploymentEnv?: boolean
+	readonly retainedBaseline?: RetainedBaseline
 }
 
 export const schemaFingerprint = <Kind extends string>(
@@ -465,7 +471,9 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 	> = Effect.gen(function* () {
 		const lock = yield* readLockFile
 		const blockers = [
-			...(yield* retainedBaselineProblems(lock)),
+			...(config.retainedBaseline === undefined
+				? []
+				: yield* retainedBaselineProblems(lock, config.retainedBaseline)),
 			...(yield* shipBlockers(lock)),
 			...((yield* lockIsCommitted) ? [] : ["Persisted.lock.json has uncommitted changes."]),
 		]
@@ -503,6 +511,7 @@ const defaultLock = makePersistedLock<PersistedKind>({
 	rules: RULES,
 	samplesPerShape: SAMPLES_PER_SHAPE,
 	allowManagedDeploymentEnv: true,
+	retainedBaseline: retainedRelease,
 })
 
 export const lockProblems = (

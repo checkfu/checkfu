@@ -6,7 +6,8 @@ import { promisify } from "node:util"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { integrityOf, packRetainedSdk } from "../../../../tools/release/Build.ts"
-import { until, withChrome } from "../../../app/test/helpers/Chrome.ts"
+import { enterDashboardKey, until, withChrome } from "../../../app/test/helpers/Chrome.ts"
+import type { openDevtools } from "../../../app/test/helpers/Chrome.ts"
 import { withDashboard } from "../../../app/test/helpers/Dashboard.ts"
 import { upgradeFrom } from "../persisted/RetainedRelease.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
@@ -67,6 +68,55 @@ process.stdout.write(JSON.stringify({ fileIds: output.files.map(({ id }) => id),
 	return { readFileThroughSdk, integrity: integrityOf(await readFile(sdk)) }
 }
 
+const withSessionDashboard = <A>(
+	executable: string,
+	apiFetch: typeof fetch,
+	assets: string,
+	sessionId: string,
+	inspect: (
+		browser: Awaited<ReturnType<typeof openDevtools>>,
+		contains: (text: string) => Promise<boolean>,
+	) => Promise<A>,
+): Promise<A> =>
+	withDashboard(
+		apiFetch,
+		(origin) =>
+			withChrome(executable, async (browser) => {
+				const { send, evaluate } = browser
+				const go = () => send("Page.navigate", { url: `${origin}/sessions/${sessionId}` })
+				await go()
+				await enterDashboardKey(browser, TEST_API_KEY)
+				await until(
+					() =>
+						evaluate<boolean>(
+							`[...document.querySelectorAll('button')].some(button => { if (button.textContent.trim() !== 'Sign in' || button.disabled) return false; button.click(); return true; })`,
+						),
+					"the sign-in button",
+				)
+				await until(
+					() => evaluate<boolean>("!document.querySelector('input[name=key]')"),
+					"the signed-in dashboard",
+				)
+				await go()
+				return inspect(browser, (text) =>
+					until(
+						async () => {
+							const body = await evaluate<string>("document.body?.innerText ?? ''")
+							if (body.includes("Could not load this page.")) {
+								throw new Error(`Dashboard could not load session ${sessionId}.`)
+							}
+							return body.includes(text)
+						},
+						text,
+						90_000,
+					),
+				)
+			}),
+		TEST_API_KEY,
+		undefined,
+		assets,
+	)
+
 it.skipIf(!browserRequired && !chrome)(
 	"preserves a saved output and resumes a parked Session across releases",
 	{ tags: ["acceptance", "retained-session-upgrade"], timeout: 1_500_000 },
@@ -78,6 +128,7 @@ it.skipIf(!browserRequired && !chrome)(
 		const previousRoot = join(scratch, "previous")
 		const alchemyDirectory = join(scratch, "alchemy")
 		const archive = join(scratch, "previous.tar")
+		const candidateAssets = join(scratch, "candidate-dashboard")
 		let harness: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>> | undefined
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
@@ -97,6 +148,12 @@ it.skipIf(!browserRequired && !chrome)(
 				installPreviousSdk(scratch, previousRoot, signal),
 				run("bun", ["run", "--bun", "--cwd", "apps/app", "build"], {
 					cwd: previousRoot,
+					timeout: 150_000,
+					signal,
+					maxBuffer: 4 * 1024 * 1024,
+				}),
+				run("bun", ["run", "--bun", "--cwd", "apps/app", "build", "--outDir", candidateAssets], {
+					cwd: REPO_ROOT,
 					timeout: 150_000,
 					signal,
 					maxBuffer: 4 * 1024 * 1024,
@@ -144,6 +201,14 @@ it.skipIf(!browserRequired && !chrome)(
 			}
 			expect(await previous.fileBytes(output.id)).toEqual(Buffer.from(savedText))
 
+			// The retained dashboard has a known rendering defect when a transcript contains two tool cards.
+			// Keep its tab on a saved session with one card and check both cards in the candidate dashboard.
+			const browserSession = await previous.createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+			})
+			expect(await previous.replyAfterTurn(browserSession.id, savePrompt, 1)).toBe(savedReply)
+
 			const eventsPath = `/v1/sessions/${session.id}/events`
 			const parked = await previous.apiJson(eventsPath, {
 				method: "POST",
@@ -179,121 +244,104 @@ it.skipIf(!browserRequired && !chrome)(
 				}
 				return fetch(new Request(dashboardTarget.baseUrl + url.pathname + url.search, request))
 			}
-			await withDashboard(
+			await withSessionDashboard(
+				chrome,
 				forward,
-				(origin) =>
-					withChrome(chrome, async ({ send, evaluate }) => {
-						const contains = (text: string) =>
-							until(
-								() =>
-									evaluate<boolean>(`document.body?.innerText.includes(${JSON.stringify(text)})`),
-								text,
-								90_000,
-							)
-						const go = () => send("Page.navigate", { url: `${origin}/sessions/${session.id}` })
-						await go()
-						await contains("Sign in")
-						await until(
-							() =>
-								evaluate<boolean>(
-									`(() => { const field = document.querySelector('input[name=key]'); if (!field) return false; field.focus(); return true; })()`,
-								),
-							"the API key input",
-						)
-						await send("Input.insertText", { text: TEST_API_KEY })
-						await until(
-							() =>
-								evaluate<boolean>(
-									`[...document.querySelectorAll('button')].some(button => { if (button.textContent.trim() !== 'Sign in' || button.disabled) return false; button.click(); return true; })`,
-								),
-							"the sign-in button",
-						)
-						await until(
-							() => evaluate<boolean>("!document.querySelector('input[name=key]')"),
-							"the signed-in dashboard",
-						)
-						await go()
-						await contains(savedReply)
-						const documentTimeOrigin = await evaluate<number>("performance.timeOrigin")
-						dashboardTarget = undefined
-						await priorWorker.halt()
-						worker = await start(REPO_ROOT, stage)
-
-						const candidate = sessionApi(worker.baseUrl)
-						expect(await candidate.listAllEvents(session.id)).toEqual(history)
-						const filtered = await candidate.apiJson<{ data: ReadonlyArray<{ id: string }> }>(
-							`/v1/sessions?agent_id=${encodeURIComponent(agent.id)}&agent_version=1`,
-						)
-						expect(filtered.status).toBe(200)
-						expect(filtered.body.data.map(({ id }) => id)).toEqual([session.id])
-						expect((await candidate.outputsAt(session.id, 1)).files).toContainEqual(output)
-						expect(await candidate.fileBytes(output.id)).toEqual(Buffer.from(savedText))
-						expect(
-							await previousSdk.readFileThroughSdk(worker.baseUrl, session.id, output.id),
-						).toEqual({
-							fileIds: [output.id],
-							bytes: Buffer.from(savedText).toString("base64"),
-						})
-						const answer = () =>
-							candidate.apiJson(eventsPath, {
-								method: "POST",
-								headers: { "idempotency-key": "retained-tool-result" },
-								body: {
-									events: [
-										{
-											type: "user.custom_tool_result",
-											custom_tool_use_id: tool,
-											content: [{ type: "text", text: resultText }],
-										},
-									],
-								},
-							})
-						const accepted = await answer()
-						expect(accepted.status).toBe(200)
-						expect(await answer()).toEqual(accepted)
-						await expect
-							.poll(
-								async () =>
-									(await candidate.listAllEvents(session.id)).findLast(
-										({ type }) => type === "session.status_idle",
-									)?.stop_reason?.type,
-								{ timeout: 60_000 },
-							)
-							.toBe("end_turn")
-						const continued = await candidate.listAllEvents(session.id)
-						const processedAt = continued.find(({ id }) => id === pendingMessage.id)?.processed_at
-						expect(typeof processedAt).toBe("string")
-						expect(continued.slice(0, history.length)).toEqual(
-							history.map((event) =>
-								event.id === pendingMessage.id ? { ...event, processed_at: processedAt } : event,
-							),
-						)
-						expect(continued.filter(({ type }) => type === "user.custom_tool_result")).toHaveLength(
-							1,
-						)
-						expect(
-							continued
-								.filter(({ type }) => type === "agent.message")
-								.map(({ content }) => content?.[0]?.text),
-						).toEqual([savedReply, `Order result: ${resultText}`])
-						expect(
-							custom.calls.filter(({ input }) => input === parkedPrompt).map(({ step }) => step),
-						).toEqual([1, 2])
-						dashboardTarget = worker
-						await contains(`Order result: ${resultText}`)
-						expect(await evaluate<number>("performance.timeOrigin")).toBe(documentTimeOrigin)
-						await worker.halt()
-						const restoredState = join(scratch, "restored")
-						await cp(alchemyDirectory, restoredState, { recursive: true })
-						await rename(alchemyDirectory, join(scratch, "before-restore"))
-						worker = await start(previousRoot, stage, restoredState)
-						const rolledBack = sessionApi(worker.baseUrl)
-						expect(await rolledBack.listAllEvents(session.id)).toEqual(continued)
-						expect(await rolledBack.fileBytes(output.id)).toEqual(Buffer.from(savedText))
-					}),
-				TEST_API_KEY,
-				undefined,
 				join(previousRoot, "apps/app/dist"),
+				browserSession.id,
+				async ({ evaluate }, contains) => {
+					await contains(savedReply)
+					const documentTimeOrigin = await evaluate<number>("performance.timeOrigin")
+					dashboardTarget = undefined
+					await priorWorker.halt()
+					worker = await start(REPO_ROOT, stage)
+
+					const candidate = sessionApi(worker.baseUrl)
+					expect(await candidate.listAllEvents(session.id)).toEqual(history)
+					const filtered = await candidate.apiJson<{ data: ReadonlyArray<{ id: string }> }>(
+						`/v1/sessions?agent_id=${encodeURIComponent(agent.id)}&agent_version=1`,
+					)
+					expect(filtered.status).toBe(200)
+					expect(filtered.body.data.map(({ id }) => id).sort()).toEqual(
+						[browserSession.id, session.id].sort(),
+					)
+					expect((await candidate.outputsAt(session.id, 1)).files).toContainEqual(output)
+					expect(await candidate.fileBytes(output.id)).toEqual(Buffer.from(savedText))
+					expect(
+						await previousSdk.readFileThroughSdk(worker.baseUrl, session.id, output.id),
+					).toEqual({
+						fileIds: [output.id],
+						bytes: Buffer.from(savedText).toString("base64"),
+					})
+					const answer = () =>
+						candidate.apiJson(eventsPath, {
+							method: "POST",
+							headers: { "idempotency-key": "retained-tool-result" },
+							body: {
+								events: [
+									{
+										type: "user.custom_tool_result",
+										custom_tool_use_id: tool,
+										content: [{ type: "text", text: resultText }],
+									},
+								],
+							},
+						})
+					const accepted = await answer()
+					expect(accepted.status).toBe(200)
+					expect(await answer()).toEqual(accepted)
+					await expect
+						.poll(
+							async () =>
+								(await candidate.listAllEvents(session.id)).findLast(
+									({ type }) => type === "session.status_idle",
+								)?.stop_reason?.type,
+							{ timeout: 60_000 },
+						)
+						.toBe("end_turn")
+					const continued = await candidate.listAllEvents(session.id)
+					const processedAt = continued.find(({ id }) => id === pendingMessage.id)?.processed_at
+					expect(typeof processedAt).toBe("string")
+					expect(continued.slice(0, history.length)).toEqual(
+						history.map((event) =>
+							event.id === pendingMessage.id ? { ...event, processed_at: processedAt } : event,
+						),
+					)
+					expect(continued.filter(({ type }) => type === "user.custom_tool_result")).toHaveLength(1)
+					expect(
+						continued
+							.filter(({ type }) => type === "agent.message")
+							.map(({ content }) => content?.[0]?.text),
+					).toEqual([savedReply, `Order result: ${resultText}`])
+					expect(
+						custom.calls.filter(({ input }) => input === parkedPrompt).map(({ step }) => step),
+					).toEqual([1, 2])
+					dashboardTarget = worker
+					const newReply = "I will remember the marten."
+					expect(await candidate.replyAfterTurn(browserSession.id, "Remember the marten.", 2)).toBe(
+						newReply,
+					)
+					await contains(newReply)
+					expect(await evaluate<number>("performance.timeOrigin")).toBe(documentTimeOrigin)
+					await withSessionDashboard(
+						chrome,
+						forward,
+						candidateAssets,
+						session.id,
+						async (_browser, candidateContains) => {
+							await candidateContains(savedReply)
+							await candidateContains(`Order result: ${resultText}`)
+						},
+					)
+					await worker.halt()
+					const restoredState = join(scratch, "restored")
+					await cp(alchemyDirectory, restoredState, { recursive: true })
+					await rename(alchemyDirectory, join(scratch, "before-restore"))
+					worker = await start(previousRoot, stage, restoredState)
+					const rolledBack = sessionApi(worker.baseUrl)
+					expect(await rolledBack.listAllEvents(session.id)).toEqual(continued)
+					expect(await rolledBack.fileBytes(output.id)).toEqual(Buffer.from(savedText))
+				},
 			)
 		} finally {
 			try {
