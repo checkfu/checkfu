@@ -276,6 +276,16 @@ it.skipIf(!required && !chrome)(
 								await driver.send(id, prompt)
 								await fakeOpenAI.waitForRequest(({ lastUserText }) => lastUserText === prompt)
 								await contains(partial)
+								expect(
+									await evaluate<boolean>(`(() => {
+										const row = Array.from(document.querySelectorAll("li")).find(
+											(candidate) => candidate.textContent?.includes(${JSON.stringify(partial)}),
+										)
+										if (row === undefined) return false
+										globalThis.checkfuPreviewRow = row
+										return true
+									})()`),
+								).toBe(true)
 								expect(await evaluate<string>('document.body?.innerText ?? ""')).not.toContain(
 									reply,
 								)
@@ -286,6 +296,10 @@ it.skipIf(!required && !chrome)(
 								suffix.resolve()
 							}
 							await waitForSession(id, (state) => state.status === "idle" && state.turn === 1)
+							await until(
+								() => evaluate<boolean>("globalThis.checkfuPreviewRow?.isConnected === false"),
+								"the committed reply replaces the provisional transcript row",
+							)
 							await contains(reply)
 							const expectSingleReply = async () => {
 								const displayed = await evaluate<string>('document.body?.innerText ?? ""')
