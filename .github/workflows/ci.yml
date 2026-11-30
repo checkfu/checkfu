@@ -331,60 +331,8 @@ jobs:
           JOURNEYS_RESULT: ${{ needs.acceptance-evidence.result }}
           WORKERD_RESULT: ${{ needs.workerd-tests.result }}
 
-  # A deployable main includes its sandbox image. This is independent of npm CLI versions.
+  # Exercise the CLI on each supported platform after a push to main.
   cli-platforms:
     needs: static
     if: github.event_name == 'push'
     uses: ./.github/workflows/npm-packages.yml
-
-  sandbox-image:
-    if: github.event_name == 'push'
-    concurrency:
-      group: sandbox-image-publication
-      queue: max
-    needs: [static, test, domain, domain-checkfu, workerd, cli-platforms]
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-        with:
-          persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-        with:
-          bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - name: Identify the sandbox image build contexts
-        id: image
-        run: |
-          echo "workspace=$(bun apps/cli/scripts/Image.ts)" >> "$GITHUB_OUTPUT"
-          echo "native=$(bun apps/cli/scripts/Image.ts --native)" >> "$GITHUB_OUTPUT"
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish images whose build contexts changed
-        env:
-          WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
-          NATIVE_TAG: ${{ steps.image.outputs.native }}
-          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          publish() {
-            local tag="$1"
-            shift
-            local image="ghcr.io/checkfu/sandbox:$tag"
-            local available
-            available="$(bun --no-env-file apps/cli/scripts/SandboxPublication.ts "$tag")"
-            if [[ "$available" == missing ]]; then
-              docker build --platform linux/amd64 \
-                --label org.opencontainers.image.source=https://github.com/checkfu/checkfu \
-                --tag "$image" "$@"
-              docker push "$image"
-            fi
-          }
-          publish "$WORKSPACE_TAG" apps/api/src/Sandbox/image
-          publish "$NATIVE_TAG" --file packages/native-harness/Dockerfile .

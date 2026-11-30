@@ -1,0 +1,66 @@
+name: Sandbox images
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# The CLI selects main immediately. Publish its content-addressed images without
+# queueing behind the verification workflow. Keep at most one pending publication.
+concurrency:
+  group: sandbox-image-publication
+  cancel-in-progress: false
+
+jobs:
+  sandbox-image:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Identify the sandbox image build contexts
+        id: image
+        run: |
+          echo "workspace=$(bun apps/cli/scripts/Image.ts)" >> "$GITHUB_OUTPUT"
+          echo "native=$(bun apps/cli/scripts/Image.ts --native)" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish images whose build contexts changed
+        env:
+          WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
+          NATIVE_TAG: ${{ steps.image.outputs.native }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          publish() {
+            local tag="$1"
+            shift
+            local image="ghcr.io/checkfu/sandbox:$tag"
+            local available
+            available="$(bun --no-env-file apps/cli/scripts/SandboxPublication.ts "$tag")"
+            if [[ "$available" == missing ]]; then
+              docker build --platform linux/amd64 \
+                --label org.opencontainers.image.source=https://github.com/checkfu/checkfu \
+                --tag "$image" "$@"
+              docker push "$image"
+            fi
+          }
+          publish "$WORKSPACE_TAG" apps/api/src/Sandbox/image
+          publish "$NATIVE_TAG" --file packages/native-harness/Dockerfile .
+      - name: Check both images anonymously
+        env:
+          WORKSPACE_TAG: ${{ steps.image.outputs.workspace }}
+          NATIVE_TAG: ${{ steps.image.outputs.native }}
+        run: |
+          docker logout ghcr.io
+          docker buildx imagetools inspect "ghcr.io/checkfu/sandbox:$WORKSPACE_TAG"
+          docker buildx imagetools inspect "ghcr.io/checkfu/sandbox:$NATIVE_TAG"
