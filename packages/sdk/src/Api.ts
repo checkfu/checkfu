@@ -76,6 +76,10 @@ import {
 	AutomationSchedule,
 	CronExpression,
 	AutomationSnapshot,
+	InboundBinding,
+	InboundBindingId,
+	InboundBindingPage,
+	InboundSetup,
 	ContentSha256,
 	CredentialDisplayName,
 	CredentialId,
@@ -2625,7 +2629,6 @@ const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 	.middleware(Authentication)
 
 const DiscordSnowflake = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))
-const InboundBindingId = Schema.String.check(Schema.isPattern(/^inb_[0-9a-f]{24}$/u))
 const InboundBindingParams = Schema.Struct({ binding_id: InboundBindingId })
 const InboundAccountId = Schema.String.check(
 	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
@@ -2679,34 +2682,7 @@ export const InboundBindingInput = Schema.Union([
 	}),
 ])
 export type InboundBindingInput = typeof InboundBindingInput.Type
-
-const inboundBindingFields = {
-	id: InboundBindingId,
-	type: Schema.Literals(["webhook", "discord", "github", "linear", "notion"]),
-	deployment_id: AutomationId,
-	path: Schema.String,
-}
-export const InboundBinding = Schema.Struct({
-	...inboundBindingFields,
-	signing_secret: Schema.optionalKey(Schema.String.annotate({ format: "password" })),
-})
-export type InboundBinding = typeof InboundBinding.Type
-const InboundBindingSummary = Schema.Struct({
-	...inboundBindingFields,
-	event: Schema.optionalKey(Schema.String),
-	source_account: Schema.optionalKey(Schema.String),
-	needs_signing_secret: Schema.optionalKey(Schema.Boolean),
-})
-export const InboundBindingPage = Schema.Struct({
-	data: Schema.Array(InboundBindingSummary),
-	next_cursor: Schema.NullOr(InboundBindingId),
-})
-export type InboundBindingPage = typeof InboundBindingPage.Type
-export const InboundSetup = Schema.Struct({
-	status: Schema.Literals(["awaiting_challenge", "awaiting_confirmation", "ready", "expired"]),
-	verification_token: Schema.optionalKey(Schema.String.annotate({ format: "password" })),
-})
-export type InboundSetup = typeof InboundSetup.Type
+export type { InboundBinding, InboundBindingPage, InboundSetup } from "./Schemas.ts"
 
 const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	.add(

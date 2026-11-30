@@ -1,5 +1,5 @@
 import { webhooks } from "@checkfu/integrations/webhooks"
-import { InboundBinding, InboundBindingPage, InboundSetup } from "@checkfu/sdk/Api"
+import { InboundBinding, InboundBindingPage, InboundSetup } from "@checkfu/sdk/Schemas"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"

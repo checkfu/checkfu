@@ -1,6 +1,6 @@
 {
 	"before": "e74c842366b7d5bbeaaf789e03a5f036245686becb21436aba67dd410c2df756",
-	"after": "b0e47bbf62cd3b6952cbc1c5b45699bc5bcd35e3d8da61553a642240d346ee13",
+	"after": "19b89be36448c99ea0b9c2a92c9eadef6dd260e1dc7b2f162a0415d7c13eb07e",
 	"change": "Add scoped GitHub, Linear and Notion webhook sources and management operations for listing, provisioning and rotating their verification material.",
 	"compatibility": "Existing generic and Discord binding inputs and delivery responses keep their wire formats. Already persisted credentials can still verify deliveries. The list returns endpoint metadata.",
 	"evidence": "The Workerd inbound integrations journey exercises authenticated setup, native HMAC delivery, scope filtering, replay deduplication, revocation and the originating Discord reply. The dashboard test covers setup forms and removal of transient credentials after use."

@@ -93,7 +93,7 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 			}),
 		)
 
-		const secret = view.container.querySelector('input[type="password"]')
+		const secret = view.container.querySelector<HTMLInputElement>('input[type="password"]')
 		await type(secret, signingSecret)
 		await click(button(view.container, "Save secret"))
 		expect(secret?.value).toBe("")
