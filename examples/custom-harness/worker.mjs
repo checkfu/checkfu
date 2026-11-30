@@ -2,6 +2,8 @@ const providerUrl = "https://api.openai.com/v1/chat/completions"
 const failure = () => Response.json({ version: 1, type: "error" })
 const encoder = new TextEncoder()
 const replyLimit = 16_384
+const toolArgumentLimit = 16_384
+const toolIdentifier = /^[A-Za-z0-9_-]{1,128}$/u
 
 const boundReply = (text) => {
 	const prefix = text.slice(0, replyLimit)
@@ -86,18 +88,51 @@ export default {
 				return failure()
 			}
 			const answer = await response.json()
-			const message = answer.choices?.[0]?.message
-			const tool = message?.tool_calls?.[0]
-			if (tool !== undefined && message.tool_calls.length === 1) {
+			const choice = answer?.choices?.[0]
+			const message = choice?.message
+			const calls = message?.tool_calls
+			if (choice?.finish_reason === "tool_calls") {
+				if (!Array.isArray(calls) || calls.length !== 1) {
+					return failure()
+				}
+				const tool = calls[0]
+				if (
+					tool?.type !== "function" ||
+					typeof tool.id !== "string" ||
+					!toolIdentifier.test(tool.id) ||
+					typeof tool.function?.name !== "string" ||
+					!toolIdentifier.test(tool.function.name) ||
+					!step.tools.some(({ name }) => name === tool.function.name) ||
+					typeof tool.function?.arguments !== "string"
+				) {
+					return failure()
+				}
+				const args = JSON.parse(tool.function.arguments)
+				if (args === null || typeof args !== "object" || Array.isArray(args)) {
+					return failure()
+				}
+				const argumentText = JSON.stringify(args, (_key, value) => {
+					if (typeof value === "number" && !Number.isFinite(value)) {
+						throw new Error("Tool arguments must contain finite numbers.")
+					}
+					return value
+				})
+				if (argumentText.length > toolArgumentLimit) {
+					return failure()
+				}
 				return Response.json({
 					version: 1,
 					type: "tool_call",
 					id: tool.id,
 					name: tool.function.name,
-					arguments: JSON.parse(tool.function.arguments),
+					arguments: args,
 				})
 			}
-			if (typeof message?.content !== "string") {
+			if (
+				choice?.finish_reason !== "stop" ||
+				typeof message?.content !== "string" ||
+				(calls !== undefined && (!Array.isArray(calls) || calls.length > 0))
+			) {
 				return failure()
 			}
 			return Response.json({
