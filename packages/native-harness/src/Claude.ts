@@ -15,7 +15,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 
-const claudeCodeVersion = "2.1.299"
+const claudeCodeVersion = "2.1.332"
 const toolPrefix = "mcp__checkfu__"
 const decodeToolArguments = Schema.decodeUnknownSync(Schema.JsonObject)
 
@@ -133,6 +133,7 @@ export const runClaudeStep = async (request: ClaudeStepRequest): Promise<ClaudeS
 			...(resume ? { resume: sessionId } : { sessionId }),
 			model,
 			systemPrompt: instructions,
+			verbatimPrompts: true,
 			settingSources: [],
 			tools: [],
 			// The hook and the relay retain authority over the call. Allow the SDK to
