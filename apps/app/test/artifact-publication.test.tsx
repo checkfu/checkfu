@@ -27,17 +27,36 @@ const open = async ({
 	failRefresh = false,
 	initiallyPublished = true,
 	followingWithSavedGrant = false,
+	currentVersion = 3,
+	initialSearch = "",
+	onVersionRead,
+}: {
+	readonly refuse?: boolean
+	readonly failRefresh?: boolean
+	readonly initiallyPublished?: boolean
+	readonly followingWithSavedGrant?: boolean
+	readonly currentVersion?: number
+	readonly initialSearch?: string
+	readonly onVersionRead?: (version: number) => Promise<void>
 } = {}) => {
+	const file = {
+		type: "artifact_file",
+		path: "report.txt",
+		sha256: "0".repeat(64),
+		size: 4,
+		content_type: "text/plain",
+	} as const
+	const files = initialSearch.includes("path=") ? [file] : []
 	let artifact: JsonArtifact = {
 		id: "art_1",
 		type: "artifact",
 		name: "Public report",
-		version: 3,
+		version: currentVersion,
 		capabilities: responses(followingWithSavedGrant ? "write" : "add"),
 		made_from: null,
 		file_count: 0,
 		total_bytes: 0,
-		files: [],
+		files,
 		publication: initiallyPublished
 			? followingWithSavedGrant
 				? {
@@ -56,7 +75,7 @@ const open = async ({
 	const completePublish = Promise.withResolvers<void>()
 	const completeUnpublish = Promise.withResolvers<void>()
 	const started: Array<string> = []
-	const sent = stubApi(({ path, method, body }) => {
+	const sent = stubApi(async ({ path, method, body }) => {
 		if (path === "/auth/session") {
 			return { body: {} }
 		}
@@ -86,20 +105,30 @@ const open = async ({
 				},
 			}
 		}
-		if (path === `${artifactPath}/versions/1` && method === "GET") {
+		const versions = `${artifactPath}/versions/`
+		const requestedVersion = path.startsWith(versions) ? path.slice(versions.length) : ""
+		if (/^\d+$/u.test(requestedVersion) && method === "GET") {
+			await onVersionRead?.(Number(requestedVersion))
 			return {
 				body: {
 					type: "artifact_version",
 					made_from: null,
 					artifact_id: "art_1",
-					version: 1,
+					version: Number(requestedVersion),
 					capabilities: responses("add"),
 					file_count: 0,
 					total_bytes: 0,
-					files: [],
+					files,
 					created_at: at,
 				},
 			}
+		}
+		if (
+			method === "GET" &&
+			path.startsWith(`${artifactPath}/versions/`) &&
+			path.endsWith("/file?file=report.txt")
+		) {
+			return { body: { ...file, encoding: "utf8", content: "Test" } }
 		}
 		if (path === publicationPath && method === "POST") {
 			const current = artifact.publication
@@ -178,7 +207,7 @@ const open = async ({
 	const router = createRouter({
 		routeTree,
 		context: { queryClient },
-		history: createMemoryHistory({ initialEntries: ["/artifacts/art_1"] }),
+		history: createMemoryHistory({ initialEntries: ["/artifacts/art_1" + initialSearch] }),
 	})
 	const page = render(
 		<QueryClientProvider client={queryClient}>
@@ -199,6 +228,9 @@ const open = async ({
 		setServerPublication: (publication: JsonArtifact["publication"]) => {
 			artifact = { ...artifact, publication }
 		},
+		advanceVersion: () => {
+			artifact = { ...artifact, version: artifact.version + 1 }
+		},
 		refresh: async () =>
 			act(async () => {
 				await queryClient.invalidateQueries({ queryKey: artifactQuery(artifact.id).queryKey })
@@ -215,6 +247,106 @@ const open = async ({
 afterEach(() => {
 	cleanup()
 	vi.unstubAllGlobals()
+})
+
+it.each([5, 1000])(
+	"keeps the version control bounded at v%i and preserves the selected file",
+	async (latest) => {
+		const page = await open({ currentVersion: latest, initialSearch: "?path=report.txt&version=1" })
+		const version = await page.findByRole("spinbutton", { name: "Version" })
+		const form = version.closest("form")
+		if (form === null) {
+			throw new Error("Version input must be in its navigation form.")
+		}
+		const versionRequests = () =>
+			page.sent
+				.filter(
+					({ path, method }) => method === "GET" && path.startsWith(`${artifactPath}/versions/`),
+				)
+				.map(({ path }) => path)
+		expect(form.querySelectorAll("input, select, option, button, a")).toHaveLength(3)
+		expect(version).toHaveProperty("value", "1")
+		await page.findByText("Test")
+		expect(versionRequests()).toEqual([
+			`${artifactPath}/versions/1`,
+			`${artifactPath}/versions/1/file?file=report.txt`,
+		])
+		const intermediate = latest === 5 ? 3 : 421
+		for (const invalid of ["0", String(latest + 1)]) {
+			await act(async () => fireEvent.change(version, { target: { value: invalid } }))
+			await act(async () => fireEvent.submit(form))
+			expect(page.router.state.location.search).toEqual({ path: "report.txt", version: 1 })
+		}
+		await act(async () => fireEvent.change(version, { target: { value: String(intermediate) } }))
+		expect(versionRequests()).toHaveLength(2)
+		await act(async () => fireEvent.submit(form))
+		await waitFor(() =>
+			expect(page.router.state.location.search).toEqual({
+				path: "report.txt",
+				version: intermediate,
+			}),
+		)
+		await waitFor(() =>
+			expect(versionRequests()).toContain(
+				`${artifactPath}/versions/${intermediate}/file?file=report.txt`,
+			),
+		)
+		await act(async () => page.router.history.back())
+		await waitFor(() => expect(version).toHaveProperty("value", "1"))
+		const following = page.getByRole("link", { name: `Latest (v${latest})` })
+		await act(async () => following.click())
+		await waitFor(() => expect(page.router.state.location.search).toEqual({ path: "report.txt" }))
+		await waitFor(() => expect(version).toHaveProperty("value", String(latest)))
+		page.advanceVersion()
+		await page.refresh()
+		await waitFor(() => expect(version).toHaveProperty("value", String(latest + 1)))
+		expect(page.changes()).toEqual([])
+	},
+)
+
+it("resets a drafted version when selecting Latest at the current head", async () => {
+	const page = await open({ currentVersion: 5, initialSearch: "?version=5" })
+	const input = await page.findByRole("spinbutton", { name: "Version" })
+	const link = page.getByRole("link", { name: "Latest (v5)" })
+	for (const draft of ["2", "3"]) {
+		await act(async () => fireEvent.change(input, { target: { value: draft } }))
+		expect(input).toHaveProperty("value", draft)
+		await act(async () => link.click())
+		await waitFor(() => expect(page.router.state.location.search).toEqual({}))
+		expect(input).toHaveProperty("value", "5")
+	}
+	await act(async () => fireEvent.change(input, { target: { value: "4" } }))
+	page.advanceVersion()
+	await page.refresh()
+	const updated = await page.findByRole("link", { name: "Latest (v6)" })
+	expect(input).toHaveProperty("value", "4")
+	await act(async () => updated.click())
+	expect(input).toHaveProperty("value", "6")
+})
+
+it("keeps the requested version visible while its owner read is pending", async () => {
+	const requested = Promise.withResolvers<number>()
+	const available = Promise.withResolvers<void>()
+	const page = await open({
+		onVersionRead: (version) => {
+			requested.resolve(version)
+			return available.promise
+		},
+	})
+	const input = await page.findByRole("spinbutton", { name: "Version" })
+	const submit = () => page.getByRole("button", { name: "Go" }).click()
+	await act(async () => fireEvent.change(input, { target: { value: "2" } }))
+	try {
+		await act(async () => submit())
+		expect(await requested.promise).toBe(2)
+		expect(input).toHaveProperty("value", "2")
+		await act(async () => submit())
+		expect(input).toHaveProperty("value", "2")
+	} finally {
+		available.resolve()
+	}
+	await waitFor(() => expect(page.router.state.location.search).toEqual({ version: 2 }))
+	expect(input).toHaveProperty("value", "2")
 })
 
 it.each([
