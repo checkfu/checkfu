@@ -32,6 +32,7 @@ import {
 } from "../effect-ui/WorkspaceCredentials.ts"
 import {
 	GetMountChecks,
+	GetWorkspaceEnvironment,
 	ListWorkspaceItems,
 	ReloadMountChecks,
 	ReloadWorkspaceItems,
@@ -87,6 +88,8 @@ const Model = Schema.Struct({
 type Model = typeof Model.Type
 const ContextSection = Html.ref("AutomationForm.context", "section")
 const queryNames = { agent: "agents", environment: "environments", vault: "vaults" } as const
+const reloadEnvironment = (environmentId: string) =>
+	ReloadWorkspaceItems.make({ kind: "environments", environmentId })
 const automationHref = (id: string) => `/automations/${encodeURIComponent(id)}`
 const workspaceOf = (draft: AutomationDraft): Workspace => ({
 	resources: draft.context.resources,
@@ -207,6 +210,12 @@ export const AutomationForm = Html.component({
 	queries: {
 		agents: { query: ListWorkspaceItems, args: () => ({ kind: "agents" as const }) },
 		environments: { query: ListWorkspaceItems, args: () => ({ kind: "environments" as const }) },
+		environment: {
+			query: GetWorkspaceEnvironment,
+			args: ({ model: { draft } }) =>
+				draft.environmentId === "" ? undefined : { id: draft.environmentId },
+			dropPrevious: true,
+		},
 		agent: {
 			query: GetAgent,
 			args: ({ model: { draft, base }, props, queries }) => {
@@ -367,6 +376,7 @@ export const AutomationForm = Html.component({
 							...(pin?.id === id ? [RefreshAgent.make({ id, version: pin.version })] : []),
 						)
 			},
+			RetryEnvironment: ($) => $.run(reloadEnvironment($.model.draft.environmentId)),
 			RetryMounts: ($) => $.run(ReloadMountChecks.make(mountArgs($.model.draft.context.resources))),
 			RetryCredentials: ($) =>
 				$.run(
@@ -421,6 +431,7 @@ export const AutomationForm = Html.component({
 							ReloadMountChecks.make(mountArgs($.model.draft.context.resources)),
 							ReloadWorkspaceItems.make({ kind: "environments" as const }),
 							ReloadWorkspaceItems.make({ kind: "agents" as const }),
+							reloadEnvironment($.model.draft.environmentId),
 						)
 			},
 			CheckReceipt: ($) =>
@@ -449,6 +460,7 @@ export const AutomationForm = Html.component({
 			const environments = valueOf(h.queries.environments)
 			const vaults = valueOf(h.queries.vaults)
 			const modelText = errorOf(h.queries.agent)?.message
+			const environmentError = errorOf(h.queries.environment)
 			const waiting = state.agent === undefined || h.queries.agent.waiting
 			const blocked = model.pending || model.receipt !== null
 			const text = (
@@ -473,10 +485,20 @@ export const AutomationForm = Html.component({
 			const picker = (kind: "agent" | "environment", value: string) => {
 				const query = kind === "agent" ? h.queries.agents : h.queries.environments
 				const pages = kind === "agent" ? agents : environments
+				const saved = kind === "environment" ? state.environment : undefined
+				const choiceGone =
+					kind === "environment" &&
+					(saved?.archived === true || environmentError?.unavailable === true)
+				const items = (pages?.items ?? []).filter(
+					({ id, archived }) => !archived && !(choiceGone && id === value),
+				)
+				if (!choiceGone && saved?.id === value && !items.some(({ id }) => id === value)) {
+					items.push(saved)
+				}
 				return workspaceChoice(
 					h,
 					kind,
-					(pages?.items ?? []).filter(({ archived }) => !archived),
+					items,
 					value,
 					{
 						more: pages !== undefined && pages.more._tag !== "End",
@@ -490,6 +512,14 @@ export const AutomationForm = Html.component({
 						more: Message.More({ kind }),
 						retry: Message.Retry({ kind }),
 					},
+					kind === "environment"
+						? {
+								checking: h.queries.environment.waiting,
+								error:
+									environmentError?.unavailable === false ? environmentError.message : undefined,
+								retry: Message.RetryEnvironment(),
+							}
+						: undefined,
 				)
 			}
 			const link = (path: string, title: string) =>
@@ -547,7 +577,9 @@ export const AutomationForm = Html.component({
 										),
 									),
 						]),
-				model.base === null && retry === null && (empty(agents) || empty(environments))
+				model.base === null &&
+					retry === null &&
+					(empty(agents) || (draft.environmentId === "" && empty(environments)))
 					? Callout(h, "info", [
 							"An automation needs an ",
 							link("/agents/new", "agent"),
@@ -689,6 +721,7 @@ export const AutomationForm = Html.component({
 		Component.provide([
 			GetAgent.layer,
 			RefreshAgent.layer,
+			GetWorkspaceEnvironment.layer,
 			ListWorkspaceItems.layer,
 			ReloadWorkspaceItems.layer,
 			GetMountChecks.layer,
@@ -705,6 +738,9 @@ function formState(
 	queries: {
 		readonly agents: Component.QueryResultOf<Component.QueryOne<typeof ListWorkspaceItems>>
 		readonly environments: Component.QueryResultOf<Component.QueryOne<typeof ListWorkspaceItems>>
+		readonly environment: Component.QueryResultOf<
+			Component.QueryOne<typeof GetWorkspaceEnvironment>
+		>
 		readonly agent: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
 		readonly owner: Component.QueryResultOf<Component.QueryOne<typeof GetAgent>>
 		readonly mounts: Component.QueryResultOf<Component.QueryOne<typeof GetMountChecks>>
@@ -716,6 +752,7 @@ function formState(
 	const listOf = (query: typeof queries.agents) =>
 		(valueOf(query)?.items ?? []).filter(({ archived }) => !archived)
 	const agent = valueOf(queries.agent)
+	const environment = valueOf(queries.environment)
 	const agents = listOf(queries.agents)
 	const environments = listOf(queries.environments)
 	const draft = {
@@ -758,7 +795,12 @@ function formState(
 		!queries.agent.waiting &&
 		(owner === undefined || owner.archived_at === null) &&
 		errorOf(queries.owner)?.unavailable !== true
-	const environmentActive = environments.some(({ id }) => id === draft.environmentId)
+	const environmentActive =
+		model.draft.environmentId === ""
+			? environments.length > 0
+			: environment?.archived === false &&
+				!queries.environment.waiting &&
+				errorOf(queries.environment) === undefined
 	const canSubmit =
 		!model.pending &&
 		model.receipt === null &&
@@ -777,6 +819,7 @@ function formState(
 		needsContext,
 		ready,
 		agent,
+		environment,
 		canSubmit,
 	}
 }

@@ -22,6 +22,11 @@ export function workspaceChoice<M>(
 		readonly more: M
 		readonly retry: M
 	},
+	selection?: {
+		readonly checking: boolean
+		readonly error: string | undefined
+		readonly retry: M
+	},
 ) {
 	const label = kind === "agent" ? "Agent" : "Environment"
 	const title = (item: WorkspaceItem) =>
@@ -34,25 +39,28 @@ export function workspaceChoice<M>(
 		counts.set(text, (counts.get(text) ?? 0) + 1)
 	}
 	const unavailable = selected !== "" && !items.some(({ id }) => id === selected)
+	const noun = label.toLowerCase()
+	const selectionError =
+		selection?.error ??
+		(unavailable && !list.waiting && list.error === undefined && !selection?.checking
+			? `The selected ${noun} is no longer available. Choose another.`
+			: undefined)
 	return [
 		Field(
 			h,
 			{
 				id: `workspace-${kind}`,
 				label,
-				...(unavailable && !list.waiting
-					? { error: `The selected ${label.toLowerCase()} is no longer available. Choose another.` }
-					: {}),
+				...(selectionError === undefined ? {} : { error: selectionError }),
 			},
 			(attrs) => [
 				Select(h)
 					.attrs(attrs)
+					.attr("aria-busy", selection?.checking ? "true" : undefined)
 					.value(selected)
 					.on("change", ({ value }) => actions.select(value))
 					.children(
-						h.option
-							.attrs({ value: "", disabled: "" })
-							.children(`Choose an ${label.toLowerCase()}`),
+						h.option.attrs({ value: "", disabled: "" }).children(`Choose an ${noun}`),
 						unavailable ? h.option.attr("value", selected).children(selected) : null,
 						items.map((item) => {
 							const text = title(item)
@@ -64,6 +72,12 @@ export function workspaceChoice<M>(
 					),
 			],
 		),
+		selection?.error !== undefined
+			? Button(h, { size: "sm", variant: "outline" })
+					.disabled(selection.checking)
+					.on("click", selection.retry)
+					.children(`Retry selected ${noun}`)
+			: null,
 		list.error === undefined
 			? null
 			: Callout(h, "error", [
@@ -77,12 +91,10 @@ export function workspaceChoice<M>(
 			? Button(h, { size: "sm", variant: "outline" })
 					.disabled(list.waiting)
 					.on("click", actions.more)
-					.children(`Load more ${label.toLowerCase()}s`)
+					.children(`Load more ${noun}s`)
 			: null,
 		list.waiting
-			? h.p
-					.attrs({ role: "status", ...sx(ui.controlHint) })
-					.children(`Loading ${label.toLowerCase()}s…`)
+			? h.p.attrs({ role: "status", ...sx(ui.controlHint) }).children(`Loading ${noun}s…`)
 			: null,
 	]
 }

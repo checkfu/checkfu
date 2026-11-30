@@ -27,8 +27,8 @@ import {
 	credentialsProblem,
 	findServers,
 	uncheckedCredentials,
-	workspaceBindings,
 } from "../effect-ui/WorkspaceCredentials.ts"
+import { workspaceBindings } from "../effect-ui/workspace-bindings.ts"
 import {
 	AddKind,
 	GetMountChecks,

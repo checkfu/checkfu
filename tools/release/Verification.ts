@@ -486,7 +486,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browser,
 		promise:
-			"Schedule a completed session from Chrome and independently read its original task and pins",
+			"Schedule a completed session from Chrome, edit its automation without paging through Environments, and independently read its original task and pins",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome and production dashboard build, Worker and HTTP/domain; bounded echo runtime, not scheduled model execution",
