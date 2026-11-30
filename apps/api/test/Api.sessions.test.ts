@@ -282,6 +282,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					Effect.gen(function* () {
 						const queue = yield* Queue.bounded<PreviewPacket>(16)
 						const arrived = yield* Deferred.make<void>()
+						const reattached = yield* Deferred.make<void>()
 						let connections = 0
 						const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 							Effect.provideService(SessionPreviewSource, () => {
@@ -294,7 +295,10 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 								)
 								connections += 1
 								if (connections !== 1) {
-									return packets
+									return Stream.fromEffect(Deferred.succeed(reattached, undefined)).pipe(
+										Stream.drain,
+										Stream.concat(packets),
+									)
 								}
 								return Stream.concat(
 									Stream.take(packets, 2),
@@ -368,6 +372,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						if (!interrupted) {
 							yield* Effect.promise(() => firstDraft.promise).pipe(Effect.timeout("10 seconds"))
 						}
+						yield* Deferred.await(reattached).pipe(Effect.timeout("10 seconds"))
 						yield* preview("draft-continuation", 1, 2)
 						yield* preview("draft-next-turn", 2, 1)
 						yield* Deferred.await(arrived).pipe(Effect.timeout("10 seconds"))
