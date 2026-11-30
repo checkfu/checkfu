@@ -50,6 +50,13 @@ const ArtifactOutlet = Component.lazy("ArtifactOutlet", () =>
 	import("../pages/Artifact.ts").then(({ ArtifactOutlet }) => ArtifactOutlet),
 )
 
+const AgentDetail = Component.lazy("AgentDetail", () =>
+	import("../pages/Agent.ts").then(({ AgentPage }) => AgentPage),
+)
+const NewAgent = Component.lazy("NewAgent", () =>
+	import("../pages/NewAgent.ts").then(({ NewAgent }) => NewAgent),
+)
+
 const EnvironmentDetail = Component.lazy("EnvironmentDetail", () =>
 	import("../pages/Environment.ts").then(({ EnvironmentPage }) => EnvironmentPage),
 )
@@ -183,7 +190,7 @@ const kindByRoute = {
 	Memory: "memory-stores",
 } as const satisfies Record<string, CatalogKind>
 
-const artifactVersion = (raw: string | undefined): number | undefined => {
+const readRouteNumber = (raw: string | undefined): number | undefined => {
 	if (raw === undefined) {
 		return undefined
 	}
@@ -314,6 +321,22 @@ export const Dashboard = Html.component({
 						})
 					case "ArtifactDetail":
 						return null
+					case "NewAgent":
+						return NewAgent(h, { fallback })
+					case "AgentDetail": {
+						const version = readRouteNumber(route.search.version)
+						if (
+							route.search.version !== undefined &&
+							(version === undefined || !Number.isSafeInteger(version) || version < 1)
+						) {
+							return Callout(h, "error", ["Agent version must be a positive integer."])
+						}
+						return AgentDetail(h, {
+							key: JSON.stringify([route.params.id, version ?? null]),
+							props: { id: route.params.id, ...(version === undefined ? {} : { version }) },
+							fallback,
+						})
+					}
 					case "Environment":
 						return EnvironmentDetail(h, { key: route.params.id, props: route.params, fallback })
 					case "NewEnvironment":
@@ -412,7 +435,7 @@ export const Dashboard = Html.component({
 											? {
 													id: route.params.id,
 													...artifactSearch({
-														version: artifactVersion(route.search.version),
+														version: readRouteNumber(route.search.version),
 														path: route.search.path,
 													}),
 												}

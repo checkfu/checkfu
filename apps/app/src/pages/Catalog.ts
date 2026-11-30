@@ -8,7 +8,14 @@ import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
-import { actionLink, CollectionError, Pager, Plus, routeLink } from "../effect-ui/Collection.ts"
+import {
+	CatalogChanged,
+	actionLink,
+	CollectionError,
+	Pager,
+	Plus,
+	routeLink,
+} from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import { signInSearch } from "../return-to.ts"
 
@@ -119,6 +126,7 @@ export class ListCatalog extends Query.Service<ListCatalog>()("dashboard/ListCat
 	args: CatalogProps,
 	success: Schema.Struct({ rows: Schema.Array(CatalogRow), next: Schema.NullOr(Schema.String) }),
 	error: CollectionError,
+	tags: [CatalogChanged],
 	staleTime: 0,
 }) {}
 

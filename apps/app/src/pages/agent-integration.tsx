@@ -1,6 +1,6 @@
+import { integrationStyles as styles } from "../agent-styles.ts"
 import * as stylex from "@stylexjs/stylex"
 import { ui } from "@checkfu/ui/layout-styles"
-import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { Button } from "@checkfu/ui/button"
@@ -17,65 +17,6 @@ import type { IntegrationLanguage } from "../integration-examples.ts"
 import { OptionPicker } from "../option-picker.tsx"
 import { environmentChoices } from "../queries.ts"
 import { selection } from "../selection.ts"
-
-const styles = stylex.create({
-	section: {
-		maxWidth: "48rem",
-		display: "flex",
-		flexDirection: "column",
-		rowGap: space.xl,
-		borderRadius: radius.lg,
-		borderStyle: "solid",
-		borderWidth: 1,
-		borderColor: color.border,
-		padding: space.page,
-	},
-	description: {
-		marginTop: space.xs,
-		fontSize: font.sm,
-		lineHeight: "1.25rem",
-		color: color.mutedText,
-	},
-	panel: {
-		minWidth: "0",
-		borderRadius: radius.lg,
-		borderStyle: "solid",
-		borderWidth: 1,
-		borderColor: color.border,
-		backgroundColor: `color-mix(in oklab, ${color.muted} 30%, transparent)`,
-	},
-	toolbar: {
-		display: "flex",
-		alignItems: "center",
-		justifyContent: "space-between",
-		gap: space.md,
-		borderBottomStyle: "solid",
-		borderBottomWidth: 1,
-		borderBottomColor: color.border,
-		paddingInline: space.lg,
-		paddingBlock: space.md,
-	},
-	row: {
-		display: "flex",
-		gap: space.xs,
-	},
-	exampleInstructions: {
-		borderBottomStyle: "solid",
-		borderBottomWidth: 1,
-		borderBottomColor: color.border,
-		paddingInline: space.xl,
-		paddingBlock: space.md,
-		fontSize: font.xs,
-		lineHeight: "1rem",
-		color: color.mutedText,
-	},
-	preview: {
-		maxHeight: "32rem",
-		overflow: "auto",
-		padding: space.xl,
-		fontSize: font.control,
-	},
-})
 
 export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 	const [language, setLanguage] = useState<IntegrationLanguage>("TypeScript")

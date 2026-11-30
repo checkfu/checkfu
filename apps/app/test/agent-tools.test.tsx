@@ -1,3 +1,4 @@
+import { bodyOf } from "../src/agent-draft-write.ts"
 // @vitest-environment happy-dom
 import * as codec from "@checkfu/authoring/document"
 import type { JsonAgent, JsonAutomation, JsonSession } from "@checkfu/sdk/client"
@@ -7,7 +8,7 @@ import { cleanup, render, waitFor } from "@testing-library/react"
 import { act, useState } from "react"
 import type * as React from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { bodyOf, draftOf, problemsOf } from "../src/agent-draft.ts"
+import { draftOf, problemsOf } from "../src/agent-draft.ts"
 import { AgentToolsFields, AgentToolsSummary } from "../src/pages/agent-tools.tsx"
 import { agentQuery } from "../src/queries.ts"
 import { routeTree } from "../src/routeTree.gen.ts"

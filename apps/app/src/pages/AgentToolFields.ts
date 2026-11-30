@@ -1,0 +1,109 @@
+import { Button } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { Component } from "@effect/ui"
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { newServer, withServer, withoutServer } from "../agent-draft.ts"
+import type { AgentDraft, DraftProblems } from "../agent-draft.ts"
+import { toolStyles as styles } from "../agent-styles.ts"
+import { Plus } from "../effect-ui/Collection.ts"
+
+const EMPTY_SCHEMA = '{\n  "type": "object",\n  "properties": {}\n}'
+const AgentServerRow = Component.lazy("AgentServerRow", () =>
+	import("./AgentToolRows.ts").then(({ AgentServerRow }) => AgentServerRow),
+)
+const AgentCustomToolRow = Component.lazy("AgentCustomToolRow", () =>
+	import("./AgentToolRows.ts").then(({ AgentCustomToolRow }) => AgentCustomToolRow),
+)
+
+const toolSection = <M, C extends View.Children<M>>(
+	h: Html.H<M>,
+	title: string,
+	description: string,
+	children: C,
+) =>
+	h.section
+		.attrs(sx(styles.section))
+		.children(
+			h.h2.attrs(sx(ui.label)).children(title),
+			h.p.attrs(sx(ui.controlHint)).children(description),
+			children,
+		)
+
+export function AgentToolFields<M>(
+	h: Html.H<M>,
+	draft: AgentDraft,
+	problems: DraftProblems,
+	change: (draft: AgentDraft) => M,
+) {
+	const fallback = (result: { readonly _tag: string }) =>
+		h.p
+			.attr("role", "status")
+			.children(
+				result._tag === "Failure" ? "Could not load the tool editor." : "Loading tool editor…",
+			)
+	return [
+		toolSection(
+			h,
+			"MCP servers",
+			"Servers whose tools the agent may use. A session binds each to a credential from its vaults.",
+			[
+				...draft.servers.map((server, index) => {
+					const problem = problems.servers.get(index)
+					return AgentServerRow(h, {
+						key: server.row,
+						props: { server, ...(problem === undefined ? {} : { problem }) },
+						fallback,
+						onEmit: {
+							Changed: ({ server }) => change(withServer(draft, server)),
+							Removed: () => change(withoutServer(draft, server.row)),
+						},
+					})
+				}),
+				Button(h, { variant: "outline", size: "sm" })
+					.on("click", () => change({ ...draft, servers: [...draft.servers, newServer()] }))
+					.children(Plus(h), "Add server"),
+			],
+		),
+		toolSection(
+			h,
+			"Custom tools",
+			"Tools your own application runs. The turn waits until your application posts the result.",
+			[
+				...draft.customTools.map((tool, index) => {
+					const problem = problems.customTools.get(index)
+					return AgentCustomToolRow(h, {
+						key: String(index),
+						props: { tool, index, ...(problem === undefined ? {} : { problem }) },
+						fallback,
+						onEmit: {
+							Changed: ({ tool }) =>
+								change({
+									...draft,
+									customTools: draft.customTools.map((entry, at) => (at === index ? tool : entry)),
+								}),
+							Removed: () =>
+								change({
+									...draft,
+									customTools: draft.customTools.filter((_, at) => at !== index),
+								}),
+						},
+					})
+				}),
+				Button(h, { variant: "outline", size: "sm" })
+					.on(
+						"click",
+						change({
+							...draft,
+							customTools: [
+								...draft.customTools,
+								{ name: "", description: "", schema: EMPTY_SCHEMA },
+							],
+						}),
+					)
+					.children(Plus(h), "Add custom tool"),
+			],
+		),
+	]
+}

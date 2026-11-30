@@ -4,6 +4,7 @@ import { sx } from "@checkfu/ui/sx"
 import { space } from "@checkfu/ui/tokens.stylex"
 import type { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
+import { Query } from "@effect/ui"
 import { Schema } from "effect"
 import { ApiError, errorMessage, isSignedOut } from "../api.ts"
 import { followsLink } from "./Navigation.ts"
@@ -11,6 +12,8 @@ import { followsLink } from "./Navigation.ts"
 const styles = stylex.create({
 	pagination: { display: "flex", gap: space.md },
 })
+
+export const CatalogChanged = Query.Tag("dashboard/CatalogChanged")
 
 export const CollectionError = Schema.Struct({
 	message: Schema.String,

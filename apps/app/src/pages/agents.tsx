@@ -1,7 +1,9 @@
+import { bodyOf, changesFrom, changesFromSource, editSourceBody } from "../agent-draft-write.ts"
+import { rebase } from "../agent-rebase.ts"
+import { agentStyles as styles } from "../agent-styles.ts"
 import { ModelCredentialField } from "../provider-credentials.tsx"
 import * as stylex from "@stylexjs/stylex"
 import { ui } from "@checkfu/ui/layout-styles"
-import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { harnessLabels } from "../harness-labels.ts"
 import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import { Button, buttonProps } from "@checkfu/ui/button"
@@ -23,64 +25,13 @@ import { LifecycleStatus } from "../status.tsx"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { ModelField } from "../model-field.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
-import {
-	bodyOf,
-	changesFrom,
-	changesFromSource,
-	draftOf,
-	editSourceBody,
-	emptyDraft,
-	hasProblems,
-	problemsOf,
-	rebase,
-} from "../agent-draft.ts"
+import { draftOf, emptyDraft, hasProblems, problemsOf } from "../agent-draft.ts"
 import type { AgentDraft } from "../agent-draft.ts"
 import { AgentToolsFields, AgentToolsSummary } from "./agent-tools.tsx"
 
 import { loadAgentSource, readAgentSource } from "../agent-source.ts"
 import type { AgentSourceCodec, AgentSourceReading } from "../agent-source.ts"
 import { AgentConfigurationView, AgentModeControl, AgentSourceFields } from "../agent-yaml.tsx"
-
-const styles = stylex.create({
-	form: {
-		maxWidth: "42rem",
-	},
-	fields: {
-		minWidth: "0",
-		display: "flex",
-		flexDirection: "column",
-		rowGap: space.xl,
-	},
-	row: {
-		display: "flex",
-		gap: space.md,
-	},
-	link: {
-		marginLeft: space.md,
-		textDecorationLine: "underline",
-	},
-	section: {
-		display: "flex",
-		flexDirection: "column",
-		rowGap: space.md,
-	},
-	preformatted: {
-		borderRadius: radius.lg,
-		borderStyle: "solid",
-		borderWidth: 1,
-		borderColor: color.border,
-		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
-		padding: space.xl,
-		fontSize: font.control,
-		whiteSpace: "pre-wrap",
-	},
-	action: {
-		marginTop: space.md,
-	},
-	body: {
-		marginBottom: space.xxl,
-	},
-})
 
 const detail = getRouteApi("/_app/agents/$agentId")
 

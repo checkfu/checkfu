@@ -1,6 +1,6 @@
+import { toolStyles as styles } from "../agent-styles.ts"
 import * as stylex from "@stylexjs/stylex"
 import { ui } from "@checkfu/ui/layout-styles"
-import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Field } from "@checkfu/ui/field"
 import { Input, Select, Textarea } from "@checkfu/ui/input"
@@ -17,60 +17,6 @@ import type {
 	Policy,
 	ServerDraft,
 } from "../agent-draft.ts"
-
-const styles = stylex.create({
-	section: {
-		display: "flex",
-		flexDirection: "column",
-		rowGap: space.lg,
-		borderRadius: radius.lg,
-		borderStyle: "solid",
-		borderWidth: 1,
-		borderColor: color.border,
-		padding: space.xl,
-	},
-	stack: {
-		display: "flex",
-		flexDirection: "column",
-		rowGap: space.xs,
-	},
-	permissionFields: {
-		display: "flex",
-		flexDirection: "column",
-		rowGap: space.md,
-		borderLeftStyle: "solid",
-		borderLeftWidth: 1,
-		borderLeftColor: color.border,
-		paddingLeft: space.lg,
-	},
-	row: {
-		display: "flex",
-		alignItems: "flex-end",
-		gap: space.md,
-	},
-	toolCard: {
-		display: "flex",
-		flexDirection: "column",
-		rowGap: space.lg,
-		borderRadius: radius.md,
-		borderStyle: "solid",
-		borderWidth: 1,
-		borderColor: color.border,
-		padding: space.lg,
-	},
-	field: {
-		width: "12rem",
-	},
-	toolSummary: {
-		display: "flex",
-		flexDirection: "column",
-		rowGap: space.md,
-	},
-	description: {
-		display: "block",
-		color: color.mutedText,
-	},
-})
 
 const POLICY_LABELS: Record<Policy | "", string> = {
 	"": "Ask first (default)",

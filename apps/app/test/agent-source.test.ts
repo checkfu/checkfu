@@ -1,3 +1,4 @@
+import { bodyOf, changesFromSource, editSourceBody } from "../src/agent-draft-write.ts"
 import { normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import * as codec from "@checkfu/authoring/document"
 import { agentProjectDefinition, canonicalProjectJson } from "@checkfu/authoring/project"
@@ -7,7 +8,7 @@ import * as Schema from "effect/Schema"
 import { strFromU8, unzipSync } from "fflate"
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
-import { bodyOf, changesFromSource, draftOf, editSourceBody } from "../src/agent-draft.ts"
+import { draftOf } from "../src/agent-draft.ts"
 import { agentProjectArchive } from "../src/agent-export.ts"
 import { readAgentSource } from "../src/agent-source.ts"
 
