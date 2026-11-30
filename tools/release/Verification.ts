@@ -274,7 +274,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Authorize a server in Chrome, use its MCP tools in an agent turn, refresh an expired token and refuse further requests after revocation",
 		surfaces: ["ui", "api"],
 		boundary:
-			"Chrome across distinct HTTPS sites, native dashboard/API/harness/Connection Workers, durable SQLite and a real Linux workspace; dashboard runs in Vite dev mode, external authorization server and model are protocol fixtures",
+			"Chrome across distinct HTTPS sites, built dashboard assets and production dashboard Worker with app-only API service binding, native API/harness/Connection Workers, durable SQLite and a real Linux workspace; external authorization server and model are protocol fixtures",
 		notApplicable:
 			"Browser authorization uses the Dashboard, with direct HTTP evidence for tool execution",
 	},

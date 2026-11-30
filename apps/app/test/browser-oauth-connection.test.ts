@@ -60,7 +60,6 @@ it.skipIf(!required && !chrome)(
 						worker: "OAuthBrowserGateway",
 					},
 					oauthProviderUrl: fixture.providerUrl,
-					viteAllowedHost: "dashboard.workspace.test",
 				})
 				fixture.attach(worker.baseUrl)
 				Object.assign(task.meta, { workerLogs: worker.logs })
