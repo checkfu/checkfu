@@ -1307,6 +1307,57 @@ describe("CLI sessions:events and sessions connect", () => {
 					expect(pastAnswer.stderr).toContain(`[waits] docs: notify (${notify})`)
 					expect(pastAnswer.stderr).toContain('  arguments: {"channel":"ops"}')
 					expect(pastAnswer.stderr).not.toContain("tu_deploy")
+
+					const messageCount = 200
+					const tail = answerSeq! + messageCount
+					const text = "ordinary history".padEnd(8192, "x")
+					const entries = [
+						...history.data.map((event) => ({
+							...event,
+							seq: event.seq < answerSeq! ? event.seq : event.seq + messageCount,
+						})),
+						...Array.from({ length: messageCount }, (_, index) => ({
+							id: `evt_history_${index}`,
+							seq: answerSeq! + index,
+							type: (["user.message", "system.message", "agent.message"] as const)[index % 3],
+							created_at: "2026-11-22T00:00:00.000Z",
+							processed_at: "2026-11-22T00:00:00.000Z",
+							content: [{ type: "text", text }],
+						})),
+					].sort((left, right) => right.seq - left.seq)
+					const cursors: Array<number> = []
+					const longPastAnswer = yield* cli.run(
+						["sessions", "connect", "--session-id", sessionId, "--after", String(tail)],
+						{
+							stdin: "",
+							interceptFetch: (next, request) => {
+								const url = new URL(request.url)
+								if (url.pathname.endsWith("/events/stream")) {
+									url.searchParams.set("after", String(answerSeq))
+									return next(new Request(url, request))
+								}
+								if (request.method !== "GET" || !url.pathname.endsWith("/events")) {
+									return next(request)
+								}
+								const limit = Number(url.searchParams.get("limit"))
+								const cursor = Number(url.searchParams.get("page") ?? tail + 1)
+								if (limit !== 1) {
+									cursors.push(cursor)
+								}
+								const data = entries.filter((event) => event.seq < cursor).slice(0, limit)
+								return Promise.resolve(
+									Response.json({
+										data,
+										next_page: data.length === limit ? String(data.at(-1)?.seq) : null,
+									}),
+								)
+							},
+						},
+					)
+					expect(cursors).toEqual([tail + 1, tail - 99, tail - 199])
+					expect(longPastAnswer.exitCode).toBe(pastAnswer.exitCode)
+					expect(longPastAnswer.stdout).toBe(pastAnswer.stdout)
+					expect(longPastAnswer.stderr).toBe(pastAnswer.stderr)
 				}),
 			),
 		)
