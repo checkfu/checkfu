@@ -1,0 +1,164 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"finds and navigates saved messages before and after loading older history in Chrome",
+	{ timeout: 75_000, tags: ["acceptance", "browser-transcript-search"] },
+	async () => {
+		assert.ok(chrome)
+		const model = "search-fixture"
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (id) => id === model),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					const agent = await owner.waitForPending(
+						await owner.agents.create({ name: "Reading list helper", model }),
+					)
+					const environment = await owner.waitForPending(
+						await owner.environments.create({ name: "Reading list" }),
+					)
+					const session = await owner.waitForPending(
+						await owner.sessions.create({
+							agent: agent.id,
+							environment_id: environment.id,
+						}),
+					)
+					const older = "Compare Field Notes [draft] and River Maps."
+					const newer = "Summarize field notes [DRAFT]."
+					for (const [index, text] of [older, newer].entries()) {
+						await owner.sessions.events.send(session.id, {
+							events: [{ type: "user.message", content: [{ type: "text", text }] }],
+						})
+						await until(
+							async () => {
+								const current = await owner.sessions.retrieve(session.id)
+								return current.status === "idle" && current.turn === index + 1
+							},
+							`saved turn ${index + 1}`,
+						)
+					}
+					const { data } = await owner.sessions.events.list(session.id, { limit: 100 })
+					const lastPrompt = data.find(
+						(e) => e.type === "user.message" && e.content[0]?.text === newer,
+					)
+					assert.ok(lastPrompt)
+					const limit = data.filter(({ seq }) => seq >= lastPrompt.seq).length
+					const olderCursors: Array<string> = []
+					const dashboardFetch: typeof fetch = (input, init) => {
+						const request = new Request(input, init)
+						const url = new URL(request.url)
+						if (url.pathname !== `/v1/sessions/${session.id}/events` || request.method !== "GET") {
+							return apiFetch(request)
+						}
+						const cursor = url.searchParams.get("page")
+						if (cursor !== null) {
+							olderCursors.push(cursor)
+						}
+						url.searchParams.set("limit", String(limit))
+						return apiFetch(new Request(url, request))
+					}
+					await withDashboard(dashboardFetch, (origin) =>
+						withChrome(chrome, async ({ send, evaluate }) => {
+							const selector = "input[aria-label='Find in transcript']"
+							const row =
+								"document.querySelector('[aria-label=\"Session transcript\"] mark')?.closest('li')"
+							const focus = (field: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+									const input = document.querySelector(${JSON.stringify(field)})
+									if (!input) return false
+									input.focus()
+									return document.activeElement === input
+								})()`),
+									field,
+								)
+							const click = (label: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`Array.from(document.querySelectorAll('button')).some(button => {
+									if ((button.getAttribute('aria-label') ?? button.textContent.trim()) !== ${JSON.stringify(label)} || button.disabled) return false
+									button.click()
+									return true
+								})`),
+									label,
+								)
+							const selected = async (count: string, text: string, speaker: "You" | "Agent") =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+									const row = ${row}
+									const status = document.querySelector('[aria-label="Conversation"] [role="status"]')
+									return status?.textContent === ${JSON.stringify(count)}
+										&& row?.querySelector('p')?.textContent === ${JSON.stringify(speaker)}
+										&& row?.querySelector('mark')?.parentElement?.textContent === ${JSON.stringify(text)}
+								})()`),
+									count + " showing " + text,
+								)
+							await send("Page.navigate", { url: origin + "/sessions/" + session.id })
+							await focus("input[name=key]")
+							await send("Input.insertText", { text: TEST_API_KEY })
+							await click("Sign in")
+							await focus(selector)
+							await send("Input.insertText", { text: "FIELD NOTES [draft]" })
+							await selected("1 of 2 matching messages", newer, "You")
+							expect(
+								await evaluate<boolean>(
+									`document.querySelector('[aria-label="Session transcript"]').textContent.includes(${JSON.stringify(older)})`,
+								),
+							).toBe(false)
+							await click("Next match")
+							await selected("2 of 2 matching messages", `Echo: ${newer}`, "Agent")
+							expect(olderCursors).toEqual([])
+							await click("Load earlier messages")
+							await selected("4 of 4 matching messages", `Echo: ${newer}`, "Agent")
+							expect(olderCursors).toHaveLength(1)
+							await click("Next match")
+							await selected("1 of 4 matching messages", older, "You")
+							expect(await evaluate<string>(`${row}?.querySelector('mark')?.textContent`)).toBe(
+								"Field Notes [draft]",
+							)
+							await focus(selector)
+							await send("Input.dispatchKeyEvent", {
+								type: "keyDown",
+								key: "Enter",
+								code: "Enter",
+								modifiers: 8,
+								windowsVirtualKeyCode: 13,
+							})
+							await selected("4 of 4 matching messages", `Echo: ${newer}`, "Agent")
+							await send("Input.dispatchKeyEvent", {
+								type: "keyDown",
+								key: "Escape",
+								code: "Escape",
+								windowsVirtualKeyCode: 27,
+							})
+							await until(
+								() =>
+									evaluate<boolean>(`document.querySelector(${JSON.stringify(selector)}).value === ""
+								&& document.querySelector('[aria-label="Session transcript"] mark') === null`),
+								"cleared search and highlight",
+							)
+						}),
+					)
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
