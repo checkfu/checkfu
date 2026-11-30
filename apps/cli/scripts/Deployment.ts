@@ -94,7 +94,16 @@ export const applyManagedPlan = <A>(
 				Effect.tap(() => journal.after),
 			),
 		)
-	})
+	}).pipe(
+		Alchemist.onEvent((event) => {
+			if (event.type !== "apply.resource.status") {
+				return Effect.void
+			}
+			const status = `${event.status}: ${event.fqn}`
+			const detail = event.status === "fail" && event.message
+			return writeStderrLine(detail ? `${status} (${detail})` : status).pipe(Effect.ignore)
+		}),
+	)
 
 const flags = {
 	stage: Flag.String("stage"),
@@ -167,13 +176,7 @@ const operation = (name: "deploy" | "destroy") =>
 			})
 			yield* requirePlannedSandbox(plan, image.value, nativeImage.value)
 			return yield* applyManagedPlan(plan, name, input.yes, journal)
-		}).pipe(
-			Alchemist.onEvent((event) =>
-				event.type === "apply.resource.status"
-					? writeStderrLine(`${event.status}: ${event.fqn}`).pipe(Effect.ignore)
-					: Effect.void,
-			),
-		),
+		}),
 	)
 
 if (import.meta.main) {
