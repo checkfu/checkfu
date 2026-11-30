@@ -1,5 +1,6 @@
-import { createHmac, generateKeyPairSync, sign } from "node:crypto"
+import { createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { createServer } from "node:http"
+import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
@@ -42,7 +43,7 @@ const fakeDiscord = async () => {
 }
 
 it(
-	"accepts one signed webhook delivery and one Discord interaction and returns the agent reply",
+	"runs configured automations from native and generic webhooks and replies to a Discord interaction",
 	{ tags: ["acceptance", "inbound-integrations"], timeout: 300_000 },
 	async ({ signal }) => {
 		const discord = await fakeDiscord()
@@ -207,6 +208,158 @@ it(
 			const listed = await listRuns()
 			expect(listed.body.data).toHaveLength(2)
 			expect(listed.body.data.some((run) => run.session_id === result.session_id)).toBe(true)
+
+			const account = "ae69a7ad-9d20-459f-9d46-152f5376b8a3"
+			const anotherAccount = "7a748c43-156f-456a-ab8e-461b4def544b"
+			const token = randomBytes(32).toString("base64url")
+			const endpoint = (payload: Readonly<Record<string, string>>) =>
+				api.createResource<{
+					readonly id: string
+					readonly path: string
+					readonly signing_secret?: string
+				}>(bindings, { ...payload, deployment_id: deployment.id })
+			const signedPost = (
+				path: string,
+				payload: JsonObject,
+				secret: string,
+				header: string,
+				prefix = "sha256=",
+			) => {
+				const body = JSON.stringify(payload) + "\n"
+				return post(path, body, {
+					[header]: prefix + createHmac("sha256", secret).update(body).digest("hex"),
+				})
+			}
+			const github = await endpoint({
+				type: "github",
+				repository_id: "1234",
+				event: "issues.opened",
+			})
+			const githubEvent = { repository: { id: 1234 }, action: "opened", issue: { number: 1 } }
+			const githubSecret = github.signing_secret ?? ""
+			expect(githubSecret).toMatch(/^whsec_/u)
+			const githubPost = (event: JsonObject, key = githubSecret) =>
+				signedPost(github.path, event, key, "x-hub-signature-256")
+			expect((await githubPost(githubEvent, token)).status).toBe(401)
+			expect(await (await githubPost({ ...githubEvent, repository: { id: 4321 } })).json()).toEqual(
+				{ status: "ignored" },
+			)
+			expect(await (await githubPost({ ...githubEvent, action: "closed" })).json()).toEqual({
+				status: "ignored",
+			})
+
+			const linear = await endpoint({
+				type: "linear",
+				organization_id: account,
+				event: "Issue.create",
+			})
+			expect(linear.signing_secret).toBeUndefined()
+			const linearPost = (timestamp: number, key = token) =>
+				signedPost(
+					linear.path,
+					{
+						type: "Issue",
+						action: "create",
+						webhookTimestamp: timestamp,
+						organizationId: account,
+						data: { id: "issue" },
+					},
+					key,
+					"linear-signature",
+					"",
+				)
+			const linearSecretPath = `${bindings}/${linear.id}/signing_secret`
+			expect((await linearPost(Date.now())).status).toBe(401)
+			expect(
+				(await api.apiFetch(linearSecretPath, { method: "PUT", body: { signing_secret: token } }))
+					.status,
+			).toBe(204)
+			expect((await linearPost(Date.now() - 61_000)).status).toBe(401)
+
+			const notion = await endpoint({
+				type: "notion",
+				workspace_id: account,
+				event: "page.content_updated",
+			})
+			const setupPath = `${bindings}/${notion.id}/setup`
+			const confirmPath = `${bindings}/${notion.id}/confirm`
+			const notionEvent = {
+				type: "page.content_updated",
+				workspace_id: account,
+				id: "2c26bb18-a2e7-40d7-a556-319b8ef4be63",
+			}
+			const notionPost = (event: JsonObject) =>
+				signedPost(notion.path, event, token, "x-notion-signature")
+			expect((await api.apiJson(setupPath)).body).toEqual({ status: "awaiting_challenge" })
+			expect((await notionPost(notionEvent)).status).toBe(401)
+			expect(
+				(await post(notion.path, JSON.stringify({ verification_token: token }), {})).status,
+			).toBe(200)
+			expect((await fetch(baseUrl + setupPath)).status).toBe(401)
+			expect((await api.apiJson(setupPath)).body).toEqual({
+				status: "awaiting_confirmation",
+				verification_token: token,
+			})
+			expect(
+				(
+					await api.apiJson(confirmPath, {
+						method: "POST",
+						body: { verification_token: "different_verification_key" },
+					})
+				).status,
+			).toBe(409)
+			expect((await notionPost(notionEvent)).status).toBe(401)
+			expect(
+				(await api.apiFetch(confirmPath, { method: "POST", body: { verification_token: token } }))
+					.status,
+			).toBe(204)
+			expect((await api.apiJson(setupPath)).body).toEqual({ status: "ready" })
+			expect(
+				await (await notionPost({ ...notionEvent, workspace_id: anotherAccount })).json(),
+			).toEqual({ status: "ignored" })
+
+			const listing = await api.apiJson<{
+				readonly data: ReadonlyArray<{ readonly id: string; readonly type: string }>
+			}>(bindings)
+			expect(listing.status).toBe(200)
+			expect(listing.body.data.map(({ type }) => type).sort()).toEqual([
+				"discord",
+				"github",
+				"linear",
+				"notion",
+			])
+			expect(JSON.stringify(listing.body)).not.toContain(token)
+			expect(JSON.stringify(listing.body)).not.toContain(githubSecret)
+
+			for (const deliver of [
+				() => githubPost(githubEvent),
+				() => linearPost(Date.now()),
+				() => notionPost(notionEvent),
+			]) {
+				const [first, again] = await Promise.all([deliver(), deliver()])
+				expect(first.status, await first.clone().text()).toBe(200)
+				expect(again.status, await again.clone().text()).toBe(200)
+				const run = (await first.json()) as { readonly session_id: string }
+				expect(await again.json()).toEqual(run)
+				await api.waitForSession(
+					run.session_id,
+					(session) => session.status === "idle" && session.turn === 1,
+				)
+			}
+			expect(provider.requests).toHaveLength(5)
+			expect((await listRuns()).body.data).toHaveLength(5)
+			const rotated = randomBytes(32).toString("base64url")
+			expect(
+				(await api.apiFetch(linearSecretPath, { method: "PUT", body: { signing_secret: rotated } }))
+					.status,
+			).toBe(204)
+			expect((await linearPost(Date.now())).status).toBe(401)
+			expect((await linearPost(Date.now(), rotated)).status).toBe(200)
+			expect((await listRuns()).body.data).toHaveLength(5)
+			expect((await api.apiFetch(`${bindings}/${notion.id}`, { method: "DELETE" })).status).toBe(
+				204,
+			)
+			expect((await notionPost(notionEvent)).status).toBe(404)
 		} finally {
 			await worker?.stop()
 			await provider.close()

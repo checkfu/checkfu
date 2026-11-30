@@ -32,6 +32,7 @@ import {
 } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
 import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
+import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { ApiWorker, calledBy } from "./Api.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import type { ApiCaller } from "./Api.ts"
@@ -288,7 +289,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	FileStoreLive,
 	CustomToolFaultsLive,
 	ProviderCredentialRegistryLive,
-	InboundObjectsLive.pipe(Layer.provide(CheckfuLive), Layer.provide(PlacedObjectHost)),
+	InboundObjectsLive.pipe(Layer.provide([CheckfuLive, PlacedObjectHost, InboundSecretsLive])),
 	Layer.succeed(ViewEventsOverObjectSockets, true),
 	ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
 	HarnessLive,

@@ -1,5 +1,6 @@
 import { ProviderCredentialsPanel } from "../provider-credentials.tsx"
 import { McpConnection } from "../mcp-connection.tsx"
+import { McpConnectorField } from "../mcp-connector-field.tsx"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -577,19 +578,26 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 					</Select>
 				</Field>
 				{scope === "exact" ? (
-					<Field
-						label="MCP server URL"
-						description="The token is only ever sent to this URL. A vault holds one credential per server."
-					>
-						<Input
-							required
-							type="url"
-							placeholder="https://mcp.example.com/mcp"
-							value={url}
-							onChange={(event) => setUrl(event.target.value)}
-							className="font-mono"
+					<>
+						<McpConnectorField
+							url={url}
+							auth="bearer"
+							onChange={(_, entry) => setUrl(entry?.mcp.url ?? "")}
 						/>
-					</Field>
+						<Field
+							label="MCP server URL"
+							description="The token is only ever sent to this URL. A vault holds one credential per server."
+						>
+							<Input
+								required
+								type="url"
+								placeholder="https://mcp.example.com/mcp"
+								value={url}
+								onChange={(event) => setUrl(event.target.value)}
+								className="font-mono"
+							/>
+						</Field>
+					</>
 				) : (
 					<>
 						<Field

@@ -107,7 +107,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "project",
 		file: suite.inboundIntegrations,
 		promise:
-			"Verify signed webhook and Discord deliveries, run each only once, and return the agent's reply to the originating Discord interaction",
+			"Verify signed webhook and Discord deliveries, handle native credential setup and rotation, run each delivery only once, and reply to the originating Discord interaction",
 		surfaces: ["api"],
 		boundary:
 			"HTTP through Workerd, native Durable Object storage and alarms, generated signing keys, and simulated model and Discord HTTP services",

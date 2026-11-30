@@ -1,9 +1,36 @@
 ---
 title: Start a deployment from an incoming integration
-description: Use a signed webhook or a Discord slash command to start a Checkfu deployment.
+description: Start a Checkfu automation from GitHub, Linear, Notion, Discord, or any Standard Webhooks sender.
 ---
 
 Create an on-demand deployment with an agent, an environment, and the initial task you want to run. Each binding starts that deployment's configured task. You can see the resulting run and session in Checkfu.
+
+Open **Integrations** in the dashboard, choose a source, and select an automation. The endpoint and its signing credential are managed there. Use the public Checkfu API URL shown on the endpoint. Event fields select the routing rule. The run uses the initial task configured on the automation.
+
+## GitHub
+
+1. Choose **GitHub**, enter the numeric repository ID, and select an issue or pull request event. The repository ID is returned by the GitHub repository API, for example `gh api repos/OWNER/REPO --jq .id`.
+2. In the repository's webhook settings, use the endpoint URL as the payload URL. Choose `application/json`, paste the signing secret exactly as displayed, and subscribe to issues or pull requests.
+3. Open or close an issue or pull request matching the selected event. Check the automation's **Runs** list. [Create a GitHub webhook](https://docs.github.com/en/webhooks/using-webhooks/creating-webhooks)
+
+For tools, add the **GitHub** connector to the agent. In its Vault, use **Add a credential → GitHub** and a repository-scoped personal access token with the permissions required by the tools you use.
+
+## Linear
+
+1. Choose **Linear**, enter the organization ID, and select **Issue.create** or **Issue.update**. The organization ID is available as `organization.id` through the Linear GraphQL API.
+2. Create an Issue webhook in Linear with the endpoint URL. Copy its signing secret, then open **Set signing secret** on the Checkfu endpoint and save it.
+3. Create or update an issue in that organization. If you rotate the key in Linear, update the same binding with **Replace signing secret**. [Linear webhook setup](https://linear.app/developers/webhooks)
+
+For tools, choose **Linear** under **Vaults → Connect an MCP server** and sign in. Add Linear to the agent's MCP servers and attach the same Vault to its session or automation.
+
+## Notion
+
+1. Choose **Notion**, enter the workspace ID, and select **page.created** or **page.content_updated**.
+2. In Notion's connection settings, create a webhook subscription with the endpoint URL and the selected event. Grant the connection access to the page you use for testing.
+3. Select **Check Notion setup** in Checkfu. Copy the verification token into Notion and verify the subscription there. Then select **Confirm verified in Notion** in Checkfu. Complete these steps within 30 minutes of creating the endpoint.
+4. Create a page or edit its content, depending on the event you selected. Notion can aggregate content updates before sending them. [Notion webhook setup](https://developers.notion.com/reference/webhooks)
+
+For tools, choose **Notion** under **Vaults → Connect an MCP server** and sign in. Add Notion to the agent's MCP servers and attach the same Vault to its session or automation. The webhook subscription has its own verification token.
 
 ## Signed webhook
 

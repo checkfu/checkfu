@@ -1,4 +1,9 @@
-import type { InboundBinding, InboundBindingInput } from "@checkfu/sdk/Api"
+import type {
+	InboundBinding,
+	InboundBindingInput,
+	InboundBindingPage,
+	InboundSetup,
+} from "@checkfu/sdk/Api"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
 import type * as Schema from "effect/Schema"
@@ -11,7 +16,11 @@ export interface InboundReply {
 }
 
 interface InboundService {
+	readonly list: (cursor?: string) => Effect.Effect<InboundBindingPage>
 	readonly create: (id: string, input: InboundBindingInput) => Effect.Effect<InboundBinding | null>
+	readonly setup: (id: string) => Effect.Effect<InboundSetup | null>
+	readonly confirm: (id: string, token: string) => Effect.Effect<boolean>
+	readonly setSigningSecret: (id: string, token: string) => Effect.Effect<boolean>
 	readonly revoke: (id: string) => Effect.Effect<void>
 	readonly receive: (
 		id: string,
