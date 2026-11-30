@@ -40,10 +40,12 @@ import {
 	SessionKey,
 } from "../effect-ui/SessionData.ts"
 import { SessionTranscript } from "./SessionTranscript.ts"
-
 import { SessionOutput } from "./SessionOutput.ts"
 import { SessionUsage } from "./SessionUsage.ts"
 
+const SessionResources = Component.lazy("SessionResources", () =>
+	import("./SessionResources.ts").then(({ SessionResources }) => SessionResources),
+)
 const SessionDiagnostics = Component.lazy("SessionDiagnostics", () =>
 	import("./SessionDiagnostics.ts").then(({ SessionDiagnostics }) => SessionDiagnostics),
 )
