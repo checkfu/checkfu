@@ -439,6 +439,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.clients,
 		promise: "Run the SDK quickstart and generated integration examples with the installed clients",
 		surfaces: ["sdk", "cli", "api"],
+		notApplicable: "The example chooser generates executable SDK, CLI, and HTTP examples",
 		boundary:
 			"installed candidate packages and curl; production HTTP/domain with a bounded echo runtime",
 	},
@@ -601,6 +602,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Use installed clients for login, CRUD, retries, stale edits, version history and event streams",
 		surfaces: ["cli", "sdk"],
+		notApplicable: "The CLI and SDK are the installable packages covered by this journey",
 		boundary:
 			"installed candidate tarballs; production HTTP/domain; bounded echo runtime, not agent execution",
 	},
@@ -643,6 +645,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.ui,
 		promise: "Correct a refused session without losing the form or admitting partial state",
 		surfaces: ["ui"],
+		notApplicable: "The dashboard preserves this editable form across a refusal",
 		boundary:
 			"happy-dom; production router/forms, signed-cookie Worker and HTTP/domain; not a browser",
 	},
@@ -726,16 +729,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "ui-agent-conflict",
 		group: "ui",
 		file: suite.ui,
-		promise: "Rebase a stale agent edit while preserving tools and historic versions",
+		promise: "Rebase a stale dashboard draft while preserving tools and historic versions",
 		surfaces: ["ui"],
+		notApplicable: "The dashboard offers the explicit draft rebase control",
 		boundary: "happy-dom; independent competing SDK editor and HTTP/domain",
 	},
 	{
 		id: "ui-memory-conflict",
 		group: "ui",
 		file: suite.ui,
-		promise: "Keep a conflicting memory draft until the newer version is loaded",
+		promise: "Keep a conflicting memory draft in the editor until the newer version is loaded",
 		surfaces: ["ui"],
+		notApplicable: "The dashboard keeps the unsaved editor text and offers the reload control",
 		boundary: "happy-dom; independent competing SDK editor and HTTP/domain",
 	},
 	{
@@ -1108,6 +1113,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.outputUi,
 		promise: "Preview HTML output as literal source and close it without executing its markup",
 		surfaces: ["ui"],
+		notApplicable: "The dashboard renders and closes an in-page preview of a saved output",
 		boundary:
 			"happy-dom; production dashboard preview and fetch adapter with controlled content bytes, not browser rendering",
 	},
@@ -1118,6 +1124,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Preview an older capture without executing HTML and download its original bytes in Chrome",
 		surfaces: ["ui"],
+		notApplicable: "This journey exercises the dashboard preview and Chrome download controls",
 		boundary:
 			"Chrome native download and production dashboard Worker/HTTP/domain; model and workspace fixtures; independent SDK reads original bytes",
 	},
