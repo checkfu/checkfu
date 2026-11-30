@@ -55,6 +55,15 @@ const MANAGERS = [
 	{ key: "npm", label: "npm packages", example: "@scope/cli@1.2.3" },
 	{ key: "pip", label: "pip packages", example: "httpie==3.2.4" },
 ] as const
+const SETUP_FIELDS = [...MANAGERS, { key: "script", label: "Setup script" }] as const
+type SetupField = keyof SetupDraft
+type SetupChoice = "saved" | "draft"
+interface SetupConflict {
+	readonly key: SetupField
+	readonly label: string
+	readonly saved: string
+	readonly draft: string
+}
 
 const EMPTY_SETUP: SetupDraft = { apt: "", npm: "", pip: "", script: "" }
 
@@ -166,17 +175,43 @@ const rebaseDraft = (
 	draft: EnvironmentDraft,
 	base: EnvironmentDraft,
 	current: EnvironmentDraft,
-): EnvironmentDraft => ({
-	name: reviewedField(draft.name, base.name, current.name),
-	description: reviewedField(draft.description, base.description, current.description),
-	network: rebaseNetwork(draft.network, base.network, current.network),
-	setup: {
-		apt: reviewedField(draft.setup.apt, base.setup.apt, current.setup.apt),
-		npm: reviewedField(draft.setup.npm, base.setup.npm, current.setup.npm),
-		pip: reviewedField(draft.setup.pip, base.setup.pip, current.setup.pip),
-		script: reviewedField(draft.setup.script, base.setup.script, current.setup.script),
-	},
-})
+	keepSavedSetup: ReadonlyArray<SetupField>,
+): EnvironmentDraft => {
+	const normalizedDraft = setupDraft(setupInput(draft.setup))
+	const normalizedBase = setupDraft(setupInput(base.setup))
+	const setupValue = (key: SetupField) =>
+		keepSavedSetup.includes(key) || normalizedDraft[key] === normalizedBase[key]
+			? current.setup[key]
+			: draft.setup[key]
+	return {
+		name: reviewedField(draft.name, base.name, current.name),
+		description: reviewedField(draft.description, base.description, current.description),
+		network: rebaseNetwork(draft.network, base.network, current.network),
+		setup: {
+			apt: setupValue("apt"),
+			npm: setupValue("npm"),
+			pip: setupValue("pip"),
+			script: setupValue("script"),
+		},
+	}
+}
+
+const setupConflictsOf = (
+	draft: SetupDraft,
+	base: SetupDraft,
+	saved: SetupDraft,
+): Array<SetupConflict> => {
+	const normalizedDraft = setupDraft(setupInput(draft))
+	const normalizedBase = setupDraft(setupInput(base))
+	const normalizedSaved = setupDraft(setupInput(saved))
+	return SETUP_FIELDS.flatMap(({ key, label }) =>
+		normalizedDraft[key] !== normalizedBase[key] &&
+		normalizedSaved[key] !== normalizedBase[key] &&
+		normalizedDraft[key] !== normalizedSaved[key]
+			? [{ key, label, saved: normalizedSaved[key], draft: normalizedDraft[key] }]
+			: [],
+	)
+}
 
 function EnvironmentFields({
 	draft,
@@ -603,15 +638,27 @@ function EnvironmentReview({
 	current,
 	hasNewVersion,
 	conflictingHosts,
+	setupConflicts,
 	saving,
 	onReview,
 }: {
 	readonly current: JsonEnvironment
 	readonly hasNewVersion: boolean
 	readonly conflictingHosts: boolean
+	readonly setupConflicts: ReadonlyArray<SetupConflict>
 	readonly saving: boolean
-	readonly onReview: (keepDraftHosts: boolean) => void
+	readonly onReview: (keepDraftHosts: boolean, keepSavedSetup: ReadonlyArray<SetupField>) => void
 }): React.JSX.Element {
+	const [hosts, setHosts] = useState<SetupChoice>()
+	const [setup, setSetup] = useState<Partial<Record<SetupField, SetupChoice>>>({})
+	const hasSetupConflicts = setupConflicts.length > 0
+	const reviewHosts = (choice: SetupChoice) => {
+		if (hasSetupConflicts) {
+			setHosts(choice)
+		} else {
+			onReview(choice === "draft", [])
+		}
+	}
 	const client = useQueryClient()
 	const refresh = useAction(() =>
 		client.invalidateQueries({ queryKey: environmentQuery(current.id).queryKey }),
@@ -625,6 +672,9 @@ function EnvironmentReview({
 						<Description label="Name">{current.name}</Description>
 						<Description label="Description">{current.description || "None"}</Description>
 						<NetworkDetails network={current.config.networking} />
+						{!hasSetupConflicts && current.config.setup !== undefined ? (
+							<SetupDetails setup={current.config.setup} />
+						) : null}
 					</DescriptionList>
 					{conflictingHosts ? (
 						<>
@@ -633,34 +683,74 @@ function EnvironmentReview({
 								<Button
 									type="button"
 									size="sm"
-									variant="outline"
+									variant={hasSetupConflicts && hosts === "saved" ? "default" : "outline"}
 									disabled={saving}
-									onClick={() => onReview(false)}
+									aria-pressed={hasSetupConflicts ? hosts === "saved" : undefined}
+									onClick={() => reviewHosts("saved")}
 								>
 									Keep saved allowlist
 								</Button>
 								<Button
 									type="button"
 									size="sm"
-									variant="outline"
+									variant={hasSetupConflicts && hosts === "draft" ? "default" : "outline"}
 									disabled={saving}
-									onClick={() => onReview(true)}
+									aria-pressed={hasSetupConflicts ? hosts === "draft" : undefined}
+									onClick={() => reviewHosts("draft")}
 								>
 									Keep draft allowlist
 								</Button>
 							</div>
 						</>
-					) : (
+					) : null}
+					{setupConflicts.map(({ key, label, saved, draft }) => (
+						<section key={key} aria-label={label} className="space-y-2 border-t pt-3">
+							<h3 className="font-medium">{label}</h3>
+							<div className="grid gap-2 sm:grid-cols-2">
+								{(
+									[
+										["saved", saved],
+										["draft", draft],
+									] as const
+								).map(([choice, value]) => (
+									<div key={choice} className="min-w-0 space-y-1">
+										<pre className="max-h-40 overflow-auto font-mono whitespace-pre-wrap">
+											{value === "" ? "None" : value}
+										</pre>
+										<Button
+											size="sm"
+											variant={setup[key] === choice ? "default" : "outline"}
+											disabled={saving}
+											aria-pressed={setup[key] === choice}
+											onClick={() => setSetup((previous) => ({ ...previous, [key]: choice }))}
+										>
+											Keep {choice} {label.toLowerCase()}
+										</Button>
+									</div>
+								))}
+							</div>
+						</section>
+					))}
+					{!conflictingHosts || hasSetupConflicts ? (
 						<Button
 							type="button"
 							size="sm"
 							variant="outline"
-							disabled={saving}
-							onClick={() => onReview(true)}
+							disabled={
+								saving ||
+								(conflictingHosts && hosts === undefined) ||
+								setupConflicts.some(({ key }) => setup[key] === undefined)
+							}
+							onClick={() =>
+								onReview(
+									hosts !== "saved",
+									setupConflicts.filter(({ key }) => setup[key] === "saved").map(({ key }) => key),
+								)
+							}
 						>
 							Use v{current.version} as the base
 						</Button>
-					)}
+					) : null}
 				</div>
 			) : (
 				<Button
@@ -738,6 +828,9 @@ function EnvironmentEditor({
 	const review = !archived && (updated || conflict)
 	const baseDraft = draftOf(base)
 	const currentDraft = draftOf(current)
+	const setupConflicts = updated
+		? setupConflictsOf(draft.setup, baseDraft.setup, currentDraft.setup)
+		: []
 	const draftHosts = hostValues(draft.network.hosts)
 	const baseHosts = hostValues(baseDraft.network.hosts)
 	const savedHosts = hostValues(currentDraft.network.hosts)
@@ -763,12 +856,14 @@ function EnvironmentEditor({
 			{archived ? <Callout>This environment was archived while you were editing.</Callout> : null}
 			{review ? (
 				<EnvironmentReview
+					key={current.version}
 					current={current}
 					hasNewVersion={updated}
 					conflictingHosts={conflictingHosts}
+					setupConflicts={setupConflicts}
 					saving={save.blocked}
-					onReview={(keepDraftHosts) => {
-						const rebased = rebaseDraft(draft, baseDraft, currentDraft)
+					onReview={(keepDraftHosts, keepSavedSetup) => {
+						const rebased = rebaseDraft(draft, baseDraft, currentDraft, keepSavedSetup)
 						setDraft(
 							keepDraftHosts
 								? rebased
@@ -781,7 +876,10 @@ function EnvironmentEditor({
 					}}
 				/>
 			) : null}
-			<fieldset disabled={archived || save.blocked} className="min-w-0 space-y-4">
+			<fieldset
+				disabled={archived || save.blocked || setupConflicts.length > 0}
+				className="min-w-0 space-y-4"
+			>
 				<EnvironmentFields draft={draft} onChange={setDraft} />
 			</fieldset>
 			<p className="text-control text-muted-foreground">

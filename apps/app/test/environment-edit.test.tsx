@@ -506,6 +506,92 @@ const setupField = (container: HTMLElement, label: string) => {
 	return control
 }
 
+it.each(["saved", "draft"] as const)(
+	"reviews overlapping setup and allowlist changes before keeping the %s script",
+	async (scriptChoice) => {
+		const config = {
+			...environment.config,
+			setup: { script: "echo baseline", packages: { apt: ["curl"], npm: ["typescript"] } },
+		}
+		const page = await editor({ ...environment, config })
+		try {
+			await type(setupField(page.container, "Setup script"), "")
+			await type(setupField(page.container, "apt packages"), "  curl\n")
+			await type(setupField(page.container, "npm packages"), "local-package")
+			await type(host(page.container), "local.example.test")
+			if (config.networking.type !== "limited") {
+				throw new Error("Expected a limited environment")
+			}
+			page.advance({
+				config: {
+					...config,
+					networking: { ...config.networking, allowed_hosts: ["saved.example.test"] },
+					setup: {
+						script: "echo remote",
+						packages: { apt: ["jq", "curl"], npm: ["saved-package"] },
+					},
+				},
+			})
+			await submit(page.container.querySelector("form"))
+			await click(button(page.container, "Check latest version"))
+			await waitFor(() => expect(page.container.textContent).toContain("echo remote"))
+			expect(page.container.textContent).toContain("saved-package")
+			expect(page.container.textContent).toContain("local-package")
+			expect(button(page.container, "Use v2 as the base").disabled).toBe(true)
+			await click(button(page.container, "Keep draft allowlist"))
+			await click(button(page.container, `Keep ${scriptChoice} setup script`))
+			expect(button(page.container, "Use v2 as the base").disabled).toBe(true)
+			await click(button(page.container, "Keep draft npm packages"))
+			expect(button(page.container, "Use v2 as the base").disabled).toBe(false)
+			await click(button(page.container, "Use v2 as the base"))
+			await submit(page.container.querySelector("form"))
+			expect(page.writes()[1]?.body).toEqual({
+				version: 2,
+				config: {
+					...config,
+					networking: { ...config.networking, allowed_hosts: ["local.example.test"] },
+					setup: {
+						packages: { apt: ["jq", "curl"], npm: ["local-package"] },
+						...(scriptChoice === "saved" ? { script: "echo remote" } : {}),
+					},
+				},
+			})
+		} finally {
+			page.unmount()
+		}
+	},
+)
+
+it("discards setup review decisions when a newer owner revision arrives", async () => {
+	const config = { ...environment.config, setup: { script: "echo baseline" } }
+	const page = await editor({ ...environment, config })
+	try {
+		await type(setupField(page.container, "Setup script"), "echo local")
+		page.advance({ config: { ...config, setup: { script: "echo second" } } })
+		await submit(page.container.querySelector("form"))
+		await click(button(page.container, "Check latest version"))
+		await waitFor(() => expect(page.container.textContent).toContain("echo second"))
+		await click(button(page.container, "Keep draft setup script"))
+		expect(button(page.container, "Use v2 as the base").disabled).toBe(false)
+		page.advance({ config: { ...config, setup: { script: "echo third" } } })
+		await act(async () => {
+			await page.queryClient.invalidateQueries({
+				queryKey: environmentQuery(environment.id).queryKey,
+			})
+		})
+		await waitFor(() => expect(page.container.textContent).toContain("echo third"))
+		expect(button(page.container, "Use v3 as the base").disabled).toBe(true)
+		expect(button(page.container, "Save changes").disabled).toBe(true)
+		await click(button(page.container, "Keep saved setup script"))
+		await click(button(page.container, "Use v3 as the base"))
+		expect(setupField(page.container, "Setup script").value).toBe("echo third")
+		expect(button(page.container, "Save changes").disabled).toBe(true)
+		expect(page.writes()).toHaveLength(1)
+	} finally {
+		page.unmount()
+	}
+})
+
 it("creates an environment with packages and a setup script, one package per line", async () => {
 	const sent = stubApi(() => ({ body: environment }))
 	const page = await mount(<NewEnvironmentPage />)
