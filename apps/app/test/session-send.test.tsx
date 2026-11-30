@@ -175,7 +175,10 @@ it("keeps the session transcript usable when the server returns a malformed file
 	const page = await open(settled, undefined, [null])
 	try {
 		expect(page.container.textContent).toContain("Hello.")
-		expect(page.container.textContent).toContain("Could not load saved files.")
+		await vi.waitFor(async () => {
+			await settle()
+			expect(page.container.textContent).toContain("Could not load saved files.")
+		})
 		expect(button(page.container, "Retry files")).toBeDefined()
 	} finally {
 		page.unmount()

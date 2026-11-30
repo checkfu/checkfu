@@ -2,6 +2,8 @@ import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { follow } from "../src/event-stream.ts"
 import type { Connection, Source } from "../src/event-stream.ts"
+import { EventBatch } from "../src/event-tail.ts"
+import { watchSessionActivity } from "../src/session-live.ts"
 
 class FakeSource implements Source {
 	readyState = 0
@@ -178,4 +180,68 @@ describe("following a session's events", () => {
 		expect(stream.sources).toHaveLength(1)
 		expect(stream.latest().closed).toBe(true)
 	})
+})
+
+it("replaces the preview with the saved message and resumes from that event after a drop", async () => {
+	const first = new FakeSource()
+	const resumed = new FakeSource()
+	const open = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(resumed)
+	const received: Array<number> = []
+	const onPreview = vi.fn()
+	const onSnapshotChange = vi.fn()
+	const onCapture = vi.fn()
+	const onRecovery = vi.fn()
+	const stop = watchSessionActivity({
+		batch: new EventBatch((events) => received.push(...events.map((event) => event.seq))),
+		open,
+		storedCursor: () => received.at(-1) ?? 7,
+		mayRetry: () => Promise.resolve(true),
+		onPreview,
+		onConnection: vi.fn(),
+		onSnapshotChange,
+		onCapture,
+		onRecovery,
+	})
+	first.opened()
+	first.emit(
+		"event_start",
+		JSON.stringify({ type: "event_start", event: { type: "agent.message", id: "evt_8" } }),
+	)
+	first.emit(
+		"event_delta",
+		JSON.stringify({
+			type: "event_delta",
+			event_id: "evt_8",
+			delta: { type: "content_delta", index: 0, content: { type: "text", text: "Working…" } },
+		}),
+	)
+	expect(onPreview).toHaveBeenLastCalledWith({
+		id: "evt_8",
+		type: "agent.message",
+		content: { 0: { type: "text", text: "Working…" } },
+	})
+	first.send(message(8))
+	expect(received).toEqual([8])
+	expect(onPreview).toHaveBeenLastCalledWith(undefined)
+	first.failed()
+	await vi.advanceTimersByTimeAsync(1000)
+	expect(open.mock.calls).toEqual([[7], [8]])
+	resumed.opened()
+	expect(onRecovery).toHaveBeenCalledTimes(1)
+	resumed.send({
+		id: "evt_9",
+		seq: 9,
+		type: "session.status_idle",
+		turn: 2,
+		created_at: "2026-11-24T00:00:00.000Z",
+		processed_at: "2026-11-24T00:00:00.000Z",
+		stop_details: null,
+		stop_reason: { type: "end_turn" },
+	})
+	expect(received).toEqual([8, 9])
+	expect(onCapture).toHaveBeenCalledTimes(1)
+	await vi.advanceTimersByTimeAsync(250)
+	expect(onSnapshotChange).toHaveBeenCalledTimes(2)
+	stop()
+	expect(resumed.closed).toBe(true)
 })
