@@ -324,4 +324,38 @@ describe("artifact mount", () => {
 			"entries to list",
 		)
 	})
+
+	it("keeps first-seen order at each depth and uses the last entry kind for a colliding path", async () => {
+		const files = [
+			{ path: "a/shared/first", size: 1 },
+			{ path: "z/other", size: 2 },
+			{ path: "a", size: 7 },
+			{ path: "a/shared/second", size: 3 },
+			{ path: "end/child", size: 4 },
+			{ path: "end", size: 9 },
+		]
+		const mount = makeArtifactMount(
+			"/mnt/artifacts",
+			{
+				mounts: async () => ["/mnt/artifacts/data"],
+				files: async () => files,
+				read: async () => null,
+			},
+			8,
+		)
+		const entries = await mount.readdir("data", { recursive: true })
+		expect(entries?.map(({ name, type, size, mode }) => [name, type, size, mode])).toEqual([
+			["a", "dir", 0, 0o555],
+			["z", "dir", 0, 0o555],
+			["end", "file", 9, 0o444],
+			["a/shared", "dir", 0, 0o555],
+			["z/other", "file", 2, 0o444],
+			["end/child", "file", 4, 0o444],
+			["a/shared/first", "file", 1, 0o444],
+			["a/shared/second", "file", 3, 0o444],
+		])
+		await expect(mount.readdir("data", { recursive: true, limit: 7 })).rejects.toThrow(
+			"More than 7 entries",
+		)
+	})
 })
