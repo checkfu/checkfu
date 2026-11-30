@@ -92,6 +92,10 @@
 		"typescript": "catalog:"
 	},
 	"overrides": {
+		"@opencode/util": {
+			"glob": "14.0.6",
+			"minimatch": "11.0.9"
+		},
 		"effect": "4.1.7"
 	},
 	"engines": {
