@@ -41,7 +41,7 @@ import {
 	SessionKey,
 } from "../effect-ui/SessionData.ts"
 import { SessionTranscript, TranscriptMatchRef, transcriptMatches } from "./SessionTranscript.ts"
-import { SessionOutput } from "./SessionOutput.ts"
+import { ReadOutputs, SessionOutput } from "./SessionOutput.ts"
 
 const SessionResources = Component.lazy("SessionResources", () =>
 	import("./SessionResources.ts").then(({ SessionResources }) => SessionResources),
@@ -52,6 +52,7 @@ const SessionDiagnostics = Component.lazy("SessionDiagnostics", () =>
 const SessionFind = Component.lazy("SessionFind", () =>
 	import("./SessionFind.ts").then(({ SessionFind }) => SessionFind),
 )
+const FilesPanel = Html.ref("SessionDetail.files", "section")
 const FindTrigger = Html.ref("SessionDetail.findTrigger", "button")
 
 const SessionUsage = Component.lazy("SessionUsage", () =>
@@ -108,6 +109,7 @@ const Message = UiSchema.TaggedEnum({
 	RetrySession: {},
 	RetryHistory: {},
 	LoadEarlier: {},
+	ShowFiles: {},
 	ToggleFind: {},
 	SearchTranscript: { text: Schema.String },
 	MoveTranscriptMatch: { step: Schema.Literals([-1, 1]) },
@@ -165,6 +167,11 @@ export const SessionDetail = Html.component({
 			args: ({ props: { sessionId } }) => ({ sessionId }),
 			restore: false,
 			onChange: () => Message.SessionObserved(),
+		},
+		output: {
+			query: ReadOutputs,
+			args: ({ props: { sessionId } }) => ({ sessionId }),
+			restore: false,
 		},
 		history: {
 			query: ReadSessionHistory,
@@ -301,6 +308,8 @@ export const SessionDetail = Html.component({
 						: $.run(RestartSessionHistory.make({ sessionId }))
 				case "LoadEarlier":
 					return $.loadMore("history")
+				case "ShowFiles":
+					return $.run(HtmlCommand.focus(FilesPanel, () => Component.noop))
 				case "ToggleFind": {
 					const next = $.evolve({ finding: !model.finding, search: "", selectedMatch: null })
 					return model.finding
@@ -486,6 +495,13 @@ export const SessionDetail = Html.component({
 				statuses[archived ? "archived" : waiting.size > 0 ? "waiting" : session.status]
 			const captured = events.findLast((event) => captureTurnOf(event) !== undefined)
 			const outputTurn = captured === undefined ? 0 : (captureTurnOf(captured) ?? 0)
+			const outputs = h.queries.output
+			const output = valueOf(outputs)
+			const outputProblem = errorOf(outputs)
+			const savedFiles =
+				output?.status === "saved" && output.files.length > 0 && outputProblem === undefined
+					? { turn: output.turn, open: Message.ShowFiles() }
+					: null
 			const matches = transcriptMatches(events, model.search)
 			const index = matchIndex(matches, model.selectedMatch)
 			const canSend =
@@ -593,9 +609,21 @@ export const SessionDetail = Html.component({
 									.children("Retry history"),
 							])
 					: null,
-				SessionOutput(h, {
-					props: { sessionId: session.id, turn: outputTurn, recovery: model.recovery },
-				}),
+				h.section
+					.ref(FilesPanel)
+					.attrs({ "aria-label": "Files", tabindex: "-1" })
+					.children(
+						SessionOutput(h, {
+							props: {
+								sessionId: session.id,
+								turn: outputTurn,
+								recovery: model.recovery,
+								output,
+								problem: outputProblem,
+								waiting: outputs.waiting,
+							},
+						}),
+					),
 				history === undefined
 					? null
 					: h.section.attrs({ "aria-label": "Conversation", ...sx(styles.stack) }).children(
@@ -634,7 +662,7 @@ export const SessionDetail = Html.component({
 											: Callout(h, "error", [olderError]),
 									)
 								: null,
-							SessionTranscript(h, events, model.preview, fold, answer, matches[index]),
+							SessionTranscript(h, events, model.preview, fold, answer, savedFiles, matches[index]),
 						),
 				open && unseen.length > 0
 					? missingToolCall(h, olderError, blocked, more?._tag !== "End")
@@ -681,6 +709,7 @@ export const SessionDetail = Html.component({
 		Component.provide([
 			ReadSession.layer,
 			ReadSessionHistory.layer,
+			ReadOutputs.layer,
 			RefreshSession.layer,
 			RefreshSessionOutputs.layer,
 			RestartSessionHistory.layer,

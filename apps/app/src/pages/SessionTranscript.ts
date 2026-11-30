@@ -1,4 +1,5 @@
 import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
+import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -6,6 +7,7 @@ import { Component } from "@effect/ui"
 import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
+import { captureTurnOf } from "../session-live.ts"
 import { toolElapsedOf } from "../session-timing.ts"
 import type { ToolCalls } from "../tool-calls.ts"
 
@@ -198,6 +200,7 @@ export function SessionTranscript<M>(
 	preview: SessionMessagePreview | null,
 	calls: ToolCalls,
 	answer: (id: string) => AnswerView<M> | undefined,
+	savedFiles: { readonly turn: number; readonly open: M } | null,
 	match?: TranscriptMatch,
 ): View.Content<M> {
 	const elapsed = toolElapsedOf(events)
@@ -210,7 +213,13 @@ export function SessionTranscript<M>(
 			answer,
 			match?.seq === event.seq ? match : undefined,
 		)
-		return row === null ? [] : [h.li.key(String(event.seq)).children(row)]
+		const files =
+			savedFiles !== null && captureTurnOf(event) === savedFiles.turn
+				? Button(h, { variant: "outline", size: "sm" })
+						.on("click", savedFiles.open)
+						.children("View files")
+				: null
+		return row === null && files === null ? [] : [h.li.key(String(event.seq)).children(row, files)]
 	})
 	const draft =
 		preview === null
