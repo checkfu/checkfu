@@ -26,7 +26,6 @@ const styles = stylex.create({
 	highlight: {
 		backgroundColor: color.yellowSurface,
 		color: color.yellow,
-		scrollMarginBlock: "5rem",
 	},
 	description: {
 		marginTop: space.md,
