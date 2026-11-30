@@ -8,7 +8,7 @@ import type { CodingDriver } from "../../api/test/workerd/CodingJourney.ts"
 import { piSessionHelpers, startPiSessionStack } from "../../api/test/workerd/PiSessionStack.ts"
 import type { SavedOutputs } from "../../api/test/workerd/PiSessionStack.ts"
 import { TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
-import { until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -60,9 +60,7 @@ it.skipIf(!required && !chrome)(
 								text,
 							)
 						await send("Page.navigate", { url: origin + "/sessions/new" })
-						await contains("Sign in")
-						await evaluate("document.querySelector('input[name=key]').focus()")
-						await send("Input.insertText", { text: TEST_API_KEY })
+						await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 						await click("Sign in")
 						await contains("New session")
 						let sessionId = ""
