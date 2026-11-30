@@ -971,9 +971,10 @@ export class EffectAgentsVersionsResource {
 	): Stream<EndpointSuccess<"agents", "listVersions">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
 				(page) =>
-					this.list(agentId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(agentId, { ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -987,9 +988,10 @@ export class EffectAgentsVersionsResource {
 	): Stream<ItemOf<EndpointSuccess<"agents", "listVersions">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
 				(page) =>
-					this.list(agentId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(agentId, { ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -1137,8 +1139,9 @@ export class EffectAgentsResource {
 	): Stream<EndpointSuccess<"agents", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -1151,8 +1154,9 @@ export class EffectAgentsResource {
 	): Stream<ItemOf<EndpointSuccess<"agents", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -1448,13 +1452,14 @@ export class EffectArtifactsDataResource {
 	): Stream<EndpointSuccess<"artifact_data", "listDocuments">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
 				(page) =>
 					this.list(
 						artifactId,
 						collection,
 						{ ...query, ...(page === undefined ? {} : { page }) },
-						options,
+						requestOptions,
 					),
 				query?.page,
 			)
@@ -1470,13 +1475,14 @@ export class EffectArtifactsDataResource {
 	): Stream<ItemOf<EndpointSuccess<"artifact_data", "listDocuments">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
 				(page) =>
 					this.list(
 						artifactId,
 						collection,
 						{ ...query, ...(page === undefined ? {} : { page }) },
-						options,
+						requestOptions,
 					),
 				query?.page,
 			)
@@ -1913,8 +1919,9 @@ export class EffectArtifactsResource {
 	): Stream<EndpointSuccess<"artifacts", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -1927,8 +1934,9 @@ export class EffectArtifactsResource {
 	): Stream<ItemOf<EndpointSuccess<"artifacts", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -2181,9 +2189,14 @@ export class EffectAutomationsRunsResource {
 	): Stream<EndpointSuccess<"automations", "listRuns">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
 				(page) =>
-					this.list(automationId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						automationId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -2197,9 +2210,14 @@ export class EffectAutomationsRunsResource {
 	): Stream<ItemOf<EndpointSuccess<"automations", "listRuns">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
 				(page) =>
-					this.list(automationId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						automationId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -2393,8 +2411,9 @@ export class EffectAutomationsResource {
 	): Stream<EndpointSuccess<"automations", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -2407,8 +2426,9 @@ export class EffectAutomationsResource {
 	): Stream<ItemOf<EndpointSuccess<"automations", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -2694,8 +2714,9 @@ export class EffectDeploymentRunsResource {
 	): Stream<EndpointSuccess<"automations", "listDeploymentRuns">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -2708,8 +2729,9 @@ export class EffectDeploymentRunsResource {
 	): Stream<ItemOf<EndpointSuccess<"automations", "listDeploymentRuns">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -2901,8 +2923,9 @@ export class EffectDeploymentsResource {
 	): Stream<EndpointSuccess<"automations", "listDeployments">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -2915,8 +2938,9 @@ export class EffectDeploymentsResource {
 	): Stream<ItemOf<EndpointSuccess<"automations", "listDeployments">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -3318,8 +3342,9 @@ export class EffectEnvironmentsResource {
 	): Stream<EndpointSuccess<"environments", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -3332,8 +3357,9 @@ export class EffectEnvironmentsResource {
 	): Stream<ItemOf<EndpointSuccess<"environments", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -3506,8 +3532,9 @@ export class EffectFilesResource {
 	): Stream<EndpointSuccess<"files", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -3520,8 +3547,9 @@ export class EffectFilesResource {
 	): Stream<ItemOf<EndpointSuccess<"files", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -3727,9 +3755,14 @@ export class EffectMemoryStoresMemoriesResource {
 	): Stream<EndpointSuccess<"memory_stores", "listMemories">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
 				(page) =>
-					this.list(memoryStoreId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						memoryStoreId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -3743,9 +3776,14 @@ export class EffectMemoryStoresMemoriesResource {
 	): Stream<ItemOf<EndpointSuccess<"memory_stores", "listMemories">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
 				(page) =>
-					this.list(memoryStoreId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						memoryStoreId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -4086,8 +4124,9 @@ export class EffectMemoryStoresResource {
 	): Stream<EndpointSuccess<"memory_stores", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -4100,8 +4139,9 @@ export class EffectMemoryStoresResource {
 	): Stream<ItemOf<EndpointSuccess<"memory_stores", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -4243,8 +4283,9 @@ export class EffectModelsResource {
 	): Stream<EndpointSuccess<"models", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -4257,8 +4298,9 @@ export class EffectModelsResource {
 	): Stream<ItemOf<EndpointSuccess<"models", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -4341,9 +4383,14 @@ export class EffectSessionsEventsResource {
 	): Stream<EndpointSuccess<"sessions", "listEvents">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
 				(page) =>
-					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -4357,9 +4404,14 @@ export class EffectSessionsEventsResource {
 	): Stream<ItemOf<EndpointSuccess<"sessions", "listEvents">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
 				(page) =>
-					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -4507,9 +4559,14 @@ export class EffectSessionsOutputsResource {
 	): Stream<EndpointSuccess<"sessions", "listOutputHistory">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
 				(page) =>
-					this.history(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.history(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -4523,9 +4580,14 @@ export class EffectSessionsOutputsResource {
 	): Stream<ItemOf<EndpointSuccess<"sessions", "listOutputHistory">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
 				(page) =>
-					this.history(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.history(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -4634,9 +4696,14 @@ export class EffectSessionsResourcesResource {
 	): Stream<EndpointSuccess<"sessions", "listResources">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
 				(page) =>
-					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -4650,9 +4717,14 @@ export class EffectSessionsResourcesResource {
 	): Stream<ItemOf<EndpointSuccess<"sessions", "listResources">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
 				(page) =>
-					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -4862,9 +4934,14 @@ export class EffectSessionsUsageRequestsResource {
 	): Stream<EndpointSuccess<"sessions", "listUsageRequests">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
 				(page) =>
-					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -4878,9 +4955,14 @@ export class EffectSessionsUsageRequestsResource {
 	): Stream<ItemOf<EndpointSuccess<"sessions", "listUsageRequests">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
 				(page) =>
-					this.list(sessionId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						sessionId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -5101,8 +5183,9 @@ export class EffectSessionsResource {
 	): Stream<EndpointSuccess<"sessions", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -5115,8 +5198,9 @@ export class EffectSessionsResource {
 	): Stream<ItemOf<EndpointSuccess<"sessions", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -5408,9 +5492,10 @@ export class EffectVaultsCredentialsResource {
 	): Stream<EndpointSuccess<"vaults", "listCredentials">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
 				(page) =>
-					this.list(vaultId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(vaultId, { ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -5424,9 +5509,10 @@ export class EffectVaultsCredentialsResource {
 	): Stream<ItemOf<EndpointSuccess<"vaults", "listCredentials">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
 				(page) =>
-					this.list(vaultId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(vaultId, { ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -5756,8 +5842,9 @@ export class EffectVaultsResource {
 	): Stream<EndpointSuccess<"vaults", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -5770,8 +5857,9 @@ export class EffectVaultsResource {
 	): Stream<ItemOf<EndpointSuccess<"vaults", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -5916,9 +6004,14 @@ export class EffectWebhooksDeliveriesResource {
 	): Stream<EndpointSuccess<"webhooks", "listDeliveries">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
 				(page) =>
-					this.list(webhookId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						webhookId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -5932,9 +6025,14 @@ export class EffectWebhooksDeliveriesResource {
 	): Stream<ItemOf<EndpointSuccess<"webhooks", "listDeliveries">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
 				(page) =>
-					this.list(webhookId, { ...query, ...(page === undefined ? {} : { page }) }, options),
+					this.list(
+						webhookId,
+						{ ...query, ...(page === undefined ? {} : { page }) },
+						requestOptions,
+					),
 				query?.page,
 			)
 		})
@@ -6164,8 +6262,9 @@ export class EffectWebhooksResource {
 	): Stream<EndpointSuccess<"webhooks", "list">, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedPagesEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})
@@ -6178,8 +6277,9 @@ export class EffectWebhooksResource {
 	): Stream<ItemOf<EndpointSuccess<"webhooks", "list">>, CheckfuSdkError> {
 		return StreamSuspend(() => {
 			const query = snapshotPaginationQuery(params)
+			const requestOptions = snapshotRequestOptions(options)
 			return executePaginatedStreamEffect(
-				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, options),
+				(page) => this.list({ ...query, ...(page === undefined ? {} : { page }) }, requestOptions),
 				query?.page,
 			)
 		})

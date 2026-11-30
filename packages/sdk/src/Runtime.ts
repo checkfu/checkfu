@@ -198,6 +198,11 @@ export type AnyRequestOptions<Key extends string = string> =
 	| RequestOptions<Key>
 	| WithResponseRequestOptions<Key>
 
+const snapshotTimeout = (timeout: Duration.Input | null | undefined) =>
+	timeout !== null && typeof timeout === "object"
+		? Option.getOrElse(Duration.fromInput(timeout), () => timeout)
+		: timeout
+
 export const snapshotRequestOptions = <Options extends AnyRequestOptions>(
 	options: Options | undefined,
 ): Options | undefined =>
@@ -208,7 +213,7 @@ export const snapshotRequestOptions = <Options extends AnyRequestOptions>(
 				headers: snapshotHeaders(options.headers),
 				idempotencyKey: options.idempotencyKey,
 				maxRetries: options.maxRetries,
-				timeout: options.timeout,
+				timeout: snapshotTimeout(options.timeout),
 				withResponse: options.withResponse,
 			}
 

@@ -812,6 +812,7 @@ const generateResourcesFile = (
 				out("return ", StreamSuspend, "(() => {")
 				out.indent(() => {
 					out("const query = snapshotPaginationQuery(params)")
+					out("const requestOptions = ", snapshotRequestOptions, "(options)")
 					out("return ", execute, "(")
 					out.indent(() => {
 						out("(page) =>")
@@ -822,7 +823,7 @@ const generateResourcesFile = (
 									out(pa.argName, ",")
 								}
 								out("{ ...query, ...(page === undefined ? {} : { page }) },")
-								out("options,")
+								out("requestOptions,")
 							})
 							out("),")
 						})
