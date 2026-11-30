@@ -410,6 +410,7 @@ const meteredStream = (
 	let ended = false
 	let skipLineFeed = false
 	let usage: Schema.JsonObject = {}
+	let sawTerminalDelta = false
 	let terminalOutput: number | undefined
 	const nextFrame = async () => {
 		for (;;) {
@@ -500,15 +501,23 @@ const meteredStream = (
 					const part = event["message"]
 					if (type === "message_start" && isObject(part) && isObject(part["usage"])) {
 						usage = part["usage"]
+						sawTerminalDelta = false
+						terminalOutput = undefined
 					}
 					const delta = event["usage"]
 					if (type === "message_delta") {
 						const stop = event["delta"]
-						if (isObject(stop) && typeof stop["stop_reason"] === "string") {
-							terminalOutput = isObject(delta) ? tokenCount(delta["output_tokens"]) : undefined
+						const hasStopReason = isObject(stop) && typeof stop["stop_reason"] === "string"
+						const output = isObject(delta) ? delta["output_tokens"] : undefined
+						if (hasStopReason || (sawTerminalDelta && output !== undefined)) {
+							terminalOutput = tokenCount(output)
 						}
+						sawTerminalDelta ||= hasStopReason
 						if (isObject(delta)) {
-							usage = Object.assign({}, usage, delta)
+							usage = Object.fromEntries([
+								...Object.entries(usage),
+								...Object.entries(delta).filter(([, count]) => count !== null),
+							])
 						}
 					}
 					const native = event["response"]
