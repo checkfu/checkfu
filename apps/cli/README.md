@@ -41,7 +41,7 @@ The CLI signs in to your Cloudflare account, prompts privately for a model provi
 
 `checkfu deploy` fetches the latest `origin/main` commit and uses that commit throughout the deployment. Run it again to update the server; no CLI update is needed for ordinary server changes. To update the CLI itself, run `npm install -g checkfu@latest`.
 
-Run `checkfu deploy` again to update the same deployment, preserving its key, stage, account, and stored data. Use `--stage staging` to create or select a separate deployment; subsequent deploys remember the last selected stage. Settings and credentials live under `~/.config/checkfu` (or `CHECKFU_CONFIG_DIR`), separately from the source cache and globally installed npm package.
+Run `checkfu deploy` again to update the same deployment using its saved key, stage, and account. Use `--stage staging` to create or select a separate deployment; subsequent deploys remember the last selected stage. Settings and credentials live under `~/.config/checkfu` (or `CHECKFU_CONFIG_DIR`), separately from the source cache and globally installed npm package.
 
 To permanently delete a deployment and its data, explicitly name the stage:
 
