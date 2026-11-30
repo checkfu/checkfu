@@ -798,7 +798,7 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 						method: "POST",
 						headers: { "idempotency-key": "follow-up-source-context" },
 					})
-					expect(queued.status, JSON.stringify(queued.body)).toBe(202)
+					expect(queued.status, JSON.stringify(queued.body)).toBe(201)
 					expect(queued.body.run).toBe(run.run + 1)
 					expect(queued.body.id).not.toBe(run.id)
 					expect(queued.body.session_id).not.toBe(run.session_id)
