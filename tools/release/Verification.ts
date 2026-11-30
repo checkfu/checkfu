@@ -379,7 +379,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Keep the submitted OAuth settings together, discard stale replies and retry manual setup with the reserved credential, exact callback and cleared secret",
 		surfaces: ["ui"],
 		boundary:
-			"React DOM, real form submission and controlled dashboard HTTP responses; browser authorization is a separate journey",
+			"Production Vault OAuth form with BrowserHost, real form submission and controlled dashboard HTTP responses",
 		notApplicable: "The retry, callback display and secret field are Dashboard controls",
 	},
 	{
