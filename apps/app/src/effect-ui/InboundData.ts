@@ -1,6 +1,6 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { checkfu, deploymentApiUrl } from "../api.ts"
+import { apiRequest, deploymentApiUrl } from "../api.ts"
 import { pageBindings } from "../inbound-endpoints.ts"
 import { CollectionError, CatalogChanged, collectionError } from "./Collection.ts"
 
@@ -80,10 +80,15 @@ export class EndpointAutomationChoices extends Query.Service<EndpointAutomationC
 ) {
 	static readonly layer = this.toLayer(() =>
 		Effect.tryPromise({
-			try: async (signal) =>
-				(await checkfu.automations.list(undefined, signal)).data.filter(
-					({ status }) => status === "active",
-				),
+			try: async (signal) => {
+				const { data } = await apiRequest("deployments.list", {
+					query: { limit: 100, order: "desc" },
+					signal,
+				})
+				return data
+					.filter(({ status, archived_at }) => status === "active" && archived_at === null)
+					.map(({ id, name }) => ({ id, name }))
+			},
 			catch: collectionError,
 		}),
 	)

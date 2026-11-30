@@ -15,6 +15,7 @@ import { ReadSession, SessionKey, SessionSnapshot } from "../effect-ui/SessionDa
 import { harnessLabel, harnessLabels } from "../harness-labels.ts"
 import { downloadSessionTrace, loadSessionTrace } from "../session-diagnostics.ts"
 import type { SessionTrace } from "../session-diagnostics.ts"
+import { recordedEventsPage } from "../session-recorded-events.ts"
 import { modelRequestsOf } from "../session-timing.ts"
 
 const styles = stylex.create({
@@ -36,6 +37,17 @@ const styles = stylex.create({
 		gap: space.md,
 	},
 	summary: { cursor: "pointer", fontWeight: 500 },
+	events: { border: `1px solid ${color.border}`, borderRadius: radius.md },
+	eventSummary: { cursor: "pointer", padding: space.lg, fontWeight: 500 },
+	eventPanel: { borderTop: `1px solid ${color.border}`, padding: space.lg },
+	eventRows: { display: "grid", gap: space.half },
+	eventPayload: {
+		maxHeight: "20rem",
+		overflow: "auto",
+		borderRadius: radius.md,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 20%, transparent)`,
+		padding: space.lg,
+	},
 	requests: { border: `1px solid ${color.border}`, borderRadius: radius.md },
 	request: {
 		display: "flex",
@@ -267,6 +279,90 @@ const Trace = Schema.declare<SessionTrace>(
 		"type" in value &&
 		value.type === "session_trace",
 )
+const EventMessage = UiSchema.TaggedEnum({
+	Filter: { value: Schema.String },
+	Page: { index: Schema.Int },
+	Select: { id: Schema.String },
+})
+
+const RecordedEvents = Html.component({
+	name: "RecordedSessionEvents",
+	props: Schema.Struct({ trace: Trace }),
+	model: Schema.Struct({
+		filter: Schema.String,
+		page: Schema.Int,
+		selectedId: Schema.NullOr(Schema.String),
+	}),
+	message: EventMessage,
+	restore: false,
+}).make({
+	init: () => ({ filter: "", page: 0, selectedId: null }),
+	update: {
+		Filter: ($, { value }) => $.evolve({ filter: value, page: 0, selectedId: null }),
+		Page: ($, { index }) => $.evolve({ page: index, selectedId: null }),
+		Select: ($, { id }) => $.evolve({ selectedId: $.model.selectedId === id ? null : id }),
+	},
+	view: (h, { filter, page, selectedId }) => {
+		const { types, pageCount, currentPage, rows } = recordedEventsPage(
+			h.props.trace.events,
+			filter,
+			page,
+		)
+		return h.details.attrs(sx(styles.events)).children(
+			h.summary.attrs(sx(ui.body, styles.eventSummary)).children("Recorded events"),
+			h.section
+				.attrs({ "aria-label": "Recorded events", ...sx(styles.stack, styles.eventPanel) })
+				.children(
+					Field(h, { id: "session-recorded-event-type", label: "Event type" }, (attrs) => [
+						Select(h)
+							.attrs(attrs)
+							.value(filter)
+							.on("change", ({ value }) => EventMessage.Filter({ value }))
+							.children(
+								h.option.attr("value", "").children("All event types"),
+								types.map((type) => h.option.key(type).attr("value", type).children(type)),
+							),
+					]),
+					rows.length === 0
+						? h.p.attrs(sx(ui.hint)).children("No matching events.")
+						: h.ol.attrs({ "aria-label": "Matching events", ...sx(styles.eventRows) }).children(
+								rows.map((event) => {
+									const selected = event.id === selectedId
+									return h.li.key(event.id).children(
+										Button(h, { size: "sm", variant: selected ? "outline" : "ghost" })
+											.attr("aria-expanded", String(selected))
+											.on("click", EventMessage.Select({ id: event.id }))
+											.children(`#${event.seq} ${event.type}`),
+										selected
+											? h.pre
+													.attrs({
+														"aria-label": "Selected event JSON",
+														tabindex: "0",
+														...sx(ui.codeSmall, styles.eventPayload),
+													})
+													.children(JSON.stringify(event, null, 2))
+											: null,
+									)
+								}),
+							),
+					pageCount === 1
+						? null
+						: h.div.attrs(sx(styles.row)).children(
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(currentPage === 0)
+									.on("click", EventMessage.Page({ index: currentPage - 1 }))
+									.children("Previous events"),
+								h.span.attrs(sx(ui.body)).children(`Page ${currentPage + 1} of ${pageCount}`),
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(currentPage === pageCount - 1)
+									.on("click", EventMessage.Page({ index: currentPage + 1 }))
+									.children("Next events"),
+							),
+				),
+		)
+	},
+})
+
 class ReadTrace extends Query.Service<ReadTrace>()("dashboard/ReadSessionTrace", {
 	args: SessionKey,
 	success: Trace,
@@ -383,6 +479,7 @@ export const SessionDiagnostics = Html.component({
 								.children(
 									`${trace.events.length.toLocaleString()} events through sequence ${trace.through_seq}. Refresh to include newer events.`,
 								),
+							RecordedEvents(h, { key: session.id, props: { trace } }),
 							h.h3.attrs(sx(ui.label)).children("Model request spans"),
 							h.p
 								.attrs(sx(ui.hint))

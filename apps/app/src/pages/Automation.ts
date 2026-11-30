@@ -191,7 +191,9 @@ export const Automation = Html.component({
 			query: GetAgent,
 			args: ({ model, queries }) => {
 				const automation = valueOf(queries.automation)
-				return model.edit !== null || automation === undefined || automation.status === "archived"
+				return model.edit !== null ||
+					automation?.type !== "automation" ||
+					automation.status === "archived"
 					? undefined
 					: { id: automation.agent.id }
 			},
@@ -217,7 +219,7 @@ export const Automation = Html.component({
 				const edit = valueOf($.queries.automation)
 				return $.model.pending ||
 					$.model.receipt !== null ||
-					edit === undefined ||
+					edit?.type !== "automation" ||
 					edit.status === "archived"
 					? $.model
 					: $.evolve({ edit, error: null })
@@ -229,7 +231,7 @@ export const Automation = Html.component({
 					$.model.pending ||
 					$.model.receipt !== null ||
 					$.model.edit !== null ||
-					automation === undefined ||
+					automation?.type !== "automation" ||
 					automation.status === "archived"
 				) {
 					return $.model
@@ -299,6 +301,87 @@ export const Automation = Html.component({
 							]),
 				)
 			}
+			const runs = valueOf(h.queries.runs)
+			const runError = errorOf(h.queries.runs)
+			const renderRuns = (zone: string) =>
+				h.section.attrs(sx(styles.stack)).children(
+					h.h2.attrs(sx(ui.label)).children("Runs"),
+					runError === undefined
+						? null
+						: Callout(h, "error", [
+								runError.message,
+								" ",
+								Button(h, { size: "sm", variant: "outline" })
+									.on("click", Message.Retry())
+									.children("Retry"),
+							]),
+					runs === undefined
+						? runError === undefined
+							? h.p.attr("role", "status").children("Loading runs…")
+							: null
+						: DataTable(h, {
+								rows: runs.items,
+								rowKey: ({ run }) => String(run),
+								empty: "No runs yet.",
+								columns: [
+									{ key: "run", heading: "Run", cell: ({ run }) => `#${run}` },
+									{
+										key: "trigger",
+										heading: "Trigger",
+										cell: ({ trigger }) =>
+											trigger.type === "manual"
+												? "On request"
+												: `Scheduled for ${firingLabel(trigger.scheduled_at, zone)}`,
+									},
+									{
+										key: "status",
+										heading: "Status",
+										cell: ({ status }) =>
+											Chip(h, capitalize(status), status === "failed" ? "red" : "green"),
+									},
+									{
+										key: "session",
+										heading: "Session",
+										cell: ({ session_id, error }) =>
+											session_id === null
+												? h.span.attrs(sx(ui.muted)).children(error?.message ?? "—")
+												: link(`/sessions/${encodeURIComponent(session_id)}`, shortId(session_id)),
+									},
+									{
+										key: "when",
+										heading: "When",
+										style: ui.muted,
+										cell: ({ created_at }) => timeAgo(created_at),
+									},
+								],
+							}),
+					runs?.more._tag === "Failed" ? Callout(h, "error", [runs.more.error.message]) : null,
+					runs === undefined || runs.more._tag === "End"
+						? null
+						: Button(h, { size: "sm", variant: "outline" })
+								.disabled(runs.more._tag === "Loading")
+								.on("click", Message.MoreRuns())
+								.children(runs.more._tag === "Failed" ? "Retry older runs" : "Older runs"),
+				)
+			if (automation.type === "deployment") {
+				const status = automation.archived_at === null ? automation.status : "archived"
+				return h.div.attrs(sx(styles.main)).children(
+					PageHeader(h, {
+						title: automation.name,
+						id: automation.id,
+						breadcrumb: [link("/integrations", "Integrations")],
+						...(automation.description === null ? {} : { description: automation.description }),
+						accessory: [
+							Chip(
+								h,
+								status,
+								status === "archived" ? "gray" : status === "active" ? "green" : "yellow",
+							),
+						],
+					}),
+					renderRuns(automation.schedule?.timezone ?? "UTC"),
+				)
+			}
 			const archived = automation.status === "archived"
 			const busy = model.pending || model.receipt !== null
 			const agent = valueOf(h.queries.agent)
@@ -318,8 +401,6 @@ export const Automation = Html.component({
 					.disabled(busy)
 					.on("click", Message.Change({ action, version }))
 					.children(label)
-			const runs = valueOf(h.queries.runs)
-			const runError = errorOf(h.queries.runs)
 			const guidance =
 				automation.status === "paused" ? pauseGuidance(automation.pause_reason) : undefined
 			const zone = automation.schedule.timezone
@@ -445,70 +526,7 @@ export const Automation = Html.component({
 										h.h2.attrs(sx(ui.label)).children("Message"),
 										h.pre.attrs(sx(styles.pre)).children(messageOf(automation)),
 									),
-								h.section.attrs(sx(styles.stack)).children(
-									h.h2.attrs(sx(ui.label)).children("Runs"),
-									runError === undefined
-										? null
-										: Callout(h, "error", [
-												runError.message,
-												" ",
-												Button(h, { size: "sm", variant: "outline" })
-													.on("click", Message.Retry())
-													.children("Retry"),
-											]),
-									runs === undefined
-										? runError === undefined
-											? h.p.attr("role", "status").children("Loading runs…")
-											: null
-										: DataTable(h, {
-												rows: runs.items,
-												rowKey: ({ run }) => String(run),
-												empty: "No runs yet.",
-												columns: [
-													{ key: "run", heading: "Run", cell: ({ run }) => `#${run}` },
-													{
-														key: "trigger",
-														heading: "Trigger",
-														cell: ({ trigger }) =>
-															trigger.type === "manual"
-																? "On request"
-																: `Scheduled for ${firingLabel(trigger.scheduled_at, zone)}`,
-													},
-													{
-														key: "status",
-														heading: "Status",
-														cell: ({ status }) =>
-															Chip(h, capitalize(status), status === "failed" ? "red" : "green"),
-													},
-													{
-														key: "session",
-														heading: "Session",
-														cell: ({ session_id, error }) =>
-															session_id === null
-																? h.span.attrs(sx(ui.muted)).children(error?.message ?? "—")
-																: link(
-																		`/sessions/${encodeURIComponent(session_id)}`,
-																		shortId(session_id),
-																	),
-													},
-													{
-														key: "when",
-														heading: "When",
-														style: ui.muted,
-														cell: ({ created_at }) => timeAgo(created_at),
-													},
-												],
-											}),
-									runs?.more._tag === "Failed"
-										? Callout(h, "error", [runs.more.error.message])
-										: null,
-									runs === undefined || runs.more._tag === "End"
-										? null
-										: Button(h, { size: "sm", variant: "outline" })
-												.disabled(runs.more._tag === "Loading")
-												.on("click", Message.MoreRuns())
-												.children(runs.more._tag === "Failed" ? "Retry older runs" : "Older runs"),
-								),
+								renderRuns(zone),
 							],
 				),
 			)

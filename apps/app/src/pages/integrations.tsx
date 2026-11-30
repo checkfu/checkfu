@@ -13,7 +13,7 @@ import { Link } from "@tanstack/react-router"
 import { useRef, useState } from "react"
 import { deploymentApiUrl } from "../api.ts"
 import { Confirm } from "../confirm.tsx"
-import { automationsPage } from "../queries.ts"
+import { incomingAutomationChoices } from "../incoming-automation.ts"
 import { useAction } from "../use-action.ts"
 
 import {
@@ -185,7 +185,7 @@ function EndpointForm({
 }) {
 	const [source, setSource] = useState<InboundBinding["type"]>("webhook")
 	const form = useRef<HTMLFormElement>(null)
-	const choices = useQuery(automationsPage())
+	const choices = useQuery(incomingAutomationChoices)
 	const create = useAction(async () => {
 		const element = form.current
 		if (element === null) {
@@ -230,7 +230,7 @@ function EndpointForm({
 				</Field>
 				<datalist id="incoming-automation-ids">
 					{choices.data?.data
-						.filter((item) => item.status === "active")
+						.filter((item) => item.status === "active" && item.archived_at === null)
 						.map((item) => (
 							<option key={item.id} value={item.id}>
 								{item.name}

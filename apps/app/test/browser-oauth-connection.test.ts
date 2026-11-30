@@ -190,8 +190,9 @@ it.skipIf(!required && !chrome)(
 						assert.ok(credential)
 						expect(credential.custody).toBe("held")
 						expect(JSON.stringify(listed.body)).not.toMatch(/private-(?:access|refresh|code)/u)
+						const agentName = "Connected tools"
 						const agent = await api.createResource<{ readonly id: string }>("/v1/agents", {
-							name: "Connected tools",
+							name: agentName,
 							model: "gpt-4o-mini",
 							mcp_servers: [{ type: "url", name: "connected", url: fixture.provider.server }],
 							tools: [
@@ -213,8 +214,20 @@ it.skipIf(!required && !chrome)(
 								{ mcp_server_name: "connected", credential_id: credential.id },
 							],
 						}
-						await send("Page.navigate", { url: fixture.origin + "/agents/" + agent.id })
-						await click("Start session", "a")
+						const agentPath = "/agents/" + agent.id
+						await send("Page.navigate", { url: fixture.origin + agentPath })
+						await until(
+							() =>
+								evaluate<boolean>(`location.pathname === ${JSON.stringify(agentPath)} &&
+									document.querySelector("h1")?.textContent.trim() === ${JSON.stringify(agentName)}`),
+							"the saved agent page after authorization",
+							45_000,
+						).catch(async (error: unknown) => {
+							throw await failure(error)
+						})
+						await click("Start session", "a").catch(async (error: unknown) => {
+							throw await failure(error)
+						})
 						await fill(
 							'textarea[placeholder="Describe what you want the agent to do"]',
 							"first-connection",

@@ -17,11 +17,19 @@ type ModelAnswer =
 				readonly cache_read_input_tokens: number
 				readonly cache_creation_input_tokens: number
 			}
+			readonly usageFrames?: {
+				readonly start: Schema.JsonObject
+				readonly delta: Schema.JsonObject
+			}
 	  } & (
 			| {
 					readonly text: string
 					readonly stop?: "max_tokens"
-					readonly holdAfter?: { readonly splitAt: number; readonly release: Promise<void> }
+					readonly holdAfter?: {
+						readonly splitAt: number
+						readonly release: Promise<void>
+						readonly onClose?: () => void
+					}
 			  }
 			| { readonly tool: string; readonly id: string; readonly input: Schema.JsonObject }
 	  ))
@@ -67,7 +75,7 @@ export const startScriptedMessagesServer = async (
 						content: [],
 						stop_reason: null,
 						stop_sequence: null,
-						usage: {
+						usage: reply.usageFrames?.start ?? {
 							input_tokens: 19,
 							output_tokens: 0,
 							cache_read_input_tokens: reply.usage?.cache_read_input_tokens ?? 0,
@@ -98,7 +106,7 @@ export const startScriptedMessagesServer = async (
 						stop_reason: "tool" in reply ? "tool_use" : (reply.stop ?? "end_turn"),
 						stop_sequence: null,
 					},
-					usage: { input_tokens: 19, output_tokens: 7 },
+					usage: reply.usageFrames?.delta ?? { input_tokens: 19, output_tokens: 7 },
 				},
 				{ type: "message_stop" },
 			]
@@ -106,12 +114,18 @@ export const startScriptedMessagesServer = async (
 			if ("text" in reply && reply.holdAfter !== undefined) {
 				const write = (event: { readonly type: string }) =>
 					res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
-				const { splitAt, release } = reply.holdAfter
+				const { splitAt, release, onClose } = reply.holdAfter
+				if (onClose !== undefined) {
+					res.once("close", onClose)
+				}
 				for (const event of events) {
 					if (event.type === "content_block_delta") {
 						const delta = (text: string) => ({ ...event, delta: { type: "text_delta", text } })
 						write(delta(reply.text.slice(0, splitAt)))
 						await release
+						if (res.destroyed) {
+							return
+						}
 						write(delta(reply.text.slice(splitAt)))
 					} else {
 						write(event)

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
+import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
@@ -218,6 +219,49 @@ it.skipIf(!required && !chrome)(
 								}
 								await view(path, "events through sequence")
 								await view(path, "Fix the failing test.")
+								const retained: Array<JsonSessionEvent> = []
+								for await (const event of other.sessions.events.list(session.id, { limit: 2 })) {
+									retained.push(event)
+								}
+								const actual = retained.toSorted((left, right) => left.seq - right.seq)
+								const savedMessage = actual.find((event) => event.type === "user.message")
+								assert.ok(savedMessage)
+								expect(actual.some((event) => event.type !== "user.message")).toBe(true)
+								await evaluate(`[...document.querySelectorAll("summary")]
+									.find(summary => summary.textContent.trim() === "Recorded events").click()`)
+								const eventPanel =
+									"document.querySelector('section[aria-label=\"Recorded events\"]')"
+								const chooseEventType = (value: string) =>
+									evaluate(`(() => {
+										const select = ${eventPanel}.querySelector("select");
+										select.value = ${JSON.stringify(value)};
+										select.dispatchEvent(new Event("change", { bubbles: true }));
+									})()`)
+								await chooseEventType("user.message")
+								const eventLabel = `#${savedMessage.seq} user.message`
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const rows = ${eventPanel}.querySelectorAll("ol li");
+											return rows.length === 1 && rows[0].textContent.trim() === ${JSON.stringify(eventLabel)};
+										})()`),
+									"only the saved user message in the event filter",
+								)
+								await click("button", eventLabel)
+								const inspected = await until(
+									() =>
+										evaluate<string | undefined>(`${eventPanel}.querySelector("pre")?.textContent`),
+									"the selected event's saved JSON",
+								)
+								const savedEventJson: unknown = JSON.parse(inspected)
+								expect(savedEventJson).toEqual(savedMessage)
+								await chooseEventType("")
+								await until(
+									() =>
+										evaluate<boolean>(`${eventPanel}.querySelectorAll("ol li").length === ${Math.min(actual.length, 20)} &&
+											${eventPanel}.querySelector("pre") === null`),
+									"all captured event rows with selection cleared",
+								)
 								const directory = await mkdtemp(join(tmpdir(), "session-trace-"))
 								try {
 									let downloaded = false
@@ -248,9 +292,6 @@ it.skipIf(!required && !chrome)(
 											),
 										}),
 									)(parsed)
-									const actual = (await other.sessions.events.list(session.id)).data.toSorted(
-										(left, right) => left.seq - right.seq,
-									)
 									expect(trace.events.map((event) => event.id)).toEqual(
 										actual.map((event) => event.id),
 									)

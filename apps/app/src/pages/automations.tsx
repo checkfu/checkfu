@@ -14,7 +14,8 @@ import type * as React from "react"
 import { checkfu, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonAutomationRun } from "../api.ts"
 import { firingLabel, messageOf } from "../automation-draft.ts"
-import { agentQuery, automationQuery, automationRunsQuery, present } from "../queries.ts"
+import { automationDetailQuery } from "../incoming-automation.ts"
+import { agentQuery, automationRunsQuery, present } from "../queries.ts"
 import { Status } from "../status.tsx"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
@@ -66,8 +67,24 @@ function Schedule({ automation }: { readonly automation: JsonAutomation }): Reac
 
 export function AutomationPage(): React.JSX.Element {
 	const { automationId } = detail.useParams()
-	const automation = present(useSuspenseQuery(automationQuery(automationId)))
-	return <AutomationView key={automation.id} automation={automation} />
+	const automation = present(useSuspenseQuery(automationDetailQuery(automationId)))
+	if (automation.type === "automation") {
+		return <AutomationView key={automation.id} automation={automation} />
+	}
+	return (
+		<>
+			<PageHeader
+				title={automation.name}
+				id={automation.id}
+				breadcrumb={<Link to="/integrations">Integrations</Link>}
+				accessory={
+					<Status status={automation.archived_at === null ? automation.status : "archived"} />
+				}
+				description={automation.description ?? undefined}
+			/>
+			<AutomationRuns id={automation.id} zone={automation.schedule?.timezone ?? "UTC"} />
+		</>
+	)
 }
 
 const invalidates = [["automations"]] as const
@@ -206,7 +223,7 @@ export function AutomationView({
 							)
 						}
 					/>
-					<AutomationRuns automation={automation} />
+					<AutomationRuns id={automation.id} zone={automation.schedule.timezone} />
 				</>
 			) : (
 				<Suspense fallback={<p role="status">Loading automation editor…</p>}>
@@ -304,11 +321,13 @@ function AutomationDetails({
 }
 
 function AutomationRuns({
-	automation,
+	id,
+	zone,
 }: {
-	readonly automation: JsonAutomation
+	readonly id: string
+	readonly zone: string
 }): React.JSX.Element {
-	const runs = useSuspenseInfiniteQuery(automationRunsQuery(automation.id))
+	const runs = useSuspenseInfiniteQuery(automationRunsQuery(id))
 	const rows = runs.data.pages.flatMap((page) => page.data)
 	return (
 		<section {...stylex.props(styles.section)}>
@@ -325,7 +344,7 @@ function AutomationRuns({
 						cell: (run: JsonAutomationRun) =>
 							run.trigger.type === "manual"
 								? "On request"
-								: `Scheduled for ${firingLabel(run.trigger.scheduled_at, automation.schedule.timezone)}`,
+								: `Scheduled for ${firingLabel(run.trigger.scheduled_at, zone)}`,
 					},
 					{ key: "status", header: "Status", cell: (run) => <Status status={run.status} /> },
 					{

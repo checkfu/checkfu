@@ -114,6 +114,80 @@ it("keeps open diagnostics on one event cutoff until refresh", { timeout: 30_000
 	}
 })
 
+it("pages captured events and opens the selected JSON beside its control", async () => {
+	const messages = Array.from({ length: 21 }, (_, index) => message(index + 1))
+	const reply: JsonSessionEvent = {
+		...envelope(22),
+		type: "agent.message",
+		content: [{ type: "text", text: "Saved reply" }],
+	}
+	const requests: Array<string | null> = []
+	stubApi(({ path }) => {
+		const url = new URL(path, "https://app.test")
+		if (!url.pathname.endsWith("/events")) {
+			return { body: session }
+		}
+		const page = url.searchParams.get("page")
+		requests.push(page)
+		return {
+			body:
+				page === null
+					? { data: [reply, ...messages.slice(10).reverse()], next_page: "older" }
+					: { data: messages.slice(0, 10).reverse(), next_page: null },
+		}
+	})
+	const mounted = await mount(
+		createElement(SessionDiagnostics, { session, canSelectRuntime: false }),
+	)
+	try {
+		const { container } = mounted
+		await settle()
+		const panel = container.querySelector<HTMLElement>('section[aria-label="Recorded events"]')
+		const disclosure = panel?.closest("details")
+		const summary = disclosure?.querySelector("summary")
+		if (panel === null || !disclosure || !summary) {
+			throw new Error("Recorded events did not load.")
+		}
+		await click(summary)
+		expect(disclosure.open).toBe(true)
+		const rows = () => [...panel.querySelectorAll("li > button")].map((row) => row.textContent)
+		const selected = () => panel.querySelector("pre")
+		expect(requests).toEqual([null, "older"])
+		expect(rows()).toHaveLength(20)
+		const first = button(panel, "#1 user.message")
+		first.focus()
+		await click(first)
+		expect(first.getAttribute("aria-expanded")).toBe("true")
+		expect(first.nextElementSibling).toBe(selected())
+		expect(selected()?.textContent).toBe(JSON.stringify(messages[0], null, 2))
+		expect(selected()?.tabIndex).toBe(0)
+		expect(document.activeElement).toBe(first)
+		await click(first)
+		expect(first.getAttribute("aria-expanded")).toBe("false")
+		expect(selected()).toBeNull()
+
+		await click(button(panel, "Next events"))
+		expect(rows()).toEqual(["#21 user.message", "#22 agent.message"])
+		expect(button(panel, "Next events").disabled).toBe(true)
+		await click(button(panel, "#22 agent.message"))
+		expect(selected()?.textContent).toBe(JSON.stringify(reply, null, 2))
+		await click(button(panel, "Previous events"))
+		expect(rows()).toHaveLength(20)
+		expect(selected()).toBeNull()
+
+		await click(button(panel, "Next events"))
+		await click(button(panel, "#22 agent.message"))
+		await choose(panel.querySelector("select"), "agent.message")
+		expect(rows()).toEqual(["#22 agent.message"])
+		expect(selected()).toBeNull()
+		await choose(panel.querySelector("select"), "")
+		expect(rows()).toHaveLength(20)
+		expect(button(panel, "Previous events").disabled).toBe(true)
+	} finally {
+		mounted.unmount()
+	}
+})
+
 it("selects a new runtime for future turns from Session details", async () => {
 	const next = {
 		...session,
