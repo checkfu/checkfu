@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { CredentialId } from "../../../packages/domain/src/Vault/Credential.id.ts"
 import { Checkfu } from "@checkfu/sdk"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { FileId, VaultId } from "@checkfu/sdk/Schemas"
 import { File as HttpFile } from "node:buffer"
 import { QueryClientProvider, notifyManager } from "@tanstack/react-query"
@@ -457,10 +458,9 @@ const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
 		} finally {
 			empty.unmount()
 		}
-		await owner.waitForPending(await owner.environments.create({ name: "First workspace" }))
-		const chosen = await owner.waitForPending(
-			await owner.environments.create({ name: "Selected workspace" }),
-		)
+		const name = "Reports workspace"
+		const first = await owner.waitForPending(await owner.environments.create({ name }))
+		const chosen = await owner.waitForPending(await owner.environments.create({ name }))
 		await owner.agents.update(agent.id, { version: 1, system: "Review the source carefully." })
 		const supportedUrl = "https://api.test/workspace/v1/v1"
 		let endpoint = supportedUrl
@@ -475,9 +475,17 @@ const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
 			if (control?.tagName !== "SELECT") {
 				throw new Error("No environment selector")
 			}
-			await act(async () => {
-				fireEvent.change(control, { target: { value: chosen.id } })
-			})
+			for (const environment of [first, chosen]) {
+				const option = getByRole(page.container, "option", {
+					name: `${name} · ${environment.id}`,
+				})
+				await act(async () => {
+					fireEvent.change(control, { target: { value: option.getAttribute("value") } })
+				})
+				expect(
+					page.container.querySelector('[aria-label="Integration examples"] code')?.textContent,
+				).toContain(environment.id)
+			}
 			const message = "  Review O'Brien's source; $(echo literal)\n<script>literal</script> 🧪  "
 			await type(field(page.container, "Example task"), message)
 			const copied: Array<string> = []
@@ -504,6 +512,19 @@ const integrationJourney = async (apiFetch: typeof globalThis.fetch) => {
 				expect(code).not.toContain(TEST_API_KEY)
 			}
 			expect(page.container.querySelector("script")).toBeNull()
+			const fits = "a".repeat(MAX_MESSAGE_TEXT_LENGTH - 2) + "📎"
+			const taskField = field(page.container, "Example task")
+			await type(taskField, fits)
+			expect(page.container.querySelector('[aria-label="Copy CLI example"]')).not.toBeNull()
+			await type(taskField, fits + "a")
+			expect(taskField.value).toBe(fits + "a")
+			expect(page.container.querySelector('[role="alert"]')?.textContent).toContain(
+				"Enter up to 16,384 UTF-16 code units.",
+			)
+			expect(page.container.querySelector('[aria-label="Integration examples"] code')).toBeNull()
+			expect(page.container.querySelector('[aria-label^="Copy"][aria-label$="example"]')).toBeNull()
+			await type(taskField, message)
+			expect(page.container.querySelector('[aria-label="Copy CLI example"]')).not.toBeNull()
 			expect((await owner.sessions.list()).data).toHaveLength(0)
 			endpoint = "http://api.example.test"
 			await act(async () => {
