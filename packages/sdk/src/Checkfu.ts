@@ -261,6 +261,7 @@ export class Checkfu extends PromiseResources {
 	readonly baseUrl: string
 	readonly #config: ResolvedCheckfuOptions
 	readonly #runtime: ManagedRuntime.ManagedRuntime<CheckfuClient, CheckfuConfigError>
+	readonly #dispose: () => Promise<void>
 
 	constructor(options?: CheckfuOptions) {
 		const stripApiVersionSuffix = options === undefined || !preNormalizedOptions.has(options)
@@ -289,6 +290,7 @@ export class Checkfu extends PromiseResources {
 		this.#config = resolved
 		this.baseUrl = resolved.baseUrl
 		this.#runtime = managed
+		this.#dispose = promiseRuntime.dispose
 	}
 
 	withOptions(overrides: CheckfuOptions): Checkfu {
@@ -353,7 +355,7 @@ export class Checkfu extends PromiseResources {
 	}
 
 	close(): Promise<void> {
-		return this.#runtime.dispose()
+		return this.#dispose()
 	}
 
 	[Symbol.asyncDispose](): Promise<void> {

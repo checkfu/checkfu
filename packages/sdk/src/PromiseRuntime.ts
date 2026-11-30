@@ -80,20 +80,31 @@ export interface PromiseSdkRuntime {
 	readonly dispose: () => Promise<void>
 }
 
+const runtimeDisposal = new WeakMap<PromiseSdkRuntime, AbortSignal>()
+const streamDisposal = new WeakMap<AbortController, AbortSignal>()
+
 export const makePromiseSdkRuntime = <R>(
 	managed: ManagedRuntime.ManagedRuntime<R, CheckfuConfigError>,
 	getEffectRuntime: Effect.Effect<EffectSdkRuntime, never, R>,
-): PromiseSdkRuntime => ({
-	runExit: (effect, signal) =>
-		managed.runPromiseExit(
-			Effect.flatMap(getEffectRuntime, effect),
-			signal === undefined ? undefined : { signal },
-		),
-	runPromise: (effect) => managed.runPromise(effect),
-	runPromiseExit: (effect) => managed.runPromiseExit(effect),
-	runFork: (effect) => managed.runFork(Effect.flatMap(getEffectRuntime, effect)),
-	dispose: () => managed.dispose(),
-})
+): PromiseSdkRuntime => {
+	const lifecycle = new AbortController()
+	const runtime: PromiseSdkRuntime = {
+		runExit: (effect, signal) =>
+			managed.runPromiseExit(
+				Effect.flatMap(getEffectRuntime, effect),
+				signal === undefined ? undefined : { signal },
+			),
+		runPromise: (effect) => managed.runPromise(effect),
+		runPromiseExit: (effect) => managed.runPromiseExit(effect),
+		runFork: (effect) => managed.runFork(Effect.flatMap(getEffectRuntime, effect)),
+		dispose: () => {
+			lifecycle.abort()
+			return managed.dispose()
+		},
+	}
+	runtimeDisposal.set(runtime, lifecycle.signal)
+	return runtime
+}
 
 const normalizeDatesToJson = (value: unknown): Schema.Json => {
 	if (DateTime.isDateTime(value)) {
@@ -382,6 +393,7 @@ export class EventStream<T> implements AsyncIterable<T> {
 
 		const source = this[Symbol.asyncIterator]()
 		const controller = this.controller
+		const disposal = streamDisposal.get(controller)
 		const leftQueue: Array<Step> = []
 		const rightQueue: Array<Step> = []
 		let leftClosed = false
@@ -426,7 +438,8 @@ export class EventStream<T> implements AsyncIterable<T> {
 			const pending = new Set<() => void>()
 
 			const nextBranch = async (): Promise<Result> => {
-				if (branchClosed) {
+				if (branchClosed || isSignalAborted(disposal)) {
+					queue.length = 0
 					return completedEventRead()
 				}
 				if (controller.signal.aborted) {
@@ -440,28 +453,33 @@ export class EventStream<T> implements AsyncIterable<T> {
 				if (head === undefined) {
 					return completedEventRead()
 				}
-				const result = await new Promise<Result>((resolve, reject) => {
+				const outcome = await new Promise<Outcome>((resolve) => {
 					const closeRead = () => {
 						unsubscribe()
-						if (controller.signal.aborted) {
-							reject(eventStreamAborted())
-						} else {
-							resolve(completedEventRead())
-						}
+						resolve(
+							controller.signal.aborted
+								? { kind: "error", error: eventStreamAborted() }
+								: { kind: "result", result: completedEventRead() },
+						)
 					}
 					pending.add(closeRead)
 					const unsubscribe = head.subscribe((outcome) => {
 						pending.delete(closeRead)
 						if (controller.signal.aborted) {
 							queue.length = 0
-							reject(eventStreamAborted())
-						} else if (outcome.kind === "error") {
-							reject(outcome.error)
+							resolve({ kind: "error", error: eventStreamAborted() })
 						} else {
-							resolve(outcome.result)
+							resolve(outcome)
 						}
 					})
 				})
+				if (isSignalAborted(disposal)) {
+					queue.length = 0
+					return completedEventRead()
+				}
+				if (outcome.kind === "error") {
+					throw outcome.error
+				}
 				if (branchClosed) {
 					return completedEventRead()
 				}
@@ -469,7 +487,7 @@ export class EventStream<T> implements AsyncIterable<T> {
 					queue.length = 0
 					throw eventStreamAborted()
 				}
-				return result
+				return outcome.result
 			}
 			const closeBranch = async (): Promise<void> => {
 				if (branchClosed) {
@@ -668,16 +686,19 @@ export const executeSseStreamPromise = <Event>(
 ): EventStreamPromise<IsoDateTimes<Event>> => {
 	const promise = (async (): Promise<EventStream<IsoDateTimes<Event>>> => {
 		const externalSignal = streamOptions?.signal
+		const disposal = runtimeDisposal.get(runtime)
 		if (isSignalAborted(externalSignal)) {
 			throw new APIUserAbortError({ message: "Request was aborted." })
 		}
 
 		const effectStreamOpts = snapshotSessionStreamOptions(streamOptions)
 		const controller = new AbortController()
+		if (disposal !== undefined) {
+			streamDisposal.set(controller, disposal)
+		}
 		const onExternalAbort = (): void => {
 			controller.abort(externalSignal?.reason)
 		}
-		externalSignal?.addEventListener("abort", onExternalAbort, { once: true })
 
 		const queue = await runtime.runPromise(Queue.bounded<Event, CheckfuSdkError | Cause.Done>(64))
 		const opened = await runtime.runPromise(Deferred.make<void, CheckfuSdkError>())
@@ -686,10 +707,16 @@ export const executeSseStreamPromise = <Event>(
 
 		const cleanup = (): void => {
 			externalSignal?.removeEventListener("abort", onExternalAbort)
+			disposal?.removeEventListener("abort", onDispose)
+			controller.signal.removeEventListener("abort", abortStream)
+		}
+		const onDispose = (): void => {
+			closedByConsumer = true
+			interrupted = true
+			cleanup()
 		}
 
-		if (controller.signal.aborted) {
-			cleanup()
+		if (isSignalAborted(externalSignal)) {
 			throw new APIUserAbortError({ message: "Request was aborted." })
 		}
 
@@ -746,26 +773,34 @@ export const executeSseStreamPromise = <Event>(
 			)
 		}
 
+		if (isSignalAborted(disposal)) {
+			throw eventStreamAborted()
+		}
 		controller.signal.addEventListener("abort", abortStream, { once: true })
-		if (controller.signal.aborted) {
-			abortStream()
+		disposal?.addEventListener("abort", onDispose, { once: true })
+		externalSignal?.addEventListener("abort", onExternalAbort, { once: true })
+		if (isSignalAborted(externalSignal)) {
+			onExternalAbort()
 		}
 
-		const openExit = await runtime.runPromiseExit(Deferred.await(opened))
+		const openExit = await runtime
+			.runPromiseExit(Deferred.await(opened))
+			.catch((error: unknown) => {
+				cleanup()
+				throw error
+			})
 		if (Exit.isFailure(openExit)) {
 			cleanup()
-			controller.signal.removeEventListener("abort", abortStream)
 			unwrapPromiseExit(openExit, controller.signal.aborted)
 		}
 
 		const closeStream = async (): Promise<void> => {
-			if (closedByConsumer) {
+			if (closedByConsumer || isSignalAborted(disposal)) {
 				return
 			}
 			closedByConsumer = true
 			interrupted = true
 			cleanup()
-			controller.signal.removeEventListener("abort", abortStream)
 			controller.abort()
 			await runtime.runPromise(
 				Queue.end(queue).pipe(
@@ -777,32 +812,27 @@ export const executeSseStreamPromise = <Event>(
 		}
 
 		const nextItem = async (): Promise<IteratorResult<IsoDateTimes<Event>, undefined>> => {
-			if (closedByConsumer) {
+			if (closedByConsumer || isSignalAborted(disposal)) {
 				cleanup()
-				controller.signal.removeEventListener("abort", abortStream)
 				return { value: undefined, done: true }
 			}
 			if (controller.signal.aborted) {
 				cleanup()
-				controller.signal.removeEventListener("abort", abortStream)
 				throw eventStreamAborted()
 			}
 			const takeExit = await runtime.runPromiseExit(Queue.take(queue))
 			if (closedByConsumer) {
 				cleanup()
-				controller.signal.removeEventListener("abort", abortStream)
 				return { value: undefined, done: true }
 			}
 			if (controller.signal.aborted) {
 				cleanup()
-				controller.signal.removeEventListener("abort", abortStream)
 				throw eventStreamAborted()
 			}
 			if (Exit.isSuccess(takeExit)) {
 				return { value: toIsoJson(takeExit.value), done: false }
 			}
 			cleanup()
-			controller.signal.removeEventListener("abort", abortStream)
 			if (closedByConsumer) {
 				return { value: undefined, done: true }
 			}
