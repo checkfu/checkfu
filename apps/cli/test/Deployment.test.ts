@@ -648,6 +648,21 @@ describe("deployment downloads", () => {
 			),
 		).rejects.toThrow("HTTP 403")
 	})
+	it("makes connection failures retryable and identifies the failed source download", async () => {
+		const distribution = makeGithubDistribution(async () => {
+			throw new TypeError("fetch failed")
+		})
+		await expect(distribution.latest(signal())).rejects.toMatchObject({
+			exitCode: 7,
+			message: expect.stringContaining("retry checkfu deploy"),
+		})
+		await expect(distribution.source(first, signal())).rejects.toMatchObject({
+			exitCode: 7,
+			message: expect.stringContaining(
+				`https://codeload.github.com/checkfu/checkfu/tar.gz/${first}`,
+			),
+		})
+	})
 	it("verifies runtime integrity before executing, detects cache corruption and can retry", async () => {
 		const directory = await temporary()
 		const f = await fixture()

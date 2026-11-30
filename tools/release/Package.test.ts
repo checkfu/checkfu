@@ -171,6 +171,7 @@ it(
 				if (String(url) === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
 					return Response.json({ref: "refs/heads/main", object: {type: "commit", sha: process.env.UPSTREAM_REVISION}})
 				}
+				if (process.env.UPSTREAM_REVISION === "d".repeat(40)) throw new TypeError("fetch failed")
 				return new Response(null, { status: 503 })
 			}
 		`)}`,
@@ -189,6 +190,7 @@ it(
 		for (const revision of ["c".repeat(40), "d".repeat(40)]) {
 			const result = deploy(revision, "--yes")
 			await expect(result).rejects.toMatchObject({
+				code: 7,
 				stderr: expect.stringContaining(
 					"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
 				),
@@ -198,6 +200,7 @@ it(
 					`https://codeload.github.com/checkfu/checkfu/tar.gz/${revision}`,
 				),
 			})
+			await expect(result).rejects.toMatchObject({ stderr: expect.stringMatching(/retry/i) })
 		}
 	},
 )

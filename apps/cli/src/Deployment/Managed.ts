@@ -7,7 +7,7 @@ import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { CheckoutResolver, DEFAULT_STAGE } from "../Commands/Deploy.ts"
 import type { CheckoutRequest, ResolveCheckout } from "../Commands/Deploy.ts"
-import { configError } from "../Errors.ts"
+import { configError, isCliFailure } from "../Errors.ts"
 import type { CliFailure } from "../Errors.ts"
 import { configDirectory } from "../SavedConnection.ts"
 import { extract, installRuntime } from "./Distribution.ts"
@@ -333,7 +333,13 @@ const attempt = <A>(run: (signal: AbortSignal) => Promise<A>) =>
 		const pending = run(signal).then(
 			(value) => resume(Effect.succeed(value)),
 			(error: unknown) =>
-				resume(Effect.fail(configError(error instanceof Error ? error.message : String(error)))),
+				resume(
+					Effect.fail(
+						isCliFailure(error)
+							? error
+							: configError(error instanceof Error ? error.message : String(error)),
+					),
+				),
 		)
 		// Finish asynchronous cleanup before releasing the operation lock on cancellation.
 		return Effect.promise(() => pending)

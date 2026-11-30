@@ -5,6 +5,7 @@ import { dirname, join } from "node:path"
 import { unpackTar } from "modern-tar"
 import * as Schema from "effect/Schema"
 import { readResponseBytes } from "./ResponseBytes.ts"
+import { networkFailure } from "../Errors.ts"
 
 export const REVISION = /^[a-f0-9]{40}$/
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
@@ -26,7 +27,7 @@ export interface Distribution {
 
 const bytes = async (response: Response, limit: number): Promise<Uint8Array> => {
 	if (!response.ok) {
-		throw new Error(
+		throw networkFailure(
 			`Download failed (HTTP ${response.status}). Retry when the service is available.`,
 		)
 	}
@@ -39,7 +40,13 @@ const bytes = async (response: Response, limit: number): Promise<Uint8Array> => 
 export const makeGithubDistribution = (request: typeof fetch = fetch): Distribution => {
 	const download: Distribution["download"] = async (url, signal) =>
 		bytes(
-			await request(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]) }),
+			await request(url, {
+				signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
+			}).catch(() => {
+				throw networkFailure(
+					`Could not download ${url}. Check your connection and retry the command.`,
+				)
+			}),
 			150 * 1024 * 1024,
 		)
 	return {
@@ -50,9 +57,13 @@ export const makeGithubDistribution = (request: typeof fetch = fetch): Distribut
 					signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
 					headers: { Accept: "application/vnd.github+json", "User-Agent": "checkfu-cli" },
 				},
-			)
+			).catch(() => {
+				throw networkFailure(
+					"Could not fetch origin/main. Check your connection and retry checkfu deploy.",
+				)
+			})
 			if (!response.ok) {
-				throw new Error(
+				throw networkFailure(
 					`Could not fetch origin/main (GitHub HTTP ${response.status}). Nothing was deployed; retry later.`,
 				)
 			}
