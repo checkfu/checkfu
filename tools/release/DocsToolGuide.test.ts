@@ -1,10 +1,22 @@
-import { MAX_CUSTOM_TOOL_RESULT_LENGTH } from "@checkfu/sdk/Schemas"
+import { CreateAgentBody, MAX_OPENAPI_DOCUMENT_BYTES } from "@checkfu/sdk/Api"
+import {
+	MAX_CUSTOM_TOOL_RESULT_LENGTH,
+	MAX_OPENAPI_OPERATIONS,
+	MAX_OPENAPI_TOOLSETS,
+} from "@checkfu/sdk/Schemas"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 import { spawnSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
+import { MAX_AGENT_TOOLS_TEXT_LENGTH } from "../../packages/domain/src/Mcp/McpServers.ts"
+import { MAX_AGENT_BODY_BYTES } from "../../apps/api/src/Http/HttpHelpers.ts"
+import { importedTools, OpenApiDocumentFetch } from "../../apps/api/src/Http/OpenApiTools.ts"
+import { CustomToolFaults } from "../../apps/api/src/Http/ToolSchemas.ts"
+import { customToolFaults } from "../../apps/api/src/Pi/PiToolSchema.ts"
 
 const fixture = String.raw`import assert from "node:assert/strict"
 import Checkfu from "@checkfu/sdk"
@@ -267,6 +279,84 @@ for (const disconnect of [false, true]) {
 	assert.equal(released, true)
 }
 `
+
+it("imports the Agent toolset shown in the Tools guide", async () => {
+	const guide = readFileSync(new URL("../../apps/docs/concepts/tools.mdx", import.meta.url), "utf8")
+	const source = guide.split("```json catalog-agent.json\n")[1]?.split("\n```")[0]
+	expect(source).toBeTypeOf("string")
+	const agent = Schema.decodeUnknownSync(CreateAgentBody)(JSON.parse(source ?? "null"))
+	expect(agent.harness).toBe("pi")
+	expect(agent.mcp_servers ?? []).toEqual([])
+	const fetch = async () => {
+		throw new Error("The guide uses a self-contained OpenAPI document.")
+	}
+	const compiled = await Effect.runPromise(
+		importedTools(agent.tools ?? [], []).pipe(
+			Effect.provideService(CustomToolFaults, (tools, taken) =>
+				Effect.succeed(customToolFaults(tools, taken)),
+			),
+			Effect.provideService(OpenApiDocumentFetch, fetch),
+			Effect.annotateLogs("request_id", "req_docs_catalog"),
+		),
+	)
+	expect(compiled).toMatchObject([
+		{
+			type: "openapi_toolset",
+			name: "catalog",
+			base_url: "https://catalog.example.com/v1",
+			source: { document_sha256: expect.stringMatching(/^[0-9a-f]{64}$/u) },
+			configs: [{ name: "getCategory", permission_policy: { type: "always_allow" } }],
+			operations: expect.arrayContaining([
+				{
+					name: "getItem",
+					description: "Read an item by ID.",
+					method: "get",
+					path: "/items/{id}",
+					parameters: [{ name: "id", in: "path", required: true, style: "simple", explode: false }],
+					input_schema: expect.objectContaining({
+						required: ["path"],
+						properties: {
+							path: expect.objectContaining({
+								required: ["id"],
+								properties: { id: expect.objectContaining({ type: "string" }) },
+							}),
+						},
+					}),
+				},
+				expect.objectContaining({ name: "getCategory", method: "get", path: "/categories" }),
+			]),
+		},
+	])
+	const [toolset] = compiled
+	expect(toolset?.type === "openapi_toolset" && toolset.operations.length).toBe(2)
+})
+
+it("documents the enforced Agent OpenAPI toolset limits", () => {
+	const limits = readFileSync(
+		new URL("../../apps/docs/reference/limits.mdx", import.meta.url),
+		"utf8",
+	)
+	const section = limits.split("## Agents and Environments\n")[1]?.split("\n## ")[0]
+	const requestSection = limits.split("## Request bodies\n")[1]?.split("\n## ")[0]
+	const declared = (label: string) => {
+		const row = section?.split("\n").find((line) => line.startsWith(`| ${label} `))
+		return Number(
+			row
+				?.split("|")[2]
+				?.trim()
+				.match(/^[\d,]+/u)?.[0]
+				.replaceAll(",", ""),
+		)
+	}
+	expect(declared("OpenAPI toolsets per Agent")).toBe(MAX_OPENAPI_TOOLSETS)
+	expect(declared("Operations per OpenAPI toolset")).toBe(MAX_OPENAPI_OPERATIONS)
+	expect(declared("OpenAPI document fetched by URL")).toBe(MAX_OPENAPI_DOCUMENT_BYTES)
+	expect(declared("Compiled tools per Agent")).toBe(MAX_AGENT_TOOLS_TEXT_LENGTH)
+	const agentRequestBytes = requestSection?.match(
+		/^\| `POST \/v1\/agents`, `POST \/v1\/agents\/\{agent_id\}`\s*\| ([\d,]+)/mu,
+	)?.[1]
+	expect(Number(agentRequestBytes?.replaceAll(",", ""))).toBe(MAX_AGENT_BODY_BYTES)
+})
 
 it("replays owned application tool work independently of stream viewers", () => {
 	const guide = readFileSync(

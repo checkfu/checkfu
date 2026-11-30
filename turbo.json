@@ -45,7 +45,20 @@
 			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/package.json", "$TURBO_ROOT$/bunfig.toml"]
 		},
 		"@checkfu/release#test:docs": {
-			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/docs/**", "$TURBO_ROOT$/packages/sdk/src/**"]
+			"inputs": [
+				"$TURBO_DEFAULT$",
+				"$TURBO_ROOT$/apps/docs/**",
+				"$TURBO_ROOT$/apps/api/src/Http/HttpHelpers.ts",
+				"$TURBO_ROOT$/apps/api/src/Http/OpenApiTools.ts",
+				"$TURBO_ROOT$/apps/api/src/Http/ToolSchemas.ts",
+				"$TURBO_ROOT$/apps/api/src/OpenApi/**",
+				"$TURBO_ROOT$/apps/api/src/Pi/PiToolSchema.ts",
+				"$TURBO_ROOT$/apps/api/src/Pi/PiSchemaFault.ts",
+				"$TURBO_ROOT$/packages/authoring/src/**",
+				"$TURBO_ROOT$/packages/domain/src/Mcp/McpServers.ts",
+				"$TURBO_ROOT$/packages/domain/src/Session/TextBounds.ts",
+				"$TURBO_ROOT$/packages/sdk/src/**"
+			]
 		},
 		"@checkfu/release#test": {
 			"dependsOn": ["^typecheck"],
