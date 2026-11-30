@@ -164,25 +164,42 @@ const openAICounts = (usage: Schema.JsonObject): Counts | undefined => {
 			}
 }
 
-const anthropicCounts = (usage: Schema.JsonObject): Counts | undefined => {
+const optionalTokenCount = (value: unknown): number | undefined =>
+	value === undefined || value === null ? 0 : tokenCount(value)
+
+const anthropicCounts = (
+	usage: Schema.JsonObject,
+	output: number | undefined,
+): Counts | undefined => {
 	const input = tokenCount(usage["input_tokens"])
-	const output = tokenCount(usage["output_tokens"])
-	const totalWrite = tokenCount(usage["cache_creation_input_tokens"]) ?? 0
+	const read = optionalTokenCount(usage["cache_read_input_tokens"])
+	const totalWrite = optionalTokenCount(usage["cache_creation_input_tokens"])
 	const creation = usage["cache_creation"]
-	const longWrite = isObject(creation)
-		? (tokenCount(creation["ephemeral_1h_input_tokens"]) ?? 0)
-		: 0
-	return input === undefined || output === undefined || longWrite > totalWrite
-		? undefined
-		: {
-				...emptyTokenCounts,
-				input_tokens: input,
-				output_tokens: output,
-				cache_read_input_tokens: tokenCount(usage["cache_read_input_tokens"]) ?? 0,
-				cache_creation_input_tokens: totalWrite,
-				cache_creation_5m_input_tokens: totalWrite - longWrite,
-				cache_creation_1h_input_tokens: longWrite,
-			}
+	if (creation !== undefined && creation !== null && !isObject(creation)) {
+		return undefined
+	}
+	const longWrite = optionalTokenCount(creation?.["ephemeral_1h_input_tokens"])
+	const shortWrite = creation?.["ephemeral_5m_input_tokens"]
+	if (
+		input === undefined ||
+		output === undefined ||
+		read === undefined ||
+		totalWrite === undefined ||
+		longWrite === undefined ||
+		longWrite > totalWrite ||
+		(shortWrite !== undefined && tokenCount(shortWrite) !== totalWrite - longWrite)
+	) {
+		return undefined
+	}
+	return {
+		...emptyTokenCounts,
+		input_tokens: input,
+		output_tokens: output,
+		cache_read_input_tokens: read,
+		cache_creation_input_tokens: totalWrite,
+		cache_creation_5m_input_tokens: totalWrite - longWrite,
+		cache_creation_1h_input_tokens: longWrite,
+	}
 }
 
 const validateOutputItem = (item: unknown, names: ReadonlySet<string>) => {
@@ -393,6 +410,8 @@ const meteredStream = (
 	let ended = false
 	let skipLineFeed = false
 	let usage: Schema.JsonObject = {}
+	let sawTerminalDelta = false
+	let terminalOutput: number | undefined
 	const nextFrame = async () => {
 		for (;;) {
 			if (!started && buffered.length > 0) {
@@ -482,10 +501,24 @@ const meteredStream = (
 					const part = event["message"]
 					if (type === "message_start" && isObject(part) && isObject(part["usage"])) {
 						usage = part["usage"]
+						sawTerminalDelta = false
+						terminalOutput = undefined
 					}
 					const delta = event["usage"]
-					if (type === "message_delta" && isObject(delta)) {
-						usage = Object.assign({}, usage, delta)
+					if (type === "message_delta") {
+						const stop = event["delta"]
+						const hasStopReason = isObject(stop) && typeof stop["stop_reason"] === "string"
+						const output = isObject(delta) ? delta["output_tokens"] : undefined
+						if (hasStopReason || (sawTerminalDelta && output !== undefined)) {
+							terminalOutput = tokenCount(output)
+						}
+						sawTerminalDelta ||= hasStopReason
+						if (isObject(delta)) {
+							usage = Object.fromEntries([
+								...Object.entries(usage),
+								...Object.entries(delta).filter(([, count]) => count !== null),
+							])
+						}
 					}
 					const native = event["response"]
 					if (isObject(native) && isObject(native["usage"])) {
@@ -497,7 +530,15 @@ const meteredStream = (
 						type === "response.incomplete" ||
 						type === "response.failed"
 					) {
-						await settle(provider === "openai" ? openAICounts(usage) : anthropicCounts(usage))
+						const counts =
+							type === "message_stop"
+								? provider === "anthropic"
+									? anthropicCounts(usage, terminalOutput)
+									: undefined
+								: provider === "openai"
+									? openAICounts(usage)
+									: undefined
+						await settle(counts)
 						if (type !== "response.failed") {
 							previews?.complete()
 						}

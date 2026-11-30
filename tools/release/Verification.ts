@@ -889,7 +889,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnesses,
 		requiredClauses: ["codex", "claude-code"],
 		promise:
-			"Abort the provider request, retain published conversation roles, and reconcile per-request usage without treating an interrupted dispatch as free",
+			"Abort the provider request, retain published conversation roles, and reconcile usage when a dispatch is interrupted or final counts are missing",
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP, actual native SDK containers, Durable Object history and receipts, and scripted providers confirming dispatch count, usage, and cancellation",
