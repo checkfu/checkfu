@@ -27,6 +27,7 @@ const suite = {
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
+	browserCredentials: "apps/app/test/browser-provider-credential.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
@@ -776,6 +777,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP, actual Workers and Durable Objects, independent usage reads, and a scripted provider that records outgoing credential use",
+	},
+	{
+		id: "browser-provider-credential-custody",
+		group: "browser",
+		file: suite.browserCredentials,
+		promise:
+			"Save a write-only credential, start a session with it, and explain revocation without recording another model request",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard and signed-cookie Worker, isolated Alchemy Workers and Durable Objects, independent usage reads, and a provider fixture that records requests",
 	},
 	{
 		id: "harness-automation-handoff",
