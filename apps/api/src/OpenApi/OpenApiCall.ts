@@ -116,7 +116,7 @@ export const openApiAnswerOf = (
 	contentType = response.headers.get("content-type"),
 ) => answerOf(response, method, signal, MAX_API_RESPONSE_BYTES, textDecoderFor(contentType))
 
-const parseObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
 
 export const outcomeOf = (operation: OpenApiOperation, answer: ApiAnswer): McpCallOutcome => {
 	if (!answer.ok) {
@@ -129,7 +129,7 @@ export const outcomeOf = (operation: OpenApiOperation, answer: ApiAnswer): McpCa
 	].join("\n")
 	const parsed =
 		operation.output_schema !== undefined && answer.status >= 200 && answer.status < 300
-			? Option.getOrUndefined(parseObject(answer.body))
+			? Option.getOrUndefined(parseJson(answer.body))
 			: undefined
 	return {
 		ok: true,

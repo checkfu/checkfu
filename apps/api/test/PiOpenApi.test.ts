@@ -226,6 +226,58 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		expect(vaulted.map((request) => request.url)).toEqual([`${BASE}/invoices/inv_1`])
 	})
 
+	it.each([
+		{ schema: { type: "object" }, value: { id: "inv_1" } },
+		{ schema: { type: "array", items: { type: "string" } }, value: ["inv_1"] },
+		{ schema: { type: "number" }, value: 0 },
+		{ schema: { type: "boolean" }, value: false },
+		{ schema: { type: "null" }, value: null },
+		{ schema: { type: "string" }, value: "paid" },
+		{ schema: { type: "string" }, value: "" },
+	])("returns the declared structured $schema.type result", async ({ schema, value }) => {
+		const invoice = toolset().operations[0]!
+		const { call } = session({
+			tools: [toolset({ operations: [{ ...invoice, output_schema: schema }] })],
+			answer: () => Response.json(value),
+		})
+		expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toMatchObject({
+			isError: false,
+			output: [
+				{
+					type: "text",
+					text: `HTTP 200\ncontent-type: application/json\n\n${JSON.stringify(value)}`,
+				},
+			],
+			structuredOutput: value,
+		})
+	})
+
+	it.each([
+		{ status: 200, payload: "", declared: true },
+		{ status: 200, payload: "[", declared: true },
+		{ status: 200, payload: "false", declared: false },
+		{ status: 400, payload: "false", declared: true },
+	])(
+		"omits structured output when the reply is unusable ($status $payload $declared)",
+		async ({ status, payload, declared }) => {
+			const invoice = toolset().operations[0]!
+			const { call } = session({
+				tools: [
+					toolset({
+						operations: [
+							{ ...invoice, ...(declared ? { output_schema: { type: "boolean" } } : {}) },
+						],
+					}),
+				],
+				answer: () =>
+					new Response(payload, { status, headers: { "content-type": "application/json" } }),
+			})
+			expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).not.toHaveProperty(
+				"structuredOutput",
+			)
+		},
+	)
+
 	it("reports an unreadable response when the connection closes mid-body", async () => {
 		const { call } = session({
 			answer: () =>
