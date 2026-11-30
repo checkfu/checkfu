@@ -505,6 +505,47 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Chrome saves a follow-up message, retries Run now after a committed response is lost, and opens the manually triggered run. Native Workers, Linux workspace, independent run, file and memory reads, and a local MCP server verify preserved context and one new run.",
 	},
 	{
+		id: "automation-schedule-cli-yaml",
+		feature: "automation-scheduled-context",
+		group: "coding-cli-yaml",
+		file: suite.codingClients,
+		usesPackageCandidates: true,
+		promise: features["automation-scheduled-context"].promise,
+		surfaces: ["cli", "yaml"],
+		boundary:
+			"Installed CLI uploads the file and previews, applies and reapplies a project YAML automation; native alarm and session execution, with independent file and memory reads and MCP server observations.",
+	},
+	{
+		id: "automation-reuse-cli-yaml",
+		feature: "automation-context-reuse",
+		group: "coding-cli-yaml",
+		file: suite.codingClients,
+		usesPackageCandidates: true,
+		promise: features["automation-context-reuse"].promise,
+		surfaces: ["cli", "yaml"],
+		boundary:
+			"YAML authors the changed message and the installed CLI previews and applies an update to the same automation, then starts the new run and replays the same request. Independent HTTP verifies both sessions and stored context.",
+	},
+	...(["sdk", "mcp"] as const).flatMap((surface): ReadonlyArray<Journey> =>
+		(["schedule", "reuse"] as const).map((action): Journey => {
+			const feature =
+				action === "schedule" ? "automation-scheduled-context" : "automation-context-reuse"
+			return {
+				id: `automation-${action}-${surface}`,
+				feature,
+				group: "coding-sdk-mcp",
+				file: suite.codingClients,
+				usesPackageCandidates: true,
+				promise: features[feature].promise,
+				surfaces: [surface],
+				boundary:
+					surface === "mcp"
+						? "An independent MCP client discovers the tools, schedules and edits the automation, then starts the new run. HTTP transfers the file and checks stored context. Native alarms and workspace; protocol fixtures for the model and remote tool."
+						: "The installed SDK uploads the file, schedules and edits the automation, then starts the new run. Native alarms and workspace; independent file, memory and transcript reads and a protocol tool fixture.",
+			}
+		}),
+	),
+	{
 		id: "runnable-integration-examples",
 		usesPackageCandidates: true,
 		group: "clients",
@@ -1353,9 +1394,9 @@ export const groups = (group: Group) => {
 		script,
 		tagsFilter:
 			group === "coding-sdk-mcp"
-				? "coding-task-sdk || coding-task-mcp"
+				? "coding-task-sdk || coding-task-mcp || automation-schedule-sdk || automation-schedule-mcp"
 				: group === "coding-cli-yaml"
-					? "coding-task-cli || coding-task-yaml"
+					? "coding-task-cli || coding-task-yaml || automation-schedule-cli-yaml"
 					: "acceptance",
 		files: [...files].map((file) => {
 			if (!file.startsWith(`${cwd}/`)) {

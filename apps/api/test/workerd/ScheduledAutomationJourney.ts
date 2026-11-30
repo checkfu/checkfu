@@ -16,6 +16,29 @@ interface ScheduleRequest {
 	readonly credentialId: string
 }
 
+export const automationBody = ({
+	name,
+	agentId,
+	environmentId,
+	prompt,
+	expression,
+	fileId,
+	memoryId,
+	credentialId,
+}: ScheduleRequest) =>
+	({
+		name,
+		agent: { type: "agent", id: agentId, version: 1 },
+		environment_id: environmentId,
+		initial_events: [userMessage(prompt)],
+		schedule: { type: "cron", expression, timezone: "UTC" },
+		resources: [
+			{ type: "file", file_id: fileId },
+			{ type: "memory_store", memory_store_id: memoryId },
+		],
+		mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: credentialId }],
+	}) as const
+
 interface QueuedRun {
 	readonly id: string
 	readonly run: number
@@ -67,31 +90,11 @@ export async function scheduledAutomationJourney({
 			expect(response.status, await response.clone().text()).toBe(201)
 			return ((await response.json()) as { readonly id: string }).id
 		},
-		create: async ({
-			name,
-			agentId,
-			environmentId,
-			prompt,
-			expression,
-			fileId,
-			memoryId,
-			credentialId,
-		}) => {
+		create: async (input) => {
 			const opened = await apiJson<{ readonly id: string }>("/v1/automations", {
 				method: "POST",
 				headers: { "idempotency-key": "scheduled-source-context" },
-				body: {
-					name,
-					agent: { type: "agent", id: agentId, version: 1 },
-					environment_id: environmentId,
-					initial_events: [userMessage(prompt)],
-					schedule: { type: "cron", expression, timezone: "UTC" },
-					resources: [
-						{ type: "file", file_id: fileId },
-						{ type: "memory_store", memory_store_id: memoryId },
-					],
-					mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: credentialId }],
-				},
+				body: automationBody(input),
 			})
 			expect([201, 202], JSON.stringify(opened.body)).toContain(opened.status)
 			return opened.body.id

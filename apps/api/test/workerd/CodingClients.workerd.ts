@@ -1,8 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { codingJourney } from "./CodingJourney.ts"
+import { automationBody, scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
 import { startPiSessionStack } from "./PiSessionStack.ts"
 import { stripAnsi } from "./WorkerdStack.ts"
+
+const mcpAddress = (logs: ReadonlyArray<string>) =>
+	stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
 
 describe("coding through real clients and native Workers", () => {
 	let installed: Awaited<ReturnType<typeof installCodingClients>>
@@ -71,9 +75,7 @@ describe("coding through real clients and native Workers", () => {
 				}
 				const { worker, fakeOpenAI, agentId, environmentId } = stack
 				const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
-				const mcpUrl = stripAnsi(worker.logs.join("")).match(
-					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
-				)?.[1]
+				const mcpUrl = mcpAddress(worker.logs)
 				if (surface === "mcp" && mcpUrl === undefined) {
 					throw new Error("MCP Worker did not announce its address")
 				}
@@ -96,6 +98,84 @@ describe("coding through real clients and native Workers", () => {
 						progress: (phase) => {
 							phases.push({ phase, at: Date.now() })
 						},
+					})
+				} finally {
+					await mcp?.close()
+				}
+			},
+		)
+	}
+	it(
+		"applies and edits a scheduled project from YAML, then reruns its saved context through the installed CLI",
+		{
+			timeout: 240_000,
+			tags: ["acceptance", "automation-schedule-cli-yaml", "automation-reuse-cli-yaml"],
+		},
+		async ({ signal }) => {
+			if (stack === undefined) {
+				throw new Error("The native automation stack did not start")
+			}
+			const { worker, fakeOpenAI, agentId, environmentId } = stack
+			const client = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
+			let automation: Awaited<ReturnType<typeof client.applyAutomation>> | undefined
+			await scheduledAutomationJourney({
+				baseUrl: worker.baseUrl,
+				environmentId,
+				model: fakeOpenAI,
+				workerLogs: worker.logs,
+				driver: {
+					upload: async (filename, text) =>
+						(await client.cli.upload(filename, new TextEncoder().encode(text))).id,
+					create: async (input) => {
+						automation = await client.applyAutomation(automationBody(input))
+						return automation.id
+					},
+					edit: async (id, _revision, message) => {
+						if (automation === undefined || automation.id !== id) {
+							throw new Error("The project did not create this automation")
+						}
+						await automation.updateMessage(message)
+					},
+					run: (id) => {
+						if (automation === undefined || automation.id !== id) {
+							throw new Error("The project did not create this automation")
+						}
+						return automation.run()
+					},
+				},
+			})
+		},
+	)
+	for (const surface of ["sdk", "mcp"] as const) {
+		it(
+			`creates and reruns an automation with working schedule, mounts and tools through ${surface}`,
+			{
+				timeout: 240_000,
+				tags: ["acceptance", `automation-schedule-${surface}`, `automation-reuse-${surface}`],
+			},
+			async ({ signal }) => {
+				if (stack === undefined) {
+					throw new Error("The native automation stack did not start")
+				}
+				const { worker, fakeOpenAI, agentId, environmentId } = stack
+				const url = mcpAddress(worker.logs)
+				if (surface === "mcp" && url === undefined) {
+					throw new Error("MCP Worker did not announce its address")
+				}
+				const mcp =
+					surface === "mcp"
+						? await codingMcpClient(`${url}/mcp`, worker.baseUrl, agentId, environmentId)
+						: undefined
+				try {
+					const driver =
+						mcp?.schedule ??
+						(await installed.connect(worker.baseUrl, agentId, environmentId, signal)).sdkSchedule
+					await scheduledAutomationJourney({
+						baseUrl: worker.baseUrl,
+						environmentId,
+						model: fakeOpenAI,
+						workerLogs: worker.logs,
+						driver,
 					})
 				} finally {
 					await mcp?.close()

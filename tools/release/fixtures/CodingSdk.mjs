@@ -25,6 +25,13 @@ const operations = {
 	}),
 	remove: () => client.files.delete(input.id),
 	archive: () => client.sessions.archive(input.id),
+	createAutomation: async () =>
+		client.waitForPending(
+			await client.automations.create(input.body, { idempotencyKey: input.idempotencyKey }),
+		),
+	editAutomation: async () =>
+		client.waitForPending(await client.automations.update(input.id, input.body)),
+	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
 }
 assert.ok(Object.hasOwn(operations, operation), "Unknown coding operation")
 process.stdout.write(JSON.stringify(await operations[operation]()))
