@@ -2,6 +2,7 @@ import { NATIVE_RELAY_ORIGIN, nativeToolAliases } from "@checkfu/native-harness/
 import type { NativeStepRequest } from "@checkfu/native-harness/protocol"
 import type * as Schema from "effect/Schema"
 import { expect, it, vi } from "vitest"
+import { makeDocumentsSqlite } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
 import { makeNativeRelay } from "../src/Harness/Native/NativeRelay.ts"
 import { nativeModelPrice } from "../src/Harness/Native/NativeModel.ts"
 
@@ -81,4 +82,72 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 	continuing.close()
 	expect((await call(continuing.token)).status).toBe(404)
 	expect(begin).not.toHaveBeenCalled()
+})
+
+it("streams an ordered transcript snapshot and preserves scope, retries and cleanup", async () => {
+	const { sql } = makeDocumentsSqlite()
+	const relay = makeNativeRelay({
+		session: "sess_00000000000000000000000000000000",
+		storage: { sql, transactionSync: sql.transaction, sync: async () => {} },
+		record: { begin: async () => {}, settle: async () => {} },
+	})
+	const key = { sessionId: "00000000-0000-4000-a000-000000000000", projectKey: "project" }
+	const lease = relay.open({
+		step: {
+			harness: "claude-code",
+			turn: 1,
+			model: "claude-sonnet-4-6",
+			instructions: "",
+			input: "",
+			history: [],
+			tools: [],
+			results: [],
+		},
+		storedSession: key.sessionId,
+		binding: { provider: "anthropic", endpoint: "https://provider.test/v1/messages", key: "test" },
+		pricing: nativeModelPrice("anthropic", "claude-sonnet-4-6"),
+		signal: AbortSignal.timeout(10_000),
+		observed: () => {},
+	})
+	const send = (action: string, data: unknown) =>
+		relay.fetch(
+			new Request(`${NATIVE_RELAY_ORIGIN}/transcript/${action}`, {
+				method: "POST",
+				headers: { authorization: `Bearer ${lease.token}` },
+				body: JSON.stringify(data),
+			}),
+		)
+	const load = () => send("load", key)
+	expect(await (await load()).json()).toBeNull()
+	expect(
+		(await send("load", { ...key, sessionId: "00000000-0000-4000-a000-000000000001" })).status,
+	).toBe(404)
+	const entries: Array<Schema.JsonObject> = []
+	const content = "🙂".repeat(4096)
+	for (let batch = 1; batch <= 16; batch += 1) {
+		const next = Array.from({ length: 8 }, (_, index) => ({ type: "note", batch, index, content }))
+		const receipt = { type: "receipt", uuid: "same", batch }
+		if (batch === 1) {
+			entries.push(receipt)
+		}
+		entries.push(...next)
+		expect((await send("append", { key, entries: [receipt, ...next] })).status).toBe(204)
+		if ([1, 8, 16].includes(batch)) {
+			const response = await load()
+			expect(await response.text()).toBe(JSON.stringify(entries))
+		}
+	}
+
+	const interrupted = (await load()).body?.getReader()
+	expect((await interrupted?.read())?.done).toBe(false)
+	await interrupted?.cancel()
+	const snapshot = await load()
+	relay.clear(key.sessionId)
+	expect(await (await load()).json()).toBeNull()
+	expect(await snapshot.json()).toEqual(entries)
+	await send("append", { key, entries: [{ type: "record" }] })
+	sql.exec("UPDATE native_transcript SET entry = 'broken' WHERE session = ?", key.sessionId)
+	expect((await load()).status).toBe(502)
+	lease.close()
+	expect((await load()).status).toBe(404)
 })

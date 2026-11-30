@@ -4,7 +4,7 @@ import { NativeTranscriptAppend, NativeTranscriptKey, NativeTranscriptLoad } fro
 
 const encodeAppend = Schema.encodeSync(Schema.fromJsonString(NativeTranscriptAppend))
 const encodeKey = Schema.encodeSync(Schema.fromJsonString(NativeTranscriptKey))
-const decodeRows = Schema.decodeUnknownSync(Schema.fromJsonString(NativeTranscriptLoad))
+const decodeRows = Schema.decodeUnknownSync(NativeTranscriptLoad)
 const decodeEntry = Schema.decodeUnknownSync(Schema.JsonObject)
 const decodeHead = Schema.decodeUnknownSync(
 	Schema.Struct({
@@ -43,7 +43,7 @@ export const remoteTranscript = (
 		},
 		load: async (key) => {
 			const response = await request("/transcript/load", encodeKey(key))
-			const rows = decodeRows(await response.text())
+			const rows = decodeRows(await response.json())
 			return rows?.map((row): SessionStoreEntry => Object.assign({}, row, decodeHead(row))) ?? null
 		},
 	}

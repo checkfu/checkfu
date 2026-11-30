@@ -15,7 +15,9 @@ import { readNativeBody } from "./NativeBody.ts"
 
 type ObjectStorage = DurableObjectState["Service"]["raw"]["storage"]
 type TranscriptStorage = Pick<ObjectStorage, "transactionSync" | "sync"> & {
-	readonly sql: Pick<ObjectStorage["sql"], "exec">
+	readonly sql: {
+		readonly exec: (query: string, ...bindings: ReadonlyArray<string | null>) => Iterable<object>
+	}
 }
 
 interface Lease {
@@ -34,6 +36,8 @@ const decodeAppend = Schema.decodeUnknownSync(Schema.fromJsonString(NativeTransc
 const decodeKey = Schema.decodeUnknownSync(Schema.fromJsonString(NativeTranscriptKey))
 const decodeRpc = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
 const decodeEntry = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+const decodeEntryRow = Schema.decodeUnknownSync(Schema.Struct({ entry: Schema.String }))
+const transcriptEncoder = new TextEncoder()
 const isCall = Schema.is(
 	Schema.Struct({
 		name: Schema.String,
@@ -42,6 +46,32 @@ const isCall = Schema.is(
 	}),
 )
 const empty = (status: number) => new Response(null, { status })
+
+const transcriptResponse = (entries: Array<string>) => {
+	if (entries.length === 0) {
+		return Response.json(null)
+	}
+	let index = 0
+	return new Response(
+		new ReadableStream<Uint8Array>({
+			pull(controller) {
+				const entry = entries[index]
+				if (entry === undefined) {
+					controller.enqueue(transcriptEncoder.encode("]"))
+					controller.close()
+					return
+				}
+				controller.enqueue(transcriptEncoder.encode((index === 0 ? "[" : ",") + entry))
+				entries[index] = ""
+				index += 1
+			},
+			cancel() {
+				entries.length = 0
+			},
+		}),
+		{ headers: { "content-type": "application/json" } },
+	)
+}
 
 const leaseBody = async (request: Request, lease: Lease): Promise<string> => {
 	const signal = AbortSignal.any([request.signal, lease.signal])
@@ -131,6 +161,9 @@ export const makeNativeRelay = (options: {
 			entry TEXT NOT NULL,
 			UNIQUE (session, entry_id)
 		)`)
+		storage.sql.exec(
+			"CREATE INDEX IF NOT EXISTS native_transcript_order ON native_transcript (session, ordinal)",
+		)
 		tableReady = true
 	}
 	const matching = (lease: Lease, key: typeof NativeTranscriptKey.Type) =>
@@ -224,14 +257,18 @@ export const makeNativeRelay = (options: {
 						return empty(404)
 					}
 					ensureTable()
-					const entries = storage.sql
-						.exec<{ entry: string }>(
+					const entries = Array.from(
+						storage.sql.exec(
 							"SELECT entry FROM native_transcript WHERE session = ?1 ORDER BY ordinal",
 							key.sessionId,
-						)
-						.toArray()
-						.map(({ entry }) => decodeEntry(entry))
-					return Response.json(entries.length === 0 ? null : entries)
+						),
+						(row) => {
+							const { entry } = decodeEntryRow(row)
+							decodeEntry(entry)
+							return entry
+						},
+					)
+					return transcriptResponse(entries)
 				}
 				return empty(404)
 			} catch {
