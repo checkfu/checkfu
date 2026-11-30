@@ -64,6 +64,7 @@ const SessionSetup = lazy(async () => ({
 }))
 
 const FileUpload = lazy(async () => ({ default: (await import("../file-upload.tsx")).FileUpload }))
+const SavedFilePicker = lazy(() => import("./saved-file-picker.tsx"))
 
 const NO_VAULTS: ReadonlyArray<string> = []
 const NO_CREDENTIALS: ExplicitCredentials = {}
@@ -179,6 +180,7 @@ export function NewSessionPage({
 	const environmentId = environment.id
 	const [title, setTitle] = useState("")
 	const [uploadBlocked, setUploadBlocked] = useState(false)
+	const [choosingFile, setChoosingFile] = useState(false)
 	const [otherDrafts, setOtherDrafts] = useState<ReadonlyArray<ResourceDraftRow>>([])
 	const [filePath, setFilePath] = useState<{ readonly fileId: string; readonly value: string }>()
 	const resources: ReadonlyArray<ResourceDraftRow> =
@@ -202,6 +204,16 @@ export function NewSessionPage({
 			setFilePath(undefined)
 			void navigate({ to: "/sessions/new", search: {}, replace: true })
 		}
+	}
+	const attachFile = (id: string) => {
+		if (id === fileId) {
+			return
+		}
+		setOtherDrafts((drafts) =>
+			drafts.some((draft) => draft.key === id)
+				? drafts
+				: [...drafts, { type: "file", key: id, fileId: id, mountPath: "" }],
+		)
 	}
 	const mountChecks = useMountChecks(resources)
 	const mountErrors = resourceMountErrors(resources, mountChecks)
@@ -476,19 +488,35 @@ export function NewSessionPage({
 						<Suspense fallback={<p role="status">Loading file upload…</p>}>
 							<FileUpload
 								onBlockedChange={setUploadBlocked}
-								onUploaded={(file) =>
-									setOtherDrafts((drafts) => [
-										...drafts,
-										{
-											type: "file",
-											key: file.id,
-											fileId: file.id,
-											mountPath: "",
-										},
-									])
-								}
+								onUploaded={(file) => attachFile(file.id)}
 							/>
 						</Suspense>
+						<Button
+							type="button"
+							size="sm"
+							variant="outline"
+							aria-expanded={choosingFile}
+							onClick={() => setChoosingFile(!choosingFile)}
+						>
+							{choosingFile ? "Close saved Files" : "Choose a saved File"}
+						</Button>
+						{choosingFile ? (
+							<Suspense fallback={<p role="status">Loading saved Files…</p>}>
+								<SavedFilePicker
+									excluded={
+										new Set(
+											resources.flatMap((resource) =>
+												resource.type === "file" ? [resource.fileId] : [],
+											),
+										)
+									}
+									onChoose={(id) => {
+										attachFile(id)
+										setChoosingFile(false)
+									}}
+								/>
+							</Suspense>
+						) : null}
 						<label className="flex items-center gap-2 text-control">
 							<input
 								type="checkbox"
