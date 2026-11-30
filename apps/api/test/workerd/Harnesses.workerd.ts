@@ -2413,6 +2413,7 @@ it(
 		})
 
 		const events = `/v1/sessions/${session.id}/events`
+		const sessionSteps = () => custom.calls.filter(({ session_id }) => session_id === session.id)
 		const held = await apiJson(events, {
 			method: "POST",
 			body: {
@@ -2425,20 +2426,24 @@ it(
 			},
 		})
 		expect(held.status).toBe(200)
+		const heldStep = () =>
+			sessionSteps().find(({ input }) => input === "Do not keep this interrupted marker.")
 		await expect
-			.poll(() => custom.calls.some(({ operation_id }) => operation_id === "turn:2"), {
-				timeout: 20_000,
-			})
-			.toBe(true)
+			.poll(heldStep, { timeout: 20_000 })
+			.toMatchObject({ operation_id: "turn:2", step: 1 })
+		const received = heldStep()
+		if (received === undefined) {
+			throw new Error("The harness did not receive the interrupted Session's step.")
+		}
 		const interrupted = await apiJson(events, {
 			method: "POST",
 			body: { events: [{ type: "user.interrupt" }] },
 		})
 		expect(interrupted.status).toBe(200)
 		await waitForSession(session.id, (value) => value.status === "idle" && value.turn === 2)
-		await expect.poll(() => custom.aborted.has("turn:2"), { timeout: 20_000 }).toBe(true)
+		await expect.poll(() => custom.aborted.has(received), { timeout: 20_000 }).toBe(true)
 		expect(await replyAfterTurn(session.id, "Which animal?", 3)).toBe("The animal was a marten.")
-		const continued = custom.calls.find(({ operation_id }) => operation_id === "turn:3")
+		const continued = sessionSteps().find(({ operation_id }) => operation_id === "turn:3")
 		expect(continued).toMatchObject({
 			model: "research-v1",
 			system: "Remember the user's animal.",
@@ -2454,7 +2459,7 @@ it(
 			throw new Error("The custom harness did not save its workspace output.")
 		}
 		expect(await fileBytes(file.id)).toEqual(Buffer.from("marten\n"))
-		const steps = custom.calls.filter(({ operation_id }) => operation_id === "turn:4")
+		const steps = sessionSteps().filter(({ operation_id }) => operation_id === "turn:4")
 		expect(steps.map(({ step }) => step)).toEqual([1, 2])
 		expect(steps[1]?.tool_results).toMatchObject([{ id: "save-animal", is_error: false }])
 		expect(steps[1]?.history.map(({ user }) => user)).toEqual([

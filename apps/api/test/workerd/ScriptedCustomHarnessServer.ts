@@ -29,7 +29,7 @@ export const startScriptedCustomHarnessServer = async (
 		| undefined,
 ) => {
 	const calls: Array<CustomHarnessRequest> = []
-	const aborted = new Set<string>()
+	const aborted = new Set<CustomHarnessRequest>()
 	const serve = async (request: IncomingMessage, response: ServerResponse) => {
 		if (
 			request.method !== "POST" ||
@@ -52,7 +52,7 @@ export const startScriptedCustomHarnessServer = async (
 			calls.push(step)
 			if (step.input === "Do not keep this interrupted marker.") {
 				response.once("close", () => {
-					aborted.add(step.operation_id)
+					aborted.add(step)
 				})
 				return
 			}
