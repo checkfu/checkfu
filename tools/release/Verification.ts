@@ -784,7 +784,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserAdmission,
 		promise:
-			"Correct a refused skill in Chrome without losing the task, resource pins or mount settings",
+			"Check the selected skill version before submission and recover from a server refusal without losing the task or mounts",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard build and signed-cookie Worker, real HTTP/domain admission; independent SDK reads of refusal atomicity and saved task/resources; fixture agent runtime",
