@@ -355,6 +355,31 @@ it.each([
 		},
 	},
 	{
+		name: "a later cumulative output correction after the stop reason",
+		start: { input_tokens: 19, output_tokens: 0, cache_read_input_tokens: 5 },
+		finish: { output_tokens: 4, input_tokens: null, cache_read_input_tokens: null },
+		followup: { output_tokens: 7 },
+		expected: {
+			usage_known: true,
+			input_tokens: 19,
+			output_tokens: 7,
+			cache_read_input_tokens: 5,
+		},
+	},
+	{
+		name: "an unreported output count on the final stop reason",
+		start: { input_tokens: 19, output_tokens: 0 },
+		finish: { output_tokens: 4 },
+		followup: { output_tokens: null },
+		followupStopReason: "end_turn",
+		expected: {
+			usage_known: false,
+			input_tokens: 0,
+			output_tokens: 0,
+			cost: { type: "unknown", micro_usd: null },
+		},
+	},
+	{
 		name: "missing terminal output after the provider's opening zero",
 		start: { input_tokens: 19, output_tokens: 0 },
 		finish: {},
@@ -381,54 +406,66 @@ it.each([
 			cost: { type: "unknown", micro_usd: null },
 		},
 	},
-])("records Messages usage with $name", async ({ start, finish, expected }) => {
-	const messagesModel = "claude-sonnet-5-5"
-	const settle = vi.fn(async () => {})
-	const frames = [
-		{ type: "message_start", message: { content: [], usage: start } },
-		{ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: finish },
-		{ type: "message_stop" },
-	]
-	const received = frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("")
-	const send = vi
-		.spyOn(globalThis, "fetch")
-		.mockImplementation(
-			async () => new Response(received, { headers: { "content-type": "text/event-stream" } }),
-		)
-	try {
-		const relay = makeNativeModel(
-			{
-				provider: "anthropic",
-				endpoint: "https://messages.example.test/v1/messages",
-				key: "worker-credential",
-			},
-			{
-				session,
-				turn: 1,
-				model: messagesModel,
-				pricing: nativeModelPrice("anthropic", messagesModel),
-				history: [],
-				names: new Set(),
-				active: () => true,
-				signal: AbortSignal.timeout(10_000),
-				record: { begin: async () => {}, settle },
-				observed: () => {},
-			},
-		)
-		const reply = await relay(
-			new Request("http://checkfu-native.internal/v1/messages", {
-				method: "POST",
-				body: JSON.stringify({
+])(
+	"records Messages usage with $name",
+	async ({ start, finish, followup, followupStopReason, expected }) => {
+		const messagesModel = "claude-sonnet-5-5"
+		const settle = vi.fn(async () => {})
+		const frames = [
+			{ type: "message_start", message: { content: [], usage: start } },
+			{ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: finish },
+			...(followup === undefined
+				? []
+				: [
+						{
+							type: "message_delta",
+							delta: { stop_reason: followupStopReason ?? null },
+							usage: followup,
+						},
+					]),
+			{ type: "message_stop" },
+		]
+		const received = frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("")
+		const send = vi
+			.spyOn(globalThis, "fetch")
+			.mockImplementation(
+				async () => new Response(received, { headers: { "content-type": "text/event-stream" } }),
+			)
+		try {
+			const relay = makeNativeModel(
+				{
+					provider: "anthropic",
+					endpoint: "https://messages.example.test/v1/messages",
+					key: "worker-credential",
+				},
+				{
+					session,
+					turn: 1,
 					model: messagesModel,
-					stream: true,
-					messages: [{ role: "user", content: "Check this." }],
+					pricing: nativeModelPrice("anthropic", messagesModel),
+					history: [],
+					names: new Set(),
+					active: () => true,
+					signal: AbortSignal.timeout(10_000),
+					record: { begin: async () => {}, settle },
+					observed: () => {},
+				},
+			)
+			const reply = await relay(
+				new Request("http://checkfu-native.internal/v1/messages", {
+					method: "POST",
+					body: JSON.stringify({
+						model: messagesModel,
+						stream: true,
+						messages: [{ role: "user", content: "Check this." }],
+					}),
 				}),
-			}),
-		)
-		expect(reply.status).toBe(200)
-		expect(await reply.text()).toBe(received)
-		expect(settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(expected))
-	} finally {
-		send.mockRestore()
-	}
-})
+			)
+			expect(reply.status).toBe(200)
+			expect(await reply.text()).toBe(received)
+			expect(settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(expected))
+		} finally {
+			send.mockRestore()
+		}
+	},
+)
