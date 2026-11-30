@@ -1,3 +1,4 @@
+import * as BigDecimal from "effect/BigDecimal"
 import type { ModelPriceEvidence } from "@checkfu/pi-providers/runtime"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import type { ModelPricingSnapshot, ModelRequestCost } from "@checkfu/sdk/ModelUsageLedger"
@@ -54,12 +55,12 @@ export const snapshotRequestPricing = (
 	return prices
 }
 
-const microUsd = (value: number): number | null => {
-	if (!Number.isFinite(value) || value < 0) {
-		return null
-	}
-	const result = Math.ceil(value)
-	return Number.isSafeInteger(result) && result >= 0 && result <= MAX_QUERY_INTEGER ? result : null
+const maxCost = BigDecimal.fromNumberUnsafe(MAX_QUERY_INTEGER)
+const microPerDollar = BigDecimal.fromBigInt(1_000_000n)
+
+const microUsd = (value: BigDecimal.BigDecimal): number | null => {
+	const rounded = BigDecimal.ceil(value)
+	return BigDecimal.isGreaterThan(rounded, maxCost) ? null : BigDecimal.toNumberUnsafe(rounded)
 }
 
 export const requestCost = (
@@ -71,7 +72,10 @@ export const requestCost = (
 		return unknown
 	}
 	if (usage.cost.totalFromProvider === true) {
-		const amount = microUsd(usage.cost.total * 1_000_000)
+		const reported = usage.cost.total
+		const amount = validPrice(reported)
+			? microUsd(BigDecimal.multiply(BigDecimal.fromNumberUnsafe(reported), microPerDollar))
+			: null
 		return amount === null ? unknown : { type: "provider_reported", micro_usd: amount }
 	}
 	if (pricing.type === "unknown") {
@@ -104,13 +108,21 @@ export const requestCost = (
 	const longWrite = usage.cacheWrite1h ?? 0
 	const imageTokens =
 		pricing.image_output_per_million_tokens === null ? 0 : (usage.imageOutput ?? usage.output)
+	const factors = [
+		[rates.input, usage.input],
+		[rates.output, usage.output - imageTokens],
+		[pricing.image_output_per_million_tokens ?? 0, imageTokens],
+		[rates.cache_read, usage.cacheRead],
+		[rates.cache_write, usage.cacheWrite - longWrite],
+		[rates.input, pricing.long_cache_write_input_multiplier, longWrite],
+	]
+	if (!factors.every((term) => term.every(validPrice))) {
+		return unknown
+	}
 	const amount = microUsd(
-		rates.input * usage.input +
-			rates.output * (usage.output - imageTokens) +
-			(pricing.image_output_per_million_tokens ?? 0) * imageTokens +
-			rates.cache_read * usage.cacheRead +
-			rates.cache_write * (usage.cacheWrite - longWrite) +
-			rates.input * pricing.long_cache_write_input_multiplier * longWrite,
+		BigDecimal.sumAll(
+			factors.map((term) => BigDecimal.multiplyAll(term.map(BigDecimal.fromNumberUnsafe))),
+		),
 	)
 	return amount === null ? unknown : { type: "catalog_estimate", micro_usd: amount }
 }

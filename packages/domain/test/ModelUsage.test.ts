@@ -179,6 +179,21 @@ it.effect(
 				output_tokens: 20,
 				unpriced_requests: 0,
 			})
+			for (const request_id of ["request_exact_first", "request_exact_second"]) {
+				yield* begin.send(new BeginModelUsage({ ...initial, request_id }))
+				const exact = new SettleModelUsage({
+					session_id: owner,
+					request_id,
+					usage_known: true,
+					...emptyTokenCounts,
+					cost: { type: "provider_reported", micro_usd: 123 },
+				})
+				yield* settle.send(exact)
+				yield* settle.send(exact)
+				expect((yield* requests.get(request_id)).cost_micro_usd).toBe(123)
+			}
+			expect((yield* requests.get(first.request_id)).cost_micro_usd).toBe(42)
+			expect((yield* usage.get(owner)).known_cost_micro_usd).toBe(42 + 246)
 			const unreported = new BeginModelUsage({ ...initial, request_id: "request_unreported" })
 			yield* begin.send(unreported)
 			const cancelled = new BeginModelUsage({ ...initial, request_id: "request_cancelled" })
@@ -250,9 +265,9 @@ it.effect(
 				cost_micro_usd: 0,
 			})
 			expect(yield* usage.get(owner)).toMatchObject({
-				requests_started: 4,
-				requests_settled: 4,
-				known_cost_micro_usd: 42,
+				requests_started: 6,
+				requests_settled: 6,
+				known_cost_micro_usd: 288,
 				input_tokens: 200,
 				output_tokens: 40,
 				cache_read_input_tokens: 14,
