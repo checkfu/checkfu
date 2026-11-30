@@ -59,11 +59,11 @@ describe("YAML projects", () => {
 
 					yield* fs.writeFileString(
 						storeFile,
-						"name: Notes\ndescription: Personal notes\nmetadata: {owner: engineering, obsolete: remove}\n",
+						"name: Notes\ndescription: Personal notes\nmetadata: {'10': ten, '2': two, type: openapi_toolset, document: notes, source: engineering, obsolete: remove}\n",
 					)
 					yield* fs.writeFileString(
 						vaultFile,
-						"display_name: Research\nmetadata: {team: research, obsolete: remove}\n",
+						"display_name: Research\nmetadata: {'2': two, '10': ten, type: openapi_toolset, document: readings, source: research, obsolete: remove}\n",
 					)
 					expect(plan(yield* apply("--dry-run")).map(({ action }) => action)).toEqual([
 						"create",
@@ -85,8 +85,14 @@ describe("YAML projects", () => {
 						"unchanged",
 					])
 
-					yield* fs.writeFileString(storeFile, "name: Shared Notes\nmetadata: {owner: docs}\n")
-					yield* fs.writeFileString(vaultFile, "display_name: Research\nmetadata: {team: docs}\n")
+					yield* fs.writeFileString(
+						storeFile,
+						"name: Shared Notes\nmetadata: {'2': two, '10': ten, type: openapi_toolset, document: notes, source: docs}\n",
+					)
+					yield* fs.writeFileString(
+						vaultFile,
+						"display_name: Research\nmetadata: {'10': ten, '2': two, type: openapi_toolset, document: readings, source: docs}\n",
+					)
 					expect(plan(yield* apply("--yes")).map(({ action }) => action)).toEqual([
 						"update",
 						"update",
@@ -117,7 +123,11 @@ describe("YAML projects", () => {
 					])
 					expect(JSON.parse(memory.stdout)).toMatchObject({ name: "Shared Notes", description: "" })
 					expect((JSON.parse(memory.stdout) as { readonly metadata: unknown }).metadata).toEqual({
-						owner: "docs",
+						"2": "two",
+						"10": "ten",
+						type: "openapi_toolset",
+						document: "notes",
+						source: "docs",
 					})
 
 					const vaultResult = yield* cli.run(["vaults", "retrieve", "--vault-id", vault.id])
@@ -125,7 +135,11 @@ describe("YAML projects", () => {
 					expect(
 						(JSON.parse(vaultResult.stdout) as { readonly metadata: unknown }).metadata,
 					).toEqual({
-						team: "docs",
+						"2": "two",
+						"10": "ten",
+						type: "openapi_toolset",
+						document: "readings",
+						source: "docs",
 					})
 					const staleVault = yield* cli.run([
 						"vaults",

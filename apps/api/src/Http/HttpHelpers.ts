@@ -4,6 +4,7 @@ import {
 	MAX_AGENT_SYSTEM_LENGTH,
 } from "@checkfu/domain/Agent/AgentTypes"
 import { MAX_MEMORY_CONTENT_BYTES } from "@checkfu/domain/Memory/MemoryTypes"
+import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import {
 	MAX_ARTIFACT_DOCUMENT_BODY_BYTES,
 	MAX_EVENTS_BODY_BYTES,
@@ -258,21 +259,8 @@ const utf8Encoder = new TextEncoder()
 export const randomId = (random: SecureRandom.SecureRandom["Service"], prefix: string) =>
 	Effect.map(random.randomBytes(12), (bytes) => `${prefix}_${Hex.encode(bytes)}`)
 
-const stringifyCanonicalJson = (value: unknown): string => {
-	if (Array.isArray(value)) {
-		return `[${value.map((entry) => (entry === undefined ? "null" : stringifyCanonicalJson(entry))).join(",")}]`
-	}
-	if (value !== null && typeof value === "object") {
-		const entries = Object.entries(value)
-			.filter(([, entry]) => entry !== undefined)
-			.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-		return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${stringifyCanonicalJson(entry)}`).join(",")}}`
-	}
-	return JSON.stringify(value)
-}
-
 export const canonicalJsonDigest = (digest: Digest.Digest["Service"], value: unknown) =>
-	digest.digestHex(Digest.sha256, utf8Encoder.encode(stringifyCanonicalJson(value)))
+	digest.digestHex(Digest.sha256, utf8Encoder.encode(canonicalJson(value)))
 
 export const sha256Json = (
 	digest: Digest.Digest["Service"],
@@ -316,7 +304,7 @@ export const createCommandId = (
 		"create",
 		resource,
 		idempotencyKey,
-		stringifyCanonicalJson(
+		canonicalJson(
 			payload !== null && typeof payload === "object" && !Array.isArray(payload)
 				? Object.fromEntries(
 						Object.entries(payload).filter(
