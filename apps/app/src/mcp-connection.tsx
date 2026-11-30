@@ -6,6 +6,7 @@ import { Input } from "@checkfu/ui/input"
 import { useQuery } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 import type * as React from "react"
+import { McpConnectorField } from "./mcp-connector-field.tsx"
 import { useAction } from "./use-action.ts"
 
 const reasons = new Map([
@@ -156,6 +157,7 @@ function ConnectionForm({
 	readonly onReserve: (id: string, server: string) => void
 }): React.JSX.Element {
 	const [server, setServer] = useState("")
+	const [catalogUrl, setCatalogUrl] = useState<string>()
 	const [name, setName] = useState("")
 	const [scope, setScope] = useState("")
 	const [clientId, setClientId] = useState("")
@@ -168,7 +170,7 @@ function ConnectionForm({
 			if (secret.current !== null) {
 				secret.current.value = ""
 			}
-			const target = credentialId === undefined ? server.trim() : serverUrl
+			const target = credentialId === undefined ? (catalogUrl ?? server.trim()) : serverUrl
 			const result = await startConnection(
 				new URLSearchParams({
 					vault_id: vaultId,
@@ -210,12 +212,30 @@ function ConnectionForm({
 				Sign in with the server to let sessions use its tools. Credentials are saved privately in
 				this vault.
 			</p>
+			{credentialId === undefined ? (
+				<McpConnectorField
+					url={catalogUrl ?? ""}
+					auth="oauth"
+					onChange={(_, entry) => {
+						setCatalogUrl(entry?.mcp.url)
+						setName(entry?.name ?? "")
+						setScope("")
+						setClientId("")
+						setAdvanced(false)
+						setCallback(undefined)
+						if (secret.current !== null) {
+							secret.current.value = ""
+						}
+					}}
+				/>
+			) : null}
 			<Field label="Server URL">
 				<Input
 					type="url"
 					required
-					value={credentialId === undefined ? server : serverUrl}
+					value={credentialId === undefined ? (catalogUrl ?? server) : serverUrl}
 					disabled={credentialId !== undefined}
+					readOnly={catalogUrl !== undefined && credentialId === undefined}
 					onChange={(event) => setServer(event.target.value)}
 					placeholder="https://tools.example.com/mcp"
 				/>

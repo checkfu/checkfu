@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { waitFor } from "@testing-library/react"
 import { McpConnection } from "../src/mcp-connection.tsx"
-import { button, click, mount, submit, type } from "./dom.tsx"
+import { button, choose, click, mount, submit, type } from "./dom.tsx"
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -10,6 +10,28 @@ describe(
 	"connecting an MCP server from a vault",
 	{ tags: ["acceptance", "oauth-dashboard-form"] },
 	() => {
+		it("uses the catalog OAuth target and clears client credentials entered for another server", async () => {
+			const sent: Array<URLSearchParams> = []
+			vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+				sent.push(new URLSearchParams(String(init.body ?? "")))
+				return Promise.resolve(
+					Response.json({ type: "refused", reason: "unavailable" }, { status: 409 }),
+				)
+			})
+			const page = await mount(<McpConnection vaultId="vlt_tools" />)
+			await click(button(page.container, "Connect an MCP server"))
+			await type(page.container.querySelector('input[type="password"]'), "other-server-secret")
+			await choose(page.container.querySelector("select"), "linear")
+			expect(page.container.querySelector<HTMLInputElement>('input[type="url"]')?.readOnly).toBe(
+				true,
+			)
+			await submit(page.container.querySelector("form"))
+			expect(sent[0]?.get("server_url")).toBe("https://mcp.linear.app/mcp")
+			expect(sent[0]?.get("display_name")).toBe("Linear")
+			expect(sent[0]?.get("client_secret")).toBe("")
+			page.unmount()
+		})
+
 		it("keeps the reserved credential on a manual-client retry and clears the client secret even when setup fails", async () => {
 			const sent: Array<URLSearchParams> = []
 			vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {

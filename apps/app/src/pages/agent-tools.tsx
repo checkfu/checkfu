@@ -5,6 +5,7 @@ import { Description, DescriptionList } from "@checkfu/ui/page-header"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { PlusIcon, XIcon } from "lucide-react"
 import type * as React from "react"
+import { McpConnectorField } from "../mcp-connector-field.tsx"
 import { isPolicy, newServer, withoutServer, withServer } from "../agent-draft.ts"
 import type {
 	AgentDraft,
@@ -159,6 +160,14 @@ function ServerFields({
 }): React.JSX.Element {
 	return (
 		<div className="space-y-3 rounded-md border p-3">
+			{server.savedUrl === undefined ? (
+				<McpConnectorField
+					url={server.url}
+					onChange={(id, entry) =>
+						onChange({ ...server, name: server.name || id, url: entry?.mcp.url ?? "" })
+					}
+				/>
+			) : null}
 			<div className="flex items-end gap-2">
 				<Field label="Name" className="w-48" error={problem}>
 					<Input
