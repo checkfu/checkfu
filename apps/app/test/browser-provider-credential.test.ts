@@ -97,7 +97,7 @@ it.skipIf(!required && !chrome)(
 						const listed = await apiFetch(credentialPath)
 						expect(listed.status).toBe(200)
 						const listedBody = await listed.text()
-						expect(listedBody).not.toContain(key)
+						expect(listedBody.includes(key), "The credential list returned the key").toBe(false)
 						const { data } = JSON.parse(listedBody) as {
 							readonly data: ReadonlyArray<{ readonly id: string; readonly display_name: string }>
 						}
@@ -148,15 +148,23 @@ it.skipIf(!required && !chrome)(
 							status: 200,
 							body: { data: [{ turn: 1, status: "settled" }], next_page: null },
 						})
-						expect(provider.requests).toMatchObject([
-							{ authorization: `Bearer ${key}`, lastUserText: task },
-						])
+						expect(provider.requests.length).toBe(1)
+						expect(
+							provider.requests[0]?.authorization === `Bearer ${key}`,
+							"The provider received the selected key",
+						).toBe(true)
+						expect(
+							provider.requests[0]?.lastUserText === task,
+							"The provider received the task",
+						).toBe(true)
 
 						await go("/vaults")
 						await click("button", `Revoke ${name}`)
 						await click("button", "Revoke credential")
 						await contains("No model credentials yet.")
-						expect(await apiJson(credentialPath)).toMatchObject({ status: 200, body: { data: [] } })
+						const revoked = await apiJson<{ readonly data: ReadonlyArray<unknown> }>(credentialPath)
+						expect(revoked.status).toBe(200)
+						expect(revoked.body.data.length).toBe(0)
 						await go(`/sessions/${session}`)
 						await contains(answer)
 						await fill(
@@ -167,10 +175,11 @@ it.skipIf(!required && !chrome)(
 						await contains(
 							"Choose an active model credential on the agent and start a new session.",
 						)
+						await contains(answer)
 						await waitForSession(session, (state) => state.status === "idle" && state.turn === 2)
 						expect(await apiJson(usagePath)).toEqual(usage)
 						expect(await apiJson(receiptsPath)).toEqual(receipts)
-						expect(provider.requests).toHaveLength(1)
+						expect(provider.requests.length).toBe(1)
 					}),
 				TEST_API_KEY,
 			)
