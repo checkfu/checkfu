@@ -1,0 +1,216 @@
+import { catalog, catalogByKind } from "@checkfu/integrations/catalog"
+import type { CatalogCapability, CatalogEntry, CatalogKind } from "@checkfu/integrations/catalog"
+import { PageHeader } from "@checkfu/ui/collection"
+import { Button, Field, Input } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Schema } from "effect"
+import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { isSource } from "../inbound-endpoints.ts"
+import { mcpConnector } from "../mcp-connectors.ts"
+import { isProvider } from "../model-provider-credentials.ts"
+
+const styles = stylex.create({
+	root: { display: "grid", rowGap: space.xl, maxWidth: "48rem" },
+	search: { maxWidth: "24rem" },
+	filters: { display: "flex", flexWrap: "wrap", gap: space.sm },
+	results: {
+		listStyle: "none",
+		margin: 0,
+		padding: 0,
+		borderRadius: radius.lg,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+	},
+	entry: {
+		display: "grid",
+		gap: space.sm,
+		padding: space.lg,
+		borderBottomWidth: 1,
+		borderBottomStyle: "solid",
+		borderBottomColor: color.border,
+		":last-child": { borderBottomWidth: 0 },
+	},
+	capabilities: { display: "grid", gap: space.xs, listStyle: "none", margin: 0, padding: 0 },
+	row: {
+		display: "flex",
+		alignItems: "center",
+		flexWrap: "wrap",
+		justifyContent: "space-between",
+		gap: space.sm,
+	},
+})
+
+const Filter = Schema.Literals(["all", "provider", "connector", "trigger", "channel"])
+const filterNames = {
+	all: "All",
+	provider: "Providers",
+	connector: "Connectors",
+	trigger: "Triggers",
+	channel: "Channels",
+} satisfies Record<CatalogKind | "all", string>
+
+const surfaceNames = {
+	inference: "Model provider",
+	mcp: "MCP connector",
+	api: "API connector",
+	cli: "CLI connector",
+	webhook: "Webhook trigger",
+	schedule: "Scheduled trigger",
+	channel: "Conversation channel",
+} satisfies Record<CatalogCapability["surface"], string>
+
+const Message = UiSchema.TaggedEnum({
+	SelectedFilter: { kind: Filter },
+	ChangedSearch: { query: Schema.String },
+	Navigate: { href: Schema.String },
+})
+
+function setupAction(id: string, name: string, surface: CatalogCapability["surface"]) {
+	if (surface === "inference" && isProvider(id)) {
+		return {
+			href: hrefWith("/vaults", { provider: id }) + "#provider-credentials",
+			label: "Add key",
+			accessibleName: `Add ${name} key`,
+		}
+	}
+	if (surface === "mcp" && mcpConnector(id) !== undefined) {
+		return {
+			href: hrefWith("/vaults", { connector: id }),
+			label: "Choose vault",
+			accessibleName: `Choose a vault for ${name} MCP`,
+		}
+	}
+	if (
+		(surface === "webhook" && id !== "discord" && isSource(id)) ||
+		(surface === "channel" && id === "discord")
+	) {
+		return {
+			href: hrefWith("/integrations", { source: id }),
+			label: "Add endpoint",
+			accessibleName: `Add ${name} endpoint`,
+		}
+	}
+	return surface === "schedule"
+		? {
+				href: "/automations/new",
+				label: "Create automation",
+				accessibleName: "Create automation",
+			}
+		: undefined
+}
+
+const searchText = ({ id, name, domain, categories }: CatalogEntry) =>
+	[name, id, domain, ...(categories ?? [])].join(" ").toLowerCase()
+
+export const IntegrationCatalog = Html.component({
+	name: "IntegrationCatalog",
+	model: Schema.Struct({ kind: Filter, query: Schema.String }),
+	message: Message,
+	restore: false,
+}).make({
+	init: () => ({ kind: "all", query: "" }),
+	update: {
+		SelectedFilter: ($, { kind }) => $.evolve({ kind }),
+		ChangedSearch: ($, { query }) => $.evolve({ query }),
+		Navigate: ($, { href }) => $.run(Navigate.make({ href })),
+	},
+	view: (h, { kind, query }) => {
+		const candidates = kind === "all" ? catalog : catalogByKind[kind]
+		const term = query.trim().toLowerCase()
+		const results = candidates
+			.filter((entry) => searchText(entry).includes(term))
+			.sort((left, right) => left.name.localeCompare(right.name))
+		return h.div.attrs(sx(styles.root)).children(
+			PageHeader(h, {
+				title: "Integration catalog",
+				description: "Browse providers, connectors, triggers, and channels.",
+				breadcrumb: [
+					routeLink(h, "/integrations", Message.Navigate({ href: "/integrations" })).children(
+						"Integrations",
+					),
+				],
+			}),
+			h.div.attrs(sx(styles.search)).children(
+				Field(h, { id: "integration-search", label: "Search integrations" }, (attrs) => [
+					Input(h)
+						.attrs({ ...attrs, type: "search" })
+						.value(query)
+						.on("input", ({ value }) => Message.ChangedSearch({ query: value })),
+				]),
+			),
+			h.div
+				.attrs({ role: "group", "aria-label": "Integration type", ...sx(styles.filters) })
+				.children(
+					Filter.literals.map((filter) =>
+						Button(h, { size: "sm", variant: filter === kind ? "default" : "ghost" })
+							.key(filter)
+							.attrs({ "aria-pressed": String(filter === kind) })
+							.on("click", Message.SelectedFilter({ kind: filter }))
+							.children(filterNames[filter]),
+					),
+				),
+			h.p
+				.attrs({ role: "status", ...sx(ui.hint) })
+				.children(
+					results.length === 0
+						? "No matching integrations."
+						: `${results.length} ${results.length === 1 ? "integration" : "integrations"}`,
+				),
+			results.length === 0
+				? null
+				: h.ul.attrs(sx(styles.results)).children(
+						results.map(({ id, name, source, capabilities }) =>
+							h.li
+								.key(id)
+								.attrs(sx(styles.entry))
+								.children(
+									h.div.attrs(sx(styles.row)).children(
+										h.h2.attrs(sx(ui.label)).children(name),
+										source === undefined
+											? null
+											: h.a
+													.attrs({
+														href: source,
+														target: "_blank",
+														rel: "noreferrer",
+														"aria-label": `${name} source YAML`,
+														...sx(ui.link),
+													})
+													.children("Source YAML"),
+									),
+									h.ul.attrs(sx(styles.capabilities)).children(
+										capabilities
+											.filter((capability) => kind === "all" || capability.kind === kind)
+											.map(({ surface }) => {
+												const action = setupAction(id, name, surface)
+												return h.li
+													.key(surface)
+													.attrs(sx(styles.row))
+													.children(
+														h.span.attrs(sx(ui.hint)).children(surfaceNames[surface]),
+														action === undefined
+															? h.span.attrs(sx(ui.hint)).children("Catalog only")
+															: actionLink(
+																	h,
+																	action.href,
+																	Message.Navigate({ href: action.href }),
+																	"outline",
+																)
+																	.attr("aria-label", action.accessibleName)
+																	.children(action.label),
+													)
+											}),
+									),
+								),
+						),
+					),
+		)
+	},
+})

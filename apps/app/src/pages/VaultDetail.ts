@@ -87,11 +87,9 @@ const sendRule = ({ auth: { send } }: Credential) =>
 		? `${send.name}: ${send.value}`
 		: `Basic auth, user ${send.username === "" ? "(empty)" : send.username}`
 
-const toVaults = Message.Navigate({ href: "/vaults" })
-
 export const VaultDetail = Html.component({
 	name: "VaultDetail",
-	props: Schema.Struct({ vaultId: Schema.String }),
+	props: Schema.Struct({ vaultId: Schema.String, connector: Schema.optionalKey(Schema.String) }),
 	model: Schema.Struct({
 		watch: Schema.NullOr(Watch),
 		before: Schema.String,
@@ -106,13 +104,13 @@ export const VaultDetail = Html.component({
 	queries: {
 		vault: {
 			query: GetVault,
-			args: ({ model, props }) => (model.removed === null ? props : undefined),
+			args: ({ model, props }) => (model.removed === null ? { vaultId: props.vaultId } : undefined),
 			restore: false,
 			onChange: (result) => Message.Observed({ signedOut: errorOf(result)?.signedOut === true }),
 		},
 		credentials: {
 			query: ListVaultCredentials,
-			args: ({ model, props }) => (model.removed === null ? props : undefined),
+			args: ({ model, props }) => (model.removed === null ? { vaultId: props.vaultId } : undefined),
 			restore: false,
 			onChange: (result) => Message.Observed({ signedOut: errorOf(result)?.signedOut === true }),
 		},
@@ -248,7 +246,9 @@ export const VaultDetail = Html.component({
 			const listError =
 				errorOf(h.queries.credentials) ??
 				(listed?.more._tag === "Failed" ? listed.more.error : undefined)
-			const breadcrumb = [routeLink(h, "/vaults", toVaults).children("Vaults")]
+			const vaultsPath = hrefWith("/vaults", { connector: h.props.connector })
+			const toVaults = Message.Navigate({ href: vaultsPath })
+			const breadcrumb = [routeLink(h, vaultsPath, toVaults).children("Vaults")]
 			if (vault === undefined) {
 				return readError === undefined
 					? h.p.attr("role", "status").children("Loading vault…")
@@ -277,6 +277,10 @@ export const VaultDetail = Html.component({
 			const blocked = pending !== null || receipt !== null
 			const owed = outstanding(vault, watch)
 			const refresh = Message.Refresh()
+			const setupProps = {
+				vaultId: vault.id,
+				...(h.props.connector === undefined ? {} : { initialConnector: h.props.connector }),
+			}
 			return h.div.attrs(sx(styles.root)).children(
 				receipt === null
 					? null
@@ -328,7 +332,7 @@ export const VaultDetail = Html.component({
 					...Description(h, "Created", [timeAgo(vault.created_at)]),
 					...Description(h, "Updated", [timeAgo(vault.updated_at)]),
 				]),
-				h.section.attrs(sx(styles.section)).children(
+				h.section.attrs({ id: "vault-credentials", ...sx(styles.section) }).children(
 					h.h2.attrs(sx(ui.label)).children("Credentials"),
 					listError === undefined ? null : Callout(h, "error", [listError.message]),
 					listed === undefined
@@ -419,13 +423,13 @@ export const VaultDetail = Html.component({
 								.children("Load older credentials"),
 					writable
 						? VaultOAuth(h, {
-								props: { vaultId: vault.id },
+								props: setupProps,
 								onEmit: { ChangedConnection: () => refresh },
 							})
 						: null,
 					writable
 						? VaultCredentialForm(h, {
-								props: { vaultId: vault.id },
+								props: setupProps,
 								onEmit: { ChangedVault: () => refresh },
 							})
 						: null,

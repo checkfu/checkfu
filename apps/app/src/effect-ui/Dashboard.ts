@@ -42,6 +42,10 @@ const Integrations = Component.lazy("Integrations", () =>
 	import("../pages/Integrations.ts").then(({ Integrations }) => Integrations),
 )
 
+const IntegrationCatalog = Component.lazy("IntegrationCatalog", () =>
+	import("../pages/IntegrationCatalog.ts").then(({ IntegrationCatalog }) => IntegrationCatalog),
+)
+
 const Webhooks = Component.lazy("Webhooks", () =>
 	import("../pages/Webhooks.ts").then(({ Webhooks }) => Webhooks),
 )
@@ -325,8 +329,16 @@ export const Dashboard = Html.component({
 			const nextTheme = theme === "dark" ? "light" : "dark"
 			const content = () => {
 				switch (route._tag) {
-					case "Integrations":
-						return Integrations(h, { fallback })
+					case "Integrations": {
+						const { view, source } = route.search
+						return view === "catalog"
+							? IntegrationCatalog(h, { fallback })
+							: Integrations(h, {
+									key: source ?? "webhook",
+									props: source === undefined ? {} : { source },
+									fallback,
+								})
+					}
 					case "Webhooks":
 						return Webhooks(h, { key: "directory", props: { _tag: "Directory" }, fallback })
 					case "Webhook":
@@ -364,13 +376,21 @@ export const Dashboard = Html.component({
 					case "NewEnvironment":
 						return NewEnvironment(h, { fallback })
 					case "Vaults": {
-						const { page } = route.search
-						return Vaults(h, { props: page === undefined ? {} : { page }, fallback })
+						const { page, ...search } = route.search
+						return Vaults(h, { props: page === undefined ? search : { ...search, page }, fallback })
 					}
 					case "VaultDetail":
-						return VaultDetail(h, { key: route.params.vaultId, props: route.params, fallback })
+						return VaultDetail(h, {
+							key: JSON.stringify([route.params.vaultId, route.search.connector]),
+							props: { ...route.params, ...route.search },
+							fallback,
+						})
 					case "NewVault":
-						return CreateResource(h, { key: "vaults", props: { kind: "vaults" }, fallback })
+						return CreateResource(h, {
+							key: "vaults",
+							props: { kind: "vaults", ...route.search },
+							fallback,
+						})
 					case "NewMemoryStore":
 						return CreateResource(h, {
 							key: "memory-stores",

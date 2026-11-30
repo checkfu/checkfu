@@ -131,6 +131,7 @@ const automationHref = ({ deployment_id }: typeof InboundEndpoint.Type) =>
 
 export const Integrations = Html.component({
 	name: "Integrations",
+	props: Schema.Struct({ source: Schema.optionalKey(Schema.String) }),
 	model: Schema.Struct({
 		source: InboundSource,
 		version: Schema.Int,
@@ -150,8 +151,8 @@ export const Integrations = Html.component({
 	},
 })
 	.make({
-		init: () => ({
-			source: "webhook",
+		init: ({ props }) => ({
+			source: props.source !== undefined && isSource(props.source) ? props.source : "webhook",
 			version: 0,
 			reveal: null,
 			creating: false,
@@ -218,7 +219,15 @@ export const Integrations = Html.component({
 					title: "Integrations",
 					description:
 						"Receive events and Discord commands. Manage model keys and tool connections in Vaults.",
-					actions: [actionLink(h, "/vaults", navigate("/vaults"), "outline").children("Vaults")],
+					actions: [
+						actionLink(
+							h,
+							"/integrations?view=catalog",
+							navigate("/integrations?view=catalog"),
+							"default",
+						).children("Browse catalog"),
+						actionLink(h, "/vaults", navigate("/vaults"), "outline").children("Vaults"),
+					],
 				}),
 				h.form
 					.key(String(version))

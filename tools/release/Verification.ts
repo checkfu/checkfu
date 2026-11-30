@@ -26,6 +26,7 @@ const suite = {
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
+	browserIntegrationCatalog: "apps/app/test/browser-integration-catalog.test.ts",
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
 	browserCredentials: "apps/app/test/browser-provider-credential.test.ts",
@@ -103,6 +104,17 @@ const harnessContractClauses = [
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
+	{
+		id: "browser-integration-catalog",
+		group: "browser",
+		file: suite.browserIntegrationCatalog,
+		expectedCases: 1,
+		promise:
+			"Browse the full integration catalog and open supported provider, MCP, webhook and channel setup with the integration selected",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production Effect UI assets, dashboard authentication and controlled API replies",
+	},
 	{
 		id: "inbound-integrations",
 		group: "project",

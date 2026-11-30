@@ -9,6 +9,7 @@ import * as stylex from "@stylexjs/stylex"
 import { Effect, Option, Redacted, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { catalogQueries } from "../effect-ui/catalog-queries.ts"
+import { mcpConnector } from "../mcp-connectors.ts"
 import {
 	isProvider,
 	listProviderCredentials,
@@ -148,6 +149,7 @@ const silent = () => Component.noop
 
 export const ProviderCredentialsPanel = Html.component({
 	name: "ProviderCredentials",
+	props: Schema.Struct({ provider: Schema.optionalKey(Provider) }),
 	model: Schema.Struct({
 		provider: Provider,
 		name: Schema.String,
@@ -164,8 +166,8 @@ export const ProviderCredentialsPanel = Html.component({
 	queries: { credentials: { query: ListCredentials, args: () => ({}) } },
 })
 	.make({
-		init: () => ({
-			provider: "openai",
+		init: ({ props }) => ({
+			provider: props.provider ?? "openai",
 			name: "",
 			attempt: null,
 			formVersion: 0,
@@ -352,7 +354,11 @@ export const ProviderCredentialsPanel = Html.component({
 
 export const VaultsIndex = Html.component({
 	name: "VaultsIndex",
-	props: Schema.Struct({ page: Schema.optionalKey(Schema.String) }),
+	props: Schema.Struct({
+		page: Schema.optionalKey(Schema.String),
+		connector: Schema.optionalKey(Schema.String),
+		provider: Schema.optionalKey(Schema.String),
+	}),
 	model: Schema.Struct({}),
 	message: Schema.Never,
 	restore: false,
@@ -360,12 +366,22 @@ export const VaultsIndex = Html.component({
 	.make({
 		init: () => ({}),
 		update: ($) => $.model,
-		view: (h) =>
-			h.div
-				.attrs(sx(styles.root))
-				.children(
-					Catalog(h, { props: { kind: "vaults", ...h.props } }),
-					ProviderCredentialsPanel(h, { props: {} }),
-				),
+		view: (h) => {
+			const { page, connector, provider } = h.props
+			const entry = mcpConnector(connector)
+			return h.div.attrs(sx(styles.root)).children(
+				Catalog(h, {
+					props: {
+						kind: "vaults",
+						...(page === undefined ? {} : { page }),
+						...(connector === undefined || entry === undefined ? {} : { connector }),
+					},
+				}),
+				ProviderCredentialsPanel(h, {
+					key: provider ?? "provider-credentials",
+					props: provider !== undefined && isProvider(provider) ? { provider } : {},
+				}),
+			)
+		},
 	})
 	.pipe(Component.provide(catalogQueries()))
