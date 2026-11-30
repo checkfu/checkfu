@@ -16,6 +16,7 @@
 		"test": "vitest run --pool=threads --no-allowOnly"
 	},
 	"dependencies": {
+		"@checkfu/integrations": "https://github.com/checkfu/integrations/releases/download/v0.1.0/checkfu-integrations-0.1.0.tgz",
 		"@earendil-works/pi-ai": "catalog:"
 	},
 	"devDependencies": {
