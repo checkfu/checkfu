@@ -23,6 +23,7 @@ const suite = {
 	clients: "tools/release/Package.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	browserAuth: "apps/app/test/browser-auth.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
@@ -695,6 +696,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"happy-dom; production routing, signed-cookie Worker and HTTP/domain; lost committed response; not agent execution",
 		notApplicable:
 			"The dashboard alone creates inline setup forms; initial-message recovery for other clients has independent coverage",
+	},
+	{
+		id: "browser-dashboard-auth",
+		group: "browser",
+		file: suite.browserAuth,
+		promise:
+			"Recover malformed links, preserve sign-in destinations and drafts, and recheck access before opening a page",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, built dashboard and signed-cookie Worker; a controlled delay on session revalidation, with API responses substituted",
 	},
 	{
 		id: "browser-agent-conflict",
