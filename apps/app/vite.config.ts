@@ -35,17 +35,21 @@ const browserRuntime = (id: string) => {
 
 export default defineConfig(({ mode }) => ({
 	test: { tags: verificationTags },
-	build: {
-		rolldownOptions: {
-			output: {
-				codeSplitting: {
-					groups: [
-						{
-							name: "effect-runtime",
-							test: browserRuntime,
-							includeDependenciesRecursively: false,
+	environments: {
+		client: {
+			build: {
+				rolldownOptions: {
+					output: {
+						codeSplitting: {
+							groups: [
+								{
+									name: "effect-runtime",
+									test: browserRuntime,
+									includeDependenciesRecursively: false,
+								},
+							],
 						},
-					],
+					},
 				},
 			},
 		},
