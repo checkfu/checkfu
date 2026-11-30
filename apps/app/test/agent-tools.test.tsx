@@ -514,6 +514,28 @@ describe("agent revision navigation", () => {
 		})
 	})
 
+	it("saves a metadata-only YAML edit as a versioned patch", async () => {
+		const saved = { ...exactAgent, metadata: { team: "reports" } }
+		const view = await openRoute(agentPath, saved)
+		await click(await view.findByRole("button", { name: "Edit" }, routeRenderWait))
+		const source = await sourceIn(view)
+		await type(
+			source,
+			codec.agentDefinitionYaml({
+				...codec.parseAgentDefinition(source.value),
+				metadata: { team: "analysis" },
+			}),
+		)
+		await submit(view.container.querySelector("form"))
+		await view.findByRole("button", { name: "Edit" }, routeRenderWait)
+		expect(view.posts()).toEqual([{ version: saved.version, metadata: { team: "analysis" } }])
+		expect(view.current()).toEqual({
+			...saved,
+			version: saved.version + 1,
+			metadata: { team: "analysis" },
+		})
+	})
+
 	it("rebuilds YAML from the new saved version and the explicitly rebased edit", async () => {
 		const view = await editExactAgent()
 		const source = await sourceIn(view)

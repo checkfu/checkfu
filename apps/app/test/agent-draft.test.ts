@@ -1,3 +1,5 @@
+import { AgentTool } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import * as fc from "fast-check"
 import { describe, expect, it } from "vitest"
@@ -16,9 +18,13 @@ import {
 } from "../src/agent-draft.ts"
 import type { AgentDraft, ServerDraft } from "../src/agent-draft.ts"
 
+const savedTools = Schema.decodeUnknownSync(Schema.Array(AgentTool))
+
 const agent = (
 	version: number,
-	fields: Partial<Pick<JsonAgent, "name" | "system" | "description" | "mcp_servers" | "tools">>,
+	fields: Partial<
+		Pick<JsonAgent, "name" | "system" | "description" | "metadata" | "mcp_servers" | "tools">
+	>,
 ): JsonAgent => ({
 	type: "agent",
 	harness: "pi",
@@ -59,6 +65,91 @@ describe("agent drafts", () => {
 		expect(changesFrom(saved, draft)).toEqual({ name: "Renamed" })
 		const latest = agent(2, { system: "Be thorough.", tools: [billing] })
 		expect(editSourceBody(rebase(saved, draft, latest).draft).tools).toEqual([billing])
+	})
+
+	it("writes only changed metadata keys, including explicit clears", () => {
+		const saved = agent(1, { metadata: { team: "reports", remove: "old" } })
+		const base = draftOf(saved)
+		expect(changesFrom(saved, base)).toEqual({})
+		expect(changesFrom(saved, { ...base, metadata: { team: "reports", add: "new" } })).toEqual({
+			metadata: { remove: null, add: "new" },
+		})
+		expect(changesFrom(saved, { ...base, metadata: {} })).toEqual({
+			metadata: { team: null, remove: null },
+		})
+		expect(changesFrom(agent(1, {}), { ...base, metadata: {} })).toEqual({})
+	})
+
+	it("keeps authored OpenAPI changes and merges unrelated latest metadata", () => {
+		const saved = agent(1, { metadata: { team: "reports", clear: "old" } })
+		const tools = [
+			{
+				type: "openapi_toolset",
+				name: "reports",
+				document_url: "https://reports.example/openapi.json",
+			},
+		] as const
+		const mine = draftOf({
+			...editSourceBody(draftOf(saved)),
+			metadata: { team: "support" },
+			tools,
+		})
+		const latest = agent(2, { metadata: { team: "reports", clear: "old", region: "eu" } })
+		const rebased = rebase(saved, mine, latest)
+		expect(rebased.overlapping).toEqual([])
+		expect(changesFrom(latest, rebased.draft)).toEqual({
+			metadata: { team: "support", clear: null },
+			mcp_servers: [],
+			tools,
+		})
+		expect(editSourceBody(rebased.draft).metadata).toEqual({ team: "support", region: "eu" })
+	})
+
+	it("reports conflicting metadata changes on the same key and preserves matching edits", () => {
+		const saved = agent(1, { metadata: { team: "reports", owner: "Sam" } })
+		const base = draftOf(saved)
+		const mine = { ...base, metadata: { owner: "Pat" } }
+		const latest = agent(2, { metadata: { team: "support", owner: "Pat" } })
+		const rebased = rebase(saved, mine, latest)
+		expect(rebased.overlapping).toEqual(["metadata"])
+		expect(changesFrom(latest, rebased.draft)).toEqual({ metadata: { team: null } })
+	})
+
+	it("rebases an authored import while preserving other additions and removals", () => {
+		const compiled = (name: string) =>
+			({
+				type: "openapi_toolset",
+				name,
+				base_url: "https://reports.example",
+				operations: [
+					{
+						name: "listReports",
+						description: "List reports.",
+						method: "get",
+						path: "/reports",
+						parameters: [],
+						input_schema: { type: "object" },
+					},
+				],
+			}) as const
+		const first = compiled("first")
+		const removed = compiled("removed")
+		const added = compiled("added")
+		const base = agent(1, { tools: [first, removed] })
+		const latest = agent(2, { tools: [first, added] })
+		const original = editSourceBody(draftOf(base))
+		const authored = {
+			type: "openapi_toolset",
+			name: first.name,
+			document_url: "https://reports.example/openapi.json",
+		} as const
+		const mine = draftOf({ ...original, tools: [removed, authored] })
+		const rebased = rebase(base, mine, latest)
+		expect(rebased.overlapping).toEqual([])
+		expect(changesFrom(latest, rebased.draft).tools).toEqual([authored, added])
+
+		const overlapping = agent(2, { tools: [{ ...first, base_url: "https://example.org" }, added] })
+		expect(rebase(base, mine, overlapping).overlapping).toEqual(["OpenAPI tool first"])
 	})
 
 	it("sends nothing for an unedited agent, even with padding in its name", () => {
@@ -736,7 +827,7 @@ describe("carrying server edits onto a newer version", () => {
 	it("keeps a permission both editors chose without reporting a conflict", () => {
 		const draft = asking(draftOf(docs), "docs")
 		const { mcp_servers = [], tools = [] } = editSourceBody(draft)
-		const latest = { ...docs, version: 2, mcp_servers, tools }
+		const latest = { ...docs, version: 2, mcp_servers, tools: savedTools(tools) }
 		const rebased = rebase(docs, draft, latest)
 		expect(rebased.overlapping).toEqual([])
 		expect(rebased.orphaned).toEqual([])
@@ -964,7 +1055,7 @@ describe("agent drafts, for any agent", () => {
 				const theirs = edit(was, theirSteps, "theirs")
 				fc.pre(!hasProblems(problemsOf(theirs)))
 				const { mcp_servers = [], tools = [] } = editSourceBody(theirs)
-				const latest = { ...base, version: 2, mcp_servers, tools }
+				const latest = { ...base, version: 2, mcp_servers, tools: savedTools(tools) }
 				const current = draftOf(latest)
 				const rebased = rebase(base, mine, latest)
 				const kept = rebased.draft.servers.map(submittedServer)

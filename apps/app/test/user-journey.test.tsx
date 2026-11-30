@@ -29,7 +29,7 @@ import {
 } from "../src/queries.ts"
 import { queryClient, router as configuredRouter } from "../src/router.tsx"
 import dashboard from "../worker.ts"
-import { button, click, settle, type } from "./dom.tsx"
+import { button, click, settle, submit, type } from "./dom.tsx"
 
 const ORIGIN = "https://dashboard.test"
 let consoleErrors: Array<ReadonlyArray<unknown>> = []
@@ -282,17 +282,51 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 		apiKey: TEST_API_KEY,
 		fetch: apiFetch,
 	})
-	const page = await open(apiFetch, "/agents/new")
+	const writes: Array<{ readonly key: string | null; readonly body: string }> = []
+	const loseCreateResponse: typeof globalThis.fetch = async (input, init) => {
+		const request =
+			typeof input === "object" && "method" in input ? input : new Request(input, init)
+		if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/agents") {
+			return apiFetch(input, init)
+		}
+		writes.push({
+			key: request.headers.get("idempotency-key"),
+			body: await request.clone().text(),
+		})
+		const response = await apiFetch(input, init)
+		if (writes.length === 1) {
+			expect(response.ok).toBe(true)
+			await response.arrayBuffer()
+			return Response.json(
+				{
+					error: {
+						type: "api_error",
+						message: "Connection interrupted after the Agent was accepted.",
+					},
+				},
+				{ status: 502 },
+			)
+		}
+		return response
+	}
+	await act(async () => {
+		const { loadAgentSource } = await import("../src/agent-source.ts")
+		await loadAgentSource()
+	})
+	const page = await open(loseCreateResponse, "/agents/new")
 	try {
 		await waitFor(() => {
 			expect(page.container.querySelector("h1")?.textContent).toBe("New agent")
 		})
 		await click(button(page.container, "YAML"))
-		await waitFor(() => expect(field(page.container, "Agent definition")).toBeDefined())
+		await waitFor(() => expect(field(page.container, "Agent definition")).toBeDefined(), {
+			timeout: 10_000,
+		})
 		const source = [
 			"name: Shared reporter",
 			"model: gpt-6.2-sol",
 			"system: Original agent instructions.",
+			"metadata: {team: reporting}",
 			"tools:",
 			"  - type: custom",
 			"    name: lookup_report",
@@ -302,6 +336,18 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 			"      properties:",
 			"        reference: {type: string}",
 			"      required: [reference]",
+			"  - type: openapi_toolset",
+			"    name: reports",
+			"    document:",
+			"      openapi: 3.1.0",
+			"      info: {title: Reports, version: '1'}",
+			"      servers: [{url: 'https://reports.example.com'}]",
+			"      paths:",
+			"        /reports:",
+			"          get:",
+			"            operationId: listReports",
+			"            summary: List reports.",
+			"            responses: {'200': {description: Success}}",
 		].join("\n")
 		await type(field(page.container, "Agent definition"), `${source}\nunknown_field: reject this\n`)
 		await waitFor(() =>
@@ -314,21 +360,51 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 		await type(field(page.container, "Agent definition"), source)
 		await click(button(page.container, "Form"))
 		expect(field(page.container, "Name").value).toBe("Shared reporter")
+		await type(field(page.container, "Name"), "Team reporter")
 		expect(button(page.container, "Create agent").disabled, page.container.textContent ?? "").toBe(
 			false,
 		)
-		await click(button(page.container, "Create agent"))
+		await submit(page.container.querySelector("form"))
+		await waitFor(
+			() => {
+				expect(writes).toHaveLength(1)
+				expect(page.container.querySelector('[role="alert"]')?.textContent).toContain(
+					"Connection interrupted",
+				)
+				expect(button(page.container, "Create agent").disabled).toBe(false)
+			},
+			{ timeout: 10_000 },
+		)
+		expect(writes).toHaveLength(1)
+		expect((await otherUser.agents.list()).data).toHaveLength(1)
+		await submit(page.container.querySelector("form"))
 		await waitFor(() => {
 			expect(
 				page.container.querySelector("h1")?.textContent,
 				page.container.textContent ?? "",
-			).toBe("Shared reporter")
+			).toBe("Team reporter")
 		})
-		const agent = (await otherUser.agents.list()).data[0]
+		expect(writes).toHaveLength(2)
+		expect(writes[0]?.key).toEqual(expect.any(String))
+		expect(writes[1]).toEqual(writes[0])
+		const { data: agents } = await otherUser.agents.list()
+		expect(agents).toHaveLength(1)
+		const agent = agents[0]
 		if (agent === undefined) {
 			throw new Error("The YAML-authored agent was not persisted")
 		}
-		expect(agent.tools).toHaveLength(1)
+		expect(agent.metadata).toEqual({ team: "reporting" })
+		expect(agent.tools).toEqual([
+			expect.objectContaining({ type: "custom", name: "lookup_report" }),
+			expect.objectContaining({
+				type: "openapi_toolset",
+				name: "reports",
+				base_url: "https://reports.example.com",
+				operations: [
+					expect.objectContaining({ name: "listReports", method: "get", path: "/reports" }),
+				],
+			}),
+		])
 		await click(button(page.container, "Edit"))
 		await type(field(page.container, "Description"), "My unsaved description")
 		await otherUser.agents.update(agent.id, {
@@ -353,6 +429,7 @@ const agentJourney = async (apiFetch: typeof globalThis.fetch) => {
 		expect(saved.description).toBe("My unsaved description")
 		expect(saved.system).toBe("A teammate's newer instructions.")
 		expect(saved.tools).toEqual(agent.tools)
+		expect(saved.metadata).toEqual(agent.metadata)
 		const historical = await otherUser.agents.retrieve(agent.id, { version: 1 })
 		expect(historical.system).toBe("Original agent instructions.")
 		expect(historical.description).toBeNull()
@@ -1615,7 +1692,7 @@ describe("dashboard journeys through the production HTTP boundary and domain", (
 	)
 	it(
 		"authors YAML in the UI and explicitly rebases a stale edit without losing tools or historical versions",
-		{ timeout: 20_000, tags: ["acceptance", "ui-agent-conflict"] },
+		{ timeout: 45_000, tags: ["acceptance", "ui-agent-conflict"] },
 		async () => {
 			await Effect.runPromise(
 				Effect.gen(function* () {
