@@ -9,12 +9,126 @@ import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
 import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
 import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
-import { until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const model = "browser-journey-model"
+
+it.skipIf(!required && !chrome)(
+	"recovers a committed Agent after its create reply is lost in Chrome",
+	{ timeout: 45_000, tags: ["acceptance", "browser-agent-create-recovery"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to run the Agent recovery journey.")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (id) => id === model),
+				)
+				yield* Effect.promise(async () => {
+					const title = "Reading list helper"
+					const lost = "The Agent create reply was lost."
+					const requests: Array<{ key: string | null; body: unknown }> = []
+					let committed: string | undefined
+					const dashboardFetch: typeof fetch = async (input, init) => {
+						const request = new Request(input, init)
+						if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/agents") {
+							return apiFetch(request)
+						}
+						requests.push({
+							key: request.headers.get("idempotency-key"),
+							body: await request.clone().json(),
+						})
+						const result = await apiFetch(request)
+						if (requests.length !== 1) {
+							return result
+						}
+						expect(result.ok).toBe(true)
+						committed = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(
+							await result.json(),
+						).id
+						return Response.json(
+							{ error: { type: "upstream_error", message: lost } },
+							{ status: 502 },
+						)
+					}
+					await withDashboard(dashboardFetch, (origin) =>
+						withChrome(chrome, async (browser) => {
+							const { evaluate, send } = browser
+							const click = (label: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`
+							Array.from(document.querySelectorAll("button")).some(button => {
+								if (button.textContent.trim() !== ${JSON.stringify(label)} || button.disabled) return false
+								button.click()
+								return true
+							})
+						`),
+									label,
+								)
+							const fill = async (id: string, value: string) => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+								const field = document.getElementById(${JSON.stringify(id)})
+								if (!field || field.disabled) return false
+								field.focus()
+								field.select()
+								return document.activeElement === field
+							})()`),
+									id,
+								)
+								await send("Input.insertText", { text: value })
+							}
+							await send("Page.navigate", { url: origin + "/agents/new" })
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await click("Sign in")
+							await fill("agent-name", title)
+							await fill("agent-model", model)
+							await click("Create agent")
+							await until(
+								() =>
+									evaluate<boolean>(`
+							location.pathname === "/agents/new" && document.body.innerText.includes(${JSON.stringify(lost)})
+						`),
+								"a failed reply and the still-open Agent draft",
+							)
+							expect(await evaluate<string>(`document.getElementById("agent-name").value`)).toBe(
+								title,
+							)
+							assert.ok(committed)
+							await click("Create agent")
+							await until(
+								() =>
+									evaluate<boolean>(`
+							location.pathname.startsWith("/agents/agent_") && document.querySelector("h1")?.textContent === ${JSON.stringify(title)}
+						`),
+								"the recovered Agent page",
+							)
+							expect(await evaluate<string>("location.pathname")).toBe("/agents/" + committed)
+						}),
+					)
+					expect(requests[0]?.key).toEqual(expect.any(String))
+					expect(requests).toEqual([requests[0], requests[0]])
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						expect((await owner.agents.list()).data).toMatchObject([
+							{ id: committed, name: title, model: { id: model }, version: 1 },
+						])
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)
 
 it.skipIf(!required && !chrome)(
 	"signs in in Chrome, resolves an agent edit conflict, starts and schedules a task and opens integration examples",
