@@ -14,19 +14,14 @@ Built on Cloudflare Workers, Durable Objects, [Pi Durable](https://github.com/ea
 
 ## Quickstart
 
-Requires Node.js 22.0.0 or later, Bun 1.4.2 to build the CLI, a Cloudflare account (Workers Paid, R2 enabled), and model provider credentials or a [custom harness registration](apps/docs/guides/bring-a-custom-harness.mdx). Build from a clean checkout of a revision available in the upstream repository.
+Requires Node.js 22.0.0 or later, a Cloudflare account (Workers Paid, R2 enabled), and model provider credentials or a [custom harness registration](apps/docs/guides/bring-a-custom-harness.mdx).
 
 ```sh
-git clone https://github.com/checkfu/checkfu
-cd checkfu
-bun install --frozen-lockfile
-packages=$(mktemp -d)
-bun tools/release/Build.ts --prepare "$packages"
-npm install -g "$packages"/checkfu-[0-9]*.tgz
+npm install -g checkfu
 checkfu deploy
 ```
 
-`deploy` signs in to Cloudflare, prompts for a provider key, deploys the server revision built with your CLI, prints your API, MCP, and Dashboard URLs, and saves credentials in `~/.config/checkfu`. To update, check out the target upstream revision, repeat the build and install, then run `checkfu deploy` again.
+`deploy` signs in to Cloudflare, prompts for a provider key, deploys the latest `origin/main` commit, prints your API, MCP, and Dashboard URLs, and saves credentials in `~/.config/checkfu`. Run `checkfu deploy` again to update the server. To update the CLI itself, run `npm install -g checkfu@latest`.
 
 ## Interfaces
 

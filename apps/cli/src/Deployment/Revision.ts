@@ -64,7 +64,7 @@ export const readRevisions = async (stage: string): Promise<Revisions> => {
 
 const recoveryRequired = (candidate: string) =>
 	new Error(
-		`An apply from source ${candidate} may have changed this stage. Retry deploy with the CLI built for that revision to finish recovery.`,
+		`An apply from source ${candidate} may have changed this stage. Run checkfu deploy to finish that attempt before changing or destroying the stage.`,
 	)
 
 export const checkDeploymentRevision = (record: Revisions, source: string): string => {

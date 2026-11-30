@@ -3,14 +3,23 @@ import { constants } from "node:fs"
 import { chmod, lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { unpackTar } from "modern-tar"
+import * as Schema from "effect/Schema"
 import { readResponseBytes } from "./ResponseBytes.ts"
 
 export const REVISION = /^[a-f0-9]{40}$/
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const RUNTIME_MODE = 0o700
+const decodeMain = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			ref: Schema.Literal("refs/heads/main"),
+			object: Schema.Struct({ type: Schema.Literal("commit"), sha: Schema.String }),
+		}),
+	),
+)
 
 export interface Distribution {
-	readonly revision: string
+	readonly latest: (signal: AbortSignal) => Promise<string>
 	readonly source: (revision: string, signal: AbortSignal) => Promise<Uint8Array>
 	readonly download: (url: string, signal: AbortSignal) => Promise<Uint8Array>
 }
@@ -27,17 +36,32 @@ const bytes = async (response: Response, limit: number): Promise<Uint8Array> => 
 	return readResponseBytes(response.body, limit)
 }
 
-export const makeGithubDistribution = (
-	revision: string,
-	request: typeof fetch = fetch,
-): Distribution => {
+export const makeGithubDistribution = (request: typeof fetch = fetch): Distribution => {
 	const download: Distribution["download"] = async (url, signal) =>
 		bytes(
 			await request(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]) }),
 			150 * 1024 * 1024,
 		)
 	return {
-		revision,
+		latest: async (signal) => {
+			const response = await request(
+				"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
+				{
+					signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+					headers: { Accept: "application/vnd.github+json", "User-Agent": "checkfu-cli" },
+				},
+			)
+			if (!response.ok) {
+				throw new Error(
+					`Could not fetch origin/main (GitHub HTTP ${response.status}). Nothing was deployed; retry later.`,
+				)
+			}
+			const { object } = decodeMain(new TextDecoder().decode(await bytes(response, 16 * 1024)))
+			if (!REVISION.test(object.sha)) {
+				throw new Error("GitHub returned an invalid main revision. Nothing was deployed.")
+			}
+			return object.sha
+		},
 		source: (revision, signal) =>
 			download(`https://codeload.github.com/checkfu/checkfu/tar.gz/${revision}`, signal),
 		download,

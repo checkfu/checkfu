@@ -159,41 +159,46 @@ beforeEach(({ task }) => {
 })
 
 it(
-	"deploys the server from the exact source revision recorded for the installed CLI",
+	"resolves the latest main for each deploy with the same installed CLI",
 	{ timeout: 20_000, tags: ["acceptance", "deployment-source"] },
 	async () => {
-		const { commit } = Schema.decodeSync(
-			Schema.fromJsonString(Schema.Struct({ commit: Schema.String })),
-		)(await readFile(recordPath, "utf8"))
 		const config = join(scratch, "deploy-source")
 		const intercept = new URL(
 			`data:text/javascript,${encodeURIComponent(`
-			globalThis.fetch = async (url) => {
+			globalThis.fetch = async (input) => {
+				const url = typeof input === "object" && "url" in input ? input.url : String(input)
 				process.stderr.write(String(url) + "\\n")
+				if (String(url) === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
+					return Response.json({ref: "refs/heads/main", object: {type: "commit", sha: process.env.UPSTREAM_REVISION}})
+				}
 				return new Response(null, { status: 503 })
 			}
 		`)}`,
 		)
-		const deploy = (...args: Array<string>) =>
+		const deploy = (revision: string, ...args: Array<string>) =>
 			execute(consumerNode, ["--import", intercept.href, cli, "deploy", ...args], {
 				cwd: consumer,
-				env: env({ CHECKFU_CONFIG_DIR: config, CHECKFU_DEPLOY_REVISION: "b".repeat(40) }),
+				env: env({ CHECKFU_CONFIG_DIR: config, UPSTREAM_REVISION: revision }),
 				timeout: 15_000,
 			})
-		await expect(deploy()).rejects.toMatchObject({
+		await expect(deploy("c".repeat(40))).rejects.toMatchObject({
 			code: 2,
 			stderr: expect.stringContaining("checkfu deploy --yes"),
 		})
 		await expect(stat(config)).rejects.toMatchObject({ code: "ENOENT" })
-		const result = deploy("--yes")
-		await expect(result).rejects.toMatchObject({
-			stderr: expect.stringContaining(
-				`https://codeload.github.com/checkfu/checkfu/tar.gz/${commit}`,
-			),
-		})
-		await expect(result).rejects.toMatchObject({
-			stderr: expect.not.stringContaining("commits/main"),
-		})
+		for (const revision of ["c".repeat(40), "d".repeat(40)]) {
+			const result = deploy(revision, "--yes")
+			await expect(result).rejects.toMatchObject({
+				stderr: expect.stringContaining(
+					"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
+				),
+			})
+			await expect(result).rejects.toMatchObject({
+				stderr: expect.stringContaining(
+					`https://codeload.github.com/checkfu/checkfu/tar.gz/${revision}`,
+				),
+			})
+		}
 	},
 )
 
@@ -241,8 +246,12 @@ it.skipIf(
 			).toString("base64")
 			const module = new URL(
 				`data:text/javascript,${encodeURIComponent(`
-				globalThis.fetch = async (url) => {
+				globalThis.fetch = async (input) => {
+					const url = typeof input === "object" && "url" in input ? input.url : String(input)
 					process.stderr.write(String(url) + "\\n")
+					if (String(url) === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
+						return Response.json({ref: "refs/heads/main", object: {type: "commit", sha: ${JSON.stringify(commit)}}})
+					}
 					return String(url) === ${JSON.stringify(sourceUrl)}
 						? new Response(Buffer.from(${JSON.stringify(archive)}, "base64"))
 						: new Response(null, { status: 503 })

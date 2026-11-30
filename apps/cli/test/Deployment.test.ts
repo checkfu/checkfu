@@ -92,7 +92,8 @@ const fixture = async () => {
 	const calls: Array<string> = []
 	let revision = first
 	const distribution: Distribution = {
-		get revision() {
+		latest: async () => {
+			calls.push("latest")
 			return revision
 		},
 		source: async (sha) => {
@@ -154,8 +155,8 @@ describe("managed deployment lifecycle", () => {
 				},
 				signal(),
 			),
-		).rejects.toThrow("Build and install the CLI from the server's source revision")
-		expect(f.calls).toEqual([])
+		).rejects.toThrow("npm install -g checkfu@latest")
+		expect(f.calls).toEqual(["latest"])
 	})
 	it("holds the operation lock until cancellation has finished asynchronous cleanup", async () => {
 		const directory = await temporary()
@@ -221,7 +222,7 @@ describe("managed deployment lifecycle", () => {
 			await acquireOperation(join(directory, "deploy"))
 		)()
 	})
-	it("uses the installed revision and preserves stage data across upgrades and reinstalls", async () => {
+	it("resolves main on every deploy and preserves stage data across upgrades and reinstalls", async () => {
 		const directory = await temporary()
 		const f = await fixture()
 		const installed = await prepareManaged(
@@ -240,7 +241,7 @@ describe("managed deployment lifecycle", () => {
 		const repeated = await prepareManaged(directory, { operation: "deploy" }, f.options, signal())
 		expect(repeated.root).toBe(installed.root)
 		expect(repeated.stage).toBe("staging")
-		expect(f.calls).toEqual([`source:${first}`, "runtime", "install"])
+		expect(f.calls).toEqual(["latest", `source:${first}`, "runtime", "install", "latest"])
 		f.next()
 		const updated = await prepareManaged(directory, { operation: "deploy" }, f.options, signal())
 		expect(updated.root).not.toBe(installed.root)
@@ -433,11 +434,9 @@ describe("managed deployment lifecycle", () => {
 				prepareManaged(directory, { operation: "destroy", stage: "live" }, f.options, signal()),
 			).rejects.toThrow(`An apply from source ${third} may have changed this stage`)
 			f.next(second)
-			await expect(deploy("live")).rejects.toThrow(
-				`Retry deploy with the CLI built for that revision`,
-			)
-			f.next(third)
-			await applyRevision(await deploy("live"))
+			const retry = await deploy("live")
+			expect(retry.revision).toBe(third)
+			await applyRevision(retry)
 			expect(await candidates()).toEqual([first])
 			await symlink(join(sources, first), join(sources, "d".repeat(40)))
 			expect(await candidates()).toEqual([first])
@@ -490,7 +489,21 @@ describe("managed deployment lifecycle", () => {
 		const f = await fixture()
 		const deploying = await prepareManaged(directory, { operation: "deploy" }, f.options, signal())
 		await beginApply(deploying.dataRoot, source(first))
-		const retry = await prepareManaged(directory, { operation: "deploy" }, f.options, signal())
+		f.next()
+		const retry = await prepareManaged(
+			directory,
+			{ operation: "deploy" },
+			{
+				...f.options,
+				distribution: {
+					...f.distribution,
+					latest: async () => {
+						throw new Error("Recovery must not depend on main or GitHub")
+					},
+				},
+			},
+			signal(),
+		)
 		expect(retry).toMatchObject(source(first))
 		await expect(
 			beginApply(retry.dataRoot, { revision: first, image: image(second) }),
@@ -503,7 +516,7 @@ describe("managed deployment lifecycle", () => {
 			signal(),
 		)
 		expect(recovered).toMatchObject(source(first))
-		expect(f.calls).toEqual([`source:${first}`, "runtime", "install"])
+		expect(f.calls).toEqual(["latest", `source:${first}`, "runtime", "install"])
 	})
 
 	it("repairs missing dependencies without fetching recorded source or disturbing stage data", async () => {
@@ -582,22 +595,54 @@ describe("managed deployment lifecycle", () => {
 })
 
 describe("deployment downloads", () => {
-	it("downloads source for the packaged revision without resolving a branch", async () => {
+	it("resolves main once and downloads that immutable commit even if main moves", async () => {
 		const calls: Array<string> = []
-		const distribution = makeGithubDistribution(first, async (input) => {
-			const url = String(input)
+		let main = first
+		const distribution = makeGithubDistribution(async (input) => {
+			const url = typeof input === "object" && "url" in input ? input.url : String(input)
 			calls.push(url)
+			if (url === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
+				return Response.json({ ref: "refs/heads/main", object: { type: "commit", sha: main } })
+			}
 			return new Response("source")
 		})
-		expect(distribution.revision).toBe(first)
-		await expect(distribution.source(distribution.revision, signal())).resolves.toEqual(
+		const selected = await distribution.latest(signal())
+		expect(selected).toBe(first)
+		main = second
+		await expect(distribution.source(selected, signal())).resolves.toEqual(
 			new TextEncoder().encode("source"),
 		)
-		expect(calls).toEqual([`https://codeload.github.com/checkfu/checkfu/tar.gz/${first}`])
+		expect(calls).toEqual([
+			"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
+			`https://codeload.github.com/checkfu/checkfu/tar.gz/${first}`,
+		])
+		await expect(distribution.latest(signal())).resolves.toBe(second)
+	})
+	it("refuses unavailable, invalid and oversized main metadata before downloading source", async () => {
+		for (const response of [
+			new Response(null, { status: 403 }),
+			new Response("not JSON"),
+			Response.json({ ref: "refs/heads/main", object: { type: "commit", sha: "../escape" } }),
+			Response.json({ ref: "refs/heads/other", object: { type: "commit", sha: first } }),
+			Response.json({ ref: "refs/heads/main", object: { type: "tag", sha: first } }),
+			Response.json({
+				ref: "refs/heads/main",
+				object: { type: "commit", sha: first },
+				padding: "x".repeat(16 * 1024),
+			}),
+		]) {
+			const calls: Array<string> = []
+			const distribution = makeGithubDistribution(async (input) => {
+				calls.push(typeof input === "object" && "url" in input ? input.url : String(input))
+				return response
+			})
+			await expect(distribution.latest(signal())).rejects.toThrow()
+			expect(calls).toEqual(["https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main"])
+		}
 	})
 	it("reports a failed source download", async () => {
 		await expect(
-			makeGithubDistribution(first, async () => new Response(null, { status: 403 })).source(
+			makeGithubDistribution(async () => new Response(null, { status: 403 })).source(
 				first,
 				signal(),
 			),

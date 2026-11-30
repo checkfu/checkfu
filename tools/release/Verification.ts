@@ -597,9 +597,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		usesPackageCandidates: true,
 		group: "clients",
 		file: suite.clients,
-		promise: "Deploy the server revision built with the installed CLI",
+		promise: "Deploy the latest main commit without updating the installed CLI",
 		surfaces: ["cli"],
-		boundary: "installed candidate CLI; deployment source URL compared with the qualified commit",
+		boundary:
+			"installed candidate CLI; controlled GitHub ref responses advance between deploys; immutable source URLs match each resolved commit before any Cloudflare mutation",
 		notApplicable: "Only the CLI deploys Checkfu",
 	},
 	{

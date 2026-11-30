@@ -49,7 +49,7 @@ const readManifest = async (file: string) => {
 	} catch (error) {
 		if (Schema.isSchemaError(error)) {
 			throw new Error(
-				"This CLI and server use different deployment protocols. Build and install the CLI from the server's source revision, then retry.",
+				"This CLI and server use different deployment protocols. Update the CLI with `npm install -g checkfu@latest`, then retry.",
 				{ cause: error },
 			)
 		}
@@ -219,8 +219,18 @@ const prepareSource = async (
 		throw new Error(`Finish the previous destroy with \`checkfu destroy --stage ${stage}\` first.`)
 	}
 	const destroying = operation === "destroy" ? destroySource(recorded, stage) : undefined
-	const revision =
-		destroying?.revision ?? checkDeploymentRevision(recorded, options.distribution.revision)
+	const retained = destroying ?? recorded.candidate
+	let revision: string
+	if (retained === null) {
+		options.announce("Fetching the latest origin/main commit…")
+		revision = await options.distribution.latest(signal)
+	} else {
+		revision = retained.revision
+		if (destroying === undefined) {
+			options.announce(`Finishing the interrupted deployment from ${revision.slice(0, 12)}…`)
+		}
+	}
+	checkDeploymentRevision(recorded, revision)
 	const root = join(base, "sources", revision)
 	await mkdir(dirname(root), { recursive: true, mode: 0o700 })
 	if (!(await sourceIsValid(root))) {

@@ -52,7 +52,8 @@ it.skipIf(process.platform === "win32")(
 				{ operation: "deploy", stage: "staging" },
 				{
 					distribution: {
-						...makeGithubDistribution("a".repeat(40)),
+						...makeGithubDistribution(),
+						latest: async () => "a".repeat(40),
 						source: async () => archive,
 					},
 					target: `${process.platform}-${process.arch}`,
