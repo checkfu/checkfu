@@ -17,6 +17,7 @@ export interface HarnessTurnDriver {
 	readonly settle: (
 		request: PiTurnRequest,
 		signal: AbortSignal,
+		segment?: number,
 	) => Promise<HarnessTurnOutcome | null>
 	readonly abort: (operationId: string) => Promise<boolean>
 	readonly alarm: () => Promise<void>

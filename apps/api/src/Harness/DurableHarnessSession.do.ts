@@ -6,8 +6,15 @@ import { makeHarnessToolActions } from "./ToolActions.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
+import * as HttpServerRequest from "effect/http/HttpServerRequest"
+import * as HttpServerResponse from "effect/http/HttpServerResponse"
+import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
-import { localDevBaseUrl } from "../Pi/PiModels.ts"
+import {
+	DEFAULT_ANTHROPIC_BASE_URL,
+	DEFAULT_OPENAI_BASE_URL,
+	localDevBaseUrl,
+} from "../Pi/PiModels.ts"
 import type { PiActionAnswer, PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
 import { optionalSecret } from "../Secrets.ts"
 import { turnCallLog } from "../Pi/PiTurnCalls.ts"
@@ -16,6 +23,8 @@ import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { makeAlternateTurns } from "./AlternateTurns.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { failedHarnessTurn } from "./HarnessTurn.ts"
+import { makeNativeContainer, NativeHarnessMachine } from "./Native/NativeContainer.ts"
+import { makeNativeRelay } from "./Native/NativeRelay.ts"
 import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
 
 export interface DurableHarnessSessionShape {
@@ -42,11 +51,15 @@ export class DurableHarnessSession extends Cloudflare.DurableObject<
 
 export const DurableHarnessSessionLive = DurableHarnessSession.make(
 	Effect.gen(function* () {
-		const { raw } = yield* Cloudflare.DurableObjectState
+		const state = yield* Cloudflare.DurableObjectState
+		const { raw } = state
+		const machine = yield* NativeHarnessMachine
 		const workspace = yield* Cloudflare.Workers.bindWorker(Cloudflare.Worker.ref(PiHarnessWorker))
 		const api = yield* bindApiAs("harness", Cloudflare.Worker.ref(ApiWorker))
 		const anthropic = yield* Effect.orDie(optionalSecret("ANTHROPIC_API_KEY"))
 		const baseUrl = yield* localDevBaseUrl("CHECKFU_ANTHROPIC_BASE_URL")
+		const openai = yield* Effect.orDie(optionalSecret("OPENAI_API_KEY"))
+		const openaiBaseUrl = yield* localDevBaseUrl("CHECKFU_OPENAI_BASE_URL")
 		const deepSeekKey = yield* Effect.orDie(optionalSecret("DEEPSEEK_API_KEY"))
 		const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
 		return yield* Effect.succeed(
@@ -57,7 +70,27 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 				}
 				const custom = yield* customHarnessRegistration
 				const run = Effect.runPromiseWith(yield* Effect.context<never>())
+				const runNative = Effect.runPromiseWith(yield* Effect.context<RuntimeContext>())
 				const storage = raw.storage
+				const native = yield* makeNativeContainer(state, machine)
+				const relay = makeNativeRelay({
+					session,
+					storage,
+					record: {
+						begin: async (input) => {
+							const result = await run(api.beginModelUsage(input).pipe(Effect.retry({ times: 2 })))
+							if (!result.ok) {
+								throw new Error("Model usage admission refused.")
+							}
+						},
+						settle: async (input) => {
+							const result = await run(api.settleModelUsage(input).pipe(Effect.retry({ times: 2 })))
+							if (!result.ok) {
+								throw new Error("Model usage settlement refused.")
+							}
+						},
+					},
+				})
 				const sql = {
 					exec: (query: string, ...args: ReadonlyArray<unknown>) =>
 						storage.sql.exec(query, ...args),
@@ -129,6 +162,41 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 						})
 						const host = { ctx: raw, first, tools }
 						switch (first.harness) {
+							case "codex":
+							case "claude-code": {
+								const codex = first.harness === "codex"
+								const credentials = codex ? openai : anthropic
+								if (credentials === null) {
+									return {
+										submit: async () => {},
+										settle: async () =>
+											failedHarnessTurn(
+												"native_provider_unavailable",
+												"The native harness provider is not configured.",
+												true,
+											),
+										abort: async () => true,
+										alarm: async () => {},
+									}
+								}
+								const { openNativeHarness } = await import("./Native/NativeHarness.ts")
+								const endpoint = codex
+									? `${openaiBaseUrl ?? DEFAULT_OPENAI_BASE_URL}/responses`
+									: `${baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL}/v1/messages`
+								return openNativeHarness({
+									...host,
+									harness: first.harness,
+									binding: {
+										provider: codex ? "openai" : "anthropic",
+										endpoint,
+										key: Redacted.value(credentials),
+									},
+									relay,
+									send: (step, signal) => runNative(native.step(step), { signal }),
+									history: (request) => alternate.history(request),
+									restoreWorkspace: actions.restoreWorkspace,
+								})
+							}
 							case "deepseek": {
 								const { openDeepSeek } = await import("./DeepSeek/DeepSeek.ts")
 								return openDeepSeek({
@@ -187,6 +255,12 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					},
 				)
 				return {
+					fetch: Effect.gen(function* () {
+						const request = yield* HttpServerRequest.toWeb(
+							yield* HttpServerRequest.HttpServerRequest,
+						)
+						return HttpServerResponse.fromWeb(yield* Effect.promise(() => relay.fetch(request)))
+					}).pipe(Effect.orDie),
 					runTurn: (request: PiTurnRequest) => Effect.promise(() => alternate.run(request)),
 					recoverTurn: (operation: string, segment?: number) =>
 						Effect.promise(() => alternate.recover(operation, segment)),

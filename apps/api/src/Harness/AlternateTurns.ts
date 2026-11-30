@@ -295,7 +295,7 @@ export const makeAlternateTurns = (
 		await abort(id)
 		return interruptedTurn
 	}
-	const run = async (input: PiTurnRequest): Promise<PiTurnOutcome> => {
+	const run = async (input: PiTurnRequest, segment?: number): Promise<PiTurnOutcome> => {
 		if (!validTurn(input.turn)) {
 			return failedHarnessTurn("invalid_turn", "A Session turn must be a positive integer.", true)
 		}
@@ -337,6 +337,12 @@ export const makeAlternateTurns = (
 		if (previous !== undefined) {
 			return previous.outcome
 		}
+		const lastPause = storedPause(id)
+		const currentSegment =
+			segment ??
+			(lastPause?.charged && lastPause.sealedSegment !== undefined
+				? lastPause.sealedSegment + 1
+				: 1)
 		const stored = storedRequest(id)
 		const pending = stored === undefined ? input : stored
 		if (
@@ -373,7 +379,7 @@ export const makeAlternateTurns = (
 				void submit().then(submission.resolve, submission.reject)
 				await submission.promise
 				signal.throwIfAborted()
-				const outcome = await engine.settle(pending, signal)
+				const outcome = await engine.settle(pending, signal, currentSegment)
 				signal.throwIfAborted()
 				const settled =
 					outcome ??
@@ -429,7 +435,7 @@ export const makeAlternateTurns = (
 				return cancelledOutcome(id)
 			}
 			const pending = request(id)
-			return pending === undefined ? Promise.resolve(null) : run(pending)
+			return pending === undefined ? Promise.resolve(null) : run(pending, segment)
 		},
 		abort,
 		alarm: async () => {

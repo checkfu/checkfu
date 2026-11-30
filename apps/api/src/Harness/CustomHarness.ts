@@ -55,19 +55,35 @@ type Cursor =
 	  }
 	| Settled
 
-interface CustomHarnessOptions {
+interface SteppedHarnessContext {
 	readonly ctx: {
 		readonly id: Pick<RawObject["id"], "name">
 		readonly storage: CustomHarnessStorage
 	}
 	readonly first: PiTurnRequest
 	readonly tools: HarnessToolHost
-	readonly endpoint: string
-	readonly token: string
 	readonly history: (request: PiTurnRequest) => History
 	readonly restoreWorkspace: ReturnType<typeof makeHarnessToolActions>["restoreWorkspace"]
+}
+
+interface StepHttpEndpoint {
+	readonly endpoint: string
+	readonly token: string
 	readonly send?: typeof fetch
 }
+
+type CustomHarnessOptions = SteppedHarnessContext &
+	(
+		| StepHttpEndpoint
+		| {
+				readonly step: (
+					request: CustomHarnessRequest,
+					turn: PiTurnRequest,
+					signal: AbortSignal,
+					segment: number,
+				) => Promise<CustomHarnessResponse | PiTurnOutcome>
+		  }
+	)
 
 const stringifyRequest = Schema.encodeSync(Schema.fromJsonString(CustomHarnessRequest))
 const parseResponse = Schema.decodeUnknownOption(Schema.fromJsonString(CustomHarnessResponse), {
@@ -116,7 +132,7 @@ const requestBody = (progress: StepProgress): string | null => {
 }
 
 const postStep = async (
-	options: Pick<CustomHarnessOptions, "endpoint" | "token" | "send">,
+	options: StepHttpEndpoint,
 	body: string,
 	signal: AbortSignal,
 ): Promise<CustomHarnessResponse | PiTurnOutcome> => {
@@ -190,7 +206,7 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 
 	return {
 		submit: async () => {},
-		settle: async (request, signal) => {
+		settle: async (request, signal, segment = 1) => {
 			const key = attemptKey(request.operationId)
 			const read = () => storage.kv.get<Cursor>(key)
 			const write = <State extends Cursor>(state: State) => {
@@ -278,7 +294,18 @@ export const openCustomHarness = (options: CustomHarnessOptions): HarnessTurnDri
 							write({ status: "sending", progress })
 							await storage.sync()
 							assertActive()
-							const response = await postStep(options, body, signal)
+							const response = !("step" in options)
+								? await postStep(options, body, signal)
+								: await options.step(
+										{
+											...progress.prompt,
+											step: progress.results.length + 1,
+											tool_results: progress.results.map(({ wire }) => wire),
+										},
+										request,
+										signal,
+										segment,
+									)
 							assertActive()
 							if ("ok" in response) {
 								return finish(response)

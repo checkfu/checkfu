@@ -82,19 +82,27 @@ const isToolResult = Schema.is(
 	}),
 )
 
-const productModelAnswer = (body: string) => {
+const aliasOf = (name: string) => /^(?:mcp__checkfu__)?cf\d+_(.*)$/u.exec(name)?.[1]
+
+const modelToolName = (body: string, canonical: string, native: boolean) =>
+	declaredTools(body).tools?.find(({ name }) => (native ? aliasOf(name) : name) === canonical)?.name
+
+const productModelAnswer = (body: string, native = false) => {
 	const results = decodeProductResults(body).messages.flatMap(({ content }) =>
 		typeof content === "string" ? [] : content.filter(isToolResult),
 	)
-	return productJourneyStep(
+	const step = productJourneyStep(
 		(id) => {
 			const result = results.find(({ tool_use_id }) => tool_use_id === id)
 			return result === undefined
 				? undefined
 				: { text: JSON.stringify(result.content), isError: result.is_error === true }
 		},
-		(name) => offersTool(body, name),
+		(name) => modelToolName(body, name, native) !== undefined,
 	)
+	return "tool" in step
+		? { ...step, tool: modelToolName(body, step.tool, native) ?? step.tool }
+		: step
 }
 
 const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessResponse => {
@@ -110,25 +118,103 @@ const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessRespon
 		: { version: 1, type: "reply", text: step.text }
 }
 
+const isOutput = Schema.is(
+	Schema.Struct({ type: Schema.Literal("function_call_output"), output: Schema.String }),
+)
+const codexOutputs = (request: RecordedOpenAIRequest) => {
+	const input = request.body["input"]
+	return Schema.is(Schema.Array(Schema.Unknown))(input)
+		? input.flatMap((item) => (isOutput(item) ? [item.output] : []))
+		: []
+}
+
 const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
-	if (request.lastUserText !== productJourneyPrompt) {
-		return { kind: "http_error", status: 400, message: "Unknown handoff prompt." }
+	const codex = request.model === "gpt-5.4"
+	if (!request.userTexts.includes(productJourneyPrompt)) {
+		if (codex) {
+			const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
+			if (call !== undefined) {
+				const tool = request.toolNames.find((name) => aliasOf(name) === call.tool)
+				const result = codexOutputs(request).at(-1)
+				if (tool !== undefined) {
+					return result === undefined
+						? { kind: "tool_call", name: tool, callId: call.id, arguments: call.input }
+						: { kind: "reply", text: call.reply(result) }
+				}
+			}
+		}
+		return { kind: "http_error", status: 400, message: "Unknown scripted request." }
 	}
-	const [searchResult, ...toolOutputs] = request.toolOutputs
-	if (searchResult === undefined) {
+	const outputs = codex ? codexOutputs(request) : request.toolOutputs.slice(1)
+	if (!codex && request.toolOutputs.length === 0) {
 		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo lookup" } }
 	}
+	const actualName = (name: string) =>
+		request.toolNames.find((tool) => (codex ? aliasOf(tool) : tool) === name)
 	const step = productJourneyStep(
 		(_id, index) => {
-			const text = toolOutputs[index]
+			const text = outputs[index]
 			return text === undefined ? undefined : { text }
 		},
-		(name) => request.toolNames.includes(name),
+		(name) => actualName(name) !== undefined,
 	)
 	return "tool" in step
-		? { kind: "tool_call", name: step.tool, arguments: step.input }
+		? {
+				kind: "tool_call",
+				name: actualName(step.tool) ?? step.tool,
+				arguments: step.input,
+				callId: `call_${step.id}`,
+			}
 		: { kind: "reply", text: step.text }
 }
+
+const orderPrompt = "Fetch test order 42."
+const approvalPrompt = "Ask before loading the order."
+const durableToolCases = [
+	{
+		prompt: restartedApprovalPrompt("codex"),
+		tool: restartedApprovalTool,
+		id: restartedApprovalCall,
+		input: { text: "codex" },
+		reply: (answer: string) =>
+			answer.includes("echo:codex") ? "Approved echo:codex" : "Incorrect result.",
+	},
+	{
+		prompt: restartedApprovalPrompt("claude-code"),
+		tool: restartedApprovalTool,
+		id: restartedApprovalCall,
+		input: { text: "claude-code" },
+		reply: (answer: string) =>
+			answer.includes("echo:claude-code") ? "Approved echo:claude-code" : "Incorrect result.",
+	},
+	{
+		prompt: orderPrompt,
+		tool: "lookup_order",
+		id: "toolu_lookup_order",
+		input: { order: "42" },
+		reply: (answer: string) =>
+			answer.includes("shipped on Tuesday")
+				? "Order result: shipped on Tuesday"
+				: "Unexpected order result.",
+	},
+	{
+		prompt: approvalPrompt,
+		tool: "mcp__orders__lookup",
+		id: "toolu_approve_order",
+		input: {},
+		reply: (answer: string) =>
+			answer.includes("Restricted by the owner.") ? "Order lookup denied." : "Unexpected decision.",
+	},
+] satisfies ReadonlyArray<{
+	readonly prompt: string
+	readonly tool: string
+	readonly id: string
+	readonly input: Schema.JsonObject
+	readonly reply: (answer: string) => string
+}>
+
+const durableToolScript = (includes: (prompt: string) => boolean) =>
+	durableToolCases.find(({ prompt }) => includes(prompt))
 
 const helpers = () =>
 	piSessionHelpers({
@@ -209,7 +295,7 @@ beforeAll(async () => {
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model }) => {
 		if (body.includes(productJourneyPrompt)) {
-			return productModelAnswer(body)
+			return productModelAnswer(body, model === "claude-sonnet-4-6")
 		}
 		if (body.includes(catalogAfter)) {
 			if (!offersTool(body, refreshedTool)) {
@@ -230,23 +316,15 @@ beforeAll(async () => {
 				? { text: body.includes("echo:deepseek") ? "Approved echo:deepseek" : "Incorrect result." }
 				: { tool: restartedApprovalTool, id: restartedApprovalCall, input: { text: "deepseek" } }
 		}
-		if (body.includes("Fetch test order 42.") && offersTool(body, "lookup_order")) {
-			return body.includes('"tool_use_id":"toolu_lookup_order"')
-				? {
-						text: body.includes("shipped on Tuesday")
-							? "Order result: shipped on Tuesday"
-							: "Unexpected order result.",
-					}
-				: { tool: "lookup_order", id: "toolu_lookup_order", input: { order: "42" } }
-		}
-		if (body.includes("Ask before loading the order.") && offersTool(body, "mcp__orders__lookup")) {
-			return body.includes('"tool_use_id":"toolu_approve_order"')
-				? {
-						text: body.includes("Restricted by the owner.")
-							? "Order lookup denied."
-							: "Unexpected decision.",
-					}
-				: { tool: "mcp__orders__lookup", id: "toolu_approve_order", input: {} }
+		const native = model === "claude-sonnet-4-6"
+		const ordered = durableToolScript((prompt) => body.includes(prompt))
+		if (ordered !== undefined) {
+			const tool = modelToolName(body, ordered.tool, native)
+			if (tool !== undefined) {
+				return body.includes(`"tool_use_id":"${ordered.id}"`)
+					? { text: ordered.reply(body) }
+					: { tool, id: ordered.id, input: ordered.input }
+			}
 		}
 		if (body.includes(followUpInput)) {
 			return { text: "I finished the follow-up." }
@@ -353,6 +431,8 @@ const productModels = {
 	opencode: "anthropic/claude-sonnet-5-5",
 	deepseek: "deepseek-flash",
 	custom: "research-v1",
+	codex: "gpt-5.4",
+	"claude-code": "anthropic/claude-sonnet-4-6",
 } satisfies Record<AgentHarness, string>
 
 it.for(AGENT_HARNESSES)(
@@ -932,11 +1012,10 @@ it(
 	async () => {
 		const { createResource, apiJson, listAllEvents } = helpers()
 		const environment = await createResource("/v1/environments", { name: "Durable tool actions" })
-		const models = [
-			{ harness: "deepseek", model: "deepseek-flash" },
-			{ harness: "opencode", model: "anthropic/claude-sonnet-5-5" },
-			{ harness: "custom", model: "research-v1" },
-		]
+		const models = AGENT_HARNESSES.filter((harness) => harness !== "pi").map((harness) => ({
+			harness,
+			model: productModels[harness],
+		}))
 		const cases = [
 			{ prompt: "Fetch test order 42.", event: "agent.custom_tool_use" },
 			{ prompt: "Ask before loading the order.", event: "agent.mcp_tool_use" },
@@ -1061,17 +1140,16 @@ it(
 					.map(({ content }) => content?.[0]?.text),
 			).toEqual([customResult ? "Order result: shipped on Tuesday" : "Order lookup denied."])
 		}
-		expect(
-			provider.calls.filter(
-				({ body }) => body.includes("Fetch test order 42.") && offersTool(body, "lookup_order"),
-			),
-		).toHaveLength(4)
-		expect(
-			provider.calls.filter(
-				({ body }) =>
-					body.includes("Ask before loading the order.") && offersTool(body, "mcp__orders__lookup"),
-			),
-		).toHaveLength(4)
+		for (const { prompt, tool } of durableToolCases.slice(-2)) {
+			expect(
+				provider.calls.filter(
+					({ body, model }) =>
+						body.includes(prompt) &&
+						modelToolName(body, tool, model === "claude-sonnet-4-6") !== undefined,
+				),
+			).toHaveLength(6)
+			expect(openAI.requests.filter(({ userTexts }) => userTexts.includes(prompt))).toHaveLength(2)
+		}
 		expect(
 			custom.calls.filter(({ input }) => input === "Fetch test order 42.").map(({ step }) => step),
 		).toEqual([1, 2])
@@ -1084,22 +1162,20 @@ it(
 )
 
 it(
-	"executes each approved DeepSeek and custom Connection call once after a restart",
+	"executes each approved Connection call once across runtime restarts",
 	{ tags: ["acceptance", "alternate-approved-after-restart"], timeout: 480_000 },
 	async () => {
 		const mcp = await startFakeMcpServer(null, { modern: true })
 		try {
 			const { createResource, apiJson, listAllEvents, waitForSession } = helpers()
 			const environment = await createResource("/v1/environments", { name: "Restart approvals" })
-			const agents = [
-				{ harness: "deepseek", model: "deepseek-flash" },
-				{ harness: "custom", model: "research-v1" },
-			]
+			const agents = ["deepseek", "custom", "codex", "claude-code"] as const
 			const pending = []
-			for (const spec of agents) {
+			for (const harness of agents) {
 				const agent = await createResource("/v1/agents", {
 					name: "Restart approvals",
-					...spec,
+					harness,
+					model: productModels[harness],
 					mcp_servers: [{ type: "url", name: "restart", url: mcp.url }],
 				})
 				const session = await createResource("/v1/sessions", {
@@ -1113,7 +1189,7 @@ it(
 						events: [
 							{
 								type: "user.message",
-								content: [{ type: "text", text: restartedApprovalPrompt(spec.harness) }],
+								content: [{ type: "text", text: restartedApprovalPrompt(harness) }],
 							},
 						],
 					},
@@ -1125,9 +1201,9 @@ it(
 					({ type, name }) => type === "agent.mcp_tool_use" && name === "echo",
 				)
 				if (call?.tool_use_id === undefined) {
-					throw new Error(`The ${spec.harness} output has no pending approval.`)
+					throw new Error(`The ${harness} output has no pending approval.`)
 				}
-				pending.push({ ...spec, path, sessionId: session.id, action: call.tool_use_id })
+				pending.push({ harness, path, sessionId: session.id, action: call.tool_use_id })
 			}
 			expect(mcp.calls).toEqual([])
 			const stage = worker.stage
@@ -1163,10 +1239,9 @@ it(
 				])
 				expect(mcp.calls).toHaveLength(index + 1)
 			}
-			expect(mcp.calls.map(({ tool, arguments: args }) => ({ tool, args }))).toEqual([
-				{ tool: "echo", args: { text: "deepseek" } },
-				{ tool: "echo", args: { text: "custom" } },
-			])
+			expect(mcp.calls.map(({ tool, arguments: args }) => ({ tool, args }))).toEqual(
+				agents.map((harness) => ({ tool: "echo", args: { text: harness } })),
+			)
 		} finally {
 			await mcp.close()
 		}

@@ -1,0 +1,113 @@
+import { expect, it } from "vitest"
+import { makeNativeModel, nativeModelPrice } from "../src/Harness/Native/NativeModel.ts"
+import type { NativeModelScope } from "../src/Harness/Native/NativeModel.ts"
+import { startFakeOpenAIResponsesServer } from "./workerd/FakeOpenAIResponsesServer.ts"
+
+const tool = "cf0_lookup"
+const model = "gpt-5.4"
+const session = "sess_00000000000000000000000000000000"
+const pricing = nativeModelPrice("openai", model)
+
+const request = () =>
+	new Request("http://checkfu-native.internal/v1/responses", {
+		method: "POST",
+		body: JSON.stringify({
+			model,
+			stream: true,
+			input: "Please check this.",
+			authorization: "guest-route-token",
+			previous_response_id: "resp_untrusted",
+			background: true,
+			tools: [
+				{ type: "function", name: tool, parameters: { type: "object" } },
+				{ type: "mcp", name: tool, server_url: "https://example.test" },
+				{ type: "function", name: "not-admitted", parameters: { type: "object" } },
+			],
+		}),
+	})
+
+const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) => {
+	const provider = await startFakeOpenAIResponsesServer(() => ({ kind: "reply", text: "Checked." }))
+	const relay = makeNativeModel(
+		{ provider: "openai", endpoint: `${provider.baseUrl}/responses`, key: "worker-credential" },
+		{
+			session,
+			turn: 1,
+			model,
+			pricing,
+			names: new Set([tool]),
+			active: () => !signal.aborted,
+			signal,
+			record,
+			observed: () => {},
+		},
+	)
+	return { provider, relay }
+}
+
+it("refuses another provider dispatch when a native step loses its metering receipt", async () => {
+	const { provider, relay } = await fixture(
+		{
+			begin: async (input) => {
+				expect(JSON.parse(input.pricing_json)).toMatchObject({ type: "catalog" })
+			},
+			settle: async (input) => {
+				expect(input).toMatchObject({
+					usage_known: true,
+					input_tokens: 12,
+					output_tokens: 6,
+					cost: { type: "catalog_estimate", micro_usd: expect.any(Number) },
+				})
+				throw new Error("Meter unavailable.")
+			},
+		},
+		AbortSignal.timeout(10_000),
+	)
+	try {
+		const first = await relay(request())
+		expect(first.status).toBe(200)
+		await expect(first.text()).rejects.toThrow("Meter unavailable.")
+		expect((await relay(request())).status).toBe(409)
+		expect(provider.requests).toHaveLength(1)
+		const upstream = provider.requests[0]
+		expect(upstream?.authorization).toBe("Bearer worker-credential")
+		expect(upstream?.body).toMatchObject({
+			tools: [{ type: "function", name: tool, parameters: { type: "object" } }],
+			store: false,
+			parallel_tool_calls: false,
+		})
+		expect(upstream?.body).not.toHaveProperty("background")
+		expect(upstream?.body).not.toHaveProperty("previous_response_id")
+		expect(upstream?.body).not.toHaveProperty("authorization")
+	} finally {
+		await provider.close()
+	}
+})
+
+it("records zero cost when interruption wins after admission but before dispatch", async () => {
+	const interruption = new AbortController()
+	const receipts: Array<Parameters<NativeModelScope["record"]["settle"]>[0]> = []
+	const { provider, relay } = await fixture(
+		{
+			begin: async () => interruption.abort(),
+			settle: async (input) => {
+				receipts.push(input)
+			},
+		},
+		interruption.signal,
+	)
+	try {
+		expect((await relay(request())).status).toBe(403)
+		expect(provider.requests).toHaveLength(0)
+		expect(receipts).toMatchObject([
+			{
+				usage_known: true,
+				input_tokens: 0,
+				output_tokens: 0,
+				cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
+			},
+		])
+	} finally {
+		await provider.close()
+	}
+})

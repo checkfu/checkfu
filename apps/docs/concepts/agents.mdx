@@ -44,14 +44,16 @@ Only `name` and `model` are required. See the [Create an agent](/api-reference/a
 
 The harness runs the Agent's turn loop. Choose a harness when you create or update an Agent.
 
-| Harness               | Model example                 | Model credentials         |
-| --------------------- | ----------------------------- | ------------------------- |
-| Pi (`pi`, default)    | `gpt-5.4`                     | Configured model provider |
-| DeepSeek (`deepseek`) | `deepseek-flash`              | `DEEPSEEK_API_KEY`        |
-| OpenCode (`opencode`) | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY`       |
-| Custom (`custom`)     | Defined by the endpoint       | Held by your harness      |
+| Harness                     | Model example                 | Model credentials         |
+| --------------------------- | ----------------------------- | ------------------------- |
+| Pi (`pi`, default)          | `gpt-5.4`                     | Configured model provider |
+| DeepSeek (`deepseek`)       | `deepseek-flash`              | `DEEPSEEK_API_KEY`        |
+| OpenCode (`opencode`)       | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY`       |
+| Codex (`codex`)             | `gpt-5.4`                     | `OPENAI_API_KEY`          |
+| Claude Code (`claude-code`) | `anthropic/claude-sonnet-4-6` | `ANTHROPIC_API_KEY`       |
+| Custom (`custom`)           | Defined by the endpoint       | Held by your harness      |
 
-Pi, DeepSeek, and OpenCode run in Durable Objects. Custom harnesses run at an endpoint configured by the deployment operator. Every harness can use Checkfu workspace tools and Agent-declared MCP, OpenAPI, and custom tools. Checkfu keeps tool approvals and custom tool results with the Session. [Bring a custom harness](/guides/bring-a-custom-harness) · [Tools](/concepts/tools)
+Pi, DeepSeek, and OpenCode run in Durable Objects and start a workspace container when they need it. Codex runs the Codex App Server in a container, and Claude Code runs the Claude Agent SDK in a container. A custom harness runs at an endpoint configured by the deployment operator. Every harness uses the same Checkfu workspace tools, Agent-declared MCP, OpenAPI, and custom tools, and Session approvals and custom tool results. [Bring a custom harness](/guides/bring-a-custom-harness) · [Tools](/concepts/tools)
 
 ## Versions
 

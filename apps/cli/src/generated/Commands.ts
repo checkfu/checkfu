@@ -148,10 +148,14 @@ const agentsCreateCommand = CommandMake(
 	"create",
 	{
 		name: FlagString("name").pipe(FlagWithDescription("Human-readable agent name"), FlagOptional),
-		harness: FlagLiterals("harness", ["pi", "deepseek", "opencode", "custom"]).pipe(
-			FlagWithDescription("Agent harness. Defaults to pi."),
-			FlagOptional,
-		),
+		harness: FlagLiterals("harness", [
+			"pi",
+			"deepseek",
+			"opencode",
+			"custom",
+			"codex",
+			"claude-code",
+		]).pipe(FlagWithDescription("Agent harness. Defaults to pi."), FlagOptional),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
@@ -420,10 +424,14 @@ const agentsUpdateCommand = CommandMake(
 			FlagOptional,
 		),
 		name: FlagString("name").pipe(FlagWithDescription("Updated agent name"), FlagOptional),
-		harness: FlagLiterals("harness", ["pi", "deepseek", "opencode", "custom"]).pipe(
-			FlagWithDescription("Agent harness for the new version"),
-			FlagOptional,
-		),
+		harness: FlagLiterals("harness", [
+			"pi",
+			"deepseek",
+			"opencode",
+			"custom",
+			"codex",
+			"claude-code",
+		]).pipe(FlagWithDescription("Agent harness for the new version"), FlagOptional),
 		model: FlagString("model").pipe(
 			FlagWithMetavar("VALUE|JSON|@FILE"),
 			FlagWithDescription(
@@ -4228,10 +4236,14 @@ const modelsListCommandSpec: GeneratedOperationDescriptor = {
 const modelsListCommand = CommandMake(
 	"list",
 	{
-		harness: FlagLiterals("harness", ["pi", "deepseek", "opencode", "custom"]).pipe(
-			FlagWithDescription("Query parameter harness"),
-			FlagOptional,
-		),
+		harness: FlagLiterals("harness", [
+			"pi",
+			"deepseek",
+			"opencode",
+			"custom",
+			"codex",
+			"claude-code",
+		]).pipe(FlagWithDescription("Query parameter harness"), FlagOptional),
 		page: FlagString("page").pipe(
 			FlagWithDescription(
 				"Page token returned by a previous list request with the same harness and model search.",
