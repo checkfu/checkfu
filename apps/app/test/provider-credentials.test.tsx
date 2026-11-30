@@ -28,6 +28,7 @@ it("adds a write-only credential and offers it in the agent model picker", async
 				...row,
 				type: "provider_credential",
 				created_at: "2026-11-30T00:00:00.000Z",
+				key: "unexpected fixture field",
 			})),
 		})
 	})
@@ -52,4 +53,5 @@ it("adds a write-only credential and offers it in the agent model picker", async
 	expect(document.body.textContent).not.toContain(key)
 	fireEvent.change(screen.getByLabelText("Model credential"), { target: { value: option.value } })
 	expect(picked).toHaveBeenCalledWith(option.value)
+	expect(client.getQueryData(["provider-credentials"])).toEqual([...keys.values()])
 })

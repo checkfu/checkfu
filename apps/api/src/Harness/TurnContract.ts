@@ -29,6 +29,7 @@ export type McpTurn = typeof McpTurn.Type
 /** Use one operation ID per numbered turn and reuse it when retrying that turn. */
 export const HarnessTurnRequest = Schema.Struct({
 	harness: Schema.optionalKey(NonEmptyString),
+	modelCredentialId: Schema.optionalKey(ProviderCredentialId),
 	operationId: Schema.String,
 	turn: Schema.Finite,
 	provider: Schema.String.check(Schema.isMinLength(1)),
@@ -42,15 +43,7 @@ export const HarnessTurnRequest = Schema.Struct({
 	mcp: Schema.optionalKey(McpTurn),
 	tools: Schema.optionalKey(AgentToolsText),
 })
-export const ManagedProviderTurnRequest = Schema.Struct({
-	...HarnessTurnRequest.fields,
-	modelCredentialId: ProviderCredentialId,
-})
-export type ManagedProviderTurnRequest = typeof ManagedProviderTurnRequest.Type
-
-export type HarnessTurnRequest = typeof HarnessTurnRequest.Type & {
-	readonly modelCredentialId?: ProviderCredentialId
-}
+export type HarnessTurnRequest = typeof HarnessTurnRequest.Type
 
 export const HarnessTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),

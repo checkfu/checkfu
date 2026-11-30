@@ -45,20 +45,22 @@ const decodeSecret = Schema.decodeUnknownOption(
 
 const metadataColumns = "id, 'provider_credential' AS type, provider, display_name, created_at"
 
+export const PROVIDER_CREDENTIALS_TABLE = `
+	CREATE TABLE IF NOT EXISTS provider_credentials (
+		id TEXT PRIMARY KEY,
+		provider TEXT NOT NULL,
+		display_name TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		secret TEXT
+	)
+`
+
 export const makeProviderCredentials = (
 	sql: CustodySql,
 	network: typeof fetch,
 	now: () => number,
 ) => {
-	sql.exec(`
-		CREATE TABLE IF NOT EXISTS provider_credentials (
-			id TEXT PRIMARY KEY,
-			provider TEXT NOT NULL,
-			display_name TEXT NOT NULL,
-			created_at TEXT NOT NULL,
-			secret TEXT
-		)
-	`)
+	sql.exec(PROVIDER_CREDENTIALS_TABLE)
 
 	const first = (query: string, id: ProviderCredentialId) => Array.from(sql.exec(query, id))[0]
 

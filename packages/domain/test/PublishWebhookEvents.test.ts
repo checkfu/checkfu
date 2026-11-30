@@ -66,7 +66,7 @@ const HarnessStubLayer = Harness.toLayer(
 
 describe("PublishWebhookEvents policy", () => {
 	it.live(
-		"replays retained Agent, Environment and Memory Store facts through new views and webhook delivery",
+		"replays Agent, Environment and Memory Store facts through views and webhook delivery",
 		() => {
 			const published: Array<WebhookEventPublication> = []
 			const ready = Deferred.makeUnsafe<void>()
@@ -97,7 +97,9 @@ describe("PublishWebhookEvents policy", () => {
 						version: 1,
 						version_id: "aver_retained",
 						name: "Earlier Agent",
-						model: { id: "gpt-4o-mini" },
+						harness: "pi",
+						model: { id: "gpt-4o-mini", provider_credential_id: "" },
+						metadata: EMPTY_RESOURCE_METADATA,
 						system: null,
 						description: null,
 						mcp_servers: "[]",
