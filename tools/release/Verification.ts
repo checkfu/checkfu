@@ -546,10 +546,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "project",
 		file: suite.project,
 		promise:
-			"Read per-request prices for a YAML-authored run through the installed CLI, SDK and MCP",
+			"Read per-request prices for a YAML-authored run through MCP and the installed CLI and SDK",
 		surfaces: ["yaml", "cli", "sdk", "mcp"],
 		boundary:
-			"native Workers and machine, local provider protocol, installed CLI and independent MCP client; exact saved prices and token totals",
+			"native Workers and machine, local provider protocol, installed CLI and SDK, and independent MCP client; exact saved prices and token totals",
 		notApplicable:
 			"This journey exercises authored runs and client reads; raw HTTP authorization and dashboard rendering have separate journeys",
 	},
@@ -1101,10 +1101,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
-		promise: "Inspect a completed session's saved capture through SDK, installed CLI and MCP",
+		promise:
+			"Inspect a completed session's saved capture through MCP and the installed SDK and CLI",
 		surfaces: ["sdk", "cli", "mcp"],
 		boundary:
-			"source SDK, installed candidate CLI, independent MCP client and real Alchemy Workers; independent HTTP verifies saved bytes",
+			"installed CLI and SDK, independent MCP client and real Alchemy Workers; independent HTTP verifies saved bytes",
 		notApplicable: "YAML defines the project; it does not read runtime output history",
 	},
 	{

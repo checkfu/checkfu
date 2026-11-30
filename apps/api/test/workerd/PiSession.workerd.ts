@@ -94,7 +94,7 @@ describe("PiSession real Durable Object under workerd", () => {
 	})
 
 	it(
-		"takes a YAML project through the installed npm CLI and an independent MCP client without losing history or competing edits",
+		"takes a YAML project through installed npm clients and MCP without losing history or competing edits",
 		{
 			timeout: 120_000,
 			tags: [

@@ -18,6 +18,8 @@ const operations = {
 		}),
 	outputs: () => client.sessions.outputs.retrieve(input.id),
 	history: () => client.sessions.outputs.history(input.id),
+	usage: () => client.sessions.usage.retrieve(input.id),
+	usageRequests: () => client.sessions.usage.requests.list(input.id),
 	download: async () => ({
 		bytes: Buffer.from(await client.files.content(input.id)).toString("base64"),
 	}),
