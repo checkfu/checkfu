@@ -1,3 +1,5 @@
+import { isNativeEngineFailure, NativeEngineFailure } from "./Protocol.ts"
+import type { NativeFailureReason } from "./Protocol.ts"
 import { query } from "@anthropic-ai/claude-agent-sdk"
 import type {
 	HookCallback,
@@ -6,6 +8,7 @@ import type {
 	SDKUserMessage,
 	SessionStore,
 } from "@anthropic-ai/claude-agent-sdk"
+import * as Predicate from "effect/Predicate"
 import * as Schema from "effect/Schema"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -15,6 +18,22 @@ import { isDeepStrictEqual } from "node:util"
 const claudeCodeVersion = "2.1.299"
 const toolPrefix = "mcp__checkfu__"
 const decodeToolArguments = Schema.decodeUnknownSync(Schema.JsonObject)
+
+const processFailure = (error: unknown): NativeFailureReason | undefined => {
+	if (!Predicate.hasProperty(error, "errorClass")) {
+		return undefined
+	}
+	switch (error.errorClass) {
+		case "process_killed_by_signal":
+			return "claude_process_killed"
+		case "process_exited_nonzero":
+			return "claude_process_exit"
+		case "spawn_failed":
+			return "claude_spawn_failure"
+		default:
+			return undefined
+	}
+}
 
 export interface ClaudeStepRequest {
 	readonly cwd: string
@@ -66,18 +85,18 @@ export const runClaudeStep = async (request: ClaudeStepRequest): Promise<ClaudeS
 					yield* []
 				})()
 	if (request.input.type === "tool_result" && !resume) {
-		throw new Error("A Claude tool result requires the original session.")
+		throw new NativeEngineFailure({ reason: "claude_replay_missing" })
 	}
 	const configDir = await mkdtemp(join(tmpdir(), "checkfu-claude-"))
 	const abortController = new AbortController()
 	const abort = () => abortController.abort(signal.reason)
 	signal.addEventListener("abort", abort, { once: true })
 	let called: ToolCall | undefined
-	let refused = false
+	let refused: NativeFailureReason | undefined
 	let replayed = false
 	const beforeTool: HookCallback = async (input) => {
 		if (input.hook_event_name !== "PreToolUse" || !input.tool_name.startsWith(toolPrefix)) {
-			refused = true
+			refused = "claude_unknown_tool"
 			return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny" } }
 		}
 		const call = {
@@ -96,11 +115,11 @@ export const runClaudeStep = async (request: ClaudeStepRequest): Promise<ClaudeS
 				replayed = true
 				return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } }
 			}
-			refused = true
+			refused = "claude_replay_mismatch"
 			return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny" } }
 		}
 		if (!toolAliases.has(call.alias) || called !== undefined) {
-			refused = true
+			refused = "claude_parallel_tool"
 			return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny" } }
 		}
 		called = call
@@ -145,6 +164,7 @@ export const runClaudeStep = async (request: ClaudeStepRequest): Promise<ClaudeS
 		}
 		const execution = query({ prompt, options })
 		let result: SDKResultSuccess | undefined
+		let initialized = false
 		try {
 			for await (const message of execution) {
 				if (message.type === "system" && message.subtype === "init") {
@@ -153,30 +173,48 @@ export const runClaudeStep = async (request: ClaudeStepRequest): Promise<ClaudeS
 						message.claude_code_version !== claudeCodeVersion ||
 						message.model !== model
 					) {
-						throw new Error("Claude returned an unexpected session, model, or runtime version.")
+						throw new NativeEngineFailure({ reason: "claude_identity_mismatch" })
 					}
+					initialized = true
 				}
 				if (message.type === "system" && message.subtype === "mirror_error") {
-					throw new Error("Claude could not persist its transcript.")
+					throw new NativeEngineFailure({ reason: "claude_transcript_failure" })
 				}
-				if (message.type === "result" && message.subtype === "success") {
+				if (message.type === "result") {
+					if (message.subtype !== "success") {
+						throw new NativeEngineFailure({ reason: `claude_${message.subtype}` })
+					}
 					result = message
 					finished.resolve()
 				}
 			}
+		} catch (error) {
+			if (isNativeEngineFailure(error)) {
+				throw error
+			}
+			if (result !== undefined) {
+				throw new NativeEngineFailure({ reason: "claude_sdk_after_result" })
+			}
+			throw new NativeEngineFailure({
+				reason:
+					processFailure(error) ?? (initialized ? "claude_sdk_failure" : "claude_startup_failure"),
+			})
 		} finally {
 			finished.resolve()
 			execution.close()
 		}
 		signal.throwIfAborted()
-		if (
-			refused ||
-			result === undefined ||
-			result.is_error ||
-			result.session_id !== sessionId ||
-			(request.input.type === "tool_result" && !replayed)
-		) {
-			throw new Error("Claude did not complete the admitted step.")
+		if (refused !== undefined) {
+			throw new NativeEngineFailure({ reason: refused })
+		}
+		if (result === undefined) {
+			throw new NativeEngineFailure({ reason: "claude_missing_result" })
+		}
+		if (result.is_error || result.session_id !== sessionId) {
+			throw new NativeEngineFailure({ reason: "claude_rejected_result" })
+		}
+		if (request.input.type === "tool_result" && !replayed) {
+			throw new NativeEngineFailure({ reason: "claude_replay_missing" })
 		}
 		if (result.stop_reason === "tool_deferred") {
 			const deferred = result.deferred_tool_use
@@ -188,12 +226,12 @@ export const runClaudeStep = async (request: ClaudeStepRequest): Promise<ClaudeS
 				deferred.name !== `${toolPrefix}${called.alias}` ||
 				name === undefined
 			) {
-				throw new Error("Claude did not retain the tool call that Checkfu admitted.")
+				throw new NativeEngineFailure({ reason: "claude_deferred_mismatch" })
 			}
 			return { type: "tool_call", id: called.id, name, arguments: called.arguments }
 		}
 		if (called !== undefined) {
-			throw new Error("Claude continued without settling its tool call through Checkfu.")
+			throw new NativeEngineFailure({ reason: "claude_deferred_missing" })
 		}
 		return { type: "reply", text: result.result }
 	} finally {
