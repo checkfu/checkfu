@@ -1,3 +1,4 @@
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import { expect, it } from "vitest"
 import * as Schema from "effect/Schema"
 import {
@@ -50,46 +51,52 @@ const execution = (
 const retry = (runs: ReadonlyArray<Evidence>) =>
 	matrix(source, runs).cases.find((row) => row.id === "mcp-uncertain-create")
 
-it("requires every registered provider retry case, with distinct identities and the correct owning file", () => {
+it.each([
+	{ id: "model-usage-provider-retries", cases: ["none", "admission", "settlement"] },
+	{ id: "harness-automation-handoff", cases: AGENT_HARNESSES },
+])("requires genuine case identities from the owning file for $id", ({ id, cases }) => {
+	const journey = journeys.find((entry) => entry.id === id)!
 	const template = execution()
 	const assertion = template.runner!.testResults[0]!.assertionResults[0]!
+	const filePath = `/checkout/${journey.file}`
 	const run = (
-		names: ReadonlyArray<string>,
-		statuses = names.map(() => "passed"),
-		file = "/checkout/apps/api/test/PiModelUsage.test.ts",
+		clauses: ReadonlyArray<string | undefined>,
+		statuses = clauses.map(() => "passed"),
+		file = filePath,
 	) => {
 		const evidence: Evidence = {
 			...template,
-			group: "api",
-			command: command("api"),
+			group: journey.group,
+			command: command(journey.group),
 			runner: {
 				success: true,
 				testResults: [
 					{
 						name: file,
-						assertionResults: names.map((name, index) => ({
+						assertionResults: clauses.map((clause, index) => ({
 							...assertion,
-							title: name,
-							fullName: name,
+							title: `renamed case ${index}`,
+							fullName: `distinct renamed case ${index}`,
 							status: statuses[index]!,
-							tags: ["acceptance", "model-usage-provider-retries"],
+							tags: ["acceptance", id],
+							meta: clause === undefined ? {} : { contractClause: clause },
 						})),
 					},
 				],
 			},
 		}
-		return matrix(source, [evidence]).cases.find(({ id }) => id === "model-usage-provider-retries")
+		return matrix(source, [evidence]).cases.find((entry) => entry.id === id)
 	}
-	const cases = ["no failure", "admission failure", "settlement failure"]
-	expect(run(cases)?.status).toBe("passed")
-	expect(run(cases.slice(0, 2))?.status).toBe("unverified")
-	expect(run([cases[0]!, cases[1]!, cases[1]!])?.status).toBe("unverified")
+	const rest = cases.slice(1)
+	expect(run([...cases].reverse())?.status).toBe("passed")
+	expect(run(rest)?.status).toBe("unverified")
+	expect(run([...rest, rest[0]])?.status).toBe("unverified")
+	expect(run([...rest, "unknown"])?.status).toBe("unverified")
+	expect(run([...rest, undefined])?.status).toBe("unverified")
 	expect(run([...cases, "unexpected extra case"])?.status).toBe("unverified")
-	expect(run(cases, ["passed", "skipped", "passed"])?.status).toBe("unverified")
-	expect(run(cases, ["passed", "failed", "passed"])?.status).toBe("failed")
-	expect(run(cases, undefined, "/checkout/apps/api/test/unrelated.test.ts")?.status).toBe(
-		"unverified",
-	)
+	expect(run(cases, ["skipped", ...rest.map(() => "passed")])?.status).toBe("unverified")
+	expect(run(cases, ["failed", ...rest.map(() => "passed")])?.status).toBe("failed")
+	expect(run(cases, undefined, "/checkout/unrelated.test.ts")?.status).toBe("unverified")
 })
 
 it("requires installed-client journeys to use the exact qualified package record", () => {

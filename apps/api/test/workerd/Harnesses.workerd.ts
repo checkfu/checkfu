@@ -358,7 +358,8 @@ const productModels = {
 it.for(AGENT_HARNESSES)(
 	"completes the same Automation handoff using %s",
 	{ tags: ["acceptance", "harness-automation-handoff"], timeout: 300_000 },
-	async (harness) => {
+	async (harness, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
 		const mcp = await startFakeMcpServer(null, { modern: true })
 		try {
 			await runProductJourney(helpers(), { harness, model: productModels[harness] }, mcp)
