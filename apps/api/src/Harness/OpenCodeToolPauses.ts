@@ -33,6 +33,7 @@ type Segment =
 const ACTIVE = "checkfu/opencode/active-operation"
 const markerPrefix = "checkfu-opencode-tool:"
 const segmentKey = (operation: string) => `checkfu/opencode/segment:${operation}`
+const compactionOwnerKey = (id: string) => `checkfu/opencode/compaction-owner:${id}`
 const markerKey = (marker: string) => `checkfu/opencode/marker:${marker}`
 const nativeId = (operation: string, number: number) =>
 	number === 1 ? nativeOperationId(operation) : `${nativeOperationId(operation)}-segment-${number}`
@@ -42,12 +43,6 @@ export const openCodeOperationOf = (messageId: string | undefined) => {
 	const turn = messageId?.match(/^msg_turn-([1-9][0-9]*)(?:-segment-[1-9][0-9]*)?$/u)?.[1]
 	return turn === undefined ? undefined : `turn:${turn}`
 }
-
-export const openCodeRequestOperation = ({ messages }: Pick<SessionRequest, "messages">) =>
-	openCodeOperationOf(
-		messages.findLast(({ role, id }) => role === "user" && openCodeOperationOf(id) !== undefined)
-			?.id,
-	)
 
 export const cancelOpenCodeOperation = (storage: Storage, operation: string) => {
 	const key = segmentKey(operation)
@@ -76,6 +71,24 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 	const segment = (operation: string) => storage.kv.get<Segment>(segmentKey(operation))
 	const checkpoint = (marker: string) => storage.kv.get<ToolCheckpoint>(markerKey(marker))
 	const active = () => storage.kv.get<string>(ACTIVE)
+	const ownsRequest = (operation: string, message: string) => {
+		const current = segment(operation)
+		return (
+			active() === operation &&
+			current?.status === "running" &&
+			message === `msg_${nativeId(operation, current.number)}`
+		)
+	}
+	const messageOwner = (id: string | undefined) =>
+		id === undefined || openCodeOperationOf(id) !== undefined
+			? id
+			: storage.kv.get<string>(compactionOwnerKey(id))
+	const requestMessageId = ({ messages }: Pick<SessionRequest, "messages">) => {
+		const boundary = messages.findLast(
+			({ role, id }) => role === "user" && messageOwner(id) !== undefined,
+		)
+		return messageOwner(boundary?.id)
+	}
 	const getGate = (operation: string) => {
 		let gate = gates.get(operation)
 		if (gate === undefined) {
@@ -86,7 +99,7 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 	}
 	const protect = async (request: Pick<SessionRequest, "messages">) => {
 		const operation = active()
-		const origin = openCodeRequestOperation(request)
+		const origin = openCodeOperationOf(requestMessageId(request))
 		const owner = origin ?? operation
 		const current = owner === undefined ? undefined : segment(owner)
 		if (current?.status === "cancelled") {
@@ -146,6 +159,16 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 	return {
 		active,
 		nativeId: (operation: string) => nativeId(operation, segment(operation)?.number ?? 1),
+		ownsRequest,
+		requestMessageId,
+		messageOwner,
+		recordCompactionOwner: (checkpointId: string, boundary: string) => {
+			const operation = openCodeOperationOf(boundary)
+			if (operation === undefined || !ownsRequest(operation, boundary)) {
+				throw new Error("OpenCode compaction belongs to an inactive turn segment.")
+			}
+			storage.kv.put(compactionOwnerKey(checkpointId), boundary)
+		},
 		protect,
 		paused: (operation: string) => {
 			const current = segment(operation)

@@ -6,6 +6,8 @@ import type { SessionRequest } from "@opencode/plugin/promise/session"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
+import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
+import { openCodeRequestUsage } from "./OpenCodeRequestUsage.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
 import type { StartRuntimePreview } from "./TurnPreviews.ts"
 import { watchOpenCodePreviews } from "./OpenCodePreviews.ts"
@@ -13,18 +15,18 @@ import { modelToolText } from "./HarnessTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
-import {
-	openCodeOperationOf,
-	openCodeRequestOperation,
-	openCodeToolPauses,
-} from "./OpenCodeToolPauses.ts"
+import { openCodeOperationOf, openCodeToolPauses } from "./OpenCodeToolPauses.ts"
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
 const messageIdOf = (operationId: string) => `msg_${nativeOperationId(operationId)}`
 const isMissingMessage = Schema.is(Schema.TaggedStruct("MessageNotFoundError", {}))
 const decodeJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
-const SessionMessage = Schema.Struct({ id: Schema.String, type: Schema.String })
+const SessionMessage = Schema.Struct({
+	id: Schema.String,
+	type: Schema.String,
+	status: Schema.optionalKey(Schema.String),
+})
 const decodeMessages = Schema.decodeUnknownSync(Schema.Array(SessionMessage))
 const emptyUsage = () => ({
 	input_tokens: 0,
@@ -51,6 +53,7 @@ export const openOpenCode = async (options: {
 	readonly startPreview?: StartRuntimePreview
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
+	readonly usage: { readonly session: string; readonly record: ModelUsageRecorder }
 	readonly readRequest: (operationId: string) => HarnessTurnRequest | undefined
 }): Promise<HarnessTurnDriver> => {
 	const [
@@ -67,11 +70,20 @@ export const openOpenCode = async (options: {
 	const providerID = Provider.ID.make(PROVIDER)
 	const modelID = Model.ID.make(options.first.modelId)
 	const pauses = openCodeToolPauses(options.ctx.storage, options.tools)
+	const baseURL = (options.baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL) + "/v1"
+	const usage = openCodeRequestUsage({
+		...options.usage,
+		endpoint: new URL(baseURL + "/messages"),
+		readRequest: options.readRequest,
+		ownsRequest: pauses.ownsRequest,
+	})
 	const foregroundContext = (request: SessionRequest) => {
 		if (request.sessionID !== ROOT_SESSION) {
 			return
 		}
-		const operation = openCodeRequestOperation(request)
+		const boundary = pauses.requestMessageId(request)
+		usage.mark(request, boundary)
+		const operation = openCodeOperationOf(boundary)
 		const system =
 			operation === undefined ? undefined : options.readRequest(operation)?.systemContext
 		if (
@@ -103,8 +115,11 @@ export const openOpenCode = async (options: {
 			OpenCodeWorkerd.create({
 				storage,
 				models: { fetch: false, snapshot: false },
+				fetch: usage.fetch,
 				config: {
 					default_agent: "build",
+					// Speculative compaction is detached from the turn that triggered it.
+					compaction: { background: false },
 					agents: {
 						build: {
 							system: [
@@ -138,7 +153,7 @@ export const openOpenCode = async (options: {
 										activation: "enabled",
 										package: PROVIDER_PACKAGE,
 										settings: {
-											baseURL: (options.baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL) + "/v1",
+											baseURL,
 											apiKey: options.apiKey ?? "missing",
 										},
 									},
@@ -157,7 +172,26 @@ export const openOpenCode = async (options: {
 						id: "checkfu.workspace",
 						setup: async (context) => {
 							await context.session.hook("context", foregroundContext)
-							await context.session.hook("compaction", pauses.protect)
+							await context.session.hook("compaction", async (request) => {
+								const boundary = pauses.requestMessageId(request)
+								await pauses.protect(request)
+								if (request.sessionID !== ROOT_SESSION || boundary === undefined) {
+									return
+								}
+								const messages = decodeMessages(
+									await context.session.context({ sessionID: ROOT_SESSION }),
+								)
+								const checkpoint = messages.findLast(
+									({ type, status }) => type === "compaction" && status === "running",
+								)
+								if (checkpoint === undefined) {
+									throw new Error("OpenCode could not identify the active compaction checkpoint.")
+								}
+								// Compaction replaces the user message with its checkpoint. Preserve that
+								// checkpoint's exact turn segment for the foreground request and recovery.
+								pauses.recordCompactionOwner(checkpoint.id, boundary)
+								usage.mark(request, boundary)
+							})
 							reloadTools = () => context.tool.reload()
 							await context.tool.transform((editor) => {
 								for (const existing of editor.list()) {
@@ -177,13 +211,25 @@ export const openOpenCode = async (options: {
 												await context.session.context({ sessionID: native.sessionID }),
 											)
 											const index = messages.findIndex(({ id }) => id === native.messageID)
-											const user =
+											const origin =
 												index < 1
 													? undefined
-													: messages.slice(0, index).findLast(({ type }) => type === "user")
-											const operation = openCodeOperationOf(user?.id)
+													: messages
+															.slice(0, index)
+															.findLast(
+																({ type, status, id }) =>
+																	(type === "user" ||
+																		(type === "compaction" && status === "completed")) &&
+																	pauses.messageOwner(id) !== undefined,
+															)
+											const boundary = pauses.messageOwner(origin?.id)
+											const operation = openCodeOperationOf(boundary)
 											const request =
-												operation === undefined ? undefined : options.readRequest(operation)
+												operation !== undefined &&
+												boundary !== undefined &&
+												pauses.ownsRequest(operation, boundary)
+													? options.readRequest(operation)
+													: undefined
 											if (request === undefined) {
 												throw new Error(
 													"Checkfu could not identify the turn issuing this tool call.",

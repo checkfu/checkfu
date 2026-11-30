@@ -72,6 +72,15 @@ const followUpInput = "VERIFY_HISTORY_MARKER"
 const publishedTool = "toolu_published_history"
 const abandonedTool = "toolu_abandoned_history"
 const abandonedPath = "/workspace/abandoned-history-trace.txt"
+let openCodeRequestClosed = false
+const compactSeed = "Keep the vault code violet for this conversation."
+const compactPrompt = "Recover the vault code from the earlier conversation."
+const compactReply = "The vault code is violet."
+const compactSummary = "## Objective\nRetain the vault code violet."
+const compactTool = "toolu_opencode_compaction_write"
+const compactOutput = "recovered-label.txt"
+const compactBytes = "violet\n"
+let compactDispatches = 0
 const catalogBefore = "Try the catalog before MCP is ready."
 const catalogAfter = "Use the newly available MCP tool."
 const refreshedTool = "mcp__rising__echo"
@@ -525,12 +534,41 @@ beforeAll(async () => {
 					: { tool, id: ordered.id, input: ordered.input }
 			}
 		}
+		if (body.includes("You MUST summarize the conversation above")) {
+			return { text: compactSummary }
+		}
+		if (body.includes("Retain the vault code violet.")) {
+			return body.includes(`"tool_use_id":"${compactTool}"`)
+				? { text: compactReply }
+				: {
+						tool: "write",
+						id: compactTool,
+						input: { path: `/mnt/session/outputs/${compactOutput}`, content: compactBytes },
+					}
+		}
+		if (body.includes(compactPrompt)) {
+			compactDispatches += 1
+			if (compactDispatches === 1) {
+				return { status: 429, error: { type: "rate_limit_error", message: "Retry this request." } }
+			}
+			if (compactDispatches === 2) {
+				return {
+					status: 400,
+					error: { type: "invalid_request_error", message: "Prompt is too long." },
+				}
+			}
+			return { text: "Missing checkpoint." }
+		}
 		if (body.includes(followUpInput)) {
 			return { text: "I finished the follow-up." }
 		}
 		if (body.includes(abandonedInput)) {
 			return body.includes(`"tool_use_id":"${abandonedTool}"`)
-				? { hold: true }
+				? {
+						held: () => {
+							openCodeRequestClosed = true
+						},
+					}
 				: {
 						tool: "write",
 						id: abandonedTool,
@@ -1222,6 +1260,7 @@ it(
 	async () => {
 		const { createResource, apiJson, replyAfterTurn, listAllEvents, outputsAt, fileBytes } =
 			helpers()
+		const firstRequest = provider.calls.length
 		const agent = await createResource<{ id: string; harness: string }>("/v1/agents", {
 			name: "OpenCode test agent",
 			harness: "opencode",
@@ -1274,6 +1313,23 @@ it(
 		expect(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(3)
+		const dispatches = provider.calls.slice(firstRequest)
+		const receipts = await modelReceipts(session.id)
+		expect(receipts).toHaveLength(dispatches.length)
+		expect(receipts.map(({ turn }) => turn)).toEqual([1, 2, 3, 3])
+		expect(new Set(receipts.map(({ id }) => id)).size).toBe(4)
+		for (const [{ model, body }, receipt] of dispatches.map(
+			(call, index) => [call, receipts[index]] as const,
+		)) {
+			expect(body).not.toContain('"metadata"')
+			expect(receipt).toMatchObject({
+				status: "settled",
+				provider: "anthropic",
+				model,
+				usage: { input_tokens: 19, output_tokens: 7 },
+				cost: { type: "catalog_estimate", micro_usd: 108 },
+			})
+		}
 	},
 )
 
@@ -1284,6 +1340,7 @@ it(
 		const mcp = await startFakeMcpServer([], { modern: true })
 		try {
 			const { createResource, apiJson, replyAfterTurn, listAllEvents, waitForSession } = helpers()
+			const firstRequest = provider.calls.length
 			const agent = await createResource("/v1/agents", {
 				name: "OpenCode refreshing catalog",
 				harness: "opencode",
@@ -1335,6 +1392,11 @@ it(
 				throw new Error("The offered call did not request approval.")
 			}
 			expect(mcp.calls).toEqual([])
+			const beforeApproval = await modelReceipts(session.id)
+			expect(beforeApproval.map(({ turn, status }) => [turn, status])).toEqual([
+				[1, "settled"],
+				[2, "settled"],
+			])
 
 			const stage = worker.stage
 			await worker.halt()
@@ -1371,6 +1433,14 @@ it(
 			expectCatalogSystem(continuation?.body ?? "{}")
 			expect(continuation?.body).toContain("The first catalog was offered.")
 			expect(continuation?.body).toContain(`"tool_use_id":"${refreshedCall}"`)
+			const afterApproval = await modelReceipts(session.id)
+			expect(afterApproval).toHaveLength(provider.calls.length - firstRequest)
+			expect(afterApproval.slice(0, 2)).toEqual(beforeApproval)
+			expect(afterApproval[2]).toMatchObject({
+				turn: 2,
+				status: "settled",
+				usage: { input_tokens: 19, output_tokens: 7 },
+			})
 		} finally {
 			await mcp.close()
 		}
@@ -1382,6 +1452,8 @@ it(
 	{ tags: ["acceptance", "opencode-history"], timeout: 480_000 },
 	async () => {
 		const { createResource, apiJson, replyAfterTurn, waitForSession, listAllEvents } = helpers()
+		const firstRequest = provider.calls.length
+		openCodeRequestClosed = false
 		const agent = await createResource<{ id: string }>("/v1/agents", {
 			name: "OpenCode history test agent",
 			harness: "opencode",
@@ -1409,6 +1481,9 @@ it(
 				{ timeout: 30_000 },
 			)
 			.toBe(true)
+		const beforeInterrupt = await modelReceipts(session.id)
+		const pending = beforeInterrupt.at(-1)
+		expect(pending).toMatchObject({ turn: 2, status: "pending", usage: null })
 		const interrupted = await apiJson(events, {
 			method: "POST",
 			body: { events: [{ type: "user.interrupt" }] },
@@ -1418,6 +1493,15 @@ it(
 		expect(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(1)
+		await expect.poll(() => openCodeRequestClosed, { timeout: 20_000 }).toBe(true)
+		const cancelled = {
+			id: pending?.id,
+			turn: 2,
+			status: "settled",
+			usage: null,
+			cost: { type: "unknown", micro_usd: null },
+		}
+		await expect.poll(async () => (await modelReceipts(session.id)).at(-1)).toMatchObject(cancelled)
 		const stage = worker.stage
 		await worker.halt()
 		worker = await startHarnesses(stage)
@@ -1431,6 +1515,78 @@ it(
 		expect(body).not.toContain(abandonedTool)
 		expect(body).not.toContain(abandonedPath)
 		await expectWorkspaceWrite(session.id, 1, "/workspace/published-history.txt")
+		const receipts = await modelReceipts(session.id)
+		expect(receipts).toHaveLength(provider.calls.length - firstRequest)
+		expect(receipts.map(({ turn }) => turn)).toEqual([1, 1, 2, 2, 3])
+		expect(receipts.slice(0, 3)).toEqual(beforeInterrupt.slice(0, 3))
+		expect(receipts[3]).toMatchObject(cancelled)
+		expect(receipts[4]).toMatchObject({
+			turn: 3,
+			status: "settled",
+			usage: { input_tokens: 19, output_tokens: 7 },
+		})
+	},
+)
+
+it(
+	"accounts for OpenCode retries and compaction on their initiating turn",
+	{ tags: ["acceptance", "opencode-request-accounting"], timeout: 120_000 },
+	async () => {
+		const { createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Context recovery",
+			harness: "opencode",
+			model: "anthropic/claude-sonnet-5-5",
+		})
+		const environment = await createResource("/v1/environments", { name: "Context recovery" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const firstRequest = provider.calls.length
+		compactDispatches = 0
+		await replyAfterTurn(session.id, compactSeed, 1)
+		const result = await replyAfterTurn(session.id, compactPrompt, 2)
+		const dispatches = provider.calls.slice(firstRequest)
+		const receipts = await modelReceipts(session.id)
+		expect(
+			result,
+			JSON.stringify({
+				dispatches: dispatches.map(({ body }) => ({
+					checkpointRequest: body.includes("You MUST summarize the conversation above"),
+					checkpointReused: body.includes("Retain the vault code violet."),
+					originalPrompt: body.includes(compactPrompt),
+				})),
+				errors: (await listAllEvents(session.id)).filter(({ type }) => type === "session.error"),
+				receipts: receipts.map(({ status, turn, usage }) => ({ status, turn, usage })),
+			}),
+		).toBe(compactReply)
+		expect(receipts).toHaveLength(dispatches.length)
+		expect(
+			receipts.map(({ turn, status, usage }) => [turn, status, usage?.output_tokens ?? null]),
+		).toEqual([
+			[1, "settled", 7],
+			[2, "settled", null],
+			[2, "settled", null],
+			[2, "settled", 7],
+			[2, "settled", 7],
+			[2, "settled", 7],
+		])
+		expect(new Set(receipts.map(({ id }) => id)).size).toBe(6)
+		expect(dispatches[3]?.body).toContain("You MUST summarize the conversation above")
+		expect(dispatches[4]?.body).toContain("Retain the vault code violet.")
+		expect(dispatches[5]?.body).toContain(`"tool_use_id":"${compactTool}"`)
+		await expectWorkspaceWrite(session.id, 2, `/mnt/session/outputs/${compactOutput}`)
+		const outputs = (await outputsAt(session.id, 2)).files
+		expect(outputs.map(({ origin }) => origin.path)).toEqual([compactOutput])
+		const output = outputs[0]
+		if (output === undefined) {
+			throw new Error("The recovered turn did not save its output.")
+		}
+		expect(await fileBytes(output.id)).toEqual(Buffer.from(compactBytes))
+		for (const { body } of dispatches) {
+			expect(body).not.toContain('"metadata"')
+		}
 	},
 )
 
