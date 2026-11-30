@@ -64,7 +64,12 @@ export const removeStage = (alchemyDir: string, stack: string, stage: string): v
 	const bundlePrefix = `${stack}-${stage}-`
 	for (const name of list(join(alchemyDir, "bundles"))) {
 		if (name.startsWith(bundlePrefix) && !name.slice(bundlePrefix.length).includes("-")) {
-			rmSync(join(alchemyDir, "bundles", name), { recursive: true, force: true })
+			rmSync(join(alchemyDir, "bundles", name), {
+				recursive: true,
+				force: true,
+				maxRetries: 10,
+				retryDelay: 100,
+			})
 		}
 	}
 	const owned = (name: string) =>
@@ -73,7 +78,12 @@ export const removeStage = (alchemyDir: string, stack: string, stage: string): v
 		)
 	for (const subdir of ["local", join("local", "cache"), join("local", "workflows")]) {
 		for (const name of list(join(alchemyDir, subdir)).filter(owned)) {
-			rmSync(join(alchemyDir, subdir, name), { recursive: true, force: true })
+			rmSync(join(alchemyDir, subdir, name), {
+				recursive: true,
+				force: true,
+				maxRetries: 10,
+				retryDelay: 100,
+			})
 		}
 	}
 	for (const {
@@ -81,14 +91,24 @@ export const removeStage = (alchemyDir: string, stack: string, stage: string): v
 	} of databases) {
 		removeObject(join(alchemyDir, "local", "d1", D1_OBJECT), localD1File(databaseId))
 		const gateway = `alchemy-d1-gateway-${databaseId.replaceAll(/[^a-zA-Z0-9_-]/g, "-")}`
-		rmSync(join(alchemyDir, "local", "cache", gateway), { recursive: true, force: true })
+		rmSync(join(alchemyDir, "local", "cache", gateway), {
+			recursive: true,
+			force: true,
+			maxRetries: 10,
+			retryDelay: 100,
+		})
 	}
 	for (const {
 		attr: { bucketName },
 	} of buckets) {
 		removeObject(join(alchemyDir, "local", "r2", R2_OBJECT), localR2File(bucketName))
 		const blobs = bucketName.replaceAll(/[?<>*"'^/\\:|]/g, "_")
-		rmSync(join(alchemyDir, "local", "r2", blobs), { recursive: true, force: true })
+		rmSync(join(alchemyDir, "local", "r2", blobs), {
+			recursive: true,
+			force: true,
+			maxRetries: 10,
+			retryDelay: 100,
+		})
 	}
-	rmSync(stateDir, { recursive: true, force: true })
+	rmSync(stateDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 }
