@@ -5,6 +5,17 @@ description: "Connect a harness running on your own Worker or server to Checkfu 
 
 A deployment operator can register one custom harness and select it on any Agent in that Checkfu deployment. The harness can run in a Cloudflare Worker, a Durable Object, or a service in a container. Checkfu maintains the Session turn record and grants workspace access through its standard tools. Your harness chooses how to call models and holds its own model credentials.
 
+## Check a handler locally
+
+From a Checkfu checkout, run the example's protocol tests with Bun. The tests send authenticated version 1 requests directly to the Worker's `fetch` handler. They use a scripted provider response, so no model credentials or deployed stage are needed.
+
+```sh
+bun install --frozen-lockfile
+bun run --cwd apps/api test test/CustomHarnessExample.test.mjs
+```
+
+Start with a text reply. In a separate test, return a tool call and supply its result in the next step. Decode every reply with `CustomHarnessResponse` so malformed fields are caught before deployment. Use the [example test](https://github.com/checkfu/checkfu/blob/main/apps/api/test/CustomHarnessExample.test.mjs) as a fixture for your own handler. Run a real Session after deploying to verify the endpoint, credentials, and model connection.
+
 ## Deploy the example
 
 The [example Worker](https://github.com/checkfu/checkfu/tree/main/examples/custom-harness) calls the OpenAI Chat Completions API and supports workspace tool calls. In a checkout of the Checkfu repo, run:
