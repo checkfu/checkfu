@@ -359,6 +359,19 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 		} else {
 			headers.set("x-api-key", binding.key)
 			headers.set("anthropic-version", "2023-06-01")
+			if (
+				"messages" in body &&
+				body.messages.some((message) => {
+					const outputConfig: unknown = message["output_config"]
+					return (
+						message["role"] === "system" &&
+						isObject(outputConfig) &&
+						typeof outputConfig["effort"] === "string"
+					)
+				})
+			) {
+				headers.set("anthropic-beta", "mid-conversation-output-config-2026-07-01")
+			}
 		}
 		try {
 			await scope.checkpoint(dispatchedReceipt())
