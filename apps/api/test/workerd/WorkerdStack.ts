@@ -146,58 +146,50 @@ interface ChildState {
 	spawnError: Error | null
 }
 
-const waitForExit = (child: ChildProcess, timeoutMs: number): Promise<boolean> => {
-	if (child.exitCode !== null || child.signalCode !== null) {
-		return Promise.resolve(true)
+const waitForClose = async (closed: Promise<void>, timeoutMs: number): Promise<boolean> => {
+	const timeout = Promise.withResolvers<boolean>()
+	const timer = setTimeout(() => timeout.resolve(false), timeoutMs)
+	try {
+		return await Promise.race([closed.then(() => true), timeout.promise])
+	} finally {
+		clearTimeout(timer)
 	}
-	return new Promise((resolveExit) => {
-		const timer = setTimeout(() => {
-			child.off("exit", onExit)
-			resolveExit(false)
-		}, timeoutMs)
-		const onExit = () => {
-			clearTimeout(timer)
-			resolveExit(true)
-		}
-		child.once("exit", onExit)
-	})
 }
 
-const killProcessTree = (pid: number, signal: NodeJS.Signals): void => {
+const killWorkerProcess = (child: ChildProcess): void => {
+	const pid = child.pid
+	if (pid === undefined) {
+		return
+	}
 	if (process.platform !== "win32") {
 		try {
-			process.kill(-pid, signal)
+			process.kill(-pid, "SIGKILL")
 			return
 		} catch {
-			try {
-				process.kill(pid, signal)
-			} catch {
-				return
-			}
-			return
+			// A missing process group can still leave a live supervisor to stop.
 		}
 	}
-	try {
-		process.kill(pid, signal)
-	} catch {
-		return
+	if (child.exitCode === null && child.signalCode === null) {
+		child.kill("SIGKILL")
 	}
 }
 
-const stopProcessByPid = async (child: ChildProcess): Promise<void> => {
+export const stopWorkerProcess = async (
+	child: ChildProcess,
+	closed: Promise<void>,
+): Promise<void> => {
 	const pid = child.pid
-	if (pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+	if (pid === undefined) {
 		return
 	}
-	try {
-		process.kill(pid, "SIGTERM")
-	} catch {
-		return
+	if (child.exitCode === null && child.signalCode === null) {
+		child.kill("SIGTERM")
 	}
-	const exited = await waitForExit(child, 10_000)
-	if (!exited) {
-		killProcessTree(pid, "SIGKILL")
-		await waitForExit(child, 5000)
+	if (!(await waitForClose(closed, 10_000))) {
+		killWorkerProcess(child)
+		if (!(await waitForClose(closed, 5000))) {
+			throw new Error("The owned Worker process did not close after SIGKILL.")
+		}
 	}
 }
 
@@ -386,7 +378,6 @@ export const startAlchemyDev = async (
 		rmSync(envDir, { recursive: true, force: true })
 		throw error
 	}
-
 	const childEnv = { ...process.env }
 	if (options?.viteAllowedHost !== undefined) {
 		childEnv.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS = options.viteAllowedHost
@@ -451,6 +442,10 @@ export const startAlchemyDev = async (
 		throw error
 	}
 
+	// Worker subprocesses can keep the inherited pipes open after the dev process exits.
+	const closed = new Promise<void>((resolve) => {
+		child.once("close", () => resolve())
+	})
 	const logs: Array<string> = options?.logs ?? []
 	const output: StackOutput = { stage, logs, running: true }
 	stackOutputs.add(output)
@@ -551,33 +546,33 @@ export const startAlchemyDev = async (
 		}
 	}, 360_000)
 
-	const halt = async () => {
-		output.running = false
-		options?.signal?.removeEventListener("abort", aborted)
-		clearTimeout(startupTimer)
-		await stopProcessByPid(child)
-		rmSync(envDir, { recursive: true, force: true })
-	}
-	const crash = async () => {
-		output.running = false
-		options?.signal?.removeEventListener("abort", aborted)
-		clearTimeout(startupTimer)
-		if (child.pid !== undefined) {
-			killProcessTree(child.pid, "SIGKILL")
-			if (!(await waitForExit(child, 5000))) {
-				throw new Error("The owned Worker process did not exit after SIGKILL.")
+	let shutdown: Promise<void> | undefined
+	const finish = (force: boolean) =>
+		(shutdown ??= (async () => {
+			output.running = false
+			options?.signal?.removeEventListener("abort", aborted)
+			clearTimeout(startupTimer)
+			if (force) {
+				killWorkerProcess(child)
+				if (!(await waitForClose(closed, 5000))) {
+					throw new Error("The owned Worker process did not close after SIGKILL.")
+				}
+			} else {
+				await stopWorkerProcess(child, closed)
 			}
-		}
-		rmSync(envDir, { recursive: true, force: true })
-	}
-	const stop = async () => {
-		await halt()
-		removeStage(join(REPO_ROOT, ".alchemy"), fixture?.stack ?? "Checkfu", stage)
-	}
+			rmSync(envDir, { recursive: true, force: true })
+		})())
+	const halt = () => finish(false)
+	const crash = () => finish(true)
+	let stopping: Promise<void> | undefined
+	const stop = () =>
+		(stopping ??= halt().then(() => {
+			removeStage(join(REPO_ROOT, ".alchemy"), fixture?.stack ?? "Checkfu", stage)
+		}))
 
 	const aborted = () => {
 		rejectReady(new Error("The Worker run was aborted.", { cause: options?.signal?.reason }))
-		void stop()
+		void stop().catch((error: unknown) => logs.push(`Worker cleanup failed: ${String(error)}`))
 	}
 	options?.signal?.addEventListener("abort", aborted, { once: true })
 	if (options?.signal?.aborted === true) {
@@ -658,7 +653,13 @@ export const startAlchemyDev = async (
 		}
 		throw new Error(`Worker at ${baseUrl} did not become ready. ${lastProbe}\n${logs.join("")}`)
 	} catch (error) {
-		await stop()
+		try {
+			await stop()
+		} catch (cleanupError) {
+			throw new AggregateError([error, cleanupError], "Worker startup and cleanup failed.", {
+				cause: cleanupError,
+			})
+		}
 		throw error
 	}
 }
