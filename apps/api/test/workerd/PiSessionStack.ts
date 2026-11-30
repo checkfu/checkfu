@@ -27,6 +27,11 @@ export interface SavedOutputs {
 
 export const savedPaths = (saved: SavedOutputs) => saved.files.map((file) => file.origin.path)
 
+export const historyMessages = (events: ReadonlyArray<SessionEventItem>) =>
+	events.flatMap(({ type, content }) =>
+		type === "user.message" || type === "agent.message" ? [{ type, content }] : [],
+	)
+
 export const piSessionHelpers = (at: {
 	readonly baseUrl: () => string
 	readonly agentId: () => string

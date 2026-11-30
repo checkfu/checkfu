@@ -26,6 +26,7 @@ const suite = {
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
+	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
@@ -80,6 +81,14 @@ interface Feature {
 }
 
 const features = {
+	"automation-scheduled-context": {
+		promise:
+			"Fire a real schedule, read unchanged uploaded bytes, write mounted memory and call MCP with the selected credential",
+	},
+	"automation-context-reuse": {
+		promise:
+			"Run an Automation again with a distinct Session, read its earlier memory and unchanged uploaded bytes, and retain each run's own history",
+	},
 	"coding-task": {
 		promise: "Fix an attached coding project, follow up and independently run both saved versions",
 	},
@@ -457,23 +466,43 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "automation-scheduled-context",
+		feature: "automation-scheduled-context",
 		group: "machines",
 		file: suite.machines,
-		promise:
-			"Fire a real schedule, read unchanged uploaded bytes, write mounted memory and call MCP with the selected credential",
+		promise: features["automation-scheduled-context"].promise,
 		surfaces: ["api"],
 		boundary:
 			"native Workers, Durable Object schedules, R2 and machine workspace; scripted model and local authenticated MCP server",
 	},
 	{
+		id: "browser-automation-scheduled-context",
+		feature: "automation-scheduled-context",
+		group: "browser",
+		file: suite.automationBrowser,
+		promise: features["automation-scheduled-context"].promise,
+		surfaces: ["ui"],
+		boundary:
+			"Chrome fills the schedule, uploads source and selects the memory store and credential. Native alarms admit a run. The Chrome user refreshes Runs in place and follows the new row to its completed transcript. Independent reads confirm exact source bytes and stored memory; the MCP server confirms the call.",
+	},
+	{
 		id: "automation-context-reuse",
+		feature: "automation-context-reuse",
 		group: "machines",
 		file: suite.machines,
-		promise:
-			"Run an Automation again with a distinct Session, read its earlier memory and unchanged uploaded bytes, and retain each run's own history",
+		promise: features["automation-context-reuse"].promise,
 		surfaces: ["api"],
 		boundary:
 			"native Workers and machine workspaces; real first cron firing and second manual run after a task edit; actual shared memory, immutable file bytes and authenticated MCP; scripted model",
+	},
+	{
+		id: "browser-automation-context-reuse",
+		feature: "automation-context-reuse",
+		group: "browser",
+		file: suite.automationBrowser,
+		promise: features["automation-context-reuse"].promise,
+		surfaces: ["ui"],
+		boundary:
+			"Chrome saves a follow-up message, retries Run now after a committed response is lost, and opens the manually triggered run. Native Workers, Linux workspace, independent run, file and memory reads, and a local MCP server verify preserved context and one new run.",
 	},
 	{
 		id: "runnable-integration-examples",

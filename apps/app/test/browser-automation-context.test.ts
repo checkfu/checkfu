@@ -1,0 +1,268 @@
+import assert from "node:assert/strict"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { Checkfu } from "@checkfu/sdk"
+import { expect, it } from "vitest"
+import { startPiSessionStack } from "../../api/test/workerd/PiSessionStack.ts"
+import { scheduledAutomationJourney } from "../../api/test/workerd/ScheduledAutomationJourney.ts"
+import type { ScheduleDriver } from "../../api/test/workerd/ScheduledAutomationJourney.ts"
+import { TEST_API_KEY } from "../../api/test/workerd/WorkerdStack.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"creates and reruns a scheduled automation from Chrome with the saved file, memory and credential",
+	{
+		timeout: 300_000,
+		tags: [
+			"acceptance",
+			"browser-automation-scheduled-context",
+			"browser-automation-context-reuse",
+		],
+	},
+	async ({ task, signal }) => {
+		assert.ok(chrome, "Set CHROME_PATH to verify the scheduled Chrome journey")
+		const directory = await mkdtemp(join(tmpdir(), "automation-context-"))
+		const logs: Array<string> = []
+		Object.assign(task.meta, { workerLogs: logs })
+		try {
+			const { worker, environmentId, fakeOpenAI, fakeGitHub } = await startPiSessionStack({
+				signal,
+				logs,
+			})
+			const owner = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
+			try {
+				const runKeys: Array<string | null> = []
+				const lostReply = "The run reply was lost."
+				let retryReply: Response | undefined
+				const forward: typeof fetch = async (input, init) => {
+					const request = new Request(input, init)
+					const url = new URL(request.url)
+					const triggering =
+						request.method === "POST" && /^\/v1\/automations\/[^/]+\/run$/u.test(url.pathname)
+					if (triggering) {
+						runKeys.push(request.headers.get("idempotency-key"))
+					}
+					const response = await fetch(
+						new Request(worker.baseUrl + url.pathname + url.search, request),
+					)
+					if (triggering && runKeys.length === 1 && response.ok) {
+						await response.body?.cancel()
+						return Response.json(
+							{ error: { type: "service_unavailable", message: lostReply } },
+							{ status: 503 },
+						)
+					}
+					if (triggering && runKeys.length === 2) {
+						retryReply = response.clone()
+					}
+					return response
+				}
+				await withDashboard(
+					forward,
+					(origin) =>
+						withChrome(chrome, async (browser, version) => {
+							const { evaluate, send } = browser
+							Object.assign(task.meta, { browserVersion: version })
+							const navigate = (path: string) => send("Page.navigate", { url: origin + path })
+							const textVisible = (text: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`document.body?.innerText.includes(${JSON.stringify(text)})`),
+									text,
+								)
+							const click = (text: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll('button')].some(button => {
+											if (button.disabled || button.textContent.trim() !== ${JSON.stringify(text)}) return false;
+											button.click();
+											return true;
+										})`),
+									text,
+								)
+							const control = (label: string) =>
+								`[...document.querySelectorAll('label')].find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control`
+							const fill = async (label: string, value: string) => {
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const input = ${control(label)};
+											if (!input || input.disabled) return false;
+											input.focus();
+											input.select();
+											return true;
+										})()`),
+									label,
+								)
+								await send("Input.insertText", { text: value })
+							}
+							const choose = (label: string, value: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+											const select = ${control(label)};
+											const value = ${JSON.stringify(value)};
+											if (!select || select.disabled || ![...select.options].some(option => option.value === value && !option.disabled)) return false;
+											select.value = value;
+											select.dispatchEvent(new Event('change', { bubbles: true }));
+											return true;
+										})()`),
+									"selection of " + label,
+								)
+							await navigate("/automations")
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await click("Sign in")
+							await textVisible("Automations")
+							const driver: ScheduleDriver = {
+								upload: async (filename, source, agentId) => {
+									await navigate("/automations/new")
+									await choose("Agent", agentId)
+									await choose("Environment", environmentId)
+									await click("Resources and credentials")
+									const path = join(directory, filename)
+									await writeFile(path, source)
+									await until(
+										() => evaluate<boolean>("document.querySelector('input[type=file]') !== null"),
+										"the automation's file upload control",
+									)
+									const dom = await send("DOM.getDocument")
+									assert.ok(dom?.root)
+									const control = await send("DOM.querySelector", {
+										nodeId: dom.root.nodeId,
+										selector: "input[type=file]",
+									})
+									assert.ok(control?.nodeId)
+									await send("DOM.setFileInputFiles", { nodeId: control.nodeId, files: [path] })
+									await textVisible(filename + " · read-only")
+									const attached = await until(
+										async () =>
+											(await owner.files.list()).data.find((file) => file.filename === filename),
+										filename + " persisted",
+									)
+									return attached.id
+								},
+								create: async ({ name, prompt, expression, memoryId, credentialId }) => {
+									await fill("Name", name)
+									await fill("Message", prompt)
+									await fill("Timezone", "UTC")
+									await click("Memory store")
+									await choose("Store", memoryId)
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const vault = ${control("Scheduled access")};
+												if (!vault || vault.disabled) return false;
+												if (!vault.checked) vault.click();
+												return true;
+											})()`),
+										"the automation's vault selection",
+									)
+									await choose("Credential for docs", credentialId)
+									await fill("Schedule", expression)
+									await click("Create automation")
+									const id = await until(
+										() =>
+											evaluate<string | undefined>(
+												String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
+											),
+										"the automation saved from the form",
+									)
+									await textVisible("No runs yet.")
+									return id
+								},
+								edit: async (id, revision, message) => {
+									await navigate("/automations/" + id)
+									await click("Edit")
+									await fill("Message", message)
+									await click("Save")
+									await until(async () => {
+										const current = await owner.automations.retrieve(id)
+										return (
+											current.revision > revision &&
+											current.initial_events.some(
+												(event) =>
+													event.type === "user.message" &&
+													event.content.some((block) => block.text === message),
+											)
+										)
+									}, "the saved message edit")
+								},
+								run: async (id) => {
+									await click("Run now")
+									await textVisible(lostReply)
+									const accepted = await until(
+										async () =>
+											(await owner.automations.runs.list(id)).data.find(
+												(run) => run.trigger.type === "manual" && run.session_id !== null,
+											),
+										"the run had committed before the lost reply",
+									)
+									await click("Run now")
+									const replayed = await until(
+										() => retryReply,
+										"the response to the Run now retry",
+									)
+									expect(replayed.status).toBe(201)
+									expect(await replayed.json()).toMatchObject({
+										id: accepted.id,
+										run: accepted.run,
+										session_id: accepted.session_id,
+									})
+									expect(runKeys).toHaveLength(2)
+									expect(runKeys[0]).toBeTruthy()
+									expect(runKeys[1]).toBe(runKeys[0])
+									assert.ok(accepted.session_id)
+									return { ...accepted, session_id: accepted.session_id }
+								},
+								openRun: async (automationId, sessionId, trigger, reply) => {
+									expect(await evaluate<string>("location.pathname")).toBe(
+										"/automations/" + automationId,
+									)
+									const documentStarted = await evaluate<number>("performance.timeOrigin")
+									await click("Refresh runs")
+									const session = "/sessions/" + sessionId
+									await until(
+										() =>
+											evaluate<boolean>(`[...document.querySelectorAll('tr')].some(row => {
+												const link = row.querySelector('a[href="' + ${JSON.stringify(session)} + '"]');
+												if (!link || !row.innerText.includes(${JSON.stringify(trigger)}) || !row.innerText.includes('Started')) return false;
+												if (performance.timeOrigin !== ${JSON.stringify(documentStarted)}) return false;
+												link.click();
+												return true;
+											})`),
+										`the ${trigger} run linked to its own session`,
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`location.pathname === ${JSON.stringify(session)} &&
+												document.querySelector('[aria-label="Session transcript"]')?.innerText.includes(${JSON.stringify(reply)})`),
+										`the completed ${trigger} transcript`,
+									)
+								},
+							}
+							await scheduledAutomationJourney({
+								baseUrl: worker.baseUrl,
+								environmentId,
+								model: fakeOpenAI,
+								workerLogs: logs,
+								driver,
+							})
+						}),
+					TEST_API_KEY,
+				)
+			} finally {
+				await owner.close()
+				await worker.stop()
+				await fakeOpenAI.close()
+				await fakeGitHub.close()
+			}
+		} finally {
+			await rm(directory, { recursive: true, force: true })
+		}
+	},
+)
