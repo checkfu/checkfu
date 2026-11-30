@@ -1,6 +1,13 @@
 const providerUrl = "https://api.openai.com/v1/chat/completions"
 const failure = () => Response.json({ version: 1, type: "error" })
 const encoder = new TextEncoder()
+const replyLimit = 16_384
+
+const boundReply = (text) => {
+	const prefix = text.slice(0, replyLimit)
+	const malformed = /\p{Surrogate}/u.exec(prefix)
+	return malformed === null ? prefix : prefix.slice(0, malformed.index)
+}
 
 const authorized = (request, token) => {
 	if (!token) {
@@ -96,7 +103,7 @@ export default {
 			return Response.json({
 				version: 1,
 				type: "reply",
-				text: message.content.slice(0, 16_384),
+				text: boundReply(message.content),
 			})
 		} catch {
 			return failure()
