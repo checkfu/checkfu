@@ -2205,7 +2205,7 @@ export class EffectAutomationsRunsResource {
 		})
 	}
 
-	/** Get a run by number. Returns 404 immediately until its result appears. */
+	/** Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
 	retrieve(
 		automationId: PathParam<"automations", "getRun", "automation_id">,
 		run: PathParam<"automations", "getRun", "run">,
@@ -6908,7 +6908,7 @@ export class AutomationsRunsResource {
 		)
 	}
 
-	/** Get a run by number. Returns 404 immediately until its result appears. */
+	/** Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait. */
 	retrieve(
 		automationId: PathParam<"automations", "getRun", "automation_id">,
 		run: PathParam<"automations", "getRun", "run">,

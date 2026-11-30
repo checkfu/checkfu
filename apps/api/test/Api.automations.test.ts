@@ -24,7 +24,6 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest"
 import type * as HttpServerResponse from "effect/http/HttpServerResponse"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
-import * as TestClock from "effect/testing/TestClock"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { AutomationCapacityScope } from "../src/Http/AutomationCapacityScope.ts"
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
@@ -1568,11 +1567,10 @@ describe("Automations API", () => {
 			}),
 		))
 
-	it("distinguishes immediate numbered lookup from waiting by a queued run ID", () =>
+	it("waits for queued runs through either lookup and refuses unissued runs immediately", () =>
 		run(() =>
 			Effect.gen(function* () {
 				const view = yield* AutomationRunView
-				const waiting = yield* Deferred.make<void>()
 				let lag = true
 				let waits = 0
 				let reads = 0
@@ -1593,8 +1591,7 @@ describe("Automations API", () => {
 							}
 							expect(where).toEqual({ recorded: { gte: 1 } })
 							expect(options?.timeout).toBe("50 millis")
-							return Deferred.succeed(waiting, undefined).pipe(
-								Effect.andThen(Effect.sleep("50 millis")),
+							return Effect.sleep("50 millis").pipe(
 								Effect.andThen(
 									Effect.fail(new Domain.WaitTimeout({ view: "AutomationRunView", key: ref.id })),
 								),
@@ -1623,7 +1620,7 @@ describe("Automations API", () => {
 				]) {
 					expect((yield* lookup<ErrorBody>(path)).status, path).toBe(404)
 				}
-				expect([waits, reads]).toEqual([0, 1])
+				expect(waits).toBe(0)
 				const key = { "idempotency-key": "test-run-read-retry" }
 				const queued = yield* call<RunBody>(
 					apiFetch,
@@ -1633,16 +1630,12 @@ describe("Automations API", () => {
 					key,
 				)
 				expect(queued.body).toMatchObject({ status: "queued", run: 1, session_id: `sess_${id}_1` })
-				expect((yield* lookup<ErrorBody>(numbered(id, queued.body.run))).status).toBe(404)
-				expect([waits, reads]).toEqual([0, 2])
-				const pending = yield* Effect.gen(function* () {
-					const result = yield* Effect.forkChild(lookup<ErrorBody>(byId(queued.body.id)))
-					yield* Deferred.await(waiting)
-					yield* TestClock.adjust("50 millis")
-					return yield* Fiber.join(result)
-				}).pipe(Effect.provide(TestClock.layer()))
-				expect([pending.status, waits, reads]).toEqual([503, 1, 2])
-				expect(pending.body.error.message).toContain("is still starting")
+				for (const path of [numbered(id, queued.body.run), byId(queued.body.id)]) {
+					const pending = yield* lookup<ErrorBody>(path)
+					expect(pending.status, path).toBe(503)
+					expect(pending.body.error.message).toContain("is still starting")
+				}
+				expect([waits, reads]).toEqual([2, 0])
 				const canonicalRun = call(apiFetch, "POST", `/v1/deployments/${id}/run`, undefined, key)
 				const canonicalPending = yield* canonicalRun
 				expect(canonicalPending.status).toBe(202)

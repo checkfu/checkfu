@@ -799,10 +799,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}).pipe(handled),
 			)
 			.handle("getRun", ({ params }) =>
-				Effect.andThen(
-					committed(params.automation_id),
-					findRun(params.automation_id, params.run),
-				).pipe(handled),
+				findRunById(automationRunId(params.automation_id, params.run)).pipe(handled),
 			)
 			.handle("getRunById", ({ params }) => findRunById(params.automation_run_id).pipe(handled))
 			.handle("getDeploymentRun", ({ params }) =>

@@ -32931,7 +32931,7 @@
 						}
 					}
 				},
-				"description": "Get a run by number. Returns 404 immediately until its result appears.",
+				"description": "Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
 				"summary": "Retrieve an automation run",
 				"x-forge-group-name": "automations.runs",
 				"x-forge-method-name": "retrieve",

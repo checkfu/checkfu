@@ -1,0 +1,7 @@
+{
+	"before": "aa1d8d2ab0350ad402af05d8289075191c6d689c84dce54ee0c8918e5b0fd08c",
+	"after": "73cecad10abc0a14c576f4b94840075cc10200923e9ac8d452f9e30292e5fcd2",
+	"change": "Numbered automation run reads use the same bounded history wait as run-ID reads. A queued run whose history has not caught up returns retryable 503 after the wait; unknown or unissued runs return 404. Generated CLI help describes this behavior.",
+	"compatibility": "Request and response shapes are unchanged. Reading a run that has already been queued no longer reports a temporary 404 during projection lag. The owner approved a fresh server baseline without retained-data or older-client compatibility obligations.",
+	"evidence": "A live Cloudflare MCP run returned a queued run and an immediate installed SDK numbered read returned 404 before the run appeared. The delayed-view HTTP regression reproduced that refusal before the change and passes with the shared wait. It covers both lookup forms, unknown and unissued runs, recovery after projection catches up, and once-only creation. API type checking and 20 matrix guards pass. The native authored-project driver now retrieves the run immediately through the installed CLI and compares SDK and MCP results; current-head hosted qualification remains required."
+}

@@ -3194,7 +3194,8 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	{
 		name: "automations_getRun",
 		title: "Retrieve an automation run",
-		description: "Get a run by number. Returns 404 immediately until its result appears.",
+		description:
+			"Get a run by number. Returns 404 if unknown or unissued, or retryable 503 if no result appears after a brief wait.",
 		method: "GET",
 		path: "/v1/automations/{automation_id}/runs/{run}",
 		readOnly: true,
