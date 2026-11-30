@@ -89,12 +89,26 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											type: "string",
 											minLength: 1,
 										},
+										provider_credential_id: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^pcrd_[0-9a-f]{32}$",
+												},
+												{
+													type: "null",
+												},
+											],
+											description:
+												"An inference credential for this agent's model. Null uses deployment credentials.",
+										},
 									},
 									required: ["id"],
 									additionalProperties: false,
 								},
 							],
-							description: "Model ID string or model object ({id})",
+							description:
+								"Model ID string or an object with an ID and optional provider credential",
 						},
 						system: {
 							anyOf: [
@@ -951,12 +965,26 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											type: "string",
 											minLength: 1,
 										},
+										provider_credential_id: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^pcrd_[0-9a-f]{32}$",
+												},
+												{
+													type: "null",
+												},
+											],
+											description:
+												"An inference credential for this agent's model. Null uses deployment credentials.",
+										},
 									},
 									required: ["id"],
 									additionalProperties: false,
 								},
 							],
-							description: "Updated model ID string or model object ({id})",
+							description:
+								"Updated model ID string or an object with an ID and optional provider credential",
 						},
 						system: {
 							anyOf: [

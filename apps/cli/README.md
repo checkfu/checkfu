@@ -34,7 +34,7 @@ After installing the checkout-built CLI package, run this command from any direc
 checkfu deploy
 ```
 
-The CLI signs in to your Cloudflare account, deploys Checkfu, and saves the connection. It prompts privately for a model provider key if you have not configured a provider or registered a custom harness. Your account needs Workers Paid and R2 enabled. The installed launcher downloads its deployment runtime and dependencies into its private cache.
+The CLI signs in to your Cloudflare account, deploys Checkfu, and saves the connection. Add a model provider key under Vaults in the dashboard after deployment. Your account needs Workers Paid and R2 enabled. The installed launcher downloads its deployment runtime and dependencies into its private cache.
 
 `checkfu deploy` fetches the latest `origin/main` commit and uses that commit throughout the deployment. Run it again to update the server; no CLI update is needed for ordinary server changes. To update the CLI itself, build and install the package from a current checkout.
 

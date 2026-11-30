@@ -127,10 +127,23 @@ export const AgentSystem = Schema.String.check(Schema.isMaxCodePoints(MAX_AGENT_
 export const AgentHarness = Schema.Literals(AGENT_HARNESSES)
 export type AgentHarness = typeof AgentHarness.Type
 
-export const AgentModel = Schema.Struct({
-	id: NonEmptyString,
-})
+export const ProviderCredentialId = Schema.String.check(Schema.isPattern(/^pcrd_[0-9a-f]{32}$/u))
+export type ProviderCredentialId = typeof ProviderCredentialId.Type
+
+export const ProviderCredentialProvider = Schema.Literals(["openai", "anthropic", "openrouter"])
+export type ProviderCredentialProvider = typeof ProviderCredentialProvider.Type
+
+export const AgentModel = Schema.Struct({ id: NonEmptyString })
 export type AgentModel = typeof AgentModel.Type
+
+export const AgentModelWithCredential = Schema.Struct({
+	...AgentModel.fields,
+	provider_credential_id: Schema.optionalKey(Schema.NullOr(ProviderCredentialId)).annotate({
+		description:
+			"An inference credential for this agent's model. Null uses deployment credentials.",
+	}),
+})
+export type AgentModelWithCredential = typeof AgentModelWithCredential.Type
 
 export const MAX_MCP_SERVER_URL_LENGTH = 2048
 export const MAX_MCP_SERVERS = 20
@@ -432,7 +445,7 @@ export const AgentSnapshot = Schema.Struct({
 	current_version_id: AgentVersionId,
 	name: AgentName,
 	harness: NonEmptyString,
-	model: AgentModel,
+	model: AgentModelWithCredential,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServers,
@@ -1571,6 +1584,15 @@ export const CredentialSecret = Schema.Redacted(
 	),
 )
 export type CredentialSecret = typeof CredentialSecret.Type
+
+export const ProviderCredential = Schema.Struct({
+	id: ProviderCredentialId,
+	type: Schema.Literal("provider_credential"),
+	provider: ProviderCredentialProvider,
+	display_name: CredentialDisplayName,
+	created_at: Schema.String.annotate({ format: "date-time" }),
+})
+export type ProviderCredential = typeof ProviderCredential.Type
 
 export const CredentialCustody = Schema.Literals(["storing", "held", "erasing", "erased"]).annotate(
 	{

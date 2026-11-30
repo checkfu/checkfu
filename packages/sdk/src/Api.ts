@@ -46,6 +46,7 @@ import {
 	AgentId,
 	AgentHarness,
 	AgentModel,
+	AgentModelWithCredential,
 	AgentName,
 	AgentSnapshot,
 	AgentSystem,
@@ -81,6 +82,9 @@ import {
 	CredentialAuth,
 	CredentialSecret,
 	CredentialSnapshot,
+	ProviderCredential,
+	ProviderCredentialId,
+	ProviderCredentialProvider,
 	EnvironmentConfigInput,
 	EnvironmentDescription,
 	EnvironmentId,
@@ -653,7 +657,7 @@ export class SessionBodyLimit extends HttpApiMiddleware.Service<SessionBodyLimit
 	"@checkfu/api/SessionBodyLimit",
 ) {}
 
-const ModelInput = Schema.Union([NonEmptyString, AgentModel])
+const ModelInput = Schema.Union([NonEmptyString, AgentModelWithCredential])
 
 export const CreateAgentBody = Schema.Struct({
 	name: AgentName.annotate({ description: "Human-readable agent name" }),
@@ -661,7 +665,7 @@ export const CreateAgentBody = Schema.Struct({
 		AgentHarness.annotate({ description: "Agent harness. Defaults to pi." }),
 	),
 	model: ModelInput.annotate({
-		description: "Model ID string or model object ({id})",
+		description: "Model ID string or an object with an ID and optional provider credential",
 	}),
 	system: Schema.optionalKey(
 		Schema.NullOr(AgentSystem).annotate({ description: "System prompt text" }),
@@ -699,7 +703,8 @@ export const UpdateAgentBody = Schema.Struct({
 	),
 	model: Schema.optionalKey(
 		ModelInput.annotate({
-			description: "Updated model ID string or model object ({id})",
+			description:
+				"Updated model ID string or an object with an ID and optional provider credential",
 		}),
 	),
 	system: Schema.optionalKey(
@@ -2575,6 +2580,42 @@ const Models = HttpApiGroup.make("models")
 			}),
 	)
 	.annotate(OpenApi.Description, "Discover models for agent authoring")
+	.middleware(Authentication)
+
+const ProviderCredentialParams = Schema.Struct({ credential_id: ProviderCredentialId })
+
+const ProviderCredentials = HttpApiGroup.make("provider_credentials")
+	.add(
+		HttpApiEndpoint.get("list", "/v1/provider_credentials", {
+			success: Schema.Struct({ data: Schema.Array(ProviderCredential) }),
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List model provider credentials")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.add(
+		HttpApiEndpoint.put("create", "/v1/provider_credentials/:credential_id", {
+			params: ProviderCredentialParams,
+			payload: Schema.Struct({
+				provider: ProviderCredentialProvider,
+				display_name: CredentialDisplayName,
+				key: CredentialSecret,
+			}),
+			success: ProviderCredential,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Add a model provider credential")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.add(
+		HttpApiEndpoint.delete("revoke", "/v1/provider_credentials/:credential_id", {
+			params: ProviderCredentialParams,
+			success: HttpApiSchema.NoContent,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Revoke a model provider credential")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
 	.middleware(Authentication)
 
 const Agents = HttpApiGroup.make("agents")
@@ -4994,6 +5035,7 @@ export const CheckfuApi = HttpApi.make("checkfu")
 	.add(Auth)
 	.add(Agents)
 	.add(Models)
+	.add(ProviderCredentials)
 	.add(Environments)
 	.add(Sessions)
 	.add(Automations)

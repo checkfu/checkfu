@@ -15,7 +15,7 @@ import * as Config from "effect/Config"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
-import { providerForKey, readDotEnvValue, setDotEnvValue } from "../src/Commands/Deploy.ts"
+import { readDotEnvValue, setDotEnvValue } from "../src/Commands/Deploy.ts"
 import { makeGithubDistribution } from "../src/Deployment/Distribution.ts"
 import { makeManagedResolver } from "../src/Deployment/Managed.ts"
 import {
@@ -174,12 +174,6 @@ describe("dotenv helpers", () => {
 			expect(refused.message).toContain("cannot be stored in .env")
 		}),
 	)
-
-	it("infers the provider from the key prefix", () => {
-		expect(providerForKey("sk-ant-api03-x").env).toBe("ANTHROPIC_API_KEY")
-		expect(providerForKey("sk-or-v1-x").env).toBe("OPENROUTER_API_KEY")
-		expect(providerForKey("sk-proj-x").env).toBe("OPENAI_API_KEY")
-	})
 })
 
 describe("what the CLI calls itself in messages", () => {
@@ -353,6 +347,23 @@ describe("checkfu deploy", () => {
 		}),
 	)
 
+	it.live("deploys without a provider key and directs the developer to the dashboard", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			const calls: Array<ReadonlyArray<string>> = []
+			const result = yield* cli.run(["deploy", "--yes"], {
+				env: { CHECKFU_API_KEY: deployEnv.CHECKFU_API_KEY, CHECKFU_CONFIG_DIR: "/config" },
+				stdinIsTerminal: false,
+				readyWithin: "5 seconds",
+				files: virtualFiles(checkout),
+				spawn: fakeAlchemy(calls),
+			})
+			expect(result.exitCode, result.errorMessage).toBe(0)
+			expect(result.stderr).toContain("Add a model provider credential under Vaults")
+			expect(calls.some((args) => args[0] === "deploy")).toBe(true)
+		}),
+	)
+
 	it.live("uses a DeepSeek key and suggests the matching harness", () =>
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
@@ -496,12 +507,6 @@ describe("checkfu deploy", () => {
 					},
 					env: { CHECKFU_CONFIG_DIR: "/config", CHECKFU_API_KEY: "shell-key" },
 					message: "differs from the one in .env",
-				},
-				{
-					files: checkout,
-					env: { CHECKFU_CONFIG_DIR: "/config", CHECKFU_API_KEY: TEST_API_KEY },
-					message:
-						"ANTHROPIC_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY, DEEPSEEK_API_KEY, or CLOUDFLARE_GATEWAY_ID",
 				},
 				{
 					files: {

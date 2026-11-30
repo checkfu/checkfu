@@ -539,6 +539,16 @@ export const PiDurableHarnessLive = boundedHarness(
 						})
 					}
 
+					const modelCredentialId = version.model.provider_credential_id ?? undefined
+					if (modelCredentialId !== undefined && harness !== "pi") {
+						return yield* Effect.fail<TurnFailed>({
+							_tag: "TurnFailed",
+							error_type: "invalid_provider_credential",
+							message: "This agent's dashboard model credential requires the Pi harness.",
+							terminal: true,
+						})
+					}
+
 					const userText = args.input.join("\n")
 					if (userText.length === 0) {
 						return yield* Effect.fail<TurnFailed>({
@@ -661,6 +671,7 @@ export const PiDurableHarnessLive = boundedHarness(
 						turn: args.turn,
 						provider: resolved.provider,
 						modelId: resolved.modelId,
+						...(modelCredentialId === undefined ? {} : { modelCredentialId }),
 						system: version.system,
 						systemContext,
 						...(args.unattended === undefined ? {} : { unattended: args.unattended }),

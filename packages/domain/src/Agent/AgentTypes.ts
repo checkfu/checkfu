@@ -1,7 +1,7 @@
 export {
 	AgentDescription,
 	AgentHarness,
-	AgentModel,
+	AgentModelWithCredential as AgentModel,
 	AgentName,
 	AgentSystem,
 	MAX_AGENT_DESCRIPTION_LENGTH,

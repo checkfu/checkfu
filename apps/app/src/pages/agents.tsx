@@ -1,3 +1,4 @@
+import { ModelCredentialField } from "../provider-credentials.tsx"
 import { harnessLabels } from "../harness-labels.ts"
 import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
 import { Button } from "@checkfu/ui/button"
@@ -237,7 +238,15 @@ function AgentForm<Saved>({
 									const harness = event.target.value
 									if (isAgentHarness(harness)) {
 										setSource(undefined)
-										onChange({ ...draft, harness })
+										onChange({
+											...draft,
+											harness,
+											...(harness === "pi" ||
+											draft.modelCredential === null ||
+											draft.modelCredential === undefined
+												? {}
+												: { modelCredential: null }),
+										})
 									}
 								}}
 							>
@@ -267,6 +276,15 @@ function AgentForm<Saved>({
 								onChange={set("model")}
 							/>
 						)}
+						{draft.harness === "pi" ? (
+							<ModelCredentialField
+								value={draft.modelCredential ?? null}
+								onChange={(modelCredential) => {
+									setSource(undefined)
+									onChange({ ...draft, modelCredential })
+								}}
+							/>
+						) : null}
 						<Field label="System prompt">
 							<Textarea rows={8} value={draft.system ?? ""} onChange={set("system")} />
 						</Field>

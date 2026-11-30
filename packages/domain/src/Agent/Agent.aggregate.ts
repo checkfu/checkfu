@@ -17,6 +17,7 @@ export const AgentState = Schema.Struct({
 	name: Schema.String,
 	harness: NonEmptyString,
 	model_id: Schema.String,
+	provider_credential_id: Schema.String,
 	has_system: Schema.Boolean,
 	system: Schema.String,
 	has_description: Schema.Boolean,
@@ -27,13 +28,15 @@ export const AgentState = Schema.Struct({
 })
 export type AgentState = typeof AgentState.Type
 
-export const AGENT_STATE_SCHEMA_VERSION = 3 as const
+export const AGENT_STATE_SCHEMA_VERSION = 4 as const
 
-const AgentStateV2 = AgentState.mapFields(({ metadata: _metadata, ...fields }) => fields)
+const AgentStateV3 = AgentState.mapFields(({ provider_credential_id: _id, ...fields }) => fields)
+const AgentStateV2 = AgentStateV3.mapFields(({ metadata: _metadata, ...fields }) => fields)
 const AgentStateV1 = AgentStateV2.mapFields(({ harness: _harness, ...fields }) => fields)
 
 export const AgentStateSnapshot = Schema.Union([
 	Schema.Struct({ schema_version: Schema.Literal(AGENT_STATE_SCHEMA_VERSION), state: AgentState }),
+	Schema.Struct({ schema_version: Schema.Literal(3), state: AgentStateV3 }),
 	Schema.Struct({ schema_version: Schema.Literal(2), state: AgentStateV2 }),
 	Schema.Struct({ schema_version: Schema.Literal(1), state: AgentStateV1 }),
 ]).pipe(
@@ -44,10 +47,14 @@ export const AgentStateSnapshot = Schema.Union([
 				if (snapshot.schema_version === AGENT_STATE_SCHEMA_VERSION) {
 					return snapshot.state
 				}
+				const provider_credential_id = ""
+				if (snapshot.schema_version === 3) {
+					return { ...snapshot.state, provider_credential_id }
+				}
 				const metadata = EMPTY_RESOURCE_METADATA
 				return snapshot.schema_version === 1
-					? { ...snapshot.state, harness: "pi", metadata }
-					: { ...snapshot.state, metadata }
+					? { ...snapshot.state, harness: "pi", metadata, provider_credential_id }
+					: { ...snapshot.state, metadata, provider_credential_id }
 			},
 			encode: (state) => ({ schema_version: AGENT_STATE_SCHEMA_VERSION, state }),
 		}),
@@ -64,6 +71,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 		name: "",
 		harness: "pi",
 		model_id: "",
+		provider_credential_id: "",
 		has_system: false,
 		system: "",
 		has_description: false,
@@ -88,6 +96,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					s.name === "",
 					s.harness === "pi",
 					s.model_id === "",
+					s.provider_credential_id === "",
 					!s.has_system,
 					s.system === "",
 					!s.has_description,
@@ -119,6 +128,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					after.name === before.name,
 					after.harness === before.harness,
 					after.model_id === before.model_id,
+					after.provider_credential_id === before.provider_credential_id,
 					after.has_system === before.has_system,
 					after.system === before.system,
 					after.has_description === before.has_description,
@@ -140,6 +150,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 					after.name === before.name,
 					after.harness === before.harness,
 					after.model_id === before.model_id,
+					after.provider_credential_id === before.provider_credential_id,
 					after.has_system === before.has_system,
 					after.system === before.system,
 					after.has_description === before.has_description,
@@ -183,6 +194,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 						name: e.name,
 						harness: e.harness,
 						model_id: e.model.id,
+						provider_credential_id: e.model.provider_credential_id ?? "",
 						has_system: e.system !== null,
 						system: e.system ?? "",
 						has_description: e.description !== null,
@@ -201,6 +213,7 @@ export class Agent extends Domain.Aggregate("Agent", {
 						name: e.name,
 						harness: e.harness,
 						model_id: e.model.id,
+						provider_credential_id: e.model.provider_credential_id ?? "",
 						has_system: e.system !== null,
 						system: e.system ?? "",
 						has_description: e.description !== null,

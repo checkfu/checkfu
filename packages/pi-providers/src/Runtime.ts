@@ -572,6 +572,9 @@ const buildProviderAuth = (spec: ProviderSpec, config: ProviderRuntimeConfig): P
 						Promise.reject(new Error(`Interactive login is not supported for ${authSpec.label}.`)),
 					resolve: async ({ ctx, credential, signal }) => {
 						signal.throwIfAborted()
+						if (config.managedProviderFetch?.(spec.id) !== undefined) {
+							return { auth: { apiKey: PLACEHOLDER_SDK_API_KEY }, source: "provider credential" }
+						}
 						const resolvedKey = await resolveAuthEnvValue(
 							authSpec.env,
 							config,
@@ -617,6 +620,9 @@ const buildProviderAuth = (spec: ProviderSpec, config: ProviderRuntimeConfig): P
 						Promise.reject(new Error(`Interactive login is not supported for ${authSpec.label}.`)),
 					resolve: async ({ ctx, credential, signal }) => {
 						signal.throwIfAborted()
+						if (config.managedProviderFetch?.(spec.id) !== undefined) {
+							return { auth: { apiKey: PLACEHOLDER_SDK_API_KEY }, source: "provider credential" }
+						}
 						const resolvedKey = await resolveAuthEnvValue(
 							authSpec.env,
 							config,
@@ -1381,11 +1387,29 @@ export const buildPiProvider = (
 			continue
 		}
 		const wireOptions = providerWireOptions(spec, format, resolvedBaseUrl, config)
-		apiMap[format] = wrapCloudflareStreams(
+		const streams = wrapCloudflareStreams(
 			wrapCustomAuthStreams(createWireFormatStreams(format, wireOptions), spec, format),
 			spec,
 			config,
 		)
+		const managed = config.managedProviderFetch
+		if (managed === undefined) {
+			apiMap[format] = streams
+			continue
+		}
+		const optionsFor = <TOptions extends { readonly fetch?: typeof fetch }>(
+			options: TOptions | undefined,
+		) => {
+			const transport = managed(spec.id)
+			return transport === undefined
+				? options
+				: { ...options, fetch: transport, apiKey: PLACEHOLDER_SDK_API_KEY }
+		}
+		apiMap[format] = {
+			stream: (model, context, options) => streams.stream(model, context, optionsFor(options)),
+			streamSimple: (model, context, options) =>
+				streams.streamSimple(model, context, optionsFor(options)),
+		}
 	}
 	const provider = createProvider<WireFormat>({
 		id: spec.id,

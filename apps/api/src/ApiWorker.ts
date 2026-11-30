@@ -29,6 +29,7 @@ import {
 	CredentialSecretsLive,
 	credentialAccessInVault,
 } from "./Connection/CredentialCustody.ts"
+import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
 import { ApiWorker, calledBy } from "./Api.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import type { ApiCaller } from "./Api.ts"
@@ -151,6 +152,11 @@ const ConnectionExecutorLive = Layer.effect(
 				),
 		}
 	}),
+)
+
+const ProviderCredentialRegistryLive = Layer.effect(
+	ProviderCredentialRegistry,
+	Cloudflare.Workers.bindWorker(PiHarnessWorker),
 )
 
 const CustomToolFaultsLive = Layer.effect(
@@ -278,6 +284,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	DataThrottleLive,
 	FileStoreLive,
 	CustomToolFaultsLive,
+	ProviderCredentialRegistryLive,
 	Layer.succeed(ViewEventsOverObjectSockets, true),
 	ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
 	HarnessLive,

@@ -76,7 +76,12 @@ describe("Agents", () => {
 
 	it("recovers an earlier Agent snapshot and writes the current version", () => {
 		const codec = Schema.toCodecJson(AgentStateSnapshot)
-		const { harness: _harness, metadata: _metadata, ...initial } = Agent.definition.initial
+		const {
+			harness: _harness,
+			metadata: _metadata,
+			provider_credential_id: _credential,
+			...initial
+		} = Agent.definition.initial
 		const retained = {
 			...initial,
 			status: "active",
@@ -86,15 +91,25 @@ describe("Agents", () => {
 			model_id: "gpt-5.4",
 		}
 		const state = Schema.decodeSync(codec)({ schema_version: 1, state: retained })
-		expect(state).toEqual({ ...retained, harness: "pi", metadata: EMPTY_RESOURCE_METADATA })
-		expect(Schema.encodeSync(codec)(state)).toEqual({ schema_version: 3, state })
+		expect(state).toEqual({
+			...retained,
+			harness: "pi",
+			metadata: EMPTY_RESOURCE_METADATA,
+			provider_credential_id: "",
+		})
+		expect(Schema.encodeSync(codec)(state)).toEqual({ schema_version: 4, state })
 		for (const harness of AGENT_HARNESSES) {
 			const versioned = Schema.decodeSync(codec)({
 				schema_version: 2,
 				state: { ...retained, harness },
 			})
-			expect(versioned).toEqual({ ...retained, harness, metadata: EMPTY_RESOURCE_METADATA })
-			expect(Schema.encodeSync(codec)(versioned)).toEqual({ schema_version: 3, state: versioned })
+			expect(versioned).toEqual({
+				...retained,
+				harness,
+				metadata: EMPTY_RESOURCE_METADATA,
+				provider_credential_id: "",
+			})
+			expect(Schema.encodeSync(codec)(versioned)).toEqual({ schema_version: 4, state: versioned })
 		}
 		expect(() => Schema.decodeSync(codec)({ schema_version: 2, state: retained })).toThrow()
 		expect(
@@ -102,7 +117,57 @@ describe("Agents", () => {
 				schema_version: 3,
 				state: { ...retained, harness: "pi" },
 			}),
-		).toEqual({ ...retained, harness: "pi", metadata: EMPTY_RESOURCE_METADATA })
+		).toEqual({
+			...retained,
+			harness: "pi",
+			metadata: EMPTY_RESOURCE_METADATA,
+			provider_credential_id: "",
+		})
+	})
+
+	it.effect("pins a new agent version when only its inference credential changes", () => {
+		const agent = Agent.ref("agent_key_change")
+		const first = AgentVersionId.make("aver_key_first")
+		const second = AgentVersionId.make("aver_key_second")
+		const one = "pcrd_00000000000000000000000000000001"
+		const two = "pcrd_00000000000000000000000000000002"
+		const config = { ...standardConfiguration, name: "Provider key example" }
+		return story(
+			Story.given(
+				agent,
+				new AgentCreated({
+					...config,
+					model: { ...config.model, provider_credential_id: one },
+					version: 1,
+					version_id: first,
+				}),
+			),
+			Story.when(
+				new UpdateAgent({
+					agent_id: agent.id,
+					expected_version: 1,
+					next_version_id: second,
+					configuration: { ...config, model: { ...config.model, provider_credential_id: two } },
+				}),
+			),
+			Story.then(
+				agent,
+				new AgentUpdated({
+					...config,
+					model: { ...config.model, provider_credential_id: two },
+					version: 2,
+					version_id: second,
+				}),
+			),
+			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
+				id: first,
+				model: { ...config.model, provider_credential_id: one },
+			}),
+			Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 2), {
+				id: second,
+				model: { ...config.model, provider_credential_id: two },
+			}),
+		)
 	})
 
 	it("round-trips retained harness labels and refuses empty ones in snapshots", () => {

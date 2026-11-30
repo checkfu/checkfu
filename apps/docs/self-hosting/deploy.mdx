@@ -4,7 +4,7 @@ sidebarTitle: "Deploy"
 description: "Deploy Checkfu into your own Cloudflare account, update it, and delete it."
 ---
 
-You need Node.js 22 or later, Bun 1.4.2 to build the CLI, and a Cloudflare account on Workers Paid with R2 enabled. Configure a built-in model provider or [register a custom harness](/guides/bring-a-custom-harness#deploy-the-example). Deploy from macOS or Linux (`arm64` or `x64`).
+You need Node.js 22 or later, Bun 1.4.2 to build the CLI, and a Cloudflare account on Workers Paid with R2 enabled. Deploy from macOS or Linux (`arm64` or `x64`).
 
 ## Install the CLI
 
@@ -20,7 +20,7 @@ npm install -g "$packages"/checkfu-[0-9]*.tgz
 checkfu deploy
 ```
 
-The first run signs you in to Cloudflare. Choose OAuth, keep **All Scopes**, and switch on **Account API Token Provisioning** before you approve. If you have not configured a provider or registered a custom harness, the CLI asks for a model provider key. It generates the deployment's API key and asks `Deploy Checkfu to "live"?`. When it finishes, it prints your addresses:
+The first run signs you in to Cloudflare. Choose OAuth, keep **All Scopes**, and switch on **Account API Token Provisioning** before you approve. It generates the deployment's API key and asks `Deploy Checkfu to "live"?`. When it finishes, it prints your addresses:
 
 ```text
 Checkfu is live at https://<api-worker>.workers.dev
@@ -34,6 +34,8 @@ Checkfu is live at https://<api-worker>.workers.dev
 The CLI now uses that connection. Continue with the [Quickstart](/quickstart).
 
 ## Update
+
+Once your dashboard is online, sign in and add a model provider credential under **Vaults**. Select the credential while setting up your Agent.
 
 Run `checkfu deploy --stage <name>` to update that stage. It reuses the saved stage, account, and API key. If the infrastructure plan would delete or replace resources, the CLI stops with `Update refused` before applying it. Build and install the package from a current checkout when updating the CLI itself.
 

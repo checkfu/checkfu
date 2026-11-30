@@ -1,13 +1,21 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
 import * as Context from "effect/Context"
+import * as Redacted from "effect/Redacted"
+import { ProviderCredentialId, ProviderCredentialProvider } from "@checkfu/sdk/Schemas"
+import {
+	MODEL_PROVIDER_HEADER,
+	PROVIDER_CREDENTIAL_REGISTRY,
+} from "./ProviderCredentialRegistry.ts"
+import { makeProviderCredentials } from "./ProviderCredentials.ts"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
-import type * as Schema from "effect/Schema"
+import * as Schema from "effect/Schema"
 import type { McpToolDescriptor } from "../Pi/PiMcpTypes.ts"
 import type { ApiRequest } from "../OpenApi/OpenApiCall.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import type { CredentialAccess } from "../Api.ts"
+import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { makeMachineFetch } from "./MachineFetch.ts"
 import { makeVaultApi } from "./VaultApi.ts"
 import { makeSecretCustody } from "./SecretCustody.ts"
@@ -16,6 +24,9 @@ import { makeOAuthCredentials } from "./OAuthCredentials.ts"
 import { makeOAuthAuthorizations } from "./OAuthAuthorizations.ts"
 import { makeOAuthOwner } from "./OAuthOwner.ts"
 import type { OAuthConnectionStart } from "./OAuthCalls.ts"
+
+const isProviderCredentialId = Schema.is(ProviderCredentialId)
+const isProviderCredentialProvider = Schema.is(ProviderCredentialProvider)
 
 export const ConnectionNetwork = Context.Reference<typeof fetch>("@checkfu/api/ConnectionNetwork", {
 	defaultValue: () => fetch,
@@ -117,7 +128,24 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 			(machineMade ??= makeMachineFetch(custody(), network, credentials().resolve))
 		let apiMade: ReturnType<typeof makeVaultApi> | undefined
 		const api = () => (apiMade ??= makeVaultApi(custody(), network, credentials().resolve))
+		let providerStore: ReturnType<typeof makeProviderCredentials> | undefined
+		const providers = () => {
+			if (state.raw.id.name !== PROVIDER_CREDENTIAL_REGISTRY) {
+				throw new Error("Provider credentials require their own connection object.")
+			}
+			return (providerStore ??= makeProviderCredentials(sql, network, Date.now))
+		}
 		return Effect.succeed({
+			listProviderCredentials: () => Effect.sync(() => providers().list()),
+			getProviderCredential: (id: ProviderCredentialId) => Effect.sync(() => providers().get(id)),
+			createProviderCredential: (
+				id: ProviderCredentialId,
+				provider: ProviderCredentialProvider,
+				name: string,
+				secret: string,
+			) => Effect.sync(() => providers().create(id, provider, name, Redacted.make(secret))),
+			revokeProviderCredential: (id: ProviderCredentialId) =>
+				Effect.sync(() => providers().revoke(id)),
 			startMcpAuthorization: (request: OAuthConnectionStart) =>
 				Effect.promise(() => owner().begin(request)),
 			stageMcpAuthorization: (
@@ -146,6 +174,17 @@ export class Connection extends Cloudflare.DurableObject<Connection>()(
 			}),
 			fetch: Effect.gen(function* () {
 				const request = yield* HttpServerRequest.toWeb(yield* HttpServerRequest.HttpServerRequest)
+				if (state.raw.id.name === PROVIDER_CREDENTIAL_REGISTRY) {
+					const id = request.headers.get(CREDENTIAL_HEADER)
+					const provider = request.headers.get(MODEL_PROVIDER_HEADER)
+					return !isProviderCredentialId(id) || !isProviderCredentialProvider(provider)
+						? HttpServerResponse.text("This request cannot use a provider credential.", {
+								status: 403,
+							})
+						: HttpServerResponse.fromWeb(
+								yield* Effect.promise(() => providers().dispatch(id, provider, request)),
+							)
+				}
 				return HttpServerResponse.fromWeb(yield* Effect.promise(() => machine()(request)))
 			}).pipe(Effect.orDie),
 			putSecret: (

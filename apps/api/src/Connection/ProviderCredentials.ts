@@ -1,0 +1,144 @@
+import {
+	DEFAULT_ANTHROPIC_BASE_URL,
+	DEFAULT_OPENAI_BASE_URL,
+	DEFAULT_OPENROUTER_BASE_URL,
+} from "@checkfu/pi-providers/catalog"
+import { BEARER_SEND, TOKEN_PLACEHOLDER } from "@checkfu/sdk/CredentialTarget"
+import { ProviderCredential } from "@checkfu/sdk/Schemas"
+import type {
+	CredentialSecret,
+	ProviderCredentialId,
+	ProviderCredentialProvider,
+} from "@checkfu/sdk/Schemas"
+import * as Option from "effect/Option"
+import * as Redacted from "effect/Redacted"
+import * as Schema from "effect/Schema"
+import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
+import { makeMachineFetch } from "./MachineFetch.ts"
+import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
+
+const endpoints: Readonly<Record<ProviderCredentialProvider, ReadonlyArray<string>>> = {
+	openai: [`${DEFAULT_OPENAI_BASE_URL}/responses`],
+	anthropic: [`${DEFAULT_ANTHROPIC_BASE_URL}/v1/messages`],
+	openrouter: [
+		`${DEFAULT_OPENROUTER_BASE_URL}/messages`,
+		`${DEFAULT_OPENROUTER_BASE_URL}/chat/completions`,
+	],
+}
+
+const inferenceHeaders = [
+	"accept",
+	"content-type",
+	"anthropic-version",
+	"anthropic-beta",
+	"openai-beta",
+] as const
+
+const decodeMetadata = Schema.decodeUnknownOption(ProviderCredential)
+const decodeSecret = Schema.decodeUnknownOption(
+	Schema.Struct({ provider: ProviderCredential.fields.provider, secret: Schema.String }),
+)
+
+const metadataColumns = "id, 'provider_credential' AS type, provider, display_name, created_at"
+
+export const makeProviderCredentials = (
+	sql: CustodySql,
+	network: typeof fetch,
+	now: () => number,
+) => {
+	sql.exec(`
+		CREATE TABLE IF NOT EXISTS provider_credentials (
+			id TEXT PRIMARY KEY,
+			provider TEXT NOT NULL,
+			display_name TEXT NOT NULL,
+			created_at TEXT NOT NULL,
+			secret TEXT
+		)
+	`)
+
+	const first = (query: string, id: ProviderCredentialId) => Array.from(sql.exec(query, id))[0]
+
+	const get = (id: ProviderCredentialId): ProviderCredential | null =>
+		Option.getOrNull(
+			decodeMetadata(
+				first(
+					`SELECT ${metadataColumns} FROM provider_credentials WHERE id = ? AND secret IS NOT NULL`,
+					id,
+				),
+			),
+		)
+
+	return {
+		get,
+		list: (): ReadonlyArray<ProviderCredential> =>
+			Array.from(
+				sql.exec(
+					`SELECT ${metadataColumns} FROM provider_credentials
+					 WHERE secret IS NOT NULL ORDER BY created_at DESC, id`,
+				),
+				(row) => Option.getOrNull(decodeMetadata(row)),
+			).filter((row) => row !== null),
+		create: (
+			id: ProviderCredentialId,
+			provider: ProviderCredentialProvider,
+			displayName: string,
+			secret: CredentialSecret,
+		): ProviderCredential | null =>
+			sql.transaction(() => {
+				const rows = sql.exec(
+					`INSERT INTO provider_credentials (id, provider, display_name, created_at, secret)
+					 VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING RETURNING ${metadataColumns}`,
+					id,
+					provider,
+					displayName,
+					new Date(now()).toISOString(),
+					Redacted.value(secret),
+				)
+				return Option.getOrNull(decodeMetadata(Array.from(rows)[0]))
+			}),
+		revoke: (id: ProviderCredentialId): void => {
+			// Keep the id so a saved agent version can never acquire a different key at this id.
+			sql.exec("UPDATE provider_credentials SET secret = NULL, display_name = '' WHERE id = ?", id)
+		},
+		dispatch: async (
+			id: ProviderCredentialId,
+			provider: ProviderCredentialProvider,
+			request: Request,
+		): Promise<Response> => {
+			if (request.method !== "POST" || !endpoints[provider].includes(request.url)) {
+				return new Response("This address cannot use a provider credential.", { status: 403 })
+			}
+			const row = Option.getOrNull(
+				decodeSecret(first("SELECT provider, secret FROM provider_credentials WHERE id = ?", id)),
+			)
+			if (row === null || row.provider !== provider || request.signal.aborted) {
+				return new Response("The agent's provider credential is unavailable.", { status: 403 })
+			}
+			const held: HeldSecret = {
+				token: row.secret,
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: [request.url] },
+					send:
+						provider === "anthropic"
+							? { type: "header", name: "x-api-key", value: TOKEN_PLACEHOLDER }
+							: BEARER_SEND,
+				},
+			}
+			const headers = new Headers({ [CREDENTIAL_HEADER]: id })
+			for (const name of inferenceHeaders) {
+				const value = request.headers.get(name)
+				if (value !== null) {
+					headers.set(name, value)
+				}
+			}
+			const call = makeMachineFetch({ read: () => held, ended: () => false }, network)
+			const response = await call(new Request(request, { headers }))
+			if (response.status >= 300 && response.status < 400) {
+				void response.body?.cancel().catch(() => undefined)
+				return new Response("Provider redirects are refused.", { status: 502 })
+			}
+			return response
+		},
+	}
+}

@@ -1,4 +1,4 @@
-import type { AgentHarness, ResourceMetadata } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, ProviderCredentialId, ResourceMetadata } from "@checkfu/sdk/Schemas"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
 import {
 	DEFAULT_AGENT_HARNESS,
@@ -55,6 +55,7 @@ export interface AgentDraft {
 	readonly name: string
 	readonly harness: AgentHarness | ""
 	readonly model: string
+	readonly modelCredential?: ProviderCredentialId | null | undefined
 	readonly system: string | null
 	readonly description: string | null
 	readonly metadata?: ResourceMetadata | undefined
@@ -140,6 +141,9 @@ export const draftOf = ({
 		name: agent.name,
 		harness: isAgentHarness(harness) ? harness : "",
 		model: agent.model.id,
+		...(agent.model.provider_credential_id === undefined
+			? {}
+			: { modelCredential: agent.model.provider_credential_id }),
 		savedName: agent.name,
 		savedModel: agent.model.id,
 		toolOrder: (agent.tools ?? []).map(toolKey),
@@ -306,12 +310,15 @@ const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {
 	return candidates.map(({ tool }) => tool)
 }
 
+const modelOf = (draft: AgentDraft, id: string) =>
+	draft.modelCredential === undefined ? id : { id, provider_credential_id: draft.modelCredential }
+
 export const bodyOf = (draft: AgentDraft) => ({
 	name: draft.name.trim(),
 	...(draft.harness === "" || draft.harness === DEFAULT_AGENT_HARNESS
 		? {}
 		: { harness: draft.harness }),
-	model: draft.model.trim(),
+	model: modelOf(draft, draft.model.trim()),
 	system: draft.system,
 	description: draft.description,
 	...(draft.metadata === undefined ? {} : { metadata: draft.metadata }),
@@ -325,7 +332,7 @@ export const editSourceBody = (draft: AgentDraft) =>
 		...(draft.harness === "" || draft.harness === DEFAULT_AGENT_HARNESS
 			? {}
 			: { harness: draft.harness }),
-		model: exactOrTrimmed(draft.model, draft.savedModel),
+		model: modelOf(draft, exactOrTrimmed(draft.model, draft.savedModel)),
 		system: draft.system,
 		description: draft.description,
 		...(draft.metadata === undefined ? {} : { metadata: draft.metadata }),
@@ -409,7 +416,17 @@ export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
 	return {
 		...(body.name === from.name ? {} : { name: body.name }),
 		...(body.harness === from.harness ? {} : { harness: body.harness }),
-		...(body.model.id === from.model.id ? {} : { model: body.model }),
+		...(body.model.id === from.model.id &&
+		(body.model.provider_credential_id ?? null) === (from.model.provider_credential_id ?? null)
+			? {}
+			: {
+					model:
+						body.model.provider_credential_id === undefined &&
+						from.model.provider_credential_id !== null &&
+						from.model.provider_credential_id !== undefined
+							? { ...body.model, provider_credential_id: null }
+							: body.model,
+				}),
 		...(body.system === from.system ? {} : { system: body.system }),
 		...(body.description === from.description ? {} : { description: body.description }),
 		...(metadata.length === 0 ? {} : { metadata: Object.fromEntries(metadata) }),
@@ -515,7 +532,10 @@ const sameField = (a: AgentDraft, b: AgentDraft, field: (typeof FIELDS)[number])
 		case "name":
 			return exactOrTrimmed(a.name, a.savedName) === exactOrTrimmed(b.name, b.savedName)
 		case "model":
-			return exactOrTrimmed(a.model, a.savedModel) === exactOrTrimmed(b.model, b.savedModel)
+			return (
+				exactOrTrimmed(a.model, a.savedModel) === exactOrTrimmed(b.model, b.savedModel) &&
+				(a.modelCredential ?? null) === (b.modelCredential ?? null)
+			)
 		default:
 			return a[field] === b[field]
 	}
@@ -785,6 +805,7 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 			harness: changedDraft("harness").harness,
 			savedName: changedDraft("name").savedName,
 			model: changedDraft("model").model,
+			modelCredential: changedDraft("model").modelCredential,
 			savedModel: changedDraft("model").savedModel,
 			system: changedDraft("system").system,
 			description: changedDraft("description").description,

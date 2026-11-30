@@ -598,7 +598,7 @@ const admitPiTurnUnderWay = (
 						if (backend.isCancelled(operationId)) {
 							return false
 						}
-						if (!backend.hasApiKey(request.provider)) {
+						if (request.modelCredentialId === undefined && !backend.hasApiKey(request.provider)) {
 							return "missing_key"
 						}
 					}

@@ -23,6 +23,7 @@ export interface PiProviderSessionContext {
 /** Operation admitted by the native runtime, available even when the Pi harness reopens. */
 export interface PiProviderOperationContext {
 	readonly currentOperationId: () => string | null
+	readonly managedProviderFetch?: ProviderRuntimeConfig["managedProviderFetch"]
 }
 
 export interface PiSessionProviders {
@@ -40,12 +41,17 @@ export class PiProviderRuntime extends Context.Service<
 	PiProviderRuntimeService
 >()("@checkfu/api/PiProviderRuntime") {}
 
+const operationConfig = (config: ProviderRuntimeConfig, operation?: PiProviderOperationContext) =>
+	operation?.managedProviderFetch === undefined
+		? config
+		: { ...config, managedProviderFetch: operation.managedProviderFetch }
+
 export const staticPiProviderRuntime = (
 	config: ProviderRuntimeConfig,
 ): PiProviderRuntimeService => ({
 	forSession: () =>
 		Effect.succeed({
-			createModels: () => createProviderModels(config),
+			createModels: (operation) => createProviderModels(operationConfig(config, operation)),
 			pricingFor: (model) => modelPriceEvidence(config, model),
 			checkCredentials: (provider) =>
 				checkCatalogProviderCredentials(provider, config, config.customProviders),
@@ -67,7 +73,7 @@ export const loadEnvPiProviderRuntime = Effect.gen(function* () {
 			const aiBinding = extractAiBinding(Option.getOrUndefined(workerEnv))
 			const config = toProviderRuntimeConfig(apiKeys, baseUrls, { aiBinding, customProviders })
 			return Effect.succeed({
-				createModels: () => createProviderModels(config),
+				createModels: (operation) => createProviderModels(operationConfig(config, operation)),
 				pricingFor: (model) => modelPriceEvidence(config, model),
 				checkCredentials: (provider: string) =>
 					checkCatalogProviderCredentials(provider, config, customProviders),

@@ -207,6 +207,11 @@ describe("PiProviderRuntime", () => {
 						Effect.gen(function* () {
 							yield* PiSession
 							return PiHarnessWorker.of({
+								listProviderCredentials: () => Effect.succeed([]),
+								runManagedProviderTurn: () => Effect.die("Unexpected managed turn"),
+								getProviderCredential: () => Effect.succeed(null),
+								createProviderCredential: () => Effect.succeed(null),
+								revokeProviderCredential: () => Effect.void,
 								watchPreviews: () => Stream.empty,
 								enterHarnessWorkspace: () => Effect.succeed(true),
 								runHarnessWorkspaceTool: () => Effect.succeed({ content: [], isError: false }),

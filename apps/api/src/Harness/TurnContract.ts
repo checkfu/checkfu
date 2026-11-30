@@ -1,5 +1,9 @@
 import { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
-import { MAX_THINKING_TEXT_LENGTH, NonEmptyString } from "@checkfu/sdk/Schemas"
+import {
+	MAX_THINKING_TEXT_LENGTH,
+	NonEmptyString,
+	ProviderCredentialId,
+} from "@checkfu/sdk/Schemas"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
 import { AgentToolsText, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
@@ -38,7 +42,15 @@ export const HarnessTurnRequest = Schema.Struct({
 	mcp: Schema.optionalKey(McpTurn),
 	tools: Schema.optionalKey(AgentToolsText),
 })
-export type HarnessTurnRequest = typeof HarnessTurnRequest.Type
+export const ManagedProviderTurnRequest = Schema.Struct({
+	...HarnessTurnRequest.fields,
+	modelCredentialId: ProviderCredentialId,
+})
+export type ManagedProviderTurnRequest = typeof ManagedProviderTurnRequest.Type
+
+export type HarnessTurnRequest = typeof HarnessTurnRequest.Type & {
+	readonly modelCredentialId?: ProviderCredentialId
+}
 
 export const HarnessTurnReply = Schema.Struct({
 	response_started_at: Schema.optionalKey(Schema.Int),

@@ -42,6 +42,7 @@ import {
 	requestPath,
 } from "./HttpHelpers.ts"
 import { ModelsLive } from "./ModelsHandlers.ts"
+import { ProviderCredentialsLive } from "./ProviderCredentialsHandlers.ts"
 import { MemoryStoresLive } from "./MemoryStoresHandlers.ts"
 import { SessionsLive } from "./SessionsHandlers.ts"
 import { VaultsLive } from "./VaultsHandlers.ts"
@@ -92,6 +93,7 @@ const ApiLive = Layer.mergeAll(HttpApiBuilder.layer(CheckfuApi)).pipe(
 		AuthLive,
 		AgentsLive,
 		ModelsLive,
+		ProviderCredentialsLive,
 		EnvironmentsLive,
 		SessionsLive,
 		AutomationsLive,
