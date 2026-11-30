@@ -934,6 +934,67 @@ it.for(AGENT_HARNESSES)(
 	},
 )
 
+it(
+	"settles an interrupted native provider receipt after an ungraceful same-stage restart",
+	{ tags: ["acceptance", "native-harness-receipt-recovery"], timeout: 300_000 },
+	async () => {
+		const { apiJson, createResource, replyAfterTurn, waitForSession } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Native request recovery",
+			harness: "codex",
+			model: productModels.codex,
+		})
+		const environment = await createResource("/v1/environments", {
+			name: "Native request recovery",
+		})
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const first = openAI.requests.length
+		const post = (event: Schema.JsonObject) =>
+			apiJson(`/v1/sessions/${session.id}/events`, { method: "POST", body: { events: [event] } })
+		const held = await post({
+			type: "user.message",
+			content: [{ type: "text", text: nativeHistory.interrupt }],
+		})
+		expect(held.status).toBe(200)
+		await expect
+			.poll(() => openAI.requests.slice(first).map(({ lastUserText }) => lastUserText), {
+				timeout: 45_000,
+			})
+			.toEqual([nativeHistory.interrupt])
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 20_000 })
+			.toMatchObject([{ turn: 1, status: "pending", usage: null }])
+		const pending = await modelReceipts(session.id)
+
+		const stage = worker.stage
+		await worker.crash()
+		worker = await startHarnesses(stage)
+		const interrupted = await post({ type: "user.interrupt" })
+		expect([200, 409], JSON.stringify(interrupted.body)).toContain(interrupted.status)
+		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
+		expect(await replyAfterTurn(session.id, nativeHistory.seed, 2)).toBe(nativeHistory.reply)
+		expect(openAI.requests.slice(first).map(({ lastUserText }) => lastUserText)).toEqual([
+			nativeHistory.interrupt,
+			nativeHistory.seed,
+		])
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 20_000 })
+			.toMatchObject([
+				{
+					id: pending[0]?.id,
+					turn: 1,
+					status: "settled",
+					usage: null,
+					cost: { type: "unknown", micro_usd: null },
+				},
+				{ turn: 2, status: "settled", usage: { input_tokens: 12, output_tokens: 6 } },
+			])
+	},
+)
+
 it.for(["codex", "claude-code"] as const)(
 	"interrupts a native model and preserves only published messages using %s",
 	{ tags: ["acceptance", "native-harness-interrupt-history"], timeout: 300_000 },
@@ -973,13 +1034,17 @@ it.for(["codex", "claude-code"] as const)(
 			).status,
 		).toBe(200)
 		const holding = () =>
-			openAI.requests.find(({ lastUserText }) => lastUserText === nativeHistory.interrupt)
+			openAI.requests
+				.slice(firstResponseRequest)
+				.find(({ lastUserText }) => lastUserText === nativeHistory.interrupt)
 		await expect
 			.poll(
 				() =>
 					codex
 						? holding() !== undefined
-						: provider.calls.some(({ body }) => body.includes(nativeHistory.interrupt)),
+						: provider.calls
+								.slice(firstProviderCall)
+								.some(({ body }) => body.includes(nativeHistory.interrupt)),
 				{ timeout: 45_000 },
 			)
 			.toBe(true)
@@ -992,13 +1057,14 @@ it.for(["codex", "claude-code"] as const)(
 			expect(res.status).toBe(200)
 			return res.body.data
 		}
-		const pending = (await listReceipts()).find(({ turn }) => turn === 3)
-		expect(pending).toMatchObject({
+		const pendingOnTurn = async () => (await listReceipts()).find(({ turn }) => turn === 3)
+		await expect.poll(pendingOnTurn, { timeout: 20_000 }).toMatchObject({
 			status: "pending",
 			settled_at: null,
 			usage: null,
 			cost: { type: "unknown", micro_usd: null },
 		})
+		const pending = await pendingOnTurn()
 
 		expect((await post({ type: "user.interrupt" })).status).toBe(200)
 		await expect

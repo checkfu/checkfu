@@ -1209,6 +1209,18 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Installed package streams and answers through Workerd and the same held custom harness. Independent HTTP history checks the result and final reply.",
 	})),
 	{
+		id: "native-harness-receipt-recovery",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Recover a dispatched provider receipt after a hard restart and complete the next turn once",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP with Workerd, a native container and a held provider stream. Crash and restart the same stage, then read both receipts and compare provider dispatches.",
+		notApplicable:
+			"The harness recovers receipts on the server. Client usage reads have separate journeys.",
+	},
+	{
 		id: "native-harness-interrupt-history",
 		group: "harnesses",
 		file: suite.harnesses,

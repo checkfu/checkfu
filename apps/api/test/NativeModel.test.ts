@@ -42,6 +42,7 @@ const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) 
 			active: () => !signal.aborted,
 			signal,
 			record,
+			checkpoint: async () => {},
 			observed: () => {},
 		},
 	)
@@ -323,6 +324,7 @@ it("preserves a completed provider response when closing its connection fails", 
 				active: () => true,
 				signal: AbortSignal.timeout(10_000),
 				record: { begin: async () => {}, settle: receipts },
+				checkpoint: async () => {},
 				observed: () => {},
 			},
 		)
@@ -394,6 +396,7 @@ it.each(["refusal", "parse failure"] as const)(
 it.each([
 	{
 		name: "terminal output and a complete cache breakdown",
+		perMessageEffort: { role: "system", content: "", output_config: { effort: "medium" } },
 		start: {
 			input_tokens: 19,
 			output_tokens: 0,
@@ -466,7 +469,7 @@ it.each([
 	},
 ])(
 	"records Messages usage with $name",
-	async ({ start, finish, followup, followupStopReason, expected }) => {
+	async ({ start, finish, followup, followupStopReason, expected, perMessageEffort }) => {
 		const messagesModel = "claude-sonnet-5-5"
 		const settle = vi.fn(async () => {})
 		const frames = [
@@ -506,23 +509,34 @@ it.each([
 					active: () => true,
 					signal: AbortSignal.timeout(10_000),
 					record: { begin: async () => {}, settle },
+					checkpoint: async () => {},
 					observed: () => {},
 				},
 			)
+			const messages = [
+				{ role: "user", content: "Check this." },
+				...(perMessageEffort === undefined ? [] : [perMessageEffort]),
+			]
 			const reply = await relay(
 				new Request("http://checkfu-native.internal/v1/messages", {
 					method: "POST",
+					headers: { "anthropic-beta": "untrusted-beta" },
 					body: JSON.stringify({
 						model: messagesModel,
 						stream: true,
-						messages: [{ role: "user", content: "Check this." }],
+						messages,
 						thinking: { type: "adaptive", display: "updates" },
 						output_config: { effort: "high" },
 					}),
 				}),
 			)
 			expect(reply.status).toBe(200)
-			expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toMatchObject({
+			const dispatch = send.mock.calls[0]?.[1]
+			expect(new Headers(dispatch?.headers).get("anthropic-beta")).toBe(
+				perMessageEffort === undefined ? null : "mid-conversation-output-config-2026-07-01",
+			)
+			expect(JSON.parse(String(dispatch?.body))).toMatchObject({
+				messages,
 				thinking: { type: "adaptive", display: "summarized" },
 				output_config: { effort: "high" },
 			})

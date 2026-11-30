@@ -300,7 +300,14 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 						Effect.sync(() => alternate.answerCall(toolUseId, answer)),
 					closeUnsubmittedTurn: (operation: string) =>
 						Effect.sync(() => alternate.closeUnsubmitted(operation)),
-					alarm: () => Effect.promise(alternate.alarm),
+					alarm: () =>
+						Effect.promise(async () => {
+							try {
+								await relay.recoverUsage()
+							} finally {
+								await alternate.alarm()
+							}
+						}),
 				}
 			}),
 		)

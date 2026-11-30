@@ -6,11 +6,23 @@ import { expect, it, vi } from "vitest"
 import { makeDocumentsSqlite } from "../src/ArtifactData/ArtifactDatabaseMemory.ts"
 import { makeNativeRelay } from "../src/Harness/Native/NativeRelay.ts"
 
+const memoryKv = () => {
+	const values = new Map<string, unknown>()
+	return {
+		get: <A>(key: string) => values.get(key) as A | undefined,
+		put: (key: string, value: unknown) => {
+			values.set(key, value)
+		},
+		delete: (key: string) => values.delete(key),
+	}
+}
+
 it("replays only the original Claude tool receipt and never dispatches a tool or a model", async () => {
 	const begin = vi.fn(async () => {})
 	const relay = makeNativeRelay({
 		session: "sess_00000000000000000000000000000000",
 		storage: {
+			kv: memoryKv(),
 			transactionSync: (action) => action(),
 			sync: async () => {},
 			sql: {
@@ -88,7 +100,7 @@ it("streams an ordered transcript snapshot and preserves scope, retries and clea
 	const { sql } = makeDocumentsSqlite()
 	const relay = makeNativeRelay({
 		session: "sess_00000000000000000000000000000000",
-		storage: { sql, transactionSync: sql.transaction, sync: async () => {} },
+		storage: { kv: memoryKv(), sql, transactionSync: sql.transaction, sync: async () => {} },
 		record: { begin: async () => {}, settle: async () => {} },
 	})
 	const key = { sessionId: "00000000-0000-4000-a000-000000000000", projectKey: "project" }

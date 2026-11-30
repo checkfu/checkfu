@@ -28,6 +28,7 @@ export interface NativeModelScope {
 	readonly active: () => boolean
 	readonly signal: AbortSignal
 	readonly record: ModelUsageRecorder
+	readonly checkpoint: (receipt: SettleUsageInput) => Promise<void>
 	readonly observed: (usage: Pick<SettleUsageInput, "input_tokens" | "output_tokens">) => void
 	readonly startPreview?: () =>
 		| (RuntimeResponsePreview & { readonly complete: () => void })
@@ -295,7 +296,22 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 		const session_id = SessionId.make(scope.session)
 		const request_id = crypto.randomUUID()
 		const record = scope.record
+		const cancelled = {
+			session_id,
+			request_id,
+			usage_known: true,
+			...emptyTokenCounts,
+			cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
+			close_unadmitted: true,
+		} as const satisfies SettleUsageInput
 		try {
+			// Keep the request ID if the runtime loses the admission reply.
+			await scope.checkpoint(cancelled)
+			if (!scope.active() || signal.aborted) {
+				await record.settle(cancelled)
+				inFlight = false
+				return new Response(null, { status: 403 })
+			}
 			await record.begin({
 				session_id,
 				request_id,
@@ -311,17 +327,16 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 		}
 		let settlement: Promise<void> | undefined
 		let dispatched = false
+		const dispatchedReceipt = (counts?: ProviderTokenCounts): SettleUsageInput => ({
+			session_id,
+			request_id,
+			usage_known: counts !== undefined,
+			...(counts ?? emptyTokenCounts),
+			cost: modelRequestCost(scope.pricing, counts),
+		})
 		const settle = (counts?: ProviderTokenCounts) =>
 			(settlement ??= record
-				.settle({
-					session_id,
-					request_id,
-					usage_known: !dispatched || counts !== undefined,
-					...(counts ?? emptyTokenCounts),
-					cost: dispatched
-						? modelRequestCost(scope.pricing, counts)
-						: { type: "cancelled_before_dispatch", micro_usd: 0 },
-				})
+				.settle(dispatched ? dispatchedReceipt(counts) : cancelled)
 				.then(() => {
 					if (counts !== undefined) {
 						scope.observed(counts)
@@ -344,8 +359,27 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 		} else {
 			headers.set("x-api-key", binding.key)
 			headers.set("anthropic-version", "2023-06-01")
+			if (
+				"messages" in body &&
+				body.messages.some((message) => {
+					const outputConfig: unknown = message["output_config"]
+					return (
+						message["role"] === "system" &&
+						isObject(outputConfig) &&
+						typeof outputConfig["effort"] === "string"
+					)
+				})
+			) {
+				headers.set("anthropic-beta", "mid-conversation-output-config-2026-07-01")
+			}
 		}
 		try {
+			await scope.checkpoint(dispatchedReceipt())
+			if (!scope.active() || signal.aborted) {
+				await settle()
+				return new Response(null, { status: 403 })
+			}
+			// A crash after this checkpoint leaves the provider's result unknown.
 			dispatched = true
 			const upstream = await fetch(binding.endpoint, {
 				method: "POST",
