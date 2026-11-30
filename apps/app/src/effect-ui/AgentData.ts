@@ -77,7 +77,7 @@ export const Draft = Schema.Struct({
 	savedModel: Schema.optional(Schema.String),
 })
 
-export const ModelsKey = Schema.Struct({
+const ModelsKey = Schema.Struct({
 	search: Schema.String,
 	harness: Schema.optionalKey(Schema.Literals(AGENT_HARNESSES)),
 })

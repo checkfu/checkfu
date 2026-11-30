@@ -82,7 +82,6 @@ const NewEnvironment = Component.lazy("NewEnvironment", () =>
 )
 
 const Theme = Schema.Literals(["light", "dark"])
-export type Theme = typeof Theme.Type
 
 const DashboardMessage = UiSchema.TaggedEnum({
 	ChangedRoute: { route: DashboardRoute },

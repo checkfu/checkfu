@@ -88,7 +88,7 @@ const Preview = Html.component({
 	})
 	.pipe(Component.provide(GetArtifactFile.layer))
 
-export const ArtifactFilesProps = Schema.Struct({
+const ArtifactFilesProps = Schema.Struct({
 	artifact: Artifact,
 	version: Schema.optionalKey(Schema.Finite),
 	path: Schema.optionalKey(Schema.String),

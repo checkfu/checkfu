@@ -227,7 +227,7 @@ class CheckMemoryReceipt extends Command.Service<CheckMemoryReceipt>()(
 	)
 }
 
-export class RefreshMemory extends Command.Service<RefreshMemory>()("dashboard/RefreshMemory", {
+class RefreshMemory extends Command.Service<RefreshMemory>()("dashboard/RefreshMemory", {
 	args: { store: Schema.String, id: Schema.optionalKey(Schema.String) },
 	invalidates: ({ store, id }) => [
 		GetMemoryStore.entry({ store }),

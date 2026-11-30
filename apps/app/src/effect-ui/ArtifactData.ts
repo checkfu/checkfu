@@ -24,7 +24,7 @@ export const ArtifactFile = Schema.Struct({
 	size: Schema.Finite,
 	content_type: Schema.String,
 })
-export const Publication = Schema.Struct({
+const Publication = Schema.Struct({
 	address: Schema.String,
 	url: Schema.String,
 	version: Schema.NullOr(Schema.Finite),

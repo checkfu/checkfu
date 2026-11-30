@@ -139,7 +139,7 @@ const Action = UiSchema.TaggedEnum({
 	ArchiveCredential: { id: Schema.String },
 	DeleteCredential: { id: Schema.String },
 })
-export type Action = typeof Action.Type
+type Action = typeof Action.Type
 
 const Observation = UiSchema.TaggedEnum({
 	ArchivedVault: { id: Schema.String },

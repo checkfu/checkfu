@@ -5,10 +5,9 @@
 			"entry": ["alchemy.run.ts", "examples/*/worker.mjs"]
 		},
 		"apps/api": {
-			"entry": ["test/workerd/*.stack.ts", "test/helpers/RequireProviderFetchTests.ts"]
+			"entry": ["test/workerd/*.stack.ts"]
 		},
 		"apps/app": {
-			"entry": ["test/profile-transcript-browser.ts"],
 			"ignoreDependencies": ["@checkfu/mcp"]
 		},
 		"apps/cli": {

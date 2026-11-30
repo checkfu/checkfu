@@ -91,9 +91,6 @@ export class ReadSessionHistory extends Query.InfiniteService<ReadSessionHistory
 	)
 }
 
-export const orderedHistory = (pages: ReadonlyArray<StoredPage>): ReadonlyArray<JsonSessionEvent> =>
-	ReadSessionHistory.items(pages).toReversed()
-
 export class RefreshSession extends Command.Service<RefreshSession>()("dashboard/RefreshSession", {
 	args: SessionKey,
 	invalidates: (args) => [ReadSession.entry(args), SessionsChanged, SessionUsageChanged],

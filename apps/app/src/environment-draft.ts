@@ -34,7 +34,7 @@ export const MANAGERS = [
 ] as const
 export const EMPTY_SETUP: SetupDraft = { apt: "", npm: "", pip: "", script: "" }
 
-export const setupDraft = (setup: EnvironmentSetup | undefined): SetupDraft => ({
+const setupDraft = (setup: EnvironmentSetup | undefined): SetupDraft => ({
 	apt: (setup?.packages?.apt ?? []).join("\n"),
 	npm: (setup?.packages?.npm ?? []).join("\n"),
 	pip: (setup?.packages?.pip ?? []).join("\n"),
@@ -65,10 +65,8 @@ export const setupInput = (draft: SetupDraft): EnvironmentSetup | undefined => {
 	}
 }
 
-export const sameSetup = (
-	left: EnvironmentSetup | undefined,
-	right: EnvironmentSetup | undefined,
-) => JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
+const sameSetup = (left: EnvironmentSetup | undefined, right: EnvironmentSetup | undefined) =>
+	JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
 
 export const configInput = (
 	networking: EnvironmentNetworking,

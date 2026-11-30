@@ -22,7 +22,7 @@ const DraftFields = {
 	skill: { artifactId: Schema.String, version: Schema.String },
 	file: { fileId: Schema.String, mountPath: Schema.String },
 }
-export const ResourceDraft = Schema.Union([
+const ResourceDraft = Schema.Union([
 	Schema.Struct({ type: Schema.Literal("github_repository"), ...DraftFields.github_repository }),
 	Schema.Struct({ type: Schema.Literal("memory_store"), ...DraftFields.memory_store }),
 	Schema.Struct({ type: Schema.Literal("artifact"), ...DraftFields.artifact }),
@@ -106,7 +106,7 @@ export const Explicit = Schema.Record(
 		vault_id: Schema.optionalKey(Schema.String),
 	}),
 )
-export const Machine = Schema.Record(Schema.String, Schema.String)
+const Machine = Schema.Record(Schema.String, Schema.String)
 export const Workspace = Schema.Struct({
 	resources: Schema.Array(ResourceRow),
 	vaultIds: Schema.Array(Schema.String),
@@ -123,7 +123,7 @@ export const emptyWorkspace: Workspace = {
 	machine: {},
 }
 
-export const WorkspaceListKind = Schema.Literals([
+const WorkspaceListKind = Schema.Literals([
 	"agents",
 	"environments",
 	"vaults",
