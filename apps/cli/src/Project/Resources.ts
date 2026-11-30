@@ -34,7 +34,6 @@ import {
 	resourceKinds,
 	savedAutomationDefinition,
 } from "@checkfu/authoring/project"
-import { canonicalJson } from "@checkfu/sdk/CanonicalJson"
 import { environmentMetadata, materializeEnvironmentConfig } from "@checkfu/sdk/EnvironmentDefaults"
 import { AgentId, AutomationId, EnvironmentId, MemoryStoreId, VaultId } from "@checkfu/sdk/Schemas"
 import type { MemoryStoreSnapshot, ResourceMetadata } from "@checkfu/sdk/Schemas"
@@ -115,7 +114,10 @@ const projectToolForm = (entry: Schema.JsonObject): Schema.JsonObject => {
 		: entry
 }
 
-export const fingerprint = (value: unknown): string => sha256(canonicalJson(value, projectToolForm))
+export const fingerprint = (value: unknown): string => sha256(canonicalProjectJson(value))
+
+const comparableTools = (tools: Schema.JsonArray): string =>
+	canonicalProjectJson(tools.map((tool) => (isJsonObject(tool) ? projectToolForm(tool) : tool)))
 
 const requestedImports = (tools: Schema.JsonArray): ReadonlySet<string> =>
 	new Set(
@@ -230,11 +232,15 @@ export const configurationChanges = (
 		Object.entries<Schema.Json>(configurationFields(current.type, desired)).filter(
 			([key, value]) => {
 				const previous = before.get(key)
-				const comparison =
-					current.type === "agent" && key === "tools" && isJsonArray(previous) && isJsonArray(value)
-						? matchingToolForm(previous, value)
-						: previous
-				return fingerprint(comparison) !== fingerprint(value)
+				if (
+					current.type === "agent" &&
+					key === "tools" &&
+					isJsonArray(previous) &&
+					isJsonArray(value)
+				) {
+					return comparableTools(matchingToolForm(previous, value)) !== comparableTools(value)
+				}
+				return canonicalProjectJson(previous) !== canonicalProjectJson(value)
 			},
 		),
 	)
