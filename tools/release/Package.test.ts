@@ -36,6 +36,8 @@ const decodePublication = Schema.decodeUnknownSync(
 )
 const execute = promisify(execFile)
 const consumerNode = process.env["CHECKFU_TEST_NODE"] ?? process.execPath
+// The installed CLI journey starts a fresh Node process for every covered command.
+const CLI_JOURNEY_TIMEOUT = 150_000
 let scratch: string
 let consumer: string
 let cli: string
@@ -715,7 +717,7 @@ it(
 
 it(
 	"drives installed CLI login and CRUD, and installed Promise/Effect SDK retry, history, errors and event streams against the domain backend",
-	{ timeout: 120_000, tags: ["acceptance", "installed-journeys"] },
+	{ timeout: CLI_JOURNEY_TIMEOUT + 30_000, tags: ["acceptance", "installed-journeys"] },
 	async ({ task }) => {
 		const guide = await readFile(join(repoRoot, "apps/docs/guides/publish-an-artifact.mdx"), "utf8")
 		expect(guide).toContain(
@@ -921,7 +923,7 @@ it(
 				{
 					cwd: hostile,
 					env: env({ CHECKFU_CONFIG_DIR: config }),
-					timeout: 90_000,
+					timeout: CLI_JOURNEY_TIMEOUT,
 					maxBuffer: 4 * 1024 * 1024,
 				},
 			)
