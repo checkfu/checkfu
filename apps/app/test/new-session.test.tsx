@@ -1385,8 +1385,8 @@ it.each([undefined, "choices"])(
 					expect.objectContaining({ resources: [{ type: "file", file_id: "file_output" }] }),
 				])
 			} else {
-				expect(container.textContent).toContain("This saved file is no longer available.")
-				expect(container.textContent).toContain("report.csv · read-only")
+				await screen.findByText("This saved file is no longer available.")
+				await screen.findByText("report.csv · read-only")
 				expect(button(container, START).disabled).toBe(true)
 				expect(api.started()).toEqual([])
 			}
