@@ -367,7 +367,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "model-usage-provider-retries",
-		expectedCases: 3,
+		requiredClauses: ["none", "admission", "settlement"],
 		group: "api",
 		file: suite.providerUsage,
 		promise:
@@ -769,7 +769,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "harness-automation-handoff",
 		group: "harnesses",
 		file: suite.harnesses,
-		expectedCases: AGENT_HARNESSES.length,
+		requiredClauses: AGENT_HARNESSES,
 		promise:
 			"Run the same Automation for each harness with GitHub, skills, uploads and memory, enforce tool policy, and read back the exact saved Artifact",
 		surfaces: ["api"],

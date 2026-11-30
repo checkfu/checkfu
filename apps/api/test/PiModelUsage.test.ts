@@ -285,10 +285,11 @@ it("stops on admission or settlement failure and never invents a free failed res
 	})
 })
 
-it.each(["none", "admission", "settlement"] as const)(
+it.for(["none", "admission", "settlement"] as const)(
 	"accounts for provider HTTP retries with %s failure",
 	{ tags: ["acceptance", "model-usage-provider-retries"] },
-	async (failure) => {
+	async (failure, { task }) => {
+		Object.assign(task.meta, { contractClause: failure })
 		const models = createProviderModels(config)
 		const model = modelOf()
 		const starts: Array<BeginUsageInput> = []
