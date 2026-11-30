@@ -41,7 +41,7 @@ import {
 	mapAssistantMessageToOutcome,
 	mapUnansweredToError,
 } from "./PiRefusals.ts"
-import { OperationTurn, SessionSystemContext } from "./PiDocRegistry.ts"
+import { ActiveUsage, OperationTurn, SessionSystemContext } from "./PiDocRegistry.ts"
 import { rejectionIn } from "./PiRejection.ts"
 import {
 	beginTurnUsage,
@@ -606,10 +606,15 @@ const admitPiTurnUnderWay = (
 							if (!backend.hasApiKey(request.provider)) {
 								return "missing_key"
 							}
-						} else if (
-							(await backend.hasModelCredential?.(credential, request.provider)) !== true
-						) {
-							return "missing_model_credential"
+						} else {
+							const available = await backend.hasModelCredential?.(credential, request.provider)
+							if (available !== true || backend.isCancelled(operationId)) {
+								const active = await pi.snapshot(ActiveUsage, BACKGROUND_CONTEXT)
+								if (active?.operation === operationId && active.turn === request.turn) {
+									await settleTurnUsage(pi, operationId)
+								}
+								return backend.isCancelled(operationId) ? false : "missing_model_credential"
+							}
 						}
 					}
 					const savedTurn = await operationTurn(pi, operationId)
