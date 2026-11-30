@@ -693,7 +693,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browser,
 		promise:
-			"Start a task with inline environment setup and retain its message and composer after reloading Chrome",
+			"Start a task from a saved agent revision with inline environment setup and retain its message and composer after reloading Chrome",
 		surfaces: ["ui"],
 		boundary: "Chrome, production Dashboard build, HTTP and domain with a bounded echo runtime",
 		notApplicable: "Only the dashboard has browser reload and inline setup controls",

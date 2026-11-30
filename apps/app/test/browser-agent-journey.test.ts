@@ -133,16 +133,31 @@ it.skipIf(!required && !chrome)(
 										'(document.body?.innerText ?? "").includes(' + JSON.stringify(draft) + ")",
 									),
 								).toBe(true)
-								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await click("a", "View revision 2")
+								await view(detail, "Read-only revision")
+								await click("a", "Start session")
 								await view("/sessions/new", "Task")
+								expect((await other.sessions.list()).data).toHaveLength(0)
 								const task = "Fix the failing test.\nKeep the public behavior unchanged."
 								await fill("textarea", task)
 								await click("button", "Create environment")
+								await until(
+									() =>
+										evaluate<boolean>(
+											"[...document.querySelectorAll('label')].find(label => label.textContent === 'Agent')?.control?.selectedOptions[0]?.textContent.includes('v2')",
+										),
+									"the selected agent revision after environment setup",
+								)
 								await click("button", "Start session")
 								const session = await until(
 									async () => (await other.sessions.list()).data[0],
 									"the created task session",
 								)
+								expect((await other.sessions.retrieve(session.id)).agent).toMatchObject({
+									id: agent.id,
+									version: 2,
+									system: newerSystem,
+								})
 								const path = "/sessions/" + session.id
 								await view(path, "Fix the failing test.")
 								const beforeReload = await evaluate<number>("performance.timeOrigin")
