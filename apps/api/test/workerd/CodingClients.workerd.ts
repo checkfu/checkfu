@@ -56,7 +56,11 @@ describe("coding through real clients and native Workers", () => {
 			`fixes and independently reruns a mounted project through ${surface}`,
 			{
 				timeout: 180_000,
-				tags: ["acceptance", `coding-task-${surface}`],
+				tags: [
+					"acceptance",
+					`coding-task-${surface}`,
+					...(surface === "yaml" ? [] : [`output-history-${surface}`]),
+				],
 			},
 			async ({ task, signal }) => {
 				const phases: Array<{ phase: string; at: number }> = []

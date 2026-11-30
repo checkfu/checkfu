@@ -92,7 +92,7 @@ export const installCodingClients = async () => {
 						await sdk("send", { id, text })
 					},
 					outputs: (id) => sdk("outputs", { id }),
-					history: (id) => sdk("history", { id }),
+					history: (id, query) => sdk("history", { id, query }),
 					download: async (id) =>
 						Buffer.from(decodeBytes(await sdk("download", { id })).bytes, "base64"),
 					remove: async (id) => {
@@ -122,7 +122,18 @@ export const installCodingClients = async () => {
 						)
 					},
 					outputs: (id) => cli(["sessions:outputs", "retrieve", "--session-id", id]),
-					history: (id) => cli(["sessions:outputs", "history", "--session-id", id]),
+					history: (id, { order, limit, page }) =>
+						cli([
+							"sessions:outputs",
+							"history",
+							"--session-id",
+							id,
+							"--order",
+							order,
+							"--limit",
+							String(limit),
+							...(page === undefined ? [] : ["--page", page]),
+						]),
 					download: async (id) => {
 						const path = join(consumer, `${id}-${crypto.randomUUID()}`)
 						await cli(["files", "download", "--file-id", id, "--output", path])
@@ -218,7 +229,8 @@ export const codingMcpClient = async (
 			})
 		},
 		outputs: (session_id) => call<SavedOutputs>("sessions_getOutputs", { path: { session_id } }),
-		history: (session_id) => call("sessions_listOutputHistory", { path: { session_id } }),
+		history: (session_id, query) =>
+			call("sessions_listOutputHistory", { path: { session_id }, query }),
 		download: async (id) => {
 			const response = await fetch(`${baseUrl}/v1/files/${id}/content`, { headers: AUTH_HEADERS })
 			expect(response.status).toBe(200)

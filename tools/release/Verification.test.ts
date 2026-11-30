@@ -780,3 +780,48 @@ it("ignores untagged assertions in a full run but still requires the runner to s
 		retry([{ ...full, runner: { ...full.runner!, success: false }, exitCode: 1 }])?.status,
 	).toBe("unverified")
 })
+
+it("does not qualify output history on sibling surfaces when only the installed SDK was exercised", () => {
+	const journey = journeys.find(({ id }) => id === "output-history-sdk")!
+	const integrity = "sha512-qualified"
+	const report = matrix(
+		source,
+		[
+			{
+				...execution(),
+				group: journey.group,
+				command: command(journey.group),
+				runner: {
+					success: true,
+					testResults: [
+						{
+							name: `/checkout/${journey.file}`,
+							assertionResults: [
+								{
+									title: journey.id,
+									fullName: journey.id,
+									status: "passed",
+									tags: ["acceptance", "coding-task-sdk", journey.id],
+									failureMessages: [],
+									meta: { candidateIntegrity: integrity },
+								},
+							],
+						},
+					],
+				},
+			},
+		],
+		{ integrity },
+	)
+	const history = report.cells.find(({ id }) => id === "output-history")!
+	expect(report.cases.find(({ id }) => id === journey.id)?.status).toBe("passed")
+	expect(history.surfaces.sdk).toEqual({
+		status: "unverified",
+		cases: ["output-history-clients", journey.id],
+	})
+	expect(history.surfaces.yaml?.status).toBe("not applicable")
+	for (const surface of ["api", "cli", "mcp", "ui"] as const) {
+		expect(history.surfaces[surface]?.status).toBe("unverified")
+	}
+	expect(report.blockers.map(({ id }) => id)).toContain("output-history")
+})

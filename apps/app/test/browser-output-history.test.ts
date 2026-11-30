@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
+import { MAX_OUTPUT_HISTORY_PAGE_SIZE } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -22,7 +23,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"previews original output source in Chrome and downloads its exact bytes after a later capture",
+	"pages through saved captures in Chrome, downloads the original, and refreshes after deletion",
 	{ timeout: 75_000, tags: ["acceptance", "browser-output-history"] },
 	async () => {
 		assert.ok(chrome)
@@ -88,10 +89,15 @@ it.skipIf(!required && !chrome)(
 								}, `saved capture ${turn}`)
 							}
 							const first = await capture(original, 1)
+							const lastTurn = MAX_OUTPUT_HISTORY_PAGE_SIZE + 1
 							const second = await capture(replacement, 2)
+							for (let turn = 3; turn <= lastTurn; turn += 1) {
+								await capture(replacement, turn)
+							}
 							const file = first.files[0]
-							assert.ok(file)
-							expect(second.files[0]?.id).not.toBe(file.id)
+							const laterFile = second.files[0]
+							assert.ok(file && laterFile)
+							expect(laterFile.id).not.toBe(file.id)
 							await withDashboard(
 								apiFetch,
 								(origin) =>
@@ -115,8 +121,15 @@ it.skipIf(!required && !chrome)(
 										await send("Page.navigate", { url: origin + "/sessions/" + session.id })
 										await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 										await click("Sign in")
-										await contains("Saved in turn 2")
+										await contains(`Saved in turn ${lastTurn}`)
 										await click("Output history")
+										await contains("Turn 2 · Saved")
+										expect(
+											await evaluate<boolean>(
+												`document.querySelector('[aria-label="Output capture from turn 1"]') === null`,
+											),
+										).toBe(true)
+										await click("Older captures")
 										await contains("Turn 1 · Saved")
 										const old =
 											"document.querySelector('[aria-label=\"Output capture from turn 1\"]')"
@@ -159,6 +172,25 @@ it.skipIf(!required && !chrome)(
 										expect(downloaded).toBe(original)
 										expect(Buffer.from(await owner.files.content(file.id)).toString()).toBe(
 											original,
+										)
+										await owner.files.delete(file.id)
+										await click("Refresh history")
+										await until(
+											() =>
+												evaluate<boolean>(
+													`Boolean(${old}) && ${old}.querySelector('ul, a, button, pre') === null`,
+												),
+											"the retained capture with its deleted file and preview removed",
+										)
+										await until(
+											() =>
+												evaluate<boolean>(
+													`document.querySelector('[aria-label="Output capture from turn ${lastTurn}"] a')?.getAttribute('href') === ${JSON.stringify("/sessions/new?file=" + laterFile.id)}`,
+												),
+											"the latest replacement remains usable",
+										)
+										expect(Buffer.from(await owner.files.content(laterFile.id)).toString()).toBe(
+											replacement,
 										)
 									}),
 								TEST_API_KEY,
