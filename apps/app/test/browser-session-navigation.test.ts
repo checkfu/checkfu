@@ -1,0 +1,140 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import { expect, it } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"returns from a saved session to the same filtered page in Chrome",
+	{ timeout: 75_000, tags: ["acceptance", "browser-session-list-return"] },
+	async () => {
+		assert.ok(chrome)
+		const model = "session-navigation-fixture"
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, (id) => id === model),
+				)
+				yield* Effect.promise(async () => {
+					const owner = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					const agent = await owner.waitForPending(
+						await owner.agents.create({ name: "Reading list helper", model }),
+					)
+					const environment = await owner.waitForPending(
+						await owner.environments.create({ name: "Reading list" }),
+					)
+					for (const title of ["River Maps", "Field Notes"]) {
+						await owner.waitForPending(
+							await owner.sessions.create({
+								agent: agent.id,
+								environment_id: environment.id,
+								title,
+							}),
+						)
+					}
+					const dashboardFetch: typeof fetch = (input, init) => {
+						const request = new Request(input, init)
+						const url = new URL(request.url)
+						if (url.pathname !== "/v1/sessions" || request.method !== "GET") {
+							return apiFetch(request)
+						}
+						url.searchParams.set("limit", "1")
+						return apiFetch(new Request(url, request))
+					}
+					await withDashboard(dashboardFetch, (origin) =>
+						withChrome(chrome, async (browser) => {
+							const { evaluate, send } = browser
+							const navigate = (destination: string) =>
+								send("Page.navigate", { url: origin + destination })
+							const click = (selector: string, label: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some(node => {
+								if (node.textContent.trim() !== ${JSON.stringify(label)} || node.disabled) return false
+								node.click()
+								return true
+							})`),
+									label,
+								)
+							await navigate("/sessions")
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await click("button", "Sign in")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+							const status = document.querySelector('#session-list-status')
+							if (!status) return false
+							status.value = 'idle'
+							status.dispatchEvent(new Event('change', { bubbles: true }))
+							return true
+						})()`),
+								"the interactive session status filter",
+							)
+							await until(
+								() =>
+									evaluate<boolean>(
+										`new URLSearchParams(location.search).get('status') === 'idle' && document.querySelector('tbody')?.innerText.includes('Field Notes')`,
+									),
+								"the filtered first page",
+							)
+							await click("main nav[aria-label='Pages'] a", "Older")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`new URLSearchParams(location.search).has('page') && document.querySelector('tbody')?.innerText.includes('River Maps')`,
+									),
+								"the filtered older page",
+							)
+							const list = await evaluate<string>(`location.pathname + location.search`)
+							await click("tbody a", "River Maps")
+							await click("main button", "Session details")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`new URLSearchParams(location.search).get('details') === 'true'`,
+									),
+								"the open session details",
+							)
+							const detail = await evaluate<string>(`location.pathname + location.search`)
+							await navigate(detail)
+							await click("main a", "Sessions")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`location.pathname === '/sessions' && !!document.querySelector('tbody')`,
+									),
+								"the session list after using the breadcrumb",
+							)
+							expect(await evaluate<string>(`location.pathname + location.search`)).toBe(list)
+							expect(
+								await evaluate<string>(`document.querySelector('#session-list-status').value`),
+							).toBe("idle")
+							expect(await evaluate<string>(`document.querySelector('tbody').innerText`)).toContain(
+								"River Maps",
+							)
+
+							const session = new URL(detail, origin).pathname
+							await navigate(`${session}?from=${encodeURIComponent("//other.invalid/sessions")}`)
+							await click("main a", "Sessions")
+							await until(
+								() =>
+									evaluate<boolean>(`location.pathname === '/sessions' && location.search === ''`),
+								"the default list for an off-site return path",
+							)
+						}),
+					)
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

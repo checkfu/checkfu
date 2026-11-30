@@ -16,7 +16,7 @@ export const DashboardRoute = Route.union({
 	}),
 	SessionDetail: Route.make("/sessions/:sessionId", {
 		params: { sessionId: Schema.String },
-		search: { details: Schema.optionalKey(Schema.String) },
+		search: { details: Schema.optionalKey(Schema.String), from: Schema.optionalKey(Schema.String) },
 	}),
 	Agents: Route.make("/agents", { search: { page } }),
 	NewAgent: Route.make("/agents/new"),

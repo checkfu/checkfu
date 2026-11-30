@@ -26,6 +26,7 @@ const suite = {
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
+	browserSessionNavigation: "apps/app/test/browser-session-navigation.test.ts",
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
@@ -876,6 +877,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome, real dashboard authentication, session event cursor pagination and independent API reads of persisted messages",
 		notApplicable: "Transcript search finds and highlights recorded messages in the dashboard",
+	},
+	{
+		id: "browser-session-list-return",
+		group: "browser",
+		file: suite.browserSessionNavigation,
+		promise:
+			"Return to the same filtered session list page after opening, inspecting and reloading a session",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, built dashboard, production HTTP handlers and saved sessions; the response page size is limited to one to exercise the real cursor",
+		notApplicable: "The session breadcrumb and browser URL belong to the dashboard",
 	},
 	{
 		id: "browser-session-diagnostics",

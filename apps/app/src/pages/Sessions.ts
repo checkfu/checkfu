@@ -165,7 +165,10 @@ export const Sessions = Html.component({
 								key: "title",
 								heading: "Session",
 								cell: (session) => {
-									const href = `/sessions/${encodeURIComponent(session.id)}`
+									const from = hrefWith("/sessions", { status: props.status, page: props.page })
+									const href = hrefWith(`/sessions/${encodeURIComponent(session.id)}`, {
+										from: from === "/sessions" ? undefined : from,
+									})
 									return routeLink(h, href, link(href))
 										.attrs(sx(ui.link))
 										.children(sessionTitle(session) ?? shortId(session.id))
