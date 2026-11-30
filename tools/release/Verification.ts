@@ -27,6 +27,7 @@ const suite = {
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
 	browserSessionNavigation: "apps/app/test/browser-session-navigation.test.ts",
+	runtimeBrowser: "apps/app/test/browser-session-runtime.test.ts",
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
@@ -97,6 +98,10 @@ const features = {
 	"agent-create-recovery": {
 		promise:
 			"Recover an Agent create whose reply was lost without duplicating it or changing its original intent",
+	},
+	"session-runtime-context": {
+		promise:
+			"Change the runtime of an existing Session while keeping its Agent version, Environment, transcript and file bytes",
 	},
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
@@ -1184,6 +1189,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "session-runtime-selection",
+		feature: "session-runtime-context",
 		group: "harnesses",
 		file: suite.harnesses,
 		promise:
@@ -1191,6 +1197,43 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP, production runtime adapters, Durable Objects and containers, independent model requests and saved File reads",
+	},
+	...(["cli", "sdk", "yaml"] as const).map((surface): Journey => ({
+		id: `session-runtime-selection-${surface}`,
+		feature: "session-runtime-context",
+		group: "clients",
+		file: suite.clients,
+		usesPackageCandidates: true,
+		promise:
+			"Switch between two runtimes, refuse an incompatible model and retain the original context",
+		surfaces: [surface],
+		boundary: {
+			cli: "Installed CLI flags over HTTP; repeated selection and independent persisted checks using the production domain with a bounded echo harness",
+			sdk: "Installed SDK selection and error decoding against production HTTP/domain; independent Session, recorded events and original File reads",
+			yaml: "YAML request input on the installed CLI over HTTP; independent persisted checks using the production domain with a bounded echo harness",
+		}[surface],
+	})),
+	{
+		id: "session-runtime-selection-mcp",
+		feature: "session-runtime-context",
+		group: "mcp",
+		file: suite.mcp,
+		promise:
+			"Discover runtime selection over MCP, refuse an incompatible model and retain the original context",
+		surfaces: ["mcp"],
+		boundary:
+			"Independent MCP SDK uses production tool discovery and HTTP/domain; independent reads confirm generations, pins, transcript and File bytes",
+	},
+	{
+		id: "session-runtime-selection-ui",
+		feature: "session-runtime-context",
+		group: "browser",
+		file: suite.runtimeBrowser,
+		promise:
+			"Select a valid runtime after a refusal, return to the original model and see the existing transcript and file",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, built dashboard and production HTTP/domain; bounded echo harness seeds the transcript and independent reads verify both saved selections",
 	},
 	{
 		id: "managed-harness-tools",

@@ -12,6 +12,12 @@ import type { CallToolRequestParams } from "@modelcontextprotocol/client"
 import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
+import {
+	alternateRuntime,
+	incompatibleRuntime,
+	originalRuntime,
+	runtimeSelectionJourney,
+} from "../../api/test/helpers/RuntimeSelectionJourney.ts"
 import { MCP_URL, TEST_API_KEY, makeTestServer } from "./helpers/McpHarness.ts"
 
 const connected = async (fetch: typeof globalThis.fetch) => {
@@ -33,6 +39,52 @@ const callOk = async (client: Client, params: CallToolRequestParams) => {
 	expect(result.isError).not.toBe(true)
 	return result.structuredContent
 }
+
+it.live(
+	"switches a saved Session over MCP while retaining its pins, transcript and file",
+	() =>
+		Effect.gen(function* () {
+			const { fetchWeb, apiFetch } = yield* makeTestServer
+			yield* Effect.promise(async () => {
+				const connection = {
+					baseUrl: "https://api.test",
+					apiKey: TEST_API_KEY,
+					fetch: apiFetch,
+				}
+				const owner = new Checkfu(connection)
+				const client = await connected(fetchWeb)
+				try {
+					const journey = await runtimeSelectionJourney(owner, connection)
+					const { tools } = await client.listTools()
+					expect(tools.some(({ name }) => name === "sessions_selectRuntime")).toBe(true)
+					const request = (
+						body: typeof originalRuntime | typeof alternateRuntime | typeof incompatibleRuntime,
+					) => ({
+						name: "sessions_selectRuntime",
+						arguments: { path: { session_id: journey.id }, body },
+					})
+					expect(await callOk(client, request(alternateRuntime))).toMatchObject(
+						journey.switched(alternateRuntime, 1),
+					)
+					expect(await callOk(client, request(alternateRuntime))).toMatchObject(
+						journey.switched(alternateRuntime, 1),
+					)
+					const refused = await client.callTool(request(incompatibleRuntime))
+					expect(refused.isError).toBe(true)
+					expect(JSON.stringify(refused.content)).toContain("does not support")
+					await journey.persisted(alternateRuntime, 1)
+					expect(await callOk(client, request(originalRuntime))).toMatchObject(
+						journey.switched(originalRuntime, 2),
+					)
+					await journey.persisted(originalRuntime, 2)
+				} finally {
+					await client.close()
+					await owner.close()
+				}
+			})
+		}).pipe(Effect.scoped),
+	{ timeout: 30_000, tags: ["acceptance", "session-runtime-selection-mcp"] },
+)
 
 it.live(
 	"reads recorded usage over the MCP protocol without inventing a price for an unrecorded session",

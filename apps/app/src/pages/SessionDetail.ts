@@ -559,7 +559,7 @@ export const SessionDetail = Html.component({
 						routeLink(h, environmentHref, to(environmentHref))
 							.attrs(sx(ui.underlined))
 							.children("Environment"),
-						` · ${tokens} tokens`,
+						` · Model ${(session.runtime ?? session.agent).model.id} · ${tokens} tokens`,
 					),
 				h.div.children(
 					Button(h, { size: "sm", variant: "outline" })
