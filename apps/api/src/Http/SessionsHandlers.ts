@@ -1752,7 +1752,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						Stream.takeUntil((entry) => entry.event._tag === "session.archived"),
 						Stream.filter((entry) => entry.envelope.seq > from),
 						Stream.tap(({ event, envelope }) =>
-							caughtUp &&
 							deltaTypes.length > 0 &&
 							envelope.seq > head.cursor &&
 							event._tag === "session.status_running"

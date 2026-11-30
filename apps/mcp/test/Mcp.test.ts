@@ -772,7 +772,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 					sessions_listUsageRequests: { ...session, query: { limit: 5, order: "asc" } },
 					sessions_selectRuntime: {
 						...session,
-						body: { harness: "deepseek", model: "deepseek-v4-flash" },
+						body: { harness: "deepseek", model: "deepseek-flash" },
 					},
 					sessions_sendSessionEvents: {
 						...session,
