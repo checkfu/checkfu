@@ -304,17 +304,15 @@ export const Automation = Html.component({
 			const runs = valueOf(h.queries.runs)
 			const runError = errorOf(h.queries.runs)
 			const renderRuns = (zone: string) =>
-				h.section.attrs(sx(styles.stack)).children(
-					h.h2.attrs(sx(ui.label)).children("Runs"),
-					runError === undefined
-						? null
-						: Callout(h, "error", [
-								runError.message,
-								" ",
-								Button(h, { size: "sm", variant: "outline" })
-									.on("click", Message.Retry())
-									.children("Retry"),
-							]),
+				h.section.attrs({ "aria-label": "Runs", ...sx(styles.stack) }).children(
+					h.div.attrs(sx(styles.row)).children(
+						h.h2.attrs(sx(ui.label, ui.fill)).children("Runs"),
+						Button(h, { size: "sm", variant: "outline" })
+							.disabled(h.queries.runs.waiting)
+							.on("click", Message.Retry())
+							.children(runError === undefined ? "Refresh runs" : "Retry runs"),
+					),
+					runError === undefined ? null : Callout(h, "error", [runError.message]),
 					runs === undefined
 						? runError === undefined
 							? h.p.attr("role", "status").children("Loading runs…")
@@ -466,10 +464,7 @@ export const Automation = Html.component({
 					model.error === null ? null : Callout(h, "error", [model.error]),
 					stillQueued
 						? Callout(h, "info", [
-								`Run #${queued} is queued and not listed yet. It will appear under Runs once it starts. `,
-								Button(h, { size: "sm", variant: "outline" })
-									.on("click", Message.Retry())
-									.children("Reload runs"),
+								`Run #${queued} is queued and will appear under Runs once it starts.`,
 							])
 						: null,
 					model.edit !== null
