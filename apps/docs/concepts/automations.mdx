@@ -5,31 +5,38 @@ description: "Run an Agent on demand or on a schedule and find the Session creat
 
 A Deployment pins an Agent version, an Environment, and the inputs for each run. A successful run opens a fresh [Session](/concepts/sessions). Create a Deployment without a schedule to run it on demand, or supply a cron expression for recurring work.
 
+Save a unique create key with the intended request before you send it. For a shell workflow, generate it once with `uuidgen > .report-create-key`. Load the same file when retrying after a restart.
+
 <CodeGroup>
 
 ```ts TypeScript
 import Checkfu from "@checkfu/sdk"
 
 const client = new Checkfu()
+const key = process.env.DEPLOYMENT_CREATE_KEY
+if (!key) throw new Error("Load the saved DEPLOYMENT_CREATE_KEY before creating the Deployment.")
 
 const deployment = await client.waitForPending(
 	await client.deployments.create(
 		{
 			name: "Morning report",
-			agent: agent.id,
-			environment_id: environment.id,
+			agent: process.env.AGENT_ID!,
+			environment_id: process.env.ENVIRONMENT_ID!,
 			initial_events: [
 				{ type: "user.message", content: [{ type: "text", text: "Write the morning report." }] },
 			],
 			schedule: { type: "cron", expression: "0 9 * * 1-5", timezone: "America/New_York" },
 		},
-		{ idempotencyKey: crypto.randomUUID() },
+		{ idempotencyKey: key },
 	),
 )
+console.log(deployment.id)
 ```
 
 ```sh CLI
-checkfu deployments create --name "Morning report" --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" <<'JSON'
+export DEPLOYMENT_CREATE_KEY="$(cat .report-create-key)"
+checkfu deployments create --idempotency-key "${DEPLOYMENT_CREATE_KEY:?Load the saved create key}" \
+  --name "Morning report" --agent "$AGENT_ID" --environment-id "$ENVIRONMENT_ID" <<'JSON'
 {
   "initial_events": [{"type":"user.message","content":[{"type":"text","text":"Write the morning report."}]}],
   "schedule": {"type":"cron","expression":"0 9 * * 1-5","timezone":"America/New_York"}
@@ -39,7 +46,7 @@ JSON
 
 </CodeGroup>
 
-Send the same `Idempotency-Key` and body when retrying a create. The CLI generates a key and prints it so you can reuse it with `--idempotency-key` if the response is lost.
+Send the same `Idempotency-Key` and body when retrying a create. Set `DEPLOYMENT_CREATE_KEY` from your saved key when using the SDK.
 
 Cron expressions run in the supplied IANA time zone. This schedule fires at 09:00 New York time on weekdays, including daylight saving changes. Each Deployment can fire on a schedule at most once per hour. To remove its schedule, update it with `schedule: null`.
 
@@ -57,11 +64,18 @@ By default a Deployment refuses custom tool calls. Set `custom_tools: "wait"` if
 
 A manual run works while the Deployment is paused and leaves its schedule as configured. Use a stable idempotency key to recover the same run after an uncertain response.
 
+Save a separate key for each intended run before sending it. For example, run `uuidgen > .report-run-key` once for a new run, then read that file for every retry. Keep the Deployment ID with the key.
+
 <CodeGroup>
 
 ```ts TypeScript
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu()
+const key = process.env.DEPLOYMENT_RUN_KEY
+if (!key) throw new Error("Load the saved DEPLOYMENT_RUN_KEY before starting the run.")
 const run = await client.waitForPending(
-	await client.deployments.run(deployment.id, { idempotencyKey: crypto.randomUUID() }),
+	await client.deployments.run(process.env.DEPLOYMENT_ID!, { idempotencyKey: key }),
 )
 
 if (run.session_id !== null) {
@@ -73,12 +87,16 @@ if (run.session_id !== null) {
 ```
 
 ```sh CLI
-checkfu deployments run --deployment-id "$DEPLOYMENT_ID"
+export DEPLOYMENT_RUN_KEY="$(cat .report-run-key)"
+checkfu deployments run --deployment-id "$DEPLOYMENT_ID" \
+  --idempotency-key "${DEPLOYMENT_RUN_KEY:?Load the saved run key}"
 checkfu deployment-runs list --deployment-id "$DEPLOYMENT_ID" --trigger-type manual
 checkfu deployment-runs retrieve --deployment-run-id "$DEPLOYMENT_RUN_ID"
 ```
 
 </CodeGroup>
+
+Set `DEPLOYMENT_RUN_KEY` from your saved key when using the SDK.
 
 The manual endpoint can return `202` with a pending receipt while the Session is opening. Keep its run `id`. The SDK's `waitForPending` polls that ID. If polling directly, use `/v1/deployment_runs/{deployment_run_id}` and back off on `503` while it settles.
 
