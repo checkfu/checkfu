@@ -1,10 +1,10 @@
 import { spawn, execFileSync } from "node:child_process"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { basename, join, resolve } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
-import { candidateRecordInput, QUALIFIED_RECORD, verifyQualifiedPackages } from "./Build.ts"
+import { candidateRecordInput, qualifiedPackages, QUALIFIED_RECORD } from "./Build.ts"
 import {
 	Evidence,
 	browserBuildCommand,
@@ -117,27 +117,37 @@ const run = async (
 	return evidence
 }
 
-const prepareRelease = async (directory: string | undefined, integrity: string | undefined) => {
+const checkedCandidate = async (recordPath: string, integrity: string) => {
+	const absolute = resolve(recordPath)
+	const packages = await qualifiedPackages(absolute, integrity, "commit")
+	return {
+		integrity,
+		sdk: packages[1].bytes,
+		inputs: [
+			absolute,
+			...packages.map(({ metadata }) => join(dirname(absolute), metadata.filename)),
+		],
+	}
+}
+
+const prepareRelease = (directory: string | undefined, integrity: string | undefined) => {
 	if (directory === undefined || integrity === undefined) {
 		throw new Error(
 			"Usage: bun run verify release <qualified-directory> <integrity> <evidence.json ...>",
 		)
 	}
-	const qualified = resolve(directory)
-	const packages = await verifyQualifiedPackages(qualified, integrity)
-	return {
-		integrity,
-		sdk: packages[1].bytes,
-		inputs: [
-			join(qualified, QUALIFIED_RECORD),
-			...packages.map(({ metadata }) => join(qualified, metadata.filename)),
-		],
-	}
+	return checkedCandidate(join(directory, QUALIFIED_RECORD), integrity)
 }
 
 const [action = "all", ...inputs] = process.argv.slice(2)
 const importing = action === "report" || action === "release"
-const candidate = action === "release" ? await prepareRelease(inputs[0], inputs[1]) : undefined
+const explicitCandidate = importing ? undefined : candidateRecordInput()
+const candidate =
+	action === "release"
+		? await prepareRelease(inputs[0], inputs[1])
+		: explicitCandidate === undefined
+			? undefined
+			: await checkedCandidate(explicitCandidate.recordPath, explicitCandidate.integrity)
 const evidenceInputs = action === "release" ? inputs.slice(2) : importing ? inputs : []
 const selected = importing ? [] : groupNames.filter((group) => group === action || action === "all")
 const full =
@@ -196,15 +206,17 @@ const requireOwner = () => {
 	}
 }
 try {
-	const release =
+	const packageEvidence =
 		candidate === undefined
 			? undefined
-			: {
-					integrity: candidate.integrity,
-					contract: await (
-						await import("./Contract.ts")
-					).comparePackedContract(root, candidate.sdk),
-				}
+			: action === "release"
+				? {
+						integrity: candidate.integrity,
+						contract: await (
+							await import("./Contract.ts")
+						).comparePackedContract(root, candidate.sdk),
+					}
+				: { integrity: candidate.integrity }
 	const evidence: Array<Evidence> = []
 	if (importing) {
 		for (const file of evidenceInputs) {
@@ -223,7 +235,7 @@ try {
 		}
 	}
 
-	const report = matrix(source(), evidence, release)
+	const report = matrix(source(), evidence, packageEvidence)
 	const lines = [
 		"| User promise | API | MCP | SDK | YAML | UI | CLI |",
 		"|---|---|---|---|---|---|---|",

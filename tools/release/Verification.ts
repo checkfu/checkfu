@@ -1208,17 +1208,18 @@ const expectedFile = (journey: Journey, run: Evidence | undefined): string | und
 	return `${cwd}/${journey.file.slice(runner.cwd.length + 1)}`
 }
 
-interface CheckedRelease {
+interface CheckedCandidate {
 	readonly integrity: string
-	readonly contract: Awaited<ReturnType<typeof comparePackedContract>>
+	readonly contract?: Awaited<ReturnType<typeof comparePackedContract>>
 }
 
 export const matrix = (
 	source: Source,
 	evidence: ReadonlyArray<Evidence>,
-	release?: CheckedRelease,
+	candidate?: CheckedCandidate,
 ) => {
-	const candidateIntegrity = release?.integrity
+	const candidateIntegrity = candidate?.integrity
+	const contract = candidate?.contract
 	const cases = journeys.map((journey) => {
 		const runs = evidence.filter((run) => run.group === journey.group)
 		const run = runs[0]
@@ -1347,7 +1348,10 @@ export const matrix = (
 		...(candidateIntegrity === undefined
 			? [{ id: "release-package-record", reason: "No qualified package record was verified" }]
 			: []),
-		...(release !== undefined && release.contract.differences.length > 0
+		...(candidate !== undefined && contract === undefined
+			? [{ id: "release-public-contract", reason: "The protected public contract was not checked" }]
+			: []),
+		...(contract !== undefined && contract.differences.length > 0
 			? [
 					{
 						id: "release-public-contract",
@@ -1359,7 +1363,7 @@ export const matrix = (
 	return {
 		source,
 		candidateIntegrity,
-		contract: release?.contract,
+		contract,
 		scope:
 			"Registered release-critical journeys, not an inventory of every public capability. Unregistered surface paths remain unverified.",
 		cells,
