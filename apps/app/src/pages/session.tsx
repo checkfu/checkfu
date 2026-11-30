@@ -169,7 +169,10 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 			</div>
 			{showDetails ? (
 				<Suspense fallback={<p role="status">Loading session details…</p>}>
-					<SessionDiagnostics session={session} />
+					<SessionDiagnostics
+						session={session}
+						canSelectRuntime={open && status === "idle" && waiting === 0 && !send.pending}
+					/>
 				</Suspense>
 			) : null}
 			{[

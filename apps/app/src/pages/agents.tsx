@@ -1,5 +1,5 @@
+import { harnessLabels } from "../harness-labels.ts"
 import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -38,15 +38,6 @@ import { AgentToolsFields, AgentToolsSummary } from "./agent-tools.tsx"
 import { loadAgentSource, readAgentSource } from "../agent-source.ts"
 import type { AgentSourceCodec, AgentSourceReading } from "../agent-source.ts"
 import { AgentConfigurationView, AgentModeControl, AgentSourceFields } from "../agent-yaml.tsx"
-
-const harnessLabels = {
-	pi: "Pi",
-	opencode: "OpenCode",
-	deepseek: "DeepSeek",
-	codex: "Codex",
-	"claude-code": "Claude Code",
-	custom: "Custom",
-} satisfies Record<AgentHarness, string>
 
 const list = getRouteApi("/_app/agents/")
 const detail = getRouteApi("/_app/agents/$agentId")
