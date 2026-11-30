@@ -230,6 +230,7 @@ export const openOpenCode = async (options: {
 		harness.use(async ({ message }) => {
 			let usage = emptyUsage()
 			let startedAt: number | undefined
+			let userBoundary = false
 			let cursor: string | undefined
 			for (;;) {
 				signal.throwIfAborted()
@@ -245,12 +246,16 @@ export const openOpenCode = async (options: {
 					}
 					if (entry.type === "user") {
 						usage = emptyUsage()
+						userBoundary = true
 					}
-					if (entry.type === "user" || (entry.type === "idle" && startedAt !== undefined)) {
+					if (entry.type === "idle") {
 						startedAt = undefined
+						userBoundary = false
 					}
-					if (entry.type === "assistant") {
-						startedAt ??= entry.time.created
+					// Mirror OpenCode's first idle or subsequent user boundary when scanning backwards.
+					if (entry.type === "assistant" && (userBoundary || startedAt === undefined)) {
+						startedAt = entry.time.created
+						userBoundary = false
 					}
 					const decoded = decodeUsage(entry)
 					if (decoded._tag === "Some") {

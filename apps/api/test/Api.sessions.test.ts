@@ -272,7 +272,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 	}, 30_000)
 
 	it.each([false, true])(
-		"orders resumed previews across requests after an earlier interrupt: %s",
+		"reconnects and orders previews across later requests; earlier request interrupted: %s",
 		async (interrupted) => {
 			const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 				makeAssistantReply(model, null, "unused", 1, 1),
@@ -282,16 +282,25 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					Effect.gen(function* () {
 						const queue = yield* Queue.bounded<PreviewPacket>(16)
 						const arrived = yield* Deferred.make<void>()
+						let connections = 0
 						const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-							Effect.provideService(SessionPreviewSource, () =>
-								Stream.fromQueue(queue).pipe(
+							Effect.provideService(SessionPreviewSource, () => {
+								const packets = Stream.fromQueue(queue).pipe(
 									Stream.tap((packet) =>
 										packet.offset === 1 && packet.request.turn === 2
 											? Deferred.succeed(arrived, undefined)
 											: Effect.void,
 									),
-								),
-							),
+								)
+								connections += 1
+								if (connections !== 1) {
+									return packets
+								}
+								return Stream.concat(
+									Stream.take(packets, 2),
+									interrupted ? Stream.empty : Stream.die("preview connection dropped"),
+								)
+							}),
 						)
 						const session = yield* createIdleSession(apiFetch)
 						const id = SessionId.make(session.id)
@@ -393,6 +402,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							{ commandId: "preview-following-requests", expectedVersion: initial.version },
 						)
 						const frames = yield* Fiber.join(reader).pipe(Effect.timeout("10 seconds"))
+						expect(connections).toBe(2)
 						expect(frames.map(({ event }) => event)).toEqual([
 							...(interrupted ? [] : ["event_start", "event_delta"]),
 							"span.model_request_end",
@@ -440,7 +450,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
 						Effect.provideService(SessionPreviewSource, (sessionId, harness) => {
 							subscriptions.push([sessionId, harness])
-							return Stream.empty
+							return Stream.never
 						}),
 					)
 					const pi = yield* createIdleSession(apiFetch)

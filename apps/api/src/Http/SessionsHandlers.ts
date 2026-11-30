@@ -166,6 +166,7 @@ import {
 	previewBoundaries,
 	sessionPreviewOrder,
 	SessionPreviewSource,
+	keepSessionPreviews,
 } from "./SessionPreviewSource.ts"
 import { ViewEventsOverObjectSockets, objectSocketChanges } from "./ObjectSocketEvents.ts"
 
@@ -1704,9 +1705,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							? Stream.empty
 							: Stream.unwrap(
 									resolvePinnedAgent(pinned.agent_id, pinned.agent_version).pipe(
-										Effect.map((agent) =>
-											isAgentHarness(agent.harness)
-												? watchPreviews(id, agent.harness)
+										Effect.map(({ harness }) =>
+											isAgentHarness(harness)
+												? keepSessionPreviews(() => watchPreviews(id, harness))
 												: Stream.empty,
 										),
 									),
@@ -1718,7 +1719,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const source =
 								runtime === undefined
 									? pinnedPreviews
-									: watchPreviews(conversationName(id, runtime.generation), runtime.harness)
+									: keepSessionPreviews(() =>
+											watchPreviews(conversationName(id, runtime.generation), runtime.harness),
+										)
 							return source.pipe(Stream.catchCause(() => Stream.empty))
 						}),
 						Stream.filter(() => caughtUp),

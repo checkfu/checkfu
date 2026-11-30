@@ -43,6 +43,7 @@ const previewFirst = "The first part. "
 const previewLast = "The rest follows."
 const previewReply = previewFirst + previewLast
 const codexCommentary = "I will respond after checking."
+const codexProvisionalText = "I have one detail to check."
 const previewPausePrompt = "Ask for an approval with a tentative preamble."
 const previewPreamble = "I need your confirmation."
 const previewReceipt = "Owner confirmed."
@@ -192,6 +193,7 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 				? {
 						messages: [
 							{ phase: "commentary", text: codexCommentary },
+							{ text: codexProvisionalText },
 							{ phase: "final_answer", text: previewReply },
 						],
 					}
@@ -671,6 +673,7 @@ it.for(AGENT_HARNESSES)(
 			})
 			let preview: SessionMessagePreview | undefined
 			let sawPartial = false
+			let provisionalId: string | undefined
 			let finalId: string | undefined
 			for await (const event of stream) {
 				if (event.type === "event_start" || event.type === "event_delta") {
@@ -679,6 +682,9 @@ it.for(AGENT_HARNESSES)(
 						.map((part) => part?.text ?? "")
 						.join("")
 					expect(visibleText).not.toContain(codexCommentary)
+					if (visibleText === codexProvisionalText) {
+						provisionalId = preview?.id
+					}
 					if (!sawPartial && preview?.content[0]?.text === previewFirst) {
 						expect(
 							(await listAllEvents(session.id)).some(({ type }) => type === "agent.message"),
@@ -697,6 +703,10 @@ it.for(AGENT_HARNESSES)(
 			}
 			expect(sawPartial).toBe(true)
 			expect(finalId).toBe(preview?.id)
+			if (harness === "codex") {
+				expect(provisionalId).toBeDefined()
+				expect(finalId).not.toBe(provisionalId)
+			}
 			const saved = await listAllEvents(session.id)
 			expect(saved.some(({ type }) => type === "event_start" || type === "event_delta")).toBe(false)
 			expect(saved.find(({ type }) => type === "agent.message")?.id).toBe(finalId)
@@ -749,8 +759,13 @@ it(
 			let preambleId: string | undefined
 			let replyId: string | undefined
 			let toolId: string | undefined
+			let paused = false
 			for await (const event of stream) {
 				if (event.type === "event_start" || event.type === "event_delta") {
+					if (paused) {
+						const id = event.type === "event_start" ? event.event.id : event.event_id
+						expect(id).not.toBe(preambleId)
+					}
 					preview = accumulateSessionEvent(preview, event)
 					if (preview?.content[0]?.text === previewPreamble) {
 						preambleId = preview.id
@@ -765,6 +780,7 @@ it(
 					toolId = event.tool_use_id
 				}
 				if (event.type === "session.status_idle" && event.stop_reason.type === "requires_action") {
+					paused = true
 					if (toolId === undefined) {
 						throw new Error("Expected a pending tool to answer.")
 					}

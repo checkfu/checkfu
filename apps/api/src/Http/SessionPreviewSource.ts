@@ -3,13 +3,22 @@ import type { SessionId } from "@checkfu/domain/Session/Session.id"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { PreviewPacket, PreviewRequest } from "../Harness/TurnPreviews.ts"
 import * as Context from "effect/Context"
+import * as Effect from "effect/Effect"
 import * as Stream from "effect/Stream"
 import type { SessionPreviewType } from "@checkfu/sdk/Api"
 import type { DomainSessionEvent, SessionEventEntry } from "./SessionsHandlers.ts"
 
 export const SessionPreviewSource = Context.Reference<
 	(id: string, harness: AgentHarness) => Stream.Stream<PreviewPacket>
->("@checkfu/api/SessionPreviewSource", { defaultValue: () => () => Stream.empty })
+>("@checkfu/api/SessionPreviewSource", { defaultValue: () => () => Stream.never })
+
+// An isolate reset closes its live subscription while the committed Session stream stays open.
+export const keepSessionPreviews = (watch: () => Stream.Stream<PreviewPacket>) =>
+	Stream.suspend(watch).pipe(
+		Stream.catchCause(() => Stream.empty),
+		Stream.concat(Stream.fromEffect(Effect.sleep("250 millis")).pipe(Stream.drain)),
+		Stream.forever,
+	)
 
 export const previewBoundaries = [
 	{ _tag: "span.model_request_start" },

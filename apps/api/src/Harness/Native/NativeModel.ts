@@ -257,7 +257,8 @@ const previewIndex = (value: unknown): value is number =>
 	typeof value === "number" && Number.isInteger(value) && value >= 0 && value < previewPartLimit
 
 const observePreview = (scope: NativeModelScope, active: () => boolean) => {
-	const response = scope.startPreview?.()
+	const start = scope.startPreview
+	let response = start?.()
 	if (response === undefined) {
 		return undefined
 	}
@@ -265,6 +266,7 @@ const observePreview = (scope: NativeModelScope, active: () => boolean) => {
 	const textBlocks = new Set<number>()
 	const parts = new Map<string, number>()
 	let lastAssistantItem: string | undefined
+	let finalAnswer = false
 	const openAIText = (itemId: string, index: number, text: string) => {
 		const key = `${itemId}/${index}`
 		let part = parts.get(key)
@@ -275,11 +277,11 @@ const observePreview = (scope: NativeModelScope, active: () => boolean) => {
 			part = parts.size
 			parts.set(key, part)
 			if (lastAssistantItem !== undefined && lastAssistantItem !== itemId) {
-				response.text(part, "\n\n")
+				response?.text(part, "\n\n")
 			}
 			lastAssistantItem = itemId
 		}
-		response.text(part, text)
+		response?.text(part, text)
 	}
 	return {
 		event: (event: Schema.JsonObject) => {
@@ -292,15 +294,28 @@ const observePreview = (scope: NativeModelScope, active: () => boolean) => {
 					isObject(item) &&
 					item["type"] === "message" &&
 					item["role"] === "assistant" &&
-					item["phase"] !== "commentary" &&
 					typeof item["id"] === "string" &&
-					item["id"].length <= 128 &&
-					assistantItems.size < previewPartLimit
+					item["id"].length <= 128
 				) {
-					assistantItems.add(item["id"])
+					const phase = item["phase"]
+					if (phase === "final_answer" && !finalAnswer) {
+						finalAnswer = true
+						if (parts.size > 0) {
+							response = start?.()
+						}
+						parts.clear()
+						assistantItems.clear()
+						lastAssistantItem = undefined
+					}
+					if (
+						(phase === "final_answer" || (!finalAnswer && phase !== "commentary")) &&
+						assistantItems.size < previewPartLimit
+					) {
+						assistantItems.add(item["id"])
+					}
 				}
 				if (isObject(item) && item["type"] === "reasoning") {
-					response.thinking()
+					response?.thinking()
 				}
 			}
 			if (
@@ -333,7 +348,7 @@ const observePreview = (scope: NativeModelScope, active: () => boolean) => {
 					textBlocks.add(index)
 				}
 				if (block["type"] === "thinking" || block["type"] === "redacted_thinking") {
-					response.thinking()
+					response?.thinking()
 				}
 			}
 			const delta = event["delta"]
@@ -344,12 +359,12 @@ const observePreview = (scope: NativeModelScope, active: () => boolean) => {
 				delta["type"] === "text_delta" &&
 				typeof delta["text"] === "string"
 			) {
-				response.text(index, delta["text"])
+				response?.text(index, delta["text"])
 			}
 		},
 		complete: () => {
 			if (active()) {
-				response.complete()
+				response?.complete()
 			}
 		},
 	}

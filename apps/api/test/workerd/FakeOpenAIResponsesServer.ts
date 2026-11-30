@@ -144,6 +144,8 @@ const writeTextReplyEvents = async (
 		...message,
 		id: message.id ?? `${messageId}_${index}`,
 	}))
+	const finalIndex = messages.findIndex(({ phase }) => phase === "final_answer")
+	const heldIndex = finalIndex === -1 ? 0 : finalIndex
 	let pendingHold = holdAfter
 	for (const [index, { id, text, phase }] of messages.entries()) {
 		res.write(
@@ -170,7 +172,7 @@ const writeTextReplyEvents = async (
 			}),
 		)
 		const splitAt =
-			(phase === "commentary" ? undefined : pendingHold?.splitAt) ??
+			(index === heldIndex ? pendingHold?.splitAt : undefined) ??
 			Math.max(1, Math.floor(text.length / 2))
 		const chunks = text.length > 1 ? [text.slice(0, splitAt), text.slice(splitAt)] : [text]
 		for (const delta of chunks) {
@@ -183,7 +185,7 @@ const writeTextReplyEvents = async (
 					delta,
 				}),
 			)
-			if (pendingHold !== undefined && phase !== "commentary") {
+			if (pendingHold !== undefined && index === heldIndex) {
 				await pendingHold.release
 				pendingHold = undefined
 				if (res.destroyed) {

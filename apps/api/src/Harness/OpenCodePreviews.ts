@@ -11,6 +11,7 @@ export const watchOpenCodePreviews = (
 	const attached = Promise.withResolvers<void>()
 	let running = false
 	let current: { readonly id: string; readonly response: RuntimeResponsePreview } | undefined
+	// The raw SDK provides the delivered input ID and assistant ID without reading message history.
 	void harness
 		.use(async ({ events }) => {
 			for await (const event of events.subscribe({ signal })) {
