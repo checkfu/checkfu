@@ -889,6 +889,23 @@ it(
 		const sessionPath = `/v1/sessions/${session.id}`
 		const settledUsage = { input_tokens: 57, output_tokens: 21 }
 		expect((await apiJson(sessionPath)).body).toMatchObject({ usage: settledUsage })
+		const verifyRequestScope = async () => {
+			expect(await apiJson(`${sessionPath}/usage`)).toMatchObject({
+				status: 200,
+				body: {
+					scope: "recorded_requests",
+					requests_started: 0,
+					requests_settled: 0,
+					known_cost_micro_usd: null,
+					recorded_since: null,
+				},
+			})
+			expect(await apiJson(`${sessionPath}/usage/requests`)).toMatchObject({
+				status: 200,
+				body: { data: [], next_page: null },
+			})
+		}
+		await verifyRequestScope()
 		expect(provider.calls.findLast(({ body }) => body.includes(failed))?.body).toContain(
 			'"tool_use_id":"toolu_deepseek_unpublished"',
 		)
@@ -896,6 +913,7 @@ it(
 		await worker.halt()
 		worker = await startHarnesses(worker.stage)
 		expect((await apiJson(sessionPath)).body).toMatchObject({ usage: settledUsage })
+		await verifyRequestScope()
 		expect(provider.calls.filter(({ body }) => body.includes(failed))).toHaveLength(2)
 		const followUp = "Check history after the failure."
 		expect(await replyAfterTurn(session.id, followUp, 3)).toBe("History checked.")
