@@ -62,8 +62,13 @@ const names = (container: HTMLElement): ReadonlyArray<HTMLInputElement> => [
 	...container.querySelectorAll<HTMLInputElement>('input[placeholder="github"]'),
 ]
 
+const permissionFields = (container: HTMLElement): ReadonlyArray<HTMLSelectElement> =>
+	[...container.querySelectorAll("select")].filter((select) =>
+		[...select.options].some((option) => option.value === "always_allow"),
+	)
+
 const permissions = (container: HTMLElement): ReadonlyArray<string> =>
-	[...container.querySelectorAll("select")].map((select) => select.value)
+	permissionFields(container).map((select) => select.value)
 
 afterEach(() => {
 	cleanup()
@@ -72,6 +77,19 @@ afterEach(() => {
 })
 
 describe("the agent form's MCP servers", () => {
+	it("uses the catalog URL as the agent server's credential match", async () => {
+		const form = await open()
+		await click(button(form.container, "Add server"))
+		await choose(form.container.querySelector('select:has(option[value="linear"])'), "linear")
+		expect(bodyOf(form.held.draft).mcp_servers).toContainEqual({
+			type: "url",
+			name: "linear",
+			url: "https://mcp.linear.app/mcp",
+		})
+		expect(permissions(form.container)).toEqual(["always_allow", ""])
+		form.unmount()
+	})
+
 	it("leaves git's permission on git while a second server is typed past its name to github", async () => {
 		const form = await open()
 		await click(button(form.container, "Add server"))
@@ -107,7 +125,7 @@ describe("the default MCP permission", () => {
 	it("says every tool asks first, read-only ones included, in the form and on the saved agent", async () => {
 		const form = await open()
 		await click(button(form.container, "Add server"))
-		const selects = [...form.container.querySelectorAll("select")]
+		const selects = permissionFields(form.container)
 		const chosen = selects[1]?.selectedOptions[0]?.textContent ?? ""
 		expect(chosen).toBe("Ask first (default)")
 		expect(form.container.textContent).not.toMatch(/read-only/iu)
