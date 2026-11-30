@@ -10,7 +10,9 @@ import type {
 	CreateAgentBody,
 	CreateDeploymentBody,
 	CreateSessionBody,
+	ListSessionEventsResponse,
 	SendSessionEventsBody,
+	SendSessionEventsResponse,
 } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
@@ -206,17 +208,25 @@ export const installCodingClients = async () => {
 					sdkSchedule,
 					cli: cliDriver(false),
 					yaml: cliDriver(true),
-					sendEvents: async (
-						surface: "sdk" | "cli",
+					sendEvents: (
+						surface: "sdk" | "cli" | "yaml",
 						id: string,
 						body: typeof SendSessionEventsBody.Encoded,
-					) => {
-						if (surface === "sdk") {
-							await sdk("sendEvents", { id, body })
-						} else {
-							await cli(["sessions:events", "send", "--session-id", id], body)
-						}
-					},
+					) =>
+						surface === "sdk"
+							? sdk<typeof SendSessionEventsResponse.Encoded>("sendEvents", { id, body })
+							: cli<typeof SendSessionEventsResponse.Encoded>(
+									["sessions:events", "send", "--session-id", id],
+									body,
+									{ yaml: surface === "yaml" },
+								),
+					sessionEvents: (id: string) =>
+						cli<typeof ListSessionEventsResponse.Encoded>([
+							"sessions:events",
+							"list",
+							"--session-id",
+							id,
+						]),
 					createAgent: async (surface: "sdk" | "cli" | "yaml", body: CreateAgentBody) =>
 						decodeId(
 							await (surface === "sdk"
@@ -404,6 +414,23 @@ export const codingMcpClient = async (
 	return {
 		driver,
 		schedule,
+		eventTools: async () => {
+			const { tools } = await client.listTools()
+			expect(tools.map(({ name }) => name)).toEqual(
+				expect.arrayContaining(["sessions_listEvents", "sessions_sendSessionEvents"]),
+			)
+			return {
+				sessionEvents: (session_id: string) =>
+					call<typeof ListSessionEventsResponse.Encoded>("sessions_listEvents", {
+						path: { session_id },
+					}),
+				sendEvents: (session_id: string, body: typeof SendSessionEventsBody.Encoded) =>
+					call<typeof SendSessionEventsResponse.Encoded>("sessions_sendSessionEvents", {
+						path: { session_id },
+						body,
+					}),
+			}
+		},
 		createAgent: async (body: CreateAgentBody) => {
 			const { tools } = await client.listTools()
 			expect(tools.some(({ name }) => name === "agents_createAgent")).toBe(true)

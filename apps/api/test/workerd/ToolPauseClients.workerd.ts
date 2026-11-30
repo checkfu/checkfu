@@ -22,7 +22,10 @@ afterAll(async () => {
 for (const surface of ["sdk", "cli"] as const) {
 	it(
 		`resumes a live Session from a tool result through the installed ${surface}`,
-		{ tags: ["acceptance", `tool-pause-live-reply-${surface}`], timeout: 300_000 },
+		{
+			tags: ["acceptance", `tool-pause-live-reply-${surface}`, `tool-result-${surface}`],
+			timeout: 300_000,
+		},
 		async ({ signal, task }) => {
 			Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
 			const scenario = toolPauseExample
