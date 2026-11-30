@@ -1,0 +1,142 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import { expect, it, vi } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"previews local firing times before saving a schedule that crosses daylight saving",
+	{ timeout: 75_000, tags: ["acceptance", "browser-automation-preview"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to verify the schedule in Chrome")
+		const now = Date.parse("2027-03-12T12:00:00Z")
+		const newYork = [
+			"2027-03-12T14:00:00.000Z",
+			"2027-03-13T14:00:00.000Z",
+			"2027-03-14T13:00:00.000Z",
+			"2027-03-15T13:00:00.000Z",
+			"2027-03-16T13:00:00.000Z",
+		]
+		const phoenix = newYork.map((at) => at.replace(/T1[34]:/u, "T16:"))
+		const clock = vi.spyOn(Date, "now").mockReturnValue(now)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { apiFetch, apiRequests } = yield* makeTestServer.pipe(
+						Effect.provideService(IsSupportedAgentModel, () => true),
+					)
+					yield* Effect.promise(async () => {
+						const client = new Checkfu({
+							baseUrl: "https://api.test",
+							apiKey: TEST_API_KEY,
+							fetch: apiFetch,
+						})
+						await client.waitForPending(
+							await client.agents.create({ name: "Reading list helper", model: "fixture" }),
+						)
+						await client.waitForPending(
+							await client.environments.create({ name: "Reading list workspace" }),
+						)
+						const writes = () =>
+							apiRequests.filter(
+								(request) =>
+									request.method === "POST" && new URL(request.url).pathname === "/v1/automations",
+							)
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { send, evaluate } = browser
+								await send("Page.addScriptToEvaluateOnNewDocument", {
+									source: `Date.now = () => ${now}`,
+								})
+								await send("Emulation.setLocaleOverride", { locale: "en-US" })
+								const click = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`Array.from(document.querySelectorAll("button")).some(button => {
+												if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false
+												button.click()
+												return true
+											})`),
+										label,
+									)
+								const fill = async (label: string, text: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+												const field = Array.from(document.querySelectorAll("label"))
+													.find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control
+												if (!field || field.disabled) return false
+												field.focus()
+												field.select()
+												return true
+											})()`),
+										label,
+									)
+									await send("Input.insertText", { text })
+								}
+								const preview = () =>
+									evaluate<Array<{ at: string; label: string }>>(
+										`Array.from(document.querySelectorAll('[aria-label="Next scheduled times"] time'),
+											time => ({ at: time.dateTime, label: time.textContent }))`,
+									)
+								const upcoming = async (expected: ReadonlyArray<string>) => {
+									const rows = await until(async () => {
+										const times = await preview()
+										return times[0]?.at === expected[0] ? times : undefined
+									}, "the next local firing times")
+									expect(rows.map(({ at }) => at)).toEqual(expected)
+									expect(rows.every(({ label }) => label.includes("9:00"))).toBe(true)
+									return rows.map(({ at }) => at)
+								}
+
+								await send("Page.navigate", { url: origin + "/automations/new" })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await fill("Name", "Daily reading list")
+								await fill("Message", "Review the reading list.")
+								await fill("Schedule", "0 9 * * *")
+								await fill("Timezone", "America/Phoenix")
+								await upcoming(phoenix)
+								await fill("Timezone", "Not/AZone")
+								await until(
+									() =>
+										evaluate<boolean>(`document.querySelector('[aria-label="Next scheduled times"]')
+											?.textContent.includes("Check the schedule and timezone") === true`),
+									"the invalid zone to clear the earlier preview",
+								)
+								expect(await preview()).toEqual([])
+								await fill("Timezone", " America/New_York ")
+								const shown = await upcoming(newYork)
+								expect(writes()).toHaveLength(0)
+								await click("Create automation")
+								const id = await until(
+									() =>
+										evaluate<string | undefined>(
+											String.raw`location.pathname.match(/^\/automations\/(auto_[^/]+)$/u)?.[1]`,
+										),
+									"the newly saved automation",
+								)
+								const saved = await client.automations.retrieve(id)
+								expect(saved.schedule).toEqual({
+									type: "cron",
+									expression: "0 9 * * *",
+									timezone: "America/New_York",
+								})
+								expect(saved.upcoming_runs_at).toEqual(shown)
+								expect(writes()).toHaveLength(1)
+							}),
+						)
+					})
+				}).pipe(Effect.scoped),
+			)
+		} finally {
+			clock.mockRestore()
+		}
+	},
+)
