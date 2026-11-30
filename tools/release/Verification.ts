@@ -110,7 +110,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Verify signed webhook and Discord deliveries, handle native credential setup and rotation, run each delivery only once, and reply to the originating Discord interaction",
 		surfaces: ["api"],
 		boundary:
-			"HTTP through Workerd, native Durable Object storage and alarms, generated signing keys, and simulated model and Discord HTTP services",
+			"HTTP through Workerd, native Durable Object storage and alarms, GitHub issue creation and signed redelivery through Emulate, and simulated model and Discord HTTP services",
 	},
 	{
 		id: "coding-task-ui",

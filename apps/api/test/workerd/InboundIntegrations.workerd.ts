@@ -3,6 +3,7 @@ import { createServer } from "node:http"
 import type { JsonObject } from "effect/Schema"
 import { expect, it } from "vitest"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import { startGitHubEmulator } from "./GitHubEmulator.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
@@ -54,6 +55,7 @@ it(
 			outputTokens: 8,
 		}))
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		let githubEmulator: Awaited<ReturnType<typeof startGitHubEmulator>> | undefined
 		try {
 			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
 				oauthProviderUrl: discord.url,
@@ -230,12 +232,18 @@ it(
 					[header]: prefix + createHmac("sha256", secret).update(body).digest("hex"),
 				})
 			}
+			const emulatedGitHub = (githubEmulator = await startGitHubEmulator())
+			const repository = await emulatedGitHub.repository()
 			const github = await endpoint({
 				type: "github",
-				repository_id: "1234",
+				repository_id: String(repository.id),
 				event: "issues.opened",
 			})
-			const githubEvent = { repository: { id: 1234 }, action: "opened", issue: { number: 1 } }
+			const githubEvent = {
+				repository: { id: repository.id },
+				action: "opened",
+				issue: { number: 1 },
+			}
 			const githubSecret = github.signing_secret ?? ""
 			expect(githubSecret).toMatch(/^whsec_/u)
 			const githubPost = (event: JsonObject, key = githubSecret) =>
@@ -247,6 +255,37 @@ it(
 			expect(await (await githubPost({ ...githubEvent, action: "closed" })).json()).toEqual({
 				status: "ignored",
 			})
+			const hook = await emulatedGitHub.subscribe(baseUrl + github.path, githubSecret)
+			await emulatedGitHub.openIssue("Exercise the event routing")
+			const issueDelivery = () =>
+				emulatedGitHub.deliveries(hook.id).find(({ event }) => event === "issues")
+			await expect.poll(issueDelivery, { timeout: 20_000 }).toMatchObject({ status_code: 200 })
+			const firstIssueDelivery = issueDelivery()
+			if (firstIssueDelivery === undefined) {
+				throw new Error("The emulator did not record the successful issue delivery.")
+			}
+			expect(firstIssueDelivery.payload).toMatchObject({
+				action: "opened",
+				repository: { id: repository.id },
+			})
+			await expect
+				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
+				.toBe(3)
+			const githubRuns = await listRuns()
+			const githubRun = githubRuns.body.data.find((run) =>
+				listed.body.data.every((previous) => previous.session_id !== run.session_id),
+			)
+			if (githubRun === undefined) {
+				throw new Error("Checkfu did not start a run for the emulated issue.")
+			}
+			await api.waitForSession(
+				githubRun.session_id,
+				(session) => session.status === "idle" && session.turn === 1,
+			)
+			expect(await emulatedGitHub.redeliver(firstIssueDelivery.id)).toMatchObject({
+				status_code: 200,
+			})
+			expect((await listRuns()).body.data).toEqual(githubRuns.body.data)
 
 			const linear = await endpoint({
 				type: "linear",
@@ -331,11 +370,7 @@ it(
 			expect(JSON.stringify(listing.body)).not.toContain(token)
 			expect(JSON.stringify(listing.body)).not.toContain(githubSecret)
 
-			for (const deliver of [
-				() => githubPost(githubEvent),
-				() => linearPost(Date.now()),
-				() => notionPost(notionEvent),
-			]) {
+			for (const deliver of [() => linearPost(Date.now()), () => notionPost(notionEvent)]) {
 				const [first, again] = await Promise.all([deliver(), deliver()])
 				expect(first.status, await first.clone().text()).toBe(200)
 				expect(again.status, await again.clone().text()).toBe(200)
@@ -361,6 +396,7 @@ it(
 			)
 			expect((await notionPost(notionEvent)).status).toBe(404)
 		} finally {
+			await githubEmulator?.close()
 			await worker?.stop()
 			await provider.close()
 			await discord.close()
