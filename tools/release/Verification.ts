@@ -95,6 +95,12 @@ const features = {
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
 	},
+	"artifact-mount": {
+		promise: "Read a pinned artifact as files and refuse writes",
+	},
+	"skill-mount": {
+		promise: "Tell the agent about a mounted skill and read it with file tools",
+	},
 	"output-history": {
 		promise:
 			"Page through saved captures, read the original bytes, and omit deleted files without losing the remaining captures",
@@ -1249,6 +1255,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "artifact-mount",
+		feature: "artifact-mount",
 		group: "machines",
 		file: suite.machines,
 		promise: "Read a pinned artifact as files and refuse writes",
@@ -1257,12 +1264,32 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "skill-mount",
+		feature: "skill-mount",
 		group: "machines",
 		file: suite.machines,
 		promise: "Tell the agent about a mounted skill and read it with file tools",
 		surfaces: ["api"],
 		boundary: "authenticated HTTP; real Workers/storage/sandbox and model protocol fixture",
 	},
+	...(["artifact-mount", "skill-mount"] as const).flatMap((feature): ReadonlyArray<Journey> =>
+		(["api", "ui", "sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
+			id: `${feature}-${surface}`,
+			feature,
+			group:
+				surface === "ui"
+					? "browser"
+					: surface === "cli" || surface === "yaml"
+						? "coding-cli-yaml"
+						: "coding-sdk-mcp",
+			file: surface === "ui" ? suite.codingBrowser : suite.codingClients,
+			...(surface !== "ui" && surface !== "api" ? { usesPackageCandidates: true as const } : {}),
+			promise: features[feature].promise,
+			surfaces: [surface],
+			boundary:
+				"Public session inputs and task in the named surface against real Workers. The agent reads explicitly pinned and current versions, both writes are refused, and HTTP independently verifies the original bytes.",
+		})),
+	),
+
 	{
 		id: "output-bytes",
 		feature: "output-history",
@@ -1409,18 +1436,15 @@ export const journeys: ReadonlyArray<Journey> = [
 
 export const groups = (group: Group) => {
 	const { cwd, script } = groupRunners[group]
-	const files = new Set(
-		journeys.flatMap((journey) => (journey.group === group ? [journey.file] : [])),
-	)
+	const selected = journeys.filter((journey) => journey.group === group)
+	const files = new Set(selected.map((journey) => journey.file))
 	return {
 		cwd,
 		script,
 		tagsFilter:
-			group === "coding-sdk-mcp"
-				? "coding-task-sdk || coding-task-mcp || automation-schedule-sdk || automation-schedule-mcp"
-				: group === "coding-cli-yaml"
-					? "coding-task-cli || coding-task-yaml || automation-schedule-cli-yaml"
-					: "acceptance",
+			group === "coding-sdk-mcp" || group === "coding-cli-yaml"
+				? selected.map((journey) => journey.id).join(" || ")
+				: "acceptance",
 		files: [...files].map((file) => {
 			if (!file.startsWith(`${cwd}/`)) {
 				throw new Error(`Verification file ${file} is outside the runner directory ${cwd}`)

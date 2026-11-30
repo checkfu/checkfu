@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { codingJourney } from "./CodingJourney.ts"
+import { pinnedMountJourney } from "./PinnedMountJourney.ts"
 import { automationBody, scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
 import { startPiSessionStack } from "./PiSessionStack.ts"
 import { stripAnsi } from "./WorkerdStack.ts"
@@ -105,6 +106,57 @@ describe("coding through real clients and native Workers", () => {
 			},
 		)
 	}
+	for (const surface of ["api", "sdk", "cli", "yaml", "mcp"] as const) {
+		it(
+			`uses a pinned artifact and skill and preserves both sources through ${surface}`,
+			{
+				timeout: 180_000,
+				tags: ["acceptance", `artifact-mount-${surface}`, `skill-mount-${surface}`],
+			},
+			async ({ signal }) => {
+				if (stack === undefined) {
+					throw new Error("The native mount stack did not start")
+				}
+				const { worker, fakeOpenAI, agentId, environmentId } = stack
+				if (surface === "api") {
+					await pinnedMountJourney({
+						baseUrl: worker.baseUrl,
+						agentId,
+						environmentId,
+						model: fakeOpenAI,
+						signal,
+					})
+					return
+				}
+				const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
+				const mcpUrl = mcpAddress(worker.logs)
+				if (surface === "mcp" && mcpUrl === undefined) {
+					throw new Error("MCP Worker did not announce its address")
+				}
+				const mcp =
+					surface === "mcp"
+						? await codingMcpClient(`${mcpUrl}/mcp`, worker.baseUrl, agentId, environmentId)
+						: undefined
+				try {
+					const driver = surface === "mcp" ? mcp?.driver : clients[surface]
+					if (driver === undefined) {
+						throw new Error("Missing mount client")
+					}
+					await pinnedMountJourney({
+						baseUrl: worker.baseUrl,
+						agentId,
+						environmentId,
+						model: fakeOpenAI,
+						driver,
+						signal,
+					})
+				} finally {
+					await mcp?.close()
+				}
+			},
+		)
+	}
+
 	it(
 		"applies and edits a scheduled project from YAML, then reruns its saved context through the installed CLI",
 		{

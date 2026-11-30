@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
+import type { CreateSessionBody } from "@checkfu/sdk/Api"
 import { FILE_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import { expect } from "vitest"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
@@ -56,11 +57,7 @@ export interface CodingDriver {
 		bytes: Uint8Array<ArrayBuffer>,
 	) => Promise<{ readonly id: string }>
 	readonly create: (
-		resources: ReadonlyArray<{
-			readonly type: "file"
-			readonly file_id: string
-			readonly mount_path: string
-		}>,
+		resources: NonNullable<(typeof CreateSessionBody.Encoded)["resources"]>,
 	) => Promise<{ readonly id: string }>
 	readonly send: (sessionId: string, text: string) => Promise<void>
 	readonly outputs: (sessionId: string) => Promise<SavedOutputs>
