@@ -994,6 +994,67 @@ describe("CLI sessions:events and sessions connect", () => {
 		)
 	})
 
+	it("reports an incomplete reply on stderr and preserves its structured event", async () => {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const cli = yield* makeTestServer({
+						generate: (args) =>
+							Effect.succeed({
+								thinking: null,
+								text: "Partial answer.",
+								input_tokens: 4,
+								output_tokens: 4,
+								stop_reason: { type: "end_turn" as const },
+								...(args.turn === 1 ? { truncated: true as const } : {}),
+							}),
+					})
+					const first = yield* createReadySession(cli)
+					const human = yield* cli.run(["sessions", "connect", "--session-id", first], {
+						stdin: "first\n",
+					})
+					expect(human.exitCode).toBe(0)
+					expect(human.stdout).toBe("[user] first\nPartial answer.\n")
+					expect(human.stderr.match(/The agent reply is incomplete\./gu)).toHaveLength(1)
+					const history = yield* cli.run([
+						"sessions:events",
+						"list",
+						"--session-id",
+						first,
+						"--order",
+						"desc",
+						"--limit",
+						"1",
+					])
+					expect(history.exitCode).toBe(0)
+					const head = (JSON.parse(history.stdout) as { data: Array<{ seq: number }> }).data[0]?.seq
+					expect(head).toBeGreaterThan(0)
+					const complete = yield* cli.run(
+						["sessions", "connect", "--session-id", first, "--after", String(head)],
+						{ stdin: "second\n" },
+					)
+					expect(complete.exitCode).toBe(0)
+					expect(complete.stderr).not.toContain("incomplete")
+					const second = yield* createReadySession(cli)
+					const structured = yield* cli.run(
+						["--format", "jsonl", "sessions", "connect", "--session-id", second],
+						{ stdin: "first\n" },
+					)
+					expect(structured.exitCode).toBe(0)
+					expect(structured.stderr).not.toContain("incomplete")
+					const output = structured.stdout
+						.trim()
+						.split("\n")
+						.map((line) => JSON.parse(line) as { type: string })
+					expect(output.find(({ type }) => type === "agent.message")).toMatchObject({
+						truncated: true,
+						content: [{ type: "text", text: "Partial answer." }],
+					})
+				}),
+			),
+		)
+	})
+
 	it("tracks replayed turns accurately for --after 0 and mid-turn cursors, exits on piped /exit without EOF, and fails promptly on unexpected 204", async () => {
 		await Effect.runPromise(
 			Effect.scoped(

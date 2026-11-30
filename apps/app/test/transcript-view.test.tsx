@@ -26,10 +26,10 @@ const reply = (seq: number, truncated: boolean): JsonSessionEvent => ({
 })
 
 describe("transcript view", () => {
-	it("marks only the replies Checkfu shortened", () => {
+	it("marks only the replies reported as incomplete", () => {
 		const html = renderToStaticMarkup(<Transcript events={[reply(1, false), reply(2, true)]} />)
-		expect(html.match(/Checkfu shortened this reply/gu)).toHaveLength(1)
-		expect(html.indexOf("Checkfu shortened")).toBeGreaterThan(html.indexOf("reply 2"))
+		expect(html.match(/This reply is incomplete\./gu)).toHaveLength(1)
+		expect(html.indexOf("This reply is incomplete.")).toBeGreaterThan(html.indexOf("reply 2"))
 	})
 	it("keeps previews last and the cross-page answer on the waiting tool", () => {
 		const fixture = makeTranscriptFixture(100)

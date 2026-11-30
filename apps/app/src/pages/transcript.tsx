@@ -48,7 +48,7 @@ const entryOf = (
 					{text(event.content)}
 					{event.truncated === true ? (
 						<span className="mt-2 block text-control text-muted-foreground">
-							Checkfu shortened this reply: the rest was too long to store.
+							This reply is incomplete.
 						</span>
 					) : null}
 				</Bubble>

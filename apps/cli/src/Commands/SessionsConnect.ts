@@ -443,8 +443,13 @@ const renderConnectEvent = (
 			}
 			case "agent.message": {
 				const text = event.content.map((block) => block.text).join("")
-				if (!rawStructuredMode && text.length > 0) {
-					yield* writeStdoutLine(escapeTerminalControlCharacters(text))
+				if (!rawStructuredMode) {
+					if (text.length > 0) {
+						yield* writeStdoutLine(escapeTerminalControlCharacters(text))
+					}
+					if (event.truncated === true) {
+						yield* writeStderrLine("The agent reply is incomplete.")
+					}
 				}
 				break
 			}
