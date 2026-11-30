@@ -1794,23 +1794,25 @@ it(
 		const sessionPath = `/v1/sessions/${session.id}`
 		const settledUsage = { input_tokens: 57, output_tokens: 21 }
 		expect((await apiJson(sessionPath)).body).toMatchObject({ usage: settledUsage })
-		const verifyRequestScope = async () => {
-			expect(await apiJson(`${sessionPath}/usage`)).toMatchObject({
-				status: 200,
-				body: {
-					scope: "recorded_requests",
-					requests_started: 0,
-					requests_settled: 0,
-					known_cost_micro_usd: null,
-					recorded_since: null,
-				},
-			})
-			expect(await apiJson(`${sessionPath}/usage/requests`)).toMatchObject({
-				status: 200,
-				body: { data: [], next_page: null },
-			})
-		}
-		await verifyRequestScope()
+		const scope = await apiJson(`${sessionPath}/usage`)
+		expect(scope).toMatchObject({
+			status: 200,
+			body: {
+				scope: "recorded_requests",
+				requests_started: 4,
+				requests_settled: 4,
+				unreported_usage_requests: 1,
+				known_cost_micro_usd: null,
+				recorded_usage: settledUsage,
+			},
+		})
+		const receipts = await modelReceipts(session.id)
+		expect(receipts).toMatchObject([
+			{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			{ turn: 2, status: "settled", usage: null, cost: { type: "unknown" } },
+		])
 		expect(provider.calls.findLast(({ body }) => body.includes(failed))?.body).toContain(
 			'"tool_use_id":"toolu_deepseek_unpublished"',
 		)
@@ -1818,7 +1820,8 @@ it(
 		await worker.halt()
 		worker = await startHarnesses(worker.stage)
 		expect((await apiJson(sessionPath)).body).toMatchObject({ usage: settledUsage })
-		await verifyRequestScope()
+		expect(await apiJson(`${sessionPath}/usage`)).toEqual(scope)
+		expect(await modelReceipts(session.id)).toEqual(receipts)
 		expect(provider.calls.filter(({ body }) => body.includes(failed))).toHaveLength(2)
 		const followUp = "Check history after the failure."
 		expect(await replyAfterTurn(session.id, followUp, 3)).toBe("History checked.")
@@ -1828,6 +1831,13 @@ it(
 		expect(next).toContain('"tool_use_id":"toolu_deepseek_write"')
 		expect(next).not.toContain(failed)
 		expect(next).not.toContain("toolu_deepseek_unpublished")
+		const continued = await modelReceipts(session.id)
+		expect(continued.slice(0, -1)).toEqual(receipts)
+		expect(continued.at(-1)).toMatchObject({
+			turn: 3,
+			status: "settled",
+			usage: { input_tokens: 19, output_tokens: 7 },
+		})
 	},
 )
 
