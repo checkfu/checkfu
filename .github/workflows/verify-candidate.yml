@@ -11,11 +11,12 @@ on:
         required: true
         type: string
       group:
-        description: Registered verification group
+        description: A verification group or all registered journeys
         required: true
         default: browser
         type: choice
         options:
+          - all
           - clients
           - ui
           - browser
@@ -31,17 +32,23 @@ on:
 permissions:
   contents: read
 
+env:
+  VERIFY_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha }}
+
 concurrency:
   group: candidate-${{ github.actor }}-${{ inputs.group || 'browser' }}
   cancel-in-progress: false
   queue: max
 
 jobs:
-  verify:
+  packages:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.group == 'harnesses' && 16 || 10 }}
+    timeout-minutes: 8
+    outputs:
+      groups: ${{ steps.selection.outputs.groups }}
+      integrity: ${{ steps.packages.outputs.integrity }}
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     env:
-      VERIFY_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha }}
       VERIFY_GROUP: ${{ inputs.group || 'browser' }}
     steps:
       - name: Validate the requested commit
@@ -51,51 +58,135 @@ jobs:
         with:
           ref: ${{ env.VERIFY_COMMIT }}
           persist-credentials: false
-      - name: Record the checked out source
+      - name: Confirm the checked out source
         shell: bash
-        run: |
-          actual="$(git rev-parse HEAD)"
-          [[ "$actual" == "$VERIFY_COMMIT" ]]
-          echo "Verifying $actual ($VERIFY_GROUP)" >> "$GITHUB_STEP_SUMMARY"
+        run: '[[ "$(git rev-parse HEAD)" == "$VERIFY_COMMIT" ]]'
       - uses: ./.github/actions/setup
-      - if: env.VERIFY_GROUP == 'browser'
-        name: Locate Chrome
+      - name: Select registered groups
+        id: selection
         shell: bash
         run: |
-          chrome=$(command -v google-chrome)
-          "$chrome" --version
-          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
+          bun --eval '
+            import { groupNames } from "./tools/release/Verification.ts"
+            const group = process.env.VERIFY_GROUP
+            const selected = group === "all" ? groupNames : groupNames.filter((name) => name === group)
+            if (selected.length === 0) throw new Error("No matching verification group")
+            console.log("groups=" + JSON.stringify(selected))
+          ' >> "$GITHUB_OUTPUT"
       - name: Qualify the candidate packages
         id: packages
         shell: bash
         run: |
           directory="$RUNNER_TEMP/candidate-packages"
           bun run release:build --qualify "$directory"
-          echo "record=$directory/qualified.json" >> "$GITHUB_OUTPUT"
           node --input-type=module - "$directory/qualified.json" <<'JS' >> "$GITHUB_OUTPUT"
           import { createHash } from "node:crypto"
           import { readFileSync } from "node:fs"
           const digest = createHash("sha512").update(readFileSync(process.argv[2])).digest("base64")
           console.log(`integrity=sha512-${digest}`)
           JS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
+        with:
+          name: candidate-packages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/candidate-packages/*.json
+            ${{ runner.temp }}/candidate-packages/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    name: Verify (${{ matrix.group }})
+    needs: packages
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.group == 'harnesses' && 16 || 10 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.packages.outputs.groups) }}
+    env:
+      VERIFY_GROUP: ${{ matrix.group }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.VERIFY_COMMIT }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.packages.outputs.artifact_id }}
+          path: ${{ runner.temp }}/candidate-packages
+          merge-multiple: true
+      - if: matrix.group == 'browser'
+        name: Locate Chrome
+        shell: bash
+        run: |
+          chrome=$(command -v google-chrome)
+          "$chrome" --version
+          echo "CHROME_PATH=$chrome" >> "$GITHUB_ENV"
       - name: Run the registered journey
-        run: bun run verify "$VERIFY_GROUP"
+        shell: bash
+        run: |
+          actual="$(git rev-parse HEAD)"
+          [[ "$actual" == "$VERIFY_COMMIT" ]]
+          echo "Verifying $actual ($VERIFY_GROUP)" >> "$GITHUB_STEP_SUMMARY"
+          bun run verify "$VERIFY_GROUP"
         env:
-          CHECKFU_RELEASE_CANDIDATES: ${{ steps.packages.outputs.record }}
-          CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ steps.packages.outputs.integrity }}
+          CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
+          CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verification-${{ env.VERIFY_GROUP }}-${{ github.run_id }}
+          overwrite: true
           path: .checkfu/verification/
           include-hidden-files: true
           retention-days: 7
+
+  release:
+    name: Check the release gate
+    needs: [packages, verify]
+    if: ${{ always() && inputs.group == 'all' && needs.packages.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      VERIFY_GROUPS: ${{ needs.packages.outputs.groups }}
+      CANDIDATE_INTEGRITY: ${{ needs.packages.outputs.integrity }}
+      VERIFY_RESULT: ${{ needs.verify.result }}
+      CHECKFU_VERIFICATION_DIR: .checkfu/verification
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ env.VERIFY_COMMIT }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ needs.packages.outputs.artifact_id }}
+          path: ${{ runner.temp }}/candidate-packages
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: verification-*-${{ github.run_id }}
+          path: ${{ runner.temp }}/journeys
+      - name: Qualify the combined verification evidence
+        shell: bash
+        run: |
+          mapfile -t groups < <(node -e 'for (const group of JSON.parse(process.env.VERIFY_GROUPS)) console.log(group)')
+          evidence=()
+          for group in "${groups[@]}"; do
+            report="$RUNNER_TEMP/journeys/verification-$group-$GITHUB_RUN_ID/$group.json"
+            if [[ -f "$report" ]]; then
+              evidence+=("$report")
+            fi
+          done
+          bun run verify release "$RUNNER_TEMP/candidate-packages" "$CANDIDATE_INTEGRITY" "${evidence[@]}"
+          [[ "$VERIFY_RESULT" == "success" ]]
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: candidate-packages-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/candidate-packages/*.json
-            ${{ runner.temp }}/candidate-packages/*.tgz
+          name: release-verification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .checkfu/verification/
+          include-hidden-files: true
           retention-days: 7
