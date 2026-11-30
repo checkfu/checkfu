@@ -69,6 +69,8 @@ const switchGateAnswer = "Use the original workspace."
 const publishedInput = "PUBLISHED_HISTORY_MARKER"
 const abandonedInput = "ABANDONED_HISTORY_MARKER"
 const followUpInput = "VERIFY_HISTORY_MARKER"
+const crashInput = "HOLD_REQUEST_ACROSS_RESTART"
+const afterCrashInput = "VERIFY_REQUEST_AFTER_RESTART"
 const publishedTool = "toolu_published_history"
 const abandonedTool = "toolu_abandoned_history"
 const abandonedPath = "/workspace/abandoned-history-trace.txt"
@@ -561,6 +563,12 @@ beforeAll(async () => {
 		}
 		if (body.includes(followUpInput)) {
 			return { text: "I finished the follow-up." }
+		}
+		if (body.includes(afterCrashInput)) {
+			return { text: "I finished after the restart." }
+		}
+		if (body.includes(crashInput)) {
+			return { hold: true }
 		}
 		if (body.includes(abandonedInput)) {
 			return body.includes(`"tool_use_id":"${abandonedTool}"`)
@@ -1502,9 +1510,52 @@ it(
 			cost: { type: "unknown", micro_usd: null },
 		}
 		await expect.poll(async () => (await modelReceipts(session.id)).at(-1)).toMatchObject(cancelled)
+		const heldSession = await createResource<{ id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const heldEvents = `/v1/sessions/${heldSession.id}/events`
+		const held = await apiJson(heldEvents, {
+			method: "POST",
+			body: { events: [{ type: "user.message", content: [{ type: "text", text: crashInput }] }] },
+		})
+		expect(held.status).toBe(200)
+		await expect
+			.poll(() => provider.calls.some(({ body }) => body.includes(crashInput)), { timeout: 30_000 })
+			.toBe(true)
+		const beforeCrash = await modelReceipts(heldSession.id)
+		expect(beforeCrash).toMatchObject([{ turn: 1, status: "pending", usage: null }])
+		const crashedId = beforeCrash[0]?.id
 		const stage = worker.stage
-		await worker.halt()
+		await worker.crash()
 		worker = await startHarnesses(stage)
+		const stopHeld = await apiJson(heldEvents, {
+			method: "POST",
+			body: { events: [{ type: "user.interrupt" }] },
+		})
+		// Recovery can finish the interrupted turn before the caller reaches the new worker.
+		expect([200, 409], JSON.stringify(stopHeld.body)).toContain(stopHeld.status)
+		await waitForSession(heldSession.id, (state) => state.status === "idle" && state.turn === 1)
+		expect(await replyAfterTurn(heldSession.id, afterCrashInput, 2)).toBe(
+			"I finished after the restart.",
+		)
+		const afterCrash = await modelReceipts(heldSession.id)
+		const heldDispatches = provider.calls
+			.slice(firstRequest)
+			.filter(({ body }) => body.includes(crashInput) || body.includes(afterCrashInput))
+		expect(afterCrash).toHaveLength(heldDispatches.length)
+		expect(afterCrash.every(({ status }) => status === "settled")).toBe(true)
+		expect(afterCrash.find(({ id }) => id === crashedId)).toMatchObject({
+			turn: 1,
+			status: "settled",
+			usage: null,
+			cost: { type: "unknown", micro_usd: null },
+		})
+		expect(afterCrash.at(-1)).toMatchObject({
+			turn: 2,
+			status: "settled",
+			usage: { input_tokens: 19, output_tokens: 7 },
+		})
 		expect(await replyAfterTurn(session.id, followUpInput, 3)).toBe("I finished the follow-up.")
 		const followUps = provider.calls.filter(({ body }) => body.includes(followUpInput))
 		expect(followUps).toHaveLength(1)
@@ -1516,7 +1567,10 @@ it(
 		expect(body).not.toContain(abandonedPath)
 		await expectWorkspaceWrite(session.id, 1, "/workspace/published-history.txt")
 		const receipts = await modelReceipts(session.id)
-		expect(receipts).toHaveLength(provider.calls.length - firstRequest)
+		const relatedDispatches = provider.calls
+			.slice(firstRequest)
+			.filter(({ body }) => body.includes(publishedInput) || body.includes(abandonedInput))
+		expect(receipts).toHaveLength(relatedDispatches.length)
 		expect(receipts.map(({ turn }) => turn)).toEqual([1, 1, 2, 2, 3])
 		expect(receipts.slice(0, 3)).toEqual(beforeInterrupt.slice(0, 3))
 		expect(receipts[3]).toMatchObject(cancelled)

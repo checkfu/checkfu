@@ -74,9 +74,11 @@ export const openOpenCode = async (options: {
 	const usage = openCodeRequestUsage({
 		...options.usage,
 		endpoint: new URL(baseURL + "/messages"),
+		storage: options.ctx.storage.kv,
 		readRequest: options.readRequest,
 		ownsRequest: pauses.ownsRequest,
 	})
+	await usage.recover()
 	const foregroundContext = (request: SessionRequest) => {
 		if (request.sessionID !== ROOT_SESSION) {
 			return

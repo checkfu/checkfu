@@ -22,6 +22,10 @@ export class ModelRequestStarted extends Domain.Event("model_request.started", {
 	pricing_json: UsageJson,
 }) {}
 
+export class ModelRequestAdmissionClosed extends Domain.Event("model_request.admission_closed", {
+	session_id: SessionId,
+}) {}
+
 export class ModelRequestSettled extends Domain.Event("model_request.settled", {
 	usage_known: Schema.Boolean,
 	...TokenCounts,
@@ -35,7 +39,7 @@ export class ModelRequestSettled extends Domain.Event("model_request.settled", {
 }) {}
 
 export const ModelRequestState = Schema.Struct({
-	status: Schema.Literals(["", "pending", "settled"]),
+	status: Schema.Literals(["", "closed", "pending", "settled"]),
 	session_id: Schema.String,
 	sequence: NonNegativeInt,
 	turn: NonNegativeInt,
@@ -73,11 +77,16 @@ export class ModelRequest extends Domain.Aggregate("ModelRequest", {
 		started_at: 0,
 		settled_at: 0,
 	},
-	events: [ModelRequestStarted, ModelRequestSettled],
+	events: [ModelRequestStarted, ModelRequestAdmissionClosed, ModelRequestSettled],
 	invariants: {
+		UninitializedRequestsHaveNoOwnerOrSequence: (s) =>
+			s.status !== "" || (s.session_id === "" && s.sequence === 0 && s.turn === 0),
 		ARecordedRequestHasItsOwnerAndPricing: (s) =>
 			s.status === "" ||
+			s.status === "closed" ||
 			[s.session_id !== "", s.sequence > 0, s.turn > 0, s.pricing_json !== ""].every((ok) => ok),
+		ClosedAdmissionHasAnOwnerAndNoRequestSequence: (s) =>
+			s.status !== "closed" || (s.session_id !== "" && s.sequence === 0 && s.turn === 0),
 		OnlyASettledRequestHasKnownUsage: (s) => s.status === "settled" || !s.usage_known,
 		UnknownUsageHasNoAssumedTokens: (s) =>
 			s.usage_known ||
@@ -108,6 +117,8 @@ export class ModelRequest extends Domain.Aggregate("ModelRequest", {
 			s.cache_creation_5m_input_tokens + s.cache_creation_1h_input_tokens,
 	},
 	transitions: {
+		ClosedAdmissionCannotStart: ({ before, after }) =>
+			before.status !== "closed" || after.status === "closed",
 		TheOwnerAndRequestSequenceNeverChange: ({ before, after }) =>
 			before.status === "" ||
 			[after.session_id === before.session_id, after.sequence === before.sequence].every(
@@ -131,6 +142,10 @@ export class ModelRequest extends Domain.Aggregate("ModelRequest", {
 			].every((ok) => ok),
 	},
 	evolve: {
+		"model_request.admission_closed": (state, event) =>
+			state.status !== ""
+				? state
+				: { ...state, status: "closed" as const, session_id: event.session_id },
 		"model_request.started": (state, event, envelope) =>
 			state.status !== ""
 				? state

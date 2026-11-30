@@ -103,6 +103,27 @@ it.effect(
 				model: "test-model",
 				pricing_json: '{"type":"unknown","reason":"unlisted_model"}',
 			}
+			const lostAdmission = {
+				session_id: owner,
+				request_id: "request_closed_before_admission",
+				usage_known: true,
+				close_unadmitted: true as const,
+				cost: { type: "cancelled_before_dispatch", micro_usd: 0 } as const,
+				...emptyTokenCounts,
+			}
+			yield* settle.send(new SettleModelUsage(lostAdmission))
+			yield* settle.send(new SettleModelUsage(lostAdmission))
+			expect(yield* requests.get(lostAdmission.request_id)).toMatchObject({
+				status: "closed",
+				session_id: owner,
+				sequence: 0,
+			})
+			expect(
+				yield* Effect.result(
+					begin.send(new BeginModelUsage({ ...initial, request_id: lostAdmission.request_id })),
+				),
+			).toMatchObject({ _tag: "Failure", failure: { _tag: "ModelUsageConflict" } })
+			expect(yield* usage.get(owner)).toMatchObject({ requests_started: 0, requests_settled: 0 })
 			const firstInput = { ...initial, request_id: "request_first" }
 			const first = new BeginModelUsage(firstInput)
 			const second = new BeginModelUsage({ ...initial, request_id: "request_second" })
@@ -246,6 +267,7 @@ it.effect(
 				session_id: owner,
 				request_id: cancelled.request_id,
 				usage_known: true,
+				close_unadmitted: true as const,
 				...emptyTokenCounts,
 				cost: { type: "cancelled_before_dispatch", micro_usd: 0 } as const,
 			}

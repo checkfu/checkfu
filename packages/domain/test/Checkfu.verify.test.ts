@@ -140,13 +140,16 @@ const REPOSITORY = {
 }
 
 const STANDING = {
+	"ModelRequest.UninitializedRequestsHaveNoOwnerOrSequence": "proved",
 	"ModelRequest.ARecordedRequestHasItsOwnerAndPricing": "proved",
+	"ModelRequest.ClosedAdmissionHasAnOwnerAndNoRequestSequence": "proved",
 	"ModelRequest.OnlyASettledRequestHasKnownUsage": "proved",
 	"ModelRequest.UnknownUsageHasNoAssumedTokens": "proved",
 	"ModelRequest.UnknownCostIsNotZero": "proved",
 	"ModelRequest.CancelledBeforeDispatchHasZeroUsageAndCost": "proved",
 	"ModelRequest.CacheWritesHaveRetentionCounts": "proved",
 	"ModelRequest.TheOwnerAndRequestSequenceNeverChange": "proved",
+	"ModelRequest.ClosedAdmissionCannotStart": "proved",
 	"ModelRequest.PricingNeverChangesAfterTheRequestStarts": "proved",
 	"ModelRequest.SettledUsageNeverChanges": "proved",
 	"SessionUsage.ASettlementHasAStartedRequest": "proved",
@@ -161,6 +164,7 @@ const STANDING = {
 	"BeginModelUsage.RegistrationRetriesDoNotCountAgain": "proved",
 	"BeginModelUsage.TheRecordedPriceIsTheAdmittedPrice": "proved",
 	"SettleModelUsage.SettlementUsesItsOwnSession": "proved",
+	"SettleModelUsage.ClosingUnadmittedRequestsDoesNotCountUsage": "proved",
 	"SettleModelUsage.ARequestContributesAtMostOnce": "proved",
 	"SettleModelUsage.ASettlementKeepsItsPricingSnapshot": "proved",
 	"SettleModelUsage.BothOwnersRecordTheSameUsage": "proved",

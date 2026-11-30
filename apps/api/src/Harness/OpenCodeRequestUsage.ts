@@ -1,8 +1,9 @@
+import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import * as Schema from "effect/Schema"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
-import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
+import type { ModelUsageRecorder, SettleUsageInput } from "../Pi/ModelUsageCalls.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
 import { readNativeBody } from "./Native/NativeBody.ts"
 import { openCodeOperationOf } from "./OpenCodeToolPauses.ts"
@@ -18,16 +19,35 @@ const decodePayload = Schema.decodeUnknownSync(
 )
 
 const decodeObject = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+const pendingReceipt = "checkfu/opencode/pending-model-receipt"
+type ReceiptStorage = Pick<
+	DurableObjectState["Service"]["raw"]["storage"]["kv"],
+	"get" | "put" | "delete"
+>
 
 export const openCodeRequestUsage = (options: {
 	readonly endpoint: URL
 	readonly session: string
 	readonly record: ModelUsageRecorder
+	readonly storage: ReceiptStorage
 	readonly readRequest: (operation: string) => HarnessTurnRequest | undefined
 	readonly ownsRequest: (operation: string, message: string) => boolean
 }) => {
 	const session_id = SessionId.make(options.session)
+	let inFlight = false
+	let failedSegment: string | undefined
+	const settleSaved = async (receipt: SettleUsageInput) => {
+		await options.record.settle(receipt)
+		options.storage.delete(pendingReceipt)
+	}
+	const recover = async () => {
+		const receipt = options.storage.get<SettleUsageInput>(pendingReceipt)
+		if (receipt !== undefined) {
+			await settleSaved(receipt)
+		}
+	}
 	return {
+		recover,
 		mark: (request: SessionRequest, boundary: string | undefined) => {
 			if (boundary !== undefined) {
 				// Request options survive provider retries and compaction's transcript reduction.
@@ -60,6 +80,9 @@ export const openCodeRequestUsage = (options: {
 			if (!active()) {
 				throw new Error("OpenCode's model request belongs to an inactive turn segment.")
 			}
+			if (inFlight || failedSegment === message) {
+				throw new Error("OpenCode could not account for another request in this turn segment.")
+			}
 			delete payload["metadata"]
 			const headers = new Headers(request.headers)
 			headers.delete("content-length")
@@ -72,31 +95,64 @@ export const openCodeRequestUsage = (options: {
 			})
 			const pricing = providerModelPrice("anthropic", model)
 			const request_id = crypto.randomUUID()
-			await options.record.begin({
-				session_id,
-				request_id,
-				turn: owner.turn,
-				provider: owner.provider,
-				model,
-				pricing_json: JSON.stringify(pricing),
-			})
 			let dispatched = false
 			let settlement: Promise<void> | undefined
+			const receiptOf = (counts?: ProviderTokenCounts): SettleUsageInput => ({
+				session_id,
+				request_id,
+				usage_known: !dispatched || counts !== undefined,
+				...(counts ?? emptyTokenCounts),
+				...(dispatched ? {} : { close_unadmitted: true as const }),
+				cost: dispatched
+					? modelRequestCost(pricing, counts)
+					: { type: "cancelled_before_dispatch", micro_usd: 0 },
+			})
+			inFlight = true
+			try {
+				await recover()
+				if (!active()) {
+					throw new Error("OpenCode's model request belongs to an inactive turn segment.")
+				}
+				// Save the request ID before admission so recovery can close a lost reply.
+				options.storage.put(pendingReceipt, receiptOf())
+				await options.record
+					.begin({
+						session_id,
+						request_id,
+						turn: owner.turn,
+						provider: owner.provider,
+						model,
+						pricing_json: JSON.stringify(pricing),
+					})
+					.catch(async (error: unknown) => {
+						await recover().catch(() => undefined)
+						throw error
+					})
+			} catch (error) {
+				failedSegment = message
+				inFlight = false
+				throw error
+			}
 			const settle = (counts?: ProviderTokenCounts) =>
-				(settlement ??= options.record.settle({
-					session_id,
-					request_id,
-					usage_known: !dispatched || counts !== undefined,
-					...(counts ?? emptyTokenCounts),
-					cost: dispatched
-						? modelRequestCost(pricing, counts)
-						: { type: "cancelled_before_dispatch", micro_usd: 0 },
-				}))
+				(settlement ??= (async () => {
+					const receipt = receiptOf(counts)
+					options.storage.put(pendingReceipt, receipt)
+					await settleSaved(receipt)
+				})()
+					.catch((error: unknown) => {
+						failedSegment = message
+						throw error
+					})
+					.finally(() => {
+						inFlight = false
+					}))
 			try {
 				if (!active()) {
 					throw new Error("OpenCode's model request lost its turn before dispatch.")
 				}
+				// Losing this runtime after dispatch can leave the provider cost unknown.
 				dispatched = true
+				options.storage.put(pendingReceipt, receiptOf())
 				const upstream = await fetch(upstreamRequest)
 				if (
 					!upstream.ok ||
@@ -108,7 +164,7 @@ export const openCodeRequestUsage = (options: {
 					return upstream
 				}
 				return new Response(
-					meteredModelStream(upstream.body, "anthropic", { active }, settle),
+					meteredModelStream(upstream.body, "anthropic", { active, signal }, settle),
 					upstream,
 				)
 			} catch (error) {
