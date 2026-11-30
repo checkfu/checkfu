@@ -582,7 +582,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browser,
 		promise:
-			"Open saved-agent integration examples in Chrome with the actual deployment and environment",
+			"Open integration examples for current and historical agent revisions in Chrome with the actual deployment and environment",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome; production dashboard build, signed-cookie Worker and HTTP/domain; clipboard is covered separately by the DOM adapter",
