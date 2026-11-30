@@ -9,6 +9,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { checkfu, errorMessage } from "../api.ts"
 import { usageRequestsKey } from "../queries.ts"
+import { providerReceiptScope } from "../session-usage-format.ts"
 
 const styles = stylex.create({
 	section: {
@@ -214,7 +215,7 @@ function RecordingScope({ data }: { readonly data: RecordedUsage }) {
 				? "No model requests have been recorded for this session."
 				: `Recording since ${data.recorded_since ?? "the first recorded request"}. ${data.requests_started - data.requests_settled} pending; ${data.unpriced_requests} unpriced; ${data.unreported_usage_requests} without reported token usage.`}{" "}
 			The subtotal excludes pending and unpriced requests, earlier usage, infrastructure and tool
-			charges. Estimates use the price saved with each request.
+			charges. Estimates use the price saved with each request. {providerReceiptScope}
 		</p>
 	)
 }

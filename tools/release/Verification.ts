@@ -40,6 +40,7 @@ const suite = {
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
 	browserCredentials: "apps/app/test/browser-provider-credential.test.ts",
+	browserCustomUsage: "apps/app/test/browser-custom-harness-usage.test.ts",
 	browserStaticMcp: "apps/app/test/browser-static-mcp-revocation.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
@@ -697,6 +698,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Production model usage panel mounted with BrowserHost and the dashboard HTTP client; controlled API replies",
+	},
+	{
+		id: "browser-custom-harness-usage",
+		group: "browser",
+		file: suite.browserCustomUsage,
+		promise:
+			"Read reported Session tokens and see that direct provider requests are excluded from receipt history",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome sends the task through the built dashboard and Workerd. A custom endpoint makes two requests to a scripted provider. Independent SDK reads check the Session tokens and empty receipt history.",
+		notApplicable:
+			"This journey verifies how the dashboard explains the scope of its receipt history",
 	},
 	{
 		id: "model-request-accounting",
