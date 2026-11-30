@@ -185,7 +185,7 @@ it.each([
 		name: "read_report",
 		description: "Read the report.",
 		parameters: { type: "object" },
-	}
+	} as const
 	const redirect = { redirect: "http://127.0.0.1:1/v1/messages" }
 	const provider = await startScriptedMessagesServer(({ body }) =>
 		scenario === "before a model response" || body.includes('"type":"tool_result"')
