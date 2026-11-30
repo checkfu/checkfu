@@ -5,7 +5,12 @@ import { join } from "node:path"
 import { promisify } from "node:util"
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
 import type { CallToolRequestParams } from "@modelcontextprotocol/client"
-import type { AutomationRunQueued, CreateDeploymentBody, CreateSessionBody } from "@checkfu/sdk/Api"
+import type {
+	AutomationRunQueued,
+	CreateAgentBody,
+	CreateDeploymentBody,
+	CreateSessionBody,
+} from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
 import { expect } from "vitest"
@@ -176,6 +181,12 @@ export const installCodingClients = async () => {
 					sdkSchedule,
 					cli: cliDriver(false),
 					yaml: cliDriver(true),
+					createAgent: async (surface: "sdk" | "cli" | "yaml", body: CreateAgentBody) =>
+						decodeId(
+							await (surface === "sdk"
+								? sdk("createAgent", body)
+								: cli(["agents", "create"], body, { yaml: surface === "yaml" })),
+						),
 					applyAutomation: async (body: typeof CreateDeploymentBody.Encoded) => {
 						const project = join(root, "project")
 						const directory = join(project, "automations")
@@ -330,5 +341,14 @@ export const codingMcpClient = async (
 			return queued
 		},
 	}
-	return { driver, schedule, close: () => client.close() }
+	return {
+		driver,
+		schedule,
+		createAgent: async (body: CreateAgentBody) => {
+			const { tools } = await client.listTools()
+			expect(tools.some(({ name }) => name === "agents_createAgent")).toBe(true)
+			return decodeId(await call("agents_createAgent", { body }))
+		},
+		close: () => client.close(),
+	}
 }

@@ -48,6 +48,7 @@ const suite = {
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
+	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
 	turnExecutors: "apps/api/test/workerd/TurnExecutor.workerd.ts",
 	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
@@ -102,6 +103,10 @@ const features = {
 	"session-runtime-context": {
 		promise:
 			"Change the runtime of an existing Session while keeping its Agent version, Environment, transcript and file bytes",
+	},
+	"provider-model-binding": {
+		promise:
+			"Use the Agent's selected model credential, then refuse further turns after revocation without making another provider request or changing recorded usage",
 	},
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
@@ -1017,6 +1022,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "provider-credential-custody",
+		feature: "provider-model-binding",
 		group: "harnesses",
 		file: suite.providerCredentials,
 		promise:
@@ -1027,6 +1033,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "browser-provider-credential-custody",
+		feature: "provider-model-binding",
 		group: "browser",
 		file: suite.browserCredentials,
 		promise:
@@ -1034,6 +1041,28 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production dashboard and signed-cookie Worker, isolated Alchemy Workers and Durable Objects, independent usage reads, and a provider fixture that records requests",
+	},
+	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
+		id: `provider-model-binding-${surface}`,
+		feature: "provider-model-binding",
+		group: "harnesses",
+		file: suite.providerCredentials,
+		usesPackageCandidates: true,
+		promise:
+			"Bind an existing model credential when creating an Agent; use it and observe a revoked credential on the next turn",
+		surfaces: [surface],
+		boundary:
+			"Installed clients or MCP against native Workers; authenticated HTTP manages the credential and independently reads the Agent, Session, transcript, and settled requests; a provider fixture counts actual requests",
+	})),
+	{
+		id: "provider-credential-dispatch-guard",
+		group: "api",
+		file: suite.providerCredentialDispatch,
+		promise: "Refuse a revoked key and reject its reuse even when callers reach custody directly",
+		surfaces: [],
+		notApplicable: "Tests credential custody directly over SQLite and a counted network boundary",
+		boundary:
+			"Production credential store with SQLite; a direct dispatch never reaches the network after revocation",
 	},
 	{
 		id: "harness-automation-handoff",
