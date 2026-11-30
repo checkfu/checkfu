@@ -11,7 +11,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"creates a signed endpoint in Chrome, opens the resulting automation run, and revokes the endpoint",
+	"creates an on-demand automation and signs up an endpoint in Chrome, follows a delivered run, and revokes the endpoint",
 	{ timeout: 420_000, tags: ["acceptance", "browser-inbound-delivery"] },
 	async ({ signal, task }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the incoming endpoint journey.")
@@ -47,37 +47,6 @@ it.skipIf(!required && !chrome)(
 			const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Reading list workspace",
 			})
-			const created = await api.apiJson<{ readonly id: string }>("/v1/deployments", {
-				method: "POST",
-				headers: { "idempotency-key": "reading-list-arrivals" },
-				body: {
-					name: automationName,
-					agent: agent.id,
-					environment_id: environment.id,
-					initial_events: [{ type: "user.message", content: [{ type: "text", text: prompt }] }],
-				},
-			})
-			expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
-			const deployment = await api.pollResourceReady<{
-				readonly id: string
-				readonly status: string
-			}>(`/v1/deployments/${created.body.id}`, (resource) => resource.status === "active")
-			await api.pollResourceReady<{
-				readonly data: ReadonlyArray<{
-					readonly id: string
-					readonly name: string
-					readonly status: string
-					readonly archived_at: string | null
-				}>
-			}>("/v1/deployments?limit=100&order=desc", ({ data }) =>
-				data.some(
-					({ id, name, status, archived_at }) =>
-						id === deployment.id &&
-						name === automationName &&
-						status === "active" &&
-						archived_at === null,
-				),
-			)
 			const forward: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)
@@ -126,14 +95,43 @@ it.skipIf(!required && !chrome)(
 						await fill('input[name="key"]', TEST_API_KEY)
 						await click("Sign in")
 						await contains("No incoming endpoints.")
+						await click("Create an on-demand automation", "a")
+						await contains("New on-demand automation")
+						await fill("#automation-name", automationName)
+						await fill("#automation-message", prompt)
+						expect(
+							await evaluate<boolean>('document.getElementById("automation-expression") === null'),
+						).toBe(true)
+						await click("Create and continue")
+						const deploymentId = await until(
+							() =>
+								evaluate<string | null>(
+									'location.pathname === "/integrations" ? new URL(location.href).searchParams.get("automation") : null',
+								),
+							"return to endpoint setup with an automation ID",
+						)
+						const deployment = await api.pollResourceReady<{
+							readonly id: string
+							readonly status: string
+							readonly schedule: unknown
+							readonly agent: { readonly id: string }
+							readonly environment_id: string
+						}>(`/v1/deployments/${deploymentId}`, (resource) => resource.status === "active")
+						expect(deployment).toMatchObject({
+							schedule: null,
+							agent: { id: agent.id },
+							environment_id: environment.id,
+						})
 						await until(
 							() =>
-								evaluate<boolean>(`[...document.querySelectorAll("datalist option")].some(option =>
+								evaluate<boolean>(`[...document.querySelectorAll("#incoming-automation-id option")].some(option =>
 									option.value === ${JSON.stringify(deployment.id)} && option.textContent.trim() === ${JSON.stringify(automationName)}
 								)`),
 							"the saved automation in the endpoint form",
 						)
-						await fill('input[name="deployment_id"]', deployment.id)
+						expect(
+							await evaluate<string>('document.getElementById("incoming-automation-id").value'),
+						).toBe(deployment.id)
 						await click("Create endpoint")
 						await contains("Signed webhook endpoint created")
 						const endpoint = await until(

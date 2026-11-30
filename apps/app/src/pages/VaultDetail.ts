@@ -28,6 +28,7 @@ import {
 } from "../effect-ui/VaultData.ts"
 import type { Credential } from "../effect-ui/VaultData.ts"
 import { VaultOAuth } from "../effect-ui/VaultOAuth.ts"
+import { mcpConnector } from "../mcp-connectors.ts"
 import { signInSearch } from "../return-to.ts"
 
 const Pending = Schema.Literals(["ArchiveVault", "DeleteVault"])
@@ -274,6 +275,7 @@ export const VaultDetail = Html.component({
 					)
 			}
 			const writable = vault.archived_at === null
+			const connector = mcpConnector(h.props.connector)
 			const blocked = pending !== null || receipt !== null
 			const owed = outstanding(vault, watch)
 			const refresh = Message.Refresh()
@@ -334,6 +336,15 @@ export const VaultDetail = Html.component({
 				]),
 				h.section.attrs({ id: "vault-credentials", ...sx(styles.section) }).children(
 					h.h2.attrs(sx(ui.label)).children("Credentials"),
+					connector === undefined || !writable
+						? null
+						: h.p.attrs(sx(ui.hint)).children(
+								`Save the ${connector.name} connection here. Then add the same MCP server in `,
+								routeLink(h, "/agents", Message.Navigate({ href: "/agents" }))
+									.attrs(sx(ui.link))
+									.children("the agent’s settings"),
+								", and select this vault when starting its session or configuring its automation.",
+							),
 					listError === undefined ? null : Callout(h, "error", [listError.message]),
 					listed === undefined
 						? listError === undefined

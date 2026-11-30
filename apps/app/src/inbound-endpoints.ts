@@ -4,21 +4,15 @@ import type {
 	InboundBindingPage as BindingPageSchema,
 	InboundSetup as SetupSchema,
 } from "@checkfu/sdk/Schemas"
+import { isSource } from "./incoming-setup-paths.ts"
+import type { Source } from "./incoming-setup-paths.ts"
+export { isSource, sources } from "./incoming-setup-paths.ts"
 
 export type InboundBinding = typeof BindingSchema.Encoded
 type InboundBindingPage = typeof BindingPageSchema.Encoded
 export type InboundSetup = typeof SetupSchema.Encoded
 
 const bindingsPath = "/v1/inbound_bindings"
-export const sources = {
-	webhook: "Signed webhook",
-	discord: "Discord",
-	github: webhooks.github.name,
-	linear: webhooks.linear.name,
-	notion: webhooks.notion.name,
-} as const satisfies Record<InboundBinding["type"], string>
-export type Source = InboundBinding["type"]
-export const isSource = (source: string): source is Source => Object.hasOwn(sources, source)
 export const providerEvents = (source: Source): ReadonlyArray<string> =>
 	source === "webhook" || source === "discord" ? [] : webhooks[source].events
 

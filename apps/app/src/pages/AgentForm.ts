@@ -69,6 +69,7 @@ const Message = UiSchema.TaggedEnum({
 	FindModels: {},
 	LoadModels: {},
 	RetryModels: {},
+	RefreshModelKeys: {},
 	Submit: {},
 	Cancel: {},
 	Rebase: {},
@@ -207,6 +208,12 @@ class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAgent
 class GetLatest extends Command.Service<GetLatest>()("dashboard/RefreshAgentForm", {
 	args: { id: Schema.String },
 	invalidates: ({ id }) => [GetAgent.entry({ id })],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+class RefreshModelKeys extends Command.Service<RefreshModelKeys>()("dashboard/RefreshModelKeys", {
+	invalidates: () => [AgentCredentials.entry({})],
 }) {
 	static readonly layer = this.toLayer(() => Effect.void)
 }
@@ -379,6 +386,7 @@ export const AgentForm = Html.component({
 				valueOf($.queries.models)?.more._tag === "Failed"
 					? $.loadMore("models")
 					: $.run(RefreshModels.make(modelArgs($.model))),
+			RefreshModelKeys: ($) => $.run(RefreshModelKeys.make()),
 			Cancel: ($) => $.emit(Events.Cancelled()),
 			Submit: ($) => {
 				const { base, draft, source, showYaml, submission } = $.model
@@ -609,7 +617,7 @@ export const AgentForm = Html.component({
 														label: "Model credential",
 														description:
 															keysError === undefined
-																? "Select a key for the model’s provider. Manage keys under Vaults."
+																? "Select a saved key for the model’s provider."
 																: "Provider credentials could not be loaded.",
 													},
 													(attrs) => [
@@ -635,6 +643,20 @@ export const AgentForm = Html.component({
 																		.children(`${display_name} · ${providerNames[provider]}`),
 																),
 															),
+														h.div.children(
+															h.a
+																.attrs({
+																	href: "/vaults#provider-credentials",
+																	target: "_blank",
+																	rel: "noopener",
+																	...sx(ui.link),
+																})
+																.children("Manage provider keys (new tab)"),
+															Button(h, { type: "button", size: "sm", variant: "ghost" })
+																.disabled(h.queries.keys.waiting)
+																.on("click", Message.RefreshModelKeys())
+																.children("Refresh keys"),
+														),
 													],
 												),
 										Field(h, { id: "agent-system", label: "System prompt" }, (attrs) => [
@@ -684,6 +706,7 @@ export const AgentForm = Html.component({
 	.pipe(
 		Component.provide([
 			AgentCredentials.layer,
+			RefreshModelKeys.layer,
 			ListModels.layer,
 			RefreshModels.layer,
 			LoadYaml.layer,

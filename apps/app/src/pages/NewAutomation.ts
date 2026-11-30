@@ -9,6 +9,7 @@ import { routeLink } from "../effect-ui/Collection.ts"
 import { FormPageHeader } from "../effect-ui/FormPageHeader.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { incomingSetupHref, isSource, sources } from "../incoming-setup-paths.ts"
 import { AutomationForm } from "./AutomationForm.ts"
 
 const Message = UiSchema.TaggedEnum({
@@ -17,9 +18,17 @@ const Message = UiSchema.TaggedEnum({
 	Retry: {},
 })
 
+const selectedSource = (props: { readonly source?: string; readonly fromSession?: string }) =>
+	props.fromSession === undefined && props.source !== undefined && isSource(props.source)
+		? props.source
+		: undefined
+
 export const NewAutomation = Html.component({
 	name: "NewAutomation",
-	props: Schema.Struct({ fromSession: Schema.optionalKey(Schema.String) }),
+	props: Schema.Struct({
+		fromSession: Schema.optionalKey(Schema.String),
+		source: Schema.optionalKey(Schema.String),
+	}),
 	model: Schema.Null,
 	message: Message,
 	restore: false,
@@ -36,8 +45,17 @@ export const NewAutomation = Html.component({
 		init: () => null,
 		update: {
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
-			Saved: ($, { id }) =>
-				$.run(Navigate.make({ href: `/automations/${encodeURIComponent(id)}` })),
+			Saved: ($, { id }) => {
+				const source = selectedSource($.props)
+				return $.run(
+					Navigate.make({
+						href:
+							source === undefined
+								? `/automations/${encodeURIComponent(id)}`
+								: incomingSetupHref(source, id),
+					}),
+				)
+			},
 			Retry: ($) =>
 				$.props.fromSession === undefined
 					? $.model
@@ -46,10 +64,24 @@ export const NewAutomation = Html.component({
 		view: (h) => {
 			const seed = valueOf(h.queries.seed)
 			const error = errorOf(h.queries.seed)
+			const source = selectedSource(h.props)
 			const link = (href: string, label: string) =>
 				routeLink(h, href, Message.Navigate({ href })).attrs(sx(ui.underlined)).children(label)
 			return h.div.children(
-				FormPageHeader(h, "New automation", link("/automations", "Automations")),
+				source === undefined
+					? FormPageHeader(h, "New automation", link("/automations", "Automations"))
+					: FormPageHeader(
+							h,
+							"New on-demand automation",
+							link(incomingSetupHref(source), "Endpoint setup"),
+						),
+				source === undefined
+					? null
+					: h.p
+							.attrs(sx(ui.hint))
+							.children(
+								`Choose what runs for ${sources[source]}. After saving, you’ll finish connecting the endpoint.`,
+							),
 				error === undefined
 					? null
 					: Callout(h, "error", [
@@ -84,7 +116,11 @@ export const NewAutomation = Html.component({
 						: null
 					: AutomationForm(h, {
 							key: seed?.sessionId ?? "new",
-							props: { initial: null, seed: seed ?? null },
+							props: {
+								initial: null,
+								seed: seed ?? null,
+								...(source === undefined ? {} : { source }),
+							},
 							onEmit: (event) =>
 								event._tag === "Saved" ? Message.Saved({ id: event.id }) : undefined,
 						}),
