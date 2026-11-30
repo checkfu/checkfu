@@ -4,6 +4,7 @@ import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { JsonSessionEvent, JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { ApiError, checkfu } from "./api.ts"
 import type { EventPage } from "./api.ts"
+import type { SessionListSearch } from "./page-search.ts"
 
 export const agentsPage = (token?: string) =>
 	queryOptions({
@@ -168,10 +169,10 @@ export const vaultChoices = infiniteQueryOptions({
 	getNextPageParam: (page) => page.next_page ?? undefined,
 })
 
-export const sessionsPage = (token?: string) =>
+export const sessionsPage = ({ page, status }: SessionListSearch) =>
 	queryOptions({
-		queryKey: ["sessions", "page", token ?? null],
-		queryFn: ({ signal }) => checkfu.sessions.list(token, signal),
+		queryKey: ["sessions", "page", { page, status }],
+		queryFn: ({ signal }) => checkfu.sessions.list(page, status, signal),
 	})
 
 export const sessionQuery = (id: string) =>

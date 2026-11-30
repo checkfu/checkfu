@@ -5,9 +5,11 @@ import type * as React from "react"
 export function Pager({
 	next,
 	paged,
+	filters,
 }: {
 	readonly next: string | null
 	readonly paged: boolean
+	readonly filters?: Readonly<Record<string, string | undefined>>
 }): React.JSX.Element | null {
 	if (next === null && !paged) {
 		return null
@@ -16,14 +18,14 @@ export function Pager({
 		<nav aria-label="Pages" className="flex gap-2">
 			{paged ? (
 				<Button variant="outline" size="sm" asChild>
-					<Link to="." search={{}}>
+					<Link to="." search={filters ?? {}}>
 						Newest
 					</Link>
 				</Button>
 			) : null}
 			{next === null ? null : (
 				<Button variant="outline" size="sm" asChild>
-					<Link to="." search={{ page: next }}>
+					<Link to="." search={{ ...filters, page: next }}>
 						Older
 					</Link>
 				</Button>
