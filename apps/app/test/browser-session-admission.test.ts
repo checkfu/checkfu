@@ -105,7 +105,7 @@ it.skipIf(!required && !chrome)(
 									until(
 										() =>
 											evaluate<boolean>(
-												`Array.from(document.querySelectorAll('button')).some(button => { if (button.textContent.trim() !== ${JSON.stringify(label)} || button.disabled) return false; button.click(); return true })()`,
+												`Array.from(document.querySelectorAll('button')).some(button => { if (button.textContent.trim() !== ${JSON.stringify(label)} || button.disabled) return false; button.click(); return true })`,
 											),
 										label,
 									)
@@ -125,11 +125,11 @@ it.skipIf(!required && !chrome)(
 								await choose("Access", "Read only")
 								await fill("Instructions", instructions)
 								await click("Artifact files")
-								await choose("Artifact", "Source input")
+								await choose("Artifact", "Source input (v1) · " + input.id)
 								await fill("Version", "1")
 								await fill("Mount directory", "review")
 								await click("Skill")
-								await choose("Skill", "Source input")
+								await choose("Skill", "Source input (v1)")
 								await click("Start session")
 								await until(() => requests.length === 1, "refused admission response")
 								expect(requests.map(({ status }) => status)).toEqual([400])
@@ -143,7 +143,7 @@ it.skipIf(!required && !chrome)(
 								expect((await client.sessions.list()).data).toHaveLength(0)
 								expect(await evaluate<string>(`${control("Title")}.value`)).toBe(title)
 								expect(await evaluate<string>(`${control("Task")}.value`)).toBe(task)
-								await choose("Skill", "Source skill")
+								await choose("Skill", "Source skill (v1)")
 								await click("Start session")
 								const session = await until(
 									async () => (await client.sessions.list()).data[0],
