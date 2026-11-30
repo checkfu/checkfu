@@ -249,6 +249,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"sessions_listResources",
 				"sessions_listSessions",
 				"sessions_listUsageRequests",
+				"sessions_selectRuntime",
 				"sessions_sendSessionEvents",
 				"vaults_archiveCredential",
 				"vaults_archiveVault",
@@ -363,6 +364,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				sessions_listSessions: "read-only, additive, repeatable",
 				sessions_listResources: "read-only, additive, repeatable",
 				sessions_listUsageRequests: "read-only, additive, repeatable",
+				sessions_selectRuntime: "writes, destructive, not repeatable",
 				sessions_sendSessionEvents: "writes, destructive, not repeatable",
 				vaults_archiveCredential: "writes, destructive, repeatable",
 				vaults_archiveVault: "writes, destructive, repeatable",
@@ -768,6 +770,10 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 					sessions_listResources: session,
 					sessions_listSessions: { query: { agent_id: "agent_1", page: "3:sess_1" } },
 					sessions_listUsageRequests: { ...session, query: { limit: 5, order: "asc" } },
+					sessions_selectRuntime: {
+						...session,
+						body: { harness: "deepseek", model: "deepseek-v4-flash" },
+					},
 					sessions_sendSessionEvents: {
 						...session,
 						body: {

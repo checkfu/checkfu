@@ -367,6 +367,12 @@ describe("Cloudflare Forge pipeline", () => {
 			{ group: "sessions", name: "list", httpMethod: "GET", path: "/v1/sessions" },
 			{ group: "sessions", name: "retrieve", httpMethod: "GET", path: "/v1/sessions/{session_id}" },
 			{
+				group: "sessions",
+				name: "select-runtime",
+				httpMethod: "POST",
+				path: "/v1/sessions/{session_id}/runtime",
+			},
+			{
 				group: "sessions:events",
 				name: "list",
 				httpMethod: "GET",
@@ -1131,7 +1137,7 @@ describe("Cloudflare Forge pipeline", () => {
 			group: ReadonlyArray<string>
 			name: string
 		}>
-		expect(inspectedMethods.length).toBe(102)
+		expect(inspectedMethods.length).toBe(103)
 
 		const scratch = mkdtempSync(join(tmpdir(), "checkfu-forge-sdk-"))
 		try {
