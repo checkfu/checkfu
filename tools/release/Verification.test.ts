@@ -242,38 +242,68 @@ it("requires every distinct case of a registered journey to pass", () => {
 	expect(status(run("passed", true))).toBe("unverified")
 })
 
-it("requires the exact set of harness contract clauses independently of test titles", () => {
-	const journey = journeys.find(({ id }) => id === "deepseek-turn-executor")!
-	const clauses = journey.requiredClauses!
-	const status = (reported: ReadonlyArray<string | undefined>) => {
-		const run: Evidence = {
-			...execution(),
-			group: journey.group,
-			command: command(journey.group),
-			runner: {
-				success: true,
-				testResults: [
-					{
-						name: `/checkout/${journey.file}`,
-						assertionResults: reported.map((clause, index) => ({
-							title: `renamed case ${index}`,
-							fullName: `distinct renamed case ${index}`,
-							status: "passed",
-							tags: ["acceptance", journey.id],
-							failureMessages: [],
-							meta: clause === undefined ? {} : { contractClause: clause },
-						})),
-					},
-				],
-			},
+it.each(["deepseek", "opencode", "custom"])(
+	"requires the %s executor contract as a runtime guarantee",
+	(harness) => {
+		const id = `${harness}-turn-executor`
+		const journey = journeys.find((row) => row.id === id)!
+		const clauses = journey.requiredClauses!
+		const report = (reported: ReadonlyArray<string | undefined>) => {
+			const run: Evidence = {
+				...execution(),
+				group: journey.group,
+				command: command(journey.group),
+				runner: {
+					success: true,
+					testResults: [
+						{
+							name: `/checkout/${journey.file}`,
+							assertionResults: reported.map((clause, index) => ({
+								title: `renamed case ${index}`,
+								fullName: `distinct renamed case ${index}`,
+								status: "passed",
+								tags: ["acceptance", journey.id],
+								failureMessages: [],
+								meta: clause === undefined ? {} : { contractClause: clause },
+							})),
+						},
+					],
+				},
+			}
+			return matrix(source, [run])
 		}
-		return matrix(source, [run]).cases.find(({ id }) => id === journey.id)?.status
-	}
-	expect(status([...clauses].reverse())).toBe("passed")
-	expect(status([...clauses.slice(1), clauses[1]])).toBe("unverified")
-	expect(status([...clauses.slice(1), "unexpected"])).toBe("unverified")
-	expect(status([...clauses.slice(1), undefined])).toBe("unverified")
+		const complete = report([...clauses].reverse())
+		expect(complete.cases.find((row) => row.id === id)?.status).toBe("passed")
+		expect(complete.cells.find((row) => row.id === id)).toBeUndefined()
+		expect(complete.blockers.some((row) => row.id === id)).toBe(false)
+		for (const invalid of [clauses[1], "unexpected", undefined]) {
+			const incomplete = report([...clauses.slice(1), invalid])
+			expect(incomplete.cases.find((row) => row.id === id)?.status).toBe("unverified")
+			expect(incomplete.blockers.some((row) => row.id === id)).toBe(true)
+		}
+	},
+)
+
+it("requires the turn executor pin outage case without client surface cells", () => {
+	const id = "turn-executor-pin-outage"
+	const report = matrix(source, [])
+	expect(report.cells.find((row) => row.id === id)).toBeUndefined()
+	expect(report.blockers.some((row) => row.id === id)).toBe(true)
 })
+
+it.each(["deepseek-redirect", "deepseek-receipt-recovery", "messages-harness-request-accounting"])(
+	"requires the server-side %s check without client journeys",
+	(id) => {
+		const report = matrix(source, [])
+		const cell = report.cells.find((row) => row.id === id)
+		for (const surface of surfaces) {
+			expect(cell?.surfaces[surface]?.status).toBe(
+				surface === "api" ? "unverified" : "not applicable",
+			)
+		}
+		expect(report.blockers.some((row) => row.id === id)).toBe(true)
+	},
+)
 
 it("selects the versioned mount cases in the default coding runs", () => {
 	const installed = groups("coding-sdk-mcp").tagsFilter.split(" || ")

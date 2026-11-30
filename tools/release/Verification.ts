@@ -1368,6 +1368,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Record each model request, distinguish missing and zero token counts, and preserve receipts through interruption and restart",
 		surfaces: ["api"],
+		notApplicable:
+			"Provider dispatch and token accounting run on the server. Clients read usage through separate journeys.",
 		boundary:
 			"authenticated HTTP, production Workers and Durable Objects, and an independent scripted provider that counts dispatches, reports cache usage, and observes cancellation",
 	},
@@ -1388,6 +1390,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Recover a dispatched DeepSeek request after a Worker crash and record the next turn independently",
 		surfaces: ["api"],
+		notApplicable:
+			"The server recovers the receipt after a Worker crash. Client usage reads have separate journeys.",
 		boundary:
 			"Authenticated HTTP, the DeepSeek SDK on Workerd, a same-stage restart, and provider dispatches compared with durable receipts.",
 	},
@@ -1416,6 +1420,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.harnesses,
 		promise: "Refuse DeepSeek provider redirects without forwarding credentials",
 		surfaces: ["api"],
+		notApplicable:
+			"The provider transport enforces redirect and credential custody before any client sees the result.",
 		boundary: "authenticated HTTP; Workerd with separate scripted provider and redirect target",
 	},
 	{
@@ -1547,7 +1553,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		requiredClauses: harnessContractClauses,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for DeepSeek",
-		surfaces: ["api"],
+		surfaces: [],
 		boundary:
 			"test-only facade to the production executor bindings and Durable Objects; scripted provider",
 	},
@@ -1558,7 +1564,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		requiredClauses: harnessContractClauses,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for OpenCode",
-		surfaces: ["api"],
+		surfaces: [],
 		boundary:
 			"test-only facade to the production executor bindings and Durable Objects; scripted provider",
 	},
@@ -1569,7 +1575,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		requiredClauses: harnessContractClauses,
 		promise:
 			"Run the shared completion, recovery, scope, continuation and interruption contract for custom harness",
-		surfaces: ["api"],
+		surfaces: [],
 		boundary:
 			"test-only facade to the production executor bindings and Durable Objects; scripted provider",
 	},
@@ -1579,7 +1585,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.turnExecutors,
 		promise:
 			"Fence an unsubmitted turn and recover a settled result when the harness pin cannot be read",
-		surfaces: ["api"],
+		surfaces: [],
 		boundary:
 			"test-only facade to the production executor bindings; both real runtime objects and scripted provider",
 	},
