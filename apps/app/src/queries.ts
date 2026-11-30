@@ -1,10 +1,26 @@
 import { infiniteQueryOptions, queryOptions, skipToken } from "@tanstack/react-query"
-import type { InfiniteData } from "@tanstack/react-query"
+import type { InfiniteData, QueryClient } from "@tanstack/react-query"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { JsonSessionEvent, JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { ApiError, checkfu } from "./api.ts"
 import type { EventPage } from "./api.ts"
 import type { SessionListSearch } from "./page-search.ts"
+
+export const usageRequestsKey = (sessionId: string) =>
+	["session-usage-requests", sessionId] as const
+
+export const refreshSessionSnapshot = async (client: QueryClient, sessionId: string) => {
+	const receipt = { queryKey: usageRequestsKey(sessionId), exact: true }
+	const alreadyFetching = client.isFetching(receipt) > 0
+	const snapshot = client.invalidateQueries({ queryKey: ["sessions"] })
+	const refreshReceipts = () => client.invalidateQueries(receipt, { cancelRefetch: false })
+	await refreshReceipts()
+	// An existing fetch may have started before settlement. Finish it before refreshing loaded pages.
+	if (alreadyFetching) {
+		await refreshReceipts()
+	}
+	await snapshot
+}
 
 export const agentsPage = (token?: string) =>
 	queryOptions({

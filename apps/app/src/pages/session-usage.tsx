@@ -5,6 +5,7 @@ import type { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { checkfu, errorMessage } from "../api.ts"
+import { usageRequestsKey } from "../queries.ts"
 
 const dollars = new Intl.NumberFormat("en-US", {
 	style: "currency",
@@ -28,7 +29,7 @@ export function SessionUsage({
 		retry: false,
 	})
 	const history = useInfiniteQuery({
-		queryKey: ["session-usage-requests", session.id],
+		queryKey: usageRequestsKey(session.id),
 		initialPageParam: undefined as string | undefined,
 		queryFn: ({ signal, pageParam }) =>
 			checkfu.sessions.usageRequests(session.id, pageParam, signal),
@@ -37,8 +38,7 @@ export function SessionUsage({
 		retry: false,
 	})
 	const data = summary.data
-	const error = summary.error ?? history.error
-	const requests = history.data?.pages.flatMap((page) => page.data) ?? []
+	const requests = history.data?.pages.flatMap((page) => page.data)
 	return (
 		<section aria-label="Model usage" className="mb-6 space-y-3 rounded-lg border p-4 text-sm">
 			<div className="flex flex-wrap items-center justify-between gap-2">
@@ -71,16 +71,21 @@ export function SessionUsage({
 				</div>
 			</div>
 			{data === undefined ? null : <RecordingScope data={data} />}
-			{error === null ? null : <Callout tone="error">{errorMessage(error)}</Callout>}
+			{summary.error === null ? null : (
+				<Callout tone="error">{errorMessage(summary.error)}</Callout>
+			)}
 			{!expanded ? null : (
 				<div className="space-y-3">
+					{history.error === null ? null : (
+						<Callout tone="error">{errorMessage(history.error)}</Callout>
+					)}
 					<RequestList requests={requests} pending={history.isPending} />
 					{history.hasNextPage ? (
 						<Button
 							variant="outline"
 							size="sm"
-							disabled={history.isFetchingNextPage}
-							onClick={() => void history.fetchNextPage()}
+							disabled={history.isFetching}
+							onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
 						>
 							Load more requests
 						</Button>
@@ -95,11 +100,14 @@ function RequestList({
 	requests,
 	pending,
 }: {
-	readonly requests: ReadonlyArray<Receipt>
+	readonly requests: ReadonlyArray<Receipt> | undefined
 	readonly pending: boolean
 }) {
 	if (pending) {
 		return <p role="status">Loading requests…</p>
+	}
+	if (requests === undefined) {
+		return null
 	}
 	if (requests.length === 0) {
 		return <p>No recorded requests.</p>
