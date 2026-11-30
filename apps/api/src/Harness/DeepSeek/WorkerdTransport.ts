@@ -1,4 +1,5 @@
 import manifest from "@deepseek-ai/dsh-llm/package.json" with { type: "json" }
+import { openRouterMessagesInit, openRouterMessagesResponse } from "./OpenRouterMessages.ts"
 import { modelDispatch } from "./RequestUsage.ts"
 
 /** The bundled LLM package reads its version through Node's createRequire. */
@@ -11,8 +12,8 @@ export const createRequire = () => (specifier: string) => {
 
 /** Preserve the provider's redirect refusal on Workers, which rejects redirect: "error". */
 export const fetch: typeof globalThis.fetch = async (input, init) => {
-	const send = async () => {
-		const response = await globalThis.fetch(input, { ...init, redirect: "manual" })
+	const send = async (options: RequestInit | undefined) => {
+		const response = await globalThis.fetch(input, { ...options, redirect: "manual" })
 		if (
 			response.redirected ||
 			response.type === "opaqueredirect" ||
@@ -27,11 +28,16 @@ export const fetch: typeof globalThis.fetch = async (input, init) => {
 	const method = (init?.method ?? request?.method ?? "GET").toUpperCase()
 	const url = new URL(typeof input === "object" && "url" in input ? input.url : String(input))
 	if (method !== "POST" || !url.pathname.endsWith("/messages")) {
-		return send()
+		return send(init)
 	}
-	const dispatch = modelDispatch.getStore()
-	if (dispatch === undefined) {
+	const requestScope = modelDispatch.getStore()
+	if (requestScope === undefined) {
 		throw new Error("No active turn owns the provider request.")
 	}
-	return dispatch(send, init?.signal ?? request?.signal)
+	const openRouter = requestScope.provider === "openrouter"
+	const options = openRouter ? openRouterMessagesInit(init ?? {}) : init
+	return requestScope.dispatch(async () => {
+		const response = await send(options)
+		return openRouter ? openRouterMessagesResponse(response) : response
+	}, init?.signal ?? request?.signal)
 }

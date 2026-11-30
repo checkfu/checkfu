@@ -17,6 +17,8 @@ import { PiHarnessWorker } from "../Pi/PiHarness.ts"
 import {
 	DEFAULT_ANTHROPIC_BASE_URL,
 	DEFAULT_OPENAI_BASE_URL,
+	DEFAULT_OPENROUTER_BASE_URL,
+	OPENROUTER_BASE_URL_ENV,
 	localDevBaseUrl,
 } from "../Pi/PiModels.ts"
 import type { HarnessActionAnswer, HarnessTurnOutcome, HarnessTurnRequest } from "./TurnContract.ts"
@@ -74,6 +76,8 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 		const openaiBaseUrl = yield* localDevBaseUrl("CHECKFU_OPENAI_BASE_URL")
 		const deepSeekKey = yield* Effect.orDie(optionalSecret("DEEPSEEK_API_KEY"))
 		const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
+		const openRouterKey = yield* Effect.orDie(optionalSecret("OPENROUTER_API_KEY"))
+		const openRouterBaseUrl = yield* localDevBaseUrl(OPENROUTER_BASE_URL_ENV)
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
 				const session = canonicalSessionOf(raw.id.name)
@@ -225,10 +229,14 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							}
 							case "deepseek": {
 								const { openDeepSeek } = await import("./DeepSeek/DeepSeek.ts")
+								const openRouter = first.provider === "openrouter"
+								const credential = openRouter ? openRouterKey : deepSeekKey
 								return openDeepSeek({
 									...host,
-									apiKey: deepSeekKey === null ? null : Redacted.value(deepSeekKey),
-									baseUrl: deepSeekBaseUrl,
+									apiKey: credential === null ? null : Redacted.value(credential),
+									baseUrl: openRouter
+										? (openRouterBaseUrl ?? DEFAULT_OPENROUTER_BASE_URL)
+										: deepSeekBaseUrl,
 									usage: { session, receipts: deepSeekReceipts },
 								})
 							}

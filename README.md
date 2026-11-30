@@ -149,6 +149,8 @@ checkfu agents create --name Reviewer --harness opencode --model anthropic/claud
 
 Every harness shares Checkfu's workspace tools, mounts, MCP and OpenAPI toolsets, approvals, and custom tools. Managed deployments pin the native harness container by image digest. See [Bring a custom harness](apps/docs/guides/bring-a-custom-harness.mdx) for the HTTP protocol and an example Worker.
 
+To use OpenRouter with the DeepSeek harness, set `OPENROUTER_API_KEY` for the deployment and select `openrouter/deepseek/deepseek-v4.1-flash`.
+
 ## Architecture
 
 | Layer | Packages | Role |

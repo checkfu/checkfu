@@ -13,19 +13,24 @@ import type {
 	ModelUsageRecorder,
 	SettleUsageInput,
 } from "../../Pi/ModelUsageCalls.ts"
+import { providerReportedCost } from "../../Pi/PiRequestPricing.ts"
 import { makeModelReceiptCheckpoint } from "../ModelReceiptCheckpoint.ts"
 import type { ModelReceiptStorage } from "../ModelReceiptCheckpoint.ts"
 
 type Usage = Extract<StreamChunk, { type: "usage" }>["usage"]
 type Dispatch = (send: () => Promise<Response>, signal?: AbortSignal | null) => Promise<Response>
 
-export const modelDispatch = new AsyncLocalStorage<Dispatch>()
+export const modelDispatch = new AsyncLocalStorage<{
+	readonly provider: string
+	readonly dispatch: Dispatch
+}>()
 
 interface Attempt {
 	readonly id: string
 	readonly admission: Promise<void>
 	dispatched: boolean
 	matchesUsage?: (usage: Usage) => boolean
+	reportedCost?: () => number | undefined
 	settlement?: Promise<void>
 }
 
@@ -36,6 +41,7 @@ const usageCounters = Schema.Struct({
 	output_tokens: Schema.optionalKey(
 		Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_QUERY_INTEGER })),
 	),
+	cost: Schema.optionalKey(Schema.Unknown),
 })
 
 const decodeUsageFrame = Schema.decodeUnknownOption(
@@ -60,6 +66,7 @@ const decodeUsageFrame = Schema.decodeUnknownOption(
 const observeUsagePresence = (body: ReadableStream<Uint8Array>) => {
 	let inputTokens: number | undefined
 	let terminalOutputTokens: number | undefined
+	let terminalCost: number | undefined
 	let observing = true
 	let stopped = false
 	const decoder = new TextDecoder()
@@ -81,6 +88,8 @@ const observeUsagePresence = (body: ReadableStream<Uint8Array>) => {
 			inputTokens = usage?.input_tokens ?? inputTokens
 			if (frame?.type === "message_delta" && typeof frame.delta.stop_reason === "string") {
 				terminalOutputTokens = usage?.output_tokens
+				const cost = usage?.cost
+				terminalCost = typeof cost === "number" ? cost : undefined
 			}
 		},
 		{ maxEventSize: MAX_NATIVE_REQUEST_BYTES },
@@ -103,6 +112,7 @@ const observeUsagePresence = (body: ReadableStream<Uint8Array>) => {
 		stream,
 		matches: (usage: Usage) =>
 			stopped && inputTokens === usage.inputTokens && terminalOutputTokens === usage.outputTokens,
+		reportedCost: () => (stopped ? terminalCost : undefined),
 	}
 }
 
@@ -170,7 +180,12 @@ export const recordRequestsForTurn = (options: {
 }) => {
 	const { session, turn, provider, model, active, receipts } = options
 	const session_id = SessionId.make(session)
-	const receiptOf = (request_id: string, dispatched: boolean, usage?: Usage): SettleUsageInput => {
+	const receiptOf = (
+		request_id: string,
+		dispatched: boolean,
+		usage?: Usage,
+		cost?: number,
+	): SettleUsageInput => {
 		const cacheWrite = usage?.cacheWriteTokens ?? 0
 		return {
 			session_id,
@@ -183,9 +198,11 @@ export const recordRequestsForTurn = (options: {
 			cache_creation_input_tokens: cacheWrite,
 			cache_creation_5m_input_tokens: cacheWrite,
 			...(dispatched ? {} : { close_unadmitted: true as const }),
-			cost: dispatched
-				? { type: "unknown", micro_usd: null }
-				: { type: "cancelled_before_dispatch", micro_usd: 0 },
+			cost: !dispatched
+				? { type: "cancelled_before_dispatch", micro_usd: 0 }
+				: cost === undefined
+					? { type: "unknown", micro_usd: null }
+					: providerReportedCost(cost),
 		}
 	}
 	let accountingFailed = false
@@ -209,7 +226,9 @@ export const recordRequestsForTurn = (options: {
 						reported !== undefined && current.matchesUsage?.(reported) === true
 							? knownUsage(reported)
 							: undefined
-					return receipts.settle(receiptOf(current.id, current.dispatched, usage))
+					const cost =
+						usage !== undefined && provider === "openrouter" ? current.reportedCost?.() : undefined
+					return receipts.settle(receiptOf(current.id, current.dispatched, usage, cost))
 				})
 				.catch(failed)
 			await current.settlement
@@ -248,12 +267,13 @@ export const recordRequestsForTurn = (options: {
 			}
 			const usage = observeUsagePresence(response.body)
 			request.matchesUsage = usage.matches
+			request.reportedCost = usage.reportedCost
 			return new Response(usage.stream, response)
 		}
 		const iterator = source[Symbol.asyncIterator]()
 		try {
 			for (;;) {
-				const next = await modelDispatch.run(dispatch, () => iterator.next())
+				const next = await modelDispatch.run({ provider, dispatch }, () => iterator.next())
 				if (next.done === true) {
 					return
 				}

@@ -48,6 +48,7 @@
 		"agents": "catalog:",
 		"alchemy": "catalog:",
 		"effect": "catalog:",
+		"eventsource-parser": "3.1.1",
 		"modern-tar": "catalog:",
 		"zod": "catalog:"
 	},

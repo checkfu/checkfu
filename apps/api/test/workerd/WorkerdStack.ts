@@ -292,6 +292,7 @@ interface WorkerdDevOptions {
 	readonly anthropicBaseUrl?: string
 	readonly customHarness?: { readonly url: string; readonly token: string }
 	readonly deepSeekBaseUrl?: string
+	readonly openRouterBaseUrl?: string
 	// A fixture that hosts the harness Workers sets `harness` so startup waits for them too.
 	readonly fixture?: typeof webhookFanoutFixture & { readonly harness?: boolean }
 	readonly webhookEgressUrl?: string
@@ -349,6 +350,9 @@ const startAlchemyDevOnce = async (
 							`CHECKFU_DEEPSEEK_BASE_URL=${options.deepSeekBaseUrl}`,
 						]),
 				`OPENROUTER_API_KEY=${TEST_OPENROUTER_KEY}`,
+				...(options?.openRouterBaseUrl === undefined
+					? []
+					: [`CHECKFU_OPENROUTER_BASE_URL=${options.openRouterBaseUrl}`]),
 				`CLOUDFLARE_AI_API_KEY=${TEST_CLOUDFLARE_AI_KEY}`,
 				`CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_API_KEY=${TEST_CUSTOM_API_KEY}`,
 				`CHECKFU_PROVIDER_SECRET_CUSTOM_LOCAL_HEADER_SECRET=${TEST_CUSTOM_HEADER_SECRET}`,

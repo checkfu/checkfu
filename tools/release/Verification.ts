@@ -1362,6 +1362,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, production Workers and Durable Objects, and an independent scripted provider that counts dispatches, reports cache usage, and observes cancellation",
 	},
 	{
+		id: "deepseek-openrouter",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Run a routed OpenRouter model in DeepSeek and retain the conversation and reported charges",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, the DeepSeek SDK and Durable Object, and a scripted OpenRouter Messages stream with nullable counters.",
+	},
+	{
 		id: "deepseek-receipt-recovery",
 		group: "harnesses",
 		file: suite.harnesses,

@@ -63,6 +63,15 @@ const microUsd = (value: BigDecimal.BigDecimal): number | null => {
 	return BigDecimal.isGreaterThan(rounded, maxCost) ? null : BigDecimal.toNumberUnsafe(rounded)
 }
 
+export const providerReportedCost = (reported: number): ModelRequestCost => {
+	const amount = validPrice(reported)
+		? microUsd(BigDecimal.multiply(BigDecimal.fromNumberUnsafe(reported), microPerDollar))
+		: null
+	return amount === null
+		? { type: "unknown", micro_usd: null }
+		: { type: "provider_reported", micro_usd: amount }
+}
+
 export const requestCost = (
 	pricing: ModelPricingSnapshot,
 	usage: Usage | null,
@@ -72,11 +81,7 @@ export const requestCost = (
 		return unknown
 	}
 	if (usage.cost.totalFromProvider === true) {
-		const reported = usage.cost.total
-		const amount = validPrice(reported)
-			? microUsd(BigDecimal.multiply(BigDecimal.fromNumberUnsafe(reported), microPerDollar))
-			: null
-		return amount === null ? unknown : { type: "provider_reported", micro_usd: amount }
+		return providerReportedCost(usage.cost.total)
 	}
 	if (pricing.type === "unknown") {
 		return unknown

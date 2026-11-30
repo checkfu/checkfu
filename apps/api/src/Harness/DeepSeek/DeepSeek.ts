@@ -41,7 +41,6 @@ import { fetch as workerdFetch } from "./WorkerdTransport.ts"
 import { recordRequestsForTurn } from "./RequestUsage.ts"
 import type { makeDeepSeekReceipts } from "./RequestUsage.ts"
 
-const PROVIDER = "deepseek"
 const key = (operationId: string) => `dsh-operation:${operationId}`
 const parkedKey = (operationId: string) => `dsh-parked:${operationId}`
 type DeepSeekAnonymousId = ReturnType<
@@ -131,6 +130,7 @@ export const openDeepSeek = async (options: {
 	}
 }): Promise<HarnessTurnDriver> => {
 	const { storage } = options.ctx
+	const provider = options.first.provider
 	await options.usage.receipts.recover()
 	const readOperation = (operationId: string) => storage.kv.get<DeepSeekOperation>(key(operationId))
 	const readParked = (operationId: string) => {
@@ -187,15 +187,20 @@ export const openDeepSeek = async (options: {
 	const adapter = new MeteredAdapter({
 		options: () => connection,
 		resolveFiles: () => new DeepSeekFileStore({ fetch: workerdFetch }),
-		resolveAuth: async () => ({ headers: { "x-api-key": options.apiKey ?? "" } }),
+		resolveAuth: async () => ({
+			headers:
+				provider === "openrouter"
+					? { authorization: `Bearer ${options.apiKey ?? ""}` }
+					: { "x-api-key": options.apiKey ?? "" },
+		}),
 		// The adapter only uses this stable random ID as an opaque request header.
 		resolveUserId: () => anonymousId,
 		prepareExtensions: async () => ({ fields: {}, accept: async () => {} }),
 	})
-	host.llm.registerAdapter([PROVIDER], adapter)
+	host.llm.registerAdapter([provider], adapter)
 	await host.plugin(AgentLoop, { agents: [] })
 
-	const agentOptions = { provider: PROVIDER, model: options.first.modelId, maxTokens: 8192 }
+	const agentOptions = { provider, model: options.first.modelId, maxTokens: 8192 }
 	const setup = (context: Context) => {
 		let attempt: string | undefined
 		let preview: RuntimeResponsePreview | undefined
@@ -370,7 +375,7 @@ export const openDeepSeek = async (options: {
 			if (!existing.has(assistantId)) {
 				const message = createAssistantMessage({
 					content: [{ type: "text", text: assistant }],
-					source: { provider: PROVIDER, model: options.first.modelId },
+					source: { provider, model: options.first.modelId },
 				})
 				session.append(
 					"assistant/message",
@@ -395,7 +400,7 @@ export const openDeepSeek = async (options: {
 			recordStream: recordRequestsForTurn({
 				...options.usage,
 				turn: request.turn,
-				provider: PROVIDER,
+				provider,
 				model: request.modelId,
 				active: () => current?.request === request,
 			}),
@@ -526,7 +531,7 @@ export const openDeepSeek = async (options: {
 			if (options.apiKey === null) {
 				return failedHarnessTurn(
 					"missing_credentials",
-					"Set DEEPSEEK_API_KEY to run DeepSeek.",
+					`Set ${provider === "openrouter" ? "OPENROUTER_API_KEY" : "DEEPSEEK_API_KEY"} to run this DeepSeek model.`,
 					true,
 				)
 			}
