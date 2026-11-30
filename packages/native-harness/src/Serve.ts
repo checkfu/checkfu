@@ -5,8 +5,11 @@ import type { IncomingMessage } from "node:http"
 import { runClaudeStep } from "./Claude.ts"
 import { runCodexStep } from "./Codex.ts"
 import {
+	isNativeEngineFailure,
 	MAX_NATIVE_REQUEST_BYTES,
 	NATIVE_HARNESS_PORT,
+	NATIVE_FAILURE_HEADER,
+	NativeEngineFailure,
 	NATIVE_RELAY_ORIGIN,
 	NativeStepRequest,
 	NativeStepResult,
@@ -27,7 +30,7 @@ const authorised = (request: IncomingMessage) => {
 const parseRequest = Schema.decodeUnknownSync(Schema.fromJsonString(NativeStepRequest), {
 	onExcessProperty: "error",
 })
-const encodeResult = Schema.encodeSync(Schema.fromJsonString(NativeStepResult))
+const encodeResult = Schema.encodeExit(Schema.fromJsonString(NativeStepResult))
 
 const readRequest = async (request: IncomingMessage) => {
 	const chunks: Array<Buffer> = []
@@ -114,11 +117,20 @@ const server = createServer((request, response) => {
 		lastStep = step.results.length
 		const result = await runStep(step, signal)
 		signal.throwIfAborted()
-		response.writeHead(200, { "content-type": "application/json" }).end(encodeResult(result))
+		const encoding = encodeResult(result)
+		if (encoding._tag === "Failure") {
+			throw new NativeEngineFailure({ reason: "invalid_result" })
+		}
+		response.writeHead(200, { "content-type": "application/json" }).end(encoding.value)
 	})()
-		.catch(() => {
-			if (!response.destroyed) {
-				response.writeHead(500).end()
+		.catch((error: unknown) => {
+			if (!response.destroyed && !response.headersSent) {
+				const reason = isNativeEngineFailure(error)
+					? error.reason
+					: Schema.isSchemaError(error)
+						? "invalid_step"
+						: "engine_failure"
+				response.writeHead(500, { [NATIVE_FAILURE_HEADER]: reason }).end()
 			}
 		})
 		.finally(() => {

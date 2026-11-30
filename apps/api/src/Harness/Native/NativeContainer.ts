@@ -2,6 +2,8 @@ import * as Cloudflare from "@alchemy.run/cloudflare"
 import {
 	MAX_NATIVE_REQUEST_BYTES,
 	NATIVE_HARNESS_PORT,
+	NATIVE_FAILURE_HEADER,
+	NativeFailureReason,
 	NativeStepRequest,
 	NativeStepResult,
 } from "@checkfu/native-harness/protocol"
@@ -109,7 +111,13 @@ export const makeNativeContainer = (
 						),
 					)
 					if (response.status !== 200) {
-						yield* Effect.logWarning("Native engine HTTP", response.status)
+						const reason = response.headers[NATIVE_FAILURE_HEADER]
+						yield* Effect.logWarning("Native engine step refused", {
+							harness: request.harness,
+							step: request.results.length + 1,
+							status: response.status,
+							reason: Schema.is(NativeFailureReason)(reason) ? reason : "transport",
+						})
 						return yield* new NativeContainerUnavailable({ reason: "step_refused" })
 					}
 					return yield* decodeStep(yield* response.text).pipe(

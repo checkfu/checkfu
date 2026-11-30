@@ -4,6 +4,42 @@ export const NATIVE_HARNESS_PORT = 8080
 export const NATIVE_RELAY_ORIGIN = "http://checkfu-native.internal"
 export const MAX_NATIVE_REQUEST_BYTES = 8 * 1024 * 1024
 
+export const NATIVE_FAILURE_HEADER = "x-checkfu-native-failure"
+
+export const NativeFailureReason = Schema.Literals([
+	"invalid_step",
+	"invalid_result",
+	"engine_failure",
+	"claude_identity_mismatch",
+	"claude_transcript_failure",
+	"claude_missing_result",
+	"claude_rejected_result",
+	"claude_replay_missing",
+	"claude_replay_mismatch",
+	"claude_unknown_tool",
+	"claude_parallel_tool",
+	"claude_deferred_mismatch",
+	"claude_deferred_missing",
+	"claude_sdk_failure",
+	"claude_startup_failure",
+	"claude_process_killed",
+	"claude_process_exit",
+	"claude_spawn_failure",
+	"claude_sdk_after_result",
+	"claude_error_during_execution",
+	"claude_error_max_turns",
+	"claude_error_max_budget_usd",
+	"claude_error_max_structured_output_retries",
+])
+export type NativeFailureReason = typeof NativeFailureReason.Type
+
+export class NativeEngineFailure extends Schema.TaggedError<
+	NativeEngineFailure,
+	{ readonly brand: unique symbol }
+>()("NativeEngineFailure", { reason: NativeFailureReason }) {}
+
+export const isNativeEngineFailure = Schema.is(NativeEngineFailure)
+
 const NonEmpty = Schema.String.check(Schema.isMinLength(1))
 
 export const NativeTool = Schema.Struct({
