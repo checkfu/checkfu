@@ -5,6 +5,7 @@ import { sx } from "@checkfu/ui/sx"
 import { Command, Component, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import { Redacted, Schema } from "effect"
+import { mcpConnectors } from "../mcp-connectors.ts"
 import { newIdempotencyKey } from "../api.ts"
 import { ReceiptNotice, SecretField, styles } from "./VaultControls.ts"
 import {
@@ -49,6 +50,7 @@ const targetsOf = (source: string) =>
 		.split("\n")
 		.map((line) => line.trim())
 		.filter((line) => line !== "")
+const bearerConnectors = mcpConnectors.filter(([, { mcp }]) => mcp.auth.includes("bearer"))
 const ready = (fields: Fields) =>
 	fields.scope === "exact"
 		? fields.server.trim() !== ""
@@ -209,6 +211,7 @@ export const VaultCredentialForm = Html.component({
 			},
 		},
 		view: (h, { fields, saving, receipt, error, filled }) => {
+			const connector = bearerConnectors.find(([, { mcp }]) => mcp.url === fields.server)
 			const blocked = saving || receipt !== null
 			const field = (
 				key: "name" | "server" | "headerName" | "headerValue" | "username" | "password",
@@ -264,12 +267,31 @@ export const VaultCredentialForm = Html.component({
 									),
 							]),
 							fields.scope === "exact"
-								? field("server", "MCP server URL", {
-										url: true,
-										required: true,
-										description:
-											"The token is only ever sent to this URL. A vault holds one credential per server.",
-									})
+								? [
+										Field(h, { id: "vault-new-connector", label: "Connector" }, (attrs) => [
+											Select(h)
+												.attrs(attrs)
+												.value(connector?.[0] ?? "")
+												.on("change", ({ value }) =>
+													Message.ChangedField({
+														key: "server",
+														value: bearerConnectors.find(([id]) => id === value)?.[1].mcp.url ?? "",
+													}),
+												)
+												.children(
+													h.option.attr("value", "").children("Custom MCP server"),
+													bearerConnectors.map(([id, entry]) =>
+														h.option.key(id).attr("value", id).children(entry.name),
+													),
+												),
+										]),
+										field("server", "MCP server URL", {
+											url: true,
+											required: true,
+											description:
+												"The token is only ever sent to this URL. A vault holds one credential per server.",
+										}),
+									]
 								: [
 										Field(
 											h,

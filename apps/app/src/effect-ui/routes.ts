@@ -42,6 +42,7 @@ export const DashboardRoute = Route.union({
 	MemoryEntry: Route.make("/memory-stores/:store/memories/:id", {
 		params: { store: Schema.String, id: Schema.String },
 	}),
+	Integrations: Route.make("/integrations"),
 	Webhooks: Route.make("/webhooks"),
 	Webhook: Route.make("/webhooks/:endpoint", { params: { endpoint: Schema.String } }),
 	WebhookDelivery: Route.make("/webhooks/:endpoint/deliveries/:delivery", {

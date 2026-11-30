@@ -484,6 +484,9 @@ export const PiSessionLive = PiSession.make(
 				)
 				const backend: PiDurableBackend = {
 					...harnessBackend,
+					hasModelCredential: async (id, provider) =>
+						(await runPromise(providerStore().getProviderCredential(id).pipe(Effect.orDie)))
+							?.provider === provider,
 					enterPreviewSegment: (operationId, segment) => {
 						const current = admittedExecution()
 						if (current?.operationId === operationId && current.segment < segment) {

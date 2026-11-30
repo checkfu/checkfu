@@ -27,6 +27,7 @@ const suite = {
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
+	browserCredentials: "apps/app/test/browser-provider-credential.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
@@ -38,6 +39,7 @@ const suite = {
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
+	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
 	turnExecutors: "apps/api/test/workerd/TurnExecutor.workerd.ts",
 	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
@@ -100,6 +102,16 @@ const harnessContractClauses = [
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
+	{
+		id: "inbound-integrations",
+		group: "project",
+		file: suite.inboundIntegrations,
+		promise:
+			"Verify signed webhook and Discord deliveries, handle native credential setup and rotation, run each delivery only once, and reply to the originating Discord interaction",
+		surfaces: ["api"],
+		boundary:
+			"HTTP through Workerd, native Durable Object storage and alarms, generated signing keys, and simulated model and Discord HTTP services",
+	},
 	{
 		id: "coding-task-ui",
 		feature: "coding-task",
@@ -274,12 +286,12 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.oauthBrowser,
 		promise:
-			"Authorize a server in Chrome, use its MCP tools in an agent turn, refresh an expired token and refuse further requests after revocation",
+			"Authorize and select an MCP credential in Chrome, start a tool-using session, refresh an expired token and refuse further requests after revocation",
 		surfaces: ["ui", "api"],
 		boundary:
 			"Chrome across distinct HTTPS sites, built dashboard assets and production dashboard Worker with app-only API service binding, native API/harness/Connection Workers, durable SQLite and a real Linux workspace; external authorization server and model are protocol fixtures",
 		notApplicable:
-			"Browser authorization uses the Dashboard, with direct HTTP evidence for tool execution",
+			"Chrome exercises authorization, credential selection, session startup and transcript inspection. Direct HTTP reads the saved bindings and drives follow-up turns.",
 	},
 	{
 		id: "oauth-client-bindings",
@@ -427,6 +439,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.clients,
 		promise: "Run the SDK quickstart and generated integration examples with the installed clients",
 		surfaces: ["sdk", "cli", "api"],
+		notApplicable: "The example chooser generates executable SDK, CLI, and HTTP examples",
 		boundary:
 			"installed candidate packages and curl; production HTTP/domain with a bounded echo runtime",
 	},
@@ -533,10 +546,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "project",
 		file: suite.project,
 		promise:
-			"Read per-request prices for a YAML-authored run through the installed CLI, SDK and MCP",
+			"Read per-request prices for a YAML-authored run through MCP and the installed CLI and SDK",
 		surfaces: ["yaml", "cli", "sdk", "mcp"],
 		boundary:
-			"native Workers and machine, local provider protocol, installed CLI and independent MCP client; exact saved prices and token totals",
+			"native Workers and machine, local provider protocol, installed CLI and SDK, and independent MCP client; exact saved prices and token totals",
 		notApplicable:
 			"This journey exercises authored runs and client reads; raw HTTP authorization and dashboard rendering have separate journeys",
 	},
@@ -589,6 +602,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Use installed clients for login, CRUD, retries, stale edits, version history and event streams",
 		surfaces: ["cli", "sdk"],
+		notApplicable: "The CLI and SDK are the installable packages covered by this journey",
 		boundary:
 			"installed candidate tarballs; production HTTP/domain; bounded echo runtime, not agent execution",
 	},
@@ -631,6 +645,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.ui,
 		promise: "Correct a refused session without losing the form or admitting partial state",
 		surfaces: ["ui"],
+		notApplicable: "The dashboard preserves this editable form across a refusal",
 		boundary:
 			"happy-dom; production router/forms, signed-cookie Worker and HTTP/domain; not a browser",
 	},
@@ -714,16 +729,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "ui-agent-conflict",
 		group: "ui",
 		file: suite.ui,
-		promise: "Rebase a stale agent edit while preserving tools and historic versions",
+		promise: "Rebase a stale dashboard draft while preserving tools and historic versions",
 		surfaces: ["ui"],
+		notApplicable: "The dashboard offers the explicit draft rebase control",
 		boundary: "happy-dom; independent competing SDK editor and HTTP/domain",
 	},
 	{
 		id: "ui-memory-conflict",
 		group: "ui",
 		file: suite.ui,
-		promise: "Keep a conflicting memory draft until the newer version is loaded",
+		promise: "Keep a conflicting memory draft in the editor until the newer version is loaded",
 		surfaces: ["ui"],
+		notApplicable: "The dashboard keeps the unsaved editor text and offers the reload control",
 		boundary: "happy-dom; independent competing SDK editor and HTTP/domain",
 	},
 	{
@@ -772,10 +789,20 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "harnesses",
 		file: suite.providerCredentials,
 		promise:
-			"Keep the pinned provider key through compatible Session runtime changes and refuse revoked keys",
+			"Keep the pinned provider key through compatible Session runtime changes and explain revocation before recording another model request",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP, actual Workers and Durable Objects, and a scripted provider that records outgoing credential use",
+			"authenticated HTTP, actual Workers and Durable Objects, independent usage reads, and a scripted provider that records outgoing credential use",
+	},
+	{
+		id: "browser-provider-credential-custody",
+		group: "browser",
+		file: suite.browserCredentials,
+		promise:
+			"Save a write-only credential, start a session with it, and explain revocation without recording another model request",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard and signed-cookie Worker, isolated Alchemy Workers and Durable Objects, independent usage reads, and a provider fixture that records requests",
 	},
 	{
 		id: "harness-automation-handoff",
@@ -1074,10 +1101,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
-		promise: "Inspect a completed session's saved capture through SDK, installed CLI and MCP",
+		promise:
+			"Inspect a completed session's saved capture through MCP and the installed SDK and CLI",
 		surfaces: ["sdk", "cli", "mcp"],
 		boundary:
-			"source SDK, installed candidate CLI, independent MCP client and real Alchemy Workers; independent HTTP verifies saved bytes",
+			"installed CLI and SDK, independent MCP client and real Alchemy Workers; independent HTTP verifies saved bytes",
 		notApplicable: "YAML defines the project; it does not read runtime output history",
 	},
 	{
@@ -1086,6 +1114,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.outputUi,
 		promise: "Preview HTML output as literal source and close it without executing its markup",
 		surfaces: ["ui"],
+		notApplicable: "The dashboard renders and closes an in-page preview of a saved output",
 		boundary:
 			"happy-dom; production dashboard preview and fetch adapter with controlled content bytes, not browser rendering",
 	},
@@ -1096,6 +1125,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Preview an older capture without executing HTML and download its original bytes in Chrome",
 		surfaces: ["ui"],
+		notApplicable: "This journey exercises the dashboard preview and Chrome download controls",
 		boundary:
 			"Chrome native download and production dashboard Worker/HTTP/domain; model and workspace fixtures; independent SDK reads original bytes",
 	},

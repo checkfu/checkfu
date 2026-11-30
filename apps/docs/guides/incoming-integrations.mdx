@@ -1,0 +1,70 @@
+---
+title: Start a deployment from an incoming integration
+description: Start a Checkfu automation from GitHub, Linear, Notion, Discord, or any Standard Webhooks sender.
+---
+
+Create an on-demand deployment with an agent, an environment, and the initial task you want to run. Each binding starts that deployment's configured task. You can see the resulting run and session in Checkfu.
+
+Open **Integrations** in the dashboard, choose a source, and select an automation. The endpoint and its signing credential are managed there. Use the public Checkfu API URL shown on the endpoint. Event fields select the routing rule. The run uses the initial task configured on the automation.
+
+## GitHub
+
+1. Choose **GitHub**, enter the numeric repository ID, and select an issue or pull request event. The repository ID is returned by the GitHub repository API, for example `gh api repos/OWNER/REPO --jq .id`.
+2. In the repository's webhook settings, use the endpoint URL as the payload URL. Choose `application/json`, paste the signing secret exactly as displayed, and subscribe to issues or pull requests.
+3. Open or close an issue or pull request matching the selected event. Check the automation's **Runs** list. [Create a GitHub webhook](https://docs.github.com/en/webhooks/using-webhooks/creating-webhooks)
+
+For tools, add the **GitHub** connector to the agent. In its Vault, use **Add a credential → GitHub** and a repository-scoped personal access token with the permissions required by the tools you use.
+
+## Linear
+
+1. Choose **Linear**, enter the organization ID, and select **Issue.create** or **Issue.update**. The organization ID is available as `organization.id` through the Linear GraphQL API.
+2. Create an Issue webhook in Linear with the endpoint URL. Copy its signing secret, then open **Set signing secret** on the Checkfu endpoint and save it.
+3. Create or update an issue in that organization. If you rotate the key in Linear, update the same binding with **Replace signing secret**. [Linear webhook setup](https://linear.app/developers/webhooks)
+
+For tools, choose **Linear** under **Vaults → Connect an MCP server** and sign in. Add Linear to the agent's MCP servers and attach the same Vault to its session or automation.
+
+## Notion
+
+1. Choose **Notion**, enter the workspace ID, and select **page.created** or **page.content_updated**.
+2. In Notion's connection settings, create a webhook subscription with the endpoint URL and the selected event. Grant the connection access to the page you use for testing.
+3. Select **Check Notion setup** in Checkfu. Copy the verification token into Notion and verify the subscription there. Then select **Confirm verified in Notion** in Checkfu. Complete these steps within 30 minutes of creating the endpoint.
+4. Create a page or edit its content, depending on the event you selected. Notion can aggregate content updates before sending them. [Notion webhook setup](https://developers.notion.com/reference/webhooks)
+
+For tools, choose **Notion** under **Vaults → Connect an MCP server** and sign in. Add Notion to the agent's MCP servers and attach the same Vault to its session or automation. The webhook subscription has its own verification token.
+
+## Signed webhook
+
+With your Checkfu API key, create a binding for the deployment.
+
+```sh
+curl --fail-with-body "$CHECKFU_BASE_URL/v1/inbound_bindings" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"type":"webhook","deployment_id":"YOUR_DEPLOYMENT_ID"}'
+```
+
+Use the returned `path` with your Checkfu API URL. Copy the `signing_secret` into the sender's secret store when it is returned. The sender supplies `webhook-id`, `webhook-timestamp` and `webhook-signature` using the exact request bytes. Keep the same delivery ID on retries. Checkfu returns the same run and session IDs when a delivery is repeated. The signature covers the payload, which selects no deployment settings or agent instructions. [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md)
+
+## Discord
+
+Create a Discord application and register a guild slash command named `checkfu`. Use the application's public key from the Discord Developer Portal to create a binding. The guild and channel IDs limit where the command can start runs. [Discord application commands](https://docs.discord.com/developers/interactions/application-commands)
+
+```sh
+curl --fail-with-body "$CHECKFU_BASE_URL/v1/inbound_bindings" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "type":"discord",
+    "deployment_id":"YOUR_DEPLOYMENT_ID",
+    "application_id":"YOUR_DISCORD_APPLICATION_ID",
+    "guild_id":"YOUR_DISCORD_SERVER_ID",
+    "channel_id":"YOUR_DISCORD_CHANNEL_ID",
+    "public_key":"YOUR_DISCORD_APPLICATION_PUBLIC_KEY"
+  }'
+```
+
+Set the Discord application's **Interactions Endpoint URL** to your Checkfu API URL plus the returned `path`. In the configured channel, run `/checkfu` to start the deployment. Checkfu acknowledges the interaction privately and edits that response when the first agent turn finishes. If the session needs an approval, continue it in Checkfu. Replies use Discord's short-lived interaction token. A longer-running deployment can finish in Checkfu after the Discord reply window closes. [Discord interactions](https://docs.discord.com/developers/interactions/receiving-and-responding)
+
+## Revoke a binding
+
+Send an authenticated `DELETE /v1/inbound_bindings/{binding_id}` with the ID returned at setup. Revocation blocks new deliveries to that path. Runs already started remain in Checkfu.

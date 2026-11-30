@@ -293,6 +293,7 @@ describe("agent revision navigation", () => {
 			defaultPreloadDelay: 50,
 			defaultPreloadStaleTime: 0,
 		})
+		await router.load()
 		const container = document.createElement("div")
 		document.body.append(container)
 		const view = render(

@@ -26,6 +26,7 @@ import {
 	KeyRoundIcon,
 	LogOutIcon,
 	MessagesSquareIcon,
+	PlugIcon,
 	WebhookIcon,
 } from "lucide-react"
 import type * as React from "react"
@@ -53,6 +54,7 @@ const navigation = [
 	{ path: "/artifacts", label: "Artifacts", Icon: FileStackIcon },
 	{ path: "/memory-stores", label: "Memory", Icon: DatabaseIcon },
 	{ path: "/vaults", label: "Vaults", Icon: KeyRoundIcon },
+	{ path: "/integrations", label: "Integrations", Icon: PlugIcon },
 	{ path: "/webhooks", label: "Webhooks", Icon: WebhookIcon },
 ] as const
 

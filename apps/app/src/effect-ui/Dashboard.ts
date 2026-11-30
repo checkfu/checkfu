@@ -35,6 +35,10 @@ const Catalog = Component.lazy("Catalog", () =>
 	import("./NativeCatalog.ts").then(({ NativeCatalog }) => NativeCatalog),
 )
 
+const Integrations = Component.lazy("Integrations", () =>
+	import("../pages/Integrations.ts").then(({ Integrations }) => Integrations),
+)
+
 const Webhooks = Component.lazy("Webhooks", () =>
 	import("../pages/Webhooks.ts").then(({ Webhooks }) => Webhooks),
 )
@@ -168,6 +172,11 @@ const sidebar = [
 			"M4 7v10c0 2 4 3 8 3s8-1 8-3V7M4 12c0 2 4 3 8 3s8-1 8-3M4 7c0-2 4-3 8-3s8 1 8 3-4 3-8 3-8-1-8-3z",
 	},
 	{ href: "/vaults", title: "Vaults", glyph: "M14 10a5 5 0 1 0-5 5H4v4h4v-2h3v-3m4-8h.01" },
+	{
+		href: "/integrations",
+		title: "Integrations",
+		glyph: "M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8zm6 9v4",
+	},
 	{
 		href: "/webhooks",
 		title: "Webhooks",
@@ -314,6 +323,8 @@ export const Dashboard = Html.component({
 			const nextTheme = theme === "dark" ? "light" : "dark"
 			const content = () => {
 				switch (route._tag) {
+					case "Integrations":
+						return Integrations(h, { fallback })
 					case "Webhooks":
 						return Webhooks(h, { key: "directory", props: { _tag: "Directory" }, fallback })
 					case "Webhook":

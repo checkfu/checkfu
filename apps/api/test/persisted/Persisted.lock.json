@@ -5,12 +5,12 @@
 	"baselines": [
 		{
 			"label": "provider-credential-custody",
-			"cut_at": "2026-11-30T08:23:00.189Z",
+			"cut_at": "2026-11-30T09:26:18.786Z",
 			"schemas": {
-				"state:Checkfu.Agent": "8ecb9d4cb9ea3371c5632450b6608f5594fb455824def96ee9c2c6964bc46bef",
+				"state:Checkfu.Agent": "1a4521e536c7a28f75301190a048a75ce9a74b08b80a0a4d2aeba86b91fe90b6",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
-				"event:Checkfu.Agent/agent.created": "1cd05492d5f771fa541cf0328a5b33c2965cba822b8cb18d21f69b6a037ef7e5",
-				"event:Checkfu.Agent/agent.updated": "303d6d0c2b14cfef81673f64001f1e2f0e490edb8b3ac0a61616f8e14eb4cc1d",
+				"event:Checkfu.Agent/agent.created": "a28feea2f2255a720d81cb4938cfd222ff7b728c6df602c4e3abb0f712eafcbb",
+				"event:Checkfu.Agent/agent.updated": "31a343b6aa72e0f1b302dbc4c40cba52aba855b4f968441c25456bd5fc738cf8",
 				"command-reply:Checkfu/ArchiveAgent": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"state:Checkfu.Environment": "2b6aacdc33972e60ca44505cfbb57fa6763c8ddb41dd46ba86166ab0458a06ba",
 				"event:Checkfu.Environment/environment.created": "e29cac838b7bb152feb7f9d1c13bea2fad2e376b9cea8219bd6c114e9f7e1cd0",
@@ -180,8 +180,8 @@
 				"command-reply:Checkfu/DeleteMemory": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Checkfu.ModelUsageHistory@v1": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Checkfu.SessionOutputHistory@v1": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"view:Checkfu.AgentView@v10": "3781edd289b80ef19894b467b0e0c5e74b3722aab6bf1f3429930cd069e1c845",
-				"view:Checkfu.AgentVersionByNumberView@v11": "757094c4576f120d6396f030e1a4aa61291d1ab3fee65e10a4fd4d7ab4fccf6d",
+				"view:Checkfu.AgentView@v10": "6d2c895b1056c010a7e9925a455cdcd94ef64399219bd809e516a186cacdc2f6",
+				"view:Checkfu.AgentVersionByNumberView@v11": "22af9100c7e5c0a7913e9dec6f5ac8d7d70bfb5f8b1c99ff57958c607306de51",
 				"view:Checkfu.EnvironmentView@v3": "b71a2d13cbe1e6c33f769850d3a3df3410f97bb0e01ba0f169b67401207a33b0",
 				"view:Checkfu.SessionView@v9": "d8232cd66ff26e278d515f80c5d638a5990294ae0f42c270c4055be18c0d242f",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
@@ -206,13 +206,13 @@
 				"policy-delivery:Checkfu.ReleaseArtifactBytes/Artifact": "0477bfb7e6de3eb5c7426bbf46219105ac0b0628d2a4718a3b68eabceefa927b",
 				"policy-delivery:Checkfu.ExpireFileReservations/File": "d951fbd467e214195ff7deae09aa0b6f98712dd79d1c84ce4eeecf0ffadb932d",
 				"policy-delivery:Checkfu.ReleaseFileBytes/File": "961c35cf6b9d19dcd8802f695f23e10c0892d5678bcd9df446d57ebba4e1842e",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "080b26ab5128868633cad193f59d2dc66e335f3ce67ec068b75ba925410366f5",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "080b26ab5128868633cad193f59d2dc66e335f3ce67ec068b75ba925410366f5",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "080b26ab5128868633cad193f59d2dc66e335f3ce67ec068b75ba925410366f5",
-				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "080b26ab5128868633cad193f59d2dc66e335f3ce67ec068b75ba925410366f5",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "080b26ab5128868633cad193f59d2dc66e335f3ce67ec068b75ba925410366f5",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "080b26ab5128868633cad193f59d2dc66e335f3ce67ec068b75ba925410366f5",
-				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "080b26ab5128868633cad193f59d2dc66e335f3ce67ec068b75ba925410366f5",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "1be2050404c09b3f59a1d42ca4e5019e814a6591fd90cdd74f26727931ed56c9",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "1be2050404c09b3f59a1d42ca4e5019e814a6591fd90cdd74f26727931ed56c9",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "1be2050404c09b3f59a1d42ca4e5019e814a6591fd90cdd74f26727931ed56c9",
+				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "1be2050404c09b3f59a1d42ca4e5019e814a6591fd90cdd74f26727931ed56c9",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "1be2050404c09b3f59a1d42ca4e5019e814a6591fd90cdd74f26727931ed56c9",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "1be2050404c09b3f59a1d42ca4e5019e814a6591fd90cdd74f26727931ed56c9",
+				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "1be2050404c09b3f59a1d42ca4e5019e814a6591fd90cdd74f26727931ed56c9",
 				"saga-input:Checkfu.RunTurn": "79f972bfbeba12d44687bdd792d2f59a493ca24fc662fe308406f9ee46c89fd6",
 				"saga-result:Checkfu.RunTurn": "3c8df7c46d31b2029d9557c40023bb9bf6be699ae73785730604c586d7d56d4d",
 				"state:Webhooks.WebhookEndpoint": "42513e12ece950579289bf9adcc879b8311c0c23eeaa1e49b2ed254ea30df2bb",
@@ -441,16 +441,16 @@
 							"version": 66,
 							"current_version_id": "-1",
 							"name": "-1",
-							"harness": "claude-code",
-							"model_id": "9Qkn-",
-							"provider_credential_id": "aJnS",
+							"harness": "P9Qkn-}",
+							"model_id": "JnSAsXYU|I",
+							"provider_credential_id": "\ud800",
 							"has_system": true,
-							"system": "U|I#o3",
+							"system": "\udc00",
 							"has_description": false,
 							"description": "",
-							"mcp_servers": "\n",
-							"tools": "\ud800",
-							"metadata": " "
+							"mcp_servers": "\ud800",
+							"tools": " ",
+							"metadata": "\\@^'NfdhL<"
 						}
 					},
 					{
@@ -460,16 +460,16 @@
 							"version": 6,
 							"current_version_id": "NRkMu4aW8d",
 							"name": "",
-							"harness": "claude-code",
-							"model_id": "\"gwp7F1kEz",
-							"provider_credential_id": "prototype",
-							"has_system": false,
+							"harness": "I",
+							"model_id": "toString",
+							"provider_credential_id": "F1",
+							"has_system": true,
 							"system": "😀",
-							"has_description": false,
-							"description": " ",
-							"mcp_servers": "PqJX,h$2",
-							"tools": "\ud800",
-							"metadata": "_KE({fxs6"
+							"has_description": true,
+							"description": "",
+							"mcp_servers": "+p",
+							"tools": "qJX,h",
+							"metadata": "\t"
 						}
 					},
 					{
@@ -479,16 +479,16 @@
 							"version": 3,
 							"current_version_id": "4294967295",
 							"name": "😀",
-							"harness": "opencode",
-							"model_id": "#8z#;W",
-							"provider_credential_id": "",
+							"harness": "😀",
+							"model_id": "",
+							"provider_credential_id": "😀",
 							"has_system": false,
-							"system": "\ud800",
+							"system": "__proto__",
 							"has_description": true,
-							"description": "prototype",
-							"mcp_servers": "4294967295",
-							"tools": "dS/c",
-							"metadata": "-1"
+							"description": "\n",
+							"mcp_servers": "\ud800",
+							"tools": "",
+							"metadata": ""
 						}
 					},
 					{
@@ -498,16 +498,16 @@
 							"version": 60,
 							"current_version_id": "a<vF+L5@I",
 							"name": "\u0000",
-							"harness": "pi",
-							"model_id": "eW]I'a+;yG",
-							"provider_credential_id": "",
+							"harness": "prototype",
+							"model_id": "4294967295",
+							"provider_credential_id": "I'a+;yG",
 							"has_system": false,
-							"system": "",
-							"has_description": false,
-							"description": "\n",
-							"mcp_servers": "\u0000",
-							"tools": "y:",
-							"metadata": "\n"
+							"system": "toString",
+							"has_description": true,
+							"description": "prototype",
+							"mcp_servers": "\"@|t2y:<:x",
+							"tools": "yTs3o",
+							"metadata": "\ud800"
 						}
 					},
 					{
@@ -517,16 +517,16 @@
 							"version": 4,
 							"current_version_id": "prototype",
 							"name": "prototype",
-							"harness": "codex",
-							"model_id": "\u0000",
-							"provider_credential_id": "prototype",
+							"harness": "J",
+							"model_id": "",
+							"provider_credential_id": "\u0000",
 							"has_system": false,
-							"system": "QFd~1tRqo6",
+							"system": "toString",
 							"has_description": true,
-							"description": "",
-							"mcp_servers": "",
-							"tools": "",
-							"metadata": "\t"
+							"description": "\udc00",
+							"mcp_servers": "6~UV'X&q5",
+							"tools": "\t",
+							"metadata": " "
 						}
 					},
 					{
@@ -536,16 +536,16 @@
 							"version": 40,
 							"current_version_id": "Xw0rt2oB+",
 							"name": "1U$2^",
-							"harness": "opencode",
-							"model_id": "1",
-							"provider_credential_id": "\ud800",
+							"harness": "prototype",
+							"model_id": "+p/m7:}kZJ",
+							"provider_credential_id": "0",
 							"has_system": false,
-							"system": "}kZJCDPO#n",
+							"system": "0ZZN]tM]se",
 							"has_description": true,
-							"description": "]tM]s",
-							"mcp_servers": "QMH(",
-							"tools": "-1",
-							"metadata": "Ex?V"
+							"description": "4294967295",
+							"mcp_servers": "0",
+							"tools": " ",
+							"metadata": "__proto__"
 						}
 					},
 					{
@@ -555,16 +555,16 @@
 							"version": 90,
 							"current_version_id": "KWFq#hpnXz",
 							"name": "\t",
-							"harness": "deepseek",
-							"model_id": "0",
-							"provider_credential_id": "ZBlz~^oxT:",
+							"harness": " ",
+							"model_id": "__proto__",
+							"provider_credential_id": " ",
 							"has_system": true,
-							"system": ";m6!s",
-							"has_description": true,
-							"description": "'N#7E30",
+							"system": "\ud800",
+							"has_description": false,
+							"description": "xT:Ss[M;m",
 							"mcp_servers": "",
-							"tools": "-1",
-							"metadata": ""
+							"tools": "ac'N#7E3",
+							"metadata": "\ud800"
 						}
 					},
 					{
@@ -574,9 +574,9 @@
 							"version": 38,
 							"current_version_id": "",
 							"name": "~rka~yTzt",
-							"harness": "opencode",
-							"model_id": "d9%8D|@;e2",
-							"provider_credential_id": "",
+							"harness": "__proto__",
+							"model_id": "toString",
+							"provider_credential_id": "8D|@;e2h {",
 							"has_system": false,
 							"system": "Se1nagA*QE",
 							"has_description": false,
@@ -619,122 +619,122 @@
 						"version": 99,
 						"version_id": "\udc00",
 						"name": "GX])?",
-						"harness": "pi",
+						"harness": "prototype",
 						"model": {
-							"id": "z<$",
-							"provider_credential_id": " "
+							"id": "<$''S~q0N~",
+							"provider_credential_id": "😀"
 						},
-						"system": null,
-						"description": null,
-						"mcp_servers": "~G~3ng#<F%",
-						"tools": "\t",
-						"metadata": "\t"
+						"system": "%00 ,8A7",
+						"description": "|[j7>`qm/N",
+						"mcp_servers": "😀",
+						"tools": "T>Bz*uLh[[",
+						"metadata": ""
 					},
 					{
 						"_tag": "agent.created",
 						"version": 35,
 						"version_id": "-1",
 						"name": "wHy)-",
-						"harness": "deepseek",
+						"harness": "\udc00",
 						"model": {
-							"id": "j[G",
-							"provider_credential_id": "2'/)"
+							"id": "[G}nH2'/)Y",
+							"provider_credential_id": "0"
 						},
 						"system": null,
-						"description": "lp<J`NF:3e",
-						"mcp_servers": "xU|F/Lm\"I-",
-						"tools": "\t",
-						"metadata": ""
+						"description": null,
+						"mcp_servers": "]<0JW`}NVF",
+						"tools": "\n",
+						"metadata": "W\"&xU|F/Lm"
 					},
 					{
 						"_tag": "agent.created",
 						"version": 101,
 						"version_id": "\u0000",
 						"name": "iRi+;n+<1E",
-						"harness": "claude-code",
+						"harness": "L'U3K%11m+",
 						"model": {
-							"id": "'U3K%",
-							"provider_credential_id": "\t"
+							"id": "\t",
+							"provider_credential_id": "-1"
 						},
-						"system": null,
-						"description": "Iuk5!?+`C`",
-						"mcp_servers": "4294967295",
-						"tools": "__proto__",
-						"metadata": ")p]Yv"
+						"system": ",?X3*`G",
+						"description": null,
+						"mcp_servers": "__proto__",
+						"tools": ")p]Yv",
+						"metadata": "\ud800"
 					},
 					{
 						"_tag": "agent.created",
 						"version": 100,
 						"version_id": "\u0000",
 						"name": "񿠓",
-						"harness": "opencode",
+						"harness": "😀",
 						"model": {
-							"id": "q9;Qk",
-							"provider_credential_id": "😀"
+							"id": "9",
+							"provider_credential_id": "4294967295"
 						},
 						"system": null,
-						"description": "",
-						"mcp_servers": "C",
-						"tools": "",
-						"metadata": "0"
+						"description": "Z/o%E2h,H",
+						"mcp_servers": "6IwMBDE$RW",
+						"tools": "Z l",
+						"metadata": "\n"
 					},
 					{
 						"_tag": "agent.created",
 						"version": 11,
 						"version_id": "-1",
 						"name": "!Gu",
-						"harness": "deepseek",
+						"harness": "__proto__",
 						"model": {
-							"id": "k68RTH'4W[",
-							"provider_credential_id": "\udc00"
+							"id": "\t",
+							"provider_credential_id": ""
 						},
-						"system": "",
-						"description": "fxsDLHfYGi",
-						"mcp_servers": "Z6",
-						"tools": "0",
-						"metadata": "GVOJk-WFDn"
+						"system": null,
+						"description": null,
+						"mcp_servers": " ",
+						"tools": "__proto__",
+						"metadata": ""
 					},
 					{
 						"_tag": "agent.created",
 						"version": 4,
 						"version_id": "\udc00",
 						"name": "M􇛐h򾤫7'^I",
-						"harness": "deepseek",
+						"harness": "😀",
 						"model": {
-							"id": "52_XZ8J%rC",
-							"provider_credential_id": "\u0000"
+							"id": "\udc00",
+							"provider_credential_id": "\t"
 						},
-						"system": "ION&BF~M5V",
-						"description": "",
-						"mcp_servers": "0",
-						"tools": "\n",
-						"metadata": "\n"
+						"system": null,
+						"description": null,
+						"mcp_servers": "",
+						"tools": "\udc00",
+						"metadata": "\t"
 					},
 					{
 						"_tag": "agent.created",
 						"version": 6,
 						"version_id": "w[$A>5%CLs",
 						"name": "L#SiUX`Ub;",
-						"harness": "custom",
+						"harness": "eN(\\XdN",
 						"model": {
-							"id": "N(\\XdNX~",
-							"provider_credential_id": "😀"
+							"id": "y>E\\",
+							"provider_credential_id": "-1"
 						},
-						"system": "L{cmtuTmai",
-						"description": "",
-						"mcp_servers": " ",
-						"tools": "",
-						"metadata": "s"
+						"system": "8wORUi񨞏8,",
+						"description": null,
+						"mcp_servers": "\u0000",
+						"tools": "s",
+						"metadata": ""
 					},
 					{
 						"_tag": "agent.created",
 						"version": 86,
 						"version_id": "&'1J[U0",
 						"name": "?B)OF0`m\\",
-						"harness": "claude-code",
+						"harness": "~",
 						"model": {
-							"id": "😀",
-							"provider_credential_id": "<Zhy=e"
+							"id": "Zhy",
+							"provider_credential_id": "toString"
 						},
 						"system": null,
 						"description": null,
@@ -749,128 +749,128 @@
 						"version": 97,
 						"version_id": "toString",
 						"name": ";򂎊w",
-						"harness": "pi",
+						"harness": "\u0000",
 						"model": {
-							"id": "\u0000",
-							"provider_credential_id": "prototype"
+							"id": "-1",
+							"provider_credential_id": ""
 						},
-						"system": "򿶌񃊸򭚩񷛸",
-						"description": null,
-						"mcp_servers": "prototype",
-						"tools": "\u0000",
-						"metadata": "4294967295"
+						"system": "a2Zbc;R5PH",
+						"description": "]Ac󊉗w",
+						"mcp_servers": "\udc00",
+						"tools": "",
+						"metadata": "-1"
 					},
 					{
 						"_tag": "agent.updated",
 						"version": 99,
 						"version_id": "toString",
 						"name": "R򚈉񖅰q",
-						"harness": "codex",
+						"harness": "&",
 						"model": {
-							"id": "\ud800",
-							"provider_credential_id": "\udc00"
+							"id": "$-,2h1~",
+							"provider_credential_id": "__proto__"
 						},
-						"system": null,
+						"system": "%0 v5'\\dYL",
 						"description": null,
-						"mcp_servers": " ",
-						"tools": "\t",
-						"metadata": ""
+						"mcp_servers": "0v94d[ cv5",
+						"tools": "[d<",
+						"metadata": "\n"
 					},
 					{
 						"_tag": "agent.updated",
 						"version": 52,
 						"version_id": "R",
 						"name": ")",
-						"harness": "deepseek",
+						"harness": "toString",
 						"model": {
-							"id": "$T'\\^m",
-							"provider_credential_id": ""
+							"id": "T",
+							"provider_credential_id": "__proto__"
 						},
 						"system": null,
 						"description": null,
-						"mcp_servers": "0",
-						"tools": "4294967295",
-						"metadata": "5_n"
+						"mcp_servers": "",
+						"tools": "G",
+						"metadata": "4294967295"
 					},
 					{
 						"_tag": "agent.updated",
 						"version": 39,
 						"version_id": "\udc00",
 						"name": "/󔹀󣌈:F}&a",
-						"harness": "codex",
+						"harness": "?9[;ot",
 						"model": {
-							"id": "9[;o",
-							"provider_credential_id": "QxK|:3|\\^_"
+							"id": "prototype",
+							"provider_credential_id": "|:3|"
 						},
-						"system": "",
+						"system": null,
 						"description": null,
-						"mcp_servers": "",
-						"tools": "DH6EFtqucx",
-						"metadata": ""
+						"mcp_servers": ",tmm#w1IDH",
+						"tools": "0",
+						"metadata": "\udc00"
 					},
 					{
 						"_tag": "agent.updated",
 						"version": 2,
 						"version_id": "__proto__",
 						"name": "@",
-						"harness": "codex",
+						"harness": "\\^",
 						"model": {
-							"id": "^ ZQPGtk/0",
-							"provider_credential_id": "toString"
+							"id": "prototype",
+							"provider_credential_id": "tk/0"
 						},
-						"system": "e񐕷BM)S8򥻤",
-						"description": null,
-						"mcp_servers": "[C",
-						"tools": "prototype",
-						"metadata": "\udc00"
+						"system": "🻪",
+						"description": "BM)S8󂼄m񉁧",
+						"mcp_servers": "a@wfUteO-C",
+						"tools": "`PGv j3",
+						"metadata": "}7tBdg!}dW"
 					},
 					{
 						"_tag": "agent.updated",
 						"version": 95,
 						"version_id": "aIoC?07E",
 						"name": "o󹚚",
-						"harness": "codex",
+						"harness": "[lt%P>&/",
 						"model": {
-							"id": "lt%P>&/",
-							"provider_credential_id": "\t"
+							"id": "\t",
+							"provider_credential_id": "?3=*AxwTsC"
 						},
-						"system": null,
-						"description": "AwT",
-						"mcp_servers": ".*PNC(g%Xy",
-						"tools": "9g. #eTV \\",
-						"metadata": "toString"
+						"system": "N(%y+9.#TV",
+						"description": "lzy<",
+						"mcp_servers": "*:>*Yy\"$;/",
+						"tools": "\udc00",
+						"metadata": "]`V;DR#7"
 					},
 					{
 						"_tag": "agent.updated",
 						"version": 100,
 						"version_id": "}}=",
 						"name": "򍏤",
-						"harness": "opencode",
+						"harness": "\ud800",
 						"model": {
-							"id": "c_Q{K-]2~)",
-							"provider_credential_id": "\n"
+							"id": "\t",
+							"provider_credential_id": "{K-]2"
 						},
 						"system": null,
-						"description": null,
-						"mcp_servers": "prototype",
-						"tools": "",
-						"metadata": ""
+						"description": "S]x\\Gu~|e.",
+						"mcp_servers": "0",
+						"tools": " ",
+						"metadata": "&$<`|+6dE"
 					},
 					{
 						"_tag": "agent.updated",
 						"version": 66,
 						"version_id": "j7Qy$)y",
 						"name": "zW`'{Tx*MG",
-						"harness": "pi",
+						"harness": "\ud800",
 						"model": {
-							"id": "#",
-							"provider_credential_id": "\ud800"
+							"id": "toString",
+							"provider_credential_id": "\t"
 						},
-						"system": "FB?q]3P8mt",
-						"description": null,
-						"mcp_servers": "\n",
-						"tools": " svU'Z7(50",
-						"metadata": "u9;f8sqr87"
+						"system": null,
+						"description": "FB?q]3P8mt",
+						"mcp_servers": "PAV svU'Z7",
+						"tools": "\n",
+						"metadata": "😀"
 					}
 				],
 				"command-reply:Checkfu/ArchiveAgent": [
@@ -9110,21 +9110,112 @@
 				"view:Checkfu.AgentView@v10": [
 					null,
 					null,
+					{
+						"id": "\u0000",
+						"type": "agent",
+						"version": 3,
+						"current_version_id": "IG-,AwF",
+						"name": "n",
+						"harness": "toString",
+						"model": {
+							"id": "\udc00",
+							"provider_credential_id": "fgIoe;"
+						},
+						"system": "",
+						"description": "",
+						"mcp_servers": [],
+						"tools": [],
+						"metadata": "\n",
+						"created_at": "-210487-02-27T01:51:49.352Z",
+						"updated_at": "-257050-10-26T18:44:02.340Z",
+						"archived_at": null
+					},
 					null,
 					null,
+					{
+						"id": "-1",
+						"type": "agent",
+						"version": 82,
+						"current_version_id": "4294967295",
+						"name": "bDO$Qw*BLH",
+						"harness": "B",
+						"model": {
+							"id": " ",
+							"provider_credential_id": "0"
+						},
+						"system": "J7A(<6",
+						"description": null,
+						"mcp_servers": [
+							{
+								"type": "url",
+								"name": "xt_he",
+								"url": "__proto__"
+							},
+							{
+								"type": "url",
+								"name": "U",
+								"url": "4294967295"
+							},
+							{
+								"type": "url",
+								"name": "K",
+								"url": "😀"
+							},
+							{
+								"type": "url",
+								"name": "rRVF_P_q5b",
+								"url": "0"
+							},
+							{
+								"type": "url",
+								"name": "WyPA_d4",
+								"url": "X"
+							},
+							{
+								"type": "url",
+								"name": "9qv_zCxf",
+								"url": "\u0000"
+							},
+							{
+								"type": "url",
+								"name": "0",
+								"url": "M>"
+							},
+							{
+								"type": "url",
+								"name": "zMXvM_dqbg",
+								"url": "a"
+							},
+							{
+								"type": "url",
+								"name": "CE_UQG5sRs",
+								"url": "0"
+							},
+							{
+								"type": "url",
+								"name": "w_Psi",
+								"url": "~"
+							}
+						],
+						"tools": [],
+						"metadata": "W*t8fql#QN",
+						"created_at": "1969-12-31T23:59:59.960Z",
+						"updated_at": "1970-01-01T00:00:00.011Z",
+						"archived_at": null
+					},
 					{
 						"id": "R3*WU",
 						"type": "agent",
 						"version": 95,
 						"current_version_id": "_Ri{xeU",
 						"name": "% {]7=6yHF",
-						"harness": "deepseek",
+						"harness": "prototype",
 						"model": {
-							"id": "WyK-;ALo",
-							"provider_credential_id": "E*H"
+							"id": "yK-;AL",
+							"provider_credential_id": ";E*H4!KN"
 						},
 						"system": "",
-						"description": "-V0",
+						"description": "𽄅",
 						"mcp_servers": [
 							{
 								"type": "url",
@@ -9169,145 +9260,146 @@
 						"archived_at": null
 					},
 					{
-						"id": "-1",
+						"id": "qMbWx?&v=%",
 						"type": "agent",
-						"version": 1,
-						"current_version_id": "-1",
-						"name": "􉺼򍙍",
-						"harness": "claude-code",
+						"version": 60,
+						"current_version_id": "\n",
+						"name": "v",
+						"harness": "SRF+-\"#=S",
 						"model": {
-							"id": "c",
-							"provider_credential_id": "/m\"?3X"
+							"id": "\ud800",
+							"provider_credential_id": ""
 						},
 						"system": null,
-						"description": "W%5",
-						"mcp_servers": [],
-						"tools": [
+						"description": null,
+						"mcp_servers": [
 							{
-								"type": "custom",
-								"name": "bBIPltm",
-								"description": "0",
-								"input_schema": {
-									"2 >{J>8V j": true,
-									"4294967295": true
-								}
+								"type": "url",
+								"name": "BesIm_Z4B",
+								"url": "oJE|6lK>d'"
 							},
 							{
-								"type": "custom",
-								"name": "Y3fye34kzu",
-								"description": "T2LF$TU(",
-								"input_schema": {
-									"qNn[x2l&wq": {},
-									"M`H:7 &mLn": false,
-									"x8'\"Lf[BQ^": 4.694885194510285e-10,
-									"prototype": "UIg",
-									"q V'l": ",y*{\"}uSG{",
-									"A~ZF%": [],
-									"😀": -1.7976931348623157e+308,
-									"-1": [
-										true,
-										{
-											" ": [],
-											"4294967295": "\n",
-											"`w2zg:\"": null,
-											"/fK!!u6pO`": null,
-											"\udc00": null,
-											"toString": "cwKDZ-N!t`",
-											"": true,
-											"\u0000": null
-										}
-									],
-									"": -3.0271356382569316e-84,
-									"7^FK": null
-								}
+								"type": "url",
+								"name": "CpnghO_I",
+								"url": "<93/wg]"
 							},
 							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "cV_MBu8d_G",
-								"default_config": {},
-								"configs": [
-									{
-										"name": "1",
-										"enabled": false,
-										"permission_policy": {
-											"type": "always_ask"
-										}
-									},
-									{
-										"name": "#",
-										"permission_policy": {
-											"type": "always_ask"
-										}
-									},
-									{
-										"name": "*'xh6Ox^K`",
-										"enabled": false
-									},
-									{
-										"name": "Via",
-										"enabled": true,
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "G 'kbe[%8<"
-									},
-									{
-										"name": "D5@#hHD",
-										"enabled": true,
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "prototype"
-									},
-									{
-										"name": "o:",
-										"enabled": false
-									},
-									{
-										"name": "uV|0\"G>|x5"
-									},
-									{
-										"name": "qXSMs_6",
-										"enabled": true
-									}
-								]
+								"type": "url",
+								"name": "AG",
+								"url": "__proto__"
+							},
+							{
+								"type": "url",
+								"name": "niwi4t_41G",
+								"url": "<1zF"
+							},
+							{
+								"type": "url",
+								"name": "W",
+								"url": "9}a7 #vLX4"
+							},
+							{
+								"type": "url",
+								"name": "8iFw5al_t7",
+								"url": "&wQOQvVO>M"
+							},
+							{
+								"type": "url",
+								"name": "n-",
+								"url": "NmQ96"
+							},
+							{
+								"type": "url",
+								"name": "FQ",
+								"url": "*"
+							},
+							{
+								"type": "url",
+								"name": "V",
+								"url": "uPFHq>RD"
+							},
+							{
+								"type": "url",
+								"name": "p3lK-y",
+								"url": "Q"
 							}
 						],
-						"metadata": "\t",
-						"created_at": "1969-12-31T23:59:59.959Z",
-						"updated_at": "+186062-09-05T02:54:20.938Z",
-						"archived_at": "1969-12-31T23:59:59.958Z"
-					},
-					null,
-					null
+						"tools": [],
+						"metadata": "e K@qLyZ^!",
+						"created_at": "-259029-11-14T17:02:02.151Z",
+						"updated_at": "1969-12-31T23:59:59.967Z",
+						"archived_at": null
+					}
 				],
 				"view:Checkfu.AgentVersionByNumberView@v11": [
 					null,
 					null,
 					null,
+					null,
 					{
-						"id": "\n",
-						"agent_id": "toString",
+						"id": "{?",
+						"agent_id": "H",
 						"type": "agent",
 						"version": 3,
-						"name": "I",
-						"harness": "claude-code",
+						"name": "E3=Mk/\\Npg",
+						"harness": "8",
 						"model": {
-							"id": "\t",
-							"provider_credential_id": ""
+							"id": "😀",
+							"provider_credential_id": "toString"
 						},
-						"system": "'",
-						"description": null,
-						"mcp_servers": [],
+						"system": null,
+						"description": "",
+						"mcp_servers": [
+							{
+								"type": "url",
+								"name": "c",
+								"url": "|%4]R'^iZ"
+							},
+							{
+								"type": "url",
+								"name": "B1P",
+								"url": "\n"
+							},
+							{
+								"type": "url",
+								"name": "UB_oK",
+								"url": "tr0E'2&!i("
+							},
+							{
+								"type": "url",
+								"name": "2AgPl_s",
+								"url": "%9jM/8LIK>"
+							},
+							{
+								"type": "url",
+								"name": "OX-uU_-WSo",
+								"url": "w`Y"
+							},
+							{
+								"type": "url",
+								"name": "0sS_9_hyDG",
+								"url": "😀"
+							},
+							{
+								"type": "url",
+								"name": "X",
+								"url": "-1"
+							},
+							{
+								"type": "url",
+								"name": "5DG",
+								"url": " un"
+							},
+							{
+								"type": "url",
+								"name": "h",
+								"url": "H.+\""
+							}
+						],
 						"tools": [],
-						"metadata": "?T5ZLj@(*",
-						"created_at": "-102868-09-17T02:42:09.940Z"
+						"metadata": "0",
+						"created_at": "-271821-04-20T00:00:00.003Z"
 					},
-					null,
 					null,
 					null,
 					null
@@ -11598,16 +11690,16 @@
 						"version": 1,
 						"version_id": "aV0lpvh>:b",
 						"name": "E,/TD7k2Gg",
-						"harness": "opencode",
+						"harness": "4294967295",
 						"model": {
-							"id": "|N,cS0v%Nt",
-							"provider_credential_id": "!f["
+							"id": "-1",
+							"provider_credential_id": ""
 						},
 						"system": null,
-						"description": "",
-						"mcp_servers": "V!UANld",
-						"tools": "__proto__",
-						"metadata": "^qo.b?=*"
+						"description": null,
+						"mcp_servers": "\udc00",
+						"tools": "-1",
+						"metadata": "B!f[c'v\"bh"
 					},
 					{
 						"_tag": "artifact.unpublished"
@@ -11707,16 +11799,16 @@
 						"version": 26,
 						"version_id": ">WT|a~P5N'",
 						"name": "\"jA𖣲Fw",
-						"harness": "opencode",
+						"harness": "0",
 						"model": {
-							"id": "0",
-							"provider_credential_id": "-1"
+							"id": "4294967295",
+							"provider_credential_id": "__proto__"
 						},
 						"system": null,
-						"description": null,
-						"mcp_servers": "\ud800",
-						"tools": "",
-						"metadata": ""
+						"description": "j>)\"\"alr*n",
+						"mcp_servers": "0",
+						"tools": "\t",
+						"metadata": "P"
 					},
 					{
 						"_tag": "environment.archived"
@@ -11937,32 +12029,32 @@
 						"version": 9,
 						"version_id": "0",
 						"name": "w",
-						"harness": "pi",
+						"harness": "\t",
 						"model": {
-							"id": "toString",
-							"provider_credential_id": "\ud800"
+							"id": ";DY#fH#~2X",
+							"provider_credential_id": " "
 						},
-						"system": "f#2\"#~.+pl",
-						"description": "",
-						"mcp_servers": "\ud800",
-						"tools": "",
-						"metadata": "4294967295"
+						"system": ".+p\"<o53f-",
+						"description": "HG5H$e3]Ev",
+						"mcp_servers": "jHe#K(h",
+						"tools": "4294967295",
+						"metadata": "g0QA"
 					},
 					{
 						"_tag": "agent.updated",
 						"version": 3,
 						"version_id": "|<tBDf<d4\"",
 						"name": "0",
-						"harness": "custom",
+						"harness": "k(",
 						"model": {
-							"id": "(",
-							"provider_credential_id": "4294967295"
+							"id": "4294967295",
+							"provider_credential_id": "m_3sWK$2d"
 						},
-						"system": null,
-						"description": null,
-						"mcp_servers": "3sWK$2d",
-						"tools": "\udc00",
-						"metadata": "/6eu"
+						"system": "񋛶unE򙥻=",
+						"description": "\\YK#U?OG|P",
+						"mcp_servers": " ",
+						"tools": "😀",
+						"metadata": ""
 					},
 					{
 						"_tag": "artifact.published",

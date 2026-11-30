@@ -13,7 +13,7 @@ const chrome = process.env["CHROME_PATH"]
 const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
-	"connects an MCP server in Chrome, uses it in a native agent turn, refreshes automatically and refuses it after revocation",
+	"connects an MCP server and starts a tool-using session in Chrome, refreshes automatically and refuses it after revocation",
 	{
 		// Cold harness Worker startup takes 1.5 to 3 minutes on a CI runner and the scheduled
 		// run waits up to 105 seconds for its minute boundary, so 240 seconds left no headroom.
@@ -74,7 +74,7 @@ it.skipIf(!required && !chrome)(
 				const vault = await api.createResource<{ readonly id: string }>("/v1/vaults", {
 					display_name: "Workspace tools",
 				})
-				await withChrome(
+				const { credential, agent, environment, bindings, session } = await withChrome(
 					chrome,
 					async ({ send, evaluate, errors }, version) => {
 						await send("Runtime.enable")
@@ -108,11 +108,11 @@ it.skipIf(!required && !chrome)(
 								throw await failure(error)
 							}
 						}
-						const click = (text: string) =>
+						const click = (text: string, tag: "button" | "a" = "button") =>
 							until(
 								() =>
 									evaluate<boolean>(
-										`Array.from(document.querySelectorAll('button')).some(button => { if(button.textContent.trim() !== ${JSON.stringify(text)} || button.disabled) return false; button.click(); return true })`,
+										`Array.from(document.querySelectorAll(${JSON.stringify(tag)})).some(control => { if(control.textContent.trim() !== ${JSON.stringify(text)} || control.disabled) return false; control.click(); return true })`,
 									),
 								text,
 							)
@@ -126,6 +126,20 @@ it.skipIf(!required && !chrome)(
 							)
 							await send("Input.insertText", { text: value })
 						}
+						const choose = (label: string, value: string) =>
+							until(
+								() =>
+									evaluate<boolean>(`(() => {
+										const control = [...document.querySelectorAll("label")]
+											.find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control;
+										const value = ${JSON.stringify(value)};
+										if (!control || control.disabled || ![...control.options].some(option => option.value === value && !option.disabled)) return false;
+										control.value = value;
+										control.dispatchEvent(new Event("change", { bubbles: true }));
+										return true;
+									})()`),
+								label,
+							)
 						await send("Page.navigate", { url: fixture.origin + "/vaults/" + vault.id })
 						await contains("Sign in")
 						await fill('input[name="key"]', TEST_API_KEY)
@@ -166,43 +180,98 @@ it.skipIf(!required && !chrome)(
 							callbacks: fixture.callbacks,
 							confirmations: fixture.confirmations,
 						})
+						progress("owner authorization completed")
+						const listed = await api.apiJson<{
+							readonly data: ReadonlyArray<{ readonly id: string; readonly custody: string }>
+						}>(`/v1/vaults/${vault.id}/credentials`)
+						expect(listed.status).toBe(200)
+						expect(listed.body.data).toHaveLength(1)
+						const credential = listed.body.data[0]
+						assert.ok(credential)
+						expect(credential.custody).toBe("held")
+						expect(JSON.stringify(listed.body)).not.toMatch(/private-(?:access|refresh|code)/u)
+						const agent = await api.createResource<{ readonly id: string }>("/v1/agents", {
+							name: "Connected tools",
+							model: "gpt-4o-mini",
+							mcp_servers: [{ type: "url", name: "connected", url: fixture.provider.server }],
+							tools: [
+								{
+									type: "mcp_toolset",
+									mcp_server_name: "connected",
+									default_config: { permission_policy: { type: "always_allow" } },
+								},
+							],
+						})
+						const environment = await api.createResource<{ readonly id: string }>(
+							"/v1/environments",
+							{
+								name: "Connected workspace",
+							},
+						)
+						const bindings = {
+							mcp_server_credentials: [
+								{ mcp_server_name: "connected", credential_id: credential.id },
+							],
+						}
+						await send("Page.navigate", { url: fixture.origin + "/agents/" + agent.id })
+						await click("Start session", "a")
+						await fill(
+							'textarea[placeholder="Describe what you want the agent to do"]',
+							"first-connection",
+						)
+						await choose("Environment", environment.id)
+						await until(
+							() =>
+								evaluate<boolean>(`[...document.querySelectorAll("label")].some(label => {
+									if (label.textContent.trim() !== "Workspace tools" || !label.control) return false;
+									if (!label.control.checked) label.control.click();
+									return label.control.checked;
+								})`),
+							"the connected credential vault",
+						)
+						await choose("Credential for connected", credential.id)
+						await click("Start session")
+						const id = await until(async () => {
+							const path = await evaluate<string>("location.pathname")
+							return path.startsWith("/sessions/sess_") ? path.split("/").at(-1) : undefined
+						}, "the created session")
+						await contains("echo:first-connection")
+						await api.waitForSession(id, (state) => state.status === "idle" && state.turn === 1)
+						await until(
+							() =>
+								evaluate<boolean>(`(() => {
+									const summary = [...document.querySelectorAll("details > summary")]
+										.find(control => control.firstElementChild?.textContent === "codemode");
+									const row = summary?.parentElement;
+									if (!(row instanceof HTMLDetailsElement)) return false;
+									if (!row.open) {
+										summary.click();
+										return false;
+									}
+									return [...row.querySelectorAll("p")].some(label =>
+										label.textContent === "Result" &&
+										label.nextElementSibling?.matches("pre") &&
+										label.nextElementSibling.innerText.includes("echo:first-connection")
+									);
+								})()`),
+							"the connected tool result in the transcript",
+						)
+						expect(await api.apiJson(`/v1/sessions/${id}`)).toMatchObject({
+							status: 200,
+							body: {
+								agent: { id: agent.id, version: 1 },
+								environment_id: environment.id,
+								...bindings,
+							},
+						})
+						return { credential, agent, environment, bindings, session: { id } }
 					},
 					{ arguments: fixture.browserArguments },
 				)
-				progress("owner authorization completed")
-				const listed = await api.apiJson<{
-					readonly data: ReadonlyArray<{ readonly id: string; readonly custody: string }>
-				}>(`/v1/vaults/${vault.id}/credentials`)
-				expect(listed.status).toBe(200)
-				expect(listed.body.data).toHaveLength(1)
-				const credential = listed.body.data[0]
-				assert.ok(credential)
-				expect(credential.custody).toBe("held")
-				expect(JSON.stringify(listed.body)).not.toMatch(/private-(?:access|refresh|code)/u)
-				const agent = await api.createResource<{ readonly id: string }>("/v1/agents", {
-					name: "Connected tools",
-					model: "gpt-4o-mini",
-					mcp_servers: [{ type: "url", name: "connected", url: fixture.provider.server }],
-					tools: [
-						{
-							type: "mcp_toolset",
-							mcp_server_name: "connected",
-							default_config: { permission_policy: { type: "always_allow" } },
-						},
-					],
-				})
-				const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
-					name: "Connected workspace",
-				})
-				const bindings = {
-					mcp_server_credentials: [{ mcp_server_name: "connected", credential_id: credential.id }],
-				}
-				const session = await api.createResource<{ readonly id: string }>("/v1/sessions", {
-					agent: agent.id,
-					environment_id: environment.id,
-					...bindings,
-				})
-				const first = await api.replyAfterTurn(session.id, "first-connection", 1)
+				const firstReplies = async () =>
+					(await api.listAllEvents(session.id)).filter(({ type }) => type === "agent.message")
+				await expect.poll(async () => (await firstReplies()).length, { timeout: 10_000 }).toBe(1)
+				const first = (await firstReplies())[0]?.content?.[0]?.text ?? ""
 				const instructions = JSON.stringify(model.requests[0]?.body.instructions)
 				const unavailable = instructions?.indexOf("not available") ?? -1
 				expect(

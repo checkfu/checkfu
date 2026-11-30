@@ -1,0 +1,7 @@
+{
+	"before": "76abfe50873a7150e569e9e3617c5292473e70829d4724678dff95e8b3c932ee",
+	"after": "e74c842366b7d5bbeaaf789e03a5f036245686becb21436aba67dd410c2df756",
+	"change": "Add authenticated creation and revocation of inbound bindings and an endpoint that accepts signed webhook and Discord deliveries.",
+	"compatibility": "Existing deployment, session, and outbound webhook routes keep their existing wire contracts. Inbound runs use the existing manual deployment run path.",
+	"evidence": "The Workerd inbound integrations journey uses generated keys, controlled Discord and inference endpoints, and deployment run readback. It covers refused signatures, retries, source scoping, revocation, and Discord reply delivery."
+}

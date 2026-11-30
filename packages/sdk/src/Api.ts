@@ -76,6 +76,10 @@ import {
 	AutomationSchedule,
 	CronExpression,
 	AutomationSnapshot,
+	InboundBinding,
+	InboundBindingId,
+	InboundBindingPage,
+	InboundSetup,
 	ContentSha256,
 	CredentialDisplayName,
 	CredentialId,
@@ -2624,6 +2628,131 @@ const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 	)
 	.middleware(Authentication)
 
+const DiscordSnowflake = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))
+const InboundBindingParams = Schema.Struct({ binding_id: InboundBindingId })
+const InboundAccountId = Schema.String.check(
+	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
+)
+const NotionVerificationToken = Schema.Redacted(
+	Schema.String.annotate({ format: "password", writeOnly: true }).check(
+		Schema.isPattern(/^[A-Za-z0-9_-]{20,512}$/u),
+	),
+)
+const LinearSigningSecret = Schema.Redacted(
+	Schema.String.annotate({ format: "password", writeOnly: true }).check(
+		Schema.isPattern(/^[!-~]{16,512}$/u),
+	),
+)
+
+export const InboundBindingInput = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("webhook"),
+		deployment_id: AutomationId,
+	}),
+	Schema.Struct({
+		type: Schema.Literal("discord"),
+		deployment_id: AutomationId,
+		application_id: DiscordSnowflake,
+		guild_id: DiscordSnowflake,
+		channel_id: DiscordSnowflake,
+		public_key: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/iu)),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("github"),
+		deployment_id: AutomationId,
+		repository_id: DiscordSnowflake,
+		event: Schema.Literals([
+			"issues.opened",
+			"issues.closed",
+			"pull_request.opened",
+			"pull_request.closed",
+		]),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("linear"),
+		deployment_id: AutomationId,
+		organization_id: InboundAccountId,
+		event: Schema.Literals(["Issue.create", "Issue.update"]),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("notion"),
+		deployment_id: AutomationId,
+		workspace_id: InboundAccountId,
+		event: Schema.Literals(["page.created", "page.content_updated"]),
+	}),
+])
+export type InboundBindingInput = typeof InboundBindingInput.Type
+export type { InboundBinding, InboundBindingPage, InboundSetup } from "./Schemas.ts"
+
+const InboundBindings = HttpApiGroup.make("inbound_bindings")
+	.add(
+		HttpApiEndpoint.get("list", "/v1/inbound_bindings", {
+			query: Schema.Struct({ cursor: Schema.optionalKey(InboundBindingId) }),
+			success: InboundBindingPage,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "List incoming endpoints without credential material")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.add(
+		HttpApiEndpoint.post("create", "/v1/inbound_bindings", {
+			payload: InboundBindingInput,
+			success: InboundBinding.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a signed endpoint for a deployment")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.add(
+		HttpApiEndpoint.get("setup", "/v1/inbound_bindings/:binding_id/setup", {
+			params: InboundBindingParams,
+			success: InboundSetup,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Read the status of incoming endpoint setup")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.add(
+		HttpApiEndpoint.post("confirm", "/v1/inbound_bindings/:binding_id/confirm", {
+			params: InboundBindingParams,
+			payload: Schema.Struct({ verification_token: NotionVerificationToken }),
+			success: HttpApiSchema.NoContent,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Confirm a Notion webhook after verifying its subscription")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.add(
+		HttpApiEndpoint.put("set_signing_secret", "/v1/inbound_bindings/:binding_id/signing_secret", {
+			params: InboundBindingParams,
+			payload: Schema.Struct({ signing_secret: LinearSigningSecret }),
+			success: HttpApiSchema.NoContent,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Install or replace a Linear webhook signing secret")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.add(
+		HttpApiEndpoint.delete("revoke", "/v1/inbound_bindings/:binding_id", {
+			params: InboundBindingParams,
+			success: HttpApiSchema.NoContent,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Revoke a signed endpoint")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.middleware(Authentication)
+
+const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
+	HttpApiEndpoint.post("receive", "/v1/incoming/:binding_id", {
+		params: InboundBindingParams,
+		success: Schema.JsonObject,
+		error: BodyErrors,
+	})
+		.annotate(OpenApi.Summary, "Receive a signed webhook or Discord interaction")
+		.annotate(OpenApi.Override, { "x-forge-skip": true }),
+)
+
 const Agents = HttpApiGroup.make("agents")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/agents", {
@@ -5042,6 +5171,8 @@ export const CheckfuApi = HttpApi.make("checkfu")
 	.add(Agents)
 	.add(Models)
 	.add(ProviderCredentials)
+	.add(InboundBindings)
+	.add(InboundDeliveries)
 	.add(Environments)
 	.add(Sessions)
 	.add(Automations)

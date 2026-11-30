@@ -367,6 +367,7 @@ const sessionState = (
 		!credentialProblem.gone &&
 		!checkingCredentials &&
 		(!workspace.forMachine || (!machine.invalid && machine.gone.length === 0))
+	const resourceInputs = resources.length === 0 ? {} : { resources: resources.map(resourceBody) }
 	const request: typeof SessionRequest.Type | undefined =
 		!ready || agent === undefined
 			? undefined
@@ -379,7 +380,7 @@ const sessionState = (
 						: {
 								initial_events: [{ type: "user.message", content: [{ type: "text", text: task }] }],
 							}),
-					...(resources.length === 0 ? {} : { resources: resources.map(resourceBody) }),
+					...resourceInputs,
 					...workspaceBindings(
 						findServers(agent),
 						workspace.vaultIds,
@@ -396,6 +397,7 @@ const sessionState = (
 		ownerGone,
 		checking,
 		resources,
+		resourceInputs,
 		mounts,
 		credentials,
 		checkingCredentials,
@@ -643,16 +645,17 @@ const SessionForm = Html.component({
 				}
 				const key = model.attempt?.intent === info.intent ? model.attempt.key : newIdempotencyKey()
 				const attempt =
-					info.retry ??
-					(info.request === undefined
-						? null
-						: {
-								key,
-								intent: info.intent,
-								body: info.request,
-								retry: false,
-								refused: false,
-							})
+					info.retry === null
+						? info.request === undefined
+							? null
+							: {
+									key,
+									intent: info.intent,
+									body: info.request,
+									retry: false,
+									refused: false,
+								}
+						: { ...info.retry, body: { ...info.retry.body, ...info.resourceInputs } }
 				if (attempt === null) {
 					return model
 				}

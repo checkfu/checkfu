@@ -722,6 +722,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	}
 	const report = matrix(source, [evidence])
 	expect(report.cases.filter(({ group }) => group === "project")).toMatchObject([
+		{ id: "inbound-integrations", surfaces: ["api"], status: "unverified" },
 		{ id: "oauth-native-recovery", surfaces: [], status: "unverified" },
 		{ id: "private-rpc-roles", surfaces: [], status: "unverified" },
 		{ id: "model-request-accounting", surfaces: ["api"], status: "unverified" },
@@ -740,6 +741,7 @@ it("credits the project interfaces only for the actions each performs", () => {
 	expect(
 		failedProducer.cases.filter(({ group }) => group === "project").map(({ status }) => status),
 	).toEqual([
+		"unverified",
 		"unverified",
 		"unverified",
 		"unverified",

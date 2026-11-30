@@ -31,6 +31,8 @@ import {
 	credentialAccessInVault,
 } from "./Connection/CredentialCustody.ts"
 import { ProviderCredentialRegistry } from "./Connection/ProviderCredentialRegistry.ts"
+import { InboundObjectsLive } from "./Incoming/InboundObjects.ts"
+import { InboundSecretsLive } from "./Incoming/InboundSecrets.ts"
 import { ApiWorker, calledBy } from "./Api.ts"
 import { OwnerOAuthApi } from "./Connection/OwnerOAuthApi.ts"
 import type { ApiCaller } from "./Api.ts"
@@ -287,6 +289,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	FileStoreLive,
 	CustomToolFaultsLive,
 	ProviderCredentialRegistryLive,
+	InboundObjectsLive.pipe(Layer.provide([CheckfuLive, PlacedObjectHost, InboundSecretsLive])),
 	Layer.succeed(ViewEventsOverObjectSockets, true),
 	ArtifactLinksLive.pipe(Layer.provide(Mac.layerWebCrypto)),
 	HarnessLive,
@@ -313,125 +316,124 @@ export const API_WORKER_PROPS = {
 	},
 } satisfies Cloudflare.WorkerProps
 
-export default ApiWorker.make(
-	Effect.gen(function* () {
-		const { api } = yield* customDomains
-		const customCatalogProps = yield* apiWorkerCustomProvidersProps
-		const { apiWorkerWebhookEgressProps } = yield* Effect.promise(
-			() => import("./Webhooks/WebhookEgressConfig.ts"),
-		)
-		const webhookEgressProps = yield* apiWorkerWebhookEgressProps
-		const mergedEnv = {
-			...(yield* apiCustomHarnessEnv),
-			...customCatalogProps.env,
-			...webhookEgressProps.env,
-		}
-		return {
-			...API_WORKER_PROPS,
-			...api,
-			...(Object.keys(mergedEnv).length === 0 ? {} : { env: mergedEnv }),
-		}
-	}),
-	Effect.gen(function* () {
-		const scope = Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope))
-		if (scope === undefined) {
-			return yield* Effect.die(new Error("ApiWorker requires an owning instance Scope."))
-		}
-		const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
-		const handler = yield* makeApiHandler.pipe(
-			Scope.provide(scope),
+export const apiWorkerProps = Effect.gen(function* () {
+	const { api } = yield* customDomains
+	const customCatalogProps = yield* apiWorkerCustomProvidersProps
+	const { apiWorkerWebhookEgressProps } = yield* Effect.promise(
+		() => import("./Webhooks/WebhookEgressConfig.ts"),
+	)
+	const webhookEgressProps = yield* apiWorkerWebhookEgressProps
+	const mergedEnv = {
+		...(yield* apiCustomHarnessEnv),
+		...customCatalogProps.env,
+		...webhookEgressProps.env,
+	}
+	return {
+		...API_WORKER_PROPS,
+		...api,
+		...(Object.keys(mergedEnv).length === 0 ? {} : { env: mergedEnv }),
+	}
+})
+
+export const apiWorkerImplementation = Effect.gen(function* () {
+	const scope = Option.getOrUndefined(yield* Effect.serviceOption(Scope.Scope))
+	if (scope === undefined) {
+		return yield* Effect.die(new Error("ApiWorker requires an owning instance Scope."))
+	}
+	const services = yield* Layer.buildWithScope(ApiWorkerLive, scope)
+	const handler = yield* makeApiHandler.pipe(
+		Scope.provide(scope),
+		Effect.provide(services),
+		Effect.provideService(RuntimeContext, yield* Cloudflare.Worker),
+	)
+	const memory = yield* SessionMemoryAccess.pipe(Effect.provide(services))
+	const machineCredentials = yield* MachineCredentialAccess.pipe(Effect.provide(services))
+	const artifacts = yield* SessionArtifactAccess.pipe(Effect.provide(services))
+	const saves = yield* Effect.cached(
+		Effect.promise(() => import("./SessionArtifactSaves.ts")).pipe(
+			Effect.flatMap(({ SessionArtifactSaves }) => SessionArtifactSaves),
 			Effect.provide(services),
-			Effect.provideService(RuntimeContext, yield* Cloudflare.Worker),
-		)
-		const memory = yield* SessionMemoryAccess.pipe(Effect.provide(services))
-		const machineCredentials = yield* MachineCredentialAccess.pipe(Effect.provide(services))
-		const artifacts = yield* SessionArtifactAccess.pipe(Effect.provide(services))
-		const saves = yield* Effect.cached(
-			Effect.promise(() => import("./SessionArtifactSaves.ts")).pipe(
-				Effect.flatMap(({ SessionArtifactSaves }) => SessionArtifactSaves),
-				Effect.provide(services),
+		),
+	)
+	const visitorData = yield* Effect.cached(
+		Effect.promise(() => import("./ArtifactData/VisitorData.ts")).pipe(
+			Effect.flatMap(({ VisitorData }) => VisitorData),
+			Effect.provide(services),
+		),
+	)
+	const resolveArtifactVersion = yield* ArtifactVersionResolver.pipe(Effect.provide(services))
+	const resolvePublication = yield* PublicationResolver.pipe(Effect.provide(services))
+	const runtime = yield* Cloudflare.Worker
+	const from =
+		(caller: ApiCaller) =>
+		<A, E>(call: Effect.Effect<A, E>) =>
+			calledBy(caller)(call).pipe(Effect.provideService(RuntimeContext, runtime))
+	const fromHarness = from("harness")
+	const fromContent = from("content")
+	const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
+	return ApiWorker.of({
+		startMcpAuthorization: (request) =>
+			from("app")(oauth.startMcpAuthorization(request).pipe(Effect.provide(services))),
+		stageMcpAuthorization: (...args) =>
+			from("app")(oauth.stageMcpAuthorization(...args).pipe(Effect.provide(services))),
+		confirmMcpAuthorization: (...args) =>
+			from("app")(oauth.confirmMcpAuthorization(...args).pipe(Effect.provide(services))),
+		mcpAuthorizationStatus: (...args) =>
+			from("app")(oauth.mcpAuthorizationStatus(...args).pipe(Effect.provide(services))),
+		...handler,
+		beginModelUsage: (input) =>
+			fromHarness(
+				Effect.gen(function* () {
+					yield* decodeUsagePricing(input.pricing_json)
+					const decision = yield* BeginModelUsageDecision
+					yield* decision.send(new BeginModelUsage(input))
+					return { ok: true as const }
+				}).pipe(
+					Effect.provide(services),
+					Effect.orElseSucceed(() => ({ ok: false as const })),
+				),
 			),
-		)
-		const visitorData = yield* Effect.cached(
-			Effect.promise(() => import("./ArtifactData/VisitorData.ts")).pipe(
-				Effect.flatMap(({ VisitorData }) => VisitorData),
-				Effect.provide(services),
+		settleModelUsage: (input) =>
+			fromHarness(
+				Effect.gen(function* () {
+					const decision = yield* SettleModelUsageDecision
+					yield* decision.send(new SettleModelUsage(input))
+					return { ok: true as const }
+				}).pipe(
+					Effect.provide(services),
+					Effect.orElseSucceed(() => ({ ok: false as const })),
+				),
 			),
-		)
-		const resolveArtifactVersion = yield* ArtifactVersionResolver.pipe(Effect.provide(services))
-		const resolvePublication = yield* PublicationResolver.pipe(Effect.provide(services))
-		const runtime = yield* Cloudflare.Worker
-		const from =
-			(caller: ApiCaller) =>
-			<A, E>(call: Effect.Effect<A, E>) =>
-				calledBy(caller)(call).pipe(Effect.provideService(RuntimeContext, runtime))
-		const fromHarness = from("harness")
-		const fromContent = from("content")
-		const oauth = yield* OwnerOAuthApi.pipe(Effect.provide(services))
-		return ApiWorker.of({
-			startMcpAuthorization: (request) =>
-				from("app")(oauth.startMcpAuthorization(request).pipe(Effect.provide(services))),
-			stageMcpAuthorization: (...args) =>
-				from("app")(oauth.stageMcpAuthorization(...args).pipe(Effect.provide(services))),
-			confirmMcpAuthorization: (...args) =>
-				from("app")(oauth.confirmMcpAuthorization(...args).pipe(Effect.provide(services))),
-			mcpAuthorizationStatus: (...args) =>
-				from("app")(oauth.mcpAuthorizationStatus(...args).pipe(Effect.provide(services))),
-			...handler,
-			beginModelUsage: (input) =>
-				fromHarness(
-					Effect.gen(function* () {
-						yield* decodeUsagePricing(input.pricing_json)
-						const decision = yield* BeginModelUsageDecision
-						yield* decision.send(new BeginModelUsage(input))
-						return { ok: true as const }
-					}).pipe(
-						Effect.provide(services),
-						Effect.orElseSucceed(() => ({ ok: false as const })),
-					),
-				),
-			settleModelUsage: (input) =>
-				fromHarness(
-					Effect.gen(function* () {
-						const decision = yield* SettleModelUsageDecision
-						yield* decision.send(new SettleModelUsage(input))
-						return { ok: true as const }
-					}).pipe(
-						Effect.provide(services),
-						Effect.orElseSucceed(() => ({ ok: false as const })),
-					),
-				),
-			credentialAccess: (vaultId, credentialId) =>
-				fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
-			machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
-			artifactData: (address, call) =>
-				fromContent(Effect.flatMap(visitorData, (serve) => serve(address, call))),
-			resolveArtifactVersion: (...args) => fromContent(resolveArtifactVersion(...args)),
-			resolvePublication: (...args) => fromContent(resolvePublication(...args)),
-			memoryMounts: (sessionId) => fromHarness(Effect.orDie(memory.memoryMounts(sessionId))),
-			memoryList: (sessionId, name, after) =>
-				fromHarness(Effect.orDie(memory.memoryList(sessionId, name, after))),
-			memoryStat: (sessionId, name, path) =>
-				fromHarness(Effect.orDie(memory.memoryStat(sessionId, name, path))),
-			memoryRead: (sessionId, name, path) =>
-				fromHarness(Effect.orDie(memory.memoryRead(sessionId, name, path))),
-			memoryWrite: (sessionId, name, path, content, exclusive) =>
-				fromHarness(Effect.orDie(memory.memoryWrite(sessionId, name, path, content, exclusive))),
-			memoryRemove: (sessionId, name, path, expected) =>
-				fromHarness(Effect.orDie(memory.memoryRemove(sessionId, name, path, expected))),
-			artifactMounts: (sessionId) => fromHarness(Effect.orDie(artifacts.artifactMounts(sessionId))),
-			artifactFiles: (sessionId, mountPath, path) =>
-				fromHarness(Effect.orDie(artifacts.artifactFiles(sessionId, mountPath, path))),
-			artifactRead: (sessionId, mountPath, path, offset, length) =>
-				fromHarness(
-					Effect.orDie(artifacts.artifactRead(sessionId, mountPath, path, offset, length)),
-				),
-			sessionFileSave: (...args) =>
-				fromHarness(Effect.flatMap(saves, (service) => service.sessionFileSave(...args))),
-			sessionArtifactSave: (...args) =>
-				fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSave(...args))),
-			sessionArtifactData: (...args) =>
-				fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactData(...args))),
-		})
-	}),
-)
+		credentialAccess: (vaultId, credentialId) =>
+			fromHarness(credentialAccessInVault(vaultId, credentialId).pipe(Effect.provide(services))),
+		machineCredentials: (sessionId) => fromHarness(machineCredentials(sessionId)),
+		artifactData: (address, call) =>
+			fromContent(Effect.flatMap(visitorData, (serve) => serve(address, call))),
+		resolveArtifactVersion: (...args) => fromContent(resolveArtifactVersion(...args)),
+		resolvePublication: (...args) => fromContent(resolvePublication(...args)),
+		memoryMounts: (sessionId) => fromHarness(Effect.orDie(memory.memoryMounts(sessionId))),
+		memoryList: (sessionId, name, after) =>
+			fromHarness(Effect.orDie(memory.memoryList(sessionId, name, after))),
+		memoryStat: (sessionId, name, path) =>
+			fromHarness(Effect.orDie(memory.memoryStat(sessionId, name, path))),
+		memoryRead: (sessionId, name, path) =>
+			fromHarness(Effect.orDie(memory.memoryRead(sessionId, name, path))),
+		memoryWrite: (sessionId, name, path, content, exclusive) =>
+			fromHarness(Effect.orDie(memory.memoryWrite(sessionId, name, path, content, exclusive))),
+		memoryRemove: (sessionId, name, path, expected) =>
+			fromHarness(Effect.orDie(memory.memoryRemove(sessionId, name, path, expected))),
+		artifactMounts: (sessionId) => fromHarness(Effect.orDie(artifacts.artifactMounts(sessionId))),
+		artifactFiles: (sessionId, mountPath, path) =>
+			fromHarness(Effect.orDie(artifacts.artifactFiles(sessionId, mountPath, path))),
+		artifactRead: (sessionId, mountPath, path, offset, length) =>
+			fromHarness(Effect.orDie(artifacts.artifactRead(sessionId, mountPath, path, offset, length))),
+		sessionFileSave: (...args) =>
+			fromHarness(Effect.flatMap(saves, (service) => service.sessionFileSave(...args))),
+		sessionArtifactSave: (...args) =>
+			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactSave(...args))),
+		sessionArtifactData: (...args) =>
+			fromHarness(Effect.flatMap(saves, (service) => service.sessionArtifactData(...args))),
+	})
+})
+
+export default ApiWorker.make(apiWorkerProps, apiWorkerImplementation)
