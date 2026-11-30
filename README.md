@@ -6,7 +6,7 @@
 
 **Open-source managed agents for any model. Runs in your own Cloudflare account.**
 
-[![CI](https://github.com/checkfu/checkfu/actions/workflows/ci.yml/badge.svg)](https://github.com/checkfu/checkfu/actions/workflows/ci.yml)
+[![CI](https://github.com/checkfu/checkfu/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/checkfu/checkfu/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-docs.checkfu.com-black.svg)](https://docs.checkfu.com)
 
@@ -25,86 +25,110 @@ checkfu deploy
 
 ## Interfaces
 
-Every interface calls the same HTTP API.
+Every interface calls the same `/v1` HTTP API.
 
-- **CLI ([`apps/cli`](apps/cli/README.md)):** Deployments, interactive sessions, resource commands, `--format`, and GJSON `--transform`.
+### CLI
 
-  ```sh
-  checkfu agents create --name Assistant --model your-model-id
-  checkfu environments create --name default
-  checkfu sessions create --agent <agent-id> --environment-id <environment-id>
-  checkfu sessions connect <session-id>
-  ```
+Interactive sessions, deployments, resource commands, `--format`, and GJSON `--transform`. See [`apps/cli`](apps/cli/README.md).
 
-- **TypeScript SDK ([`packages/sdk`](packages/sdk/README.md)):** Promise and Effect clients (`npm install @checkfu/sdk`).
+```sh
+checkfu agents create --name Assistant --model your-model-id
+checkfu environments create --name default
+checkfu sessions create --agent <agent-id> --environment-id <environment-id>
+checkfu sessions connect <session-id>
+```
 
-  ```ts
-  import Checkfu from "@checkfu/sdk"
+### TypeScript SDK
 
-  const client = new Checkfu({
-    baseUrl: "https://your-api.workers.dev",
-    apiKey: process.env.CHECKFU_API_KEY,
-  })
-  const session = await client.waitForPending(
-    await client.sessions.create({ agent: "<agent-id>", environment_id: "<environment-id>" }),
-  )
-  await client.sessions.events.send(session.id, {
-    events: [{ type: "user.message", content: [{ type: "text", text: "Write a short status report." }] }],
-  })
-  for await (const event of await client.sessions.events.stream(session.id)) {
-    if (event.type === "agent.message") console.log(event.content.map((b) => b.text).join(""))
-    if (event.type === "session.status_terminated") break
-    if (event.type === "session.status_idle") {
-      if (event.stop_reason.type === "requires_action") {
-        console.log("Waiting for tool answers", event.stop_reason.event_ids, "at sequence", event.seq)
-      }
-      break
+Promise and Effect clients in [`@checkfu/sdk`](packages/sdk/README.md). Install with `npm install @checkfu/sdk`.
+
+```ts
+import Checkfu from "@checkfu/sdk"
+
+const client = new Checkfu({ baseUrl: "https://your-api.workers.dev" })
+const session = await client.waitForPending(
+  await client.sessions.create({
+    agent: "<agent-id>",
+    environment_id: "<environment-id>",
+  }),
+)
+await client.sessions.events.send(session.id, {
+  events: [
+    { type: "user.message", content: [{ type: "text", text: "Write a status report." }] },
+  ],
+})
+for await (const event of await client.sessions.events.stream(session.id)) {
+  if (event.type === "agent.message") {
+    console.log(event.content.map((b) => b.text).join(""))
+  }
+  if (event.type === "session.status_idle" || event.type === "session.status_terminated") {
+    break
+  }
+}
+```
+
+If `stop_reason.type === "requires_action"`, send the tool answers and reopen the stream with `{ after: event.seq }`.
+
+### HTTP API
+
+REST and SSE under `/v1/*`, plus `GET /openapi.json` for client generation.
+
+```sh
+curl -N "https://your-api.workers.dev/v1/sessions/<session-id>/events/stream" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY"
+```
+
+### MCP
+
+Streamable HTTP tools for any MCP client. With `@modelcontextprotocol/client`, set `{ versionNegotiation: { mode: "auto" } }`.
+
+```json
+{
+  "mcpServers": {
+    "checkfu": {
+      "type": "http",
+      "url": "https://your-mcp.workers.dev/mcp",
+      "headers": { "Authorization": "Bearer ${CHECKFU_API_KEY}" }
     }
   }
-  ```
+}
+```
 
-  A `requires_action` stop pauses the turn until you send the matching tool answers and reopen the stream with `{ after: event.seq }`. Other idle reasons settle the turn, and archived sessions close the stream once their final events are read.
+### YAML and Markdown
 
-- **HTTP API (`/v1/*`):** REST + SSE with `Authorization: Bearer $CHECKFU_API_KEY`, plus `GET /openapi.json` for client generation.
+Sync Agent, Environment, Deployment, Memory Store, and Vault files through `checkfu-lock.json`. See [Agents as code](apps/docs/guides/agents-as-code.mdx).
 
-  ```sh
-  curl -N "https://your-api.workers.dev/v1/sessions/<session-id>/events/stream" \
-    -H "Authorization: Bearer $CHECKFU_API_KEY"
-  ```
+```md
+---
+# agents/support.md
+name: Support
+model: your-model-id
+---
 
-- **MCP:** Exposes Checkfu operations as tools at `https://your-mcp.workers.dev/mcp` (`Authorization: Bearer $CHECKFU_API_KEY`). With `@modelcontextprotocol/client`, set `{ versionNegotiation: { mode: "auto" } }`.
+Answer support questions and cite the source you used.
+```
 
-- **Dashboard:** Sign in at the URL printed by `deploy` with `CHECKFU_API_KEY` to edit resources, manage credentials and artifact publications, watch live sessions, or export agents as code.
+```sh
+checkfu apply . --dry-run
+checkfu apply . --yes
+```
 
-- **YAML and Markdown ([Agents as code](apps/docs/guides/agents-as-code.mdx)):** Reconcile Agent, Environment, Deployment, Memory Store, and Vault files through `checkfu-lock.json`.
+### Dashboard
 
-  ```md
-  ---
-  # agents/support.md
-  name: Support
-  model: your-model-id
-  ---
-
-  Answer support questions and cite the source you used.
-  ```
-
-  ```sh
-  checkfu apply . --dry-run
-  checkfu apply . --yes
-  ```
+Open the Dashboard URL printed by `checkfu deploy` and sign in with `CHECKFU_API_KEY` to watch live sessions, manage Vaults and Integrations, publish Artifacts, or export Agents as code.
 
 ## Resources
 
 | Resource | Endpoint | Purpose |
 | :--- | :--- | :--- |
 | **Agent** | `/v1/agents` | Harness, model, instructions, and tools. Every edit saves a new version. |
-| **Environment** | `/v1/environments` | Sandbox setup and networking policy (`unrestricted`, or `limited` host/MCP/package allowlists). |
+| **Environment** | `/v1/environments` | Sandbox setup and networking policy: `unrestricted`, or `limited` host, MCP, and package allowlists. |
 | **Session** | `/v1/sessions` | Conversation, `/workspace` filesystem, and Linux shell bound to a pinned Agent version, Environment, and mounts. |
 | **Memory store** | `/v1/memory_stores` | Cross-session UTF-8 files with SHA-256 preconditions, mounted at `/mnt/memory/<name>`. |
-| **File** | `/v1/files` | Immutable uploaded bytes or saved `/mnt/session/outputs` (`GET /v1/sessions/{id}/outputs` -> `GET /v1/files/{id}/content`). |
+| **File** | `/v1/files` | Immutable uploads or saved `/mnt/session/outputs`, downloaded from `GET /v1/files/{id}/content`. |
 | **Artifact** | `/v1/artifacts` | Versioned file sets with document collections. Mount in a session, share by signed link, or publish as a sandboxed site. |
 | **Vault** | `/v1/vaults` | Scoped secrets and OAuth connectors for MCP servers, OpenAPI toolsets, and workspace requests, isolated in a `Connection` Durable Object. Model provider keys live at `/v1/provider_credentials`. |
-| **Deployment** | `/v1/deployments` | Scheduled (cron with IANA timezone), manual, or [incoming integration](apps/docs/guides/incoming-integrations.mdx) (`/v1/inbound_bindings` for GitHub, Linear, Notion, Discord, and signed webhooks) session runs (`/v1/automations` remains supported). |
+| **Deployment** | `/v1/deployments` | Cron, manual, or [incoming integration](apps/docs/guides/incoming-integrations.mdx) runs from GitHub, Linear, Notion, Discord, and signed webhooks. `/v1/automations` remains supported. |
 | **Webhook** | `/v1/webhooks` | Standard Webhooks HMAC-signed event subscriptions with Durable Object fan-out, retries, and delivery history. |
 
 ## Agent harnesses
@@ -127,47 +151,47 @@ Every harness shares Checkfu's workspace tools, mounts, MCP and OpenAPI toolsets
 
 ## Architecture
 
-- **Pi (`@earendil-works/pi-ai`, `pi-durable`, `pi-codemode`, [`@checkfu/pi-providers`](packages/pi-providers/README.md)):** Runs durable sessions in `PiSession` Durable Objects across Anthropic, OpenAI, OpenRouter, Cloudflare AI Gateway, Workers AI, and custom `CHECKFU_PROVIDERS`.
-- **Alchemy (`alchemy`, `@alchemy.run/cloudflare`, `@alchemy.run/domain`):** Declares all Cloudflare resources in `alchemy.run.ts` (no `wrangler.toml`) and runs event-sourced aggregates, decisions, sagas, and views proved with **Z3**.
-- **Effect & Forge (`effect`, `@cloudflare/forge`):** Defines routes, events, and errors once in `CheckfuApi` and generates `openapi.json`, `@checkfu/sdk`, the CLI, and the MCP server.
-- **Cloudflare (`@cloudflare/computer`, Durable Objects, D1, R2):** Isolates per-session filesystems, Linux shells, credentials, and webhook delivery in Durable Objects, with D1 for lists and R2 for Files and Artifact versions.
+| Layer | Packages | Role |
+| :--- | :--- | :--- |
+| **Pi** | `@earendil-works/pi-ai`, `pi-durable`, `pi-codemode`, [`@checkfu/pi-providers`](packages/pi-providers/README.md) | Durable sessions in `PiSession` Durable Objects across built-in and custom providers. |
+| **Alchemy** | `alchemy`, `@alchemy.run/cloudflare`, `@alchemy.run/domain` | Infrastructure in `alchemy.run.ts` (no `wrangler.toml`) and event-sourced domain logic proved with **Z3**. |
+| **Effect & Forge** | `effect`, `@cloudflare/forge` | Single `CheckfuApi` schema generating `openapi.json`, `@checkfu/sdk`, the CLI, and the MCP server. |
+| **Cloudflare** | `@cloudflare/computer`, Durable Objects, D1, R2 | Per-session filesystems, Linux shells, Vault connections, and webhooks in Durable Objects; D1 lists; R2 bytes. |
 
 ```text
 Clients, Dashboard, and MCP ──► ApiWorker ──► D1 lists and R2 storage
-                                     │
-                                     ├── Pinned Pi ──► PiHarnessWorker / PiSession
-                                     │                       └──► CodemodeSandboxWorker (QuickJS)
-                                     │
-                                     └── Pinned alternate ──► AlternateHarnessWorker
-                                                               └── DurableHarnessSession
-                                                                   ├── DeepSeek
-                                                                   ├── OpenCode
-                                                                   ├── Native harness container
-                                                                   └── Custom HTTPS endpoint
+                                  │
+                                  ├── Pinned Pi ──► PiHarnessWorker / PiSession
+                                  │                   └──► CodemodeSandboxWorker (QuickJS)
+                                  │
+                                  └── Pinned alternate ──► AlternateHarnessWorker
+                                                            └── DurableHarnessSession
+                                                                ├── DeepSeek
+                                                                ├── OpenCode
+                                                                ├── Native harness container
+                                                                └── Custom HTTPS endpoint
 
-Both runtime Workers ──► SessionWorkspace and Connection Durable Objects
-                             └── Linux workspace and Vault connections
-
-Browser viewers ──► ContentWorker ──► R2 file and site bytes
+Both runtime Workers ──► SessionWorkspace & Connection Durable Objects
+Browser viewers      ──► ContentWorker ──► R2 file and site bytes
 ```
 
 ```text
-  Session tools
-   ├── Filesystem (SessionWorkspace DO)
-   │    ├── /workspace/<repo>        ◄── Cloned GitHub repos + scoped git fetch/pull/push
-   │    ├── /mnt/memory/<store>      ◄── Live read/write or read-only MemoryStore passthrough
-   │    ├── /mnt/artifacts/<name>    ◄── Version-pinned read-only R2 Artifact passthrough
-   │    ├── /mnt/session/uploads/<name> ◄── Read-only File attachment
-   │    ├── /mnt/skills/<name>       ◄── Validated SKILL.md + resources (read-only)
-   │    └── /mnt/session/outputs     ──► Can be saved as Files after a qualifying final reply
-   │
-   └── Tool Execution
-        ├── File, git & bash tools   ──► SessionWorkspace DO + on-demand Linux machine
-        ├── save_artifact           ──► Save a workspace directory as an Artifact version
-        ├── artifact_data           ──► Read and write collections on an Artifact saved in this session
-        ├── Pi codemode (JS scripts) ──► CodemodeSandboxWorker (QuickJS, no network/timers, journaled)
-        ├── MCP & OpenAPI tools      ──► Connection DO (attaches scoped vault credential; enforces approvals)
-        └── Custom tools             ──► Pauses session (requires_action, $0 compute) until app posts result
+Session tools
+ ├── Filesystem (SessionWorkspace DO)
+ │    ├── /workspace/<repo>           ◄── Cloned GitHub repos + scoped git fetch/pull/push
+ │    ├── /mnt/memory/<store>         ◄── Read/write or read-only MemoryStore passthrough
+ │    ├── /mnt/artifacts/<name>       ◄── Version-pinned read-only Artifact passthrough
+ │    ├── /mnt/session/uploads/<name> ◄── Read-only File attachment
+ │    ├── /mnt/skills/<name>          ◄── Validated SKILL.md + resources (read-only)
+ │    └── /mnt/session/outputs        ──► Saved as Files after a qualifying final reply
+ │
+ └── Tool execution
+      ├── File, git & bash ──► SessionWorkspace DO + on-demand Linux machine
+      ├── save_artifact    ──► Save a workspace directory as an Artifact version
+      ├── artifact_data    ──► Read/write collections on an Artifact saved in this session
+      ├── Pi codemode      ──► CodemodeSandboxWorker (QuickJS, no network/timers)
+      ├── MCP & OpenAPI    ──► Connection DO (scoped vault credential + approvals)
+      └── Custom tools     ──► Pauses session (requires_action, $0 compute) for app reply
 ```
 
 ## Development
