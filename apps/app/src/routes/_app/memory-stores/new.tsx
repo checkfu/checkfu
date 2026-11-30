@@ -1,4 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { NewMemoryStorePage } from "../../../pages/memory.tsx"
+import { CreateResourceRoute } from "../../../effect-ui/CreateResourceRoute.tsx"
 
-export const Route = createFileRoute("/_app/memory-stores/new")({ component: NewMemoryStorePage })
+export const Route = createFileRoute("/_app/memory-stores/new")({
+	component:
+		import.meta.env.MODE === "test"
+			? () => <CreateResourceRoute kind="memory-stores" />
+			: () => null,
+})

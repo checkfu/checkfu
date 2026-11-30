@@ -2,52 +2,15 @@ import type { SessionScheduleSeed } from "./session-schedule.ts"
 import type { CreateAutomationBody, UpdateAutomationBody } from "@checkfu/sdk/Api"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
-import { contextBody, contextOf, emptyContext } from "./automation-context.ts"
+import { contextBody } from "./automation-context.ts"
 import type { AutomationContext } from "./automation-context.ts"
 
-export interface AutomationDraft {
-	readonly name: string
-	readonly description: string
-	readonly agentId: string
-	readonly environmentId: string
-	readonly message: string
-	readonly expression: string
-	readonly timezone: string
-	readonly agentPin: JsonAutomation["agent"] | undefined
-	readonly context: AutomationContext
-}
+import { messageOf } from "./automation-labels.ts"
+import type { AutomationDraft } from "./automation-form-draft.ts"
 
-export const localTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
-
-export const emptyDraft = (timezone: string): AutomationDraft => ({
-	name: "",
-	description: "",
-	agentId: "",
-	environmentId: "",
-	message: "",
-	expression: "0 9 * * 1-5",
-	timezone,
-	agentPin: undefined,
-	context: emptyContext(),
-})
-
-export const messageOf = (automation: JsonAutomation): string =>
-	automation.initial_events
-		.flatMap((event) => event.content)
-		.map((block) => block.text)
-		.join("\n")
-
-export const draftOf = (automation: JsonAutomation): AutomationDraft => ({
-	name: automation.name,
-	description: automation.description ?? "",
-	agentId: automation.agent.id,
-	environmentId: automation.environment_id,
-	message: messageOf(automation),
-	expression: automation.schedule.expression,
-	timezone: automation.schedule.timezone,
-	agentPin: automation.agent,
-	context: contextOf(automation),
-})
+export { firingLabel, messageOf } from "./automation-labels.ts"
+export { draftOf, emptyDraft, localTimezone } from "./automation-form-draft.ts"
+export type { AutomationDraft } from "./automation-form-draft.ts"
 
 const initialEvents = (message: string) => [
 	{ type: "user.message" as const, content: [{ type: "text" as const, text: message.trim() }] },
@@ -215,39 +178,6 @@ export const rebaseDraft = (
 				inputs.custom_tools === undefined ? latest.context.customTools : draft.context.customTools,
 		},
 	}
-}
-
-const firingFormat = (timeZone: string, withYear: boolean) =>
-	new Intl.DateTimeFormat(undefined, {
-		weekday: "short",
-		...(withYear ? { year: "numeric" } : {}),
-		month: "short",
-		day: "numeric",
-		hour: "numeric",
-		minute: "2-digit",
-		timeZone,
-		timeZoneName: "short",
-	})
-
-const yearFormat = (timeZone: string) =>
-	new Intl.DateTimeFormat("en", { calendar: "gregory", year: "numeric", timeZone })
-
-const firingYear = (timeZone: string) => {
-	try {
-		return yearFormat(timeZone)
-	} catch (error) {
-		if (error instanceof RangeError) {
-			return yearFormat("UTC")
-		}
-		throw error
-	}
-}
-
-export const firingLabel = (iso: string, timezone: string, now = Date.now()): string => {
-	const at = new Date(iso)
-	const year = firingYear(timezone)
-	const withYear = year.format(at) !== year.format(now)
-	return firingFormat(year.resolvedOptions().timeZone, withYear).format(at)
 }
 
 export const scheduledBody = (

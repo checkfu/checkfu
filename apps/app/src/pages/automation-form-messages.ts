@@ -1,0 +1,46 @@
+import { UiSchema } from "@effect/ui"
+import { Schema } from "effect"
+import { Automation, CustomTools, Draft } from "../effect-ui/AutomationData.ts"
+import { AddKind, ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
+
+const Kind = Schema.Literals(["agent", "environment", "vault"])
+export const Text = Schema.Literals(["name", "description", "message", "expression", "timezone"])
+export const Receipt = Schema.Struct({
+	id: Schema.String,
+	signedOut: Schema.Boolean,
+	submitted: Draft,
+})
+export const Conflict = Schema.Struct({ label: Schema.String, value: Schema.NullOr(Schema.String) })
+export const Message = UiSchema.TaggedEnum({
+	ChangeText: { field: Text, value: Schema.String },
+	ChangeChoice: { kind: Schema.Literals(["agent", "environment"]), id: Schema.String },
+	ChangeWorkspace: { workspace: Workspace },
+	ChangeTools: { value: CustomTools },
+	AddedResource: { kind: AddKind },
+	ChangedResource: { row: ResourceRow },
+	RemovedResource: { key: Schema.String },
+	ToggleContext: {},
+	ToggleFiles: {},
+	FileSelected: { id: Schema.String },
+	UploadBlocked: { blocked: Schema.Boolean },
+	RemoveBinding: { name: Schema.String },
+	More: { kind: Kind },
+	Retry: { kind: Kind },
+	RetryAgent: {},
+	RetryMounts: {},
+	RetryCredentials: {},
+	Submit: {},
+	Saved: { id: Schema.String },
+	Review: { latest: Automation, draft: Draft, conflicts: Schema.Array(Conflict) },
+	Accepted: { receipt: Receipt },
+	Failed: {
+		message: Schema.String,
+		code: Schema.NullOr(Schema.String),
+		signedOut: Schema.Boolean,
+		missing: Schema.Boolean,
+	},
+	CheckReceipt: {},
+	Checked: { id: Schema.String, visible: Schema.Boolean, signedOut: Schema.Boolean },
+	Navigate: { href: Schema.String },
+	Cancel: {},
+})

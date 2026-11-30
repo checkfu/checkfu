@@ -1,3 +1,5 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
 import type { JsonSession } from "@checkfu/sdk/client"
 import { shortId } from "@checkfu/ui/format"
 import { Description, DescriptionList } from "@checkfu/ui/page-header"
@@ -16,7 +18,7 @@ export function SessionBindings({
 		<DescriptionList>
 			{session.mcp_server_credentials.map((pair) => (
 				<Description key={pair.mcp_server_name} label={`MCP server ${pair.mcp_server_name}`}>
-					<span className="font-mono text-xs">
+					<span {...stylex.props(ui.codeSmall)}>
 						Credential {shortId(pair.credential_id)}
 						{pair.vault_id === undefined ? null : (
 							<>
@@ -24,7 +26,7 @@ export function SessionBindings({
 								<Link
 									to="/vaults/$vaultId"
 									params={{ vaultId: pair.vault_id }}
-									className="hover:underline"
+									{...stylex.props(ui.link)}
 								>
 									vault {shortId(pair.vault_id)}
 								</Link>

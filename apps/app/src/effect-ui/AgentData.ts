@@ -1,0 +1,149 @@
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
+import { Command, Query } from "@effect/ui"
+import { Effect, Option, Schema } from "effect"
+import { checkfu } from "../api.ts"
+import { listProviderCredentials, providerNames } from "../model-provider-credentials.ts"
+import { CollectionError, collectionError } from "./Collection.ts"
+
+// Browser projections of the SDK's wire resource. Writes still go through the
+// SDK and existing definition parsers, including OpenAPI document imports.
+import {
+	McpToolset,
+	CustomTool,
+	OpenApiOperation,
+	OpenApiSelection,
+	OpenApiToolset,
+	ResourceMetadata,
+} from "./AgentReads.ts"
+
+const Policy = Schema.Literals(["", "always_allow", "always_ask"])
+const Override = Schema.Struct({
+	name: Schema.String,
+	policy: Policy,
+	enabled: Schema.optional(Schema.Boolean),
+	savedName: Schema.optionalKey(Schema.String),
+})
+export const ServerDraft = Schema.Struct({
+	row: Schema.String,
+	name: Schema.String,
+	url: Schema.String,
+	fallback: Policy,
+	defaultEnabled: Schema.optional(Schema.Boolean),
+	overrides: Schema.Array(Override),
+	stored: Schema.UndefinedOr(McpToolset),
+	savedUrl: Schema.optionalKey(Schema.String),
+})
+export const CustomToolDraft = Schema.Struct({
+	name: Schema.String,
+	description: Schema.String,
+	schema: Schema.String,
+	stored: Schema.optionalKey(CustomTool),
+	savedDescription: Schema.optional(Schema.String),
+})
+const OpenApiImport = {
+	type: Schema.Literal("openapi_toolset"),
+	name: Schema.String,
+	base_url: Schema.optionalKey(Schema.String),
+	include: Schema.optionalKey(OpenApiSelection),
+	default_config: OpenApiToolset.fields.default_config,
+	configs: OpenApiToolset.fields.configs,
+}
+const OpenApiInput = Schema.Union([
+	Schema.Struct({
+		...OpenApiToolset.fields,
+		operations: Schema.Array(
+			Schema.Struct({
+				...OpenApiOperation.fields,
+				input_schema: Schema.optionalKey(Schema.JsonObject),
+			}),
+		),
+	}),
+	Schema.Struct({ ...OpenApiImport, document: Schema.JsonObject }),
+	Schema.Struct({ ...OpenApiImport, document_url: Schema.String }),
+])
+export const Draft = Schema.Struct({
+	name: Schema.String,
+	harness: Schema.Literals(["", ...AGENT_HARNESSES]),
+	model: Schema.String,
+	modelCredential: Schema.optional(Schema.NullOr(Schema.String)),
+	system: Schema.NullOr(Schema.String),
+	description: Schema.NullOr(Schema.String),
+	metadata: Schema.optional(ResourceMetadata),
+	servers: Schema.Array(ServerDraft),
+	customTools: Schema.Array(CustomToolDraft),
+	apis: Schema.optionalKey(Schema.Array(OpenApiInput)),
+	toolOrder: Schema.Array(Schema.String),
+	savedName: Schema.optional(Schema.String),
+	savedModel: Schema.optional(Schema.String),
+})
+
+const ModelsKey = Schema.Struct({
+	search: Schema.String,
+	harness: Schema.optionalKey(Schema.Literals(AGENT_HARNESSES)),
+})
+const ModelPage = Schema.Struct({
+	rows: Schema.Array(Schema.Struct({ id: Schema.String })),
+	cursor: Schema.NullOr(Schema.String),
+	next: Schema.NullOr(Schema.String),
+})
+export class ListModels extends Query.InfiniteService<ListModels>()("dashboard/AgentModels", {
+	args: ModelsKey,
+	page: ModelPage,
+	items: (page: typeof ModelPage.Type) => page.rows,
+	key: ({ id }) => id,
+	cursor: Schema.String,
+	next: ({ next }, pages) =>
+		next === null || next.trim() === "" || pages.some(({ cursor }) => cursor === next)
+			? Option.none()
+			: Option.some(next),
+	error: CollectionError,
+	staleTime: 30_000,
+}) {
+	static readonly layer = this.toLayer(({ search, harness }, cursor) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const page = await checkfu.models.list(
+					search,
+					harness,
+					Option.getOrUndefined(cursor),
+					signal,
+				)
+				return { rows: page.data, cursor: Option.getOrNull(cursor), next: page.next_page }
+			},
+			catch: collectionError,
+		}),
+	)
+}
+
+export class RefreshModels extends Command.Service<RefreshModels>()(
+	"dashboard/RefreshAgentModels",
+	{
+		args: ModelsKey,
+		invalidates: (args) => [ListModels.entry(args)],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+const Credential = Schema.Struct({
+	id: Schema.String,
+	display_name: Schema.String,
+	provider: Schema.Literals(["openai", "anthropic", "openrouter"]),
+})
+export class AgentCredentials extends Query.Service<AgentCredentials>()(
+	"dashboard/AgentCredentials",
+	{
+		success: Schema.Array(Credential),
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(() =>
+		Effect.tryPromise({
+			try: listProviderCredentials,
+			catch: collectionError,
+		}),
+	)
+}
+export { Agent, AgentKey, GetAgent, RefreshAgent } from "./AgentReads.ts"
+export { providerNames }

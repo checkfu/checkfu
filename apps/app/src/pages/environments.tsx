@@ -1,217 +1,131 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
-import { shortId, timeAgo } from "@checkfu/ui/format"
+import { timeAgo } from "@checkfu/ui/format"
 import { Input, Select, Textarea } from "@checkfu/ui/input"
-import { DEFAULT_ENVIRONMENT_CONFIG } from "@checkfu/sdk/EnvironmentDefaults"
-import type {
-	EnvironmentConfig,
-	EnvironmentNetworking,
-	EnvironmentSetup,
-} from "@checkfu/sdk/Schemas"
+import type { EnvironmentNetworking, EnvironmentSetup } from "@checkfu/sdk/Schemas"
 import type { JsonEnvironment } from "@checkfu/sdk/client"
 import type { UpdateEnvironmentBody } from "@checkfu/sdk/Api"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
-import { DataTable } from "@checkfu/ui/table"
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query"
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { PlusIcon } from "lucide-react"
+import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState } from "react"
 import type * as React from "react"
-import { Pager } from "../pager.tsx"
 import { ApiError, checkfu } from "../api.ts"
-import { environmentQuery, environmentsPage, present } from "../queries.ts"
+import { environmentQuery, present } from "../queries.ts"
 import { LifecycleStatus } from "../status.tsx"
 import { ActionReceipt } from "../action-receipt.tsx"
-import { useAction, useSubmissionKey } from "../use-action.ts"
+import { useAction } from "../use-action.ts"
 
-const list = getRouteApi("/_app/environments/")
+import {
+	MANAGERS,
+	packageLines,
+	hostValues,
+	draftOf,
+	changesOf,
+	rebaseDraft,
+	setupConflictsOf,
+	sameHosts,
+} from "../environment-draft.ts"
+import type { EnvironmentDraft, SetupConflict, SetupField } from "../environment-draft.ts"
+
+const styles = stylex.create({
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+		borderTopStyle: "solid",
+		borderTopWidth: 1,
+		borderTopColor: color.border,
+		paddingTop: space.xl,
+	},
+	fields: {
+		minWidth: "0",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	row: {
+		display: "flex",
+		alignItems: "flex-start",
+		gap: space.md,
+	},
+	checkboxLabel: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+	},
+	form: {
+		maxWidth: "42rem",
+	},
+	environmentFields: {
+		minWidth: "0",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+	},
+	preformatted: {
+		fontFamily: font.mono,
+		fontSize: font.control,
+		whiteSpace: "pre-wrap",
+	},
+	revisionReview: {
+		marginTop: space.lg,
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+	},
+	reviewActions: {
+		display: "flex",
+		flexWrap: "wrap",
+		gap: space.md,
+	},
+	section: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+		borderTopStyle: "solid",
+		borderTopWidth: 1,
+		borderTopColor: color.border,
+		paddingTop: space.lg,
+	},
+	columns: {
+		display: "grid",
+		gap: space.md,
+		gridTemplateColumns: { default: null, [screen.sm]: "repeat(2, minmax(0, 1fr))" },
+	},
+	setupChoice: {
+		minWidth: "0",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xs,
+	},
+	preview: {
+		maxHeight: "10rem",
+		overflow: "auto",
+		fontFamily: font.mono,
+		whiteSpace: "pre-wrap",
+	},
+	action: {
+		marginTop: space.lg,
+	},
+	editorForm: {
+		maxWidth: "42rem",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+	},
+})
+
 const detail = getRouteApi("/_app/environments/$environmentId")
 const invalidates = [["environments"]] as const
 
-interface NetworkingDraft {
-	readonly type: EnvironmentNetworking["type"]
-	readonly hosts: ReadonlyArray<{ readonly key: number; readonly value: string }>
-	readonly mcp: boolean
-	readonly packageManagers: boolean
-}
-
-interface SetupDraft {
-	readonly apt: string
-	readonly npm: string
-	readonly pip: string
-	readonly script: string
-}
-
-interface EnvironmentDraft {
-	readonly name: string
-	readonly description: string
-	readonly network: NetworkingDraft
-	readonly setup: SetupDraft
-}
-
-const MANAGERS = [
-	{ key: "apt", label: "apt packages", example: "ripgrep" },
-	{ key: "npm", label: "npm packages", example: "@scope/cli@1.2.3" },
-	{ key: "pip", label: "pip packages", example: "httpie==3.2.4" },
-] as const
-const SETUP_FIELDS = [...MANAGERS, { key: "script", label: "Setup script" }] as const
-type SetupField = keyof SetupDraft
 type SetupChoice = "saved" | "draft"
-interface SetupConflict {
-	readonly key: SetupField
-	readonly label: string
-	readonly saved: string
-	readonly draft: string
-}
-
-const EMPTY_SETUP: SetupDraft = { apt: "", npm: "", pip: "", script: "" }
-
-const setupDraft = (setup: EnvironmentSetup | undefined): SetupDraft => ({
-	apt: (setup?.packages?.apt ?? []).join("\n"),
-	npm: (setup?.packages?.npm ?? []).join("\n"),
-	pip: (setup?.packages?.pip ?? []).join("\n"),
-	script: setup?.script ?? "",
-})
-
-const packageLines = (text: string): ReadonlyArray<string> =>
-	text
-		.split("\n")
-		.map((line) => line.trim())
-		.filter((line) => line !== "")
-
-const setupInput = (draft: SetupDraft): EnvironmentSetup | undefined => {
-	const packages = Object.fromEntries(
-		MANAGERS.flatMap(({ key }) => {
-			const names = packageLines(draft[key])
-			return names.length === 0 ? [] : [[key, names]]
-		}),
-	)
-	const script = draft.script.trim() === "" ? undefined : draft.script
-	const hasPackages = Object.keys(packages).length > 0
-	if (!hasPackages && script === undefined) {
-		return undefined
-	}
-	return {
-		...(hasPackages ? { packages } : {}),
-		...(script === undefined ? {} : { script }),
-	}
-}
-
-const sameSetup = (left: EnvironmentSetup | undefined, right: EnvironmentSetup | undefined) =>
-	JSON.stringify(left ?? null) === JSON.stringify(right ?? null)
-
-const configInput = (
-	networking: EnvironmentNetworking,
-	setup: EnvironmentSetup | undefined,
-): EnvironmentConfig => ({
-	type: "cloud",
-	networking,
-	...(setup === undefined ? {} : { setup }),
-})
-
-const networkDraft = (network: EnvironmentNetworking): NetworkingDraft => ({
-	type: network.type,
-	hosts:
-		network.type === "limited" ? network.allowed_hosts.map((value, key) => ({ key, value })) : [],
-	mcp: network.type === "limited" && network.allow_mcp_servers,
-	packageManagers: network.type === "limited" && network.allow_package_managers,
-})
-
-const hostValues = (hosts: NetworkingDraft["hosts"]): ReadonlyArray<string> =>
-	hosts.map(({ value }) => value).filter((value) => value !== "")
-
-const sameHosts = (left: ReadonlyArray<string>, right: ReadonlyArray<string>): boolean =>
-	left.length === right.length && left.every((host, index) => host === right[index])
-
-const networkInput = (draft: NetworkingDraft): EnvironmentNetworking =>
-	draft.type === "unrestricted"
-		? { type: "unrestricted" }
-		: {
-				type: "limited",
-				allow_mcp_servers: draft.mcp,
-				allow_package_managers: draft.packageManagers,
-				allowed_hosts: hostValues(draft.hosts),
-			}
-
-const draftOf = (environment: JsonEnvironment): EnvironmentDraft => ({
-	name: environment.name,
-	description: environment.description ?? "",
-	network: networkDraft(environment.config.networking),
-	setup: setupDraft(environment.config.setup),
-})
-
-const reviewedField = <A,>(draft: A, base: A, current: A): A => (draft === base ? current : draft)
-
-const rebaseNetwork = (
-	draft: NetworkingDraft,
-	base: NetworkingDraft,
-	current: NetworkingDraft,
-): NetworkingDraft => {
-	const hostsChanged = !sameHosts(hostValues(draft.hosts), hostValues(base.hosts))
-	if (draft.type !== current.type) {
-		const changed =
-			draft.type !== base.type ||
-			(draft.type === "limited" &&
-				(hostsChanged || draft.mcp !== base.mcp || draft.packageManagers !== base.packageManagers))
-		return changed ? draft : current
-	}
-	if (draft.type === "unrestricted") {
-		return current
-	}
-	return {
-		type: current.type,
-		hosts: hostsChanged ? draft.hosts : current.hosts,
-		mcp: reviewedField(draft.mcp, base.mcp, current.mcp),
-		packageManagers: reviewedField(
-			draft.packageManagers,
-			base.packageManagers,
-			current.packageManagers,
-		),
-	}
-}
-
-const rebaseDraft = (
-	draft: EnvironmentDraft,
-	base: EnvironmentDraft,
-	current: EnvironmentDraft,
-	keepSavedSetup: ReadonlyArray<SetupField>,
-): EnvironmentDraft => {
-	const normalizedDraft = setupDraft(setupInput(draft.setup))
-	const normalizedBase = setupDraft(setupInput(base.setup))
-	const setupValue = (key: SetupField) =>
-		keepSavedSetup.includes(key) || normalizedDraft[key] === normalizedBase[key]
-			? current.setup[key]
-			: draft.setup[key]
-	return {
-		name: reviewedField(draft.name, base.name, current.name),
-		description: reviewedField(draft.description, base.description, current.description),
-		network: rebaseNetwork(draft.network, base.network, current.network),
-		setup: {
-			apt: setupValue("apt"),
-			npm: setupValue("npm"),
-			pip: setupValue("pip"),
-			script: setupValue("script"),
-		},
-	}
-}
-
-const setupConflictsOf = (
-	draft: SetupDraft,
-	base: SetupDraft,
-	saved: SetupDraft,
-): Array<SetupConflict> => {
-	const normalizedDraft = setupDraft(setupInput(draft))
-	const normalizedBase = setupDraft(setupInput(base))
-	const normalizedSaved = setupDraft(setupInput(saved))
-	return SETUP_FIELDS.flatMap(({ key, label }) =>
-		normalizedDraft[key] !== normalizedBase[key] &&
-		normalizedSaved[key] !== normalizedBase[key] &&
-		normalizedDraft[key] !== normalizedSaved[key]
-			? [{ key, label, saved: normalizedSaved[key], draft: normalizedDraft[key] }]
-			: [],
-	)
-}
 
 function EnvironmentFields({
 	draft,
@@ -236,7 +150,7 @@ function EnvironmentFields({
 					onChange={(event) => onChange({ ...draft, description: event.target.value })}
 				/>
 			</Field>
-			<div className="space-y-4 border-t pt-4">
+			<div {...stylex.props(styles.stack)}>
 				<Field label="Network access">
 					<Select
 						value={network.type}
@@ -256,13 +170,13 @@ function EnvironmentFields({
 				</Field>
 				{network.type === "limited" ? (
 					<>
-						<fieldset className="min-w-0 space-y-2">
-							<legend className="text-sm font-medium">Allowed hosts</legend>
+						<fieldset {...stylex.props(styles.fields)}>
+							<legend {...stylex.props(ui.label)}>Allowed hosts</legend>
 							{network.hosts.map((host, index) => (
-								<div key={host.key} className="flex items-start gap-2">
+								<div key={host.key} {...stylex.props(styles.row)}>
 									<Textarea
 										aria-label={`Allowed host ${index + 1}`}
-										className="font-mono"
+										xstyle={ui.code}
 										rows={1}
 										value={host.value}
 										onChange={(event) => {
@@ -317,7 +231,7 @@ function EnvironmentFields({
 								Add host
 							</Button>
 						</fieldset>
-						<label className="flex items-center gap-2 text-sm">
+						<label {...stylex.props(styles.checkboxLabel)}>
 							<input
 								type="checkbox"
 								checked={network.mcp}
@@ -327,7 +241,7 @@ function EnvironmentFields({
 							/>
 							Allow MCP servers
 						</label>
-						<label className="flex items-center gap-2 text-sm">
+						<label {...stylex.props(styles.checkboxLabel)}>
 							<input
 								type="checkbox"
 								checked={network.packageManagers}
@@ -361,8 +275,8 @@ function SetupFields({
 		!draft.network.packageManagers &&
 		MANAGERS.some(({ key }) => packageLines(setup[key]).length > 0)
 	return (
-		<div className="space-y-4 border-t pt-4">
-			<p className="text-control text-muted-foreground">
+		<div {...stylex.props(styles.stack)}>
+			<p {...stylex.props(ui.controlHint)}>
 				Installed as root each time a session&rsquo;s machine starts, including after it wakes from
 				sleep, before the agent&rsquo;s first command. Packages install first, then the script runs.
 			</p>
@@ -370,7 +284,7 @@ function SetupFields({
 				<Field key={key} label={label} description={`One per line, such as ${example}.`}>
 					<Textarea
 						aria-label={label}
-						className="font-mono"
+						xstyle={ui.code}
 						rows={2}
 						value={setup[key]}
 						onChange={(event) =>
@@ -388,7 +302,7 @@ function SetupFields({
 			<Field label="Setup script" description="Bash, run after the packages install.">
 				<Textarea
 					aria-label="Setup script"
-					className="font-mono"
+					xstyle={ui.code}
 					rows={4}
 					value={setup.script}
 					onChange={(event) =>
@@ -397,129 +311,6 @@ function SetupFields({
 				/>
 			</Field>
 		</div>
-	)
-}
-
-export function EnvironmentsPage(): React.JSX.Element {
-	const search = list.useSearch()
-	const page = useSuspenseQuery(environmentsPage(search.page)).data
-	return (
-		<>
-			<PageHeader
-				title="Environments"
-				description="Where a session runs, and what its network may reach."
-				actions={
-					<Button size="sm" asChild>
-						<Link to="/environments/new">
-							<PlusIcon /> New environment
-						</Link>
-					</Button>
-				}
-			/>
-			<DataTable
-				rows={page.data}
-				rowKey={(environment) => environment.id}
-				empty="No environments yet."
-				columns={[
-					{
-						key: "name",
-						header: "Name",
-						cell: (environment) => (
-							<Link
-								to="/environments/$environmentId"
-								params={{ environmentId: environment.id }}
-								className="hover:underline"
-							>
-								{environment.name}
-							</Link>
-						),
-					},
-					{
-						key: "id",
-						header: "ID",
-						cell: (environment) => shortId(environment.id),
-						className: "font-mono text-xs text-muted-foreground",
-					},
-					{
-						key: "network",
-						header: "Network",
-						cell: (environment) => environment.config.networking.type,
-					},
-					{
-						key: "status",
-						header: "Status",
-						cell: (environment) => <LifecycleStatus resource={environment} />,
-					},
-					{
-						key: "updated",
-						header: "Updated",
-						cell: (environment) => timeAgo(environment.updated_at),
-						className: "text-muted-foreground",
-					},
-				]}
-			/>
-			<Pager next={page.next_page} paged={search.page !== undefined} />
-		</>
-	)
-}
-
-export function NewEnvironmentPage(): React.JSX.Element {
-	const navigate = useNavigate()
-	const [draft, setDraft] = useState<EnvironmentDraft>(() => ({
-		name: "",
-		description: "",
-		network: networkDraft(DEFAULT_ENVIRONMENT_CONFIG.networking),
-		setup: EMPTY_SETUP,
-	}))
-	const createKey = useSubmissionKey()
-	const create = useAction(
-		async () => {
-			const body = {
-				name: draft.name.trim(),
-				description: draft.description === "" ? null : draft.description,
-				config: configInput(networkInput(draft.network), setupInput(draft.setup)),
-			}
-			const environment = await checkfu.environments.create(body, createKey.keyFor(body))
-			createKey.settle()
-			return environment
-		},
-		{
-			invalidates,
-			then: (environment) =>
-				void navigate({
-					to: "/environments/$environmentId",
-					params: { environmentId: environment.id },
-				}),
-		},
-	)
-	return (
-		<>
-			<ActionReceipt
-				receipt={create.receipt}
-				href={(id) => `/environments/${encodeURIComponent(id)}`}
-			/>
-			<PageHeader
-				title="New environment"
-				breadcrumb={<Link to="/environments">Environments</Link>}
-			/>
-			<form
-				className="max-w-2xl"
-				onSubmit={(event) => {
-					event.preventDefault()
-					create.run()
-				}}
-			>
-				<fieldset disabled={create.blocked} className="min-w-0 space-y-4">
-					<EnvironmentFields draft={draft} onChange={setDraft} />
-					{create.receipt !== undefined || create.error === undefined ? null : (
-						<Callout tone="error">{create.error}</Callout>
-					)}
-					<Button type="submit" disabled={create.blocked}>
-						Create environment
-					</Button>
-				</fieldset>
-			</form>
-		</>
 	)
 }
 
@@ -627,7 +418,7 @@ function SetupDetails({
 				{setup?.script === undefined ? (
 					"None"
 				) : (
-					<pre className="font-mono text-control whitespace-pre-wrap">{setup.script}</pre>
+					<pre {...stylex.props(styles.preformatted)}>{setup.script}</pre>
 				)}
 			</Description>
 		</>
@@ -667,7 +458,7 @@ function EnvironmentReview({
 		<Callout>
 			<p>Your draft is still here. Review the current environment before saving.</p>
 			{hasNewVersion ? (
-				<div className="mt-3 space-y-3">
+				<div {...stylex.props(styles.revisionReview)}>
 					<DescriptionList>
 						<Description label="Name">{current.name}</Description>
 						<Description label="Description">{current.description || "None"}</Description>
@@ -679,7 +470,7 @@ function EnvironmentReview({
 					{conflictingHosts ? (
 						<>
 							<p>The saved and draft allowlists both changed. Choose the list to keep.</p>
-							<div className="flex flex-wrap gap-2">
+							<div {...stylex.props(styles.reviewActions)}>
 								<Button
 									type="button"
 									size="sm"
@@ -704,19 +495,17 @@ function EnvironmentReview({
 						</>
 					) : null}
 					{setupConflicts.map(({ key, label, saved, draft }) => (
-						<section key={key} aria-label={label} className="space-y-2 border-t pt-3">
-							<h3 className="font-medium">{label}</h3>
-							<div className="grid gap-2 sm:grid-cols-2">
+						<section key={key} aria-label={label} {...stylex.props(styles.section)}>
+							<h3 {...stylex.props(ui.medium)}>{label}</h3>
+							<div {...stylex.props(styles.columns)}>
 								{(
 									[
 										["saved", saved],
 										["draft", draft],
 									] as const
 								).map(([choice, value]) => (
-									<div key={choice} className="min-w-0 space-y-1">
-										<pre className="max-h-40 overflow-auto font-mono whitespace-pre-wrap">
-											{value === "" ? "None" : value}
-										</pre>
+									<div key={choice} {...stylex.props(styles.setupChoice)}>
+										<pre {...stylex.props(styles.preview)}>{value === "" ? "None" : value}</pre>
 										<Button
 											size="sm"
 											variant={setup[key] === choice ? "default" : "outline"}
@@ -757,7 +546,7 @@ function EnvironmentReview({
 					type="button"
 					size="sm"
 					variant="outline"
-					className="mt-3"
+					xstyle={styles.action}
 					disabled={refresh.pending || saving}
 					onClick={() => refresh.run()}
 				>
@@ -766,33 +555,6 @@ function EnvironmentReview({
 			)}
 		</Callout>
 	)
-}
-
-const changesOf = (base: JsonEnvironment, draft: EnvironmentDraft): UpdateEnvironmentBody => {
-	const name = draft.name === base.name ? base.name : draft.name.trim()
-	const description =
-		draft.description === (base.description ?? "")
-			? base.description
-			: draft.description === ""
-				? null
-				: draft.description
-	const previous = base.config.networking
-	const policy = networkInput(draft.network)
-	const setup = setupInput(draft.setup)
-	const setupChanged = !sameSetup(setup, setupInput(setupDraft(base.config.setup)))
-	const policyChanged =
-		policy.type !== previous.type ||
-		(policy.type === "limited" &&
-			previous.type === "limited" &&
-			(policy.allow_mcp_servers !== previous.allow_mcp_servers ||
-				policy.allow_package_managers !== previous.allow_package_managers ||
-				!sameHosts(policy.allowed_hosts, previous.allowed_hosts)))
-	return {
-		version: base.version,
-		...(name === base.name ? {} : { name }),
-		...(description === base.description ? {} : { description }),
-		...(policyChanged || setupChanged ? { config: configInput(policy, setup) } : {}),
-	}
 }
 
 function EnvironmentEditor({
@@ -844,7 +606,7 @@ function EnvironmentEditor({
 	const canSave = !archived && !review && changed && changes.name !== "" && !save.blocked
 	return (
 		<form
-			className="max-w-2xl space-y-4"
+			{...stylex.props(styles.editorForm)}
 			onSubmit={(event) => {
 				event.preventDefault()
 				if (canSave) {
@@ -878,17 +640,17 @@ function EnvironmentEditor({
 			) : null}
 			<fieldset
 				disabled={archived || save.blocked || setupConflicts.length > 0}
-				className="min-w-0 space-y-4"
+				{...stylex.props(styles.environmentFields)}
 			>
 				<EnvironmentFields draft={draft} onChange={setDraft} />
 			</fieldset>
-			<p className="text-control text-muted-foreground">
+			<p {...stylex.props(ui.controlHint)}>
 				Sessions pick up network changes when their next turn starts.
 			</p>
 			{save.error === undefined || conflictVersion !== undefined || updated ? null : (
 				<Callout tone="error">{save.error}</Callout>
 			)}
-			<div className="flex flex-wrap gap-2">
+			<div {...stylex.props(styles.reviewActions)}>
 				<Button type="submit" disabled={!canSave}>
 					Save changes
 				</Button>

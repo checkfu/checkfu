@@ -1,0 +1,543 @@
+import { DataTable, PageHeader } from "@checkfu/ui/collection"
+import { Button, Callout } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Option, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { ApiError, checkfu, isSignedOut } from "../api.ts"
+import type { JsonWebhook, JsonWebhookDelivery } from "../api.ts"
+import { routeLink } from "../effect-ui/Collection.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { signInSearch } from "../return-to.ts"
+
+const styles = stylex.create({
+	root: { display: "contents" },
+	section: { display: "flex", flexDirection: "column", rowGap: space.lg },
+	toolbar: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+	},
+	identifier: { display: "block", fontSize: "0.75rem", lineHeight: "1rem" },
+	loadMore: { alignSelf: "flex-start" },
+	facts: {
+		display: "grid",
+		gridTemplateColumns: "max-content minmax(0, 1fr)",
+		columnGap: space.xxl,
+		rowGap: space.md,
+	},
+})
+
+const WebhooksProps = UiSchema.TaggedEnum({
+	Directory: {},
+	Endpoint: { endpoint: Schema.String },
+	Delivery: { endpoint: Schema.String, delivery: Schema.String },
+})
+
+const ReadFailure = Schema.Literals(["unavailable", "unauthenticated", "failed"])
+const failure = (error: unknown): typeof ReadFailure.Type =>
+	isSignedOut(error)
+		? "unauthenticated"
+		: error instanceof ApiError && error.status === 404
+			? "unavailable"
+			: "failed"
+
+const Endpoint = Schema.Struct({
+	id: Schema.String,
+	host: Schema.String,
+	name: Schema.String,
+	status: Schema.String,
+})
+const Delivery = Schema.Struct({
+	id: Schema.String,
+	eventType: Schema.String,
+	eventId: Schema.String,
+	status: Schema.String,
+	attempts: Schema.String,
+	outcome: Schema.String,
+	httpStatus: Schema.String,
+	created: Schema.String,
+	lastAttempt: Schema.NullOr(Schema.String),
+	nextAttempt: Schema.NullOr(Schema.String),
+	completed: Schema.NullOr(Schema.String),
+})
+
+const endpointStatus: Record<JsonWebhook["status"], string> = {
+	active: "Active",
+	paused: "Paused",
+	disabled_redirect: "Disabled after a redirect",
+	disabled_sustained_failure: "Disabled after repeated failures",
+	deleted: "Deleted",
+}
+
+const outcome: Record<NonNullable<JsonWebhookDelivery["last_outcome"]>, string> = {
+	http_2xx: "Accepted by receiver",
+	http_redirect: "Receiver redirected the request",
+	http_4xx: "Receiver rejected the request",
+	http_5xx: "Receiver error",
+	timeout: "Request timed out",
+	network_error: "Network error",
+	invalid_destination: "Invalid destination",
+}
+
+const deliveryStatus = ({ status, attempt_count, next_attempt_at }: JsonWebhookDelivery) => {
+	switch (status) {
+		case "pending":
+			return attempt_count === 0
+				? "Queued"
+				: next_attempt_at === null
+					? "Pending"
+					: "Retry scheduled"
+		case "succeeded":
+			return "Delivered"
+		case "failed":
+			return "Failed"
+		case "skipped":
+			return "Skipped"
+	}
+}
+
+const endpointOf = (endpoint: JsonWebhook): typeof Endpoint.Type => ({
+	id: endpoint.id,
+	host: URL.parse(endpoint.url)?.hostname ?? "Unknown destination",
+	name: endpoint.description,
+	status: endpointStatus[endpoint.status],
+})
+
+const deliveryOf = (delivery: JsonWebhookDelivery): typeof Delivery.Type => ({
+	id: delivery.id,
+	eventType: delivery.event_type,
+	eventId: delivery.event_id,
+	status: deliveryStatus(delivery),
+	attempts: `${delivery.attempt_count} / ${delivery.max_attempts}`,
+	outcome: delivery.last_outcome === null ? "—" : outcome[delivery.last_outcome],
+	httpStatus:
+		delivery.last_http_status !== null && delivery.last_outcome?.startsWith("http_") === true
+			? `HTTP ${delivery.last_http_status}`
+			: "—",
+	created: delivery.created_at,
+	lastAttempt: delivery.last_attempt_at,
+	nextAttempt: delivery.next_attempt_at,
+	completed: delivery.completed_at,
+})
+
+const nextCursor = <A extends { readonly next: string | null; readonly cursor: string | null }>(
+	last: A,
+	pages: ReadonlyArray<A>,
+) => {
+	const next = last.next
+	return next === null || next.trim() === "" || pages.some(({ cursor }) => cursor === next)
+		? Option.none()
+		: Option.some(next)
+}
+
+class ListWebhooks extends Query.InfiniteService<ListWebhooks>()("dashboard/ListWebhooks", {
+	page: Schema.Struct({
+		rows: Schema.Array(Endpoint),
+		next: Schema.NullOr(Schema.String),
+		cursor: Schema.NullOr(Schema.String),
+	}),
+	items: ({ rows }) => rows,
+	key: ({ id }) => id,
+	cursor: Schema.String,
+	next: nextCursor,
+	error: ReadFailure,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer((_args, cursor) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const page = await checkfu.webhooks.list(Option.getOrUndefined(cursor), signal)
+				return {
+					rows: page.data.map(endpointOf),
+					next: page.next_page,
+					cursor: Option.getOrNull(cursor),
+				}
+			},
+			catch: failure,
+		}),
+	)
+}
+
+class ReadWebhook extends Query.Service<ReadWebhook>()("dashboard/ReadWebhook", {
+	args: { endpoint: Schema.String },
+	success: Endpoint,
+	error: ReadFailure,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ endpoint }) =>
+		Effect.tryPromise({
+			try: (signal) => checkfu.webhooks.retrieve(endpoint, signal).then(endpointOf),
+			catch: failure,
+		}),
+	)
+}
+
+class ListDeliveries extends Query.InfiniteService<ListDeliveries>()("dashboard/ListDeliveries", {
+	args: { endpoint: Schema.String },
+	page: Schema.Struct({
+		rows: Schema.Array(Delivery),
+		next: Schema.NullOr(Schema.String),
+		cursor: Schema.NullOr(Schema.String),
+	}),
+	items: ({ rows }) => rows,
+	key: ({ id }) => id,
+	cursor: Schema.String,
+	next: nextCursor,
+	error: ReadFailure,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ endpoint }, cursor) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const page = await checkfu.webhooks.deliveries(
+					endpoint,
+					Option.getOrUndefined(cursor),
+					signal,
+				)
+				return {
+					rows: page.data.map(deliveryOf),
+					next: page.next_page,
+					cursor: Option.getOrNull(cursor),
+				}
+			},
+			catch: failure,
+		}),
+	)
+}
+
+class ReadDelivery extends Query.Service<ReadDelivery>()("dashboard/ReadDelivery", {
+	args: { endpoint: Schema.String, delivery: Schema.String },
+	success: Delivery,
+	error: ReadFailure,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ endpoint, delivery }) =>
+		Effect.tryPromise({
+			try: (signal) => checkfu.webhooks.delivery(endpoint, delivery, signal).then(deliveryOf),
+			catch: failure,
+		}),
+	)
+}
+
+const WebhooksMessage = UiSchema.TaggedEnum({
+	ClickedLink: { href: Schema.String },
+	ClickedMoreEndpoints: {},
+	ClickedEarlierDeliveries: {},
+	ClickedRefreshDeliveries: {},
+	ClickedRetryEndpoints: {},
+	ClickedRetryEndpoint: {},
+	ClickedRetryDeliveries: {},
+	ClickedRetryDelivery: {},
+	ChangedWebhookQuery: { signedOut: Schema.Boolean },
+})
+
+type WebhooksMessage = typeof WebhooksMessage.Type
+
+class ReloadWebhook extends Command.Service<ReloadWebhook>()("dashboard/ReloadWebhook", {
+	args: { target: WebhooksProps },
+	invalidates: ({ target: props }) => {
+		switch (props._tag) {
+			case "Directory":
+				return [ListWebhooks.entry({})]
+			case "Endpoint":
+				return [ReadWebhook.entry({ endpoint: props.endpoint })]
+			case "Delivery":
+				return [ReadDelivery.entry({ endpoint: props.endpoint, delivery: props.delivery })]
+		}
+	},
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+const endpointHref = (id: string) => `/webhooks/${encodeURIComponent(id)}`
+const deliveryHref = (endpoint: string, delivery: string) =>
+	`${endpointHref(endpoint)}/deliveries/${encodeURIComponent(delivery)}`
+const Anchor = (h: Html.H<WebhooksMessage>, href: string) =>
+	routeLink(h, href, WebhooksMessage.ClickedLink({ href })).attrs(sx(ui.underlined))
+const Timestamp = <M>(h: Html.H<M>, at: string | null) =>
+	at === null ? "—" : h.time.attr("datetime", at).children(new Date(at).toLocaleString())
+const ReadError = (h: Html.H<WebhooksMessage>, text: string, message: WebhooksMessage) =>
+	Callout(h, "error", [
+		text,
+		" ",
+		Button(h, { variant: "outline", size: "sm" }).on("click", message).children("Retry"),
+	])
+const Loading = <M>(h: Html.H<M>, text: string) => h.p.attr("role", "status").children(text)
+const observed = (result: AsyncResult.AsyncResult<unknown, typeof ReadFailure.Type>) =>
+	WebhooksMessage.ChangedWebhookQuery({
+		signedOut: Option.getOrUndefined(AsyncResult.error(result)) === "unauthenticated",
+	})
+
+export const Webhooks = Html.component({
+	name: "Webhooks",
+	props: WebhooksProps,
+	model: Schema.Struct({}),
+	message: WebhooksMessage,
+	restore: false,
+	queries: {
+		directory: {
+			query: ListWebhooks,
+			args: ({ props }) => (props._tag === "Directory" ? {} : undefined),
+			onChange: observed,
+		},
+		endpoint: {
+			query: ReadWebhook,
+			args: ({ props }) => (props._tag === "Directory" ? undefined : { endpoint: props.endpoint }),
+			onChange: observed,
+		},
+		history: {
+			query: ListDeliveries,
+			args: ({ props, queries }) =>
+				props._tag === "Endpoint" && AsyncResult.isSuccess(queries.endpoint)
+					? { endpoint: props.endpoint }
+					: undefined,
+			onChange: observed,
+		},
+		delivery: {
+			query: ReadDelivery,
+			args: ({ props }) =>
+				props._tag === "Delivery"
+					? { endpoint: props.endpoint, delivery: props.delivery }
+					: undefined,
+			onChange: observed,
+		},
+	},
+})
+	.make({
+		init: () => ({}),
+		update: {
+			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
+			ClickedMoreEndpoints: ($) => $.loadMore("directory"),
+			ClickedEarlierDeliveries: ($) => $.loadMore("history"),
+			ClickedRefreshDeliveries: ($) => $.reset("history"),
+			ClickedRetryEndpoints: ($) =>
+				Option.getOrUndefined(AsyncResult.value($.queries.directory))?.more._tag === "Failed"
+					? $.loadMore("directory")
+					: $.run(ReloadWebhook.make({ target: WebhooksProps.Directory() })),
+			ClickedRetryEndpoint: ($) =>
+				$.props._tag === "Endpoint" ? $.run(ReloadWebhook.make({ target: $.props })) : $.model,
+			ClickedRetryDeliveries: ($) =>
+				Option.getOrUndefined(AsyncResult.value($.queries.history))?.more._tag === "Failed"
+					? $.loadMore("history")
+					: $.reset("history"),
+			ClickedRetryDelivery: ($) =>
+				$.props._tag === "Delivery" ? $.run(ReloadWebhook.make({ target: $.props })) : $.model,
+			ChangedWebhookQuery: ($, { signedOut }) => {
+				if (!signedOut) {
+					return $.model
+				}
+				const props = $.props
+				const href =
+					props._tag === "Directory"
+						? "/webhooks"
+						: props._tag === "Endpoint"
+							? endpointHref(props.endpoint)
+							: deliveryHref(props.endpoint, props.delivery)
+				return $.run(
+					Navigate.make({ href: hrefWith("/sign-in", signInSearch(href)), replace: true }),
+				)
+			},
+		},
+		view: (h) => {
+			const { props, queries } = h
+			if (props._tag === "Directory") {
+				const directory = Option.getOrUndefined(AsyncResult.value(queries.directory))
+				const showError =
+					AsyncResult.isFailure(queries.directory) || directory?.more._tag === "Failed"
+				return h.div.attrs(sx(styles.root)).children(
+					PageHeader(h, { title: "Webhooks", focus: true }),
+					AsyncResult.isInitial(queries.directory)
+						? Loading(h, "Loading webhook endpoints…")
+						: null,
+					showError
+						? ReadError(
+								h,
+								"Could not load webhook endpoints.",
+								WebhooksMessage.ClickedRetryEndpoints(),
+							)
+						: null,
+					directory === undefined
+						? null
+						: directory.items.length === 0
+							? directory.more._tag === "End" && !showError
+								? h.p.children("No webhook endpoints.")
+								: null
+							: DataTable(h, {
+									rows: directory.items,
+									rowKey: ({ id }) => id,
+									empty: "No webhook endpoints.",
+									columns: [
+										{
+											key: "name",
+											heading: "Endpoint",
+											cell: ({ id, host, name }) =>
+												Anchor(h, endpointHref(id)).children(
+													name === "" ? host : `${host} · ${name}`,
+												),
+										},
+										{ key: "status", heading: "Status", cell: ({ status }) => status },
+									],
+								}),
+					directory === undefined || directory.more._tag === "End"
+						? null
+						: Button(h, { variant: "outline", size: "sm", style: styles.loadMore })
+								.disabled(directory.more._tag === "Loading")
+								.on("click", WebhooksMessage.ClickedMoreEndpoints())
+								.children("Load more endpoints"),
+				)
+			}
+			const endpoint = Option.getOrUndefined(AsyncResult.value(queries.endpoint))
+			const endpointMissing =
+				Option.getOrUndefined(AsyncResult.error(queries.endpoint)) === "unavailable"
+			if (props._tag === "Endpoint") {
+				const history = Option.getOrUndefined(AsyncResult.value(queries.history))
+				const historyError =
+					AsyncResult.isFailure(queries.history) || history?.more._tag === "Failed"
+				return h.div.attrs(sx(styles.root)).children(
+					PageHeader(h, {
+						title: endpoint === undefined || endpointMissing ? "Webhook endpoint" : endpoint.host,
+						id: props.endpoint,
+						focus: true,
+						breadcrumb: [Anchor(h, "/webhooks").children("Webhooks")],
+					}),
+					AsyncResult.isInitial(queries.endpoint) ? Loading(h, "Loading webhook endpoint…") : null,
+					endpointMissing
+						? Callout(h, "error", ["Webhook endpoint unavailable."])
+						: AsyncResult.isFailure(queries.endpoint)
+							? ReadError(
+									h,
+									"Could not load the webhook endpoint.",
+									WebhooksMessage.ClickedRetryEndpoint(),
+								)
+							: null,
+					endpoint === undefined || endpointMissing
+						? null
+						: [
+								h.p.children(`Status ${endpoint.status}`),
+								endpoint.name === "" ? null : h.p.children(endpoint.name),
+								h.section.attrs({ "aria-label": "Deliveries", ...sx(styles.section) }).children(
+									h.div.attrs(sx(styles.toolbar)).children(
+										h.h2.attrs(sx(ui.medium)).children("Deliveries"),
+										Button(h, { variant: "outline", size: "sm" })
+											.disabled(queries.history.waiting || history?.more._tag === "Loading")
+											.on("click", WebhooksMessage.ClickedRefreshDeliveries())
+											.children("Refresh deliveries"),
+									),
+									AsyncResult.isInitial(queries.history) ? Loading(h, "Loading deliveries…") : null,
+									historyError
+										? ReadError(
+												h,
+												"Could not load deliveries.",
+												WebhooksMessage.ClickedRetryDeliveries(),
+											)
+										: null,
+									history === undefined
+										? null
+										: history.items.length === 0
+											? history.more._tag === "End" && !historyError
+												? h.p.children("No recent deliveries.")
+												: null
+											: DataTable(h, {
+													rows: history.items,
+													rowKey: ({ id }) => id,
+													empty: "No recent deliveries.",
+													columns: [
+														{
+															key: "event",
+															heading: "Delivery",
+															cell: ({ id, eventType }) =>
+																Anchor(h, deliveryHref(props.endpoint, id)).children(
+																	eventType,
+																	" ",
+																	h.span.attrs(sx(styles.identifier)).children(id),
+																),
+														},
+														{ key: "status", heading: "Status", cell: ({ status }) => status },
+														{
+															key: "attempts",
+															heading: "Attempts",
+															cell: ({ attempts }) => attempts,
+														},
+														{
+															key: "created",
+															heading: "Created",
+															cell: ({ created }) => Timestamp(h, created),
+														},
+													],
+												}),
+									history === undefined || history.more._tag === "End"
+										? null
+										: Button(h, { variant: "outline", size: "sm", style: styles.loadMore })
+												.disabled(history.more._tag === "Loading")
+												.on("click", WebhooksMessage.ClickedEarlierDeliveries())
+												.children("Load earlier deliveries"),
+								),
+							],
+				)
+			}
+			const delivery = Option.getOrUndefined(AsyncResult.value(queries.delivery))
+			const unavailable =
+				endpointMissing ||
+				Option.getOrUndefined(AsyncResult.error(queries.delivery)) === "unavailable"
+			const breadcrumb = () => Anchor(h, endpointHref(props.endpoint)).children("Delivery history")
+			return h.div.attrs(sx(styles.root)).children(
+				PageHeader(h, {
+					title: "Webhook delivery",
+					id: props.delivery,
+					focus: true,
+					breadcrumb: [breadcrumb()],
+				}),
+				endpoint === undefined || unavailable
+					? null
+					: h.p.children(`${endpoint.host} · ${endpoint.status}`),
+				unavailable ? Callout(h, "error", ["Delivery unavailable. ", breadcrumb()]) : null,
+				!unavailable && AsyncResult.isInitial(queries.delivery)
+					? Loading(h, "Loading delivery…")
+					: null,
+				!unavailable && AsyncResult.isFailure(queries.delivery)
+					? ReadError(h, "Could not load this delivery.", WebhooksMessage.ClickedRetryDelivery())
+					: null,
+				delivery === undefined || unavailable
+					? null
+					: h.dl
+							.attrs(sx(styles.facts, ui.body))
+							.children(
+								h.dt.children("Event"),
+								h.dd.children(`${delivery.eventType} · ${delivery.eventId}`),
+								h.dt.children("Status"),
+								h.dd.attr("role", "status").children(delivery.status),
+								h.dt.children("Attempts"),
+								h.dd.children(delivery.attempts),
+								h.dt.children("Last outcome"),
+								h.dd.children(delivery.outcome),
+								h.dt.children("Last HTTP status"),
+								h.dd.children(delivery.httpStatus),
+								h.dt.children("Created"),
+								h.dd.children(Timestamp(h, delivery.created)),
+								h.dt.children("Last attempt"),
+								h.dd.children(Timestamp(h, delivery.lastAttempt)),
+								h.dt.children("Next attempt"),
+								h.dd.children(Timestamp(h, delivery.nextAttempt)),
+								h.dt.children("Completed"),
+								h.dd.children(Timestamp(h, delivery.completed)),
+							),
+			)
+		},
+	})
+	.pipe(
+		Component.provide([
+			ListWebhooks.layer,
+			ReadWebhook.layer,
+			ListDeliveries.layer,
+			ReadDelivery.layer,
+			ReloadWebhook.layer,
+		]),
+	)
+
+export { WebhooksProps }

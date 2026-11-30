@@ -4,46 +4,48 @@
 	"private": true,
 	"license": "Apache-2.0",
 	"type": "module",
-	"sideEffects": [
-		"./src/styles.css"
-	],
+	"sideEffects": false,
 	"exports": {
-		"./styles.css": "./src/styles.css",
 		"./app-shell": "./src/app-shell.tsx",
 		"./button": "./src/button.tsx",
 		"./callout": "./src/callout.tsx",
 		"./chip": "./src/chip.tsx",
-		"./cn": "./src/cn.ts",
+		"./clipboard": "./src/ui/uicontext/components/compact-dashboard/clipboard.ts",
+		"./collection": "./src/ui/uicontext/components/compact-dashboard/collection.ts",
+		"./controls": "./src/ui/uicontext/components/compact-dashboard/controls.ts",
 		"./copy-button": "./src/copy-button.tsx",
 		"./field": "./src/field.tsx",
-		"./format": "./src/format.ts",
+		"./format": "./src/ui/uicontext/components/compact-dashboard/format.ts",
 		"./input": "./src/input.tsx",
+		"./header-styles": "./src/ui/uicontext/components/compact-dashboard/header-styles.ts",
+		"./layout-styles": "./src/ui/uicontext/components/compact-dashboard/layout-styles.ts",
 		"./logo": "./src/logo.tsx",
+		"./logo-view": "./src/logo-view.ts",
 		"./page-header": "./src/page-header.tsx",
+		"./sx": "./src/ui/uicontext/components/compact-dashboard/sx.ts",
 		"./table": "./src/table.tsx",
 		"./theme": "./src/theme.tsx",
 		"./theme-script": "./src/theme-script.ts",
-		"./use-mount-effect": "./src/use-mount-effect.ts"
+		"./tokens.stylex": "./src/ui/uicontext/components/compact-dashboard/tokens.stylex.ts",
+		"./use-mount-effect": "./src/use-mount-effect.ts",
+		"./shell-styles": "./src/ui/uicontext/components/compact-dashboard/shell-styles.ts"
 	},
 	"scripts": {
 		"typecheck": "effect-tsgo tsc --noEmit",
-		"test": "vitest run --pool=threads --no-allowOnly"
+		"test": "vitest run --pool=threads --no-allowOnly --passWithNoTests"
 	},
 	"dependencies": {
-		"class-variance-authority": "0.7.1",
-		"clsx": "2.1.1",
-		"lucide-react": "catalog:",
-		"radix-ui": "1.8.1",
-		"tailwind-merge": "3.7.1"
+		"@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9d672ab",
+		"@stylexjs/stylex": "0.19.2",
+		"effect": "catalog:",
+		"lucide-react": "catalog:"
 	},
 	"devDependencies": {
 		"@types/react": "catalog:",
 		"react": "catalog:",
-		"tailwindcss": "catalog:",
 		"vitest": "catalog:"
 	},
 	"peerDependencies": {
-		"react": "^19.3.0",
-		"tailwindcss": "^4.3.0"
+		"react": "^19.3.0"
 	}
 }

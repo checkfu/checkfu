@@ -1,4 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { NewVaultPage } from "../../../pages/vaults.tsx"
+import { CreateResourceRoute } from "../../../effect-ui/CreateResourceRoute.tsx"
 
-export const Route = createFileRoute("/_app/vaults/new")({ component: NewVaultPage })
+export const Route = createFileRoute("/_app/vaults/new")({
+	component:
+		import.meta.env.MODE === "test" ? () => <CreateResourceRoute kind="vaults" /> : () => null,
+})

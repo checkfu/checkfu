@@ -1,13 +1,8 @@
-import { connectors } from "@checkfu/integrations/connectors"
 import type { ConnectorAuth, ConnectorDefinition } from "@checkfu/integrations/connectors"
 import { Field } from "@checkfu/ui/field"
 import { Select } from "@checkfu/ui/input"
 import type * as React from "react"
-
-const entries: ReadonlyArray<readonly [string, ConnectorDefinition]> = Object.entries(connectors)
-
-export const defaultMcpOAuthScopes = (url: string): string =>
-	entries.find(([, entry]) => entry.mcp.url === url)?.[1].mcp.oauthDefaultScopes?.join(" ") ?? ""
+import { mcpConnectors } from "./mcp-connectors.ts"
 
 export function McpConnectorField({
 	url,
@@ -19,7 +14,9 @@ export function McpConnectorField({
 	readonly onChange: (id: string, entry?: ConnectorDefinition) => void
 }): React.JSX.Element {
 	const available =
-		auth === undefined ? entries : entries.filter(([, entry]) => entry.mcp.auth.includes(auth))
+		auth === undefined
+			? mcpConnectors
+			: mcpConnectors.filter(([, entry]) => entry.mcp.auth.includes(auth))
 	const selected = available.find(([, entry]) => entry.mcp.url === url)
 	return (
 		<Field label="Connector">

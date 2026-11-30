@@ -1,0 +1,57 @@
+import { Route } from "@effect/ui"
+import { Schema } from "effect"
+
+const page = Schema.optional(Schema.String)
+
+export const DashboardRoute = Route.union({
+	Home: Route.make("/"),
+	SignIn: Route.make("/sign-in", { search: { redirect: Schema.optional(Schema.String) } }),
+	Sessions: Route.make("/sessions", { search: { page, status: Schema.optional(Schema.String) } }),
+	NewSession: Route.make("/sessions/new", {
+		search: {
+			file: Schema.optionalKey(Schema.String),
+			agent: Schema.optionalKey(Schema.String),
+			agent_version: Schema.optionalKey(Schema.String),
+		},
+	}),
+	SessionDetail: Route.make("/sessions/:sessionId", {
+		params: { sessionId: Schema.String },
+		search: { details: Schema.optionalKey(Schema.String) },
+	}),
+	Agents: Route.make("/agents", { search: { page } }),
+	NewAgent: Route.make("/agents/new"),
+	AgentDetail: Route.make("/agents/:id", {
+		params: { id: Schema.String },
+		search: { version: Schema.optional(Schema.String) },
+	}),
+	Environments: Route.make("/environments", { search: { page } }),
+	Automations: Route.make("/automations", { search: { page } }),
+	NewAutomation: Route.make("/automations/new", {
+		search: { from_session: Schema.optionalKey(Schema.String) },
+	}),
+	Automation: Route.make("/automations/:id", { params: { id: Schema.String } }),
+	Artifacts: Route.make("/artifacts", { search: { page } }),
+	ArtifactDetail: Route.make("/artifacts/:id", {
+		params: { id: Schema.String },
+		search: { version: Schema.optional(Schema.String), path: Schema.optional(Schema.String) },
+	}),
+	Memory: Route.make("/memory-stores", { search: { page } }),
+	NewEnvironment: Route.make("/environments/new"),
+	Environment: Route.make("/environments/:id", { params: { id: Schema.String } }),
+	Vaults: Route.make("/vaults", { search: { page } }),
+	NewVault: Route.make("/vaults/new"),
+	VaultDetail: Route.make("/vaults/:vaultId", { params: { vaultId: Schema.String } }),
+	NewMemoryStore: Route.make("/memory-stores/new"),
+	MemoryStore: Route.make("/memory-stores/:store", { params: { store: Schema.String } }),
+	MemoryEntry: Route.make("/memory-stores/:store/memories/:id", {
+		params: { store: Schema.String, id: Schema.String },
+	}),
+	Integrations: Route.make("/integrations"),
+	Webhooks: Route.make("/webhooks"),
+	Webhook: Route.make("/webhooks/:endpoint", { params: { endpoint: Schema.String } }),
+	WebhookDelivery: Route.make("/webhooks/:endpoint/deliveries/:delivery", {
+		params: { endpoint: Schema.String, delivery: Schema.String },
+	}),
+	NotFound: Route.make("/*"),
+})
+export type DashboardRoute = typeof DashboardRoute.Type

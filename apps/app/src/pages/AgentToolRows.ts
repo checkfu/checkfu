@@ -1,0 +1,270 @@
+import { connectors } from "@checkfu/integrations/connectors"
+import { Button, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import type { Style } from "@checkfu/ui/sx"
+import { UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Schema } from "effect"
+import { isPolicy } from "../agent-draft.ts"
+import type { CustomToolDraft, Policy, ServerDraft } from "../agent-draft.ts"
+import { toolStyles as styles } from "../agent-styles.ts"
+import { Plus } from "../effect-ui/Collection.ts"
+import {
+	CustomToolDraft as CustomDraftSchema,
+	ServerDraft as ServerDraftSchema,
+} from "../effect-ui/AgentData.ts"
+
+const POLICY_LABELS: Record<Policy | "", string> = {
+	"": "Ask first (default)",
+	always_allow: "Always run",
+	always_ask: "Always ask first",
+}
+
+const replace = <A>(items: ReadonlyArray<A>, index: number, value: A) =>
+	items.map((entry, at) => (at === index ? value : entry))
+const without = <A>(items: ReadonlyArray<A>, index: number) => items.filter((_, at) => at !== index)
+
+function textField<M>(
+	h: Html.H<M>,
+	id: string,
+	label: string,
+	value: string,
+	change: (value: string) => M,
+	options: {
+		readonly placeholder?: string
+		readonly width?: Style
+		readonly error?: string | undefined
+		readonly url?: boolean
+	} = {},
+) {
+	return Field(
+		h,
+		{
+			id,
+			label,
+			...(options.width === undefined ? {} : { style: options.width }),
+			...(options.error === undefined ? {} : { error: options.error }),
+		},
+		(attrs) => [
+			Input(h, { style: ui.code })
+				.attrs({
+					...attrs,
+					required: "",
+					placeholder: options.placeholder,
+					type: options.url ? "url" : "text",
+				})
+				.value(value)
+				.on("input", ({ value }) => change(value)),
+		],
+	)
+}
+
+const remove = <M>(h: Html.H<M>, label: string, message: M) =>
+	Button(h, { variant: "ghost", size: "icon-sm" })
+		.attr("aria-label", label)
+		.on("click", message)
+		.children(h.span.attr("aria-hidden", "true").children("×"))
+
+function ServerFields<M>(
+	h: Html.H<M>,
+	server: ServerDraft,
+	problem: string | undefined,
+	change: (server: ServerDraft) => M,
+	removeMessage: M,
+) {
+	const id = `agent-server-${server.row}`
+	const selected =
+		Object.entries(connectors).find(([, entry]) => entry.mcp.url === server.url)?.[0] ?? ""
+	const changeOverrides = (overrides: ServerDraft["overrides"]) => change({ ...server, overrides })
+	const policies = ["", "always_ask", "always_allow"] as const
+	return h.div
+		.key(server.row)
+		.attrs(sx(styles.toolCard))
+		.children(
+			server.savedUrl !== undefined
+				? null
+				: Field(h, { id: `${id}-connector`, label: "Connector" }, (attrs) => [
+						Select(h)
+							.attrs(attrs)
+							.value(selected)
+							.on("change", ({ value }) => {
+								const entry = Object.entries(connectors).find(([key]) => key === value)?.[1]
+								return change({ ...server, name: server.name || value, url: entry?.mcp.url ?? "" })
+							})
+							.children(
+								h.option.attr("value", "").children("Custom MCP server"),
+								Object.entries(connectors).map(([key, entry]) =>
+									h.option.key(key).attr("value", key).children(entry.name),
+								),
+							),
+					]),
+			h.div.attrs(sx(styles.row)).children(
+				textField(h, `${id}-name`, "Name", server.name, (name) => change({ ...server, name }), {
+					placeholder: "github",
+					width: styles.field,
+					error: problem,
+				}),
+				textField(h, `${id}-url`, "URL", server.url, (url) => change({ ...server, url }), {
+					placeholder: "https://mcp.example.com/mcp",
+					width: ui.fill,
+					url: true,
+				}),
+				remove(h, `Remove ${server.name || "this server"}`, removeMessage),
+			),
+			h.div.attrs(sx(styles.permissionFields)).children(
+				Field(h, { id: `${id}-permission`, label: "Permissions" }, (attrs) => [
+					Select(h)
+						.attrs(attrs)
+						.value(server.fallback)
+						.on("change", ({ value }) =>
+							change({ ...server, fallback: isPolicy(value) ? value : "" }),
+						)
+						.children(
+							policies.map((value) =>
+								h.option.key(value).attr("value", value).children(POLICY_LABELS[value]),
+							),
+						),
+				]),
+				server.overrides.map((override, index) =>
+					h.div
+						.key(String(index))
+						.attrs(sx(styles.row))
+						.children(
+							textField(
+								h,
+								`${id}-tool-${index}`,
+								"Tool",
+								override.name,
+								(name) => changeOverrides(replace(server.overrides, index, { ...override, name })),
+								{ placeholder: "create_issue", width: ui.fill },
+							),
+							Field(h, { id: `${id}-tool-permission-${index}`, label: "Permission" }, (attrs) => [
+								Select(h)
+									.attrs(attrs)
+									.value(override.policy)
+									.on("change", ({ value }) =>
+										changeOverrides(
+											replace(server.overrides, index, {
+												...override,
+												policy: isPolicy(value) ? value : "",
+											}),
+										),
+									)
+									.children(
+										policies.map((value) =>
+											h.option
+												.key(value)
+												.attr("value", value)
+												.children(value === "" ? "Same as the server" : POLICY_LABELS[value]),
+										),
+									),
+							]),
+							remove(
+								h,
+								`Remove the rule for ${override.name || "this tool"}`,
+								changeOverrides(without(server.overrides, index)),
+							),
+						),
+				),
+				Button(h, { variant: "ghost", size: "sm" })
+					.on("click", () =>
+						changeOverrides([...server.overrides, { name: "", policy: "always_ask" }]),
+					)
+					.children(Plus(h), "Rule for one tool"),
+			),
+		)
+}
+
+function CustomToolFields<M>(
+	h: Html.H<M>,
+	tool: CustomToolDraft,
+	index: number,
+	problem: string | undefined,
+	change: (tool: CustomToolDraft) => M,
+	removeMessage: M,
+) {
+	const id = `agent-custom-tool-${index}`
+	return h.div
+		.key(String(index))
+		.attrs(sx(styles.toolCard))
+		.children(
+			h.div.attrs(sx(styles.row)).children(
+				textField(h, `${id}-name`, "Name", tool.name, (name) => change({ ...tool, name }), {
+					placeholder: "lookup_customer",
+					width: ui.fill,
+					error: problem,
+				}),
+				remove(h, `Remove ${tool.name || "this tool"}`, removeMessage),
+			),
+			Field(h, { id: `${id}-description`, label: "Description" }, (attrs) => [
+				Input(h)
+					.attrs({ ...attrs, required: "" })
+					.value(tool.description)
+					.on("input", ({ value }) => change({ ...tool, description: value })),
+			]),
+			Field(
+				h,
+				{
+					id: `${id}-schema`,
+					label: "Input schema",
+					description: "JSON Schema for the arguments the model sends.",
+				},
+				(attrs) => [
+					Textarea(h, { style: ui.codeSmall })
+						.attrs({ ...attrs, rows: "6", spellcheck: "false" })
+						.value(tool.schema)
+						.on("input", ({ value }) => change({ ...tool, schema: value })),
+				],
+			),
+		)
+}
+
+const ServerMessage = UiSchema.TaggedEnum({ Changed: { server: ServerDraftSchema }, Removed: {} })
+
+export const AgentServerRow = Html.component({
+	name: "AgentMcpServerRow",
+	props: Schema.Struct({ server: ServerDraftSchema, problem: Schema.optionalKey(Schema.String) }),
+	model: Schema.Null,
+	message: ServerMessage,
+	events: ServerMessage,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, message) => $.emit(message),
+	view: (h) =>
+		ServerFields(
+			h,
+			h.props.server,
+			h.props.problem,
+			(server) => ServerMessage.Changed({ server }),
+			ServerMessage.Removed(),
+		),
+})
+
+const CustomMessage = UiSchema.TaggedEnum({ Changed: { tool: CustomDraftSchema }, Removed: {} })
+
+export const AgentCustomToolRow = Html.component({
+	name: "AgentCustomToolRow",
+	props: Schema.Struct({
+		tool: CustomDraftSchema,
+		index: Schema.Finite,
+		problem: Schema.optionalKey(Schema.String),
+	}),
+	model: Schema.Null,
+	message: CustomMessage,
+	events: CustomMessage,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, message) => $.emit(message),
+	view: (h) =>
+		CustomToolFields(
+			h,
+			h.props.tool,
+			h.props.index,
+			h.props.problem,
+			(tool) => CustomMessage.Changed({ tool }),
+			CustomMessage.Removed(),
+		),
+})

@@ -160,6 +160,16 @@ const retrieveAutomation = (automation_id: string, signal?: AbortSignal): Promis
 		path: { automation_id },
 		...(signal === undefined ? {} : { signal }),
 	})
+export async function retrieveAutomationDetail(id: string, signal?: AbortSignal) {
+	try {
+		return await retrieveAutomation(id, signal)
+	} catch (error) {
+		if (!(error instanceof CheckfuFetchError) || error.status !== 404) {
+			throw error
+		}
+		return request("deployments.retrieve", { path: { deployment_id: id }, ...withSignal(signal) })
+	}
+}
 const retrieveSession = (session_id: string, signal?: AbortSignal): Promise<JsonSession> =>
 	request("sessions.retrieve", {
 		path: { session_id },

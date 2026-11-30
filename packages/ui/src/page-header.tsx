@@ -1,7 +1,10 @@
 import type * as React from "react"
 import { CopyButton } from "./copy-button.tsx"
-import { cn } from "./cn.ts"
-import { shortId } from "./format.ts"
+import * as stylex from "@stylexjs/stylex"
+import { headerStyles } from "./ui/uicontext/components/compact-dashboard/header-styles.ts"
+import { ui } from "./ui/uicontext/components/compact-dashboard/layout-styles.ts"
+import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"
+import { shortId } from "./ui/uicontext/components/compact-dashboard/format.ts"
 
 export function PageHeader({
 	title,
@@ -10,7 +13,7 @@ export function PageHeader({
 	id,
 	accessory,
 	actions,
-	className,
+	xstyle,
 }: {
 	readonly title: React.ReactNode
 	readonly description?: React.ReactNode
@@ -18,36 +21,31 @@ export function PageHeader({
 	readonly id?: string
 	readonly accessory?: React.ReactNode
 	readonly actions?: React.ReactNode
-	readonly className?: string
+	readonly xstyle?: Style
 }): React.JSX.Element {
 	return (
-		<header className={cn("space-y-2 pb-2", className)}>
+		<header {...stylex.props(headerStyles.header, xstyle)}>
 			{breadcrumb === undefined ? null : (
-				<nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
+				<nav aria-label="Breadcrumb" {...stylex.props(ui.hint)}>
 					{breadcrumb}
 				</nav>
 			)}
-			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div className="min-w-0 flex-1 basis-80 space-y-1">
-					<div className="flex flex-wrap items-center gap-2.5">
-						<h1 className="min-w-0 truncate text-lg leading-6 font-medium">{title}</h1>
+			<div {...stylex.props(headerStyles.row)}>
+				<div {...stylex.props(headerStyles.body)}>
+					<div {...stylex.props(headerStyles.titleRow)}>
+						<h1 {...stylex.props(headerStyles.title)}>{title}</h1>
 						{accessory}
 					</div>
 					{id === undefined ? null : (
-						<p
-							className="flex items-center gap-1 font-mono text-xs text-muted-foreground"
-							title={id}
-						>
+						<p {...stylex.props(headerStyles.id, ui.codeMuted)} title={id}>
 							{shortId(id)}
 							<CopyButton value={id} label="Copy ID" />
 						</p>
 					)}
-					{description === undefined ? null : (
-						<p className="text-sm text-muted-foreground">{description}</p>
-					)}
+					{description === undefined ? null : <p {...stylex.props(ui.hint)}>{description}</p>}
 				</div>
 				{actions === undefined ? null : (
-					<div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+					<div {...stylex.props(headerStyles.actions)}>{actions}</div>
 				)}
 			</div>
 		</header>
@@ -59,7 +57,7 @@ export function DescriptionList({
 }: {
 	readonly children: React.ReactNode
 }): React.JSX.Element {
-	return <dl className="grid grid-cols-[max-content_1fr] gap-x-8 gap-y-2.5 text-sm">{children}</dl>
+	return <dl {...stylex.props(headerStyles.facts, ui.body)}>{children}</dl>
 }
 
 export function Description({
@@ -71,8 +69,8 @@ export function Description({
 }): React.JSX.Element {
 	return (
 		<>
-			<dt className="text-muted-foreground">{label}</dt>
-			<dd className="min-w-0 break-words">{children}</dd>
+			<dt {...stylex.props(ui.muted)}>{label}</dt>
+			<dd {...stylex.props(headerStyles.value)}>{children}</dd>
 		</>
 	)
 }

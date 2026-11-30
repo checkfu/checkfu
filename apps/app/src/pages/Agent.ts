@@ -1,0 +1,508 @@
+import { isAgentHarness } from "@checkfu/sdk/AgentInput"
+import { CopyButton } from "@checkfu/ui/clipboard"
+import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
+import { Button, Callout } from "@checkfu/ui/controls"
+import { timeAgo } from "@checkfu/ui/format"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { Command, Component, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import { Effect, Schema } from "effect"
+import {
+	ApiError,
+	checkfu,
+	deploymentApiUrl,
+	errorMessage,
+	isAcceptedReceipt,
+	isSignedOut,
+} from "../api.ts"
+import { loadAgentSource } from "../agent-source.ts"
+import { agentStyles as styles, sourceStyles, toolStyles } from "../agent-styles.ts"
+import { Agent, AgentKey, GetAgent, RefreshAgent } from "../effect-ui/AgentData.ts"
+import { actionLink, CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { harnessLabels } from "../harness-labels.ts"
+import { signInSearch } from "../return-to.ts"
+import { ModeControl } from "./AgentSourceControls.ts"
+
+const AgentEditor = Component.lazy("AgentEditor", () =>
+	import("./AgentForm.ts").then(({ AgentForm }) => AgentForm),
+)
+const AgentExamples = Component.lazy("AgentExamples", () =>
+	import("./AgentExamples.ts").then(({ AgentExamples }) => AgentExamples),
+)
+
+const ArchiveReceipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
+const Message = UiSchema.TaggedEnum({
+	Link: { href: Schema.String },
+	Retry: {},
+	QueryChanged: { signedOut: Schema.Boolean },
+	Edit: {},
+	CancelEdit: {},
+	SavedEdit: {},
+	ToggleExamples: {},
+	ToggleYaml: { open: Schema.Boolean },
+	LoadedYaml: { version: Schema.Finite, text: Schema.String },
+	FailedYaml: { error: Schema.String },
+	Export: {},
+	Exported: {},
+	FailedExport: { error: Schema.String },
+	Archive: {},
+	Archived: {},
+	AcceptedArchive: { receipt: ArchiveReceipt },
+	FailedArchive: { error: Schema.String, stale: Schema.Boolean },
+	CheckArchive: {},
+	CheckedArchive: { archived: Schema.Boolean, signedOut: Schema.Boolean },
+})
+type Message = typeof Message.Type
+type Agent = typeof Agent.Type
+
+class ShowYaml extends Command.Service<ShowYaml>()("dashboard/ShowSavedAgentYaml", {
+	args: Agent,
+	success: Message,
+}) {
+	static readonly layer = this.toLayer((agent) =>
+		Effect.promise(async () => {
+			const { harness, version, ...definition } = agent
+			try {
+				if (!isAgentHarness(harness)) {
+					return Message.FailedYaml({ error: "This agent’s harness is unavailable." })
+				}
+				return Message.LoadedYaml({
+					version,
+					text: (await loadAgentSource()).agentDefinitionYaml({ ...definition, harness }),
+				})
+			} catch (error) {
+				return Message.FailedYaml({ error: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+class ExportAgent extends Command.Service<ExportAgent>()("dashboard/ExportSavedAgent", {
+	args: Agent,
+	success: Message,
+}) {
+	static readonly layer = this.toLayer((agent) =>
+		Effect.promise(async () => {
+			try {
+				const [{ downloadAgentProject }, baseUrl] = await Promise.all([
+					import("../agent-export.ts"),
+					deploymentApiUrl(),
+				])
+				await downloadAgentProject(agent, baseUrl)
+				return Message.Exported()
+			} catch (error) {
+				return Message.FailedExport({ error: errorMessage(error) })
+			}
+		}),
+	)
+}
+
+class ArchiveAgent extends Command.Service<ArchiveAgent>()("dashboard/ArchiveAgent", {
+	args: { id: Schema.String, version: Schema.Finite },
+	success: Message,
+	invalidates: ({ id }) => [GetAgent.entry({ id }), CatalogChanged],
+}) {
+	static readonly layer = this.toLayer(({ id, version }) =>
+		Effect.promise(async () => {
+			try {
+				await checkfu.agents.archive(id, version)
+				return Message.Archived()
+			} catch (error) {
+				if (isAcceptedReceipt(error)) {
+					return Message.AcceptedArchive({
+						receipt: { id: error.id, signedOut: isSignedOut(error.cause) },
+					})
+				}
+				return Message.FailedArchive({
+					error: errorMessage(error),
+					stale: error instanceof ApiError && error.status === 409,
+				})
+			}
+		}),
+	)
+}
+
+class CheckArchive extends Command.Service<CheckArchive>()("dashboard/CheckAgentArchive", {
+	args: ArchiveReceipt,
+	success: Message,
+	invalidates: ({ id }) => [GetAgent.entry({ id }), CatalogChanged],
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.promise(async () => {
+			try {
+				return Message.CheckedArchive({
+					archived: (await checkfu.agents.retrieve(id)).archived_at !== null,
+					signedOut: false,
+				})
+			} catch (error) {
+				return Message.CheckedArchive({ archived: false, signedOut: isSignedOut(error) })
+			}
+		}),
+	)
+}
+
+const agentPath = ({ id, version }: typeof AgentKey.Type) =>
+	hrefWith(`/agents/${encodeURIComponent(id)}`, { version })
+const model = Schema.Struct({
+	editing: Schema.Boolean,
+	examples: Schema.Boolean,
+	showYaml: Schema.Boolean,
+	yaml: Schema.NullOr(Schema.Struct({ version: Schema.Finite, text: Schema.String })),
+	yamlError: Schema.NullOr(Schema.String),
+	loadingYaml: Schema.Boolean,
+	exportError: Schema.NullOr(Schema.String),
+	exporting: Schema.Boolean,
+	archiveError: Schema.NullOr(Schema.String),
+	archiving: Schema.Boolean,
+	receipt: Schema.NullOr(ArchiveReceipt),
+})
+
+const deferred = (result: { readonly _tag: string }, h: Html.H<Message>, label: string) =>
+	h.p
+		.attr("role", "status")
+		.children(
+			result._tag === "Failure" ? "Could not load this section. Reload to try again." : label,
+		)
+
+export const AgentPage = Html.component({
+	name: "AgentDetail",
+	props: AgentKey,
+	model,
+	message: Message,
+	restore: false,
+	queries: {
+		agent: {
+			query: GetAgent,
+			args: ({ props }) => props,
+			onChange: (result) =>
+				Message.QueryChanged({ signedOut: errorOf(result)?.signedOut === true }),
+		},
+	},
+})
+	.make({
+		init: () => ({
+			editing: false,
+			examples: false,
+			showYaml: false,
+			yaml: null,
+			yamlError: null,
+			loadingYaml: false,
+			exportError: null,
+			exporting: false,
+			archiveError: null,
+			archiving: false,
+			receipt: null,
+		}),
+		update: {
+			Link: ($, { href }) => $.run(Navigate.make({ href })),
+			Retry: ($) => $.run(RefreshAgent.make($.props)),
+			QueryChanged: ($, { signedOut }) => {
+				if (signedOut && $.model.receipt === null) {
+					return $.run(
+						Navigate.make({
+							href: hrefWith("/sign-in", signInSearch(agentPath($.props))),
+							replace: true,
+						}),
+					)
+				}
+				const agent = valueOf($.queries.agent)
+				return !$.model.showYaml ||
+					$.model.loadingYaml ||
+					agent === undefined ||
+					$.model.yaml?.version === agent.version
+					? $.model
+					: $.evolve({ loadingYaml: true, yamlError: null }).run(ShowYaml.make(agent))
+			},
+			Edit: ($) => {
+				const agent = valueOf($.queries.agent)
+				return $.props.version !== undefined || agent === undefined || agent.archived_at !== null
+					? $.model
+					: $.evolve({ editing: true, archiveError: null })
+			},
+			CancelEdit: ($) => $.evolve({ editing: false }),
+			SavedEdit: ($) => $.evolve({ editing: false }).run(RefreshAgent.make($.props)),
+			ToggleExamples: ($) => $.evolve({ examples: !$.model.examples }),
+			ToggleYaml: ($, { open }) => {
+				const agent = valueOf($.queries.agent)
+				return !open ||
+					agent === undefined ||
+					$.model.loadingYaml ||
+					$.model.yaml?.version === agent.version
+					? $.evolve({ showYaml: open })
+					: $.evolve({ showYaml: true, loadingYaml: true, yamlError: null }).run(
+							ShowYaml.make(agent),
+						)
+			},
+			LoadedYaml: ($, { text, version }) =>
+				$.evolve({ yaml: { text, version }, loadingYaml: false }),
+			FailedYaml: ($, { error }) => $.evolve({ yamlError: error, loadingYaml: false }),
+			Export: ($) => {
+				const agent = valueOf($.queries.agent)
+				return agent === undefined || $.model.exporting || !isAgentHarness(agent.harness)
+					? $.model
+					: $.evolve({ exporting: true, exportError: null }).run(ExportAgent.make(agent))
+			},
+			Exported: ($) => $.evolve({ exporting: false }),
+			FailedExport: ($, { error }) => $.evolve({ exporting: false, exportError: error }),
+			Archive: ($) => {
+				const agent = valueOf($.queries.agent)
+				return agent === undefined ||
+					$.props.version !== undefined ||
+					agent.archived_at !== null ||
+					$.model.archiving ||
+					$.model.receipt !== null ||
+					$.model.editing
+					? $.model
+					: $.evolve({ archiving: true, archiveError: null }).run(
+							ArchiveAgent.make({ id: agent.id, version: agent.version }),
+						)
+			},
+			Archived: ($) => $.evolve({ archiving: false, receipt: null }),
+			AcceptedArchive: ($, { receipt }) => $.evolve({ archiving: false, receipt }),
+			FailedArchive: ($, { error, stale }) => {
+				const next = $.evolve({ archiving: false, archiveError: error })
+				return stale ? next.run(RefreshAgent.make($.props)) : next
+			},
+			CheckArchive: ($) =>
+				$.model.receipt === null || $.model.archiving
+					? $.model
+					: $.evolve({ archiving: true }).run(CheckArchive.make($.model.receipt)),
+			CheckedArchive: ($, { archived, signedOut }) =>
+				$.evolve({
+					archiving: false,
+					receipt: archived || $.model.receipt === null ? null : { ...$.model.receipt, signedOut },
+				}),
+		},
+		view: (h, state) => {
+			const agent = valueOf(h.queries.agent)
+			const error = errorOf(h.queries.agent)
+			if (agent === undefined) {
+				return error === undefined
+					? h.p.attr("role", "status").children("Loading agent…")
+					: Callout(h, "error", [
+							error.message,
+							" ",
+							Button(h, { size: "sm", variant: "outline" })
+								.on("click", Message.Retry())
+								.children("Try again"),
+						])
+			}
+			const readOnly = h.props.version !== undefined
+			const active = agent.archived_at === null
+			const { editing, examples, exporting, exportError, receipt, archiving, archiveError } = state
+			const start = hrefWith("/sessions/new", { agent: agent.id, agent_version: agent.version })
+			const current = agentPath({ id: agent.id })
+			const startSession = actionLink<Message>(
+				h,
+				start,
+				Message.Link({ href: start }),
+				"default",
+			).children("Start session")
+			const actions = readOnly
+				? [
+						active ? startSession : null,
+						actionLink<Message>(h, current, Message.Link({ href: current }), "outline").children(
+							"View current agent",
+						),
+					]
+				: active && !editing
+					? [
+							startSession,
+							Button(h, { size: "sm", variant: "outline" })
+								.attr("aria-expanded", String(examples))
+								.on("click", Message.ToggleExamples())
+								.children("Use with code"),
+							Button(h, { size: "sm", variant: "outline" })
+								.disabled(exporting || !isAgentHarness(agent.harness))
+								.on("click", Message.Export())
+								.children("Export as code"),
+							Button(h, { size: "sm", variant: "outline" })
+								.disabled(archiving || receipt !== null)
+								.on("click", Message.Edit())
+								.children("Edit"),
+							Button(h, { size: "sm", variant: "destructive" })
+								.disabled(archiving || receipt !== null)
+								.on("click", Message.Archive())
+								.children("Archive"),
+						]
+					: []
+			return h.div.attrs(sx(styles.root)).children(
+				receipt === null
+					? null
+					: Callout(h, "info", [
+							h.p
+								.attr("role", "status")
+								.children(
+									`Change accepted for ${receipt.id}. `,
+									receipt.signedOut
+										? "Sign in again before checking this change."
+										: "The change is not visible yet.",
+								),
+							h.div.attrs(sx(styles.row)).children(
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(archiving)
+									.on("click", Message.CheckArchive())
+									.children(archiving ? "Checking…" : "Check change"),
+								receipt.signedOut
+									? h.a
+											.attrs({
+												href: "/sign-in",
+												target: "_blank",
+												rel: "noopener noreferrer",
+												...sx(ui.underlined),
+											})
+											.children("Sign in (new tab)")
+									: null,
+							),
+						]),
+				PageHeader(h, {
+					title: agent.name,
+					id: agent.id,
+					...(agent.description === null ? {} : { description: agent.description }),
+					breadcrumb: [
+						routeLink<Message>(h, "/agents", Message.Link({ href: "/agents" })).children("Agents"),
+					],
+					accessory: [
+						readOnly
+							? h.span.attrs(sx(ui.caption)).children("Read-only revision")
+							: active
+								? Chip(h, "Active", "green")
+								: Chip(h, "Archived", "gray"),
+					],
+					actions,
+				}),
+				archiveError === null || receipt !== null ? null : Callout(h, "error", [archiveError]),
+				exportError === null ? null : Callout(h, "error", [exportError]),
+				examples && !editing && active && !readOnly
+					? h.div.attrs(sx(styles.body)).children(
+							AgentExamples(h, {
+								props: { id: agent.id, version: agent.version },
+								fallback: (result) => deferred(result, h, "Loading examples…"),
+							}),
+						)
+					: null,
+				editing
+					? AgentEditor(h, {
+							props: { current: agent },
+							onEmit: { Saved: () => Message.SavedEdit(), Cancelled: () => Message.CancelEdit() },
+							fallback: (result) => deferred(result, h, "Loading editor…"),
+						})
+					: configuration(h, agent, state),
+			)
+		},
+	})
+	.pipe(
+		Component.provide([
+			GetAgent.layer,
+			RefreshAgent.layer,
+			ShowYaml.layer,
+			ExportAgent.layer,
+			ArchiveAgent.layer,
+			CheckArchive.layer,
+		]),
+	)
+
+function configuration(h: Html.H<Message>, agent: Agent, state: typeof model.Type) {
+	const { showYaml, yaml, loadingYaml, yamlError } = state
+	const supported = isAgentHarness(agent.harness)
+	const { harness } = agent
+	const details = () => {
+		const older =
+			agent.version > 1 ? agentPath({ id: agent.id, version: agent.version - 1 }) : undefined
+		return h.div.attrs(sx(sourceStyles.visualEditor)).children(
+			DescriptionList(h, [
+				...Description(h, "Harness", [isAgentHarness(harness) ? harnessLabels[harness] : harness]),
+				...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
+				...Description(h, "Version", [
+					`v${agent.version}`,
+					older === undefined
+						? null
+						: routeLink<Message>(h, older, Message.Link({ href: older }))
+								.attrs(sx(styles.link))
+								.children(`View revision ${agent.version - 1}`),
+				]),
+				...Description(h, "Created", [timeAgo(agent.created_at)]),
+				...Description(h, "Updated", [timeAgo(agent.updated_at)]),
+			]),
+			h.section
+				.attrs(sx(styles.section))
+				.children(
+					h.h2.attrs(sx(ui.label)).children("System prompt"),
+					h.pre.attrs(sx(styles.preformatted)).children(agent.system ?? "None"),
+				),
+			toolSummary(h, agent),
+		)
+	}
+	return h.div
+		.attrs(sx(sourceStyles.stack))
+		.children(
+			supported
+				? ModeControl(h, "Details", showYaml, false, false, (open) => Message.ToggleYaml({ open }))
+				: null,
+			!supported || !showYaml
+				? details()
+				: h.section
+						.attrs({ "aria-label": "Agent YAML", ...sx(sourceStyles.section) })
+						.children(
+							yamlError === null ? null : Callout(h, "error", [yamlError]),
+							yaml === null || yaml.version !== agent.version
+								? loadingYaml
+									? h.p
+											.attrs({ role: "status", ...sx(sourceStyles.description) })
+											.children("Loading YAML…")
+									: null
+								: [
+										h.div
+											.attrs(sx(sourceStyles.toolbar))
+											.children(
+												h.span.attrs(sx(ui.label)).children("Agent definition"),
+												CopyButton(h, { props: { value: yaml.text, label: "Copy agent YAML" } }),
+											),
+										h.pre.attrs(sx(sourceStyles.preview)).children(h.code.children(yaml.text)),
+									],
+						),
+		)
+}
+
+function toolSummary(h: Html.H<Message>, agent: Agent) {
+	const custom = agent.tools.filter((tool) => tool.type === "custom")
+	return h.section
+		.attrs(sx(toolStyles.toolSummary))
+		.children(
+			h.h2.attrs(sx(ui.label)).children("Tools"),
+			agent.mcp_servers.length === 0 && custom.length === 0
+				? h.p.attrs(sx(ui.controlHint)).children("No MCP servers or custom tools.")
+				: DescriptionList(h, [
+						...agent.mcp_servers.flatMap((server) =>
+							Description(h, `MCP server ${server.name}`, [
+								h.span.attrs(sx(ui.codeSmall)).children(server.url),
+								h.span
+									.attrs(sx(toolStyles.description))
+									.children(policySummary(agent, server.name)),
+							]),
+						),
+						...custom.flatMap((tool) =>
+							Description(h, `Custom tool ${tool.name}`, [tool.description]),
+						),
+					]),
+		)
+}
+
+function policySummary(agent: Agent, server: string) {
+	const toolset = agent.tools.find(
+		(tool) => tool.type === "mcp_toolset" && tool.mcp_server_name === server,
+	)
+	const type =
+		toolset?.type === "mcp_toolset" ? toolset.default_config?.permission_policy?.type : undefined
+	const fallback =
+		type === "always_allow"
+			? "Always run"
+			: type === "always_ask"
+				? "Always ask first"
+				: "Ask first (default)"
+	const count = toolset?.type === "mcp_toolset" ? (toolset.configs?.length ?? 0) : 0
+	return count === 0 ? fallback : `${fallback}; ${count} tool rule${count === 1 ? "" : "s"}`
+}

@@ -1,0 +1,379 @@
+import { MAX_MACHINE_CREDENTIALS, MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
+import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
+import { shortId } from "@checkfu/ui/format"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { font, space } from "@checkfu/ui/tokens.stylex"
+import { Html } from "@effect/ui/html"
+import { UiSchema } from "@effect/ui"
+import { Schema } from "effect"
+import * as stylex from "@stylexjs/stylex"
+import {
+	CredentialChecks,
+	Server,
+	VaultOptions,
+	credentialsFor,
+} from "../effect-ui/WorkspaceCredentials.ts"
+import type { Credential, VaultName } from "../effect-ui/WorkspaceCredentials.ts"
+import { Workspace } from "../effect-ui/WorkspaceData.ts"
+import { machineChoices, workspaceMachine } from "./workspace-machine.ts"
+
+const styles = stylex.create({
+	fields: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.md },
+	row: { display: "flex", alignItems: "center", gap: space.md, fontSize: font.control },
+	machineBody: { paddingLeft: space.xxl },
+})
+
+const labelOf = (credential: Credential, vaults: ReadonlyArray<VaultName>) =>
+	[
+		credential.display_name ?? "Credential",
+		vaults.find(({ id }) => id === credential.vault_id)?.name ?? shortId(credential.vault_id),
+		shortId(credential.id),
+	].join(" · ")
+
+interface CredentialControls<M> {
+	readonly change: (workspace: Workspace) => M
+	readonly retry: M
+	readonly retryVaults: M
+	readonly moreVaults: M
+}
+
+function credentialOptions<M>(
+	h: Html.H<M>,
+	workspace: Workspace,
+	servers: ReadonlyArray<Server>,
+	vaultOptions: VaultOptions,
+	checks: CredentialChecks,
+	checking: boolean,
+	controls: CredentialControls<M>,
+	error?: { readonly server: string; readonly message: string },
+) {
+	const vaults = [
+		...new Map(
+			[...vaultOptions.items, ...checks.vaults].map((vault) => [vault.id, vault]),
+		).values(),
+	].filter(({ id }) => !checks.goneVaults.includes(id))
+	const selected = workspace.vaultIds
+	const full = selected.length >= MAX_SESSION_VAULTS
+	const setVault = (id: string, checked: boolean) =>
+		controls.change({
+			...workspace,
+			vaultIds: checked
+				? [...new Set([...selected, id])]
+				: selected.filter((entry) => entry !== id),
+		})
+	const retry = Button(h, { size: "sm", variant: "ghost" })
+		.on("click", controls.retry)
+		.children("Retry")
+	return h.div.attrs(sx(styles.fields)).children(
+		servers.length === 0 && !workspace.forMachine && workspace.vaultIds.length === 0
+			? null
+			: h.fieldset.attrs(sx(styles.fields)).children(
+					h.legend.attrs(sx(ui.label)).children("Vaults"),
+					servers.some(({ type }) => type !== "openapi")
+						? h.p
+								.attrs(sx(ui.controlHint))
+								.children(
+									"Each MCP server uses the one credential stored for its URL in these vaults.",
+								)
+						: null,
+					servers.some(({ type }) => type === "openapi")
+						? h.p
+								.attrs(sx(ui.controlHint))
+								.children("Choose a credential for each OpenAPI toolset that needs one.")
+						: null,
+					checks.goneVaults.map((id) =>
+						h.div
+							.key(id)
+							.attrs(sx(styles.row))
+							.children(
+								h.span.attrs(sx(ui.error)).children(`Vault ${shortId(id)} is no longer available.`),
+								Button(h, { size: "sm", variant: "ghost" })
+									.on("click", setVault(id, false))
+									.children("Remove"),
+							),
+					),
+					checks.failedVaults.map((id) =>
+						h.div
+							.key(`failed:${id}`)
+							.attrs(sx(styles.row))
+							.children(
+								h.span.attrs(sx(ui.error)).children(`Vault ${shortId(id)} could not be checked.`),
+								retry,
+								Button(h, { size: "sm", variant: "ghost" })
+									.on("click", setVault(id, false))
+									.children("Remove"),
+							),
+					),
+					checks.failedLists.map((id) =>
+						h.div
+							.key(`list:${id}`)
+							.attrs(sx(styles.row))
+							.children(
+								h.span
+									.attrs(sx(ui.error))
+									.children(`The credentials in vault ${shortId(id)} could not be loaded.`),
+								retry,
+							),
+					),
+					vaultOptions.error === undefined
+						? null
+						: Callout(h, "error", [
+								`The vaults could not be loaded: ${vaultOptions.error} `,
+								Button(h, { size: "sm", variant: "ghost" })
+									.on("click", controls.retryVaults)
+									.children("Retry"),
+							]),
+					vaultOptions.waiting && vaults.length === 0
+						? h.p.attrs(sx(ui.controlHint)).children("Loading vaults…")
+						: vaults.length === 0 && vaultOptions.error === undefined
+							? h.p.attrs(sx(ui.controlHint)).children("No active vaults.")
+							: null,
+					vaults.map(({ id, name }) =>
+						h.label
+							.key(id)
+							.attrs(sx(styles.row))
+							.children(
+								h.input
+									.attr("type", "checkbox")
+									.checked(selected.includes(id))
+									.disabled(full && !selected.includes(id))
+									.on("change", ({ checked }) => setVault(id, checked)),
+								name,
+							),
+					),
+					full
+						? h.p
+								.attrs(sx(ui.controlHint))
+								.children(
+									`A session takes at most ${MAX_SESSION_VAULTS} vaults. Remove one to add another.`,
+								)
+						: null,
+					vaultOptions.more
+						? h.div.attrs(sx(styles.row)).children(
+								vaultOptions.moreError === undefined
+									? null
+									: h.span
+											.attrs(sx(ui.error))
+											.children(`More vaults could not be loaded: ${vaultOptions.moreError}`),
+								Button(h, { variant: "ghost", size: "sm" })
+									.disabled(vaultOptions.waiting)
+									.on("click", controls.moreVaults)
+									.children(vaultOptions.moreError === undefined ? "Load more vaults" : "Retry"),
+							)
+						: null,
+				),
+		servers.map((server) => {
+			const options = credentialsFor(server, checks.items)
+			const chosen = workspace.explicit[server.name]?.credential_id
+			const unset = chosen !== undefined && !options.some(({ id }) => id === chosen)
+			const gone = checks.goneServers.includes(server.name)
+			const failed = checks.failedServers.includes(server.name)
+			const change = (id: string) => {
+				const entry = options.find((option) => option.id === id)
+				const { [server.name]: _previous, ...rest } = workspace.explicit
+				return controls.change({
+					...workspace,
+					explicit:
+						entry === undefined
+							? rest
+							: {
+									...rest,
+									[server.name]: { credential_id: entry.id, vault_id: entry.vault_id },
+								},
+				})
+			}
+			return h.div
+				.key(server.name)
+				.attrs(sx(styles.fields))
+				.children(
+					Field(
+						h,
+						{
+							id: `workspace-server-${server.name}`,
+							label: `Credential for ${server.name}`,
+							description: server.url,
+						},
+						(attrs) => [
+							Select(h)
+								.attrs(attrs)
+								.value(chosen ?? "")
+								.on("change", ({ value }) => change(value))
+								.children(
+									h.option
+										.attr("value", "")
+										.children(
+											server.type === "openapi" ? "No credential" : "Match from the chosen vaults",
+										),
+									unset
+										? h.option
+												.attrs({ value: chosen, disabled: gone || failed ? "" : undefined })
+												.children(
+													`${gone ? "Unavailable credential" : "Saved credential"} ${shortId(chosen)}`,
+												)
+										: null,
+									options.map((entry) =>
+										h.option.key(entry.id).attr("value", entry.id).children(labelOf(entry, vaults)),
+									),
+								),
+						],
+					),
+					gone || failed
+						? Callout(h, "error", [
+								`The selected credential for ${server.name} ${gone ? "is no longer available" : "could not be checked"}. `,
+								failed ? retry : null,
+								Button(h, { size: "sm", variant: "ghost" })
+									.on("click", change(""))
+									.children("Remove credential"),
+							])
+						: null,
+					error?.server === server.name ? Callout(h, "error", [error.message]) : null,
+				)
+		}),
+		workspace.forMachine
+			? machineFields(h, workspace, checks.items, vaults, checking, controls.change)
+			: null,
+		checking ? h.p.attrs(sx(ui.controlHint)).children("Checking your choices…") : null,
+	)
+}
+
+const Message = UiSchema.TaggedEnum({
+	Changed: { workspace: Workspace },
+	Retry: {},
+	RetryVaults: {},
+	MoreVaults: {},
+})
+
+export const WorkspaceCredentialOptions = Html.component({
+	name: "WorkspaceCredentialOptions",
+	props: Schema.Struct({
+		workspace: Workspace,
+		servers: Schema.Array(Server),
+		vaultOptions: VaultOptions,
+		checks: CredentialChecks,
+		checking: Schema.Boolean,
+		error: Schema.optional(Schema.Struct({ server: Schema.String, message: Schema.String })),
+	}),
+	model: Schema.Null,
+	message: Message,
+	events: Message,
+	restore: false,
+}).make({
+	init: () => null,
+	update: {
+		Changed: ($, { workspace }) => $.emit(Message.Changed({ workspace })),
+		Retry: ($) => $.emit(Message.Retry()),
+		RetryVaults: ($) => $.emit(Message.RetryVaults()),
+		MoreVaults: ($) => $.emit(Message.MoreVaults()),
+	},
+	view: (h) => {
+		const { workspace, servers, vaultOptions, checks, checking, error } = h.props
+		return credentialOptions(
+			h,
+			workspace,
+			servers,
+			vaultOptions,
+			checks,
+			checking,
+			{
+				change: (workspace) => Message.Changed({ workspace }),
+				retry: Message.Retry(),
+				retryVaults: Message.RetryVaults(),
+				moreVaults: Message.MoreVaults(),
+			},
+			error,
+		)
+	},
+})
+
+function machineFields<M>(
+	h: Html.H<M>,
+	workspace: Workspace,
+	credentials: ReadonlyArray<Credential>,
+	vaults: ReadonlyArray<VaultName>,
+	checking: boolean,
+	change: (workspace: Workspace) => M,
+) {
+	const machine = workspace.machine
+	const options = machineChoices(workspace, credentials)
+	const result = workspaceMachine(workspace, credentials)
+	const full = result.bindings.length >= MAX_MACHINE_CREDENTIALS
+	const remove = (id: string) => {
+		const { [id]: _previous, ...rest } = machine
+		return change({ ...workspace, machine: rest })
+	}
+	return h.fieldset.attrs(sx(styles.fields)).children(
+		h.legend.attrs(sx(ui.label)).children("Credentials for the machine"),
+		h.p
+			.attrs(sx(ui.controlHint))
+			.children(
+				"Requests from the session’s command line tools to a credential’s addresses are sent with that credential. The token is added outside the machine and never enters it.",
+			),
+		options.length === 0
+			? h.p
+					.attrs(sx(ui.controlHint))
+					.children(
+						credentials.length === 0
+							? "Choose a vault above to list its credentials."
+							: "None of these vaults' credentials covers a range of addresses. A machine credential needs a prefix scope; an exact one is for a single MCP server.",
+					)
+			: null,
+		options.map((entry) => {
+			const { id } = entry
+			const env = machine[id]
+			const problem = result.problems[id]
+			return h.div
+				.key(id)
+				.attrs(sx(styles.fields))
+				.children(
+					h.label.attrs(sx(styles.row)).children(
+						h.input
+							.attr("type", "checkbox")
+							.checked(env !== undefined)
+							.disabled(full && env === undefined)
+							.on("change", ({ checked }) =>
+								checked ? change({ ...workspace, machine: { ...machine, [id]: "" } }) : remove(id),
+							),
+						labelOf(entry, vaults),
+					),
+					h.p.attrs(sx(ui.codeMuted, styles.machineBody)).children(entry.scope.targets.join(", ")),
+					env === undefined
+						? null
+						: Field(
+								h,
+								{
+									id: `workspace-machine-${id}`,
+									label: "Variable for command line tools (optional)",
+									style: styles.machineBody,
+									description:
+										"Set on the machine to a placeholder, never the token, for tools that need a token variable such as GH_TOKEN.",
+									...(problem === undefined ? {} : { error: problem }),
+								},
+								(attrs) => [
+									Input(h)
+										.attrs({ ...attrs, placeholder: "GH_TOKEN" })
+										.value(env)
+										.on("input", ({ value }) =>
+											change({ ...workspace, machine: { ...machine, [id]: value } }),
+										),
+								],
+							),
+				)
+		}),
+		checking
+			? null
+			: result.gone.map((id) =>
+					Callout(h, "error", [
+						`Credential ${shortId(id)} is unavailable in the selected vaults. Select its vault or remove the credential. `,
+						Button(h, { size: "sm", variant: "ghost" })
+							.on("click", remove(id))
+							.children("Remove credential"),
+					]).key(id),
+				),
+		full
+			? h.p
+					.attrs(sx(ui.controlHint))
+					.children(`A session’s machine takes at most ${MAX_MACHINE_CREDENTIALS} credentials.`)
+			: null,
+	)
+}

@@ -1,0 +1,381 @@
+import { Button, Callout, Field, Input, Select } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Html, HtmlCommand } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Option, Redacted, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { errorMessage } from "../api.ts"
+import {
+	loadOAuthStatus,
+	oauthReasons,
+	oauthStatusLabels,
+	startOAuthConnection,
+} from "../mcp-connection-api.ts"
+import { defaultMcpOAuthScopes, mcpConnectors } from "../mcp-connectors.ts"
+
+const styles = stylex.create({
+	stack: { display: "flex", flexDirection: "column", rowGap: space.lg, textAlign: "left" },
+	row: { display: "flex", alignItems: "center", gap: space.md },
+	form: {
+		maxWidth: "32rem",
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.xl,
+	},
+	summary: { cursor: "pointer", fontSize: font.sm, lineHeight: "1.25rem" },
+	oauthFields: { marginTop: space.lg, display: "flex", flexDirection: "column", rowGap: space.lg },
+})
+
+const connectors = mcpConnectors.filter(([, entry]) => entry.mcp.auth.includes("oauth"))
+const Values = Schema.Struct({
+	server: Schema.String,
+	name: Schema.String,
+	scope: Schema.String,
+	client: Schema.String,
+})
+const initial = { server: "", name: "", scope: "", client: "" }
+const Reservation = Schema.Struct({ id: Schema.String, server: Schema.String })
+const Message = UiSchema.TaggedEnum({
+	Toggled: {},
+	ChangedValues: {
+		key: Schema.Literals(["server", "name", "scope", "client"]),
+		value: Schema.String,
+	},
+	SelectedConnector: { id: Schema.String },
+	ChangedAdvanced: { open: Schema.Boolean },
+	FocusedRedirect: {},
+	Submitted: { secret: Schema.Redacted(Schema.String) },
+	Refused: {
+		reason: Schema.String,
+		redirect: Schema.NullOr(Schema.String),
+		reserved: Schema.NullOr(Reservation),
+	},
+	Failed: { message: Schema.String },
+	Authorized: { url: Schema.String },
+})
+const Events = UiSchema.TaggedEnum({ ChangedConnection: {} })
+
+class OAuthStatus extends Query.Service<OAuthStatus>()("dashboard/VaultOAuthStatus", {
+	args: { vaultId: Schema.String, credentialId: Schema.String },
+	success: Schema.String,
+	error: Schema.String,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ vaultId, credentialId }) =>
+		Effect.tryPromise({
+			try: (signal) => loadOAuthStatus(vaultId, credentialId, signal),
+			catch: errorMessage,
+		}),
+	)
+}
+
+class StartOAuth extends Command.Service<StartOAuth>()("dashboard/StartVaultOAuth", {
+	args: {
+		vaultId: Schema.String,
+		credentialId: Schema.String,
+		values: Values,
+		secret: Schema.Redacted(Schema.String),
+	},
+	success: Message,
+}) {
+	static readonly layer = this.toLayer(({ vaultId, credentialId, values, secret }) =>
+		Effect.tryPromise({
+			try: (signal) =>
+				startOAuthConnection(
+					new URLSearchParams({
+						vault_id: vaultId,
+						credential_id: credentialId,
+						server_url: values.server,
+						display_name: values.name.trim(),
+						scope: values.scope.trim() || defaultMcpOAuthScopes(values.server),
+						client_id: values.client.trim(),
+						client_secret: Redacted.value(secret),
+					}),
+					signal,
+				),
+			catch: errorMessage,
+		}).pipe(
+			Effect.match({
+				onFailure: (message) => Message.Failed({ message }),
+				onSuccess: (result) =>
+					result.type === "redirect"
+						? Message.Authorized({ url: result.url })
+						: Message.Refused({
+								reason: result.reason,
+								redirect: result.redirect ?? null,
+								reserved:
+									result.credential === undefined
+										? null
+										: { id: result.credential, server: values.server },
+							}),
+			}),
+		),
+	)
+}
+
+class OpenAuthorization extends Command.Service<OpenAuthorization>()(
+	"dashboard/OpenVaultOAuthAuthorization",
+	{
+		args: { url: Schema.String },
+	},
+) {
+	static readonly layer = this.toLayer(({ url }) => Effect.sync(() => window.location.assign(url)))
+}
+
+const Redirect = Html.ref("VaultOAuth.redirect", "input")
+const silent = () => Component.noop
+
+export const VaultOAuth = Html.component({
+	name: "VaultOAuth",
+	props: Schema.Struct({
+		vaultId: Schema.String,
+		credentialId: Schema.optionalKey(Schema.String),
+		serverUrl: Schema.optionalKey(Schema.String),
+	}),
+	model: Schema.Struct({
+		open: Schema.Boolean,
+		advanced: Schema.Boolean,
+		connecting: Schema.Boolean,
+		version: Schema.Int,
+		connector: Schema.String,
+		reservation: Schema.NullOr(Reservation),
+		callback: Schema.NullOr(Schema.String),
+		error: Schema.NullOr(Schema.String),
+		values: Values,
+	}),
+	message: Message,
+	events: Events,
+	restore: false,
+	queries: {
+		status: {
+			query: OAuthStatus,
+			args: ({ props }) =>
+				props.credentialId === undefined
+					? undefined
+					: { vaultId: props.vaultId, credentialId: props.credentialId },
+		},
+	},
+})
+	.make({
+		init: () => ({
+			open: false,
+			advanced: false,
+			connecting: false,
+			version: 0,
+			connector: "",
+			reservation: null,
+			callback: null,
+			error: null,
+			values: initial,
+		}),
+		update: {
+			Toggled: ($) =>
+				$.model.connecting
+					? $.model
+					: $.evolve({
+							open: !$.model.open,
+							advanced: false,
+							values: initial,
+							connector: "",
+							callback: null,
+							error: null,
+						}),
+			ChangedValues: ($, { key, value }) =>
+				$.evolve({ values: { ...$.model.values, [key]: value } }),
+			SelectedConnector: ($, { id }) => {
+				const entry = connectors.find(([key]) => key === id)?.[1]
+				return $.evolve({
+					connector: id,
+					values: { ...initial, name: entry?.name ?? "", server: entry?.mcp.url ?? "" },
+					advanced: false,
+					callback: null,
+					version: $.model.version + 1,
+				})
+			},
+			ChangedAdvanced: ($, { open }) => $.evolve({ advanced: open }),
+			FocusedRedirect: ($) => $.run(HtmlCommand.select(Redirect, silent)),
+			Submitted: ($, { secret }) => {
+				const { connecting, reservation, values } = $.model
+				const server = reservation?.server ?? $.props.serverUrl ?? values.server.trim()
+				if (connecting || server === "") {
+					return $.model
+				}
+				return $.evolve({ connecting: true, error: null, version: $.model.version + 1 }).run(
+					StartOAuth.make({
+						vaultId: $.props.vaultId,
+						credentialId: $.props.credentialId ?? reservation?.id ?? "",
+						values: { ...values, server },
+						secret,
+					}),
+				)
+			},
+			Refused: ($, { reason, redirect, reserved }) =>
+				$.evolve({
+					connecting: false,
+					advanced: reason === "client_required" || $.model.advanced,
+					callback: reason === "client_required" ? redirect : $.model.callback,
+					reservation: reserved ?? $.model.reservation,
+					error:
+						oauthReasons.get(reason) ??
+						"The server could not be connected. Check the URL and client details, then try again.",
+				}).emit(Events.ChangedConnection()),
+			Failed: ($, { message }) =>
+				$.evolve({ connecting: false, error: message }).emit(Events.ChangedConnection()),
+			Authorized: ($, { url }) => $.run(OpenAuthorization.make({ url })),
+		},
+		view: (
+			h,
+			{ open, connecting, values, connector, reservation, version, advanced, callback, error },
+		) => {
+			const { vaultId, credentialId, serverUrl } = h.props
+			const id = `oauth-${vaultId}-${credentialId ?? "new"}`
+			const status = Option.getOrUndefined(AsyncResult.value(h.queries.status)) ?? ""
+			const label =
+				status === "connected" || status === "refreshing" ? "Reconnect" : "Connect with OAuth"
+			const target = reservation?.server ?? serverUrl ?? values.server
+			return h.div.attrs(sx(styles.stack)).children(
+				h.div.attrs(sx(styles.row)).children(
+					oauthStatusLabels.has(status)
+						? h.span.attrs(sx(ui.caption)).children(oauthStatusLabels.get(status))
+						: null,
+					Button(h, { variant: "ghost", size: "sm" })
+						.attrs({ "aria-expanded": String(open), "aria-controls": open ? id : undefined })
+						.disabled(connecting)
+						.on("click", Message.Toggled())
+						.children(credentialId === undefined ? "Connect an MCP server" : label),
+				),
+				!open
+					? null
+					: h.form
+							.attrs({ id, ...sx(styles.form) })
+							.on("submit", ({ fields }) =>
+								Message.Submitted({ secret: Redacted.make(fields.client_secret ?? "") }),
+							)
+							.children(
+								h.fieldset
+									.attrs(sx(ui.shrinkable, styles.stack))
+									.disabled(connecting)
+									.children(
+										h.p
+											.attrs(sx(ui.hint))
+											.children(
+												"Sign in with the server to let sessions use its tools. Credentials are saved privately in this vault.",
+											),
+										credentialId !== undefined || reservation !== null
+											? null
+											: Field(
+													h,
+													{
+														id: `${id}-connector`,
+														label: "Connector",
+													},
+													(attrs) => [
+														Select(h)
+															.attrs(attrs)
+															.value(connector)
+															.on("change", ({ value }) => Message.SelectedConnector({ id: value }))
+															.children(
+																h.option.attr("value", "").children("Custom MCP server"),
+																connectors.map(([key, entry]) =>
+																	h.option.key(key).attr("value", key).children(entry.name),
+																),
+															),
+													],
+												),
+										Field(h, { id: `${id}-server`, label: "Server URL" }, (attrs) => [
+											Input(h)
+												.attrs({
+													...attrs,
+													type: "url",
+													required: "",
+													placeholder: "https://tools.example.com/mcp",
+													readonly: connector !== "" ? "" : undefined,
+												})
+												.disabled(credentialId !== undefined || reservation !== null)
+												.value(target)
+												.on("input", ({ value }) =>
+													Message.ChangedValues({ key: "server", value }),
+												),
+										]),
+										credentialId !== undefined
+											? null
+											: Field(h, { id: `${id}-name`, label: "Connection name" }, (attrs) => [
+													Input(h)
+														.attrs({ ...attrs, placeholder: "Optional" })
+														.value(values.name)
+														.on("input", ({ value }) =>
+															Message.ChangedValues({ key: "name", value }),
+														),
+												]),
+										h.details
+											.open(advanced)
+											.on("toggle", ({ open }) => Message.ChangedAdvanced({ open }))
+											.children(
+												h.summary.attrs(sx(styles.summary)).children("Advanced OAuth settings"),
+												h.div.attrs(sx(styles.oauthFields)).children(
+													Field(h, { id: `${id}-scope`, label: "Scopes" }, (attrs) => [
+														Input(h)
+															.attrs({
+																...attrs,
+																placeholder:
+																	defaultMcpOAuthScopes(target.trim()) ||
+																	"Use the server’s default scopes",
+															})
+															.value(values.scope)
+															.on("input", ({ value }) =>
+																Message.ChangedValues({ key: "scope", value }),
+															),
+													]),
+													callback === null
+														? null
+														: Field(h, { id: `${id}-callback`, label: "Redirect URI" }, (attrs) => [
+																Input(h)
+																	.ref(Redirect)
+																	.attrs({ ...attrs, readonly: "" })
+																	.value(callback)
+																	.on("focus", Message.FocusedRedirect()),
+															]),
+													Field(h, { id: `${id}-client`, label: "OAuth client ID" }, (attrs) => [
+														Input(h)
+															.attrs({ ...attrs, autocomplete: "off" })
+															.value(values.client)
+															.on("input", ({ value }) =>
+																Message.ChangedValues({ key: "client", value }),
+															),
+													]),
+													Field(
+														h,
+														{ id: `${id}-secret`, label: "OAuth client secret" },
+														(attrs) => [
+															Input(h)
+																.key(`oauth-secret-${version}`)
+																.attrs({
+																	...attrs,
+																	name: "client_secret",
+																	type: "password",
+																	autocomplete: "new-password",
+																}),
+														],
+													),
+													h.p
+														.attrs(sx(ui.caption))
+														.children(
+															"Most servers configure the client automatically. Try connecting first to discover any registration requirements.",
+														),
+												),
+											),
+										error === null ? null : Callout(h, "error", [error]),
+										Button(h, { type: "submit" })
+											.disabled(connecting)
+											.children(connecting ? "Connecting…" : "Continue to sign in"),
+									),
+							),
+			)
+		},
+	})
+	.pipe(Component.provide([OAuthStatus.layer, StartOAuth.layer, OpenAuthorization.layer]))

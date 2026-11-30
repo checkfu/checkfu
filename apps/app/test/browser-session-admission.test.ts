@@ -156,6 +156,18 @@ it.skipIf(!required && !chrome)(
 										),
 									"session navigation",
 								)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`Array.from(document.querySelectorAll("details > summary")).some(summary => {
+												if (summary.textContent !== "Resources (3)") return false
+												summary.click()
+												return true
+											})`,
+										),
+									"admitted resources disclosure",
+								)
+								await contains("/mnt/artifacts/review")
 								expect((await client.sessions.list()).data).toHaveLength(1)
 								expect(requests.map(({ status }) => status)).toEqual([400, 201])
 								const [refused, accepted] = requests

@@ -1,0 +1,100 @@
+import { DEFAULT_AGENT_HARNESS, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
+import type { CreateAgentBody } from "@checkfu/sdk/Api"
+import type { JsonAgent } from "@checkfu/sdk/client"
+import type { ResourceMetadata } from "@checkfu/sdk/Schemas"
+import { customToolOf, exactOrTrimmed, same, serverOf, toolKey, toolsetOf } from "./agent-draft.ts"
+import type { AgentDraft } from "./agent-draft.ts"
+
+const serversOf = (draft: AgentDraft, preserveSaved: boolean) =>
+	draft.servers.map((server) => serverOf(server, preserveSaved))
+
+const toolsOf = (draft: AgentDraft, preserveSaved: boolean) => {
+	const candidates = [
+		...draft.servers.flatMap((server) =>
+			toolsetOf(server, preserveSaved).map((tool) => ({ tool, saved: server.stored })),
+		),
+		...draft.customTools.map((custom) => ({ tool: customToolOf(custom), saved: custom.stored })),
+		...(draft.apis ?? []).map((api) => ({ tool: api, saved: api })),
+	]
+	const positions = new Map(draft.toolOrder.map((key, index) => [key, index]))
+	const position = ({ tool, saved }: (typeof candidates)[number]): number =>
+		positions.get(toolKey(saved ?? tool)) ?? draft.toolOrder.length
+	candidates.sort((a, b) => position(a) - position(b))
+	return candidates.map(({ tool }) => tool)
+}
+
+const modelOf = (draft: AgentDraft, id: string) =>
+	draft.modelCredential === undefined ? id : { id, provider_credential_id: draft.modelCredential }
+
+export const bodyOf = (draft: AgentDraft) => ({
+	name: draft.name.trim(),
+	...(draft.harness === "" || draft.harness === DEFAULT_AGENT_HARNESS
+		? {}
+		: { harness: draft.harness }),
+	model: modelOf(draft, draft.model.trim()),
+	system: draft.system,
+	description: draft.description,
+	...(draft.metadata === undefined ? {} : { metadata: draft.metadata }),
+	mcp_servers: serversOf(draft, false),
+	tools: toolsOf(draft, false),
+})
+
+export const editSourceBody = (draft: AgentDraft) =>
+	({
+		name: exactOrTrimmed(draft.name, draft.savedName),
+		...(draft.harness === "" || draft.harness === DEFAULT_AGENT_HARNESS
+			? {}
+			: { harness: draft.harness }),
+		model: modelOf(draft, exactOrTrimmed(draft.model, draft.savedModel)),
+		system: draft.system,
+		description: draft.description,
+		...(draft.metadata === undefined ? {} : { metadata: draft.metadata }),
+		mcp_servers: serversOf(draft, true),
+		tools: toolsOf(draft, true),
+	}) satisfies CreateAgentBody
+
+export const changesFrom = (base: JsonAgent, draft: AgentDraft) =>
+	changesFromSource(base, editSourceBody(draft))
+
+export const metadataMap = (metadata: ResourceMetadata | undefined) =>
+	new Map(Object.entries(metadata ?? {}))
+
+export const metadataEdits = (
+	before: ResourceMetadata | undefined,
+	after: ResourceMetadata | undefined,
+) => {
+	const base = metadataMap(before)
+	const desired = metadataMap(after)
+	return [...new Set([...base.keys(), ...desired.keys()])].flatMap((key) => {
+		const next = desired.get(key)
+		return base.get(key) === next ? [] : [[key, next ?? null] as const]
+	})
+}
+
+export const changesFromSource = (from: JsonAgent, source: CreateAgentBody) => {
+	const body = normalizeAgentCreateBody(source)
+	const servers = body.mcp_servers ?? []
+	const tools = body.tools ?? []
+	const metadata = metadataEdits(from.metadata, body.metadata)
+	return {
+		...(body.name === from.name ? {} : { name: body.name }),
+		...(body.harness === from.harness ? {} : { harness: body.harness }),
+		...(body.model.id === from.model.id &&
+		(body.model.provider_credential_id ?? null) === (from.model.provider_credential_id ?? null)
+			? {}
+			: {
+					model:
+						body.model.provider_credential_id === undefined &&
+						from.model.provider_credential_id !== null &&
+						from.model.provider_credential_id !== undefined
+							? { ...body.model, provider_credential_id: null }
+							: body.model,
+				}),
+		...(body.system === from.system ? {} : { system: body.system }),
+		...(body.description === from.description ? {} : { description: body.description }),
+		...(metadata.length === 0 ? {} : { metadata: Object.fromEntries(metadata) }),
+		...(same(servers, from.mcp_servers) && same(tools, from.tools)
+			? {}
+			: { mcp_servers: servers, tools }),
+	}
+}

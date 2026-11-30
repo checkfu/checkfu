@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { font, space } from "@checkfu/ui/tokens.stylex"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -8,6 +11,20 @@ import type * as React from "react"
 import type { AutomationContext } from "../automation-context.ts"
 import type { useAutomationContext } from "./automation-context-state.ts"
 import { credentialServers, placeError } from "./session-credential-choices.ts"
+
+const styles = stylex.create({
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+	},
+	row: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+		fontSize: font.control,
+	},
+})
 
 const MachineCredentialFields = lazy(async () => ({
 	default: (await import("./machine-credentials.tsx")).MachineCredentialFields,
@@ -39,7 +56,7 @@ export function AutomationContextFields({
 	readonly error: string | undefined
 }): React.JSX.Element {
 	return (
-		<div className="space-y-4">
+		<div {...stylex.props(styles.stack)}>
 			<Suspense fallback={<p role="status">Loading resource editor…</p>}>
 				<ResourcesEditor
 					drafts={context.resources}
@@ -63,7 +80,7 @@ export function AutomationContextFields({
 					}
 				/>
 			</Suspense>
-			<label className="flex items-center gap-2 text-control">
+			<label {...stylex.props(styles.row)}>
 				<input
 					type="checkbox"
 					checked={context.forMachine}
@@ -148,7 +165,7 @@ export function AutomationContextFields({
 				</Select>
 			</Field>
 			{state.choices.checking ? (
-				<p role="status" className="text-sm text-muted-foreground">
+				<p role="status" {...stylex.props(ui.hint)}>
 					Checking credentials…
 				</p>
 			) : null}

@@ -1,4 +1,7 @@
-import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
+import { uploadFile } from "./file-upload-api.ts"
+import type { UploadedFile } from "./file-upload-api.ts"
+import * as stylex from "@stylexjs/stylex"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -10,49 +13,22 @@ import type * as React from "react"
 import { errorMessage } from "./api.ts"
 import { useSubmissionKey } from "./use-action.ts"
 
-interface UploadedFile {
-	readonly id: string
-	readonly filename: string
-}
-
-const isUploadedFile = (value: unknown): value is UploadedFile =>
-	typeof value === "object" &&
-	value !== null &&
-	"id" in value &&
-	typeof value.id === "string" &&
-	"filename" in value &&
-	typeof value.filename === "string"
-
-async function uploadFile(
-	file: File,
-	idempotencyKey: string,
-	signal: AbortSignal,
-): Promise<UploadedFile> {
-	if (file.size > MAX_FILE_BYTES) {
-		throw new Error(`A file may be at most ${MAX_FILE_BYTES / 1024 / 1024} MiB.`)
-	}
-	const query = new URLSearchParams({
-		filename: file.name,
-		content_type: file.type || "application/octet-stream",
-	})
-	const response = await fetch(`/v1/files?${query}`, {
-		method: "POST",
-		headers: { "content-type": "application/octet-stream", "idempotency-key": idempotencyKey },
-		body: file,
-		signal,
-	})
-	if (response.status === 401) {
-		throw new Error("Sign in again to upload files.")
-	}
-	if (!response.ok) {
-		throw new Error(`The file could not be uploaded (${response.status}). Retry the upload.`)
-	}
-	const saved: unknown = await response.json()
-	if (!isUploadedFile(saved)) {
-		throw new Error("The upload returned an unreadable file. Retry the upload.")
-	}
-	return saved
-}
+const styles = stylex.create({
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.lg,
+	},
+	row: {
+		display: "flex",
+		gap: space.md,
+	},
+})
 
 export function FileUpload({
 	onUploaded,
@@ -115,7 +91,7 @@ export function FileUpload({
 		onBlockedChange(false)
 	}
 	return (
-		<div className="space-y-2 rounded-lg border p-3">
+		<div {...stylex.props(styles.stack)}>
 			<Field
 				label="Attach a file"
 				description="Uploaded files are mounted read-only under /mnt/session/uploads."
@@ -137,7 +113,7 @@ export function FileUpload({
 				/>
 			</Field>
 			{file === undefined ? null : (
-				<div className="flex gap-2">
+				<div {...stylex.props(styles.row)}>
 					<Button
 						type="button"
 						size="sm"

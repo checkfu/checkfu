@@ -1,0 +1,320 @@
+import { Button, Callout, Field, Input } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Schema } from "effect"
+import {
+	ApiError,
+	checkfu,
+	errorMessage,
+	isAcceptedReceipt,
+	isSignedOut,
+	newIdempotencyKey,
+} from "../api.ts"
+import { ListModels, RefreshModels } from "../effect-ui/AgentData.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
+
+const styles = stylex.create({
+	form: {
+		maxWidth: "42rem",
+		display: "flex",
+		flexDirection: "column",
+		gap: space.lg,
+		borderRadius: radius.lg,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+		padding: space.xl,
+	},
+	fields: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.md },
+	row: { display: "flex", gap: space.md },
+})
+
+const Kind = Schema.Literals(["agent", "environment"])
+const Choice = Schema.Struct({
+	id: Schema.String,
+	name: Schema.String,
+	version: Schema.Finite,
+})
+const Receipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
+const Submission = Schema.Struct({ body: Schema.String, key: Schema.String })
+const Message = UiSchema.TaggedEnum({
+	ChangedName: { name: Schema.String },
+	ChangedModel: { model: Schema.String },
+	FindModels: {},
+	MoreModels: {},
+	RetryModels: {},
+	Create: {},
+	Saved: { choice: Choice },
+	Accepted: { receipt: Receipt },
+	Failed: { error: Schema.String, refused: Schema.Boolean },
+	Check: {},
+	Checked: { visible: Schema.NullOr(Choice), signedOut: Schema.Boolean },
+	UseExisting: {},
+})
+const Events = UiSchema.TaggedEnum({
+	Started: { kind: Kind },
+	Refused: { kind: Kind },
+	Selected: { kind: Kind, choice: Choice },
+})
+
+const refused = (error: unknown) =>
+	error instanceof ApiError && [400, 401, 403, 404, 422].includes(error.status)
+class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCreateChoice", {
+	args: { kind: Kind, name: Schema.String, model: Schema.String, key: Schema.String },
+	success: Message,
+	invalidates: ({ kind }) => [
+		ListWorkspaceItems.entry({ kind: kind === "agent" ? "agents" : "environments" }),
+	],
+}) {
+	static readonly layer = this.toLayer(({ kind, name, model, key }) =>
+		Effect.promise(async () => {
+			try {
+				const choice =
+					kind === "agent"
+						? await checkfu.agents.create({ name, model: { id: model } }, key)
+						: await checkfu.environments.create({ name }, key)
+				return Message.Saved({ choice })
+			} catch (error) {
+				return isAcceptedReceipt(error)
+					? Message.Accepted({ receipt: { id: error.id, signedOut: isSignedOut(error.cause) } })
+					: Message.Failed({ error: errorMessage(error), refused: refused(error) })
+			}
+		}),
+	)
+}
+
+class CheckChoice extends Command.Service<CheckChoice>()("dashboard/SessionCheckChoice", {
+	args: { kind: Kind, id: Schema.String },
+	success: Message,
+}) {
+	static readonly layer = this.toLayer(({ kind, id }) =>
+		Effect.promise(async () => {
+			try {
+				const visible =
+					kind === "agent"
+						? await checkfu.agents.retrieve(id)
+						: await checkfu.environments.retrieve(id)
+				return Message.Checked({ visible, signedOut: false })
+			} catch (error) {
+				return Message.Checked({ visible: null, signedOut: isSignedOut(error) })
+			}
+		}),
+	)
+}
+
+export const SessionResourceSetup = Html.component({
+	name: "SessionResourceSetup",
+	props: Schema.Struct({ kind: Kind, existing: Schema.NullOr(Choice) }),
+	model: Schema.Struct({
+		name: Schema.String,
+		model: Schema.String,
+		finding: Schema.Boolean,
+		pending: Schema.Boolean,
+		submission: Schema.NullOr(Submission),
+		receipt: Schema.NullOr(Receipt),
+		error: Schema.NullOr(Schema.String),
+	}),
+	message: Message,
+	events: Events,
+	restore: false,
+	queries: {
+		models: {
+			query: ListModels,
+			args: ({ model, props }) =>
+				props.kind === "agent" && model.finding ? { search: model.model.trim() } : undefined,
+			dropPrevious: true,
+			debounce: "150 millis",
+		},
+	},
+})
+	.make({
+		init: ({ props }) => ({
+			name: props.kind === "agent" ? "Assistant" : "Workspace",
+			model: "",
+			finding: false,
+			pending: false,
+			submission: null,
+			receipt: null,
+			error: null,
+		}),
+		update: {
+			ChangedName: ($, { name }) => $.evolve({ name }),
+			ChangedModel: ($, { model }) => $.evolve({ model, finding: true }),
+			FindModels: ($) => $.evolve({ finding: true }),
+			MoreModels: ($) => $.loadMore("models"),
+			RetryModels: ($) =>
+				valueOf($.queries.models)?.more._tag === "Failed"
+					? $.loadMore("models")
+					: $.run(RefreshModels.make({ search: $.model.model.trim() })),
+			Create: ($) => {
+				const { kind } = $.props
+				const { pending, receipt, submission } = $.model
+				const name = $.model.name.trim()
+				const model = $.model.model.trim()
+				if (pending || receipt !== null || name === "" || (kind === "agent" && model === "")) {
+					return $.model
+				}
+				const body = JSON.stringify({ name, model })
+				const key = submission?.body === body ? submission.key : newIdempotencyKey()
+				return $.evolve({ pending: true, submission: { body, key }, error: null })
+					.emit(Events.Started({ kind }))
+					.run(CreateChoice.make({ kind, name, model, key }))
+			},
+			Saved: ($, { choice }) =>
+				$.evolve({ pending: false, receipt: null }).emit(
+					Events.Selected({ kind: $.props.kind, choice }),
+				),
+			Accepted: ($, { receipt }) => $.evolve({ pending: false, receipt }),
+			Failed: ($, { error, refused }) => {
+				const next = $.evolve({ pending: false, error })
+				return refused ? next.emit(Events.Refused({ kind: $.props.kind })) : next
+			},
+			Check: ($) =>
+				$.model.receipt === null || $.model.pending
+					? $.model
+					: $.evolve({ pending: true }).run(
+							CheckChoice.make({ kind: $.props.kind, id: $.model.receipt.id }),
+						),
+			Checked: ($, { visible, signedOut }) => {
+				const receipt = $.model.receipt
+				return visible !== null
+					? $.evolve({ pending: false, receipt: null }).emit(
+							Events.Selected({ kind: $.props.kind, choice: visible }),
+						)
+					: $.evolve({
+							pending: false,
+							receipt: receipt === null ? null : { ...receipt, signedOut },
+						})
+			},
+			UseExisting: ($) =>
+				$.props.existing === null
+					? $.model
+					: $.emit(Events.Selected({ kind: $.props.kind, choice: $.props.existing })),
+		},
+		view: (h, { name, model, pending, receipt, error }) => {
+			const agent = h.props.kind === "agent"
+			const blocked = pending || receipt !== null
+			const suggestions = valueOf(h.queries.models)
+			const modelsFailed =
+				errorOf(h.queries.models) !== undefined || suggestions?.more._tag === "Failed"
+			return h.form
+				.attrs(sx(styles.form))
+				.on("submit", Message.Create())
+				.children(
+					h.h2.attrs(sx(ui.label)).children(`Create your first ${h.props.kind}`),
+					receipt === null
+						? null
+						: Callout(h, "info", [
+								h.p
+									.attr("role", "status")
+									.children(
+										`Change accepted for ${receipt.id}. `,
+										receipt.signedOut
+											? "Sign in again before checking this change."
+											: "The change is not visible yet.",
+									),
+								h.div.attrs(sx(styles.row)).children(
+									Button(h, { size: "sm", variant: "outline" })
+										.disabled(pending)
+										.on("click", Message.Check())
+										.children(pending ? "Checking…" : "Check change"),
+									receipt.signedOut
+										? h.a
+												.attrs({
+													href: "/sign-in",
+													target: "_blank",
+													rel: "noopener",
+													...sx(ui.underlined),
+												})
+												.children("Sign in (new tab)")
+										: null,
+								),
+							]),
+					receipt === null || h.props.existing === null
+						? null
+						: Button(h, { variant: "outline" })
+								.on("click", Message.UseExisting())
+								.children(`Use another ${h.props.kind}`),
+					h.fieldset
+						.attrs(sx(styles.fields))
+						.disabled(blocked)
+						.children(
+							Field(
+								h,
+								{
+									id: `session-setup-${h.props.kind}`,
+									label: agent ? "Agent name" : "Environment name",
+								},
+								(attrs) => [
+									Input(h)
+										.attrs({ ...attrs, required: "" })
+										.value(name)
+										.on("input", ({ value }) => Message.ChangedName({ name: value })),
+								],
+							),
+							agent
+								? Field(
+										h,
+										{
+											id: "session-setup-model",
+											label: "Model",
+											description:
+												"Choose a suggestion or enter a model ID configured for this deployment.",
+										},
+										(attrs) => [
+											Input(h, { style: ui.code })
+												.attrs({
+													...attrs,
+													required: "",
+													autocomplete: "off",
+													list: "session-setup-models",
+												})
+												.value(model)
+												.on("focus", Message.FindModels())
+												.on("input", ({ value }) => Message.ChangedModel({ model: value })),
+										],
+									)
+								: null,
+							agent
+								? h.datalist
+										.attr("id", "session-setup-models")
+										.children(
+											suggestions?.items.map(({ id }) => h.option.key(id).attr("value", id)),
+										)
+								: null,
+							!agent
+								? null
+								: modelsFailed
+									? Callout(h, "error", [
+											"Could not load model suggestions. ",
+											Button(h, { variant: "outline", size: "sm" })
+												.on("click", Message.RetryModels())
+												.children("Retry"),
+										])
+									: suggestions === undefined || suggestions.more._tag === "End"
+										? null
+										: Button(h, { variant: "ghost", size: "sm" })
+												.disabled(suggestions.more._tag === "Loading")
+												.on("click", Message.MoreModels())
+												.children("Load more models"),
+							error === null ? null : Callout(h, "error", [error]),
+							Button(h, { type: "submit" })
+								.disabled(blocked || name.trim() === "" || (agent && model.trim() === ""))
+								.children(`Create ${h.props.kind}`),
+						),
+				)
+		},
+	})
+	.pipe(
+		Component.provide([
+			CreateChoice.layer,
+			CheckChoice.layer,
+			ListModels.layer,
+			RefreshModels.layer,
+		]),
+	)

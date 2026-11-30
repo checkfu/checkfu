@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { harnessLabel } from "../harness-labels.ts"
 import { SessionRuntimeControl } from "./session-runtime-settings.tsx"
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
@@ -11,29 +14,98 @@ import { useState } from "react"
 import type * as React from "react"
 import { errorMessage } from "../api.ts"
 import { downloadSessionTrace, loadSessionTrace } from "../session-diagnostics.ts"
+import { recordedEventsPage } from "../session-recorded-events.ts"
 import { modelRequestsOf } from "../session-timing.ts"
 
+const styles = stylex.create({
+	requestDivider: {
+		borderBottomWidth: { default: 1, ":last-child": 0 },
+		borderBottomStyle: "solid",
+		borderBottomColor: color.border,
+	},
+	section: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.xl,
+	},
+	toolbar: {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+	},
+	row: {
+		display: "flex",
+		gap: space.md,
+	},
+	list: {
+		borderRadius: radius.md,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+	},
+	item: {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+		padding: space.lg,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+	},
+	paragraph: {
+		wordBreak: "break-all",
+		fontFamily: font.mono,
+		fontSize: font.xs,
+		lineHeight: "1rem",
+	},
+	events: { border: `1px solid ${color.border}`, borderRadius: radius.md },
+	eventSummary: { cursor: "pointer", padding: space.lg, fontWeight: 500 },
+	eventPanel: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.md,
+		borderTop: `1px solid ${color.border}`,
+		padding: space.lg,
+	},
+	eventRows: { display: "grid", gap: space.half },
+	eventPayload: {
+		maxHeight: "20rem",
+		overflow: "auto",
+		borderRadius: radius.md,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 20%, transparent)`,
+		padding: space.lg,
+	},
+	pageControls: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+	},
+})
+
 const PAGE_SIZE = 50
-const EVENTS_PER_PAGE = 20
 
 function RecordedEvents({ events }: { readonly events: ReadonlyArray<JsonSessionEvent> }) {
 	const [filter, setFilter] = useState("")
 	const [page, setPage] = useState(0)
 	const [selectedId, setSelectedId] = useState<string | null>(null)
-	const types = [...new Set(events.map((event) => event.type))].sort()
-	const filtered = filter === "" ? events : events.filter((event) => event.type === filter)
-	const pageCount = Math.max(1, Math.ceil(filtered.length / EVENTS_PER_PAGE))
-	const currentPage = Math.min(page, pageCount - 1)
-	const visible = filtered.slice(currentPage * EVENTS_PER_PAGE, (currentPage + 1) * EVENTS_PER_PAGE)
+	const { types, pageCount, currentPage, rows } = recordedEventsPage(events, filter, page)
 	const showPage = (next: number) => {
 		setPage(next)
 		setSelectedId(null)
 	}
 
 	return (
-		<details className="rounded-md border">
-			<summary className="cursor-pointer p-3 text-sm font-medium">Recorded events</summary>
-			<section aria-label="Recorded events" className="space-y-3 border-t p-3">
+		<details {...stylex.props(styles.events)}>
+			<summary {...stylex.props(ui.body, styles.eventSummary)}>Recorded events</summary>
+			<section aria-label="Recorded events" {...stylex.props(styles.eventPanel)}>
 				<Field label="Event type">
 					<Select
 						value={filter}
@@ -50,11 +122,11 @@ function RecordedEvents({ events }: { readonly events: ReadonlyArray<JsonSession
 						))}
 					</Select>
 				</Field>
-				{visible.length === 0 ? (
-					<p className="text-sm text-muted-foreground">No matching events.</p>
+				{rows.length === 0 ? (
+					<p {...stylex.props(ui.hint)}>No matching events.</p>
 				) : (
-					<ol aria-label="Matching events" className="grid gap-1">
-						{visible.map((event) => (
+					<ol aria-label="Matching events" {...stylex.props(styles.eventRows)}>
+						{rows.map((event) => (
 							<li key={event.id}>
 								<Button
 									type="button"
@@ -69,7 +141,7 @@ function RecordedEvents({ events }: { readonly events: ReadonlyArray<JsonSession
 									<pre
 										aria-label="Selected event JSON"
 										tabIndex={0}
-										className="max-h-80 overflow-auto rounded-md bg-muted p-3 text-xs"
+										{...stylex.props(ui.codeSmall, styles.eventPayload)}
 									>
 										{JSON.stringify(event, null, 2)}
 									</pre>
@@ -79,7 +151,7 @@ function RecordedEvents({ events }: { readonly events: ReadonlyArray<JsonSession
 					</ol>
 				)}
 				{pageCount > 1 ? (
-					<div className="flex items-center gap-2">
+					<div {...stylex.props(styles.pageControls)}>
 						<Button
 							size="sm"
 							variant="outline"
@@ -88,7 +160,7 @@ function RecordedEvents({ events }: { readonly events: ReadonlyArray<JsonSession
 						>
 							Previous events
 						</Button>
-						<span className="text-sm">
+						<span {...stylex.props(ui.body)}>
 							Page {currentPage + 1} of {pageCount}
 						</span>
 						<Button
@@ -126,10 +198,10 @@ export function SessionDiagnostics({
 	const usage = data?.session.usage ?? session.usage
 	const runtime = session.runtime ?? session.agent
 	return (
-		<section aria-label="Session details" className="space-y-4 rounded-lg border p-4">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<h2 className="text-sm font-medium">Session details</h2>
-				<div className="flex gap-2">
+		<section aria-label="Session details" {...stylex.props(styles.section)}>
+			<div {...stylex.props(styles.toolbar)}>
+				<h2 {...stylex.props(ui.label)}>Session details</h2>
+				<div {...stylex.props(styles.row)}>
 					<Button
 						size="sm"
 						variant="outline"
@@ -173,26 +245,23 @@ export function SessionDiagnostics({
 			{trace.error === null ? null : <Callout tone="error">{errorMessage(trace.error)}</Callout>}
 			{data === undefined ? null : (
 				<>
-					<p className="text-sm text-muted-foreground">
+					<p {...stylex.props(ui.hint)}>
 						{data.events.length.toLocaleString()} events through sequence {data.through_seq}.
 						Refresh to include newer events.
 					</p>
 					<RecordedEvents key={session.id} events={data.events} />
-					<h3 className="text-sm font-medium">Model request spans</h3>
-					<p className="text-sm text-muted-foreground">
+					<h3 {...stylex.props(ui.label)}>Model request spans</h3>
+					<p {...stylex.props(ui.hint)}>
 						Elapsed time covers the recorded harness work and can include tool calls.
 					</p>
 					{requests.length === 0 ? (
-						<p className="text-sm text-muted-foreground">No model request timings were recorded.</p>
+						<p {...stylex.props(ui.hint)}>No model request timings were recorded.</p>
 					) : (
-						<ol className="divide-y rounded-md border">
+						<ol {...stylex.props(styles.list)}>
 							{requests.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((request) => (
-								<li
-									key={request.id}
-									className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
-								>
+								<li key={request.id} {...stylex.props(styles.item, styles.requestDivider)}>
 									<div>
-										<p className="break-all font-mono text-xs">{request.id}</p>
+										<p {...stylex.props(styles.paragraph)}>{request.id}</p>
 										{request.started === null ? (
 											"Start time unavailable"
 										) : (
@@ -218,7 +287,7 @@ export function SessionDiagnostics({
 						</ol>
 					)}
 					{requests.length <= PAGE_SIZE ? null : (
-						<div className="flex items-center gap-2">
+						<div {...stylex.props(styles.pageControls)}>
 							<Button
 								size="sm"
 								variant="outline"
@@ -227,7 +296,7 @@ export function SessionDiagnostics({
 							>
 								Previous requests
 							</Button>
-							<span className="text-sm">
+							<span {...stylex.props(ui.body)}>
 								Page {page + 1} of {Math.ceil(requests.length / PAGE_SIZE)}
 							</span>
 							<Button

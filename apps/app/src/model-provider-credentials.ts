@@ -1,0 +1,84 @@
+import type {
+	ProviderCredential,
+	ProviderCredentialId,
+	ProviderCredentialProvider,
+} from "@checkfu/sdk/Schemas"
+
+export const providerNames = {
+	openai: "OpenAI",
+	anthropic: "Anthropic",
+	openrouter: "OpenRouter",
+} as const
+
+export const isProviderCredentialId = (value: string): value is ProviderCredentialId =>
+	/^pcrd_[0-9a-f]{32}$/u.test(value)
+export const isProvider = (value: string): value is ProviderCredentialProvider =>
+	Object.hasOwn(providerNames, value)
+export type CredentialChoice = Pick<ProviderCredential, "id" | "provider" | "display_name">
+
+function isCredentialChoice(entry: unknown): entry is CredentialChoice {
+	return (
+		typeof entry === "object" &&
+		entry !== null &&
+		"id" in entry &&
+		typeof entry.id === "string" &&
+		isProviderCredentialId(entry.id) &&
+		"provider" in entry &&
+		typeof entry.provider === "string" &&
+		isProvider(entry.provider) &&
+		"display_name" in entry &&
+		typeof entry.display_name === "string"
+	)
+}
+const providerCredentialsPath = "/v1/provider_credentials"
+
+export async function listProviderCredentials(
+	signal: AbortSignal,
+): Promise<ReadonlyArray<CredentialChoice>> {
+	const response = await fetch(providerCredentialsPath, {
+		signal,
+		mode: "same-origin",
+		redirect: "error",
+		cache: "no-store",
+	})
+	if (!response.ok) {
+		throw new Error("Provider credentials could not be loaded.")
+	}
+	const body: unknown = await response.json()
+	if (
+		typeof body !== "object" ||
+		body === null ||
+		!("data" in body) ||
+		!Array.isArray(body.data) ||
+		!body.data.every(isCredentialChoice)
+	) {
+		throw new Error("The provider credential list is invalid.")
+	}
+	return body.data.map(({ id, provider, display_name }) => ({ id, provider, display_name }))
+}
+
+export const writeProviderCredential = (
+	id: ProviderCredentialId,
+	body: {
+		readonly provider: ProviderCredentialProvider
+		readonly display_name: string
+		readonly key: string
+	},
+	signal: AbortSignal,
+) =>
+	fetch(`${providerCredentialsPath}/${id}`, {
+		signal,
+		method: "PUT",
+		mode: "same-origin",
+		redirect: "error",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify(body),
+	})
+
+export const revokeProviderCredential = (id: ProviderCredentialId, signal: AbortSignal) =>
+	fetch(`${providerCredentialsPath}/${id}`, {
+		signal,
+		method: "DELETE",
+		mode: "same-origin",
+		redirect: "error",
+	})

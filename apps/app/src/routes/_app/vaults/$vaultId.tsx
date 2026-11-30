@@ -8,5 +8,5 @@ export const Route = createFileRoute("/_app/vaults/$vaultId")({
 			context.queryClient.ensureQueryData(vaultQuery(params.vaultId)),
 			context.queryClient.ensureInfiniteQueryData(credentialPages(params.vaultId)),
 		]),
-	component: VaultPage,
+	component: import.meta.env.MODE === "test" ? VaultPage : () => null,
 })

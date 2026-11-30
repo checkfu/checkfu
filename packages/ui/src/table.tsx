@@ -1,53 +1,43 @@
+import * as stylex from "@stylexjs/stylex"
 import type * as React from "react"
-import { cn } from "./cn.ts"
+import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"
+import { tableStyles } from "./ui/uicontext/components/compact-dashboard/table-styles.ts"
 
-export function Table({ className, ...props }: React.ComponentProps<"table">): React.JSX.Element {
+type Styled = { readonly xstyle?: Style | undefined }
+
+export function Table({ xstyle, ...props }: React.ComponentProps<"table"> & Styled) {
 	return (
-		<div className="relative w-full overflow-x-auto">
-			<table className={cn("w-full caption-bottom text-sm", className)} {...props} />
+		<div {...stylex.props(tableStyles.viewport)}>
+			<table {...stylex.props(tableStyles.table, xstyle)} {...props} />
 		</div>
 	)
 }
 
-export function TableHeader({
-	className,
-	...props
-}: React.ComponentProps<"thead">): React.JSX.Element {
-	return <thead className={cn("[&_tr]:border-b", className)} {...props} />
+export function TableHeader(props: React.ComponentProps<"thead">) {
+	return <thead {...props} />
 }
 
-export function TableBody({
-	className,
-	...props
-}: React.ComponentProps<"tbody">): React.JSX.Element {
-	return <tbody className={cn("[&_tr:last-child]:border-0", className)} {...props} />
+export function TableBody(props: React.ComponentProps<"tbody">) {
+	return <tbody {...props} />
 }
 
-export function TableRow({ className, ...props }: React.ComponentProps<"tr">): React.JSX.Element {
-	return <tr className={cn("border-b transition-colors hover:bg-muted/50", className)} {...props} />
+export function TableRow({ xstyle, ...props }: React.ComponentProps<"tr"> & Styled) {
+	return <tr {...stylex.props(tableStyles.row, xstyle)} {...props} />
 }
 
-export function TableHead({ className, ...props }: React.ComponentProps<"th">): React.JSX.Element {
-	return (
-		<th
-			className={cn(
-				"h-10 px-2 text-left align-middle text-xs font-normal whitespace-nowrap text-muted-foreground",
-				className,
-			)}
-			{...props}
-		/>
-	)
+export function TableHead({ xstyle, ...props }: React.ComponentProps<"th"> & Styled) {
+	return <th scope="col" {...stylex.props(tableStyles.heading, xstyle)} {...props} />
 }
 
-export function TableCell({ className, ...props }: React.ComponentProps<"td">): React.JSX.Element {
-	return <td className={cn("px-2 py-3.5 align-middle whitespace-nowrap", className)} {...props} />
+export function TableCell({ xstyle, ...props }: React.ComponentProps<"td"> & Styled) {
+	return <td {...stylex.props(tableStyles.cell, xstyle)} {...props} />
 }
 
 export interface Column<Row> {
 	readonly key: string
 	readonly header: React.ReactNode
 	readonly cell: (row: Row) => React.ReactNode
-	readonly className?: string
+	readonly xstyle?: Style
 }
 
 export function DataTable<Row>({
@@ -66,7 +56,7 @@ export function DataTable<Row>({
 	return (
 		<Table aria-busy={loading || undefined}>
 			<TableHeader>
-				<TableRow className="hover:bg-transparent">
+				<TableRow xstyle={tableStyles.staticRow}>
 					{columns.map((column) => (
 						<TableHead key={column.key}>{column.header}</TableHead>
 					))}
@@ -74,20 +64,17 @@ export function DataTable<Row>({
 			</TableHeader>
 			<TableBody>
 				{rows.map((row) => (
-					<TableRow key={rowKey(row)}>
+					<TableRow key={rowKey(row)} xstyle={tableStyles.bodyRow}>
 						{columns.map((column) => (
-							<TableCell key={column.key} className={column.className}>
+							<TableCell key={column.key} xstyle={column.xstyle}>
 								{column.cell(row)}
 							</TableCell>
 						))}
 					</TableRow>
 				))}
 				{rows.length === 0 && !loading && empty !== undefined ? (
-					<TableRow className="hover:bg-transparent">
-						<TableCell
-							colSpan={columns.length}
-							className="py-12 text-center whitespace-normal text-muted-foreground"
-						>
+					<TableRow xstyle={tableStyles.staticRow}>
+						<TableCell colSpan={columns.length} xstyle={tableStyles.empty}>
 							{empty}
 						</TableCell>
 					</TableRow>

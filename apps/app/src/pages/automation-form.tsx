@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { screen, space } from "@checkfu/ui/tokens.stylex"
 import { refreshMissingFiles } from "../automation-file-refresh.ts"
 import { canonicalProjectJson } from "@checkfu/authoring/project"
 import { Button } from "@checkfu/ui/button"
@@ -21,6 +24,34 @@ import type { SessionScheduleSeed } from "../session-schedule.ts"
 import { AutomationContextFields } from "./automation-context-fields.tsx"
 import { useAutomationContext } from "./automation-context-state.ts"
 import { shownMachine } from "./session-machine-choices.ts"
+
+const styles = stylex.create({
+	form: {
+		maxWidth: "42rem",
+	},
+	fields: {
+		minWidth: "0",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+	},
+	columns: {
+		display: "grid",
+		gap: space.xl,
+		gridTemplateColumns: { default: null, [screen.sm]: "repeat(2, minmax(0, 1fr))" },
+	},
+	row: {
+		display: "flex",
+		gap: space.md,
+	},
+	notice: {
+		marginBottom: space.xl,
+		maxWidth: "42rem",
+	},
+	spacing: {
+		marginTop: space.md,
+	},
+})
 
 const ActionReceipt = lazy(async () => ({
 	default: (await import("../action-receipt.tsx")).ActionReceipt,
@@ -50,7 +81,7 @@ function SelectedAgentStatus({
 }) {
 	if (retry?.agentPin !== undefined) {
 		return (
-			<p className="text-sm text-muted-foreground">
+			<p {...stylex.props(ui.hint)}>
 				Retry uses agent v{retry.agentPin.version} from the original request.
 			</p>
 		)
@@ -68,9 +99,7 @@ function SelectedAgentStatus({
 	if (selectedAgent.data === undefined) {
 		return <p role="status">Loading agent configuration…</p>
 	}
-	return (
-		<p className="text-sm text-muted-foreground">Runs use agent v{selectedAgent.data.version}.</p>
-	)
+	return <p {...stylex.props(ui.hint)}>Runs use agent v{selectedAgent.data.version}.</p>
 }
 
 export function AutomationForm({
@@ -119,11 +148,11 @@ export function AutomationForm({
 		return (
 			<Callout>
 				An automation needs an{" "}
-				<Link to="/agents/new" className="underline">
+				<Link to="/agents/new" {...stylex.props(ui.underlined)}>
 					agent
 				</Link>{" "}
 				and an{" "}
-				<Link to="/environments/new" className="underline">
+				<Link to="/environments/new" {...stylex.props(ui.underlined)}>
 					environment
 				</Link>
 				.
@@ -132,7 +161,7 @@ export function AutomationForm({
 	}
 	return (
 		<form
-			className="max-w-2xl"
+			{...stylex.props(styles.form)}
 			onSubmit={(event) => {
 				event.preventDefault()
 				if (!canSubmit) {
@@ -156,7 +185,7 @@ export function AutomationForm({
 				}
 			}}
 		>
-			<fieldset disabled={pending} className="min-w-0 space-y-4">
+			<fieldset disabled={pending} {...stylex.props(styles.fields)}>
 				<Field label="Name">
 					<Input
 						required
@@ -202,7 +231,7 @@ export function AutomationForm({
 							Resources and credentials
 						</Button>
 						{retry !== undefined || context.ready ? null : (
-							<p role="status" className="text-sm text-muted-foreground">
+							<p role="status" {...stylex.props(ui.hint)}>
 								{contextChecking
 									? "Checking copied resources and credentials…"
 									: "Review resources and credentials to continue."}
@@ -235,14 +264,14 @@ export function AutomationForm({
 						onChange={(event) => set({ message: event.target.value })}
 					/>
 				</Field>
-				<div className="grid gap-4 sm:grid-cols-2">
+				<div {...stylex.props(styles.columns)}>
 					<Field
 						label="Schedule"
 						description="A five-field cron expression that names one minute, such as 0 9 * * 1-5."
 					>
 						<Input
 							required
-							className="font-mono"
+							xstyle={ui.code}
 							value={draft.expression}
 							onChange={(event) => set({ expression: event.target.value })}
 						/>
@@ -256,7 +285,7 @@ export function AutomationForm({
 					</Field>
 				</div>
 				{error === undefined ? null : <Callout tone="error">{error}</Callout>}
-				<div className="flex gap-2">
+				<div {...stylex.props(styles.row)}>
 					<Button type="submit" disabled={!canSubmit}>
 						{submitLabel}
 					</Button>
@@ -319,26 +348,26 @@ export function NewAutomationPage({
 		<>
 			<PageHeader title="New automation" breadcrumb={<Link to="/automations">Automations</Link>} />
 			{seed === undefined ? null : (
-				<Callout className="mb-4 max-w-2xl">
+				<Callout xstyle={styles.notice}>
 					<p>
 						Starting from{" "}
 						<Link
 							to="/sessions/$sessionId"
 							params={{ sessionId: seed.sessionId }}
-							className="underline"
+							{...stylex.props(ui.underlined)}
 						>
 							{seed.title}
 						</Link>
 						. Each run starts a new workspace. Review the task copied from the first message.
 					</p>
 					{seed.hasMachineCredentials ? (
-						<p className="mt-2">
+						<p {...stylex.props(styles.spacing)}>
 							Machine credential bindings were copied. Select their vaults below to authorize
 							scheduled runs; selected vaults may also supply matching MCP credentials.
 						</p>
 					) : null}
 					{seed.hasRepositories ? (
-						<p className="mt-2">
+						<p {...stylex.props(styles.spacing)}>
 							Repository credentials are not copied. Scheduled runs currently support public
 							repositories.
 						</p>

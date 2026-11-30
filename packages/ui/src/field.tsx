@@ -1,6 +1,9 @@
 import { cloneElement, useId } from "react"
 import type * as React from "react"
-import { cn } from "./cn.ts"
+import * as stylex from "@stylexjs/stylex"
+import { controlStyles } from "./ui/uicontext/components/compact-dashboard/control-styles.ts"
+import { ui } from "./ui/uicontext/components/compact-dashboard/layout-styles.ts"
+import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"
 
 type Control = React.ReactElement<{ id?: string; "aria-describedby"?: string }>
 
@@ -8,13 +11,13 @@ export function Field({
 	label,
 	description,
 	error,
-	className,
+	xstyle,
 	children,
 }: {
 	readonly label: React.ReactNode
 	readonly description?: React.ReactNode
 	readonly error?: React.ReactNode
-	readonly className?: string
+	readonly xstyle?: Style
 	readonly children: Control
 }): React.JSX.Element {
 	const generated = useId()
@@ -29,8 +32,8 @@ export function Field({
 		.filter((part) => part !== undefined)
 		.join(" ")
 	return (
-		<div className={cn("grid gap-1.5", className)}>
-			<label htmlFor={id} className="text-sm font-medium">
+		<div {...stylex.props(controlStyles.field, xstyle)}>
+			<label htmlFor={id} {...stylex.props(ui.label)}>
 				{label}
 			</label>
 			{cloneElement(children, {
@@ -38,12 +41,12 @@ export function Field({
 				...(describedBy === "" ? {} : { "aria-describedby": describedBy }),
 			})}
 			{description === undefined ? null : (
-				<p id={descriptionId} className="text-control text-muted-foreground">
+				<p id={descriptionId} {...stylex.props(ui.controlHint)}>
 					{description}
 				</p>
 			)}
 			{error === undefined ? null : (
-				<p id={errorId} role="alert" className="text-control text-destructive">
+				<p id={errorId} role="alert" {...stylex.props(ui.controlError)}>
 					{error}
 				</p>
 			)}

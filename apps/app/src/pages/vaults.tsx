@@ -1,4 +1,6 @@
-import { ProviderCredentialsPanel } from "../provider-credentials.tsx"
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { McpConnection } from "../mcp-connection.tsx"
 import { McpConnectorField } from "../mcp-connector-field.tsx"
 import { Button } from "@checkfu/ui/button"
@@ -18,129 +20,66 @@ import {
 	useSuspenseQuery,
 } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { PlusIcon } from "lucide-react"
 import { useRef, useState } from "react"
 import { Confirm } from "../confirm.tsx"
 import type * as React from "react"
 import { ApiError, checkfu, errorMessage, isAcceptedReceipt } from "../api.ts"
-import { Pager } from "../pager.tsx"
-import {
-	ERASING_POLL_MS,
-	credentialPages,
-	present,
-	vaultErasing,
-	vaultQuery,
-	vaultsPage,
-} from "../queries.ts"
+import { ERASING_POLL_MS, credentialPages, present, vaultErasing, vaultQuery } from "../queries.ts"
 import { LifecycleStatus, Status } from "../status.tsx"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
 import { canonicalServerUrl } from "../mcp-url.ts"
 
-const list = getRouteApi("/_app/vaults/")
+const styles = stylex.create({
+	fields: {
+		minWidth: "0",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+	},
+	section: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+	},
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.half,
+	},
+	credentialActions: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	createCredentialForm: {
+		maxWidth: "42rem",
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.xl,
+	},
+	credentialPanel: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+		textAlign: "left",
+	},
+	row: {
+		display: "flex",
+		justifyContent: "flex-end",
+		gap: space.md,
+	},
+	credentialFields: {
+		minWidth: "0",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+})
+
 const detail = getRouteApi("/_app/vaults/$vaultId")
-
-export function VaultsPage(): React.JSX.Element {
-	const search = list.useSearch()
-	const page = useSuspenseQuery(vaultsPage(search.page)).data
-	return (
-		<>
-			<PageHeader
-				title="Vaults"
-				description="Credentials sessions can use to reach MCP servers. A secret is never shown again once saved."
-				actions={
-					<Button size="sm" asChild>
-						<Link to="/vaults/new">
-							<PlusIcon /> New vault
-						</Link>
-					</Button>
-				}
-			/>
-			<DataTable
-				rows={page.data}
-				rowKey={(vault) => vault.id}
-				empty="No vaults yet."
-				columns={[
-					{
-						key: "name",
-						header: "Name",
-						cell: (vault) => (
-							<Link
-								to="/vaults/$vaultId"
-								params={{ vaultId: vault.id }}
-								className="hover:underline"
-							>
-								{vault.display_name}
-							</Link>
-						),
-					},
-					{
-						key: "id",
-						header: "ID",
-						cell: (vault) => shortId(vault.id),
-						className: "font-mono text-xs text-muted-foreground",
-					},
-					{
-						key: "status",
-						header: "Status",
-						cell: (vault) => <LifecycleStatus resource={vault} />,
-					},
-					{
-						key: "updated",
-						header: "Updated",
-						cell: (vault) => timeAgo(vault.updated_at),
-						className: "text-muted-foreground",
-					},
-				]}
-			/>
-			<Pager next={page.next_page} paged={search.page !== undefined} />
-			<ProviderCredentialsPanel />
-		</>
-	)
-}
-
-export function NewVaultPage(): React.JSX.Element {
-	const navigate = useNavigate()
-	const createKey = useSubmissionKey()
-	const [name, setName] = useState("")
-	const create = useAction(
-		async () => {
-			const body = { display_name: name.trim() }
-			const vault = await checkfu.vaults.create(body, createKey.keyFor(body))
-			createKey.settle()
-			return vault
-		},
-		{
-			invalidates: [["vaults"]],
-			then: (vault) => void navigate({ to: "/vaults/$vaultId", params: { vaultId: vault.id } }),
-		},
-	)
-	return (
-		<>
-			<ActionReceipt receipt={create.receipt} href={(id) => `/vaults/${encodeURIComponent(id)}`} />
-			<PageHeader title="New vault" breadcrumb={<Link to="/vaults">Vaults</Link>} />
-			<form
-				className="max-w-2xl"
-				onSubmit={(event) => {
-					event.preventDefault()
-					create.run()
-				}}
-			>
-				<fieldset disabled={create.blocked} className="min-w-0 space-y-4">
-					<Field label="Name" description="For example the person or team whose accounts it holds.">
-						<Input required value={name} onChange={(event) => setName(event.target.value)} />
-					</Field>
-					{create.receipt !== undefined || create.error === undefined ? null : (
-						<Callout tone="error">{create.error}</Callout>
-					)}
-					<Button type="submit" disabled={create.blocked || name.trim() === ""}>
-						Create vault
-					</Button>
-				</fieldset>
-			</form>
-		</>
-	)
-}
 
 export function VaultPage(): React.JSX.Element {
 	const { vaultId } = detail.useParams()
@@ -297,8 +236,8 @@ export function VaultView({ vault: given }: { readonly vault: JsonVault }): Reac
 				<Description label="Created">{timeAgo(vault.created_at)}</Description>
 				<Description label="Updated">{timeAgo(vault.updated_at)}</Description>
 			</DescriptionList>
-			<section className="space-y-3">
-				<h2 className="text-sm font-medium">Credentials</h2>
+			<section {...stylex.props(styles.section)}>
+				<h2 {...stylex.props(ui.label)}>Credentials</h2>
 				<DataTable
 					rows={credentials}
 					rowKey={(credential) => credential.id}
@@ -313,14 +252,14 @@ export function VaultView({ vault: given }: { readonly vault: JsonVault }): Reac
 							key: "server",
 							header: "Sent to",
 							cell: (credential) => (
-								<div className="space-y-0.5">
+								<div {...stylex.props(styles.stack)}>
 									{credential.auth.scope.targets.map((target) => (
 										<div key={target}>{target}</div>
 									))}
-									<div className="text-muted-foreground">{sendRuleOf(credential)}</div>
+									<div {...stylex.props(ui.muted)}>{sendRuleOf(credential)}</div>
 								</div>
 							),
-							className: "font-mono text-xs",
+							xstyle: ui.codeSmall,
 						},
 						{
 							key: "status",
@@ -336,13 +275,13 @@ export function VaultView({ vault: given }: { readonly vault: JsonVault }): Reac
 							key: "updated",
 							header: "Updated",
 							cell: (credential) => timeAgo(credential.updated_at),
-							className: "text-muted-foreground",
+							xstyle: ui.muted,
 						},
 						{
 							key: "actions",
 							header: "",
 							cell: (credential) => (
-								<div className="space-y-2">
+								<div {...stylex.props(styles.credentialActions)}>
 									{!archived &&
 									credential.archived_at === null &&
 									credential.auth.scope.match === "exact" &&
@@ -364,7 +303,7 @@ export function VaultView({ vault: given }: { readonly vault: JsonVault }): Reac
 									/>
 								</div>
 							),
-							className: "text-right",
+							xstyle: ui.rightAligned,
 						},
 					]}
 				/>
@@ -438,7 +377,7 @@ function SecretInput({
 				spellCheck={false}
 				required
 				onInput={onInput}
-				className="font-mono"
+				xstyle={ui.code}
 			/>
 		</Field>
 	)
@@ -545,7 +484,7 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 			: linesOf(targets).length > 0 && (sendType === "basic" || headerName.trim() !== "")
 	return (
 		<form
-			className="max-w-2xl rounded-lg border p-4"
+			{...stylex.props(styles.createCredentialForm)}
 			onSubmit={(event) => {
 				event.preventDefault()
 				create.run()
@@ -563,8 +502,8 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 					await create.confirmReceipt()
 				}}
 			/>
-			<fieldset disabled={create.blocked} className="min-w-0 space-y-4">
-				<h3 className="text-sm font-medium">Add a credential</h3>
+			<fieldset disabled={create.blocked} {...stylex.props(styles.fields)}>
+				<h3 {...stylex.props(ui.label)}>Add a credential</h3>
 				<Field label="Name">
 					<Input value={name} onChange={(event) => setName(event.target.value)} />
 				</Field>
@@ -594,7 +533,7 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 								placeholder="https://mcp.example.com/mcp"
 								value={url}
 								onChange={(event) => setUrl(event.target.value)}
-								className="font-mono"
+								xstyle={ui.code}
 							/>
 						</Field>
 					</>
@@ -610,7 +549,7 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 								placeholder="https://api.example.com"
 								value={targets}
 								onChange={(event) => setTargets(event.target.value)}
-								className="font-mono"
+								xstyle={ui.code}
 							/>
 						</Field>
 						<Field label="Send it as">
@@ -631,7 +570,7 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 										required
 										value={headerName}
 										onChange={(event) => setHeaderName(event.target.value)}
-										className="font-mono"
+										xstyle={ui.code}
 									/>
 								</Field>
 								<Field
@@ -642,13 +581,13 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 										required
 										value={headerValue}
 										onChange={(event) => setHeaderValue(event.target.value)}
-										className="font-mono"
+										xstyle={ui.code}
 									/>
 								</Field>
 							</>
 						) : (
 							<>
-								<p className="text-muted-foreground text-xs">
+								<p {...stylex.props(ui.caption)}>
 									Put {TOKEN_PLACEHOLDER} in exactly one of the two. The token is the only secret:
 									the other value is stored and shown as written.
 								</p>
@@ -662,7 +601,7 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 									<Input
 										value={username}
 										onChange={(event) => setUsername(event.target.value)}
-										className="font-mono"
+										xstyle={ui.code}
 									/>
 								</Field>
 								<Field
@@ -675,7 +614,7 @@ function NewCredentialForm({ vaultId }: { readonly vaultId: string }): React.JSX
 									<Input
 										value={password}
 										onChange={(event) => setPassword(event.target.value)}
-										className="font-mono"
+										xstyle={ui.code}
 									/>
 								</Field>
 							</>
@@ -749,8 +688,8 @@ function CredentialActions({
 	const active = credential.archived_at === null && !vaultEnded
 	const replacing = rotating && active
 	return (
-		<div className="space-y-2 text-left">
-			<div className="flex justify-end gap-2">
+		<div {...stylex.props(styles.credentialPanel)}>
+			<div {...stylex.props(styles.row)}>
 				{active ? (
 					<>
 						<Button
@@ -803,7 +742,7 @@ function CredentialActions({
 			) : null}
 			{replacing ? (
 				<form
-					className="space-y-2"
+					{...stylex.props(styles.credentialActions)}
 					onSubmit={(event) => {
 						event.preventDefault()
 						setLast("rotate")
@@ -812,7 +751,7 @@ function CredentialActions({
 				>
 					<fieldset
 						disabled={busy || rotate.blocked || archive.blocked}
-						className="min-w-0 space-y-2"
+						{...stylex.props(styles.credentialFields)}
 					>
 						<SecretInput label="New token" ref={tokenRef} onInput={secret.onInput} />
 						<Button type="submit" size="sm" disabled={busy || !secret.filled}>

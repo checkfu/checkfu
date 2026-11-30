@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, space } from "@checkfu/ui/tokens.stylex"
 import { shortId } from "@checkfu/ui/format"
 import { Field } from "@checkfu/ui/field"
 import { Input } from "@checkfu/ui/input"
@@ -11,6 +14,39 @@ import type * as React from "react"
 
 import { forMachine, goneMachine, problemsOf, shownMachine } from "./session-machine-choices.ts"
 import type { MachineChoices } from "./session-machine-choices.ts"
+
+const styles = stylex.create({
+	fields: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	sectionTitle: {
+		fontSize: font.control,
+		fontWeight: 500,
+	},
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xs,
+	},
+	row: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+		fontSize: font.control,
+	},
+	description: {
+		paddingLeft: space.xxl,
+		fontFamily: font.mono,
+		fontSize: font.xs,
+		lineHeight: "1rem",
+		color: color.mutedText,
+	},
+	body: {
+		paddingLeft: space.xxl,
+	},
+})
 
 export function MachineCredentialFields({
 	credentials,
@@ -34,14 +70,14 @@ export function MachineCredentialFields({
 	const without = (id: string): MachineChoices =>
 		Object.fromEntries(Object.entries(machine).filter(([chosen]) => chosen !== id))
 	return (
-		<fieldset className="space-y-2">
-			<legend className="text-control font-medium">Credentials for the machine</legend>
-			<p className="text-control text-muted-foreground">
+		<fieldset {...stylex.props(styles.fields)}>
+			<legend {...stylex.props(styles.sectionTitle)}>Credentials for the machine</legend>
+			<p {...stylex.props(ui.controlHint)}>
 				Requests from the session&apos;s command line tools to a credential&apos;s addresses are
 				sent with that credential. The token is added outside the machine and never enters it.
 			</p>
 			{usable.length === 0 ? (
-				<p className="text-control text-muted-foreground">
+				<p {...stylex.props(ui.controlHint)}>
 					{credentials.length === 0
 						? "Choose a vault above to list its credentials."
 						: "None of these vaults' credentials covers a range of addresses. A machine credential needs a prefix scope; an exact one is for a single MCP server."}
@@ -53,8 +89,8 @@ export function MachineCredentialFields({
 					const vault = vaults.find((candidate) => candidate.id === credential.vault_id)
 					const problem = problems[credential.id]
 					return (
-						<div key={credential.id} className="space-y-1">
-							<label className="flex items-center gap-2 text-control">
+						<div key={credential.id} {...stylex.props(styles.stack)}>
+							<label {...stylex.props(styles.row)}>
 								<input
 									type="checkbox"
 									checked={checked}
@@ -69,11 +105,11 @@ export function MachineCredentialFields({
 									{vault?.display_name ?? shortId(credential.vault_id)} · {shortId(credential.id)}
 								</span>
 							</label>
-							<p className="pl-6 font-mono text-xs text-muted-foreground">
+							<p {...stylex.props(styles.description)}>
 								{credential.auth.scope.targets.join(", ")}
 							</p>
 							{checked ? (
-								<div className="pl-6">
+								<div {...stylex.props(styles.body)}>
 									<Field
 										label="Variable for command line tools (optional)"
 										description="Set on the machine to a placeholder, never the token, for tools that need a token variable such as GH_TOKEN."
@@ -112,7 +148,7 @@ export function MachineCredentialFields({
 						</Callout>
 					))}
 			{full ? (
-				<p className="text-control text-muted-foreground">
+				<p {...stylex.props(ui.controlHint)}>
 					A session&apos;s machine takes at most {MAX_MACHINE_CREDENTIALS} credentials.
 				</p>
 			) : null}
@@ -132,13 +168,13 @@ export function SessionMachineCredentials({
 		<DescriptionList>
 			{session.machine_credentials.map((binding) => (
 				<Description key={binding.credential_id} label="Machine credential">
-					<span className="font-mono text-xs">
+					<span {...stylex.props(ui.codeSmall)}>
 						Credential {shortId(binding.credential_id)}
 						{" in "}
 						<Link
 							to="/vaults/$vaultId"
 							params={{ vaultId: binding.vault_id }}
-							className="hover:underline"
+							{...stylex.props(ui.link)}
 						>
 							vault {shortId(binding.vault_id)}
 						</Link>

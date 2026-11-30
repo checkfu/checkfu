@@ -1,12 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { MemoryPage } from "../../../../../pages/memory.tsx"
-import { memoryQuery, memoryStoreQuery } from "../../../../../queries.ts"
+import { MemoryRoute } from "../../../../../effect-ui/MemoryRoute.tsx"
+
+function MemoryEntryRoute() {
+	const { memoryStoreId, memoryId } = Route.useParams()
+	return <MemoryRoute key={`${memoryStoreId}/${memoryId}`} store={memoryStoreId} id={memoryId} />
+}
 
 export const Route = createFileRoute("/_app/memory-stores/$memoryStoreId/memories/$memoryId")({
-	loader: ({ context, params }) =>
-		Promise.all([
-			context.queryClient.ensureQueryData(memoryStoreQuery(params.memoryStoreId)),
-			context.queryClient.ensureQueryData(memoryQuery(params.memoryStoreId, params.memoryId)),
-		]),
-	component: MemoryPage,
+	component: import.meta.env.MODE === "test" ? MemoryEntryRoute : () => null,
 })

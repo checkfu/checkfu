@@ -1,12 +1,17 @@
-import { useSuspenseQuery } from "@tanstack/react-query"
 // @vitest-environment happy-dom
+import { BrowserHost } from "@effect/ui/html"
+import { Layer } from "effect"
 import type { JsonVault, JsonVaultCredential } from "@checkfu/sdk/client"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
 import { createMemoryHistory, createRouter, useRouterState } from "@tanstack/react-router"
 import { waitFor } from "@testing-library/react"
 import type * as React from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { NewVaultPage, VaultView } from "../src/pages/vaults.tsx"
+import { VaultView } from "../src/pages/vaults.tsx"
+import { Navigate } from "../src/effect-ui/Navigation.ts"
+import { EffectScreen } from "../src/effect-ui/Screen.tsx"
+import { VaultDetail } from "../src/pages/VaultDetail.ts"
+import { CreateResourceRoute } from "../src/effect-ui/CreateResourceRoute.tsx"
 import {
 	ERASING_POLL_MS,
 	credentialPages,
@@ -70,9 +75,10 @@ const withCredentials = (credentials: ReadonlyArray<JsonVaultCredential>) => {
 	return queryClient
 }
 
-function ObservedVault(): React.JSX.Element {
-	return <VaultView vault={useSuspenseQuery(vaultQuery(vault.id)).data} />
-}
+const mountNativeVault = (element: HTMLElement) =>
+	BrowserHost.mount(VaultDetail, { vaultId: vault.id }, element).pipe(
+		Layer.provide(Navigate.layer(async () => undefined)),
+	)
 
 function AtStart({ children }: { readonly children: React.ReactNode }): React.ReactNode {
 	return useRouterState({ select: (state) => state.location.pathname }) === "/" ? children : null
@@ -105,7 +111,7 @@ afterEach(() => {
 describe("vault pages", () => {
 	it("creates a vault from its trimmed name, once per submission, and opens it", async () => {
 		const sent = stubApi(() => ({ body: { ...vault, id: "vlt_9" } }))
-		const page = await mount(<NewVaultPage />)
+		const page = await mount(<CreateResourceRoute kind="vaults" />)
 		await type(page.container.querySelector("input"), "  Acme  ")
 		await submit(page.container.querySelector("form"))
 		expect(sent).toHaveLength(1)
@@ -549,19 +555,20 @@ describe("vault pages", () => {
 				}
 				return { body: { ...vault, custody: { storing: reserved ? 1 : 0, held: 0, erasing: 0 } } }
 			})
-			const queryClient = withCredentials([])
-			queryClient.setQueryData(vaultQuery(vault.id).queryKey, {
-				...vault,
-				custody: { storing: 0, held: 0, erasing: 0 },
-			})
-			const page = await mount(<ObservedVault />, queryClient)
+			const page = await mount(<EffectScreen mount={mountNativeVault} />)
+			await waitFor(() =>
+				expect(page.container.textContent).toContain("No credentials in this vault."),
+			)
 			await click(button(page.container, "Connect an MCP server"))
 			const server = page.container.querySelector<HTMLInputElement>(
 				'input[placeholder="https://tools.example.com/mcp"]',
 			)
 			await type(server, "https://mcp.example.com/mcp")
 			await submit(server?.closest("form"))
-			expect(page.container.textContent).toContain("This server requires an OAuth client ID")
+			await waitFor(() =>
+				expect(page.container.textContent).toContain("This server requires an OAuth client ID"),
+			)
+			expect(page.container.querySelector("details")?.open).toBe(true)
 			await waitFor(() =>
 				expect(page.container.querySelector("tbody")?.textContent).toContain("Workspace notes"),
 			)

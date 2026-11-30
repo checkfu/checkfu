@@ -1,3 +1,6 @@
+import { integrationStyles as styles } from "../agent-styles.ts"
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { Button } from "@checkfu/ui/button"
@@ -40,13 +43,10 @@ export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 	const ready = endpoint.isSuccess && environment.id !== "" && hasTask && taskError === undefined
 	const error = environments.error ?? endpoint.error
 	return (
-		<section
-			aria-label="Integration examples"
-			className="max-w-3xl space-y-4 rounded-lg border p-5"
-		>
+		<section aria-label="Integration examples" {...stylex.props(styles.section)}>
 			<div>
-				<h2 className="text-sm font-medium">Use with code</h2>
-				<p className="mt-1 text-sm text-muted-foreground">
+				<h2 {...stylex.props(ui.label)}>Use with code</h2>
+				<p {...stylex.props(styles.description)}>
 					Start a new session using agent v{agent.version}. Set CHECKFU_API_KEY in your local shell
 					to the API key you use to sign in. Add any workspace resources or MCP credentials your
 					application needs to the request.
@@ -68,8 +68,8 @@ export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 				showIdsForMatchingLabels
 			/>
 			{!environments.isPending && items.length === 0 && !environments.hasNextPage ? (
-				<p className="text-sm text-muted-foreground">
-					<Link to="/environments/new" className="underline">
+				<p {...stylex.props(ui.hint)}>
+					<Link to="/environments/new" {...stylex.props(ui.underlined)}>
 						Create an environment
 					</Link>{" "}
 					to generate an example.
@@ -94,7 +94,7 @@ export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 				</Callout>
 			)}
 			{environments.isPending || endpoint.isPending ? (
-				<p role="status" className="text-sm text-muted-foreground">
+				<p role="status" {...stylex.props(ui.hint)}>
 					Loading examples…
 				</p>
 			) : null}
@@ -125,9 +125,9 @@ function ExampleCode({
 	readonly examples: Readonly<Record<IntegrationLanguage, string>>
 }) {
 	return (
-		<div className="min-w-0 rounded-lg border bg-muted/30">
-			<div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-				<div role="group" aria-label="Example language" className="flex gap-1">
+		<div {...stylex.props(styles.panel)}>
+			<div {...stylex.props(styles.toolbar)}>
+				<div role="group" aria-label="Example language" {...stylex.props(styles.row)}>
 					{(["TypeScript", "HTTP", "CLI"] as const).map((option) => (
 						<Button
 							key={option}
@@ -142,14 +142,14 @@ function ExampleCode({
 				</div>
 				<CopyButton key={language} value={examples[language]} label={`Copy ${language} example`} />
 			</div>
-			<p className="border-b px-4 py-2 text-xs text-muted-foreground">
+			<p {...stylex.props(styles.exampleInstructions)}>
 				{language === "TypeScript"
 					? "Install @checkfu/sdk, save as start.mjs, then run node start.mjs."
 					: language === "CLI"
 						? "Install the Checkfu CLI, then paste into your shell."
 						: "Paste into a shell with curl installed."}
 			</p>
-			<pre className="max-h-[32rem] overflow-auto p-4 text-control">
+			<pre {...stylex.props(styles.preview)}>
 				<code>{examples[language]}</code>
 			</pre>
 		</div>

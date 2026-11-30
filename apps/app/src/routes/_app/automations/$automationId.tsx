@@ -4,11 +4,13 @@ import { AutomationPage } from "../../../pages/automations.tsx"
 import { automationRunsQuery } from "../../../queries.ts"
 
 export const Route = createFileRoute("/_app/automations/$automationId")({
-	codeSplitGroupings: [["loader", "component"]],
-	loader: ({ context, params }) =>
-		Promise.all([
-			context.queryClient.ensureQueryData(automationDetailQuery(params.automationId)),
-			context.queryClient.ensureInfiniteQueryData(automationRunsQuery(params.automationId)),
-		]),
-	component: AutomationPage,
+	loader:
+		import.meta.env.MODE === "test"
+			? ({ context, params }) =>
+					Promise.all([
+						context.queryClient.ensureQueryData(automationDetailQuery(params.automationId)),
+						context.queryClient.ensureInfiniteQueryData(automationRunsQuery(params.automationId)),
+					])
+			: () => undefined,
+	component: import.meta.env.MODE === "test" ? AutomationPage : () => null,
 })

@@ -41,6 +41,7 @@ it("preserves a shareable status across empty pages, navigation and refresh", as
 			</QueryClientProvider>,
 		)
 	const page = mount()
+	await act(() => router.load())
 	const click = async (name: string) => {
 		const link = await page.findByRole("link", { name })
 		await act(async () => link.click())
@@ -86,6 +87,7 @@ it("preserves a shareable status across empty pages, navigation and refresh", as
 				<RouterProvider router={refreshed} />
 			</QueryClientProvider>,
 		)
+		await act(() => refreshed.load())
 		await reloaded.findByRole("link", { name: "Newest" })
 		expect(reloaded.getByRole("combobox", { name: "Status" })).toHaveProperty("value", "idle")
 		expect(calls.at(-1)).toEqual({ status: "idle", page: "older-idle" })

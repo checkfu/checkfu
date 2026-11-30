@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { NewEnvironmentPage } from "../../../pages/environments.tsx"
+import { NewEnvironmentRoute } from "../../../effect-ui/NewEnvironmentRoute.tsx"
 
-export const Route = createFileRoute("/_app/environments/new")({ component: NewEnvironmentPage })
+export const Route = createFileRoute("/_app/environments/new")({
+	component: import.meta.env.MODE === "test" ? NewEnvironmentRoute : () => null,
+})

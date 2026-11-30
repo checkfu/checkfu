@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { vaultQuery } from "./queries.ts"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -6,80 +9,51 @@ import { Input } from "@checkfu/ui/input"
 import { useQuery } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 import type * as React from "react"
-import { defaultMcpOAuthScopes, McpConnectorField } from "./mcp-connector-field.tsx"
+import { McpConnectorField } from "./mcp-connector-field.tsx"
+import { defaultMcpOAuthScopes } from "./mcp-connectors.ts"
+import {
+	loadOAuthStatus,
+	oauthReasons,
+	oauthStatusLabels,
+	startOAuthConnection,
+} from "./mcp-connection-api.ts"
 import { useAction } from "./use-action.ts"
 
-const reasons = new Map([
-	[
-		"client_required",
-		"This server requires an OAuth client ID. Enter the client details below and try again.",
-	],
-	[
-		"already_exists",
-		"This server already has a credential in this vault. Connect using that credential below.",
-	],
-	["invalid_server", "Enter a public HTTPS MCP server URL."],
-	["unavailable", "This credential is unavailable. Refresh the vault and try again."],
-	["changed", "This credential changed while connecting. Try again."],
-])
-
-const statusLabels = new Map([
-	["connected", "Connected"],
-	["refreshing", "Connected"],
-	["authorizing", "Awaiting sign-in"],
-	["reconnect", "Sign-in required"],
-])
-const loadStatus = async (vault: string, credential: string): Promise<string> => {
-	const query = new URLSearchParams({ vault, credential })
-	const response = await fetch(`/connections/status?${query}`, {
-		credentials: "same-origin",
-		cache: "no-store",
-	})
-	if (!response.ok) {
-		throw new Error("Connection status is unavailable.")
-	}
-	const body: unknown = await response.json()
-	return typeof body === "object" &&
-		body !== null &&
-		"state" in body &&
-		typeof body.state === "string"
-		? body.state
-		: "unavailable"
-}
-const startConnection = async (body: URLSearchParams) => {
-	const response = await fetch("/connections/start", {
-		method: "POST",
-		credentials: "same-origin",
-		redirect: "error",
-		body,
-	})
-	if (response.status === 401) {
-		throw new Error("Sign in to the dashboard and try again.")
-	}
-	if (response.status !== 200 && response.status !== 409) {
-		throw new Error("The connection could not be started. Try again.")
-	}
-	const result: unknown = await response.json()
-	if (typeof result !== "object" || result === null || !("type" in result)) {
-		throw new Error("The connection could not be started. Try again.")
-	}
-	const credential =
-		"credential_id" in result && typeof result.credential_id === "string"
-			? result.credential_id
-			: undefined
-	if (result.type === "redirect" && "url" in result && typeof result.url === "string") {
-		return { type: "redirect" as const, url: result.url, credential }
-	}
-	return {
-		type: "refused" as const,
-		credential,
-		reason: "reason" in result && typeof result.reason === "string" ? result.reason : "failed",
-		redirect:
-			"redirect_uri" in result && typeof result.redirect_uri === "string"
-				? result.redirect_uri
-				: undefined,
-	}
-}
+const styles = stylex.create({
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+		textAlign: "left",
+	},
+	row: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+	},
+	form: {
+		maxWidth: "32rem",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.xl,
+	},
+	summary: {
+		cursor: "pointer",
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+	},
+	oauthFields: {
+		marginTop: space.lg,
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+	},
+})
 
 export function McpConnection({
 	vaultId,
@@ -115,16 +89,16 @@ function Connection({
 		queryKey: ["vaults", "oauth", vaultId, credentialId],
 		enabled: credentialId !== undefined,
 		retry: false,
-		queryFn: () => loadStatus(vaultId, credentialId ?? ""),
+		queryFn: () => loadOAuthStatus(vaultId, credentialId ?? ""),
 	})
 	const label =
 		status.data === "connected" || status.data === "refreshing" ? "Reconnect" : "Connect with OAuth"
-	const description = statusLabels.get(status.data ?? "")
+	const description = oauthStatusLabels.get(status.data ?? "")
 	return (
-		<div className="space-y-3 text-left">
-			<div className="flex items-center gap-2">
+		<div {...stylex.props(styles.stack)}>
+			<div {...stylex.props(styles.row)}>
 				{description === undefined ? null : (
-					<span className="text-xs text-muted-foreground">{description}</span>
+					<span {...stylex.props(ui.caption)}>{description}</span>
 				)}
 				<Button type="button" variant="ghost" size="sm" onClick={() => setOpen(!open)}>
 					{credentialId === undefined ? "Connect an MCP server" : label}
@@ -177,7 +151,7 @@ function ConnectionForm({
 			if (secret.current !== null) {
 				secret.current.value = ""
 			}
-			const result = await startConnection(
+			const result = await startOAuthConnection(
 				new URLSearchParams({
 					vault_id: vaultId,
 					credential_id: credentialId ?? "",
@@ -201,7 +175,7 @@ function ConnectionForm({
 					setCallback(result.redirect)
 				}
 				throw new Error(
-					reasons.get(result.reason) ??
+					oauthReasons.get(result.reason) ??
 						"The server could not be connected. Check the URL and client details, then try again.",
 				)
 			}
@@ -211,14 +185,14 @@ function ConnectionForm({
 	return (
 		<form
 			ref={form}
-			className="max-w-lg rounded-lg border p-4"
+			{...stylex.props(styles.form)}
 			onSubmit={(event) => {
 				event.preventDefault()
 				connect.run()
 			}}
 		>
-			<fieldset disabled={connect.pending} className="min-w-0 space-y-3">
-				<p className="text-sm text-muted-foreground">
+			<fieldset disabled={connect.pending} {...stylex.props(ui.shrinkable, styles.stack)}>
+				<p {...stylex.props(ui.hint)}>
 					Sign in with the server to let sessions use its tools. Credentials are saved privately in
 					this vault.
 				</p>
@@ -260,8 +234,8 @@ function ConnectionForm({
 					</Field>
 				) : null}
 				<details open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
-					<summary className="cursor-pointer text-sm">Advanced OAuth settings</summary>
-					<div className="mt-3 space-y-3">
+					<summary {...stylex.props(styles.summary)}>Advanced OAuth settings</summary>
+					<div {...stylex.props(styles.oauthFields)}>
 						<Field label="Scopes">
 							<Input
 								value={scope}
@@ -288,7 +262,7 @@ function ConnectionForm({
 						<Field label="OAuth client secret">
 							<Input ref={secret} type="password" autoComplete="new-password" />
 						</Field>
-						<p className="text-xs text-muted-foreground">
+						<p {...stylex.props(ui.caption)}>
 							Most servers configure the client automatically. Try connecting first to discover any
 							registration requirements.
 						</p>

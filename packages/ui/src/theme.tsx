@@ -1,3 +1,5 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "./ui/uicontext/components/compact-dashboard/layout-styles.ts"
 import { MoonIcon, SunIcon } from "lucide-react"
 import { useSyncExternalStore } from "react"
 import type * as React from "react"
@@ -34,7 +36,11 @@ export function ThemeToggle(): React.JSX.Element {
 			aria-label={`Switch to ${next} theme`}
 			onClick={() => apply(next)}
 		>
-			{theme === "dark" ? <SunIcon /> : <MoonIcon />}
+			{theme === "dark" ? (
+				<SunIcon {...stylex.props(ui.icon)} />
+			) : (
+				<MoonIcon {...stylex.props(ui.icon)} />
+			)}
 		</Button>
 	)
 }

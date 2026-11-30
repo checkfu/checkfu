@@ -1,4 +1,7 @@
-import { Button } from "@checkfu/ui/button"
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Button, buttonProps } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { useMountEffect } from "@checkfu/ui/use-mount-effect"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
@@ -11,6 +14,76 @@ import { previewKind } from "../file-preview.ts"
 import type { JsonSessionOutputs } from "../api.ts"
 import { sessionOutputsQuery } from "../queries.ts"
 import { useAction } from "../use-action.ts"
+
+const styles = stylex.create({
+	file: {
+		borderBottomWidth: { default: 1, ":last-child": 0 },
+		borderBottomStyle: "solid",
+		borderBottomColor: color.border,
+	},
+	list: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xs,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+		color: color.mutedText,
+	},
+	filename: {
+		wordBreak: "break-all",
+		fontFamily: font.mono,
+		fontSize: font.xs,
+		lineHeight: "1rem",
+	},
+	section: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	toolbar: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+	},
+	row: {
+		display: "flex",
+		gap: space.md,
+	},
+	outputFileRow: {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.lg,
+		paddingInline: space.lg,
+		paddingBlock: space.md,
+	},
+	paragraph: {
+		wordBreak: "break-all",
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+		fontWeight: 500,
+	},
+	description: {
+		wordBreak: "break-all",
+		fontSize: font.xs,
+		lineHeight: "1rem",
+		color: color.mutedText,
+	},
+	fileActions: {
+		display: "flex",
+		flexShrink: 0,
+		alignItems: "center",
+		gap: space.md,
+	},
+	outputFiles: {
+		borderRadius: radius.md,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+	},
+})
 
 const RECHECK_DELAYS = [400, 800, 1600, 3200, 5000, 10_000, 15_000, 20_000] as const
 
@@ -71,7 +144,7 @@ function CaptureRecheck({
 		}
 	})
 	return (
-		<p role="status" className="text-sm text-muted-foreground">
+		<p role="status" {...stylex.props(ui.hint)}>
 			{stopped
 				? `Automatic checks stopped. Check again for files from turn ${turn}.`
 				: `Waiting for files from turn ${turn}…`}
@@ -92,11 +165,11 @@ function startDownload(href: string): void {
 
 function CaptureSummary({ outputs }: { readonly outputs: JsonSessionOutputs }): React.JSX.Element {
 	if (outputs.status === "none") {
-		return <p className="text-sm text-muted-foreground">No files saved yet.</p>
+		return <p {...stylex.props(ui.hint)}>No files saved yet.</p>
 	}
 	return (
 		<>
-			<p className="text-sm text-muted-foreground">
+			<p {...stylex.props(ui.hint)}>
 				{outputs.status === "saved" ? "Saved" : "Capture skipped"} in turn {outputs.turn}
 				{outputs.recorded_at === null ? null : (
 					<>
@@ -108,16 +181,16 @@ function CaptureSummary({ outputs }: { readonly outputs: JsonSessionOutputs }): 
 				)}
 			</p>
 			{outputs.status === "skipped" && outputs.reason !== null ? (
-				<p className="text-sm">{outputs.reason}</p>
+				<p {...stylex.props(ui.body)}>{outputs.reason}</p>
 			) : null}
 			{outputs.files.length === 0 ? (
-				<p className="text-sm text-muted-foreground">No saved files are available.</p>
+				<p {...stylex.props(ui.hint)}>No saved files are available.</p>
 			) : null}
 			{outputs.skipped.length === 0 ? null : (
-				<ul className="space-y-1 text-sm text-muted-foreground" aria-label="Skipped files">
+				<ul {...stylex.props(styles.list)} aria-label="Skipped files">
 					{outputs.skipped.map(({ path, reason }) => (
 						<li key={path}>
-							<span className="break-all font-mono text-xs">{path}</span>
+							<span {...stylex.props(styles.filename)}>{path}</span>
 							{" · "}
 							{reason}
 						</li>
@@ -143,10 +216,10 @@ export function SessionFiles({
 	const outputs = output.data
 	const lagging = outputs !== undefined && outputs.turn < turn
 	return (
-		<section aria-label="Files" className="space-y-2">
-			<div className="flex items-center justify-between gap-2">
-				<h2 className="text-sm font-medium">Files</h2>
-				<div className="flex gap-2">
+		<section aria-label="Files" {...stylex.props(styles.section)}>
+			<div {...stylex.props(styles.toolbar)}>
+				<h2 {...stylex.props(ui.label)}>Files</h2>
+				<div {...stylex.props(styles.row)}>
 					<Button
 						variant="ghost"
 						size="sm"
@@ -168,7 +241,7 @@ export function SessionFiles({
 				</div>
 			</div>
 			{output.isPending ? (
-				<p role="status" className="text-sm text-muted-foreground">
+				<p role="status" {...stylex.props(ui.hint)}>
 					Loading saved files…
 				</p>
 			) : null}
@@ -188,7 +261,7 @@ export function SessionFiles({
 			{outputs !== undefined ? (
 				<>
 					{outputs.status === "skipped" && outputs.files.length > 0 ? (
-						<p className="text-sm font-medium">Previously saved files</p>
+						<p {...stylex.props(ui.label)}>Previously saved files</p>
 					) : null}
 					<OutputFileList sessionId={sessionId} files={outputs.files} />
 				</>
@@ -243,20 +316,20 @@ export function OutputFileList({
 	}
 	return (
 		<>
-			<ul className={files.length === 0 ? "hidden" : "divide-y rounded-md border"}>
+			<ul hidden={files.length === 0} {...stylex.props(styles.outputFiles)}>
 				{files.map((file) => (
-					<li key={file.id}>
-						<div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2">
-							<div className="min-w-0">
-								<p className="break-all text-sm font-medium">{file.filename}</p>
-								<p className="break-all text-xs text-muted-foreground">
+					<li key={file.id} {...stylex.props(styles.file)}>
+						<div {...stylex.props(styles.outputFileRow)}>
+							<div {...stylex.props(ui.shrinkable)}>
+								<p {...stylex.props(styles.paragraph)}>{file.filename}</p>
+								<p {...stylex.props(styles.description)}>
 									{file.size.toLocaleString()} B
 									{file.origin.type === "session"
 										? ` · Turn ${file.origin.turn} · ${file.origin.path}`
 										: ""}
 								</p>
 							</div>
-							<div className="flex shrink-0 items-center gap-2">
+							<div {...stylex.props(styles.fileActions)}>
 								{previewKind(file) === undefined ? null : (
 									<Button
 										size="sm"
@@ -268,15 +341,14 @@ export function OutputFileList({
 										{previewId === file.id ? "Hide preview" : "Preview"}
 									</Button>
 								)}
-								<Button asChild size="sm" variant="outline">
-									<Link
-										to="/sessions/new"
-										search={{ file: file.id }}
-										aria-label={`Use in new session: ${file.filename}`}
-									>
-										Use in new session
-									</Link>
-								</Button>
+								<Link
+									{...buttonProps({ size: "sm", variant: "outline" })}
+									to="/sessions/new"
+									search={{ file: file.id }}
+									aria-label={`Use in new session: ${file.filename}`}
+								>
+									Use in new session
+								</Link>
 								<Button
 									aria-label={`Download ${file.filename}`}
 									variant="outline"
@@ -284,7 +356,7 @@ export function OutputFileList({
 									disabled={download.pending}
 									onClick={() => chooseDownload(file)}
 								>
-									<DownloadIcon />
+									<DownloadIcon {...stylex.props(ui.icon)} />
 								</Button>
 							</div>
 						</div>

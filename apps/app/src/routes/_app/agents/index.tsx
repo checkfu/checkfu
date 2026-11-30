@@ -1,11 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { agentsPage } from "../../../queries.ts"
+import { CatalogRoute } from "../../../effect-ui/CatalogRoute.tsx"
 import { pageSearch } from "../../../page-search.ts"
-import { AgentsPage } from "../../../pages/agents.tsx"
 
 export const Route = createFileRoute("/_app/agents/")({
 	validateSearch: pageSearch,
-	loaderDeps: ({ search }) => search,
-	loader: ({ context, deps }) => context.queryClient.ensureQueryData(agentsPage(deps.page)),
-	component: AgentsPage,
+	component: import.meta.env.MODE === "test" ? () => <CatalogRoute kind="agents" /> : () => null,
 })

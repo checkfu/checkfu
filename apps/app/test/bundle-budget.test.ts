@@ -4,21 +4,37 @@ import { join, relative, resolve, sep } from "node:path"
 import { brotliCompressSync } from "node:zlib"
 import { build } from "vite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { catalogPaths } from "../src/effect-ui/paths.ts"
 
 const COLD_ENTRY_JS = 151_000
 const ROUTE_JS = 50_000
 const FIRST_VIEW_CSS = 20_000
 
-// These editor chunks render as soon as a workspace with an Agent and Environment opens the form.
-const CREATE_FORM_CHUNKS = [
-	"src/pages/resource-editor.tsx",
-	"src/pages/session-bindings.tsx",
-	"src/file-upload.tsx",
-] as const
-
-const INITIAL_DYNAMIC_CHUNKS = new Map<string, ReadonlyArray<string>>([
-	["src/routes/_app/automations/new.tsx", CREATE_FORM_CHUNKS],
-	["src/routes/_app/sessions/new.tsx", CREATE_FORM_CHUNKS],
+const NATIVE_PAGES = new Map<string, string>([
+	["src/routes/sign-in.tsx", "src/pages/SignIn.ts"],
+	["src/routes/_app/sessions/index.tsx", "src/pages/Sessions.ts"],
+	["src/routes/_app/sessions/$sessionId.tsx", "src/pages/SessionDetail.ts"],
+	["src/routes/_app/sessions/new.tsx", "src/pages/NewSession.ts"],
+	["src/routes/_app/automations/new.tsx", "src/pages/NewAutomation.ts"],
+	["src/routes/_app/automations/$automationId.tsx", "src/pages/Automation.ts"],
+	["src/routes/_app/agents/new.tsx", "src/pages/NewAgent.ts"],
+	["src/routes/_app/agents/$agentId.tsx", "src/pages/Agent.ts"],
+	["src/routes/_app/artifacts/$artifactId.tsx", "src/pages/Artifact.ts"],
+	["src/routes/_app/integrations.tsx", "src/pages/Integrations.ts"],
+	["src/routes/_app/webhooks/index.tsx", "src/pages/Webhooks.ts"],
+	["src/routes/_app/webhooks/$webhookId/index.tsx", "src/pages/Webhooks.ts"],
+	["src/routes/_app/webhooks/$webhookId/deliveries/$deliveryId.tsx", "src/pages/Webhooks.ts"],
+	["src/routes/_app/vaults/index.tsx", "src/pages/VaultsIndex.ts"],
+	["src/routes/_app/vaults/$vaultId.tsx", "src/pages/VaultDetail.ts"],
+	["src/routes/_app/vaults/new.tsx", "src/pages/CreateResource.ts"],
+	["src/routes/_app/memory-stores/new.tsx", "src/pages/CreateResource.ts"],
+	["src/routes/_app/memory-stores/$memoryStoreId/index.tsx", "src/pages/Memory.ts"],
+	["src/routes/_app/memory-stores/$memoryStoreId/memories/$memoryId.tsx", "src/pages/Memory.ts"],
+	["src/routes/_app/environments/new.tsx", "src/pages/NewEnvironment.ts"],
+	["src/routes/_app/environments/$environmentId.tsx", "src/pages/Environment.ts"],
+	...catalogPaths.map(
+		(kind) => [`src/routes/_app/${kind}/index.tsx`, "src/effect-ui/NativeCatalog.ts"] as const,
+	),
 ])
 
 interface Chunk {
@@ -31,6 +47,7 @@ interface Chunk {
 const root = resolve(import.meta.dirname, "..")
 const outDir = mkdtempSync(join(tmpdir(), "checkfu-app-build-"))
 let manifest: Record<string, Chunk> = {}
+const compiledReact = new Set<string>()
 
 beforeAll(async () => {
 	// The build resolves production package exports before applying source definitions.
@@ -41,6 +58,27 @@ beforeAll(async () => {
 			mode: "production",
 			logLevel: "silent",
 			build: { outDir, manifest: true, emptyOutDir: true },
+			plugins: [
+				{
+					name: "verify-native-dashboard",
+					generateBundle(_, bundle) {
+						for (const chunk of Object.values(bundle)) {
+							if (chunk.type !== "chunk") {
+								continue
+							}
+							for (const id of Object.keys(chunk.modules)) {
+								if (
+									/[/\\]node_modules[/\\](?:react(?:-dom)?|@tanstack[/\\]react-[^/\\]+)[/\\]/u.test(
+										id,
+									)
+								) {
+									compiledReact.add(id)
+								}
+							}
+						}
+					},
+				},
+			],
 		})
 	} finally {
 		vi.unstubAllEnvs()
@@ -87,8 +125,6 @@ const brotli = (files: Iterable<string>): number =>
 
 const jsOf = (keys: Iterable<string>) => [...keys].flatMap((key) => manifest[key]?.file ?? [])
 const cssOf = (keys: Iterable<string>) => [...keys].flatMap((key) => manifest[key]?.css ?? [])
-const chunksOf = (route: string) =>
-	Object.keys(manifest).filter((key) => key === route || key.startsWith(`${route}?`))
 
 const NON_SCREEN_ROUTES = new Set([
 	"src/routes/__root.tsx", // Root outlet.
@@ -109,14 +145,18 @@ const ROUTES = readdirSync(join(root, "src/routes"), { recursive: true, withFile
 	.sort()
 
 function expectWithinBudget(route: string, name: string, initialDynamic: ReadonlyArray<string>) {
-	const entry = closure(Object.keys(manifest).filter((key) => manifest[key]?.isEntry))
-	const own = chunksOf(route)
-	expect(own.length, `No manifest chunks for ${route}`).toBeGreaterThan(0)
-	const layouts = route.startsWith("src/routes/_app/") ? chunksOf("src/routes/_app.tsx") : []
+	const page = NATIVE_PAGES.get(route)
+	if (page === undefined) {
+		throw new Error(`Dashboard route has no Effect UI page: ${route}`)
+	}
+	const runtime = "src/effect-ui/entry.ts"
+	expect(manifest[runtime], `No manifest entry for ${runtime}`).toBeDefined()
+	expect(manifest[page], `No manifest entry for ${page}`).toBeDefined()
+	const entry = closure([...Object.keys(manifest).filter((key) => manifest[key]?.isEntry), runtime])
 	for (const chunk of initialDynamic) {
 		expect(manifest[chunk], `No manifest chunk for ${chunk}`).toBeDefined()
 	}
-	const cold = closure([...entry, ...own, ...layouts, ...initialDynamic])
+	const cold = closure([...entry, page, ...initialDynamic])
 	const specific = [...cold].filter((key) => !entry.has(key))
 	expect
 		.soft(brotli(jsOf(cold)), `${name} cold JavaScript (Brotli bytes)`)
@@ -131,14 +171,13 @@ function expectWithinBudget(route: string, name: string, initialDynamic: Readonl
 
 describe("first view", () => {
 	it("measures every screen in the production manifest", () => {
-		const compiled = Object.keys(manifest)
-			.map((key) => key.split("?", 1)[0] ?? key)
-			.filter(isScreenRoute)
-		expect(ROUTES).toEqual([...new Set(compiled)].sort())
+		expect(ROUTES).toEqual([...NATIVE_PAGES.keys()].sort())
+		expect(Object.keys(manifest).filter((key) => key.startsWith("src/routes/"))).toEqual([])
+		expect([...compiledReact]).toEqual([])
 	})
 
 	it.each(ROUTES)("keeps a cold load of %s within budget", (route) => {
-		expectWithinBudget(route, route, INITIAL_DYNAMIC_CHUNKS.get(route) ?? [])
+		expectWithinBudget(route, route, [])
 	})
 
 	it("keeps the form opened from a session within budget", () => {

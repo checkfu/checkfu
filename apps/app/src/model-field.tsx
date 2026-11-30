@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { font, space } from "@checkfu/ui/tokens.stylex"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { Button } from "@checkfu/ui/button"
 import { Field } from "@checkfu/ui/field"
@@ -6,6 +9,21 @@ import { useInfiniteQuery } from "@tanstack/react-query"
 import type { ChangeEventHandler } from "react"
 import { useDeferredValue, useId, useState } from "react"
 import { modelSuggestionsQuery } from "./queries.ts"
+
+const styles = stylex.create({
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xs,
+	},
+	row: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+		fontSize: font.xs,
+		lineHeight: "1rem",
+	},
+})
 
 export function ModelField({
 	value,
@@ -28,7 +46,7 @@ export function ModelField({
 		? new Set(query.data?.pages.flatMap(({ data }) => data.map(({ id }) => id)))
 		: new Set<string>()
 	return (
-		<div className="space-y-1">
+		<div {...stylex.props(styles.stack)}>
 			<Field
 				label="Model"
 				description="Choose a suggestion or enter a model ID configured for this deployment."
@@ -40,7 +58,7 @@ export function ModelField({
 					value={value}
 					onFocus={() => setActive(true)}
 					onChange={onChange}
-					className="font-mono"
+					xstyle={ui.code}
 				/>
 			</Field>
 			<datalist id={optionsId}>
@@ -49,7 +67,7 @@ export function ModelField({
 				))}
 			</datalist>
 			{current && query.isError ? (
-				<div className="flex items-center gap-2 text-xs">
+				<div {...stylex.props(styles.row)}>
 					<span role="status">Could not load model suggestions.</span>
 					<Button
 						type="button"

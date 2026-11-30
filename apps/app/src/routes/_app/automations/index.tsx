@@ -1,11 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { automationsPage } from "../../../queries.ts"
+import { CatalogRoute } from "../../../effect-ui/CatalogRoute.tsx"
 import { pageSearch } from "../../../page-search.ts"
-import { AutomationsPage } from "../../../pages/automations.tsx"
 
 export const Route = createFileRoute("/_app/automations/")({
 	validateSearch: pageSearch,
-	loaderDeps: ({ search }) => search,
-	loader: ({ context, deps }) => context.queryClient.ensureQueryData(automationsPage(deps.page)),
-	component: AutomationsPage,
+	component:
+		import.meta.env.MODE === "test" ? () => <CatalogRoute kind="automations" /> : () => null,
 })

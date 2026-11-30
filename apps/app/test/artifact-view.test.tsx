@@ -1,7 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 import {
-	artifactSearch,
 	byteSize,
 	downloadUrl,
 	fileView,
@@ -9,6 +8,7 @@ import {
 	publicationLabel,
 	webUrl,
 } from "../src/artifact-view.ts"
+import { artifactSearch } from "../src/page-search.ts"
 import { FileBody } from "../src/pages/artifacts.tsx"
 
 const file = (content_type: string, encoding: "utf8" | "base64", content: string) => ({

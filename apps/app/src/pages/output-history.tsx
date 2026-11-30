@@ -1,9 +1,36 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import type * as React from "react"
 import { checkfu, errorMessage } from "../api.ts"
 import { OutputFileList } from "./session-files.tsx"
+
+const styles = stylex.create({
+	section: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.lg,
+	},
+	toolbar: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+	},
+	capture: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+})
 
 export function OutputHistory({ sessionId }: { readonly sessionId: string }): React.JSX.Element {
 	const history = useInfiniteQuery({
@@ -20,9 +47,9 @@ export function OutputHistory({ sessionId }: { readonly sessionId: string }): Re
 	const cursorBlocked =
 		next !== undefined && next !== null && history.data?.pageParams.includes(next)
 	return (
-		<section aria-label="Output history" className="space-y-3 rounded-lg border p-3">
-			<div className="flex items-center justify-between gap-2">
-				<h3 className="text-sm font-medium">Output history</h3>
+		<section aria-label="Output history" {...stylex.props(styles.section)}>
+			<div {...stylex.props(styles.toolbar)}>
+				<h3 {...stylex.props(ui.label)}>Output history</h3>
 				<Button
 					size="sm"
 					variant="ghost"
@@ -46,28 +73,23 @@ export function OutputHistory({ sessionId }: { readonly sessionId: string }): Re
 				<section
 					key={capture.turn}
 					aria-label={`Output capture from turn ${capture.turn}`}
-					className="space-y-2"
+					{...stylex.props(styles.capture)}
 				>
-					<p className="text-sm font-medium">
+					<p {...stylex.props(ui.label)}>
 						Turn {capture.turn} · {capture.status === "saved" ? "Saved" : "Capture skipped"}
 						{" · "}
 						<time dateTime={capture.recorded_at}>
 							{new Date(capture.recorded_at).toLocaleString()}
 						</time>
 					</p>
-					{capture.reason === null ? null : <p className="text-sm">{capture.reason}</p>}
+					{capture.reason === null ? null : <p {...stylex.props(ui.body)}>{capture.reason}</p>}
 					{capture.files.length === 0 ? (
-						<p className="text-sm text-muted-foreground">
-							No saved files are available for this capture.
-						</p>
+						<p {...stylex.props(ui.hint)}>No saved files are available for this capture.</p>
 					) : (
 						<OutputFileList sessionId={sessionId} files={capture.files} />
 					)}
 					{capture.skipped.length === 0 ? null : (
-						<ul
-							className="text-sm text-muted-foreground"
-							aria-label={`Skipped files from turn ${capture.turn}`}
-						>
+						<ul {...stylex.props(ui.hint)} aria-label={`Skipped files from turn ${capture.turn}`}>
 							{capture.skipped.map((file) => (
 								<li key={file.path}>
 									{file.path} · {file.reason}

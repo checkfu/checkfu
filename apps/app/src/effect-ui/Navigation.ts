@@ -1,0 +1,40 @@
+import { Command, Router } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import { Effect, Schema } from "effect"
+
+export class Navigate extends Command.Service<Navigate>()("dashboard/Navigate", {
+	args: { href: Schema.String, replace: Schema.optionalKey(Schema.Boolean) },
+}) {
+	static layer(navigate: (href: string, replace: boolean) => Promise<void>) {
+		return this.toLayer(({ href, replace }) =>
+			Effect.promise(() => navigate(href, replace ?? false)),
+		)
+	}
+
+	static readonly browser = this.toLayer(
+		Effect.map(
+			Router.Router,
+			(router) =>
+				({ href, replace }) =>
+					router.navigate(href, { replace }),
+		),
+	)
+}
+
+// Preserve real link targets, new tabs, and browser context menus.
+export const followsLink = (event: Html.PointerPayload) =>
+	event.button === 0 && !event.ctrl && !event.meta && !event.shift && !event.alt
+
+export const hrefWith = (
+	path: string,
+	search: Readonly<Record<string, string | number | undefined>>,
+) => {
+	const params = new URLSearchParams()
+	for (const [key, value] of Object.entries(search)) {
+		if (value !== undefined) {
+			params.set(key, String(value))
+		}
+	}
+	const query = params.toString()
+	return query === "" ? path : `${path}?${query}`
+}

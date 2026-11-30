@@ -5,7 +5,8 @@ import { useSuspenseQuery } from "@tanstack/react-query"
 import { waitFor } from "@testing-library/react"
 import { act } from "react"
 import { afterEach, expect, it, vi } from "vitest"
-import { EnvironmentView, NewEnvironmentPage } from "../src/pages/environments.tsx"
+import { EnvironmentView } from "../src/pages/environments.tsx"
+import { NewEnvironmentRoute } from "../src/effect-ui/NewEnvironmentRoute.tsx"
 import { environmentQuery } from "../src/queries.ts"
 import { button, click, mount, newQueryClient, stubApi, submit, type } from "./dom.tsx"
 
@@ -137,7 +138,7 @@ it.each(["unrestricted", "limited"] as const)(
 	"creates an environment with the selected %s policy",
 	async (mode) => {
 		const sent = stubApi(() => ({ body: environment }))
-		const page = await mount(<NewEnvironmentPage />)
+		const page = await mount(<NewEnvironmentRoute />)
 		try {
 			const associated = field(page.container, "Network access")
 			const selector = [...page.container.querySelectorAll("select")].find(
@@ -594,7 +595,7 @@ it("discards setup review decisions when a newer owner revision arrives", async 
 
 it("creates an environment with packages and a setup script, one package per line", async () => {
 	const sent = stubApi(() => ({ body: environment }))
-	const page = await mount(<NewEnvironmentPage />)
+	const page = await mount(<NewEnvironmentRoute />)
 	try {
 		await type(text(page.container, "Name"), "Tools")
 		await type(setupField(page.container, "npm packages"), "@scope/cli@1.2.3\n\n  typescript  ")

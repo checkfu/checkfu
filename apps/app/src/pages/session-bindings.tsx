@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { font, space } from "@checkfu/ui/tokens.stylex"
 import {
 	choicesFor,
 	credentialServers,
@@ -14,6 +17,27 @@ import type { JsonAgent, JsonVault } from "@checkfu/sdk/client"
 import { MAX_SESSION_VAULTS } from "@checkfu/sdk/Limits"
 import type * as React from "react"
 import type { VaultList } from "../vault-list.ts"
+
+const styles = stylex.create({
+	fields: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	sectionTitle: {
+		fontSize: font.control,
+		fontWeight: 500,
+	},
+	row: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+		fontSize: font.control,
+	},
+	action: {
+		marginTop: space.md,
+	},
+})
 
 function ServerError({
 	message,
@@ -88,22 +112,22 @@ export function SessionCredentialFields({
 	const full = vaultIds.length >= MAX_SESSION_VAULTS
 	return (
 		<>
-			<fieldset className="space-y-2">
-				<legend className="text-control font-medium">Vaults</legend>
+			<fieldset {...stylex.props(styles.fields)}>
+				<legend {...stylex.props(styles.sectionTitle)}>Vaults</legend>
 				{servers.some((server) => server.type !== "openapi") ? (
-					<p className="text-control text-muted-foreground">
+					<p {...stylex.props(ui.controlHint)}>
 						Each MCP server uses the one credential stored for its URL in these vaults.
 					</p>
 				) : null}
 				{servers.some((server) => server.type === "openapi") ? (
-					<p className="text-control text-muted-foreground">
+					<p {...stylex.props(ui.controlHint)}>
 						Choose a credential for each OpenAPI toolset that needs one.
 					</p>
 				) : null}
 				{gone.vaults.map((id) => (
-					<div key={id} className="flex items-center gap-2 text-control">
-						<span className="text-destructive">
-							Vault <span className="font-mono">{shortId(id)}</span> is no longer available.
+					<div key={id} {...stylex.props(styles.row)}>
+						<span {...stylex.props(ui.error)}>
+							Vault <span {...stylex.props(ui.code)}>{shortId(id)}</span> is no longer available.
 						</span>
 						<Button variant="ghost" size="sm" onClick={() => removeVault(id)}>
 							Remove
@@ -111,9 +135,9 @@ export function SessionCredentialFields({
 					</div>
 				))}
 				{failed.vaults.map(({ id, retry }) => (
-					<div key={id} className="flex items-center gap-2 text-control">
-						<span className="text-destructive">
-							Vault <span className="font-mono">{shortId(id)}</span> could not be checked.
+					<div key={id} {...stylex.props(styles.row)}>
+						<span {...stylex.props(ui.error)}>
+							Vault <span {...stylex.props(ui.code)}>{shortId(id)}</span> could not be checked.
 						</span>
 						<Button variant="ghost" size="sm" onClick={retry}>
 							Retry
@@ -124,10 +148,10 @@ export function SessionCredentialFields({
 					</div>
 				))}
 				{failed.lists.map(({ id, retry }) => (
-					<div key={`list:${id}`} className="flex items-center gap-2 text-control">
-						<span className="text-destructive">
-							The credentials in vault <span className="font-mono">{shortId(id)}</span> could not be
-							loaded.
+					<div key={`list:${id}`} {...stylex.props(styles.row)}>
+						<span {...stylex.props(ui.error)}>
+							The credentials in vault <span {...stylex.props(ui.code)}>{shortId(id)}</span> could
+							not be loaded.
 						</span>
 						<Button variant="ghost" size="sm" onClick={retry}>
 							Retry
@@ -135,8 +159,8 @@ export function SessionCredentialFields({
 					</div>
 				))}
 				{vaultList.error === undefined ? null : (
-					<div className="flex items-center gap-2 text-control">
-						<span className="text-destructive">
+					<div {...stylex.props(styles.row)}>
+						<span {...stylex.props(ui.error)}>
 							The vaults could not be loaded: {vaultList.error}
 						</span>
 						<Button variant="ghost" size="sm" onClick={vaultList.retry}>
@@ -145,14 +169,14 @@ export function SessionCredentialFields({
 					</div>
 				)}
 				{vaultList.loading ? (
-					<p className="text-control text-muted-foreground">Loading vaults…</p>
+					<p {...stylex.props(ui.controlHint)}>Loading vaults…</p>
 				) : active.length === 0 ? (
 					vaultList.error === undefined ? (
-						<p className="text-control text-muted-foreground">No active vaults.</p>
+						<p {...stylex.props(ui.controlHint)}>No active vaults.</p>
 					) : null
 				) : (
 					active.map((vault) => (
-						<label key={vault.id} className="flex items-center gap-2 text-control">
+						<label key={vault.id} {...stylex.props(styles.row)}>
 							<input
 								type="checkbox"
 								checked={vaultIds.includes(vault.id)}
@@ -170,7 +194,7 @@ export function SessionCredentialFields({
 					))
 				)}
 				{full ? (
-					<p className="text-control text-muted-foreground">
+					<p {...stylex.props(ui.controlHint)}>
 						A session takes at most {MAX_SESSION_VAULTS} vaults. Remove one to add another.
 					</p>
 				) : null}
@@ -179,8 +203,8 @@ export function SessionCredentialFields({
 						Load more vaults
 					</Button>
 				) : (
-					<div className="flex items-center gap-2 text-control">
-						<span className="text-destructive">
+					<div {...stylex.props(styles.row)}>
+						<span {...stylex.props(ui.error)}>
 							More vaults could not be loaded: {vaultList.moreError}
 						</span>
 						<Button variant="ghost" size="sm" onClick={moreVaults}>
@@ -200,10 +224,10 @@ export function SessionCredentialFields({
 					!choices.some((credential) => credential.id === chosen)
 				const unchecked = failed.servers.find((check) => check.server === server.name)
 				return (
-					<div key={server.name} className="space-y-2">
+					<div key={server.name} {...stylex.props(styles.fields)}>
 						<Field
 							label={`Credential for ${server.name}`}
-							description={<span className="font-mono">{server.url}</span>}
+							description={<span {...stylex.props(ui.code)}>{server.url}</span>}
 						>
 							<Select
 								value={chosen ?? ""}
@@ -249,7 +273,7 @@ export function SessionCredentialFields({
 							</Callout>
 						) : null}
 						{unresolved ? (
-							<p className="text-control text-muted-foreground">
+							<p {...stylex.props(ui.controlHint)}>
 								Select its vault to view or replace this saved credential, or{" "}
 								{explicitOnly ? "clear the choice." : "choose automatic matching."}
 							</p>
@@ -266,7 +290,12 @@ export function SessionCredentialFields({
 									The credential chosen for {server.name} could not be checked. Try again, choose
 									another, or match from the chosen vaults.
 								</p>
-								<Button variant="outline" size="sm" className="mt-2" onClick={unchecked.retry}>
+								<Button
+									variant="outline"
+									size="sm"
+									xstyle={styles.action}
+									onClick={unchecked.retry}
+								>
 									Retry
 								</Button>
 							</Callout>

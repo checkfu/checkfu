@@ -1,9 +1,12 @@
-import { Button } from "@checkfu/ui/button"
+import { styles } from "../artifact-styles.ts"
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { Button, buttonProps } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Chip } from "@checkfu/ui/chip"
 import { CopyButton } from "@checkfu/ui/copy-button"
 import { Field } from "@checkfu/ui/field"
-import { shortId, timeAgo } from "@checkfu/ui/format"
+import { timeAgo } from "@checkfu/ui/format"
 import { Input, Select } from "@checkfu/ui/input"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
 import { DataTable } from "@checkfu/ui/table"
@@ -29,18 +32,15 @@ import {
 } from "../artifact-view.ts"
 import { ApiError, checkfu, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonArtifactLink } from "../api.ts"
-import { Pager } from "../pager.tsx"
 import {
 	artifactDatabaseQuery,
 	artifactFileQuery,
 	artifactQuery,
-	artifactsPage,
 	artifactVersionQuery,
 	present,
 } from "../queries.ts"
 import { useAction, useSubmissionKey } from "../use-action.ts"
 
-const list = getRouteApi("/_app/artifacts/")
 const detail = getRouteApi("/_app/artifacts/$artifactId")
 
 type ArtifactFile = JsonArtifact["files"][number]
@@ -62,75 +62,6 @@ function PublicationStatus({
 	return label === undefined ? null : <Chip tone="green">{label}</Chip>
 }
 
-export function ArtifactsPage(): React.JSX.Element {
-	const search = list.useSearch()
-	const page = useSuspenseQuery(artifactsPage(search.page)).data
-	return (
-		<>
-			<PageHeader
-				title="Artifacts"
-				description="Versioned sets of files that agents make. Open one with a viewing link or publish it."
-			/>
-			<DataTable
-				rows={page.data}
-				rowKey={(artifact) => artifact.id}
-				empty="No artifacts yet. Agents create them as they work, and so can the API and CLI."
-				columns={[
-					{
-						key: "name",
-						header: "Name",
-						cell: (artifact) => (
-							<Link
-								to="/artifacts/$artifactId"
-								params={{ artifactId: artifact.id }}
-								className="hover:underline"
-							>
-								{artifact.name}
-							</Link>
-						),
-					},
-					{
-						key: "id",
-						header: "ID",
-						cell: (artifact) => shortId(artifact.id),
-						className: "font-mono text-xs text-muted-foreground",
-					},
-					{
-						key: "version",
-						header: "Version",
-						cell: (artifact) => `v${artifact.version}`,
-						className: "text-muted-foreground",
-					},
-					{
-						key: "files",
-						header: "Files",
-						cell: (artifact) => artifact.file_count,
-						className: "text-muted-foreground",
-					},
-					{
-						key: "size",
-						header: "Size",
-						cell: (artifact) => byteSize(artifact.total_bytes),
-						className: "text-muted-foreground",
-					},
-					{
-						key: "published",
-						header: "Published",
-						cell: (artifact) => <PublicationStatus publication={artifact.publication} />,
-					},
-					{
-						key: "updated",
-						header: "Updated",
-						cell: (artifact) => timeAgo(artifact.updated_at),
-						className: "text-muted-foreground",
-					},
-				]}
-			/>
-			<Pager next={page.next_page} paged={search.page !== undefined} />
-		</>
-	)
-}
-
 export function ArtifactPage(): React.JSX.Element {
 	const { artifactId } = detail.useParams()
 	const search = detail.useSearch()
@@ -148,19 +79,22 @@ export function ArtifactPage(): React.JSX.Element {
 function Address({ url }: { readonly url: string }): React.JSX.Element {
 	const href = webUrl(url)
 	return (
-		<div className="flex max-w-2xl items-center gap-2">
-			<div className="flex h-8 min-w-0 flex-1 items-center gap-1 rounded-lg border bg-muted/40 pr-1 pl-2.5">
-				<span className="min-w-0 flex-1 truncate font-mono text-xs" title={url}>
+		<div {...stylex.props(styles.row)}>
+			<div {...stylex.props(styles.addressBox)}>
+				<span {...stylex.props(styles.shrinkable)} title={url}>
 					{url}
 				</span>
 				<CopyButton value={url} label="Copy link" />
 			</div>
 			{href === undefined ? null : (
-				<Button variant="outline" asChild>
-					<a href={href} target="_blank" rel="noopener noreferrer">
-						<ExternalLinkIcon /> Open
-					</a>
-				</Button>
+				<a
+					{...buttonProps({ variant: "outline" })}
+					href={href}
+					target="_blank"
+					rel="noopener noreferrer"
+				>
+					<ExternalLinkIcon {...stylex.props(ui.icon, ui.smallIcon)} /> Open
+				</a>
 			)}
 		</div>
 	)
@@ -243,7 +177,7 @@ function ArtifactDatabaseSummary({
 				: `The Artifact database currently has ${count.toLocaleString()} ${count === 1 ? "document" : "documents"} (${byteSize(summary.data.bytes)}).`
 	}
 	return (
-		<span className="mt-2 block" role="status">
+		<span {...stylex.props(styles.spacing)} role="status">
 			{status}
 		</span>
 	)
@@ -269,11 +203,11 @@ function FilesSection({
 		setDraft(undefined)
 	}
 	return (
-		<section className="space-y-3">
-			<div className="flex flex-wrap items-end justify-between gap-3">
-				<h2 className="text-sm font-medium">Files</h2>
+		<section {...stylex.props(styles.section)}>
+			<div {...stylex.props(styles.toolbar)}>
+				<h2 {...stylex.props(ui.label)}>Files</h2>
 				<form
-					className="flex flex-wrap items-end gap-2"
+					{...stylex.props(styles.form)}
 					onSubmit={(event) => {
 						event.preventDefault()
 						const selected = Number(value)
@@ -290,7 +224,7 @@ function FilesSection({
 						}
 					}}
 				>
-					<Field label="Version" className="w-24">
+					<Field label="Version" xstyle={styles.field}>
 						<Input
 							name="version"
 							type="number"
@@ -305,17 +239,16 @@ function FilesSection({
 					<Button type="submit" variant="outline">
 						Go
 					</Button>
-					<Button variant="outline" asChild>
-						<Link
-							to="/artifacts/$artifactId"
-							params={{ artifactId: artifact.id }}
-							search={({ version: _version, ...previous }) => previous}
-							resetScroll={false}
-							onClick={() => setDraft(undefined)}
-						>
-							Latest (v{artifact.version})
-						</Link>
-					</Button>
+					<Link
+						{...buttonProps({ variant: "outline" })}
+						to="/artifacts/$artifactId"
+						params={{ artifactId: artifact.id }}
+						search={({ version: _version, ...previous }) => previous}
+						resetScroll={false}
+						onClick={() => setDraft(undefined)}
+					>
+						Latest (v{artifact.version})
+					</Link>
 				</form>
 			</div>
 			{version === artifact.version ? (
@@ -341,7 +274,7 @@ function OlderVersion({
 		return <FileList artifact={artifact} version={version} files={found.data.files} path={path} />
 	}
 	return found.error === null || isSignedOut(found.error) ? (
-		<p className="text-control text-muted-foreground">Loading…</p>
+		<p {...stylex.props(ui.controlHint)}>Loading…</p>
 	) : (
 		<Callout tone="error">{errorMessage(found.error)}</Callout>
 	)
@@ -376,7 +309,7 @@ function FileList({
 								search={(previous) => ({ ...previous, path: file.path })}
 								resetScroll={false}
 								aria-current={file.path === path ? "true" : undefined}
-								className="font-mono text-xs hover:underline aria-[current=true]:font-semibold"
+								{...stylex.props(styles.detailsLink, file.path === path && styles.selectedFile)}
 							>
 								{file.path}
 							</Link>
@@ -386,19 +319,19 @@ function FileList({
 						key: "type",
 						header: "Type",
 						cell: (file) => file.content_type,
-						className: "font-mono text-xs text-muted-foreground",
+						xstyle: ui.codeMuted,
 					},
 					{
 						key: "size",
 						header: "Size",
 						cell: (file) => byteSize(file.size),
-						className: "text-muted-foreground",
+						xstyle: ui.muted,
 					},
 				]}
 			/>
 			{path === undefined ? null : selected === undefined ? (
 				<Callout>
-					v{version} has no file at <span className="font-mono">{path}</span>.
+					v{version} has no file at <span {...stylex.props(ui.code)}>{path}</span>.
 				</Callout>
 			) : (
 				<FileContent artifactId={artifact.id} version={version} file={selected} />
@@ -422,15 +355,15 @@ function FileContent({
 		enabled: preview,
 	})
 	return (
-		<div className="space-y-2">
-			<div className="flex flex-wrap items-baseline justify-between gap-2">
-				<h3 className="min-w-0 truncate font-mono text-xs font-medium">{file.path}</h3>
-				<span className="flex items-baseline gap-3 text-xs text-muted-foreground">
+		<div {...stylex.props(styles.stack)}>
+			<div {...stylex.props(styles.fileHeader)}>
+				<h3 {...stylex.props(styles.heading)}>{file.path}</h3>
+				<span {...stylex.props(styles.description)}>
 					{file.content_type} · {byteSize(file.size)}
 					<a
 						href={downloadUrl(artifactId, version, file.path)}
 						download={file.path.slice(file.path.lastIndexOf("/") + 1)}
-						className="font-medium text-foreground hover:underline"
+						{...stylex.props(styles.downloadLink)}
 					>
 						Download
 					</a>
@@ -440,7 +373,7 @@ function FileContent({
 				<Callout>Too large to preview here, {byteSize(file.size)}. Download it instead.</Callout>
 			) : content.data === undefined ? (
 				content.error === null || isSignedOut(content.error) ? (
-					<p className="text-control text-muted-foreground">Loading…</p>
+					<p {...stylex.props(ui.controlHint)}>Loading…</p>
 				) : (
 					<Callout tone="error">{errorMessage(content.error)}</Callout>
 				)
@@ -455,19 +388,9 @@ export function FileBody({ file }: { readonly file: ArtifactFileContent }): Reac
 	const view = fileView(file)
 	switch (view.kind) {
 		case "text":
-			return (
-				<pre className="max-h-128 overflow-auto rounded-lg border bg-muted/40 p-4 font-mono text-control">
-					{view.text}
-				</pre>
-			)
+			return <pre {...stylex.props(styles.preview)}>{view.text}</pre>
 		case "image":
-			return (
-				<img
-					src={view.src}
-					alt={file.path}
-					className="max-h-128 max-w-full rounded-lg border bg-muted/40 object-contain"
-				/>
-			)
+			return <img src={view.src} alt={file.path} {...stylex.props(styles.image)} />
 		case "binary":
 			return (
 				<Callout>
@@ -501,7 +424,7 @@ function AccessSelect({
 	readonly disabled: boolean
 }): React.JSX.Element {
 	return (
-		<Field label={label} className="w-48">
+		<Field label={label} xstyle={styles.accessField}>
 			<Select
 				value={value}
 				disabled={disabled}
@@ -538,16 +461,16 @@ function LinkSection({
 		{ then: setLink },
 	)
 	return (
-		<section className="space-y-3">
-			<div className="space-y-1">
-				<h2 className="text-sm font-medium">Viewing link</h2>
-				<p className="text-control text-muted-foreground">
+		<section {...stylex.props(styles.section)}>
+			<div {...stylex.props(styles.sectionHeading)}>
+				<h2 {...stylex.props(ui.label)}>Viewing link</h2>
+				<p {...stylex.props(ui.controlHint)}>
 					Anyone with the link can open v{version} until it expires. Each collection applies its
 					visitor permissions.
 				</p>
 			</div>
-			<div className="flex flex-wrap items-end gap-2">
-				<Field label="Expires after" className="w-40">
+			<div {...stylex.props(styles.form)}>
+				<Field label="Expires after" xstyle={styles.lifetimeField}>
 					<Select value={seconds} onChange={(event) => setSeconds(Number(event.target.value))}>
 						{LINK_LIFETIMES.map((lifetime) => (
 							<option key={lifetime.seconds} value={lifetime.seconds}>
@@ -617,7 +540,7 @@ function ViewingLink({ receipt }: { readonly receipt: JsonArtifactLink }): React
 					<Address url={receipt.url} />
 				</div>
 			)}
-			<p role="status" className="text-xs text-muted-foreground">
+			<p role="status" {...stylex.props(ui.caption)}>
 				{expired ? (
 					`Viewing link for v${receipt.version} expired.`
 				) : (
@@ -640,7 +563,7 @@ function GrantedCollections({ grants }: { readonly grants: ArtifactDataGrant }):
 	) : (
 		<>
 			{entries.map(([collection, grant]) => (
-				<span key={collection} className="mr-3 inline-block">
+				<span key={collection} {...stylex.props(styles.span)}>
 					{collection} · {GRANT_LABELS[grant]}
 				</span>
 			))}
@@ -683,11 +606,11 @@ function GrantPreview({
 }): React.JSX.Element {
 	const preview =
 		grants !== undefined ? (
-			<p className="text-control text-muted-foreground">
+			<p {...stylex.props(ui.controlHint)}>
 				Proposed grants for v{version}. <GrantedCollections grants={grants} />
 			</p>
 		) : error === null ? (
-			<p className="text-control text-muted-foreground">Loading v{version} grants…</p>
+			<p {...stylex.props(ui.controlHint)}>Loading v{version} grants…</p>
 		) : null
 	return (
 		<>
@@ -745,8 +668,8 @@ function PublicationGrantEditor({
 			: undefined
 	const action = publicationGrantAction(saved, access, proposal)
 	return (
-		<div className="space-y-2">
-			<div className="flex flex-wrap items-end gap-2">
+		<div {...stylex.props(styles.stack)}>
+			<div {...stylex.props(styles.form)}>
 				{children}
 				<AccessSelect
 					label="Public data access"
@@ -874,10 +797,10 @@ function PublicationSection({
 		}
 	}
 	return (
-		<section className="space-y-3">
-			<div className="space-y-1">
-				<h2 className="text-sm font-medium">Public address</h2>
-				<p className="text-control text-muted-foreground">
+		<section {...stylex.props(styles.section)}>
+			<div {...stylex.props(styles.sectionHeading)}>
+				<h2 {...stylex.props(ui.label)}>Public address</h2>
+				<p {...stylex.props(ui.controlHint)}>
 					{publication === null
 						? "Not published. Publishing gives the artifact a lasting address."
 						: "Anyone with this address can open the artifact. Public data access is limited by the saved grants and the version served."}
@@ -891,7 +814,7 @@ function PublicationSection({
 					pending={pending}
 					apply={(level) => run(serve === "pinned" ? version : "latest", level)}
 				>
-					<Field label="Serve" className="w-48">
+					<Field label="Serve" xstyle={styles.accessField}>
 						<Select
 							value={serve}
 							disabled={pending}
@@ -925,7 +848,7 @@ function PublicationSection({
 							gives it a new one.
 						</Confirm>
 					) : (
-						<div className="space-y-3">
+						<div {...stylex.props(styles.section)}>
 							<PublicationGrantEditor
 								key={editorKey}
 								artifact={artifact}
@@ -933,7 +856,7 @@ function PublicationSection({
 								pending={pending}
 								apply={(level) => run(publication.version ?? "latest", level)}
 							/>
-							<div className="flex flex-wrap gap-2">
+							<div {...stylex.props(styles.publicationActions)}>
 								{publication.version === version ? null : (
 									<Button
 										variant="outline"
@@ -971,7 +894,7 @@ function PublicationSection({
 					)}
 				</>
 			)}
-			<p role="status" className="text-control text-muted-foreground">
+			<p role="status" {...stylex.props(ui.controlHint)}>
 				{notice}
 			</p>
 			{change.error === undefined ? null : <Callout tone="error">{change.error}</Callout>}
