@@ -74,11 +74,23 @@ interface SurfaceCell {
 	readonly reason?: string
 }
 
+interface Feature {
+	readonly promise: string
+	readonly notApplicable?: Partial<Record<Surface, string>>
+}
+
 const features = {
 	"coding-task": {
 		promise: "Fix an attached coding project, follow up and independently run both saved versions",
 	},
-} as const
+	"output-history": {
+		promise:
+			"Page through saved captures, read the original bytes, and omit deleted files without losing the remaining captures",
+		notApplicable: {
+			yaml: "Project YAML defines inputs and schedules; clients read persisted captures",
+		},
+	},
+} as const satisfies Record<string, Feature>
 
 interface Journey {
 	readonly id: string
@@ -1131,6 +1143,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "output-bytes",
+		feature: "output-history",
 		group: "machines",
 		file: suite.machines,
 		promise: "Download exactly the bytes the agent wrote to its outputs directory",
@@ -1139,6 +1152,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "output-history-api",
+		feature: "output-history",
 		group: "api",
 		file: suite.outputs,
 		promise:
@@ -1149,17 +1163,17 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "output-history-ui",
+		feature: "output-history",
 		group: "ui",
 		file: suite.outputUi,
 		promise: "Open output history on demand and reuse the original file from an older capture",
 		surfaces: ["ui"],
 		boundary:
-			"happy-dom; production dashboard components and fetch adapter; controlled HTTP responses, not a browser",
-		notApplicable:
-			"YAML defines agents and automations; runtime output history is read through clients",
+			"Production output history mounted with BrowserHost and the dashboard fetch adapter; controlled HTTP pages",
 	},
 	{
 		id: "output-history-worker",
+		feature: "output-history",
 		group: "machines",
 		file: suite.machines,
 		promise: "Retain every capture and its original bytes across output changes in a real session",
@@ -1169,6 +1183,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "output-history-clients",
+		feature: "output-history",
 		usesPackageCandidates: true,
 		group: "project",
 		file: suite.project,
@@ -1177,8 +1192,21 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["sdk", "cli", "mcp"],
 		boundary:
 			"installed CLI and SDK, independent MCP client and real Alchemy Workers; independent HTTP verifies saved bytes",
-		notApplicable: "YAML defines the project; it does not read runtime output history",
 	},
+	...(["sdk", "cli", "mcp"] as const).map((surface): Journey => ({
+		id: `output-history-${surface}`,
+		usesPackageCandidates: true,
+		feature: "output-history",
+		group: surface === "cli" ? "coding-cli-yaml" : "coding-sdk-mcp",
+		file: suite.codingClients,
+		promise:
+			"Follow the capture cursor, retrieve the original files, and reread both pages after deleting only the earlier version",
+		surfaces: [surface],
+		boundary:
+			surface === "mcp"
+				? "MCP tool calls for cursor reads and deletion against native Workers; original and remaining file bytes read independently over HTTP"
+				: "Installed npm client following a one-item cursor, rereading both captures and downloading surviving output after deletion; native Workers, R2 and Linux machine",
+	})),
 	{
 		id: "output-preview-ui",
 		group: "ui",
@@ -1187,18 +1215,18 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard renders and closes an in-page preview of a saved output",
 		boundary:
-			"happy-dom; production dashboard preview and fetch adapter with controlled content bytes, not browser rendering",
+			"Production output preview mounted with BrowserHost and the dashboard fetch adapter; controlled content bytes",
 	},
 	{
 		id: "browser-output-history",
+		feature: "output-history",
 		group: "browser",
 		file: suite.outputBrowser,
 		promise:
-			"Preview an older capture without executing HTML and download its original bytes in Chrome",
+			"Page to an earlier capture, preview and download its original bytes, then refresh after it is deleted",
 		surfaces: ["ui"],
-		notApplicable: "This journey exercises the dashboard preview and Chrome download controls",
 		boundary:
-			"Chrome native download and production dashboard Worker/HTTP/domain; model and workspace fixtures; independent SDK reads original bytes",
+			"Chrome history pagination and download through the production dashboard Worker and API; 11 persisted captures, workspace and model fixtures, and independent SDK deletion and byte reads",
 	},
 	{
 		id: "agent-mcp-tools",
@@ -1455,18 +1483,22 @@ export const matrix = (
 		if (first === undefined) {
 			throw new Error("A verification feature needs a journey")
 		}
+		const feature: Feature | undefined =
+			first.feature === undefined ? undefined : features[first.feature]
 		return {
 			id,
-			promise: first.feature === undefined ? first.promise : features[first.feature].promise,
+			promise: feature?.promise ?? first.promise,
 			boundary: rows.map((row) => `${row.id}: ${row.boundary}`).join("\n"),
 			surfaces: Object.fromEntries(
 				surfaces.map((surface): readonly [Surface, SurfaceCell] => {
 					const owners = rows.filter((row) => row.surfaces.includes(surface))
 					if (owners.length === 0) {
+						const reason =
+							feature === undefined ? first.notApplicable : feature.notApplicable?.[surface]
 						return [
 							surface,
-							first.feature === undefined && first.notApplicable !== undefined
-								? { status: "not applicable", reason: first.notApplicable }
+							reason !== undefined
+								? { status: "not applicable", reason }
 								: {
 										status: "unverified",
 										reason: "No journey registered for this promise on this surface",

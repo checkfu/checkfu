@@ -37,6 +37,17 @@ const tool = (name: string, args: Record<string, string>): FakeOpenAIAction => (
 	arguments: args,
 })
 
+interface HistoryQuery {
+	readonly order: "asc" | "desc"
+	readonly limit: number
+	readonly page?: string
+}
+
+interface HistoryPage {
+	readonly data: ReadonlyArray<SavedOutputs>
+	readonly next_page: string | null
+}
+
 export interface CodingDriver {
 	readonly upload: (
 		filename: string,
@@ -51,7 +62,7 @@ export interface CodingDriver {
 	) => Promise<{ readonly id: string }>
 	readonly send: (sessionId: string, text: string) => Promise<void>
 	readonly outputs: (sessionId: string) => Promise<SavedOutputs>
-	readonly history: (sessionId: string) => Promise<{ readonly data: ReadonlyArray<SavedOutputs> }>
+	readonly history: (sessionId: string, query: HistoryQuery) => Promise<HistoryPage>
 	readonly download: (fileId: string) => Promise<Uint8Array>
 	readonly remove: (fileId: string) => Promise<void>
 	readonly archive: (sessionId: string) => Promise<void>
@@ -104,12 +115,12 @@ export const codingJourney = async (options: {
 			expect(response.status).toBe(200)
 		},
 		outputs: async (id) => (await apiJson<SavedOutputs>(`/v1/sessions/${id}/outputs`)).body,
-		history: async (id) =>
-			(
-				await apiJson<{ readonly data: ReadonlyArray<SavedOutputs> }>(
-					`/v1/sessions/${id}/outputs/history`,
-				)
-			).body,
+		history: async (id, query) => {
+			const search = new URLSearchParams({ ...query, limit: String(query.limit) })
+			const page = await apiJson<HistoryPage>(`/v1/sessions/${id}/outputs/history?${search}`)
+			expect(page.status).toBe(200)
+			return page.body
+		},
 		download: fileBytes,
 		remove: async (id) => {
 			const response = await apiFetch(`/v1/files/${id}`, { method: "DELETE" })
@@ -302,13 +313,34 @@ export const codingJourney = async (options: {
 	expect(await readArtifact(1, "sum.test.mjs")).toBe(tests)
 	const second = await outputsAt(session.id, 2)
 	await independentlyRun(second.files, moreTests)
-	progress("read retained history")
-	const history = await driver.history(session.id)
-	expect(history.data.map(({ turn }) => turn).toSorted((a, b) => a - b)).toEqual([1, 2])
-	expect(history.data.find(({ turn }) => turn === 1)?.files.map(({ id }) => id)).toEqual(
-		first.files.map(({ id }) => id),
-	)
-	await independentlyRun(first.files, tests)
+	progress("read retained history one page at a time")
+	const query = { order: "desc", limit: 1 } as const
+	const recent = await driver.history(session.id, query)
+	expect(recent.data).toMatchObject([{ turn: 2, status: "saved", files: second.files }])
+	if (recent.next_page === null) {
+		throw new Error("The latest capture did not include a cursor to the first capture")
+	}
+	const earlierQuery = { ...query, page: recent.next_page }
+	const earlier = await driver.history(session.id, earlierQuery)
+	expect(earlier.data).toMatchObject([{ turn: 1, status: "saved", files: first.files }])
+	expect(earlier.next_page).toBeNull()
+	const firstCapture = earlier.data[0]
+	const oldTests = firstCapture?.files.find(({ origin }) => origin.path === "sum.test.mjs")
+	if (firstCapture === undefined || oldTests === undefined) {
+		throw new Error("The first capture is missing its original test file")
+	}
+	await independentlyRun(firstCapture.files, tests)
+
+	progress("delete only the original test output and reread both pages")
+	await driver.remove(oldTests.id)
+	expect((await apiFetch(`/v1/files/${oldTests.id}/content`)).status).toBe(404)
+	expect(await driver.history(session.id, earlierQuery)).toEqual({
+		...earlier,
+		data: [{ ...firstCapture, files: firstCapture.files.filter(({ id }) => id !== oldTests.id) }],
+	})
+	expect(await driver.history(session.id, query)).toEqual(recent)
+	progress("read surviving output bytes")
+	await independentlyRun(second.files, moreTests)
 	for (const file of sourceFiles) {
 		expect((await fileBytes(file.id)).toString()).toBe(file.text)
 	}
