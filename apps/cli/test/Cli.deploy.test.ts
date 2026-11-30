@@ -111,6 +111,7 @@ const fakeAlchemy = (
 			return answer({
 				status: "found",
 				image: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+				nativeImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"b".repeat(64)}`,
 			})
 		}
 		if (command[0] === "query") {
@@ -249,12 +250,14 @@ describe("checkfu deploy", () => {
 				checkout: {
 					managed: true,
 					sandboxImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+					nativeImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"b".repeat(64)}`,
 				},
 				env: deployEnv,
+				readyWithin: "5 seconds",
 				files: virtualFiles(checkout),
 				spawn: fakeAlchemy(calls, { imageError: "registry unavailable" }),
 			})
-			expect(result.exitCode).toBe(0)
+			expect(result.exitCode, result.errorMessage).toBe(0)
 			expect(calls.some((args) => args[0] === "deploy")).toBe(true)
 			expect(calls.some((args) => args[0] === "query" && args[1] === "image")).toBe(false)
 		}),

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest"
+import { expect, it, vi } from "vitest"
 import { makeNativeModel, nativeModelPrice } from "../src/Harness/Native/NativeModel.ts"
 import type { NativeModelScope } from "../src/Harness/Native/NativeModel.ts"
 import { startFakeOpenAIResponsesServer } from "./workerd/FakeOpenAIResponsesServer.ts"
@@ -35,6 +35,7 @@ const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) 
 			turn: 1,
 			model,
 			pricing,
+			history: [],
 			names: new Set([tool]),
 			active: () => !signal.aborted,
 			signal,
@@ -109,5 +110,45 @@ it("records zero cost when interruption wins after admission but before dispatch
 		])
 	} finally {
 		await provider.close()
+	}
+})
+
+it("preserves a completed provider response when closing its connection fails", async () => {
+	const frame =
+		'data: {"type":"response.completed","response":{"usage":{"input_tokens":12,"output_tokens":6}}}\n\n'
+	const upstream = new ReadableStream<Uint8Array>({
+		start: (controller) => controller.enqueue(new TextEncoder().encode(frame)),
+		cancel: () => Promise.reject(new Error("Connection already closed.")),
+	})
+	const fetcher = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(new Response(upstream, { headers: { "content-type": "text/event-stream" } }))
+	const receipts = vi.fn(async () => {})
+	try {
+		const relay = makeNativeModel(
+			{ provider: "openai", endpoint: "https://provider.test/v1/responses", key: "test-key" },
+			{
+				session,
+				turn: 1,
+				model,
+				pricing,
+				history: [],
+				names: new Set([tool]),
+				active: () => true,
+				signal: AbortSignal.timeout(10_000),
+				record: { begin: async () => {}, settle: receipts },
+				observed: () => {},
+			},
+		)
+		await expect((await relay(request())).text()).resolves.toBe(frame)
+		expect(receipts).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				usage_known: true,
+				input_tokens: 12,
+				output_tokens: 6,
+			}),
+		)
+	} finally {
+		fetcher.mockRestore()
 	}
 })

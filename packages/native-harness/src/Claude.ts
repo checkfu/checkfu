@@ -53,44 +53,30 @@ export type ClaudeStepResult =
 			readonly arguments: Schema.JsonObject
 	  }
 
-const toPrompt = ({ input, sessionId, resume }: ClaudeStepRequest) => {
-	if (input.type === "prompt") {
-		return input.text
-	}
-	if (!resume) {
-		throw new Error("A Claude tool result requires the original session.")
-	}
-	return (async function* (): AsyncGenerator<SDKUserMessage> {
-		yield {
-			type: "user",
-			session_id: sessionId,
-			parent_tool_use_id: null,
-			message: {
-				role: "user",
-				content: [
-					{
-						type: "tool_result",
-						tool_use_id: input.id,
-						content: input.text,
-						is_error: input.isError,
-					},
-				],
-			},
-		}
-	})()
-}
-
 export const runClaudeStep = async (request: ClaudeStepRequest): Promise<ClaudeStepResult> => {
 	const { cwd, model, instructions, sessionId, resume, relay, toolAliases, transcript, signal } =
 		request
 	signal.throwIfAborted()
-	const prompt = toPrompt(request)
+	// A deferred resume has no new user message. Keep stdin open for the SDK
+	// to answer hook requests while Claude restores the earlier turn.
+	const finished = Promise.withResolvers<void>()
+	const prompt =
+		request.input.type === "prompt"
+			? request.input.text
+			: (async function* (): AsyncGenerator<SDKUserMessage> {
+					await finished.promise
+					yield* []
+				})()
+	if (request.input.type === "tool_result" && !resume) {
+		throw new Error("A Claude tool result requires the original session.")
+	}
 	const configDir = await mkdtemp(join(tmpdir(), "checkfu-claude-"))
 	const abortController = new AbortController()
 	const abort = () => abortController.abort(signal.reason)
 	signal.addEventListener("abort", abort, { once: true })
 	let called: ToolCall | undefined
 	let refused = false
+	let replayed = false
 	const beforeTool: HookCallback = async (input) => {
 		if (input.hook_event_name !== "PreToolUse" || !input.tool_name.startsWith(toolPrefix)) {
 			refused = true
@@ -103,10 +89,14 @@ export const runClaudeStep = async (request: ClaudeStepRequest): Promise<ClaudeS
 		}
 		const supplied = request.input
 		if (supplied.type === "tool_result" && call.id === supplied.id) {
-			// Claude may offer the deferred call again while importing its stored result.
-			// The original effect belongs to Checkfu even during that startup window.
-			if (call.alias === supplied.alias && isDeepStrictEqual(call.arguments, supplied.arguments)) {
-				return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "defer" } }
+			// Resume only the same deferred call. The relay returns its retained result.
+			if (
+				!replayed &&
+				call.alias === supplied.alias &&
+				isDeepStrictEqual(call.arguments, supplied.arguments)
+			) {
+				replayed = true
+				return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } }
 			}
 			refused = true
 			return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny" } }
@@ -173,13 +163,21 @@ export const runClaudeStep = async (request: ClaudeStepRequest): Promise<ClaudeS
 				}
 				if (message.type === "result" && message.subtype === "success") {
 					result = message
+					finished.resolve()
 				}
 			}
 		} finally {
+			finished.resolve()
 			execution.close()
 		}
 		signal.throwIfAborted()
-		if (refused || result === undefined || result.is_error || result.session_id !== sessionId) {
+		if (
+			refused ||
+			result === undefined ||
+			result.is_error ||
+			result.session_id !== sessionId ||
+			(request.input.type === "tool_result" && !replayed)
+		) {
 			throw new Error("Claude did not complete the admitted step.")
 		}
 		if (result.stop_reason === "tool_deferred") {

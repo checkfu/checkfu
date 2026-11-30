@@ -29,8 +29,59 @@ export const sandboxImageTag = async (directory: string): Promise<string> => {
 	return `sha256-${hash.digest("hex")}`
 }
 
+const checkoutRoot = fileURLToPath(new URL("../../../", import.meta.url))
+const workspaceImage = fileURLToPath(new URL("../../api/src/Sandbox/image", import.meta.url))
+
+export const workspaceImageTag = () => sandboxImageTag(workspaceImage)
+
+export const nativeImageTag = async (root = checkoutRoot) => {
+	const [
+		{ selectDockerBuildContext },
+		{ listFileSystemDirectory, walkIgnoring },
+		BunServices,
+		Effect,
+	] = await Promise.all([
+		import("@alchemy.run/docker/BuildHash"),
+		import("alchemy/Util/Ignore"),
+		import("@effect/platform-bun/BunServices"),
+		import("effect/Effect"),
+	])
+	return Effect.gen(function* () {
+		const selection = yield* selectDockerBuildContext({
+			context: root,
+			dockerfile: "packages/native-harness/Dockerfile",
+		})
+		const list = yield* listFileSystemDirectory(selection.context)
+		const entries = yield* walkIgnoring({
+			list: (directory) =>
+				list(directory).pipe(
+					Effect.map((children) =>
+						children.filter(({ name }) => ![".git", ".alchemy", "node_modules"].includes(name)),
+					),
+				),
+			...(selection.rules === undefined ? {} : { rules: selection.rules }),
+			force: selection.force,
+		})
+		return yield* Effect.promise(async () => {
+			// Managed archives and Git checkouts use different modes for the same source.
+			// This image consumes regular source files by content.
+			const hash = createHash("sha256").update("checkfu-native/linux-amd64\0")
+			for (const entry of entries) {
+				if (entry.type === "Directory" || !selection.includes(entry.path)) {
+					continue
+				}
+				if (entry.type !== "File") {
+					throw new Error(`Unsupported native build context entry: ${entry.path}`)
+				}
+				const bytes = await readFile(join(selection.context, entry.path))
+				hash.update(`${entry.path}\0${bytes.byteLength}\0`).update(bytes)
+			}
+			return `sha256-${hash.digest("hex")}`
+		})
+	}).pipe(Effect.provide(BunServices.layer), Effect.runPromise)
+}
+
 if (import.meta.main) {
-	process.stdout.write(
-		`${await sandboxImageTag(fileURLToPath(new URL("../../api/src/Sandbox/image", import.meta.url)))}\n`,
-	)
+	const tag = process.argv[2] === "--native" ? await nativeImageTag() : await workspaceImageTag()
+	process.stdout.write(`${tag}\n`)
 }

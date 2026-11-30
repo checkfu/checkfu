@@ -39,7 +39,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ inputs.group == 'harnesses' && 16 || 10 }}
     env:
       VERIFY_COMMIT: ${{ inputs.commit || github.event.pull_request.head.sha }}
       VERIFY_GROUP: ${{ inputs.group || 'browser' }}

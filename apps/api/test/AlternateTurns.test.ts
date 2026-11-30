@@ -181,9 +181,14 @@ it.each(["recover", "alarm"])(
 	},
 )
 
-it.each([true, false])(
-	"reopens a parked turn and accounts for its pause exactly once (%s)",
-	async (separateSegment) => {
+it.each([
+	{ separateSegment: true, cumulative: false },
+	{ separateSegment: false, cumulative: false },
+	{ separateSegment: true, cumulative: true },
+	{ separateSegment: false, cumulative: true },
+])(
+	"reopens a parked turn and accounts for its pause once (separate span $separateSegment, cumulative $cumulative)",
+	async ({ separateSegment, cumulative }) => {
 		const deepSeek = { ...request, harness: "deepseek" } as const
 		const data = new Map<string, unknown>()
 		const pendingCall = {
@@ -226,6 +231,7 @@ it.each([true, false])(
 		const submit = vi.fn(async () => {})
 		const open = vi.fn(async (): Promise<HarnessTurnDriver> => ({
 			submit,
+			...(cumulative ? { usageIsSegmentTotal: true as const } : {}),
 			settle: async () =>
 				answers.size === 2
 					? {
@@ -233,8 +239,8 @@ it.each([true, false])(
 							reply: {
 								thinking: null,
 								text: "The order is ready.",
-								input_tokens: 7,
-								output_tokens: 1,
+								input_tokens: cumulative && !separateSegment ? 10 : 7,
+								output_tokens: cumulative && !separateSegment ? 3 : 1,
 								stop_reason: { type: "end_turn" },
 							},
 						}

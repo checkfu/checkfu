@@ -5,6 +5,7 @@ import {
 	NativeStepRequest,
 	NativeStepResult,
 } from "@checkfu/native-harness/protocol"
+import * as Config from "effect/Config"
 import * as Data from "effect/Data"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
@@ -13,13 +14,25 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as HttpClientRequest from "effect/http/HttpClientRequest"
 import { fileURLToPath } from "node:url"
 
-export class NativeHarnessMachine extends Cloudflare.Container<NativeHarnessMachine>()(
-	"NativeHarnessMachine",
-	{
-		schedulingPolicy: "durable_object",
+export const nativeImageProps = Effect.gen(function* () {
+	const schedulingPolicy = "durable_object" as const
+	const managed = yield* Config.Boolean("CHECKFU_MANAGED_DEPLOYMENT").pipe(
+		Config.withDefault(false),
+	)
+	if (managed) {
+		const image = yield* Config.NonEmptyString("CHECKFU_NATIVE_HARNESS_IMAGE")
+		return { schedulingPolicy, image }
+	}
+	return {
+		schedulingPolicy,
 		context: fileURLToPath(new URL("../../../../../", import.meta.url)),
 		dockerfile: "packages/native-harness/Dockerfile",
-	},
+	}
+})
+
+export class NativeHarnessMachine extends Cloudflare.Container<NativeHarnessMachine>()(
+	"NativeHarnessMachine",
+	nativeImageProps,
 ) {}
 
 class NativeContainerUnavailable extends Data.TaggedError("NativeContainerUnavailable")<{

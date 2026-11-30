@@ -11,7 +11,11 @@ export const SandboxImage = Schema.String.check(
 		/^registry\.cloudflare\.com\/[a-f0-9]{32}\/checkfu-sandbox@sha256:[a-f0-9]{64}$/,
 	),
 )
-const Source = Schema.Struct({ revision, image: SandboxImage })
+const Source = Schema.Struct({
+	revision,
+	image: SandboxImage,
+	nativeImage: Schema.optionalKey(SandboxImage),
+})
 type Source = typeof Source.Type
 const Destroy = Schema.Struct({
 	stage: Schema.String,
@@ -33,6 +37,7 @@ const decodeSource = Schema.decodeSync(Source)
 
 export const DEPLOY_SOURCE_REVISION = "CHECKFU_DEPLOY_SOURCE_REVISION"
 export const DEPLOY_SANDBOX_IMAGE = "CHECKFU_SANDBOX_IMAGE"
+export const DEPLOY_NATIVE_IMAGE = "CHECKFU_NATIVE_HARNESS_IMAGE"
 export const MANAGED_DEPLOYMENT = "CHECKFU_MANAGED_DEPLOYMENT"
 
 export const writeJson = async (file: string, value: unknown): Promise<void> => {
@@ -75,12 +80,15 @@ export const checkDeploymentRevision = (record: Revisions, source: string): stri
 	return selected
 }
 
+const sameImages = (left: Source, right: Source) =>
+	left.image === right.image && left.nativeImage === right.nativeImage
+
 export const destroySource = (record: Revisions, stage: string): Source => {
 	if (
 		record.applied !== null &&
 		record.candidate !== null &&
 		(record.applied.revision !== record.candidate.revision ||
-			record.applied.image !== record.candidate.image)
+			!sameImages(record.applied, record.candidate))
 	) {
 		throw recoveryRequired(record.candidate.revision)
 	}
@@ -102,7 +110,7 @@ export const beginApply = async (stage: string, source: Source): Promise<void> =
 	}
 	checkDeploymentRevision(record, source.revision)
 	const candidate = decodeSource(source)
-	if (record.candidate !== null && record.candidate.image !== candidate.image) {
+	if (record.candidate !== null && !sameImages(record.candidate, candidate)) {
 		throw new Error("Retry the pending apply with its recorded sandbox image.")
 	}
 	await writeJson(revisionPath(stage), { applied: record.applied, candidate })
@@ -110,7 +118,7 @@ export const beginApply = async (stage: string, source: Source): Promise<void> =
 
 export const confirmApply = async (stage: string, source: Source): Promise<void> => {
 	const record = await readRevisions(stage)
-	if (record.candidate?.revision !== source.revision || record.candidate.image !== source.image) {
+	if (record.candidate?.revision !== source.revision || !sameImages(record.candidate, source)) {
 		throw new Error("The completed apply does not match the recorded deployment attempt.")
 	}
 	await writeJson(revisionPath(stage), { applied: record.candidate, candidate: null })
@@ -154,7 +162,7 @@ export const markDestroy = async (
 	if (
 		record.destroy?.stage !== stage ||
 		selected.revision !== source.revision ||
-		selected.image !== source.image ||
+		!sameImages(selected, source) ||
 		(phase === "confirmed" && record.destroy.phase !== "applying") ||
 		record.destroy.phase === "confirmed"
 	) {

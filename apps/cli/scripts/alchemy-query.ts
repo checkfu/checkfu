@@ -11,9 +11,8 @@ import * as Cause from "effect/Cause"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Containers from "@distilled.cloud/cloudflare/containers"
-import { sandboxImageTag } from "./Image.ts"
+import { nativeImageTag, workspaceImageTag } from "./Image.ts"
 import { copySandboxImage } from "./Registry.ts"
-import { fileURLToPath } from "node:url"
 import { configError } from "../src/Errors.ts"
 
 export const ANSWER_PREFIX = "@checkfu "
@@ -52,23 +51,20 @@ const image = Effect.gen(function* () {
 		permissions: ["pull", "push"],
 		expirationMinutes: 60,
 	})
-	const value = yield* Effect.tryPromise({
-		try: async (signal) =>
-			copySandboxImage(
-				await sandboxImageTag(
-					fileURLToPath(new URL("../../api/src/Sandbox/image", import.meta.url)),
-				),
-				{
-					origin: "https://registry.cloudflare.com",
-					repository: `${accountId}/checkfu-sandbox`,
-					authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}`,
-				},
-				fetch,
-				signal,
-			),
+	const images = yield* Effect.tryPromise({
+		try: async (signal) => {
+			const target = {
+				origin: "https://registry.cloudflare.com",
+				repository: `${accountId}/checkfu-sandbox`,
+				authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}`,
+			}
+			const image = await copySandboxImage(await workspaceImageTag(), target, fetch, signal)
+			const nativeImage = await copySandboxImage(await nativeImageTag(), target, fetch, signal)
+			return { image, nativeImage }
+		},
 		catch: (error) => configError(error instanceof Error ? error.message : String(error)),
 	})
-	return { status: "found" as const, image: value }
+	return { status: "found" as const, ...images }
 }).pipe(Effect.provide(Cloudflare.CloudflareApiLive().pipe(Layer.provideMerge(AuthProvidersLive))))
 
 const answer = Effect.gen(function* () {

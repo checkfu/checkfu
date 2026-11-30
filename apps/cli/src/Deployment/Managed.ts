@@ -25,7 +25,7 @@ import { STAGE_PATTERN, stagePathComponent } from "./Stage.ts"
 const decodeActive = Schema.decodeUnknownSync(Schema.Struct({ stage: Schema.String }))
 const decodeManifest = Schema.decodeUnknownSync(
 	Schema.Struct({
-		protocol: Schema.Literal(2),
+		protocol: Schema.Literals([2, 3]),
 		runtime: Schema.Struct({
 			version: Schema.String,
 			targets: Schema.Record(
@@ -43,17 +43,21 @@ const missing = (error: unknown) =>
 const readJson = async <A>(file: string, decode: (value: unknown) => A): Promise<A> =>
 	decode(JSON.parse(await readFile(file, "utf8")))
 
-const readManifest = async (file: string) => {
+const incompatibleProtocol = (cause?: unknown) =>
+	new Error(
+		"This CLI and server use different deployment protocols. Build and install the CLI package from a current Checkfu checkout, then retry. See https://docs.checkfu.com/self-hosting/deploy.",
+		{ cause },
+	)
+
+const readManifest = async (file: string, retained: boolean) => {
 	try {
-		return await readJson(file, decodeManifest)
-	} catch (error) {
-		if (Schema.isSchemaError(error)) {
-			throw new Error(
-				"This CLI and server use different deployment protocols. Build and install the CLI package from a current Checkfu checkout, then retry. See https://docs.checkfu.com/self-hosting/deploy.",
-				{ cause: error },
-			)
+		const manifest = await readJson(file, decodeManifest)
+		if (manifest.protocol !== 3 && !retained) {
+			throw incompatibleProtocol()
 		}
-		throw error
+		return manifest
+	} catch (error) {
+		throw Schema.isSchemaError(error) ? incompatibleProtocol(error) : error
 	}
 }
 
@@ -246,14 +250,14 @@ const prepareSource = async (
 				baseline_sha256: files["apps/api/test/persisted/Persisted.lock.json"],
 			})
 			// Validate the supported deployment protocol before executing downloaded code.
-			await readManifest(join(temporary, "checkfu.deployment.json"))
+			await readManifest(join(temporary, "checkfu.deployment.json"), retained !== null)
 			await rm(root, { force: true, recursive: true })
 			await rename(temporary, root)
 		} finally {
 			await rm(temporary, { force: true, recursive: true })
 		}
 	}
-	const manifest = await readManifest(join(root, "checkfu.deployment.json"))
+	const manifest = await readManifest(join(root, "checkfu.deployment.json"), retained !== null)
 	const runtime = await installRuntime(
 		join(base, "runtimes"),
 		manifest.runtime,
@@ -300,6 +304,7 @@ const prepareSource = async (
 		stage,
 		revision,
 		image: destroying?.image ?? recorded.candidate?.image,
+		nativeImage: destroying?.nativeImage ?? recorded.candidate?.nativeImage,
 		select: () => writeJson(join(base, "active.json"), { stage }),
 	}
 }
@@ -377,6 +382,7 @@ export const makeManagedResolver =
 					[DEPLOY_SOURCE_REVISION]: installed.revision,
 				},
 				...(installed.image === undefined ? {} : { sandboxImage: installed.image }),
+				...(installed.nativeImage === undefined ? {} : { nativeImage: installed.nativeImage }),
 				environment: installed.environment,
 				readyWithin: "3 minutes",
 				managed: true,

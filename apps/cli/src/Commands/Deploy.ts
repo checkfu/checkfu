@@ -39,6 +39,7 @@ import type * as Scope from "effect/Scope"
 import * as Stdio from "effect/Stdio"
 import { explicitBaseUrl, isSendableApiKey, normalizeApiUrl, verifyApiKey } from "../Client.ts"
 import {
+	DEPLOY_NATIVE_IMAGE,
 	DEPLOY_SANDBOX_IMAGE,
 	SandboxImage,
 	clearRevisions,
@@ -139,6 +140,7 @@ export interface Checkout {
 	readonly readyWithin: Duration.Input
 	readonly managed?: boolean
 	readonly sandboxImage?: string
+	readonly nativeImage?: string
 	readonly stage?: string
 	readonly environment?: Readonly<Record<string, string | undefined>>
 	readonly selectStage?: () => Effect.Effect<void, CliFailure>
@@ -344,6 +346,7 @@ interface Target {
 	readonly profile: string
 	readonly envFile: Option.Option<string>
 	readonly image?: string
+	readonly nativeImage?: string
 }
 
 const inCheckout = (target: Target) => ({
@@ -352,6 +355,7 @@ const inCheckout = (target: Target) => ({
 		...target.checkout.environment,
 		...target.checkout.runtimeEnv,
 		...(target.image === undefined ? {} : { [DEPLOY_SANDBOX_IMAGE]: target.image }),
+		...(target.nativeImage === undefined ? {} : { [DEPLOY_NATIVE_IMAGE]: target.nativeImage }),
 	},
 	extendEnv: target.checkout.environment === undefined,
 })
@@ -478,6 +482,7 @@ const resolveTarget = (
 			profile: fromFile || fromShell || Option.getOrUndefined(record)?.profile || "default",
 			envFile: dotenv.length > 0 ? Option.some(envFile) : Option.none(),
 			...(checkout.sandboxImage === undefined ? {} : { image: checkout.sandboxImage }),
+			...(checkout.nativeImage === undefined ? {} : { nativeImage: checkout.nativeImage }),
 		} satisfies Target
 	})
 
@@ -826,6 +831,7 @@ const ImageAnswer = Schema.Union([
 	Schema.Struct({
 		status: Schema.Literal("found"),
 		image: SandboxImage,
+		nativeImage: Schema.optionalKey(SandboxImage),
 	}),
 	AnswerError,
 ])
@@ -992,7 +998,11 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 			if (image.status === "error") {
 				return yield* configError(`Could not prepare the sandbox: ${image.message}`)
 			}
-			target = { ...target, image: image.image }
+			target = {
+				...target,
+				image: image.image,
+				...(image.nativeImage === undefined ? {} : { nativeImage: image.nativeImage }),
+			}
 		}
 
 		const exitCode = yield* run(target, [

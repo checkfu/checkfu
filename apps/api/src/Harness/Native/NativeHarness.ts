@@ -129,6 +129,7 @@ export const openNativeHarness = (options: {
 	})
 	return {
 		...driver,
+		usageIsSegmentTotal: true,
 		settle: async (turn, signal, segment = 1) => {
 			const result = await driver.settle(turn, signal, segment)
 			if (result === null) {

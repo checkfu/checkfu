@@ -207,7 +207,11 @@ export const makeAlternateTurns = (
 			}
 			return undefined
 		})
-	const finalize = (id: string, outcome: HarnessTurnOutcome): PiTurnOutcome =>
+	const finalize = (
+		id: string,
+		outcome: HarnessTurnOutcome,
+		usageIsSegmentTotal = false,
+	): PiTurnOutcome =>
 		storage.transactionSync(() => {
 			const existing = receipt(id)
 			if (existing !== undefined) {
@@ -215,7 +219,7 @@ export const makeAlternateTurns = (
 			}
 			const result = fence.isCancelled(id) ? interruptedTurn : outcome
 			const pause = storedPause(id)
-			const carried = pause?.charged === false ? pause.usage : zeroUsage
+			const carried = !usageIsSegmentTotal && pause?.charged === false ? pause.usage : zeroUsage
 			if (result.ok === "paused") {
 				const { model_usage, ...paused } = result
 				storage.kv.put<Pause>(pauseKey(id), {
@@ -391,6 +395,7 @@ export const makeAlternateTurns = (
 				return finalize(
 					id,
 					events.length === 0 ? outcomeOfTurn : { ...outcomeOfTurn, tool_events: events },
+					outcome !== null && engine.usageIsSegmentTotal === true,
 				)
 			} catch (error) {
 				if (fence.isCancelled(id)) {
