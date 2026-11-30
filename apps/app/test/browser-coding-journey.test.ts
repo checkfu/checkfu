@@ -125,7 +125,7 @@ it.skipIf(!required && !chrome)(
 									"uploaded file identity",
 								)
 								await evaluate(
-									`(() => { const field = Array.from(document.querySelectorAll('input')).find(input => input.value === ${JSON.stringify(filename)}); field.focus(); field.select() })()`,
+									`(() => { const field = Array.from(document.querySelectorAll('label')).filter(label => label.textContent.trim() === 'File mount path').map(label => label.control).find(input => input.placeholder === ${JSON.stringify(filename)}); field.focus(); field.select() })()`,
 								)
 								await send("Input.insertText", { text: `source/${filename}` })
 								return uploaded
