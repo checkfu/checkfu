@@ -1701,7 +1701,7 @@ describe("checkfu destroy", () => {
 				.update(JSON.stringify([DEPLOYED_URL, TEST_API_KEY]))
 				.digest("hex")
 			const checkoutResolver = makeManagedResolver({
-				distribution: makeGithubDistribution(revision, async () => {
+				distribution: makeGithubDistribution(async () => {
 					throw new Error("Unexpected distribution fetch.")
 				}),
 				target: "unused",

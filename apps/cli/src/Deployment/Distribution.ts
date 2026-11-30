@@ -3,22 +3,36 @@ import { constants } from "node:fs"
 import { chmod, lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { unpackTar } from "modern-tar"
+import * as Schema from "effect/Schema"
 import { readResponseBytes } from "./ResponseBytes.ts"
+import { networkFailure } from "../Errors.ts"
 
 export const REVISION = /^[a-f0-9]{40}$/
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex")
 const RUNTIME_MODE = 0o700
+const decodeMain = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			ref: Schema.Literal("refs/heads/main"),
+			object: Schema.Struct({ type: Schema.Literal("commit"), sha: Schema.String }),
+		}),
+	),
+)
 
 export interface Distribution {
-	readonly revision: string
+	readonly latest: (signal: AbortSignal) => Promise<string>
 	readonly source: (revision: string, signal: AbortSignal) => Promise<Uint8Array>
 	readonly download: (url: string, signal: AbortSignal) => Promise<Uint8Array>
 }
 
-const bytes = async (response: Response, limit: number): Promise<Uint8Array> => {
+const bytes = async (
+	response: Response,
+	limit: number,
+	resource = "Download",
+): Promise<Uint8Array> => {
 	if (!response.ok) {
-		throw new Error(
-			`Download failed (HTTP ${response.status}). Retry when the service is available.`,
+		throw networkFailure(
+			`${resource} failed (HTTP ${response.status}). Retry when the service is available.`,
 		)
 	}
 	if (response.body === null) {
@@ -27,17 +41,43 @@ const bytes = async (response: Response, limit: number): Promise<Uint8Array> => 
 	return readResponseBytes(response.body, limit)
 }
 
-export const makeGithubDistribution = (
-	revision: string,
-	request: typeof fetch = fetch,
-): Distribution => {
+export const makeGithubDistribution = (request: typeof fetch = fetch): Distribution => {
 	const download: Distribution["download"] = async (url, signal) =>
 		bytes(
-			await request(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]) }),
+			await request(url, {
+				signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
+			}).catch(() => {
+				throw networkFailure(
+					`Could not download ${url}. Check your connection and retry the command.`,
+				)
+			}),
 			150 * 1024 * 1024,
+			`Download from ${url}`,
 		)
 	return {
-		revision,
+		latest: async (signal) => {
+			const response = await request(
+				"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
+				{
+					signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+					headers: { Accept: "application/vnd.github+json", "User-Agent": "checkfu-cli" },
+				},
+			).catch(() => {
+				throw networkFailure(
+					"Could not fetch origin/main. Check your connection and retry checkfu deploy.",
+				)
+			})
+			if (!response.ok) {
+				throw networkFailure(
+					`Could not fetch origin/main (GitHub HTTP ${response.status}). Nothing was deployed; retry later.`,
+				)
+			}
+			const { object } = decodeMain(new TextDecoder().decode(await bytes(response, 16 * 1024)))
+			if (!REVISION.test(object.sha)) {
+				throw new Error("GitHub returned an invalid main revision. Nothing was deployed.")
+			}
+			return object.sha
+		},
 		source: (revision, signal) =>
 			download(`https://codeload.github.com/checkfu/checkfu/tar.gz/${revision}`, signal),
 		download,

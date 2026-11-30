@@ -115,7 +115,6 @@ const bundleNotices = async (directory: string, metafile: string, sourceRoot: st
 
 export const buildCliPackage = async (
 	root = releaseRoot,
-	commit = currentCommit(),
 	sourceRoot = repoRoot,
 ): Promise<string> => {
 	const source = "apps/cli"
@@ -131,8 +130,6 @@ export const buildCliPackage = async (
 			"--packages=bundle",
 			"--define",
 			"CHECKFU_STANDALONE=true",
-			"--define",
-			`CHECKFU_DEPLOY_REVISION=${JSON.stringify(commit)}`,
 			"--banner",
 			"#!/usr/bin/env node",
 			join(sourceRoot, source, "src/Node.ts"),
@@ -335,7 +332,7 @@ const buildCandidates = async (directory: string, commit: string, source: Candid
 				timeout: 120_000,
 			})
 		}
-		const cli = await buildCliPackage(scratch, commit, sourceRoot)
+		const cli = await buildCliPackage(scratch, sourceRoot)
 		const sdk = await buildSdkPackage(scratch, sourceRoot)
 		return await packBuiltPackages([cli, sdk], directory, { commit, source })
 	} finally {

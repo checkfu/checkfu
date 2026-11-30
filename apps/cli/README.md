@@ -31,7 +31,7 @@ The npm CLI runs without Bun and ignores `.env` and Bun configuration files in t
 
 ## Deploying a Checkfu server
 
-[Build and install the CLI from the deployment source](https://github.com/checkfu/checkfu#quickstart), then run this command from any directory.
+After installing the CLI from npm, run this command from any directory.
 
 ```sh
 checkfu deploy
@@ -39,9 +39,9 @@ checkfu deploy
 
 The CLI signs in to your Cloudflare account, prompts privately for a model provider key, deploys Checkfu, and saves the connection. Your account needs Workers Paid and R2 enabled. The installed launcher downloads its deployment runtime and dependencies into its private cache.
 
-`checkfu deploy` fetches the server revision recorded in the CLI package from the upstream repository. To update a stage, build and install the CLI from a clean checkout of the target upstream revision first.
+`checkfu deploy` fetches the latest `origin/main` commit and uses that commit throughout the deployment. Run it again to update the server; no CLI update is needed for ordinary server changes. To update the CLI itself, run `npm install -g checkfu@latest`.
 
-Run `checkfu deploy` again to update the same deployment, preserving its key, stage, account, and stored data. Use `--stage staging` to create or select a separate deployment; subsequent deploys remember the last selected stage. Settings and credentials live under `~/.config/checkfu` (or `CHECKFU_CONFIG_DIR`), separately from the source cache and globally installed npm package.
+Run `checkfu deploy` again to update the same deployment using its saved key, stage, and account. Use `--stage staging` to create or select a separate deployment; subsequent deploys remember the last selected stage. Settings and credentials live under `~/.config/checkfu` (or `CHECKFU_CONFIG_DIR`), separately from the source cache and globally installed npm package.
 
 To permanently delete a deployment and its data, explicitly name the stage:
 
@@ -50,7 +50,7 @@ checkfu destroy --stage live
 checkfu deploy
 ```
 
-Destroy asks for confirmation. Pass `--yes` to approve it in a script. Deploying afterwards creates the selected stage again. Destroy uses the last applied source revision and sandbox image, or the attempted pair if the first apply was interrupted. If an interrupted upgrade may have changed the stage, retry deploy with the CLI built for the attempted revision before running destroy. An upgrade refused before apply leaves the last applied source in place. Use `deploy` for updates.
+Destroy asks for confirmation. Pass `--yes` to approve it in a script. Deploying afterwards creates the selected stage again. Destroy uses the recorded source revision and sandbox image. If an upgrade was interrupted, `checkfu deploy` finishes that attempt first; run it again afterwards to pick up newer commits. Use `deploy` for updates.
 
 Non-interactive deployments require `--yes` before preparation begins. For unattended initial deployment, export a model provider key (for example `OPENAI_API_KEY`), `CLOUDFLARE_API_TOKEN`, and `CLOUDFLARE_ACCOUNT_ID`, then run `checkfu deploy --yes`. The CLI generates and saves a stable Checkfu API key. Export `CHECKFU_API_KEY` as well if you need to supply your own. Deployment on macOS and Linux arm64/x64 is supported; Windows deployment is not yet qualified.
 

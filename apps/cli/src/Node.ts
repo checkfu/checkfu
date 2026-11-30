@@ -14,8 +14,6 @@ import {
 	managedEnvironment,
 } from "./Deployment/Managed.ts"
 
-declare const CHECKFU_DEPLOY_REVISION: string | undefined
-
 const report = process.platform === "linux" ? process.report?.getReport() : undefined
 const musl =
 	report !== undefined &&
@@ -39,9 +37,7 @@ startCli(
 		Effect.provideService(
 			CheckoutResolver,
 			makeManagedResolver({
-				distribution: makeGithubDistribution(
-					typeof CHECKFU_DEPLOY_REVISION === "string" ? CHECKFU_DEPLOY_REVISION : "",
-				),
+				distribution: makeGithubDistribution(),
 				target,
 				env: managedEnvironment(process.env),
 				install: installDependencies,
