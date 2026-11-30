@@ -47,6 +47,7 @@ const fixture = (
 		readonly token?: () => Promise<Response>
 		readonly access?: () => Promise<CredentialAccess>
 		readonly requiresClient?: boolean
+		readonly scheduleExpiry?: () => void
 	} = {},
 ) => {
 	const db = makeCustodyDatabase()
@@ -117,6 +118,14 @@ const fixture = (
 		fetch,
 		now: () => 2000,
 		access: settings.access ?? (async () => "held" as const),
+		reserve: async (write: () => boolean) =>
+			db.sql.transaction(() => {
+				const reserved = write()
+				if (reserved) {
+					settings.scheduleExpiry?.()
+				}
+				return reserved
+			}),
 		changed: (id: string) => owner.changed(id),
 		retain: (promise: Promise<void>) => {
 			retained.push(promise)
@@ -170,6 +179,26 @@ it("keeps the registration callback in a client-required authorization result", 
 		redirect_uri: request.origin + "/connections/callback",
 	})
 	expect(f.custody.read(credential)).toBeNull()
+})
+
+it("rolls back credentials and the callback when expiry scheduling fails", async () => {
+	let schedulingFailed = false
+	const f = fixture({
+		scheduleExpiry: () => {
+			if (!schedulingFailed) {
+				schedulingFailed = true
+				throw new Error("Could not schedule expiry.")
+			}
+		},
+	})
+	expect(await f.begin()).toEqual({ type: "refused", reason: "failed" })
+	expect(schedulingFailed).toBe(true)
+	expect(f.custody.read(credential)).toBeNull()
+	expect(Array.from(f.db.sql.exec("SELECT * FROM oauth_grants"))).toEqual([])
+	expect(Array.from(f.db.sql.exec("SELECT * FROM oauth_authorizations_v1"))).toEqual([])
+	expect(await f.begin()).toMatchObject({ type: "redirect" })
+	expect(await f.stage()).toBe(true)
+	expect(await f.confirm()).toEqual({ type: "connected" })
 })
 
 describe(

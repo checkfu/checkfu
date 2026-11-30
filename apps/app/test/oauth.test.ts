@@ -46,6 +46,7 @@ const fixture = (
 		now: Date.now,
 		live: async () => true,
 		access: async () => "held" as const,
+		reserve: async (write: () => boolean) => db.sql.transaction(write),
 		changed: (id: string) => owner.changed(id),
 		retain: (_promise: Promise<void>) => {},
 	}

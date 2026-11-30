@@ -23,6 +23,7 @@ export const makeOAuthOwner = (
 		readonly fetch: typeof fetch
 		readonly now: () => number
 		readonly access: (credential: string) => Promise<CredentialAccess>
+		readonly reserve: (write: () => boolean) => Promise<boolean>
 		readonly changed: (credential: string) => void
 		readonly retain: (promise: Promise<void>) => void
 	},
@@ -80,21 +81,21 @@ export const makeOAuthOwner = (
 				if ((await options.access(request.credential)) === "ended") {
 					return refused("unavailable")
 				}
-				const epoch = sql.transaction(() => {
+				const reserved = await options.reserve(() => {
 					if (custody.ended(request.credential) || stamp(request.credential) !== before) {
-						return null
+						return false
 					}
 					// All writers here share this outer transaction. A failed reservation
 					// must not leave an ordinary credential containing a pending marker.
 					const transaction: CustodySql = { exec: sql.exec, transaction: (run) => run() }
 					const secrets = makeSecretCustody(transaction)
-					const reserved = secrets.put(
+					const marker = secrets.put(
 						request.credential,
 						{ auth: request.auth, token: crypto.randomUUID() },
 						"create",
 					)
-					if (reserved.refused !== null) {
-						return null
+					if (marker.refused !== null) {
+						return false
 					}
 					const transactions = makeOAuthAuthorizations(
 						transaction,
@@ -112,9 +113,9 @@ export const makeOAuthOwner = (
 					if (admitted === null) {
 						throw new Error("The authorization reservation was refused.")
 					}
-					return admitted
+					return true
 				})
-				if (epoch === null) {
+				if (!reserved) {
 					return refused("changed")
 				}
 				options.changed(request.credential)
