@@ -1,3 +1,4 @@
+import type * as Schema from "effect/Schema"
 import { credentialBinding, sendHeaders, sentSecrets } from "@checkfu/sdk/CredentialTarget"
 import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
@@ -28,13 +29,19 @@ export interface Refused {
 	readonly status: 403 | 502
 }
 
+interface CredentialedResponse {
+	readonly response: Response
+	readonly contentType: string | null
+	readonly redact: (value: Schema.Json) => Schema.Json
+}
+
 export const makeCredentialedFetch =
 	(
 		custody: Pick<SecretCustody, "read" | "ended">,
 		fetchFn: typeof fetch = fetch,
 		resolve?: CredentialResolver,
 	) =>
-	async (request: Request): Promise<Response | Refused> => {
+	async (request: Request, format: "binary" | "text"): Promise<CredentialedResponse | Refused> => {
 		const credentialId = request.headers.get(CREDENTIAL_HEADER)
 		if (credentialId === null || credentialId === "") {
 			return { refused: "The request names no credential.", status: 403 }
@@ -106,15 +113,16 @@ export const makeCredentialedFetch =
 				answered.append(name, clean(value))
 			}
 		}
-		const scrubber = scrubStream(secrets)
+		const scrubber = format === "binary" ? scrubStream(secrets) : null
 		const body =
 			response.body === null || scrubber === null
 				? response.body
 				: response.body.pipeThrough(scrubber)
-		return new Response(body, {
-			status: response.status,
-			headers: answered,
-		})
+		return {
+			response: new Response(body, { status: response.status, headers: answered }),
+			contentType: response.headers.get("content-type"),
+			redact: scrub,
+		}
 	}
 
 export const makeMachineFetch = (
@@ -124,7 +132,9 @@ export const makeMachineFetch = (
 ) => {
 	const credentialed = makeCredentialedFetch(custody, fetchFn, resolve)
 	return async (request: Request): Promise<Response> => {
-		const answer = await credentialed(request)
-		return "refused" in answer ? new Response(answer.refused, { status: answer.status }) : answer
+		const answer = await credentialed(request, "binary")
+		return "refused" in answer
+			? new Response(answer.refused, { status: answer.status })
+			: answer.response
 	}
 }

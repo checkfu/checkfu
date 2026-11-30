@@ -22,6 +22,14 @@ const custodyOf = (held: Record<string, HeldSecret>, ended: ReadonlyArray<string
 
 const holding = custodyOf({ vcrd_1: { auth, token: TOKEN } })
 
+const utf16Bytes = (input: string) =>
+	Uint8Array.from(
+		input.split("").flatMap((char) => {
+			const code = char.charCodeAt(0)
+			return [code & 255, code >> 8]
+		}),
+	)
+
 const recording = (answer: () => Response = () => Response.json({ ok: true })) => {
 	const sent: Array<Request> = []
 	return {
@@ -127,6 +135,53 @@ describe("an API operation called with a vault credential", () => {
 		const answer = await call("vcrd_1", request("https://api.example.com/v1/me"))
 		expect(JSON.stringify(answer)).not.toContain(TOKEN)
 		expect(answer).toMatchObject({ ok: true, status: 401 })
+	})
+
+	it("redacts decoded credential text in a non-UTF-8 response", async () => {
+		const type = "text/plain; charset=utf-16le"
+		const { fetch } = recording(
+			() => new Response(utf16Bytes(`${TOKEN} costs €`), { headers: { "content-type": type } }),
+		)
+		const call = makeVaultApi(holding, fetch)
+		const answer = await call("vcrd_1", request("https://api.example.com/v1/me"))
+		expect(answer).toMatchObject({
+			ok: true,
+			status: 200,
+			content_type: type,
+			body: "[redacted] costs €",
+		})
+		expect(JSON.stringify(answer)).not.toContain(TOKEN)
+	})
+
+	it("selects the private charset before redaction and removes decoded matches", async () => {
+		const token = "a"
+		const { fetch } = recording(
+			() =>
+				new Response(utf16Bytes("a costs €"), {
+					headers: { "content-type": "text/plain; charset=utf-16le" },
+				}),
+		)
+		const call = makeVaultApi(custodyOf({ vcrd_1: { auth, token } }), fetch)
+		const answer = await call("vcrd_1", request("https://api.example.com/v1/me"))
+		expect(answer).toMatchObject({ ok: true, body: "***** costs €" })
+	})
+
+	it("redacts alternate JSON escape spellings before the tool can read structured content", async () => {
+		const escaped = Array.from(
+			TOKEN,
+			(char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`,
+		).join("")
+		const { fetch } = recording(
+			() =>
+				new Response(utf16Bytes(`{"test":"${escaped}","cost":"€"}`), {
+					headers: { "content-type": "text/plain; charset=utf-16le" },
+				}),
+		)
+		const call = makeVaultApi(holding, fetch)
+		expect(await call("vcrd_1", request("https://api.example.com/v1/me"))).toMatchObject({
+			ok: true,
+			body: '{"test":"[redacted]","cost":"€"}',
+		})
 	})
 
 	it("does not follow a redirect, and reports where it pointed", async () => {

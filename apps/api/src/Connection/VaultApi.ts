@@ -1,8 +1,9 @@
-import type * as Schema from "effect/Schema"
+import * as Option from "effect/Option"
+import * as Schema from "effect/Schema"
 import { isLocalOrPrivateHost } from "@checkfu/sdk/WebhookUrl"
 import {
 	API_CALL_TIMEOUT_MS,
-	answerOf,
+	openApiAnswerOf,
 	requestOf,
 	uncertainApiAnswer,
 } from "../OpenApi/OpenApiCall.ts"
@@ -11,6 +12,20 @@ import { CREDENTIAL_HEADER } from "../Workspace/MachineCredentials.ts"
 import { makeCredentialedFetch } from "./MachineFetch.ts"
 import type { SecretCustody } from "./SecretCustody.ts"
 import type { CredentialResolver } from "./CredentialResolver.ts"
+
+const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))
+
+const redactBody = (body: string, redact: (value: Schema.Json) => Schema.Json): string => {
+	const parsed = parseJson(body)
+	if (Option.isSome(parsed)) {
+		const cleaned = JSON.stringify(redact(parsed.value))
+		if (cleaned !== JSON.stringify(parsed.value)) {
+			return cleaned
+		}
+	}
+	const text = redact(body)
+	return typeof text === "string" ? text : ""
+}
 
 export const makeVaultApi = (
 	custody: Pick<SecretCustody, "read" | "ended">,
@@ -49,13 +64,19 @@ export const makeVaultApi = (
 			return { ok: false, message: "The API request could not be built." } satisfies ApiAnswer
 		}
 		try {
-			const answered = await credentialed(outgoing)
+			const answered = await credentialed(outgoing, "text")
 			if ("refused" in answered) {
 				return answered.status === 502
 					? uncertainApiAnswer(request.method, answered.refused)
 					: ({ ok: false, message: answered.refused } satisfies ApiAnswer)
 			}
-			return await answerOf(answered, request.method, deadline)
+			const reply = await openApiAnswerOf(
+				answered.response,
+				request.method,
+				deadline,
+				answered.contentType,
+			)
+			return reply.ok ? { ...reply, body: redactBody(reply.body, answered.redact) } : reply
 		} catch {
 			return uncertainApiAnswer(request.method, "The API response could not be read.")
 		}

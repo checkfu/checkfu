@@ -1,6 +1,7 @@
 import type { OpenApiOperation } from "@checkfu/sdk/Schemas"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+import { MIMEType } from "node:util"
 import type { McpCallOutcome } from "../Pi/PiMcpTypes.ts"
 
 export const MAX_API_RESPONSE_BYTES = 1024 * 1024
@@ -44,6 +45,7 @@ export const answerOf = async (
 	method: string,
 	signal: AbortSignal,
 	limit = MAX_API_RESPONSE_BYTES,
+	decoder = new TextDecoder(),
 ): Promise<ApiAnswer> => {
 	const declared = Number(response.headers.get("content-length") ?? "")
 	const representationLength =
@@ -53,7 +55,6 @@ export const answerOf = async (
 		return tooLarge(method, limit)
 	}
 	const reader = response.body?.getReader()
-	const decoder = new TextDecoder()
 	let body = ""
 	let size = 0
 	if (reader !== undefined) {
@@ -91,6 +92,29 @@ export const answerOf = async (
 		body,
 	}
 }
+
+const textDecoderFor = (type: string | null): TextDecoder | undefined => {
+	if (type === null) {
+		return undefined
+	}
+	try {
+		const media = new MIMEType(type)
+		const textual =
+			(media.type === "text" && media.subtype !== "json" && !media.subtype.endsWith("+json")) ||
+			media.essence === "application/xml" ||
+			media.subtype.endsWith("+xml")
+		return textual ? new TextDecoder(media.params.get("charset") ?? undefined) : undefined
+	} catch {
+		return undefined
+	}
+}
+
+export const openApiAnswerOf = (
+	response: Response,
+	method: string,
+	signal: AbortSignal,
+	contentType = response.headers.get("content-type"),
+) => answerOf(response, method, signal, MAX_API_RESPONSE_BYTES, textDecoderFor(contentType))
 
 const parseObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
 
@@ -135,7 +159,7 @@ export const fetchAnswer = async (
 ): Promise<ApiAnswer> => {
 	try {
 		const response = await send(requestOf(request, [], signal))
-		return await answerOf(response, request.method, signal)
+		return await openApiAnswerOf(response, request.method, signal)
 	} catch {
 		return uncertainApiAnswer(request.method, "The API response could not be read.")
 	}
