@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { vi } from "vitest"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
@@ -507,6 +508,18 @@ const sampleArchivedEvent = (seq: number) => ({
 
 const sseFrame = (event: { readonly seq: number; readonly type: string }) =>
 	`id: ${event.seq}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`
+
+const trackAbortListeners = (signal: AbortSignal) => {
+	const add = vi.spyOn(signal, "addEventListener")
+	const remove = vi.spyOn(signal, "removeEventListener")
+	return () => {
+		const removed = new Set(
+			remove.mock.calls.flatMap(([type, listener]) => (type === "abort" ? [listener] : [])),
+		)
+		return add.mock.calls.filter(([type, listener]) => type === "abort" && !removed.has(listener))
+			.length
+	}
+}
 
 const makeEffectLayer = (
 	fetchImpl: typeof globalThis.fetch,
@@ -3562,6 +3575,162 @@ describe("@checkfu/sdk", () => {
 				expect(seen).toEqual([1])
 			} finally {
 				await managed.dispose()
+			}
+		})
+
+		it("cleans up unread and pending Session streams on client disposal", async () => {
+			const shutdown = new AbortController()
+			let requests = 0
+			let cancelled = 0
+			const client = new Checkfu({
+				apiKey: "ck_test",
+				baseUrl: "http://localhost:1337",
+				fetch: async () => {
+					requests += 1
+					return requests === 1
+						? new Response(null, { status: 204 })
+						: new Response(
+								new ReadableStream({
+									cancel() {
+										cancelled += 1
+									},
+								}),
+								{
+									headers: { "content-type": "text/event-stream" },
+								},
+							)
+				},
+			})
+			const listeners = trackAbortListeners(shutdown.signal)
+			try {
+				expect(listeners()).toBe(0)
+				const unread = await client.sessions.events.stream("sess_1", undefined, {
+					signal: shutdown.signal,
+				})
+				const live = await client.sessions.events.stream("sess_1", undefined, {
+					signal: shutdown.signal,
+				})
+				const unopened = unread[Symbol.asyncIterator]()
+				const iterator = live[Symbol.asyncIterator]()
+				const pending = iterator.next()
+				expect(listeners()).toBe(2)
+				await client.close()
+				expect(listeners()).toBe(0)
+				expect(await pending).toEqual({ done: true, value: undefined })
+				expect(await unopened.next()).toEqual({ done: true, value: undefined })
+				expect(await iterator.return?.()).toEqual({ done: true, value: undefined })
+				await client.close()
+				shutdown.abort()
+				expect(cancelled).toBe(1)
+			} finally {
+				await client.close()
+			}
+		})
+
+		it.each(["pending", "later"] as const)(
+			"discards a buffered tee read at disposal even when read %s",
+			async (mode) => {
+				const shutdown = new AbortController()
+				const listeners = trackAbortListeners(shutdown.signal)
+				const terminal = { ...sampleUserMessageEvent(2), type: "session.archived" }
+				const messages = `id: 1\nevent: user.message\ndata: ${JSON.stringify(sampleUserMessageEvent(1))}\n\n`
+				const archive = `id: 2\nevent: session.archived\ndata: ${JSON.stringify(terminal)}\n\n`
+				const client = new Checkfu({
+					apiKey: "ck_test",
+					baseUrl: "http://localhost:1337",
+					fetch: async () =>
+						new Response(messages + archive, {
+							headers: { "content-type": "text/event-stream" },
+						}),
+				})
+				try {
+					const stream = await client.sessions.events.stream("sess_1", undefined, {
+						signal: shutdown.signal,
+					})
+					const [fast, slow] = stream.tee().map((branch) => branch[Symbol.asyncIterator]())
+					expect(await fast!.next()).toMatchObject({ done: false, value: { seq: 1 } })
+					// The source is drained while the second branch still owns its buffered copy.
+					expect(await fast!.next()).toMatchObject({ value: { type: "session.archived" } })
+					expect(await fast!.next()).toEqual({ done: true, value: undefined })
+					const pending = mode === "pending" ? slow!.next() : undefined
+					await client.close()
+					expect(await (pending ?? slow!.next())).toEqual({ done: true, value: undefined })
+					expect(listeners()).toBe(0)
+				} finally {
+					await client.close()
+				}
+			},
+		)
+
+		it("does not deliver a buffered tee error after disposal starts", async () => {
+			const client = new Checkfu({
+				apiKey: "ck_test",
+				baseUrl: "http://localhost:1337",
+				fetch: async () =>
+					new Response("id: 1\nevent: user.message\ndata: invalid\n\n", {
+						headers: { "content-type": "text/event-stream" },
+					}),
+			})
+			try {
+				const stream = await client.sessions.events.stream("sess_1")
+				const [fast, slow] = stream.tee()
+				await expect(fast[Symbol.asyncIterator]().next()).rejects.toBeInstanceOf(APIConnectionError)
+				const pending = slow[Symbol.asyncIterator]().next()
+				await client.close()
+				expect(await pending).toEqual({ done: true, value: undefined })
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("retains the abort outcome of a pending tee read when that branch is returned", async () => {
+			const client = new Checkfu({
+				apiKey: "ck_test_key",
+				baseUrl: "http://localhost:1337",
+				fetch: async () =>
+					new Response(new ReadableStream(), {
+						headers: { "content-type": "text/event-stream" },
+					}),
+			})
+			try {
+				const stream = await client.sessions.events.stream("sess_1")
+				const [branch] = stream.tee()
+				const iterator = branch[Symbol.asyncIterator]()
+				const pending = expect(iterator.next()).rejects.toBeInstanceOf(APIUserAbortError)
+				stream.controller.abort()
+				await iterator.return?.()
+				await pending
+			} finally {
+				await client.close()
+			}
+		})
+
+		it("releases the caller signal when a Session stream cannot open or is already aborted", async () => {
+			const shutdown = new AbortController()
+			const listeners = trackAbortListeners(shutdown.signal)
+			let requests = 0
+			const client = new Checkfu({
+				apiKey: "ck_test",
+				baseUrl: "http://localhost:1337",
+				fetch: async () => {
+					requests += 1
+					return Response.json(
+						{ error: { type: "not_found_error", message: "Session not found." } },
+						{ status: 404 },
+					)
+				},
+			})
+			try {
+				const stream = () =>
+					client.sessions.events.stream("sess_1", undefined, { signal: shutdown.signal })
+				await expect(stream()).rejects.toMatchObject({ status: 404 })
+				expect(listeners()).toBe(0)
+				shutdown.abort()
+				await expect(stream()).rejects.toBeInstanceOf(APIUserAbortError)
+				expect(listeners()).toBe(0)
+				expect(requests).toBe(1)
+			} finally {
+				await client.close()
 			}
 		})
 
