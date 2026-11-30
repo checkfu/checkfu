@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises"
+import { copyFile, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
@@ -45,6 +45,7 @@ export const authoredProjectJourney = async (options: {
 	const project = join(scratch, "project")
 	const consumer = join(scratch, "installed")
 	const binary = join(consumer, "node_modules", "checkfu", "bin", "checkfu.mjs")
+	const bridge = join(consumer, "CodingSdk.mjs")
 	const config = join(scratch, "config")
 	const env = cliProcessEnv({ CHECKFU_CONFIG_DIR: config })
 	const sdk = new Checkfu({ baseUrl: options.baseUrl, apiKey: options.apiKey, maxRetries: 0 })
@@ -67,6 +68,22 @@ export const authoredProjectJourney = async (options: {
 		expect(result.isError).not.toBe(true)
 		return result.structuredContent
 	}
+	const installedSdk = async (
+		operation: "history" | "usage" | "usageRequests" | "download",
+		id: string,
+	) => {
+		const running = execute(
+			process.execPath,
+			[bridge, options.baseUrl, options.apiKey, operation],
+			{
+				cwd: consumer,
+				env,
+				timeout: 30_000,
+			},
+		)
+		running.child.stdin?.end(JSON.stringify({ id }))
+		return JSON.parse((await running).stdout) as unknown
+	}
 	try {
 		await mkdir(config)
 		await writeFile(
@@ -76,11 +93,18 @@ export const authoredProjectJourney = async (options: {
 		)
 		const { candidate, paths } = await stageVerificationPackages(join(scratch, "distribution"))
 		await mkdir(consumer)
-		await writeFile(join(consumer, "package.json"), '{"name":"installed-cli-user","private":true}')
+		await writeFile(
+			join(consumer, "package.json"),
+			'{"name":"installed-project-user","private":true}',
+		)
 		await execute(
 			"npm",
-			["install", paths[0], "--ignore-scripts", "--offline", "--no-audit", "--no-fund"],
-			{ cwd: consumer, timeout: 30_000 },
+			["install", ...paths, "--ignore-scripts", "--prefer-offline", "--no-audit", "--no-fund"],
+			{ cwd: consumer, timeout: 60_000, killSignal: "SIGKILL" },
+		)
+		await copyFile(
+			new URL("../../../../tools/release/fixtures/CodingSdk.mjs", import.meta.url),
+			bridge,
 		)
 
 		for (const dir of ["agents", "environments", "automations"]) {
@@ -218,6 +242,7 @@ export const authoredProjectJourney = async (options: {
 				capture.files.map((file) => file.id),
 			]),
 		).toEqual([[1, "saved", [reportId]]])
+		expect(await installedSdk("history", sessionId)).toEqual(outputHistory)
 		const cliHistory = await cli<{
 			readonly data: ReadonlyArray<{
 				readonly turn: number
@@ -240,6 +265,7 @@ export const authoredProjectJourney = async (options: {
 			known_cost_micro_usd: 12,
 			recorded_usage: { input_tokens: 24, output_tokens: 12 },
 		})
+		expect(await installedSdk("usage", sessionId)).toEqual(usage)
 		expect(await cli("sessions:usage", "retrieve", "--session-id", sessionId)).toEqual(usage)
 		expect(
 			await call({ name: "sessions_getUsage", arguments: { path: { session_id: sessionId } } }),
@@ -259,6 +285,7 @@ export const authoredProjectJourney = async (options: {
 			})
 			expect(request.cost).toEqual({ type: "catalog_estimate", micro_usd: 6 })
 		}
+		expect(await installedSdk("usageRequests", sessionId)).toEqual(requestHistory)
 		const cliRequests = await cli<{ readonly data: unknown; readonly next_page: string | null }>(
 			"sessions:usage:requests",
 			"list",
@@ -360,6 +387,9 @@ export const authoredProjectJourney = async (options: {
 				.archived_at,
 		).not.toBeNull()
 		expect(await reportText()).toBe("region,total\nEMEA,4217\n")
+		expect(await installedSdk("download", reportId)).toEqual({
+			bytes: Buffer.from("region,total\nEMEA,4217\n").toString("base64"),
+		})
 		expect((await sdk.files.retrieve(reportId)).origin).toEqual({
 			type: "session",
 			session_id: sessionId,
