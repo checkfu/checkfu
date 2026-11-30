@@ -135,7 +135,7 @@ Inspect webhook deliveries with `checkfu webhooks:deliveries list --webhook-id "
 
 ## Agent harnesses
 
-Choose a harness when creating or updating an agent in the dashboard, CLI, API, or project YAML. A session continues to use the harness and model from its pinned agent version.
+Choose a harness when creating or updating an Agent in the dashboard, CLI, API, or project YAML. A Session starts with the harness and model from its pinned Agent version. While it is idle, you can [choose the next turn’s harness and model](apps/docs/concepts/sessions.mdx#change-harness-or-model) and keep the same Agent version.
 
 | Harness | Model example | Credential | Where it runs |
 | :--- | :--- | :--- | :--- |
@@ -143,12 +143,13 @@ Choose a harness when creating or updating an agent in the dashboard, CLI, API, 
 | `opencode` | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY` | Durable Object |
 | `custom` | Chosen by your harness | Custom harness bearer token | Operator-configured HTTPS service |
 | `deepseek` | `deepseek-flash` | `DEEPSEEK_API_KEY` | Durable Object |
+| Provider SDK harnesses | Two choices in the [Agent harness reference](apps/docs/concepts/agents.mdx#harnesses) | Model provider key | Native harness container |
 
 ```sh
 checkfu agents create --name Reviewer --harness opencode --model anthropic/claude-sonnet-5-5
 ```
 
-Built-in harnesses run in Durable Objects. Custom harnesses use an operator-configured HTTPS service. All harnesses call the workspace through Checkfu’s tools. Shell commands and repository checkouts start a Linux workspace. Sessions can mount Files, Artifacts, Skills, and Memory Stores and save files under `/mnt/session/outputs`. All harnesses also support configured MCP servers, OpenAPI tools, approvals, and custom tools. See the [custom harness guide](apps/docs/guides/bring-a-custom-harness.mdx) for setup and an example Worker.
+Durable Objects coordinate turns. Pi, OpenCode, and DeepSeek also run their engine there. The two provider SDK engines run in the native harness container, which managed deployments load by image digest. Custom harnesses run at the HTTPS endpoint you configure. Every harness uses Checkfu’s workspace tools and supports configured MCP servers, OpenAPI tools, approvals, and custom tools. Sessions can mount Files, Artifacts, Skills, and Memory Stores and save files under `/mnt/session/outputs`. See the [custom harness guide](apps/docs/guides/bring-a-custom-harness.mdx) for setup and an example Worker.
 
 Run the harness acceptance suite with local workerd and scripted model endpoints.
 
@@ -175,6 +176,7 @@ Clients, Dashboard, and MCP ──► ApiWorker ──► D1 lists and R2 storag
                                                                └── DurableHarnessSession
                                                                    ├── DeepSeek
                                                                    ├── OpenCode
+                                                                   ├── Native harness container
                                                                    └── Custom HTTPS endpoint
 
 Both runtime Workers ──► SessionWorkspace and Connection Durable Objects

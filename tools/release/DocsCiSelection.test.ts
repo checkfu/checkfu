@@ -45,6 +45,7 @@ it("selects the executable documentation task for guides and their fixtures", ()
 	}
 	try {
 		const files = [
+			["README.md", true],
 			["apps/docs/concepts/files.mdx", true],
 			["apps/docs/guides/agents-as-code.mdx", true],
 			["apps/docs/reference/http-api.mdx", true],
