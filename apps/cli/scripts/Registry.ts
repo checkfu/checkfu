@@ -255,22 +255,25 @@ export const copySandboxImage = async (
 		if (blob.length !== descriptor.size || digestOf(blob) !== descriptor.digest) {
 			throw new Error(LAYER_INTEGRITY_FAILURE)
 		}
-		const start = await checked(
-			await push(`${destination}/blobs/uploads/`, { method: "POST" }),
-			[202],
-		)
+		const uploadStart = new URL(`${destination}/blobs/uploads/`)
+		const start = await checked(await push(uploadStart.href, { method: "POST" }), [202])
 		const location = start.headers.get("location")
 		if (!location) {
 			throw new Error("Cloudflare registry returned no upload location.")
 		}
-		const upload = new URL(location, target.origin)
+		const upload = new URL(location, uploadStart)
 		if (
-			upload.origin !== new URL(target.origin).origin ||
-			!upload.pathname.startsWith(`/v2/${target.repository}/blobs/uploads/`)
+			upload.origin !== uploadStart.origin ||
+			!upload.pathname.startsWith(uploadStart.pathname) ||
+			upload.pathname === uploadStart.pathname ||
+			upload.username !== "" ||
+			upload.password !== "" ||
+			upload.searchParams.has("digest")
 		) {
 			throw new Error("Cloudflare registry returned an unsafe upload location.")
 		}
-		upload.searchParams.set("digest", descriptor.digest)
+		const query = upload.search
+		upload.search = `${query === "" ? "?" : `${query}&`}digest=${encodeURIComponent(descriptor.digest)}`
 		await checked(
 			await push(upload.href, {
 				method: "PUT",

@@ -30,6 +30,7 @@ const registry = (
 		readonly chunked?: boolean
 		readonly emptyLayer?: boolean
 		readonly unsafe?: boolean
+		readonly location?: string
 		readonly unavailable?: boolean
 	} = {},
 ) => {
@@ -113,14 +114,14 @@ const registry = (
 				headers: {
 					Location: options.unsafe
 						? "https://attacker.invalid/upload"
-						: `/v2/${target.repository}/blobs/uploads/owned?state=keep`,
+						: (options.location ?? `/v2/${target.repository}/blobs/uploads/owned?state=keep`),
 				},
 			})
 		}
 		if (method === "PUT") {
 			const body = new Uint8Array(await new Response(init?.body).arrayBuffer())
 			if (url.pathname.includes("/blobs/uploads/")) {
-				expect(url.searchParams.get("state")).toBe("keep")
+				expect(url.searchParams.getAll("state").at(-1)).toBe("keep")
 				expect(digest(body)).toBe(url.searchParams.get("digest"))
 			} else {
 				expect(body).toEqual(manifest)
@@ -143,11 +144,33 @@ it("copies a verified Linux image over the registry protocol and reuses it witho
 	expect(r.calls.filter(({ method }) => method === "PUT")).toHaveLength(writes)
 })
 
+it.each([
+	"owned?state=a%20b~%2f&flag&state=keep",
+	`/v2/${target.repository}/blobs/uploads/owned?state=keep`,
+	`${target.origin}/v2/${target.repository}/blobs/uploads/owned?state=keep`,
+])("resolves a blob upload receipt against its POST URL (%s)", async (location) => {
+	const r = registry({ location })
+	await expect(copySandboxImage(tag, target, r.request)).resolves.toContain(digest(r.manifest))
+	const uploads = r.calls.filter(
+		({ method, url }) => method === "PUT" && url.includes("/blobs/uploads/"),
+	)
+	expect(uploads.map(({ url }) => new URL(url).pathname)).toEqual(
+		r.blobs.map(() => `/v2/${target.repository}/blobs/uploads/owned`),
+	)
+	expect(uploads.map(({ url }) => new URL(url).search.split("&digest=")[0])).toEqual(
+		r.blobs.map(() => new URL(location, "https://registry.example/").search),
+	)
+	expect(r.stored.size).toBe(3)
+})
+
 it("rejects corrupted blobs and unsafe upload locations before sending credentials or publishing a manifest", async () => {
 	for (const [options, failure] of [
 		[{ corrupt: "short" }, "integrity check"],
 		[{ corrupt: "same-length" }, "integrity check"],
 		[{ unsafe: true }, "unsafe upload location"],
+		[{ location: "../other?state=keep" }, "unsafe upload location"],
+		[{ location: "?state=keep" }, "unsafe upload location"],
+		[{ location: "owned?%64igest=existing" }, "unsafe upload location"],
 		[{ unavailable: true }, "unavailable"],
 	] as const) {
 		const r = registry(options)
