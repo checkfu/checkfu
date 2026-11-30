@@ -1,5 +1,96 @@
+diff --git a/lib/Explore/internal/ModelSearch.d.ts b/lib/Explore/internal/ModelSearch.d.ts
+index 6a016f351f8713f7ff33b6351125c61e7520b8c4..36b750bead101e68e821ad030465cd4a64e6dfc1 100644
+--- a/lib/Explore/internal/ModelSearch.d.ts
++++ b/lib/Explore/internal/ModelSearch.d.ts
+@@ -205,6 +205,16 @@ export interface Found {
+         /** Each walk as it ended, with the values the solver picked: a story to run on the real model. */
+         readonly stories: ReadonlyArray<Story>;
+     };
++    /**
++     * The part of the search this was: of the moves that make a sequence
++     * `depth` commands long, how many there were and how many ran here.
++     */
++    readonly shard?: {
++        readonly index: number;
++        readonly count: number;
++        readonly moves: number;
++        readonly ran: number;
++    };
+     /**
+      * The external calls a policy makes again when an event is delivered to it
+      * again: each has to be safe to repeat, which the explorer cannot tell.
+@@ -272,6 +282,11 @@ export interface Options {
+         readonly length: number;
+         readonly seed: number;
+     };
++    /** One part of the search: see `Explore.ModelOptions`. */
++    readonly shard?: {
++        readonly index: number;
++        readonly count: number;
++    };
+ }
+ /** A model, as far as the explorer reads it. */
+ export interface ModelLike {
+diff --git a/lib/Explore/internal/ModelSearch.js b/lib/Explore/internal/ModelSearch.js
+index 36e5f53d93d64511a2a4e9900ba89b49da578918..3e5051f182db83bc6edf70037a2e7349f625ef07 100644
+--- a/lib/Explore/internal/ModelSearch.js
++++ b/lib/Explore/internal/ModelSearch.js
+@@ -658,6 +658,8 @@ export const search = Effect.fn(function* (solver, interpreter, located, externa
+         let unsettled = 0;
+         let sequences = 0;
+         let truncated = false;
++        let shardMoves = 0;
++        let shardRan = 0;
+         /**
+          * Whether a story of `length` commands in the sequence being looked at
+          * beats the one kept. Fewer moves beat fewer commands: a story is what a
+@@ -2585,7 +2587,12 @@ export const search = Effect.fn(function* (solver, interpreter, located, externa
+         ];
+         /** Every sequence one move longer than this one. */
+         const extend = Effect.fn(function* (from, longer) {
++            const shard = from.length + 1 === options.depth ? options.shard : undefined;
+             for (const move of moves(from)) {
++                if (shard && shardMoves++ % shard.count !== shard.index)
++                    continue;
++                if (shard)
++                    shardRan++;
+                 yield* play(from, longer, move);
+                 if (truncated)
+                     return;
+@@ -2657,6 +2664,9 @@ export const search = Effect.fn(function* (solver, interpreter, located, externa
+             states,
+             truncated,
+             complete,
++            ...(options.shard === undefined
++                ? {}
++                : { shard: { ...options.shard, moves: shardMoves, ran: shardRan } }),
+             invariants: [...broken.values()].map((entry) => ({
+                 aggregate: entry.aggregate,
+                 name: entry.name,
+diff --git a/lib/Explore.d.ts b/lib/Explore.d.ts
+index e4823471f729df6c6a14a39f1e2f52014ef64cdd..0e8795fb3e6275b03e7f075d719202e185f3ab83 100644
+--- a/lib/Explore.d.ts
++++ b/lib/Explore.d.ts
+@@ -95,6 +95,17 @@ export interface ModelOptions extends Source.Reading {
+         /** @default 1 */
+         readonly seed?: number;
+     };
++    /**
++     * Run one part of the search. Of the moves that make a sequence `depth`
++     * commands long, taken in order, this part runs the ones whose position
++     * divided by `count` leaves `index`; every shorter sequence runs in each
++     * part. The parts with each index from 0 to `count - 1` run each sequence
++     * once between them.
++     */
++    readonly shard?: {
++        readonly index: number;
++        readonly count: number;
++    };
+     /** What `check` passes with, though it leaves part of the search undone. */
+     readonly allow?: {
+         /** Pass when the search stops at its budget before every sequence is run. */
 diff --git a/lib/Explore.js b/lib/Explore.js
-index 24056505f85882602411c13bdcb6cce2643b2585..69c7aba3f7e706f830542846fafd253c00622d90 100644
+index 24056505f85882602411c13bdcb6cce2643b2585..8332d600e8655addd06799a2fea31f2cd7123c71 100644
 --- a/lib/Explore.js
 +++ b/lib/Explore.js
 @@ -19,6 +19,7 @@ import * as Path from "effect/Path";
@@ -18,7 +109,15 @@ index 24056505f85882602411c13bdcb6cce2643b2585..69c7aba3f7e706f830542846fafd253c
      loader.adopt(model);
      const located = yield* ModelSearch.locate(loader, interpreter, model, file);
      if (located.missing.length > 0)
-@@ -93,6 +95,7 @@ const reportAggregate = (aggregate, options) => Effect.gen(function* () {
+@@ -79,6 +81,7 @@ const reportModel = (model, options) => Effect.gen(function* () {
+             length: options.walks?.length ?? 12,
+             seed: options.walks?.seed ?? 1,
+         },
++        ...(options.shard === undefined ? {} : { shard: options.shard }),
+     });
+     const made = {
+         model: model.modelName,
+@@ -93,6 +96,7 @@ const reportAggregate = (aggregate, options) => Effect.gen(function* () {
      const { loader, definition } = yield* Paths.load(aggregate, options.source, options);
      const solver = yield* Smt.solver;
      const interpreter = Interpreter.make(loader, new Value.Run([]));
@@ -27,7 +126,7 @@ index 24056505f85882602411c13bdcb6cce2643b2585..69c7aba3f7e706f830542846fafd253c
      const found = yield* Search.search(solver, interpreter, aggregate, definition, {
          depth,
 diff --git a/lib/Prove/internal/Symbolic.js b/lib/Prove/internal/Symbolic.js
-index a71056e943ea1b56c6367e894a09f55d4760e8b3..52f9425e7e71b648bf7689c58e72d779b8b310e5 100644
+index a71056e943ea1b56c6367e894a09f55d4760e8b3..e7f7b7911c1b3284b90cb75a85ac49a6bd9636b8 100644
 --- a/lib/Prove/internal/Symbolic.js
 +++ b/lib/Prove/internal/Symbolic.js
 @@ -63,6 +63,7 @@ const checksOf = (ast) => {
@@ -101,8 +200,93 @@ index a71056e943ea1b56c6367e894a09f55d4760e8b3..52f9425e7e71b648bf7689c58e72d779
              return value._tag === "Term" && sort === "String"
                  ? all(checkFormulas(checks, "String", value.term.text))
                  : "false";
+diff --git a/lib/Verify.d.ts b/lib/Verify.d.ts
+index 5cf3982969c20da9cc6f49b5fd4edd1ba2ffe7f4..1f23890b741bf2b72d770dedd93a3a4fad674f9b 100644
+--- a/lib/Verify.d.ts
++++ b/lib/Verify.d.ts
+@@ -46,6 +46,8 @@ export interface Options extends Prove.Reading {
+      * same `seed` picks the same walks. `{ count: 0 }` runs none.
+      */
+     readonly walks?: Explore.ModelOptions["walks"];
++    /** One part of the search, as `Explore.report` takes it. */
++    readonly shard?: Explore.ModelOptions["shard"];
+     /** What a pass may leave undone. */
+     readonly allow?: Explore.ModelOptions["allow"] & {
+         /**
+diff --git a/lib/Verify.js b/lib/Verify.js
+index 480ba27ea3512198007e7f89a1bb455fe69954ba..2b4a94a76140971079470acba015a5855aaed5e6 100644
+--- a/lib/Verify.js
++++ b/lib/Verify.js
+@@ -395,6 +395,7 @@ export const report = (model, options) => {
+             ...(options.instances === undefined ? {} : { instances: options.instances }),
+             ...(options.faults === undefined ? {} : { faults: options.faults }),
+             walks: options.walks ?? { count: 200 },
++            ...(options.shard === undefined ? {} : { shard: options.shard }),
+         }).pipe(Effect.mapError((error) => new VerifyError({ message: error.message })));
+         const runs = [];
+         let unrun = 0;
+diff --git a/src/Explore/internal/ModelSearch.ts b/src/Explore/internal/ModelSearch.ts
+index 08b2a91c99f590507ef741f0c0d94614f6ab1984..28739d919012259643f8f138e6f89880ab74ca9f 100644
+--- a/src/Explore/internal/ModelSearch.ts
++++ b/src/Explore/internal/ModelSearch.ts
+@@ -222,6 +222,16 @@ export interface Found {
+     /** Each walk as it ended, with the values the solver picked: a story to run on the real model. */
+     readonly stories: ReadonlyArray<Story>;
+   };
++  /**
++   * The part of the search this was: of the moves that make a sequence
++   * `depth` commands long, how many there were and how many ran here.
++   */
++  readonly shard?: {
++    readonly index: number;
++    readonly count: number;
++    readonly moves: number;
++    readonly ran: number;
++  };
+   /**
+    * The external calls a policy makes again when an event is delivered to it
+    * again: each has to be safe to repeat, which the explorer cannot tell.
+@@ -280,6 +290,8 @@ export interface Options {
+   };
+   /** Longer sequences to run after every short one: how many, of how many commands, from which seed. */
+   readonly walks: { readonly count: number; readonly length: number; readonly seed: number };
++  /** One part of the search: see `Explore.ModelOptions`. */
++  readonly shard?: { readonly index: number; readonly count: number };
+ }
+ 
+ /** A model, as far as the explorer reads it. */
+@@ -1350,6 +1362,8 @@ export const search = Effect.fn(function* (
+     let unsettled = 0;
+     let sequences = 0;
+     let truncated = false;
++    let shardMoves = 0;
++    let shardRan = 0;
+ 
+     /**
+      * Whether a story of `length` commands in the sequence being looked at
+@@ -3788,7 +3802,10 @@ export const search = Effect.fn(function* (
+ 
+     /** Every sequence one move longer than this one. */
+     const extend = Effect.fn(function* (from: Open, longer: Array<Open>) {
++      const shard = from.length + 1 === options.depth ? options.shard : undefined;
+       for (const move of moves(from)) {
++        if (shard && shardMoves++ % shard.count !== shard.index) continue;
++        if (shard) shardRan++;
+         yield* play(from, longer, move);
+         if (truncated) return;
+       }
+@@ -3867,6 +3884,9 @@ export const search = Effect.fn(function* (
+       states,
+       truncated,
+       complete,
++      ...(options.shard === undefined
++        ? {}
++        : { shard: { ...options.shard, moves: shardMoves, ran: shardRan } }),
+       invariants: [...broken.values()].map((entry) => ({
+         aggregate: entry.aggregate,
+         name: entry.name,
 diff --git a/src/Explore.ts b/src/Explore.ts
-index b245ec002956a507d2c0cb3597ab81991cb85ac4..c3cb3053fc64f2add9d081dd58b797a61f241371 100644
+index b245ec002956a507d2c0cb3597ab81991cb85ac4..f4c514166eb63645b5ef0de3bd0b401ac1bd90e3 100644
 --- a/src/Explore.ts
 +++ b/src/Explore.ts
 @@ -24,6 +24,7 @@ import * as Script from "./Explore/internal/Script.ts";
@@ -113,7 +297,22 @@ index b245ec002956a507d2c0cb3597ab81991cb85ac4..c3cb3053fc64f2add9d081dd58b797a6
  import * as Interpreter from "./Prove/internal/Interpreter.ts";
  import * as Paths from "./Prove/internal/Paths.ts";
  import * as Smt from "./Prove/internal/Smt.ts";
-@@ -229,6 +230,7 @@ const reportModel = (
+@@ -121,6 +122,14 @@ export interface ModelOptions extends Source.Reading {
+     /** @default 1 */
+     readonly seed?: number;
+   };
++  /**
++   * Run one part of the search. Of the moves that make a sequence `depth`
++   * commands long, taken in order, this part runs the ones whose position
++   * divided by `count` leaves `index`; every shorter sequence runs in each
++   * part. The parts with each index from 0 to `count - 1` run each sequence
++   * once between them.
++   */
++  readonly shard?: { readonly index: number; readonly count: number };
+   /** What `check` passes with, though it leaves part of the search undone. */
+   readonly allow?: {
+     /** Pass when the search stops at its budget before every sequence is run. */
+@@ -229,6 +238,7 @@ const reportModel = (
      const loader = yield* Source.loader(options);
      const solver = yield* Smt.solver;
      const interpreter = Interpreter.make(loader, new Value.Run([]));
@@ -121,7 +320,15 @@ index b245ec002956a507d2c0cb3597ab81991cb85ac4..c3cb3053fc64f2add9d081dd58b797a6
      loader.adopt(model);
      const located = yield* ModelSearch.locate(loader, interpreter, model, file);
      if (located.missing.length > 0)
-@@ -284,6 +286,7 @@ const reportAggregate = (
+@@ -259,6 +269,7 @@ const reportModel = (
+           length: options.walks?.length ?? 12,
+           seed: options.walks?.seed ?? 1,
+         },
++        ...(options.shard === undefined ? {} : { shard: options.shard }),
+       },
+     );
+     const made: ModelReport = {
+@@ -284,6 +295,7 @@ const reportAggregate = (
      const { loader, definition } = yield* Paths.load(aggregate, options.source, options);
      const solver = yield* Smt.solver;
      const interpreter = Interpreter.make(loader, new Value.Run([]));
@@ -149,7 +356,7 @@ index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da51706
 +    readonly flags?: unknown;
    } | null;
  }
-
+ 
 @@ -112,6 +115,7 @@ const checksOf = (ast: SchemaAST.AST): Checks => {
      multiples: [],
      minLength: 0,
@@ -195,7 +402,7 @@ index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da51706
 @@ -243,6 +267,10 @@ const within = (checks: Checks, value: BigDecimal.BigDecimal): boolean =>
  const long = (checks: Checks, length: number): boolean =>
    length >= checks.minLength && (checks.maxLength === undefined || length <= checks.maxLength);
-
+ 
 +const stringFits = (checks: Checks, value: string): boolean =>
 +  long(checks, value.length) &&
 +  (!checks.pathSegment || (value !== "." && value !== ".." && !value.includes("/") && !value.includes("\\")));
@@ -221,3 +428,24 @@ index 6f78f0b87e8f96e59ff7a768a6c18769ffd57af1..d7ee431b4a2fec6914c49bc21da51706
        return value._tag === "Term" && sort === "String"
          ? all(checkFormulas(checks, "String", value.term.text))
          : "false";
+diff --git a/src/Verify.ts b/src/Verify.ts
+index 87a3378fb887ce72cc3b733a1b9d1ab79feeab93..e116c5d4984d8064ce7c060a7294fdd69297b52c 100644
+--- a/src/Verify.ts
++++ b/src/Verify.ts
+@@ -75,6 +75,8 @@ export interface Options extends Prove.Reading {
+    * same `seed` picks the same walks. `{ count: 0 }` runs none.
+    */
+   readonly walks?: Explore.ModelOptions["walks"];
++  /** One part of the search, as `Explore.report` takes it. */
++  readonly shard?: Explore.ModelOptions["shard"];
+   /** What a pass may leave undone. */
+   readonly allow?: Explore.ModelOptions["allow"] & {
+     /**
+@@ -676,6 +678,7 @@ export const report = (
+       ...(options.instances === undefined ? {} : { instances: options.instances }),
+       ...(options.faults === undefined ? {} : { faults: options.faults }),
+       walks: options.walks ?? { count: 200 },
++      ...(options.shard === undefined ? {} : { shard: options.shard }),
+     }).pipe(Effect.mapError((error) => new VerifyError({ message: error.message })));
+     const runs: Array<Run> = [];
+     let unrun = 0;

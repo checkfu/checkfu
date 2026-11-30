@@ -37,7 +37,8 @@
 		},
 		"@checkfu/domain#test": {
 			"dependsOn": ["^typecheck"],
-			"env": ["CHECKFU_PROVE"],
+			"env": ["CHECKFU_PROVE", "CHECKFU_REPLAY_SHARD"],
+			"outputs": ["replay-shards/**"],
 			"passThroughEnv": ["GITHUB_ACTIONS"]
 		},
 		"@checkfu/cli#test": {

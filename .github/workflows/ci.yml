@@ -116,10 +116,11 @@ jobs:
           JOURNEYS: ${{ needs.verification.result }}
 
   # Long Z3 proofs get their own runners. The other domain files share one, in parallel.
+  # The Session replay's depth-2 search runs in eight parts, which the domain job merges.
   domain-proofs:
     name: domain (${{ matrix.shard.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.shard.name == 'sessions-replay' && 60 || 25 }}
+    timeout-minutes: ${{ matrix.shard.replay && 20 || 25 }}
     strategy:
       fail-fast: false
       matrix:
@@ -128,8 +129,30 @@ jobs:
             args: --exclude test/Checkfu.verify.test.ts --exclude test/Checkfu.story.test.ts --exclude test/EnsureTurnStarted.test.ts --exclude test/Sessions.verify.test.ts --exclude test/Sessions.replay.verify.test.ts --exclude test/AutomationRuns.verify.test.ts
           - name: sessions
             args: test/Sessions.verify.test.ts
-          - name: sessions-replay
+          - name: sessions-replay-0
             args: test/Sessions.replay.verify.test.ts
+            replay: 0/8
+          - name: sessions-replay-1
+            args: test/Sessions.replay.verify.test.ts
+            replay: 1/8
+          - name: sessions-replay-2
+            args: test/Sessions.replay.verify.test.ts
+            replay: 2/8
+          - name: sessions-replay-3
+            args: test/Sessions.replay.verify.test.ts
+            replay: 3/8
+          - name: sessions-replay-4
+            args: test/Sessions.replay.verify.test.ts
+            replay: 4/8
+          - name: sessions-replay-5
+            args: test/Sessions.replay.verify.test.ts
+            replay: 5/8
+          - name: sessions-replay-6
+            args: test/Sessions.replay.verify.test.ts
+            replay: 6/8
+          - name: sessions-replay-7
+            args: test/Sessions.replay.verify.test.ts
+            replay: 7/8
           - name: automation-runs
             args: test/AutomationRuns.verify.test.ts
     steps:
@@ -144,20 +167,49 @@ jobs:
       - run: bun x turbo run test $TURBO_AFFECTED --filter=@checkfu/domain -- ${{ matrix.shard.args }}
         env:
           CHECKFU_PROVE: "1"
+          CHECKFU_REPLAY_SHARD: ${{ matrix.shard.replay }}
       - if: ${{ !cancelled() }}
         name: Fail if a test changed any tracked file
         run: git diff --exit-code
+      - if: ${{ !cancelled() && matrix.shard.replay }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.shard.name }}
+          path: packages/domain/replay-shards/
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 1
 
-  # The required check: it passes only when every domain-proofs shard passed.
+  # The required check: it passes only when every domain-proofs shard passed, and the parts
+  # of the Session replay together did what one run of it does. A run that leaves the domain
+  # package unaffected writes no part.
   domain:
     needs: domain-proofs
     if: ${{ always() }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 10
     steps:
       - run: test "$RESULT" = success
         env:
           RESULT: ${{ needs.domain-proofs.result }}
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: sessions-replay-*
+          path: packages/domain/replay-shards
+          merge-multiple: true
+      - id: parts
+        run: echo "count=$(find packages/domain/replay-shards -name '*.json' 2>/dev/null | wc -l)" >> "$GITHUB_OUTPUT"
+      - if: ${{ steps.parts.outputs.count != '0' }}
+        uses: ./.github/actions/setup
+      - if: ${{ steps.parts.outputs.count != '0' }}
+        working-directory: packages/domain
+        run: bun x vitest run test/Sessions.replay.verify.test.ts
+        env:
+          CHECKFU_PROVE: "1"
+          CHECKFU_REPLAY_MERGE: "1"
 
   # The unified Checkfu proof alone takes up to twenty minutes, so it runs beside the other proofs.
   domain-checkfu:

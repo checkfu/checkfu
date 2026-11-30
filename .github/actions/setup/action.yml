@@ -40,7 +40,7 @@ runs:
           {
             dependency: "@alchemy.run/domain",
             pin: manifest.workspaces.catalog["@alchemy.run/domain"],
-            sha256: "c3a0477a02002f5570cd2350a0374b8b8aa387c99f615a9142c07f91f5642a21",
+            sha256: "3d7ab165327ff9cdb9c79fdb3cdb07086aa0d25e825b302a80cc8629c81b5bd3",
           },
         ].map(({ dependency, pin, sha256 }) => ({
           id: `${dependency}@${pin}`,
