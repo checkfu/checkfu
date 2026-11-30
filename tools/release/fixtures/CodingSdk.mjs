@@ -34,5 +34,19 @@ const operations = {
 		client.waitForPending(await client.automations.update(input.id, input.body)),
 	runAutomation: () => client.automations.run(input.id, { idempotencyKey: input.idempotencyKey }),
 }
-assert.ok(Object.hasOwn(operations, operation), "Unknown coding operation")
-process.stdout.write(JSON.stringify(await operations[operation]()))
+if (operation === "stream") {
+	try {
+		const events = await client.sessions.events.stream(input.id, undefined, {
+			event_deltas: ["agent.message"],
+			maxReconnectAttempts: 0,
+		})
+		for await (const event of events) {
+			process.stdout.write(JSON.stringify(event) + "\n")
+		}
+	} finally {
+		await client.close()
+	}
+} else {
+	assert.ok(Object.hasOwn(operations, operation), "Unknown coding operation")
+	process.stdout.write(JSON.stringify(await operations[operation]()))
+}

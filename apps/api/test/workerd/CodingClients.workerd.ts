@@ -1,13 +1,22 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, it } from "vitest"
+import { once } from "node:events"
+import { createInterface } from "node:readline"
+import { accumulateSessionEvent } from "@checkfu/sdk"
+import type { SessionMessagePreview } from "@checkfu/sdk"
+import { SessionStreamEvent } from "@checkfu/sdk/Api"
+import * as Schema from "effect/Schema"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { codingJourney } from "./CodingJourney.ts"
 import { pinnedMountJourney } from "./PinnedMountJourney.ts"
 import { automationBody, scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
-import { startPiSessionStack } from "./PiSessionStack.ts"
+import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
 import { stripAnsi } from "./WorkerdStack.ts"
 
 const mcpAddress = (logs: ReadonlyArray<string>) =>
 	stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1]
+const readStreamEvent = Schema.decodeUnknownSync(
+	Schema.fromJsonString(Schema.toCodecJson(SessionStreamEvent)),
+)
 
 describe("coding through real clients and native Workers", () => {
 	let installed: Awaited<ReturnType<typeof installCodingClients>>
@@ -102,6 +111,108 @@ describe("coding through real clients and native Workers", () => {
 					})
 				} finally {
 					await mcp?.close()
+				}
+			},
+		)
+	}
+	for (const surface of ["sdk", "cli"] as const) {
+		it(
+			`receives tentative text before the reply is saved through the installed ${surface}`,
+			{ timeout: 90_000, tags: ["acceptance", `live-reply-${surface}`] },
+			async ({ signal }) => {
+				if (stack === undefined) {
+					throw new Error("The native client stack did not start")
+				}
+				const { worker, fakeOpenAI, agentId, environmentId } = stack
+				const { listAllEvents, replyAfterTurn } = piSessionHelpers({
+					baseUrl: () => worker.baseUrl,
+					agentId: () => agentId,
+					environmentId: () => environmentId,
+				})
+				const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
+				const driver = clients[surface]
+				const { id } = await driver.create([])
+				const olderReply = "The two titles are saved."
+				fakeOpenAI.setHandler(() => ({ kind: "reply", text: olderReply }))
+				expect(await replyAfterTurn(id, "Save two books for tomorrow.", 1)).toBe(olderReply)
+				const oldMessages = (await listAllEvents(id)).filter(({ type }) => type === "agent.message")
+
+				const first = "The reading list"
+				const reply = first + " is ready for tomorrow."
+				const finish = Promise.withResolvers<void>()
+				fakeOpenAI.setHandler(() => ({
+					kind: "reply",
+					text: reply,
+					holdAfter: { splitAt: first.length, release: finish.promise },
+				}))
+				const child = clients.streamSession(surface, id)
+				const closed = once(child, "close")
+				void closed.catch(() => undefined)
+				const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })
+				let previewDeadline: ReturnType<typeof setTimeout> | undefined
+				let previewExpired = false
+				try {
+					let sent = false
+					let preview: SessionMessagePreview | undefined
+					let tentativeId: string | undefined
+					let committedId: string | undefined
+					for await (const line of lines) {
+						const event = readStreamEvent(line)
+						if (!sent) {
+							if (event.type === "session.status_idle") {
+								await driver.send(id, "Write a one-line update about that list.")
+								previewDeadline = setTimeout(() => {
+									previewExpired = true
+									finish.resolve()
+								}, 18_000)
+								sent = true
+							}
+							continue
+						}
+						if (event.type === "event_start" || event.type === "event_delta") {
+							preview = accumulateSessionEvent(preview, event)
+							if (tentativeId === undefined && preview?.content[0]?.text === first) {
+								expect(
+									previewExpired,
+									"The preview should arrive before the provider can finish",
+								).toBe(false)
+								clearTimeout(previewDeadline)
+								expect(
+									(await listAllEvents(id)).filter(({ type }) => type === "agent.message"),
+								).toEqual(oldMessages)
+								tentativeId = preview.id
+								finish.resolve()
+							}
+						}
+						if (event.type === "agent.message") {
+							expect(
+								tentativeId,
+								"The client should receive a preview before the committed reply",
+							).toBeDefined()
+							expect(event.content).toEqual([{ type: "text", text: reply }])
+							expect(event.id).toBe(tentativeId)
+							committedId = event.id
+						}
+						if (event.type === "session.status_idle") {
+							break
+						}
+					}
+					expect(committedId).toBeDefined()
+					const saved = await listAllEvents(id)
+					expect(saved.some(({ type }) => type === "event_start" || type === "event_delta")).toBe(
+						false,
+					)
+					const messages = saved.filter(({ type }) => type === "agent.message")
+					expect(messages).toHaveLength(oldMessages.length + 1)
+					expect(messages.find((event) => event.id === committedId)?.content).toEqual([
+						{ type: "text", text: reply },
+					])
+				} finally {
+					clearTimeout(previewDeadline)
+					finish.resolve()
+					lines.close()
+					child.kill()
+					await closed
 				}
 			},
 		)
