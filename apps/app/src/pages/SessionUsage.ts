@@ -11,7 +11,7 @@ import { collectionError, CollectionError } from "../effect-ui/Collection.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { SessionKey, SessionUsageChanged } from "../effect-ui/SessionData.ts"
 
-import { usd } from "../session-usage-format.ts"
+import { providerReceiptScope, usd } from "../session-usage-format.ts"
 
 const SessionUsageHistory = Component.lazy("SessionUsageHistory", () =>
 	import("./SessionUsageHistory.ts").then(({ SessionUsageHistory }) => SessionUsageHistory),
@@ -129,6 +129,7 @@ export const SessionUsage = Html.component({
 									? "No model requests have been recorded for this session."
 									: `Recording since ${data.recorded_since ?? "the first recorded request"}. ${data.requests_started - data.requests_settled} pending; ${data.unpriced_requests} unpriced; ${data.unreported_usage_requests} without reported token usage.`,
 								" The subtotal excludes pending and unpriced requests, earlier usage, infrastructure and tool charges. Estimates use the price saved with each request.",
+								` ${providerReceiptScope}`,
 							),
 				failure === undefined ? null : Callout(h, "error", [failure.message]),
 				!expanded
