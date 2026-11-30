@@ -116,6 +116,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, production Effect UI assets, dashboard authentication and controlled API replies",
+		notApplicable: "The dashboard catalog opens preselected setup forms",
 	},
 	{
 		id: "inbound-integrations",
@@ -707,6 +708,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"Chrome, built dashboard and signed-cookie Worker; a controlled delay on session revalidation, with API responses substituted",
+		notApplicable: "Sign-in navigation and in-progress dashboard drafts belong to the browser",
 	},
 	{
 		id: "browser-agent-conflict",
