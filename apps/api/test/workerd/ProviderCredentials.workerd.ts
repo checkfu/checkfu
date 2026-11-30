@@ -94,6 +94,18 @@ it(
 				`Bearer ${tokenOne}`,
 				`Bearer ${tokenTwo}`,
 			])
+			const usagePath = `/v1/sessions/${lastSession}/usage`
+			const beforeRevocation = await api.apiJson(usagePath)
+			expect(beforeRevocation).toMatchObject({
+				status: 200,
+				body: { requests_started: 1, requests_settled: 1, unpriced_requests: 0 },
+			})
+			const receiptsPath = `${usagePath}/requests`
+			const receiptsBefore = await api.apiJson(receiptsPath)
+			expect(receiptsBefore).toMatchObject({
+				status: 200,
+				body: { data: [{ turn: 1, status: "settled" }], next_page: null },
+			})
 			expect((await api.apiFetch(`${path}/${two}`, { method: "DELETE" })).status).toBe(204)
 			const listed = await api.apiFetch(path)
 			expect(await listed.text()).not.toContain(tokenTwo)
@@ -103,9 +115,18 @@ it(
 			})
 			expect(rejected.status).toBe(400)
 			await api.replyAfterTurn(lastSession, "This turn uses a revoked key", 2)
-			expect(
-				(await api.listAllEvents(lastSession)).some((event) => event.type === "session.error"),
-			).toBe(true)
+			const events = await api.listAllEvents(lastSession)
+			expect(events.filter(({ type }) => type === "session.error")).toMatchObject([
+				{
+					error: {
+						type: "model_credential_unavailable",
+						message:
+							"This session’s model credential is no longer available. Choose an active model credential on the agent and start a new session.",
+					},
+				},
+			])
+			expect(await api.apiJson(usagePath)).toEqual(beforeRevocation)
+			expect(await api.apiJson(receiptsPath)).toEqual(receiptsBefore)
 			expect(provider.requests).toHaveLength(2)
 		} finally {
 			await worker?.stop()
