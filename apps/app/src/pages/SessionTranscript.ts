@@ -4,7 +4,7 @@ import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Component } from "@effect/ui"
 import type { View } from "@effect/ui"
-import type { Html } from "@effect/ui/html"
+import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { toolElapsedOf } from "../session-timing.ts"
 import type { ToolCalls } from "../tool-calls.ts"
@@ -22,6 +22,11 @@ const styles = stylex.create({
 		backgroundColor: `color-mix(in oklab, ${color.muted} 60%, transparent)`,
 		paddingInline: space.xl,
 		paddingBlock: space.lg,
+	},
+	highlight: {
+		backgroundColor: color.yellowSurface,
+		color: color.yellow,
+		scrollMarginBlock: "5rem",
 	},
 	description: {
 		marginTop: space.md,
@@ -44,7 +49,66 @@ export interface AnswerView<M> {
 const textOf = (content: ReadonlyArray<{ readonly text: string }>, separator = "") =>
 	content.map((block) => block.text).join(separator)
 
-function bubble<M>(h: Html.H<M>, speaker: "You" | "Agent", text: string, truncated = false) {
+export const TranscriptMatchRef = Html.ref("SessionDetail.transcriptMatch", "mark")
+
+interface TranscriptMatch {
+	readonly seq: number
+	readonly offset: number
+	readonly length: number
+}
+
+const messageText = (event: JsonSessionEvent): string | undefined => {
+	switch (event.type) {
+		case "user.message":
+			return textOf(event.content, "\n")
+		case "agent.message":
+			return textOf(event.content)
+		default:
+			return undefined
+	}
+}
+
+export const transcriptMatches = (
+	events: ReadonlyArray<JsonSessionEvent>,
+	query: string,
+): ReadonlyArray<TranscriptMatch> => {
+	const search = query.trim()
+	if (search === "") {
+		return []
+	}
+	const pattern = new RegExp(search.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`), "iu")
+	return events.flatMap((event) => {
+		const message = messageText(event)
+		const match = message === undefined ? null : pattern.exec(message)
+		return match === null ? [] : [{ seq: event.seq, offset: match.index, length: match[0].length }]
+	})
+}
+
+const matchedText = <M>(
+	h: Html.H<M>,
+	text: string,
+	active: TranscriptMatch | undefined,
+): View.Children<M, never> => {
+	if (active === undefined) {
+		return [text]
+	}
+	const { offset, length, seq } = active
+	return [
+		text.slice(0, offset),
+		h.mark
+			.ref(TranscriptMatchRef.at(String(seq)))
+			.attrs(sx(styles.highlight))
+			.children(text.slice(offset, offset + length)),
+		text.slice(offset + length),
+	]
+}
+
+function bubble<M>(
+	h: Html.H<M>,
+	speaker: "You" | "Agent",
+	content: View.Children<M, never>,
+	truncated = false,
+) {
 	return h.div
 		.attrs(sx(styles.stack, speaker === "You" && styles.panel))
 		.children(
@@ -52,7 +116,7 @@ function bubble<M>(h: Html.H<M>, speaker: "You" | "Agent", text: string, truncat
 			h.div
 				.attrs(sx(styles.body))
 				.children(
-					text,
+					content,
 					truncated
 						? h.span.attrs(sx(styles.description)).children("This reply is incomplete.")
 						: null,
@@ -66,14 +130,20 @@ function entry<M>(
 	calls: ToolCalls,
 	elapsed: ReadonlyMap<string, number>,
 	answer: (id: string) => AnswerView<M> | undefined,
+	match: TranscriptMatch | undefined,
 ): View.Content<M> | null {
 	switch (event.type) {
 		case "system.message":
 			return h.p.attrs(sx(ui.controlHint)).children(textOf(event.content))
 		case "user.message":
-			return bubble(h, "You", textOf(event.content, "\n"))
+			return bubble(h, "You", matchedText(h, textOf(event.content, "\n"), match))
 		case "agent.message":
-			return bubble(h, "Agent", textOf(event.content), event.truncated === true)
+			return bubble(
+				h,
+				"Agent",
+				matchedText(h, textOf(event.content), match),
+				event.truncated === true,
+			)
 		case "agent.thinking":
 			return h.p.attrs(sx(ui.controlHint)).children("Thinking")
 		case "user.interrupt":
@@ -129,10 +199,18 @@ export function SessionTranscript<M>(
 	preview: SessionMessagePreview | null,
 	calls: ToolCalls,
 	answer: (id: string) => AnswerView<M> | undefined,
+	match?: TranscriptMatch,
 ): View.Content<M> {
 	const elapsed = toolElapsedOf(events)
 	const rows = events.flatMap((event) => {
-		const row = entry(h, event, calls, elapsed, answer)
+		const row = entry(
+			h,
+			event,
+			calls,
+			elapsed,
+			answer,
+			match?.seq === event.seq ? match : undefined,
+		)
 		return row === null ? [] : [h.li.key(String(event.seq)).children(row)]
 	})
 	const draft =
@@ -147,6 +225,6 @@ export function SessionTranscript<M>(
 			rows.length === 0 ? h.li.attrs(sx(ui.hint)).children("No messages yet.") : rows,
 			preview === null || draft === ""
 				? null
-				: h.li.key(preview.id).children(bubble(h, "Agent", draft)),
+				: h.li.key(preview.id).children(bubble(h, "Agent", [draft])),
 		)
 }
