@@ -43,7 +43,9 @@ it.skipIf(!required && !chrome)(
 						const contains = (text: string) =>
 							until(
 								() =>
-									evaluate<boolean>(`document.body.innerText.includes(${JSON.stringify(text)})`),
+									evaluate<boolean>(
+										`(document.body?.innerText ?? "").includes(${JSON.stringify(text)})`,
+									),
 								text,
 							)
 						const click = (text: string) =>
@@ -153,7 +155,7 @@ it.skipIf(!required && !chrome)(
 										.body
 									return saved.turn > 0 &&
 										(await evaluate<boolean>(
-											`document.body.innerText.includes(${JSON.stringify(`Saved in turn ${saved.turn}`)})`,
+											`(document.body?.innerText ?? "").includes(${JSON.stringify(`Saved in turn ${saved.turn}`)})`,
 										))
 										? saved
 										: undefined
@@ -227,7 +229,7 @@ it.skipIf(!required && !chrome)(
 							})
 						} catch (error) {
 							Object.assign(task.meta, {
-								browserText: await evaluate<string>("document.body.innerText"),
+								browserText: await evaluate<string>('document.body?.innerText ?? ""'),
 								browserUrl: await evaluate<string>("location.href"),
 								savedOutputs:
 									sessionId === ""
