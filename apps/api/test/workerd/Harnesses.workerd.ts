@@ -92,6 +92,8 @@ const cappedPrompt = "Complete the output-limited turn."
 const queuedAfterCap = "Continue after the output limit."
 let cappedReplyReady = Promise.resolve()
 const usageInterruptPrompt = "Hold this reply until I cancel it."
+const deepSeekReceiptCrashPrompt = "Hold this DeepSeek request across a Worker crash."
+const deepSeekReceiptFollowUp = "Complete the DeepSeek request after the crash."
 const usageInterruptPartial = "The first tokens arrived. "
 const usageFollowUpPrompt = "Finish the next task."
 let usageInterruptRelease = Promise.resolve()
@@ -593,6 +595,12 @@ beforeAll(async () => {
 					}
 		}
 		if (model === "deepseek-flash") {
+			if (body.includes(deepSeekReceiptCrashPrompt)) {
+				return { hold: true }
+			}
+			if (body.includes(deepSeekReceiptFollowUp)) {
+				return { text: "DeepSeek continued after the restart." }
+			}
 			if (body.includes(usageInterruptPrompt)) {
 				return {
 					text: `${usageInterruptPartial}The rest would follow.`,
@@ -1709,6 +1717,71 @@ it(
 		for (const { body } of dispatches) {
 			expect(body).not.toContain('"metadata"')
 		}
+	},
+)
+
+it(
+	"settles the interrupted DeepSeek provider receipt after a same-stage Worker crash",
+	{ tags: ["acceptance", "deepseek-receipt-recovery"], timeout: 300_000 },
+	async () => {
+		const { apiJson, createResource, replyAfterTurn, waitForSession } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "DeepSeek request recovery",
+			harness: "deepseek",
+			model: productModels.deepseek,
+		})
+		const environment = await createResource("/v1/environments", {
+			name: "DeepSeek request recovery",
+		})
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const firstRequest = provider.calls.length
+		const requestsOf = (prompt: string) =>
+			provider.calls
+				.slice(firstRequest)
+				.filter(({ model, body }) => model === "deepseek-flash" && body.includes(prompt))
+		const post = (event: Schema.JsonObject) =>
+			apiJson(`/v1/sessions/${session.id}/events`, { method: "POST", body: { events: [event] } })
+		expect(
+			(
+				await post({
+					type: "user.message",
+					content: [{ type: "text", text: deepSeekReceiptCrashPrompt }],
+				})
+			).status,
+		).toBe(200)
+		await expect
+			.poll(() => requestsOf(deepSeekReceiptCrashPrompt).length, { timeout: 30_000 })
+			.toBe(1)
+		const pending = await modelReceipts(session.id)
+		expect(pending).toMatchObject([{ turn: 1, status: "pending", usage: null }])
+
+		const stage = worker.stage
+		await worker.crash()
+		worker = await startHarnesses(stage)
+		const interrupted = await post({ type: "user.interrupt" })
+		expect([200, 409], JSON.stringify(interrupted.body)).toContain(interrupted.status)
+		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
+		await expect
+			.poll(async () => (await modelReceipts(session.id))[0], { timeout: 30_000 })
+			.toMatchObject({ id: pending[0]?.id, status: "settled", usage: null })
+		expect(await replyAfterTurn(session.id, deepSeekReceiptFollowUp, 2)).toBe(
+			"DeepSeek continued after the restart.",
+		)
+		expect(requestsOf(deepSeekReceiptCrashPrompt)).toHaveLength(1)
+		expect(requestsOf(deepSeekReceiptFollowUp)).toHaveLength(1)
+		expect(await modelReceipts(session.id)).toMatchObject([
+			{
+				id: pending[0]?.id,
+				turn: 1,
+				status: "settled",
+				usage: null,
+				cost: { type: "unknown", micro_usd: null },
+			},
+			{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+		])
 	},
 )
 
