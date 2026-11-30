@@ -19,6 +19,8 @@ On **New session**, enter a **Task** to give the Agent its first message with th
 
 Upload Files directly from the New Session or Automation form. Files are mounted read-only under `/mnt/session/uploads`. Leave **File mount path** empty to use the saved filename. If two paths match or one sits inside the other, change one path to continue. The uploaded Files stay attached while you edit their paths.
 
+Open **Choose a saved File** to attach an earlier upload or Session output. The list shows the File ID, size, and origin so you can tell same-name Files apart.
+
 Open **Webhooks** to inspect registered endpoints and their delivery attempts. Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api) to register, rotate, or redeliver.
 
 **Export as code** downloads `agents/<name>.md` and a `checkfu-lock.json`. Unzip it into a project and run `checkfu apply . --dry-run`. See [Agents as code](/guides/agents-as-code).

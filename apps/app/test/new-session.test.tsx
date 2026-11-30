@@ -1320,6 +1320,84 @@ it("starts with two same-name Artifacts in distinct directories after correcting
 	mounted.unmount()
 })
 
+it.each([undefined, "choices"])(
+	"lists and selects saved Files separately from the File deep link (%s)",
+	async (deepLink) => {
+		const api = server()
+		const fetch = globalThis.fetch
+		const reads: Array<string | null> = []
+		const files = [
+			{
+				id: "file_upload",
+				type: "file",
+				filename: "report.csv",
+				size: 19,
+				origin: { type: "upload" },
+			},
+			{
+				id: "file_output",
+				type: "file",
+				filename: "report.csv",
+				size: 11,
+				origin: { type: "session", session_id: "sesn_old", turn: 1, path: "report.csv" },
+			},
+		]
+		let uploads = 0
+		vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(
+				typeof input === "object" && "url" in input ? input.url : input,
+				"https://dashboard.test",
+			)
+			if (url.pathname === "/v1/files") {
+				if (init?.method === "POST") {
+					uploads += 1
+				}
+				const cursor = url.searchParams.get("page")
+				reads.push(cursor)
+				return Response.json(
+					cursor === null ? { data: [], next_page: "more +" } : { data: files, next_page: null },
+				)
+			}
+			if (url.pathname === "/v1/files/choices") {
+				return Response.json(
+					{ error: { type: "not_found_error", message: "File not found." } },
+					{ status: 404 },
+				)
+			}
+			const file = files.find(({ id }) => url.pathname === `/v1/files/${id}`)
+			return file === undefined ? fetch(input, init) : Response.json(file)
+		})
+		const mounted = await open(deepLink)
+		try {
+			const { container } = mounted
+			const screen = within(container)
+			expect(reads).toEqual([])
+			await click(button(container, "Choose a saved File"))
+			await click(await screen.findByRole("button", { name: "Load more Files" }))
+			const picker = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Saved File" })
+			expect(picker.options[1]?.textContent).toContain("19 bytes · Upload · file_upload")
+			expect(picker.options[2]?.textContent).toContain("11 bytes · Session output · file_output")
+			await choose(picker, "file_output")
+			if (deepLink === undefined) {
+				await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+				await submit(container.querySelector("form"))
+				expect(api.started().map(({ body }) => body)).toEqual([
+					expect.objectContaining({ resources: [{ type: "file", file_id: "file_output" }] }),
+				])
+			} else {
+				expect(container.textContent).toContain("This saved file is no longer available.")
+				expect(container.textContent).toContain("report.csv · read-only")
+				expect(button(container, START).disabled).toBe(true)
+				expect(api.started()).toEqual([])
+			}
+			expect(reads).toEqual([null, "more +"])
+			expect(uploads).toBe(0)
+		} finally {
+			mounted.unmount()
+		}
+	},
+)
+
 it("displays the checked version even when the picker still has an older listing", async () => {
 	const api = server()
 	api.state.existing.artifacts = [{ ...report, version: 3 }]
