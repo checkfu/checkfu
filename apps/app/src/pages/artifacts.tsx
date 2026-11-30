@@ -4,7 +4,7 @@ import { Chip } from "@checkfu/ui/chip"
 import { CopyButton } from "@checkfu/ui/copy-button"
 import { Field } from "@checkfu/ui/field"
 import { shortId, timeAgo } from "@checkfu/ui/format"
-import { Select } from "@checkfu/ui/input"
+import { Input, Select } from "@checkfu/ui/input"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
 import { DataTable } from "@checkfu/ui/table"
 import type { ArtifactFileContent } from "@checkfu/sdk/Api"
@@ -233,32 +233,64 @@ function FilesSection({
 	readonly path: string | undefined
 }): React.JSX.Element {
 	const navigate = useNavigate()
+	const pinned = detail.useSearch({ select: (search) => search.version })
+	const [draft, setDraft] = useState<{
+		readonly pinned: number | undefined
+		readonly value: string
+	}>()
+	const value = draft !== undefined && draft.pinned === pinned ? draft.value : String(version)
+	if (draft !== undefined && draft.pinned !== pinned) {
+		setDraft(undefined)
+	}
 	return (
 		<section className="space-y-3">
 			<div className="flex flex-wrap items-end justify-between gap-3">
 				<h2 className="text-sm font-medium">Files</h2>
-				<Field label="Version" className="w-40">
-					<Select
-						value={version}
-						onChange={(event) =>
+				<form
+					className="flex flex-wrap items-end gap-2"
+					onSubmit={(event) => {
+						event.preventDefault()
+						const selected = Number(value)
+						if (Number.isSafeInteger(selected) && selected >= 1 && selected <= artifact.version) {
+							if (selected === pinned) {
+								setDraft(undefined)
+							}
 							void navigate({
 								to: "/artifacts/$artifactId",
 								params: { artifactId: artifact.id },
-								search: (previous) => ({ ...previous, version: Number(event.target.value) }),
+								search: (previous) => ({ ...previous, version: selected }),
 								resetScroll: false,
 							})
 						}
-					>
-						{Array.from({ length: artifact.version }, (_, index) => artifact.version - index).map(
-							(option) => (
-								<option key={option} value={option}>
-									v{option}
-									{option === artifact.version ? " (latest)" : ""}
-								</option>
-							),
-						)}
-					</Select>
-				</Field>
+					}}
+				>
+					<Field label="Version" className="w-24">
+						<Input
+							name="version"
+							type="number"
+							inputMode="numeric"
+							min={1}
+							max={artifact.version}
+							value={value}
+							onChange={(event) => setDraft({ pinned, value: event.currentTarget.value })}
+							required
+						/>
+					</Field>
+					<Button type="submit" variant="outline">
+						Go
+					</Button>
+					<Button variant="outline" asChild>
+						<Link
+							to="/artifacts/$artifactId"
+							params={{ artifactId: artifact.id }}
+							search={({ version: _version, ...previous }) => previous}
+							resetScroll={false}
+							onClick={() => setDraft(undefined)}
+						>
+							Latest (v{artifact.version})
+						</Link>
+					</Button>
+				</form>
 			</div>
 			{version === artifact.version ? (
 				<FileList artifact={artifact} version={version} files={artifact.files} path={path} />
