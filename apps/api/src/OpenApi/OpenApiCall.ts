@@ -46,7 +46,9 @@ export const answerOf = async (
 	limit = MAX_API_RESPONSE_BYTES,
 ): Promise<ApiAnswer> => {
 	const declared = Number(response.headers.get("content-length") ?? "")
-	if (Number.isFinite(declared) && declared > limit) {
+	const representationLength =
+		response.body === null && (method === "HEAD" || (method === "GET" && response.status === 304))
+	if (!representationLength && Number.isFinite(declared) && declared > limit) {
 		void response.body?.cancel().catch(() => undefined)
 		return tooLarge(method, limit)
 	}

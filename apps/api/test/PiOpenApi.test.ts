@@ -6,6 +6,7 @@ import type * as Schema from "effect/Schema"
 import { gateDecision } from "../src/Pi/PiActions.ts"
 import { makeSessionMcp } from "../src/Pi/PiMcpSession.ts"
 import type { SessionVaults } from "../src/Pi/PiMcpSession.ts"
+import { MAX_API_RESPONSE_BYTES } from "../src/OpenApi/OpenApiCall.ts"
 import type { ApiRequest } from "../src/OpenApi/OpenApiCall.ts"
 
 const BASE = "https://api.example.com/v1"
@@ -119,6 +120,71 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		expect(fetched[0]?.redirect).toBe("manual")
 		expect(vaulted).toEqual([])
 		expect(result).toMatchObject({ isError: false })
+	})
+
+	it.each([
+		{ method: "head" as const, status: 200 },
+		{ method: "get" as const, status: 304 },
+	])(
+		"reports HTTP $status for a $method with only a representation length",
+		async ({ method, status }) => {
+			const invoice = toolset().operations[0]!
+			const { call, fetched } = session({
+				tools: [toolset({ operations: [{ ...invoice, method }] })],
+				answer: () =>
+					new Response(null, {
+						status,
+						headers: {
+							"content-length": String(MAX_API_RESPONSE_BYTES + 1),
+							"content-type": "application/json",
+						},
+					}),
+			})
+			expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toMatchObject({
+				isError: false,
+				output: [{ type: "text", text: `HTTP ${status}\ncontent-type: application/json` }],
+			})
+			expect(fetched[0]?.method).toBe(method.toUpperCase())
+		},
+	)
+
+	it.each([false, true])(
+		"limits a GET response with an advertised length: %s",
+		async (advertised) => {
+			const { call } = session({
+				answer: () =>
+					new Response(new Uint8Array(MAX_API_RESPONSE_BYTES + 1), {
+						headers: advertised ? { "content-length": String(MAX_API_RESPONSE_BYTES + 1) } : {},
+					}),
+			})
+			expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toMatchObject({
+				isError: true,
+				output: [
+					{
+						type: "text",
+						text: expect.stringContaining(`more than ${MAX_API_RESPONSE_BYTES} bytes`),
+					},
+				],
+			})
+		},
+	)
+
+	it("keeps uncertain write guidance for an oversized POST declaration", async () => {
+		const invoice = toolset().operations[0]!
+		const { call } = session({
+			tools: [toolset({ operations: [{ ...invoice, method: "post" }] })],
+			answer: () =>
+				new Response(null, {
+					status: 304,
+					headers: { "content-length": String(MAX_API_RESPONSE_BYTES + 1) },
+				}),
+		})
+		expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toMatchObject({
+			isError: true,
+			output: [
+				{ type: "text", text: expect.stringContaining("The operation may have taken effect.") },
+			],
+		})
 	})
 
 	it("sends a call through the vault when the session bound a credential", async () => {
