@@ -100,7 +100,13 @@ it.each([
 })
 
 it("requires installed-client journeys to use the exact qualified package record", () => {
-	const installedGroups = ["clients", "coding-sdk-mcp", "coding-cli-yaml", "project"] as const
+	const installedGroups = [
+		"clients",
+		"coding-sdk-mcp",
+		"coding-cli-yaml",
+		"project",
+		"browser",
+	] as const
 	const integrity = "sha512-qualified"
 	const release = {
 		integrity,
@@ -112,6 +118,9 @@ it("requires installed-client journeys to use the exact qualified package record
 			...execution(),
 			group,
 			command: command(group),
+			...(group === "browser"
+				? { preparation: { command: browserBuildCommand, exitCode: 0 } }
+				: {}),
 			runner: {
 				success: true,
 				testResults: [
@@ -139,11 +148,16 @@ it("requires installed-client journeys to use the exact qualified package record
 			expect.objectContaining({ id: "release-package-record" }),
 		)
 		expect(result(matrix(source, [run(integrity)], release))?.status).toBe("passed")
+		const candidate = matrix(source, [run(integrity)], { integrity })
+		expect(result(candidate)?.status).toBe("passed")
+		expect(candidate.releaseQualified).toBe(false)
+		expect(candidate.contract).toBeUndefined()
 		for (const report of [run(), run("sha512-rebuilt-from-the-same-commit")]) {
 			expect(result(matrix(source, [report], release))).toMatchObject({
 				status: "unverified",
 				reason: "Installed package evidence does not match the qualified release record",
 			})
+			expect(result(matrix(source, [report], { integrity }))?.status).toBe("unverified")
 		}
 	}
 })

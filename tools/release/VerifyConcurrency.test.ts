@@ -52,6 +52,7 @@ it.skipIf(process.platform === "win32")(
 			destination: string,
 			mode = "passed",
 			summary = stepSummary,
+			binding?: { readonly recordPath?: string; readonly integrity?: string },
 		) => {
 			const child = spawn(bun, [verifier, ...action], {
 				cwd: root,
@@ -64,6 +65,8 @@ it.skipIf(process.platform === "win32")(
 					CHECKFU_FIXTURE_ID: id,
 					CHECKFU_FIXTURE_MODE: mode,
 					CHECKFU_FIXTURE_JOURNEYS: JSON.stringify(journeys),
+					CHECKFU_RELEASE_CANDIDATES: binding?.recordPath,
+					CHECKFU_RELEASE_CANDIDATES_INTEGRITY: binding?.integrity,
 				},
 				stdio: ["ignore", "pipe", "pipe"],
 			})
@@ -148,14 +151,15 @@ it.skipIf(process.platform === "win32")(
 				"Seed verification fixture",
 			)
 			const qualified = join(scratch, "qualified")
-			const { candidateIntegrity } = await createQualifiedEvidence(qualified, root)
+			const { candidateIntegrity, recordPath } = await createQualifiedEvidence(qualified, root)
 			await writeFile(
 				shim,
 				`#!/usr/bin/env node
 const { existsSync, mkdirSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { CHECKFU_FIXTURE_PATH: path, CHECKFU_FIXTURE_ID: id,
-	CHECKFU_FIXTURE_MODE: mode, CHECKFU_FIXTURE_JOURNEYS: journeys } = process.env;
+	CHECKFU_FIXTURE_MODE: mode, CHECKFU_FIXTURE_JOURNEYS: journeys,
+	CHECKFU_RELEASE_CANDIDATES_INTEGRITY: identity } = process.env;
 const args = process.argv.slice(2);
 const cwd = args[2];
 const file = args.find((arg) => arg.startsWith("--outputFile.json=")).slice(18);
@@ -179,7 +183,9 @@ writeFileSync(file, JSON.stringify({
 			return clauses.map((clause, index) => ({
 				title: id, fullName: id + " " + journey.id + " " + index, status, tags: ["acceptance", journey.id],
 				failureMessages: status === "failed" ? ["fixture failure"] : [],
-				meta: clause === undefined ? {} : { contractClause: clause },
+				meta: { contractClause: clause, candidateIntegrity: journey.usesPackageCandidates
+					? (mode === "matching-package" ? identity : mode === "wrong-package" ? "unrelated" : undefined)
+					: undefined },
 			}));
 		}),
 	})),
@@ -242,6 +248,56 @@ const timer = setInterval(() => {
 			const independent = join(scratch, "independent")
 			expect((await start("independent", ["mcp"], independent).result).code).toBe(0)
 			expect(await output(join(independent, "mcp.json"))).toContain('"title": "independent"')
+			const packageCases = [
+				{ id: "unbound", mode: "passed", binding: undefined, code: 0, status: "passed" },
+				{
+					id: "exact",
+					mode: "matching-package",
+					binding: { recordPath, integrity: candidateIntegrity },
+					code: 0,
+					status: "passed",
+				},
+				{
+					id: "missing",
+					mode: "passed",
+					binding: { recordPath, integrity: candidateIntegrity },
+					code: 1,
+					status: "unverified",
+				},
+				{
+					id: "different",
+					mode: "wrong-package",
+					binding: { recordPath, integrity: candidateIntegrity },
+					code: 1,
+					status: "unverified",
+				},
+			] as const
+			const packageSummary = join(scratch, "package-summary.md")
+			for (const { id, mode, binding, code, status } of packageCases) {
+				const destination = join(scratch, "candidate-" + id)
+				const result = await start(id, ["project"], destination, mode, packageSummary, binding)
+					.result
+				expect(result.code, result.stdout + result.stderr).toBe(code)
+				const report = await output(join(destination, "matrix.json"))
+				expect(report).toContain('"releaseQualified": false')
+				const rows = decodeMatrix(report).cases
+				expect(rows.find(({ id }) => id === "model-usage-clients")?.status).toBe(status)
+				expect(rows.find(({ id }) => id === "model-request-accounting")?.status).toBe("passed")
+			}
+			const incompleteCandidate = join(scratch, "incomplete-candidate")
+			const refused = await start(
+				"incomplete-candidate",
+				["project"],
+				incompleteCandidate,
+				"passed",
+				packageSummary,
+				{ recordPath },
+			).result
+			expect(refused.code).toBe(1)
+			expect(refused.stderr).toContain(
+				"Provide the candidate record path and its integrity together.",
+			)
+			expect(existsSync(join(incompleteCandidate, "matrix.json"))).toBe(false)
 			await release("owner")
 			const owned = await owner.result
 			expect(owned.code, owned.stdout + owned.stderr).toBe(0)
