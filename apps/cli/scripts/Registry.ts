@@ -162,14 +162,12 @@ export interface RegistryTarget {
 	readonly authorization: string
 }
 
-/** Registry HTTP API only: users never need a local Docker daemon. */
-export const copySandboxImage = async (
+const loadSandboxImage = async (
 	tag: string,
-	target: RegistryTarget,
-	request: typeof fetch = fetch,
-	signal: AbortSignal = AbortSignal.timeout(15 * 60_000),
+	request: typeof fetch,
+	signal: AbortSignal,
 	onProgress?: (progress: ImageCopyProgress) => void,
-): Promise<string> => {
+) => {
 	const deadlineSignal = AbortSignal.any([signal, AbortSignal.timeout(15 * 60_000)])
 	if (!validSandboxTag.test(tag)) {
 		throw new Error("Invalid sandbox image version.")
@@ -221,6 +219,22 @@ export const copySandboxImage = async (
 	}
 	const manifestDigest = digestOf(manifestBytes)
 	const manifest = decodeJson(manifestBytes, decodeManifest)
+	return { manifestDigest, manifest, manifestBytes, source, deadlineSignal }
+}
+
+export const publishedSandboxDigest = async (tag: string) =>
+	(await loadSandboxImage(tag, fetch, AbortSignal.timeout(30_000))).manifestDigest
+
+/** Registry HTTP API only: users never need a local Docker daemon. */
+export const copySandboxImage = async (
+	tag: string,
+	target: RegistryTarget,
+	request: typeof fetch = fetch,
+	signal: AbortSignal = AbortSignal.timeout(15 * 60_000),
+	onProgress?: (progress: ImageCopyProgress) => void,
+): Promise<string> => {
+	const { manifestDigest, manifest, manifestBytes, source, deadlineSignal } =
+		await loadSandboxImage(tag, request, signal, onProgress)
 	const destination = `${target.origin}/v2/${target.repository}`
 	const push = (url: string, init: RequestInit) => {
 		const headers = new Headers(init.headers)

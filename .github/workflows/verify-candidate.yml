@@ -10,6 +10,10 @@ on:
         description: Full commit SHA to verify
         required: true
         type: string
+      deployment_tag:
+        description: Stable tag for the optional deployment bundle, such as v1.2.3
+        required: false
+        type: string
       group:
         description: A verification group or all registered journeys
         required: true
@@ -51,6 +55,7 @@ jobs:
       artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     env:
       VERIFY_GROUP: ${{ inputs.group || 'browser' }}
+      DEPLOYMENT_TAG: ${{ inputs.deployment_tag }}
     steps:
       - name: Validate the requested commit
         shell: bash
@@ -68,8 +73,13 @@ jobs:
         shell: bash
         run: |
           bun --eval '
+            import { RELEASE_TAG } from "./apps/cli/src/Deployment/Release.ts"
             import { groupNames } from "./tools/release/Verification.ts"
             const group = process.env.VERIFY_GROUP
+            const tag = process.env.DEPLOYMENT_TAG
+            if (tag && (group !== "all" || !RELEASE_TAG.test(tag))) {
+              throw new Error("A deployment bundle requires group all and a stable tag such as v1.2.3.")
+            }
             const requested = process.env.GITHUB_EVENT_NAME === "pull_request" ? [group, "upgrade"] : [group]
             const selected = group === "all" ? groupNames : groupNames.filter((name) => requested.includes(name))
             if (selected.length === 0) throw new Error("No matching verification group")
@@ -157,6 +167,7 @@ jobs:
       VERIFY_GROUPS: ${{ needs.packages.outputs.groups }}
       CANDIDATE_INTEGRITY: ${{ needs.packages.outputs.integrity }}
       VERIFY_RESULT: ${{ needs.verify.result }}
+      CHECKFU_DEPLOYMENT_RELEASE_TAG: ${{ inputs.deployment_tag }}
       CHECKFU_VERIFICATION_DIR: .checkfu/verification
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -184,12 +195,25 @@ jobs:
               evidence+=("$report")
             fi
           done
+          if [[ "$VERIFY_RESULT" != "success" ]]; then
+            unset CHECKFU_DEPLOYMENT_RELEASE_TAG
+          fi
           bun run verify release "$RUNNER_TEMP/candidate-packages" "$CANDIDATE_INTEGRITY" "${evidence[@]}"
           [[ "$VERIFY_RESULT" == "success" ]]
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-verification-${{ github.run_id }}-${{ github.run_attempt }}
-          path: .checkfu/verification/
+          path: |
+            .checkfu/verification/
+            !.checkfu/verification/deployment/**
           include-hidden-files: true
+          retention-days: 7
+      - if: success() && inputs.deployment_tag != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: deployment-bundle-${{ inputs.deployment_tag }}-${{ github.run_attempt }}
+          path: .checkfu/verification/deployment/
+          include-hidden-files: true
+          if-no-files-found: error
           retention-days: 7

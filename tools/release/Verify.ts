@@ -122,7 +122,7 @@ const checkedCandidate = async (recordPath: string, integrity: string) => {
 	const packages = await qualifiedPackages(absolute, integrity, "commit")
 	return {
 		integrity,
-		sdk: packages[1].bytes,
+		packages,
 		inputs: [
 			absolute,
 			...packages.map(({ metadata }) => join(dirname(absolute), metadata.filename)),
@@ -214,7 +214,7 @@ try {
 						integrity: candidate.integrity,
 						contract: await (
 							await import("./Contract.ts")
-						).comparePackedContract(root, candidate.sdk),
+						).comparePackedContract(root, candidate.packages[1].bytes),
 					}
 				: { integrity: candidate.integrity }
 	const evidence: Array<Evidence> = []
@@ -274,6 +274,19 @@ try {
 		await writeFile(githubSummary, summary, { flag: "a" })
 	}
 	process.stdout.write(`Verification evidence: ${directory}\n`)
+	const deploymentTag = process.env["CHECKFU_DEPLOYMENT_RELEASE_TAG"]
+	if (action === "release" && deploymentTag && report.releaseQualified && candidate !== undefined) {
+		await (
+			await import("./DeploymentAssets.ts")
+		).writeDeploymentAssets({
+			root,
+			directory,
+			tag: deploymentTag,
+			source: report.source,
+			packages: candidate.packages,
+			requireOwner,
+		})
+	}
 	const selectedCases =
 		action === "report" || action === "release"
 			? journeys
