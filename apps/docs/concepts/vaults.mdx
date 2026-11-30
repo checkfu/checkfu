@@ -5,7 +5,7 @@ description: "Store tokens for MCP servers and let Sessions use them without see
 
 A Vault holds Credentials for your Agents' MCP servers. Checkfu attaches the token to outbound MCP requests, so the Agent, model, transcript, and API responses never see it.
 
-In the dashboard, open a Vault and select **Connect an MCP server**. Choose a connector such as Linear, then sign in. When you add an MCP server to an Agent, choose the same connector. Include the Vault when you start a Session so Checkfu can match the credential to the connector's URL.
+In the dashboard, open a Vault and select **Connect an MCP server**. Choose a connector such as Linear, then sign in. The Linear preset requests read access. If the Agent needs to make changes, set the scopes to `read write` in **Advanced OAuth settings**. When you add an MCP server to an Agent, choose the same connector. Include the Vault when you start a Session so Checkfu can match the credential to the connector's URL.
 
 <CodeGroup>
 

@@ -29,6 +29,10 @@ describe(
 			expect(sent[0]?.get("server_url")).toBe("https://mcp.linear.app/mcp")
 			expect(sent[0]?.get("display_name")).toBe("Linear")
 			expect(sent[0]?.get("client_secret")).toBe("")
+			expect(sent[0]?.get("scope")).toBe("read")
+			await type(page.container.querySelector('input[placeholder="read"]'), "read write")
+			await submit(page.container.querySelector("form"))
+			expect(sent[1]?.get("scope")).toBe("read write")
 			page.unmount()
 		})
 

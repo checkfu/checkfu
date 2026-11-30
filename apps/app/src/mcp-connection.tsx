@@ -6,7 +6,7 @@ import { Input } from "@checkfu/ui/input"
 import { useQuery } from "@tanstack/react-query"
 import { useRef, useState } from "react"
 import type * as React from "react"
-import { McpConnectorField } from "./mcp-connector-field.tsx"
+import { defaultMcpOAuthScopes, McpConnectorField } from "./mcp-connector-field.tsx"
 import { useAction } from "./use-action.ts"
 
 const reasons = new Map([
@@ -164,20 +164,21 @@ function ConnectionForm({
 	const [advanced, setAdvanced] = useState(false)
 	const [callback, setCallback] = useState<string>()
 	const secret = useRef<HTMLInputElement>(null)
+	const target = credentialId === undefined ? (catalogUrl ?? server.trim()) : serverUrl
+	const defaultScope = defaultMcpOAuthScopes(target)
 	const connect = useAction(
 		async () => {
 			const password = secret.current?.value ?? ""
 			if (secret.current !== null) {
 				secret.current.value = ""
 			}
-			const target = credentialId === undefined ? (catalogUrl ?? server.trim()) : serverUrl
 			const result = await startConnection(
 				new URLSearchParams({
 					vault_id: vaultId,
 					credential_id: credentialId ?? "",
 					server_url: target,
 					display_name: name.trim(),
-					scope: scope.trim(),
+					scope: scope.trim() || defaultScope,
 					client_id: clientId.trim(),
 					client_secret: password,
 				}),
@@ -256,7 +257,7 @@ function ConnectionForm({
 						<Input
 							value={scope}
 							onChange={(event) => setScope(event.target.value)}
-							placeholder="Use the server’s default scopes"
+							placeholder={defaultScope || "Use the server’s default scopes"}
 						/>
 					</Field>
 					{callback === undefined ? null : (

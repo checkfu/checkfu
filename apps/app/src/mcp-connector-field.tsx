@@ -6,6 +6,9 @@ import type * as React from "react"
 
 const entries: ReadonlyArray<readonly [string, ConnectorDefinition]> = Object.entries(connectors)
 
+export const defaultMcpOAuthScopes = (url: string): string =>
+	entries.find(([, entry]) => entry.mcp.url === url)?.[1].mcp.oauthDefaultScopes?.join(" ") ?? ""
+
 export function McpConnectorField({
 	url,
 	auth,
