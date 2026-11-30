@@ -13,16 +13,32 @@ const token = "test-codex-route-token"
 const receipt = "CHECKFU_ORDER_927"
 const input = "Find the receipt for order 42."
 const argumentsOfCall = { order: "42" }
+const commentary = "Checking the recorded order."
+const finalText = `Received ${receipt}.`
 
 await it(
 	"continues Codex with a retained tool result in a new App Server process",
 	{ timeout: 60_000 },
 	async () => {
 		const provider = await startFakeOpenAIResponsesServer(({ body, toolNames }) => {
+			const earlier = JSON.stringify(body["input"])
+			if (earlier.includes(finalText)) {
+				return { kind: "reply", text: "The receipt was confirmed." }
+			}
 			const name = toolNames.find((name) => /^cf\d+_mcp__orders__lookup_order$/u.test(name))
 			assert.ok(name !== undefined)
-			return JSON.stringify(body["input"]).includes(receipt)
-				? { kind: "reply", text: `Received ${receipt}.` }
+			return earlier.includes(receipt)
+				? {
+						kind: "reply",
+						text: finalText,
+						messages: [
+							{ text: commentary, phase: "commentary" },
+							{ text: "Unphased progress." },
+							{ text: finalText, phase: "final_answer", id: "msg_retained_final" },
+							{ text: "Unphased repeat.", id: "msg_retained_final" },
+							{ text: "Late progress.", phase: "commentary", id: "msg_retained_final" },
+						],
+					}
 				: { kind: "tool_call", name, arguments: argumentsOfCall, callId }
 		})
 		const cwd = await mkdtemp(join(tmpdir(), "checkfu-codex-test-"))
@@ -65,7 +81,7 @@ await it(
 					{ id: callId, name: toolName, arguments: argumentsOfCall, text: receipt, isError: false },
 				],
 			})
-			assert.deepEqual(reply, { type: "reply", text: `Received ${receipt}.` })
+			assert.deepEqual(reply, { type: "reply", text: finalText })
 			assert.equal(provider.requests.length, 2)
 			const restored = provider.requests[1]
 			assert.ok(restored !== undefined)
@@ -79,6 +95,31 @@ await it(
 				provider.requests.map(({ authorization }) => authorization),
 				[`Bearer ${token}`, `Bearer ${token}`],
 			)
+			if (reply.type !== "reply") {
+				throw new Error("Expected the completed reply.")
+			}
+			const followup = await runCodexStep({
+				...request,
+				history: [...request.history, { role: "assistant", text: reply.text }],
+				input: "Confirm it.",
+				results: [],
+			})
+			assert.deepEqual(followup, { type: "reply", text: "The receipt was confirmed." })
+			const prior = provider.requests[2]?.assistantTexts ?? []
+			assert.equal(prior.filter((message) => message === finalText).length, 1)
+			assert.equal(
+				prior.some((message) => message.includes(commentary)),
+				false,
+			)
+			provider.setHandler(() => ({
+				kind: "reply",
+				text: "",
+				messages: [
+					{ text: "", phase: "final_answer" },
+					{ text: "", phase: "final_answer" },
+				],
+			}))
+			assert.deepEqual(await runCodexStep({ ...request, results: [] }), { type: "reply", text: "" })
 		} finally {
 			await provider.close()
 			await rm(cwd, { recursive: true, force: true })
