@@ -15,6 +15,8 @@ import {
 	ArtifactMount,
 	SkillMount,
 	MemoryStoreResource,
+	SessionResourceId,
+	fileMountPath,
 } from "../../src/Session/SessionResource.ts"
 
 export class MountAccepted extends Domain.Event("mount.accepted", {}) {}
@@ -39,16 +41,35 @@ const rejects = [
 	MemoryStoreNotFound,
 	MemoryStoreArchivedError,
 ] as const
+
+const FileEvidence = Schema.Struct({
+	file_id: FileMount.fields.file_id,
+	size: FileMount.fields.size,
+	sha256: FileMount.fields.sha256,
+})
+
+// The guard reads the owner, size and digest. Supply valid, distinct paths so
+// counterexamples can replay without the solver having to generate paths.
+const fileMounts = (resources: ReadonlyArray<typeof FileEvidence.Type>): ReadonlyArray<FileMount> =>
+	resources.map((resource, index) => ({
+		...resource,
+		id: SessionResourceId.make(`mount-${index}`),
+		type: "file",
+		mount_path: fileMountPath(`proof-${index}.txt`),
+	}))
+
 export class CheckFile extends Domain.Command("CheckFile", {
-	input: { resources: Schema.Array(FileMount) },
+	input: { resources: Schema.Array(FileEvidence) },
 	events: [MountAccepted],
 	rejects,
 }) {}
 export class CheckFileDecision extends Domain.Decision(CheckFile, {
 	reads: { marker: MountCheck, files: File },
-	keyOf: (cmd) => ({ marker: "check", files: mountedKeys(cmd.resources).files }),
+	keyOf: (cmd) => ({ marker: "check", files: mountedKeys(fileMounts(cmd.resources)).files }),
 	decide: ({ marker, files }, cmd) =>
-		mountedRefusal(cmd.resources, files, [], []) ?? [marker.record(new MountAccepted())],
+		mountedRefusal(fileMounts(cmd.resources), files, [], []) ?? [
+			marker.record(new MountAccepted()),
+		],
 	transitions: {
 		TheAcceptedFileIsReadyAndMatchesItsContent: ({ before, command }) =>
 			Boolean.every([

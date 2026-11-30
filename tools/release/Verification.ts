@@ -1649,7 +1649,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Refuse a retired owner at mixed mount capacity and admit the repaired request once",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP, native Workerd Durable Objects and D1, all guarded resource limits at once",
+			"Authenticated HTTP, Workerd Durable Objects and D1 at all guarded resource limits. A ready upload with identical bytes cannot substitute for the retired File.",
 	},
 	{
 		id: "artifact-mount",
@@ -1857,7 +1857,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Check mounted file admission against production keys and original content",
 		surfaces: [],
 		boundary:
-			"Alchemy/Z3; shared production mount guard; file resource lists bounded to two items; not an unbounded admission transaction proof",
+			"Alchemy/Z3 with the production owner, size and digest schemas and constructed valid mount paths. File resource lists are bounded to two items.",
 	},
 	{
 		id: "artifact-admission-guard",
@@ -1875,7 +1875,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "At mixed mount capacity, check each owner before creating or starting a Session",
 		surfaces: [],
 		boundary:
-			"Production admission decision and event recording for each guarded owner at the supported limits in idle, started, and queued admissions; separate from the symbolic and native storage checks",
+			"Production admission decision and event recording at the supported limits in idle, started, and queued modes. Each File has a separate owner with identical bytes to challenge the identity check.",
 	},
 	{
 		id: "memory-admission-guard",

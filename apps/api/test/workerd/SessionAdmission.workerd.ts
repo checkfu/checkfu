@@ -7,7 +7,7 @@ import {
 	MAX_SESSION_SKILLS,
 } from "@checkfu/sdk/Schemas"
 import { expect, it } from "vitest"
-import { AUTH_HEADERS, apiAt, startAlchemyDev } from "./WorkerdStack.ts"
+import { AUTH_HEADERS, apiAt, sha256Hex, startAlchemyDev } from "./WorkerdStack.ts"
 
 const startAdmissionFixture = () => {
 	const unusedProvider = "http://127.0.0.1:1"
@@ -101,6 +101,8 @@ it(
 	async () => {
 		const worker = await startAdmissionFixture()
 		const { apiFetch, apiJson } = apiAt(() => worker.baseUrl)
+		const fileContents = "Report template shared by separate uploads.\n"
+		const fileDigest = sha256Hex(fileContents)
 		const create = async (path: string, body: unknown) => {
 			const response = await apiJson<{ readonly id: string }>(path, { method: "POST", body })
 			expect(response.status, JSON.stringify(response.body)).toBe(201)
@@ -112,10 +114,14 @@ it(
 				const response = await fetch(`${worker.baseUrl}/v1/files?filename=${name}.txt`, {
 					method: "POST",
 					headers: { ...AUTH_HEADERS, "content-type": "text/plain" },
-					body: name,
+					body: fileContents,
 				})
 				expect(response.status, name).toBe(201)
-				const { id } = (await response.json()) as { readonly id: string }
+				const { id, sha256 } = (await response.json()) as {
+					readonly id: string
+					readonly sha256: string
+				}
+				expect(sha256, name).toBe(fileDigest)
 				return { id, input: { type, file_id: FileId.make(id) } satisfies MountInput }
 			}
 			if (type === "memory_store") {

@@ -306,9 +306,10 @@ it(
 	"checks every guarded owner at mixed mount capacity in all admission modes",
 	{ tags: ["acceptance", "mixed-mount-owner-check"] },
 	() => {
-		const files = Array.from({ length: MAX_SESSION_FILES }, (_, index) =>
-			fileMount(`file-${index}`, index + 1),
-		)
+		const files = Array.from({ length: MAX_SESSION_FILES }, (_, index) => {
+			const content = Math.floor(index / 2)
+			return { ...fileMount(`file-${index}`, content + 1), sha256: `digest-${content}` }
+		})
 		const artifacts = Array.from({ length: MAX_SESSION_ARTIFACTS }, (_, index) =>
 			artifactMount(`artifact-${index}`, 2),
 		)
@@ -394,6 +395,7 @@ it(
 				for (const faulty of [
 					{ ...state, size: state.size + 1 },
 					{ ...state, sha256: "wrong" },
+					{ ...state, status: "deleted" },
 				]) {
 					const files = owners.files.map((owner) =>
 						owner.id === id ? { id, state: faulty } : owner,
@@ -403,6 +405,13 @@ it(
 						file_id: id,
 					})
 				}
+				const unrelated = owners.files.map((owner) =>
+					owner.id === id ? { id: `unrelated-${id}`, state } : owner,
+				)
+				expect(admit({ ...owners, files: unrelated }), id).toMatchObject({
+					_tag: "FileNotFound",
+					file_id: id,
+				})
 			}
 			for (const { id } of owners.artifacts) {
 				const stale = owners.artifacts.map((owner) =>

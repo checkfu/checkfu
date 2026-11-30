@@ -53,6 +53,9 @@ for (const { name, id, decision, rule, verdict } of checks) {
 				},
 			})
 			expect(report.accepted, description).toBe(true)
+			if (id === "file-admission-guard") {
+				expect(report.unread, description).toEqual([])
+			}
 			expect(report.rules.find((entry) => entry.name === rule)?.verdict, description).toEqual(
 				verdict,
 			)
