@@ -148,3 +148,14 @@ it.each([
 	expect(reply.text.isWellFormed()).toBe(true)
 	expect(reply.text.length).toBeLessThanOrEqual(MAX_MESSAGE_TEXT_LENGTH)
 })
+
+it("decodes the endpoint error for an empty provider reply", async () => {
+	const { step } = example(() => Response.json({ choices: [] }))
+	await expect(step()).resolves.toEqual({ version: 1, type: "error" })
+})
+
+it("rejects an endpoint reply whose text is not a string", () => {
+	expect(() => decodeResponse(JSON.stringify({ version: 1, type: "reply", text: 123 }))).toThrow(
+		"Expected string",
+	)
+})

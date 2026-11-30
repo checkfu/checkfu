@@ -30,6 +30,7 @@
 				"$TURBO_ROOT$/alchemy.run.ts",
 				"$TURBO_ROOT$/apps/app/package.json",
 				"$TURBO_ROOT$/apps/app/worker.ts",
+				"$TURBO_ROOT$/examples/custom-harness/worker.mjs",
 				"$TURBO_ROOT$/packages/domain/src/Artifact/types/**",
 				"$TURBO_ROOT$/packages/ui/package.json",
 				"$TURBO_ROOT$/packages/ui/src/theme-script.ts"
