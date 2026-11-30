@@ -107,9 +107,11 @@ await it(
 			},
 			load: async (key) => entries.get(keyOf(key)) ?? null,
 		}
+		const decodeObject = Schema.decodeUnknownSync(Schema.JsonObject)
 		const providerRequests: Array<string> = []
 		const failures: Array<unknown> = []
 		let calls = 0
+		let checkedResult = false
 		const server = createServer((request, response) => {
 			void (async () => {
 				assert.equal(request.headers.authorization, `Bearer ${token}`)
@@ -126,8 +128,18 @@ await it(
 						return
 					}
 					if (body["method"] === "tools/call") {
+						assert.ok(checkedResult, "Claude called a tool without a Checkfu result.")
+						const params = decodeObject(body["params"])
+						assert.equal(params["name"], alias)
+						assert.deepEqual(params["arguments"], argumentsOfCall)
+						assert.equal(decodeObject(params["_meta"])["claudecode/toolUseId"], callId)
 						calls++
-						throw new Error("Claude executed a tool without a Checkfu result.")
+						sendJson(response, {
+							jsonrpc: "2.0",
+							id: body["id"],
+							result: { content: [{ type: "text", text: receipt }], isError: false },
+						})
+						return
 					}
 					if (body["method"] === "server/discover") {
 						sendJson(response, {
@@ -178,6 +190,7 @@ await it(
 			})
 			assert.equal(calls, 0)
 			assert.ok(entries.size > 0)
+			checkedResult = true
 			const continued = await runClaudeStep({
 				...request,
 				resume: true,
@@ -186,12 +199,10 @@ await it(
 					id: callId,
 					alias,
 					arguments: argumentsOfCall,
-					text: receipt,
-					isError: false,
 				},
 			})
 			assert.deepEqual(continued, { type: "reply", text: `Received ${receipt}.` })
-			assert.equal(calls, 0)
+			assert.equal(calls, 1)
 			assert.deepEqual(failures, [])
 			assert.equal(providerRequests.length, 2)
 			assert.match(providerRequests[1] ?? "", new RegExp(`"tool_use_id":"${callId}"`))

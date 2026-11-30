@@ -97,7 +97,7 @@ it("selects the published native image from a managed source archive", async () 
 	expect(await nativeImageTag(extracted)).not.toBe(published)
 })
 
-const fixture = async () => {
+const fixture = async (protocol = 3) => {
 	const runtime = await archive({ "bin/bun": "verified runtime" })
 	const runtimeSpec = {
 		version: "1.4.2",
@@ -109,7 +109,7 @@ const fixture = async () => {
 		},
 	}
 	const source = await archive({
-		"checkfu.deployment.json": JSON.stringify({ protocol: 3, runtime: runtimeSpec }),
+		"checkfu.deployment.json": JSON.stringify({ protocol, runtime: runtimeSpec }),
 		"alchemy.run.ts": "export default 'production stack'",
 		"bun.lock": "frozen dependencies",
 		"apps/api/test/persisted/Persisted.lock.json": "shipped baseline",
@@ -543,6 +543,30 @@ describe("managed deployment lifecycle", () => {
 		)
 		expect(recovered).toMatchObject(source(first))
 		expect(f.calls).toEqual(["latest", `source:${first}`, "runtime", "install"])
+	})
+
+	it("loads a retained protocol 2 source for retry and destroy", async () => {
+		const directory = await temporary()
+		const current = await fixture()
+		const previous = await fixture(2)
+		const deploying = await prepareManaged(
+			directory,
+			{ operation: "deploy" },
+			current.options,
+			signal(),
+		)
+		await beginApply(deploying.dataRoot, source(first))
+		await rm(deploying.root, { recursive: true })
+		for (const operation of ["deploy", "destroy"] as const) {
+			const recovered = await prepareManaged(
+				directory,
+				{ operation, stage: deploying.stage },
+				previous.options,
+				signal(),
+			)
+			expect(recovered).toMatchObject(source(first))
+		}
+		expect(previous.calls).not.toContain("latest")
 	})
 
 	it("repairs missing dependencies without fetching recorded source or disturbing stage data", async () => {

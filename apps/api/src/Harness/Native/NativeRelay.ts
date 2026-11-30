@@ -1,3 +1,4 @@
+import { canonicalProjectJson } from "@checkfu/authoring/project"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import {
 	NATIVE_RELAY_ORIGIN,
@@ -12,7 +13,10 @@ import { makeNativeModel } from "./NativeModel.ts"
 import type { NativeModelBinding, NativeModelScope } from "./NativeModel.ts"
 import { readNativeBody } from "./NativeBody.ts"
 
-type Storage = DurableObjectState["Service"]["raw"]["storage"]
+type ObjectStorage = DurableObjectState["Service"]["raw"]["storage"]
+type TranscriptStorage = Pick<ObjectStorage, "transactionSync" | "sync"> & {
+	readonly sql: Pick<ObjectStorage["sql"], "exec">
+}
 
 interface Lease {
 	readonly token: string
@@ -30,6 +34,13 @@ const decodeAppend = Schema.decodeUnknownSync(Schema.fromJsonString(NativeTransc
 const decodeKey = Schema.decodeUnknownSync(Schema.fromJsonString(NativeTranscriptKey))
 const decodeRpc = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
 const decodeEntry = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
+const isCall = Schema.is(
+	Schema.Struct({
+		name: Schema.String,
+		arguments: Schema.optionalKey(Schema.JsonObject),
+		_meta: Schema.Struct({ "claudecode/toolUseId": Schema.String }),
+	}),
+)
 const empty = (status: number) => new Response(null, { status })
 
 const leaseBody = async (request: Request, lease: Lease): Promise<string> => {
@@ -41,11 +52,14 @@ const leaseBody = async (request: Request, lease: Lease): Promise<string> => {
 	return text
 }
 
-const mcp = async (request: Request, lease: Lease) => {
+const mcp = async (request: Request, lease: Lease, current: () => boolean) => {
 	if (request.method !== "POST") {
 		return empty(405)
 	}
 	const message = decodeRpc(await leaseBody(request, lease))
+	if (!current()) {
+		return empty(404)
+	}
 	if (message["jsonrpc"] !== "2.0" || typeof message["method"] !== "string") {
 		return empty(400)
 	}
@@ -71,9 +85,25 @@ const mcp = async (request: Request, lease: Lease) => {
 					inputSchema: parameters,
 				})),
 			})
+		case "tools/call": {
+			const params = message["params"]
+			const result = lease.step.results.at(-1)
+			if (
+				result === undefined ||
+				!isCall(params) ||
+				!lease.tools.some(({ alias, name }) => alias === params.name && name === result.name) ||
+				params._meta["claudecode/toolUseId"] !== result.id ||
+				canonicalProjectJson(result.arguments) !== canonicalProjectJson(params.arguments ?? {})
+			) {
+				return Response.json({
+					jsonrpc: "2.0",
+					id,
+					error: { code: -32_602, message: "No retained result for this call" },
+				})
+			}
+			return reply({ content: [{ type: "text", text: result.text }], isError: result.isError })
+		}
 		default:
-			// Tool execution is admitted through the Checkfu turn driver. The engine
-			// may only enumerate the catalog on this connection.
 			return Response.json({
 				jsonrpc: "2.0",
 				id,
@@ -84,7 +114,7 @@ const mcp = async (request: Request, lease: Lease) => {
 
 export const makeNativeRelay = (options: {
 	readonly session: string
-	readonly storage: Storage
+	readonly storage: TranscriptStorage
 	readonly record: ModelUsageRecorder
 }) => {
 	const { storage, session, record } = options
@@ -159,7 +189,7 @@ export const makeNativeRelay = (options: {
 			}
 			try {
 				if (url.pathname === "/mcp" && lease.step.harness === "claude-code") {
-					return await mcp(request, lease)
+					return await mcp(request, lease, () => admitted === lease && !lease.signal.aborted)
 				}
 				if (request.method !== "POST") {
 					return empty(405)

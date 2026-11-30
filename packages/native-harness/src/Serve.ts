@@ -80,8 +80,6 @@ const runStep = (step: NativeStepRequest, signal: AbortSignal): Promise<NativeSt
 			id: result.id,
 			alias,
 			arguments: result.arguments,
-			text: result.text,
-			isError: result.isError,
 		},
 	})
 }
