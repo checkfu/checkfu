@@ -545,6 +545,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 					"readOutputs",
 					"readSkill",
 					"recoverTurn",
+					"runManagedProviderTurn",
 					"runTurn",
 					"sealVault",
 					"stageMcpAuthorization",
