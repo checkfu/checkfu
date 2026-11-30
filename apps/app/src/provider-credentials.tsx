@@ -1,4 +1,4 @@
-import {
+import type {
 	ProviderCredential,
 	ProviderCredentialId,
 	ProviderCredentialProvider,
@@ -8,7 +8,6 @@ import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { Input, Select } from "@checkfu/ui/input"
 import { queryOptions, useQuery } from "@tanstack/react-query"
-import * as Schema from "effect/Schema"
 import type * as React from "react"
 import { useRef, useState } from "react"
 import { Confirm } from "./confirm.tsx"
@@ -20,21 +19,50 @@ const names = {
 	openrouter: "OpenRouter",
 } as const
 
-const isId = Schema.is(ProviderCredentialId)
-const isProvider = Schema.is(ProviderCredentialProvider)
-const decodeList = Schema.decodeUnknownSync(
-	Schema.Struct({ data: Schema.Array(ProviderCredential) }),
-)
+const isId = (value: string): value is ProviderCredentialId => /^pcrd_[0-9a-f]{32}$/u.test(value)
+const isProvider = (value: string): value is ProviderCredentialProvider =>
+	Object.hasOwn(names, value)
+type CredentialChoice = Pick<ProviderCredential, "id" | "provider" | "display_name">
+
+function isCredentialChoice(entry: unknown): entry is CredentialChoice {
+	return (
+		typeof entry === "object" &&
+		entry !== null &&
+		"id" in entry &&
+		typeof entry.id === "string" &&
+		isId(entry.id) &&
+		"provider" in entry &&
+		typeof entry.provider === "string" &&
+		isProvider(entry.provider) &&
+		"display_name" in entry &&
+		typeof entry.display_name === "string"
+	)
+}
 const path = "/v1/provider_credentials"
 
 const providerCredentials = queryOptions({
 	queryKey: ["provider-credentials"],
 	queryFn: async ({ signal }) => {
-		const response = await fetch(path, { signal })
+		const response = await fetch(path, {
+			signal,
+			mode: "same-origin",
+			redirect: "error",
+			cache: "no-store",
+		})
 		if (!response.ok) {
 			throw new Error("Provider credentials could not be loaded.")
 		}
-		return decodeList(await response.json()).data
+		const body: unknown = await response.json()
+		if (
+			typeof body !== "object" ||
+			body === null ||
+			!("data" in body) ||
+			!Array.isArray(body.data) ||
+			!body.data.every(isCredentialChoice)
+		) {
+			throw new Error("The provider credential list is invalid.")
+		}
+		return body.data
 	},
 	retry: false,
 })
@@ -52,8 +80,11 @@ export function ModelCredentialField({
 	return (
 		<Field
 			label="Model credential"
-			description="Select a key for the model’s provider. Manage keys under Vaults."
-			error={list.isError ? "Provider credentials could not be loaded." : undefined}
+			description={
+				list.isError
+					? "Provider credentials could not be loaded."
+					: "Select a key for the model’s provider. Manage keys under Vaults."
+			}
 		>
 			<Select
 				value={value ?? ""}
@@ -80,7 +111,7 @@ export function ProviderCredentialsPanel(): React.JSX.Element {
 	const list = useQuery(providerCredentials)
 	const [provider, setProvider] = useState<ProviderCredentialProvider>("openai")
 	const [name, setName] = useState("")
-	const [confirming, setConfirming] = useState<ProviderCredential | null>(null)
+	const [confirming, setConfirming] = useState<CredentialChoice | null>(null)
 	const input = useRef<HTMLInputElement>(null)
 	const attempt = useRef<string | undefined>(undefined)
 
@@ -90,6 +121,8 @@ export function ProviderCredentialsPanel(): React.JSX.Element {
 			const id = (attempt.current ??= `pcrd_${crypto.randomUUID().replaceAll("-", "")}`)
 			const response = await fetch(`${path}/${id}`, {
 				method: "PUT",
+				mode: "same-origin",
+				redirect: "error",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({ provider, display_name: name.trim(), key }),
 			})
@@ -114,7 +147,11 @@ export function ProviderCredentialsPanel(): React.JSX.Element {
 	)
 	const revoke = useAction(
 		async (id: ProviderCredentialId) => {
-			const response = await fetch(`${path}/${id}`, { method: "DELETE" })
+			const response = await fetch(`${path}/${id}`, {
+				method: "DELETE",
+				mode: "same-origin",
+				redirect: "error",
+			})
 			if (!response.ok) {
 				throw new Error("Could not revoke the credential.")
 			}
