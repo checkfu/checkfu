@@ -364,7 +364,7 @@ if (!MACHINE_ENV_NAME.test("DEPLOY_TOKEN") || !isReservedMachineEnv("PATH")) {
 				"--input-type=module",
 				"--eval",
 				`import assert from "node:assert/strict"
-import { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
+import { CUSTOM_HARNESS_STREAM_TYPE, CustomHarnessRequest, CustomHarnessResponse, CustomHarnessStreamFrame } from "@checkfu/sdk/CustomHarness"
 import { decodeUnknownSync } from "effect/Schema"
 
 const request = {
@@ -387,7 +387,12 @@ const decodeResponse = decodeUnknownSync(CustomHarnessResponse)
 const reply = { version: 1, type: "reply", text: "Saved." }
 const call = { version: 1, type: "tool_call", id: "save", name: "write", arguments: {} }
 assert.deepEqual(decodeResponse(reply), reply)
-assert.deepEqual(decodeResponse(call), call)`,
+assert.deepEqual(decodeResponse(call), call)
+assert.equal(CUSTOM_HARNESS_STREAM_TYPE, "application/x-ndjson")
+const decodeFrame = decodeUnknownSync(CustomHarnessStreamFrame)
+const delta = { version: 1, type: "text_delta", text: "Saved." }
+assert.deepEqual(decodeFrame(delta), delta)
+assert.deepEqual(decodeFrame(reply), reply)`,
 			],
 			{ cwd: consumer, env: env(), timeout: 10_000 },
 		)

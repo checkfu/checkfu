@@ -87,7 +87,7 @@ const readStream = async (
 	const decoder = new TextDecoder("utf-8", { fatal: true })
 	const cancel = () => void reader.cancel().catch(() => undefined)
 	signal.addEventListener("abort", cancel, { once: true })
-	let buffer = ""
+	let pending: Array<string> = []
 	let bytes = 0
 	let result: CustomHarnessResponse | undefined
 	let ended = false
@@ -111,6 +111,28 @@ const readStream = async (
 		}
 		return true
 	}
+	const decode = (input?: Uint8Array) => {
+		try {
+			return decoder.decode(input, { stream: input !== undefined })
+		} catch {
+			return undefined
+		}
+	}
+	const consumeChunk = (text: string) => {
+		let start = 0
+		for (let end = text.indexOf("\n"); end >= 0; end = text.indexOf("\n", start)) {
+			pending.push(text.slice(start, end))
+			if (!consume(pending.join(""))) {
+				return false
+			}
+			pending = []
+			start = end + 1
+		}
+		if (start < text.length) {
+			pending.push(text.slice(start))
+		}
+		return true
+	}
 	try {
 		for (;;) {
 			signal.throwIfAborted()
@@ -118,7 +140,13 @@ const readStream = async (
 			signal.throwIfAborted()
 			if (chunk.done) {
 				ended = true
-				if (!consume(buffer + decoder.decode()) || result === undefined) {
+				const tail = decode()
+				if (
+					tail === undefined ||
+					!consumeChunk(tail) ||
+					!consume(pending.join("")) ||
+					result === undefined
+				) {
 					return invalidResponse
 				}
 				return outcomeOf(
@@ -132,9 +160,8 @@ const readStream = async (
 			if (bytes > MAX_CUSTOM_HARNESS_RESPONSE_BYTES) {
 				return invalidResponse
 			}
-			const lines = (buffer + decoder.decode(chunk.value, { stream: true })).split("\n")
-			buffer = lines.pop() ?? ""
-			if (!lines.every(consume)) {
+			const text = decode(chunk.value)
+			if (text === undefined || !consumeChunk(text)) {
 				return invalidResponse
 			}
 		}
@@ -174,7 +201,8 @@ const postStep = async (
 			return unavailable
 		}
 		if (
-			response.headers.get("content-type")?.split(";", 1)[0]?.trim() === CUSTOM_HARNESS_STREAM_TYPE
+			response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() ===
+			CUSTOM_HARNESS_STREAM_TYPE
 		) {
 			return response.body === null
 				? invalidResponse
