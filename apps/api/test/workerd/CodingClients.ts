@@ -208,6 +208,16 @@ export const installCodingClients = async () => {
 					sdkSchedule,
 					cli: cliDriver(false),
 					yaml: cliDriver(true),
+					interruptFromCli: async (id: string) => {
+						await cli([
+							"sessions:events",
+							"send",
+							"--session-id",
+							id,
+							"--event",
+							JSON.stringify({ type: "user.interrupt" }),
+						])
+					},
 					sendEvents: (
 						surface: "sdk" | "cli" | "yaml",
 						id: string,
