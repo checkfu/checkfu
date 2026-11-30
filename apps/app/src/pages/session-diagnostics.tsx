@@ -25,7 +25,6 @@ function RecordedEvents({ events }: { readonly events: ReadonlyArray<JsonSession
 	const pageCount = Math.max(1, Math.ceil(filtered.length / EVENTS_PER_PAGE))
 	const currentPage = Math.min(page, pageCount - 1)
 	const visible = filtered.slice(currentPage * EVENTS_PER_PAGE, (currentPage + 1) * EVENTS_PER_PAGE)
-	const selected = visible.find((event) => event.id === selectedId)
 	const showPage = (next: number) => {
 		setPage(next)
 		setSelectedId(null)
@@ -61,11 +60,20 @@ function RecordedEvents({ events }: { readonly events: ReadonlyArray<JsonSession
 									type="button"
 									variant={event.id === selectedId ? "outline" : "ghost"}
 									size="sm"
-									aria-pressed={event.id === selectedId}
-									onClick={() => setSelectedId(event.id)}
+									aria-expanded={event.id === selectedId}
+									onClick={() => setSelectedId(event.id === selectedId ? null : event.id)}
 								>
 									#{event.seq} {event.type}
 								</Button>
+								{event.id === selectedId ? (
+									<pre
+										aria-label="Selected event JSON"
+										tabIndex={0}
+										className="max-h-80 overflow-auto rounded-md bg-muted p-3 text-xs"
+									>
+										{JSON.stringify(event, null, 2)}
+									</pre>
+								) : null}
 							</li>
 						))}
 					</ol>
@@ -93,17 +101,6 @@ function RecordedEvents({ events }: { readonly events: ReadonlyArray<JsonSession
 						</Button>
 					</div>
 				) : null}
-				{selected === undefined ? null : (
-					<div className="space-y-1">
-						<h3 className="text-sm font-medium">Event #{selected.seq}</h3>
-						<pre
-							aria-label="Selected event JSON"
-							className="max-h-80 overflow-auto rounded-md bg-muted p-3 text-xs"
-						>
-							{JSON.stringify(selected, null, 2)}
-						</pre>
-					</div>
-				)}
 			</section>
 		</details>
 	)

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Checkfu } from "@checkfu/sdk"
+import type { JsonSessionEvent } from "@checkfu/sdk/client"
 import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { expect, it } from "vitest"
@@ -218,9 +219,11 @@ it.skipIf(!required && !chrome)(
 								}
 								await view(path, "events through sequence")
 								await view(path, "Fix the failing test.")
-								const actual = (await other.sessions.events.list(session.id)).data.toSorted(
-									(left, right) => left.seq - right.seq,
-								)
+								const retained: Array<JsonSessionEvent> = []
+								for await (const event of other.sessions.events.list(session.id, { limit: 2 })) {
+									retained.push(event)
+								}
+								const actual = retained.toSorted((left, right) => left.seq - right.seq)
 								const savedMessage = actual.find((event) => event.type === "user.message")
 								assert.ok(savedMessage)
 								expect(actual.some((event) => event.type !== "user.message")).toBe(true)
@@ -255,7 +258,7 @@ it.skipIf(!required && !chrome)(
 								await chooseEventType("")
 								await until(
 									() =>
-										evaluate<boolean>(`${eventPanel}.querySelectorAll("ol li").length === ${actual.length} &&
+										evaluate<boolean>(`${eventPanel}.querySelectorAll("ol li").length === ${Math.min(actual.length, 20)} &&
 											${eventPanel}.querySelector("pre") === null`),
 									"all captured event rows with selection cleared",
 								)
