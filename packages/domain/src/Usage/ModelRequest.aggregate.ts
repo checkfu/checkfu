@@ -79,6 +79,8 @@ export class ModelRequest extends Domain.Aggregate("ModelRequest", {
 	},
 	events: [ModelRequestStarted, ModelRequestAdmissionClosed, ModelRequestSettled],
 	invariants: {
+		UninitializedRequestsHaveNoOwnerOrSequence: (s) =>
+			s.status !== "" || (s.session_id === "" && s.sequence === 0 && s.turn === 0),
 		ARecordedRequestHasItsOwnerAndPricing: (s) =>
 			s.status === "" ||
 			s.status === "closed" ||

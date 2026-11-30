@@ -140,6 +140,7 @@ const REPOSITORY = {
 }
 
 const STANDING = {
+	"ModelRequest.UninitializedRequestsHaveNoOwnerOrSequence": "proved",
 	"ModelRequest.ARecordedRequestHasItsOwnerAndPricing": "proved",
 	"ModelRequest.ClosedAdmissionHasAnOwnerAndNoRequestSequence": "proved",
 	"ModelRequest.OnlyASettledRequestHasKnownUsage": "proved",
