@@ -69,11 +69,18 @@ const PublicationMessage = UiSchema.TaggedEnum({
 })
 type PublicationMessage = typeof PublicationMessage.Type
 
+const isDescriptionContent = <M>(value: View.Input<M>): value is View.Children<M, never> =>
+	Array.isArray(value)
+
 function facts<M>(h: Html.H<M>, fields: ReadonlyArray<readonly [string, View.Input<M>]>) {
 	return DescriptionList(
 		h,
 		fields.flatMap(([label, value]) => {
-			const [term, definition] = Description(h, label, [value])
+			const [term, definition] = Description(
+				h,
+				label,
+				isDescriptionContent(value) ? value : [value],
+			)
 			return [term.key(`${label}-label`), definition.key(label)]
 		}),
 	)
