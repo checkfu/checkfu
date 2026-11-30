@@ -59,6 +59,7 @@ const suite = {
 	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
+	mountDecision: "packages/domain/test/MountedSession.test.ts",
 	usage: "apps/api/test/Api.model-usage.test.ts",
 	providerUsage: "apps/api/test/PiModelUsage.test.ts",
 	usageUi: "apps/app/test/session-usage.test.tsx",
@@ -1683,6 +1684,15 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: [],
 		boundary:
 			"Alchemy/Z3; shared production mount guard with one artifact/skill participant; full multi-participant admission is separate",
+	},
+	{
+		id: "mixed-mount-owner-check",
+		group: "domain",
+		file: suite.mountDecision,
+		promise: "At mixed mount capacity, check each owner before creating or starting a Session",
+		surfaces: [],
+		boundary:
+			"Production admission decision and event recording for each guarded owner at the supported limits in idle, started, and queued admissions; separate from the symbolic and native storage checks",
 	},
 	{
 		id: "memory-admission-guard",
