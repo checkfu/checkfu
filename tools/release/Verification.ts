@@ -772,10 +772,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "harnesses",
 		file: suite.providerCredentials,
 		promise:
-			"Keep the pinned provider key through compatible Session runtime changes and refuse revoked keys",
+			"Keep the pinned provider key through compatible Session runtime changes and explain revocation before recording another model request",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP, actual Workers and Durable Objects, and a scripted provider that records outgoing credential use",
+			"authenticated HTTP, actual Workers and Durable Objects, independent usage reads, and a scripted provider that records outgoing credential use",
 	},
 	{
 		id: "harness-automation-handoff",

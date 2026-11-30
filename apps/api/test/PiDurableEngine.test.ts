@@ -7,7 +7,7 @@ import { CreateAgent } from "@checkfu/domain/Agent/CreateAgent.command"
 import { CreateAgentDecision } from "@checkfu/domain/Agent/CreateAgent.decision"
 import { Harness, clampHarnessReply } from "@checkfu/domain/Session/Harness.external"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
-import { MAX_THINKING_TEXT_LENGTH } from "@checkfu/sdk/Schemas"
+import { MAX_THINKING_TEXT_LENGTH, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import type { AssistantMessage, TranscriptContext } from "@earendil-works/pi-ai"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
@@ -90,6 +90,7 @@ import {
 	providerError,
 	sendRequest,
 } from "./helpers/ApiHarness.ts"
+import { ActiveUsage, SettledUsage } from "../src/Pi/PiTurnUsage.ts"
 import { createInMemoryPiDurableBackend, storedWrites } from "./helpers/InMemoryPiBackend.ts"
 import type { InMemoryPiDurableBackend, InMemoryStorage } from "./helpers/InMemoryPiBackend.ts"
 import {
@@ -2652,6 +2653,132 @@ describe("turn engine", () => {
 			error: { _tag: "TurnInterrupted" },
 		})
 	}, 20_000)
+
+	it("replays a completed turn after its model credential is revoked", async () => {
+		const prompts: Array<string> = []
+		const inner = await createInMemoryPiDurableBackend(
+			makeScriptedPiModels(async (model, context) => {
+				const prompt = extractLastUserText(context)
+				prompts.push(prompt)
+				return makeAssistantReply(model, null, `Echo: ${prompt}`, 1, 1)
+			}),
+		)
+		let active = true
+		const backend = { ...inner, hasModelCredential: async () => active }
+		const first: HarnessTurnRequest = {
+			operationId: "turn:1",
+			turn: 1,
+			unpublishedOperationIds: [],
+			provider: "openai",
+			modelId: "gpt-4o-mini",
+			modelCredentialId: ProviderCredentialId.make("pcrd_00000000000000000000000000000001"),
+			system: null,
+			text: "Prepare a reading list.",
+		}
+		try {
+			const completed = await Effect.runPromise(runPiDurableTurn(backend, first))
+			expect(completed).toMatchObject({
+				ok: true,
+				reply: { text: "Echo: Prepare a reading list." },
+			})
+			active = false
+			expect(await Effect.runPromise(runPiDurableTurn(backend, first))).toEqual(completed)
+			const next = { ...first, operationId: "turn:2", turn: 2, text: "Add one more item." }
+			expect(await Effect.runPromise(runPiDurableTurn(backend, next))).toMatchObject({
+				ok: false,
+				error: { _tag: "TurnFailed", error_type: "model_credential_unavailable" },
+			})
+			expect(prompts).toEqual([first.text])
+		} finally {
+			await inner.close()
+		}
+	})
+
+	it("honors interruption while it checks an unavailable model credential", async () => {
+		const inner = await createInMemoryPiDurableBackend(
+			makeScriptedPiModels(async () => {
+				throw new Error("Unexpected model request.")
+			}),
+		)
+		const checking = Promise.withResolvers<void>()
+		const available = Promise.withResolvers<boolean>()
+		let cancelled = false
+		const backend = {
+			...inner,
+			isCancelled: () => cancelled,
+			hasModelCredential: () => {
+				checking.resolve()
+				return available.promise
+			},
+		}
+		try {
+			const result = Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId: "turn:1",
+					turn: 1,
+					unpublishedOperationIds: [],
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					modelCredentialId: ProviderCredentialId.make("pcrd_00000000000000000000000000000001"),
+					system: null,
+					text: "Prepare a reading list.",
+				}),
+			)
+			await checking.promise
+			cancelled = true
+			available.resolve(false)
+			expect(await result).toEqual({ ok: false, error: { _tag: "TurnInterrupted" } })
+		} finally {
+			available.resolve(false)
+			await inner.close()
+		}
+	})
+
+	it("settles admitted usage when a credential is revoked during discovery", async () => {
+		const inner = await createInMemoryPiDurableBackend(
+			makeScriptedPiModels(async () => {
+				throw new Error("Unexpected model request.")
+			}),
+		)
+		const operationId = "turn:1"
+		let available = true
+		const backend = {
+			...inner,
+			hasModelCredential: async () => available,
+			publishMcp: async () => true,
+			discoverMcp: async () => {
+				const pi = await inner.pi()
+				expect((await pi.snapshot(ActiveUsage, BACKGROUND_CONTEXT))?.operation).toBe(operationId)
+				available = false
+			},
+		}
+		try {
+			const result = await Effect.runPromise(
+				runPiDurableTurn(backend, {
+					operationId,
+					turn: 1,
+					unpublishedOperationIds: [],
+					provider: "openai",
+					modelId: "gpt-4o-mini",
+					modelCredentialId: ProviderCredentialId.make("pcrd_00000000000000000000000000000001"),
+					system: null,
+					text: "Prepare a reading list.",
+				}),
+			)
+			expect(result).toMatchObject({
+				ok: false,
+				error: { _tag: "TurnFailed", error_type: "model_credential_unavailable" },
+			})
+			const pi = await inner.pi()
+			expect((await pi.snapshot(ActiveUsage, BACKGROUND_CONTEXT))?.operation).toBeNull()
+			expect(await pi.snapshot(SettledUsage, operationId, BACKGROUND_CONTEXT)).toEqual({
+				input_tokens: 0,
+				output_tokens: 0,
+			})
+		} finally {
+			await inner.close()
+		}
+	})
 
 	it("refuses older turns and different operation IDs for one turn while it is running", async () => {
 		const prompts: Array<string> = []
