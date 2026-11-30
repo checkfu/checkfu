@@ -659,6 +659,11 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 					},
 					{
 						kind: "tool_call",
+						name: "tool_search",
+						arguments: { query: "docs echo" },
+					},
+					{
+						kind: "tool_call",
 						name: "codemode",
 						arguments: {
 							code: 'return await tools.mcp__docs__echo({ text: "scheduled-review" });',
@@ -680,6 +685,11 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 						kind: "tool_call",
 						name: "write",
 						arguments: { path: "/mnt/memory/scheduled-notes/review.md", content: laterNote },
+					},
+					{
+						kind: "tool_call",
+						name: "tool_search",
+						arguments: { query: "docs echo" },
 					},
 					{
 						kind: "tool_call",
