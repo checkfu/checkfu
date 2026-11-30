@@ -11,7 +11,17 @@ import { bodyOf, draftOf, problemsOf } from "../src/agent-draft.ts"
 import { AgentToolsFields, AgentToolsSummary } from "../src/pages/agent-tools.tsx"
 import { agentQuery } from "../src/queries.ts"
 import { routeTree } from "../src/routeTree.gen.ts"
-import { button, click, mount, newQueryClient, settle, stubApi, submit, type } from "./dom.tsx"
+import {
+	button,
+	choose,
+	click,
+	mount,
+	newQueryClient,
+	settle,
+	stubApi,
+	submit,
+	type,
+} from "./dom.tsx"
 
 const AT = "2026-11-24T00:00:00.000Z"
 
@@ -422,6 +432,45 @@ describe("agent revision navigation", () => {
 		await click(await view.findByRole("button", { name: "Edit" }, routeRenderWait))
 		return view
 	}
+
+	it.each(["server default", "named tool"] as const)(
+		"preserves disabled tools when saving the %s permission",
+		async (target) => {
+			const disabledToolset = {
+				type: "mcp_toolset",
+				mcp_server_name: "git",
+				default_config: { enabled: false, permission_policy: { type: "always_ask" } },
+				configs: [{ name: "delete", enabled: false, permission_policy: { type: "always_ask" } }],
+			} as const
+			const saved = { ...agent, version: 2, tools: [disabledToolset] }
+			const view = await openRoute(agentPath, saved)
+			await click(await view.findByRole("button", { name: "Edit" }, routeRenderWait))
+			const selector = view.getByRole("combobox", {
+				name: target === "server default" ? "Permissions" : "Permission",
+			})
+			if (selector.tagName !== "SELECT") {
+				throw new Error("Missing permission selector")
+			}
+			await choose(selector as HTMLSelectElement, "always_allow")
+			await submit(view.container.querySelector("form"))
+			await view.findByRole("button", { name: "Edit" }, routeRenderWait)
+			const permission_policy = { type: "always_allow" }
+			expect(view.posts()).toEqual([
+				{
+					version: saved.version,
+					mcp_servers: saved.mcp_servers,
+					tools: [
+						{
+							...disabledToolset,
+							...(target === "server default"
+								? { default_config: { enabled: false, permission_policy } }
+								: { configs: [{ name: "delete", enabled: false, permission_policy }] }),
+						},
+					],
+				},
+			])
+		},
+	)
 
 	it("saves untouched YAML without writing or changing the saved representation", async () => {
 		const view = await editExactAgent()

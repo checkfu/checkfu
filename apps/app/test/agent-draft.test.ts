@@ -124,7 +124,250 @@ const tooled = agent(4, {
 	],
 })
 
+const reportsServer = { type: "url", name: "reports", url: "https://reports.example/mcp" } as const
+const reportsToolset = {
+	type: "mcp_toolset",
+	mcp_server_name: "reports",
+	default_config: { permission_policy: { type: "always_ask" } },
+	configs: [
+		{ name: "read", permission_policy: { type: "always_allow" } },
+		{ name: "delete", enabled: false },
+	],
+} as const satisfies JsonAgent["tools"][number]
+
 describe("agent drafts with MCP servers and tools", () => {
+	it("retains visibility when clearing permissions, renaming and reordering named rules", () => {
+		const stored = agent(1, {
+			mcp_servers: [reportsServer],
+			tools: [
+				{
+					...reportsToolset,
+					default_config: { enabled: false, permission_policy: { type: "always_ask" } },
+				},
+			],
+		})
+		const draft = draftOf(stored)
+		const server = rowNamed(draft, "reports")
+		expect(changesFrom(stored, draft)).toEqual({})
+		const overrides = server.overrides
+			.toReversed()
+			.map((rule) =>
+				rule.name === "delete" ? { ...rule, name: "archive", policy: "always_ask" as const } : rule,
+			)
+		const edited = withServer(draft, { ...server, fallback: "", overrides })
+		expect(changesFrom(stored, edited).tools).toEqual([
+			{
+				...reportsToolset,
+				default_config: { enabled: false },
+				configs: [
+					{ name: "archive", enabled: false, permission_policy: { type: "always_ask" } },
+					reportsToolset.configs[0],
+				],
+			},
+		])
+		const removed = withServer(draft, {
+			...server,
+			overrides: server.overrides.filter(({ name }) => name !== "delete"),
+		})
+		expect(changesFrom(stored, removed).tools?.[0]).toMatchObject({
+			configs: [reportsToolset.configs[0]],
+		})
+	})
+
+	it("keeps the latest visibility alongside a concurrent form permission edit", () => {
+		const base = agent(1, { mcp_servers: [reportsServer], tools: [reportsToolset] })
+		const draft = draftOf(base)
+		const server = rowNamed(draft, "reports")
+		const mine = withServer(draft, {
+			...server,
+			fallback: "always_allow",
+			overrides: server.overrides.map((rule) =>
+				rule.name === "read" ? { ...rule, policy: "" } : rule,
+			),
+		})
+		const latest = agent(2, {
+			mcp_servers: [reportsServer],
+			tools: [
+				{
+					...reportsToolset,
+					default_config: { ...reportsToolset.default_config, enabled: false },
+					configs: [
+						{ ...reportsToolset.configs[0], enabled: false },
+						{ name: "delete", enabled: true },
+					],
+				},
+			],
+		})
+		const rebased = rebase(base, mine, latest)
+		expect(rebased.overlapping).toEqual([])
+		expect(changesFrom(latest, rebased.draft).tools).toEqual([
+			{
+				...reportsToolset,
+				default_config: { enabled: false, permission_policy: { type: "always_allow" } },
+				configs: [
+					{ name: "read", enabled: false },
+					{ name: "delete", enabled: true },
+				],
+			},
+		])
+	})
+
+	it("flags conflicting YAML visibility changes while preserving the editor's value for review", () => {
+		const base = agent(1, { mcp_servers: [reportsServer], tools: [reportsToolset] })
+		const withEnabled = (version: number, enabled: boolean) =>
+			agent(version, {
+				mcp_servers: [reportsServer],
+				tools: [
+					{
+						...reportsToolset,
+						configs: [{ ...reportsToolset.configs[0], enabled }, reportsToolset.configs[1]],
+					},
+				],
+			})
+		const latest = withEnabled(2, false)
+		const rebased = rebase(base, draftOf(withEnabled(1, true)), latest)
+		expect(rebased.overlapping).toEqual(["MCP server reports"])
+		expect(changesFrom(latest, rebased.draft).tools?.[0]).toMatchObject({
+			configs: [{ ...reportsToolset.configs[0], enabled: true }, reportsToolset.configs[1]],
+		})
+	})
+
+	it("preserves newly disabled tools and follows deleted visibility rules on an unrelated policy edit", () => {
+		const base = agent(1, { mcp_servers: [reportsServer], tools: [reportsToolset] })
+		const draft = draftOf(base)
+		const mine = withServer(draft, { ...rowNamed(draft, "reports"), fallback: "always_allow" })
+		const configs = [reportsToolset.configs[0], { name: "rename", enabled: false }]
+		const latest = agent(2, {
+			mcp_servers: [reportsServer],
+			tools: [{ ...reportsToolset, configs }],
+		})
+		const rebased = rebase(base, mine, latest)
+		expect(rebased.overlapping).toEqual([])
+		expect(changesFrom(latest, rebased.draft).tools?.[0]).toMatchObject({ configs })
+	})
+
+	it("flags removing a rule whose visibility changed in the meantime", () => {
+		const base = agent(1, { mcp_servers: [reportsServer], tools: [reportsToolset] })
+		const draft = draftOf(base)
+		const server = rowNamed(draft, "reports")
+		const mine = withServer(draft, {
+			...server,
+			overrides: server.overrides.filter(({ name }) => name !== "delete"),
+		})
+		const latest = agent(2, {
+			mcp_servers: [reportsServer],
+			tools: [
+				{
+					...reportsToolset,
+					configs: [reportsToolset.configs[0], { name: "delete", enabled: true }],
+				},
+			],
+		})
+		expect(rebase(base, mine, latest).overlapping).toEqual(["MCP server reports"])
+	})
+
+	it("accepts matching renames of a disabled rule", () => {
+		const base = agent(1, { mcp_servers: [reportsServer], tools: [reportsToolset] })
+		const draft = draftOf(base)
+		const server = rowNamed(draft, "reports")
+		const mine = withServer(draft, {
+			...server,
+			overrides: server.overrides.map((rule) =>
+				rule.name === "delete" ? { ...rule, name: "archive" } : rule,
+			),
+		})
+		const configs = [reportsToolset.configs[0], { name: "archive", enabled: false }]
+		const latest = agent(2, {
+			mcp_servers: [reportsServer],
+			tools: [{ ...reportsToolset, configs }],
+		})
+		const rebased = rebase(base, mine, latest)
+		expect(rebased.overlapping).toEqual([])
+		expect(hasProblems(problemsOf(rebased.draft))).toBe(false)
+		expect(changesFrom(latest, rebased.draft)).toEqual({})
+		const permission = withServer(mine, { ...rowNamed(mine, "reports"), fallback: "always_allow" })
+		const withPermission = rebase(base, permission, latest)
+		expect(withPermission.overlapping).toEqual([])
+		expect(changesFrom(latest, withPermission.draft).tools?.[0]).toMatchObject({ configs })
+	})
+
+	it("keeps a concurrent disable when the renamed rule collides with a new rule", () => {
+		const base = agent(1, {
+			mcp_servers: [reportsServer],
+			tools: [{ ...reportsToolset, configs: [{ name: "delete", enabled: true }] }],
+		})
+		const draft = draftOf(base)
+		const server = rowNamed(draft, "reports")
+		const mine = withServer(draft, {
+			...server,
+			overrides: server.overrides.map((rule) => ({ ...rule, name: "archive" })),
+		})
+		const latest = agent(2, {
+			mcp_servers: [reportsServer],
+			tools: [
+				{
+					...reportsToolset,
+					configs: [
+						{ name: "delete", enabled: false },
+						{ name: "archive", enabled: true },
+					],
+				},
+			],
+		})
+		const rebased = rebase(base, mine, latest)
+		expect(rebased.overlapping).toEqual(["MCP server reports"])
+		expect(changesFrom(latest, rebased.draft).tools?.[0]).toMatchObject({
+			configs: [{ name: "archive", enabled: false }],
+		})
+		const afterReview = agent(3, {
+			mcp_servers: [reportsServer],
+			tools: [{ ...reportsToolset, configs: [{ name: "archive", enabled: true }] }],
+		})
+		const updated = rebase(latest, rebased.draft, afterReview)
+		expect(updated.overlapping).toEqual([])
+		expect(changesFrom(afterReview, updated.draft).tools?.[0]).toMatchObject({
+			configs: [{ name: "archive", enabled: false }],
+		})
+	})
+
+	it("keeps visibility on both named rules when their names are swapped", () => {
+		const tools = [
+			{
+				...reportsToolset,
+				configs: [
+					{ name: "alpha", enabled: false },
+					{ name: "beta", enabled: true },
+				],
+			},
+		]
+		const base = agent(1, { mcp_servers: [reportsServer], tools })
+		const draft = draftOf(base)
+		const server = rowNamed(draft, "reports")
+		const mine = withServer(draft, {
+			...server,
+			overrides: server.overrides.map((rule) => ({
+				...rule,
+				name: rule.name === "alpha" ? "beta" : "alpha",
+			})),
+		})
+		const latest = agent(2, {
+			mcp_servers: [reportsServer],
+			tools: tools.map((tool) => ({
+				...tool,
+				default_config: { ...tool.default_config, enabled: false },
+			})),
+		})
+		const rebased = rebase(base, mine, latest)
+		expect(rebased.overlapping).toEqual([])
+		expect(changesFrom(latest, rebased.draft).tools?.[0]).toMatchObject({
+			default_config: { enabled: false },
+			configs: [
+				{ name: "beta", enabled: false },
+				{ name: "alpha", enabled: true },
+			],
+		})
+	})
+
 	it("keeps a stored toolset exactly as saved when another tool is edited", () => {
 		const stored = agent(1, {
 			mcp_servers: [

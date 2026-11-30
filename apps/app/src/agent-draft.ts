@@ -33,6 +33,8 @@ const schemaText = (schema: unknown): string => JSON.stringify(schema, null, 2)
 interface ToolOverride {
 	readonly name: string
 	readonly policy: Policy | ""
+	readonly enabled?: boolean | undefined
+	readonly savedName?: string
 }
 
 export interface ServerDraft {
@@ -40,6 +42,7 @@ export interface ServerDraft {
 	readonly name: string
 	readonly url: string
 	readonly fallback: Policy | ""
+	readonly defaultEnabled?: boolean | undefined
 	readonly overrides: ReadonlyArray<ToolOverride>
 	readonly stored: StoredToolset | undefined
 	readonly savedUrl?: string
@@ -113,9 +116,12 @@ export const newServer = (): ServerDraft => ({
 
 const settingsOf = (toolset: StoredToolset | undefined) => ({
 	fallback: toolset?.default_config?.permission_policy?.type ?? ("" as const),
+	defaultEnabled: toolset?.default_config?.enabled,
 	overrides: (toolset?.configs ?? []).map((config): ToolOverride => ({
 		name: config.name,
 		policy: config.permission_policy?.type ?? "",
+		enabled: config.enabled,
+		savedName: config.name,
 	})),
 })
 
@@ -202,6 +208,8 @@ export const problemsOf = (draft: AgentDraft): DraftProblems => {
 			servers.set(index, "Give the server's URL.")
 		} else if (server.overrides.some((override) => override.name === "")) {
 			servers.set(index, "Name each tool you set a permission for.")
+		} else if (new Set(server.overrides.map(({ name }) => name)).size !== server.overrides.length) {
+			servers.set(index, "Set at most one permission for each tool.")
 		}
 	})
 	const customTools = new Map<number, string>()
@@ -236,10 +244,20 @@ const serverOf = (server: ServerDraft, preserveSaved: boolean) => ({
 const serversOf = (draft: AgentDraft, preserveSaved: boolean) =>
 	draft.servers.map((server) => serverOf(server, preserveSaved))
 
+const permissionConfig = (policy: Policy | "", enabled: boolean | undefined) => ({
+	...(policy === "" ? {} : { permission_policy: { type: policy } }),
+	...(enabled === undefined ? {} : { enabled }),
+})
+
 const toolsetOf = (server: ServerDraft, preserveEmpty: boolean) => {
 	const name = server.name.trim()
-	const settings = { fallback: server.fallback, overrides: server.overrides }
-	const empty = server.fallback === "" && server.overrides.length === 0
+	const settings = {
+		fallback: server.fallback,
+		defaultEnabled: server.defaultEnabled,
+		overrides: server.overrides,
+	}
+	const hasDefault = server.fallback !== "" || server.defaultEnabled !== undefined
+	const empty = !hasDefault && server.overrides.length === 0
 	if (
 		server.stored !== undefined &&
 		(preserveEmpty || !empty) &&
@@ -254,17 +272,16 @@ const toolsetOf = (server: ServerDraft, preserveEmpty: boolean) => {
 		{
 			type: "mcp_toolset" as const,
 			mcp_server_name: name,
-			...(server.fallback === ""
-				? {}
-				: { default_config: { permission_policy: { type: server.fallback } } }),
+			...(hasDefault
+				? { default_config: permissionConfig(server.fallback, server.defaultEnabled) }
+				: {}),
 			...(server.overrides.length === 0
 				? {}
 				: {
-						configs: server.overrides.map((override) =>
-							override.policy === ""
-								? { name: override.name }
-								: { name: override.name, permission_policy: { type: override.policy } },
-						),
+						configs: server.overrides.map(({ name, policy, enabled }) => ({
+							name,
+							...permissionConfig(policy, enabled),
+						})),
 					}),
 		},
 	]
@@ -347,6 +364,87 @@ export interface Rebased {
 
 const sameServer = (a: ServerDraft, b: ServerDraft): boolean =>
 	same(serverOf(a, true), serverOf(b, true)) && same(toolsetOf(a, true), toolsetOf(b, true))
+
+const editableServer = (server: ServerDraft) => ({
+	...serverOf(server, true),
+	fallback: server.fallback,
+	overrides: server.overrides.flatMap(({ name, policy }) =>
+		policy === "" ? [] : [{ name, policy }],
+	),
+})
+
+const rebaseVisibility = (base: ServerDraft, mine: ServerDraft, latest: ServerDraft) => {
+	let overlapping = false
+	const choose = (
+		before: boolean | undefined,
+		edited: boolean | undefined,
+		current: boolean | undefined,
+	) => {
+		if (edited === before) {
+			return current
+		}
+		overlapping ||= current !== before && current !== edited
+		return edited
+	}
+	const before = new Map(base.overrides.map((rule) => [rule.name, rule]))
+	const current = new Map(latest.overrides.map((rule) => [rule.name, rule]))
+	const identities = new Set(mine.overrides.map((rule) => rule.savedName ?? rule.name))
+	const names = new Set(mine.overrides.map((rule) => rule.name))
+	for (const [name, rule] of current) {
+		if (before.has(name) && !identities.has(name) && before.get(name)?.enabled !== rule.enabled) {
+			overlapping = true
+		}
+	}
+	const newVisibilityRules = latest.overrides.filter(
+		(rule) =>
+			rule.policy === "" &&
+			rule.enabled !== undefined &&
+			!before.has(rule.name) &&
+			!identities.has(rule.name) &&
+			!names.has(rule.name),
+	)
+	const existingRules = mine.overrides.flatMap((rule) => {
+		const identity = rule.savedName ?? rule.name
+		const earlierRule = before.get(identity)
+		const byIdentity = current.get(identity)
+		const byName = identities.has(rule.name) ? undefined : current.get(rule.name)
+		if (byIdentity !== undefined && byName !== undefined) {
+			overlapping = true
+			const enabled = choose(earlierRule?.enabled, rule.enabled, byIdentity.enabled)
+			return [
+				{
+					...rule,
+					savedName: byName.name,
+					enabled:
+						enabled === false || byName.enabled === false ? false : (enabled ?? byName.enabled),
+				},
+			]
+		}
+		const latestRule = byIdentity ?? byName
+		if (latestRule !== undefined) {
+			return [
+				{
+					...rule,
+					savedName: latestRule.name,
+					enabled: choose(earlierRule?.enabled, rule.enabled, latestRule.enabled),
+				},
+			]
+		}
+		if (earlierRule?.policy === "" && earlierRule.enabled !== undefined) {
+			if (rule.name === identity && rule.policy === "" && rule.enabled === earlierRule.enabled) {
+				return []
+			}
+			overlapping = true
+		}
+		return [rule]
+	})
+	const server = {
+		...mine,
+		defaultEnabled: choose(base.defaultEnabled, mine.defaultEnabled, latest.defaultEnabled),
+		overrides: [...existingRules, ...newVisibilityRules],
+	}
+	return { server, overlapping }
+}
 
 const customToolsByName = (draft: AgentDraft) =>
 	draft.customTools.map(customToolOf).sort((a, b) => a.name.localeCompare(b.name))
@@ -431,15 +529,25 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 		if (my !== undefined && sameServer(my, server)) {
 			carried.set(server.row, their)
 		} else {
+			const rebased =
+				my === undefined || their === undefined ? undefined : rebaseVisibility(server, my, their)
 			carried.set(
 				server.row,
-				my !== undefined && their !== undefined && sameServer(my, their) ? their : my,
+				rebased !== undefined && their !== undefined && sameServer(rebased.server, their)
+					? their
+					: (rebased?.server ?? my),
 			)
 			if (their === undefined) {
 				if (my !== undefined) {
 					orphaned.push(server.name)
 				}
-			} else if (!sameServer(their, server) && (my === undefined || !sameServer(my, their))) {
+			} else if (
+				rebased?.overlapping ||
+				(rebased === undefined
+					? !sameServer(their, server)
+					: !same(editableServer(their), editableServer(server)) &&
+						!sameServer(rebased.server, their))
+			) {
 				overlapping.push(`MCP server ${server.name}`)
 			}
 		}
