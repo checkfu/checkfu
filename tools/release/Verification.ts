@@ -1169,7 +1169,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: "Open output history on demand and reuse the original file from an older capture",
 		surfaces: ["ui"],
 		boundary:
-			"happy-dom; production dashboard components and fetch adapter; controlled HTTP responses, not a browser",
+			"Production output history mounted with BrowserHost and the dashboard fetch adapter; controlled HTTP pages",
 	},
 	{
 		id: "output-history-worker",
@@ -1205,7 +1205,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			surface === "mcp"
 				? "MCP tool calls for cursor reads and deletion against native Workers; original and remaining file bytes read independently over HTTP"
-				: "Installed npm client following a one-item cursor, downloading original bytes and rereading both captures after deletion; native Workers, R2 and Linux machine",
+				: "Installed npm client following a one-item cursor, rereading both captures and downloading surviving output after deletion; native Workers, R2 and Linux machine",
 	})),
 	{
 		id: "output-preview-ui",
@@ -1215,7 +1215,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		notApplicable: "The dashboard renders and closes an in-page preview of a saved output",
 		boundary:
-			"happy-dom; production dashboard preview and fetch adapter with controlled content bytes, not browser rendering",
+			"Production output preview mounted with BrowserHost and the dashboard fetch adapter; controlled content bytes",
 	},
 	{
 		id: "browser-output-history",

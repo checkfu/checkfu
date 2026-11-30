@@ -339,6 +339,8 @@ export const codingJourney = async (options: {
 		data: [{ ...firstCapture, files: firstCapture.files.filter(({ id }) => id !== oldTests.id) }],
 	})
 	expect(await driver.history(session.id, query)).toEqual(recent)
+	progress("read surviving output bytes")
+	await independentlyRun(second.files, moreTests)
 	for (const file of sourceFiles) {
 		expect((await fileBytes(file.id)).toString()).toBe(file.text)
 	}
