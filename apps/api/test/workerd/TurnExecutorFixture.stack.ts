@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { checkfuApiWorkers, publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
+import TurnExecutorApiWorker from "./TurnExecutorApiWorker.ts"
 import TurnExecutorTestWorkerLive, { TurnExecutorTestWorker } from "./TurnExecutorFixture.ts"
 
 export default Alchemy.Stack(
@@ -21,7 +22,13 @@ export default Alchemy.Stack(
 		const worker = yield* TurnExecutorTestWorker
 		return { url: worker.url }
 	}).pipe(
-		Effect.provide([TurnExecutorTestWorkerLive, ...checkfuApiWorkers]),
+		Effect.provide([
+			TurnExecutorTestWorkerLive,
+			checkfuApiWorkers[0],
+			checkfuApiWorkers[1],
+			checkfuApiWorkers[2],
+			TurnExecutorApiWorker,
+		]),
 		publishDomainOnlyWhenRouted,
 		(stack) => Effect.andThen(customDomains, stack),
 	),

@@ -81,8 +81,27 @@ const cappedPrompt = "Complete the output-limited turn."
 const queuedAfterCap = "Continue after the output limit."
 let cappedReplyReady = Promise.resolve()
 const usageInterruptPrompt = "Hold this reply until I cancel it."
+const usageInterruptPartial = "The first tokens arrived. "
 const usageFollowUpPrompt = "Finish the next task."
+let usageInterruptRelease = Promise.resolve()
 let usageRequestClosed = false
+const usagePresenceCases = [
+	{
+		prompt: "Return an answer without token counts.",
+		frames: { start: {}, delta: {} },
+		usage: null,
+	},
+	{
+		prompt: "Report only the input tokens.",
+		frames: { start: { input_tokens: 19, output_tokens: 0 }, delta: {} },
+		usage: null,
+	},
+	{
+		prompt: "Report both token counts as zero.",
+		frames: { start: { input_tokens: 0 }, delta: { output_tokens: 0 } },
+		usage: { input_tokens: 0, output_tokens: 0 },
+	},
+] as const
 const modelRequest = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ system: Schema.Unknown, messages: Schema.Unknown })),
 )
@@ -524,13 +543,22 @@ beforeAll(async () => {
 		if (model === "deepseek-flash") {
 			if (body.includes(usageInterruptPrompt)) {
 				return {
-					held: () => {
-						usageRequestClosed = true
+					text: `${usageInterruptPartial}The rest would follow.`,
+					holdAfter: {
+						splitAt: usageInterruptPartial.length,
+						release: usageInterruptRelease,
+						onClose: () => {
+							usageRequestClosed = true
+						},
 					},
 				}
 			}
 			if (body.includes(usageFollowUpPrompt)) {
 				return { text: "The next turn finished." }
+			}
+			const usageCase = usagePresenceCases.find(({ prompt }) => body.includes(prompt))
+			if (usageCase !== undefined) {
+				return { text: "Usage fixture complete.", usageFrames: usageCase.frames }
 			}
 			if (body.includes(queuedAfterCap)) {
 				return { text: "Completed the queued turn." }
@@ -1475,6 +1503,32 @@ it(
 )
 
 it(
+	"distinguishes explicit zero tokens from missing or partial accounting",
+	{ tags: ["acceptance", "messages-harness-request-accounting"], timeout: 90_000 },
+	async () => {
+		const { createResource, replyAfterTurn } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Usage evidence",
+			harness: "deepseek",
+			model: "deepseek-flash",
+		})
+		const environment = await createResource("/v1/environments", { name: "Usage evidence" })
+		const first = provider.calls.length
+		for (const { prompt, usage } of usagePresenceCases) {
+			const session = await createResource("/v1/sessions", {
+				agent: agent.id,
+				environment_id: environment.id,
+			})
+			expect(await replyAfterTurn(session.id, prompt, 1)).toBe("Usage fixture complete.")
+			expect(await modelReceipts(session.id)).toMatchObject([
+				{ turn: 1, status: "settled", usage, cost: { type: "unknown", micro_usd: null } },
+			])
+		}
+		expect(provider.calls.slice(first)).toHaveLength(usagePresenceCases.length)
+	},
+)
+
+it(
 	"keeps the same request receipt when a streamed turn is interrupted",
 	{ tags: ["acceptance", "messages-harness-request-accounting"], timeout: 90_000 },
 	async () => {
@@ -1496,34 +1550,56 @@ it(
 			})
 		usageRequestClosed = false
 		const first = provider.calls.length
-		expect(
-			(
-				await post({
-					type: "user.message",
-					content: [{ type: "text", text: usageInterruptPrompt }],
-				})
-			).status,
-		).toBe(200)
-		await expect.poll(() => provider.calls.slice(first).length, { timeout: 30_000 }).toBe(1)
-		const pending = await modelReceipts(session.id)
-		expect(pending).toMatchObject([{ turn: 1, status: "pending", usage: null, settled_at: null }])
-		expect((await post({ type: "user.interrupt" })).status).toBe(200)
-		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
-		await expect.poll(() => usageRequestClosed, { timeout: 20_000 }).toBe(true)
-		const interrupted = {
-			id: pending[0]?.id,
-			turn: 1,
-			status: "settled",
-			usage: null,
-			cost: { type: "unknown", micro_usd: null },
+		const release = Promise.withResolvers<void>()
+		usageInterruptRelease = release.promise
+		const client = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
+		try {
+			const stream = await client.sessions.events.stream(session.id, undefined, {
+				event_deltas: ["agent.message"],
+				maxReconnectAttempts: 0,
+				idleTimeoutMs: 30_000,
+			})
+			expect(
+				(
+					await post({
+						type: "user.message",
+						content: [{ type: "text", text: usageInterruptPrompt }],
+					})
+				).status,
+			).toBe(200)
+			let preview: SessionMessagePreview | undefined
+			for await (const event of stream) {
+				preview = accumulateSessionEvent(preview, event)
+				if (preview?.content[0]?.text === usageInterruptPartial) {
+					break
+				}
+			}
+			expect(preview?.content[0]?.text).toBe(usageInterruptPartial)
+			expect(provider.calls.slice(first)).toHaveLength(1)
+			const pending = await modelReceipts(session.id)
+			expect(pending).toMatchObject([{ turn: 1, status: "pending", usage: null, settled_at: null }])
+			expect((await post({ type: "user.interrupt" })).status).toBe(200)
+			await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
+			await expect.poll(() => usageRequestClosed, { timeout: 20_000 }).toBe(true)
+			const interrupted = {
+				id: pending[0]?.id,
+				turn: 1,
+				status: "settled",
+				usage: null,
+				cost: { type: "unknown", micro_usd: null },
+			}
+			await expect.poll(() => modelReceipts(session.id)).toMatchObject([interrupted])
+			expect(await replyAfterTurn(session.id, usageFollowUpPrompt, 2)).toBe(
+				"The next turn finished.",
+			)
+			expect(provider.calls.slice(first)).toHaveLength(2)
+			expect(await modelReceipts(session.id)).toMatchObject([
+				interrupted,
+				{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			])
+		} finally {
+			release.resolve()
 		}
-		await expect.poll(() => modelReceipts(session.id)).toMatchObject([interrupted])
-		expect(await replyAfterTurn(session.id, usageFollowUpPrompt, 2)).toBe("The next turn finished.")
-		expect(provider.calls.slice(first)).toHaveLength(2)
-		expect(await modelReceipts(session.id)).toMatchObject([
-			interrupted,
-			{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
-		])
 	},
 )
 
@@ -1593,7 +1669,10 @@ it(
 
 it(
 	"refuses a DeepSeek provider redirect without forwarding the request or credential",
-	{ tags: ["acceptance", "deepseek-redirect"], timeout: 300_000 },
+	{
+		tags: ["acceptance", "deepseek-redirect", "messages-harness-request-accounting"],
+		timeout: 300_000,
+	},
 	async () => {
 		const { createResource, replyAfterTurn, listAllEvents } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -1770,7 +1849,10 @@ it(
 
 it(
 	"replays published DeepSeek tool history across a restart and omits the failed turn",
-	{ tags: ["acceptance", "deepseek-history"], timeout: 480_000 },
+	{
+		tags: ["acceptance", "deepseek-history", "messages-harness-request-accounting"],
+		timeout: 480_000,
+	},
 	async () => {
 		const { apiJson, createResource, replyAfterTurn, listAllEvents } = helpers()
 		const agent = await createResource("/v1/agents", {
@@ -1783,6 +1865,7 @@ it(
 			agent: agent.id,
 			environment_id: environment.id,
 		})
+		const firstRequest = provider.calls.length
 		expect(await replyAfterTurn(session.id, "Save the animal.", 1)).toBe("I saved the animal.")
 		const failed = "Unpublished DeepSeek history request."
 		await replyAfterTurn(session.id, failed, 2)
@@ -1795,22 +1878,34 @@ it(
 		const settledUsage = { input_tokens: 57, output_tokens: 21 }
 		expect((await apiJson(sessionPath)).body).toMatchObject({ usage: settledUsage })
 		const verifyRequestScope = async () => {
-			expect(await apiJson(`${sessionPath}/usage`)).toMatchObject({
+			const receipt = await apiJson<typeof SessionUsage.Encoded>(`${sessionPath}/usage`)
+			expect(receipt).toMatchObject({
 				status: 200,
 				body: {
 					scope: "recorded_requests",
-					requests_started: 0,
-					requests_settled: 0,
+					requests_started: 4,
+					requests_settled: 4,
+					unpriced_requests: 4,
+					unreported_usage_requests: 1,
+					recorded_usage: settledUsage,
 					known_cost_micro_usd: null,
-					recorded_since: null,
 				},
 			})
-			expect(await apiJson(`${sessionPath}/usage/requests`)).toMatchObject({
-				status: 200,
-				body: { data: [], next_page: null },
-			})
+			expect(typeof receipt.body.recorded_since).toBe("string")
 		}
 		await verifyRequestScope()
+		const firstReceipts = await modelReceipts(session.id)
+		expect(firstReceipts).toHaveLength(provider.calls.length - firstRequest)
+		expect(firstReceipts.map(({ turn }) => turn)).toEqual([1, 1, 2, 2])
+		expect(new Set(firstReceipts.map(({ id }) => id)).size).toBe(4)
+		const known = { input_tokens: 19, output_tokens: 7 }
+		expect(firstReceipts).toMatchObject(
+			[known, known, known, null].map((usage) => ({
+				status: "settled",
+				usage,
+				cost: { type: "unknown", micro_usd: null },
+			})),
+		)
 		expect(provider.calls.findLast(({ body }) => body.includes(failed))?.body).toContain(
 			'"tool_use_id":"toolu_deepseek_unpublished"',
 		)
@@ -1819,6 +1914,7 @@ it(
 		worker = await startHarnesses(worker.stage)
 		expect((await apiJson(sessionPath)).body).toMatchObject({ usage: settledUsage })
 		await verifyRequestScope()
+		expect(await modelReceipts(session.id)).toEqual(firstReceipts)
 		expect(provider.calls.filter(({ body }) => body.includes(failed))).toHaveLength(2)
 		const followUp = "Check history after the failure."
 		expect(await replyAfterTurn(session.id, followUp, 3)).toBe("History checked.")
@@ -1828,6 +1924,15 @@ it(
 		expect(next).toContain('"tool_use_id":"toolu_deepseek_write"')
 		expect(next).not.toContain(failed)
 		expect(next).not.toContain("toolu_deepseek_unpublished")
+		const continuedReceipts = await modelReceipts(session.id)
+		expect(continuedReceipts).toHaveLength(provider.calls.length - firstRequest)
+		expect(continuedReceipts.slice(0, -1)).toEqual(firstReceipts)
+		expect(continuedReceipts.at(-1)).toMatchObject({
+			turn: 3,
+			status: "settled",
+			usage: known,
+			cost: { type: "unknown", micro_usd: null },
+		})
 	},
 )
 

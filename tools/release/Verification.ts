@@ -889,9 +889,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "messages-harness-request-accounting",
 		group: "harnesses",
 		file: suite.harnesses,
-		expectedCases: 2,
+		expectedCases: 5,
 		promise:
-			"Record one receipt for each model request through a tool loop, and settle an interrupted request without assuming usage",
+			"Record each model request, distinguish missing and zero token counts, and preserve receipts through interruption and restart",
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP, production Workers and Durable Objects, and an independent scripted provider that counts dispatches, reports cache usage, and observes cancellation",
