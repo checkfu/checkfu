@@ -166,7 +166,8 @@ function AgentForm<Saved>({
 	const invalidSource = source?.touched === true && source.reading.body === undefined
 	const problems = problemsOf(draft)
 	const unavailableHarness = draft.harness === ""
-	const invalidForm = !showYaml && (unavailableHarness || hasProblems(problems))
+	const invalidForm =
+		problems.customTools.size > 0 || (!showYaml && (unavailableHarness || hasProblems(problems)))
 	const editNotice = notice?.(!invalidSource)
 	const changeSource = (text: string) => {
 		if (source === undefined) {
@@ -437,16 +438,23 @@ const editNotice = (
 	if (agent.version <= edit.base.version) {
 		return undefined
 	}
-	const { draft, overlapping, orphaned } = rebase(edit.base, edit.draft, agent)
+	const { draft, overlapping, orphaned, conflictingToolNames } = rebase(
+		edit.base,
+		edit.draft,
+		agent,
+	)
+	const invalidTools = problemsOf(edit.draft).customTools.size > 0
 	return (
 		<Callout tone={orphaned.length === 0 ? "info" : "error"}>
 			<p>
 				This agent was saved as v{agent.version} while you were editing v{edit.base.version}.
-				{canRebase
-					? overlapping.length === 0
-						? " Your changes can be applied to the newer version."
-						: ` Applying your edits will replace the newer ${overlapping.join(", ")}.`
-					: " Fix the YAML errors before applying your edits to the newer version."}
+				{canRebase && invalidTools
+					? " Fix the custom tool settings before applying your edits to the newer version."
+					: canRebase
+						? overlapping.length === 0
+							? " Your changes can be applied to the newer version."
+							: ` Applying your edits will replace the newer ${overlapping.join(", ")}.`
+						: " Fix the YAML errors before applying your edits to the newer version."}
 			</p>
 			{orphaned.map((name) => (
 				<p key={name}>
@@ -454,11 +462,17 @@ const editNotice = (
 					edits adds your version of {name} back to the draft.
 				</p>
 			))}
+			{conflictingToolNames.length === 0 || invalidTools ? null : (
+				<p>
+					Both edits use {conflictingToolNames.join(", ")}. Applying your edits keeps both
+					definitions. Give each custom tool a unique name before saving.
+				</p>
+			)}
 			<Button
 				size="sm"
 				variant="outline"
 				className="mt-2"
-				disabled={!canRebase}
+				disabled={!canRebase || invalidTools}
 				onClick={() => apply(draft)}
 			>
 				Apply my edits to v{agent.version}

@@ -48,6 +48,7 @@ export interface CustomToolDraft {
 	readonly description: string
 	readonly schema: string
 	readonly stored?: StoredCustomTool
+	readonly savedDescription?: string | undefined
 }
 
 export interface AgentDraft {
@@ -65,7 +66,7 @@ export interface AgentDraft {
 	readonly savedModel?: string | undefined
 }
 
-const FIELDS = ["name", "harness", "model", "system", "description", "customTools"] as const
+const FIELDS = ["name", "harness", "model", "system", "description"] as const
 
 const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	name: "name",
@@ -73,7 +74,6 @@ const FIELD_LABELS: Record<(typeof FIELDS)[number], string> = {
 	model: "model",
 	system: "system prompt",
 	description: "description",
-	customTools: "custom tools",
 }
 
 export const emptyDraft: AgentDraft = {
@@ -287,8 +287,7 @@ const toolsetOf = (server: ServerDraft, preserveEmpty: boolean) => {
 const customToolOf = (tool: CustomToolDraft): StoredCustomTool => ({
 	type: "custom",
 	name: tool.name === tool.stored?.name ? tool.name : tool.name.trim(),
-	description:
-		tool.description === tool.stored?.description ? tool.description : tool.description.trim(),
+	description: exactOrTrimmed(tool.description, tool.savedDescription ?? tool.stored?.description),
 	input_schema: parseSchema(tool.schema) ?? {},
 })
 
@@ -424,6 +423,7 @@ export interface Rebased {
 	readonly draft: AgentDraft
 	readonly overlapping: ReadonlyArray<string>
 	readonly orphaned: ReadonlyArray<string>
+	readonly conflictingToolNames: ReadonlyArray<string>
 }
 
 const sameServer = (a: ServerDraft, b: ServerDraft): boolean =>
@@ -510,13 +510,8 @@ const rebaseVisibility = (base: ServerDraft, mine: ServerDraft, latest: ServerDr
 	return { server, overlapping }
 }
 
-const customToolsByName = (draft: AgentDraft) =>
-	draft.customTools.map(customToolOf).sort((a, b) => a.name.localeCompare(b.name))
-
 const sameField = (a: AgentDraft, b: AgentDraft, field: (typeof FIELDS)[number]): boolean => {
 	switch (field) {
-		case "customTools":
-			return same(customToolsByName(a), customToolsByName(b))
 		case "name":
 			return exactOrTrimmed(a.name, a.savedName) === exactOrTrimmed(b.name, b.savedName)
 		case "model":
@@ -559,12 +554,168 @@ const reconcileOrder = (
 	}
 }
 
+const customDefinition = ({ description, input_schema }: StoredCustomTool) => ({
+	description,
+	input_schema,
+})
+
+const identifyCustomTools = (
+	base: ReadonlyMap<string, CustomToolDraft>,
+	tools: ReadonlyArray<CustomToolDraft>,
+) => {
+	const definitions = tools.map((draft) => ({ draft, tool: customToolOf(draft) }))
+	const identified = new Map<string, CustomToolDraft>()
+	const unassigned = definitions.filter(({ draft }) => {
+		const saved = draft.stored
+		if (saved === undefined || !same(base.get(toolKey(saved))?.stored, saved)) {
+			return true
+		}
+		identified.set(toolKey(saved), draft)
+		return false
+	})
+	for (const { draft, tool } of unassigned) {
+		const key = toolKey(tool)
+		identified.set(identified.has(key) ? `new:${key}` : key, draft)
+	}
+	const missing = [...base].filter(([key]) => !identified.has(key))
+	const additions = [...identified].filter(([key]) => !base.has(key))
+	const equivalent = (left: CustomToolDraft, right: CustomToolDraft) =>
+		same(customDefinition(customToolOf(left)), customDefinition(customToolOf(right)))
+	for (const [key, draft] of additions) {
+		const matches = missing.filter(([, saved]) => equivalent(saved, draft))
+		const match = matches[0]
+		if (
+			matches.length === 1 &&
+			match !== undefined &&
+			additions.filter(([, added]) => equivalent(added, match[1])).length === 1
+		) {
+			identified.delete(key)
+			identified.set(match[0], draft)
+		}
+	}
+	return identified
+}
+
+const customOrder = (draft: AgentDraft, identities: ReadonlyMap<string, CustomToolDraft>) => {
+	const aliases = new Map(
+		[...identities].map(([key, tool]) => [toolKey(tool.stored ?? customToolOf(tool)), key]),
+	)
+	return draft.toolOrder.map((key) => aliases.get(key) ?? key)
+}
+
+const rebaseCustomTools = (before: AgentDraft, draft: AgentDraft, latest: AgentDraft) => {
+	const base = new Map(before.customTools.map((tool) => [toolKey(customToolOf(tool)), tool]))
+	const mine = identifyCustomTools(base, draft.customTools)
+	const theirs = identifyCustomTools(base, latest.customTools)
+	const overlapping = new Set<string>()
+	const names = new Set<string>()
+	const conflictingNames = new Set<string>()
+	const selected = new Map<string, CustomToolDraft>()
+	const stored = (tool: CustomToolDraft | undefined) =>
+		tool === undefined
+			? undefined
+			: { ...customToolOf(tool), input_schema: parseSchema(tool.schema) ?? tool.schema }
+	for (const key of new Set([...base.keys(), ...theirs.keys(), ...mine.keys()])) {
+		const mineDraft = mine.get(key)
+		const theirDraft = theirs.get(key)
+		const previous = stored(base.get(key))
+		const edited = stored(mineDraft)
+		const saved = stored(theirDraft)
+		const local = !same(previous, edited)
+		let tool = local ? mineDraft : theirDraft
+		const conflict = () => {
+			overlapping.add(`custom tool ${previous?.name ?? edited?.name ?? saved?.name}`)
+		}
+		if (local && !same(previous, saved) && !same(edited, saved)) {
+			if (
+				previous === undefined ||
+				edited === undefined ||
+				saved === undefined ||
+				mineDraft === undefined ||
+				theirDraft === undefined
+			) {
+				conflict()
+			} else {
+				const preferLocal = (
+					baseValue: unknown,
+					mineValue: unknown,
+					theirValue: unknown,
+				): boolean => {
+					if (same(baseValue, mineValue)) {
+						return false
+					}
+					if (!same(baseValue, theirValue) && !same(mineValue, theirValue)) {
+						conflict()
+					}
+					return true
+				}
+				const descriptionDraft = preferLocal(
+					previous.description,
+					edited.description,
+					saved.description,
+				)
+					? mineDraft
+					: theirDraft
+				tool = {
+					stored: customToolOf(theirDraft),
+					name: preferLocal(previous.name, edited.name, saved.name)
+						? mineDraft.name
+						: theirDraft.name,
+					description: descriptionDraft.description,
+					savedDescription:
+						descriptionDraft.savedDescription ?? descriptionDraft.stored?.description,
+					schema: preferLocal(previous.input_schema, edited.input_schema, saved.input_schema)
+						? mineDraft.schema
+						: theirDraft.schema,
+				}
+			}
+		} else if (same(edited, saved)) {
+			tool = theirs.get(key)
+		} else if (tool !== undefined && theirDraft !== undefined) {
+			tool = {
+				...tool,
+				stored: customToolOf(theirDraft),
+				savedDescription: tool.savedDescription ?? tool.stored?.description,
+			}
+		}
+		if (tool === undefined) {
+			continue
+		}
+		const name = customToolOf(tool).name
+		if (names.has(name)) {
+			conflictingNames.add(name)
+		}
+		names.add(name)
+		selected.set(key, tool)
+	}
+	return {
+		selected,
+		overlapping,
+		conflictingNames: [...conflictingNames],
+		mine: customOrder(draft, mine),
+		theirs: customOrder(latest, theirs),
+	}
+}
+
 export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): Rebased => {
+	const names = draft.customTools.map((tool) => customToolOf(tool).name)
+	const repeated = new Set(names.filter((_, index) => duplicates(names, index)))
+	if (repeated.size > 0) {
+		return {
+			draft,
+			overlapping: [...repeated].map((name) => `custom tool ${name}`),
+			orphaned: [],
+			conflictingToolNames: [...repeated],
+		}
+	}
 	const was = draftOf(base)
 	const current = draftOf(latest)
 	const metadata = rebaseMetadata(base.metadata, draft.metadata, latest.metadata)
 	const apis = rebaseOpenApi(was.apis, draft.apis, current.apis)
-	const tools = reconcileOrder(was.toolOrder, draft.toolOrder, current.toolOrder)
+	const custom = rebaseCustomTools(was, draft, current)
+	const tools = reconcileOrder(was.toolOrder, custom.mine, custom.theirs)
+	const customTools = custom.selected
+	const orderedCustom = new Set([...tools.chosen, ...customTools.keys()])
 	const known = new Set(was.servers.map((server) => server.row))
 	const newServerRows = new Map(
 		current.servers.filter(({ row }) => !known.has(row)).map(({ name, row }) => [name, row]),
@@ -657,18 +808,26 @@ export const rebase = (base: JsonAgent, draft: AgentDraft, latest: JsonAgent): R
 							return kept === undefined ? [] : [{ ...kept, row: `kept:${kept.row}` }]
 						})),
 			],
-			customTools: changedDraft("customTools").customTools,
+			customTools: [...orderedCustom].flatMap((key) => {
+				const tool = customTools.get(key)
+				return tool === undefined ? [] : [tool]
+			}),
 			apis: apis.tools,
-			toolOrder: tools.chosen,
+			toolOrder: [...orderedCustom].map((key) => {
+				const tool = customTools.get(key)
+				return tool === undefined ? key : toolKey(tool.stored ?? customToolOf(tool))
+			}),
 		},
 		overlapping: [
 			...fields.flatMap((field) => (sameField(current, was, field) ? [] : [FIELD_LABELS[field]])),
 			...(metadata.overlapping ? ["metadata"] : []),
 			...apis.overlapping,
+			...custom.overlapping,
 			...(tools.conflicted ? ["tool order"] : []),
 			...(serverOrder.conflicted ? ["MCP server order"] : []),
 			...overlapping,
 		],
 		orphaned,
+		conflictingToolNames: custom.conflictingNames,
 	}
 }

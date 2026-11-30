@@ -43,6 +43,123 @@ const agent = (
 })
 
 describe("agent drafts", () => {
+	const tool = (name: string, description = name) => ({
+		type: "custom" as const,
+		name,
+		description,
+		input_schema: { type: "object", properties: { details: { type: "string" } } },
+	})
+
+	it("merges independent edits, additions and removals of custom tools", () => {
+		const first = tool("first")
+		const second = tool("second")
+		const current = [tool("new"), { ...second, description: "remote" }, first]
+		const base = agent(1, { tools: [first, second, tool("deleted")] })
+		const draft = draftOf(base)
+		const mine = {
+			...draft,
+			customTools: draft.customTools.map((value) =>
+				value.name === first.name ? { ...value, description: "local" } : value,
+			),
+		}
+		const latest = agent(2, { tools: current })
+		const result = rebase(base, mine, latest)
+		expect(result.overlapping).toEqual([])
+		expect(changesFrom(latest, result.draft)).toEqual({
+			mcp_servers: [],
+			tools: [...current.slice(0, 2), { ...first, description: "local" }],
+		})
+		expect(changesFrom(latest, rebase(base, draft, latest).draft)).toEqual({})
+	})
+
+	it("preserves a saved rename while merging a remote field and reports competing definitions", () => {
+		const first = tool("first")
+		const base = agent(1, { tools: [first] })
+		const draft = draftOf(base)
+		const mine = { ...draft, customTools: [{ ...draft.customTools[0]!, name: "renamed" }] }
+		const latest = agent(2, { tools: [{ ...first, description: "remote" }] })
+		const result = rebase(base, mine, latest)
+		expect(result.overlapping).toEqual([])
+		expect(changesFrom(latest, result.draft)).toEqual({
+			mcp_servers: [],
+			tools: [{ ...first, name: "renamed", description: "remote" }],
+		})
+		const competing = agent(2, { tools: [{ ...first, name: "other" }] })
+		expect(rebase(base, mine, competing).overlapping).toEqual(["custom tool first"])
+		expect(rebase(base, mine, agent(2, { tools: [] })).overlapping).toEqual(["custom tool first"])
+	})
+
+	it.each(["{", '{ "type": "object", "additionalProperties": false }'])(
+		"retains the locally entered schema text through a concurrent description edit (%s)",
+		(schema) => {
+			const first = tool("first")
+			const base = agent(1, { tools: [first] })
+			const draft = draftOf(base)
+			const edited = { ...draft, customTools: [{ ...draft.customTools[0]!, schema }] }
+			const latest = agent(2, { tools: [{ ...first, description: "Remote change" }] })
+			const result = rebase(base, edited, latest)
+			expect(result.overlapping).toEqual([])
+			expect(result.draft.customTools).toMatchObject([
+				{ name: "first", description: "Remote change", schema },
+			])
+		},
+	)
+
+	it("keeps every invalid draft row when several tools have the same name", () => {
+		const base = agent(1, { tools: [tool("first"), tool("second")] })
+		const draft = draftOf(base)
+		const edited = {
+			...draft,
+			customTools: [
+				{ ...draft.customTools[0]!, name: "second" },
+				draft.customTools[1]!,
+				{ name: "second", schema: "{}", description: "unsaved" },
+			],
+		}
+		const latest = agent(2, { tools: [tool("first"), tool("second", "Teammate edit")] })
+		const result = rebase(base, edited, latest)
+		expect(result.draft.customTools).toEqual(edited.customTools)
+		expect(result.overlapping).toEqual(["custom tool second"])
+		expect(hasProblems(problemsOf(result.draft))).toBe(true)
+	})
+
+	it("keeps both definitions when independent renames converge on one name", () => {
+		const first = tool("first")
+		const second = tool("second")
+		const base = agent(1, { tools: [first, second] })
+		const draft = draftOf(base)
+		const mine = {
+			...draft,
+			customTools: [
+				{ ...draft.customTools[0]!, name: "shared" },
+				{ ...draft.customTools[1]!, description: "Local second description" },
+			],
+		}
+		const latest = agent(2, { tools: [first, { ...second, name: "shared" }] })
+		const result = rebase(base, mine, latest)
+		expect(result.conflictingToolNames).toEqual(["shared"])
+		expect(result.draft.customTools).toMatchObject([
+			{ name: "shared", description: "first" },
+			{ name: "shared", description: "Local second description" },
+		])
+		expect(hasProblems(problemsOf(result.draft))).toBe(true)
+	})
+
+	it("preserves a quoted YAML description when a teammate changes its input schema", () => {
+		const first = tool("first")
+		const base = agent(1, { tools: [first] })
+		const description = "  Keep this wording.  "
+		const mine = draftOf(agent(1, { tools: [{ ...first, description }] }))
+		const input_schema = { type: "object", additionalProperties: false }
+		const latest = agent(2, { tools: [{ ...first, input_schema }] })
+		const result = rebase(base, mine, latest)
+		expect(result.overlapping).toEqual([])
+		expect(changesFrom(latest, result.draft)).toEqual({
+			mcp_servers: [],
+			tools: [{ ...first, description, input_schema }],
+		})
+	})
+
 	it("keeps an OpenAPI toolset it cannot edit through an edit and a concurrent change", () => {
 		const billing = {
 			type: "openapi_toolset" as const,
