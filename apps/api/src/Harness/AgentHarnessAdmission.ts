@@ -1,8 +1,11 @@
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { ResolvedModelSpecifier } from "@checkfu/pi-providers/catalog"
 
+const deepSeekOpenRouterId = "deepseek/deepseek-v4.1-flash"
+const deepSeekOpenRouterSpecifier = `openrouter/${deepSeekOpenRouterId}` as const
+
 const isOpenRouterDeepSeek = (model: ResolvedModelSpecifier | null): boolean =>
-	model?.provider === "openrouter" && model.cataloged && /^~?deepseek\//u.test(model.modelId)
+	model?.provider === "openrouter" && model.modelId === deepSeekOpenRouterId && model.cataloged
 
 export const supportsHarnessModel = (
 	harness: AgentHarness,
@@ -18,7 +21,7 @@ const directDeepSeekModels = ["deepseek-flash", "deepseek-v4-pro"] as const
 
 export const DEEPSEEK_HARNESS_MODELS = [
 	...directDeepSeekModels,
-	"openrouter/deepseek/deepseek-v4.1-flash",
+	deepSeekOpenRouterSpecifier,
 ] as const
 
 export const resolveHarnessModel = (
@@ -32,7 +35,7 @@ export const resolveHarnessModel = (
 	if (harness !== "deepseek") {
 		return catalog
 	}
-	if (isOpenRouterDeepSeek(catalog)) {
+	if (id === deepSeekOpenRouterSpecifier && isOpenRouterDeepSeek(catalog)) {
 		return catalog
 	}
 	const modelId = id.startsWith("deepseek/") ? id.slice("deepseek/".length) : id

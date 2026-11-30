@@ -98,6 +98,18 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 						data: [{ type: "model", id: "openrouter/deepseek/deepseek-v4.1-flash" }],
 						next_page: null,
 					})
+					for (const model of [
+						"deepseek/deepseek-v4.1-flash",
+						"openrouter/deepseek/deepseek-v4-pro",
+					]) {
+						const unsupported = yield* sendRequest(fetch, {
+							method: "POST",
+							path: "/v1/agents",
+							headers: AUTH_HEADERS,
+							body: { name: "DeepSeek route", harness: "deepseek", model },
+						})
+						expect(unsupported.status).toBe(400)
+					}
 					expect((yield* list(`/v1/models?harness=opencode&page=${cursor}`)).status).toBe(400)
 					const matchingLiteral = encodeURIComponent(JSON.stringify(["deepseek", ""]))
 					expect((yield* list(`/v1/models?search=${matchingLiteral}&page=${cursor}`)).status).toBe(
