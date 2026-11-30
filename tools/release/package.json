@@ -5,7 +5,8 @@
 	"type": "module",
 	"scripts": {
 		"typecheck": "effect-tsgo tsc --noEmit",
-		"test": "vitest run --pool=threads --no-allowOnly"
+		"test": "vitest run --pool=threads --no-allowOnly",
+		"test:docs": "vitest run --pool=threads --no-allowOnly Docs"
 	},
 	"devDependencies": {
 		"@checkfu/cli": "workspace:*",

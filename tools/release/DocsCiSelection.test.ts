@@ -1,0 +1,102 @@
+import * as Schema from "effect/Schema"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { expect, it } from "vitest"
+
+const turbo = fileURLToPath(new URL("../../node_modules/.bin/turbo", import.meta.url))
+const config = readFileSync(new URL("../../turbo.json", import.meta.url))
+const { packageManager } = Schema.decodeSync(
+	Schema.fromJsonString(Schema.Struct({ packageManager: Schema.String })),
+)(readFileSync(new URL("../../package.json", import.meta.url), "utf8"))
+const decodeTasks = Schema.decodeSync(
+	Schema.fromJsonString(
+		Schema.Struct({ tasks: Schema.Array(Schema.Struct({ taskId: Schema.String })) }),
+	),
+)
+
+it("selects the executable documentation task for guides and their fixtures", () => {
+	const root = mkdtempSync(join(tmpdir(), "checkfu-docs-ci-"))
+	const run = (command: string, ...args: Array<string>) =>
+		execFileSync(command, args, { cwd: root, encoding: "utf8" })
+	const commit = (message: string) => {
+		run("git", "add", "--all")
+		run(
+			"git",
+			"-c",
+			"user.email=fixture@checkfu.test",
+			"-c",
+			"user.name=Fixture",
+			"-c",
+			"commit.gpgsign=false",
+			"-c",
+			"core.hooksPath=/dev/null",
+			"commit",
+			"-qm",
+			message,
+		)
+	}
+	const update = (file: string, content: string) => writeFileSync(join(root, file), content)
+	try {
+		const files = [
+			["apps/docs/concepts/files.mdx", true],
+			["apps/docs/guides/agents-as-code.mdx", true],
+			["tools/release/DocsFileTransfers.test.ts", true],
+			["tools/release/example-fixture.ts", true],
+			["apps/app/README.md", false],
+		] as const
+		for (const directory of [
+			"apps/docs/concepts",
+			"apps/docs/guides",
+			"tools/release",
+			"apps/app",
+		]) {
+			mkdirSync(join(root, directory), { recursive: true })
+		}
+		update(
+			"package.json",
+			JSON.stringify({
+				name: "checkfu-docs-ci-fixture",
+				private: true,
+				packageManager,
+				workspaces: ["tools/release"],
+			}),
+		)
+		update(
+			"tools/release/package.json",
+			JSON.stringify({
+				name: "@checkfu/release",
+				version: "0.0.0",
+				scripts: { "test:docs": "vitest run Docs" },
+			}),
+		)
+		writeFileSync(join(root, "turbo.json"), config)
+		run("bun", "install", "--ignore-scripts")
+		run("git", "init", "-q")
+		commit("Create fixture")
+		const baseline = run("git", "rev-parse", "HEAD").trim()
+		for (const [file, selected] of files) {
+			run("git", "checkout", "-q", "--detach", baseline)
+			update(file, "Changed configuration.\n")
+			commit("Change watched input")
+			const output = execFileSync(
+				turbo,
+				["run", "test:docs", "--affected", "--filter=@checkfu/release", "--dry=json"],
+				{
+					cwd: root,
+					encoding: "utf8",
+					env: { ...process.env, TURBO_SCM_BASE: "HEAD^1", TURBO_SCM_HEAD: "HEAD" },
+				},
+			)
+			const { tasks } = decodeTasks(output)
+			expect(
+				tasks.map(({ taskId }) => taskId),
+				file,
+			).toEqual(selected ? ["@checkfu/release#test:docs"] : [])
+		}
+	} finally {
+		rmSync(root, { recursive: true, force: true })
+	}
+}, 30_000)
