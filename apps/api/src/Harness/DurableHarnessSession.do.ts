@@ -32,6 +32,7 @@ import { makeNativeRelay } from "./Native/NativeRelay.ts"
 import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
 import { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { PreviewPacket } from "./TurnPreviews.ts"
+import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
 
 export interface DurableHarnessSessionShape {
 	readonly watchPreviews: (session: string) => Stream.Stream<PreviewPacket>
@@ -87,24 +88,21 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					PubSub.publishUnsafe(previewPackets, packet),
 				)
 				const native = yield* makeNativeContainer(state, machine)
-				const relay = makeNativeRelay({
-					session,
-					storage,
-					record: {
-						begin: async (input) => {
-							const result = await run(api.beginModelUsage(input).pipe(Effect.retry({ times: 2 })))
-							if (!result.ok) {
-								throw new Error("Model usage admission refused.")
-							}
-						},
-						settle: async (input) => {
-							const result = await run(api.settleModelUsage(input).pipe(Effect.retry({ times: 2 })))
-							if (!result.ok) {
-								throw new Error("Model usage settlement refused.")
-							}
-						},
+				const modelUsage: ModelUsageRecorder = {
+					begin: async (input) => {
+						const result = await run(api.beginModelUsage(input).pipe(Effect.retry({ times: 2 })))
+						if (!result.ok) {
+							throw new Error("Model usage admission refused.")
+						}
 					},
-				})
+					settle: async (input) => {
+						const result = await run(api.settleModelUsage(input).pipe(Effect.retry({ times: 2 })))
+						if (!result.ok) {
+							throw new Error("Model usage settlement refused.")
+						}
+					},
+				}
+				const relay = makeNativeRelay({ session, storage, record: modelUsage })
 				const sql = {
 					exec: (query: string, ...args: ReadonlyArray<unknown>) =>
 						storage.sql.exec(query, ...args),
@@ -229,6 +227,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									...host,
 									apiKey: deepSeekKey === null ? null : Redacted.value(deepSeekKey),
 									baseUrl: deepSeekBaseUrl,
+									usage: { session, record: modelUsage },
 								})
 							}
 							case "opencode": {
