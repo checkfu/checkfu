@@ -50,6 +50,15 @@ interface ApiRequestOptions {
 	readonly headers?: Readonly<Record<string, string>>
 }
 
+interface StackOutput {
+	readonly stage: string
+	readonly logs: ReadonlyArray<string>
+	running: boolean
+}
+
+// A test that fails prints the output of every stack it used: see FailureOutput.ts.
+export const stackOutputs = new Set<StackOutput>()
+
 const LOCAL_R2_ACCESS_KEY = "alchemy-local-r2"
 const LOCAL_R2_SECRET_KEY = "alchemy-local-r2-secret"
 
@@ -441,6 +450,8 @@ export const startAlchemyDev = async (
 	}
 
 	const logs: Array<string> = options?.logs ?? []
+	const output: StackOutput = { stage, logs, running: true }
+	stackOutputs.add(output)
 	let readyUrl: string | null = null
 	let apiUrl: string | null = null
 	let harnessUrl: string | null = null
@@ -539,12 +550,14 @@ export const startAlchemyDev = async (
 	}, 360_000)
 
 	const halt = async () => {
+		output.running = false
 		options?.signal?.removeEventListener("abort", aborted)
 		clearTimeout(startupTimer)
 		await stopProcessByPid(child)
 		rmSync(envDir, { recursive: true, force: true })
 	}
 	const crash = async () => {
+		output.running = false
 		options?.signal?.removeEventListener("abort", aborted)
 		clearTimeout(startupTimer)
 		if (child.pid !== undefined) {

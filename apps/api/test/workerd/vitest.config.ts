@@ -5,6 +5,7 @@ export default defineConfig({
 	test: {
 		tags: verificationTags,
 		include: ["test/workerd/**/*.workerd.ts"],
+		setupFiles: ["test/workerd/FailureOutput.ts"],
 		pool: "threads",
 		fileParallelism: false,
 	},
