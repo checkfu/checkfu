@@ -253,12 +253,14 @@ export class ReloadWorkspaceItems extends Command.Service<ReloadWorkspaceItems>(
 }
 
 const MountKey = Schema.Struct({
-	kind: Schema.Literals(["memory", "artifact", "file"]),
+	kind: Schema.Literals(["memory", "artifact", "skill", "file"]),
 	id: Schema.String,
+	version: Schema.optionalKey(Schema.String),
 })
 type MountKey = typeof MountKey.Type
 export const MountStatus = UiSchema.TaggedEnum({
 	Active: { label: Schema.String },
+	Invalid: { message: Schema.String },
 	Gone: {},
 	Failed: { signedOut: Schema.Boolean },
 })
@@ -275,10 +277,22 @@ export const mountKey = (resource: ResourceRow): MountKey | undefined => {
 				? undefined
 				: { kind: "memory", id: resource.memoryStoreId }
 		case "artifact":
-		case "skill":
 			return resource.artifactId === "" ? undefined : { kind: "artifact", id: resource.artifactId }
+		case "skill": {
+			const version = resource.version.trim()
+			return resource.artifactId === ""
+				? undefined
+				: {
+						kind: "skill",
+						id: resource.artifactId,
+						...(version === "" ? {} : { version }),
+					}
+		}
 	}
 }
+
+export const mountReferenceKey = ({ kind, id, version }: MountKey) =>
+	JSON.stringify([kind, id, version])
 
 const MountChecksKey = Schema.Struct({ refs: Schema.Array(MountKey) })
 export const mountArgs = (resources: ReadonlyArray<ResourceRow>) => ({
@@ -286,13 +300,16 @@ export const mountArgs = (resources: ReadonlyArray<ResourceRow>) => ({
 		...new Map(
 			resources.flatMap((resource) => {
 				const ref = mountKey(resource)
-				return ref === undefined ? [] : [[JSON.stringify(ref), ref] as const]
+				return ref === undefined ? [] : [[mountReferenceKey(ref), ref] as const]
 			}),
 		).values(),
 	],
 })
 
-const checkMount = async ({ kind, id }: MountKey, signal: AbortSignal): Promise<MountStatus> => {
+const checkMount = async (
+	{ kind, id, version }: MountKey,
+	signal: AbortSignal,
+): Promise<MountStatus> => {
 	try {
 		switch (kind) {
 			case "memory": {
@@ -304,6 +321,33 @@ const checkMount = async ({ kind, id }: MountKey, signal: AbortSignal): Promise<
 			case "artifact": {
 				const artifact = await checkfu.artifacts.retrieve(id, signal)
 				return MountStatus.Active({ label: `${artifact.name} (v${artifact.version})` })
+			}
+			case "skill": {
+				const artifact = await checkfu.artifacts.retrieve(id, signal)
+				const pinned = version === undefined ? artifact.version : Number(version)
+				if (!Number.isSafeInteger(pinned) || pinned < 1) {
+					return MountStatus.Invalid({
+						message: "Enter a positive whole number for the skill version.",
+					})
+				}
+				const unavailable = `Skill version ${pinned} is unavailable.`
+				if (pinned > artifact.version) {
+					return MountStatus.Invalid({ message: unavailable })
+				}
+				const manifest = await checkfu.artifacts
+					.version(id, pinned, signal)
+					.catch((error: unknown) => {
+						if (error instanceof ApiError && error.status === 404) {
+							return undefined
+						}
+						throw error
+					})
+				if (manifest === undefined) {
+					return MountStatus.Invalid({ message: unavailable })
+				}
+				return manifest.files.some(({ path }) => path === "SKILL.md")
+					? MountStatus.Active({ label: `${artifact.name} (v${pinned})` })
+					: MountStatus.Invalid({ message: `Version ${pinned} has no SKILL.md at its root.` })
 			}
 			case "file": {
 				const file = await checkfu.files.retrieve(id, signal)

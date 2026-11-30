@@ -404,6 +404,9 @@ function mountNotice<M>(
 ) {
 	const label =
 		draft.type === "memory_store" ? "store" : draft.type === "skill" ? "skill" : "artifact"
+	if (check?._tag === "Invalid") {
+		return Callout(h, "error", [check.message])
+	}
 	if (check?._tag === "Failed") {
 		return Callout(h, "error", [
 			`Could not check the selected ${label}. `,

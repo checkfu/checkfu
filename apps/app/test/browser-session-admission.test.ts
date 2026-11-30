@@ -14,7 +14,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 const decodeCreate = Schema.decodeUnknownSync(CreateSessionBody)
 
 it.skipIf(!required && !chrome)(
-	"corrects a refused skill in Chrome while retaining the task and every other admitted resource",
+	"checks the chosen skill version before submission and recovers from a server refusal",
 	{ timeout: 75_000, tags: ["acceptance", "browser-session-admission"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
@@ -54,6 +54,15 @@ it.skipIf(!required && !chrome)(
 								},
 							],
 						})
+						await client.artifacts.versions.create(skill.id, {
+							version: 1,
+							files: [{ path: "notes.txt", content: "The new version no longer defines a skill." }],
+						})
+						const malformed = await client.artifacts.create({
+							name: "Malformed skill",
+							files: [{ path: "SKILL.md", content: "This file does not have frontmatter." }],
+						})
+
 						const requests: Array<{ input: CreateSessionBody; status: number }> = []
 						const observe: typeof globalThis.fetch = async (input, init) => {
 							const request =
@@ -77,19 +86,22 @@ it.skipIf(!required && !chrome)(
 											),
 										text,
 									)
-								const control = (label: string) =>
-									`Array.from(document.querySelectorAll('label')).find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control`
-								const fill = async (label: string, text: string) => {
+								const control = (label: string, index = 0) =>
+									`Array.from(document.querySelectorAll('label')).filter(label => label.textContent.trim() === ${JSON.stringify(label)})[${index}]?.control`
+								const fill = async (label: string, text: string, index = 0) => {
 									await until(
 										() =>
 											evaluate<boolean>(
-												`(() => { const field = ${control(label)}; if (!field) return false; field.focus(); field.select(); return true })()`,
+												`(() => { const field = ${control(label, index)}; if (!field) return false; field.focus(); field.select(); return true })()`,
 											),
 										label,
 									)
 									await send("Input.insertText", { text })
 									await until(
-										() => evaluate<boolean>(`${control(label)}?.value === ${JSON.stringify(text)}`),
+										() =>
+											evaluate<boolean>(
+												`${control(label, index)}?.value === ${JSON.stringify(text)}`,
+											),
 										label + " value",
 									)
 								}
@@ -127,21 +139,30 @@ it.skipIf(!required && !chrome)(
 								await fill("Version", "1")
 								await fill("Mount directory", "review")
 								await click("Skill")
+								const preflight = async (text: string) => {
+									await contains(text)
+									expect(
+										await evaluate<boolean>(`[...document.querySelectorAll('button')]
+										.find(button => button.textContent.trim() === "Start session")?.disabled`),
+									).toBe(true)
+								}
 								await choose("Skill", "Source input (v1)")
+								await preflight("Version 1 has no SKILL.md at its root.")
+								expect(requests).toEqual([])
+								await choose("Skill", "Malformed skill (v1)")
 								await click("Start session")
 								await until(() => requests.length === 1, "refused admission response")
 								expect(requests.map(({ status }) => status)).toEqual([400])
-								await until(
-									() =>
-										evaluate<boolean>(
-											"document.querySelector('[role=alert]')?.textContent.includes('SKILL.md')",
-										),
-									"missing skill refusal",
-								)
+								await contains(`Artifact ${malformed.id} is not a skill`)
 								expect((await client.sessions.list()).data).toHaveLength(0)
 								expect(await evaluate<string>(`${control("Title")}.value`)).toBe(title)
 								expect(await evaluate<string>(`${control("Task")}.value`)).toBe(task)
-								await choose("Skill", "Source skill (v1)")
+								await choose("Skill", "Source skill (v2)")
+								await preflight("Version 2 has no SKILL.md at its root.")
+								await fill("Version", "3", 1)
+								await preflight("Skill version 3 is unavailable.")
+								expect(requests.map(({ status }) => status)).toEqual([400])
+								await fill("Version", "1", 1)
 								await click("Start session")
 								const session = await until(
 									async () => (await client.sessions.list()).data[0],
@@ -173,7 +194,9 @@ it.skipIf(!required && !chrome)(
 								expect(accepted.input).toEqual({
 									...refused.input,
 									resources: refused.input.resources?.map((resource) =>
-										resource.type === "skill" ? { ...resource, artifact_id: skill.id } : resource,
+										resource.type === "skill"
+											? { ...resource, artifact_id: skill.id, version: 1 }
+											: resource,
 									),
 								})
 								const saved = await client.sessions.retrieve(session.id)

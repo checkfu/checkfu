@@ -1,4 +1,4 @@
-import { mountKey } from "../effect-ui/WorkspaceData.ts"
+import { mountKey, mountReferenceKey } from "../effect-ui/WorkspaceData.ts"
 import type { MountStatus, ResourceRow } from "../effect-ui/WorkspaceData.ts"
 import { checkoutError, namesResource } from "../session-resources.ts"
 import { resourceMountErrors } from "./resource-mount-errors.ts"
@@ -11,14 +11,12 @@ export const mountStatus = (
 	}>,
 	waiting: boolean,
 ) => {
-	const found = new Map(
-		lookups.map(({ ref, result }) => [`${ref.kind}:${ref.id}`, result] as const),
-	)
+	const found = new Map(lookups.map(({ ref, result }) => [mountReferenceKey(ref), result] as const))
 	const checks = new Map<string, MountStatus>()
 	const fileNames = new Map<string, string>()
 	for (const row of resources) {
 		const ref = mountKey(row)
-		const result = ref === undefined ? undefined : found.get(`${ref.kind}:${ref.id}`)
+		const result = ref === undefined ? undefined : found.get(mountReferenceKey(ref))
 		if (result !== undefined && !waiting) {
 			checks.set(row.key, result)
 		}
