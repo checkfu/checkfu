@@ -216,6 +216,15 @@ export const artifactQuery = (id: string) =>
 		queryFn: ({ signal }) => checkfu.artifacts.retrieve(id, signal),
 	})
 
+export const artifactDatabaseQuery = (id: string) =>
+	queryOptions({
+		queryKey: ["artifacts", "database", id],
+		queryFn: ({ signal }) => checkfu.artifacts.database(id, signal),
+		retry: false,
+		refetchOnWindowFocus: false,
+		refetchOnReconnect: false,
+	})
+
 export const artifactVersionQuery = (id: string, version: number) =>
 	queryOptions({
 		queryKey: ["artifact-versions", id, version],
