@@ -79,7 +79,8 @@
 							"guides/resume-a-stream",
 							"guides/work-on-a-github-repo",
 							"guides/publish-an-artifact",
-							"guides/receive-webhooks"
+							"guides/receive-webhooks",
+							"guides/incoming-integrations"
 						]
 					},
 					{

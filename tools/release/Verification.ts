@@ -39,6 +39,7 @@ const suite = {
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
+	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
 	turnExecutors: "apps/api/test/workerd/TurnExecutor.workerd.ts",
 	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
@@ -101,6 +102,16 @@ const harnessContractClauses = [
 // Only surfaces that perform the promised action belong here. Reading another
 // client's result does not qualify that surface as a second implementation.
 export const journeys: ReadonlyArray<Journey> = [
+	{
+		id: "inbound-integrations",
+		group: "project",
+		file: suite.inboundIntegrations,
+		promise:
+			"Verify signed webhook and Discord deliveries, run each only once, and return the agent's reply to the originating Discord interaction",
+		surfaces: ["api"],
+		boundary:
+			"HTTP through Workerd, native Durable Object storage and alarms, generated signing keys, and simulated model and Discord HTTP services",
+	},
 	{
 		id: "coding-task-ui",
 		feature: "coding-task",

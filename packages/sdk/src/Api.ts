@@ -2624,6 +2624,66 @@ const ProviderCredentials = HttpApiGroup.make("provider_credentials")
 	)
 	.middleware(Authentication)
 
+const DiscordSnowflake = Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/u))
+const InboundBindingId = Schema.String.check(Schema.isPattern(/^inb_[0-9a-f]{24}$/u))
+const InboundBindingParams = Schema.Struct({ binding_id: InboundBindingId })
+
+export const InboundBindingInput = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("webhook"),
+		deployment_id: AutomationId,
+	}),
+	Schema.Struct({
+		type: Schema.Literal("discord"),
+		deployment_id: AutomationId,
+		application_id: DiscordSnowflake,
+		guild_id: DiscordSnowflake,
+		channel_id: DiscordSnowflake,
+		public_key: Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/iu)),
+	}),
+])
+export type InboundBindingInput = typeof InboundBindingInput.Type
+
+const InboundBinding = Schema.Struct({
+	id: InboundBindingId,
+	type: Schema.Literals(["webhook", "discord"]),
+	deployment_id: AutomationId,
+	path: Schema.String,
+	signing_secret: Schema.optionalKey(Schema.String.annotate({ format: "password" })),
+})
+export type InboundBinding = typeof InboundBinding.Type
+
+const InboundBindings = HttpApiGroup.make("inbound_bindings")
+	.add(
+		HttpApiEndpoint.post("create", "/v1/inbound_bindings", {
+			payload: InboundBindingInput,
+			success: InboundBinding.pipe(HttpApiSchema.status(201)),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Create a signed endpoint for a deployment")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.add(
+		HttpApiEndpoint.delete("revoke", "/v1/inbound_bindings/:binding_id", {
+			params: InboundBindingParams,
+			success: HttpApiSchema.NoContent,
+			error: HandlerErrors,
+		})
+			.annotate(OpenApi.Summary, "Revoke a signed endpoint")
+			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+	)
+	.middleware(Authentication)
+
+const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
+	HttpApiEndpoint.post("receive", "/v1/incoming/:binding_id", {
+		params: InboundBindingParams,
+		success: Schema.JsonObject,
+		error: BodyErrors,
+	})
+		.annotate(OpenApi.Summary, "Receive a signed webhook or Discord interaction")
+		.annotate(OpenApi.Override, { "x-forge-skip": true }),
+)
+
 const Agents = HttpApiGroup.make("agents")
 	.add(
 		HttpApiEndpoint.post("create", "/v1/agents", {
@@ -5042,6 +5102,8 @@ export const CheckfuApi = HttpApi.make("checkfu")
 	.add(Agents)
 	.add(Models)
 	.add(ProviderCredentials)
+	.add(InboundBindings)
+	.add(InboundDeliveries)
 	.add(Environments)
 	.add(Sessions)
 	.add(Automations)
