@@ -702,7 +702,8 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "browser-session-diagnostics",
 		group: "browser",
 		file: suite.browser,
-		promise: "Inspect a session in Chrome and download its complete captured event history",
+		promise:
+			"Reopen session details in Chrome, show progress while the transcript loads, and download its complete captured event history",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome native download; production dashboard Worker and HTTP/domain; independent SDK compares persisted event identities",
