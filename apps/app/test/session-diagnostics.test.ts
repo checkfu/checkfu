@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
-import { act, createElement } from "react"
+import { BrowserHost } from "@effect/ui/html"
+import { fireEvent, waitFor, within } from "@testing-library/react"
+import { Effect } from "effect"
 import { afterEach, expect, it, vi } from "vitest"
-import { SessionDiagnostics } from "../src/pages/session-diagnostics.tsx"
+import { SessionDiagnostics } from "../src/pages/SessionDiagnostics.ts"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
 import { modelRequestsOf, toolElapsedOf } from "../src/session-timing.ts"
-import { button, choose, click, mount, settle, stubApi, submit, type } from "./dom.tsx"
+import { button, stubApi } from "./dom.tsx"
 
 const at = "2026-11-28T12:00:00.000Z"
 const session: JsonSession = {
@@ -54,6 +56,31 @@ const message = (seq: number): JsonSessionEvent => ({
 
 afterEach(() => vi.unstubAllGlobals())
 
+interface DiagnosticsProps {
+	readonly session: JsonSession
+	readonly canChange: boolean
+}
+
+const withDiagnostics = async (
+	props: DiagnosticsProps,
+	check: (container: HTMLElement, setProps: (props: DiagnosticsProps) => void) => Promise<void>,
+) => {
+	const container = document.createElement("div")
+	document.body.append(container)
+	try {
+		await Effect.runPromise(
+			Effect.scoped(
+				Effect.gen(function* () {
+					const root = yield* BrowserHost.mountEffect(SessionDiagnostics, props, container)
+					yield* Effect.promise(() => check(container, root.setProps))
+				}),
+			),
+		)
+	} finally {
+		container.remove()
+	}
+}
+
 it("captures every history page in sequence while excluding events appended after its cutoff", async () => {
 	const requested: Array<string | null> = []
 	vi.stubGlobal("fetch", async (input: string) => {
@@ -91,102 +118,99 @@ it("keeps open diagnostics on one event cutoff until refresh", { timeout: 30_000
 		cuts.push(latest)
 		return Response.json({ data: [message(latest)], next_page: null })
 	})
-	const mounted = await mount(
-		createElement(SessionDiagnostics, { session, canSelectRuntime: true }),
-	)
-	try {
-		const { container, queryClient } = mounted
-		await settle()
-		expect(container.textContent).toContain("through sequence 1")
+	await withDiagnostics({ session, canChange: true }, async (container, setProps) => {
+		await waitFor(() => expect(container.textContent).toContain("through sequence 1"))
 		latest = 2
-		await act(async () => {
-			await queryClient.invalidateQueries({ queryKey: ["sessions"] })
+		setProps({
+			session: { ...session, agent: { ...session.agent, version: 3 } },
+			canChange: true,
 		})
-		await settle()
+		await within(container).findByText("3")
 		expect(cuts).toEqual([1])
 		expect(container.textContent).toContain("through sequence 1")
 		expect(button(container, "Export trace").disabled).toBe(false)
-		await click(button(container, "Refresh details"))
+		button(container, "Refresh details").click()
+		await waitFor(() => expect(container.textContent).toContain("through sequence 2"))
 		expect(cuts).toEqual([1, 2])
-		expect(container.textContent).toContain("through sequence 2")
-	} finally {
-		mounted.unmount()
-	}
-})
-
-it("pages captured events and opens the selected JSON beside its control", async () => {
-	const messages = Array.from({ length: 21 }, (_, index) => message(index + 1))
-	const reply: JsonSessionEvent = {
-		...envelope(22),
-		type: "agent.message",
-		content: [{ type: "text", text: "Saved reply" }],
-	}
-	const requests: Array<string | null> = []
-	stubApi(({ path }) => {
-		const url = new URL(path, "https://app.test")
-		if (!url.pathname.endsWith("/events")) {
-			return { body: session }
-		}
-		const page = url.searchParams.get("page")
-		requests.push(page)
-		return {
-			body:
-				page === null
-					? { data: [reply, ...messages.slice(10).reverse()], next_page: "older" }
-					: { data: messages.slice(0, 10).reverse(), next_page: null },
-		}
 	})
-	const mounted = await mount(
-		createElement(SessionDiagnostics, { session, canSelectRuntime: false }),
-	)
-	try {
-		const { container } = mounted
-		await settle()
-		const panel = container.querySelector<HTMLElement>('section[aria-label="Recorded events"]')
-		const disclosure = panel?.closest("details")
-		const summary = disclosure?.querySelector("summary")
-		if (panel === null || !disclosure || !summary) {
-			throw new Error("Recorded events did not load.")
-		}
-		await click(summary)
-		expect(disclosure.open).toBe(true)
-		const rows = () => [...panel.querySelectorAll("li > button")].map((row) => row.textContent)
-		const selected = () => panel.querySelector("pre")
-		expect(requests).toEqual([null, "older"])
-		expect(rows()).toHaveLength(20)
-		const first = button(panel, "#1 user.message")
-		first.focus()
-		await click(first)
-		expect(first.getAttribute("aria-expanded")).toBe("true")
-		expect(first.nextElementSibling).toBe(selected())
-		expect(selected()?.textContent).toBe(JSON.stringify(messages[0], null, 2))
-		expect(selected()?.tabIndex).toBe(0)
-		expect(document.activeElement).toBe(first)
-		await click(first)
-		expect(first.getAttribute("aria-expanded")).toBe("false")
-		expect(selected()).toBeNull()
-
-		await click(button(panel, "Next events"))
-		expect(rows()).toEqual(["#21 user.message", "#22 agent.message"])
-		expect(button(panel, "Next events").disabled).toBe(true)
-		await click(button(panel, "#22 agent.message"))
-		expect(selected()?.textContent).toBe(JSON.stringify(reply, null, 2))
-		await click(button(panel, "Previous events"))
-		expect(rows()).toHaveLength(20)
-		expect(selected()).toBeNull()
-
-		await click(button(panel, "Next events"))
-		await click(button(panel, "#22 agent.message"))
-		await choose(panel.querySelector("select"), "agent.message")
-		expect(rows()).toEqual(["#22 agent.message"])
-		expect(selected()).toBeNull()
-		await choose(panel.querySelector("select"), "")
-		expect(rows()).toHaveLength(20)
-		expect(button(panel, "Previous events").disabled).toBe(true)
-	} finally {
-		mounted.unmount()
-	}
 })
+
+it(
+	"pages captured events and opens the selected JSON beside its control",
+	{
+		tags: ["acceptance", "ui-session-event-paging"],
+	},
+	async () => {
+		const messages = Array.from({ length: 21 }, (_, index) => message(index + 1))
+		const reply: JsonSessionEvent = {
+			...envelope(22),
+			type: "agent.message",
+			content: [{ type: "text", text: "Saved reply" }],
+		}
+		const requests: Array<string | null> = []
+		stubApi(({ path }) => {
+			const url = new URL(path, "https://app.test")
+			if (!url.pathname.endsWith("/events")) {
+				return { body: session }
+			}
+			const page = url.searchParams.get("page")
+			requests.push(page)
+			return {
+				body:
+					page === null
+						? { data: [reply, ...messages.slice(10).reverse()], next_page: "older" }
+						: { data: messages.slice(0, 10).reverse(), next_page: null },
+			}
+		})
+		await withDiagnostics({ session, canChange: false }, async (container) => {
+			await within(container).findByText("Recorded events")
+			const panel = container.querySelector<HTMLElement>('section[aria-label="Recorded events"]')
+			const disclosure = panel?.closest("details")
+			const summary = disclosure?.querySelector("summary")
+			if (panel === null || !disclosure || !summary) {
+				throw new Error("Recorded events did not load.")
+			}
+			summary.click()
+			expect(disclosure.open).toBe(true)
+			const rows = () => [...panel.querySelectorAll("li > button")].map((row) => row.textContent)
+			const selected = () => panel.querySelector("pre")
+			expect(requests).toEqual([null, "older"])
+			expect(rows()).toHaveLength(20)
+			const first = button(panel, "#1 user.message")
+			first.focus()
+			first.click()
+			await waitFor(() => expect(first.getAttribute("aria-expanded")).toBe("true"))
+			expect(first.nextElementSibling).toBe(selected())
+			expect(selected()?.textContent).toBe(JSON.stringify(messages[0], null, 2))
+			expect(selected()?.tabIndex).toBe(0)
+			expect(document.activeElement).toBe(first)
+			first.click()
+			await waitFor(() => expect(first.getAttribute("aria-expanded")).toBe("false"))
+			expect(selected()).toBeNull()
+
+			button(panel, "Next events").click()
+			await waitFor(() => expect(rows()).toEqual(["#21 user.message", "#22 agent.message"]))
+			expect(button(panel, "Next events").disabled).toBe(true)
+			button(panel, "#22 agent.message").click()
+			await waitFor(() => expect(selected()?.textContent).toBe(JSON.stringify(reply, null, 2)))
+			button(panel, "Previous events").click()
+			await waitFor(() => expect(rows()).toHaveLength(20))
+			expect(selected()).toBeNull()
+
+			button(panel, "Next events").click()
+			const last = await within(panel).findByRole("button", { name: "#22 agent.message" })
+			last.click()
+			await waitFor(() => expect(selected()?.textContent).toBe(JSON.stringify(reply, null, 2)))
+			const filter = within(panel).getByLabelText("Event type")
+			fireEvent.change(filter, { target: { value: "agent.message" } })
+			await waitFor(() => expect(rows()).toEqual(["#22 agent.message"]))
+			expect(selected()).toBeNull()
+			fireEvent.change(filter, { target: { value: "" } })
+			await waitFor(() => expect(rows()).toHaveLength(20))
+			expect(button(panel, "Previous events").disabled).toBe(true)
+		})
+	},
+)
 
 it("selects a new runtime for future turns from Session details", async () => {
 	const next = {
@@ -200,30 +224,28 @@ it("selects a new runtime for future turns from Session details", async () => {
 				? next
 				: session,
 	}))
-	const mounted = await mount(
-		createElement(SessionDiagnostics, { session, canSelectRuntime: true }),
-	)
-	try {
-		const { container } = mounted
-		expect(button(container, "Use for future turns").disabled).toBe(true)
-		await choose(container.querySelector("select"), "codex")
-		await type(container.querySelector("input"), "gpt-5.4")
-		await submit(container.querySelector("form"))
-		expect(sent.filter(({ method }) => method === "POST")).toMatchObject([
-			{ path: `/v1/sessions/${session.id}/runtime`, body: { harness: "codex", model: "gpt-5.4" } },
-		])
-	} finally {
-		mounted.unmount()
-	}
-	const paused = await mount(
-		createElement(SessionDiagnostics, { session: next, canSelectRuntime: false }),
-	)
-	try {
-		expect(paused.container.querySelector("dd")?.textContent).toBe("Codex")
-		expect(paused.container.querySelector("fieldset")?.disabled).toBe(true)
-	} finally {
-		paused.unmount()
-	}
+	await withDiagnostics({ session, canChange: true }, async (container) => {
+		const view = within(container)
+		view.getByText("Change harness or model").click()
+		const submit = button(container, "Use for future turns")
+		expect(submit.disabled).toBe(true)
+		fireEvent.change(view.getByLabelText("Harness"), { target: { value: "codex" } })
+		fireEvent.input(view.getByLabelText("Model"), { target: { value: "gpt-5.4" } })
+		await waitFor(() => expect(submit.disabled).toBe(false))
+		submit.click()
+		await waitFor(() =>
+			expect(sent.filter(({ method }) => method === "POST")).toMatchObject([
+				{
+					path: `/v1/sessions/${session.id}/runtime`,
+					body: { harness: "codex", model: "gpt-5.4" },
+				},
+			]),
+		)
+	})
+	await withDiagnostics({ session: next, canChange: false }, async (container) => {
+		expect(container.querySelector("dd")?.textContent).toBe("Codex")
+		expect(container.querySelector("fieldset")?.disabled).toBe(true)
+	})
 })
 
 it("stops on a repeated history cursor instead of exporting a partial or duplicated trace", async () => {

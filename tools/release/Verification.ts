@@ -22,6 +22,7 @@ export type Group = keyof typeof groupRunners
 const suite = {
 	clients: "tools/release/Package.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
+	uiSessionDiagnostics: "apps/app/test/session-diagnostics.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
@@ -773,6 +774,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome controls and native download; production dashboard Worker and HTTP/domain; independent SDK compares the inspected payload and every exported event identity",
 		notApplicable: "Only the dashboard has a session details panel and browser trace download",
+	},
+	{
+		id: "ui-session-event-paging",
+		group: "ui",
+		file: suite.uiSessionDiagnostics,
+		promise: "Page captured session events and disclose the selected JSON in its own row",
+		surfaces: ["ui"],
+		boundary:
+			"Production dashboard component mounted with Effect UI BrowserHost; a 22-event fixture across two HTTP cursors",
+		notApplicable: "The dashboard paginates the captured snapshot and opens the selected JSON",
 	},
 	{
 		id: "ui-agent-conflict",
