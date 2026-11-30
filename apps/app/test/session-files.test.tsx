@@ -279,7 +279,12 @@ it(
 			await import("../src/pages/file-preview.tsx")
 		})
 		const source = "<script>window.unexpected = true</script>\n<h1>Output</h1>"
-		const html = { ...file, filename: "index.html", content_type: "text/html" }
+		const html = {
+			...file,
+			filename: "index.html",
+			content_type: "text/html",
+			size: new TextEncoder().encode(source).byteLength,
+		}
 		stubApi(() => ({ body: { ...saved, files: [html] } }))
 		const fetch = globalThis.fetch
 		vi.stubGlobal("fetch", (input: string, init: RequestInit) =>
