@@ -243,6 +243,9 @@ const meteredStream = (
 	settle: (counts?: Counts) => Promise<void>,
 ) => {
 	const upstream = body.getReader()
+	const cancelUpstream = () => {
+		void upstream.cancel().catch(() => undefined)
+	}
 	const decoder = new TextDecoder("utf-8", { fatal: true })
 	let buffered = ""
 	let usage: Schema.JsonObject = {}
@@ -308,18 +311,20 @@ const meteredStream = (
 						await settle(provider === "openai" ? openAICounts(usage) : anthropicCounts(usage))
 						controller.enqueue(encode.encode(frame))
 						controller.close()
-						void upstream.cancel().catch(() => undefined)
+						cancelUpstream()
 						return
 					}
 				}
 				controller.enqueue(encode.encode(frame))
 			} catch (error) {
-				await Promise.allSettled([upstream.cancel(), settle()])
+				cancelUpstream()
+				await settle().catch(() => undefined)
 				controller.error(error)
 			}
 		},
 		async cancel() {
-			await Promise.allSettled([upstream.cancel(), settle()])
+			cancelUpstream()
+			await settle().catch(() => undefined)
 		},
 	})
 }
@@ -408,7 +413,7 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 				upstream.body === null ||
 				!upstream.headers.get("content-type")?.startsWith("text/event-stream")
 			) {
-				await upstream.body?.cancel()
+				void upstream.body?.cancel().catch(() => undefined)
 				await settle()
 				return new Response(null, { status: 502 })
 			}

@@ -152,3 +152,55 @@ it("preserves a completed provider response when closing its connection fails", 
 		fetcher.mockRestore()
 	}
 })
+
+it.each(["refusal", "parse failure"] as const)(
+	"settles a %s while provider body cleanup is pending",
+	async (mode) => {
+		const cancelled = Promise.withResolvers<void>()
+		const cleanup = Promise.withResolvers<void>()
+		const receipts = vi.fn(async () => {})
+		const { provider, relay } = await fixture(
+			{ begin: async () => {}, settle: receipts },
+			AbortSignal.timeout(10_000),
+		)
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				if (mode === "parse failure") {
+					controller.enqueue(new TextEncoder().encode("data: {broken}\n\n"))
+				}
+			},
+			cancel() {
+				cancelled.resolve()
+				return cleanup.promise
+			},
+		})
+		const fetcher = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValueOnce(
+				new Response(body, {
+					status: mode === "refusal" ? 429 : 200,
+					headers: { "content-type": "text/event-stream" },
+				}),
+			)
+			.mockImplementation(async () => new Response(null, { status: 429 }))
+		try {
+			const first = relay(request())
+			const observed =
+				mode === "refusal"
+					? expect(first.then(({ status }) => status)).resolves.toBe(502)
+					: expect(first.then((reply) => reply.text())).rejects.toThrow()
+			await cancelled.promise
+			await observed
+			expect(receipts).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ usage_known: false }),
+			)
+			expect((await relay(request())).status).toBe(502)
+			expect(fetcher).toHaveBeenCalledTimes(2)
+			expect(receipts).toHaveBeenCalledTimes(2)
+		} finally {
+			cleanup.resolve()
+			fetcher.mockRestore()
+			await provider.close()
+		}
+	},
+)
