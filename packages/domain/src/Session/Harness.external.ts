@@ -4,6 +4,8 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Schema from "effect/Schema"
 import * as Struct from "effect/Struct"
+import { PublishedTurn } from "./PublishedTurn.ts"
+import { SessionRuntime } from "./SessionRuntime.ts"
 import { SessionId } from "./Session.id.ts"
 import { RepositoryToken, SessionResourceId, SessionResources } from "./SessionResource.ts"
 import {
@@ -70,6 +72,8 @@ export class Harness extends Domain.ExternalSystem("Harness", {
 			unattended: Schema.optionalKey(Unattended),
 			last_reply_turn: NonNegativeInt,
 			segment: PositiveInt,
+			runtime: Schema.optionalKey(SessionRuntime),
+			published: Schema.optionalKey(Schema.Array(PublishedTurn)),
 		},
 		success: {
 			response_started_at: Schema.optionalKey(NonNegativeInt),
@@ -86,6 +90,7 @@ export class Harness extends Domain.ExternalSystem("Harness", {
 		args: {
 			session_id: SessionId,
 			turn: PositiveInt,
+			runtime: Schema.optionalKey(SessionRuntime),
 		},
 		error: HarnessUnavailable,
 	},
@@ -179,6 +184,8 @@ export const boundedHarness = <R = never>(
 				readonly unattended?: Unattended
 				readonly last_reply_turn: number
 				readonly segment: number
+				readonly runtime?: SessionRuntime
+				readonly published?: ReadonlyArray<PublishedTurn>
 			}) => Effect.Effect<
 				HarnessReply,
 				TurnFailed | TurnInterrupted | TurnPaused | HarnessUnavailable
@@ -186,6 +193,7 @@ export const boundedHarness = <R = never>(
 			readonly interrupt: (args: {
 				readonly session_id: SessionId
 				readonly turn: number
+				readonly runtime?: SessionRuntime
 			}) => Effect.Effect<void, HarnessUnavailable>
 			readonly storeRepositoryToken: (args: {
 				readonly session_id: SessionId

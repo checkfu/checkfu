@@ -1,3 +1,5 @@
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import { conversationName } from "../Harness/RuntimeConversation.ts"
 import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import { TurnExecutor } from "../Harness/TurnExecutor.ts"
 import type {
@@ -74,8 +76,6 @@ import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
 import type { SessionWorkspacesService } from "../Workspace/SessionWorkspaces.ts"
 import type { RepositoryMount } from "../Workspace/WorkspaceShapes.ts"
-
-export const conversationName = (sessionId: string): string => sessionId
 
 const RECORD_RETRY_CAP = "10 seconds"
 
@@ -296,6 +296,7 @@ export const PiDurableHarnessLive = boundedHarness(
 		const pinnedVersion = Effect.fn("TurnExecutor.pinnedVersion")(function* (
 			agentId: string,
 			number: number,
+			route?: AgentHarness,
 		) {
 			const lookupTimeout = yield* AgentVersionLookupTimeout
 			const lookupKey = agentVersionLookupKey(agentId, number)
@@ -315,7 +316,7 @@ export const PiDurableHarnessLive = boundedHarness(
 				return yield* Effect.fail(missingVersion)
 			}
 
-			const { harness } = version
+			const harness = route ?? version.harness
 			if (!isAgentHarness(harness)) {
 				return yield* Effect.fail<TurnFailed>({
 					_tag: "TurnFailed",
@@ -473,15 +474,18 @@ export const PiDurableHarnessLive = boundedHarness(
 
 		return {
 			runTurn: (args) => {
-				const conversation = conversationName(args.session_id)
+				const conversation = conversationName(args.session_id, args.runtime?.generation)
 				const settle = Effect.gen(function* () {
 					const operationId = turnOperationId(args.turn)
 
-					const pinned = yield* Effect.result(pinnedVersion(args.agent_id, args.agent_version))
+					const pinned = yield* Effect.result(
+						pinnedVersion(args.agent_id, args.agent_version, args.runtime?.harness),
+					)
 					if (Result.isFailure(pinned) && pinned.failure.error_type === "unsupported_harness") {
 						return yield* Effect.fail(pinned.failure)
 					}
-					const selection = Result.isSuccess(pinned) ? pinned.success.harness : null
+					const selection =
+						args.runtime?.harness ?? (Result.isSuccess(pinned) ? pinned.success.harness : null)
 					const turnArgs = {
 						session_id: args.session_id,
 						turn: args.turn,
@@ -515,16 +519,17 @@ export const PiDurableHarnessLive = boundedHarness(
 					}
 					const { version, harness } = pinned.success
 					const lookupTimeout = yield* AgentVersionLookupTimeout
+					const modelId = args.runtime?.model.id ?? version.model.id
 					const resolved = resolveHarnessModel(
 						harness,
-						version.model.id,
-						resolveCatalogModel(version.model.id, customProviders),
+						modelId,
+						resolveCatalogModel(modelId, customProviders),
 					)
 					if (resolved === null || !supportsHarnessModel(harness, resolved)) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "unknown_model_error",
-							message: `Unsupported model "${version.model.id}". Supported providers: ${supportedProvidersDescription(customProviders)}.`,
+							message: `Unsupported model "${modelId}". Supported providers: ${supportedProvidersDescription(customProviders)}.`,
 							terminal: true,
 						})
 					}
@@ -658,6 +663,7 @@ export const PiDurableHarnessLive = boundedHarness(
 						...(mcp === undefined ? {} : { mcp }),
 						...(tools === undefined ? {} : { tools }),
 						unpublishedOperationIds: unpublishedTurns(args.last_reply_turn, args.turn),
+						...(args.published === undefined ? {} : { published: args.published }),
 					}
 					const { attempts, baseDelay } = yield* HarnessLimits
 					const submitted =
@@ -700,6 +706,15 @@ export const PiDurableHarnessLive = boundedHarness(
 						[
 							Effect.result(
 								Effect.gen(function* () {
+									if (args.runtime !== undefined) {
+										return yield* withRetry(
+											executor.abortTurn(
+												conversationName(args.session_id, args.runtime.generation),
+												turnOperationId(args.turn),
+												args.runtime.harness,
+											),
+										)
+									}
 									const pinned = yield* Effect.result(
 										Effect.gen(function* () {
 											const timeout = yield* AgentVersionLookupTimeout

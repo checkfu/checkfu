@@ -4,8 +4,8 @@
 	"reviewed": {},
 	"baselines": [
 		{
-			"label": "current-schema",
-			"cut_at": "2026-11-30T05:39:12.281Z",
+			"label": "session-runtime-selection",
+			"cut_at": "2026-11-30T06:22:43.802Z",
 			"schemas": {
 				"state:Checkfu.Agent": "acaacf46b8eedf1310487c9cc374ab32fbaf8f44ab0b6e6e9f4fe1eabc2bf5bb",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
@@ -21,11 +21,12 @@
 				"command-reply:Checkfu/UpdateEnvironment": "10e48fa01759f910250d262f57fbc7db43e63b384b33b800c7ce34fbc37e0983",
 				"command-reply:Checkfu/ArchiveEnvironment": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"command-reply:Checkfu/DeleteEnvironment": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"state:Checkfu.Session": "10a54f6c91ddbb78542382328014f725f8bef188879a728c68c29337fe07b4bb",
+				"state:Checkfu.Session": "712c4748548c5b60c3dd8a33e5b36500f2bcb5d304dcceb43e254c8e9ac9cd8e",
 				"event:Checkfu.Session/session.created": "57df3c48498c96ecccd0362073ce653e466b58a06772217c9e4cc6d7b81b896c",
 				"event:Checkfu.Session/user.message": "ec4080d2e69895646e99fea2685e2c5a9c2dac45b0cffa96f5b917a5ac7c5f02",
-				"event:Checkfu.Session/session.status_running": "e21faf22832d22a1f53bf056047e7854d74c78473edf4420e7713b1f23eab41c",
-				"event:Checkfu.Session/user.interrupt": "5095a65a285c0b731ad562c6360a3fc23cc816c5bec2b1abe997a34697a42987",
+				"event:Checkfu.Session/session.status_running": "9a7d9deb42ec5be3f7e838b7a37175700ccb75443b252d96ccca1933fcfd3de6",
+				"event:Checkfu.Session/session.runtime_selected": "2bb9981f70181ebbec7ec1930fb9cd601244d05d12b9be41a7f922939ae47869",
+				"event:Checkfu.Session/user.interrupt": "dd440cbed47e2faa7a94e39b01bf700f997c5e4949088e7cfb3f3692d555409b",
 				"event:Checkfu.Session/session.status_idle": "245117290e50f651838e109d47a9d326674a90aec50e17faf7ae869e92344d57",
 				"event:Checkfu.Session/span.model_request_start": "fb34a247e10fdcc0027c54c0bab9d74c224de527caed10389c6a93838285af90",
 				"event:Checkfu.Session/agent.tool_use": "892e6fc7f75540cfaa0184ef43f75ff7f446e9b7e535134dbbc1c149a091cede",
@@ -38,8 +39,8 @@
 				"event:Checkfu.Session/session.error": "50c5c48d3b5d01061eb64aaf029550a908c051fe1ef28e62017454a10189179a",
 				"event:Checkfu.Session/agent.thinking": "6f7dfdaec528c15b740db34213e790dcad4eb2ef15830fec2e44a66f9f8e7ea0",
 				"event:Checkfu.Session/agent.message": "0cc08036c3d98d73aac9ffa84fef985689681b667d7641bf0132e5982a8d3dac",
-				"event:Checkfu.Session/turn.abandoned": "e7132abeadd655216378df3ee5958984132bcc218ca744fc897615bd12ec2900",
-				"event:Checkfu.Session/session.status_terminated": "4104ae927415f2ed4c034730ca13485cfd90cb127ce43c65c7f27c8ba2a3f491",
+				"event:Checkfu.Session/turn.abandoned": "851e09d898d9f08ab50f6899301c8fa0d9e777016bbafc51463d2ffa4cbf315b",
+				"event:Checkfu.Session/session.status_terminated": "f073e0809131f9dba870d74c69646a805370bc7f51e75f1887870b1774a594ee",
 				"event:Checkfu.Session/session.archived": "b11a10f5bd0d7bebbd52678deaefa6df02ea48ddcd3bc643ebbde0b980cbcd94",
 				"event:Checkfu.Session/session.admission_fenced": "25270b5160226a1223f2e5d298ca1e3f8a62f6de7953fd3ef2a1baf88e65d5bd",
 				"event:Checkfu.Session/idempotency_key.claimed": "b57c66deb131ddfd46e73af7ca2d5e75dc2661ed80d44608dc22d5fede374a00",
@@ -50,6 +51,7 @@
 				"event:Checkfu.Session/system.message": "edab4dea094ef272cefb072c4c24847152f68a2f1688f10788eca1af874be0fc",
 				"command-reply:Checkfu/CreateSession": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"command-reply:Checkfu/SendUserMessage": "6d54d32b85d5867b2c440e7022b0fd1709ed0fd0b6e622e3ed8471f524f731a7",
+				"command-reply:Checkfu/SelectSessionRuntime": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"command-reply:Checkfu/RecordInitialMessage": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"scheduled-command:Checkfu.Session/RecordInitialMessage": "0f30c3a77da1808f7707f077543c735a0a5e47d7de949a90106463f39232caf8",
 				"command-reply:Checkfu/SendUserInterrupt": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
@@ -181,9 +183,9 @@
 				"view:Checkfu.AgentView@v9": "13cb7bad232b9e732844f299dfe049d3e246ad0d0d7f213c75c12eb4c5d65868",
 				"view:Checkfu.AgentVersionByNumberView@v10": "76c786c9d9b34b31b0e7b6f79ffd341d8a1d391c8c8ffb0681e3d1f152164576",
 				"view:Checkfu.EnvironmentView@v3": "b71a2d13cbe1e6c33f769850d3a3df3410f97bb0e01ba0f169b67401207a33b0",
-				"view:Checkfu.SessionView@v8": "ebc505a9adc4a63268726adb5747063f9f630a7563a8be407bdef1f89ec59115",
+				"view:Checkfu.SessionView@v9": "d8232cd66ff26e278d515f80c5d638a5990294ae0f42c270c4055be18c0d242f",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
-				"view:Checkfu.TurnInput@v11": "304baf5783aaef240f6ddb0bda97e647c134ffb1f6edfc44b91efc691a46a42b",
+				"view:Checkfu.TurnInput@v12": "fd7b0821438469de7067171d0f446028500b8316c1ec0617bded1d2085e02527",
 				"view:Checkfu.AutomationView@v7": "a7e4d63b4ca29564f854c134c2e4609eacc591e7a9c4b6a8568f959dcb4b2194",
 				"view:Checkfu.AutomationRunView@v1": "9ff80023b8cad6cc0d152e39941175de90e124d4bf705b5e1edfdbc476045ec1",
 				"view:Checkfu.ArtifactVersionView@v3": "004176d152111d1dd6465baf5ac7786eb8ab6ac8cc4edd74457bada157f151f7",
@@ -191,27 +193,27 @@
 				"view:Checkfu.MemoryView@v1": "91f90bea5f24bb78c97ee9c5ec3825652172d4cec5fb35637d1a0f907988ac72",
 				"view:Checkfu.MemoryIndex@v1": "ba2280164859cd2bfc80e0ac47a1d95b65755bb503f630b8eb08f1df359c7081",
 				"policy-delivery:Checkfu.RecordInitialMessages/Session": "fe5214520807cbe0f9f5fd94d9d92432515433351d516f7b5c9fb492cba7987f",
-				"policy-delivery:Checkfu.StartTurn/TurnInput": "304baf5783aaef240f6ddb0bda97e647c134ffb1f6edfc44b91efc691a46a42b",
-				"policy-delivery:Checkfu.EnsureTurnStarted/Session": "75ef63f1ac76c7b263149d848ae73ced238b777853dffea3e896f6b685c1d948",
-				"policy-delivery:Checkfu.EnsureTurnStopped/Session": "911b839d3899639da37f5bcf3c7ed546b53b02bfab24fd197879d4fce48fdb8c",
+				"policy-delivery:Checkfu.StartTurn/TurnInput": "fd7b0821438469de7067171d0f446028500b8316c1ec0617bded1d2085e02527",
+				"policy-delivery:Checkfu.EnsureTurnStarted/Session": "36b41f1cb7d5c0336c205853c87de0feac238a65341190ec96d7c63032fd0d04",
+				"policy-delivery:Checkfu.EnsureTurnStopped/Session": "24cca4a4501aba5f24bc844a6b5cd7d3a037cfdce2b5fdf61983da60f1a99979",
 				"policy-delivery:Checkfu.ArmAutomation/AutomationView": "a7e4d63b4ca29564f854c134c2e4609eacc591e7a9c4b6a8568f959dcb4b2194",
 				"policy-delivery:Checkfu.EnsureAutomationAlarm/Automation": "882bc30b87d60a15214473a070e0fc8be94b2f664bbc3e955b5406a5e35b442b",
 				"policy-delivery:Checkfu.StartAutomationRun/AutomationView": "a7e4d63b4ca29564f854c134c2e4609eacc591e7a9c4b6a8568f959dcb4b2194",
 				"policy-delivery:Checkfu.EnsureAutomationRunStarted/Automation": "fb612fdc1fc6c5cb571c53c1b0774bcf5232a000d6344ccbd09f3c1c92895746",
 				"policy-delivery:Checkfu.FreeAutomationSlot/Automation": "04e546463ee4146f94e02f57e424a6c902a613a07e4c88298cd9abc16180a951",
-				"policy-delivery:Checkfu.SaveSessionOutputs/Session": "7a411331367d643a244bbb03eb9b1ef1ba6bf9823484b1c8330595fb06151266",
+				"policy-delivery:Checkfu.SaveSessionOutputs/Session": "5b42179bbbbf041b0569b692933ed02cdab09cce06f17c1f34fb3807a2e3476e",
 				"policy-delivery:Checkfu.ExpireArtifactReservations/Artifact": "2c4debc1b87204ece46e7d374a7f51c948c9c3dd6f5ecb61ec5ab25dcecf6f46",
 				"policy-delivery:Checkfu.ReleaseArtifactBytes/Artifact": "0477bfb7e6de3eb5c7426bbf46219105ac0b0628d2a4718a3b68eabceefa927b",
 				"policy-delivery:Checkfu.ExpireFileReservations/File": "d951fbd467e214195ff7deae09aa0b6f98712dd79d1c84ce4eeecf0ffadb932d",
 				"policy-delivery:Checkfu.ReleaseFileBytes/File": "961c35cf6b9d19dcd8802f695f23e10c0892d5678bcd9df446d57ebba4e1842e",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "390305ac898b952d5d345fb42e46c58f6dea7b2d4076ca888e7aa59044ed7668",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "390305ac898b952d5d345fb42e46c58f6dea7b2d4076ca888e7aa59044ed7668",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "390305ac898b952d5d345fb42e46c58f6dea7b2d4076ca888e7aa59044ed7668",
-				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "390305ac898b952d5d345fb42e46c58f6dea7b2d4076ca888e7aa59044ed7668",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "390305ac898b952d5d345fb42e46c58f6dea7b2d4076ca888e7aa59044ed7668",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "390305ac898b952d5d345fb42e46c58f6dea7b2d4076ca888e7aa59044ed7668",
-				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "390305ac898b952d5d345fb42e46c58f6dea7b2d4076ca888e7aa59044ed7668",
-				"saga-input:Checkfu.RunTurn": "d14b5b1613b269e782386dbc0f869509363ff0aa496b33c4b4d7ac8d6ce8f884",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "3a47421958ebce25788e7f4a55060596ddbc340ed3d4d141d18ccdf0eb8c969c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "3a47421958ebce25788e7f4a55060596ddbc340ed3d4d141d18ccdf0eb8c969c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "3a47421958ebce25788e7f4a55060596ddbc340ed3d4d141d18ccdf0eb8c969c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "3a47421958ebce25788e7f4a55060596ddbc340ed3d4d141d18ccdf0eb8c969c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "3a47421958ebce25788e7f4a55060596ddbc340ed3d4d141d18ccdf0eb8c969c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "3a47421958ebce25788e7f4a55060596ddbc340ed3d4d141d18ccdf0eb8c969c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "3a47421958ebce25788e7f4a55060596ddbc340ed3d4d141d18ccdf0eb8c969c",
+				"saga-input:Checkfu.RunTurn": "79f972bfbeba12d44687bdd792d2f59a493ca24fc662fe308406f9ee46c89fd6",
 				"saga-result:Checkfu.RunTurn": "3c8df7c46d31b2029d9557c40023bb9bf6be699ae73785730604c586d7d56d4d",
 				"state:Webhooks.WebhookEndpoint": "42513e12ece950579289bf9adcc879b8311c0c23eeaa1e49b2ed254ea30df2bb",
 				"event:Webhooks.WebhookEndpoint/webhook.created": "c3e3b634409568afc2306aeb6396260c97a1c6bedf2b0c50001a7cd841809196",
@@ -311,7 +313,7 @@
 				"harness-call:PiHarness.recoverTurn/result": "acf5a5cfdc5ff27d7894b3a5f78c9af30817c87ae07f31dc697ab83616cc4452",
 				"harness-call:PiHarness.closeUnsubmittedTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.closeUnsubmittedTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
-				"harness-call:PiHarness.runTurn/args": "d9882fb40a76123d629bd38e5281c7eb8f4b3f0a5bfb938ea6487ce2d0f6cc9f",
+				"harness-call:PiHarness.runTurn/args": "adf254ef62a537f22f850090536f434240d261406e2eff54557da235ea672c44",
 				"harness-call:PiHarness.runTurn/result": "3501e4ab1ff50ece2cefb59ce611f07526b38ebf09f881701700a4c430040765",
 				"harness-call:PiHarness.abortTurn/args": "68cb1b9a420f61a17e35c5345e393b98c89597a9fd6159b4977b9842903e850c",
 				"harness-call:PiHarness.abortTurn/result": "b1d9840fedc4cbfc93f17bd28b384777654f2b7afdb086f525bed2b01533da3f",
@@ -1459,8 +1461,15 @@
 						"schema_version": 1,
 						"state": {
 							"_tag": "Idle",
-							"turn": 96,
-							"initial_messages_remaining": 12
+							"turn": 95,
+							"initial_messages_remaining": 95,
+							"runtime": {
+								"harness": "deepseek",
+								"model": {
+									"id": " "
+								},
+								"generation": 95
+							}
 						}
 					},
 					{
@@ -1747,27 +1756,37 @@
 				"event:Checkfu.Session/session.status_running": [
 					{
 						"_tag": "session.status_running",
-						"turn": 5
+						"turn": 1
 					},
 					{
 						"_tag": "session.status_running",
-						"turn": 3
+						"turn": 36
 					},
 					{
 						"_tag": "session.status_running",
-						"turn": 96
+						"turn": 19
 					},
 					{
 						"_tag": "session.status_running",
-						"turn": 42
+						"turn": 7,
+						"runtime": {
+							"harness": "pi",
+							"model": {
+								"id": " "
+							},
+							"generation": 3
+						}
 					},
 					{
 						"_tag": "session.status_running",
-						"turn": 98
-					},
-					{
-						"_tag": "session.status_running",
-						"turn": 6
+						"turn": 44,
+						"runtime": {
+							"harness": "custom",
+							"model": {
+								"id": "\n"
+							},
+							"generation": 38
+						}
 					},
 					{
 						"_tag": "session.status_running",
@@ -1775,48 +1794,146 @@
 					},
 					{
 						"_tag": "session.status_running",
-						"turn": 2
+						"turn": 78
+					},
+					{
+						"_tag": "session.status_running",
+						"turn": 6
+					}
+				],
+				"event:Checkfu.Session/session.runtime_selected": [
+					{
+						"_tag": "session.runtime_selected",
+						"harness": "opencode",
+						"model": {
+							"id": "\udc00"
+						},
+						"generation": 75
+					},
+					{
+						"_tag": "session.runtime_selected",
+						"harness": "claude-code",
+						"model": {
+							"id": "AXZqfYw''9"
+						},
+						"generation": 4
+					},
+					{
+						"_tag": "session.runtime_selected",
+						"harness": "pi",
+						"model": {
+							"id": "z&5"
+						},
+						"generation": 4
+					},
+					{
+						"_tag": "session.runtime_selected",
+						"harness": "pi",
+						"model": {
+							"id": "😀"
+						},
+						"generation": 99
+					},
+					{
+						"_tag": "session.runtime_selected",
+						"harness": "pi",
+						"model": {
+							"id": "S"
+						},
+						"generation": 3
+					},
+					{
+						"_tag": "session.runtime_selected",
+						"harness": "pi",
+						"model": {
+							"id": "L"
+						},
+						"generation": 17
+					},
+					{
+						"_tag": "session.runtime_selected",
+						"harness": "claude-code",
+						"model": {
+							"id": "*|MqDQ CTA"
+						},
+						"generation": 98
+					},
+					{
+						"_tag": "session.runtime_selected",
+						"harness": "claude-code",
+						"model": {
+							"id": "`rg^"
+						},
+						"generation": 6
 					}
 				],
 				"event:Checkfu.Session/user.interrupt": [
 					{
 						"_tag": "user.interrupt",
-						"turn": 3,
-						"segment": 2
-					},
-					{
-						"_tag": "user.interrupt",
-						"turn": null,
-						"segment": 99
-					},
-					{
-						"_tag": "user.interrupt",
-						"turn": 28,
-						"segment": 5
-					},
-					{
-						"_tag": "user.interrupt",
-						"turn": null,
+						"turn": 1,
 						"segment": 7
 					},
 					{
 						"_tag": "user.interrupt",
-						"turn": null,
-						"segment": 47
+						"turn": 70,
+						"segment": 1,
+						"runtime": {
+							"harness": "pi",
+							"model": {
+								"id": "toString"
+							},
+							"generation": 3
+						}
 					},
 					{
 						"_tag": "user.interrupt",
-						"turn": 55,
-						"segment": 36
-					},
-					{
-						"_tag": "user.interrupt",
 						"turn": null,
-						"segment": 92
+						"segment": 1
 					},
 					{
 						"_tag": "user.interrupt",
 						"turn": 96,
+						"segment": 96,
+						"runtime": {
+							"harness": "pi",
+							"model": {
+								"id": "cCG5z"
+							},
+							"generation": 7
+						}
+					},
+					{
+						"_tag": "user.interrupt",
+						"turn": null,
+						"segment": 1,
+						"runtime": {
+							"harness": "custom",
+							"model": {
+								"id": "0"
+							},
+							"generation": 37
+						}
+					},
+					{
+						"_tag": "user.interrupt",
+						"turn": null,
+						"segment": 62
+					},
+					{
+						"_tag": "user.interrupt",
+						"turn": null,
+						"segment": 5,
+						"runtime": {
+							"harness": "claude-code",
+							"model": {
+								"id": "\u0000"
+							},
+							"generation": 98
+						}
+					},
+					{
+						"_tag": "user.interrupt",
+						"turn": 21,
 						"segment": 48
 					}
 				],
@@ -3083,77 +3200,112 @@
 				"event:Checkfu.Session/turn.abandoned": [
 					{
 						"_tag": "turn.abandoned",
-						"turn": 85
-					},
-					{
-						"_tag": "turn.abandoned",
-						"turn": 7
-					},
-					{
-						"_tag": "turn.abandoned",
-						"turn": 2
-					},
-					{
-						"_tag": "turn.abandoned",
-						"turn": 9
-					},
-					{
-						"_tag": "turn.abandoned",
-						"turn": 2
-					},
-					{
-						"_tag": "turn.abandoned",
-						"turn": 5
-					},
-					{
-						"_tag": "turn.abandoned",
-						"turn": 76
+						"turn": 64,
+						"runtime": {
+							"harness": "opencode",
+							"model": {
+								"id": "AVZp$)'v"
+							},
+							"generation": 30
+						}
 					},
 					{
 						"_tag": "turn.abandoned",
 						"turn": 98
+					},
+					{
+						"_tag": "turn.abandoned",
+						"turn": 21
+					},
+					{
+						"_tag": "turn.abandoned",
+						"turn": 4,
+						"runtime": {
+							"harness": "deepseek",
+							"model": {
+								"id": "yY,dqZXN)"
+							},
+							"generation": 4
+						}
+					},
+					{
+						"_tag": "turn.abandoned",
+						"turn": 27
+					},
+					{
+						"_tag": "turn.abandoned",
+						"turn": 3
+					},
+					{
+						"_tag": "turn.abandoned",
+						"turn": 7,
+						"runtime": {
+							"harness": "codex",
+							"model": {
+								"id": "😀"
+							},
+							"generation": 66
+						}
+					},
+					{
+						"_tag": "turn.abandoned",
+						"turn": 49
 					}
 				],
 				"event:Checkfu.Session/session.status_terminated": [
 					{
 						"_tag": "session.status_terminated",
-						"running_turn": 33,
-						"event_ids": "\ud800"
+						"running_turn": null,
+						"event_ids": "\u0000"
 					},
 					{
 						"_tag": "session.status_terminated",
-						"running_turn": 93,
-						"event_ids": "G3;a7Tzy#y"
+						"running_turn": null,
+						"event_ids": "|G3;a7Tz"
 					},
 					{
 						"_tag": "session.status_terminated",
-						"running_turn": 100,
+						"running_turn": 86,
 						"event_ids": "-1"
 					},
 					{
 						"_tag": "session.status_terminated",
-						"running_turn": 56,
-						"event_ids": "wP+F)?uBZI"
-					},
-					{
-						"_tag": "session.status_terminated",
-						"running_turn": 40,
-						"event_ids": "x"
-					},
-					{
-						"_tag": "session.status_terminated",
-						"running_turn": 32,
-						"event_ids": "0"
+						"running_turn": null,
+						"event_ids": ""
 					},
 					{
 						"_tag": "session.status_terminated",
 						"running_turn": null,
-						"event_ids": " "
+						"event_ids": "toString"
 					},
 					{
 						"_tag": "session.status_terminated",
 						"running_turn": null,
-						"event_ids": "😀"
+						"event_ids": ""
+					},
+					{
+						"_tag": "session.status_terminated",
+						"running_turn": 4,
+						"runtime": {
+							"harness": "pi",
+							"model": {
+								"id": "\udc00"
+							},
+							"generation": 74
+						},
+						"event_ids": "%D[9n$kX7%"
+					},
+					{
+						"_tag": "session.status_terminated",
+						"running_turn": 19,
+						"runtime": {
+							"harness": "custom",
+							"model": {
+								"id": " ojW+(>v"
+							},
+							"generation": 99
+						},
+						"event_ids": "\udc00"
 					}
 				],
 				"event:Checkfu.Session/session.archived": [
@@ -3923,6 +4075,16 @@
 					{
 						"turn": 101
 					}
+				],
+				"command-reply:Checkfu/SelectSessionRuntime": [
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null,
+					null
 				],
 				"command-reply:Checkfu/RecordInitialMessage": [
 					null,
@@ -9253,258 +9415,161 @@
 						"archived_at": "1970-01-01T00:00:00.026Z"
 					}
 				],
-				"view:Checkfu.SessionView@v8": [
+				"view:Checkfu.SessionView@v9": [
+					null,
 					{
-						"id": "4294967295",
+						"id": "c1{#7sUv!h",
 						"type": "session",
-						"status": "terminated",
-						"agent_id": "u%|YL3",
-						"agent_version": 20,
-						"environment_id": " /yS%1F",
-						"title": "",
+						"status": "running",
+						"agent_id": "lLm",
+						"agent_version": 13,
+						"environment_id": "",
+						"title": "w&0ZXywH(4",
 						"resources": [],
-						"turn": 0,
+						"turn": 9,
 						"usage": {
-							"input_tokens": 7,
-							"output_tokens": 44,
-							"cache_creation_input_tokens": 13,
-							"cache_creation": {
-								"ephemeral_5m_input_tokens": 95,
-								"ephemeral_1h_input_tokens": 99
-							}
+							"input_tokens": 34,
+							"output_tokens": 77,
+							"cache_read_input_tokens": 44
 						},
-						"mcp_server_credentials": [
-							{
-								"mcp_server_name": "bzxos_fDtz",
-								"credential_id": "\u0000",
-								"vault_id": "'j[6:^vLI"
-							},
-							{
-								"mcp_server_name": "B9niVq_sF",
-								"credential_id": "\t",
-								"vault_id": "\u0000"
-							},
-							{
-								"mcp_server_name": "Hg5X_c_N_I",
-								"credential_id": "\t",
-								"vault_id": "\t"
-							},
-							{
-								"mcp_server_name": "A",
-								"credential_id": "6izIW?)r,D"
-							},
-							{
-								"mcp_server_name": "-FgsKZo_OH",
-								"credential_id": "prototype",
-								"vault_id": "4294967295"
-							},
-							{
-								"mcp_server_name": "1dpH6_l_ek",
-								"credential_id": "0",
-								"vault_id": ";AW,r=lgT~"
-							},
-							{
-								"mcp_server_name": "0mrz_K_c",
-								"credential_id": "RKHzHnACsg",
-								"vault_id": "[aJe2\"pKy-"
-							},
-							{
-								"mcp_server_name": "1",
-								"credential_id": "\ud800",
-								"vault_id": "prototype"
-							},
-							{
-								"mcp_server_name": "1TKx",
-								"credential_id": "__proto__",
-								"vault_id": "😀"
-							},
-							{
-								"mcp_server_name": "et_Zj",
-								"credential_id": "g+?qto"
-							}
-						],
+						"mcp_server_credentials": [],
 						"machine_credentials": [
 							{
-								"credential_id": "_",
-								"vault_id": "\udc00",
-								"env": null
+								"credential_id": "tkv(;.Ko\"/",
+								"vault_id": "😀",
+								"env": "PRCYSY8NG8"
+							},
+							{
+								"credential_id": "7'*44=**nh",
+								"vault_id": "l`e?ur o7E",
+								"env": "J514"
+							},
+							{
+								"credential_id": "fTIDL",
+								"vault_id": "ehRIu\"dH",
+								"env": "CTN1MS2J"
 							},
 							{
 								"credential_id": "\t",
-								"vault_id": "\n",
-								"env": "A"
-							},
-							{
-								"credential_id": "4294967295",
-								"vault_id": "\udc00",
-								"env": "T"
-							},
-							{
-								"credential_id": "__proto__",
-								"vault_id": "\"AD1{\\",
-								"env": "M"
+								"vault_id": "jm+ 1oG",
+								"env": null
 							},
 							{
 								"credential_id": "\n",
-								"vault_id": "E",
+								"vault_id": "Sz6=5Q?;8H",
+								"env": null
+							},
+							{
+								"credential_id": "\ud800",
+								"vault_id": "'qMO7;5",
+								"env": null
+							},
+							{
+								"credential_id": "S",
+								"vault_id": "0",
+								"env": "M1UHXGT"
+							},
+							{
+								"credential_id": " @",
+								"vault_id": "\u0000",
+								"env": "O7ODQ02BM"
+							},
+							{
+								"credential_id": "kdDFQHlj:*",
+								"vault_id": " ",
+								"env": null
+							},
+							{
+								"credential_id": "-1",
+								"vault_id": "PF9W)C$b&j",
 								"env": null
 							}
 						],
-						"created_at": "-271821-04-20T00:00:00.047Z",
-						"updated_at": "+233379-08-05T01:10:06.718Z",
-						"archived_at": "-182487-03-19T13:08:13.150Z"
+						"created_at": "-271821-04-20T00:00:00.001Z",
+						"updated_at": "1970-01-01T00:00:00.002Z",
+						"archived_at": "1970-01-01T00:00:00.042Z"
 					},
 					null,
+					null,
+					null,
+					null,
 					{
-						"id": "pox\"wcUehX",
+						"id": "toString",
 						"type": "session",
-						"status": "running",
-						"agent_id": "",
-						"agent_version": 7,
+						"status": "idle",
+						"agent_id": "-1",
+						"agent_version": 31,
 						"environment_id": "",
 						"title": null,
 						"resources": [],
-						"turn": 15,
+						"turn": 57,
 						"usage": {
-							"input_tokens": 6,
-							"output_tokens": 92,
-							"cache_read_input_tokens": 92,
-							"cache_creation_input_tokens": 4,
+							"input_tokens": 100,
+							"output_tokens": 65,
+							"cache_read_input_tokens": 100,
+							"cache_creation_input_tokens": 47,
 							"cache_creation": {
-								"ephemeral_5m_input_tokens": 68,
-								"ephemeral_1h_input_tokens": 94
+								"ephemeral_5m_input_tokens": 94,
+								"ephemeral_1h_input_tokens": 57
 							}
 						},
 						"mcp_server_credentials": [],
 						"machine_credentials": [
 							{
-								"credential_id": "(h}I",
-								"vault_id": "😀",
-								"env": "V3XZ8JBN46"
-							}
-						],
-						"created_at": "+211449-10-31T01:18:58.185Z",
-						"updated_at": "1969-12-31T23:59:59.987Z",
-						"archived_at": null
-					},
-					null,
-					null,
-					{
-						"id": "67~v$nl?g1",
-						"type": "session",
-						"status": "terminated",
-						"agent_id": "'b)",
-						"agent_version": 5,
-						"environment_id": "zW0i= Y/",
-						"title": null,
-						"resources": [],
-						"turn": 95,
-						"usage": {
-							"input_tokens": 3,
-							"output_tokens": 1
-						},
-						"mcp_server_credentials": [
-							{
-								"mcp_server_name": "t-vK8_G",
-								"credential_id": "B"
+								"credential_id": "=",
+								"vault_id": "\n",
+								"env": null
 							},
 							{
-								"mcp_server_name": "BeCaWPlz_5",
-								"credential_id": "dJ9Q_9"
+								"credential_id": "I",
+								"vault_id": "\t",
+								"env": "D7YQZF0YCC"
 							},
 							{
-								"mcp_server_name": "5k_XdZa",
-								"credential_id": "\u0000"
+								"credential_id": "4294967295",
+								"vault_id": "\u0000",
+								"env": null
 							},
 							{
-								"mcp_server_name": "1",
-								"credential_id": "b",
-								"vault_id": "\n"
+								"credential_id": "4294967295",
+								"vault_id": "V1|[",
+								"env": "N"
 							},
 							{
-								"mcp_server_name": "Im_r",
-								"credential_id": "\udc00"
+								"credential_id": "I~2j\"0ZeiY",
+								"vault_id": "toString",
+								"env": null
 							},
 							{
-								"mcp_server_name": "E8-nogQwD6",
-								"credential_id": "C"
+								"credential_id": "4d",
+								"vault_id": "L*~'RH#{",
+								"env": null
 							},
 							{
-								"mcp_server_name": "2",
-								"credential_id": "7i^D"
+								"credential_id": "P",
+								"vault_id": "wI?yT",
+								"env": null
 							},
 							{
-								"mcp_server_name": "w",
-								"credential_id": "toString",
-								"vault_id": "\u0000"
-							},
-							{
-								"mcp_server_name": "I_qH-HeCKh",
-								"credential_id": "TjD_8;;}~t"
-							},
-							{
-								"mcp_server_name": "8Cs4_m_9m8",
-								"credential_id": "#",
-								"vault_id": "\t"
-							}
-						],
-						"machine_credentials": [
-							{
-								"credential_id": ",=(UwQuyR",
-								"vault_id": "0",
-								"env": "_A2"
-							},
-							{
-								"credential_id": "\ud800",
-								"vault_id": "prototype",
+								"credential_id": "k",
+								"vault_id": "\u0000",
 								"env": null
 							},
 							{
 								"credential_id": "-1",
-								"vault_id": "A6x6qza!$",
+								"vault_id": ";\\_T-;2AP2",
 								"env": null
 							},
 							{
-								"credential_id": "-1",
-								"vault_id": "^=vt9OQ#N/",
+								"credential_id": "\t",
+								"vault_id": "-1",
 								"env": null
-							},
-							{
-								"credential_id": "\ud800",
-								"vault_id": "<r",
-								"env": null
-							},
-							{
-								"credential_id": "S",
-								"vault_id": "G",
-								"env": "YAM1EJS1"
-							},
-							{
-								"credential_id": "__proto__",
-								"vault_id": "0",
-								"env": null
-							},
-							{
-								"credential_id": "\n",
-								"vault_id": "😀",
-								"env": null
-							},
-							{
-								"credential_id": "u",
-								"vault_id": "e[pBO",
-								"env": "MZK9SXB"
-							},
-							{
-								"credential_id": "y_;qL^C",
-								"vault_id": "gy3PD[JP#o",
-								"env": "FD0DCM3WRQ"
 							}
 						],
-						"created_at": "+248932-08-28T21:55:47.590Z",
-						"updated_at": "-177952-12-17T12:52:31.107Z",
-						"archived_at": "1969-12-31T23:59:59.989Z"
+						"created_at": "+040546-06-02T23:54:40.059Z",
+						"updated_at": "1970-01-01T00:00:00.029Z",
+						"archived_at": "-068987-05-26T14:47:17.776Z"
 					},
-					null,
 					null
 				],
 				"view:Checkfu.SessionTurnCompletion@v1": [
@@ -9517,26 +9582,306 @@
 					null,
 					null
 				],
-				"view:Checkfu.TurnInput@v11": [
-					null,
-					null,
+				"view:Checkfu.TurnInput@v12": [
 					null,
 					{
-						"agent_id": "<3,mx|7m>X",
-						"agent_version": 61,
-						"environment_id": "4a'z&Sr",
+						"agent_id": "\t",
+						"agent_version": 33,
+						"environment_id": "__proto__",
 						"resources": [],
-						"turn": 58,
-						"input": [],
-						"turn_system_context": null,
-						"unsent": [],
+						"turn": 11,
+						"input": [
+							"\u0000",
+							"cU}{?8\"",
+							"%",
+							"+p%B[",
+							"=",
+							"!P#FyRDZu8",
+							"`MQ;nOS{}3",
+							"\ud800",
+							"Y",
+							"toString"
+						],
+						"turn_system_context": "\n",
+						"unsent": [
+							"H}o:B?,}5%",
+							"5>C<LE-wI0",
+							"^v+XHC3mY/",
+							"t'g",
+							"toString",
+							"\u0000",
+							"0",
+							"\u0000",
+							"\t",
+							"("
+						],
 						"last_reply_turn": 3,
-						"segment": 4
+						"segment": 7,
+						"published": []
+					},
+					{
+						"agent_id": "4294967295",
+						"agent_version": 8,
+						"environment_id": "\n",
+						"resources": [
+							{
+								"id": "\n",
+								"type": "github_repository",
+								"url": "https://github.com/v/7",
+								"mount_path": "/workspace/%",
+								"checkout": {
+									"type": "commit",
+									"sha": "5ca4eadc189f3018ca354f577723060b9e55db52"
+								},
+								"access": "read_write",
+								"requires_token": true
+							}
+						],
+						"turn": 67,
+						"input": [],
+						"turn_system_context": "",
+						"unsent": [
+							"\t",
+							"-1",
+							"__proto__",
+							"-1",
+							"__proto__",
+							"\udc00",
+							"D[`>l2Vrz6",
+							"\udc00"
+						],
+						"last_reply_turn": 52,
+						"segment": 52,
+						"published": [
+							{
+								"turn": 43,
+								"user": "\u0000",
+								"assistant": "lY7FO(N"
+							},
+							{
+								"turn": 1,
+								"user": "\n",
+								"assistant": "\u0000"
+							},
+							{
+								"turn": 88,
+								"user": "\"< 8U.B^t5",
+								"assistant": "z|^9"
+							},
+							{
+								"turn": 1,
+								"user": "\udc00",
+								"assistant": "zFiA"
+							},
+							{
+								"turn": 101,
+								"user": "__X",
+								"assistant": "!M${j.=bAK"
+							},
+							{
+								"turn": 4,
+								"user": "5qM+1}Jc`S",
+								"assistant": "__proto__"
+							},
+							{
+								"turn": 66,
+								"user": "n4rF6",
+								"assistant": "4294967295"
+							}
+						]
 					},
 					null,
 					null,
-					null,
-					null
+					{
+						"agent_id": "8",
+						"agent_version": 12,
+						"environment_id": "Q 5f\\\\",
+						"resources": [
+							{
+								"id": "bUg-i A_F)",
+								"type": "memory_store",
+								"memory_store_id": "prototype",
+								"access": "read_write",
+								"instructions": "",
+								"name": "",
+								"description": "0",
+								"mount_path": "/mnt/memory/쿷"
+							}
+						],
+						"turn": 54,
+						"input": [],
+						"turn_system_context": "yofXusUFv",
+						"unsent": [
+							"(",
+							"Xf:",
+							"\ud800",
+							"`*{fH?D_CH",
+							":CiBEZu",
+							"NtZB*io",
+							"03GN",
+							"D.zP>&[",
+							"}vcN&t5rM!"
+						],
+						"last_reply_turn": 99,
+						"segment": 83,
+						"published": []
+					},
+					{
+						"agent_id": "toString",
+						"agent_version": 75,
+						"environment_id": "M",
+						"resources": [
+							{
+								"id": "Y",
+								"type": "memory_store",
+								"memory_store_id": "\udc00",
+								"access": "read_write",
+								"instructions": null,
+								"name": "",
+								"description": "😀",
+								"mount_path": "/mnt/memory/K"
+							}
+						],
+						"turn": 66,
+						"input": [],
+						"turn_system_context": "=\\7 Z@m6`U",
+						"unsent": [
+							"s!u:8_rT)",
+							"\t",
+							"\"L,qw4c",
+							"2W..P:'G5",
+							"2Qr]4IK",
+							"\u0000",
+							"3^u_;fj"
+						],
+						"last_reply_turn": 19,
+						"segment": 82,
+						"published": [
+							{
+								"turn": 101,
+								"user": "#",
+								"assistant": "\ud800"
+							},
+							{
+								"turn": 6,
+								"user": "fJ",
+								"assistant": ">18j"
+							},
+							{
+								"turn": 38,
+								"user": "2&iAjTtqj;",
+								"assistant": "1/' 0>\\"
+							},
+							{
+								"turn": 77,
+								"user": "c5",
+								"assistant": "4294967295"
+							},
+							{
+								"turn": 2,
+								"user": "'",
+								"assistant": "N3"
+							},
+							{
+								"turn": 5,
+								"user": ",=$~an3`q\\",
+								"assistant": "3Plo5z"
+							},
+							{
+								"turn": 100,
+								"user": ",W(r",
+								"assistant": "\ud800"
+							},
+							{
+								"turn": 27,
+								"user": "vnvw",
+								"assistant": "0"
+							},
+							{
+								"turn": 7,
+								"user": "\u0000",
+								"assistant": "T:3KVdUj"
+							}
+						]
+					},
+					{
+						"agent_id": "\t",
+						"agent_version": 53,
+						"environment_id": "V-~dxJ\\i#p",
+						"resources": [],
+						"turn": 31,
+						"input": [
+							"4294967295",
+							"Y"
+						],
+						"turn_system_context": null,
+						"unsent": [
+							"w9|\"",
+							"\n",
+							"9a?tq;S\\[&",
+							"OE",
+							"z}poX|)u64",
+							"z@#:=Qi",
+							"-1",
+							"[iiz)",
+							"e:",
+							"t"
+						],
+						"last_reply_turn": 100,
+						"segment": 48,
+						"published": [
+							{
+								"turn": 44,
+								"user": "\u0000",
+								"assistant": "\n"
+							},
+							{
+								"turn": 33,
+								"user": "EYYN#8x}",
+								"assistant": "3"
+							},
+							{
+								"turn": 36,
+								"user": "M",
+								"assistant": "\udc00"
+							},
+							{
+								"turn": 96,
+								"user": "]uPKT`_.",
+								"assistant": ">\\rqs20\\V8"
+							},
+							{
+								"turn": 89,
+								"user": "6_B$x",
+								"assistant": "X"
+							},
+							{
+								"turn": 7,
+								"user": "ONj;k;XH",
+								"assistant": "4294967295"
+							},
+							{
+								"turn": 3,
+								"user": "\u0000",
+								"assistant": "fFVv68d"
+							},
+							{
+								"turn": 5,
+								"user": "toString",
+								"assistant": "😀"
+							},
+							{
+								"turn": 13,
+								"user": "#VOBG",
+								"assistant": "\udc00"
+							},
+							{
+								"turn": 2,
+								"user": ".ln",
+								"assistant": "prototype"
+							}
+						]
+					}
 				],
 				"view:Checkfu.AutomationView@v7": [
 					null,
@@ -10237,7 +10582,54 @@
 							"%+*OuI>`~f"
 						],
 						"last_reply_turn": 2,
-						"segment": 4
+						"segment": 4,
+						"published": [
+							{
+								"turn": 59,
+								"user": "t",
+								"assistant": "1r"
+							},
+							{
+								"turn": 6,
+								"user": "~<&irRNr]",
+								"assistant": "\t"
+							},
+							{
+								"turn": 37,
+								"user": "0",
+								"assistant": "__proto__"
+							},
+							{
+								"turn": 2,
+								"user": " ",
+								"assistant": "toString"
+							},
+							{
+								"turn": 97,
+								"user": "\u0000",
+								"assistant": "0"
+							},
+							{
+								"turn": 43,
+								"user": "😀",
+								"assistant": "]~\\*Aj7k!O"
+							},
+							{
+								"turn": 52,
+								"user": "__proto__",
+								"assistant": "-1"
+							},
+							{
+								"turn": 2,
+								"user": "k",
+								"assistant": "80x[l]xt(R"
+							},
+							{
+								"turn": 6,
+								"user": "4294967295",
+								"assistant": "S"
+							}
+						]
 					},
 					null,
 					null,
@@ -10259,15 +10651,29 @@
 					{
 						"_tag": "session.status_terminated",
 						"running_turn": null,
-						"event_ids": ">9W"
+						"runtime": {
+							"harness": "deepseek",
+							"model": {
+								"id": "0"
+							},
+							"generation": 96
+						},
+						"event_ids": "9WouOZM&lp"
 					},
 					{
 						"_tag": "session.status_running",
-						"turn": 98
+						"turn": 37,
+						"runtime": {
+							"harness": "codex",
+							"model": {
+								"id": "-<vT%F]XT{"
+							},
+							"generation": 4
+						}
 					},
 					{
 						"_tag": "session.status_running",
-						"turn": 1
+						"turn": 7
 					},
 					{
 						"_tag": "turn.continued",
@@ -10296,42 +10702,70 @@
 				"policy-delivery:Checkfu.EnsureTurnStopped/Session": [
 					{
 						"_tag": "turn.abandoned",
-						"turn": 1
-					},
-					{
-						"_tag": "user.interrupt",
-						"turn": 70,
-						"segment": 2
+						"turn": 5
 					},
 					{
 						"_tag": "user.interrupt",
 						"turn": null,
-						"segment": 1
+						"segment": 39
+					},
+					{
+						"_tag": "user.interrupt",
+						"turn": 3,
+						"segment": 4,
+						"runtime": {
+							"harness": "pi",
+							"model": {
+								"id": "{AyO"
+							},
+							"generation": 2
+						}
+					},
+					{
+						"_tag": "session.status_terminated",
+						"running_turn": 22,
+						"runtime": {
+							"harness": "opencode",
+							"model": {
+								"id": "😀"
+							},
+							"generation": 6
+						},
+						"event_ids": "😀"
+					},
+					{
+						"_tag": "user.interrupt",
+						"turn": 66,
+						"segment": 6,
+						"runtime": {
+							"harness": "pi",
+							"model": {
+								"id": "\"AI z)&LL/"
+							},
+							"generation": 1
+						}
+					},
+					{
+						"_tag": "user.interrupt",
+						"turn": 1,
+						"segment": 1,
+						"runtime": {
+							"harness": "claude-code",
+							"model": {
+								"id": "__proto__"
+							},
+							"generation": 3
+						}
 					},
 					{
 						"_tag": "session.status_terminated",
 						"running_turn": null,
-						"event_ids": "prototype"
-					},
-					{
-						"_tag": "user.interrupt",
-						"turn": null,
-						"segment": 99
-					},
-					{
-						"_tag": "user.interrupt",
-						"turn": null,
-						"segment": 2
+						"event_ids": ""
 					},
 					{
 						"_tag": "session.status_terminated",
-						"running_turn": 46,
-						"event_ids": "😀"
-					},
-					{
-						"_tag": "session.status_terminated",
-						"running_turn": 6,
-						"event_ids": "{TlU{"
+						"running_turn": 98,
+						"event_ids": "TlU{Z3UM#d"
 					}
 				],
 				"policy-delivery:Checkfu.ArmAutomation/AutomationView": [
@@ -10918,23 +11352,37 @@
 					},
 					{
 						"_tag": "session.status_terminated",
-						"running_turn": 100,
+						"running_turn": 86,
 						"event_ids": "\ud800"
 					},
 					{
 						"_tag": "session.status_terminated",
-						"running_turn": null,
-						"event_ids": "toString"
+						"running_turn": 52,
+						"runtime": {
+							"harness": "deepseek",
+							"model": {
+								"id": "\udc00"
+							},
+							"generation": 80
+						},
+						"event_ids": "prototype"
+					},
+					{
+						"_tag": "session.status_terminated",
+						"running_turn": 59,
+						"runtime": {
+							"harness": "deepseek",
+							"model": {
+								"id": "$!(pl-"
+							},
+							"generation": 63
+						},
+						"event_ids": " "
 					},
 					{
 						"_tag": "session.status_terminated",
 						"running_turn": null,
-						"event_ids": "4294967295"
-					},
-					{
-						"_tag": "session.status_terminated",
-						"running_turn": 65,
-						"event_ids": "#-%%9!ND/k"
+						"event_ids": "Y"
 					},
 					{
 						"_tag": "session.status_idle",
@@ -10946,8 +11394,15 @@
 					},
 					{
 						"_tag": "session.status_terminated",
-						"running_turn": null,
-						"event_ids": "\t"
+						"running_turn": 5,
+						"runtime": {
+							"harness": "opencode",
+							"model": {
+								"id": "\t"
+							},
+							"generation": 100
+						},
+						"event_ids": ""
 					}
 				],
 				"policy-delivery:Checkfu.ExpireArtifactReservations/Artifact": [
@@ -11422,7 +11877,7 @@
 					},
 					{
 						"_tag": "session.status_running",
-						"turn": 99
+						"turn": 68
 					},
 					{
 						"_tag": "environment.updated",
@@ -11490,8 +11945,8 @@
 					},
 					{
 						"_tag": "session.status_terminated",
-						"running_turn": 35,
-						"event_ids": "0"
+						"running_turn": null,
+						"event_ids": " "
 					},
 					{
 						"_tag": "artifact.version_added",
@@ -15996,43 +16451,75 @@
 					[
 						"",
 						{
-							"operationId": "\ud800",
-							"turn": -6.36727660488272e-86,
-							"provider": ")",
-							"modelId": "prototype",
+							"operationId": "Th+",
+							"turn": -2.976551175448544e+183,
+							"provider": "k:M",
+							"modelId": "",
 							"system": null,
 							"unattended": {
 								"custom_tools": "wait"
 							},
-							"text": "\ud800",
+							"text": "5sy:}f",
 							"unpublishedOperationIds": [
+								"{\"{^NKZOh~",
+								"\n",
 								"",
-								"X5sy:}f",
-								"Fd{\"{^NKZ",
-								"14RM1bOc.3",
-								"prototype",
-								"Lk~O",
-								"😀",
-								" ",
-								" ",
-								""
+								".3NcyhE",
+								"\ud800",
+								"",
+								"!(dJsDY|(~",
+								"u_M}!}i",
+								"",
+								" "
 							],
-							"tools": "__proto__"
+							"mcp": {
+								"servers": [
+									{
+										"name": "w",
+										"url": "toString",
+										"credential_id": null,
+										"vault_id": null
+									},
+									{
+										"name": "w0g3",
+										"url": "0",
+										"credential_id": null,
+										"vault_id": "}IBD`"
+									},
+									{
+										"name": "K_GXFZ",
+										"url": "4a]b/UF",
+										"credential_id": null,
+										"vault_id": null
+									}
+								],
+								"networking": {
+									"type": "limited",
+									"allow_mcp_servers": true,
+									"allow_package_managers": false,
+									"allowed_hosts": [
+										"toString",
+										"prototype",
+										"\"",
+										"😀",
+										"6"
+									]
+								}
+							}
 						}
 					],
 					[
 						"o|2!'dE6",
 						{
-							"operationId": " ",
-							"turn": -1.5e-323,
-							"provider": "\t",
+							"operationId": "\t",
+							"turn": -5402342.218653692,
+							"provider": "\ud800",
 							"modelId": "",
-							"system": "\n",
-							"unattended": {
-								"custom_tools": "refuse"
-							},
-							"text": "vquvb5F,O7",
+							"system": "\ud800",
+							"systemContext": " ",
+							"text": "-1",
 							"unpublishedOperationIds": [
+								"5F,O7Vq",
 								"v4g",
 								"=0[J;f",
 								"QmN0Dz]6yS",
@@ -16040,8 +16527,7 @@
 								"``HE(np^!",
 								"\ud800",
 								"toString",
-								"\n",
-								" "
+								"\n"
 							]
 						}
 					],
@@ -16068,39 +16554,28 @@
 					[
 						"\udc00",
 						{
-							"operationId": "toString",
-							"turn": -6.873648458369519e-34,
-							"provider": "mNH'299",
+							"operationId": "v`_",
+							"turn": 2.6543085914943704e+80,
+							"provider": "\t",
 							"modelId": "\n",
-							"system": "prototype",
-							"text": "cWqu,]\")?~",
-							"unpublishedOperationIds": [],
-							"mcp": {
-								"servers": [
-									{
-										"name": "V",
-										"url": "P!L='n}6<X",
-										"credential_id": "q",
-										"vault_id": null
-									},
-									{
-										"name": "Z",
-										"url": "\udc00",
-										"credential_id": "prototype",
-										"vault_id": null
-									},
-									{
-										"name": "q",
-										"url": "0",
-										"credential_id": "-1",
-										"vault_id": null
-									}
-								],
-								"networking": {
-									"type": "unrestricted"
-								}
+							"system": "\n",
+							"unattended": {
+								"custom_tools": "wait"
 							},
-							"tools": ""
+							"text": "\u0000",
+							"unpublishedOperationIds": [
+								"0",
+								"u,]\")?~=T",
+								"",
+								"$bPW=SP!L=",
+								"\ud800",
+								"",
+								"\"@qx'p\\W,q",
+								"",
+								"",
+								"9B8)K^<33"
+							],
+							"tools": "m20k1#Ap"
 						}
 					],
 					[
@@ -16129,41 +16604,103 @@
 					[
 						"xE#%YR",
 						{
-							"harness": " ",
-							"operationId": " ",
-							"turn": -1.1731398300807543e-269,
-							"provider": "toString",
-							"modelId": "0",
+							"harness": "prototype",
+							"operationId": "prototype",
+							"turn": -3.5e-323,
+							"provider": "n}{!?ih5EO",
+							"modelId": "😀",
 							"system": null,
-							"unattended": {
-								"custom_tools": "refuse"
-							},
-							"text": "",
+							"text": "RLl=GynW:!",
 							"unpublishedOperationIds": [
-								"",
-								"tkjyRLl=Gy",
-								"!]z",
 								"0LaEwr",
 								"",
 								"8e:",
 								"\\\"'}(Cek",
 								"\ud800",
 								"@/G[&O*8pZ",
-								"!0WzV'LC "
+								"!0WzV'LC ",
+								"-1",
+								"-1",
+								"4294967295"
+							],
+							"published": [
+								{
+									"turn": 94,
+									"user": "\u0000",
+									"assistant": "4294967295"
+								},
+								{
+									"turn": 54,
+									"user": "😀",
+									"assistant": "prototype"
+								},
+								{
+									"turn": 69,
+									"user": "prototype",
+									"assistant": "Z"
+								},
+								{
+									"turn": 1,
+									"user": "jtxiY6CX*&",
+									"assistant": "&"
+								},
+								{
+									"turn": 4,
+									"user": "a&X`dz8haN",
+									"assistant": "4294967295"
+								},
+								{
+									"turn": 72,
+									"user": "q",
+									"assistant": " "
+								},
+								{
+									"turn": 72,
+									"user": "gf)T&1yP(W",
+									"assistant": "DMh^i9,qT\\"
+								},
+								{
+									"turn": 6,
+									"user": "tz,.+g_|a{",
+									"assistant": "h&Mip?C}"
+								},
+								{
+									"turn": 84,
+									"user": "-1",
+									"assistant": "v0HrDV<Xn5"
+								},
+								{
+									"turn": 71,
+									"user": "\udc00",
+									"assistant": "-1"
+								}
 							]
 						}
 					],
 					[
 						"SMKXII9M2d",
 						{
-							"operationId": "iAZ",
-							"turn": -5.4e-323,
-							"provider": "😀",
-							"modelId": "\t",
-							"system": "K0g?u]?_8^",
-							"systemContext": "",
-							"text": "-1",
-							"unpublishedOperationIds": []
+							"operationId": "AZ(L+I|N/D",
+							"turn": -4.6451663132064446e+228,
+							"provider": "\n",
+							"modelId": "]?_8^-KD9v",
+							"system": null,
+							"unattended": {
+								"custom_tools": "wait"
+							},
+							"text": "toString",
+							"unpublishedOperationIds": [
+								"\t",
+								"__proto__",
+								"prototype",
+								"UD\"8qTNrMA",
+								"M*n=\\gk@}b",
+								"s7~*<",
+								"toString",
+								"",
+								"-1",
+								"😀"
+							]
 						}
 					],
 					[

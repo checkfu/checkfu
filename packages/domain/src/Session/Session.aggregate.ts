@@ -53,6 +53,12 @@ import {
 	SessionStatusRunning,
 	UserMessage,
 } from "./SendUserMessage.command.ts"
+import {
+	SelectSessionRuntime,
+	SessionRuntimeBusy,
+	SessionRuntimeSelected,
+} from "./SelectSessionRuntime.command.ts"
+import { SessionRuntime, sameSessionRuntime } from "./SessionRuntime.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionNotRunning } from "./SessionNotRunning.rejection.ts"
@@ -79,6 +85,7 @@ const AdmissionFenced = Schema.TaggedStruct("AdmissionFenced", {})
 const Idle = Schema.TaggedStruct("Idle", {
 	turn: NonNegativeInt,
 	initial_messages_remaining: Schema.optionalKey(NonNegativeInt),
+	runtime: Schema.optionalKey(SessionRuntime),
 })
 const Terminated = Schema.TaggedStruct("Terminated", { archived: Schema.Boolean })
 const Running = Schema.TaggedStruct("Running", {
@@ -91,6 +98,7 @@ const Running = Schema.TaggedStruct("Running", {
 	paused: Schema.Boolean,
 	asked_calls: NonNegativeInt,
 	interrupted: Schema.Boolean,
+	runtime: Schema.optionalKey(SessionRuntime),
 })
 
 export const SessionState = Schema.Union([
@@ -119,6 +127,11 @@ export const shouldDrainQueue = (pending_user_messages: number, stop_reason: Sto
 		stop_reason.type === "retries_exhausted" ||
 		stop_reason.type === "interrupted")
 
+const runtimeOf = ({ runtime }: ActiveState) => (runtime === undefined ? {} : { runtime })
+
+const startTurn = (state: ActiveState) =>
+	new SessionStatusRunning({ turn: state.turn + 1, ...runtimeOf(state) })
+
 const endTurn = (running: RunningState, stop_reason: StopReason) => {
 	const idle = new SessionStatusIdle({
 		stop_reason,
@@ -129,13 +142,14 @@ const endTurn = (running: RunningState, stop_reason: StopReason) => {
 		event_ids: running.awaiting_ids,
 	})
 	return shouldDrainQueue(running.pending_user_messages, stop_reason)
-		? [idle, new SessionStatusRunning({ turn: running.turn + 1 })]
+		? [idle, startTurn(running)]
 		: [idle]
 }
 
 const endSession = (state: ActiveState) =>
 	new SessionStatusTerminated({
 		running_turn: state._tag === "Running" ? state.turn : null,
+		...runtimeOf(state),
 		event_ids: state._tag === "Running" ? state.awaiting_ids : NO_TOOL_USE_IDS,
 	})
 
@@ -158,7 +172,7 @@ const abandonTurn = (
 				retry_status: { type: "exhausted" },
 			},
 		}),
-		new TurnAbandoned({ turn: running.turn }),
+		new TurnAbandoned({ turn: running.turn, ...runtimeOf(running) }),
 		...endTurn(running, { type: "retries_exhausted" }),
 	]
 	return running.open_model_request_id === null
@@ -229,6 +243,7 @@ export class Session extends Domain.Aggregate("Session", {
 	commands: [
 		CreateSession,
 		SendUserMessage,
+		SelectSessionRuntime,
 		RecordInitialMessage,
 		SendUserInterrupt,
 		RecordModelRequestStart,
@@ -272,6 +287,43 @@ export class Session extends Domain.Aggregate("Session", {
 		AnInterruptedTurnIsNotPaused: (s) => s._tag !== "Running" || !s.interrupted || !s.paused,
 	},
 	transitions: {
+		OnlyAnIdleSessionChangesRuntime: ({ before, after, events }) =>
+			!events.some((event) => event._tag === "session.runtime_selected") ||
+			(before._tag === "Idle" && after._tag === "Idle" && before.turn === after.turn),
+		RuntimeSelectionAdvancesGeneration: ({ before, after, events }) => {
+			const selection = events.find((event) => event._tag === "session.runtime_selected")
+			if (selection === undefined) {
+				return true
+			}
+			return (
+				before._tag === "Idle" &&
+				after._tag === "Idle" &&
+				selection.generation === (before.runtime?.generation ?? 0) + 1 &&
+				sameSessionRuntime(selection, after.runtime)
+			)
+		},
+		RunningTurnsKeepTheirRuntime: ({ before, after }) =>
+			before._tag !== "Running" ||
+			after._tag !== "Running" ||
+			sameSessionRuntime(before.runtime, after.runtime),
+		StartedAndStoppedTurnsNameTheirRuntime: ({ before, after, events }) =>
+			events.every((event) => {
+				if (event._tag === "session.status_running") {
+					return after._tag === "Running" && sameSessionRuntime(event.runtime, after.runtime)
+				}
+				if (
+					event._tag === "user.interrupt" ||
+					event._tag === "turn.abandoned" ||
+					event._tag === "session.status_terminated"
+				) {
+					return (
+						(before._tag === "Running" || before._tag === "Idle") &&
+						sameSessionRuntime(event.runtime, before.runtime)
+					)
+				}
+				return true
+			}),
+
 		OnlyTheNextInitialMessageCanAdvanceAdmission: ({ before, command, events }) =>
 			command._tag !== "RecordInitialMessage" ||
 			events.length === 0 ||
@@ -516,7 +568,7 @@ export class Session extends Domain.Aggregate("Session", {
 				initial: true,
 				content: cmd.content,
 			})
-			return cmd.remaining === 1 ? [message, new SessionStatusRunning({ turn: 1 })] : [message]
+			return cmd.remaining === 1 ? [message, startTurn(state)] : [message]
 		},
 
 		SendUserMessage: (state, cmd, ctx) => {
@@ -534,9 +586,31 @@ export class Session extends Domain.Aggregate("Session", {
 				return new PendingMessageQueueFull({ session_id: ctx.id, limit: 8 })
 			}
 			const message = new UserMessage({ content: cmd.content })
-			return active._tag === "Running"
-				? [message]
-				: [message, new SessionStatusRunning({ turn: active.turn + 1 })]
+			return active._tag === "Running" ? [message] : [message, startTurn(active)]
+		},
+
+		SelectSessionRuntime: (state, command, ctx) => {
+			const active = requireActive(state, ctx.id)
+			if (active._tag !== "Idle" && active._tag !== "Running") {
+				return active
+			}
+			if (active._tag === "Running") {
+				return new SessionRuntimeBusy({ session_id: ctx.id })
+			}
+			if ((active.initial_messages_remaining ?? 0) > 0) {
+				return new InitialMessagesPending({ session_id: ctx.id })
+			}
+			const { harness, model } = command
+			if (active.runtime?.harness === harness && active.runtime.model.id === model.id) {
+				return []
+			}
+			return [
+				new SessionRuntimeSelected({
+					harness,
+					model,
+					generation: (active.runtime?.generation ?? 0) + 1,
+				}),
+			]
 		},
 
 		SendUserInterrupt: (state, _cmd, ctx) => {
@@ -548,7 +622,7 @@ export class Session extends Domain.Aggregate("Session", {
 				return new SessionNotRunning({ session_id: ctx.id, status: "idle" })
 			}
 			const segment = segmentOf(active)
-			const interrupt = new UserInterrupt({ turn: active.turn, segment })
+			const interrupt = new UserInterrupt({ turn: active.turn, segment, ...runtimeOf(active) })
 			return active.paused ? [interrupt, ...endTurn(active, { type: "interrupted" })] : [interrupt]
 		},
 
@@ -846,6 +920,8 @@ export class Session extends Domain.Aggregate("Session", {
 				: state
 		},
 		"system.message": (state) => state,
+		"session.runtime_selected": (state, { harness, model, generation }) =>
+			state._tag === "Idle" ? { ...state, runtime: { harness, model, generation } } : state,
 		"user.interrupt": (state) =>
 			state._tag === "Running" ? { ...state, interrupted: true } : state,
 		"user.tool_confirmation": (state, e) =>
@@ -876,6 +952,7 @@ export class Session extends Domain.Aggregate("Session", {
 				? {
 						_tag: "Running" as const,
 						turn: e.turn,
+						...runtimeOf(state),
 						open_model_request_id: null,
 						model_requests_started: 0,
 						pending_user_messages: 0,
@@ -926,7 +1003,7 @@ export class Session extends Domain.Aggregate("Session", {
 				: state,
 		"session.status_idle": (state, e) =>
 			state._tag === "Running" && e.stop_reason.type !== "requires_action"
-				? { _tag: "Idle" as const, turn: e.turn }
+				? { _tag: "Idle" as const, turn: e.turn, ...runtimeOf(state) }
 				: state,
 		"session.error": (state) => state,
 		"turn.abandoned": (state) => state,

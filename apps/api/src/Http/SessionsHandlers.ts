@@ -1,3 +1,11 @@
+import * as SubscriptionRef from "effect/SubscriptionRef"
+import { SelectSessionRuntime } from "@checkfu/domain/Session/SelectSessionRuntime.command"
+import { normalizeAgentModel } from "@checkfu/sdk/AgentInput"
+import { resolveHarnessModel, supportsHarnessModel } from "../Harness/AgentHarnessAdmission.ts"
+import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
+import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
+import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi-providers/catalog"
+import { conversationName } from "../Harness/RuntimeConversation.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import type { SessionEventType, TextBlock } from "@checkfu/sdk/Schemas"
 import type * as Domain from "@alchemy.run/domain"
@@ -553,6 +561,8 @@ const askedResource = (resource: CreateSessionResource) => {
 export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handlers) =>
 	Effect.gen(function* () {
 		const agentVersionsByNumber = yield* AgentVersionByNumberView
+		const customProviders = yield* configuredApiCustomProviders
+		const hasCustomHarness = yield* customHarnessEnabled
 		const admitSession = yield* AdmitSessionDecision
 		const admitMounted = yield* AdmitMountedSessionDecision
 		const admitWithMessages = yield* AdmitSessionWithMessagesDecision
@@ -1057,6 +1067,42 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 				}).pipe(handled),
 			)
 			.handle("get", ({ params }) => retrieve(params.session_id).pipe(handled))
+			.handle("selectRuntime", ({ params, payload }) =>
+				Effect.gen(function* () {
+					const model = normalizeAgentModel(payload.model)
+					const { harness } = payload
+					if (harness === "custom" && !hasCustomHarness) {
+						return yield* reject(400, "The custom harness is not configured for this deployment.")
+					}
+					const resolved = resolveHarnessModel(
+						harness,
+						model.id,
+						resolveCatalogModel(model.id, customProviders),
+					)
+					if (
+						model.id.length > MAX_MODEL_ID_LENGTH ||
+						resolved === null ||
+						!supportsHarnessModel(harness, resolved)
+					) {
+						return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
+					}
+					const sessionId = params.session_id
+					const receipt = yield* sessions.send(
+						new SelectSessionRuntime({
+							session_id: sessionId,
+							harness,
+							model,
+						}),
+					)
+					const selected = yield* sessionViews.get(Session.ref(sessionId), { atLeast: receipt })
+					const snapshot = Option.getOrNull(selected)
+					if (snapshot === null) {
+						return yield* reject(503, `Session ${sessionId} is not ready yet.`)
+					}
+					const agent = yield* resolvePinnedAgent(snapshot.agent_id, snapshot.agent_version)
+					return serializeSession(snapshot, agent)
+				}).pipe(handled),
+			)
 			.handle("archive", ({ params }) =>
 				Effect.gen(function* () {
 					const result = yield* archiveAndRead(
@@ -1652,24 +1698,29 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									),
 								)
 							: Stream.empty
-					const previews = Stream.suspend(() => {
-						const pinned = head.state
-						const source =
-							pinned === null
-								? Stream.empty
-								: Stream.unwrap(
-										resolvePinnedAgent(pinned.agent_id, pinned.agent_version).pipe(
-											Effect.map((version) =>
-												version.harness === "pi" ? watchPreviews(id) : Stream.empty,
-											),
-										),
-									)
-						return source.pipe(
-							Stream.catchCause(() => Stream.empty),
-							Stream.filter(() => caughtUp),
-							Stream.map((packet) => ({ type: "preview", packet }) as const),
-						)
-					})
+					const pinned = head.state
+					const pinnedIsPi =
+						pinned === null || deltaTypes.length === 0
+							? false
+							: yield* resolvePinnedAgent(pinned.agent_id, pinned.agent_version).pipe(
+									Effect.map((agent) => agent.harness === "pi"),
+									Effect.orElseSucceed(() => false),
+								)
+					const previewName = (runtime: SessionSnapshot["runtime"]): string | null =>
+						runtime === undefined
+							? pinnedIsPi
+								? id
+								: null
+							: runtime.harness === "pi"
+								? conversationName(id, runtime.generation)
+								: null
+					const preview = yield* SubscriptionRef.make(previewName(pinned?.runtime))
+					const previews = SubscriptionRef.changes(preview).pipe(
+						Stream.switchMap((lane) => (lane === null ? Stream.empty : watchPreviews(lane))),
+						Stream.catchCause(() => Stream.empty),
+						Stream.filter(() => caughtUp),
+						Stream.map((packet) => ({ type: "preview", packet }) as const),
+					)
 					const catchUp = cursor < head.cursor ? pagesAfterCursor("empty") : Stream.empty
 					const live: Stream.Stream<SessionEventEntry> =
 						connectSessionView === undefined
@@ -1697,6 +1748,14 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					).pipe(
 						Stream.takeUntil((entry) => entry.event._tag === "session.archived"),
 						Stream.filter((entry) => entry.envelope.seq > from),
+						Stream.tap(({ event, envelope }) =>
+							caughtUp &&
+							deltaTypes.length > 0 &&
+							envelope.seq > head.cursor &&
+							event._tag === "session.status_running"
+								? SubscriptionRef.set(preview, previewName(event.runtime))
+								: Effect.void,
+						),
 						Stream.mapEffect((entry) =>
 							Effect.map(
 								publishedEvent(entry),

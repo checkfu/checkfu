@@ -1,0 +1,7 @@
+{
+	"before": "c3e88abfae436ec3b444167a469fe061ffa39aadc133b0f4879a89bf5493071f",
+	"after": "4a0226b1b79f7106942f03e113332bc7b14ed0eec1de758c5675584f54405321",
+	"change": "Session resources include an optional runtime selection. Choose the harness and model for future turns through the Session API, SDK, CLI, or management MCP.",
+	"compatibility": "Sessions use the pinned Agent runtime until an idle selection has been made. Active and parked turns reject a change.",
+	"evidence": "The Session domain tests bind each unfinished turn to its original generation. The Workerd journey selects each of the six supported runtimes and checks captured conversation roles and saved File bytes."
+}

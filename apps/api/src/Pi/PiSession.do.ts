@@ -1,3 +1,4 @@
+import { canonicalSessionOf } from "../Harness/RuntimeConversation.ts"
 import { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type {
@@ -220,7 +221,7 @@ export const PiSessionLive = PiSession.make(
 		({ state, providerRuntime, workspaces, connections, api, sandboxes, where }) =>
 			Effect.gen(function* () {
 				const rawCtx = state.raw
-				const sessionId = rawCtx.id.name
+				const sessionId = canonicalSessionOf(rawCtx.id.name)
 				if (sessionId === undefined) {
 					return yield* Effect.die(new Error("PiSession must be addressed by its session id."))
 				}
@@ -469,7 +470,7 @@ export const PiSessionLive = PiSession.make(
 
 				return {
 					watchPreviews: (askedSessionId) =>
-						askedSessionId === sessionId ? Stream.fromPubSub(previews) : Stream.empty,
+						askedSessionId === rawCtx.id.name ? Stream.fromPubSub(previews) : Stream.empty,
 					alarm: () => Effect.promise(() => lifecycle.alarm()),
 					recoverTurn: (operationId, segment) =>
 						recoverPiDurableTurn(backend, operationId, segment),

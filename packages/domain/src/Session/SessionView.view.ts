@@ -30,7 +30,7 @@ import { addModelUsage } from "./SessionTypes.ts"
 export { SessionSnapshot }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 8,
+	version: 9,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionSnapshot),
@@ -89,6 +89,14 @@ export class SessionView extends Domain.View("SessionView", {
 						created_at: ctx.at,
 						updated_at: ctx.at,
 						archived_at: null,
+					},
+		"session.runtime_selected": (state, event, ctx) =>
+			state === null
+				? null
+				: {
+						...state,
+						runtime: { harness: event.harness, model: event.model, generation: event.generation },
+						updated_at: ctx.at,
 					},
 		"system.message": (state, _e, ctx) =>
 			state === null ? null : { ...state, updated_at: ctx.at },

@@ -1,3 +1,5 @@
+import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
+import { canonicalSessionOf } from "./RuntimeConversation.ts"
 import { ApiWorker, bindApiAs } from "../Api.ts"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import type { HarnessToolHost } from "./HarnessTools.ts"
@@ -64,7 +66,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 		const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
-				const session = raw.id.name
+				const session = canonicalSessionOf(raw.id.name)
 				if (session === undefined) {
 					return yield* Effect.die(new Error("A session id is required."))
 				}
@@ -160,7 +162,18 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									agentTools,
 								}),
 						})
-						const host = { ctx: raw, first, tools }
+						const seedKey = "harness-published-seed"
+						const publishedSeed =
+							storage.kv.get<ReadonlyArray<PublishedTurn>>(seedKey) ?? first.published
+						if (publishedSeed !== undefined) {
+							storage.kv.put(seedKey, publishedSeed)
+						}
+						const host = {
+							ctx: raw,
+							first,
+							tools,
+							...(publishedSeed === undefined ? {} : { publishedSeed }),
+						}
 						switch (first.harness) {
 							case "codex":
 							case "claude-code": {

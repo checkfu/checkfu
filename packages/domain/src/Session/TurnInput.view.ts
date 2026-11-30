@@ -6,6 +6,8 @@ import { SessionStatusIdle } from "./CommitModelReply.command.ts"
 import { TurnContinued } from "./PauseTurn.command.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
 import { UserInterrupt } from "./SendUserInterrupt.command.ts"
+import { PublishedTurn, retainPublishedTurn } from "./PublishedTurn.ts"
+import { SessionRuntime } from "./SessionRuntime.ts"
 import { Session } from "./Session.aggregate.ts"
 import { SessionResources } from "./SessionResource.ts"
 import { MessageText, NonNegativeInt, PositiveInt, ResourceId, Unattended } from "./SessionTypes.ts"
@@ -23,6 +25,8 @@ export const TurnInputState = Schema.Struct({
 	unsent: Schema.Array(MessageText),
 	last_reply_turn: NonNegativeInt,
 	segment: PositiveInt,
+	runtime: Schema.optionalKey(SessionRuntime),
+	published: Schema.Array(PublishedTurn),
 })
 export type TurnInputState = typeof TurnInputState.Type
 
@@ -30,7 +34,7 @@ export const systemContextForSegment = (state: TurnInputState): string | undefin
 	state.turn_system_context ?? undefined
 
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 11,
+	version: 12,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),
@@ -59,6 +63,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 						unsent: [],
 						last_reply_turn: 0,
 						segment: 1,
+						published: [],
 					},
 		"system.message": (state, event) => {
 			if (state === null) {
@@ -86,6 +91,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 					: {
 							...state,
 							turn: e.turn,
+							...(e.runtime === undefined ? {} : { runtime: e.runtime }),
 							input: state.unsent,
 							turn_system_context: state.system_context ?? null,
 							unsent: [],
@@ -93,7 +99,19 @@ export class TurnInput extends Domain.View("TurnInput", {
 						},
 		"turn.continued": (state, e) =>
 			state === null || e.turn !== state.turn ? state : { ...state, segment: e.segment },
-		"agent.message": (state) => (state === null ? null : { ...state, last_reply_turn: state.turn }),
+		"agent.message": (state, message) =>
+			state === null || state.input.length === 0
+				? state
+				: {
+						...state,
+						last_reply_turn: state.turn,
+						published: retainPublishedTurn(
+							state.published,
+							state.turn,
+							state.input,
+							message.content.map(({ text }) => text).join("\n"),
+						),
+					},
 		"session.status_idle": (state, e) =>
 			state === null || e.stop_reason.type === "requires_action" ? state : { ...state, input: [] },
 		"session.status_terminated": (state) =>

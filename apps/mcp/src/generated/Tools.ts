@@ -7235,6 +7235,68 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "sessions_selectRuntime",
+		title: "Select a session runtime",
+		description:
+			"Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available.",
+		method: "POST",
+		path: "/v1/sessions/{session_id}/runtime",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						session_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							description: "Session ID",
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["session_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						harness: {
+							type: "string",
+							enum: ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"],
+						},
+						model: {
+							anyOf: [
+								{
+									type: "string",
+									minLength: 1,
+								},
+								{
+									type: "object",
+									properties: {
+										id: {
+											type: "string",
+											minLength: 1,
+										},
+									},
+									required: ["id"],
+									additionalProperties: false,
+								},
+							],
+						},
+					},
+					required: ["harness", "model"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "sessions_sendSessionEvents",
 		title: "Send session events",
 		description:

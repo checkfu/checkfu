@@ -1,3 +1,4 @@
+import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { DEFAULT_ANTHROPIC_BASE_URL } from "@checkfu/pi-providers/catalog"
 import * as Schema from "effect/Schema"
@@ -43,6 +44,7 @@ const decodeUsage = Schema.decodeUnknownOption(
 export const openOpenCode = async (options: {
 	readonly ctx: DurableObjectState["Service"]["raw"]
 	readonly first: PiTurnRequest
+	readonly publishedSeed?: ReadonlyArray<PublishedTurn>
 	readonly tools: HarnessToolHost
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
@@ -76,7 +78,18 @@ export const openOpenCode = async (options: {
 		) {
 			request.system.push({ type: "text", text: system })
 		}
-		return pauses.protect(request)
+		const restored = pauses.protect(request)
+		if (options.publishedSeed !== undefined && operation !== undefined) {
+			request.messages.unshift(
+				...options.publishedSeed.flatMap<SessionRequest["messages"][number]>(
+					({ user, assistant }) => [
+						{ role: "user", content: [{ type: "text", text: user }] },
+						{ role: "assistant", content: [{ type: "text", text: assistant }] },
+					],
+				),
+			)
+		}
+		return restored
 	}
 	let tools = await options.tools.list(options.first)
 	let catalogOperation = options.first.operationId

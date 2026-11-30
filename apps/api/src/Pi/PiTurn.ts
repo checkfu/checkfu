@@ -1,3 +1,4 @@
+import { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import { EnvironmentConfig, MAX_THINKING_TEXT_LENGTH, NonEmptyString } from "@checkfu/sdk/Schemas"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
@@ -56,6 +57,7 @@ export const PiTurnRequest = Schema.Struct({
 	unattended: Schema.optionalKey(Unattended),
 	text: Schema.String,
 	unpublishedOperationIds: Schema.Array(Schema.String),
+	published: Schema.optionalKey(Schema.Array(PublishedTurn)),
 	mcp: Schema.optionalKey(McpTurn),
 	tools: Schema.optionalKey(AgentToolsText),
 })

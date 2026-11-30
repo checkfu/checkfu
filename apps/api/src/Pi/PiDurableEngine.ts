@@ -357,6 +357,54 @@ const omitTurnEntries = async (
 	await submission.wait(BACKGROUND_CONTEXT)
 }
 
+const seedPublishedHistory = async (pi: Harness, request: PiTurnRequest): Promise<void> => {
+	if (request.published === undefined) {
+		return
+	}
+	const requestId = "checkfu:published-history"
+	const saved = await pi.commit(
+		(tx) => tx.submissionByRequest(ROOT_CONVERSATION_ID, requestId),
+		BACKGROUND_CONTEXT,
+	)
+	if (saved !== undefined) {
+		await (await pi.submission(saved.id, BACKGROUND_CONTEXT))?.wait(BACKGROUND_CONTEXT)
+		return
+	}
+	const conversation = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT)
+	if (conversation === undefined) {
+		throw new Error("Pi must have a conversation before Checkfu can seed its history.")
+	}
+	const messages = request.published.flatMap<Message>(({ user, assistant }) => [
+		{ role: "user", content: user, timestamp: 0 },
+		{
+			role: "assistant",
+			api: "openai-responses",
+			provider: request.provider,
+			model: request.modelId,
+			content: [{ type: "text", text: assistant }],
+			stopReason: "stop",
+			timestamp: 0,
+			usage: {
+				input: 0,
+				output: 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: 0,
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+			},
+		},
+	])
+	const submission = await conversation.submit(
+		{
+			type: "write",
+			requestId,
+			entry: { kind: "checkfu.published-history", model: messages },
+		},
+		BACKGROUND_CONTEXT,
+	)
+	await submission.wait(BACKGROUND_CONTEXT)
+}
+
 const ZERO_MODEL_USAGE: ModelUsage = { input_tokens: 0, output_tokens: 0 }
 
 const finalizeSettledTurn = async (
@@ -621,6 +669,10 @@ const admitPiTurnUnderWay = (
 								stored.updated_at = Date.now()
 							}
 						}, BACKGROUND_CONTEXT)
+					}
+					await seedPublishedHistory(pi, request)
+					if (backend.isCancelled(operationId)) {
+						return false
 					}
 					await backend.submit(request.text, operationId)
 					return true

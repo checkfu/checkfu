@@ -29,7 +29,11 @@ export const EnsureTurnStoppedLive = EnsureTurnStopped.toLayer(
 			if (turn === null) {
 				return
 			}
-			const interrupt = harness.interrupt({ session_id: source.id, turn })
+			const interrupt = harness.interrupt({
+				session_id: source.id,
+				turn,
+				...(event.runtime === undefined ? {} : { runtime: event.runtime }),
+			})
 			if (event._tag === "user.interrupt") {
 				yield* interrupt.pipe(
 					Effect.catchTag("HarnessUnavailable", () =>

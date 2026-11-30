@@ -7,7 +7,8 @@ import * as Effect from "effect/Effect"
 import * as Latch from "effect/Latch"
 import * as Layer from "effect/Layer"
 import { makeApiHandler } from "../src/Http/Router.ts"
-import { HarnessTurnTimeout, conversationName } from "../src/Pi/PiDurableHarness.ts"
+import { conversationName } from "../src/Harness/RuntimeConversation.ts"
+import { HarnessTurnTimeout } from "../src/Pi/PiDurableHarness.ts"
 import {
 	AUTH_HEADERS,
 	createIdleSession,

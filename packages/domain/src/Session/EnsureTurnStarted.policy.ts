@@ -86,6 +86,9 @@ export const ensureTurnStarted = Effect.gen(function* () {
 			...(systemContext === undefined ? {} : { system_context: systemContext }),
 			...(state.unattended === undefined ? {} : { unattended: state.unattended }),
 			last_reply_turn: state.last_reply_turn,
+			...(state.runtime === undefined
+				? {}
+				: { runtime: state.runtime, published: state.published }),
 			segment,
 		})
 	})

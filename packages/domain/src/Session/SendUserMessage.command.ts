@@ -1,6 +1,7 @@
 import * as Domain from "@alchemy.run/domain"
 import { InitialMessagesPending } from "./InitialMessagesPending.rejection.ts"
 import { SessionAwaitingAction } from "./SessionAwaitingAction.rejection.ts"
+import { SessionRuntime } from "./SessionRuntime.ts"
 import { SessionId } from "./Session.id.ts"
 import { SessionNotFound } from "./SessionNotFound.rejection.ts"
 import { SessionTerminated } from "./SessionTerminated.rejection.ts"
@@ -45,10 +46,10 @@ export class UserMessage extends Domain.Event("user.message", {
 	content: UserMessageContent,
 }) {}
 
-export class SessionStatusRunning extends Domain.Event(
-	"session.status_running",
-	SessionEventFields["session.status_running"],
-) {}
+export class SessionStatusRunning extends Domain.Event("session.status_running", {
+	...SessionEventFields["session.status_running"],
+	runtime: Schema.optionalKey(SessionRuntime),
+}) {}
 
 export class PendingMessageQueueFull extends Domain.Rejection(
 	"PendingMessageQueueFull",

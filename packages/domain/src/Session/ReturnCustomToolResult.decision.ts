@@ -72,7 +72,12 @@ export class ReturnCustomToolResultDecision extends Domain.Decision(ReturnCustom
 		return state.paused && state.awaiting_calls === 1
 			? [
 					...returned,
-					session.record(new SessionStatusRunning({ turn: state.turn })),
+					session.record(
+						new SessionStatusRunning({
+							turn: state.turn,
+							...(state.runtime === undefined ? {} : { runtime: state.runtime }),
+						}),
+					),
 					session.record(
 						new TurnContinued({ turn: state.turn, segment: state.model_requests_started + 1 }),
 					),

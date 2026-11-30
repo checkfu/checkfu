@@ -3,6 +3,10 @@ export const SESSIONS_PROOF_DEADLINE_MS = 1_200_000
 export const STANDING = {
 	"Session.RunningTurnIsPositive": "proved",
 	"Session.IdleTurnIsNonNegative": "proved",
+	"Session.OnlyAnIdleSessionChangesRuntime": "proved",
+	"Session.RuntimeSelectionAdvancesGeneration": "proved",
+	"Session.RunningTurnsKeepTheirRuntime": "proved",
+	"Session.StartedAndStoppedTurnsNameTheirRuntime": "proved",
 	"SystemContext.LengthStaysWithinCapacity": "proved",
 	"SendSystemMessage.SystemContextGrowsOnAnActiveSession": "proved",
 	"Session.InitialMessagesAreBoundedAndOnlyBeforeTheFirstTurn": "proved",
