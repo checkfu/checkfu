@@ -43,6 +43,9 @@ const catalogAfter = "Use the newly available MCP tool."
 const refreshedTool = "mcp__rising__echo"
 const refreshedCall = "toolu_refreshed_echo"
 const catalogSystem = "Keep the catalog marker in system context."
+const cappedPrompt = "Complete the output-limited turn."
+const queuedAfterCap = "Continue after the output limit."
+let cappedReplyReady = Promise.resolve()
 const modelRequest = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ system: Schema.Unknown, messages: Schema.Unknown })),
 )
@@ -204,7 +207,7 @@ beforeAll(async () => {
 		},
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
-	provider = await startScriptedMessagesServer(({ body, model }) => {
+	provider = await startScriptedMessagesServer(async ({ body, model }) => {
 		if (body.includes(productJourneyPrompt)) {
 			return productModelAnswer(body)
 		}
@@ -267,6 +270,13 @@ beforeAll(async () => {
 					}
 		}
 		if (model === "deepseek-flash") {
+			if (body.includes(queuedAfterCap)) {
+				return { text: "Completed the queued turn." }
+			}
+			if (body.includes(cappedPrompt)) {
+				await cappedReplyReady
+				return { text: "Partial reply.", stop: "max_tokens" }
+			}
 			if (body.includes("Check history after the failure.")) {
 				return { text: "History checked." }
 			}
@@ -617,6 +627,70 @@ it(
 			throw new Error("Missing DeepSeek output.")
 		}
 		expect(await fileBytes(file.id)).toEqual(Buffer.from("otter\n"))
+	},
+)
+
+it(
+	"finishes an output-limited DeepSeek turn and starts the queued message",
+	{ tags: ["acceptance", "deepseek-output-cap"], timeout: 90_000 },
+	async () => {
+		const { apiJson, createResource, listAllEvents, waitForSession } = helpers()
+		const agent = await createResource<{ id: string }>("/v1/agents", {
+			name: "DeepSeek output limit",
+			harness: "deepseek",
+			model: "deepseek-flash",
+		})
+		const environment = await createResource<{ id: string }>("/v1/environments", {
+			name: "DeepSeek output limit",
+		})
+		const session = await createResource<{ id: string }>("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const send = (text: string) =>
+			apiJson<{ readonly data: ReadonlyArray<{ readonly queued: boolean }> }>(
+				`/v1/sessions/${session.id}/events`,
+				{
+					method: "POST",
+					body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+				},
+			)
+		const firstRequest = provider.calls.length
+		const requests = () =>
+			provider.calls.slice(firstRequest).filter(({ body }) => body.includes(cappedPrompt))
+		const release = Promise.withResolvers<void>()
+		cappedReplyReady = release.promise
+		try {
+			expect((await send(cappedPrompt)).status).toBe(200)
+			await expect.poll(() => requests().length, { timeout: 30_000 }).toBe(1)
+			const queued = await send(queuedAfterCap)
+			expect(queued.status).toBe(200)
+			expect(queued.body.data).toEqual([expect.objectContaining({ queued: true })])
+			expect(requests()).toHaveLength(1)
+		} finally {
+			release.resolve()
+		}
+		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 2, 45_000)
+		const events = (await listAllEvents(session.id)).filter(
+			({ type }) =>
+				type === "agent.message" ||
+				type === "session.status_idle" ||
+				type === "session.status_running",
+		)
+		expect(events).toMatchObject([
+			{ type: "session.status_running" },
+			{
+				type: "agent.message",
+				content: [{ type: "text", text: "Partial reply." }],
+				truncated: true,
+			},
+			{ type: "session.status_idle", stop_reason: { type: "end_turn" } },
+			{ type: "session.status_running" },
+			{ type: "agent.message", content: [{ type: "text", text: "Completed the queued turn." }] },
+			{ type: "session.status_idle", stop_reason: { type: "end_turn" } },
+		])
+		expect(requests()).toHaveLength(2)
+		expect(requests()[1]?.body).toContain(queuedAfterCap)
 	},
 )
 

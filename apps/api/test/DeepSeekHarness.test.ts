@@ -1,3 +1,4 @@
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { expect, it, vi } from "vitest"
 import { openDeepSeek } from "../src/Harness/DeepSeek/DeepSeek.ts"
 import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
@@ -53,6 +54,52 @@ const fixture = async (
 		})
 	return { driver: await reopen(), reopen, rows }
 }
+
+const replyAtLimit = "a".repeat(MAX_MESSAGE_TEXT_LENGTH)
+const completionCases = [
+	{ name: "ordinary reply", text: "Complete.", expected: "Complete.", truncated: false },
+	{
+		name: "provider output cap",
+		text: "Partial reply.",
+		stop: "max_tokens",
+		expected: "Partial reply.",
+		truncated: true,
+	},
+	{ name: "exact local limit", text: replyAtLimit, expected: replyAtLimit, truncated: false },
+	{ name: "local output cap", text: replyAtLimit + "z", expected: replyAtLimit, truncated: true },
+] as const
+
+it.each(completionCases)("settles and recovers DeepSeek $name", async (scenario) => {
+	const provider = await startScriptedMessagesServer(() => ({
+		text: scenario.text,
+		...("stop" in scenario ? { stop: scenario.stop } : {}),
+	}))
+	try {
+		const { driver, reopen } = await fixture(provider.baseUrl)
+		const { signal } = new AbortController()
+		await driver.submit(first, signal)
+		const settled = await driver.settle(first, signal)
+		expect(settled).toEqual({
+			ok: true,
+			reply: {
+				thinking: null,
+				text: scenario.expected,
+				...(scenario.truncated ? { truncated: true } : {}),
+				input_tokens: 19,
+				output_tokens: 7,
+				cache_read_input_tokens: 0,
+				cache_creation_input_tokens: 0,
+				stop_reason: { type: "end_turn" },
+			},
+		})
+		const recovered = await reopen()
+		await recovered.submit(first, signal)
+		expect(await recovered.settle(first, signal)).toEqual(settled)
+		expect(provider.calls).toHaveLength(1)
+	} finally {
+		await provider.close()
+	}
+})
 
 it("does not publish a DeepSeek operation after cancellation while its alarm is being saved", async () => {
 	const alarm = Promise.withResolvers<void>()

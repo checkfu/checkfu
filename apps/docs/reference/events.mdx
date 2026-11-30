@@ -74,7 +74,7 @@ MCP results use `mcp_tool_use_id` to refer to the tool-use event. The result sti
 | `requires_action`   | Paused. Answer the remaining calls in `event_ids`.                                          |
 | `interrupted`       | The harness stopped the turn. Earlier sessions also used this reason after user interrupts. |
 | `retries_exhausted` | The turn failed. A `session.error` precedes it.                                             |
-| `budget_reached`    | The turn stopped on a spend budget. Earlier sessions also used this reason for output caps. |
+| `budget_reached`    | The turn stopped on a spend budget.                                                         |
 | `refusal`           | The model refused.                                                                          |
 
 A partial tool answer is followed by another `requires_action` event with the remaining call IDs. When the last answer is accepted, the turn resumes. An applied interrupt keeps its `user.interrupt` event before the stop.

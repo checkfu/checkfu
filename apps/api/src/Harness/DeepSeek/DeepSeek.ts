@@ -81,14 +81,15 @@ const resultOf = (events: ReadonlyArray<SessionEvent>): PiTurnOutcome => {
 			?.message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
 			.join("\n") ?? ""
 	const bounded = truncateText(text, MAX_MESSAGE_TEXT_LENGTH)
+	const truncated = reason.kind === "max-tokens" || bounded !== text
 	return {
 		ok: true,
 		reply: {
 			thinking: null,
 			text: bounded,
-			...(bounded === text ? {} : { truncated: true as const }),
+			...(truncated ? { truncated: true as const } : {}),
 			...usageOf(parts),
-			stop_reason: { type: reason.kind === "max-tokens" ? "budget_reached" : "end_turn" },
+			stop_reason: { type: "end_turn" },
 		},
 	}
 }

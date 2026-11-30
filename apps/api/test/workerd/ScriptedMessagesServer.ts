@@ -12,7 +12,7 @@ interface ModelCall {
 type ModelAnswer =
 	| { readonly redirect: string }
 	| { readonly held: () => void }
-	| { readonly text: string }
+	| { readonly text: string; readonly stop?: "max_tokens" }
 	| { readonly tool: string; readonly id: string; readonly input: Schema.JsonObject }
 	| { readonly hold: true }
 
@@ -20,7 +20,9 @@ const decodeModel = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ model: Schema.String })),
 )
 
-export const startScriptedMessagesServer = async (answer: (call: ModelCall) => ModelAnswer) => {
+export const startScriptedMessagesServer = async (
+	answer: (call: ModelCall) => ModelAnswer | Promise<ModelAnswer>,
+) => {
 	const calls: Array<ModelCall> = []
 	const server = createServer((req, res) => {
 		void (async () => {
@@ -28,7 +30,8 @@ export const startScriptedMessagesServer = async (answer: (call: ModelCall) => M
 			const { model } = decodeModel(body)
 			const call = { path: req.url, body, model, apiKey: req.headers["x-api-key"] }
 			calls.push(call)
-			const reply = answer(call)
+			const callNumber = calls.length
+			const reply = await answer(call)
 			if ("held" in reply) {
 				res.once("close", reply.held)
 				return
@@ -46,7 +49,7 @@ export const startScriptedMessagesServer = async (answer: (call: ModelCall) => M
 				{
 					type: "message_start",
 					message: {
-						id: `msg_fixture_${calls.length}`,
+						id: `msg_fixture_${callNumber}`,
 						type: "message",
 						model,
 						role: "assistant",
@@ -80,7 +83,10 @@ export const startScriptedMessagesServer = async (answer: (call: ModelCall) => M
 				{ type: "content_block_stop", index: 0 },
 				{
 					type: "message_delta",
-					delta: { stop_reason: "tool" in reply ? "tool_use" : "end_turn", stop_sequence: null },
+					delta: {
+						stop_reason: "tool" in reply ? "tool_use" : (reply.stop ?? "end_turn"),
+						stop_sequence: null,
+					},
 					usage: { input_tokens: 19, output_tokens: 7 },
 				},
 				{ type: "message_stop" },
