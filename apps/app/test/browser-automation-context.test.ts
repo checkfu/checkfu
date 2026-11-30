@@ -120,6 +120,13 @@ it.skipIf(!required && !chrome)(
 							await textVisible("Automations")
 							const driver: ScheduleDriver = {
 								upload: async (filename, source, agentId) => {
+									await until(
+										async () =>
+											(await owner.vaults.list()).data.some(
+												(vault) => vault.display_name === "Scheduled access",
+											),
+										"the new vault in the vault listing",
+									)
 									await navigate("/automations/new")
 									await choose("Agent", agentId)
 									await choose("Environment", environmentId)
