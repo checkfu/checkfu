@@ -134,7 +134,10 @@ export const runCodexStep = async (request: CodexStepRequest): Promise<CodexStep
 	let threadId: string | undefined
 	let requestedTurn: string | undefined
 	let waiting = false
-	const messages = new Map<string, string>()
+	const messages = new Map<
+		string,
+		{ readonly text: string; readonly phase: "commentary" | "final_answer" | undefined }
+	>()
 	const reject = (message: string) => completion.reject(new Error(message))
 	const abort = () => completion.reject(signal.reason)
 	// Install the observer before opening the thread. The engine may emit a request
@@ -172,7 +175,11 @@ export const runCodexStep = async (request: CodexStepRequest): Promise<CodexStep
 	native.onNotification("item/completed", (params) => {
 		const { item } = params
 		if (params.threadId === threadId && item.type === "agentMessage") {
-			messages.set(item.id, item.text)
+			const prior = messages.get(item.id)
+			if (prior?.phase === "final_answer" && item.phase !== "final_answer") {
+				return
+			}
+			messages.set(item.id, { text: item.text, phase: item.phase ?? prior?.phase })
 		}
 	})
 	native.onNotification("turn/completed", (params) => {
@@ -184,7 +191,14 @@ export const runCodexStep = async (request: CodexStepRequest): Promise<CodexStep
 			reject("Codex did not complete the admitted step.")
 			return
 		}
-		completion.resolve({ type: "reply", text: [...messages.values()].join("\n\n") })
+		const observed = [...messages.values()].filter(({ phase }) => phase !== "commentary")
+		const final = observed.filter(({ phase }) => phase === "final_answer")
+		completion.resolve({
+			type: "reply",
+			text: (final.length === 0 ? observed : final)
+				.flatMap(({ text }) => (text === "" ? [] : [text]))
+				.join("\n\n"),
+		})
 	})
 	native.onError((error) => completion.reject(error))
 	try {

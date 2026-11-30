@@ -25,6 +25,12 @@ export interface RecordedOpenAIRequest {
 	readonly waitAborted: Promise<void>
 }
 
+type ScriptedMessage = {
+	readonly text: string
+	readonly phase?: "commentary" | "final_answer"
+	readonly id?: string
+}
+
 export type FakeOpenAIAction =
 	| {
 			readonly kind: "http_error"
@@ -34,6 +40,7 @@ export type FakeOpenAIAction =
 	| {
 			readonly kind: "reply"
 			readonly text: string
+			readonly messages?: ReadonlyArray<ScriptedMessage>
 			readonly inputTokens?: number
 			readonly outputTokens?: number
 	  }
@@ -121,6 +128,7 @@ const writeTextReplyEvents = (
 	inputTokens: number,
 	outputTokens: number,
 	alreadyCreated: boolean,
+	script?: ReadonlyArray<ScriptedMessage>,
 ): void => {
 	if (!alreadyCreated) {
 		res.write(
@@ -130,67 +138,74 @@ const writeTextReplyEvents = (
 			}),
 		)
 	}
-	res.write(
-		sseEvent("response.output_item.added", {
-			type: "response.output_item.added",
-			output_index: 0,
-			item: {
-				id: messageId,
-				type: "message",
-				role: "assistant",
-				status: "in_progress",
-				content: [],
-			},
-		}),
-	)
-	res.write(
-		sseEvent("response.content_part.added", {
-			type: "response.content_part.added",
-			output_index: 0,
-			content_index: 0,
-			part: { type: "output_text", text: "" },
-		}),
-	)
-	const splitAt = Math.max(1, Math.floor(text.length / 2))
-	const chunks = text.length > 1 ? [text.slice(0, splitAt), text.slice(splitAt)] : [text]
-	for (const delta of chunks) {
+	const messages = (script ?? [{ text }]).map((message, index) => ({
+		...message,
+		id: message.id ?? `${messageId}_${index}`,
+	}))
+	for (const [index, { id, text, phase }] of messages.entries()) {
 		res.write(
-			sseEvent("response.output_text.delta", {
-				type: "response.output_text.delta",
-				output_index: 0,
+			sseEvent("response.output_item.added", {
+				type: "response.output_item.added",
+				output_index: index,
+				item: {
+					id,
+					type: "message",
+					role: "assistant",
+					...(phase === undefined ? {} : { phase }),
+					status: "in_progress",
+					content: [],
+				},
+			}),
+		)
+		res.write(
+			sseEvent("response.content_part.added", {
+				type: "response.content_part.added",
+				output_index: index,
 				content_index: 0,
-				delta,
+				part: { type: "output_text", text: "" },
+			}),
+		)
+		const splitAt = Math.max(1, Math.floor(text.length / 2))
+		const chunks = text.length > 1 ? [text.slice(0, splitAt), text.slice(splitAt)] : [text]
+		for (const delta of chunks) {
+			res.write(
+				sseEvent("response.output_text.delta", {
+					type: "response.output_text.delta",
+					output_index: index,
+					content_index: 0,
+					delta,
+				}),
+			)
+		}
+		res.write(
+			sseEvent("response.output_item.done", {
+				type: "response.output_item.done",
+				output_index: index,
+				item: {
+					id,
+					type: "message",
+					role: "assistant",
+					...(phase === undefined ? {} : { phase }),
+					status: "completed",
+					content: [{ type: "output_text", text }],
+				},
 			}),
 		)
 	}
-	res.write(
-		sseEvent("response.output_item.done", {
-			type: "response.output_item.done",
-			output_index: 0,
-			item: {
-				id: messageId,
-				type: "message",
-				role: "assistant",
-				status: "completed",
-				content: [{ type: "output_text", text }],
-			},
-		}),
-	)
 	res.write(
 		sseEvent("response.completed", {
 			type: "response.completed",
 			response: {
 				id: responseId,
 				status: "completed",
-				output: [
-					{
-						id: messageId,
-						type: "message",
-						role: "assistant",
-						status: "completed",
-						content: [{ type: "output_text", text }],
-					},
-				],
+				output: messages.map(({ id, text, phase }) => ({
+					id,
+					type: "message",
+					role: "assistant",
+					status: "completed",
+					...(phase === undefined ? {} : { phase }),
+					content: [{ type: "output_text", text }],
+				})),
 				usage: {
 					input_tokens: inputTokens,
 					output_tokens: outputTokens,
@@ -382,6 +397,7 @@ export const startFakeOpenAIResponsesServer = async (
 					action.inputTokens ?? 12,
 					action.outputTokens ?? 6,
 					false,
+					action.messages,
 				)
 				return
 			}
