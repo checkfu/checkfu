@@ -16,10 +16,10 @@ export default Alchemy.Stack(
 	},
 	Effect.map(ApiWorker, (api) => ({ url: api.url })).pipe(
 		Effect.provide([
-			InboundApiWorker,
+			checkfuApiWorkers[0],
 			checkfuApiWorkers[1],
 			checkfuApiWorkers[2],
-			checkfuApiWorkers[3],
+			InboundApiWorker,
 		]),
 		publishDomainOnlyWhenRouted,
 		(stack) => Effect.andThen(customDomains, stack),
