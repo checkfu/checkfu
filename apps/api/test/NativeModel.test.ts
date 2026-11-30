@@ -516,10 +516,16 @@ it.each([
 						model: messagesModel,
 						stream: true,
 						messages: [{ role: "user", content: "Check this." }],
+						thinking: { type: "adaptive", display: "updates" },
+						output_config: { effort: "high" },
 					}),
 				}),
 			)
 			expect(reply.status).toBe(200)
+			expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toMatchObject({
+				thinking: { type: "adaptive", display: "summarized" },
+				output_config: { effort: "high" },
+			})
 			expect(await reply.text()).toBe(received)
 			expect(settle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(expected))
 		} finally {

@@ -87,6 +87,11 @@ const providerBody = (
 	if (provider === "openai") {
 		return { ...payload, tools, tool_choice: "auto", parallel_tool_calls: false, store: false }
 	}
+	const thinking: unknown = payload["thinking"]
+	if (isObject(thinking) && thinking["display"] === "updates") {
+		// The Claude SDK requests updates. The public Messages API uses summaries.
+		payload["thinking"] = { ...thinking, display: "summarized" }
+	}
 	const messages: unknown = payload["messages"]
 	if (!Schema.is(Schema.Array(Schema.JsonObject))(messages)) {
 		return undefined

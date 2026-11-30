@@ -15,4 +15,6 @@ COPY --from=dependencies /srv /srv
 WORKDIR /engine
 USER node
 EXPOSE 8080
-CMD ["node", "/srv/packages/native-harness/src/Serve.ts"]
+# The Claude SDK reads Node's diagnostic report to select its Linux binary.
+# Reverse DNS in that report stalls startup in a container with restricted egress.
+CMD ["node", "--report-exclude-network", "/srv/packages/native-harness/src/Serve.ts"]
