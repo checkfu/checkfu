@@ -43,8 +43,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
-        node: ["22.0.0", "22"]
+        # macOS runs only the minimum supported Node: the Free plan has five macOS runners, and a
+        # second macOS leg doubled the wait for one while Linux already covers both Node versions.
+        include:
+          - { os: ubuntu-latest, node: "22.0.0" }
+          - { os: ubuntu-latest, node: "22" }
+          - { os: macos-latest, node: "22.0.0" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
     steps:
