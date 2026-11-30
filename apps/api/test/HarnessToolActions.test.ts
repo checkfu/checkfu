@@ -1,6 +1,8 @@
 import { turnCalls } from "@checkfu/domain/Session/ToolEventBounds"
 import { expect, it, vi } from "vitest"
+import { makeManagedToolHost } from "../src/Harness/ManagedToolHost.ts"
 import { makeHarnessToolActions } from "../src/Harness/ToolActions.ts"
+import type { McpCallOutcome } from "../src/Pi/PiMcpTypes.ts"
 import type { PiTurnRequest } from "../src/Pi/PiTurn.ts"
 
 const request: PiTurnRequest = {
@@ -43,6 +45,124 @@ const fixture = () => {
 		)
 	return { open, cancelled, calls, snapshot: () => structuredClone(data) }
 }
+
+const caption = { type: "text", text: "See chart." } as const
+const image = { type: "image", mimeType: "image/png", data: "fixture-image-bytes" } as const
+const structured = { title: "Sales by month" }
+
+it.each([
+	{ name: "text", blocks: [caption], isError: false, text: caption.text },
+	{
+		name: "text and image",
+		blocks: [caption, image],
+		isError: false,
+		text: caption.text,
+		truncated: true,
+	},
+	{
+		name: "image then error text",
+		blocks: [image, caption],
+		isError: true,
+		text: caption.text,
+		truncated: true,
+	},
+	{
+		name: "image",
+		blocks: [image],
+		isError: true,
+		text: "This harness requires text tool results.",
+	},
+	{
+		name: "image and structured output",
+		blocks: [image],
+		isError: false,
+		structured,
+		text: JSON.stringify(structured),
+		truncated: true,
+	},
+	{
+		name: "structured output",
+		blocks: [],
+		isError: false,
+		structured,
+		text: JSON.stringify(structured),
+	},
+] as const)(
+	"captures $name through the managed MCP host and replays the same result",
+	async (scenario) => {
+		const { open, snapshot } = fixture()
+		const nativeCall = { ...call, name: "mcp__reports__lookup" }
+		const turn = {
+			...request,
+			mcp: {
+				servers: [
+					{
+						name: "reports",
+						url: "https://reports.example.test/mcp",
+						credential_id: null,
+						vault_id: null,
+					},
+				],
+				networking: null,
+			},
+		}
+		const execute = vi.fn(async (): Promise<McpCallOutcome> => ({
+			ok: true,
+			content: scenario.blocks,
+			isError: scenario.name !== "image" && scenario.isError,
+			...("structured" in scenario ? { structuredContent: scenario.structured } : {}),
+		}))
+		const host = (actions: ReturnType<typeof open>) =>
+			makeManagedToolHost({
+				workspace: [],
+				executeWorkspace: async () => {
+					throw new Error("Expected a managed tool.")
+				},
+				actions,
+				createMcp: () => ({
+					publish: () => true,
+					discover: async () => {},
+					undiscovered: () => false,
+					toolOf: () => undefined,
+					extensions: () => [],
+					managedTools: () => [
+						{
+							name: nativeCall.name,
+							publicName: "lookup",
+							server: "reports",
+							description: "Look up the report.",
+							parameters: { type: "object", properties: { id: { type: "string" } } },
+							outputSchema: undefined,
+							permission: "allow",
+							execute,
+						},
+					],
+				}),
+			})
+		const expected = {
+			kind: "result",
+			result: { content: [{ type: "text", text: scenario.text }], isError: scenario.isError },
+			...("truncated" in scenario ? { truncated: true } : {}),
+		}
+		await expect(host(open()).call(turn, nativeCall, signal())).resolves.toEqual(expected)
+		const stored = snapshot()
+		expect(JSON.stringify([...stored.values()])).not.toContain(image.data)
+		const reopened = open(stored)
+		await expect(host(reopened).call(turn, nativeCall, signal())).resolves.toEqual(expected)
+		expect(execute).toHaveBeenCalledExactlyOnceWith(call.arguments, expect.any(AbortSignal))
+		expect(reopened.events(turn)).toMatchObject([
+			{ type: "tool_use", tool_use_id: "tu_1_1", evaluated_permission: "allow" },
+			{
+				type: "tool_result",
+				tool_use_id: "tu_1_1",
+				mcp: true,
+				content: expected.result.content,
+				is_error: scenario.isError,
+				...("truncated" in scenario ? { truncated: true } : {}),
+			},
+		])
+	},
+)
 
 it("parks for a customer result and keeps the first answer through a reopen", async () => {
 	const { open } = fixture()
