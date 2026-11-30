@@ -13,6 +13,7 @@ const groupRunners = {
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
+	upgrade: { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
 	domain: { cwd: "packages/domain", script: "test" },
@@ -48,6 +49,7 @@ const suite = {
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
+	upgrade: "apps/api/test/workerd/SessionUpgrade.workerd.ts",
 	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
 	providerCredentialDispatch: "apps/api/test/ProviderCredentials.test.ts",
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
@@ -1327,6 +1329,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"authenticated HTTP, Durable Objects and native SDK containers, scripted providers and custom endpoint, and independently counted Connection effects",
+	},
+	{
+		id: "retained-session-upgrade",
+		group: "upgrade",
+		file: suite.upgrade,
+		promise:
+			"Read saved output from the retained build, resume its parked Session exactly once, and read the result after a code rollback",
+		surfaces: ["api", "sdk", "ui"],
+		boundary:
+			"Two source builds using shared local Workerd state, an installed previous SDK, a Chrome tab left open across the upgrade, and independent file and event reads",
+		notApplicable: "This rehearsal checks retained HTTP, installed SDK and dashboard consumers",
 	},
 	{
 		id: "deepseek-turn-executor",

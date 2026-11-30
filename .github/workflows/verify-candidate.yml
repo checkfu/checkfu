@@ -25,6 +25,7 @@ on:
           - project
           - machines
           - harnesses
+          - upgrade
           - coding-sdk-mcp
           - coding-cli-yaml
           - domain
@@ -69,7 +70,8 @@ jobs:
           bun --eval '
             import { groupNames } from "./tools/release/Verification.ts"
             const group = process.env.VERIFY_GROUP
-            const selected = group === "all" ? groupNames : groupNames.filter((name) => name === group)
+            const requested = process.env.GITHUB_EVENT_NAME === "pull_request" ? [group, "upgrade"] : [group]
+            const selected = group === "all" ? groupNames : groupNames.filter((name) => requested.includes(name))
             if (selected.length === 0) throw new Error("No matching verification group")
             console.log("groups=" + JSON.stringify(selected))
           ' >> "$GITHUB_OUTPUT"
@@ -99,7 +101,7 @@ jobs:
     name: Verify (${{ matrix.group }})
     needs: packages
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.group == 'harnesses' && 16 || 10 }}
+    timeout-minutes: ${{ matrix.group == 'upgrade' && 34 || matrix.group == 'harnesses' && 16 || 10 }}
     strategy:
       fail-fast: false
       matrix:
@@ -111,13 +113,14 @@ jobs:
         with:
           ref: ${{ env.VERIFY_COMMIT }}
           persist-credentials: false
+          fetch-depth: ${{ matrix.group == 'upgrade' && '0' || '1' }}
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}
           path: ${{ runner.temp }}/candidate-packages
           merge-multiple: true
-      - if: matrix.group == 'browser'
+      - if: matrix.group == 'browser' || matrix.group == 'upgrade'
         name: Locate Chrome
         shell: bash
         run: |

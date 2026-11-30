@@ -20,6 +20,7 @@ import { FanoutPagePayload } from "../src/Webhooks/FanoutPayloads.ts"
 import { createInMemoryPiDurableBackend } from "./helpers/InMemoryPiBackend.ts"
 import {
 	PersistedServicesLive,
+	baselineHistoryProblems,
 	compareBaselines,
 	cutBaseline,
 	decodeFailure,
@@ -888,7 +889,7 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 		}),
 	)
 
-	it.effect("checks current schemas even when an older baseline used a different shape", () =>
+	it.effect("blocks shipping when an older baseline cannot be read", () =>
 		Effect.gen(function* () {
 			const shape = shapeOfKind("event")
 			const shapes = [shape]
@@ -901,7 +902,9 @@ it.layer(PersistedServicesLive, { excludeTestServices: true })("persisted shape 
 				baselines: [earlier, current],
 			}
 			expect(yield* lockProblems(history, shapes)).not.toEqual([])
-			expect(yield* shipBlockers(history, shapes)).toEqual([])
+			expect(yield* shipBlockers(history, shapes)).toEqual(yield* lockProblems(history, shapes))
+			expect(baselineHistoryProblems(history, { ...history, baselines: [current] })).toHaveLength(2)
+			expect(baselineHistoryProblems({ ...history, baselines: [earlier] }, history)).toEqual([])
 		}),
 	)
 

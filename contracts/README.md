@@ -43,4 +43,4 @@ Use the focused runtime fixture to verify effects such as retry, ordering, or er
 
 ## Persisted shapes
 
-Run `bun run persisted:check` to verify the stored shapes against the current schema. When those shapes change before the first kept deployment, run `bun run persisted:cut --replace` and commit the new baseline. The static gate runs the persisted check for every candidate.
+Run `bun run persisted:check` to verify every retained baseline and confirm the latest baseline matches the current schemas. When stored shapes change, keep historical values readable, record the compatibility review when required, and run `bun run persisted:cut <label>` to append a baseline. The CI check also compares the lock with the previous revision's lock and refuses changes to existing baselines.

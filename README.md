@@ -157,6 +157,8 @@ Run the harness acceptance suite with local workerd and scripted model endpoints
 bun run verify harnesses --full
 ```
 
+Run `bun run verify upgrade` with Docker and `CHROME_PATH` set to Chrome's executable to rehearse upgrading and rolling back a saved Session.
+
 On Apple silicon, set `ALCHEMY_LOCAL_CONTAINER_PLATFORM=host` to run the Linux containers natively on arm64.
 
 ## Architecture

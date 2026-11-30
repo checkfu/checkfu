@@ -21,7 +21,7 @@ import type * as Scope from "effect/Scope"
 import stack, {
 	CLOUDFLARE_STATE_OBSERVABILITY,
 	checkfuStack,
-	inProduction,
+	forRetainedStage,
 	publishDomainOnlyWhenRouted,
 } from "../../../alchemy.run.ts"
 import ApiWorker, { API_WORKER_PROPS } from "../src/ApiWorker.ts"
@@ -340,15 +340,19 @@ describe("Alchemy stack and worker entry", () => {
 		}),
 	)
 
-	it.effect("checks the shipped baseline only for a production deploy", () =>
+	it.effect("checks the shipped baseline in live, production and managed stages", () =>
 		Effect.gen(function* () {
-			const checked = (dev: boolean, stage: string) => {
+			const checked = (dev: boolean, stage: string, managed = false) => {
 				let ran = false
-				return inProduction(
+				return forRetainedStage(
 					Effect.sync(() => {
 						ran = true
 					}),
 				).pipe(
+					Effect.provideService(
+						ConfigProvider.ConfigProvider,
+						ConfigProvider.fromUnknown({ CHECKFU_MANAGED_DEPLOYMENT: managed }),
+					),
 					Effect.provide([
 						Layer.succeed(Alchemy.AlchemyContext, {
 							dotAlchemy: "/nonexistent/.alchemy",
@@ -361,7 +365,10 @@ describe("Alchemy stack and worker entry", () => {
 				)
 			}
 			expect(yield* checked(false, "production")).toBe(true)
+			expect(yield* checked(false, "live")).toBe(true)
+			expect(yield* checked(false, "staging", true)).toBe(true)
 			expect(yield* checked(true, "production")).toBe(false)
+			expect(yield* checked(true, "staging", true)).toBe(false)
 			expect(yield* checked(false, "staging")).toBe(false)
 		}),
 	)

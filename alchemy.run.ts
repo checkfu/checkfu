@@ -14,6 +14,7 @@ import { PRODUCTION_STAGE, protectInProduction } from "./apps/api/src/Protection
 import PiHarnessWorkerLive from "./apps/api/src/Pi/PiHarnessWorker.ts"
 import * as Alchemy from "alchemy"
 import * as Output from "alchemy/Output"
+import * as Config from "effect/Config"
 import * as ConfigProvider from "effect/ConfigProvider"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
@@ -23,10 +24,18 @@ export const CLOUDFLARE_STATE_OBSERVABILITY = {
 	logs: { enabled: true, invocationLogs: false },
 } as const
 
-export const inProduction = <E, R>(check: Effect.Effect<void, E, R>) =>
+export const forRetainedStage = <E, R>(check: Effect.Effect<void, E, R>) =>
 	Effect.gen(function* () {
 		const ctx = yield* Alchemy.AlchemyContext
-		if (!ctx.dev && (yield* Alchemy.Stage) === PRODUCTION_STAGE) {
+		if (ctx.dev) {
+			return
+		}
+		const stage = yield* Alchemy.Stage
+		const managed = yield* Config.Boolean("CHECKFU_MANAGED_DEPLOYMENT").pipe(
+			Config.withDefault(false),
+			Effect.orDie,
+		)
+		if (stage === PRODUCTION_STAGE || stage === "live" || managed) {
 			yield* check
 		}
 	})
@@ -67,7 +76,7 @@ export const checkfuStack = (baseline: Effect.Effect<void>) =>
 			providers: Layer.mergeAll(Cloudflare.providers(), domainProviders()),
 			state: Layer.unwrap(
 				Effect.gen(function* () {
-					yield* inProduction(baseline)
+					yield* forRetainedStage(baseline)
 					const ctx = yield* Alchemy.AlchemyContext
 					return ctx.dev
 						? Alchemy.localState()

@@ -15,12 +15,14 @@ import * as Runtime from "effect/Runtime"
 import {
 	PersistedLockError,
 	PersistedServicesLive,
+	baselineHistoryProblems,
 	changedShapesSince,
 	checkShippedBaseline,
 	compareBaselines,
 	cutBaseline,
 	lockProblems,
 	readLockFile,
+	readPersistedLock,
 	writeLockFile,
 } from "./Lock.ts"
 import type { Baseline, PersistedLock } from "./Lock.ts"
@@ -79,9 +81,7 @@ export const makePersistedCli = (options: PersistedCliOptions) => {
 			),
 			replace: Flag.Boolean("replace").pipe(
 				Flag.withDefault(false),
-				Flag.withDescription(
-					"Discard every existing baseline and cut one fresh one. Only before the first deployment that is meant to be kept.",
-				),
+				Flag.withDescription("Retired once storage baselines are kept."),
 			),
 			label: Argument.String("label").pipe(
 				Argument.withDescription("Name of the baseline (defaults to the current UTC time)"),
@@ -105,33 +105,15 @@ export const makePersistedCli = (options: PersistedCliOptions) => {
 						message: `The persisted-shape registry is broken:\n${bullets(registry)}`,
 					})
 				}
-				if (input.replace && input.check) {
+				if (input.replace) {
 					return yield* new PersistedLockError({
-						message: "--replace cannot be combined with --check.",
+						message:
+							"--replace would discard retained baselines. Use `bun run persisted:cut` to append a baseline.",
 					})
 				}
 
 				const lock = yield* options.readLockFile
 				const latest = lock.baselines.at(-1)
-				if (input.replace) {
-					const baseline = yield* options.cutBaseline(label, nowIso)
-					yield* options.writeLockFile({
-						...lock,
-						retired: {},
-						reviewed: {},
-						baselines: [baseline],
-					})
-					yield* Console.log(
-						`Replaced ${lock.baselines.length} baseline(s) with "${label}": ${Object.keys(baseline.shapes).length} persisted shapes locked.`,
-					)
-					if (latest !== undefined) {
-						const summary = describeChanges(latest, baseline)
-						if (summary !== undefined) {
-							yield* Console.log(summary)
-						}
-					}
-					return
-				}
 				const incompatible = yield* options.lockProblems(lock)
 				if (!input.check && incompatible.length > 0) {
 					return yield* new PersistedLockError({
@@ -176,7 +158,7 @@ export const makePersistedCli = (options: PersistedCliOptions) => {
 
 				if (lock.baselines.some((existing) => existing.label === label)) {
 					return yield* new PersistedLockError({
-						message: `A baseline labelled "${label}" already exists. Baselines are not rewritten once a deployment is kept. Before that, use --replace.`,
+						message: `A baseline labelled "${label}" already exists. Use a new label.`,
 					})
 				}
 
@@ -191,9 +173,22 @@ export const makePersistedCli = (options: PersistedCliOptions) => {
 			}),
 	).pipe(Command.withDescription("Lock the current persisted shapes as a new baseline"))
 
-	const check = Command.make("check", {}, () => options.checkShippedBaseline).pipe(
-		Command.withDescription("Fail unless the latest baseline is current and committed"),
-	)
+	const check = Command.make(
+		"check",
+		{ previous: Flag.String("previous-lock").pipe(Flag.optional) },
+		({ previous }) =>
+			Effect.gen(function* () {
+				if (Option.isSome(previous)) {
+					const prior = yield* readPersistedLock(previous.value)
+					const current = yield* options.readLockFile
+					const problems = baselineHistoryProblems(prior, current)
+					if (problems.length > 0) {
+						return yield* new PersistedLockError({ message: bullets(problems) })
+					}
+				}
+				yield* options.checkShippedBaseline
+			}),
+	).pipe(Command.withDescription("Check retained baselines and the current committed shape lock"))
 
 	const persisted = Command.make("persisted").pipe(Command.withSubcommands([cut, check]))
 

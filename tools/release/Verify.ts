@@ -59,7 +59,7 @@ const run = async (
 					...(candidate === undefined
 						? {}
 						: { CHECKFU_RELEASE_CANDIDATES: resolve(candidate.recordPath) }),
-					...(group === "browser" ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
+					...(group === "browser" || group === "upgrade" ? { CHECKFU_REQUIRE_BROWSER: "1" } : {}),
 				},
 			})
 			child.once("error", (error) => {

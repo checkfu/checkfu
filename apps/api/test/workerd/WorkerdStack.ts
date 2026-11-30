@@ -287,6 +287,8 @@ export const waitForDocker = async (
 }
 
 interface WorkerdDevOptions {
+	readonly source?: { readonly root: string; readonly alchemyDirectory: string }
+	readonly startupTimeoutMs?: number
 	readonly anthropicBaseUrl?: string
 	readonly customHarness?: { readonly url: string; readonly token: string }
 	readonly deepSeekBaseUrl?: string
@@ -308,6 +310,8 @@ const startAlchemyDevOnce = async (
 ) => {
 	options?.signal?.throwIfAborted()
 	const fixture = options?.fixture
+	const root = options?.source?.root ?? REPO_ROOT
+	const alchemyDirectory = options?.source?.alchemyDirectory ?? join(root, ".alchemy")
 	if (fixture === undefined) {
 		const start = performance.now()
 		const version = await waitForDocker()
@@ -379,6 +383,9 @@ const startAlchemyDevOnce = async (
 		throw error
 	}
 	const childEnv = { ...process.env }
+	if (options?.source !== undefined) {
+		childEnv.ALCHEMY_DIR = alchemyDirectory
+	}
 	if (options?.viteAllowedHost !== undefined) {
 		childEnv.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS = options.viteAllowedHost
 	}
@@ -416,7 +423,7 @@ const startAlchemyDevOnce = async (
 	delete childEnv.ALCHEMY_STAGE
 	delete childEnv.ALCHEMY_PROFILE
 
-	const alchemyBin = join(REPO_ROOT, "node_modules", ".bin", "alchemy")
+	const alchemyBin = join(root, "node_modules", ".bin", "alchemy")
 	let child: ChildProcess
 	try {
 		child = spawn(
@@ -431,7 +438,7 @@ const startAlchemyDevOnce = async (
 				...(fixture === undefined ? [] : ["--config", fixture.config]),
 			],
 			{
-				cwd: REPO_ROOT,
+				cwd: root,
 				env: childEnv,
 				detached: process.platform !== "win32",
 				stdio: ["ignore", "pipe", "pipe"],
@@ -544,7 +551,7 @@ const startAlchemyDevOnce = async (
 		if (readyUrl === null) {
 			rejectReady(new Error(`Timed out waiting for alchemy dev\n${logs.join("")}`))
 		}
-	}, 360_000)
+	}, options?.startupTimeoutMs ?? 360_000)
 
 	let shutdown: Promise<void> | undefined
 	const finish = (force: boolean) =>
@@ -567,7 +574,7 @@ const startAlchemyDevOnce = async (
 	let stopping: Promise<void> | undefined
 	const stop = () =>
 		(stopping ??= halt().then(() => {
-			removeStage(join(REPO_ROOT, ".alchemy"), fixture?.stack ?? "Checkfu", stage)
+			removeStage(alchemyDirectory, fixture?.stack ?? "Checkfu", stage)
 		}))
 
 	const aborted = () => {
@@ -678,7 +685,11 @@ export const startAlchemyDev = async (
 	try {
 		return await startAlchemyDevOnce(openAIBaseUrl, gitHubBaseUrl, stage, options)
 	} catch (error) {
-		if (options?.signal?.aborted === true || !mentions(error, "D1 migration batch failed")) {
+		if (
+			options?.source !== undefined ||
+			options?.signal?.aborted === true ||
+			!mentions(error, "D1 migration batch failed")
+		) {
 			throw error
 		}
 		return startAlchemyDevOnce(openAIBaseUrl, gitHubBaseUrl, stage, options)
