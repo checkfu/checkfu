@@ -1,0 +1,130 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import * as Effect from "effect/Effect"
+import { it } from "vitest"
+import {
+	alternateRuntime,
+	incompatibleRuntime,
+	originalRuntime,
+	runtimeSelectionJourney,
+	runtimeTask,
+} from "../../api/test/helpers/RuntimeSelectionJourney.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"changes a Session runtime in Chrome and keeps its original message and file",
+	{ timeout: 60_000, tags: ["acceptance", "session-runtime-selection-ui"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to run the Session runtime journey.")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer
+				yield* Effect.promise(async () => {
+					const connection = {
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					}
+					const owner = new Checkfu(connection)
+					try {
+						const journey = await runtimeSelectionJourney(owner, connection)
+						await withDashboard(apiFetch, (origin) =>
+							withChrome(chrome, async (browser) => {
+								const { evaluate, send } = browser
+								const detail = "section[aria-label='Session details']"
+								const click = (label: string, selector = "button") =>
+									until(
+										() =>
+											evaluate<boolean>(`
+							[...document.querySelectorAll(${JSON.stringify(selector)})].some(control => {
+								if (control.disabled || control.getClientRects().length === 0 ||
+									control.textContent.trim() !== ${JSON.stringify(label)}) return false
+								control.click()
+								return true
+							})
+						`),
+										label,
+									)
+								const contains = (text: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`
+							document.querySelector("main")?.innerText.includes(${JSON.stringify(text)})
+						`),
+										text,
+									)
+								const currentModel = (model: string) =>
+									until(
+										() =>
+											evaluate<boolean>(`
+							[...document.querySelectorAll(${JSON.stringify(detail + " dd")})]
+								.some(item => item.textContent.trim() === ${JSON.stringify(model)})
+						`),
+										"the saved model " + model,
+									)
+								const select = async ({ harness, model }: { harness: string; model: string }) => {
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+								const section = document.querySelector(${JSON.stringify(detail)})
+								const form = section?.querySelector("details:has(select)")
+								if (!form) return false
+								if (!form.open) form.querySelector("summary").click()
+								const control = form.querySelector("select")
+								if (!form.open || !control || control.matches(":disabled")) return false
+								control.value = ${JSON.stringify(harness)}
+								control.dispatchEvent(new Event("change", { bubbles: true }))
+								return true
+							})()`),
+										"the enabled harness selector",
+									)
+									await until(
+										() =>
+											evaluate<boolean>(`(() => {
+								const field = document.querySelector(${JSON.stringify(detail + " form input[required]")})
+								if (!field || field.matches(":disabled")) return false
+								field.focus()
+								field.select()
+								return document.activeElement === field
+							})()`),
+										"the model field",
+									)
+									await send("Input.insertText", { text: model })
+									await click("Use for future turns", detail + " button")
+								}
+								const destination = `${origin}/sessions/${journey.id}`
+								await send("Page.navigate", { url: destination })
+								await enterDashboardKey(browser, TEST_API_KEY)
+								await click("Sign in")
+								await contains(runtimeTask)
+								await contains("Model gpt-4o-mini")
+								await click("Session details")
+								await currentModel(originalRuntime.model)
+								await select(incompatibleRuntime)
+								await contains('does not support model "gpt-4o-mini"')
+								await currentModel(originalRuntime.model)
+								await select(alternateRuntime)
+								await currentModel(alternateRuntime.model)
+								await contains("Model deepseek-flash")
+								await journey.persisted(alternateRuntime, 1)
+								await select(originalRuntime)
+								await currentModel(originalRuntime.model)
+								await journey.persisted(originalRuntime, 2)
+								await contains(runtimeTask)
+								await click("Resources (1)", "summary")
+								await contains("/mnt/session/uploads/reading.txt")
+							}),
+						)
+					} finally {
+						await owner.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

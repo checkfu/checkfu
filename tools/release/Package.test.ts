@@ -11,6 +11,12 @@ import * as Effect from "effect/Effect"
 import * as Schema from "effect/Schema"
 import { packTar } from "modern-tar"
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest"
+import {
+	alternateRuntime,
+	incompatibleRuntime,
+	originalRuntime,
+	runtimeSelectionJourney,
+} from "../../apps/api/test/helpers/RuntimeSelectionJourney.ts"
 import { makeTestServer, TEST_API_KEY } from "../../apps/mcp/test/helpers/McpHarness.ts"
 import {
 	BUILD_CREDENTIAL_SENTINEL,
@@ -541,6 +547,117 @@ const withTestApi = (
 			yield* Effect.promise(() => use(url))
 		}).pipe(Effect.scoped),
 	)
+
+for (const surface of ["cli", "yaml"] as const) {
+	it(
+		`switches a saved Session and reads its unchanged context through installed ${surface}`,
+		{ timeout: 45_000, tags: ["acceptance", `session-runtime-selection-${surface}`] },
+		() =>
+			withTestApi(async (url) => {
+				const owner = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY })
+				try {
+					const journey = await runtimeSelectionJourney(owner, {
+						baseUrl: url,
+						apiKey: TEST_API_KEY,
+					})
+					const select = async ({ harness, model }: { harness: string; model: string }) => {
+						const args = [
+							cli,
+							"--base-url",
+							url,
+							"--format",
+							"json",
+							"sessions",
+							"select-runtime",
+							"--session-id",
+							journey.id,
+						]
+						if (surface === "cli") {
+							args.push("--harness", harness, "--model", model)
+						}
+						const child = execute(consumerNode, args, {
+							cwd: consumer,
+							env: env({ CHECKFU_API_KEY: TEST_API_KEY }),
+							timeout: 10_000,
+						})
+						child.child.stdin?.end(
+							surface === "yaml" ? `harness: ${harness}\nmodel: ${model}\n` : "",
+						)
+						return JSON.parse((await child).stdout) as unknown
+					}
+					expect(await select(alternateRuntime)).toMatchObject(
+						journey.switched(alternateRuntime, 1),
+					)
+					expect(await select(alternateRuntime)).toMatchObject(
+						journey.switched(alternateRuntime, 1),
+					)
+					await expect(select(incompatibleRuntime)).rejects.toMatchObject({
+						stderr: expect.stringContaining("does not support"),
+					})
+					await journey.persisted(alternateRuntime, 1)
+					expect(await select(originalRuntime)).toMatchObject(journey.switched(originalRuntime, 2))
+					await journey.persisted(originalRuntime, 2)
+				} finally {
+					await owner.close()
+				}
+			}),
+	)
+}
+
+it(
+	"switches a saved Session through the installed SDK without replacing its context",
+	{ timeout: 35_000, tags: ["acceptance", "session-runtime-selection-sdk"] },
+	() =>
+		withTestApi(async (url) => {
+			const owner = new Checkfu({ baseUrl: url, apiKey: TEST_API_KEY })
+			try {
+				const journey = await runtimeSelectionJourney(owner, { baseUrl: url, apiKey: TEST_API_KEY })
+				const select = async (runtime: { harness: string; model: string }) => {
+					const { stdout } = await execute(
+						consumerNode,
+						[
+							"--input-type=module",
+							"-e",
+							`
+						import { Checkfu } from "@checkfu/sdk"
+						const [baseUrl, apiKey, id, runtime] = process.argv.slice(1)
+						const client = new Checkfu({ baseUrl, apiKey })
+						try {
+							const selected = await client.sessions.selectRuntime(id, JSON.parse(runtime))
+							console.log(JSON.stringify({ selected }))
+						} catch (error) {
+							if (error.status !== 400) throw error
+							console.log(JSON.stringify({ status: error.status }))
+						} finally {
+							await client.close()
+						}
+					`,
+							url,
+							TEST_API_KEY,
+							journey.id,
+							JSON.stringify(runtime),
+						],
+						{ cwd: consumer, env: env(), timeout: 10_000 },
+					)
+					return JSON.parse(stdout) as unknown
+				}
+				expect(await select(alternateRuntime)).toMatchObject({
+					selected: journey.switched(alternateRuntime, 1),
+				})
+				expect(await select(alternateRuntime)).toMatchObject({
+					selected: journey.switched(alternateRuntime, 1),
+				})
+				expect(await select(incompatibleRuntime)).toEqual({ status: 400 })
+				await journey.persisted(alternateRuntime, 1)
+				expect(await select(originalRuntime)).toMatchObject({
+					selected: journey.switched(originalRuntime, 2),
+				})
+				await journey.persisted(originalRuntime, 2)
+			} finally {
+				await owner.close()
+			}
+		}),
+)
 
 const recoveredAgent = { name: "Reading list helper", model: "gpt-6.2-sol" }
 const changedAgent = { ...recoveredAgent, name: "A different reading list" }
