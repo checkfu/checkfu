@@ -128,6 +128,9 @@ export const runClaudeStep = async (request: ClaudeStepRequest): Promise<ClaudeS
 			systemPrompt: instructions,
 			settingSources: [],
 			tools: [],
+			// The hook and the relay retain authority over the call. Allow the SDK to
+			// import Checkfu's answer without substituting its own permission prompt.
+			allowedTools: [...toolAliases.keys()].map((alias) => `${toolPrefix}${alias}`),
 			strictMcpConfig: true,
 			permissionMode: "default",
 			sessionStore: transcript,
