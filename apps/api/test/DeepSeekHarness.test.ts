@@ -54,6 +54,10 @@ const fixture = async (
 			tools,
 			apiKey: "fixture",
 			baseUrl,
+			usage: {
+				session: "sess_00000000000000000000000000000001",
+				record: { begin: async () => {}, settle: async () => {} },
+			},
 		})
 	return { driver: await reopen(), reopen, rows }
 }

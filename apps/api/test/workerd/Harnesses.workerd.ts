@@ -80,6 +80,9 @@ const catalogSystem = "Keep the catalog marker in system context."
 const cappedPrompt = "Complete the output-limited turn."
 const queuedAfterCap = "Continue after the output limit."
 let cappedReplyReady = Promise.resolve()
+const usageInterruptPrompt = "Hold this reply until I cancel it."
+const usageFollowUpPrompt = "Finish the next task."
+let usageRequestClosed = false
 const modelRequest = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ system: Schema.Unknown, messages: Schema.Unknown })),
 )
@@ -332,6 +335,14 @@ const helpers = () =>
 		environmentId: () => "",
 	})
 
+const modelReceipts = async (session: string) => {
+	const response = await helpers().apiJson<{
+		readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded>
+	}>(`/v1/sessions/${session}/usage/requests`)
+	expect(response.status).toBe(200)
+	return [...response.body.data].sort((a, b) => a.sequence - b.sequence)
+}
+
 const expectWorkspaceWrite = async (sessionId: string, turn: number, path: string) => {
 	const id = toolUseEventId(sessionId, `tu_${turn}_1`)
 	const events = await helpers().listAllEvents(sessionId)
@@ -511,6 +522,16 @@ beforeAll(async () => {
 					}
 		}
 		if (model === "deepseek-flash") {
+			if (body.includes(usageInterruptPrompt)) {
+				return {
+					held: () => {
+						usageRequestClosed = true
+					},
+				}
+			}
+			if (body.includes(usageFollowUpPrompt)) {
+				return { text: "The next turn finished." }
+			}
 			if (body.includes(queuedAfterCap)) {
 				return { text: "Completed the queued turn." }
 			}
@@ -535,7 +556,10 @@ beforeAll(async () => {
 			}
 			if (body.includes("Save the animal.")) {
 				return body.includes('"tool_use_id":"toolu_deepseek_write"')
-					? { text: "I saved the animal." }
+					? {
+							text: "I saved the animal.",
+							usage: { cache_read_input_tokens: 5, cache_creation_input_tokens: 3 },
+						}
 					: {
 							tool: "write",
 							id: "toolu_deepseek_write",
@@ -1370,9 +1394,13 @@ it(
 
 it(
 	"runs DeepSeek Harness on workerd and resumes its transcript",
-	{ tags: ["acceptance", "deepseek-session"], timeout: 300_000 },
+	{
+		tags: ["acceptance", "deepseek-session", "messages-harness-request-accounting"],
+		timeout: 300_000,
+	},
 	async () => {
-		const { createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } = helpers()
+		const { apiJson, createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } =
+			helpers()
 		const firstRequest = provider.calls.length
 		const agent = await createResource<{ id: string; harness: string }>("/v1/agents", {
 			name: "DeepSeek workerd test",
@@ -1409,6 +1437,93 @@ it(
 			throw new Error("Missing DeepSeek output.")
 		}
 		expect(await fileBytes(file.id)).toEqual(Buffer.from("otter\n"))
+		const usagePath = `/v1/sessions/${session.id}/usage`
+		const rows = await modelReceipts(session.id)
+		expect(rows).toHaveLength(provider.calls.length - firstRequest)
+		expect(rows.map(({ turn }) => turn)).toEqual([1, 2, 3, 3])
+		expect(new Set(rows.map(({ id }) => id)).size).toBe(4)
+		for (const row of rows) {
+			expect(row).toMatchObject({
+				status: "settled",
+				provider: "deepseek",
+				model: "deepseek-flash",
+				usage: { input_tokens: 19, output_tokens: 7 },
+				cost: { type: "unknown", micro_usd: null },
+			})
+		}
+		expect(rows.at(-1)?.usage).toMatchObject({
+			cache_read_input_tokens: 5,
+			cache_creation_input_tokens: 3,
+		})
+		expect(await apiJson<typeof SessionUsage.Encoded>(usagePath)).toMatchObject({
+			status: 200,
+			body: {
+				scope: "recorded_requests",
+				requests_started: 4,
+				requests_settled: 4,
+				unpriced_requests: 4,
+				unreported_usage_requests: 0,
+				recorded_usage: {
+					input_tokens: 76,
+					output_tokens: 28,
+					cache_read_input_tokens: 5,
+					cache_creation_input_tokens: 3,
+				},
+			},
+		})
+	},
+)
+
+it(
+	"keeps the same request receipt when a streamed turn is interrupted",
+	{ tags: ["acceptance", "messages-harness-request-accounting"], timeout: 90_000 },
+	async () => {
+		const { apiJson, createResource, replyAfterTurn, waitForSession } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Interrupted reply",
+			harness: "deepseek",
+			model: "deepseek-flash",
+		})
+		const environment = await createResource("/v1/environments", { name: "Interrupted reply" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const post = (event: Schema.JsonObject) =>
+			apiJson(`/v1/sessions/${session.id}/events`, {
+				method: "POST",
+				body: { events: [event] },
+			})
+		usageRequestClosed = false
+		const first = provider.calls.length
+		expect(
+			(
+				await post({
+					type: "user.message",
+					content: [{ type: "text", text: usageInterruptPrompt }],
+				})
+			).status,
+		).toBe(200)
+		await expect.poll(() => provider.calls.slice(first).length, { timeout: 30_000 }).toBe(1)
+		const pending = await modelReceipts(session.id)
+		expect(pending).toMatchObject([{ turn: 1, status: "pending", usage: null, settled_at: null }])
+		expect((await post({ type: "user.interrupt" })).status).toBe(200)
+		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 1)
+		await expect.poll(() => usageRequestClosed, { timeout: 20_000 }).toBe(true)
+		const interrupted = {
+			id: pending[0]?.id,
+			turn: 1,
+			status: "settled",
+			usage: null,
+			cost: { type: "unknown", micro_usd: null },
+		}
+		await expect.poll(() => modelReceipts(session.id)).toMatchObject([interrupted])
+		expect(await replyAfterTurn(session.id, usageFollowUpPrompt, 2)).toBe("The next turn finished.")
+		expect(provider.calls.slice(first)).toHaveLength(2)
+		expect(await modelReceipts(session.id)).toMatchObject([
+			interrupted,
+			{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+		])
 	},
 )
 
@@ -1500,6 +1615,15 @@ it(
 			expect.objectContaining({ model: "deepseek-flash", apiKey: "deepseek-test-key" }),
 		)
 		expect(redirectTarget.calls).toEqual([])
+		const receipts = await modelReceipts(session.id)
+		expect(receipts).toHaveLength(provider.calls.filter(({ body }) => body.includes(text)).length)
+		for (const receipt of receipts) {
+			expect(receipt).toMatchObject({
+				status: "settled",
+				usage: null,
+				cost: { type: "unknown", micro_usd: null },
+			})
+		}
 	},
 )
 

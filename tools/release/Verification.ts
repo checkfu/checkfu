@@ -886,6 +886,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; actual DeepSeek loop, Durable Object SQLite, scripted DeepSeek Messages provider",
 	},
 	{
+		id: "messages-harness-request-accounting",
+		group: "harnesses",
+		file: suite.harnesses,
+		expectedCases: 2,
+		promise:
+			"Record one receipt for each model request through a tool loop, and settle an interrupted request without assuming usage",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, production Workers and Durable Objects, and an independent scripted provider that counts dispatches, reports cache usage, and observes cancellation",
+	},
+	{
 		id: "deepseek-output-cap",
 		group: "harnesses",
 		file: suite.harnesses,
@@ -1220,7 +1231,7 @@ const gaps = [
 		id: "model-usage-other-harnesses",
 		status: "product gap",
 		reason:
-			"The default and both native SDK harnesses record per-request usage. The other three harnesses still require dispatch admission and immutable receipt hooks; turn totals do not establish per-request accounting.",
+			"The default, both native SDK harnesses and the Messages harness record per-request usage. OpenCode and the custom harness still require dispatch admission and immutable receipt hooks.",
 		source: "apps/api/src/Pi/PiSession.do.ts",
 	},
 	{

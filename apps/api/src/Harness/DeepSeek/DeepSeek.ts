@@ -11,7 +11,7 @@ import LlmRuntime, {
 	createUserMessage,
 	freezeMessage,
 } from "@deepseek-ai/dsh-llm"
-import type { UserMessage } from "@deepseek-ai/dsh-llm"
+import type { StreamChunk, UserMessage } from "@deepseek-ai/dsh-llm"
 import {
 	DeepSeekAdapter,
 	DeepSeekFileStore,
@@ -38,6 +38,8 @@ import { applyToolResult, parkedModelCalls } from "./ParkedTools.ts"
 import type { ParkedTools } from "./ParkedTools.ts"
 import { durableSessionLog } from "./SessionLog.ts"
 import { fetch as workerdFetch } from "./WorkerdTransport.ts"
+import { recordRequestsForTurn } from "./RequestUsage.ts"
+import type { ModelUsageRecorder } from "../../Pi/ModelUsageCalls.ts"
 
 const PROVIDER = "deepseek"
 const key = (operationId: string) => `dsh-operation:${operationId}`
@@ -123,6 +125,7 @@ export const openDeepSeek = async (options: {
 	readonly startPreview?: StartRuntimePreview
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
+	readonly usage: { readonly session: string; readonly record: ModelUsageRecorder }
 }): Promise<HarnessTurnDriver> => {
 	const { storage } = options.ctx
 	const readOperation = (operationId: string) => storage.kv.get<DeepSeekOperation>(key(operationId))
@@ -151,7 +154,33 @@ export const openDeepSeek = async (options: {
 		throw new Error("DeepSeek requires a valid anonymous client identifier.")
 	}
 	storage.kv.put("dsh-anonymous", anonymousId)
-	const adapter = new DeepSeekAdapter({
+	let current:
+		| {
+				readonly request: HarnessTurnRequest
+				readonly handle: AgentHandle
+				readonly start: number
+				readonly recordStream: ReturnType<typeof recordRequestsForTurn>
+		  }
+		| undefined
+	const recordStream = (chunks: AsyncIterable<StreamChunk>) => {
+		if (current === undefined) {
+			throw new Error("No active turn owns the provider stream.")
+		}
+		return current.recordStream(chunks)
+	}
+	class MeteredAdapter extends DeepSeekAdapter {
+		override async prepareCall(...args: Parameters<DeepSeekAdapter["prepareCall"]>) {
+			const call = await super.prepareCall(...args)
+			return {
+				...call,
+				stream: (options: Parameters<typeof call.stream>[0]) => recordStream(call.stream(options)),
+			}
+		}
+		override stream(options: Parameters<DeepSeekAdapter["stream"]>[0]) {
+			return recordStream(super.stream(options))
+		}
+	}
+	const adapter = new MeteredAdapter({
 		options: () => connection,
 		resolveFiles: () => new DeepSeekFileStore({ fetch: workerdFetch }),
 		resolveAuth: async () => ({ headers: { "x-api-key": options.apiKey ?? "" } }),
@@ -162,9 +191,6 @@ export const openDeepSeek = async (options: {
 	host.llm.registerAdapter([PROVIDER], adapter)
 	await host.plugin(AgentLoop, { agents: [] })
 
-	let current:
-		| { readonly request: HarnessTurnRequest; readonly handle: AgentHandle; readonly start: number }
-		| undefined
 	const agentOptions = { provider: PROVIDER, model: options.first.modelId, maxTokens: 8192 }
 	const setup = (context: Context) => {
 		let attempt: string | undefined
@@ -358,7 +384,18 @@ export const openDeepSeek = async (options: {
 		segment: DeepSeekSegment,
 		message: UserMessage,
 	) => {
-		current = { request, handle, start: segment.start }
+		current = {
+			request,
+			handle,
+			start: segment.start,
+			recordStream: recordRequestsForTurn({
+				...options.usage,
+				turn: request.turn,
+				provider: PROVIDER,
+				model: request.modelId,
+				active: () => current?.request === request,
+			}),
+		}
 		try {
 			handle.agent.followup(message)
 		} catch (error) {
