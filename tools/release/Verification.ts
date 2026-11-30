@@ -23,6 +23,7 @@ const suite = {
 	clients: "tools/release/Package.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
+	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
@@ -737,6 +738,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary: "Chrome, production Dashboard build, HTTP and domain with a bounded echo runtime",
 		notApplicable: "Only the dashboard has browser reload and inline setup controls",
+	},
+	{
+		id: "browser-transcript-search",
+		group: "browser",
+		file: suite.browserTranscript,
+		promise:
+			"Find saved user and assistant messages, keep the selected message when older history loads, and navigate to the older match",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, real dashboard authentication, session event cursor pagination and independent API reads of persisted messages",
+		notApplicable: "Transcript search finds and highlights recorded messages in the dashboard",
 	},
 	{
 		id: "browser-session-diagnostics",
