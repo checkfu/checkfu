@@ -62,16 +62,16 @@ export const installCodingClients = async () => {
 				const cli = async <T>(
 					args: ReadonlyArray<string>,
 					body?: unknown,
-					yaml = false,
+					options: { readonly yaml?: boolean; readonly cwd?: string } = {},
 				): Promise<T> => {
 					const child = execute(process.execPath, [binary, "--format", "json", ...args], {
-						cwd: consumer,
+						cwd: options.cwd ?? consumer,
 						env: cliProcessEnv({ CHECKFU_CONFIG_DIR: config }),
 						timeout: 30_000,
 						signal,
 					})
 					child.child.stdin?.end(
-						body === undefined ? "" : yaml ? stringify(body) : JSON.stringify(body),
+						body === undefined ? "" : options.yaml ? stringify(body) : JSON.stringify(body),
 					)
 					return JSON.parse((await child).stdout) as T
 				}
@@ -109,12 +109,16 @@ export const installCodingClients = async () => {
 						return cli(["files", "upload", path])
 					},
 					create: (resources) =>
-						cli(["sessions", "create"], { agent, environment_id, resources, ...bindings }, yaml),
+						cli(
+							["sessions", "create"],
+							{ agent, environment_id, resources, ...bindings },
+							{ yaml },
+						),
 					send: async (id, text) => {
 						await cli(
 							["sessions:events", "send", "--session-id", id],
 							{ events: [{ type: "user.message", content: [{ type: "text", text }] }] },
-							yaml,
+							{ yaml },
 						)
 					},
 					outputs: (id) => cli(["sessions:outputs", "retrieve", "--session-id", id]),
@@ -140,15 +144,13 @@ export const installCodingClients = async () => {
 						const directory = join(project, "automations")
 						await mkdir(directory, { recursive: true })
 						await writeFile(join(directory, "connected.yaml"), stringify(body))
-						const preview = await cli<ReadonlyArray<{ readonly action: string }>>([
-							"apply",
-							project,
-							"--dry-run",
-						])
+						const apply = <T>(flags: ReadonlyArray<string>) =>
+							cli<T>(["apply", ".", ...flags], undefined, { cwd: project })
+						const preview = await apply<ReadonlyArray<{ readonly action: string }>>(["--dry-run"])
 						expect(preview.map(({ action }) => action)).toEqual(["create"])
-						const applied = await cli<
+						const applied = await apply<
 							ReadonlyArray<{ readonly action: string; readonly id: string }>
-						>(["apply", project, "--yes"])
+						>(["--yes"])
 						expect(applied.map(({ action }) => action)).toEqual(["create"])
 						const id = applied[0]?.id
 						expect(id).toMatch(/^auto_/u)
@@ -156,9 +158,9 @@ export const installCodingClients = async () => {
 							throw new Error("The applied automation has no ID")
 						}
 						expect(
-							(
-								await cli<ReadonlyArray<{ readonly action: string }>>(["apply", project, "--yes"])
-							).map(({ action }) => action),
+							(await apply<ReadonlyArray<{ readonly action: string }>>(["--yes"])).map(
+								({ action }) => action,
+							),
 						).toEqual(["unchanged"])
 						return {
 							id,
