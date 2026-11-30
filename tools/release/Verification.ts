@@ -1321,6 +1321,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, production Workers and Durable Objects, and an independent scripted provider that counts dispatches, reports cache usage, and observes cancellation",
 	},
 	{
+		id: "deepseek-receipt-recovery",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Recover a dispatched DeepSeek request after a Worker crash and record the next turn independently",
+		surfaces: ["api"],
+		boundary:
+			"Authenticated HTTP, the DeepSeek SDK on Workerd, a same-stage restart, and provider dispatches compared with durable receipts.",
+	},
+	{
 		id: "deepseek-output-cap",
 		group: "harnesses",
 		file: suite.harnesses,

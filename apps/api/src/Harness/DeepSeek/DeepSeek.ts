@@ -39,7 +39,7 @@ import type { ParkedTools } from "./ParkedTools.ts"
 import { durableSessionLog } from "./SessionLog.ts"
 import { fetch as workerdFetch } from "./WorkerdTransport.ts"
 import { recordRequestsForTurn } from "./RequestUsage.ts"
-import type { ModelUsageRecorder } from "../../Pi/ModelUsageCalls.ts"
+import type { makeDeepSeekReceipts } from "./RequestUsage.ts"
 
 const PROVIDER = "deepseek"
 const key = (operationId: string) => `dsh-operation:${operationId}`
@@ -125,9 +125,13 @@ export const openDeepSeek = async (options: {
 	readonly startPreview?: StartRuntimePreview
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
-	readonly usage: { readonly session: string; readonly record: ModelUsageRecorder }
+	readonly usage: {
+		readonly session: string
+		readonly receipts: ReturnType<typeof makeDeepSeekReceipts>
+	}
 }): Promise<HarnessTurnDriver> => {
 	const { storage } = options.ctx
+	await options.usage.receipts.recover()
 	const readOperation = (operationId: string) => storage.kv.get<DeepSeekOperation>(key(operationId))
 	const readParked = (operationId: string) => {
 		const parked = storage.kv.get<ParkedTools>(parkedKey(operationId))

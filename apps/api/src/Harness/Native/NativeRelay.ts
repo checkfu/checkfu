@@ -8,19 +8,21 @@ import {
 } from "@checkfu/native-harness/protocol"
 import type { NativeStepRequest } from "@checkfu/native-harness/protocol"
 import * as Schema from "effect/Schema"
-import type { ModelUsageRecorder, SettleUsageInput } from "../../Pi/ModelUsageCalls.ts"
+import type { ModelUsageRecorder } from "../../Pi/ModelUsageCalls.ts"
+import { makeModelReceiptCheckpoint } from "../ModelReceiptCheckpoint.ts"
+import type { ModelReceiptStorage } from "../ModelReceiptCheckpoint.ts"
 import { makeNativeModel } from "./NativeModel.ts"
 import type { NativeModelBinding, NativeModelScope } from "./NativeModel.ts"
 import { readNativeBody } from "./NativeBody.ts"
 import type { RuntimeResponsePreview } from "../TurnPreviews.ts"
 
 type ObjectStorage = DurableObjectState["Service"]["raw"]["storage"]
-type RelayStorage = Pick<ObjectStorage, "transactionSync" | "sync"> & {
-	readonly kv: Pick<ObjectStorage["kv"], "get" | "put" | "delete">
-	readonly sql: {
-		readonly exec: (query: string, ...bindings: ReadonlyArray<string | null>) => Iterable<object>
+type RelayStorage = ModelReceiptStorage &
+	Pick<ObjectStorage, "transactionSync"> & {
+		readonly sql: {
+			readonly exec: (query: string, ...bindings: ReadonlyArray<string | null>) => Iterable<object>
+		}
 	}
-}
 
 const pendingModelReceipt = "native-pending-model-receipt"
 
@@ -155,22 +157,7 @@ export const makeNativeRelay = (options: {
 	const { storage, session, record } = options
 	let admitted: Lease | undefined
 	let tableReady = false
-	let recoveringUsage: Promise<void> | undefined
-	const pending = () => storage.kv.get<SettleUsageInput>(pendingModelReceipt)
-	const checkpoint = async (receipt: SettleUsageInput) => {
-		const existing = pending()
-		if (existing !== undefined && existing.request_id !== receipt.request_id) {
-			throw new Error("A native model receipt is awaiting settlement.")
-		}
-		storage.kv.put(pendingModelReceipt, receipt)
-		await storage.sync()
-	}
-	const settleReceipt = async (receipt: SettleUsageInput) => {
-		await record.settle(receipt)
-		if (pending()?.request_id === receipt.request_id) {
-			storage.kv.delete(pendingModelReceipt)
-		}
-	}
+	const receipts = makeModelReceiptCheckpoint(storage, pendingModelReceipt, record)
 	const ensureTable = () => {
 		if (tableReady) {
 			return
@@ -192,11 +179,8 @@ export const makeNativeRelay = (options: {
 
 	return {
 		recoverUsage: async () => {
-			const receipt = pending()
-			if (admitted === undefined && receipt !== undefined) {
-				await (recoveringUsage ??= settleReceipt(receipt).finally(() => {
-					recoveringUsage = undefined
-				}))
+			if (admitted === undefined) {
+				await receipts.recover()
 			}
 		},
 		open: (lease: Omit<Lease, "token" | "fetchModel" | "tools">) => {
@@ -222,13 +206,10 @@ export const makeNativeRelay = (options: {
 					names: new Set(offered),
 					active: () => admitted?.token === token && !lease.signal.aborted,
 					signal: lease.signal,
-					checkpoint,
+					checkpoint: receipts.checkpoint,
 					record: {
 						begin: record.begin,
-						settle: async (receipt) => {
-							await checkpoint(receipt)
-							await settleReceipt(receipt)
-						},
+						settle: receipts.settle,
 					},
 					observed: lease.observed,
 					startPreview: () => {
