@@ -11,6 +11,7 @@ import {
 	readRevisions,
 } from "../../apps/cli/src/Deployment/Revision.ts"
 
+// Runs the guide's shell example many times; each run has its own 5s limit, so the whole test needs more than the default.
 it("reports only source revisions and phases written by the stage journal", async () => {
 	const guide = await readFile(
 		new URL("../../apps/docs/self-hosting/deploy.mdx", import.meta.url),
@@ -107,4 +108,4 @@ it("reports only source revisions and phases written by the stage journal", asyn
 	} finally {
 		await rm(root, { recursive: true, force: true })
 	}
-})
+}, 30_000)
