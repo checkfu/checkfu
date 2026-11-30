@@ -195,6 +195,9 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 		: { kind: "reply", text: step.text }
 }
 
+// Longer than the external custom protocol permits, within the managed MCP limit.
+const nativeEchoText = (harness: string) => `${"x".repeat(10_000)}:${harness}:tail`
+
 const orderPrompt = "Fetch test order 42."
 const approvalPrompt = "Ask before loading the order."
 const durableToolCases = [
@@ -202,17 +205,21 @@ const durableToolCases = [
 		prompt: restartedApprovalPrompt("codex"),
 		tool: restartedApprovalTool,
 		id: restartedApprovalCall,
-		input: { text: "codex" },
+		input: { text: nativeEchoText("codex") },
 		reply: (answer: string) =>
-			answer.includes("echo:codex") ? "Approved echo:codex" : "Incorrect result.",
+			answer.includes(`echo:${nativeEchoText("codex")}`)
+				? "Approved echo:codex"
+				: "Incomplete tool result.",
 	},
 	{
 		prompt: restartedApprovalPrompt("claude-code"),
 		tool: restartedApprovalTool,
 		id: restartedApprovalCall,
-		input: { text: "claude-code" },
+		input: { text: nativeEchoText("claude-code") },
 		reply: (answer: string) =>
-			answer.includes("echo:claude-code") ? "Approved echo:claude-code" : "Incorrect result.",
+			answer.includes(`echo:${nativeEchoText("claude-code")}`)
+				? "Approved echo:claude-code"
+				: "Incomplete tool result.",
 	},
 	{
 		prompt: orderPrompt,
@@ -1360,12 +1367,27 @@ it(
 					JSON.stringify({ results, modelResult, effect: mcp.calls.at(index) }),
 				).toBe(`Approved echo:${entry.harness}`)
 				expect(events.filter(({ type }) => type === "agent.mcp_tool_result")).toMatchObject([
-					{ tool_use_id: entry.action, is_error: false },
+					{
+						tool_use_id: entry.action,
+						is_error: false,
+						content: [
+							{
+								type: "text",
+								text: `echo:${entry.harness === "codex" || entry.harness === "claude-code" ? nativeEchoText(entry.harness) : entry.harness}`,
+							},
+						],
+					},
 				])
 				expect(mcp.calls).toHaveLength(index + 1)
 			}
 			expect(mcp.calls.map(({ tool, arguments: args }) => ({ tool, args }))).toEqual(
-				agents.map((harness) => ({ tool: "echo", args: { text: harness } })),
+				agents.map((harness) => ({
+					tool: "echo",
+					args: {
+						text:
+							harness === "codex" || harness === "claude-code" ? nativeEchoText(harness) : harness,
+					},
+				})),
 			)
 		} finally {
 			await mcp.close()
