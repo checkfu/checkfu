@@ -194,6 +194,7 @@ describe("agent revision navigation", () => {
 		initialPath: string,
 		initialAgent = head,
 		history: ReadonlyArray<JsonAgent> = [revision],
+		beforeRevisionRead?: (version: string) => Promise<void>,
 	) => {
 		let current = initialAgent
 		vi.stubGlobal(
@@ -203,7 +204,7 @@ describe("agent revision navigation", () => {
 				close(): void {}
 			},
 		)
-		const sent = stubApi(({ path, method, body }) => {
+		const sent = stubApi(async ({ path, method, body }) => {
 			const url = new URL(path, "https://dashboard.test")
 			switch (url.pathname) {
 				case "/auth/session":
@@ -246,12 +247,12 @@ describe("agent revision navigation", () => {
 						current = { ...current, ...changes, version: version + 1 }
 						return { body: current }
 					}
-					if (!url.searchParams.has("version")) {
+					const pinned = url.searchParams.get("version")
+					if (pinned === null) {
 						return { body: current }
 					}
-					const saved = history.find(
-						({ version }) => url.searchParams.get("version") === String(version),
-					)
+					await beforeRevisionRead?.(pinned)
+					const saved = history.find(({ version }) => pinned === String(version))
 					if (saved !== undefined) {
 						return { body: saved }
 					}
@@ -269,20 +270,26 @@ describe("agent revision navigation", () => {
 			routeTree,
 			context: { queryClient },
 			history: createMemoryHistory({ initialEntries: [initialPath] }),
+			defaultPreload: "intent",
+			defaultPreloadDelay: 50,
+			defaultPreloadStaleTime: 0,
 		})
+		const container = document.createElement("div")
+		document.body.append(container)
 		const view = render(
 			<QueryClientProvider client={queryClient}>
 				<RouterProvider router={router} />
 			</QueryClientProvider>,
+			{ container, baseElement: container },
 		)
-		await act(async () => {
-			await router.load()
-		})
-		await settle()
 		return {
 			...view,
 			router,
 			queryClient,
+			followLink: (link: HTMLElement) =>
+				act(async () => {
+					link.click()
+				}),
 			current: () => current,
 			advanceAgent: (changes: Partial<JsonAgent>) => {
 				current = { ...current, ...changes, version: current.version + 1 }
@@ -333,7 +340,7 @@ describe("agent revision navigation", () => {
 		const view = await openRoute(path)
 		const link = await view.findByRole("link", { name }, routeRenderWait)
 		expect(link.getAttribute("href")).toBe(`${agentPath}?version=1`)
-		await click(link)
+		await view.followLink(link)
 		await view.findByText("historical-model", undefined, routeRenderWait)
 		expect(view.getByText("Original instructions")).toBeDefined()
 		expect(view.queryByRole("button", { name: "Edit" })).toBeNull()
@@ -345,10 +352,33 @@ describe("agent revision navigation", () => {
 		)
 	})
 
+	it("waits for the pinned Agent response before rendering revision details", async () => {
+		const requested = Promise.withResolvers<string>()
+		const reply = Promise.withResolvers<void>()
+		const view = await openRoute("/sessions", head, [revision], (version) => {
+			requested.resolve(version)
+			return reply.promise
+		})
+		const link = await view.findByRole("link", { name: `${agent.id} v1` }, routeRenderWait)
+		const navigation = view.followLink(link)
+		try {
+			expect(await requested.promise).toBe("1")
+			await navigation
+			expect(view.queryByText("historical-model")).toBeNull()
+			expect(view.queryByText("Current instructions")).toBeNull()
+		} finally {
+			reply.resolve()
+			await navigation
+		}
+		expect(await view.findByText("Original instructions", undefined, routeRenderWait)).toBeDefined()
+		expect(view.router.state.location.href).toBe(`${agentPath}?version=1`)
+		expect(view.agentRequests()).toEqual([`${agentApiPath}?version=1`])
+	})
+
 	it("keeps a directly loaded revision and the current editor separate through history", async () => {
 		const view = await openRoute(`${agentPath}?version=1`)
 		await view.findByText("historical-model", undefined, routeRenderWait)
-		await click(view.getByRole("link", { name: "View current agent" }))
+		await view.followLink(view.getByRole("link", { name: "View current agent" }))
 		await view.findByText("current-model", undefined, routeRenderWait)
 		expect(view.router.state.location.href).toBe(agentPath)
 		await click(view.getByRole("button", { name: "Edit" }))
@@ -371,19 +401,26 @@ describe("agent revision navigation", () => {
 		const view = await openRoute(agentPath, latest, [head, revision])
 		const previous = await view.findByRole("link", { name: "View revision 2" }, routeRenderWait)
 		expect(previous.getAttribute("href")).toBe(`${agentPath}?version=2`)
-		previous.focus()
-		expect(document.activeElement).toBe(previous)
-		await settle()
-		expect(view.agentRequests()).toEqual([agentApiPath])
-		await click(previous)
+		vi.useFakeTimers()
+		try {
+			await act(async () => {
+				previous.focus()
+				await vi.advanceTimersByTimeAsync(51)
+			})
+			expect(document.activeElement).toBe(previous)
+			expect(view.agentRequests()).toEqual([agentApiPath])
+		} finally {
+			vi.useRealTimers()
+		}
+		await view.followLink(previous)
 		await view.findByText("Current instructions", undefined, routeRenderWait)
 		expect(view.router.state.location.href).toBe(`${agentPath}?version=2`)
-		await click(view.getByRole("link", { name: "View revision 1" }))
+		await view.followLink(view.getByRole("link", { name: "View revision 1" }))
 		await view.findByText("Original instructions", undefined, routeRenderWait)
 		expect(view.router.state.location.href).toBe(`${agentPath}?version=1`)
 		expect(view.queryByRole("link", { name: "View revision 0" })).toBeNull()
 		expect(view.queryByRole("button", { name: "Edit" })).toBeNull()
-		await click(view.getByRole("link", { name: "View current agent" }))
+		await view.followLink(view.getByRole("link", { name: "View current agent" }))
 		await view.findByText("Latest instructions", undefined, routeRenderWait)
 		expect(view.router.state.location.href).toBe(agentPath)
 		expect(view.agentRequests()).toEqual([
