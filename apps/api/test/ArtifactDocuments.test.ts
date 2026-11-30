@@ -178,6 +178,9 @@ describe("An artifact's documents", () => {
 		})
 		expect(documents.write("c0", "over", "1", "create", 1)).toEqual({ refused: "documents" })
 		expect(documents.write("c0", "only", "2", "replace", 2)).toMatchObject({ created: false })
+		expect(documents.remove("c0", "d2")).toBe(true)
+		expect(documents.write("c0", "over", "1", "create", 3)).toMatchObject({ created: true })
+		expect(documents.write("c0", "one-more", "1", "create", 3)).toEqual({ refused: "documents" })
 	}, 60_000)
 
 	it("refuses a write that would take the database past its size, and allows it once room is made", () => {
@@ -329,5 +332,30 @@ describe("An artifact's documents", () => {
 		expect(makeArtifactDocuments(sqlite.sql).write("notes", "c", "1", "create", 3)).toEqual({
 			refused: "erased",
 		})
+	})
+
+	it("derives quota counts atomically when initializing the collection table", () => {
+		const { documents, sql, failAt } = database()
+		documents.write("notes", "kept", "1", "create", 1, "retained-receipt")
+		sql.exec("DROP TABLE collection_counts")
+		failAt("INSERT INTO collection_counts")
+		expect(() => makeArtifactDocuments(sql)).toThrow("stopped at")
+		expect(
+			Array.from(sql.exec("SELECT name FROM sqlite_schema WHERE name = 'collection_counts'")),
+		).toEqual([])
+
+		const reopened = makeArtifactDocuments(sql)
+		expect(reopened.write("notes", "kept", "1", "create", 2, "retained-receipt")).toMatchObject({
+			created: false,
+		})
+		expect(Array.from(sql.exec("SELECT * FROM collection_counts"))).toEqual([
+			{ collection: "notes", documents: 1 },
+		])
+		sql.exec("DELETE FROM collection_counts")
+		expect(() => reopened.write("notes", "another", "2", "create", 2)).toThrow(
+			"collection count is missing",
+		)
+		expect(() => reopened.remove("notes", "kept")).toThrow("collection count is missing")
+		expect(reopened.get("notes", "kept")).toMatchObject({ body: "1" })
 	})
 })

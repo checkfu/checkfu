@@ -14,6 +14,8 @@ export const DOCUMENT_TABLES = {
 	order: "CREATE INDEX IF NOT EXISTS documents_in_order ON documents (collection, seq)",
 	creates:
 		"CREATE TABLE IF NOT EXISTS document_creates (collection TEXT NOT NULL, id TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (collection, id))",
+	collectionCounts:
+		"CREATE TABLE IF NOT EXISTS collection_counts (collection TEXT PRIMARY KEY, documents INTEGER NOT NULL CHECK (documents > 0)) WITHOUT ROWID",
 	totals:
 		"CREATE TABLE IF NOT EXISTS totals (id INTEGER PRIMARY KEY CHECK (id = 1), next_seq INTEGER NOT NULL, bytes INTEGER NOT NULL, erased INTEGER NOT NULL)",
 } as const
@@ -82,10 +84,12 @@ export type DatabaseUsage = typeof DatabaseUsage.Type
 
 const Totals = Schema.Struct({ next_seq: Count, bytes: Count, erased: Count })
 const Counted = Schema.Struct({ n: Count })
+const CollectionCount = Schema.Struct({ documents: Schema.Int.check(Schema.isGreaterThan(0)) })
 
 const decodeDocument = Schema.decodeUnknownOption(StoredDocument)
 const decodeTotals = Schema.decodeUnknownOption(Totals)
 const decodeCounted = Schema.decodeUnknownOption(Counted)
+const decodeCollectionCount = Schema.decodeUnknownOption(CollectionCount)
 const decodeUsage = Schema.decodeUnknownOption(CollectionUsage)
 
 const utf8Encoder = new TextEncoder()
@@ -93,19 +97,38 @@ const utf8Encoder = new TextEncoder()
 const COLUMNS = "id, seq, body, size, created_at, updated_at"
 
 export const makeArtifactDocuments = (sql: DocumentsSql) => {
-	for (const table of Object.values(DOCUMENT_TABLES)) {
-		sql.exec(table)
-	}
-	sql.exec("INSERT OR IGNORE INTO totals (id, next_seq, bytes, erased) VALUES (1, 1, 0, 0)")
-
 	const first = (query: string, ...bindings: ReadonlyArray<string | number>) => {
 		for (const row of sql.exec(query, ...bindings)) {
 			return row
 		}
 		return undefined
 	}
-	const count = (query: string, ...bindings: ReadonlyArray<string | number>): number =>
-		Option.getOrThrow(decodeCounted(first(query, ...bindings))).n
+	sql.transaction(() => {
+		const alreadyCounted =
+			first("SELECT 1 FROM sqlite_schema WHERE name = 'collection_counts'") !== undefined
+		for (const table of Object.values(DOCUMENT_TABLES)) {
+			sql.exec(table)
+		}
+		sql.exec("INSERT OR IGNORE INTO totals (id, next_seq, bytes, erased) VALUES (1, 1, 0, 0)")
+		if (!alreadyCounted) {
+			sql.exec(
+				"INSERT INTO collection_counts (collection, documents) SELECT collection, COUNT(*) FROM documents GROUP BY collection",
+			)
+		}
+	})
+	const collectionCount = (collection: string): number | undefined => {
+		const row = first("SELECT documents FROM collection_counts WHERE collection = ?", collection)
+		if (row !== undefined) {
+			return Option.getOrThrow(decodeCollectionCount(row)).documents
+		}
+		if (first("SELECT 1 FROM documents WHERE collection = ? LIMIT 1", collection) !== undefined) {
+			throw new Error("The Artifact collection count is missing.")
+		}
+		return undefined
+	}
+	const atCollectionLimit = () =>
+		Option.getOrThrow(decodeCounted(first("SELECT COUNT(*) AS n FROM collection_counts"))).n >=
+		MAX_ARTIFACT_COLLECTIONS
 	const totals = () =>
 		Option.getOrThrow(decodeTotals(first("SELECT next_seq, bytes, erased FROM totals")))
 	const held = (collection: string, id: string): StoredDocument | null => {
@@ -181,18 +204,11 @@ export const makeArtifactDocuments = (sql: DocumentsSql) => {
 						: { refused: null, document: existing, created: false }
 				}
 				if (existing === null) {
-					const inCollection = count(
-						"SELECT COUNT(*) AS n FROM documents WHERE collection = ?",
-						collection,
-					)
-					if (
-						inCollection === 0 &&
-						count("SELECT COUNT(DISTINCT collection) AS n FROM documents") >=
-							MAX_ARTIFACT_COLLECTIONS
-					) {
+					const inCollection = collectionCount(collection)
+					if (inCollection === undefined && atCollectionLimit()) {
 						return { refused: "collections" }
 					}
-					if (inCollection >= MAX_ARTIFACT_COLLECTION_DOCUMENTS) {
+					if (inCollection !== undefined && inCollection >= MAX_ARTIFACT_COLLECTION_DOCUMENTS) {
 						return { refused: "documents" }
 					}
 				}
@@ -218,6 +234,12 @@ export const makeArtifactDocuments = (sql: DocumentsSql) => {
 					document.created_at,
 					now,
 				)
+				if (existing === null) {
+					sql.exec(
+						"INSERT INTO collection_counts (collection, documents) VALUES (?, 1) ON CONFLICT (collection) DO UPDATE SET documents = documents + 1",
+						collection,
+					)
+				}
 				if (createHash !== null && mode === "create") {
 					sql.exec(
 						"INSERT INTO document_creates (collection, id, hash) VALUES (?, ?, ?)",
@@ -241,8 +263,20 @@ export const makeArtifactDocuments = (sql: DocumentsSql) => {
 				if (existing === null) {
 					return false
 				}
+				const count = collectionCount(collection)
+				if (count === undefined) {
+					throw new Error("The Artifact collection count is missing.")
+				}
 				sql.exec("DELETE FROM documents WHERE collection = ? AND id = ?", collection, id)
 				sql.exec("DELETE FROM document_creates WHERE collection = ? AND id = ?", collection, id)
+				if (count === 1) {
+					sql.exec("DELETE FROM collection_counts WHERE collection = ?", collection)
+				} else {
+					sql.exec(
+						"UPDATE collection_counts SET documents = documents - 1 WHERE collection = ?",
+						collection,
+					)
+				}
 				sql.exec("UPDATE totals SET bytes = ? WHERE id = 1", current.bytes - existing.size)
 				return true
 			}),
@@ -251,6 +285,7 @@ export const makeArtifactDocuments = (sql: DocumentsSql) => {
 			sql.transaction(() => {
 				sql.exec("DELETE FROM documents")
 				sql.exec("DELETE FROM document_creates")
+				sql.exec("DELETE FROM collection_counts")
 				sql.exec("UPDATE totals SET bytes = 0, erased = 1 WHERE id = 1")
 			})
 		},
