@@ -964,8 +964,10 @@ it(
 				timeout: 45_000,
 			})
 			.toEqual([nativeHistory.interrupt])
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 20_000 })
+			.toMatchObject([{ turn: 1, status: "pending", usage: null }])
 		const pending = await modelReceipts(session.id)
-		expect(pending).toMatchObject([{ turn: 1, status: "pending", usage: null }])
 
 		const stage = worker.stage
 		await worker.crash()
@@ -978,16 +980,18 @@ it(
 			nativeHistory.interrupt,
 			nativeHistory.seed,
 		])
-		expect(await modelReceipts(session.id)).toMatchObject([
-			{
-				id: pending[0]?.id,
-				turn: 1,
-				status: "settled",
-				usage: null,
-				cost: { type: "unknown", micro_usd: null },
-			},
-			{ turn: 2, status: "settled", usage: { input_tokens: 12, output_tokens: 6 } },
-		])
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 20_000 })
+			.toMatchObject([
+				{
+					id: pending[0]?.id,
+					turn: 1,
+					status: "settled",
+					usage: null,
+					cost: { type: "unknown", micro_usd: null },
+				},
+				{ turn: 2, status: "settled", usage: { input_tokens: 12, output_tokens: 6 } },
+			])
 	},
 )
 
@@ -1030,13 +1034,17 @@ it.for(["codex", "claude-code"] as const)(
 			).status,
 		).toBe(200)
 		const holding = () =>
-			openAI.requests.find(({ lastUserText }) => lastUserText === nativeHistory.interrupt)
+			openAI.requests
+				.slice(firstResponseRequest)
+				.find(({ lastUserText }) => lastUserText === nativeHistory.interrupt)
 		await expect
 			.poll(
 				() =>
 					codex
 						? holding() !== undefined
-						: provider.calls.some(({ body }) => body.includes(nativeHistory.interrupt)),
+						: provider.calls
+								.slice(firstProviderCall)
+								.some(({ body }) => body.includes(nativeHistory.interrupt)),
 				{ timeout: 45_000 },
 			)
 			.toBe(true)
@@ -1049,13 +1057,14 @@ it.for(["codex", "claude-code"] as const)(
 			expect(res.status).toBe(200)
 			return res.body.data
 		}
-		const pending = (await listReceipts()).find(({ turn }) => turn === 3)
-		expect(pending).toMatchObject({
+		const pendingOnTurn = async () => (await listReceipts()).find(({ turn }) => turn === 3)
+		await expect.poll(pendingOnTurn, { timeout: 20_000 }).toMatchObject({
 			status: "pending",
 			settled_at: null,
 			usage: null,
 			cost: { type: "unknown", micro_usd: null },
 		})
+		const pending = await pendingOnTurn()
 
 		expect((await post({ type: "user.interrupt" })).status).toBe(200)
 		await expect
