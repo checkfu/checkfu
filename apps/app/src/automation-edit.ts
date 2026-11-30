@@ -1,6 +1,6 @@
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { ApiError, checkfu, requireAutomationRevision } from "./api.ts"
-import { changesOf, conflictsOf, draftOf } from "./automation-draft.ts"
+import { changesOf, conflictsOf, draftOf, rebaseDraft } from "./automation-draft.ts"
 import type { AutomationDraft } from "./automation-draft.ts"
 
 const pause = () =>
@@ -33,7 +33,8 @@ export const saveAutomationEdit = async (
 	base: JsonAutomation,
 	draft: AutomationDraft,
 ): Promise<AutomationEditReview | undefined> => {
-	const changes = changesOf(draftOf(base), draft)
+	const opened = draftOf(base)
+	let changes = changesOf(opened, draft)
 	if (Object.keys(changes).length === 0) {
 		return undefined
 	}
@@ -47,6 +48,11 @@ export const saveAutomationEdit = async (
 				throw error
 			}
 			const latest = await refreshAutomationAfterConflict(current, error)
+			const saved = draftOf(latest)
+			changes = changesOf(saved, rebaseDraft(opened, draft, saved))
+			if (Object.keys(changes).length === 0) {
+				return undefined
+			}
 			const conflicts = conflictsOf(base, latest, changes)
 			if (conflicts.length > 0 || attempt === 1) {
 				return { latest, conflicts }
