@@ -7,8 +7,9 @@ import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
-import type { ModelUsageRecorder } from "./ModelUsageCalls.ts"
 import { requestCost, snapshotRequestPricing } from "./PiRequestPricing.ts"
+import { cancelledRequest, unknownRequest } from "./PiUsageReceipts.ts"
+import type { PiUsageRecorder } from "./PiUsageReceipts.ts"
 
 const countsOf = (message: AssistantMessage | null) => {
 	if (message === null) {
@@ -42,18 +43,6 @@ const countsOf = (message: AssistantMessage | null) => {
 	}
 }
 
-const cancelledRequest = {
-	usage_known: true,
-	...emptyTokenCounts,
-	cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
-} as const
-
-const unknownRequest = {
-	usage_known: false,
-	...emptyTokenCounts,
-	cost: { type: "unknown", micro_usd: null },
-} as const
-
 const failed = (model: Model<Api>): AssistantMessage => ({
 	role: "assistant",
 	content: [],
@@ -80,7 +69,7 @@ export const recordModelRequests = (
 	sessionId: string,
 	turn: () => number,
 	pricingFor: (model: Model<Api>) => ModelPriceEvidence,
-	recorder: ModelUsageRecorder,
+	recorder: PiUsageRecorder,
 ): MutableModels => {
 	const observe = <TApi extends Api>(
 		model: Model<TApi>,
@@ -148,6 +137,13 @@ export const recordModelRequests = (
 							accountingFailed = true
 							throw new Error("Model usage could not be recorded. The request was stopped.")
 						}
+					}
+					ensureActive()
+					try {
+						await recorder.beforeDispatch?.(session_id, request_id)
+					} catch {
+						accountingFailed = true
+						throw new Error("Model usage could not be recorded. The request was stopped.")
 					}
 					ensureActive()
 					dispatched = true

@@ -1,3 +1,4 @@
+import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { createProviderModels, modelPriceEvidence } from "@checkfu/pi-providers/runtime"
 import type { ProviderSpec } from "@checkfu/pi-providers/catalog"
 import type { Api, AssistantMessage, Model, Usage } from "@earendil-works/pi-ai"
@@ -7,6 +8,7 @@ import { readFileSync } from "node:fs"
 import type { BeginUsageInput, SettleUsageInput } from "../src/Pi/ModelUsageCalls.ts"
 import { recordModelRequests } from "../src/Pi/PiModelUsage.ts"
 import { requestCost, snapshotRequestPricing } from "../src/Pi/PiRequestPricing.ts"
+import { makePiUsageReceipts, unknownRequest } from "../src/Pi/PiUsageReceipts.ts"
 
 const config = { env: {} }
 const modelOf = (): Model<Api> => {
@@ -364,6 +366,63 @@ it("stops on admission or settlement failure and never invents a free failed res
 		usage_known: false,
 		cost: { type: "unknown", micro_usd: null },
 	})
+})
+
+it("keeps the known receipt across a lost acknowledgement and skips live requests during recovery", async () => {
+	const data = new Map<string, unknown>()
+	const storage = {
+		kv: {
+			get: <T>(key: string) => data.get(key) as T | undefined,
+			put: (key: string, value: unknown) => {
+				data.set(key, value)
+			},
+			delete: (key: string) => data.delete(key),
+		},
+		sync: () => Promise.resolve(),
+	}
+	const attempts: Array<SettleUsageInput> = []
+	const recorder = {
+		begin: async (input: BeginUsageInput) => {
+			expect([...data.values()]).toMatchObject([
+				{ request_id: input.request_id, close_unadmitted: true },
+			])
+		},
+		settle: async (input: SettleUsageInput) => {
+			attempts.push(input)
+			if (attempts.length === 1) {
+				throw new Error("Settlement acknowledgement was lost")
+			}
+		},
+	}
+	const original = makePiUsageReceipts(storage, recorder)
+	const session_id = SessionId.make("sess_ledger")
+	const request_id = crypto.randomUUID()
+	await original.begin({
+		session_id,
+		request_id,
+		turn: 1,
+		provider: "openai",
+		model: "gpt-4o-mini",
+		pricing_json: "{}",
+	})
+	await original.beforeDispatch(session_id, request_id)
+	expect([...data.values()]).toEqual([{ session_id, request_id, ...unknownRequest }])
+	await original.recover()
+	expect(attempts).toEqual([])
+	const known = {
+		session_id,
+		request_id,
+		...unknownRequest,
+		usage_known: true,
+		input_tokens: 10,
+		output_tokens: 2,
+		cost: { type: "catalog_estimate", micro_usd: 5 },
+	} satisfies SettleUsageInput
+	await expect(original.settle(known)).rejects.toThrow("Settlement acknowledgement was lost")
+	const reopened = makePiUsageReceipts(storage, recorder)
+	await Promise.all([reopened.recover(), reopened.recover()])
+	expect(attempts).toEqual([known, known])
+	expect(data.size).toBe(0)
 })
 
 it.for(["none", "admission", "settlement"] as const)(
