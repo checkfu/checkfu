@@ -15,7 +15,7 @@ import {
 	TEST_API_KEY,
 	TEST_RUNTIME,
 } from "../../api/test/helpers/ApiHarness.ts"
-import { until, withChrome } from "./helpers/Chrome.ts"
+import { enterDashboardKey, until, withChrome } from "./helpers/Chrome.ts"
 import { withDashboard } from "./helpers/Dashboard.ts"
 
 const chrome = process.env["CHROME_PATH"]
@@ -113,9 +113,7 @@ it.skipIf(!required && !chrome)(
 												label,
 											)
 										await send("Page.navigate", { url: origin + "/sessions/" + session.id })
-										await contains("Sign in")
-										await evaluate("document.querySelector('input[name=key]').focus()")
-										await send("Input.insertText", { text: TEST_API_KEY })
+										await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 										await click("Sign in")
 										await contains("Saved in turn 2")
 										await click("Output history")

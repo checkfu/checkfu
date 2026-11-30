@@ -170,6 +170,23 @@ export const openDevtools = async (url: string) => {
 	}
 }
 
+export const enterDashboardKey = async (
+	{ evaluate, send }: Pick<Awaited<ReturnType<typeof openDevtools>>, "evaluate" | "send">,
+	key: string,
+) => {
+	await until(
+		() =>
+			evaluate<boolean>(`(() => {
+			const field = document.querySelector('input[name="key"]')
+			if (location.pathname !== "/sign-in" || !field || field.disabled) return false
+			field.focus()
+			return document.activeElement === field
+		})()`),
+		"the API key field on the sign-in page",
+	)
+	await send("Input.insertText", { text: key })
+}
+
 export const withChrome = async <A>(
 	executable: string,
 	run: (browser: Awaited<ReturnType<typeof openDevtools>>, version: string) => Promise<A>,
