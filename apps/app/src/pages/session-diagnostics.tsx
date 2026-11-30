@@ -1,8 +1,10 @@
 import { harnessLabel } from "../harness-labels.ts"
 import { SessionRuntimeControl } from "./session-runtime-settings.tsx"
-import type { JsonSession } from "@checkfu/sdk/client"
+import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
+import { Field } from "@checkfu/ui/field"
+import { Select } from "@checkfu/ui/input"
 import { Description, DescriptionList } from "@checkfu/ui/page-header"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
@@ -12,6 +14,100 @@ import { downloadSessionTrace, loadSessionTrace } from "../session-diagnostics.t
 import { modelRequestsOf } from "../session-timing.ts"
 
 const PAGE_SIZE = 50
+const EVENTS_PER_PAGE = 20
+
+function RecordedEvents({ events }: { readonly events: ReadonlyArray<JsonSessionEvent> }) {
+	const [filter, setFilter] = useState("")
+	const [page, setPage] = useState(0)
+	const [selectedId, setSelectedId] = useState<string | null>(null)
+	const types = [...new Set(events.map((event) => event.type))].sort()
+	const filtered = filter === "" ? events : events.filter((event) => event.type === filter)
+	const pageCount = Math.max(1, Math.ceil(filtered.length / EVENTS_PER_PAGE))
+	const currentPage = Math.min(page, pageCount - 1)
+	const visible = filtered.slice(currentPage * EVENTS_PER_PAGE, (currentPage + 1) * EVENTS_PER_PAGE)
+	const selected = visible.find((event) => event.id === selectedId)
+	const showPage = (next: number) => {
+		setPage(next)
+		setSelectedId(null)
+	}
+
+	return (
+		<details className="rounded-md border">
+			<summary className="cursor-pointer p-3 text-sm font-medium">Recorded events</summary>
+			<section aria-label="Recorded events" className="space-y-3 border-t p-3">
+				<Field label="Event type">
+					<Select
+						value={filter}
+						onChange={(event) => {
+							setFilter(event.currentTarget.value)
+							showPage(0)
+						}}
+					>
+						<option value="">All event types</option>
+						{types.map((type) => (
+							<option key={type} value={type}>
+								{type}
+							</option>
+						))}
+					</Select>
+				</Field>
+				{visible.length === 0 ? (
+					<p className="text-sm text-muted-foreground">No matching events.</p>
+				) : (
+					<ol aria-label="Matching events" className="grid gap-1">
+						{visible.map((event) => (
+							<li key={event.id}>
+								<Button
+									type="button"
+									variant={event.id === selectedId ? "outline" : "ghost"}
+									size="sm"
+									aria-pressed={event.id === selectedId}
+									onClick={() => setSelectedId(event.id)}
+								>
+									#{event.seq} {event.type}
+								</Button>
+							</li>
+						))}
+					</ol>
+				)}
+				{pageCount > 1 ? (
+					<div className="flex items-center gap-2">
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={currentPage === 0}
+							onClick={() => showPage(currentPage - 1)}
+						>
+							Previous events
+						</Button>
+						<span className="text-sm">
+							Page {currentPage + 1} of {pageCount}
+						</span>
+						<Button
+							size="sm"
+							variant="outline"
+							disabled={currentPage + 1 >= pageCount}
+							onClick={() => showPage(currentPage + 1)}
+						>
+							Next events
+						</Button>
+					</div>
+				) : null}
+				{selected === undefined ? null : (
+					<div className="space-y-1">
+						<h3 className="text-sm font-medium">Event #{selected.seq}</h3>
+						<pre
+							aria-label="Selected event JSON"
+							className="max-h-80 overflow-auto rounded-md bg-muted p-3 text-xs"
+						>
+							{JSON.stringify(selected, null, 2)}
+						</pre>
+					</div>
+				)}
+			</section>
+		</details>
+	)
+}
 
 export function SessionDiagnostics({
 	session,
@@ -84,6 +180,7 @@ export function SessionDiagnostics({
 						{data.events.length.toLocaleString()} events through sequence {data.through_seq}.
 						Refresh to include newer events.
 					</p>
+					<RecordedEvents key={session.id} events={data.events} />
 					<h3 className="text-sm font-medium">Model request spans</h3>
 					<p className="text-sm text-muted-foreground">
 						Elapsed time covers the recorded harness work and can include tool calls.

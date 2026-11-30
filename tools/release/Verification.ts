@@ -719,10 +719,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browser,
 		promise:
-			"Reopen session details in Chrome, show progress while the transcript loads, and download its complete captured event history",
+			"Reopen session details in Chrome, show progress while the transcript loads, filter and inspect a saved event, and download the complete captured history",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome native download; production dashboard Worker and HTTP/domain; independent SDK compares persisted event identities",
+			"Chrome controls and native download; production dashboard Worker and HTTP/domain; independent SDK compares the inspected payload and every exported event identity",
 		notApplicable: "Only the dashboard has a session details panel and browser trace download",
 	},
 	{
