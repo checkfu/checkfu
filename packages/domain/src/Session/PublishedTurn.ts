@@ -25,12 +25,12 @@ export const retainPublishedTurn = (
 	}
 	const kept: Array<PublishedTurn> = [newest]
 	let characters = newest.user.length + newest.assistant.length
-	for (const exchange of history.slice(-(maximumExchanges - 1)).reverse()) {
+	for (const exchange of history.slice(-(maximumExchanges - 1)).toReversed()) {
 		characters += exchange.user.length + exchange.assistant.length
 		if (characters > maximumCharacters) {
 			break
 		}
 		kept.push(exchange)
 	}
-	return kept.reverse()
+	return kept.toReversed()
 }

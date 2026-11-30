@@ -1,3 +1,4 @@
+import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import { Sessions } from "../src/Sessions.model.ts"
 import * as Domain from "@alchemy.run/domain"
 import { ReserveArtifact } from "../src/Artifact/ReserveArtifact.command.ts"
@@ -697,6 +698,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					decodeToolResult,
 					isToolResultJson,
 					toolResultText,
+					retainPublishedTurn,
 				],
 				lock: "./Checkfu.verify.lock.json",
 				require: { proved: PROVED },

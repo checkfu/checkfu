@@ -261,6 +261,21 @@ const session = await run(["sessions", "create"], {
 	],
 })
 const sessionId = ["--session-id", session.id]
+const selected = await run([
+	"sessions",
+	"select-runtime",
+	...sessionId,
+	"--harness",
+	"deepseek",
+	"--model",
+	"deepseek-flash",
+])
+assert.equal(selected.agent.version, 2)
+assert.deepEqual(selected.runtime, {
+	harness: "deepseek",
+	model: { id: "deepseek-flash" },
+	generation: 1,
+})
 assert.equal((await run(["sessions", "retrieve", ...sessionId])).agent.version, 2)
 await listed(["sessions", "list"], session.id)
 const resources = (await run(["sessions:resources", "list", ...sessionId])).data

@@ -9,6 +9,7 @@ import {
 	HARNESS_UNAVAILABLE,
 	HARNESS_UNAVAILABLE_MESSAGE,
 	Harness,
+	HarnessTurnInput,
 	usageOf,
 } from "./Harness.external.ts"
 import { RecordModelRequestStart } from "./RecordModelRequestStart.command.ts"
@@ -19,11 +20,7 @@ import {
 	runTurnActivity,
 } from "./RunTurnActivities.ts"
 import { Session } from "./Session.aggregate.ts"
-import { PublishedTurn } from "./PublishedTurn.ts"
-import { SessionRuntime } from "./SessionRuntime.ts"
-import { SessionId } from "./Session.id.ts"
-import { SessionResources } from "./SessionResource.ts"
-import { MessageText, NonNegativeInt, PositiveInt, ResourceId, Unattended } from "./SessionTypes.ts"
+import type { SessionId } from "./Session.id.ts"
 import type { TextBlock } from "./SessionTypes.ts"
 
 export { TurnOutcome, RUN_TURN_ACTIVITIES, StepOutcome }
@@ -61,21 +58,7 @@ const ABORTED = { status: "aborted" as const }
 
 export class RunTurn extends Domain.Saga("RunTurn", {
 	key: TurnId,
-	input: {
-		session_id: SessionId,
-		agent_id: ResourceId,
-		agent_version: PositiveInt,
-		environment_id: ResourceId,
-		resources: SessionResources,
-		turn: PositiveInt,
-		input: Schema.Array(MessageText),
-		system_context: Schema.optionalKey(Schema.String),
-		unattended: Schema.optionalKey(Unattended),
-		last_reply_turn: NonNegativeInt,
-		segment: PositiveInt,
-		runtime: Schema.optionalKey(SessionRuntime),
-		published: Schema.optionalKey(Schema.Array(PublishedTurn)),
-	},
+	input: HarnessTurnInput.fields,
 	result: {
 		status: Schema.Literals(["completed", "failed", "interrupted", "paused", "aborted"]),
 	},
@@ -87,8 +70,9 @@ export const RunTurnLive = RunTurn.toLayer(
 		const harness = yield* Harness
 
 		return Effect.fn(function* (payload: typeof RunTurn.workflow.payloadSchema.Type) {
-			const segment = payload.segment
-			const requestId = `${payload.key}:req:${segment}`
+			const { key, ...input } = payload
+			const segment = input.segment
+			const requestId = `${key}:req:${segment}`
 
 			const started = yield* runTurnActivity(
 				"startModelRequest",
@@ -122,77 +106,59 @@ export const RunTurnLive = RunTurn.toLayer(
 
 			const generated = yield* runTurnActivity(
 				"runHarnessTurn",
-				harness
-					.runTurn({
-						session_id: payload.session_id,
-						agent_id: payload.agent_id,
-						agent_version: payload.agent_version,
-						environment_id: payload.environment_id,
-						resources: payload.resources,
-						turn: payload.turn,
-						input: payload.input,
-						...(payload.runtime === undefined ? {} : { runtime: payload.runtime }),
-						...(payload.published === undefined ? {} : { published: payload.published }),
-						...(payload.system_context === undefined
-							? {}
-							: { system_context: payload.system_context }),
-						...(payload.unattended === undefined ? {} : { unattended: payload.unattended }),
-						last_reply_turn: payload.last_reply_turn,
-						segment,
-					})
-					.pipe(
-						Effect.map((reply) => {
-							const content = replyBlocks(reply.text, reply.text_block_lengths)
-							return {
-								ok: true as const,
-								...(content === undefined ? {} : { content }),
-								thinking: reply.thinking,
-								...(reply.response_started_at === undefined
-									? {}
-									: { response_started_at: reply.response_started_at }),
-								text: reply.text,
-								truncated: reply.truncated,
-								...usageOf(reply),
-								stop_reason: reply.stop_reason,
+				harness.runTurn(input).pipe(
+					Effect.map((reply) => {
+						const content = replyBlocks(reply.text, reply.text_block_lengths)
+						return {
+							ok: true as const,
+							...(content === undefined ? {} : { content }),
+							thinking: reply.thinking,
+							...(reply.response_started_at === undefined
+								? {}
+								: { response_started_at: reply.response_started_at }),
+							text: reply.text,
+							truncated: reply.truncated,
+							...usageOf(reply),
+							stop_reason: reply.stop_reason,
+						}
+					}),
+					Effect.catchTag(
+						["TurnFailed", "HarnessUnavailable", "TurnInterrupted", "TurnPaused"],
+						(err): Effect.Effect<typeof TurnOutcome.Type> => {
+							if (err._tag === "TurnPaused") {
+								return Effect.succeed({
+									ok: "paused" as const,
+									model_usage: err.model_usage,
+								})
 							}
-						}),
-						Effect.catchTag(
-							["TurnFailed", "HarnessUnavailable", "TurnInterrupted", "TurnPaused"],
-							(err): Effect.Effect<typeof TurnOutcome.Type> => {
-								if (err._tag === "TurnPaused") {
-									return Effect.succeed({
-										ok: "paused" as const,
-										model_usage: err.model_usage,
-									})
-								}
-								if (err._tag === "TurnFailed") {
-									return Effect.succeed({
-										ok: false,
-										interrupted: false,
-										model_usage: err.model_usage ?? { input_tokens: 0, output_tokens: 0 },
-										error_type: err.error_type,
-										message: err.message,
-										disposition: err.terminal ? "terminal" : "exhausted",
-									})
-								}
-								if (err._tag === "HarnessUnavailable") {
-									return Effect.succeed({
-										ok: false,
-										interrupted: false,
-										model_usage: { input_tokens: 0, output_tokens: 0 },
-										error_type: HARNESS_UNAVAILABLE,
-										message: HARNESS_UNAVAILABLE_MESSAGE,
-										disposition: "abandoned",
-									})
-								}
+							if (err._tag === "TurnFailed") {
 								return Effect.succeed({
 									ok: false,
-									interrupted: true,
+									interrupted: false,
 									model_usage: err.model_usage ?? { input_tokens: 0, output_tokens: 0 },
+									error_type: err.error_type,
+									message: err.message,
+									disposition: err.terminal ? "terminal" : "exhausted",
 								})
-							},
-						),
+							}
+							if (err._tag === "HarnessUnavailable") {
+								return Effect.succeed({
+									ok: false,
+									interrupted: false,
+									model_usage: { input_tokens: 0, output_tokens: 0 },
+									error_type: HARNESS_UNAVAILABLE,
+									message: HARNESS_UNAVAILABLE_MESSAGE,
+									disposition: "abandoned",
+								})
+							}
+							return Effect.succeed({
+								ok: false,
+								interrupted: true,
+								model_usage: err.model_usage ?? { input_tokens: 0, output_tokens: 0 },
+							})
+						},
 					),
+				),
 			)
 
 			if (generated.ok === "paused") {

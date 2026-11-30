@@ -58,23 +58,26 @@ export const TURN_TIMEOUT_MESSAGE = "Model request timed out."
 export const HarnessUnavailable = Schema.TaggedStruct("HarnessUnavailable", {})
 export type HarnessUnavailable = typeof HarnessUnavailable.Type
 
+export const HarnessTurnInput = Schema.Struct({
+	session_id: SessionId,
+	agent_id: ResourceId,
+	agent_version: PositiveInt,
+	environment_id: ResourceId,
+	resources: SessionResources,
+	turn: PositiveInt,
+	input: Schema.Array(MessageText),
+	system_context: Schema.optionalKey(Schema.String),
+	unattended: Schema.optionalKey(Unattended),
+	last_reply_turn: NonNegativeInt,
+	segment: PositiveInt,
+	runtime: Schema.optionalKey(SessionRuntime),
+	published: Schema.optionalKey(Schema.Array(PublishedTurn)),
+})
+export type HarnessTurnInput = typeof HarnessTurnInput.Type
+
 export class Harness extends Domain.ExternalSystem("Harness", {
 	runTurn: {
-		args: {
-			session_id: SessionId,
-			agent_id: ResourceId,
-			agent_version: PositiveInt,
-			environment_id: ResourceId,
-			resources: SessionResources,
-			turn: PositiveInt,
-			input: Schema.Array(MessageText),
-			system_context: Schema.optionalKey(Schema.String),
-			unattended: Schema.optionalKey(Unattended),
-			last_reply_turn: NonNegativeInt,
-			segment: PositiveInt,
-			runtime: Schema.optionalKey(SessionRuntime),
-			published: Schema.optionalKey(Schema.Array(PublishedTurn)),
-		},
+		args: HarnessTurnInput.fields,
 		success: {
 			response_started_at: Schema.optionalKey(NonNegativeInt),
 			thinking: Schema.NullOr(ThinkingText),
@@ -172,21 +175,9 @@ const INTERNAL_PROVIDER_ERROR: TurnFailed = {
 export const boundedHarness = <R = never>(
 	impl: Effect.Effect<
 		{
-			readonly runTurn: (args: {
-				readonly session_id: SessionId
-				readonly agent_id: string
-				readonly agent_version: number
-				readonly environment_id: string
-				readonly resources: SessionResources
-				readonly turn: number
-				readonly input: ReadonlyArray<string>
-				readonly system_context?: string
-				readonly unattended?: Unattended
-				readonly last_reply_turn: number
-				readonly segment: number
-				readonly runtime?: SessionRuntime
-				readonly published?: ReadonlyArray<PublishedTurn>
-			}) => Effect.Effect<
+			readonly runTurn: (
+				args: HarnessTurnInput,
+			) => Effect.Effect<
 				HarnessReply,
 				TurnFailed | TurnInterrupted | TurnPaused | HarnessUnavailable
 			>

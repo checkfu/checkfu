@@ -729,14 +729,23 @@ it(
 				environment_id: environment.id,
 			})
 			expect((await change()).body).toMatchObject({ runtime: { generation: index + 1 } })
-			expect(
-				await replyAfterTurn(session.id, `${switchRecall}${harness}.`, index + 2),
-				harness,
-			).toBe(switchRecallReply)
+			const prompt = `${switchRecall}${harness}.`
+			expect(await replyAfterTurn(session.id, prompt, index + 2), harness).toBe(switchRecallReply)
+			if (harness === "pi" || harness === "codex") {
+				const matched = openAI.requests.filter(({ lastUserText }) => lastUserText === prompt)
+				expect(matched.map(({ model }) => model)).toEqual([productModels[harness]])
+			} else if (harness === "custom") {
+				const matched = custom.calls.filter(({ input }) => input === prompt)
+				expect(matched.map(({ session_id, model }) => ({ session_id, model }))).toEqual([
+					{ session_id: session.id, model: productModels.custom },
+				])
+			} else {
+				const matched = provider.calls.filter(({ body }) => body.includes(JSON.stringify(prompt)))
+				expect(matched.map(({ model }) => model)).toEqual([
+					productModels[harness].split("/").at(-1),
+				])
+			}
 		}
-		expect(custom.calls.find(({ input }) => input === `${switchRecall}custom.`)?.session_id).toBe(
-			session.id,
-		)
 		const final = await apiJson(`/v1/sessions/${session.id}`)
 		expect(final.body).toMatchObject({
 			runtime: { harness: "deepseek", generation: sequence.length },

@@ -1,3 +1,4 @@
+import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import * as Explore from "@alchemy.run/domain/Explore"
 import { Story } from "@alchemy.run/domain/Story"
 import * as Verify from "@alchemy.run/domain/Verify"
@@ -57,11 +58,13 @@ describe("Sessions Z3 formal verification, replayed", () => {
 						decodeToolResult,
 						isToolResultJson,
 						toolResultText,
+						retainPublishedTurn,
 					],
 					require: { proved: PROVED },
 				}).pipe(
 					Effect.tapErrorTag("NotVerified", ({ report }) =>
 						Effect.logError("Session replay verification details", {
+							skipped: report.explored?.skipped,
 							unread: report.explored?.unread,
 						}),
 					),
