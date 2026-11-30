@@ -55,6 +55,8 @@ FILE_ID=$(checkfu --transform id -r files upload ./report.pdf) &&
 
 The API accepts a raw octet stream up to 100 MiB or a multipart request with one `file` part up to 16 MiB. To retry an upload safely, reuse the idempotency key with the same filename, media type, and bytes.
 
+The CLI prints a generated `Idempotency-Key` to stderr before uploading. If the upload’s outcome is uncertain, rerun the command with `--idempotency-key` set to that value and keep the original file and options.
+
 The HTTP example saves the completed download after curl succeeds. A failed transfer removes its temporary file. Choose an unused filename for each download.
 
 ## Transfer bytes with a checkout build

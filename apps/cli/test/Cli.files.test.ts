@@ -1,4 +1,4 @@
-import { USAGE_EXIT_CODE } from "../src/Errors.ts"
+import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { readdir, symlink, unlink, writeFile } from "node:fs/promises"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { describe, expect, it } from "@effect/vitest"
@@ -19,6 +19,69 @@ interface Uploaded {
 }
 
 describe("CLI files", () => {
+	it.live("reports the upload key so a second invocation can recover a lost receipt", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const path = yield* Path.Path
+				const root = yield* fs.makeTempDirectoryScoped()
+				const source = path.join(root, "source.bin")
+				const cli = yield* makeTestServer()
+				yield* fs.writeFile(source, Uint8Array.of(0, 1, 255))
+				const options = { fileSystem: NodeFileSystem.layer }
+				const invalid = yield* cli.run(
+					["files", "upload", source, "--content-type", "invalid"],
+					options,
+				)
+				expect(invalid.exitCode).toBe(1)
+				expect(invalid.stderr).not.toContain("Idempotency-Key:")
+				const sends: Array<string | null> = []
+				let preflight = ""
+				let owner: string | undefined
+				const lost = yield* cli.run(["files", "upload", source], {
+					...options,
+					onStderrChunk: (chunk) =>
+						Effect.sync(() => {
+							preflight += chunk
+						}),
+					interceptFetch: async (next, request) => {
+						if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/files") {
+							return next(request)
+						}
+						sends.push(request.headers.get("idempotency-key"))
+						expect(preflight).toContain(`Idempotency-Key: ${sends.at(-1)}\n`)
+						const response = await next(request)
+						expect(response.status).toBe(201)
+						owner = ((await response.json()) as Uploaded).id
+						return Response.json(
+							{ error: { type: "api_error", message: "Receipt lost." } },
+							{ status: 503 },
+						)
+					},
+				})
+				expect(lost.exitCode).toBe(RETRY_EXIT_CODE)
+				expect(lost.stdout).toBe("")
+				const key = /^Idempotency-Key: (\S+)$/mu.exec(lost.stderr)?.[1]
+				expect(key).toBeDefined()
+				expect(sends).toEqual([key])
+				const replay = yield* cli.run(
+					["files", "upload", source, "--idempotency-key", key!],
+					options,
+				)
+				expect(replay.exitCode).toBe(0)
+				expect(replay.stderr).toBe("")
+				expect(JSON.parse(replay.stdout)).toMatchObject({ id: owner })
+				yield* fs.writeFile(source, Uint8Array.of(0, 1, 254))
+				const changed = yield* cli.run(
+					["files", "upload", source, "--idempotency-key", key!],
+					options,
+				)
+				expect(changed.errorMessage).toContain("409")
+				expect(changed.stderr).not.toContain("Idempotency-Key:")
+			}),
+		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+	)
+
 	it.live("refuses a read error or oversized chunk before posting an upload", () =>
 		Effect.scoped(
 			Effect.gen(function* () {
@@ -320,7 +383,7 @@ describe("CLI files", () => {
 					yield* fs.writeFile(source, data)
 
 					const uploaded = yield* run("files", "upload", source)
-					expect(uploaded.stderr).toBe("")
+					expect(uploaded.stderr).toMatch(/^Idempotency-Key: \S+\n$/u)
 					expect(uploaded.exitCode).toBe(0)
 					const file = JSON.parse(uploaded.stdout) as Uploaded
 					expect(file).toMatchObject({

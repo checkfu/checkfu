@@ -74,10 +74,15 @@ export const diagnoseSessionCreateNotFound = (
 export const ensureIdempotencyKeyHeader = (
 	client: CheckfuClient,
 	headers: Record<string, string>,
-): Effect.Effect<Record<string, string>, CliFailure, Stdio.Stdio> =>
+): Effect.Effect<
+	Record<string, string> & { readonly "idempotency-key": string },
+	CliFailure,
+	Stdio.Stdio
+> =>
 	Effect.gen(function* () {
-		if (headers["idempotency-key"] !== undefined) {
-			return headers
+		const supplied = headers["idempotency-key"]
+		if (supplied !== undefined) {
+			return { ...headers, "idempotency-key": supplied }
 		}
 		const key = yield* client.generateIdempotencyKey
 		yield* writeStderrLine(`Idempotency-Key: ${key}`)

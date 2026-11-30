@@ -1,5 +1,5 @@
 import { decodeFileContentResponse } from "@checkfu/sdk/FileTransfer"
-import { FileId, FileName, MAX_FILE_BYTES } from "@checkfu/sdk/Schemas"
+import { ArtifactContentType, FileId, FileName, MAX_FILE_BYTES } from "@checkfu/sdk/Schemas"
 import { cancelResponseBody, streamResponseBody } from "@checkfu/sdk/Transport"
 import * as Argument from "effect/cli/Argument"
 import * as Command from "effect/cli/Command"
@@ -11,6 +11,7 @@ import * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
 import { formatClientError, usageError } from "../Errors.ts"
+import { ensureIdempotencyKeyHeader } from "../Hooks.ts"
 import { getClient, renderOutput } from "../RootCommand.ts"
 import { downloadTo } from "./Download.ts"
 
@@ -42,6 +43,11 @@ const uploadCommand = Command.make(
 			const filename = yield* Schema.decodeEffect(FileName)(named).pipe(
 				Effect.mapError(() => usageError(`${named}: not a usable file name; pass --filename.`)),
 			)
+			const contentType = Option.isNone(input.contentType)
+				? undefined
+				: yield* Schema.decodeEffect(ArtifactContentType)(input.contentType.value).pipe(
+						Effect.mapError(formatClientError),
+					)
 			const stat = yield* fs
 				.stat(input.path)
 				.pipe(Effect.mapError(() => usageError(`${input.path}: no such file.`)))
@@ -71,16 +77,19 @@ const uploadCommand = Command.make(
 				)
 			}
 			const client = yield* getClient
-			const key = Option.isSome(input.idempotencyKey)
-				? input.idempotencyKey.value
-				: yield* client.generateIdempotencyKey
+			const headers = yield* ensureIdempotencyKeyHeader(
+				client,
+				Option.isSome(input.idempotencyKey)
+					? { "idempotency-key": input.idempotencyKey.value }
+					: {},
+			)
 			const file = yield* client.api.files
 				.upload({
 					query: {
 						filename,
-						...(Option.isSome(input.contentType) ? { content_type: input.contentType.value } : {}),
+						...(contentType === undefined ? {} : { content_type: contentType }),
 					},
-					headers: { "idempotency-key": key },
+					headers,
 					payload: bytes,
 				})
 				.pipe(Effect.mapError(formatClientError))
