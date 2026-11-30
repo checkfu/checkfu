@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process"
+import { createHash } from "node:crypto"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { promisify } from "node:util"
+import { FILE_MOUNT_ROOT } from "@checkfu/sdk/Schemas"
 import { expect } from "vitest"
 import type { FakeOpenAIAction, FakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
@@ -26,7 +28,7 @@ const tests = [
 const moreTests =
 	tests + "test('keeps fractional values', () => assert.equal(sum(0.5, 0.25), 0.75))\n"
 const workspace = "/workspace/fix"
-const uploads = "/mnt/session/uploads/source"
+const uploads = `${FILE_MOUNT_ROOT}/source`
 const runTests =
 	`node --test --test-reporter=tap ${workspace}/sum.test.mjs > ${workspace}/test-results.txt 2>&1; ` +
 	`result=$?; cat ${workspace}/test-results.txt; exit "$result"`
@@ -167,6 +169,12 @@ export const codingJourney = async (options: {
 		const file = await driver.upload(filename, new TextEncoder().encode(text))
 		sourceFiles.push({ ...file, filename, text })
 	}
+	const sourceChecksums = sourceFiles
+		.map(
+			({ filename, text }) =>
+				`${createHash("sha256").update(text).digest("hex")}  ${workspace}/${filename}`,
+		)
+		.join("\n")
 	progress("create session")
 	const session = await driver.create(
 		sourceFiles.map((file) => ({
@@ -193,7 +201,9 @@ export const codingJourney = async (options: {
 				}),
 				tool("copy_file", { source: `${uploads}/sum.mjs`, path: `${workspace}/sum.mjs` }),
 				tool("bash", {
-					command: `node --test --test-reporter=tap ${workspace}/sum.test.mjs`,
+					command:
+						`printf '%s\\n' '${sourceChecksums}' | sha256sum --check && ` +
+						`node --test --test-reporter=tap ${workspace}/sum.test.mjs`,
 				}),
 				tool("write", { path: `${workspace}/sum.mjs`, content: fixed }),
 				tool("bash", { command: runTests }),
@@ -240,6 +250,12 @@ export const codingJourney = async (options: {
 		JSON.stringify(results),
 	).toEqual([false, true, false, false, true, true, false, false, false, false])
 	expect(results[0]?.content?.[0]?.text).toContain(broken.trimEnd())
+	expect(results[1]?.content?.[0]?.text).toContain(
+		`read-only mount at ${FILE_MOUNT_ROOT}: cannot modify`,
+	)
+	for (const { filename } of sourceFiles) {
+		expect(results[5]?.content?.[0]?.text).toContain(`${workspace}/${filename}: OK`)
+	}
 	expect(results[5]?.content?.[0]?.text).toContain("not ok")
 	expect(results[7]?.content?.[0]?.text).toContain("# fail 0")
 	for (const file of sourceFiles) {

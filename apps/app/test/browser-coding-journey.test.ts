@@ -18,7 +18,7 @@ it.skipIf(!required && !chrome)(
 	"fixes a mounted coding project in Chrome and independently runs both downloaded versions",
 	{
 		timeout: 240_000,
-		tags: ["acceptance", "coding-task-ui"],
+		tags: ["acceptance", "coding-task-ui", "file-mount-ui"],
 	},
 	async ({ task, signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the native browser coding journey")
