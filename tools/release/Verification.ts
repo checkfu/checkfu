@@ -1109,7 +1109,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise: features["file-mount"].promise,
 		surfaces: ["ui"],
 		boundary:
-			"Chrome uploads both source files and sets their mount paths before sending the task. Native Workers and a Linux workspace refuse the attempted write. Independent HTTP checks the uploaded bytes.",
+			"Chrome uploads both source files, sets their mount paths and sends the task. The native Workspace file tool refuses the write. Linux checks the copies and independent HTTP checks the stored originals.",
 	},
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `file-mount-${surface}`,
@@ -1121,10 +1121,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: [surface],
 		boundary:
 			surface === "mcp"
-				? "An independent MCP client sets the mount paths and sends the task. Binary upload and source byte checks use HTTP. Native Workers and a Linux workspace refuse the attempted write."
+				? "An independent MCP client sets the mount paths and sends the task. The native Workspace file tool refuses the write and Linux checks the copies. HTTP handles binary upload and checks the stored originals."
 				: surface === "yaml"
-					? "YAML session and message bodies through the installed CLI set the mount paths and send the task. Native Workers and a Linux workspace refuse the attempted write. Independent HTTP checks the uploaded bytes."
-					: "The installed client uploads the files, sets their mount paths and sends the task. Native Workers and a Linux workspace refuse the attempted write. Independent HTTP checks the uploaded bytes.",
+					? "YAML session and message bodies through the installed CLI set the mount paths and send the task. The native Workspace file tool refuses the write. Linux checks the copies and independent HTTP checks the stored originals."
+					: "The installed client uploads the files, sets their mount paths and sends the task. The native Workspace file tool refuses the write. Linux checks the copies and independent HTTP checks the stored originals.",
 	})),
 	{
 		id: "automation-session-inputs",
