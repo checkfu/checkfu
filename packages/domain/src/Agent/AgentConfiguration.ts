@@ -6,6 +6,7 @@ import {
 	AgentModel,
 	AgentName,
 	AgentSystem,
+	NonEmptyString,
 } from "./AgentTypes.ts"
 import { AgentToolsText, McpServersText } from "../Mcp/McpServers.ts"
 
@@ -18,4 +19,9 @@ export const agentConfigurationFields = {
 	mcp_servers: McpServersText,
 	tools: AgentToolsText,
 	metadata: AgentMetadata,
+}
+
+export const agentEventConfigurationFields = {
+	...agentConfigurationFields,
+	harness: NonEmptyString,
 }
