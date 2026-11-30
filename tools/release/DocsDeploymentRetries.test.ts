@@ -94,7 +94,7 @@ it("retries the actual SDK examples across process restarts with the same saved 
 			writeFileSync(join(directory, "example-" + index + ".ts"), source)
 		}
 		const run = (index: number, createKey: string, runKey: string, drop = false) =>
-			spawnSync("bun", ["server.ts", "./example-" + index + ".ts"], {
+			spawnSync("bun", [join(directory, "server.ts"), `./example-${index}.ts`], {
 				cwd: directory,
 				encoding: "utf8",
 				timeout: 12_000,
