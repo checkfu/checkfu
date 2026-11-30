@@ -93,6 +93,9 @@ jobs:
         with:
           turbo-cache: test-${{ matrix.leg.name }}
       - run: bun x turbo run test $TURBO_AFFECTED --continue --concurrency=1 ${{ matrix.leg.filter }}
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.leg.name == 'cli' }}
+        name: Check executable documentation
+        run: bun x turbo run test:docs --affected --filter=@checkfu/release
       - if: ${{ !cancelled() && matrix.leg.name == 'api' }}
         run: bun run test:bun
       - if: ${{ !cancelled() }}

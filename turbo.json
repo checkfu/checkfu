@@ -44,6 +44,9 @@
 			"dependsOn": ["^typecheck"],
 			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/package.json", "$TURBO_ROOT$/bunfig.toml"]
 		},
+		"@checkfu/release#test:docs": {
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/docs/**", "$TURBO_ROOT$/packages/sdk/src/**"]
+		},
 		"@checkfu/release#test": {
 			"dependsOn": ["^typecheck"],
 			"cache": false
