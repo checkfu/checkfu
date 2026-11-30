@@ -146,21 +146,14 @@ interface ChildState {
 	spawnError: Error | null
 }
 
-const waitForExit = (child: ChildProcess, timeoutMs: number): Promise<boolean> => {
-	if (child.exitCode !== null || child.signalCode !== null) {
-		return Promise.resolve(true)
+const waitForClose = async (closed: Promise<void>, timeoutMs: number): Promise<boolean> => {
+	const timeout = Promise.withResolvers<boolean>()
+	const timer = setTimeout(() => timeout.resolve(false), timeoutMs)
+	try {
+		return await Promise.race([closed.then(() => true), timeout.promise])
+	} finally {
+		clearTimeout(timer)
 	}
-	return new Promise((resolveExit) => {
-		const timer = setTimeout(() => {
-			child.off("exit", onExit)
-			resolveExit(false)
-		}, timeoutMs)
-		const onExit = () => {
-			clearTimeout(timer)
-			resolveExit(true)
-		}
-		child.once("exit", onExit)
-	})
 }
 
 const killProcessTree = (pid: number, signal: NodeJS.Signals): void => {
@@ -184,20 +177,22 @@ const killProcessTree = (pid: number, signal: NodeJS.Signals): void => {
 	}
 }
 
-const stopProcessByPid = async (child: ChildProcess): Promise<void> => {
+export const stopWorkerProcess = async (
+	child: ChildProcess,
+	closed: Promise<void>,
+): Promise<void> => {
 	const pid = child.pid
-	if (pid === undefined || child.exitCode !== null || child.signalCode !== null) {
+	if (pid === undefined) {
 		return
 	}
-	try {
-		process.kill(pid, "SIGTERM")
-	} catch {
-		return
+	if (child.exitCode === null && child.signalCode === null) {
+		child.kill("SIGTERM")
 	}
-	const exited = await waitForExit(child, 10_000)
-	if (!exited) {
+	if (!(await waitForClose(closed, 10_000))) {
 		killProcessTree(pid, "SIGKILL")
-		await waitForExit(child, 5000)
+		if (!(await waitForClose(closed, 5000))) {
+			throw new Error("The owned Worker process did not close after SIGKILL.")
+		}
 	}
 }
 
@@ -386,7 +381,6 @@ export const startAlchemyDev = async (
 		rmSync(envDir, { recursive: true, force: true })
 		throw error
 	}
-
 	const childEnv = { ...process.env }
 	if (options?.viteAllowedHost !== undefined) {
 		childEnv.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS = options.viteAllowedHost
@@ -451,6 +445,10 @@ export const startAlchemyDev = async (
 		throw error
 	}
 
+	// Worker subprocesses can keep the inherited pipes open after the dev process exits.
+	const closed = new Promise<void>((resolve) => {
+		child.once("close", () => resolve())
+	})
 	const logs: Array<string> = options?.logs ?? []
 	const output: StackOutput = { stage, logs, running: true }
 	stackOutputs.add(output)
@@ -555,7 +553,7 @@ export const startAlchemyDev = async (
 		output.running = false
 		options?.signal?.removeEventListener("abort", aborted)
 		clearTimeout(startupTimer)
-		await stopProcessByPid(child)
+		await stopWorkerProcess(child, closed)
 		rmSync(envDir, { recursive: true, force: true })
 	}
 	const crash = async () => {
@@ -564,8 +562,8 @@ export const startAlchemyDev = async (
 		clearTimeout(startupTimer)
 		if (child.pid !== undefined) {
 			killProcessTree(child.pid, "SIGKILL")
-			if (!(await waitForExit(child, 5000))) {
-				throw new Error("The owned Worker process did not exit after SIGKILL.")
+			if (!(await waitForClose(closed, 5000))) {
+				throw new Error("The owned Worker process did not close after SIGKILL.")
 			}
 		}
 		rmSync(envDir, { recursive: true, force: true })

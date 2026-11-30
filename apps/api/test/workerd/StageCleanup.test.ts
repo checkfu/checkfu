@@ -1,8 +1,11 @@
+import { spawn } from "node:child_process"
+import { once } from "node:events"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { localD1File, localR2File, removeStage } from "./StageCleanup.ts"
+import { stopWorkerProcess } from "./WorkerdStack.ts"
 
 const dirs: Array<string> = []
 
@@ -90,6 +93,43 @@ const stage = (
 }
 
 describe("removing a local stage", () => {
+	it("waits for the worker inherited from an already exited supervisor to flush its state", async () => {
+		const root = mkdtempSync(join(tmpdir(), "checkfu-alchemy-"))
+		dirs.push(root)
+		const flushed = join(root, "flushed")
+		const worker = `
+			const { writeFileSync } = require("node:fs")
+			process.stdin.once("end", () => {
+				setTimeout(() => writeFileSync(process.argv[1], "flushed"), 250)
+			})
+			process.stdin.resume()
+		`
+		const supervisor = spawn(
+			process.execPath,
+			[
+				"-e",
+				`const { spawn } = require("node:child_process")
+				process.once("SIGTERM", () => process.exit(0))
+				spawn(process.execPath, ["-e", ${JSON.stringify(worker)}, process.argv[1]], {
+					stdio: ["pipe", "inherit", "inherit"],
+				})
+				process.stdout.write("ready")`,
+				flushed,
+			],
+			{ stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" },
+		)
+		const closed = new Promise<void>((resolve) => {
+			supervisor.once("close", () => resolve())
+		})
+		await once(supervisor.stdout, "data")
+		try {
+			await stopWorkerProcess(supervisor, closed)
+			expect(existsSync(flushed)).toBe(true)
+		} finally {
+			await closed
+		}
+	})
+
 	it("names a local D1 database's file as workerd does", () => {
 		expect(localD1File("dev:3a201637-a57a-4169-ab9a-2ae735d8d3a4")).toBe(
 			"ccf08b91265da79b9c69dca6a8892ae647e02ca6dba45a25566dd51e80dfc8bb.sqlite",
