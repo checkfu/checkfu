@@ -11,6 +11,8 @@ Edge-hardened, extensible provider registry and wire-format runtime for `@earend
 
 ## Built-in providers
 
+[Checkfu Integrations](https://github.com/checkfu/integrations) supplies the OpenAI, Anthropic, and OpenRouter base URLs and authentication schemes. This package supplies the model defaults and maps the schemes to Checkfu deployment configuration.
+
 - `openai` (`OPENAI_API_KEY`, OpenAI Responses API)
 - `anthropic` (`ANTHROPIC_API_KEY`, Anthropic Messages API)
 - `openrouter` (`OPENROUTER_API_KEY`, routing Claude models to native Anthropic Messages and other models to OpenAI Chat Completions)

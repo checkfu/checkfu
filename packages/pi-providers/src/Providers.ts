@@ -1,3 +1,4 @@
+import { providers } from "@checkfu/integrations/providers"
 import { parsePinnedProviderBaseUrl } from "./Fetch.ts"
 import { isWireFormat, ownProperty } from "./Types.ts"
 import type {
@@ -7,10 +8,11 @@ import type {
 	ProviderSpec,
 } from "./Types.ts"
 
-export const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
-export const DEFAULT_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
-export const DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-export const DEFAULT_OPENROUTER_ANTHROPIC_BASE_URL = "https://openrouter.ai/api"
+export const DEFAULT_OPENAI_BASE_URL = providers.openai.endpoints["openai-responses"]
+export const DEFAULT_ANTHROPIC_BASE_URL = providers.anthropic.endpoints["anthropic-messages"]
+export const DEFAULT_OPENROUTER_BASE_URL = providers.openrouter.endpoints["openai-completions"]
+export const DEFAULT_OPENROUTER_ANTHROPIC_BASE_URL =
+	providers.openrouter.endpoints["anthropic-messages"]
 export const DEFAULT_CLOUDFLARE_AI_GATEWAY_HTTPS_ROOT = "https://gateway.ai.cloudflare.com/v1"
 export const DEFAULT_CLOUDFLARE_AI_GATEWAY_BINDING_ROOT =
 	"https://workers-binding.ai/ai-gateway/gateways"
@@ -30,14 +32,14 @@ export const defineProvider = <const T extends ProviderSpec>(spec: T): T => spec
 export const BUILTIN_PROVIDERS = [
 	defineProvider({
 		id: "openai",
-		name: "OpenAI",
+		name: providers.openai.name,
 		source: "builtin",
 		defaultModel: "gpt-6.2-sol",
 		defaultFormat: "openai-responses",
 		formats: ["openai-responses"],
 		baseUrl: DEFAULT_OPENAI_BASE_URL,
 		auth: {
-			kind: "bearer",
+			...providers.openai.auth,
 			env: "OPENAI_API_KEY",
 			label: "OpenAI API key",
 			keyPrefixes: ["sk-proj-", "sk-"],
@@ -47,15 +49,14 @@ export const BUILTIN_PROVIDERS = [
 	}),
 	defineProvider({
 		id: "anthropic",
-		name: "Anthropic",
+		name: providers.anthropic.name,
 		source: "builtin",
 		defaultModel: "claude-sonnet-5-5",
 		defaultFormat: "anthropic-messages",
 		formats: ["anthropic-messages"],
 		baseUrl: DEFAULT_ANTHROPIC_BASE_URL,
 		auth: {
-			kind: "api_key_header",
-			header: "x-api-key",
+			...providers.anthropic.auth,
 			env: "ANTHROPIC_API_KEY",
 			label: "Anthropic API key",
 			keyPrefixes: ["sk-ant-"],
@@ -65,14 +66,14 @@ export const BUILTIN_PROVIDERS = [
 	}),
 	defineProvider({
 		id: "openrouter",
-		name: "OpenRouter",
+		name: providers.openrouter.name,
 		source: "builtin",
 		defaultModel: "openrouter/anthropic/claude-sonnet-5.5",
 		defaultFormat: "openai-completions",
 		formats: ["anthropic-messages", "openai-completions"],
 		baseUrl: DEFAULT_OPENROUTER_BASE_URL,
 		auth: {
-			kind: "bearer",
+			...providers.openrouter.auth,
 			env: "OPENROUTER_API_KEY",
 			label: "OpenRouter API key",
 			keyPrefixes: ["sk-or-"],
