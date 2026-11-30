@@ -22,23 +22,20 @@ export const isSource = (source: string): source is Source => Object.hasOwn(sour
 export const providerEvents = (source: Source): ReadonlyArray<string> =>
 	source === "webhook" || source === "discord" ? [] : webhooks[source].events
 
-type Wire = Partial<
-	Record<
-		| "id"
-		| "path"
-		| "type"
-		| "deployment_id"
-		| "signing_secret"
-		| "event"
-		| "source_account"
-		| "needs_signing_secret"
-		| "data"
-		| "next_cursor"
-		| "status"
-		| "verification_token",
-		unknown
-	>
->
+interface Wire {
+	readonly id?: unknown
+	readonly path?: unknown
+	readonly type?: unknown
+	readonly deployment_id?: unknown
+	readonly signing_secret?: unknown
+	readonly event?: unknown
+	readonly source_account?: unknown
+	readonly needs_signing_secret?: unknown
+	readonly data?: unknown
+	readonly next_cursor?: unknown
+	readonly status?: unknown
+	readonly verification_token?: unknown
+}
 
 const isRecord = (value: unknown): value is Wire =>
 	typeof value === "object" && value !== null && !Array.isArray(value)
