@@ -4,7 +4,6 @@ import { Input } from "@checkfu/ui/input"
 import { Link } from "@tanstack/react-router"
 import type * as React from "react"
 import type { Lookup } from "../queries.ts"
-import { fileMountError } from "../session-resources.ts"
 import type { ResourceDraft } from "../session-resources.ts"
 
 type File = Extract<ResourceDraft, { type: "file" }>
@@ -12,15 +11,16 @@ type File = Extract<ResourceDraft, { type: "file" }>
 export default function SavedFileFields({
 	draft,
 	check,
+	error,
 	onChange,
 }: {
 	readonly draft: File
 	readonly check:
 		| (Lookup<string> & { readonly retry: () => void; readonly signedOut?: boolean })
 		| undefined
+	readonly error: string | undefined
 	readonly onChange: (draft: File) => void
 }): React.JSX.Element {
-	const error = fileMountError(draft)
 	return (
 		<>
 			{check?.state === "active" ? (

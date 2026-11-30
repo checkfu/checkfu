@@ -1,3 +1,4 @@
+import { isRelativeFileMountPath } from "@checkfu/sdk/PathSegment"
 import { useQueries } from "@tanstack/react-query"
 import { isSignedOut } from "../api.ts"
 import { artifactQuery, fileQuery, lookup, memoryStoreQuery } from "../queries.ts"
@@ -12,10 +13,35 @@ export type MountCheck = Lookup<string> & {
 	readonly signedOut?: boolean
 }
 
-export const artifactMountErrors = (drafts: ReadonlyArray<ResourceDraftRow>) => {
+export const resourceMountErrors = (
+	drafts: ReadonlyArray<ResourceDraftRow>,
+	checks: ReadonlyMap<string, MountCheck>,
+) => {
 	const errors = new Map<string, string>()
 	const owners = new Map<string, string>()
+	const files = new Map<string, string>()
 	for (const draft of drafts) {
+		if (draft.type === "file") {
+			const check = checks.get(draft.key)
+			const path =
+				draft.mountPath === "" && check?.state === "active" ? check.found : draft.mountPath
+			if (path === "") {
+				continue
+			}
+			if (!isRelativeFileMountPath(path)) {
+				errors.set(draft.key, "Enter a relative path inside the session's uploads directory.")
+				continue
+			}
+			for (const [key, other] of files) {
+				if (path === other || path.startsWith(`${other}/`) || other.startsWith(`${path}/`)) {
+					const message = "Choose File paths that are neither equal nor inside one another."
+					errors.set(key, message)
+					errors.set(draft.key, message)
+				}
+			}
+			files.set(draft.key, path)
+			continue
+		}
 		if (draft.type !== "artifact" || draft.mountPath === "") {
 			continue
 		}

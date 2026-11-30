@@ -26,7 +26,6 @@ import { selection } from "../selection.ts"
 import { useVaultList } from "../vault-list.ts"
 import {
 	checkoutError,
-	fileMountError,
 	namesResource,
 	resourceBody,
 	resourceIdentity,
@@ -45,7 +44,7 @@ import {
 } from "./session-credential-choices.ts"
 import type { ExplicitCredentials } from "./session-credential-choices.ts"
 
-import { artifactMountErrors, useMountChecks } from "./resource-checks.ts"
+import { resourceMountErrors, useMountChecks } from "./resource-checks.ts"
 import type { ResourceDraftRow } from "./resource-checks.ts"
 
 const MachineCredentialFields = lazy(async () => ({
@@ -205,7 +204,7 @@ export function NewSessionPage({
 		}
 	}
 	const mountChecks = useMountChecks(resources)
-	const mountErrors = artifactMountErrors(resources)
+	const mountErrors = resourceMountErrors(resources, mountChecks)
 	const ready =
 		agentId !== "" &&
 		environmentId !== "" &&
@@ -214,7 +213,6 @@ export function NewSessionPage({
 			(resource) =>
 				namesResource(resource) &&
 				checkoutError(resource) === undefined &&
-				fileMountError(resource) === undefined &&
 				(resource.type === "github_repository" ||
 					mountChecks.get(resource.key)?.state === "active"),
 		)
@@ -485,7 +483,7 @@ export function NewSessionPage({
 											type: "file",
 											key: file.id,
 											fileId: file.id,
-											mountPath: file.filename,
+											mountPath: "",
 										},
 									])
 								}

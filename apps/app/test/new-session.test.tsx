@@ -258,7 +258,10 @@ const selectAttachment = async (container: HTMLElement): Promise<void> => {
 		throw new Error("No file attachment field.")
 	}
 	await act(async () => {
-		Object.defineProperty(input, "files", { value: [new File(["bytes"], "input.bin")] })
+		Object.defineProperty(input, "files", {
+			configurable: true,
+			value: [new File(["bytes"], "input.bin")],
+		})
 		input.dispatchEvent(new Event("change", { bubbles: true }))
 	})
 	await settle()
@@ -1472,6 +1475,58 @@ it("retains the selected File and path when the owner refuses an explicit create
 		expect(started()).toHaveLength(2)
 	} finally {
 		refreshed.resolve()
+		page.unmount()
+	}
+})
+
+it("keeps uploaded Files while fixing duplicate, nested and literal mount paths", async () => {
+	const { fileId, started } = server()
+	const fetch = globalThis.fetch
+	const files = ["file_second", "file_third"]
+	let uploads = 0
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+		if (typeof input === "string" && input.startsWith("/v1/files?")) {
+			const id = files[uploads++]
+			return Response.json({ id, filename: "input.bin" }, { status: 201 })
+		}
+		if (typeof input === "string" && files.some((id) => input === `/v1/files/${id}`)) {
+			return Response.json({ type: "file", id: input.split("/").at(-1), filename: "input.bin" })
+		}
+		return fetch(input, init)
+	})
+	const page = await open(fileId)
+	try {
+		const inputs = () =>
+			[...page.container.querySelectorAll("input")].filter((input) =>
+				[...(input.labels ?? [])].some((label) => label.textContent === "File mount path"),
+			)
+		await selectAttachment(page.container)
+		await vi.waitFor(() => expect(inputs()).toHaveLength(2))
+		await selectAttachment(page.container)
+		await vi.waitFor(() => expect(inputs()).toHaveLength(3))
+		const [second, third, saved] = inputs()
+		expect(saved?.value).toBe("")
+		const invalid = () => inputs().map((input) => input.getAttribute("aria-invalid"))
+		await vi.waitFor(() => expect(invalid()).toEqual(["true", "true", "true"]))
+		await type(third!, "input.bin/notes")
+		expect(invalid()).toEqual(["true", "true", "true"])
+		await submit(page.container.querySelector("form"))
+		expect(started()).toEqual([])
+		await type(second!, " input.bin")
+		await type(third!, "input.bin ")
+		await vi.waitFor(() => expect(button(page.container, START).disabled).toBe(false))
+		await submit(page.container.querySelector("form"))
+		expect(started().map(({ body }) => body)).toEqual([
+			expect.objectContaining({
+				resources: [
+					{ type: "file", file_id: files[0], mount_path: " input.bin" },
+					{ type: "file", file_id: files[1], mount_path: "input.bin " },
+					{ type: "file", file_id: fileId },
+				],
+			}),
+		])
+		expect(uploads).toBe(2)
+	} finally {
 		page.unmount()
 	}
 })

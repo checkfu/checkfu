@@ -1,8 +1,4 @@
-import {
-	ARTIFACT_MOUNT_ROOT,
-	isArtifactMountName,
-	isRelativeFileMountPath,
-} from "@checkfu/sdk/PathSegment"
+import { ARTIFACT_MOUNT_ROOT, isArtifactMountName } from "@checkfu/sdk/PathSegment"
 import type { CreateSessionBody } from "@checkfu/sdk/Api"
 import type { JsonSession } from "@checkfu/sdk/client"
 
@@ -114,13 +110,6 @@ const filled = (value: string): string | undefined => {
 	return trimmed === "" ? undefined : trimmed
 }
 
-export const fileMountError = (draft: ResourceDraft): string | undefined =>
-	draft.type === "file" &&
-	draft.mountPath.trim() !== "" &&
-	!isRelativeFileMountPath(draft.mountPath.trim())
-		? "Enter a relative path inside the session's uploads directory."
-		: undefined
-
 export const artifactMountError = (name: string): string | undefined =>
 	name !== "" && !isArtifactMountName(name)
 		? `Enter a single directory name under ${ARTIFACT_MOUNT_ROOT}.`
@@ -165,14 +154,12 @@ export const resourceBody = (draft: ResourceDraft): ResourceBody => {
 			}
 		case "skill":
 			return { type: draft.type, artifact_id: draft.artifactId.trim(), ...versionOf(draft.version) }
-		case "file": {
-			const path = filled(draft.mountPath)
+		case "file":
 			return {
 				type: "file",
 				file_id: draft.fileId,
-				...(path === undefined ? {} : { mount_path: path }),
+				...(draft.mountPath === "" ? {} : { mount_path: draft.mountPath }),
 			}
-		}
 	}
 }
 

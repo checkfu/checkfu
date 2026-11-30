@@ -57,7 +57,7 @@ export function AutomationContextFields({
 							...current,
 							resources: [
 								...current.resources,
-								{ type: "file", fileId: file.id, key: file.id, mountPath: file.filename },
+								{ type: "file", fileId: file.id, key: file.id, mountPath: "" },
 							],
 						}))
 					}

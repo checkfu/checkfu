@@ -17,7 +17,9 @@ Open the `Dashboard` URL that `checkfu deploy` prints and sign in with the deplo
 
 On **New session**, enter a **Task** to give the Agent its first message with the selected resources and settings. The message starts a turn when the Session is created. Leave **Task** empty to set up the Session before sending an instruction.
 
-On a server running this revision, open **Webhooks** to inspect registered endpoints and their delivery attempts. Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api) to register, rotate, or redeliver. Upload Files through the checkout-built CLI or HTTP API.
+Upload Files directly from the New Session or Automation form. Files are mounted read-only under `/mnt/session/uploads`. Leave **File mount path** empty to use the saved filename. If two paths match or one sits inside the other, change one path to continue. The uploaded Files stay attached while you edit their paths.
+
+Open **Webhooks** to inspect registered endpoints and their delivery attempts. Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api) to register, rotate, or redeliver.
 
 **Export as code** downloads `agents/<name>.md` and a `checkfu-lock.json`. Unzip it into a project and run `checkfu apply . --dry-run`. See [Agents as code](/guides/agents-as-code).
 
