@@ -106,7 +106,6 @@ class CheckfuLifecycleApi extends Domain.Api("CheckfuLifecycleApi", {
 		"CreateEnvironment",
 		"AdmitSession",
 		"SendUserMessage",
-		"SelectSessionRuntime",
 		"ClaimIdempotencyKey",
 	],
 	views: ["AgentView", "AgentVersionByNumberView", "EnvironmentView", "SessionView"],

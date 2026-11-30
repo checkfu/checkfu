@@ -93,6 +93,7 @@ export const REQUIRED_REPLAY_RULES = [
 export const REQUIRED_REPLAY_OUTCOMES = [
 	"Session.CreateSession → session.created",
 	"Session.CreateSession ✗ SessionAlreadyExists",
+	"Session.SelectSessionRuntime → session.runtime_selected",
 	"Session.SendUserMessage → user.message",
 	"Session.SendUserMessage → session.status_running",
 	"Session.SendUserMessage ✗ SessionNotFound",

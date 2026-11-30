@@ -1716,8 +1716,12 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 								: null
 					const preview = yield* SubscriptionRef.make(previewName(pinned?.runtime))
 					const previews = SubscriptionRef.changes(preview).pipe(
-						Stream.switchMap((lane) => (lane === null ? Stream.empty : watchPreviews(lane))),
-						Stream.catchCause(() => Stream.empty),
+						Stream.changes,
+						Stream.switchMap((lane) =>
+							lane === null
+								? Stream.empty
+								: watchPreviews(lane).pipe(Stream.catchCause(() => Stream.empty)),
+						),
 						Stream.filter(() => caughtUp),
 						Stream.map((packet) => ({ type: "preview", packet }) as const),
 					)
