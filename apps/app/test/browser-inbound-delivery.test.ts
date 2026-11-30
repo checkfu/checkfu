@@ -62,6 +62,22 @@ it.skipIf(!required && !chrome)(
 				readonly id: string
 				readonly status: string
 			}>(`/v1/deployments/${created.body.id}`, (resource) => resource.status === "active")
+			await api.pollResourceReady<{
+				readonly data: ReadonlyArray<{
+					readonly id: string
+					readonly name: string
+					readonly status: string
+					readonly archived_at: string | null
+				}>
+			}>("/v1/deployments?limit=100&order=desc", ({ data }) =>
+				data.some(
+					({ id, name, status, archived_at }) =>
+						id === deployment.id &&
+						name === automationName &&
+						status === "active" &&
+						archived_at === null,
+				),
+			)
 			const forward: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)
