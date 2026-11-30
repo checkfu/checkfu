@@ -84,7 +84,7 @@ export default {
 				}),
 			})
 			if (!response.ok) {
-				await response.body?.cancel()
+				void response.body?.cancel().catch(() => undefined)
 				return failure()
 			}
 			const answer = await response.json()

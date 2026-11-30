@@ -32,10 +32,11 @@ const result = {
 const providerAnswer = (finish_reason, message) =>
 	Response.json({ choices: [{ finish_reason, message }] })
 
-const step = async (tool_results = [], number = 1) => {
+const step = async (tool_results = [], number = 1, signal) => {
 	const response = await worker.fetch(
 		new Request("https://harness.example.test/step", {
 			method: "POST",
+			signal,
 			headers: { authorization: "Bearer " + token },
 			body: encodeStep({
 				version: 1,
@@ -71,6 +72,42 @@ const example = (answer) => {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it.each([429, 500, 302])(
+	"returns a provider HTTP %i failure while cleanup is pending",
+	async (status) => {
+		const cancel = Promise.withResolvers()
+		const cleanup = Promise.withResolvers()
+		const abort = new AbortController()
+		const { requests, step } = example(
+			() =>
+				new Response(
+					new ReadableStream({
+						cancel() {
+							cancel.resolve()
+							return cleanup.promise
+						},
+					}),
+					{ status },
+				),
+		)
+		const result = step([], 1, abort.signal)
+		try {
+			await cancel.promise
+			abort.abort()
+			expect(await result).toMatchObject({ type: "error" })
+			expect(requests).toHaveLength(1)
+		} finally {
+			cleanup.reject(new Error("fixture cleanup failed"))
+		}
+	},
+)
+
+it("returns a provider failure for a bodyless response", async () => {
+	const { requests, step } = example(() => new Response(null, { status: 429 }))
+	expect(await step()).toMatchObject({ type: "error" })
+	expect(requests).toHaveLength(1)
+})
 
 it("preserves tool result status and text in the original order", async () => {
 	const { requests, step } = example(() => providerAnswer("stop", { content: "Done." }))
