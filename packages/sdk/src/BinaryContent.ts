@@ -1,17 +1,66 @@
 import * as Effect from "effect/Effect"
+import * as Option from "effect/Option"
 import * as Stream from "effect/Stream"
+import * as HttpClientResponse from "effect/http/HttpClientResponse"
 import { APIConnectionError } from "./Errors.ts"
+import { cancelResponseBody, streamResponseBody } from "./Transport.ts"
 
-export const collectBinaryContent = <E>(
-	stream: Stream.Stream<Uint8Array, E>,
+const byteCount = (value: string | undefined): bigint | undefined =>
+	value !== undefined && /^\d+$/u.test(value) ? BigInt(value) : undefined
+
+const rangeLength = (value: string | undefined): bigint | undefined => {
+	const match = value === undefined ? null : /^bytes (\d+)-(\d+)\/(\d+|\*)$/iu.exec(value)
+	if (match === null) {
+		return undefined
+	}
+	const start = byteCount(match[1])
+	const end = byteCount(match[2])
+	const total = byteCount(match[3])
+	if (
+		start === undefined ||
+		end === undefined ||
+		end < start ||
+		(match[3] !== "*" && (total === undefined || end >= total))
+	) {
+		return undefined
+	}
+	return end - start + 1n
+}
+
+export const collectBinaryContent = (
+	response: HttpClientResponse.HttpClientResponse,
 	maxBytes: number,
 	label: string,
 ) =>
-	Effect.suspend(() => {
+	Effect.gen(function* () {
+		const { headers, status } = response
+		const coding = headers["content-encoding"]?.trim().toLowerCase()
+		const identity = coding === undefined || coding === "identity"
+		const length = identity ? byteCount(headers["content-length"]) : undefined
+		const range = identity && status === 206 ? rangeLength(headers["content-range"]) : undefined
+		if (length !== undefined && range !== undefined && length !== range) {
+			yield* cancelResponseBody(response)
+			return yield* new APIConnectionError({
+				message: `${label} has conflicting Content-Length and Content-Range headers.`,
+				transient: false,
+			})
+		}
+		const expected = range ?? length
+		if (expected !== undefined && expected > BigInt(maxBytes)) {
+			yield* cancelResponseBody(response)
+			return yield* new APIConnectionError({
+				message: `${label} exceeds ${maxBytes} bytes.`,
+				transient: false,
+			})
+		}
+		const expectedBytes = expected === undefined ? undefined : Number(expected)
 		let bytes = new Uint8Array(0)
 		let size = 0
 		let reads = 0
-		return stream.pipe(
+		const web = HttpClientResponse.toWeb(response)
+		const body =
+			Option.isSome(web) && web.value.body === null ? Stream.empty : streamResponseBody(response)
+		return yield* body.pipe(
 			Stream.runForEach(
 				Effect.fn(function* (chunk) {
 					reads += 1
@@ -28,6 +77,12 @@ export const collectBinaryContent = <E>(
 							transient: false,
 						})
 					}
+					if (expectedBytes !== undefined && nextSize > expectedBytes) {
+						return yield* new APIConnectionError({
+							message: `${label} exceeds the expected ${expectedBytes} bytes.`,
+							transient: false,
+						})
+					}
 					if (nextSize > bytes.byteLength) {
 						const next = new Uint8Array(
 							Math.min(maxBytes, Math.max(nextSize, bytes.byteLength * 2)),
@@ -39,6 +94,15 @@ export const collectBinaryContent = <E>(
 					size = nextSize
 				}),
 			),
-			Effect.map(() => (size === bytes.byteLength ? bytes : bytes.slice(0, size))),
+			Effect.flatMap(() =>
+				expectedBytes !== undefined && size !== expectedBytes
+					? Effect.fail(
+							new APIConnectionError({
+								message: `Expected ${expectedBytes} bytes of ${label.toLowerCase()} and received ${size}.`,
+								transient: true,
+							}),
+						)
+					: Effect.succeed(size === bytes.byteLength ? bytes : bytes.slice(0, size)),
+			),
 		)
 	})

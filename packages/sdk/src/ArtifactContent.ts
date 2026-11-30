@@ -27,8 +27,6 @@ import type {
 	WithResponseRequestOptions,
 } from "./Runtime.ts"
 
-import { streamResponseBody } from "./Transport.ts"
-
 type ArtifactId = PathParam<"artifacts", "getFileContent", "artifact_id">
 type ArtifactVersion = PathParam<"artifacts", "getFileContent", "version">
 type ArtifactContentQuery = EndpointQuery<"artifacts", "getFileContent">
@@ -83,7 +81,7 @@ class EffectArtifactFileVersions extends EffectArtifactsVersionsResource {
 								responseMode: "decoded-and-response",
 							})
 							const bytes = yield* collectBinaryContent(
-								streamResponseBody(response),
+								response,
 								MAX_ARTIFACT_FILE_BYTES,
 								"Artifact file content",
 							)

@@ -31,7 +31,6 @@ import type {
 	WithResponse,
 	WithResponseRequestOptions,
 } from "./Runtime.ts"
-import { streamResponseBody } from "./Transport.ts"
 
 export const decodeFileContentResponse = HttpApiClient.decodeResponse(CheckfuApi, {
 	group: "files",
@@ -172,11 +171,7 @@ export class EffectFiles extends EffectFilesResource {
 								return [new Uint8Array(0), response] as const
 							}
 							if (response.status === 200 || response.status === 206) {
-								const bytes = yield* collectBinaryContent(
-									streamResponseBody(response),
-									MAX_FILE_BYTES,
-									"File content",
-								)
+								const bytes = yield* collectBinaryContent(response, MAX_FILE_BYTES, "File content")
 								return [bytes, response] as const
 							}
 							yield* decodeFileContentResponse(response)

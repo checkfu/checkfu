@@ -18,6 +18,119 @@ const effectContent = <T>(
 		),
 	)
 
+it.each([
+	{ status: 200, headers: { "content-length": "4" } },
+	{ status: 206, headers: { "content-range": "bytes 1-3/9" } },
+	{
+		status: 206,
+		headers: { "content-range": "bytes 9007199254740993-9007199254740995/9007199254740996" },
+	},
+])(
+	"rejects a short identity response with status $status in both file facades",
+	async ({ status, headers }) => {
+		const fetch: typeof globalThis.fetch = async () =>
+			new Response(Uint8Array.of(1, 2), { status, headers })
+		const client = new Checkfu({ ...common, fetch, maxRetries: 0 })
+		const error = { _tag: "APIConnectionError", transient: true }
+		try {
+			const request = client.files.content(id)
+			await expect(request).rejects.toMatchObject(error)
+			await expect(request.withResponse()).rejects.toMatchObject(error)
+		} finally {
+			await client.close()
+		}
+		await expect(
+			effectContent(fetch, (sdk) => sdk.files.content(id, { maxRetries: 0 })),
+		).rejects.toMatchObject(error)
+	},
+)
+
+it("retries a short file without exposing bytes from the unsuccessful response", async () => {
+	const recovered = Uint8Array.of(0, 3, 128, 255)
+	let calls = 0
+	const client = new Checkfu({
+		...common,
+		maxRetries: 1,
+		fetch: async () => {
+			calls += 1
+			return new Response(calls === 1 ? Uint8Array.of(9, 9) : recovered, {
+				headers: { "content-length": "4", "request-id": `req_${calls}` },
+			})
+		},
+	})
+	try {
+		const result = await client.files.content(id).withResponse()
+		expect(result.data).toEqual(recovered)
+		expect(result.requestId).toBe("req_2")
+		expect(new Uint8Array(await result.response.arrayBuffer())).toEqual(recovered)
+		expect(calls).toBe(2)
+	} finally {
+		await client.close()
+	}
+})
+
+it("uses delivered bytes when the transport has decoded the file", async () => {
+	const fetch: typeof globalThis.fetch = async () =>
+		new Response(Uint8Array.of(6, 7), {
+			headers: { "content-encoding": "gzip", "content-length": "256" },
+		})
+	expect(await effectContent(fetch, (sdk) => sdk.files.content(id))).toEqual(Uint8Array.of(6, 7))
+})
+
+it("accepts an empty file with an explicit zero length", async () => {
+	const fetch: typeof globalThis.fetch = async () =>
+		new Response(null, { headers: { "content-length": "0" } })
+	expect(await effectContent(fetch, (sdk) => sdk.files.content(id))).toEqual(new Uint8Array())
+})
+
+it.each([
+	{ status: 206, headers: { "content-length": "4", "content-range": "bytes 1-2/9" } },
+	{ status: 200, headers: { "content-length": "9007199254740992" } },
+	{ status: 206, headers: { "content-range": "bytes 0-9007199254740992/*" } },
+])(
+	"cancels contradictory or oversized $status bodies before reading",
+	async ({ status, headers }) => {
+		let calls = 0
+		let reads = 0
+		let cancellations = 0
+		const releaseCancel = Promise.withResolvers<void>()
+		const body = new ReadableStream<Uint8Array>(
+			{
+				pull(controller) {
+					reads += 1
+					controller.enqueue(Uint8Array.of(1, 2))
+					controller.close()
+				},
+				cancel() {
+					cancellations += 1
+					return releaseCancel.promise
+				},
+			},
+			{ highWaterMark: 0 },
+		)
+		const client = new Checkfu({
+			...common,
+			fetch: async () => {
+				calls += 1
+				return new Response(body, { status, headers })
+			},
+		})
+		try {
+			await expect(client.files.content(id)).rejects.toMatchObject({
+				_tag: "APIConnectionError",
+				transient: false,
+			})
+			expect(calls).toBe(1)
+			expect(reads).toBe(0)
+			expect(cancellations).toBe(1)
+			expect(body.locked).toBe(false)
+		} finally {
+			releaseCancel.resolve()
+			await client.close()
+		}
+	},
+)
+
 describe("conditional file downloads", () => {
 	it.each([
 		{
@@ -129,7 +242,7 @@ describe("conditional file downloads", () => {
 
 	it.each([
 		[200, {}],
-		[206, { "content-length": "4", "content-range": "bytes 0-3/4" }],
+		[206, { "content-range": `bytes 0-${MAX_FILE_BYTES - 1}/${MAX_FILE_BYTES}` }],
 	] as const)("stops at the actual byte limit on a %i response", async (status, headers) => {
 		const chunk = new Uint8Array(MAX_FILE_BYTES / 8)
 		const releaseCancel = Promise.withResolvers<void>()
