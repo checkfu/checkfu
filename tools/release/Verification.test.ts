@@ -517,13 +517,14 @@ it("credits only the API evidence that exercises inputs on actual Automation run
 	)
 })
 
-it("only credits a domain claim when its tag is in its own proof file", () => {
+it("only credits a domain claim when its tag is in its registered file", () => {
 	const fileProof = "test/Files.verify.test.ts"
 	const mountProof = "test/MountedSession.verify.test.ts"
+	const mountDecision = "test/MountedSession.test.ts"
 	const usageProof = "test/ModelUsage.verify.test.ts"
 	const oauthProof = "test/OAuthGrant.verify.test.ts"
 	expect(groups("domain").files.toSorted()).toEqual(
-		[usageProof, oauthProof, fileProof, mountProof].toSorted(),
+		[usageProof, oauthProof, fileProof, mountProof, mountDecision].toSorted(),
 	)
 	for (const [id, expected, wrong] of [
 		["model-usage-admission-proof", usageProof, fileProof],
@@ -533,6 +534,7 @@ it("only credits a domain claim when its tag is in its own proof file", () => {
 		["file-admission-guard", mountProof, fileProof],
 		["artifact-admission-guard", mountProof, fileProof],
 		["memory-admission-guard", mountProof, fileProof],
+		["mixed-mount-owner-check", mountDecision, mountProof],
 	] as const) {
 		const run = (file: string) => {
 			const template = execution()

@@ -13,10 +13,15 @@ import { encodeInitialMessages } from "../src/Session/InitialMessages.ts"
 import { MAX_MESSAGE_TEXT_LENGTH } from "../src/Session/SessionTypes.ts"
 import { SessionId } from "../src/Session/Session.id.ts"
 import {
+	MAX_SESSION_ARTIFACTS,
+	MAX_SESSION_FILES,
+	MAX_SESSION_MEMORY_STORES,
+	MAX_SESSION_SKILLS,
 	SessionResourceId,
 	fileMountPath,
 	artifactMountPath,
 	memoryMountPath,
+	skillMountPath,
 } from "../src/Session/SessionResource.ts"
 
 const fileMount = (id: string, size: number) => ({
@@ -296,3 +301,127 @@ it("checks two memory owners among file and artifact mounts in every admission m
 		}
 	}
 })
+
+it(
+	"checks every guarded owner at mixed mount capacity in all admission modes",
+	{ tags: ["acceptance", "mixed-mount-owner-check"] },
+	() => {
+		const files = Array.from({ length: MAX_SESSION_FILES }, (_, index) =>
+			fileMount(`file-${index}`, index + 1),
+		)
+		const artifacts = Array.from({ length: MAX_SESSION_ARTIFACTS }, (_, index) =>
+			artifactMount(`artifact-${index}`, 2),
+		)
+		const skills = Array.from({ length: MAX_SESSION_SKILLS }, (_, index) => {
+			const name = `skill-${index}`
+			return {
+				...artifactMount(name, 2),
+				type: "skill" as const,
+				description: "A mounted skill",
+				mount_path: skillMountPath(name),
+			}
+		})
+		const memory = Array.from({ length: MAX_SESSION_MEMORY_STORES }, (_, index) => {
+			const name = `memory-${index}`
+			return {
+				id: SessionResourceId.make(name),
+				type: "memory_store" as const,
+				memory_store_id: name,
+				access: "read_write" as const,
+				instructions: null,
+				name,
+				description: "",
+				mount_path: memoryMountPath(name, name),
+			}
+		})
+		const resources = [...files, ...artifacts, ...skills, ...memory]
+		const owners = {
+			files: files.map(({ file_id, sha256, size }) => ({
+				id: file_id,
+				state: { status: "ready", sha256, size },
+			})),
+			artifacts: [...artifacts, ...skills].map(({ artifact_id, version }) => ({
+				id: artifact_id,
+				state: { status: "active", version: version + 1 },
+			})),
+			memoryStores: memory.map(({ memory_store_id }) => ({
+				id: MemoryStoreId.make(memory_store_id),
+				state: { status: "active" },
+			})),
+		}
+		const writes: Array<unknown> = []
+		const record = (event: unknown) => {
+			writes.push(event)
+			return event
+		}
+		const target = { ...session, record }
+		for (const initial of initialModes) {
+			const command = new AdmitMountedSession({
+				session_id: session.id,
+				agent_id: agent.id,
+				agent_version: null,
+				environment_id: environment.id,
+				mcp_server_credentials: "[]",
+				title: null,
+				resources,
+				initial,
+			})
+			expect(decision.keyOf(command)).toEqual({
+				session: session.id,
+				agent: agent.id,
+				environment: environment.id,
+				files: owners.files.map(({ id }) => id),
+				artifacts: owners.artifacts.map(({ id }) => id),
+				memoryStores: owners.memoryStores.map(({ id }) => id),
+			})
+			const admit = (reads: typeof owners) =>
+				decision.decide({ session: target, agent, environment, ...reads }, command, context)
+			expect(admit(owners)).toMatchObject([
+				{
+					_tag: "session.created",
+					resources,
+					...(initial.type === "queue" ? { initial_messages: initial.plan } : {}),
+				},
+				...(initial.type === "start"
+					? [
+							{ _tag: "user.message", content: initial.content },
+							{ _tag: "session.status_running", turn: 1 },
+						]
+					: []),
+			])
+			writes.length = 0
+			for (const { id, state } of owners.files) {
+				for (const faulty of [
+					{ ...state, size: state.size + 1 },
+					{ ...state, sha256: "wrong" },
+				]) {
+					const files = owners.files.map((owner) =>
+						owner.id === id ? { id, state: faulty } : owner,
+					)
+					expect(admit({ ...owners, files }), id).toMatchObject({
+						_tag: "FileNotFound",
+						file_id: id,
+					})
+				}
+			}
+			for (const { id } of owners.artifacts) {
+				const stale = owners.artifacts.map((owner) =>
+					owner.id === id ? { id, state: { status: "active", version: 1 } } : owner,
+				)
+				expect(admit({ ...owners, artifacts: stale }), id).toMatchObject({
+					_tag: "ArtifactVersionNotFound",
+					artifact_id: id,
+					version: 2,
+				})
+			}
+			for (const { id } of owners.memoryStores) {
+				const memoryStores = owners.memoryStores.filter((owner) => owner.id !== id)
+				expect(admit({ ...owners, memoryStores }), id).toMatchObject({
+					_tag: "MemoryStoreNotFound",
+					memory_store_id: id,
+				})
+			}
+			expect(writes).toEqual([])
+		}
+	},
+)
