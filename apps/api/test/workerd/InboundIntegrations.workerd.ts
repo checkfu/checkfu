@@ -264,11 +264,14 @@ it(
 			if (firstIssueDelivery === undefined) {
 				throw new Error("The emulator did not record the successful issue delivery.")
 			}
-			expect(await emulatedGitHub.redeliver(firstIssueDelivery.id)).toMatchObject({
-				status_code: 200,
+			expect(firstIssueDelivery.payload).toMatchObject({
+				action: "opened",
+				repository: { id: repository.id },
 			})
+			await expect
+				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
+				.toBe(3)
 			const githubRuns = await listRuns()
-			expect(githubRuns.body.data).toHaveLength(3)
 			const githubRun = githubRuns.body.data.find((run) =>
 				listed.body.data.every((previous) => previous.session_id !== run.session_id),
 			)
@@ -279,6 +282,10 @@ it(
 				githubRun.session_id,
 				(session) => session.status === "idle" && session.turn === 1,
 			)
+			expect(await emulatedGitHub.redeliver(firstIssueDelivery.id)).toMatchObject({
+				status_code: 200,
+			})
+			expect((await listRuns()).body.data).toEqual(githubRuns.body.data)
 
 			const linear = await endpoint({
 				type: "linear",
