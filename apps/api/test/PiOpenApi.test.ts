@@ -187,6 +187,36 @@ describe("an agent's OpenAPI toolset in a session", () => {
 		})
 	})
 
+	it.each([
+		{ type: 'text/plain; note="a;b"; CHARSET="windows-1252"', chunks: [[0x80]], text: "€" },
+		{ type: "text/plain", chunks: [[0xe2], [0x82], [0xac]], text: "€" },
+		{ type: "text/plain; charset=unknown", chunks: [[0xe2, 0x82, 0xac]], text: "€" },
+		{
+			type: "application/json; charset=windows-1252",
+			chunks: [[0x22, 0xe2, 0x82, 0xac, 0x22]],
+			text: '"€"',
+		},
+	])("decodes the HTTP body for $type", async ({ type, chunks, text }) => {
+		const { call } = session({
+			answer: () =>
+				new Response(
+					new ReadableStream<Uint8Array>({
+						start(controller) {
+							for (const chunk of chunks) {
+								controller.enqueue(new Uint8Array(chunk))
+							}
+							controller.close()
+						},
+					}),
+					{ headers: { "content-type": type } },
+				),
+		})
+		expect(await call("mcp__billing__getInvoice", { path: { id: "inv_1" } })).toEqual({
+			isError: false,
+			output: [{ type: "text", text: `HTTP 200\ncontent-type: ${type}\n\n${text}` }],
+		})
+	})
+
 	it("sends a call through the vault when the session bound a credential", async () => {
 		const { call, fetched, vaulted } = session({
 			credential: { vault_id: "vlt_1", credential_id: "vcrd_1" },
