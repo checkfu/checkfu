@@ -49,7 +49,7 @@ const readManifest = async (file: string) => {
 	} catch (error) {
 		if (Schema.isSchemaError(error)) {
 			throw new Error(
-				"This CLI and server use different deployment protocols. Update the CLI with `npm install -g checkfu@latest`, then retry.",
+				"This CLI and server use different deployment protocols. Build and install the CLI package from a current Checkfu checkout, then retry. See https://docs.checkfu.com/self-hosting/deploy.",
 				{ cause: error },
 			)
 		}
