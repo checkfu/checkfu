@@ -10,6 +10,37 @@ const version = 2
 const bytes = Uint8Array.of(0, 127, 255, 128)
 const config = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337" }
 
+it.each([
+	{ content: Uint8Array.of(0, 1), length: "4", transient: true },
+	{ content: Uint8Array.of(0, 1, 2), length: "2", transient: false },
+])(
+	"rejects an Artifact body whose size differs from its identity Content-Length",
+	async ({ content, length, transient }) => {
+		const fetch: typeof globalThis.fetch = async () =>
+			new Response(content, {
+				headers: { "content-type": "application/octet-stream", "content-length": length },
+			})
+		const client = new Checkfu({ ...config, fetch, maxRetries: 0 })
+		try {
+			await expect(
+				client.artifacts.versions.content(artifact, version, { file }).asResponse(),
+			).rejects.toMatchObject({
+				_tag: "APIConnectionError",
+				transient,
+			})
+		} finally {
+			await client.close()
+		}
+		await expect(
+			Effect.runPromise(
+				Effect.flatMap(CheckfuClient, (sdk) =>
+					sdk.artifacts.versions.content(artifact, version, { file }, { maxRetries: 0 }),
+				).pipe(Effect.provide(CheckfuClient.layerFetch({ ...config, fetch }))),
+			),
+		).rejects.toMatchObject({ _tag: "APIConnectionError", transient })
+	},
+)
+
 describe("version-pinned artifact bytes", () => {
 	it("fetches the selected version and preserves binary bytes and metadata in both facades", async () => {
 		let calls = 0

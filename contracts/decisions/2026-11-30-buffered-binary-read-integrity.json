@@ -1,0 +1,7 @@
+{
+	"before": "73cecad10abc0a14c576f4b94840075cc10200923e9ac8d452f9e30292e5fcd2",
+	"after": "d3eb21764e31a20008aae0969338a4d35b98388a2741a7aac6df25ac2cf07fa8",
+	"change": "Buffered File and Artifact downloads use comparable identity response lengths to detect incomplete bodies. The binary collector accepts the HTTP response so it can inspect headers and own cancellation.",
+	"compatibility": "File and Artifact download method signatures, response metadata and error types stay the same. A short body now produces a retryable connection error. Contradictory lengths and oversized bodies produce terminal connection errors. Compressed responses use the actual delivered-byte limit.",
+	"evidence": "packages/sdk/test/FileDownload.test.ts, packages/sdk/test/ArtifactContent.test.ts, and packages/sdk/test/BinaryContent.test.ts cover both SDK facades, retry isolation, exact and oversized range lengths, compressed responses, empty responses, and body cancellation."
+}
