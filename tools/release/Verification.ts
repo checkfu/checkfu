@@ -535,7 +535,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Keep unknown costs, pending requests, pagination and refresh failures visible beside a known model cost subtotal",
 		surfaces: ["ui"],
 		boundary:
-			"dashboard DOM and production HTTP client; response fixtures, not a native browser or model runtime",
+			"Production model usage panel mounted with BrowserHost and the dashboard HTTP client; controlled API replies",
 	},
 	{
 		id: "model-request-accounting",
@@ -588,7 +588,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		promise:
 			"Show unavailable cost for a session without recorded requests and defer request history reads",
 		surfaces: ["ui"],
-		boundary: "dashboard DOM and production HTTP client; response fixtures",
+		boundary: "Production model usage panel mounted with BrowserHost; controlled API replies",
 		notApplicable:
 			"Only the dashboard renders cost availability and controls request history loading",
 	},
@@ -598,7 +598,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		file: suite.usageUi,
 		promise: "Display known zero model cost separately from unavailable pricing",
 		surfaces: ["ui"],
-		boundary: "dashboard DOM and production HTTP client; response fixtures",
+		boundary: "Production model usage panel mounted with BrowserHost; controlled API replies",
 		notApplicable: "Only the dashboard formats numeric prices for display",
 	},
 	{
