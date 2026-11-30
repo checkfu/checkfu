@@ -62,7 +62,7 @@ type DataStore = Resource<
 >
 const DataStore = Resource<DataStore>("Checkfu.Test.DataStore")
 
-it.live("checks the effective sandbox settings captured by the Alchemy plan", () =>
+it.live("checks both effective image pins captured by the Alchemy plan", () =>
 	Effect.gen(function* () {
 		const directory = yield* Effect.acquireRelease(
 			Effect.promise(() => mkdtemp(join(tmpdir(), "checkfu-apply-config-"))),
@@ -71,20 +71,22 @@ it.live("checks the effective sandbox settings captured by the Alchemy plan", ()
 		const envFile = join(directory, ".env")
 		const image = `registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${"b".repeat(64)}`
 		const differentImage = image.replace(/b+$/, "c".repeat(64))
+		const nativeImage = image.replace(/b+$/, "d".repeat(64))
 		const stack = Alchemy.Stack(
 			"CheckfuConfigQualification",
 			{ state: Alchemy.inMemoryState(), providers: Layer.empty },
 			Effect.succeed({}),
 		)
-		for (const [managed, configuredImage] of [
-			["1", image],
-			["1", differentImage],
-			["0", image],
+		for (const [managed, configuredImage, configuredNative] of [
+			["1", image, nativeImage],
+			["1", image, differentImage],
+			["1", differentImage, nativeImage],
+			["0", image, nativeImage],
 		] as const) {
 			yield* Effect.promise(() =>
 				writeFile(
 					envFile,
-					`CHECKFU_MANAGED_DEPLOYMENT=${managed}\nCHECKFU_SANDBOX_IMAGE=${configuredImage}\n`,
+					`CHECKFU_MANAGED_DEPLOYMENT=${managed}\nCHECKFU_SANDBOX_IMAGE=${configuredImage}\nCHECKFU_NATIVE_HARNESS_IMAGE=${configuredNative}\n`,
 				),
 			)
 			const checked = yield* Alchemist.plan({
@@ -93,11 +95,13 @@ it.live("checks the effective sandbox settings captured by the Alchemy plan", ()
 				stage: "staging",
 				envFile,
 			}).pipe(
-				Effect.flatMap((plan) => Effect.result(requirePlannedSandbox(plan, image))),
+				Effect.flatMap((plan) => Effect.result(requirePlannedSandbox(plan, image, nativeImage))),
 				Effect.scoped,
 			)
 			expect(checked._tag).toBe(
-				managed === "1" && configuredImage === image ? "Success" : "Failure",
+				managed === "1" && configuredImage === image && configuredNative === nativeImage
+					? "Success"
+					: "Failure",
 			)
 		}
 	}).pipe(Effect.scoped, Effect.provide(Alchemist.layer())),

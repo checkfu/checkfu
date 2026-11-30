@@ -111,6 +111,7 @@ const fakeAlchemy = (
 			return answer({
 				status: "found",
 				image: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+				nativeImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"b".repeat(64)}`,
 			})
 		}
 		if (command[0] === "query") {
@@ -249,6 +250,7 @@ describe("checkfu deploy", () => {
 				checkout: {
 					managed: true,
 					sandboxImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"a".repeat(64)}`,
+					nativeImage: `registry.cloudflare.com/${ACCOUNT}/checkfu-sandbox@sha256:${"b".repeat(64)}`,
 				},
 				env: deployEnv,
 				files: virtualFiles(checkout),
