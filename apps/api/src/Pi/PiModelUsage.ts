@@ -8,8 +8,8 @@ import type { MutableModels } from "@earendil-works/pi-ai/models"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import { requestCost, snapshotRequestPricing } from "./PiRequestPricing.ts"
-import { cancelledRequest, unknownRequest } from "./PiUsageReceipts.ts"
-import type { PiUsageRecorder } from "./PiUsageReceipts.ts"
+import { cancelledRequest, unknownRequest } from "../Harness/ProviderUsageReceipts.ts"
+import type { ProviderUsageRecorder } from "../Harness/ProviderUsageReceipts.ts"
 
 const countsOf = (message: AssistantMessage | null) => {
 	if (message === null) {
@@ -69,7 +69,7 @@ export const recordModelRequests = (
 	sessionId: string,
 	turn: () => number,
 	pricingFor: (model: Model<Api>) => ModelPriceEvidence,
-	recorder: PiUsageRecorder,
+	recorder: ProviderUsageRecorder,
 ): MutableModels => {
 	const observe = <TApi extends Api>(
 		model: Model<TApi>,

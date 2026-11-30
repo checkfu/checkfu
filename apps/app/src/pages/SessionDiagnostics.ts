@@ -138,9 +138,7 @@ const RuntimeSettings = Html.component({
 		models: {
 			query: FindModels,
 			args: ({ model }) =>
-				model.active && model.harness !== "custom"
-					? { value: model.model.trim(), harness: model.harness }
-					: undefined,
+				model.active ? { value: model.model.trim(), harness: model.harness } : undefined,
 			dropPrevious: true,
 			restore: false,
 		},
@@ -221,12 +219,10 @@ const RuntimeSettings = Html.component({
 									{
 										id: h.id("model"),
 										label: "Model",
-										...(model.harness === "custom"
-											? {}
-											: {
-													description:
-														"Choose a suggestion or enter a model ID configured for this deployment.",
-												}),
+										description:
+											model.harness === "custom"
+												? "Enter your harness model ID or choose a Checkfu-managed model."
+												: "Choose a suggestion or enter a model ID configured for this deployment.",
 									},
 									(attrs) => [
 										Input(h, { style: ui.code })
@@ -234,7 +230,7 @@ const RuntimeSettings = Html.component({
 												...attrs,
 												required: "",
 												autocomplete: "off",
-												list: model.harness === "custom" ? undefined : list,
+												list,
 											})
 											.value(model.model)
 											.on("focusin", RuntimeMessage.Focus())

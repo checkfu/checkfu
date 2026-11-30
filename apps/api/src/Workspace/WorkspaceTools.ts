@@ -62,7 +62,7 @@ const CopyFileArguments = Schema.Struct({
 export type CopyFileArguments = typeof CopyFileArguments.Type
 export const decodeCopyFileArguments = Schema.decodeUnknownOption(CopyFileArguments)
 
-const toolParameters = (argumentsSchema: Schema.Constraint): WorkspaceTool["parameters"] => {
+export const toolParameters = (argumentsSchema: Schema.Constraint): WorkspaceTool["parameters"] => {
 	const { schema, definitions } = Schema.toJsonSchemaDocument(argumentsSchema, {
 		onExcessProperty: "error",
 		referencePolicy: () => undefined,

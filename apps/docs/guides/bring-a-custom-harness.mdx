@@ -3,7 +3,7 @@ title: "Bring a custom harness"
 description: "Connect a harness running on your own Worker or server to Checkfu Sessions."
 ---
 
-A deployment operator can register one custom harness and select it on any Agent in that Checkfu deployment. The harness can run in a Cloudflare Worker, a Durable Object, or a service in a container. Checkfu maintains the Session turn record and grants workspace access through its standard tools. Your harness chooses how to call models and holds its own model credentials.
+A deployment operator can register one custom harness and select it on any Agent in that Checkfu deployment. The harness can run in a Cloudflare Worker, a Durable Object, or a service in a container. Checkfu maintains the Session turn record and grants workspace access through its standard tools. Your harness can call models with its own credentials or use a Checkfu-managed text model.
 
 ## Check a handler locally
 
@@ -35,7 +35,7 @@ export CHECKFU_CUSTOM_HARNESS_URL="https://my-harness.my-account.workers.dev/" &
   checkfu deploy
 ```
 
-Replace the example URL with the exact HTTPS endpoint receiving each step. The CLI saves the registration in the private per-stage `.env` under `deploy/stages/<stage>/` in your Checkfu config directory. The harness holds its own model credentials. The registration pair is enough to configure the model runtime for a custom-only deployment. A non-production local Alchemy dev stack also accepts a loopback HTTP URL. Each Agent version pins its harness choice and model ID, and the deployment supplies the implementation behind `custom`.
+Replace the example URL with the exact HTTPS endpoint receiving each step. The CLI saves the registration in the private per-stage `.env` under `deploy/stages/<stage>/` in your Checkfu config directory. The registration pair is enough when the harness supplies its own model credentials. A non-production local Alchemy dev stack also accepts a loopback HTTP URL. Each Agent version pins its harness choice and model ID, and the deployment supplies the implementation behind `custom`.
 
 ## Create an Agent and run a Session
 
@@ -85,6 +85,8 @@ A handler can send live previews with `Content-Type: application/x-ndjson`. Writ
 Checkfu displays preview frames while the step runs and records the terminal result in the Session.
 
 Checkfu validates calls against the tools it advertised and includes the result on the next step. Use an ID unique within the turn. When an MCP or OpenAPI tool requires approval, Checkfu waits for the Session's approval or denial. When you call an Agent-declared custom tool, Checkfu waits for the application to submit its result. The next step receives that result or a denial through the same tool-result input. The endpoint can report token usage with the final text reply.
+
+For a Checkfu-managed text model, set the Agent model to `checkfu/<provider>/<model>`, such as `checkfu/openai/gpt-4o-mini`. Set the matching OpenAI or Anthropic API key on the Checkfu deployment. Your endpoint can call `checkfu_generate_text` with `arguments: { "prompt": "Draft a title for the rail timetable." }`. The next step receives the text in `tool_results`. Checkfu uses the selected model and records each provider request in the Session's Usage panel. Include the instructions and conversation context you want to send in the prompt. Calls your endpoint makes directly to a provider are outside that ledger.
 
 Version 1 returns one `reply`, one `tool_call`, or `error` per step. The example Worker maps limited, filtered, or unrecognized provider completions to `error`.
 

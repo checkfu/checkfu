@@ -167,3 +167,138 @@ it.skipIf(!required && !chrome)(
 		}
 	},
 )
+
+it.skipIf(!required && !chrome)(
+	"selects a managed custom harness model and sees its receipt in Chrome",
+	{ tags: ["acceptance", "browser-custom-managed-model"], timeout: 420_000 },
+	async ({ signal }) => {
+		assert.ok(chrome)
+		const model = "checkfu/anthropic/claude-sonnet-5-5"
+		const name = "Reading list editor"
+		const prompt = "Give this reading list a short title."
+		const answer = "Summer Reading"
+		const provider = await startScriptedMessagesServer(() => ({ text: answer }))
+		const harness = await startScriptedCustomHarnessServer(({ input, tools, tool_results }) => {
+			const tool = tools.find(({ name }) => name === "checkfu_generate_text")
+			const result = tool_results[0]
+			if (tool === undefined || result?.is_error) {
+				return { version: 1, type: "error" }
+			}
+			return result === undefined
+				? {
+						version: 1,
+						type: "tool_call",
+						id: "title",
+						name: tool.name,
+						arguments: { prompt: input },
+					}
+				: { version: 1, type: "reply", text: result.text }
+		})
+		try {
+			const worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
+				anthropicBaseUrl: provider.baseUrl,
+				customHarness: harness.registration,
+				oauthProviderUrl: `${provider.baseUrl}/v1/messages`,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
+					stack: "ProviderCredentialsFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			try {
+				const { createResource } = piSessionHelpers({
+					baseUrl: () => worker.baseUrl,
+					agentId: () => "",
+					environmentId: () => "",
+				})
+				const environment = await createResource("/v1/environments", { name: "Reading list" })
+				await withDashboard(
+					(input, init) => {
+						const request = new Request(input, init)
+						const { pathname, search } = new URL(request.url)
+						return fetch(new Request(worker.baseUrl + pathname + search, request))
+					},
+					(origin) =>
+						withChrome(chrome, async (browser) => {
+							const { send, evaluate } = browser
+							const click = (label: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`[...document.querySelectorAll('button')].some(button => {
+						if (button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false;
+						button.click();
+						return true;
+					})`),
+									label,
+								)
+							const focus = (selector: string) =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+						const field = document.querySelector(${JSON.stringify(selector)});
+						if (!field || field.disabled) return false;
+						field.focus();
+						field.select();
+						return document.activeElement === field;
+					})()`),
+									selector,
+								)
+							const contains = (selector: string, text: string) =>
+								until(
+									() =>
+										evaluate<boolean>(
+											`document.querySelector(${JSON.stringify(selector)})?.innerText.includes(${JSON.stringify(text)})`,
+										),
+									text,
+								)
+							await send("Page.navigate", { url: `${origin}/agents/new` })
+							await enterDashboardKey(browser, TEST_API_KEY)
+							await click("Sign in")
+							await focus("#agent-name")
+							await send("Input.insertText", { text: name })
+							await evaluate(`(() => {
+						const harness = document.querySelector('#agent-harness');
+						harness.value = 'custom';
+						harness.dispatchEvent(new Event('change', { bubbles: true }));
+					})()`)
+							await focus("#agent-model")
+							await until(
+								() =>
+									evaluate<boolean>(
+										`[...document.querySelectorAll('#agent-model-suggestions option')].some(option => option.value === ${JSON.stringify(model)})`,
+									),
+								"the managed model suggestion",
+							)
+							await send("Input.insertText", { text: model })
+							await click("Create agent")
+							await contains("h1", name)
+							const agent = await evaluate<string>("location.pathname.split('/').at(-1)")
+							expect(agent).toMatch(/^agent_/u)
+							const session = await createResource("/v1/sessions", {
+								agent,
+								environment_id: environment.id,
+							})
+							await send("Page.navigate", { url: `${origin}/sessions/${session.id}` })
+							await focus('textarea[aria-label="Message"]')
+							await send("Input.insertText", { text: prompt })
+							await click("Send")
+							await contains('[aria-label="Session transcript"]', answer)
+							await click("Show requests")
+							const usage = '[aria-label="Model usage"]'
+							await contains(usage, "1 recorded request")
+							await contains(usage, "claude-sonnet-5-5")
+							await contains(usage, "Known subtotal")
+							expect(provider.calls.map(({ model }) => model)).toEqual(["claude-sonnet-5-5"])
+						}),
+					TEST_API_KEY,
+				)
+			} finally {
+				await worker.stop()
+			}
+		} finally {
+			await Promise.all([harness.close(), provider.close()])
+		}
+	},
+)
