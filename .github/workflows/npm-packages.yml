@@ -12,7 +12,13 @@ jobs:
     timeout-minutes: 6
     outputs:
       record-integrity: ${{ steps.pack.outputs.record-integrity }}
+      consumer-matrix: ${{ steps.consumers.outputs.matrix }}
     steps:
+      - name: Select the supported consumers
+        id: consumers
+        shell: bash
+        run: |
+          echo 'matrix={"include":[{"os":"ubuntu-latest","node":"22.0.0"},{"os":"ubuntu-latest","node":"22"},{"os":"macos-latest","node":"22.0.0"}]}' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
@@ -42,13 +48,7 @@ jobs:
     needs: candidate
     strategy:
       fail-fast: false
-      matrix:
-        # macOS runs only the minimum supported Node: the Free plan has five macOS runners, and a
-        # second macOS leg doubled the wait for one while Linux already covers both Node versions.
-        include:
-          - { os: ubuntu-latest, node: "22.0.0" }
-          - { os: ubuntu-latest, node: "22" }
-          - { os: macos-latest, node: "22.0.0" }
+      matrix: ${{ fromJSON(needs.candidate.outputs.consumer-matrix) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 6
     steps:
@@ -107,14 +107,14 @@ jobs:
       - name: Require identical verified bytes on every consumer
         env:
           RECORD_INTEGRITY: ${{ needs.candidate.outputs.record-integrity }}
+          CONSUMER_MATRIX: ${{ needs.candidate.outputs.consumer-matrix }}
         shell: bash
         run: |
           packages="$RUNNER_TEMP/checkfu-npm"
-          for os in ubuntu-latest macos-latest; do
-            for version in 22.0.0 22; do
-              cmp "$packages/candidates.json" "$RUNNER_TEMP/checkfu-npm-receipts/npm-receipt-$os-$version/qualified.json"
-            done
-          done
+          receipts="$(jq -er '.include[] | "npm-receipt-\(.os)-\(.node)"' <<< "$CONSUMER_MATRIX")"
+          while IFS= read -r receipt; do
+            cmp "$packages/candidates.json" "$RUNNER_TEMP/checkfu-npm-receipts/$receipt/qualified.json"
+          done <<< "$receipts"
           set -o noclobber
           cat "$packages/candidates.json" > "$packages/qualified.json"
           bun run release:build --verify "$packages" "$RECORD_INTEGRITY"
