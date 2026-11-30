@@ -10,6 +10,7 @@ import type {
 	CreateAgentBody,
 	CreateDeploymentBody,
 	CreateSessionBody,
+	SendSessionEventsBody,
 } from "@checkfu/sdk/Api"
 import * as Schema from "effect/Schema"
 import { stringify } from "yaml"
@@ -205,6 +206,17 @@ export const installCodingClients = async () => {
 					sdkSchedule,
 					cli: cliDriver(false),
 					yaml: cliDriver(true),
+					sendEvents: async (
+						surface: "sdk" | "cli",
+						id: string,
+						body: typeof SendSessionEventsBody.Encoded,
+					) => {
+						if (surface === "sdk") {
+							await sdk("sendEvents", { id, body })
+						} else {
+							await cli(["sessions:events", "send", "--session-id", id], body)
+						}
+					},
 					createAgent: async (surface: "sdk" | "cli" | "yaml", body: CreateAgentBody) =>
 						decodeId(
 							await (surface === "sdk"

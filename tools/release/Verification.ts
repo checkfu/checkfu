@@ -25,6 +25,7 @@ const suite = {
 	ui: "apps/app/test/user-journey.test.tsx",
 	uiSessionDiagnostics: "apps/app/test/session-diagnostics.test.ts",
 	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
+	browserSessionToolPause: "apps/app/test/browser-session-tool-pause.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
@@ -58,6 +59,7 @@ const suite = {
 	inboundIntegrations: "apps/api/test/workerd/InboundIntegrations.workerd.ts",
 	turnExecutors: "apps/api/test/workerd/TurnExecutor.workerd.ts",
 	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
+	toolPauseClients: "apps/api/test/workerd/ToolPauseClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
 	mountDecision: "packages/domain/test/MountedSession.test.ts",
@@ -129,6 +131,13 @@ const features = {
 		notApplicable: {
 			mcp: "MCP lists saved Session events and has no tool for a live reply subscription",
 			yaml: "Project and request YAML can start a turn; live replies are a stream with no request body",
+		},
+	},
+	"tool-pause-live-reply": {
+		promise: "Clear tentative text at a tool pause and retain one committed reply after answering",
+		notApplicable: {
+			mcp: "MCP can submit the result and list saved events. It has no live reply subscription.",
+			yaml: "Request YAML can supply a tool result. Live reply observation requires a stream.",
 		},
 	},
 	"file-mount": {
@@ -1169,6 +1178,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "harness-preview-approval",
+		feature: "tool-pause-live-reply",
 		group: "harnesses",
 		file: suite.harnesses,
 		promise:
@@ -1177,6 +1187,27 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"public SDK Session stream and durable tool actions; a custom harness streams across two steps with separately held preview frames",
 	},
+	{
+		id: "browser-session-tool-pause",
+		feature: "tool-pause-live-reply",
+		group: "browser",
+		file: suite.browserSessionToolPause,
+		promise: "Reload a paused Session, answer the tool call and observe one committed reply",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome drives the built dashboard and Workerd with a held custom harness stream. Independent HTTP history checks one answer and one saved reply after reload.",
+	},
+	...(["sdk", "cli"] as const).map((surface): Journey => ({
+		id: `tool-pause-live-reply-${surface}`,
+		feature: "tool-pause-live-reply",
+		group: surface === "sdk" ? "coding-sdk-mcp" : "coding-cli-yaml",
+		file: suite.toolPauseClients,
+		usesPackageCandidates: true,
+		promise: "Receive both previews through the installed client and submit the tool result once",
+		surfaces: [surface],
+		boundary:
+			"Installed package streams and answers through Workerd and the same held custom harness. Independent HTTP history checks the result and final reply.",
+	})),
 	{
 		id: "native-harness-interrupt-history",
 		group: "harnesses",
