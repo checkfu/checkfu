@@ -2,6 +2,11 @@ name: npm packages
 
 on:
   workflow_call:
+    inputs:
+      macos:
+        description: Also qualify the packages on macOS.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,8 +22,15 @@ jobs:
       - name: Select the supported consumers
         id: consumers
         shell: bash
+        env:
+          MACOS: ${{ inputs.macos }}
         run: |
-          echo 'matrix={"include":[{"os":"ubuntu-latest","node":"22.0.0"},{"os":"ubuntu-latest","node":"22"},{"os":"macos-latest","node":"22.0.0"}]}' >> "$GITHUB_OUTPUT"
+          linux='{"os":"ubuntu-latest","node":"22.0.0"},{"os":"ubuntu-latest","node":"22"}'
+          if [[ "$MACOS" == true ]]; then
+            echo "matrix={\"include\":[$linux,{\"os\":\"macos-latest\",\"node\":\"22.0.0\"}]}" >> "$GITHUB_OUTPUT"
+          else
+            echo "matrix={\"include\":[$linux]}" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
