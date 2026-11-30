@@ -1,4 +1,4 @@
-import { providerModelPrice } from "../src/Harness/ProviderModelUsage.ts"
+import { meteredModelStream, providerModelPrice } from "../src/Harness/ProviderModelUsage.ts"
 import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
 import { expect, it, vi } from "vitest"
 import { makeNativeModel } from "../src/Harness/Native/NativeModel.ts"
@@ -113,6 +113,35 @@ it("records zero cost when interruption wins after admission but before dispatch
 	} finally {
 		await provider.close()
 	}
+})
+
+it("does not complete a preview after cancellation during terminal settlement", async () => {
+	const settling = Promise.withResolvers<void>()
+	const settled = Promise.withResolvers<void>()
+	const complete = vi.fn()
+	const frame =
+		'data: {"type":"response.completed","response":{"usage":{"input_tokens":12,"output_tokens":6}}}\n\n'
+	const upstream = new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(new TextEncoder().encode(frame))
+		},
+	})
+	const reader = meteredModelStream(
+		upstream,
+		"openai",
+		{ active: () => true, signal: AbortSignal.timeout(10_000), complete },
+		() => {
+			settling.resolve()
+			return settled.promise
+		},
+	).getReader()
+	const pending = reader.read()
+	await settling.promise
+	const stopped = reader.cancel()
+	settled.resolve()
+	await stopped
+	await expect(pending).resolves.toMatchObject({ done: true })
+	expect(complete).not.toHaveBeenCalled()
 })
 
 it.each([
