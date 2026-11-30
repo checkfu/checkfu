@@ -111,9 +111,13 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 	if (request.lastUserText !== productJourneyPrompt) {
 		return { kind: "http_error", status: 400, message: "Unknown handoff prompt." }
 	}
+	const [searchResult, ...toolOutputs] = request.toolOutputs
+	if (searchResult === undefined) {
+		return { kind: "tool_call", name: "tool_search", arguments: { query: "echo lookup" } }
+	}
 	const step = productJourneyStep(
 		(_id, index) => {
-			const text = request.toolOutputs[index]
+			const text = toolOutputs[index]
 			return text === undefined ? undefined : { text }
 		},
 		(name) => request.toolNames.includes(name),
