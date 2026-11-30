@@ -1,13 +1,19 @@
 import { createHash } from "node:crypto"
 import { describe, expect, it } from "@effect/vitest"
 import { WaitTimeout } from "@alchemy.run/domain"
+import * as Model from "@alchemy.run/domain/Model"
+import * as Deferred from "effect/Deferred"
+import * as Fiber from "effect/Fiber"
+import { MemoryAccess } from "../src/MemoryAccess.ts"
 import { readableMemoryStores, SessionMemoryAccess } from "../src/SessionMemoryAccess.ts"
 import { MemoryIndex } from "@checkfu/domain/Memory/MemoryIndex.view"
 import { MemoryStore } from "@checkfu/domain/Memory/MemoryStore.aggregate"
+import { MemoryStoreId } from "@checkfu/domain/Memory/MemoryStore.id"
 import { SessionResourceId } from "@checkfu/domain/Session/SessionResource"
 import type { MemoryStoreResource } from "@checkfu/domain/Session/SessionResource"
 import { MemoryView } from "@checkfu/domain/Memory/MemoryView.view"
 import * as Effect from "effect/Effect"
+import * as Stream from "effect/Stream"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import {
 	AUTH_HEADERS,
@@ -567,6 +573,94 @@ describe("Memory stores", () => {
 					expect(yield* access.memoryStat(session.id, mount.name, "/report.md")).toMatchObject({
 						size: 3,
 					})
+				}).pipe(Effect.scoped, Effect.provide(layer)),
+			)
+		} finally {
+			await closeAll()
+		}
+	})
+
+	it("waits for distinct Memory receipts in one bounded index read", async () => {
+		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
+			makeAssistantReply(model, null, "ok", 1, 1),
+		)
+		try {
+			await Effect.runPromise(
+				Effect.gen(function* () {
+					const { fetch } = yield* makeApiHandler
+					const store = yield* json<StoreBody>(
+						yield* request(fetch, "POST", "/v1/memory_stores", { name: "Notes" }),
+					)
+					const create = (path: string) =>
+						Effect.flatMap(
+							request(fetch, "POST", `/v1/memory_stores/${store.id}/memories`, {
+								path,
+								content: path,
+							}),
+							json<MemoryBody>,
+						)
+					const first = yield* create("/first")
+					const second = yield* create("/second")
+					const update = yield* json<MemoryBody>(
+						yield* request(fetch, "POST", `/v1/memory_stores/${store.id}/memories/${first.id}`, {
+							content: "replaced",
+						}),
+					)
+					const after = [update, second].map(({ id, version }) => ({
+						stream: `Memory/${id}`,
+						version,
+					}))
+					const internals = yield* Model.Internals
+					const name = MemoryIndex.viewName
+					const projection = internals.views.get(name)
+					if (projection === undefined) {
+						throw new Error("Expected the hosted Memory index.")
+					}
+					const started = yield* Deferred.make<void>()
+					const release = yield* Deferred.make<void>()
+					let snapshots = 0
+					const access = yield* MemoryAccess.pipe(
+						Effect.provideService(Model.Internals, {
+							...internals,
+							views: new Map(internals.views).set(name, {
+								...projection,
+								changes: (key) =>
+									Stream.make(false, true).pipe(
+										Stream.mapEffect((ready) =>
+											Effect.gen(function* () {
+												if (ready) {
+													yield* Deferred.succeed(started, undefined)
+													yield* Deferred.await(release)
+												}
+												const snapshot = yield* projection.read(key)
+												snapshots += 1
+												return ready
+													? snapshot
+													: {
+															...snapshot,
+															checkpoints: {
+																...snapshot.checkpoints,
+																[`Memory/${update.id}`]: update.version - 1,
+															},
+														}
+											}),
+										),
+									),
+							}),
+						}),
+					)
+					const listing = yield* Effect.forkScoped(
+						access.currentIndex(MemoryStoreId.make(store.id), after),
+					)
+					yield* Deferred.await(started)
+					expect(snapshots).toBe(1)
+					yield* Deferred.succeed(release, undefined)
+					const result = yield* Fiber.join(listing)
+					expect(snapshots).toBe(2)
+					expect(result.entries).toMatchObject([
+						{ path: "/first", content_size_bytes: 8 },
+						{ path: "/second", content_size_bytes: 7 },
+					])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {
