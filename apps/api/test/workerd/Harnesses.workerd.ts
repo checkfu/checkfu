@@ -1633,9 +1633,43 @@ it(
 		// Recovery can finish the interrupted turn before the caller reaches the new worker.
 		expect([200, 409], JSON.stringify(stopHeld.body)).toContain(stopHeld.status)
 		await waitForSession(heldSession.id, (state) => state.status === "idle" && state.turn === 1)
-		expect(await replyAfterTurn(heldSession.id, afterCrashInput, 2)).toBe(
-			"I finished after the restart.",
-		)
+		const followUpCursor = (await listAllEvents(heldSession.id)).at(-1)?.seq ?? 0
+		const sentAfterCrash = await apiJson(heldEvents, {
+			method: "POST",
+			body: {
+				events: [{ type: "user.message", content: [{ type: "text", text: afterCrashInput }] }],
+			},
+		})
+		expect(sentAfterCrash.status).toBe(200)
+		await expect
+			.poll(
+				() =>
+					provider.calls.slice(firstRequest).filter(({ body }) => body.includes(afterCrashInput)),
+				{ timeout: 30_000 },
+			)
+			.toHaveLength(1)
+		await expect
+			.poll(async () => (await modelReceipts(heldSession.id)).find(({ turn }) => turn === 2), {
+				timeout: 30_000,
+			})
+			.toMatchObject({ status: "settled", usage: { input_tokens: 19, output_tokens: 7 } })
+		// The Session resource and its event list are observed at separate boundaries.
+		await expect
+			.poll(
+				async () => {
+					const events = (await listAllEvents(heldSession.id)).filter(
+						({ seq }) => seq > followUpCursor,
+					)
+					return {
+						text: events.find(({ type }) => type === "agent.message")?.content?.[0]?.text,
+						stop: events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type,
+						errors: events.filter(({ type }) => type === "session.error"),
+					}
+				},
+				{ timeout: 30_000 },
+			)
+			.toEqual({ text: "I finished after the restart.", stop: "end_turn", errors: [] })
+		await waitForSession(heldSession.id, (state) => state.status === "idle" && state.turn === 2)
 		const afterCrash = await modelReceipts(heldSession.id)
 		const heldDispatches = provider.calls
 			.slice(firstRequest)
