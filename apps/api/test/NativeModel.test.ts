@@ -1,3 +1,4 @@
+import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
 import { expect, it, vi } from "vitest"
 import { makeNativeModel, nativeModelPrice } from "../src/Harness/Native/NativeModel.ts"
 import type { NativeModelScope } from "../src/Harness/Native/NativeModel.ts"
@@ -109,6 +110,133 @@ it("records zero cost when interruption wins after admission but before dispatch
 			},
 		])
 	} finally {
+		await provider.close()
+	}
+})
+
+it.each([
+	{ media: "Text/Event-Stream; charset=UTF-8", chunks: ["\n\n"], expected: 200 },
+	{ media: "text/event-stream", chunks: ["\r", "\n\r\n"], expected: 200 },
+	{ media: "text/event-stream", chunks: ["\r", "\r"], expected: 200 },
+	{ media: "text/event-stream", chunks: ["\r\n\r", "\n"], expected: 200 },
+	{ media: "text/event-streaming", chunks: ["\n\n"], expected: 502 },
+])(
+	"validates complete provider framing for $media and $chunks",
+	async ({ media, chunks, expected }) => {
+		const payload =
+			'data: {"type":"response.completed","response":{"usage":{"input_tokens":12,"output_tokens":6}}}'
+		const receipts = vi.fn(async () => {})
+		const { provider, relay } = await fixture(
+			{ begin: async () => {}, settle: receipts },
+			AbortSignal.timeout(10_000),
+		)
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				const encode = new TextEncoder()
+				controller.enqueue(encode.encode(payload))
+				for (const chunk of chunks) {
+					controller.enqueue(encode.encode(chunk))
+				}
+			},
+		})
+		const fetcher = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(new Response(body, { headers: { "content-type": media } }))
+		try {
+			const reply = await relay(request())
+			expect(reply.status).toBe(expected)
+			expect(await reply.text()).toBe(
+				expected === 200 ? payload + chunks.join("").replaceAll(/\r(?!\n)/gu, "\r\n") : "",
+			)
+			expect(receipts).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ usage_known: expected === 200 }),
+			)
+		} finally {
+			fetcher.mockRestore()
+			await provider.close()
+		}
+	},
+)
+
+it.each([false, true])(
+	"keeps the same byte limit across a split frame delimiter when oversized is %s",
+	async (oversized) => {
+		const admission = vi.fn(async () => {})
+		const { provider, relay } = await fixture(
+			{ begin: async () => {}, settle: admission },
+			AbortSignal.timeout(10_000),
+		)
+		const original =
+			'data: {"type":"response.completed","response":{"usage":{"input_tokens":12,"output_tokens":6}}}'
+		const encoder = new TextEncoder()
+		const length = MAX_NATIVE_REQUEST_BYTES - encoder.encode(`:\r\n${original}\r\n\r\n`).byteLength
+		const terminal = `:${"x".repeat(length + (oversized ? 1 : 0))}\r\n${original}\r\n\r`
+		const misleading =
+			'\uFEFFdata: {"type":"response.completed","response":{"usage":{"input_tokens":99,"output_tokens":6}}}\r\n\r'
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				for (const chunk of [
+					"\uFEFF\n",
+					": connected\r\n\r",
+					`\n${misleading}`,
+					`\n${terminal}`,
+					"\n",
+				]) {
+					controller.enqueue(encoder.encode(chunk))
+				}
+				controller.close()
+			},
+		})
+		const fetcher = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(new Response(body, { headers: { "content-type": "text/event-stream" } }))
+		try {
+			const reply = await relay(request())
+			if (oversized) {
+				await expect(reply.text()).rejects.toThrow("oversized stream frame")
+				expect(admission).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ usage_known: false }),
+				)
+			} else {
+				const forwarded = await reply.text()
+				expect(forwarded.endsWith(`${original}\r\n\r\n`)).toBe(true)
+				expect(admission).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ usage_known: true, input_tokens: 12 }),
+				)
+			}
+		} finally {
+			fetcher.mockRestore()
+			await provider.close()
+		}
+	},
+)
+
+it("refuses an incomplete multibyte frame as soon as it exceeds the byte cap", async () => {
+	const receipts = vi.fn(async () => {})
+	const { provider, relay } = await fixture(
+		{ begin: async () => {}, settle: receipts },
+		AbortSignal.timeout(10_000),
+	)
+	const bytes = new TextEncoder().encode(`:${"🙂".repeat(MAX_NATIVE_REQUEST_BYTES / 4)}`)
+	const cancel = vi.fn()
+	const body = new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.enqueue(bytes.subarray(0, bytes.length - 2))
+			controller.enqueue(bytes.subarray(bytes.length - 2))
+		},
+		cancel,
+	})
+	const fetcher = vi
+		.spyOn(globalThis, "fetch")
+		.mockResolvedValue(new Response(body, { headers: { "content-type": "text/event-stream" } }))
+	try {
+		await expect((await relay(request())).text()).rejects.toThrow("oversized stream frame")
+		expect(cancel).toHaveBeenCalledOnce()
+		expect(receipts).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({ usage_known: false }),
+		)
+	} finally {
+		fetcher.mockRestore()
 		await provider.close()
 	}
 })

@@ -8,6 +8,7 @@ import type { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { requestCost, snapshotRequestPricing } from "../../Pi/PiRequestPricing.ts"
 import { readNativeBody } from "./NativeBody.ts"
 import * as Schema from "effect/Schema"
+import * as Sse from "effect/encoding/Sse"
 import type { ModelUsageRecorder, SettleUsageInput } from "../../Pi/ModelUsageCalls.ts"
 
 type NativeProvider = "openai" | "anthropic"
@@ -227,13 +228,24 @@ const validateOutput = (event: Schema.JsonObject, names: ReadonlySet<string>) =>
 	}
 }
 
-const eventFrom = (frame: string): Schema.JsonObject | undefined => {
-	const payload = frame
-		.split(/\r?\n/u)
-		.filter((line) => line.startsWith("data:"))
-		.map((line) => line.slice(5).trimStart())
-		.join("\n")
-	return payload === "" || payload === "[DONE]" ? undefined : decodeObject(payload)
+const makeEventReader = () => {
+	let payload = ""
+	const parser = Sse.makeParser(
+		(event) => {
+			if (event._tag === "Event") {
+				payload = event.data
+			}
+		},
+		{ maxEventSize: MAX_NATIVE_REQUEST_BYTES },
+	)
+	return (frame: string): Schema.JsonObject | undefined => {
+		payload = ""
+		const invalid = parser.feed(frame)
+		if (invalid !== undefined) {
+			throw invalid
+		}
+		return payload === "" || payload.trim() === "[DONE]" ? undefined : decodeObject(payload)
+	}
 }
 
 const meteredStream = (
@@ -246,32 +258,82 @@ const meteredStream = (
 	const cancelUpstream = () => {
 		void upstream.cancel().catch(() => undefined)
 	}
-	const decoder = new TextDecoder("utf-8", { fatal: true })
+	const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+	const eventFrom = makeEventReader()
 	let buffered = ""
+	let scanned = 0
+	let lineStart = 0
+	let frameBytes = 0
+	let started = false
+	let ended = false
+	let skipLineFeed = false
 	let usage: Schema.JsonObject = {}
-	const nextFrame = async (): Promise<string | undefined> => {
+	const nextFrame = async () => {
 		for (;;) {
-			const separator = /\r?\n\r?\n/u.exec(buffered)
-			if (separator !== null) {
-				const end = separator.index + separator[0].length
-				const frame = buffered.slice(0, end)
-				if (encode.encode(frame).byteLength > MAX_NATIVE_REQUEST_BYTES) {
+			if (!started && buffered.length > 0) {
+				started = true
+				lineStart = buffered.startsWith("\uFEFF") ? 1 : 0
+			}
+			if (skipLineFeed && scanned === 0 && buffered.startsWith("\n")) {
+				buffered = buffered.slice(1)
+				skipLineFeed = false
+			}
+			for (; scanned < buffered.length; scanned += 1) {
+				const newline = buffered[scanned]
+				if (skipLineFeed) {
+					skipLineFeed = false
+					if (newline === "\n") {
+						lineStart = scanned + 1
+						continue
+					}
+				}
+				if (newline !== "\n" && newline !== "\r") {
+					const unit = buffered.charCodeAt(scanned)
+					if (unit >= 0xd8_00 && unit <= 0xdb_ff) {
+						// The streaming decoder only emits complete Unicode scalars.
+						frameBytes += 4
+						scanned += 1
+					} else {
+						frameBytes += unit < 0x80 ? 1 : unit < 0x8_00 ? 2 : 3
+					}
+					if (frameBytes > MAX_NATIVE_REQUEST_BYTES) {
+						throw new Error("The provider sent an oversized stream frame.")
+					}
+					continue
+				}
+				const blank = scanned === lineStart
+				if (newline === "\r") {
+					if (buffered[scanned + 1] === "\n") {
+						scanned += 1
+					} else {
+						skipLineFeed = scanned + 1 === buffered.length
+					}
+				}
+				// Charge a complete CRLF for every CR so a split delimiter has the same limit.
+				frameBytes += newline === "\r" ? 2 : 1
+				if (frameBytes > MAX_NATIVE_REQUEST_BYTES) {
 					throw new Error("The provider sent an oversized stream frame.")
 				}
-				buffered = buffered.slice(end)
-				return frame
+				lineStart = scanned + 1
+				if (blank) {
+					const frame = buffered.slice(0, lineStart).replaceAll(/\r(?!\n)/gu, "\r\n")
+					const bytes = encode.encode(frame)
+					buffered = buffered.slice(lineStart)
+					scanned = 0
+					lineStart = 0
+					frameBytes = 0
+					return { frame, bytes }
+				}
 			}
-			if (buffered.length > MAX_NATIVE_REQUEST_BYTES) {
-				throw new Error("The provider sent an oversized stream frame.")
-			}
-			const read = await upstream.read()
-			if (read.done) {
-				if (decoder.decode() !== "" || buffered.trim() !== "") {
+			if (ended) {
+				if (buffered.trim() !== "") {
 					throw new Error("The provider ended a partial stream frame.")
 				}
 				return undefined
 			}
-			buffered += decoder.decode(read.value, { stream: true })
+			const read = await upstream.read()
+			ended = read.done === true
+			buffered += ended ? decoder.decode() : decoder.decode(read.value, { stream: true })
 		}
 	}
 	return new ReadableStream<Uint8Array>({
@@ -280,12 +342,13 @@ const meteredStream = (
 				if (!scope.active()) {
 					throw new Error("The engine step has ended.")
 				}
-				const frame = await nextFrame()
-				if (frame === undefined) {
+				const next = await nextFrame()
+				if (next === undefined) {
 					await settle()
 					controller.close()
 					return
 				}
+				const { frame, bytes } = next
 				const event = eventFrom(frame)
 				if (event !== undefined) {
 					validateOutput(event, scope.names)
@@ -309,13 +372,13 @@ const meteredStream = (
 						type === "response.failed"
 					) {
 						await settle(provider === "openai" ? openAICounts(usage) : anthropicCounts(usage))
-						controller.enqueue(encode.encode(frame))
+						controller.enqueue(bytes)
 						controller.close()
 						cancelUpstream()
 						return
 					}
 				}
-				controller.enqueue(encode.encode(frame))
+				controller.enqueue(bytes)
 			} catch (error) {
 				cancelUpstream()
 				await settle().catch(() => undefined)
@@ -411,7 +474,8 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 			if (
 				!upstream.ok ||
 				upstream.body === null ||
-				!upstream.headers.get("content-type")?.startsWith("text/event-stream")
+				upstream.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase() !==
+					"text/event-stream"
 			) {
 				void upstream.body?.cancel().catch(() => undefined)
 				await settle()
