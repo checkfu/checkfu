@@ -1,4 +1,4 @@
-import { Chip, PageHeader } from "@checkfu/ui/collection"
+import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -6,7 +6,6 @@ import { sx } from "@checkfu/ui/sx"
 import { color, font, screen, space } from "@checkfu/ui/tokens.stylex"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html } from "@effect/ui/html"
-import type { View } from "@effect/ui"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -42,13 +41,6 @@ const styles = stylex.create({
 	hosts: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.md },
 	row: { display: "flex", alignItems: "flex-start", gap: space.md },
 	check: { display: "flex", alignItems: "center", gap: space.md },
-	facts: {
-		display: "grid",
-		gridTemplateColumns: "max-content minmax(0, 1fr)",
-		columnGap: "2rem",
-		rowGap: space.control,
-	},
-	fact: { minWidth: 0, overflowWrap: "break-word" },
 	actions: { display: "flex", flexWrap: "wrap", gap: space.md },
 	review: { marginTop: space.lg, display: "flex", flexDirection: "column", gap: space.lg },
 	choiceSection: {
@@ -494,14 +486,12 @@ export const EnvironmentPage = Html.component({
 				edit === null
 					? [
 							model.error === null ? null : Callout(h, "error", [model.error]),
-							h.dl
-								.attrs(sx(styles.facts))
-								.children(
-									networkFacts(h, current),
-									setupFacts(h, current),
-									fact(h, "Version", `v${current.version}`),
-									fact(h, "Created", timeAgo(current.created_at)),
-								),
+							DescriptionList(h, [
+								...networkFacts(h, current),
+								...setupFacts(h, current),
+								...Description(h, "Version", [`v${current.version}`]),
+								...Description(h, "Created", [timeAgo(current.created_at)]),
+							]),
 						]
 					: editor(h, current, edit, blocked, model.error),
 			)
@@ -516,22 +506,17 @@ export const EnvironmentPage = Html.component({
 		]),
 	)
 
-function fact(h: Html.H<Message>, label: string, value: View.Input<Message>) {
-	return [
-		h.dt.attrs(sx(ui.controlHint)).children(label),
-		h.dd.attrs(sx(styles.fact)).children(value),
-	]
-}
-
 function networkFacts(h: Html.H<Message>, current: Environment) {
 	const network = current.config.networking
 	return [
-		...fact(h, "Network", network.type),
+		...Description(h, "Network", [network.type]),
 		...(network.type === "limited"
 			? [
-					...fact(h, "Allowed hosts", network.allowed_hosts.join(", ") || "None"),
-					...fact(h, "MCP servers", network.allow_mcp_servers ? "Allowed" : "Blocked"),
-					...fact(h, "Package managers", network.allow_package_managers ? "Allowed" : "Blocked"),
+					...Description(h, "Allowed hosts", [network.allowed_hosts.join(", ") || "None"]),
+					...Description(h, "MCP servers", [network.allow_mcp_servers ? "Allowed" : "Blocked"]),
+					...Description(h, "Package managers", [
+						network.allow_package_managers ? "Allowed" : "Blocked",
+					]),
 				]
 			: []),
 	]
@@ -543,14 +528,12 @@ function setupFacts(h: Html.H<Message>, current: Environment) {
 		(setup?.packages?.[key] ?? []).map((name) => `${key} ${name}`),
 	)
 	return [
-		...fact(h, "Packages", packages.join(", ") || "None"),
-		...fact(
-			h,
-			"Setup script",
+		...Description(h, "Packages", [packages.join(", ") || "None"]),
+		...Description(h, "Setup script", [
 			setup?.script === undefined
 				? "None"
 				: h.pre.attrs(sx(styles.preformatted)).children(setup.script),
-		),
+		]),
 	]
 }
 
@@ -643,16 +626,14 @@ function reviewView(
 		h.p.children("Your draft is still here. Review the current environment before saving."),
 		review.updated
 			? h.div.attrs(sx(styles.review)).children(
-					h.dl
-						.attrs(sx(styles.facts))
-						.children(
-							fact(h, "Name", current.name),
-							fact(h, "Description", current.description || "None"),
-							networkFacts(h, current),
-							review.setup.length === 0 && current.config.setup !== undefined
-								? setupFacts(h, current)
-								: null,
-						),
+					DescriptionList(h, [
+						...Description(h, "Name", [current.name]),
+						...Description(h, "Description", [current.description || "None"]),
+						...networkFacts(h, current),
+						...(review.setup.length === 0 && current.config.setup !== undefined
+							? setupFacts(h, current)
+							: []),
+					]),
 					review.hostConflict
 						? [
 								h.p.children(

@@ -78,6 +78,19 @@ export const PageHeader = <
 	)
 }
 
+export const DescriptionList = <M, C extends View.Children<M>>(h: Html.H<M>, children: C) =>
+	h.dl.attrs(sx(headerStyles.facts, ui.body)).children(children)
+
+export const Description = <M, C extends View.Children<M>>(
+	h: Html.H<M>,
+	label: string,
+	children: C,
+) =>
+	[
+		h.dt.attrs(sx(ui.muted, headerStyles.term)).children(label),
+		h.dd.attrs(sx(headerStyles.value)).children(children),
+	] as const
+
 interface Column<Row, M> {
 	readonly key: string
 	readonly heading: string

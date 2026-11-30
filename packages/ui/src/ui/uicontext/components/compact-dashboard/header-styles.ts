@@ -31,9 +31,10 @@ export const headerStyles = stylex.create({
 	},
 	facts: {
 		display: "grid",
-		gridTemplateColumns: "max-content minmax(0, 1fr)",
+		gridTemplateColumns: "fit-content(40%) minmax(0, 1fr)",
 		columnGap: "2rem",
 		rowGap: space.control,
 	},
+	term: { minWidth: 0, overflowWrap: "anywhere" },
 	value: { minWidth: 0, overflowWrap: "break-word" },
 })

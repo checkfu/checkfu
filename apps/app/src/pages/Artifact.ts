@@ -1,6 +1,6 @@
 import { grantAt } from "@checkfu/sdk/ArtifactAccess"
 import type { ArtifactDataGrant } from "@checkfu/sdk/Schemas"
-import { Chip, PageHeader } from "@checkfu/ui/collection"
+import { Chip, Description, DescriptionList, PageHeader } from "@checkfu/ui/collection"
 import { Button, Callout, Field, Select } from "@checkfu/ui/controls"
 import { timeAgo } from "@checkfu/ui/format"
 import { ui } from "@checkfu/ui/layout-styles"
@@ -37,13 +37,6 @@ import { signInSearch } from "../return-to.ts"
 
 const detailStyles = stylex.create({
 	root: { display: "contents" },
-	facts: {
-		display: "grid",
-		gridTemplateColumns: "max-content minmax(0, 1fr)",
-		columnGap: "2rem",
-		rowGap: space.control,
-	},
-	value: { minWidth: 0, overflowWrap: "break-word" },
 	confirm: { display: "flex", flexDirection: "column", gap: space.md, maxWidth: "42rem" },
 })
 
@@ -77,14 +70,13 @@ const PublicationMessage = UiSchema.TaggedEnum({
 type PublicationMessage = typeof PublicationMessage.Type
 
 function facts<M>(h: Html.H<M>, fields: ReadonlyArray<readonly [string, View.Input<M>]>) {
-	return h.dl
-		.attrs(sx(detailStyles.facts))
-		.children(
-			fields.flatMap(([label, value]) => [
-				h.dt.key(`${label}-label`).attrs(sx(ui.controlHint)).children(label),
-				h.dd.key(label).attrs(sx(detailStyles.value)).children(value),
-			]),
-		)
+	return DescriptionList(
+		h,
+		fields.flatMap(([label, value]) => {
+			const [term, definition] = Description(h, label, [value])
+			return [term.key(`${label}-label`), definition.key(label)]
+		}),
+	)
 }
 
 const FocusCancel = Mount.make("FocusArtifactCancel", {}, (element: HTMLButtonElement) =>
