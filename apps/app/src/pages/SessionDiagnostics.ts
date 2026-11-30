@@ -16,7 +16,9 @@ import { harnessLabel, harnessLabels } from "../harness-labels.ts"
 import { downloadSessionTrace, loadSessionTrace } from "../session-diagnostics.ts"
 import type { SessionTrace } from "../session-diagnostics.ts"
 import { recordedEventsPage } from "../session-recorded-events.ts"
-import { modelRequestsOf } from "../session-timing.ts"
+import { modelRequestsOf, toolElapsedOf } from "../session-timing.ts"
+import { toolCallsOf } from "../tool-calls.ts"
+import { SessionToolCall } from "./SessionToolCall.ts"
 
 const styles = stylex.create({
 	section: {
@@ -363,6 +365,66 @@ const RecordedEvents = Html.component({
 	},
 })
 
+const ToolIssuesMessage = UiSchema.TaggedEnum({
+	Page: { index: Schema.Int },
+})
+const TOOL_ISSUES_PER_PAGE = 10
+const ToolIssues = Html.component({
+	name: "SessionToolIssues",
+	props: Schema.Struct({ trace: Trace }),
+	model: Schema.Int,
+	message: ToolIssuesMessage,
+	restore: false,
+}).make({
+	init: () => 0,
+	update: { Page: (_, { index }) => index },
+	view: (h, page) => {
+		const { events } = h.props.trace
+		const calls = [...toolCallsOf(events).calls.values()]
+			.filter(({ status }) => status === "error" || status === "rejected" || status === "denied")
+			.reverse()
+		if (calls.length === 0) {
+			return h.span.attr("hidden", "").children()
+		}
+		const elapsed = toolElapsedOf(events)
+		const pages = Math.ceil(calls.length / TOOL_ISSUES_PER_PAGE)
+		const current = Math.min(page, pages - 1)
+		return h.details.attrs(sx(styles.events)).children(
+			h.summary
+				.attrs(sx(ui.body, styles.eventSummary))
+				.children(`${calls.length} tool ${calls.length === 1 ? "call" : "calls"} to review`),
+			h.section
+				.attrs({ "aria-label": "Tool calls to review", ...sx(styles.stack, styles.eventPanel) })
+				.children(
+					h.ol.attrs(sx(styles.eventRows)).children(
+						calls
+							.slice(current * TOOL_ISSUES_PER_PAGE, (current + 1) * TOOL_ISSUES_PER_PAGE)
+							.map((call) =>
+								h.li.key(call.id).children(
+									SessionToolCall(h, {
+										props: { call, elapsed: elapsed.get(call.id) ?? null, answer: null },
+									}),
+								),
+							),
+					),
+					pages === 1
+						? null
+						: h.div.attrs(sx(styles.row)).children(
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(current === 0)
+									.on("click", ToolIssuesMessage.Page({ index: current - 1 }))
+									.children("Newer calls"),
+								h.span.attrs(sx(ui.body)).children(`Page ${current + 1} of ${pages}`),
+								Button(h, { size: "sm", variant: "outline" })
+									.disabled(current === pages - 1)
+									.on("click", ToolIssuesMessage.Page({ index: current + 1 }))
+									.children("Earlier calls"),
+							),
+				),
+		)
+	},
+})
+
 class ReadTrace extends Query.Service<ReadTrace>()("dashboard/ReadSessionTrace", {
 	args: SessionKey,
 	success: Trace,
@@ -479,6 +541,7 @@ export const SessionDiagnostics = Html.component({
 								.children(
 									`${trace.events.length.toLocaleString()} events through sequence ${trace.through_seq}. Refresh to include newer events.`,
 								),
+							ToolIssues(h, { key: session.id, props: { trace } }),
 							RecordedEvents(h, { key: session.id, props: { trace } }),
 							h.h3.attrs(sx(ui.label)).children("Model request spans"),
 							h.p
