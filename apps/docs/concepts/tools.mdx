@@ -1,13 +1,13 @@
 ---
 title: "Tools"
-description: "The built-in tools every agent has, MCP tools, and custom tools your application runs."
+description: "Built-in tools, MCP servers, OpenAPI toolsets, and custom tools your application runs."
 ---
 
-Every agent has built-in tools for its workspace, Linux machine, and Artifacts. You can also attach MCP servers and custom tools that your own application executes.
+Every agent has built-in tools for its workspace, Linux machine, and Artifacts. You can attach MCP servers, import operations from an OpenAPI document, and declare custom tools that your application executes.
 
 ## Built-in tools
 
-These tools are always available, except `tool_search`, which Checkfu adds automatically when the Agent has MCP servers with deferred tools.
+Pi adds `tool_search` when an Agent has deferred tools from an MCP server or an OpenAPI toolset.
 
 | Tool                                                    | What it does                                                                               |
 | :------------------------------------------------------ | :----------------------------------------------------------------------------------------- |
@@ -15,10 +15,10 @@ These tools are always available, except `tool_search`, which Checkfu adds autom
 | `bash`                                                  | Runs a command on the Session's [Linux machine](/concepts/environments#the-linux-machine). |
 | `save_artifact`                                         | Saves a directory as an [Artifact](/concepts/artifacts) version.                           |
 | `artifact_data`                                         | Reads and writes collections of an Artifact saved in this Session.                         |
-| `codemode`                                              | Runs a JavaScript script that chains built-in and auto-allowed MCP tools.                  |
-| `tool_search`                                           | Looks up deferred MCP tools on demand (added when MCP tools are configured).               |
+| `codemode`                                              | Runs a JavaScript script that chains built-in and auto-allowed tools.                      |
+| `tool_search`                                           | Looks up deferred MCP tools and OpenAPI operations on demand.                              |
 
-`codemode` cannot call custom tools or MCP tools that require confirmation.
+`codemode` cannot call custom tools or tools that require confirmation.
 
 ## MCP tools
 
@@ -39,6 +39,62 @@ The model sees each tool on an Agent's MCP server as `mcp__<server>__<tool>`. By
 ```
 
 Store the server's bearer token in a [Vault](/concepts/vaults).
+
+## OpenAPI toolsets
+
+An `openapi_toolset` exposes operations from a JSON OpenAPI 3.0 or 3.1 document. This Pi Agent discovers its catalog operations through `tool_search`.
+
+Save this as `catalog-agent.json`. Set `model` to a model available on your deployment. The example catalog URL describes a sample service.
+
+```json catalog-agent.json
+{
+	"name": "Catalog reader",
+	"harness": "pi",
+	"model": "gpt-4o-mini",
+	"tools": [
+		{
+			"type": "openapi_toolset",
+			"name": "catalog",
+			"configs": [{ "name": "getCategory", "permission_policy": { "type": "always_allow" } }],
+			"document": {
+				"openapi": "3.1.0",
+				"info": { "title": "Catalog", "version": "1" },
+				"servers": [{ "url": "https://catalog.example.com/v1" }],
+				"paths": {
+					"/items/{id}": {
+						"get": {
+							"operationId": "getItem",
+							"description": "Read an item by ID.",
+							"parameters": [
+								{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }
+							],
+							"responses": { "200": { "description": "The item" } }
+						}
+					},
+					"/categories": {
+						"get": {
+							"operationId": "getCategory",
+							"description": "Read the available categories.",
+							"responses": { "200": { "description": "The categories" } }
+						}
+					}
+				}
+			}
+		}
+	]
+}
+```
+
+```sh
+AGENT_ID=$(checkfu --transform id -r agents create < catalog-agent.json)
+checkfu agents retrieve --agent-id "$AGENT_ID"
+```
+
+Retrieving the Agent shows its compiled `operations`, including their input schemas, along with `base_url` and `source`. You can provide `document_url` for a public HTTPS JSON document. Checkfu reads the document when it creates the Agent version and records its source.
+
+The model sees `mcp__catalog__getItem` and `mcp__catalog__getCategory`. Calls ask for approval by default. The named `getCategory` configuration allows that call to run automatically. For an authenticated API, explicitly bind a [prefix-scoped Credential](/concepts/vaults#use-a-vault-in-a-session) to `catalog` when creating the Session. Its scope must cover the toolset's `base_url`.
+
+An inline document shares the Agent's [request body limit](/reference/limits#request-bodies). See [Agents and Environments limits](/reference/limits#agents-and-environments) for the fetched document, toolset, operation, and compiled tools limits.
 
 ## Custom tools
 
@@ -63,7 +119,7 @@ Declare custom tools on the Agent; your application handles running them.
 
 ## Answer a paused turn
 
-When the agent calls a custom tool or an MCP tool that requires approval, the turn pauses with stop reason `requires_action`. Answer every waiting call in `stop_reason.event_ids` and the turn resumes:
+When the agent calls a custom tool or an MCP or OpenAPI tool that requires approval, the turn pauses with stop reason `requires_action`. Answer every waiting call in `stop_reason.event_ids` and the turn resumes:
 
 ```ts
 await client.sessions.events.send(sessionId, {

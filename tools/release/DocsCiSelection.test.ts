@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema"
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
 
@@ -38,23 +38,23 @@ it("selects the executable documentation task for guides and their fixtures", ()
 			message,
 		)
 	}
-	const update = (file: string, content: string) => writeFileSync(join(root, file), content)
+	const update = (file: string, content: string) => {
+		const absolute = join(root, file)
+		mkdirSync(dirname(absolute), { recursive: true })
+		writeFileSync(absolute, content)
+	}
 	try {
 		const files = [
 			["apps/docs/concepts/files.mdx", true],
 			["apps/docs/guides/agents-as-code.mdx", true],
+			["apps/api/src/Http/OpenApiTools.ts", true],
+			["apps/api/src/Http/HttpHelpers.ts", true],
+			["packages/domain/src/Mcp/McpServers.ts", true],
+			["packages/domain/src/Session/TextBounds.ts", true],
 			["tools/release/DocsFileTransfers.test.ts", true],
 			["tools/release/example-fixture.ts", true],
 			["apps/app/README.md", false],
 		] as const
-		for (const directory of [
-			"apps/docs/concepts",
-			"apps/docs/guides",
-			"tools/release",
-			"apps/app",
-		]) {
-			mkdirSync(join(root, directory), { recursive: true })
-		}
 		update(
 			"package.json",
 			JSON.stringify({

@@ -70,6 +70,8 @@ For each of the Agent's MCP servers, Checkfu looks for an active Credential with
 
 Use `mcp_server_credentials` to select a Credential by ID for a named MCP server. This resolves an ambiguous match and is required for selecting a Credential with a prefix scope. See [Create a session](/api-reference/sessions/create-a-session).
 
+To authenticate an [OpenAPI toolset](/concepts/tools#openapi-toolsets), use its name as `mcp_server_name` in `mcp_server_credentials` and select an enabled, prefix-scoped Credential from a Session Vault. The prefix must cover the toolset's `base_url`.
+
 ## Use Credentials with workspace commands
 
 Bind a prefix-scoped Credential in a Session's `machine_credentials` and include its Vault in `vault_ids`. The workspace attaches the Credential to requests to matching HTTPS URLs that its Environment permits. An optional `env` field gives a command a placeholder to use where it expects a token.

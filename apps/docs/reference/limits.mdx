@@ -10,7 +10,7 @@ Limits are identical on every deployment. A request over a limit fails with `400
 | Endpoint                                                          | Max bytes             |
 | :---------------------------------------------------------------- | :-------------------- |
 | Default                                                           | 163,840 (160 KiB)     |
-| `POST /v1/agents`, `POST /v1/agents/{agent_id}`                   | 2,837,248             |
+| `POST /v1/agents`, `POST /v1/agents/{agent_id}`                   | 2,960,128             |
 | `POST /v1/sessions`                                               | 2,097,152 (2 MiB)     |
 | `POST /v1/sessions/{session_id}/events`                           | 802,816 (784 KiB)     |
 | `POST /v1/artifacts`, `POST /v1/artifacts/{artifact_id}/versions` | 16,183,296            |
@@ -35,6 +35,10 @@ Limits are identical on every deployment. A request over a limit fails with `400
 | Model ID                                | 256                                                   |
 | MCP servers per Agent                   | 20 (name 32, URL 2,048)                               |
 | Tool policies per `mcp_toolset`         | 128 (tool name 128)                                   |
+| OpenAPI toolsets per Agent              | 20                                                    |
+| Operations per OpenAPI toolset          | 256                                                   |
+| OpenAPI document fetched by URL         | 4,194,304 bytes (4 MiB)                               |
+| Compiled tools per Agent                | 200,000 UTF-16 code units of JSON                     |
 | Custom tools per Agent                  | 64 (description 4,096, `input_schema` 16,384 as JSON) |
 | Approval deny message                   | 4,096                                                 |
 | Environment `name` / `description`      | 256 / 1,024                                           |
