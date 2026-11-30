@@ -10,6 +10,7 @@ const nativePaths: ReadonlySet<string> = new Set([
 	"/",
 	"/sign-in",
 	"/sessions",
+	"/vaults",
 	"/vaults/new",
 	"/environments/new",
 	"/memory-stores/new",

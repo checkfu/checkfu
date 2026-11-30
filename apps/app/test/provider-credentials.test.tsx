@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 
+import { BrowserHost } from "@effect/ui/html"
+import { Effect, Fiber, Layer } from "effect"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
-import { ModelCredentialField, ProviderCredentialsPanel } from "../src/provider-credentials.tsx"
+import { ProviderCredentialsPanel } from "../src/pages/VaultsIndex.ts"
+import { ModelCredentialField } from "../src/provider-credentials.tsx"
 
 afterEach(() => {
 	cleanup()
@@ -35,23 +38,43 @@ it("adds a write-only credential and offers it in the agent model picker", async
 	vi.stubGlobal("fetch", request)
 	const picked = vi.fn()
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-	render(
-		<QueryClientProvider client={client}>
-			<ProviderCredentialsPanel />
-			<ModelCredentialField onChange={picked} />
-		</QueryClientProvider>,
+	const { container } = render(<div />)
+	const fiber = Effect.runFork(
+		Layer.launch(BrowserHost.mount(ProviderCredentialsPanel, {}, container)),
 	)
+	try {
+		const name = await screen.findByLabelText("Credential name")
+		fireEvent.input(name, { target: { value: "Research" } })
+		const input = screen.getByLabelText("API key")
+		fireEvent.input(input, { target: { value: key } })
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Add credential" })).toHaveProperty(
+				"disabled",
+				false,
+			),
+		)
+		const form = input.closest("form")
+		if (form === null) {
+			throw new Error("API key field is missing its form")
+		}
+		fireEvent.submit(form)
+		await screen.findByRole("button", { name: "Revoke Research" })
+		await waitFor(() => expect(screen.getByLabelText("API key")).toHaveProperty("value", ""))
+		expect(postedKey).toBe(key)
+		expect(document.body.textContent).not.toContain(key)
+		render(
+			<QueryClientProvider client={client}>
+				<ModelCredentialField onChange={picked} />
+			</QueryClientProvider>,
+		)
 
-	fireEvent.change(screen.getByLabelText("Credential name"), { target: { value: "Research" } })
-	const input = screen.getByLabelText("API key")
-	fireEvent.input(input, { target: { value: key } })
-	fireEvent.click(screen.getByRole("button", { name: "Add credential" }))
-
-	const option = await screen.findByRole<HTMLOptionElement>("option", { name: "Research · OpenAI" })
-	expect(postedKey).toBe(key)
-	await waitFor(() => expect(input).toHaveProperty("value", ""))
-	expect(document.body.textContent).not.toContain(key)
-	fireEvent.change(screen.getByLabelText("Model credential"), { target: { value: option.value } })
-	expect(picked).toHaveBeenCalledWith(option.value)
-	expect(client.getQueryData(["provider-credentials"])).toEqual([...keys.values()])
+		const option = await screen.findByRole<HTMLOptionElement>("option", {
+			name: "Research · OpenAI",
+		})
+		fireEvent.change(screen.getByLabelText("Model credential"), { target: { value: option.value } })
+		expect(picked).toHaveBeenCalledWith(option.value)
+		expect(client.getQueryData(["provider-credentials"])).toEqual([...keys.values()])
+	} finally {
+		await Effect.runPromise(Fiber.interrupt(fiber))
+	}
 })

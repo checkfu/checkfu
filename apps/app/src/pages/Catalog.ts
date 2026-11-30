@@ -19,6 +19,7 @@ export const CatalogKind = Schema.Literals([
 	"environments",
 	"automations",
 	"artifacts",
+	"vaults",
 	"memory-stores",
 ])
 export type CatalogKind = typeof CatalogKind.Type
@@ -87,6 +88,14 @@ const configuration = {
 		create: null,
 		headings: ["ID", "Version", "Files", "Size", "Published", "Updated"],
 		empty: "No artifacts yet. Agents create them as they work, and so can the API and CLI.",
+	},
+	vaults: {
+		title: "Vaults",
+		description:
+			"Credentials sessions can use to reach MCP servers. A secret is never shown again once saved.",
+		create: "New vault",
+		headings: ["ID", "Status", "Updated"],
+		empty: "No vaults yet.",
 	},
 	"memory-stores": {
 		title: "Memory",

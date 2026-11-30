@@ -11,6 +11,7 @@ import {
 	automationsPage,
 	environmentsPage,
 	memoryStoresPage,
+	vaultsPage,
 } from "../queries.ts"
 import { collectionError } from "./Collection.ts"
 
@@ -57,6 +58,17 @@ const read = async (
 						lifecycle(environment.archived_at),
 						updated(environment.updated_at),
 					],
+				}),
+			)
+		case "vaults":
+			return pageOf(
+				await (client === undefined
+					? checkfu.vaults.list(page, signal, true)
+					: client.fetchQuery(vaultsPage(page))),
+				(vault) => ({
+					id: vault.id,
+					name: vault.display_name,
+					cells: [idCell(vault.id), lifecycle(vault.archived_at), updated(vault.updated_at)],
 				}),
 			)
 		case "memory-stores":

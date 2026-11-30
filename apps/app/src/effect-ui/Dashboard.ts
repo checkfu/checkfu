@@ -38,6 +38,10 @@ const Memory = Component.lazy("Memory", () =>
 	import("../pages/Memory.ts").then(({ MemoryScreen }) => MemoryScreen),
 )
 
+const Vaults = Component.lazy("Vaults", () =>
+	import("../pages/VaultsIndex.ts").then(({ VaultsIndex }) => VaultsIndex),
+)
+
 const NewEnvironment = Component.lazy("NewEnvironment", () =>
 	import("../pages/NewEnvironment.ts").then(({ NewEnvironment }) => NewEnvironment),
 )
@@ -279,6 +283,10 @@ export const Dashboard = Html.component({
 						})
 					case "NewEnvironment":
 						return NewEnvironment(h, { fallback })
+					case "Vaults": {
+						const { page } = route.search
+						return Vaults(h, { props: page === undefined ? {} : { page }, fallback })
+					}
 					case "NewVault":
 						return CreateResource(h, { key: "vaults", props: { kind: "vaults" }, fallback })
 					case "NewMemoryStore":

@@ -1,11 +1,8 @@
-import { PlusIcon } from "lucide-react"
-import { ProviderCredentialsPanel } from "../provider-credentials.tsx"
-import { Pager } from "../pager.tsx"
 import * as stylex from "@stylexjs/stylex"
 import { ui } from "@checkfu/ui/layout-styles"
 import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { McpConnection } from "../mcp-connection.tsx"
-import { Button, buttonProps } from "@checkfu/ui/button"
+import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
 import { shortId, timeAgo } from "@checkfu/ui/format"
@@ -26,14 +23,7 @@ import { useRef, useState } from "react"
 import { Confirm } from "../confirm.tsx"
 import type * as React from "react"
 import { ApiError, checkfu, errorMessage, isAcceptedReceipt } from "../api.ts"
-import {
-	ERASING_POLL_MS,
-	credentialPages,
-	present,
-	vaultErasing,
-	vaultQuery,
-	vaultsPage,
-} from "../queries.ts"
+import { ERASING_POLL_MS, credentialPages, present, vaultErasing, vaultQuery } from "../queries.ts"
 import { LifecycleStatus, Status } from "../status.tsx"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
@@ -88,61 +78,7 @@ const styles = stylex.create({
 	},
 })
 
-const list = getRouteApi("/_app/vaults/")
 const detail = getRouteApi("/_app/vaults/$vaultId")
-
-export function VaultsPage(): React.JSX.Element {
-	const search = list.useSearch()
-	const page = useSuspenseQuery(vaultsPage(search.page)).data
-	return (
-		<>
-			<PageHeader
-				title="Vaults"
-				description="Credentials sessions can use to reach MCP servers. A secret is never shown again once saved."
-				actions={
-					<Link {...buttonProps({ size: "sm" })} to="/vaults/new">
-						<PlusIcon {...stylex.props(ui.icon, ui.smallIcon)} /> New vault
-					</Link>
-				}
-			/>
-			<DataTable
-				rows={page.data}
-				rowKey={(vault) => vault.id}
-				empty="No vaults yet."
-				columns={[
-					{
-						key: "name",
-						header: "Name",
-						cell: (vault) => (
-							<Link to="/vaults/$vaultId" params={{ vaultId: vault.id }} {...stylex.props(ui.link)}>
-								{vault.display_name}
-							</Link>
-						),
-					},
-					{
-						key: "id",
-						header: "ID",
-						cell: (vault) => shortId(vault.id),
-						xstyle: ui.codeMuted,
-					},
-					{
-						key: "status",
-						header: "Status",
-						cell: (vault) => <LifecycleStatus resource={vault} />,
-					},
-					{
-						key: "updated",
-						header: "Updated",
-						cell: (vault) => timeAgo(vault.updated_at),
-						xstyle: ui.muted,
-					},
-				]}
-			/>
-			<Pager next={page.next_page} paged={search.page !== undefined} />
-			<ProviderCredentialsPanel />
-		</>
-	)
-}
 
 export function VaultPage(): React.JSX.Element {
 	const { vaultId } = detail.useParams()
