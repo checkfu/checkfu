@@ -33,6 +33,40 @@ const base64 = (bytes: Uint8Array): string => {
 	return btoa(parts.join(""))
 }
 
+const previewFailure = () => new Error("Could not load the preview. Try again.")
+
+const checkPreviewResponse = (response: Response, fileSize: number, prefixSize: number) => {
+	const coding = response.headers.get("content-encoding")?.trim().toLowerCase()
+	const identity = coding === undefined || coding === "identity"
+	const rawLength = response.headers.get("content-length")
+	const length =
+		!identity || rawLength === null
+			? undefined
+			: /^\d+$/u.test(rawLength)
+				? Number(rawLength)
+				: Number.NaN
+	if (response.status === 206) {
+		const range = /^bytes 0-(\d+)\/(\d+)$/iu.exec(response.headers.get("content-range") ?? "")
+		if (
+			range === null ||
+			prefixSize === 0 ||
+			Number(range[1]) !== prefixSize - 1 ||
+			Number(range[2]) !== fileSize ||
+			(length !== undefined && length !== prefixSize)
+		) {
+			throw previewFailure()
+		}
+		return
+	}
+	if (
+		response.status !== 200 ||
+		response.headers.has("content-range") ||
+		(length !== undefined && length !== fileSize)
+	) {
+		throw previewFailure()
+	}
+}
+
 export async function loadFilePreview(
 	file: PreviewFile,
 	signal: AbortSignal,
@@ -47,6 +81,7 @@ export async function loadFilePreview(
 		headers: file.size === 0 ? {} : { range: `bytes=0-${limit}` },
 	})
 	if (!response.ok) {
+		void response.body?.cancel().catch(() => undefined)
 		throw new Error(
 			response.status === 401
 				? "Sign in again to preview saved files."
@@ -55,12 +90,20 @@ export async function loadFilePreview(
 					: "Could not load the preview. Try again.",
 		)
 	}
-	const bytes = new Uint8Array(limit + 1)
+	const expected = Math.min(file.size, limit + 1)
+	try {
+		checkPreviewResponse(response, file.size, expected)
+	} catch (error) {
+		void response.body?.cancel().catch(() => undefined)
+		throw error
+	}
+	const bytes = new Uint8Array(expected)
+	const exactBody = response.status === 206 || expected === file.size
 	let size = 0
 	let emptyReads = 0
 	const reader = response.body?.getReader()
 	try {
-		while (reader !== undefined && size <= limit) {
+		while (reader !== undefined && (exactBody || size < expected)) {
 			signal.throwIfAborted()
 			const part = await reader.read()
 			if (part.done) {
@@ -74,7 +117,10 @@ export async function loadFilePreview(
 				continue
 			}
 			emptyReads = 0
-			const chunk = part.value.subarray(0, limit + 1 - size)
+			if (part.value.byteLength > (exactBody ? expected : file.size) - size) {
+				throw previewFailure()
+			}
+			const chunk = part.value.subarray(0, expected - size)
 			bytes.set(chunk, size)
 			size += chunk.length
 		}
@@ -85,16 +131,16 @@ export async function loadFilePreview(
 		}
 	}
 	signal.throwIfAborted()
+	if (size !== expected) {
+		throw previewFailure()
+	}
 	if (kind === "image") {
-		if (size > limit) {
-			throw new Error("This image exceeds the 2 MiB preview limit. Download it to open it.")
-		}
 		return {
 			kind,
 			source: `data:${file.content_type.split(";")[0]};base64,${base64(bytes.subarray(0, size))}`,
 		}
 	}
-	const truncated = size > limit || file.size > limit
+	const truncated = file.size > limit
 	return {
 		kind,
 		text: new TextDecoder().decode(bytes.subarray(0, Math.min(size, limit)), { stream: truncated }),
