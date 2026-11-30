@@ -11,8 +11,13 @@ export const DashboardRoute = Route.union({
 	Environments: Route.make("/environments", { search: { page } }),
 	Automations: Route.make("/automations", { search: { page } }),
 	Artifacts: Route.make("/artifacts", { search: { page } }),
+	ArtifactDetail: Route.make("/artifacts/:id", {
+		params: { id: Schema.String },
+		search: { version: Schema.optional(Schema.String), path: Schema.optional(Schema.String) },
+	}),
 	Memory: Route.make("/memory-stores", { search: { page } }),
 	NewEnvironment: Route.make("/environments/new"),
+	Environment: Route.make("/environments/:id", { params: { id: Schema.String } }),
 	Vaults: Route.make("/vaults", { search: { page } }),
 	NewVault: Route.make("/vaults/new"),
 	NewMemoryStore: Route.make("/memory-stores/new"),

@@ -1,0 +1,828 @@
+import { Chip, PageHeader } from "@checkfu/ui/collection"
+import { Button, Callout, Field, Input, Select, Textarea } from "@checkfu/ui/controls"
+import { timeAgo } from "@checkfu/ui/format"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, font, screen, space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, Query, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import type { View } from "@effect/ui"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Schema } from "effect"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { ApiError, checkfu, errorMessage, isAcceptedReceipt, isSignedOut } from "../api.ts"
+import { CollectionError, collectionError, routeLink } from "../effect-ui/Collection.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import {
+	changesOf,
+	draftOf,
+	hostValues,
+	MANAGERS,
+	packageLines,
+	rebaseDraft,
+	sameHosts,
+	setupConflictsOf,
+} from "../environment-draft.ts"
+import type { EnvironmentDraft, SetupField } from "../environment-draft.ts"
+import { signInSearch } from "../return-to.ts"
+
+const styles = stylex.create({
+	root: { display: "contents" },
+	form: { maxWidth: "42rem", display: "flex", flexDirection: "column", gap: space.xl },
+	fields: { display: "flex", flexDirection: "column", gap: space.xl, minWidth: 0 },
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.xl,
+		borderTopWidth: 1,
+		borderTopStyle: "solid",
+		borderTopColor: color.border,
+		paddingTop: space.xl,
+	},
+	hosts: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.md },
+	row: { display: "flex", alignItems: "flex-start", gap: space.md },
+	check: { display: "flex", alignItems: "center", gap: space.md },
+	facts: {
+		display: "grid",
+		gridTemplateColumns: "max-content minmax(0, 1fr)",
+		columnGap: "2rem",
+		rowGap: space.control,
+	},
+	fact: { minWidth: 0, overflowWrap: "break-word" },
+	actions: { display: "flex", flexWrap: "wrap", gap: space.md },
+	review: { marginTop: space.lg, display: "flex", flexDirection: "column", gap: space.lg },
+	choiceSection: {
+		display: "flex",
+		flexDirection: "column",
+		gap: space.md,
+		borderTopWidth: 1,
+		borderTopStyle: "solid",
+		borderTopColor: color.border,
+		paddingTop: space.lg,
+	},
+	columns: {
+		display: "grid",
+		gap: space.md,
+		gridTemplateColumns: { default: null, [screen.sm]: "repeat(2, minmax(0, 1fr))" },
+	},
+	choice: { minWidth: 0, display: "flex", flexDirection: "column", gap: space.xs },
+	preview: { maxHeight: "10rem", overflow: "auto", fontFamily: font.mono, whiteSpace: "pre-wrap" },
+	preformatted: { fontFamily: font.mono, fontSize: font.control, whiteSpace: "pre-wrap" },
+})
+
+const Packages = Schema.Array(Schema.String)
+const EnvironmentConfig = Schema.Struct({
+	type: Schema.Literal("cloud"),
+	networking: Schema.Union([
+		Schema.Struct({ type: Schema.Literal("unrestricted") }),
+		Schema.Struct({
+			type: Schema.Literal("limited"),
+			allowed_hosts: Schema.Array(Schema.String),
+			allow_mcp_servers: Schema.Boolean,
+			allow_package_managers: Schema.Boolean,
+		}),
+	]),
+	setup: Schema.optionalKey(
+		Schema.Struct({
+			packages: Schema.optionalKey(
+				Schema.Struct({
+					apt: Schema.optionalKey(Packages),
+					npm: Schema.optionalKey(Packages),
+					pip: Schema.optionalKey(Packages),
+				}),
+			),
+			script: Schema.optionalKey(Schema.String),
+		}),
+	),
+})
+const Environment = Schema.Struct({
+	id: Schema.String,
+	type: Schema.Literal("environment"),
+	name: Schema.String,
+	description: Schema.NullOr(Schema.String),
+	config: EnvironmentConfig,
+	version: Schema.Finite,
+	created_at: Schema.String,
+	updated_at: Schema.String,
+	archived_at: Schema.NullOr(Schema.String),
+})
+type Environment = typeof Environment.Type
+const EnvironmentKey = Schema.Struct({ id: Schema.String })
+const Mode = Schema.Literals(["unrestricted", "limited"])
+const SetupKey = Schema.Literals(["apt", "npm", "pip", "script"])
+const Choice = Schema.Literals(["saved", "draft"])
+const Draft = Schema.Struct({
+	name: Schema.String,
+	description: Schema.String,
+	network: Schema.Struct({
+		type: Mode,
+		hosts: Schema.Array(Schema.Struct({ key: Schema.Finite, value: Schema.String })),
+		mcp: Schema.Boolean,
+		packageManagers: Schema.Boolean,
+	}),
+	setup: Schema.Struct({
+		apt: Schema.String,
+		npm: Schema.String,
+		pip: Schema.String,
+		script: Schema.String,
+	}),
+})
+const Edit = Schema.Struct({
+	base: Environment,
+	draft: Draft,
+	conflicted: Schema.Boolean,
+	reviewedVersion: Schema.Finite,
+	hosts: Schema.NullOr(Choice),
+	setup: Schema.Struct({
+		apt: Schema.optionalKey(Choice),
+		npm: Schema.optionalKey(Choice),
+		pip: Schema.optionalKey(Choice),
+		script: Schema.optionalKey(Choice),
+	}),
+})
+type Edit = typeof Edit.Type
+const Operation = Schema.Literals(["save", "archive"])
+const Receipt = Schema.Struct({
+	id: Schema.String,
+	version: Schema.Finite,
+	operation: Operation,
+	signedOut: Schema.Boolean,
+})
+type Receipt = typeof Receipt.Type
+
+class GetEnvironment extends Query.Service<GetEnvironment>()("dashboard/GetEnvironment", {
+	args: EnvironmentKey,
+	success: Environment,
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: (signal) => checkfu.environments.retrieve(id, signal),
+			catch: collectionError,
+		}),
+	)
+}
+
+const Message = UiSchema.TaggedEnum({
+	ClickedLink: { href: Schema.String },
+	Refetch: {},
+	QueryChanged: { version: Schema.NullOr(Schema.Finite), signedOut: Schema.Boolean },
+	Edit: {},
+	Cancel: {},
+	Archive: {},
+	Save: {},
+	ChangeDraft: { draft: Draft },
+	ChooseHosts: { choice: Choice },
+	ChooseSetup: { field: SetupKey, choice: Choice },
+	Review: {},
+	Succeeded: {},
+	Accepted: { receipt: Receipt },
+	Failed: { error: Schema.String, conflicted: Schema.Boolean, signedOut: Schema.Boolean },
+	CheckReceipt: {},
+	ReceiptChecked: { visible: Schema.Boolean, signedOut: Schema.Boolean },
+})
+type Message = typeof Message.Type
+
+class RefreshEnvironment extends Command.Service<RefreshEnvironment>()(
+	"dashboard/RefreshEnvironment",
+	{
+		args: EnvironmentKey,
+		invalidates: (args) => [GetEnvironment.entry(args)],
+	},
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+class WriteEnvironment extends Command.Service<WriteEnvironment>()("dashboard/WriteEnvironment", {
+	args: { base: Environment, draft: Schema.NullOr(Draft) },
+	success: Message,
+}) {
+	static readonly layer = this.toLayer(({ base, draft }) =>
+		Effect.promise(async () => {
+			const operation = draft === null ? "archive" : "save"
+			try {
+				if (draft === null) {
+					await checkfu.environments.archive(base.id, base.version)
+				} else {
+					await checkfu.environments.update(base.id, changesOf(base, draft))
+				}
+				return Message.Succeeded()
+			} catch (error) {
+				if (isAcceptedReceipt(error)) {
+					return Message.Accepted({
+						receipt: {
+							id: error.id,
+							version: base.version,
+							operation,
+							signedOut: isSignedOut(error.cause),
+						},
+					})
+				}
+				return Message.Failed({
+					error: errorMessage(error),
+					conflicted: error instanceof ApiError && error.status === 409,
+					signedOut: isSignedOut(error),
+				})
+			}
+		}),
+	)
+}
+
+class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckEnvironmentReceipt", {
+	args: Receipt,
+	success: Message,
+}) {
+	static readonly layer = this.toLayer((receipt) =>
+		Effect.promise(async () => {
+			try {
+				const saved = await checkfu.environments.retrieve(receipt.id)
+				const visible =
+					receipt.operation === "archive"
+						? saved.archived_at !== null
+						: saved.version > receipt.version
+				return Message.ReceiptChecked({ visible, signedOut: false })
+			} catch (error) {
+				return Message.ReceiptChecked({ visible: false, signedOut: isSignedOut(error) })
+			}
+		}),
+	)
+}
+
+const newEdit = (base: Environment): Edit => ({
+	base,
+	draft: draftOf(base),
+	conflicted: false,
+	reviewedVersion: base.version,
+	hosts: null,
+	setup: {},
+})
+
+function reviewOf(current: Environment, edit: Edit) {
+	const updated = current.version !== edit.base.version
+	const base = draftOf(edit.base)
+	const saved = draftOf(current)
+	const hosts = hostValues(edit.draft.network.hosts)
+	const baseHosts = hostValues(base.network.hosts)
+	const savedHosts = hostValues(saved.network.hosts)
+	const hostConflict =
+		updated &&
+		edit.draft.network.type === "limited" &&
+		saved.network.type === "limited" &&
+		!sameHosts(hosts, baseHosts) &&
+		!sameHosts(savedHosts, baseHosts) &&
+		!sameHosts(hosts, savedHosts)
+	const setup = updated ? setupConflictsOf(edit.draft.setup, base.setup, saved.setup) : []
+	return { updated, base, saved, hostConflict, setup }
+}
+
+function reviewed(current: Environment, edit: Edit, hosts: Edit["hosts"]): Edit {
+	const review = reviewOf(current, edit)
+	const savedSetup = review.setup
+		.filter(({ key }) => edit.setup[key] === "saved")
+		.map(({ key }) => key)
+	const draft = rebaseDraft(edit.draft, review.base, review.saved, savedSetup)
+	return {
+		...newEdit(current),
+		draft:
+			hosts === "saved"
+				? { ...draft, network: { ...draft.network, hosts: review.saved.network.hosts } }
+				: draft,
+	}
+}
+
+const canSave = (current: Environment, edit: Edit) => {
+	const changes = changesOf(edit.base, edit.draft)
+	return (
+		current.archived_at === null &&
+		current.version === edit.base.version &&
+		!edit.conflicted &&
+		Object.keys(changes).length > 1 &&
+		changes.name !== ""
+	)
+}
+
+const returnToSignIn = (id: string) =>
+	Navigate.make({
+		href: hrefWith("/sign-in", signInSearch(`/environments/${encodeURIComponent(id)}`)),
+		replace: true,
+	})
+
+export const EnvironmentPage = Html.component({
+	name: "EnvironmentDetail",
+	props: EnvironmentKey,
+	model: Schema.Struct({
+		writing: Schema.Boolean,
+		edit: Schema.NullOr(Edit),
+		receipt: Schema.NullOr(Receipt),
+		error: Schema.NullOr(Schema.String),
+	}),
+	message: Message,
+	restore: false,
+	queries: {
+		environment: {
+			query: GetEnvironment,
+			args: ({ props }) => props,
+			onChange: (result) =>
+				Message.QueryChanged({
+					version: valueOf(result)?.version ?? null,
+					signedOut: errorOf(result)?.signedOut === true,
+				}),
+		},
+	},
+})
+	.make({
+		init: () => ({ edit: null, receipt: null, error: null, writing: false }),
+		update: {
+			ClickedLink: ($, { href }) => $.run(Navigate.make({ href })),
+			Refetch: ($) => $.run(RefreshEnvironment.make($.props)),
+			QueryChanged: ($, { version, signedOut }) => {
+				if (signedOut && $.model.receipt === null) {
+					return $.run(returnToSignIn($.props.id))
+				}
+				const edit = $.model.edit
+				return edit === null || version === null || edit.reviewedVersion === version
+					? $.model
+					: $.evolve({ edit: { ...edit, reviewedVersion: version, hosts: null, setup: {} } })
+			},
+			Edit: ($) => {
+				const current = valueOf($.queries.environment)
+				return current === undefined || current.archived_at !== null || $.model.receipt !== null
+					? $.model
+					: $.evolve({ edit: newEdit(current), error: null })
+			},
+			Cancel: ($) => $.evolve({ edit: null, error: null }),
+			ChangeDraft: ($, { draft }) =>
+				$.model.edit === null ? $.model : $.evolve({ edit: { ...$.model.edit, draft } }),
+			ChooseHosts: ($, { choice }) => {
+				const current = valueOf($.queries.environment)
+				const edit = $.model.edit
+				if (current === undefined || edit === null || edit.reviewedVersion !== current.version) {
+					return $.model
+				}
+				return $.evolve({
+					edit:
+						reviewOf(current, edit).setup.length === 0
+							? reviewed(current, edit, choice)
+							: { ...edit, hosts: choice },
+					error: null,
+				})
+			},
+			ChooseSetup: ($, { field, choice }) => {
+				const current = valueOf($.queries.environment)
+				const edit = $.model.edit
+				return current === undefined || edit === null || edit.reviewedVersion !== current.version
+					? $.model
+					: $.evolve({ edit: { ...edit, setup: { ...edit.setup, [field]: choice } } })
+			},
+			Review: ($) => {
+				const current = valueOf($.queries.environment)
+				const edit = $.model.edit
+				if (
+					current === undefined ||
+					edit === null ||
+					edit.reviewedVersion !== current.version ||
+					current.version === edit.base.version
+				) {
+					return $.model
+				}
+				const state = reviewOf(current, edit)
+				return (state.hostConflict && edit.hosts === null) ||
+					state.setup.some(({ key }) => edit.setup[key] === undefined)
+					? $.model
+					: $.evolve({ edit: reviewed(current, edit, edit.hosts), error: null })
+			},
+			Archive: ($) => {
+				const current = valueOf($.queries.environment)
+				return current === undefined ||
+					current.archived_at !== null ||
+					$.model.receipt !== null ||
+					$.model.writing
+					? $.model
+					: $.evolve({ error: null, writing: true }).run(
+							WriteEnvironment.make({ base: current, draft: null }),
+						)
+			},
+			Save: ($) => {
+				const current = valueOf($.queries.environment)
+				const edit = $.model.edit
+				return current === undefined ||
+					edit === null ||
+					!canSave(current, edit) ||
+					$.model.receipt !== null ||
+					$.model.writing
+					? $.model
+					: $.evolve({ error: null, writing: true }).run(
+							WriteEnvironment.make({ base: edit.base, draft: edit.draft }),
+						)
+			},
+			Succeeded: ($) =>
+				$.evolve({ edit: null, receipt: null, error: null, writing: false }).run(
+					RefreshEnvironment.make($.props),
+				),
+			Accepted: ($, { receipt }) => $.evolve({ receipt, error: null, writing: false }),
+			Failed: ($, { error, conflicted, signedOut }) => {
+				if (signedOut) {
+					return $.run(returnToSignIn($.props.id))
+				}
+				const edit = $.model.edit
+				const next = $.evolve({
+					error,
+					writing: false,
+					edit: edit === null ? null : { ...edit, conflicted },
+				})
+				return conflicted && edit === null ? next.run(RefreshEnvironment.make($.props)) : next
+			},
+			CheckReceipt: ($) =>
+				$.model.receipt === null ? $.model : $.run(CheckReceipt.make($.model.receipt)),
+			ReceiptChecked: ($, { visible, signedOut }) =>
+				visible
+					? $.evolve({ edit: null, receipt: null, error: null, writing: false }).run(
+							RefreshEnvironment.make($.props),
+						)
+					: $.model.receipt === null
+						? $.model
+						: $.evolve({ receipt: { ...$.model.receipt, signedOut } }),
+		},
+		view: (h, model) => {
+			const current = valueOf(h.queries.environment)
+			const error = errorOf(h.queries.environment)
+			const { edit, receipt } = model
+			const blocked = receipt !== null || model.writing
+			if (current === undefined) {
+				return error === undefined
+					? h.p.attr("role", "status").children("Loading environment…")
+					: Callout(h, "error", [
+							error.message,
+							" ",
+							Button(h, { size: "sm", variant: "outline" })
+								.on("click", Message.Refetch())
+								.children("Try again"),
+						])
+			}
+			return h.div.attrs(sx(styles.root)).children(
+				receipt === null ? null : receiptView(h, receipt, h.isRunning(CheckReceipt)),
+				PageHeader(h, {
+					title: current.name,
+					id: current.id,
+					...(current.description === null ? {} : { description: current.description }),
+					breadcrumb: [
+						routeLink<Message>(
+							h,
+							"/environments",
+							Message.ClickedLink({ href: "/environments" }),
+						).children("Environments"),
+					],
+					accessory: [
+						current.archived_at === null ? Chip(h, "Active", "green") : Chip(h, "Archived", "gray"),
+					],
+					...(current.archived_at !== null || edit !== null
+						? {}
+						: {
+								actions: [
+									Button(h, { size: "sm", variant: "outline" })
+										.disabled(blocked)
+										.on("click", Message.Edit())
+										.children("Edit"),
+									Button(h, { size: "sm", variant: "destructive" })
+										.disabled(blocked)
+										.on("click", Message.Archive())
+										.children("Archive"),
+								],
+							}),
+				}),
+				edit === null
+					? [
+							model.error === null ? null : Callout(h, "error", [model.error]),
+							h.dl
+								.attrs(sx(styles.facts))
+								.children(
+									networkFacts(h, current),
+									setupFacts(h, current),
+									fact(h, "Version", `v${current.version}`),
+									fact(h, "Created", timeAgo(current.created_at)),
+								),
+						]
+					: editor(h, current, edit, blocked, model.error),
+			)
+		},
+	})
+	.pipe(
+		Component.provide([
+			GetEnvironment.layer,
+			RefreshEnvironment.layer,
+			WriteEnvironment.layer,
+			CheckReceipt.layer,
+		]),
+	)
+
+function fact(h: Html.H<Message>, label: string, value: View.Input<Message>) {
+	return [
+		h.dt.attrs(sx(ui.controlHint)).children(label),
+		h.dd.attrs(sx(styles.fact)).children(value),
+	]
+}
+
+function networkFacts(h: Html.H<Message>, current: Environment) {
+	const network = current.config.networking
+	return [
+		...fact(h, "Network", network.type),
+		...(network.type === "limited"
+			? [
+					...fact(h, "Allowed hosts", network.allowed_hosts.join(", ") || "None"),
+					...fact(h, "MCP servers", network.allow_mcp_servers ? "Allowed" : "Blocked"),
+					...fact(h, "Package managers", network.allow_package_managers ? "Allowed" : "Blocked"),
+				]
+			: []),
+	]
+}
+
+function setupFacts(h: Html.H<Message>, current: Environment) {
+	const setup = current.config.setup
+	const packages = MANAGERS.flatMap(({ key }) =>
+		(setup?.packages?.[key] ?? []).map((name) => `${key} ${name}`),
+	)
+	return [
+		...fact(h, "Packages", packages.join(", ") || "None"),
+		...fact(
+			h,
+			"Setup script",
+			setup?.script === undefined
+				? "None"
+				: h.pre.attrs(sx(styles.preformatted)).children(setup.script),
+		),
+	]
+}
+
+function receiptView(h: Html.H<Message>, receipt: Receipt, checking: boolean) {
+	return Callout(h, "info", [
+		h.p
+			.attr("role", "status")
+			.children(
+				"Change accepted for ",
+				h.code.attrs(sx(ui.breakAnywhere)).children(receipt.id),
+				". ",
+				receipt.signedOut
+					? "Sign in again before checking this change."
+					: "The change is not visible yet.",
+			),
+		h.div.attrs(sx(styles.actions)).children(
+			Button(h, { size: "sm", variant: "outline" })
+				.disabled(checking)
+				.on("click", Message.CheckReceipt())
+				.children(checking ? "Checking…" : "Check change"),
+			receipt.signedOut
+				? h.a
+						.attrs({
+							href: "/sign-in",
+							target: "_blank",
+							rel: "noopener noreferrer",
+							...sx(ui.underlined),
+						})
+						.children("Sign in (new tab)")
+				: null,
+		),
+	])
+}
+
+function editor(
+	h: Html.H<Message> & { readonly isRunning: (command: typeof RefreshEnvironment) => boolean },
+	current: Environment,
+	edit: Edit,
+	blocked: boolean,
+	error: string | null,
+) {
+	const review = reviewOf(current, edit)
+	const archived = current.archived_at !== null
+	const reviewing = !archived && (review.updated || edit.conflicted)
+	return h.form
+		.attrs(sx(styles.form))
+		.on("submit", Message.Save())
+		.children(
+			archived
+				? Callout(h, "info", ["This environment was archived while you were editing."])
+				: null,
+			reviewing
+				? reviewView(h, current, edit, blocked, review, h.isRunning(RefreshEnvironment))
+				: null,
+			h.fieldset
+				.attrs(sx(styles.fields))
+				.disabled(archived || blocked || review.setup.length > 0)
+				.children(fields(h, edit.draft)),
+			h.p
+				.attrs(sx(ui.controlHint))
+				.children("Sessions pick up network changes when their next turn starts."),
+			error === null || reviewing ? null : Callout(h, "error", [error]),
+			h.div.attrs(sx(styles.actions)).children(
+				Button(h, { type: "submit" })
+					.disabled(blocked || !canSave(current, edit))
+					.children("Save changes"),
+				Button(h, { variant: "outline" })
+					.disabled(blocked)
+					.on("click", Message.Cancel())
+					.children("Cancel"),
+			),
+		)
+}
+
+function reviewView(
+	h: Html.H<Message>,
+	current: Environment,
+	edit: Edit,
+	blocked: boolean,
+	review: ReturnType<typeof reviewOf>,
+	refreshing: boolean,
+) {
+	const choose = (choice: "saved" | "draft") =>
+		Button(h, { size: "sm", variant: edit.hosts === choice ? "default" : "outline" })
+			.attr("aria-pressed", review.setup.length === 0 ? undefined : String(edit.hosts === choice))
+			.disabled(blocked)
+			.on("click", Message.ChooseHosts({ choice }))
+			.children(`Keep ${choice} allowlist`)
+	return Callout(h, "info", [
+		h.p.children("Your draft is still here. Review the current environment before saving."),
+		review.updated
+			? h.div.attrs(sx(styles.review)).children(
+					h.dl
+						.attrs(sx(styles.facts))
+						.children(
+							fact(h, "Name", current.name),
+							fact(h, "Description", current.description || "None"),
+							networkFacts(h, current),
+							review.setup.length === 0 && current.config.setup !== undefined
+								? setupFacts(h, current)
+								: null,
+						),
+					review.hostConflict
+						? [
+								h.p.children(
+									"The saved and draft allowlists both changed. Choose the list to keep.",
+								),
+								h.div.attrs(sx(styles.actions)).children(choose("saved"), choose("draft")),
+							]
+						: null,
+					review.setup.map(({ key, label, saved, draft }) =>
+						h.section
+							.key(key)
+							.attrs({ "aria-label": label, ...sx(styles.choiceSection) })
+							.children(
+								h.h3.attrs(sx(ui.medium)).children(label),
+								h.div.attrs(sx(styles.columns)).children(
+									(
+										[
+											["saved", saved],
+											["draft", draft],
+										] as const
+									).map(([choice, value]) =>
+										h.div
+											.key(choice)
+											.attrs(sx(styles.choice))
+											.children(
+												h.pre.attrs(sx(styles.preview)).children(value || "None"),
+												Button(h, {
+													size: "sm",
+													variant: edit.setup[key] === choice ? "default" : "outline",
+												})
+													.attr("aria-pressed", String(edit.setup[key] === choice))
+													.disabled(blocked)
+													.on("click", Message.ChooseSetup({ field: key, choice }))
+													.children(`Keep ${choice} ${label.toLowerCase()}`),
+											),
+									),
+								),
+							),
+					),
+					!review.hostConflict || review.setup.length > 0
+						? Button(h, { size: "sm", variant: "outline" })
+								.disabled(
+									blocked ||
+										(review.hostConflict && edit.hosts === null) ||
+										review.setup.some(({ key }) => edit.setup[key] === undefined),
+								)
+								.on("click", Message.Review())
+								.children(`Use v${current.version} as the base`)
+						: null,
+				)
+			: Button(h, { size: "sm", variant: "outline" })
+					.disabled(blocked || refreshing)
+					.on("click", Message.Refetch())
+					.children("Check latest version"),
+	])
+}
+
+function fields(h: Html.H<Message>, draft: EnvironmentDraft) {
+	const { network, setup } = draft
+	const change = (patch: Partial<EnvironmentDraft>) =>
+		Message.ChangeDraft({ draft: { ...draft, ...patch } })
+	const hosts = (hosts: typeof network.hosts) => change({ network: { ...network, hosts } })
+	const setupField = (key: SetupField, label: string, description: string, rows: string) =>
+		Field(h, { id: `environment-edit-${key}`, label, description }, (attrs) => [
+			Textarea(h, { style: ui.code })
+				.attrs({ ...attrs, "aria-label": label, rows })
+				.value(setup[key])
+				.on("input", ({ value }) => change({ setup: { ...setup, [key]: value } })),
+		])
+	const setupBlocked =
+		network.type === "limited" &&
+		!network.packageManagers &&
+		MANAGERS.some(({ key }) => packageLines(setup[key]).length > 0)
+	return [
+		Field(h, { id: "environment-edit-name", label: "Name" }, (attrs) => [
+			Input(h)
+				.attrs({ ...attrs, required: "" })
+				.value(draft.name)
+				.on("input", ({ value }) => change({ name: value })),
+		]),
+		Field(h, { id: "environment-edit-description", label: "Description" }, (attrs) => [
+			Input(h)
+				.attrs(attrs)
+				.value(draft.description)
+				.on("input", ({ value }) => change({ description: value })),
+		]),
+		h.div.attrs(sx(styles.stack)).children(
+			Field(h, { id: "environment-edit-network", label: "Network access" }, (attrs) => [
+				Select(h)
+					.attrs(attrs)
+					.value(network.type)
+					.on("change", ({ value }) =>
+						change({
+							network: { ...network, type: value === "limited" ? "limited" : "unrestricted" },
+						}),
+					)
+					.children(
+						h.option.attr("value", "unrestricted").children("Unrestricted (default)"),
+						h.option.attr("value", "limited").children("Limited"),
+					),
+			]),
+			network.type === "limited"
+				? [
+						h.fieldset.attrs(sx(styles.hosts)).children(
+							h.legend.attrs(sx(ui.label)).children("Allowed hosts"),
+							network.hosts.map(({ key, value }, index) =>
+								h.div
+									.key(String(key))
+									.attrs(sx(styles.row))
+									.children(
+										Textarea(h, { style: ui.code })
+											.attrs({ "aria-label": `Allowed host ${index + 1}`, rows: "1" })
+											.value(value)
+											.on("input", ({ value }) =>
+												hosts(
+													network.hosts.map((entry) =>
+														entry.key === key ? { key, value } : entry,
+													),
+												),
+											),
+										Button(h, { size: "sm", variant: "outline" })
+											.attr("aria-label", `Remove allowed host ${index + 1}`)
+											.on("click", hosts(network.hosts.filter((entry) => entry.key !== key)))
+											.children("Remove"),
+									),
+							),
+							Button(h, { size: "sm", variant: "outline" })
+								.on(
+									"click",
+									hosts([
+										...network.hosts,
+										{ key: (network.hosts.at(-1)?.key ?? -1) + 1, value: "" },
+									]),
+								)
+								.children("Add host"),
+						),
+						h.label.attrs(sx(styles.check, ui.body)).children(
+							h.input
+								.attr("type", "checkbox")
+								.checked(network.mcp)
+								.on("change", ({ checked }) => change({ network: { ...network, mcp: checked } })),
+							"Allow MCP servers",
+						),
+						h.label.attrs(sx(styles.check, ui.body)).children(
+							h.input
+								.attr("type", "checkbox")
+								.checked(network.packageManagers)
+								.on("change", ({ checked }) =>
+									change({ network: { ...network, packageManagers: checked } }),
+								),
+							"Allow package managers",
+						),
+					]
+				: null,
+		),
+		h.div.attrs(sx(styles.stack)).children(
+			h.p
+				.attrs(sx(ui.controlHint))
+				.children(
+					"Installed as root each time a session’s machine starts, including after it wakes from sleep, before the agent’s first command. Packages install first, then the script runs.",
+				),
+			MANAGERS.map(({ key, label, example }) =>
+				setupField(key, label, `One per line, such as ${example}.`, "2"),
+			),
+			setupBlocked
+				? Callout(h, "error", [
+						"This environment’s network blocks package managers, so these packages cannot install. Allow package managers, or remove the packages.",
+					])
+				: null,
+			setupField("script", "Setup script", "Bash, run after the packages install.", "4"),
+		),
+	]
+}

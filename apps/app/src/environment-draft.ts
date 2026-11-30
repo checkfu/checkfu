@@ -1,3 +1,5 @@
+import type { UpdateEnvironmentBody } from "@checkfu/sdk/Api"
+import type { JsonEnvironment } from "@checkfu/sdk/client"
 import type {
 	EnvironmentConfig,
 	EnvironmentNetworking,
@@ -100,3 +102,121 @@ export const networkInput = (draft: NetworkingDraft): EnvironmentNetworking =>
 				allow_package_managers: draft.packageManagers,
 				allowed_hosts: hostValues(draft.hosts),
 			}
+
+const SETUP_FIELDS = [...MANAGERS, { key: "script", label: "Setup script" }] as const
+export type SetupField = keyof SetupDraft
+export interface SetupConflict {
+	readonly key: SetupField
+	readonly label: string
+	readonly saved: string
+	readonly draft: string
+}
+
+export const draftOf = (environment: JsonEnvironment): EnvironmentDraft => ({
+	name: environment.name,
+	description: environment.description ?? "",
+	network: networkDraft(environment.config.networking),
+	setup: setupDraft(environment.config.setup),
+})
+
+const reviewedField = <A>(draft: A, base: A, current: A): A => (draft === base ? current : draft)
+
+const rebaseNetwork = (
+	draft: NetworkingDraft,
+	base: NetworkingDraft,
+	current: NetworkingDraft,
+): NetworkingDraft => {
+	const hostsChanged = !sameHosts(hostValues(draft.hosts), hostValues(base.hosts))
+	if (draft.type !== current.type) {
+		const changed =
+			draft.type !== base.type ||
+			(draft.type === "limited" &&
+				(hostsChanged || draft.mcp !== base.mcp || draft.packageManagers !== base.packageManagers))
+		return changed ? draft : current
+	}
+	if (draft.type === "unrestricted") {
+		return current
+	}
+	return {
+		type: current.type,
+		hosts: hostsChanged ? draft.hosts : current.hosts,
+		mcp: reviewedField(draft.mcp, base.mcp, current.mcp),
+		packageManagers: reviewedField(
+			draft.packageManagers,
+			base.packageManagers,
+			current.packageManagers,
+		),
+	}
+}
+
+export const rebaseDraft = (
+	draft: EnvironmentDraft,
+	base: EnvironmentDraft,
+	current: EnvironmentDraft,
+	keepSavedSetup: ReadonlyArray<SetupField>,
+): EnvironmentDraft => {
+	const normalizedDraft = setupDraft(setupInput(draft.setup))
+	const normalizedBase = setupDraft(setupInput(base.setup))
+	const setupValue = (key: SetupField) =>
+		keepSavedSetup.includes(key) || normalizedDraft[key] === normalizedBase[key]
+			? current.setup[key]
+			: draft.setup[key]
+	return {
+		name: reviewedField(draft.name, base.name, current.name),
+		description: reviewedField(draft.description, base.description, current.description),
+		network: rebaseNetwork(draft.network, base.network, current.network),
+		setup: {
+			apt: setupValue("apt"),
+			npm: setupValue("npm"),
+			pip: setupValue("pip"),
+			script: setupValue("script"),
+		},
+	}
+}
+
+export const setupConflictsOf = (
+	draft: SetupDraft,
+	base: SetupDraft,
+	saved: SetupDraft,
+): Array<SetupConflict> => {
+	const normalizedDraft = setupDraft(setupInput(draft))
+	const normalizedBase = setupDraft(setupInput(base))
+	const normalizedSaved = setupDraft(setupInput(saved))
+	return SETUP_FIELDS.flatMap(({ key, label }) =>
+		normalizedDraft[key] !== normalizedBase[key] &&
+		normalizedSaved[key] !== normalizedBase[key] &&
+		normalizedDraft[key] !== normalizedSaved[key]
+			? [{ key, label, saved: normalizedSaved[key], draft: normalizedDraft[key] }]
+			: [],
+	)
+}
+
+export const changesOf = (
+	base: JsonEnvironment,
+	draft: EnvironmentDraft,
+): UpdateEnvironmentBody => {
+	const name = draft.name === base.name ? base.name : draft.name.trim()
+	const description =
+		draft.description === (base.description ?? "")
+			? base.description
+			: draft.description === ""
+				? null
+				: draft.description
+	const previous = base.config.networking
+	const policy = networkInput(draft.network)
+	const setup = setupInput(draft.setup)
+	const setupChanged = !sameSetup(setup, setupInput(setupDraft(base.config.setup)))
+	const policyChanged =
+		policy.type !== previous.type ||
+		(policy.type === "limited" &&
+			previous.type === "limited" &&
+			(policy.allow_mcp_servers !== previous.allow_mcp_servers ||
+				policy.allow_package_managers !== previous.allow_package_managers ||
+				!sameHosts(policy.allowed_hosts, previous.allowed_hosts)))
+	return {
+		version: base.version,
+		...(name === base.name ? {} : { name }),
+		...(description === base.description ? {} : { description }),
+		...(policyChanged || setupChanged ? { config: configInput(policy, setup) } : {}),
+	}
+}

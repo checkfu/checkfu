@@ -11,7 +11,7 @@ import { Effect, Option, Schema } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { errorMessage, signedIn, signOut } from "../api.ts"
 import type { CatalogKind } from "../pages/Catalog.ts"
-import { sessionListSearch } from "../page-search.ts"
+import { artifactSearch, sessionListSearch } from "../page-search.ts"
 import { returnTo, signInSearch } from "../return-to.ts"
 import { hrefWith, Navigate } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
@@ -40,6 +40,14 @@ const Memory = Component.lazy("Memory", () =>
 
 const Vaults = Component.lazy("Vaults", () =>
 	import("../pages/VaultsIndex.ts").then(({ VaultsIndex }) => VaultsIndex),
+)
+
+const ArtifactOutlet = Component.lazy("ArtifactOutlet", () =>
+	import("../pages/Artifact.ts").then(({ ArtifactOutlet }) => ArtifactOutlet),
+)
+
+const EnvironmentDetail = Component.lazy("EnvironmentDetail", () =>
+	import("../pages/Environment.ts").then(({ EnvironmentPage }) => EnvironmentPage),
 )
 
 const NewEnvironment = Component.lazy("NewEnvironment", () =>
@@ -171,6 +179,18 @@ const kindByRoute = {
 	Memory: "memory-stores",
 } as const satisfies Record<string, CatalogKind>
 
+const artifactVersion = (raw: string | undefined): number | undefined => {
+	if (raw === undefined) {
+		return undefined
+	}
+	try {
+		const value: unknown = JSON.parse(raw)
+		return typeof value === "number" ? value : undefined
+	} catch {
+		return undefined
+	}
+}
+
 export const Dashboard = Html.component({
 	name: "Dashboard",
 	props: Schema.Struct({ route: DashboardRoute, theme: Theme }),
@@ -178,6 +198,7 @@ export const Dashboard = Html.component({
 		route: DashboardRoute,
 		theme: Theme,
 		sessionEnded: Schema.Boolean,
+		visitedArtifact: Schema.Boolean,
 		signOutError: Schema.NullOr(Schema.String),
 	}),
 	message: DashboardMessage,
@@ -198,6 +219,7 @@ export const Dashboard = Html.component({
 			route: props.route,
 			theme: props.theme,
 			sessionEnded: false,
+			visitedArtifact: props.route._tag === "ArtifactDetail",
 			signOutError: null,
 		}),
 		subscriptions: ({ model }) => [
@@ -209,7 +231,12 @@ export const Dashboard = Html.component({
 			Head.title(route._tag === "SignIn" ? "Sign in · Checkfu" : "Checkfu"),
 		],
 		update: {
-			ChangedRoute: ($, { route }) => $.evolve({ route, sessionEnded: false }),
+			ChangedRoute: ($, { route }) =>
+				$.evolve({
+					route,
+					sessionEnded: false,
+					visitedArtifact: $.model.visitedArtifact || route._tag === "ArtifactDetail",
+				}),
 			CheckedSession: ($, { signedIn }) => {
 				if ($.model.route._tag === "SignIn" || signedIn === null) {
 					return $.model
@@ -231,7 +258,7 @@ export const Dashboard = Html.component({
 				return $.evolve({ theme }).run(ApplyTheme.make({ theme }))
 			},
 		},
-		view: (h, { route, theme, sessionEnded, signOutError }) => {
+		view: (h, { route, theme, sessionEnded, signOutError, visitedArtifact }) => {
 			const fallback = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
 				h.p
 					.attr("role", "status")
@@ -281,6 +308,10 @@ export const Dashboard = Html.component({
 							props: { _tag: "Delivery", ...route.params },
 							fallback,
 						})
+					case "ArtifactDetail":
+						return null
+					case "Environment":
+						return EnvironmentDetail(h, { key: route.params.id, props: route.params, fallback })
 					case "NewEnvironment":
 						return NewEnvironment(h, { fallback })
 					case "Vaults": {
@@ -363,9 +394,28 @@ export const Dashboard = Html.component({
 							.children(icon(h, "M10 5H5v14h5m-1-7h12m-4-4 4 4-4 4")),
 					),
 				),
-				h.main
-					.attrs(sx(shellStyles.main))
-					.children(signOutError === null ? null : Callout(h, "error", [signOutError]), content()),
+				h.main.attrs(sx(shellStyles.main)).children(
+					signOutError === null ? null : Callout(h, "error", [signOutError]),
+					content(),
+					visitedArtifact
+						? ArtifactOutlet(h, {
+								key: "artifact-outlet",
+								props: {
+									location:
+										route._tag === "ArtifactDetail"
+											? {
+													id: route.params.id,
+													...artifactSearch({
+														version: artifactVersion(route.search.version),
+														path: route.search.path,
+													}),
+												}
+											: null,
+								},
+								...(route._tag === "ArtifactDetail" ? { fallback } : {}),
+							})
+						: null,
+				),
 			)
 		},
 	})

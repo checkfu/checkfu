@@ -10,6 +10,7 @@
 		"./button": "./src/button.tsx",
 		"./callout": "./src/callout.tsx",
 		"./chip": "./src/chip.tsx",
+		"./clipboard": "./src/ui/uicontext/components/compact-dashboard/clipboard.ts",
 		"./collection": "./src/ui/uicontext/components/compact-dashboard/collection.ts",
 		"./controls": "./src/ui/uicontext/components/compact-dashboard/controls.ts",
 		"./copy-button": "./src/copy-button.tsx",

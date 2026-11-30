@@ -20,6 +20,7 @@ const CREATE_FORM_CHUNKS = [
 const NATIVE_PAGES = new Map<string, string>([
 	["src/routes/sign-in.tsx", "src/pages/SignIn.ts"],
 	["src/routes/_app/sessions/index.tsx", "src/pages/Sessions.ts"],
+	["src/routes/_app/artifacts/$artifactId.tsx", "src/pages/Artifact.ts"],
 	["src/routes/_app/webhooks/index.tsx", "src/pages/Webhooks.ts"],
 	["src/routes/_app/webhooks/$webhookId/index.tsx", "src/pages/Webhooks.ts"],
 	["src/routes/_app/webhooks/$webhookId/deliveries/$deliveryId.tsx", "src/pages/Webhooks.ts"],
@@ -29,6 +30,7 @@ const NATIVE_PAGES = new Map<string, string>([
 	["src/routes/_app/memory-stores/$memoryStoreId/index.tsx", "src/pages/Memory.ts"],
 	["src/routes/_app/memory-stores/$memoryStoreId/memories/$memoryId.tsx", "src/pages/Memory.ts"],
 	["src/routes/_app/environments/new.tsx", "src/pages/NewEnvironment.ts"],
+	["src/routes/_app/environments/$environmentId.tsx", "src/pages/Environment.ts"],
 	...catalogPaths.map(
 		(kind) => [`src/routes/_app/${kind}/index.tsx`, "src/effect-ui/NativeCatalog.ts"] as const,
 	),
