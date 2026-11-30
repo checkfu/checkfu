@@ -17,6 +17,7 @@
 		"./field": "./src/field.tsx",
 		"./format": "./src/ui/uicontext/components/compact-dashboard/format.ts",
 		"./input": "./src/input.tsx",
+		"./header-styles": "./src/ui/uicontext/components/compact-dashboard/header-styles.ts",
 		"./layout-styles": "./src/ui/uicontext/components/compact-dashboard/layout-styles.ts",
 		"./logo": "./src/logo.tsx",
 		"./logo-view": "./src/logo-view.ts",
