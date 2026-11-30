@@ -54,6 +54,7 @@
 			"inputs": [
 				"$TURBO_DEFAULT$",
 				"$TURBO_ROOT$/apps/docs/**",
+				"$TURBO_ROOT$/openapi.json",
 				"$TURBO_ROOT$/apps/api/src/Http/HttpHelpers.ts",
 				"$TURBO_ROOT$/apps/api/src/Http/OpenApiTools.ts",
 				"$TURBO_ROOT$/apps/api/src/Http/ToolSchemas.ts",
