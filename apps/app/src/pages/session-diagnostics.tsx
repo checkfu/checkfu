@@ -1,6 +1,5 @@
-import { isAgentHarness } from "@checkfu/sdk/AgentInput"
-import { harnessLabels } from "../harness-labels.ts"
-import { SessionRuntimeSettings } from "./session-runtime-settings.tsx"
+import { harnessLabel } from "../harness-labels.ts"
+import { SessionRuntimeControl } from "./session-runtime-settings.tsx"
 import type { JsonSession } from "@checkfu/sdk/client"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -64,9 +63,7 @@ export function SessionDiagnostics({
 				</div>
 			</div>
 			<DescriptionList>
-				<Description label="Harness">
-					{isAgentHarness(runtime.harness) ? harnessLabels[runtime.harness] : runtime.harness}
-				</Description>
+				<Description label="Harness">{harnessLabel(runtime.harness)}</Description>
 				<Description label="Model">{runtime.model.id}</Description>
 				<Description label="Agent version">{session.agent.version}</Description>
 				<Description label="Input tokens">{usage.input_tokens.toLocaleString()}</Description>
@@ -78,17 +75,7 @@ export function SessionDiagnostics({
 					{(usage.cache_creation_input_tokens ?? 0).toLocaleString()}
 				</Description>
 			</DescriptionList>
-			{session.archived_at === null &&
-			session.status !== "terminated" &&
-			isAgentHarness(runtime.harness) ? (
-				<SessionRuntimeSettings
-					key={`${runtime.harness}/${runtime.model.id}`}
-					sessionId={session.id}
-					harness={runtime.harness}
-					model={runtime.model.id}
-					available={canSelectRuntime}
-				/>
-			) : null}
+			<SessionRuntimeControl session={session} available={canSelectRuntime} />
 			{trace.isPending ? <p role="status">Loading event history…</p> : null}
 			{trace.error === null ? null : <Callout tone="error">{errorMessage(trace.error)}</Callout>}
 			{data === undefined ? null : (

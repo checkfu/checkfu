@@ -1,3 +1,4 @@
+import { isAgentHarness } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 
 export const harnessLabels = {
@@ -8,3 +9,6 @@ export const harnessLabels = {
 	"claude-code": "Claude Code",
 	custom: "Custom",
 } satisfies Record<AgentHarness, string>
+
+export const harnessLabel = (harness: string) =>
+	isAgentHarness(harness) ? harnessLabels[harness] : harness

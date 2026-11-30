@@ -1,3 +1,4 @@
+import type { JsonSession } from "@checkfu/sdk/client"
 import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { Button } from "@checkfu/ui/button"
@@ -10,7 +11,29 @@ import { harnessLabels } from "../harness-labels.ts"
 import { ModelField } from "../model-field.tsx"
 import { useAction } from "../use-action.ts"
 
-export function SessionRuntimeSettings({
+export function SessionRuntimeControl({
+	session,
+	available,
+}: {
+	readonly session: JsonSession
+	readonly available: boolean
+}) {
+	const { harness, model } = session.runtime ?? session.agent
+	if (session.archived_at !== null || session.status === "terminated" || !isAgentHarness(harness)) {
+		return null
+	}
+	return (
+		<SessionRuntimeSettings
+			key={`${harness}/${model.id}`}
+			sessionId={session.id}
+			harness={harness}
+			model={model.id}
+			available={available}
+		/>
+	)
+}
+
+function SessionRuntimeSettings({
 	sessionId,
 	harness,
 	model,
