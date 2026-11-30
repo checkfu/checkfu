@@ -155,7 +155,7 @@ describe("managed deployment lifecycle", () => {
 				},
 				signal(),
 			),
-		).rejects.toThrow("npm install -g checkfu@latest")
+		).rejects.toThrow("Build and install the CLI package from a current Checkfu checkout")
 		expect(f.calls).toEqual(["latest"])
 	})
 	it("holds the operation lock until cancellation has finished asynchronous cleanup", async () => {

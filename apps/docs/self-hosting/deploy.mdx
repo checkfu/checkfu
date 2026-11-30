@@ -8,7 +8,7 @@ You need Node.js 22 or later, Bun 1.4.2 to build the CLI, a Cloudflare account o
 
 ## Install the CLI
 
-Build the CLI from a clean checkout of the Checkfu revision you want to deploy. The package records that exact commit, and the launcher downloads it from the public upstream repository. The revision must already be available there.
+Build the CLI package from a current Checkfu checkout. The launcher resolves the latest `origin/main` commit when you run `checkfu deploy` and uses that commit for the whole apply.
 
 ```sh
 git clone https://github.com/checkfu/checkfu
@@ -35,15 +35,11 @@ The CLI now uses that connection. Continue with the [Quickstart](/quickstart).
 
 ## Update
 
-Check out the target upstream revision and repeat the dependency install, build and CLI install above. Run `checkfu deploy --stage <name>` to update that stage. If an update would delete or replace infrastructure, the CLI stops with `Update refused` before applying it.
+Run `checkfu deploy --stage <name>` to update that stage. It reuses the saved stage, account, and API key. If the infrastructure plan would delete or replace resources, the CLI stops with `Update refused` before applying it. Build and install the package from a current checkout when updating the CLI itself.
 
-### Changing the server revision
+Each server revision is supported on a fresh stage. If an existing stage holds data you need, test the new revision on a separate stage first and verify the reads, writes, and retries you rely on. Keep a copy of your project files and project lock, and keep the stage configuration directory private.
 
-Keep the package and source revision of your last compatible server. Check the new revision on a separate stage before updating a stage that holds data. Verify the clients and operations you rely on, including retries and reads of existing records. Keep the project files and project lock when changing the CLI or SDK version.
-
-To restore an earlier revision, use a checkout-built CLI for a revision that can read the data written by the current server. If the [source journal](#inspect-the-recorded-source) shows a pending candidate, finish that apply with its matching CLI first. Then use the compatible CLI to run `checkfu deploy --stage <stage>` from the same Checkfu configuration directory. Check the recorded source and verify existing records and clients after the apply.
-
-Once a Worker has written Webhook deliveries to ObjectHost storage, use a rollback revision that reads those delivery records. Keep the earlier SQLite tables until delivery history and pending retries have been verified on the updated stage.
+Use the [source journal](#inspect-the-recorded-source) to identify what last applied. If it lists a candidate, run `checkfu deploy --stage <name>` from the same configuration directory to finish that apply before starting another. For recovery, use a verified source revision and clients on a separate stage before relying on existing data. An ordinary `checkfu deploy` selects current main after any pending apply is complete.
 
 ## Stages
 
@@ -77,7 +73,7 @@ If the provider finished removing a managed stage and local cleanup was interrup
 <Accordion title="Config files and failed deploys">
   The CLI keeps its files in `CHECKFU_CONFIG_DIR`, then `$XDG_CONFIG_HOME/checkfu`, or `~/.config/checkfu` by default. Keep this directory private, and update and destroy a stage from the same directory that deployed it.
 
-The CLI records the stage before it changes anything, so you can always retry or destroy.
+The CLI records the stage before applying changes. Retry any interrupted upgrade before destroying the stage.
 
 | Message                                          | Fix                                                                                            |
 | :----------------------------------------------- | :--------------------------------------------------------------------------------------------- |
@@ -126,6 +122,6 @@ else
 fi
 ```
 
-An applied revision records the last completed apply. A candidate revision records an apply that may have reached Cloudflare. Retry with the CLI built from that candidate to finish it. If both revisions are empty, the journal has no apply to resume.
+An applied revision records the last completed apply. A candidate revision records an apply that may have reached Cloudflare. Run `checkfu deploy --stage live` from the same configuration directory to finish it. If both revisions are empty, the journal has no apply to resume.
 
 A destroy marked `confirmed` has finished in Cloudflare. Run `checkfu destroy --stage live` to finish local cleanup. A destroy marked `applying` may still need the provider operation. The `prepared` phase records a request before the operation starts. The inspection reports local records. Use the deployment's API to check its current availability.
