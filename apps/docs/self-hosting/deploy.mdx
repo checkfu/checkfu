@@ -4,19 +4,12 @@ sidebarTitle: "Deploy"
 description: "Deploy Checkfu into your own Cloudflare account, update it, and delete it."
 ---
 
-You need Node.js 22 or later, Bun 1.4.2 to build the CLI, and a Cloudflare account on Workers Paid with R2 enabled. Deploy from macOS or Linux (`arm64` or `x64`).
+You need Node.js 22 or later and a Cloudflare account on Workers Paid with R2 enabled. Deploy from macOS or Linux (`arm64` or `x64`).
 
 ## Install the CLI
 
-Build the CLI package from a current Checkfu checkout. The launcher resolves the latest `origin/main` commit when you run `checkfu deploy` and uses that commit for the whole apply.
-
 ```sh
-git clone https://github.com/checkfu/checkfu
-cd checkfu
-bun install --frozen-lockfile
-packages=$(mktemp -d)
-bun tools/release/Build.ts --prepare "$packages"
-npm install -g "$packages"/checkfu-[0-9]*.tgz
+npm install -g checkfu
 checkfu deploy
 ```
 
@@ -35,7 +28,7 @@ The CLI now uses that connection. Sign in to the **Dashboard** and add a model p
 
 ## Update
 
-Run `checkfu deploy --stage <name>` to update that stage. It reuses the saved stage, account, and API key, and stops with `Update refused` if the plan would delete or replace resources. Rebuild and install the CLI package from a current checkout when updating the CLI itself.
+Run `checkfu deploy --stage <name>` to update that stage. It reuses the saved stage, account, and API key, and stops with `Update refused` if the plan would delete or replace resources. Run `npm install -g checkfu@latest` when updating the CLI itself.
 
 Each server revision is qualified on a fresh stage; test updates on a separate stage (`--stage staging`) before updating a stage that holds data you rely on. Use the [source journal](#inspect-the-recorded-source) to inspect the last applied revision. If it lists a pending `candidate`, run `checkfu deploy --stage <name>` from the same configuration directory to finish that apply before starting another.
 

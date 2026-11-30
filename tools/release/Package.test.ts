@@ -860,7 +860,7 @@ it.skipIf(process.platform === "win32")(
 	{ timeout: 60_000 },
 	async () => {
 		const fences = [
-			{ path: "apps/docs/concepts/files.mdx", start: "```sh Checkout CLI\n" },
+			{ path: "apps/docs/concepts/files.mdx", start: "```sh CLI\n" },
 			{ path: "apps/docs/reference/cli.mdx", start: "## Files\n\n```sh\n" },
 		]
 		const bytes = Buffer.from([37, 80, 68, 70, 0, 128, 255, 10])

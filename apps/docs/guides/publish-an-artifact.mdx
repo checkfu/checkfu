@@ -7,15 +7,8 @@ This script creates an [Artifact](/concepts/artifacts), adds a second version, c
 
 ## Install the SDK
 
-Use the SDK built from the same Checkfu source revision as your deployment. In your npm project, put the [Checkfu checkout](https://github.com/checkfu/checkfu) at `./checkfu` and check out the commit used to deploy the server. Build and install the package into your project.
-
 ```sh
-(
-  cd checkfu
-  bun install --frozen-lockfile
-  bun tools/release/Build.ts --prepare ../checkfu-packages
-)
-npm install ./checkfu-packages/checkfu-sdk-*.tgz
+npm install @checkfu/sdk
 ```
 
 Export `CHECKFU_BASE_URL` and `CHECKFU_API_KEY`. Save the following as `publish.mts` and run `npx tsx publish.mts`.

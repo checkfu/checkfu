@@ -4,19 +4,15 @@ description: "Install the checkfu CLI, connect it to a deployment, and look up i
 sidebarTitle: "CLI"
 ---
 
-The commands and exit codes below describe the CLI built from this checkout. From the repository root, build and install it with Bun and Node.js 22.0.0 or later.
+Requires Node.js 22.0.0 or later.
 
 ```sh
-bun install --frozen-lockfile
-bun run release:build --prepare .checkfu/packages
-npm install -g ./.checkfu/packages/checkfu-[0-9]*.tgz
+npm install -g checkfu
 checkfu --base-url "$CHECKFU_BASE_URL" login
 checkfu models list
 ```
 
-Run `checkfu <command> --help` to see its flags.
-
-For a managed deployment, [install the CLI built from a current checkout](/self-hosting/deploy#install-the-cli).
+Run `checkfu <command> --help` to see its flags, or `checkfu deploy` to [deploy Checkfu](/self-hosting/deploy).
 
 ## Connect to a deployment
 

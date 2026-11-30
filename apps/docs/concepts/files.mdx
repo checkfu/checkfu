@@ -5,11 +5,11 @@ description: "Upload bytes for agents to read, and download the files Sessions p
 
 A File is an immutable upload or session output. Retrieve its filename, `mime_type`, `size_bytes`, and SHA-256 digest with `files.retrieve(fileId)`.
 
-Set `CHECKFU_BASE_URL` and `CHECKFU_API_KEY` for a deployment that serves the File endpoints. Use a [CLI built from the checkout](/reference/cli) or run the HTTP example with curl and jq. Both examples upload `report.pdf` and save a separate copy to `downloaded-report.pdf`.
+Both examples upload `report.pdf` and save a separate copy to `downloaded-report.pdf`.
 
 <CodeGroup>
 
-```sh Checkout CLI
+```sh CLI
 FILE_ID=$(checkfu --transform id -r files upload ./report.pdf) &&
   checkfu files download --file-id "$FILE_ID" -o ./downloaded-report.pdf
 ```
@@ -59,9 +59,7 @@ The CLI prints a generated `Idempotency-Key` to stderr before uploading. If the 
 
 The HTTP example saves the completed download after curl succeeds. A failed transfer removes its temporary file. Choose an unused filename for each download.
 
-## Transfer bytes with a checkout build
-
-A candidate package built from this checkout provides `files.upload` and `files.download` on both SDK clients. Install the candidate tarball from the checkout you are running.
+## Transfer bytes with the SDK
 
 ```ts
 import Checkfu from "@checkfu/sdk"
@@ -86,7 +84,7 @@ The signed-in dashboard downloads saved Files from the Files panel of the sessio
 
 ## Attach a File to a Session
 
-Pass a `file` resource when you create the Session. This example uses a checkout-built SDK:
+Pass a `file` resource when you create the Session:
 
 ```ts
 import Checkfu, { FileId } from "@checkfu/sdk"
