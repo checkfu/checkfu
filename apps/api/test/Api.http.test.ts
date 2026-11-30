@@ -470,8 +470,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 		}
 	})
 
-	it("rejects missing and wrong credentials on every operation outside the public allow-list", async () => {
-		const publicPaths = ["/health"]
+	it("rejects missing and wrong credentials on every operation that uses the API key", async () => {
+		const noApiKeyPaths = ["/health", "/v1/incoming/{binding_id}"]
 		const spec = openApiDocument<{
 			readonly paths: Record<string, Record<string, { readonly operationId?: string }>>
 		}>()
@@ -483,8 +483,8 @@ describe("HTTP API routing, auth, validation, and quickstart", () => {
 				requestPath: path.replaceAll(/\{[^}]+\}/g, "missing"),
 			})),
 		)
-		const guarded = operations.filter((operation) => !publicPaths.includes(operation.path))
-		expect(operations.length - guarded.length).toBe(publicPaths.length)
+		const guarded = operations.filter((operation) => !noApiKeyPaths.includes(operation.path))
+		expect(operations.length - guarded.length).toBe(noApiKeyPaths.length)
 		expect(guarded.length).toBeGreaterThanOrEqual(15)
 		expect(guarded.filter((operation) => !operation.path.startsWith("/v1/"))).toEqual([])
 

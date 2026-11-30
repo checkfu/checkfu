@@ -122,6 +122,7 @@ it(
 			})
 			const seconds = Math.floor(Date.now() / 1000)
 			const signed = delivery(seconds)
+			expect((await post(webhook.path, "a".repeat(65_537), signed)).status).toBe(413)
 			expect((await post(webhook.path, input + " ", signed)).status).toBe(401)
 			expect((await post(webhook.path, input, delivery(seconds - 301))).status).toBe(401)
 			const [accepted, duplicate] = await Promise.all([
@@ -187,6 +188,13 @@ it(
 			const [ack, replay] = await Promise.all([interaction(command), interaction(command)])
 			expect(await ack.json()).toEqual({ type: 5, data: { flags: 64 } })
 			expect(await replay.json()).toEqual({ type: 5, data: { flags: 64 } })
+			const listRuns = () =>
+				api.apiJson<{ readonly data: ReadonlyArray<{ session_id: string }> }>(
+					`/v1/deployment_runs?deployment_id=${deployment.id}`,
+				)
+			await expect
+				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
+				.toBe(2)
 			await expect.poll(() => discord.replies.length, { timeout: 30_000 }).toBe(2)
 			expect(discord.replies).toEqual(
 				Array.from({ length: 2 }, () => ({
@@ -196,9 +204,7 @@ it(
 				})),
 			)
 			expect(provider.requests).toHaveLength(2)
-			const listed = await api.apiJson<{ readonly data: ReadonlyArray<{ session_id: string }> }>(
-				`/v1/deployment_runs?deployment_id=${deployment.id}`,
-			)
+			const listed = await listRuns()
 			expect(listed.body.data).toHaveLength(2)
 			expect(listed.body.data.some((run) => run.session_id === result.session_id)).toBe(true)
 		} finally {

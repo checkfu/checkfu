@@ -12,13 +12,19 @@ export default ApiWorker.make(
 	}),
 	Effect.gen(function* () {
 		const discord = yield* Config.String("OAUTH_PROVIDER_URL")
-		const network: typeof fetch = (input, init) => {
+		const network: typeof fetch = async (input, init) => {
 			const request = new Request(input, init)
 			const upstream = new URL(request.url)
 			if (upstream.origin !== "https://discord.com") {
-				return Promise.reject(new Error("Unexpected Discord origin"))
+				throw new Error("Unexpected Discord origin")
 			}
-			return fetch(new Request(new URL(upstream.pathname, discord), request))
+			return fetch(new URL(upstream.pathname, discord), {
+				method: request.method,
+				headers: request.headers,
+				body: await request.arrayBuffer(),
+				redirect: request.redirect,
+				signal: request.signal,
+			})
 		}
 		return yield* apiWorkerImplementation.pipe(Effect.provideService(DiscordNetwork, network))
 	}),

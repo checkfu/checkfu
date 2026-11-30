@@ -7,6 +7,7 @@ import { checkfuApiWorkers, publishDomainOnlyWhenRouted } from "../../../../alch
 import { ApiWorker } from "../../src/Api.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
 import InboundApiWorker from "./InboundApiWorker.ts"
+import InboundAlternateHarness from "./InboundAlternateHarness.ts"
 
 export default Alchemy.Stack(
 	"InboundFixture",
@@ -16,7 +17,7 @@ export default Alchemy.Stack(
 	},
 	Effect.map(ApiWorker, (api) => ({ url: api.url })).pipe(
 		Effect.provide([
-			checkfuApiWorkers[0],
+			InboundAlternateHarness,
 			checkfuApiWorkers[1],
 			checkfuApiWorkers[2],
 			InboundApiWorker,
