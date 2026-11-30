@@ -773,7 +773,7 @@ export const pollPending = <T>(
 			),
 		)
 		const maxDelayMs = Math.max(
-			initialDelayMs,
+			1,
 			Duration.toMillis(
 				Option.getOrElse(
 					options?.maxDelay === undefined ? Option.none() : Duration.fromInput(options.maxDelay),
