@@ -7,6 +7,7 @@ import { promisify } from "node:util"
 import { afterEach, expect, it } from "vitest"
 import { sandboxImageTag } from "../scripts/Image.ts"
 import { copySandboxImage } from "../scripts/Registry.ts"
+import type { ImageCopyProgress } from "../src/Deployment/SandboxImageProgress.ts"
 
 const bytes = (value: string) => new TextEncoder().encode(value)
 const digest = (value: Uint8Array) => `sha256:${createHash("sha256").update(value).digest("hex")}`
@@ -136,11 +137,27 @@ const registry = (
 
 it("copies a verified Linux image over the registry protocol and reuses it without re-uploading", async () => {
 	const r = registry({ chunked: true, emptyLayer: true })
-	const image = await copySandboxImage(tag, target, r.request)
+	const progress: Array<ImageCopyProgress> = []
+	const copy = () =>
+		copySandboxImage(tag, target, r.request, undefined, (event) => progress.push(event))
+	const image = await copy()
 	expect(image).toBe(`registry.cloudflare.com/${target.repository}@${digest(r.manifest)}`)
 	expect(r.stored.size).toBe(3)
+	expect(progress).toEqual([
+		{ action: "checking" },
+		...r.blobs.flatMap((blob, index) =>
+			["downloading", "uploading"].map((action) => ({
+				action,
+				index: index + 1,
+				total: r.blobs.length,
+				bytes: blob.length,
+			})),
+		),
+	])
+	progress.length = 0
 	const writes = r.calls.filter(({ method }) => method === "PUT").length
-	await expect(copySandboxImage(tag, target, r.request)).resolves.toBe(image)
+	await expect(copy()).resolves.toBe(image)
+	expect(progress).toEqual([{ action: "checking" }, { action: "available" }])
 	expect(r.calls.filter(({ method }) => method === "PUT")).toHaveLength(writes)
 })
 

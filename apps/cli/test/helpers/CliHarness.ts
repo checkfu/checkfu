@@ -153,7 +153,7 @@ export interface CliRunOptions {
 	readonly refuseRemove?: (filePath: string) => boolean
 	readonly spawn?: (args: ReadonlyArray<string>) => {
 		readonly exitCode: number
-		readonly stdout?: string
+		readonly stdout?: string | Stream.Stream<Uint8Array>
 	}
 	readonly terminalReads?: ReadonlyArray<Effect.Effect<string, Terminal.QuitError>>
 	readonly terminalInputs?: ReadonlyArray<Terminal.UserInput>
@@ -496,7 +496,10 @@ export const makeTestServer = (
 								? [program, "query", ...rest]
 								: [program, ...rest],
 						)
-						const stdout = Stream.make(new TextEncoder().encode(result.stdout ?? ""))
+						const stdout =
+							result.stdout === undefined || typeof result.stdout === "string"
+								? Stream.make(new TextEncoder().encode(result.stdout ?? ""))
+								: result.stdout
 						return Effect.succeed(
 							ChildProcessSpawner.makeHandle({
 								pid: ChildProcessSpawner.ProcessId(1),

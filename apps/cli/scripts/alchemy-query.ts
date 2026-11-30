@@ -13,6 +13,8 @@ import * as Layer from "effect/Layer"
 import * as Containers from "@distilled.cloud/cloudflare/containers"
 import { nativeImageTag, workspaceImageTag } from "./Image.ts"
 import { copySandboxImage } from "./Registry.ts"
+import type { SandboxImage } from "../src/Deployment/SandboxImageProgress.ts"
+import { SANDBOX_IMAGE_PROGRESS_PREFIX } from "../src/Deployment/SandboxImageProgress.ts"
 import { configError } from "../src/Errors.ts"
 
 export const ANSWER_PREFIX = "@checkfu "
@@ -58,8 +60,14 @@ const image = Effect.gen(function* () {
 				repository: `${accountId}/checkfu-sandbox`,
 				authorization: `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}`,
 			}
-			const image = await copySandboxImage(await workspaceImageTag(), target, fetch, signal)
-			const nativeImage = await copySandboxImage(await nativeImageTag(), target, fetch, signal)
+			const copy = (image: SandboxImage, tag: string) =>
+				copySandboxImage(tag, target, fetch, signal, (progress) => {
+					stdout.write(
+						`\n${SANDBOX_IMAGE_PROGRESS_PREFIX}${JSON.stringify({ image, ...progress })}\n`,
+					)
+				})
+			const image = await copy("workspace", await workspaceImageTag())
+			const nativeImage = await copy("native", await nativeImageTag())
 			return { image, nativeImage }
 		},
 		catch: (error) => configError(error instanceof Error ? error.message : String(error)),
