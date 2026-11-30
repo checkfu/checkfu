@@ -7,10 +7,12 @@ import * as Schema from "effect/Schema"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { codingJourney } from "./CodingJourney.ts"
+import type { CodingDriver } from "./CodingJourney.ts"
 import { pinnedMountJourney } from "./PinnedMountJourney.ts"
 import { mcpToolDiscoveryJourney } from "./McpToolDiscoveryJourney.ts"
 import { automationBody, scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
+import { sessionInterruptionJourney } from "./SessionInterruptionJourney.ts"
 import { withStaticMcpConnection } from "./StaticMcpRevocationJourney.ts"
 import { stripAnsi } from "./WorkerdStack.ts"
 
@@ -46,6 +48,59 @@ describe("coding through real clients and native Workers", () => {
 		await installed?.close()
 	}, 30_000)
 	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
+		it(
+			`interrupts an in-flight turn and follows up in the same session through ${surface}`,
+			{ timeout: 140_000, tags: ["acceptance", `session-interruption-${surface}`] },
+			async ({ signal }) => {
+				if (stack === undefined) {
+					throw new Error("The native client stack did not start")
+				}
+				const { worker, fakeOpenAI, agentId, environmentId } = stack
+				const interruptEvent = { events: [{ type: "user.interrupt" }] } as const
+				const verify = async (
+					driver: Pick<CodingDriver, "create" | "send">,
+					interrupt: (id: string) => Promise<void>,
+				) => {
+					const { id } = await driver.create([])
+					await sessionInterruptionJourney({
+						baseUrl: worker.baseUrl,
+						model: fakeOpenAI,
+						sessionId: id,
+						send: (text) => driver.send(id, text),
+						interrupt: () => interrupt(id),
+					})
+				}
+				if (surface === "mcp") {
+					const address = mcpAddress(worker.logs)
+					if (address === undefined) {
+						throw new Error("MCP Worker did not announce its address")
+					}
+					const mcp = await codingMcpClient(
+						`${address}/mcp`,
+						worker.baseUrl,
+						agentId,
+						environmentId,
+					)
+					try {
+						const events = await mcp.eventTools()
+						await verify(mcp.driver, async (id) => {
+							await events.sendEvents(id, interruptEvent)
+						})
+					} finally {
+						await mcp.close()
+					}
+					return
+				}
+				const clients = await installed.connect(worker.baseUrl, agentId, environmentId, signal)
+				await verify(clients[surface], async (id) => {
+					if (surface === "cli") {
+						await clients.interruptFromCli(id)
+					} else {
+						await clients.sendEvents(surface, id, interruptEvent)
+					}
+				})
+			},
+		)
 		it(
 			`stops an active session from calling a tool after revocation through ${surface}`,
 			{ timeout: 120_000, tags: ["acceptance", `static-mcp-revocation-${surface}`] },

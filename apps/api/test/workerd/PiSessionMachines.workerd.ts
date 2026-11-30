@@ -33,6 +33,7 @@ import {
 } from "./PiSessionStack.ts"
 import { codingJourney } from "./CodingJourney.ts"
 import { scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
+import { sessionInterruptionJourney } from "./SessionInterruptionJourney.ts"
 
 const sendData = (root: string, path: string, method = "GET", data?: unknown, key?: string) =>
 	fetch(new URL(`_/data/${path}`, root), {
@@ -109,6 +110,33 @@ describe("PiSession real Durable Object under workerd: restarts, outputs, machin
 			})
 		}
 	})
+
+	it(
+		"interrupts an in-flight turn over HTTP and follows up in the same session",
+		{ timeout: 140_000, tags: ["acceptance", "session-interruption-api"] },
+		async () => {
+			const { id } = await createSession()
+			await sessionInterruptionJourney({
+				baseUrl,
+				model: fakeOpenAI,
+				sessionId: id,
+				send: async (text) => {
+					const reply = await apiJson(`/v1/sessions/${id}/events`, {
+						method: "POST",
+						body: { events: [userMessage(text)] },
+					})
+					expect(reply.status, JSON.stringify(reply.body)).toBe(200)
+				},
+				interrupt: async () => {
+					const reply = await apiJson(`/v1/sessions/${id}/events`, {
+						method: "POST",
+						body: { events: [{ type: "user.interrupt" }] },
+					})
+					expect(reply.status, JSON.stringify(reply.body)).toBe(200)
+				},
+			})
+		},
+	)
 
 	it("reopens Agent and Session history and keyed seeded receipts in the same native deployment", async () => {
 		const source = await apiJson<{ readonly model: { readonly id: string } }>(

@@ -30,6 +30,7 @@ const suite = {
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
 	browserSessionNavigation: "apps/app/test/browser-session-navigation.test.ts",
+	browserSessionInterruption: "apps/app/test/browser-session-interruption.test.ts",
 	runtimeBrowser: "apps/app/test/browser-session-runtime.test.ts",
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
@@ -146,6 +147,10 @@ const features = {
 	},
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
+	},
+	"session-interruption": {
+		promise:
+			"Interrupt a running turn, discard its provisional reply, and keep using the same Session with its published history",
 	},
 	"artifact-mount": {
 		promise: "Read a pinned artifact as files and refuse writes",
@@ -1259,6 +1264,29 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"authenticated HTTP, actual native SDK containers, Durable Object history and receipts, and scripted providers confirming dispatch count, usage, and cancellation",
 	},
+	...surfaces.map((surface): Journey => ({
+		id: `session-interruption-${surface}`,
+		feature: "session-interruption",
+		group:
+			surface === "ui"
+				? "browser"
+				: surface === "api"
+					? "machines"
+					: surface === "cli" || surface === "yaml"
+						? "coding-cli-yaml"
+						: "coding-sdk-mcp",
+		file:
+			surface === "ui"
+				? suite.browserSessionInterruption
+				: surface === "api"
+					? suite.machines
+					: suite.codingClients,
+		...(surface === "ui" || surface === "api" ? {} : { usesPackageCandidates: true }),
+		promise: features["session-interruption"].promise,
+		surfaces: [surface],
+		boundary:
+			"Production Workerd Session and held provider stream; independent provider cancellation and HTTP history reads. Chrome also observes the preview disappear and reloads the saved follow-up.",
+	})),
 	{
 		id: "opencode-session",
 		group: "harnesses",
