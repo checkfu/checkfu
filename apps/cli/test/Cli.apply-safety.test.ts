@@ -196,6 +196,72 @@ it(
 	30_000,
 )
 
+it("checks tool-shaped Agent metadata and nested schema values for independent drift", () =>
+	Effect.runPromise(
+		testProject(({ apply, run, write }) =>
+			Effect.gen(function* () {
+				const tags = (source: string) => ({ type: "openapi_toolset", document: "reports", source })
+				const source = (tag: string, nested: string, team = "support") =>
+					JSON.stringify({
+						name: "Reporter",
+						model,
+						metadata: { ...tags(tag), team },
+						tools: [
+							{
+								type: "custom",
+								name: "lookup_report",
+								description: "Read a report.",
+								input_schema: {
+									type: "object",
+									properties: { filters: { type: "object", default: tags(nested) } },
+								},
+							},
+						],
+					})
+				yield* write(reporter, source("initial", "original"))
+				const agentId = idOf(rows(yield* apply([reporter])), reporter)
+				expect(rows(yield* apply([reporter], ["--dry-run"]))[0]?.action).toBe("unchanged")
+				yield* write(reporter, source("local", "original"))
+				expect(rows(yield* apply([reporter], ["--dry-run"]))[0]?.action).toBe("update")
+				expect(rows(yield* apply([reporter]))[0]?.action).toBe("update")
+				yield* write(reporter, source("local", "schema-edit"))
+				expect(rows(yield* apply([reporter], ["--dry-run"]))[0]?.action).toBe("update")
+				expect(rows(yield* apply([reporter]))[0]?.action).toBe("update")
+
+				const remote = yield* run(["agents", "update", "--agent-id", agentId], {
+					stdin: JSON.stringify({ version: 3, metadata: { source: "remote" } }),
+				})
+				expect(remote.exitCode, remote.stderr).toBe(0)
+				const read = () => run(["agents", "retrieve", "--agent-id", agentId])
+				expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+					version: 4,
+					metadata: { ...tags("remote"), team: "support" },
+				})
+				yield* write(reporter, source("local", "schema-edit", "operations"))
+				expect(rows(yield* apply([reporter], ["--dry-run"]))[0]).toMatchObject({
+					action: "blocked",
+					reason: expect.stringContaining("Remote configuration changed"),
+				})
+				const writes: Array<string> = []
+				const refused = yield* apply([reporter], ["--yes"], {
+					interceptFetch: (next, request) => {
+						if (request.method !== "GET") {
+							writes.push(request.method)
+						}
+						return next(request)
+					},
+				})
+				expect(refused.exitCode).not.toBe(0)
+				expect(refused.stderr).toContain("Remote configuration changed")
+				expect(writes).toEqual([])
+				expect(JSON.parse((yield* read()).stdout)).toMatchObject({
+					version: 4,
+					metadata: { ...tags("remote"), team: "support" },
+				})
+			}),
+		),
+	))
+
 it.each([
 	{ choice: "Cancel", exitCode: 0, message: "Cancelled. Nothing was applied." },
 	{
