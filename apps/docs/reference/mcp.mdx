@@ -74,3 +74,4 @@ A successful call returns the API's JSON response in `structuredContent`. A fail
 | Streaming session events                                       | Page through `sessions_listEvents` with `next_page`.                                                                            |
 | File upload and download, single-file raw Artifact download    | Use the [CLI](/reference/cli) or [HTTP API](/reference/http-api). `artifacts_getArtifactFile` reads one file as text or base64. |
 | Creating or updating a Credential, rotating a repository token | Secrets are excluded from MCP tool schemas. Use the HTTP API, CLI, or [Dashboard](/dashboard).                                  |
+| Model provider credentials and inbound bindings                | Use the [Dashboard](/dashboard) or [HTTP API](/reference/http-api) (`/v1/provider_credentials`, `/v1/inbound_bindings`).        |

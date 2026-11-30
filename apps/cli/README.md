@@ -12,7 +12,7 @@ checkfu agents list
 checkfu sessions connect SESSION_ID
 ```
 
-Author agents, environments and automations in YAML, JSON or Markdown, preview the changes, then apply them:
+Author agents, environments, deployments, memory stores, and vaults in YAML, JSON, or Markdown, preview the changes, then apply them:
 
 ```sh
 checkfu agent info agents/assistant.md
@@ -20,25 +20,23 @@ checkfu apply . --dry-run
 checkfu apply . --yes
 ```
 
-Keep `checkfu-lock.json` with the project. For one API URL, each settled entry links a project file to its remote resource kind, ID, and configuration fingerprint. By default, apply blocks writes when the remote configuration differs from both the recorded fingerprint and the authored definition. Use `--force` to apply the authored configuration over those remote edits. To pin an agent revision, put a reference such as `agent: { type: agent, id: agent_ID, version: 3 }` in the automation definition.
+Commit `checkfu-lock.json` with the project. For one API URL, each entry links a file to its remote resource kind, ID, and configuration fingerprint. By default, `apply` blocks writes when the remote resource differs from both the lock fingerprint and your file; pass `--force` to overwrite remote edits. To pin an agent version, use `agent: { type: agent, id: agent_ID, version: 3 }` or `{ path: ../agents/assistant.md, version: 3 }`.
 
-Use `--format json` for scripts, `--transform id` to extract fields, and `--help` on any command to inspect its inputs.
+Use `--format json` for scripts, `--transform id` to extract fields, and `--help` on any command to inspect its flags.
 
-The npm CLI runs without Bun and ignores `.env` and Bun configuration files in the current directory. It saves connections in the user's Checkfu configuration directory. Use `checkfu logout` to remove a saved connection.
+The installed CLI runs on Node.js without Bun and ignores `.env` and Bun configuration files in the current directory. It saves connections in `~/.config/checkfu` (or `CHECKFU_CONFIG_DIR`). Use `checkfu logout` to remove a saved connection.
 
 ## Deploying a Checkfu server
 
-After installing the checkout-built CLI package, run this command from any directory.
+After installing the CLI package, run `deploy` from any directory:
 
 ```sh
 checkfu deploy
 ```
 
-The CLI signs in to your Cloudflare account, deploys Checkfu, and saves the connection. Add a model provider key under Vaults in the dashboard after deployment. Your account needs Workers Paid and R2 enabled. The installed launcher downloads its deployment runtime and dependencies into its private cache.
+`deploy` signs in to your Cloudflare account (Workers Paid and R2 required), deploys the latest `origin/main` commit, and saves the connection. Add a model provider key under **Vaults** in the dashboard after deployment (or export one before deploying). The launcher caches its runtime and dependencies privately.
 
-`checkfu deploy` fetches the latest `origin/main` commit and uses that commit throughout the deployment. Run it again to update the server; no CLI update is needed for ordinary server changes. To update the CLI itself, build and install the package from a current checkout.
-
-Run `checkfu deploy` again to update the same deployment using its saved key, stage, and account. Each server revision is supported on a fresh stage. Test the new revision on a separate stage before updating a stage that holds data you need. Use `--stage staging` to create or select a separate deployment. The CLI remembers the last selected stage. Settings and credentials live under `~/.config/checkfu` (or `CHECKFU_CONFIG_DIR`), separately from the source cache and installed CLI.
+Run `checkfu deploy` again to update the server using the saved key, stage, and account; rebuild the CLI package from a current checkout only when updating the CLI itself. Test a new server revision on a separate stage (`--stage staging`) before updating a stage with data you rely on. The CLI remembers the last selected stage.
 
 To permanently delete a deployment and its data, explicitly name the stage:
 
@@ -47,8 +45,8 @@ checkfu destroy --stage live
 checkfu deploy --stage live
 ```
 
-Destroy asks for confirmation. Pass `--yes` to approve it in a script. The second command creates the live stage again. Destroy uses the recorded source revision and both sandbox image digests. If an upgrade was interrupted, run `checkfu deploy --stage <name>` from the same configuration directory to finish it. Run it again afterwards to pick up newer commits. Use `deploy` for updates.
+`destroy` prompts for confirmation unless `--yes` is passed, using the recorded source revision and sandbox image digests. If an upgrade was interrupted, run `checkfu deploy --stage <name>` from the same configuration directory to finish it before starting a newer update.
 
-Non-interactive deployments require `--yes` before preparation begins. For unattended initial deployment, export `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Supply a model provider key such as `OPENAI_API_KEY`, or export both `CHECKFU_CUSTOM_HARNESS_URL` and `CHECKFU_CUSTOM_HARNESS_TOKEN` for a harness that manages its own model credentials. Run `checkfu deploy --yes`. The CLI generates and saves a stable Checkfu API key. Export `CHECKFU_API_KEY` as well if you need to supply your own. Deployment on macOS and Linux arm64/x64 is supported; Windows deployment is not yet qualified.
+Non-interactive runs require `--yes`. For unattended initial deployment, export `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, and either a model provider key (such as `OPENAI_API_KEY`) or both `CHECKFU_CUSTOM_HARNESS_URL` and `CHECKFU_CUSTOM_HARNESS_TOKEN`, then run `checkfu deploy --yes`. Export `CHECKFU_API_KEY` if you want to supply your own API key rather than generating one. macOS and Linux (`arm64`/`x64`) are supported.
 
 See the [project documentation](https://github.com/checkfu/checkfu#readme) for provider configuration and project examples.

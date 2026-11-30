@@ -13,7 +13,7 @@ Create an agent and an environment, then create a session that references both. 
 - **Single-source contract:** shares `CheckfuApi` (`effect/http-api/HttpApi`) and Effect `Schema` definitions directly with the Checkfu API server.
 - **Forge-generated resources:** resource classes (`EffectResources` / `PromiseResources`), `CheckfuOperations` (`Op<Id>` / `BodyOf` / `QueryOf` / `ResultOf`), and `SDK_OPERATION_BINDINGS` are generated directly from `openapi.json` via `@cloudflare/forge` in lockstep with the CLI.
 - **Core clients:** use `effect` and standard Web APIs (`fetch`, `ReadableStream`, `AbortController`, WebCrypto).
-- Resources include `agents`, `environments`, `sessions`, `automations`, and `artifacts`. Use `waitForPending` when a mutation returns a resource receipt with `pending: true` and you need the completed resource.
+- **Resources:** `agents`, `environments`, `sessions`, `deployments`, `deploymentRuns`, `automations`, `automationRuns`, `files`, `artifacts`, `memoryStores`, `vaults`, `webhooks`, and `models`. Use `waitForPending` when a mutation returns a receipt with `pending: true` and you need the settled resource.
 
 Use a model ID configured for your deployment in the examples below.
 
@@ -179,7 +179,7 @@ const file = await client.files.upload(
 	{ body: await readFile("report.pdf"), filename: "report.pdf", content_type: "application/pdf" },
 	{ idempotencyKey: "upload-report-2026-11-28" }, // makes retries safe
 )
-const bytes: Uint8Array = await client.files.content(file.id)
+const bytes: Uint8Array = await client.files.content(file.id) // or client.files.download(file.id)
 ```
 
 `body` can be a `Uint8Array`, `ArrayBuffer` or `Blob`. Attach a file to a session with
@@ -236,10 +236,7 @@ It throws on a bad signature or a timestamp older than five minutes. The body is
 
 ## Confirming vault and credential erasure
 
-Deleting a vault returns a `vault_deleted` receipt. Read `secrets` to tell
-whether storage confirmed every secret is gone. Deleting one credential returns
-a `vault_credential_deleted` receipt. Read its `custody` field to tell whether
-storage confirmed that secret is gone.
+Deleting a vault returns a `vault_deleted` receipt (`secrets: "erased" | "erasing"`). Deleting a single credential returns `vault_credential_deleted` (`custody: "erased" | "erasing"`).
 
 ```ts
 const vault = await client.vaults.delete(vaultId)
@@ -249,17 +246,11 @@ const credential = await client.vaults.credentials.delete(otherVaultId, credenti
 const credentialErased = credential.custody === "erased"
 ```
 
-Treat `erasing` as still in progress. The original deletion has been recorded
-and erasure continues in the background. Issue the same DELETE later to check
-its current result. If your wait ends while the receipt still says `erasing`,
-report that erasure is still in progress. Use `waitForPending` for resources
-returned with `pending: true`.
+When a receipt reports `erasing`, deletion is recorded and background erasure is still running. Send the same `DELETE` later to confirm `erased`.
 
-## Checking a queued automation run
+## Checking a queued run
 
-`automations.run` returns the queued run's `id`, `run` number, and the `session_id` it will use if it starts. To check the outcome, pass that `id` to `automationRuns.retrieve`. If the run result has yet to appear, this lookup waits briefly and can return `ServiceUnavailableError` (HTTP 503). Retry the GET. An unknown automation or a run it has never issued returns HTTP 404.
-
-`automations.runs.retrieve` looks up a settled run by automation ID and run number. It returns HTTP 404 immediately until a run record appears. Both lookups return the same record after session creation succeeds or fails.
+`deployments.run` (and `automations.run`) can return a pending receipt while the session opens; pass it to `waitForPending`, or poll `deploymentRuns.retrieve(run.id)` (`automationRuns.retrieve(run.id)`), which waits briefly and returns `ServiceUnavailableError` (HTTP 503) until settled. Settled runs return `session_id` on success or `error` on admission failure.
 
 ## Operation type helpers
 

@@ -47,6 +47,7 @@ import {
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
 import type { ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
+import { newEventAutomationHref } from "../incoming-setup-paths.ts"
 import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { signInSearch } from "../return-to.ts"
@@ -94,6 +95,7 @@ const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { id: Schema.String } })
 const Props = Schema.Struct({
 	initial: Schema.NullOr(Automation),
 	seed: Schema.NullOr(ScheduleSeed),
+	source: Schema.optionalKey(Schema.String),
 })
 const Model = Schema.Struct({
 	base: Schema.NullOr(Automation),
@@ -150,20 +152,25 @@ const retryOf = (model: Model, draft: AutomationDraft) =>
 	model.attempt?.intent === intentOf(draft) ? model.attempt : null
 
 class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
-	args: { base: Schema.NullOr(Automation), seed: Schema.NullOr(ScheduleSeed), attempt: Attempt },
+	args: {
+		base: Schema.NullOr(Automation),
+		seed: Schema.NullOr(ScheduleSeed),
+		attempt: Attempt,
+		eventDriven: Schema.Boolean,
+	},
 	success: Message,
 	invalidates: () => [CatalogChanged, AutomationChanged],
 }) {
-	static readonly layer = this.toLayer(({ base, seed, attempt }) =>
+	static readonly layer = this.toLayer(({ base, seed, attempt, eventDriven }) =>
 		Effect.promise(async () => {
 			const { submitted } = attempt
 			try {
 				if (base === null) {
 					const { scheduledBody } = await import("../automation-draft.ts")
-					const automation = await checkfu.automations.create(
-						scheduledBody(submitted, seed ?? undefined),
-						attempt.key,
-					)
+					const body = scheduledBody(submitted, seed ?? undefined)
+					const automation = eventDriven
+						? await checkfu.deployments.create({ ...body, schedule: null }, attempt.key)
+						: await checkfu.automations.create(body, attempt.key)
 					return Message.Saved({ id: automation.id })
 				}
 				const [{ saveAutomationEdit }, { rebaseDraft }] = await Promise.all([
@@ -195,15 +202,19 @@ class Save extends Command.Service<Save>()("dashboard/SaveAutomationForm", {
 	)
 }
 class CheckReceipt extends Command.Service<CheckReceipt>()("dashboard/CheckAutomationFormReceipt", {
-	args: { receipt: Receipt, base: Schema.NullOr(Automation) },
+	args: { receipt: Receipt, base: Schema.NullOr(Automation), eventDriven: Schema.Boolean },
 	success: Message,
 	invalidates: () => [CatalogChanged, AutomationChanged],
 }) {
-	static readonly layer = this.toLayer(({ receipt, base }) =>
+	static readonly layer = this.toLayer(({ receipt, base, eventDriven }) =>
 		Effect.promise(async (signal) => {
 			let visible = false
 			let signedOut = false
 			try {
+				if (eventDriven) {
+					await checkfu.deployments.retrieve(receipt.id, signal)
+					return Message.Checked({ id: receipt.id, visible: true, signedOut: false })
+				}
 				const saved = await checkfu.automations.retrieve(receipt.id, signal)
 				if (base === null) {
 					visible = true
@@ -262,9 +273,11 @@ export const AutomationForm = Html.component({
 		},
 		schedule: {
 			query: PreviewSchedule,
-			args: ({ model: { draft } }) => {
+			args: ({ model: { draft }, props }) => {
 				const { expression, timezone } = scheduleOf(draft)
-				return expression === "" || timezone === "" ? undefined : { expression, timezone }
+				return props.source !== undefined || expression === "" || timezone === ""
+					? undefined
+					: { expression, timezone }
 			},
 			dropPrevious: true,
 		},
@@ -436,7 +449,12 @@ export const AutomationForm = Html.component({
 						: draft)
 				const attempt = retry ?? { intent: intentOf(draft), key: newIdempotencyKey(), submitted }
 				return $.evolve({ pending: true, attempt, error: null }).run(
-					Save.make({ base: $.model.base, seed: $.props.seed, attempt }),
+					Save.make({
+						base: $.model.base,
+						seed: $.props.seed,
+						attempt,
+						eventDriven: $.props.source !== undefined,
+					}),
 				)
 			},
 			Saved: ($, { id }) => $.evolve({ pending: false, receipt: null }).emit(Events.Saved({ id })),
@@ -447,9 +465,11 @@ export const AutomationForm = Html.component({
 				const base = $.model.base
 				if (signedOut) {
 					const path =
-						base !== null
-							? automationHref(base.id)
-							: hrefWith("/automations/new", { from_session: $.props.seed?.sessionId })
+						$.props.source !== undefined
+							? newEventAutomationHref($.props.source)
+							: base === null
+								? hrefWith("/automations/new", { from_session: $.props.seed?.sessionId })
+								: automationHref(base.id)
 					return $.evolve({ pending: false }).run(
 						Navigate.make({ href: hrefWith("/sign-in", signInSearch(path)), replace: true }),
 					)
@@ -468,7 +488,11 @@ export const AutomationForm = Html.component({
 				$.model.receipt === null || $.model.pending
 					? $.model
 					: $.evolve({ pending: true }).run(
-							CheckReceipt.make({ receipt: $.model.receipt, base: $.model.base }),
+							CheckReceipt.make({
+								receipt: $.model.receipt,
+								base: $.model.base,
+								eventDriven: $.props.source !== undefined,
+							}),
 						),
 			Checked: ($, { id, visible, signedOut }) => {
 				const receipt = $.model.receipt
@@ -483,6 +507,7 @@ export const AutomationForm = Html.component({
 			Cancel: ($) => $.emit(Events.Closed()),
 		},
 		view: (h, model) => {
+			const eventDriven = h.props.source !== undefined
 			const state = formState(model, h.queries)
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state
@@ -720,40 +745,48 @@ export const AutomationForm = Html.component({
 												),
 										],
 									),
-									h.div.attrs(sx(styles.columns)).children(
-										text("expression", "Schedule", {
-											required: true,
-											description:
-												"A five-field cron expression that names one minute, such as 0 9 * * 1-5.",
-										}),
-										text("timezone", "Timezone", {
-											required: true,
-											description: "An IANA name, such as America/New_York.",
-										}),
-									),
-									h.section
-										.attr("aria-label", "Next scheduled times")
-										.children(
-											h.h2.attrs(sx(ui.label)).children("Next scheduled times"),
-											firings.length === 0
-												? h.p.attrs(sx(ui.hint)).children(previewMessage)
-												: h.ul.children(
-														firings.map((at) =>
-															h.li
-																.key(at)
-																.children(
-																	h.time.attr("datetime", at).children(firingLabel(at, timezone)),
+									eventDriven
+										? null
+										: h.div.attrs(sx(styles.columns)).children(
+												text("expression", "Schedule", {
+													required: true,
+													description:
+														"A five-field cron expression that names one minute, such as 0 9 * * 1-5.",
+												}),
+												text("timezone", "Timezone", {
+													required: true,
+													description: "An IANA name, such as America/New_York.",
+												}),
+											),
+									eventDriven
+										? null
+										: h.section
+												.attr("aria-label", "Next scheduled times")
+												.children(
+													h.h2.attrs(sx(ui.label)).children("Next scheduled times"),
+													firings.length === 0
+														? h.p.attrs(sx(ui.hint)).children(previewMessage)
+														: h.ul.children(
+																firings.map((at) =>
+																	h.li
+																		.key(at)
+																		.children(
+																			h.time
+																				.attr("datetime", at)
+																				.children(firingLabel(at, timezone)),
+																		),
 																),
-														),
-													),
-										),
+															),
+												),
 									model.error === null ? null : Callout(h, "error", [model.error]),
 									h.div.attrs(sx(styles.row)).children(
 										Button(h, { type: "submit" })
 											.disabled(!state.canSubmit)
 											.children(
 												model.base === null
-													? "Create automation"
+													? eventDriven
+														? "Create and continue"
+														: "Create automation"
 													: model.review === null
 														? "Save"
 														: "Save my edits",

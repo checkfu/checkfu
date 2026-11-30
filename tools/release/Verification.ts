@@ -191,7 +191,7 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.browserInbound,
 		promise:
-			"Create a signed incoming endpoint, keep its saved URL after reload, open its automation run and reply, then revoke it and refuse a fresh delivery",
+			"Create an on-demand automation and signed endpoint in the dashboard, keep the saved URL after reload, open its run and reply, then revoke it and refuse a fresh delivery",
 		surfaces: ["ui"],
 		boundary:
 			"Chrome and the production dashboard connected to Workerd, one-time signing secret entered into an independent synthetic sender, and native automation history with a simulated model",

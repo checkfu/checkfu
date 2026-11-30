@@ -19,13 +19,8 @@ import {
 } from "../effect-ui/InboundData.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
-import {
-	createBinding,
-	isSource,
-	providerEvents,
-	revokeBinding,
-	sources,
-} from "../inbound-endpoints.ts"
+import { isSource, newEventAutomationHref, sources } from "../incoming-setup-paths.ts"
+import { createBinding, providerEvents, revokeBinding } from "../inbound-endpoints.ts"
 
 const Setup = Component.lazy("InboundSetup", () =>
 	import("./InboundSetup.ts").then(({ InboundSetup }) => InboundSetup),
@@ -57,6 +52,8 @@ const Reveal = Schema.Struct({
 const Fields = Schema.Record(Schema.String, Schema.String)
 const Message = UiSchema.TaggedEnum({
 	SelectedSource: { type: InboundSource },
+	SelectedAutomation: { id: Schema.String },
+	ToggleManualAutomation: {},
 	Create: { fields: Fields },
 	Created: { reveal: Reveal },
 	Clear: {},
@@ -69,6 +66,20 @@ const Message = UiSchema.TaggedEnum({
 	More: {},
 	Navigate: { href: Schema.String },
 })
+const chooseAutomation = ({ value }: { readonly value: string }) =>
+	Message.SelectedAutomation({ id: value })
+const finishSetup = {
+	webhook:
+		"Configure your sender with the endpoint URL and signing secret. Send a test event signed with Standard Webhooks.",
+	github:
+		"In the repository or organization webhook settings, enter this payload URL and secret, choose application/json and subscribe to the selected event.",
+	linear:
+		"Create the webhook with this URL in Linear. Copy its signing secret, then use Set signing secret on the saved endpoint below.",
+	notion:
+		"Add a webhook subscription with this URL in Notion. Use Check Notion setup on the saved endpoint to get its verification token.",
+	discord:
+		"Set the Interactions Endpoint URL in your Discord application. Register the /checkfu command and run it in the selected channel to test the connection.",
+} satisfies Record<typeof InboundSource.Type, string>
 const fieldConfigurations: Partial<
 	Record<typeof InboundSource.Type, ReadonlyArray<readonly [name: string, label: string]>>
 > = {
@@ -131,9 +142,14 @@ const automationHref = ({ deployment_id }: typeof InboundEndpoint.Type) =>
 
 export const Integrations = Html.component({
 	name: "Integrations",
-	props: Schema.Struct({ source: Schema.optionalKey(Schema.String) }),
+	props: Schema.Struct({
+		source: Schema.optionalKey(Schema.String),
+		automation: Schema.optionalKey(Schema.String),
+	}),
 	model: Schema.Struct({
 		source: InboundSource,
+		automation: Schema.String,
+		manualAutomation: Schema.Boolean,
 		version: Schema.Int,
 		reveal: Schema.NullOr(Reveal),
 		creating: Schema.Boolean,
@@ -146,13 +162,19 @@ export const Integrations = Html.component({
 	restore: false,
 	queries: {
 		endpoints: { query: ListIncomingEndpoints, args: () => ({}) },
-		destination: { query: EndpointAutomationChoices, args: () => ({}) },
+		destination: {
+			query: EndpointAutomationChoices,
+			args: ({ props: { automation } }) =>
+				automation === undefined ? {} : { selected: automation },
+		},
 		api: { query: ReadEndpointUrl, args: () => ({}) },
 	},
 })
 	.make({
 		init: ({ props }) => ({
 			source: props.source !== undefined && isSource(props.source) ? props.source : "webhook",
+			automation: props.automation ?? "",
+			manualAutomation: false,
 			version: 0,
 			reveal: null,
 			creating: false,
@@ -163,6 +185,8 @@ export const Integrations = Html.component({
 		}),
 		update: {
 			SelectedSource: ($, { type }) => $.evolve({ source: type }),
+			SelectedAutomation: ($, { id }) => $.evolve({ automation: id }),
+			ToggleManualAutomation: ($) => $.evolve({ manualAutomation: !$.model.manualAutomation }),
 			Create: ($, { fields }) =>
 				$.model.creating
 					? $.model
@@ -201,12 +225,26 @@ export const Integrations = Html.component({
 		},
 		view: (
 			h,
-			{ source, version, reveal, creating, createError, revokeTarget, revoking, revokeError },
+			{
+				source,
+				automation,
+				manualAutomation,
+				version,
+				reveal,
+				creating,
+				createError,
+				revokeTarget,
+				revoking,
+				revokeError,
+			},
 		) => {
 			const page = valueOf(h.queries.endpoints)
 			const url = valueOf(h.queries.api)
 			const error = errorOf(h.queries.endpoints)
 			const events = providerEvents(source)
+			const destinations = valueOf(h.queries.destination) ?? []
+			const destination = destinations.find(({ id }) => id === automation)
+			const createAutomation = newEventAutomationHref(source)
 			const navigate = (href: string) => Message.Navigate({ href })
 			const displayUrl = (entry: typeof InboundEndpoint.Type, id: string) =>
 				Field(h, { id, label: "Endpoint URL" }, (attrs) => [
@@ -252,29 +290,74 @@ export const Integrations = Html.component({
 											),
 										),
 								]),
+								source === "discord"
+									? h.p
+											.attrs(sx(ui.hint))
+											.children(
+												"Use a Discord application you manage. The server and channel IDs control where its /checkfu command can start this automation.",
+											)
+									: null,
 								Field(
 									h,
 									{
 										id: "incoming-automation-id",
-										label: "Automation ID",
-										description: "Choose an automation or paste its ID.",
+										label: "Automation",
+										description:
+											destination === undefined
+												? "The automation supplies the agent, environment, and task for each run."
+												: `This endpoint starts ${destination.name}.`,
 									},
-									(attrs) => [
-										Input(h).attrs({
-											...attrs,
-											name: "deployment_id",
-											list: "incoming-automation-ids",
-											required: "",
-										}),
-									],
+									(attrs) => {
+										const field = { ...attrs, name: "deployment_id", required: "" }
+										return manualAutomation
+											? [
+													Input(h)
+														.key("automation-id")
+														.attrs(field)
+														.value(automation)
+														.on("input", chooseAutomation),
+												]
+											: [
+													Select(h)
+														.key("automation-picker")
+														.attrs(field)
+														.value(automation)
+														.on("change", chooseAutomation)
+														.children(
+															h.option
+																.attr("value", "")
+																.selected(automation === "")
+																.children("Choose an automation"),
+															automation !== "" && destination === undefined
+																? h.option
+																		.attr("value", automation)
+																		.selected(true)
+																		.children(automation)
+																: null,
+															destinations.map(({ id, name }) =>
+																h.option
+																	.key(id)
+																	.attr("value", id)
+																	.selected(id === automation)
+																	.children(name),
+															),
+														),
+												]
+									},
 								),
-								h.datalist
-									.attr("id", "incoming-automation-ids")
+								Button(h, { type: "button", size: "sm", variant: "ghost" })
+									.on("click", Message.ToggleManualAutomation())
 									.children(
-										valueOf(h.queries.destination)?.map(({ id, name }) =>
-											h.option.key(id).attr("value", id).children(name),
-										),
+										manualAutomation ? "Choose an automation by name" : "Enter an automation ID",
 									),
+								errorOf(h.queries.destination) === undefined
+									? null
+									: h.p
+											.attrs(sx(ui.hint))
+											.children("Could not load automations. You can enter an automation ID."),
+								actionLink(h, createAutomation, navigate(createAutomation), "outline").children(
+									"Create an on-demand automation",
+								),
 								events.length === 0
 									? null
 									: Field(h, { id: "incoming-event", label: "Event" }, (attrs) => [
@@ -304,6 +387,7 @@ export const Integrations = Html.component({
 					? null
 					: h.section.attrs(sx(styles.card, styles.stack)).children(
 							h.h2.attrs(sx(ui.label)).children(`${sources[reveal.type]} endpoint created`),
+							h.p.attrs(sx(ui.hint)).children(finishSetup[reveal.type]),
 							displayUrl(reveal, "created-endpoint-url"),
 							reveal.secret === null
 								? null
@@ -323,6 +407,9 @@ export const Integrations = Html.component({
 							Button(h, { size: "sm", variant: "outline" })
 								.on("click", Message.Clear())
 								.children("Done"),
+							routeLink(h, automationHref(reveal), navigate(automationHref(reveal)))
+								.attrs(sx(ui.link))
+								.children("View automation runs"),
 						),
 				errorOf(h.queries.api) === undefined
 					? null

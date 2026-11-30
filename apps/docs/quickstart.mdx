@@ -12,10 +12,11 @@ You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabl
     [Build and install the CLI](/self-hosting/deploy#install-the-cli) from a current Checkfu checkout.
 
     ```sh
+    export ANTHROPIC_API_KEY=sk-ant-...   # or OPENAI_API_KEY / OPENROUTER_API_KEY
     checkfu deploy
     ```
 
-    `deploy` signs you in to Cloudflare, asks for your model provider key, and deploys the server. It saves the API URL and a new API key in the configuration directory you selected. The CLI uses that connection for subsequent commands. The example below shows an illustrative path.
+    `deploy` signs you in to Cloudflare, deploys the server, and saves the API URL and a generated API key in your configuration directory for subsequent CLI commands. (If you deploy without exporting a provider key, open the Dashboard after deploy and add a model provider credential under **Vaults**.)
 
     ```text
     Checkfu is live at https://<api-worker>.workers.dev

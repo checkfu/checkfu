@@ -31,17 +31,13 @@ Checkfu is live at https://<api-worker>.workers.dev
   MCP        https://<mcp-worker>.workers.dev/mcp
 ```
 
-The CLI now uses that connection. Continue with the [Quickstart](/quickstart).
+The CLI now uses that connection. Sign in to the **Dashboard** and add a model provider credential under **Vaults** (or export a provider key before deploying), then select it when creating an Agent. Continue with the [Quickstart](/quickstart).
 
 ## Update
 
-Once your dashboard is online, sign in and add a model provider credential under **Vaults**. Select the credential while setting up your Agent.
+Run `checkfu deploy --stage <name>` to update that stage. It reuses the saved stage, account, and API key, and stops with `Update refused` if the plan would delete or replace resources. Rebuild and install the CLI package from a current checkout when updating the CLI itself.
 
-Run `checkfu deploy --stage <name>` to update that stage. It reuses the saved stage, account, and API key. If the infrastructure plan would delete or replace resources, the CLI stops with `Update refused` before applying it. Build and install the package from a current checkout when updating the CLI itself.
-
-Each server revision is supported on a fresh stage. If an existing stage holds data you need, test the new revision on a separate stage first and verify the reads, writes, and retries you rely on. Keep a copy of your project files and project lock, and keep the stage configuration directory private.
-
-Use the [source journal](#inspect-the-recorded-source) to identify what last applied. If it lists a candidate, run `checkfu deploy --stage <name>` from the same configuration directory to finish that apply before starting another. For recovery, use a verified source revision and clients on a separate stage before relying on existing data. An ordinary `checkfu deploy` selects current main after any pending apply is complete.
+Each server revision is qualified on a fresh stage; test updates on a separate stage (`--stage staging`) before updating a stage that holds data you rely on. Use the [source journal](#inspect-the-recorded-source) to inspect the last applied revision. If it lists a pending `candidate`, run `checkfu deploy --stage <name>` from the same configuration directory to finish that apply before starting another.
 
 ## Stages
 

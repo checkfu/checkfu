@@ -20,11 +20,11 @@ The SDK, CLI, MCP server, and Dashboard all call this API. Each endpoint has a g
 | `checkfu deploy` | The URL printed after `Checkfu is live at`, or `CHECKFU_API_DOMAIN` |
 | `bun run dev`    | `http://localhost:1337`                                             |
 
-| No key needed                                            | Returns                                                    |
-| :------------------------------------------------------- | :--------------------------------------------------------- |
-| `GET /health`                                            | `{ "status": "ok" }`                                       |
-| `GET /openapi.json`                                      | The OpenAPI 3.1 document                                   |
-| `GET /schemas/apply/{agent,environment,automation}.json` | [Editor schemas](/guides/agents-as-code#validate-and-edit) |
+| No key needed                                                                          | Returns                                                    |
+| :------------------------------------------------------------------------------------- | :--------------------------------------------------------- |
+| `GET /health`                                                                          | `{ "status": "ok" }`                                       |
+| `GET /openapi.json`                                                                    | The OpenAPI 3.1 document                                   |
+| `GET /schemas/apply/{agent,environment,deployment,automation,memory_store,vault}.json` | [Editor schemas](/guides/agents-as-code#validate-and-edit) |
 
 ## Authentication
 
@@ -39,7 +39,7 @@ Send `CHECKFU_API_KEY` as `Authorization: Bearer` or `x-api-key`. There is one k
 
 - JSON endpoints require `Content-Type: application/json`, or the API returns `415`. `POST /v1/files` takes raw bytes.
 - Fields are `snake_case`. Timestamps are ISO 8601 UTC. IDs are opaque.
-- Most updates use `POST` to the resource URL (`PUT` is used for Artifact data documents). Optimistic concurrency uses `version` (Agents, Environments), `revision` (Automations), or `precondition.content_sha256` (Memories); a stale value returns `409`.
+- Most updates use `POST` to the resource URL (`PUT` is used for Artifact data documents, provider credentials, and inbound signing secrets). Optimistic concurrency uses `version` (Agents, Environments), `revision` (Deployments, Automations), or `precondition.content_sha256` (Memories); a stale value returns `409`.
 - Body size limits are in [Limits](/reference/limits#request-bodies).
 
 ## Pagination
@@ -105,17 +105,17 @@ Deleting a Vault or Credential can also return `202` (`"secrets": "erasing"` or 
 
 An archived resource stays readable with `archived_at` set, is hidden from lists unless `include_archived=true`, and rejects edits with `409`. A deleted resource returns `404`.
 
-| Resource                        | Archive        | Delete |
-| :------------------------------ | :------------- | :----- |
-| Agent                           | Yes            | No     |
-| Environment                     | Yes            | Yes    |
-| Session                         | Yes, ends it   | No     |
-| Automation                      | Yes, stops it  | No     |
-| Memory store                    | Yes, read-only | Yes    |
-| Vault, Credential               | Yes            | Yes    |
-| Memory, File, Artifact, Webhook | No             | Yes    |
+| Resource                                                              | Archive        | Delete |
+| :-------------------------------------------------------------------- | :------------- | :----- |
+| Agent                                                                 | Yes            | No     |
+| Environment                                                           | Yes            | Yes    |
+| Session                                                               | Yes, ends it   | No     |
+| Deployment, Automation                                                | Yes, stops it  | No     |
+| Memory store                                                          | Yes, read-only | Yes    |
+| Vault, Credential                                                     | Yes            | Yes    |
+| Memory, File, Artifact, Webhook, Provider credential, Inbound binding | No             | Yes    |
 
-To archive only if nothing changed, pass `version` (Agent, Environment) or `revision` (Automation) as a query parameter (for example, `POST /v1/agents/{agent_id}/archive?version=2`).
+To archive only if nothing changed, pass `version` (Agent, Environment) or `revision` (Deployment, Automation) as a query parameter (for example, `POST /v1/agents/{agent_id}/archive?version=2`).
 
 ## Request IDs
 

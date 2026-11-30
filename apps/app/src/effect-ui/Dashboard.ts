@@ -347,12 +347,12 @@ export const Dashboard = Html.component({
 			const content = () => {
 				switch (route._tag) {
 					case "Integrations": {
-						const { view, source } = route.search
+						const { view, ...setup } = route.search
 						return view === "catalog"
 							? IntegrationCatalog(h, { fallback })
 							: Integrations(h, {
-									key: source ?? "webhook",
-									props: source === undefined ? {} : { source },
+									key: JSON.stringify([setup.source, setup.automation]),
+									props: setup,
 									fallback,
 								})
 					}
@@ -423,14 +423,19 @@ export const Dashboard = Html.component({
 						})
 					case "NewSession":
 						return NewSession(h, { props: route.search, fallback })
-					case "NewAutomation":
+					case "NewAutomation": {
+						const { from_session, source } = route.search
 						return NewAutomation(h, {
-							props:
-								route.search.from_session === undefined || route.search.from_session === ""
+							key: JSON.stringify([from_session, source]),
+							props: {
+								...(from_session === undefined || from_session === ""
 									? {}
-									: { fromSession: route.search.from_session },
+									: { fromSession: from_session }),
+								...(source === undefined ? {} : { source }),
+							},
 							fallback,
 						})
+					}
 					case "Automation":
 						return Automation(h, { key: route.params.id, props: route.params, fallback })
 					case "SessionDetail": {

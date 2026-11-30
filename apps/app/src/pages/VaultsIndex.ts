@@ -236,6 +236,13 @@ export const ProviderCredentialsPanel = Html.component({
 						.ref(Title)
 						.attrs({ id: "provider-credentials", tabindex: "-1", ...sx(ui.label, styles.title) })
 						.children("Model provider credentials"),
+					h.p
+						.attrs(sx(ui.hint))
+						.children(
+							"Save a named key, then select it under Model credential in the ",
+							h.a.attr("href", "/agents").attrs(sx(ui.link)).children("agent’s settings"),
+							".",
+						),
 					error === undefined
 						? null
 						: Callout(h, "error", [

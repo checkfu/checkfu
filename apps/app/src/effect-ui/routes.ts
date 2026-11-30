@@ -27,7 +27,10 @@ export const DashboardRoute = Route.union({
 	Environments: Route.make("/environments", { search: { page } }),
 	Automations: Route.make("/automations", { search: { page } }),
 	NewAutomation: Route.make("/automations/new", {
-		search: { from_session: Schema.optionalKey(Schema.String) },
+		search: {
+			from_session: Schema.optionalKey(Schema.String),
+			source: Schema.optionalKey(Schema.String),
+		},
 	}),
 	Automation: Route.make("/automations/:id", { params: { id: Schema.String } }),
 	Artifacts: Route.make("/artifacts", { search: { page } }),
@@ -56,7 +59,11 @@ export const DashboardRoute = Route.union({
 		params: { store: Schema.String, id: Schema.String },
 	}),
 	Integrations: Route.make("/integrations", {
-		search: { view: Schema.optionalKey(Schema.String), source: Schema.optionalKey(Schema.String) },
+		search: {
+			view: Schema.optionalKey(Schema.String),
+			source: Schema.optionalKey(Schema.String),
+			automation: Schema.optionalKey(Schema.String),
+		},
 	}),
 	Webhooks: Route.make("/webhooks"),
 	Webhook: Route.make("/webhooks/:endpoint", { params: { endpoint: Schema.String } }),

@@ -3,9 +3,9 @@ title: Start a deployment from an incoming integration
 description: Start a Checkfu automation from GitHub, Linear, Notion, Discord, or any Standard Webhooks sender.
 ---
 
-Create an on-demand deployment with an agent, an environment, and the initial task you want to run. Each binding starts that deployment's configured task. You can see the resulting run and session in Checkfu.
+Open **Integrations**, choose a source, and select an existing automation by name. To start from scratch, choose **Create an on-demand automation**, set an agent, environment, and starting message, then select **Create and continue**. Checkfu returns you to endpoint setup with the new automation selected.
 
-Open **Integrations → Browse catalog** in the dashboard to search model providers, connectors, triggers, and channels. Use an **Add endpoint** link to open setup with that source selected. You can also choose a source directly on the Integrations page. Select an automation and use the public Checkfu API URL shown on the endpoint. Manage the endpoint and its signing credential there. Event fields select the routing rule. The run uses the initial task configured on the automation.
+You can also start from **Integrations → Browse catalog** and choose **Add endpoint** for a supported trigger or channel. Copy the generated endpoint URL into the sending service and follow the setup instructions for that source. After a test delivery, select **View automation runs** to check the resulting session.
 
 ## GitHub
 
@@ -37,20 +37,20 @@ For tools, choose **Notion** under **Vaults → Connect an MCP server** and sign
 With your Checkfu API key, create a binding for the deployment.
 
 ```sh
-curl --fail-with-body "$CHECKFU_BASE_URL/v1/inbound_bindings" \
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"type":"webhook","deployment_id":"YOUR_DEPLOYMENT_ID"}'
 ```
 
-Use the returned `path` with your Checkfu API URL. Copy the `signing_secret` into the sender's secret store when it is returned. The sender supplies `webhook-id`, `webhook-timestamp` and `webhook-signature` using the exact request bytes. Keep the same delivery ID on retries. Checkfu returns the same run and session IDs when a delivery is repeated. The signature covers the payload, which selects no deployment settings or agent instructions. [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md)
+Append the returned `path` to your Checkfu API URL and save `signing_secret` in the sender's secret store (it is returned once). Sign requests over the exact body bytes with `webhook-id`, `webhook-timestamp`, and `webhook-signature` per the [Standard Webhooks specification](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md). Reuse `webhook-id` on retries to get back the same run and session IDs. Inbound payloads only trigger the deployment; they cannot override deployment settings or agent instructions.
 
 ## Discord
 
-Create a Discord application and register a guild slash command named `checkfu`. Use the application's public key from the Discord Developer Portal to create a binding. The guild and channel IDs limit where the command can start runs. [Discord application commands](https://docs.discord.com/developers/interactions/application-commands)
+Create a Discord application and register a guild slash command named `checkfu`. Bind the deployment with the application's public key and the allowed guild and channel IDs ([Discord application commands](https://docs.discord.com/developers/interactions/application-commands)):
 
 ```sh
-curl --fail-with-body "$CHECKFU_BASE_URL/v1/inbound_bindings" \
+curl --fail-with-body -X POST "$CHECKFU_BASE_URL/v1/inbound_bindings" \
   -H "Authorization: Bearer $CHECKFU_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
