@@ -1,7 +1,9 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
+import { execFile } from "node:child_process"
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative, resolve, sep } from "node:path"
 import { brotliCompressSync } from "node:zlib"
+import { promisify } from "node:util"
 import { build } from "vite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { catalogPaths } from "../src/effect-ui/paths.ts"
@@ -168,6 +170,40 @@ function expectWithinBudget(route: string, name: string, initialDynamic: Readonl
 		.soft(brotli(cssOf(cold)), `${name} cold CSS (Brotli bytes)`)
 		.toBeLessThanOrEqual(FIRST_VIEW_CSS)
 }
+
+it("builds both the Cloudflare dashboard Worker and its uploaded browser assets", async () => {
+	await promisify(execFile)(
+		"bun",
+		[
+			"--no-env-file",
+			"-e",
+			String.raw`
+import assert from "node:assert/strict"
+import { access, readFile } from "node:fs/promises"
+import { join } from "node:path"
+import { viteBuild } from "@alchemy.run/cloudflare/Workers/Sources/Vite"
+import { PlatformServices } from "alchemy/Util/PlatformServices"
+import * as Effect from "effect/Effect"
+import { COMPATIBILITY_DATE } from "../api/src/Compatibility.ts"
+
+const build = await Effect.runPromise(viteBuild(
+  process.cwd(),
+  {},
+  { main: join(process.cwd(), "worker.ts"), compatibilityDate: COMPATIBILITY_DATE, compatibilityFlags: ["nodejs_compat"] },
+  "App",
+).pipe(Effect.provide(PlatformServices)))
+const worker = await Effect.runPromise(build.serverBundle)
+assert.ok(worker?.files[0]?.path.endsWith(".js"), "Cloudflare requires a Worker entry")
+assert.ok(build.clientDirectory, "Cloudflare requires a browser asset directory")
+const html = await readFile(join(build.clientDirectory, "index.html"), "utf8")
+const browserEntry = html.match(/<script type="module"[^>]*src="\/([^"]+)"/u)?.[1]
+assert.ok(browserEntry, "The uploaded page must reference a browser entry")
+await access(join(build.clientDirectory, browserEntry))
+			`,
+		],
+		{ cwd: realpathSync(root), timeout: 45_000 },
+	)
+}, 60_000)
 
 describe("first view", () => {
 	it("measures every screen in the production manifest", () => {
