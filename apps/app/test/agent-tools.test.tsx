@@ -596,6 +596,48 @@ describe("agent revision navigation", () => {
 		expect(view.posts()).toEqual([{ version: 3, system: "My new prompt." }])
 	})
 
+	it.each(["before", "after"])(
+		"rebases a custom tool edit across a teammate's %s edit",
+		async (editedByTeammate) => {
+			const view = await editExactAgent()
+			const source = await sourceIn(view)
+			const describe = (tools: JsonAgent["tools"], name: string, description: string) =>
+				tools.map((tool) =>
+					tool.type === "custom" && tool.name === name ? { ...tool, description } : tool,
+				)
+			const mine = describe(exactAgent.tools, "before", "Read the draft.")
+			await type(
+				source,
+				codec.agentDefinitionYaml({ ...codec.parseAgentDefinition(source.value), tools: mine }),
+			)
+			const added = {
+				type: "custom" as const,
+				name: "audit",
+				description: "Audit it.",
+				input_schema: { type: "object" },
+			}
+			const latest = [...describe(exactAgent.tools, editedByTeammate, "Check the report."), added]
+			await view.updateAgent({ tools: latest })
+			await view.findByText(
+				editedByTeammate === "before"
+					? /replace the newer custom tool before/u
+					: /can be applied to the newer version/u,
+			)
+			await click(
+				await view.findByRole("button", { name: "Apply my edits to v3" }, routeRenderWait),
+			)
+			await submit(view.container.querySelector("form"))
+			await view.findByRole("button", { name: "Edit" }, routeRenderWait)
+			expect(view.posts()).toEqual([
+				{
+					version: 3,
+					mcp_servers: exactAgent.mcp_servers,
+					tools: describe(latest, "before", "Read the draft."),
+				},
+			])
+		},
+	)
+
 	it.each(["Form", "YAML"])(
 		"keeps mixed tool order after editing a tool and server from %s",
 		async (mode) => {
