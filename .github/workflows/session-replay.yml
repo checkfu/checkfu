@@ -1,0 +1,34 @@
+name: Session replay proof
+
+# The depth-2 Session replay search takes 30–45 minutes, longer than the rest of CI combined,
+# so it runs on main on a schedule and on demand instead of gating every push.
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: session-replay
+  cancel-in-progress: false
+
+jobs:
+  session-replay:
+    name: domain (sessions-replay)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          turbo-cache: domain-sessions-replay
+      - run: bun x turbo run test --filter=@checkfu/domain -- test/Sessions.replay.verify.test.ts
+        env:
+          CHECKFU_PROVE: "1"
+      - if: ${{ !cancelled() }}
+        name: Fail if a test changed any tracked file
+        run: git diff --exit-code
