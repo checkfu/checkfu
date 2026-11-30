@@ -5,7 +5,10 @@ import * as Alchemist from "alchemy/Alchemist"
 import * as Provider from "alchemy/Provider"
 import { isResolved } from "alchemy/Diff"
 import { Resource } from "alchemy/Resource"
+import * as Deferred from "effect/Deferred"
 import * as Effect from "effect/Effect"
+import * as Sink from "effect/Sink"
+import * as Stdio from "effect/Stdio"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
 import { execFile } from "node:child_process"
@@ -61,6 +64,67 @@ type DataStore = Resource<
 	{ id: string; revision: string; generation: string }
 >
 const DataStore = Resource<DataStore>("Checkfu.Test.DataStore")
+
+it.live("shows the failing resource's reason while another resource is still applying", () =>
+	Effect.gen(function* () {
+		const observed = yield* Deferred.make<void>()
+		const errorText =
+			"fail: Dashboard (DashboardStartFailed: The dashboard Worker could not start.)"
+		const terminal: Array<string> = []
+		let finishedWithReason = false
+		const provider = Provider.succeed(DataStore, {
+			stables: ["id"],
+			read: ({ output }) => Effect.succeed(output),
+			reconcile: ({ news }) =>
+				news.revision === "dashboard"
+					? Effect.fail({
+							_tag: "DashboardStartFailed",
+							message: "The dashboard Worker could not start.",
+						})
+					: Deferred.await(observed).pipe(
+							Effect.as(true),
+							Effect.timeoutOrElse({
+								duration: "2 seconds",
+								orElse: () => Effect.succeed(false),
+							}),
+							Effect.map((received) => {
+								finishedWithReason = received
+								return { id: "sibling", revision: news.revision, generation: news.generation }
+							}),
+						),
+			delete: () => Effect.void,
+		})
+		const stack = Alchemy.Stack(
+			"CheckfuDeployOutputQualification",
+			{ state: Alchemy.inMemoryState(), providers: provider },
+			Effect.gen(function* () {
+				yield* DataStore("Dashboard", { revision: "dashboard", generation: "1" })
+				yield* DataStore("Other", { revision: "other", generation: "1" })
+				return {}
+			}),
+		)
+		const plan = yield* Alchemist.plan({ stack, operation: "deploy", stage: "staging" })
+		const result = yield* Effect.result(
+			applyManagedPlan(plan, "deploy", true, { before: Effect.void, after: Effect.void }).pipe(
+				Effect.provide(
+					Stdio.layerTest({
+						stderr: () =>
+							Sink.forEach((chunk) => {
+								const text = typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk)
+								terminal.push(text)
+								return text.includes(errorText)
+									? Deferred.succeed(observed, undefined).pipe(Effect.asVoid)
+									: Effect.void
+							}),
+					}),
+				),
+			),
+		)
+		expect(result._tag).toBe("Failure")
+		expect(terminal.join("")).toContain(errorText)
+		expect(finishedWithReason).toBe(true)
+	}).pipe(Effect.scoped, Effect.provide(Alchemist.layer())),
+)
 
 it.live("checks both effective image pins captured by the Alchemy plan", () =>
 	Effect.gen(function* () {
