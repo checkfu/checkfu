@@ -1,0 +1,323 @@
+import type { DurableObjectState } from "@alchemy.run/cloudflare"
+import { truncateText } from "@checkfu/domain/Session/TextBounds"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
+import * as Schema from "effect/Schema"
+import type { PiParkedCall, PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
+import type { HarnessToolHost } from "./HarnessTools.ts"
+import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
+import type { HarnessTurnDriver } from "./HarnessTurn.ts"
+import type { makeHarnessToolActions } from "./ToolActions.ts"
+
+const RECOVERY_ALARM_DELAY_MS = 5000
+const MAX_HISTORY_BYTES = 128 * 1024
+const MAX_HISTORY_EXCHANGES = 16
+// The durable cursor fits within a single SQLite value, including its envelope.
+const MAX_CURSOR_BYTES = 1_500_000
+
+export interface ToolCall {
+	readonly type: "tool_call"
+	readonly id: string
+	readonly name: string
+	readonly arguments: Schema.JsonObject
+}
+
+export interface StepToolResult extends Omit<ToolCall, "type"> {
+	readonly text: string
+	readonly is_error: boolean
+	readonly truncated?: true
+}
+
+export interface StepRequest {
+	readonly session_id: string
+	readonly operation_id: string
+	readonly step: number
+	readonly model: string
+	readonly system: string | null
+	readonly system_context?: string
+	readonly input: string
+	readonly history: ReadonlyArray<{ readonly user: string; readonly assistant: string }>
+	readonly tools: ReadonlyArray<{
+		readonly name: string
+		readonly description: string
+		readonly parameters: Schema.JsonObject
+	}>
+	readonly tool_results: ReadonlyArray<StepToolResult>
+}
+
+export type StepOutcome = ToolCall | PiTurnOutcome
+
+interface StepTransport {
+	readonly kind: "native" | "custom"
+	readonly maximumCalls: number
+	readonly fits: (request: StepRequest) => boolean
+	readonly exchange: (
+		request: StepRequest,
+		turn: PiTurnRequest,
+		signal: AbortSignal,
+		segment: number,
+	) => Promise<StepOutcome>
+	readonly toolResult: (
+		call: ToolCall,
+		result: WorkspaceToolResult,
+		truncated?: true,
+	) => StepToolResult
+}
+
+type RawObject = DurableObjectState["Service"]["raw"]
+type StepStorage = Pick<RawObject["storage"], "setAlarm" | "sync"> & {
+	readonly kv: Pick<RawObject["storage"]["kv"], "get" | "put">
+}
+
+interface StepProgress {
+	readonly prompt: Omit<StepRequest, "step" | "tool_results">
+	readonly results: ReadonlyArray<{
+		readonly wire: StepToolResult
+		readonly taskId?: number
+	}>
+}
+
+type Settled = { readonly status: "settled"; readonly outcome: PiTurnOutcome }
+type Cursor =
+	| { readonly status: "ready"; readonly progress: StepProgress }
+	| { readonly status: "started" }
+	| { readonly status: "sending"; readonly progress: StepProgress }
+	| { readonly status: "tool"; readonly progress: StepProgress; readonly call: ToolCall }
+	| {
+			readonly status: "paused"
+			readonly progress: StepProgress
+			readonly call: ToolCall
+			readonly action: PiParkedCall
+	  }
+	| Settled
+
+export interface SteppedHarnessContext {
+	readonly ctx: {
+		readonly id: Pick<RawObject["id"], "name">
+		readonly storage: StepStorage
+	}
+	readonly first: PiTurnRequest
+	readonly tools: HarnessToolHost
+	readonly history: (request: PiTurnRequest) => StepRequest["history"]
+	readonly restoreWorkspace: ReturnType<typeof makeHarnessToolActions>["restoreWorkspace"]
+}
+
+const decodeJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
+const encoder = new TextEncoder()
+
+const requestOf = ({ prompt, results }: StepProgress): StepRequest => ({
+	...prompt,
+	step: results.length + 1,
+	tool_results: results.map(({ wire }) => wire),
+})
+
+const boundedHistory = (history: StepRequest["history"]): StepRequest["history"] => {
+	const kept: Array<StepRequest["history"][number]> = []
+	let bytes = 0
+	for (const exchange of history.slice(-MAX_HISTORY_EXCHANGES).reverse()) {
+		const bounded = {
+			user: truncateText(exchange.user, MAX_MESSAGE_TEXT_LENGTH),
+			assistant: truncateText(exchange.assistant, MAX_MESSAGE_TEXT_LENGTH),
+		}
+		bytes += encoder.encode(JSON.stringify(bounded)).byteLength + 1
+		if (bytes > MAX_HISTORY_BYTES) {
+			break
+		}
+		kept.push(bounded)
+	}
+	return kept.reverse()
+}
+
+const attemptKey = (operationId: string) => `custom-attempt:${operationId}`
+
+export const openSteppedHarness = (
+	options: SteppedHarnessContext,
+	transport: StepTransport,
+): HarnessTurnDriver => {
+	const { ctx, first, tools } = options
+	const error = (kind: string, message: string) =>
+		failedHarnessTurn(`${transport.kind}_harness_${kind}`, message)
+	const sessionId = ctx.id.name
+	if (sessionId === undefined) {
+		throw new Error("A session id is required.")
+	}
+	const { storage } = ctx
+	const alarm = () => storage.setAlarm(Date.now() + RECOVERY_ALARM_DELAY_MS)
+
+	return {
+		submit: async () => {},
+		settle: async (request, signal, segment = 1) => {
+			const key = attemptKey(request.operationId)
+			const read = () => storage.kv.get<Cursor>(key)
+			const write = <State extends Cursor>(state: State) => {
+				storage.kv.put(key, state)
+				return state
+			}
+			const finish = (outcome: PiTurnOutcome): PiTurnOutcome => {
+				const current = read()
+				return current?.status === "settled"
+					? current.outcome
+					: write({ status: "settled", outcome }).outcome
+			}
+			const assertActive = () => {
+				signal.throwIfAborted()
+				if (read()?.status === "settled") {
+					throw new Error("The harness turn has settled.")
+				}
+			}
+			const ready = (progress: StepProgress): Cursor => {
+				if (
+					encoder.encode(JSON.stringify(progress)).byteLength > MAX_CURSOR_BYTES ||
+					!transport.fits(requestOf(progress))
+				) {
+					return {
+						status: "settled",
+						outcome: finish(error("request_limit", "The harness request is too large.")),
+					}
+				}
+				return write({ status: "ready", progress })
+			}
+			let cursor: Cursor | undefined = read()
+			try {
+				assertActive()
+				// Older custom cursors stored workspace results before the shared journal existed.
+				if (cursor !== undefined && "progress" in cursor) {
+					for (const { wire, taskId } of cursor.progress.results) {
+						if (taskId !== undefined) {
+							options.restoreWorkspace(
+								request,
+								taskId,
+								{ id: wire.id, name: wire.name, arguments: wire.arguments },
+								{ content: [{ type: "text", text: wire.text }], isError: wire.is_error },
+								wire.truncated,
+							)
+						}
+					}
+				}
+				if (cursor === undefined) {
+					await alarm()
+					assertActive()
+					const declarations = await tools.list(request, signal)
+					assertActive()
+					cursor = ready({
+						prompt: {
+							session_id: sessionId,
+							operation_id: request.operationId,
+							model: first.modelId,
+							system: first.system,
+							...(request.systemContext === undefined
+								? {}
+								: { system_context: request.systemContext }),
+							input: request.text,
+							history: boundedHistory(options.history(request)),
+							tools: declarations.map(({ name, description, parameters }) => ({
+								name,
+								description,
+								parameters: decodeJsonObject(parameters),
+							})),
+						},
+						results: [],
+					})
+				}
+				for (;;) {
+					switch (cursor.status) {
+						case "settled":
+							return cursor.outcome
+						case "started":
+							return finish(interruptedTurn)
+						case "sending":
+							// The HTTP attempt may have taken effect before its acknowledgement was lost.
+							return finish(interruptedTurn)
+						case "ready": {
+							const progress: StepProgress = cursor.progress
+							await alarm()
+							assertActive()
+							write({ status: "sending", progress })
+							await storage.sync()
+							assertActive()
+							const response = await transport.exchange(
+								requestOf(progress),
+								request,
+								signal,
+								segment,
+							)
+							assertActive()
+							if ("ok" in response) {
+								return finish(response)
+							}
+							if (progress.results.length >= transport.maximumCalls) {
+								return finish(error("tool_limit", "The harness reached its tool call limit."))
+							}
+							if (
+								!progress.prompt.tools.some(({ name }) => name === response.name) ||
+								progress.results.some(({ wire }) => wire.id === response.id)
+							) {
+								return finish(
+									error(
+										"tool_denied",
+										"The harness requested an unavailable or repeated tool call.",
+									),
+								)
+							}
+							cursor = write({ status: "tool", progress, call: response })
+							break
+						}
+						case "tool":
+						case "paused": {
+							const { call, progress } = cursor
+							await alarm()
+							await storage.sync()
+							assertActive()
+							const resolution = await tools.call(
+								request,
+								{ id: call.id, name: call.name, arguments: call.arguments },
+								signal,
+							)
+							assertActive()
+							if (resolution.kind === "paused") {
+								const action = cursor.status === "paused" ? cursor.action : resolution.action
+								if (
+									action.tool_use_id !== resolution.action.tool_use_id ||
+									action.awaits !== resolution.action.awaits
+								) {
+									return finish(
+										failedHarnessTurn(
+											"custom_harness_action_changed",
+											"The pending tool action could not be recovered.",
+										),
+									)
+								}
+								write({ status: "paused", progress, call, action })
+								const paused = {
+									ok: "paused" as const,
+									calls: [action],
+								}
+								return paused
+							}
+							cursor = ready({
+								...progress,
+								results: [
+									...progress.results,
+									{ wire: transport.toolResult(call, resolution.result, resolution.truncated) },
+								],
+							})
+							break
+						}
+					}
+				}
+			} catch {
+				return signal.aborted
+					? finish(interruptedTurn)
+					: finish(error("unavailable", "The harness step could not be completed."))
+			}
+		},
+		abort: async (operationId) => {
+			const key = attemptKey(operationId)
+			if (storage.kv.get<Cursor>(key)?.status !== "settled") {
+				storage.kv.put(key, { status: "settled", outcome: interruptedTurn } satisfies Settled)
+			}
+			return true
+		},
+		alarm: async () => {},
+	}
+}
