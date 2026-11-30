@@ -1,0 +1,22 @@
+name: macOS package qualification
+
+# GitHub's free macOS runners are often unavailable for 15+ minutes at busy times, which left
+# main red on pushes that were fine. macOS qualification runs here instead: on main every
+# 3 hours and on demand. Every push still qualifies the packages on Linux (Node 22.0.0 and 22).
+on:
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-packages
+  cancel-in-progress: false
+
+jobs:
+  cli-platforms:
+    uses: ./.github/workflows/npm-packages.yml
+    with:
+      macos: true
