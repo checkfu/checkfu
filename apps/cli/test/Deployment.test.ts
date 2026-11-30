@@ -1,3 +1,4 @@
+import { nativeImageTag } from "../scripts/Image.ts"
 import { createHash } from "node:crypto"
 import {
 	chmod,
@@ -71,6 +72,31 @@ const archive = async (files: Record<string, string>) =>
 		),
 	)
 
+it("selects the published native image from a managed source archive", async () => {
+	const checkout = await temporary()
+	const extracted = await temporary()
+	const dockerfile = "packages/native-harness/Dockerfile"
+	const runtime = "packages/native-harness/src/Serve.ts"
+	const files = {
+		".dockerignore": "**\n!packages/native-harness/src/**\n",
+		[dockerfile]: "FROM scratch\nCOPY . .\n",
+		[runtime]: 'console.log("engine")\n',
+		"README.md": "Ignored documentation.\n",
+	}
+	await mkdir(join(checkout, "packages/native-harness/src"), { recursive: true, mode: 0o755 })
+	for (const [path, body] of Object.entries(files)) {
+		await writeFile(join(checkout, path), body, { mode: 0o644 })
+	}
+	await extract(await archive(files), extracted)
+	const published = await nativeImageTag(checkout)
+	expect(published).toMatch(/^sha256-[0-9a-f]{64}$/u)
+	expect(await nativeImageTag(extracted)).toBe(published)
+	await writeFile(join(extracted, "README.md"), "Different documentation.\n")
+	expect(await nativeImageTag(extracted)).toBe(published)
+	await writeFile(join(extracted, runtime), 'console.log("next engine")\n')
+	expect(await nativeImageTag(extracted)).not.toBe(published)
+})
+
 const fixture = async () => {
 	const runtime = await archive({ "bin/bun": "verified runtime" })
 	const runtimeSpec = {
@@ -83,7 +109,7 @@ const fixture = async () => {
 		},
 	}
 	const source = await archive({
-		"checkfu.deployment.json": JSON.stringify({ protocol: 2, runtime: runtimeSpec }),
+		"checkfu.deployment.json": JSON.stringify({ protocol: 3, runtime: runtimeSpec }),
 		"alchemy.run.ts": "export default 'production stack'",
 		"bun.lock": "frozen dependencies",
 		"apps/api/test/persisted/Persisted.lock.json": "shipped baseline",
@@ -141,7 +167,7 @@ describe("managed deployment lifecycle", () => {
 		const directory = await temporary()
 		const f = await fixture()
 		const source = await archive({
-			"checkfu.deployment.json": JSON.stringify({ protocol: 1, runtime: f.runtimeSpec }),
+			"checkfu.deployment.json": JSON.stringify({ protocol: 2, runtime: f.runtimeSpec }),
 			"alchemy.run.ts": "",
 			"bun.lock": "",
 		})

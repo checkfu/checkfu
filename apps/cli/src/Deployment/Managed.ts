@@ -25,7 +25,7 @@ import { STAGE_PATTERN, stagePathComponent } from "./Stage.ts"
 const decodeActive = Schema.decodeUnknownSync(Schema.Struct({ stage: Schema.String }))
 const decodeManifest = Schema.decodeUnknownSync(
 	Schema.Struct({
-		protocol: Schema.Literal(2),
+		protocol: Schema.Literal(3),
 		runtime: Schema.Struct({
 			version: Schema.String,
 			targets: Schema.Record(

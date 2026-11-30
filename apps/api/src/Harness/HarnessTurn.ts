@@ -13,6 +13,8 @@ export type HarnessTurnOutcome =
 	| HarnessParkedOutcome
 
 export interface HarnessTurnDriver {
+	/** By default, settlement reports usage since its preceding settlement. */
+	readonly usageIsSegmentTotal?: true
 	readonly submit: (request: PiTurnRequest, signal: AbortSignal) => Promise<void>
 	readonly settle: (
 		request: PiTurnRequest,

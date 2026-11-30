@@ -550,9 +550,15 @@ it.for(["codex", "claude-code"] as const)(
 			.toBe(true)
 		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 2)
 		const stopped = await listAllEvents(session.id)
-		expect(stopped.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type).toBe(
-			"interrupted",
-		)
+		const interrupts = stopped.filter(({ type }) => type === "user.interrupt")
+		expect(interrupts).toHaveLength(1)
+		expect(typeof interrupts[0]?.processed_at).toBe("string")
+		expect(stopped.findLast(({ type }) => type === "session.status_idle")).toMatchObject({
+			turn: 2,
+			stop_reason: { type: "end_turn" },
+		})
+		expect(stopped.filter(({ type }) => type === "session.error")).toEqual([])
+		expect(stopped.filter(({ type }) => type === "agent.message")).toHaveLength(1)
 		expect(await replyAfterTurn(session.id, nativeHistory.recall, 3)).toBe(nativeHistory.preserved)
 		expect(
 			(await listAllEvents(session.id))

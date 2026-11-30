@@ -245,7 +245,6 @@ const meteredStream = (
 	const upstream = body.getReader()
 	const decoder = new TextDecoder("utf-8", { fatal: true })
 	let buffered = ""
-	let wroteResult = false
 	let usage: Schema.JsonObject = {}
 	const nextFrame = async (): Promise<string | undefined> => {
 		for (;;) {
@@ -275,11 +274,6 @@ const meteredStream = (
 	return new ReadableStream<Uint8Array>({
 		async pull(controller) {
 			try {
-				if (wroteResult) {
-					await upstream.cancel()
-					controller.close()
-					return
-				}
 				if (!scope.active()) {
 					throw new Error("The engine step has ended.")
 				}
@@ -312,7 +306,10 @@ const meteredStream = (
 						type === "response.failed"
 					) {
 						await settle(provider === "openai" ? openAICounts(usage) : anthropicCounts(usage))
-						wroteResult = true
+						controller.enqueue(encode.encode(frame))
+						controller.close()
+						void upstream.cancel().catch(() => undefined)
+						return
 					}
 				}
 				controller.enqueue(encode.encode(frame))
