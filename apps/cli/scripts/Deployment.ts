@@ -4,6 +4,7 @@ import { runMain } from "alchemy/Util/PlatformServices"
 import * as Command from "effect/cli/Command"
 import * as Flag from "effect/cli/Flag"
 import * as Prompt from "effect/cli/Prompt"
+import * as Clock from "effect/Clock"
 import * as Config from "effect/Config"
 import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
@@ -87,23 +88,44 @@ export const applyManagedPlan = <A>(
 				exitCode: 1,
 			})
 		}
-		const apply = Alchemist.apply(plan)
+		const lastBackfillNote = new Map<string, number>()
+		const apply = Alchemist.apply(plan).pipe(
+			Alchemist.onEvent((event) => {
+				if (event.type !== "apply.resource.note" && event.type !== "apply.resource.status") {
+					return Effect.void
+				}
+				const backfill = event.id.endsWith(".DomainBackfillRun")
+				if (event.type === "apply.resource.note") {
+					if (!backfill || event.kind !== "status" || !event.message.startsWith("Backfilling ")) {
+						return Effect.void
+					}
+					return Effect.gen(function* () {
+						const now = yield* Clock.currentTimeMillis
+						const last = lastBackfillNote.get(event.fqn)
+						if (last === undefined || now - last >= 15_000) {
+							lastBackfillNote.set(event.fqn, now)
+							yield* writeStderrLine(event.message).pipe(Effect.ignore)
+						}
+					})
+				}
+				const status = `${event.status}: ${event.fqn}`
+				const preparingIndexes =
+					backfill && (event.status === "creating" || event.status === "updating")
+				const detail = preparingIndexes ? "Cloudflare is preparing data indexes" : event.message
+				return writeStderrLine(
+					detail && (preparingIndexes || event.status === "fail")
+						? `${status} (${detail})`
+						: status,
+				).pipe(Effect.ignore)
+			}),
+		)
 		return yield* Effect.uninterruptibleMask((restore) =>
 			journal.before.pipe(
 				Effect.andThen(restore(apply)),
 				Effect.tap(() => journal.after),
 			),
 		)
-	}).pipe(
-		Alchemist.onEvent((event) => {
-			if (event.type !== "apply.resource.status") {
-				return Effect.void
-			}
-			const status = `${event.status}: ${event.fqn}`
-			const detail = event.status === "fail" && event.message
-			return writeStderrLine(detail ? `${status} (${detail})` : status).pipe(Effect.ignore)
-		}),
-	)
+	})
 
 const flags = {
 	stage: Flag.String("stage"),

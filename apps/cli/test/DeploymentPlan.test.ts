@@ -126,6 +126,58 @@ it.live("shows the failing resource's reason while another resource is still app
 	}).pipe(Effect.scoped, Effect.provide(Alchemist.layer())),
 )
 
+it.live("shows Cloudflare data index progress before a managed deploy finishes", () =>
+	Effect.gen(function* () {
+		const observed = yield* Deferred.make<void>()
+		const terminal: Array<string> = []
+		const first =
+			"Backfilling view:Sessions reading history 34% (34/100 subtrees, 4 instances) (1s) ..."
+		const next =
+			"Backfilling view:Sessions reading history 35% (35/100 subtrees, 4 instances) (2s) ..."
+		const provider = Provider.succeed(DataStore, {
+			stables: ["id"],
+			read: ({ output }) => Effect.succeed(output),
+			reconcile: ({ news, session }) =>
+				Effect.gen(function* () {
+					yield* session.note("private provider diagnostics", { kind: "output" })
+					yield* session.note(first, { kind: "status" })
+					yield* session.note(next, { kind: "status" })
+					yield* Deferred.await(observed).pipe(Effect.timeout("2 seconds"))
+					return { id: "views", revision: news.revision, generation: news.generation }
+				}),
+			delete: () => Effect.void,
+		})
+		const stack = Alchemy.Stack(
+			"CheckfuDeployBackfillQualification",
+			{ state: Alchemy.inMemoryState(), providers: provider },
+			Effect.gen(function* () {
+				yield* DataStore("Checkfu.DomainBackfillRun", { revision: "new", generation: "1" })
+				return {}
+			}),
+		)
+		const plan = yield* Alchemist.plan({ stack, operation: "deploy", stage: "staging" })
+		yield* applyManagedPlan(plan, "deploy", true, { before: Effect.void, after: Effect.void }).pipe(
+			Effect.provide(
+				Stdio.layerTest({
+					stderr: () =>
+						Sink.forEach((chunk) => {
+							const line = typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk)
+							terminal.push(line)
+							return line.includes(first)
+								? Deferred.succeed(observed, undefined).pipe(Effect.asVoid)
+								: Effect.void
+						}),
+				}),
+			),
+		)
+		const output = terminal.join("")
+		expect(output).toContain("Cloudflare is preparing data indexes")
+		expect(output).toContain(first)
+		expect(output).not.toContain(next)
+		expect(output).not.toContain("private provider diagnostics")
+	}).pipe(Effect.scoped, Effect.provide(Alchemist.layer())),
+)
+
 it.live("checks both effective image pins captured by the Alchemy plan", () =>
 	Effect.gen(function* () {
 		const directory = yield* Effect.acquireRelease(
