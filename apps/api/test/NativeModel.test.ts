@@ -42,6 +42,7 @@ const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) 
 			active: () => !signal.aborted,
 			signal,
 			record,
+			checkpoint: async () => {},
 			observed: () => {},
 		},
 	)
@@ -323,6 +324,7 @@ it("preserves a completed provider response when closing its connection fails", 
 				active: () => true,
 				signal: AbortSignal.timeout(10_000),
 				record: { begin: async () => {}, settle: receipts },
+				checkpoint: async () => {},
 				observed: () => {},
 			},
 		)
@@ -506,6 +508,7 @@ it.each([
 					active: () => true,
 					signal: AbortSignal.timeout(10_000),
 					record: { begin: async () => {}, settle },
+					checkpoint: async () => {},
 					observed: () => {},
 				},
 			)
