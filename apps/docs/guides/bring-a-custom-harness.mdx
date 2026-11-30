@@ -27,14 +27,15 @@ npx wrangler secret put OPENAI_API_KEY
 npx wrangler deploy
 ```
 
-Use a private random token for `CHECKFU_CUSTOM_HARNESS_TOKEN`, such as a value from `openssl rand -hex 32`. Use the same token in your Checkfu deployment. Set its variables in the deployment's `.env` file or export them when running `checkfu deploy`.
+Use a private random token for `CHECKFU_CUSTOM_HARNESS_TOKEN`, such as a value from `openssl rand -hex 32`. Load that token into `HARNESS_TOKEN` in your shell and export the registration before running `checkfu deploy`.
 
 ```sh
-CHECKFU_CUSTOM_HARNESS_URL=https://<worker>.<account>.workers.dev/
-CHECKFU_CUSTOM_HARNESS_TOKEN=<your-private-token>
+export CHECKFU_CUSTOM_HARNESS_URL="https://my-harness.my-account.workers.dev/" &&
+  export CHECKFU_CUSTOM_HARNESS_TOKEN="${HARNESS_TOKEN:?Load the private harness token}" &&
+  checkfu deploy
 ```
 
-The URL is the exact HTTPS endpoint receiving each step. A non-production local Alchemy dev stack also accepts a loopback HTTP URL. Keep the endpoint and token under the deployment operator's control. Each Agent version pins its harness choice and model ID, and the deployment supplies the implementation behind `custom`.
+Replace the example URL with the exact HTTPS endpoint receiving each step. The CLI saves the registration in the private per-stage `.env` under `deploy/stages/<stage>/` in your Checkfu config directory. The harness holds its own model credentials. The registration pair is enough to configure the model runtime for a custom-only deployment. A non-production local Alchemy dev stack also accepts a loopback HTTP URL. Each Agent version pins its harness choice and model ID, and the deployment supplies the implementation behind `custom`.
 
 ## Create an Agent and run a Session
 

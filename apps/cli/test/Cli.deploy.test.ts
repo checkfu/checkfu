@@ -7,7 +7,7 @@ import {
 } from "../src/Errors.ts"
 import { parseCustomProvidersManifest } from "@checkfu/pi-providers/catalog"
 import { describe, expect, it } from "@effect/vitest"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -380,7 +380,7 @@ describe("checkfu deploy", () => {
 		Effect.gen(function* () {
 			const cli = yield* makeTestServer()
 			const files = virtualFiles(checkout)
-			const token = "test-custom-harness-token"
+			const token = randomUUID()
 			const env = {
 				CHECKFU_CONFIG_DIR: "/config",
 				CHECKFU_API_KEY: TEST_API_KEY,
@@ -404,8 +404,33 @@ describe("checkfu deploy", () => {
 			expect(configured.stderr).toContain(
 				"agents create --name Assistant --harness custom --model <model-id>",
 			)
-			expect(configured.stderr).not.toContain(token)
-			expect(files[ENV_FILE]).toContain(`CHECKFU_CUSTOM_HARNESS_TOKEN=${token}`)
+			expect((configured.stderr + configured.stdout).includes(token)).toBe(false)
+			expect(
+				(yield* readDotEnvValue(files[ENV_FILE] ?? "", "CHECKFU_CUSTOM_HARNESS_TOKEN")) === token,
+			).toBe(true)
+			expect(yield* readDotEnvValue(files[ENV_FILE] ?? "", "CHECKFU_CUSTOM_HARNESS_URL")).toBe(
+				env.CHECKFU_CUSTOM_HARNESS_URL,
+			)
+			const combinedFiles = virtualFiles(checkout)
+			const combined = yield* cli.run(["deploy", "--yes"], {
+				env: {
+					...env,
+					OPENAI_API_KEY: deployEnv.OPENAI_API_KEY,
+					CHECKFU_CUSTOM_HARNESS_TOKEN: token,
+				},
+				files: combinedFiles,
+				spawn: fakeAlchemy([]),
+			})
+			expect(combined.exitCode).toBe(0)
+			const settings = combinedFiles[ENV_FILE] ?? ""
+			expect(yield* readDotEnvValue(settings, "OPENAI_API_KEY")).toBe(deployEnv.OPENAI_API_KEY)
+			expect(yield* readDotEnvValue(settings, "CHECKFU_CUSTOM_HARNESS_URL")).toBe(
+				env.CHECKFU_CUSTOM_HARNESS_URL,
+			)
+			expect((yield* readDotEnvValue(settings, "CHECKFU_CUSTOM_HARNESS_TOKEN")) === token).toBe(
+				true,
+			)
+			expect((combined.stderr + combined.stdout).includes(token)).toBe(false)
 		}),
 	)
 
