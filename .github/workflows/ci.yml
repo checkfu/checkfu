@@ -189,7 +189,8 @@ jobs:
     needs: static
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # Harness, turn executor and credential cases run serially in this leg.
+    timeout-minutes: ${{ matrix.leg.name == 'harnesses' && 16 || 12 }}
     strategy:
       fail-fast: false
       matrix:
