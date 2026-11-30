@@ -25,6 +25,7 @@ const suite = {
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
+	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
 	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
 	browserCredentials: "apps/app/test/browser-provider-credential.test.ts",
@@ -111,6 +112,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["api"],
 		boundary:
 			"HTTP through Workerd, native Durable Object storage and alarms, GitHub issue creation and signed redelivery through Emulate, and simulated model and Discord HTTP services",
+	},
+	{
+		id: "browser-inbound-delivery",
+		group: "browser",
+		file: suite.browserInbound,
+		promise:
+			"Create a signed incoming endpoint, keep its saved URL after reload, open its automation run and reply, then revoke it and refuse a fresh delivery",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and the production dashboard connected to Workerd, one-time signing secret entered into an independent synthetic sender, and native automation history with a simulated model",
+		notApplicable: "This case exercises the dashboard configuration and navigation controls",
 	},
 	{
 		id: "coding-task-ui",

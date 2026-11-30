@@ -30,6 +30,7 @@ export const withDashboard = async <A>(
 	apiFetch: typeof globalThis.fetch,
 	run: (origin: string) => Promise<A>,
 	apiKey = TEST_API_KEY,
+	publicApiUrl = "https://api.test",
 ): Promise<A> => {
 	await access(resolve(dist, "index.html")).catch((error: unknown) => {
 		throw new Error("Build the dashboard with bun run --cwd apps/app build before opening it.", {
@@ -61,7 +62,7 @@ export const withDashboard = async <A>(
 			})
 			const response = await dashboard.fetch(request, {
 				CHECKFU_API_KEY: apiKey,
-				CHECKFU_PUBLIC_API_URL: "https://api.test",
+				CHECKFU_PUBLIC_API_URL: publicApiUrl,
 				API: { fetch: apiFetch },
 				ASSETS: { fetch: assets },
 			})
