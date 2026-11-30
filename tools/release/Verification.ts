@@ -94,6 +94,10 @@ const features = {
 	"coding-task": {
 		promise: "Fix an attached coding project, follow up and independently run both saved versions",
 	},
+	"agent-create-recovery": {
+		promise:
+			"Recover an Agent create whose reply was lost without duplicating it or changing its original intent",
+	},
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
 	},
@@ -930,11 +934,37 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "mcp-uncertain-create",
+		feature: "agent-create-recovery",
 		group: "mcp",
 		file: suite.mcp,
-		promise: "Recover a lost committed create reply without a duplicate or changed intent",
+		promise: features["agent-create-recovery"].promise,
 		surfaces: ["mcp"],
 		boundary: "independent official MCP clients; protocol negotiation and production HTTP/domain",
+	},
+	...(["api", "cli", "sdk", "yaml"] as const).map((surface): Journey => ({
+		id: `agent-create-recovery-${surface}`,
+		feature: "agent-create-recovery",
+		group: "clients",
+		file: suite.clients,
+		promise: features["agent-create-recovery"].promise,
+		surfaces: [surface],
+		...(surface === "api" ? {} : { usesPackageCandidates: true }),
+		boundary: {
+			api: "Standalone HTTP requests across a disconnected socket, with production HTTP/domain and an independent persisted Agent read",
+			cli: "Installed CLI processes using the same request key over HTTP; production HTTP/domain and independent Agent reads",
+			sdk: "Installed SDK exercises automatic transport retry; HTTP/domain refuses a changed payload with the original key",
+			yaml: "Installed CLI stores an uncertain YAML create in its project lock, refuses a changed file and recovers the original from a new process",
+		}[surface],
+	})),
+	{
+		id: "browser-agent-create-recovery",
+		feature: "agent-create-recovery",
+		group: "browser",
+		file: suite.browser,
+		promise: features["agent-create-recovery"].promise,
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and the built dashboard, with a failed reply substituted only after production HTTP/domain accepts a write; independent Agent reads",
 	},
 	{
 		id: "deployment-mcp-run",

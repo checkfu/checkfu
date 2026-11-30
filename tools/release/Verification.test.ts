@@ -584,9 +584,11 @@ it("never promotes skipped, absent, duplicated or interrupted runner results to 
 
 it("keeps untouched surfaces, actual browser behavior and unsupported promises outside passing evidence", () => {
 	const report = matrix(source, [execution()])
-	const cell = report.cells.find((row) => row.promise.includes("lost committed"))
+	const cell = report.cells.find((row) => row.id === "agent-create-recovery")
 	expect(cell?.surfaces["mcp"]).toMatchObject({ status: "passed" })
-	expect(cell?.surfaces["ui"]).toMatchObject({ status: "unverified" })
+	for (const surface of ["api", "cli", "sdk", "ui", "yaml"]) {
+		expect(cell?.surfaces[surface]).toMatchObject({ status: "unverified" })
+	}
 	expect(report.cases.find((row) => row.id === "oauth-authored-automation")?.status).toBe(
 		"unverified",
 	)

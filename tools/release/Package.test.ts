@@ -542,6 +542,202 @@ const withTestApi = (
 		}).pipe(Effect.scoped),
 	)
 
+const recoveredAgent = { name: "Reading list helper", model: "gpt-6.2-sol" }
+const changedAgent = { ...recoveredAgent, name: "A different reading list" }
+const recoveryKey = "recover-original-agent-create"
+
+const recoverCreate = (attempts: number, exercise: (url: string) => Promise<string>) => {
+	const requests: Array<{ key: string | null; body: unknown }> = []
+	let committedId: string | undefined
+	return withTestApi(
+		async (url) => {
+			const id = await exercise(url)
+			expect(id).toBe(committedId)
+			expect(requests).toHaveLength(attempts)
+			expect(requests[0]?.key).toEqual(expect.any(String))
+			expect(requests[1]).toEqual(requests[0])
+			if (attempts === 3) {
+				expect(requests[2]).toMatchObject({ key: requests[0]?.key, body: changedAgent })
+			}
+			const headers = { authorization: `Bearer ${TEST_API_KEY}` }
+			const list = await fetch(url + "/v1/agents", { headers })
+			expect(list.status).toBe(200)
+			expect(await list.json()).toMatchObject({
+				data: [expect.objectContaining({ id, name: recoveredAgent.name, version: 1 })],
+			})
+			const stored = await fetch(url + "/v1/agents/" + id, { headers })
+			expect(stored.status).toBe(200)
+			expect(await stored.json()).toMatchObject({
+				id,
+				name: recoveredAgent.name,
+				model: { id: recoveredAgent.model },
+				version: 1,
+			})
+		},
+		async (request, apiFetch) => {
+			if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/agents") {
+				return apiFetch(request)
+			}
+			requests.push({
+				key: request.headers.get("idempotency-key"),
+				body: await request.clone().json(),
+			})
+			const reply = await apiFetch(request)
+			if (requests.length !== 1) {
+				return reply
+			}
+			expect(reply.ok).toBe(true)
+			committedId = decodeResourceId(await reply.text()).id
+			throw new Error("Connection lost after the Agent was committed")
+		},
+	)
+}
+
+it(
+	"recovers a lost committed Agent create over HTTP and refuses a changed payload",
+	{ timeout: 25_000, tags: ["acceptance", "agent-create-recovery-api"] },
+	() =>
+		recoverCreate(3, async (url) => {
+			const post = (body: typeof recoveredAgent) =>
+				fetch(url + "/v1/agents", {
+					method: "POST",
+					headers: {
+						authorization: `Bearer ${TEST_API_KEY}`,
+						"content-type": "application/json",
+						"idempotency-key": recoveryKey,
+					},
+					body: JSON.stringify(body),
+				})
+			await expect(post(recoveredAgent)).rejects.toBeInstanceOf(TypeError)
+			const replay = await post(recoveredAgent)
+			expect(replay.ok).toBe(true)
+			const conflict = await post(changedAgent)
+			expect(conflict.status).toBe(409)
+			expect(await conflict.json()).toMatchObject({ error: { code: "idempotency_key_reused" } })
+			return decodeResourceId(await replay.text()).id
+		}),
+)
+
+const runRecoveryCli = (url: string, cwd: string, ...args: Array<string>) => {
+	const child = execute(consumerNode, [cli, "--base-url", url, "--format", "json", ...args], {
+		cwd,
+		env: env({
+			CHECKFU_API_KEY: TEST_API_KEY,
+			CHECKFU_CONFIG_DIR: join(scratch, "recover-agent-config"),
+		}),
+		timeout: 15_000,
+	})
+	child.child.stdin?.end()
+	return child
+}
+
+it(
+	"recovers an Agent create from a fresh installed CLI process using the original key",
+	{ timeout: 45_000, tags: ["acceptance", "agent-create-recovery-cli"] },
+	() =>
+		recoverCreate(3, async (url) => {
+			const create = (name: string) =>
+				runRecoveryCli(
+					url,
+					consumer,
+					"agents",
+					"create",
+					"--name",
+					name,
+					"--model",
+					recoveredAgent.model,
+					"--idempotency-key",
+					recoveryKey,
+				)
+			await expect(create(recoveredAgent.name)).rejects.toMatchObject({ code: 7 })
+			const recovered = await create(recoveredAgent.name)
+			await expect(create(changedAgent.name)).rejects.toMatchObject({ code: 5 })
+			return decodeResourceId(recovered.stdout).id
+		}),
+)
+
+it(
+	"uses the installed SDK's automatic retry to recover the committed Agent",
+	{ timeout: 25_000, tags: ["acceptance", "agent-create-recovery-sdk"] },
+	() =>
+		recoverCreate(3, async (url) => {
+			const { stdout } = await execute(
+				consumerNode,
+				[
+					"--input-type=module",
+					"-e",
+					`
+			import assert from "node:assert/strict"
+			import { Checkfu } from "@checkfu/sdk"
+			const [baseUrl, apiKey, serialized, changed, idempotencyKey] = process.argv.slice(1)
+			const client = new Checkfu({ baseUrl, apiKey })
+			try {
+				const agent = await client.waitForPending(
+					await client.agents.create(JSON.parse(serialized), { idempotencyKey }),
+				)
+				await assert.rejects(client.agents.create(JSON.parse(changed), { idempotencyKey }), { status: 409 })
+				console.log(JSON.stringify({ id: agent.id }))
+			} finally {
+				await client.close()
+			}
+		`,
+					url,
+					TEST_API_KEY,
+					JSON.stringify(recoveredAgent),
+					JSON.stringify(changedAgent),
+					recoveryKey,
+				],
+				{
+					cwd: consumer,
+					env: env(),
+					timeout: 15_000,
+				},
+			)
+			return decodeResourceId(stdout).id
+		}),
+)
+
+it(
+	"refuses to replace an uncertain YAML Agent create and recovers it from the project lock",
+	{ timeout: 45_000, tags: ["acceptance", "agent-create-recovery-yaml"] },
+	() =>
+		recoverCreate(2, async (url) => {
+			const project = join(scratch, "recover-yaml-project")
+			const source = join(project, "agents", "reading.yaml")
+			const lock = join(project, "checkfu-lock.json")
+			await mkdir(dirname(source), { recursive: true })
+			const writeAgent = (name: string) =>
+				writeFile(source, `name: ${name}\nmodel: ${recoveredAgent.model}\n`)
+			const apply = (...flags: Array<string>) =>
+				runRecoveryCli(url, project, "apply", "./agents", "--yes", ...flags)
+			await writeAgent(recoveredAgent.name)
+			await expect(apply()).rejects.toMatchObject({ code: 7 })
+			const pending = await readFile(lock, "utf8")
+			expect(JSON.parse(pending)).toHaveProperty("pending_creates")
+			await writeAgent(changedAgent.name)
+			await expect(apply("--force")).rejects.toMatchObject({ code: 2 })
+			expect(await readFile(lock, "utf8")).toBe(pending)
+			await writeAgent(recoveredAgent.name)
+			const recovered = await apply()
+			expect(JSON.parse(await readFile(lock, "utf8"))).not.toHaveProperty("pending_creates")
+			const rows = Schema.decodeSync(
+				Schema.fromJsonString(
+					Schema.Array(
+						Schema.Struct({
+							id: Schema.String,
+							action: Schema.String,
+						}),
+					),
+				),
+			)(recovered.stdout)
+			expect(rows).toEqual([expect.objectContaining({ id: expect.any(String) })])
+			expect(JSON.parse((await apply()).stdout)).toMatchObject([
+				{ id: rows[0]?.id, action: "unchanged" },
+			])
+			return rows[0]?.id ?? ""
+		}),
+)
+
 it.skipIf(process.platform === "win32")(
 	"runs both documented File round trips with the installed checkout CLI",
 	{ timeout: 60_000 },
