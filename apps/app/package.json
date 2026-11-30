@@ -12,6 +12,7 @@
 	"dependencies": {
 		"@alchemy.run/cloudflare": "catalog:",
 		"@checkfu/authoring": "workspace:*",
+		"@checkfu/domain": "workspace:*",
 		"@checkfu/integrations": "catalog:",
 		"@checkfu/sdk": "workspace:*",
 		"@checkfu/ui": "workspace:*",

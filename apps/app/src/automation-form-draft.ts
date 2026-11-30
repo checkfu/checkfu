@@ -15,6 +15,12 @@ export interface AutomationDraft {
 	readonly context: AutomationContext
 }
 
+export const scheduleOf = (draft: AutomationDraft) => ({
+	type: "cron" as const,
+	expression: draft.expression.trim(),
+	timezone: draft.timezone.trim(),
+})
+
 export const localTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
 
 export const emptyDraft = (timezone: string): AutomationDraft => ({

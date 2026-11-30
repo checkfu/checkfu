@@ -7,6 +7,9 @@ import {
 } from "./sessions.ts"
 import { ownerOAuthRoutes } from "./oauth.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
+import { UPCOMING_FIRINGS, upcomingOccurrences } from "@checkfu/domain/Automation/Schedule"
+import { AutomationSchedule } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
 
 interface Env {
 	readonly OWNER_API?: unknown
@@ -24,6 +27,7 @@ const localHost = (url: URL): string | undefined =>
 		? `app-${url.port === "" ? "local" : url.port}.localhost`
 		: undefined
 const NO_STORE = { "cache-control": "no-store" }
+const validSchedule = Schema.is(AutomationSchedule)
 const utf8 = new TextEncoder()
 
 const assetPolicy = async (): Promise<string> => {
@@ -151,6 +155,26 @@ export default {
 		}
 		if (url.pathname.startsWith("/v1/")) {
 			return proxy(request, env, now)
+		}
+		if (url.pathname === "/dashboard/automation-schedule") {
+			if (request.method !== "GET") {
+				return new Response(null, { status: 405, headers: { ...NO_STORE, allow: "GET" } })
+			}
+			if (!(await signedIn(request, env, now))) {
+				return new Response(null, { status: 401, headers: NO_STORE })
+			}
+			const schedule = {
+				type: "cron",
+				expression: url.searchParams.get("expression"),
+				timezone: url.searchParams.get("timezone"),
+			}
+			const firings = validSchedule(schedule)
+				? upcomingOccurrences(schedule.expression, schedule.timezone, now, UPCOMING_FIRINGS)
+				: []
+			return Response.json(
+				firings.map((at) => new Date(at).toISOString()),
+				{ headers: NO_STORE },
+			)
 		}
 		if (url.pathname === "/auth/session" && request.method === "GET") {
 			return new Response(null, {

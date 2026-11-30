@@ -1,6 +1,7 @@
 import { CheckfuFetchError, createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
 import { showsChanges } from "./automation-receipt.ts"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
+import * as Schema from "effect/Schema"
 import type { AgentHarness, SessionStatus } from "@checkfu/sdk/Schemas"
 import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
@@ -684,6 +685,21 @@ export const errorMessage = (error: unknown): string =>
 
 export const isSignedOut = (error: unknown): boolean =>
 	error instanceof CheckfuFetchError && error.status === 401
+
+export const SchedulePreviewTimes = Schema.Array(Schema.String)
+const decodeSchedulePreview = Schema.decodeUnknownSync(SchedulePreviewTimes)
+
+export const fetchSchedulePreview = async (
+	schedule: { readonly expression: string; readonly timezone: string },
+	signal: AbortSignal,
+): Promise<typeof SchedulePreviewTimes.Type> => {
+	const query = new URLSearchParams(schedule)
+	const response = await fetch(`/dashboard/automation-schedule?${query}`, { signal })
+	if (!response.ok) {
+		throw new Error("Could not preview the schedule.")
+	}
+	return decodeSchedulePreview(await response.json())
+}
 
 export const deploymentApiUrl = async (): Promise<string> => {
 	const response = await fetch("/auth/deployment")

@@ -27,6 +27,7 @@ const suite = {
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
+	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
@@ -480,6 +481,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["ui"],
 		boundary:
 			"dashboard DOM, production dashboard Worker and HTTP/domain handlers; bounded runtime, not scheduled agent execution",
+	},
+	{
+		id: "browser-automation-preview",
+		group: "browser",
+		file: suite.automationPreviewBrowser,
+		promise: "Preview the next local firings before saving a schedule that crosses daylight saving",
+		surfaces: ["ui"],
+		notApplicable: "The dashboard previews upcoming firings in the unsaved form",
+		boundary:
+			"Chrome uses two timezones and checks an invalid timezone clears the preview; known UTC instants and a separate HTTP read verify the saved schedule",
 	},
 	{
 		id: "automation-scheduled-context",

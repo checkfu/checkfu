@@ -3,24 +3,32 @@ import { Button, Callout, Field, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { screen, space } from "@checkfu/ui/tokens.stylex"
-import { Command, Component, UiSchema } from "@effect/ui"
+import { Command, Component, Query, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import {
 	ApiError,
+	SchedulePreviewTimes,
 	checkfu,
 	errorMessage,
+	fetchSchedulePreview,
 	isAcceptedReceipt,
 	isSignedOut,
 	newIdempotencyKey,
 } from "../api.ts"
-import { draftOf, emptyDraft, localTimezone } from "../automation-form-draft.ts"
+import { draftOf, emptyDraft, localTimezone, scheduleOf } from "../automation-form-draft.ts"
 import type { AutomationDraft } from "../automation-form-draft.ts"
+import { firingLabel } from "../automation-labels.ts"
 import { GetAgent, RefreshAgent } from "../effect-ui/AgentReads.ts"
 import { Automation, Draft, ScheduleSeed } from "../effect-ui/AutomationData.ts"
 import { AutomationChanged } from "../effect-ui/AutomationCache.ts"
-import { CatalogChanged, routeLink } from "../effect-ui/Collection.ts"
+import {
+	CatalogChanged,
+	CollectionError,
+	collectionError,
+	routeLink,
+} from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
 import {
 	CheckWorkspaceCredentials,
@@ -47,6 +55,20 @@ import { Conflict, Message, Receipt } from "./automation-form-messages.ts"
 import { workspaceMachine } from "./workspace-machine.ts"
 import { workspaceChoice } from "./WorkspaceSelections.ts"
 import { mountStatus } from "./workspace-mount-status.ts"
+
+class PreviewSchedule extends Query.Service<PreviewSchedule>()("dashboard/PreviewSchedule", {
+	args: Schema.Struct({ expression: Schema.String, timezone: Schema.String }),
+	success: SchedulePreviewTimes,
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer((args) =>
+		Effect.tryPromise({
+			try: (signal) => fetchSchedulePreview(args, signal),
+			catch: collectionError,
+		}).pipe(Effect.delay("200 millis")),
+	)
+}
 
 const ContextEditor = Component.lazy("AutomationContextEditor", () =>
 	import("./AutomationContextEditor.ts").then(
@@ -236,6 +258,14 @@ export const AutomationForm = Html.component({
 		owner: {
 			query: GetAgent,
 			args: ({ model }) => (model.draft.agentId === "" ? undefined : { id: model.draft.agentId }),
+			dropPrevious: true,
+		},
+		schedule: {
+			query: PreviewSchedule,
+			args: ({ model: { draft } }) => {
+				const { expression, timezone } = scheduleOf(draft)
+				return expression === "" || timezone === "" ? undefined : { expression, timezone }
+			},
 			dropPrevious: true,
 		},
 		mounts: {
@@ -456,6 +486,12 @@ export const AutomationForm = Html.component({
 			const state = formState(model, h.queries)
 			const { draft, workspace, mounts, credentials, checkingCredentials, servers, unused, retry } =
 				state
+			const { timezone } = scheduleOf(draft)
+			const firings = valueOf(h.queries.schedule) ?? []
+			const previewMessage = h.queries.schedule.waiting
+				? "Checking the schedule…"
+				: (errorOf(h.queries.schedule)?.message ??
+					"Check the schedule and timezone to preview upcoming runs.")
 			const agents = valueOf(h.queries.agents)
 			const environments = valueOf(h.queries.environments)
 			const vaults = valueOf(h.queries.vaults)
@@ -695,6 +731,22 @@ export const AutomationForm = Html.component({
 											description: "An IANA name, such as America/New_York.",
 										}),
 									),
+									h.section
+										.attr("aria-label", "Next scheduled times")
+										.children(
+											h.h2.attrs(sx(ui.label)).children("Next scheduled times"),
+											firings.length === 0
+												? h.p.attrs(sx(ui.hint)).children(previewMessage)
+												: h.ul.children(
+														firings.map((at) =>
+															h.li
+																.key(at)
+																.children(
+																	h.time.attr("datetime", at).children(firingLabel(at, timezone)),
+																),
+														),
+													),
+										),
 									model.error === null ? null : Callout(h, "error", [model.error]),
 									h.div.attrs(sx(styles.row)).children(
 										Button(h, { type: "submit" })
@@ -726,6 +778,7 @@ export const AutomationForm = Html.component({
 			ReloadWorkspaceItems.layer,
 			GetMountChecks.layer,
 			ReloadMountChecks.layer,
+			PreviewSchedule.layer,
 			CheckWorkspaceCredentials.layer,
 			ReloadWorkspaceCredentials.layer,
 			Save.layer,

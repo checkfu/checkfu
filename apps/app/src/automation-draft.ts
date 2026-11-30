@@ -6,6 +6,7 @@ import { contextBody } from "./automation-context.ts"
 import type { AutomationContext } from "./automation-context.ts"
 
 import { messageOf } from "./automation-labels.ts"
+import { scheduleOf } from "./automation-form-draft.ts"
 import type { AutomationDraft } from "./automation-form-draft.ts"
 
 export { firingLabel, messageOf } from "./automation-labels.ts"
@@ -15,12 +16,6 @@ export type { AutomationDraft } from "./automation-form-draft.ts"
 const initialEvents = (message: string) => [
 	{ type: "user.message" as const, content: [{ type: "text" as const, text: message.trim() }] },
 ]
-
-const schedule = (draft: AutomationDraft) => ({
-	type: "cron" as const,
-	expression: draft.expression.trim(),
-	timezone: draft.timezone.trim(),
-})
 
 const descriptionOf = (draft: AutomationDraft): string | null =>
 	draft.description.trim() === "" ? null : draft.description.trim()
@@ -54,7 +49,7 @@ export const createBodyOf = (draft: AutomationDraft): CreateAutomationBody => ({
 	agent: agentOf(draft),
 	environment_id: draft.environmentId,
 	initial_events: initialEvents(draft.message),
-	schedule: schedule(draft),
+	schedule: scheduleOf(draft),
 	...(draft.context.resources.length === 0
 		? {}
 		: { resources: contextBody(draft.context).resources }),

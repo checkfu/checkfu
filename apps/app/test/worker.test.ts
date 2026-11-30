@@ -123,6 +123,38 @@ describe("app worker", () => {
 		expect((await worker.fetch(new Request(url, { headers: { cookie } }), env)).status).toBe(503)
 	})
 
+	it("allows schedule previews only with a signed-in dashboard session", async () => {
+		const { env, seen } = makeEnv()
+		const url = `${ORIGIN}/dashboard/automation-schedule?${new URLSearchParams({
+			expression: "0 9 * * *",
+			timezone: "UTC",
+		})}`
+		const caller = new Request(url, { headers: { authorization: `Bearer ${KEY}` } })
+		expect((await worker.fetch(caller, env)).status).toBe(401)
+
+		const cookie = await sessionCookie(env)
+		const preview = await worker.fetch(new Request(url, { headers: { cookie } }), env)
+		expect(preview.status).toBe(200)
+		expect(preview.headers.get("cache-control")).toBe("no-store")
+		expect(await preview.json()).toHaveLength(5)
+		expect(seen).toEqual([])
+	})
+
+	it.each(["HEAD", "POST"])("rejects %s on the schedule preview route", async (method) => {
+		const { env, seen } = makeEnv()
+		const preview = await worker.fetch(
+			new Request(`${ORIGIN}/dashboard/automation-schedule`, {
+				method,
+				headers: { origin: ORIGIN },
+			}),
+			env,
+		)
+		expect(preview.status).toBe(405)
+		expect(preview.headers.get("allow")).toBe("GET")
+		expect(preview.headers.get("cache-control")).toBe("no-store")
+		expect(seen).toEqual([])
+	})
+
 	it("forwards no credential without a valid session, whatever the cookie holds", async () => {
 		const { env, seen } = makeEnv()
 		const valid = await sessionCookie(env)
