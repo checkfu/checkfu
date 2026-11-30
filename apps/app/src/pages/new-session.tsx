@@ -20,7 +20,7 @@ import { lazy, Suspense, useState } from "react"
 import type * as React from "react"
 import { ApiError, checkfu } from "../api.ts"
 import { choicesOf, OptionPicker } from "../option-picker.tsx"
-import { agentChoices, environmentChoices, fileQuery } from "../queries.ts"
+import { agentChoices, agentQuery, environmentChoices, fileQuery } from "../queries.ts"
 import type { Choices } from "../option-picker.tsx"
 import { selection } from "../selection.ts"
 import { useVaultList } from "../vault-list.ts"
@@ -153,13 +153,18 @@ export function NewSessionPage({
 	const currentAgentOptions = useCreatedChoice(listedAgents, createdAgent, "agents", (id, signal) =>
 		checkfu.agents.retrieve(id, { signal }),
 	)
+	const pinnedOwnerQuery = agentQuery(initialAgent?.id ?? "")
+	const pinnedOwner = useQuery({ ...pinnedOwnerQuery, enabled: initialAgent !== undefined })
+	const pinnedOwnerGone =
+		(pinnedOwner.data !== undefined && pinnedOwner.data.archived_at !== null) ||
+		(pinnedOwner.error instanceof ApiError && pinnedOwner.error.status === 404)
 	const agentOptions =
-		initialAgent === undefined || initialAgent.archived_at !== null
+		initialAgent === undefined
 			? currentAgentOptions
 			: {
 					...currentAgentOptions,
 					items: [
-						initialAgent,
+						...(pinnedOwnerGone ? [] : [initialAgent]),
 						...currentAgentOptions.items.filter(({ id }) => id !== initialAgent.id),
 					],
 				}
@@ -190,6 +195,8 @@ export function NewSessionPage({
 	const environment = selection(environments, chosenEnvironment)
 	const agentId = agent.id
 	const environmentId = environment.id
+	const checkingPinnedOwner =
+		agentId === initialAgent?.id && (!pinnedOwner.isSuccess || pinnedOwner.isFetching)
 	const [title, setTitle] = useState("")
 	const [uploadBlocked, setUploadBlocked] = useState(false)
 	const [choosingFile, setChoosingFile] = useState(false)
@@ -238,6 +245,7 @@ export function NewSessionPage({
 	const mountErrors = resourceMountErrors(resources, mountChecks)
 	const ready =
 		agentId !== "" &&
+		!checkingPinnedOwner &&
 		environmentId !== "" &&
 		mountErrors.size === 0 &&
 		resources.every(
@@ -311,7 +319,8 @@ export function NewSessionPage({
 	const [interrupted, setInterrupted] = useState<
 		SessionSubmission & { readonly setupRefused: boolean }
 	>()
-	const inlineSetupUnavailable =
+	const setupUnavailable =
+		(initialAgent?.id === chosenAgent && pinnedOwnerGone) ||
 		(createdAgent !== undefined &&
 			chosenAgent === createdAgent.id &&
 			!agentOptions.items.some(({ id }) => id === createdAgent.id)) ||
@@ -319,7 +328,7 @@ export function NewSessionPage({
 			chosenEnvironment === createdEnvironment.id &&
 			!environmentOptions.items.some(({ id }) => id === createdEnvironment.id))
 	const retry =
-		interrupted?.intent === intent && !(interrupted.setupRefused && inlineSetupUnavailable)
+		interrupted?.intent === intent && !(interrupted.setupRefused && setupUnavailable)
 			? interrupted
 			: undefined
 	const canStart =
@@ -356,13 +365,17 @@ export function NewSessionPage({
 				if (error instanceof ApiError && (error.status === 404 || error.status === 409)) {
 					const { agent, environment_id } = submission.body
 					const id = typeof agent === "string" ? agent : agent.id
+					const isPinnedOwner = initialAgent?.id === id
+					if (isPinnedOwner) {
+						void queryClient.invalidateQueries({ queryKey: pinnedOwnerQuery.queryKey, exact: true })
+					}
 					const agentRefresh = refreshCreatedChoice("agents", createdAgent?.id, id)
 					const environmentRefresh = refreshCreatedChoice(
 						"environments",
 						createdEnvironment?.id,
 						environment_id,
 					)
-					if (error.status === 409 && (agentRefresh || environmentRefresh)) {
+					if (error.status === 409 && (agentRefresh || environmentRefresh || isPinnedOwner)) {
 						setInterrupted((current) =>
 							current?.key === submission.key ? { ...current, setupRefused: true } : current,
 						)
@@ -483,6 +496,25 @@ export function NewSessionPage({
 							describe={(agent) => `${agent.name} v${agent.version} (${agent.model.id})`}
 							showIdsForMatchingLabels
 						/>
+						{checkingPinnedOwner ? (
+							pinnedOwner.isError && !pinnedOwner.isFetching ? (
+								<Callout tone="error">
+									<p>Could not check this Agent.</p>
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										onClick={() => void pinnedOwner.refetch()}
+									>
+										Retry Agent check
+									</Button>
+								</Callout>
+							) : (
+								<p className="text-sm text-muted-foreground" role="status">
+									Checking the Agent…
+								</p>
+							)
+						) : null}
 						<OptionPicker
 							label="Environment"
 							noun="environments"
