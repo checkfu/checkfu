@@ -1,11 +1,14 @@
 import { Button } from "@checkfu/ui/button"
 import { shortId, timeAgo } from "@checkfu/ui/format"
+import { Field } from "@checkfu/ui/field"
+import { Select } from "@checkfu/ui/input"
 import { PageHeader } from "@checkfu/ui/page-header"
 import { DataTable } from "@checkfu/ui/table"
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { PlusIcon } from "lucide-react"
 import type * as React from "react"
+import { sessionListSearch } from "../page-search.ts"
 import { Pager } from "../pager.tsx"
 import { sessionsPage } from "../queries.ts"
 import { sessionTitle } from "../session-title.ts"
@@ -15,7 +18,8 @@ const list = getRouteApi("/_app/sessions/")
 
 export function SessionsPage(): React.JSX.Element {
 	const search = list.useSearch()
-	const page = useSuspenseQuery(sessionsPage(search.page)).data
+	const navigate = list.useNavigate()
+	const page = useSuspenseQuery(sessionsPage(search)).data
 	return (
 		<>
 			<PageHeader
@@ -29,10 +33,25 @@ export function SessionsPage(): React.JSX.Element {
 					</Button>
 				}
 			/>
+			<Field label="Status" className="w-40">
+				<Select
+					value={search.status ?? ""}
+					onChange={(event) => {
+						void navigate({ search: sessionListSearch({ status: event.currentTarget.value }) })
+					}}
+				>
+					<option value="">All statuses</option>
+					<option value="running">Running</option>
+					<option value="idle">Idle</option>
+					<option value="terminated">Terminated</option>
+				</Select>
+			</Field>
 			<DataTable
 				rows={page.data}
 				rowKey={(session) => session.id}
-				empty="No sessions yet."
+				empty={
+					search.status === undefined ? "No sessions yet." : "No matching sessions on this page."
+				}
 				columns={[
 					{
 						key: "title",
@@ -82,7 +101,11 @@ export function SessionsPage(): React.JSX.Element {
 					},
 				]}
 			/>
-			<Pager next={page.next_page} paged={search.page !== undefined} />
+			<Pager
+				next={page.next_page}
+				paged={search.page !== undefined}
+				filters={{ status: search.status }}
+			/>
 		</>
 	)
 }

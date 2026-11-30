@@ -1,7 +1,7 @@
 import { CheckfuFetchError, createFetchClient, operationUrl } from "@checkfu/sdk/fetch"
 import { showsChanges } from "./automation-receipt.ts"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, SessionStatus } from "@checkfu/sdk/Schemas"
 import type { FetchInput, FetchResult, JsonOperationId } from "@checkfu/sdk/fetch"
 import type {
 	CreateAgentBody,
@@ -454,8 +454,11 @@ export const checkfu = {
 				query: { order: "desc", limit: 10, ...(page === undefined ? {} : { page }) },
 				...withSignal(signal),
 			}),
-		list: (page?: string, signal?: AbortSignal) =>
-			request("sessions.list", { query: newestFirst(page), ...withSignal(signal) }),
+		list: (page?: string, status?: SessionStatus, signal?: AbortSignal) =>
+			request("sessions.list", {
+				query: { ...newestFirst(page), ...(status === undefined ? {} : { statuses: [status] }) },
+				...withSignal(signal),
+			}),
 		retrieve: retrieveSession,
 		outputs: async (session_id: string, signal?: AbortSignal): Promise<JsonSessionOutputs> => {
 			const output = await request("sessions.outputs.retrieve", {
