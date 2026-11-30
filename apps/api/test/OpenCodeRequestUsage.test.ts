@@ -125,3 +125,32 @@ it("reconciles a dispatched receipt when the runtime is reopened before settleme
 		send.mockRestore()
 	}
 })
+
+it("recovers the intended request ID when an admission acknowledgement is lost", async () => {
+	const storage = receiptStorage()
+	const begin = vi.fn<ModelUsageRecorder["begin"]>(async () => {
+		throw new Error("Admission reply lost.")
+	})
+	const settle = vi.fn(async () => {})
+	const send = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null))
+	try {
+		await expect(transport({ begin, settle }, storage).fetch(request())).rejects.toThrow(
+			"Admission reply lost.",
+		)
+		const reopened = transport({ begin, settle }, storage)
+		await reopened.recover()
+		await reopened.recover()
+		expect(begin).toHaveBeenCalledOnce()
+		expect(send).not.toHaveBeenCalled()
+		expect(settle).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				request_id: begin.mock.calls[0]?.[0].request_id,
+				usage_known: true,
+				close_unadmitted: true,
+				cost: { type: "cancelled_before_dispatch", micro_usd: 0 },
+			}),
+		)
+	} finally {
+		send.mockRestore()
+	}
+})

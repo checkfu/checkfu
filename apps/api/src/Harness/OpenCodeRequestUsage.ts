@@ -95,12 +95,26 @@ export const openCodeRequestUsage = (options: {
 			})
 			const pricing = providerModelPrice("anthropic", model)
 			const request_id = crypto.randomUUID()
+			let dispatched = false
+			let settlement: Promise<void> | undefined
+			const receiptOf = (counts?: ProviderTokenCounts): SettleUsageInput => ({
+				session_id,
+				request_id,
+				usage_known: !dispatched || counts !== undefined,
+				...(counts ?? emptyTokenCounts),
+				...(dispatched ? {} : { close_unadmitted: true as const }),
+				cost: dispatched
+					? modelRequestCost(pricing, counts)
+					: { type: "cancelled_before_dispatch", micro_usd: 0 },
+			})
 			inFlight = true
 			try {
 				await recover()
 				if (!active()) {
 					throw new Error("OpenCode's model request belongs to an inactive turn segment.")
 				}
+				// Save the request ID before admission so recovery can close a lost reply.
+				options.storage.put(pendingReceipt, receiptOf())
 				await options.record.begin({
 					session_id,
 					request_id,
@@ -114,17 +128,6 @@ export const openCodeRequestUsage = (options: {
 				inFlight = false
 				throw error
 			}
-			let dispatched = false
-			let settlement: Promise<void> | undefined
-			const receiptOf = (counts?: ProviderTokenCounts): SettleUsageInput => ({
-				session_id,
-				request_id,
-				usage_known: !dispatched || counts !== undefined,
-				...(counts ?? emptyTokenCounts),
-				cost: dispatched
-					? modelRequestCost(pricing, counts)
-					: { type: "cancelled_before_dispatch", micro_usd: 0 },
-			})
 			const settle = (counts?: ProviderTokenCounts) =>
 				(settlement ??= (async () => {
 					const receipt = receiptOf(counts)
@@ -139,7 +142,6 @@ export const openCodeRequestUsage = (options: {
 						inFlight = false
 					}))
 			try {
-				options.storage.put(pendingReceipt, receiptOf())
 				if (!active()) {
 					throw new Error("OpenCode's model request lost its turn before dispatch.")
 				}

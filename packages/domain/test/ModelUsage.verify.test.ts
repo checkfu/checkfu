@@ -40,6 +40,7 @@ for (const [decision, id] of [
 							]
 						: [
 								"SettlementUsesItsOwnSession",
+								"ClosingUnadmittedRequestsDoesNotCountUsage",
 								"ARequestContributesAtMostOnce",
 								"ASettlementKeepsItsPricingSnapshot",
 								"BothOwnersRecordTheSameUsage",
