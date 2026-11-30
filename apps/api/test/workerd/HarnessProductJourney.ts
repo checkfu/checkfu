@@ -1,0 +1,204 @@
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import * as Schema from "effect/Schema"
+import { expect } from "vitest"
+import type { FakeMcpServer } from "./FakeMcpServer.ts"
+import type { piSessionHelpers } from "./PiSessionStack.ts"
+
+export const productJourneyPrompt = "Build my Checkfu handoff report."
+export const productJourneyRepo = "acme/parity-input"
+export const productJourneyRepoText = "Repository marker REPO-71."
+const skillText = "Skill marker SKILL-52."
+const fileText = "Upload marker UPLOAD-43."
+const memoryText = "Memory marker MEMORY-64."
+const echoText = "Report check passed."
+const customText = "Application receipt APP-15."
+const artifactName = "Handoff report"
+const artifactPath = "report.txt"
+const artifactText =
+	[productJourneyRepoText, skillText, fileText, memoryText, echoText, customText].join("\n") + "\n"
+
+interface Step {
+	readonly name: string
+	readonly input: Schema.JsonObject
+	readonly expected: string
+	readonly isError?: true
+}
+
+const read = (path: string, expected: string): Step => ({ name: "read", input: { path }, expected })
+
+const steps: ReadonlyArray<Step> = [
+	read("/workspace/parity-input/notes.txt", productJourneyRepoText),
+	read("/mnt/skills/handoff/SKILL.md", skillText),
+	read("/mnt/session/uploads/source.txt", fileText),
+	read("/mnt/memory/handoff-notes/facts.md", memoryText),
+	{ name: "mcp__handoff__echo", input: { text: echoText }, expected: `echo:${echoText}` },
+	{ name: "mcp__orders__lookup", input: {}, expected: "needs a person's approval", isError: true },
+	{ name: "handoff_receipt", input: {}, expected: customText },
+	{
+		name: "write",
+		input: { path: `/mnt/session/outputs/${artifactPath}`, content: artifactText },
+		expected: artifactPath,
+	},
+	{
+		name: "save_artifact",
+		input: { name: artifactName, directory: "/mnt/session/outputs" },
+		expected: `Saved "${artifactName}"`,
+	},
+]
+
+export const productJourneyStep = (
+	resultFor: (id: string) => { readonly text: string; readonly isError: boolean } | undefined,
+	offers: (name: string) => boolean,
+):
+	| { readonly text: string }
+	| { readonly tool: string; readonly input: Schema.JsonObject; readonly id: string } => {
+	for (const [index, step] of steps.entries()) {
+		const id = `toolu_handoff_${index}`
+		const result = resultFor(id)
+		if (result === undefined) {
+			return offers(step.name)
+				? { tool: step.name, input: step.input, id }
+				: { text: `Missing tool ${step.name}.` }
+		}
+		if (result.isError !== (step.isError === true) || !result.text.includes(step.expected)) {
+			return { text: `Unexpected ${step.name} result: ${result.text}` }
+		}
+		if (step.name === "save_artifact") {
+			return { text: result.text }
+		}
+	}
+	throw new Error("Missing report save step.")
+}
+
+export const runProductJourney = async (
+	helpers: ReturnType<typeof piSessionHelpers>,
+	engine: { readonly harness: AgentHarness; readonly model: string },
+	mcp: FakeMcpServer,
+) => {
+	const { createResource, apiJson, pollResourceReady, uploadFile, listAllEvents } = helpers
+	const agent = await createResource("/v1/agents", {
+		name: "Handoff agent",
+		...engine,
+		mcp_servers: [{ type: "url", name: "handoff", url: mcp.url }],
+		tools: [
+			{
+				type: "mcp_toolset",
+				mcp_server_name: "handoff",
+				default_config: { permission_policy: { type: "always_allow" } },
+			},
+			{
+				type: "openapi_toolset",
+				name: "orders",
+				base_url: "https://orders.example.com",
+				default_config: { permission_policy: { type: "always_ask" } },
+				operations: [
+					{
+						name: "lookup",
+						description: "Look up the latest order.",
+						method: "get",
+						path: "/lookup",
+						parameters: [],
+						input_schema: { type: "object", properties: {}, additionalProperties: false },
+					},
+				],
+			},
+			{
+				type: "custom",
+				name: "handoff_receipt",
+				description: "Get a receipt from the application.",
+				input_schema: { type: "object", properties: {} },
+			},
+		],
+	})
+	const environment = await createResource("/v1/environments", { name: "Report environment" })
+	const skill = await createResource("/v1/artifacts", {
+		name: "Handoff skill",
+		files: [
+			{
+				path: "SKILL.md",
+				content: `---\nname: handoff\ndescription: Build a handoff.\n---\n${skillText}\n`,
+			},
+		],
+	})
+	const memory = await createResource("/v1/memory_stores", { name: "Handoff Notes" })
+	await createResource(`/v1/memory_stores/${memory.id}/memories`, {
+		path: "/facts.md",
+		content: memoryText,
+	})
+	const uploaded = await uploadFile("filename=source.txt", new TextEncoder().encode(fileText))
+	expect(uploaded.status, await uploaded.clone().text()).toBe(201)
+	const file = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))(await uploaded.json())
+	const automation = await apiJson<{ readonly id: string }>("/v1/automations", {
+		method: "POST",
+		headers: { "idempotency-key": `handoff-${engine.harness}` },
+		body: {
+			name: "Scheduled handoff report",
+			agent: agent.id,
+			environment_id: environment.id,
+			custom_tools: "wait",
+			schedule: { type: "cron", expression: "0 0 1 1 *", timezone: "UTC" },
+			initial_events: [
+				{ type: "user.message", content: [{ type: "text", text: productJourneyPrompt }] },
+			],
+			resources: [
+				{
+					type: "github_repository",
+					url: `https://github.com/${productJourneyRepo}`,
+					access: "read_only",
+				},
+				{ type: "skill", artifact_id: skill.id },
+				{ type: "memory_store", memory_store_id: memory.id, access: "read_only" },
+				{ type: "file", file_id: file.id, mount_path: "source.txt" },
+			],
+		},
+	})
+	expect([201, 202], JSON.stringify(automation.body)).toContain(automation.status)
+	const automationPath = `/v1/automations/${automation.body.id}`
+	await pollResourceReady(automationPath)
+	const run = await apiJson<{ readonly run: number }>(`${automationPath}/run`, { method: "POST" })
+	expect(run.status, JSON.stringify(run.body)).toBe(201)
+	const { session_id: session } = await pollResourceReady<{ readonly session_id: string }>(
+		`${automationPath}/runs/${run.body.run}`,
+		(row) => typeof row.session_id === "string",
+	)
+	const stopped = async () => {
+		const events = await listAllEvents(session)
+		const stop = events.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type
+		return { stop, events }
+	}
+	await expect
+		.poll(async () => (await stopped()).stop, {
+			timeout: 120_000,
+			message: `Wait for handoff Session ${session}`,
+		})
+		.toBeDefined()
+	const paused = await stopped()
+	expect(paused.stop, JSON.stringify(paused.events)).toBe("requires_action")
+	const pending = paused.events.find(({ type }) => type === "agent.custom_tool_use")
+	if (pending?.tool_use_id === undefined) {
+		throw new Error("Expected the handoff to wait for an application receipt.")
+	}
+	const submitted = await apiJson(`/v1/sessions/${session}/events`, {
+		method: "POST",
+		body: {
+			events: [
+				{
+					type: "user.custom_tool_result",
+					custom_tool_use_id: pending.tool_use_id,
+					content: [{ type: "text", text: customText }],
+				},
+			],
+		},
+	})
+	expect(submitted.status).toBe(200)
+	await expect.poll(async () => (await stopped()).stop, { timeout: 90_000 }).toBe("end_turn")
+	const events = await listAllEvents(session)
+	expect(events.filter(({ type }) => type === "session.error")).toEqual([])
+	const answer = events.findLast(({ type }) => type === "agent.message")?.content?.[0]?.text ?? ""
+	const artifact = /art_[0-9a-f]{32}/u.exec(answer)?.[0]
+	expect(artifact, answer).toBeDefined()
+	const saved = await apiJson(`/v1/artifacts/${artifact}/versions/1/file?file=${artifactPath}`)
+	expect(saved.status).toBe(200)
+	expect(saved.body).toMatchObject({ content: artifactText, encoding: "utf8" })
+	expect(mcp.calls).toMatchObject([{ tool: "echo", arguments: { text: echoText } }])
+}

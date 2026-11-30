@@ -1,3 +1,4 @@
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import * as Schema from "effect/Schema"
 import type { comparePackedContract } from "./Contract.ts"
 
@@ -740,6 +741,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["mcp"],
 		boundary:
 			"independent MCP client reads pins established by CLI apply, writes a competing edit and observes one winning revision; local Alchemy Workers and DOs",
+	},
+	{
+		id: "harness-automation-handoff",
+		group: "harnesses",
+		file: suite.harnesses,
+		expectedCases: AGENT_HARNESSES.length,
+		promise:
+			"Run the same Automation for each harness with GitHub, skills, uploads and memory, enforce tool policy, and read back the exact saved Artifact",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, actual Worker harnesses and workspace, scripted models, counted MCP and Git endpoints, and an independent Artifact file read; OpenAPI covers unattended refusal",
 	},
 	{
 		id: "opencode-session",

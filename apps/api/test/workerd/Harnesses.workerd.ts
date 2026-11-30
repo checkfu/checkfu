@@ -1,8 +1,18 @@
 import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
 import * as Schema from "effect/Schema"
 import type { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
+import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
+import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, expect, it } from "vitest"
+import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
+import {
+	productJourneyPrompt,
+	productJourneyRepo,
+	productJourneyRepoText,
+	productJourneyStep,
+	runProductJourney,
+} from "./HarnessProductJourney.ts"
 import {
 	restartedApprovalCall,
 	restartedApprovalPrompt,
@@ -16,6 +26,7 @@ import { startAlchemyDev } from "./WorkerdStack.ts"
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let redirectTarget: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>>
+let github: Awaited<ReturnType<typeof startFakeGitHubServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 
 const publishedInput = "PUBLISHED_HISTORY_MARKER"
@@ -48,6 +59,51 @@ const declaredTools = Schema.decodeUnknownSync(
 const offersTool = (body: string, name: string) =>
 	declaredTools(body).tools?.some((tool) => tool.name === name) === true
 
+const messageContent = Schema.Union([Schema.String, Schema.Array(Schema.Unknown)])
+const decodeProductResults = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			messages: Schema.Array(Schema.Struct({ content: messageContent })),
+		}),
+	),
+)
+const isToolResult = Schema.is(
+	Schema.Struct({
+		type: Schema.Literal("tool_result"),
+		tool_use_id: Schema.String,
+		content: Schema.Unknown,
+		is_error: Schema.optionalKey(Schema.Boolean),
+	}),
+)
+
+const productModelAnswer = (body: string) => {
+	const results = decodeProductResults(body).messages.flatMap(({ content }) =>
+		typeof content === "string" ? [] : content.filter(isToolResult),
+	)
+	return productJourneyStep(
+		(id) => {
+			const result = results.find(({ tool_use_id }) => tool_use_id === id)
+			return result === undefined
+				? undefined
+				: { text: JSON.stringify(result.content), isError: result.is_error === true }
+		},
+		(name) => offersTool(body, name),
+	)
+}
+
+const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessResponse => {
+	const step = productJourneyStep(
+		(id) => {
+			const result = request.tool_results.find((result) => result.id === id)
+			return result === undefined ? undefined : { text: result.text, isError: result.is_error }
+		},
+		(name) => request.tools.some((tool) => tool.name === name),
+	)
+	return "tool" in step
+		? { version: 1, type: "tool_call", id: step.id, name: step.tool, arguments: step.input }
+		: { version: 1, type: "reply", text: step.text }
+}
+
 const helpers = () =>
 	piSessionHelpers({
 		baseUrl: () => worker.baseUrl,
@@ -66,7 +122,7 @@ const expectWorkspaceWrite = async (sessionId: string, turn: number, path: strin
 }
 
 const startHarnesses = (stage?: string) =>
-	startAlchemyDev("http://127.0.0.1:1", provider.baseUrl, stage, {
+	startAlchemyDev("http://127.0.0.1:1", github.baseUrl, stage, {
 		anthropicBaseUrl: provider.baseUrl,
 		deepSeekBaseUrl: provider.baseUrl,
 		customHarness: custom.registration,
@@ -117,8 +173,17 @@ const artifactDataScript = (request: CustomHarnessRequest): CustomHarnessRespons
 }
 
 beforeAll(async () => {
+	github = await startFakeGitHubServer([
+		{
+			name: productJourneyRepo,
+			files: { "notes.txt": productJourneyRepoText },
+		},
+	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(({ body, model }) => {
+		if (body.includes(productJourneyPrompt)) {
+			return productModelAnswer(body)
+		}
 		if (body.includes(catalogAfter)) {
 			if (!offersTool(body, refreshedTool)) {
 				return { text: "The tool is still unavailable." }
@@ -227,7 +292,11 @@ beforeAll(async () => {
 				: "OpenCode remembered indigo.",
 		}
 	})
-	custom = await startScriptedCustomHarnessServer(artifactDataScript)
+	custom = await startScriptedCustomHarnessServer((request) =>
+		request.input === productJourneyPrompt
+			? productCustomAnswer(request)
+			: artifactDataScript(request),
+	)
 	worker = await startHarnesses()
 }, 480_000)
 
@@ -235,9 +304,34 @@ afterAll(async () => {
 	try {
 		await worker?.stop()
 	} finally {
-		await Promise.all([provider?.close(), redirectTarget?.close(), custom?.close()])
+		await Promise.all([
+			provider?.close(),
+			redirectTarget?.close(),
+			custom?.close(),
+			github?.close(),
+		])
 	}
 }, 60_000)
+
+const productModels = {
+	pi: "anthropic/claude-sonnet-5-5",
+	opencode: "anthropic/claude-sonnet-5-5",
+	deepseek: "deepseek-flash",
+	custom: "research-v1",
+} satisfies Record<AgentHarness, string>
+
+it.for(AGENT_HARNESSES)(
+	"completes the same Automation handoff using %s",
+	{ tags: ["acceptance", "harness-automation-handoff"], timeout: 300_000 },
+	async (harness) => {
+		const mcp = await startFakeMcpServer(null, { modern: true })
+		try {
+			await runProductJourney(helpers(), { harness, model: productModels[harness] }, mcp)
+		} finally {
+			await mcp.close()
+		}
+	},
+)
 
 it(
 	"runs OpenCode on the pinned version and saves workspace bytes",
