@@ -45,7 +45,15 @@ export default {
 							},
 						],
 					},
-					{ role: "tool", tool_call_id: result.id, content: result.text },
+					{
+						role: "tool",
+						tool_call_id: result.id,
+						content: JSON.stringify({
+							text: result.text,
+							is_error: result.is_error,
+							truncated: result.truncated === true,
+						}),
+					},
 				)
 			}
 			const tools = step.tools.map(({ name, description, parameters }) => ({
