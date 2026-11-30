@@ -93,7 +93,7 @@ const Capture = Schema.declare<Capture>(
 		Array.isArray(value.files),
 )
 
-class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadOutputs", {
+export class ReadOutputs extends Query.Service<ReadOutputs>()("dashboard/ReadOutputs", {
 	args: SessionKey,
 	success: Output,
 	error: CollectionError,
@@ -171,41 +171,18 @@ class RefreshPreview extends Command.Service<RefreshPreview>()("dashboard/Refres
 
 const DownloadResult = Schema.Struct({ error: Schema.NullOr(Schema.String), stale: Schema.Boolean })
 
-async function downloadOutput(
-	id: string,
-	filename: string,
-	signal: AbortSignal,
-): Promise<typeof DownloadResult.Type> {
-	const url = `/v1/files/${encodeURIComponent(id)}/content`
-	const response = await fetch(url, { method: "HEAD", signal }).catch(() => null)
-	if (signal.aborted) {
-		return { error: null, stale: false }
-	}
-	if (response?.status === 401) {
-		return { error: "Sign in again to download saved files.", stale: false }
-	}
-	if (response?.status === 404) {
-		return { error: `${filename} is no longer available.`, stale: true }
-	}
-	if (response?.ok !== true) {
-		return { error: `Could not check ${filename}. Try downloading it again.`, stale: false }
-	}
-	const link = document.createElement("a")
-	link.href = url
-	link.download = ""
-	document.body.append(link)
-	link.click()
-	link.remove()
-	return { error: null, stale: false }
-}
-
 class DownloadFile extends Command.Service<DownloadFile>()("dashboard/DownloadSessionFile", {
 	args: { id: Schema.String, filename: Schema.String },
 	success: DownloadResult,
 	mode: "switch",
 }) {
 	static readonly layer = this.toLayer(({ id, filename }) =>
-		Effect.promise((signal) => downloadOutput(id, filename, signal)),
+		Effect.promise(async (signal) => {
+			const module = await import("../session-file-download.ts").catch(() => null)
+			return module === null
+				? { error: "Could not start the download. Try again.", stale: false }
+				: module.downloadSessionFile(id, filename, signal)
+		}),
 	)
 }
 
@@ -228,7 +205,14 @@ const canRecheck = (outputs: JsonSessionOutputs | undefined, turn: number) =>
 
 export const SessionOutput = Html.component({
 	name: "SessionOutput",
-	props: Schema.Struct({ ...SessionKey, turn: Schema.Int, recovery: Schema.Int }),
+	props: Schema.Struct({
+		...SessionKey,
+		turn: Schema.Int,
+		recovery: Schema.Int,
+		output: Schema.optional(Output),
+		problem: Schema.optional(CollectionError),
+		waiting: Schema.Boolean,
+	}),
 	model: Schema.Struct({
 		history: Schema.Boolean,
 		file: Schema.NullOr(File),
@@ -240,11 +224,6 @@ export const SessionOutput = Html.component({
 	message: Message,
 	restore: false,
 	queries: {
-		output: {
-			query: ReadOutputs,
-			args: ({ props: { sessionId } }) => ({ sessionId }),
-			restore: false,
-		},
 		history: {
 			query: ReadOutputHistory,
 			args: ({ model, props: { sessionId } }) => (model.history ? { sessionId } : undefined),
@@ -267,11 +246,10 @@ export const SessionOutput = Html.component({
 			error: null,
 			exhausted: null,
 		}),
-		subscriptions: ({ props: { turn, recovery }, queries }) => {
-			const data = valueOf(queries.output)
+		subscriptions: ({ props: { turn, recovery, output, problem } }) => {
 			return [
-				canRecheck(data, turn) &&
-					errorOf(queries.output)?.signedOut !== true &&
+				canRecheck(output, turn) &&
+					problem?.signedOut !== true &&
 					Subscription.make("session-capture", [turn, recovery], () =>
 						Stream.fromIterable(RECHECK_DELAYS).pipe(
 							Stream.mapEffect((delay) => Effect.sleep(delay).pipe(Effect.as(Message.Recheck()))),
@@ -288,7 +266,7 @@ export const SessionOutput = Html.component({
 						: { history: !$.model.history },
 				),
 			Refresh: ($) => $.run(RefreshSessionOutputs.make()),
-			Recheck: ($) => ($.queries.output.waiting ? $.model : $.run(RefreshSessionOutputs.make())),
+			Recheck: ($) => ($.props.waiting ? $.model : $.run(RefreshSessionOutputs.make())),
 			Exhausted: ($) => $.evolve({ exhausted: `${$.props.turn}/${$.props.recovery}` }),
 			More: ($) => $.loadMore("history"),
 			Preview: ($, { file, group }) =>
@@ -312,8 +290,7 @@ export const SessionOutput = Html.component({
 			},
 		},
 		view: (h, model) => {
-			const output = valueOf(h.queries.output)
-			const problem = errorOf(h.queries.output)
+			const { output, problem, waiting } = h.props
 			const capture = valueOf(h.queries.history)
 			const captureError =
 				errorOf(h.queries.history) ??
@@ -411,7 +388,7 @@ export const SessionOutput = Html.component({
 									)
 							}),
 						)
-			return h.section.attrs({ "aria-label": "Files", ...sx(styles.stack) }).children(
+			return h.div.attrs(sx(styles.stack)).children(
 				h.div.attrs(sx(styles.toolbar)).children(
 					h.h2.attrs(sx(ui.label)).children("Files"),
 					h.div.attrs(sx(styles.row)).children(
@@ -421,7 +398,7 @@ export const SessionOutput = Html.component({
 							.children(model.history ? "Hide output history" : "Output history"),
 						lagging || problem !== undefined
 							? Button(h, { variant: "ghost", size: "sm" })
-									.disabled(h.queries.output.waiting)
+									.disabled(waiting)
 									.on("click", Message.Refresh())
 									.children(problem === undefined ? "Refresh files" : "Retry files")
 							: null,
@@ -508,7 +485,6 @@ export const SessionOutput = Html.component({
 	})
 	.pipe(
 		Component.provide([
-			ReadOutputs.layer,
 			ReadOutputHistory.layer,
 			GetPreview.layer,
 			RefreshPreview.layer,

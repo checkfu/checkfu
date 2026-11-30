@@ -1,4 +1,5 @@
 import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
+import { Button } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
@@ -6,6 +7,7 @@ import { Component } from "@effect/ui"
 import type { View } from "@effect/ui"
 import { Html } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
+import { captureTurnOf } from "../session-live.ts"
 import { toolElapsedOf } from "../session-timing.ts"
 import type { ToolCalls } from "../tool-calls.ts"
 
@@ -192,15 +194,35 @@ function entry<M>(
 	}
 }
 
+const savedFilesEvent = (events: ReadonlyArray<JsonSessionEvent>, turn: number) => {
+	const capture = events.findLastIndex((event) => captureTurnOf(event) === turn)
+	for (let index = capture - 1; index >= 0; index--) {
+		const event = events[index]
+		if (event?.type === "agent.message") {
+			return event
+		}
+		if (
+			event?.type === "session.status_running" ||
+			event?.type === "session.status_idle" ||
+			event?.type === "session.status_terminated"
+		) {
+			break
+		}
+	}
+	return events[capture]
+}
+
 export function SessionTranscript<M>(
 	h: Html.H<M>,
 	events: ReadonlyArray<JsonSessionEvent>,
 	preview: SessionMessagePreview | null,
 	calls: ToolCalls,
 	answer: (id: string) => AnswerView<M> | undefined,
+	savedFiles: { readonly turn: number; readonly open: M } | null,
 	match?: TranscriptMatch,
 ): View.Content<M> {
 	const elapsed = toolElapsedOf(events)
+	const filesEvent = savedFiles === null ? undefined : savedFilesEvent(events, savedFiles.turn)
 	const rows = events.flatMap((event) => {
 		const row = entry(
 			h,
@@ -210,7 +232,17 @@ export function SessionTranscript<M>(
 			answer,
 			match?.seq === event.seq ? match : undefined,
 		)
-		return row === null ? [] : [h.li.key(String(event.seq)).children(row)]
+		const files =
+			savedFiles !== null && event === filesEvent
+				? Button(h, { variant: "outline", size: "sm" })
+						.on("click", savedFiles.open)
+						.children(
+							event.type === "agent.message"
+								? "View files"
+								: `View files from turn ${savedFiles.turn}`,
+						)
+				: null
+		return row === null && files === null ? [] : [h.li.key(String(event.seq)).children(row, files)]
 	})
 	const draft =
 		preview === null

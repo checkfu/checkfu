@@ -90,7 +90,11 @@ class QuietEventSource {
 const open = async (
 	events: ReadonlyArray<unknown>,
 	firstPostFailure?: number,
-	files: ReadonlyArray<unknown> = [],
+	fixtures: {
+		readonly files?: ReadonlyArray<unknown>
+		readonly outputTurn?: number
+		readonly previousEvents?: ReadonlyArray<unknown>
+	} = {},
 ) => {
 	vi.stubGlobal("EventSource", QuietEventSource)
 	let status = firstPostFailure
@@ -100,11 +104,11 @@ const open = async (
 				body: {
 					type: "session_outputs",
 					session_id: "sesn_1",
-					status: "none",
-					turn: 0,
+					status: fixtures.outputTurn === undefined ? "none" : "saved",
+					turn: fixtures.outputTurn ?? 0,
 					reason: null,
 					recorded_at: null,
-					files,
+					files: fixtures.files ?? [],
 					skipped: [],
 				},
 			}
@@ -135,9 +139,16 @@ const open = async (
 						body: { error: { type: "conflict_error", message: "Answer refused." } },
 					}
 		}
-		return path.includes("/events")
-			? { body: { data: events, next_page: null } }
-			: { body: session }
+		if (path.includes("/events")) {
+			const older = new URL(path, "https://dashboard.test").searchParams.get("page") === "older"
+			return {
+				body: {
+					data: older ? fixtures.previousEvents : events,
+					next_page: !older && fixtures.previousEvents !== undefined ? "older" : null,
+				},
+			}
+		}
+		return { body: session }
 	})
 	const container = document.createElement("div")
 	const scope = Scope.makeUnsafe()
@@ -194,13 +205,69 @@ afterEach(() => {
 })
 
 it("keeps the session transcript usable when the server returns a malformed file", async () => {
-	const page = await open(settled, undefined, [null])
+	const page = await open(settled, undefined, { files: [null] })
 	try {
 		await waitFor(() => {
 			expect(page.container.textContent).toContain("Hello.")
 			expect(page.container.textContent).toContain("Could not load saved files.")
 		})
 		expect(button(page.container, "Retry files")).toBeDefined()
+	} finally {
+		await page.unmount()
+	}
+})
+
+it("identifies the saved turn when its reply is off-page and moves the shortcut to the reply", async () => {
+	const reply = (seq: number, text: string) => ({
+		...envelope(seq),
+		type: "agent.message",
+		content: [{ type: "text", text }],
+	})
+	const idle = (seq: number, turn: number) => ({
+		...envelope(seq),
+		type: "session.status_idle",
+		turn,
+		stop_reason: { type: "end_turn" },
+	})
+	const page = await open([idle(5, 2)], undefined, {
+		outputTurn: 2,
+		files: [
+			{
+				id: "file_report",
+				type: "file",
+				filename: "report.txt",
+				content_type: "text/plain",
+				size: 6,
+				sha256: "a".repeat(64),
+				origin: { type: "session", session_id: session.id, turn: 2, path: "report.txt" },
+				created_at: AT,
+			},
+		],
+		previousEvents: [
+			reply(4, "Second report saved."),
+			{ ...envelope(3), type: "session.status_running", turn: 2 },
+			idle(2, 1),
+			reply(1, "First report saved."),
+		],
+	})
+	try {
+		const transcript = within(page.container).getByRole("list", { name: "Session transcript" })
+		const action = await within(transcript).findByRole("button", { name: "View files from turn 2" })
+		expect(transcript.textContent).not.toContain("Second report saved.")
+		action.click()
+		await waitFor(() =>
+			expect(document.activeElement).toBe(
+				within(page.container).getByRole("region", { name: "Files" }),
+			),
+		)
+
+		button(page.container, "Load earlier messages").click()
+		const replyAction = await within(transcript).findByRole("button", { name: "View files" })
+		expect(replyAction.closest("li")?.textContent).toContain("Second report saved.")
+		expect(replyAction.closest("li")?.textContent).not.toContain("First report saved.")
+		expect(within(transcript).getAllByRole("button", { name: /^View files/u })).toEqual([
+			replyAction,
+		])
 	} finally {
 		await page.unmount()
 	}

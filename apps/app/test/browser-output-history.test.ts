@@ -73,6 +73,7 @@ it.skipIf(!required && !chrome)(
 							const original =
 								"<script>globalThis.previewExecuted = true</script><p>First build</p>\n"
 							const replacement = "<p>Second build</p>\n"
+							const newest = "<p>Latest build</p>\n"
 							const capture = async (text: string, turn: number) => {
 								world.workspaceFiles(session.id).set("/mnt/session/outputs/result.html", text)
 								await owner.sessions.events.send(session.id, {
@@ -91,7 +92,7 @@ it.skipIf(!required && !chrome)(
 							const first = await capture(original, 1)
 							const lastTurn = MAX_OUTPUT_HISTORY_PAGE_SIZE + 1
 							const second = await capture(replacement, 2)
-							for (let turn = 3; turn <= lastTurn; turn += 1) {
+							for (let turn = 3; turn < lastTurn; turn += 1) {
 								await capture(replacement, turn)
 							}
 							const file = first.files[0]
@@ -121,7 +122,74 @@ it.skipIf(!required && !chrome)(
 										await send("Page.navigate", { url: origin + "/sessions/" + session.id })
 										await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 										await click("Sign in")
+										await contains(`Saved in turn ${lastTurn - 1}`)
+										world.workspaceFiles(session.id).set("/mnt/session/outputs/result.html", newest)
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const input = document.querySelector('textarea[aria-label="Message"]');
+													if (!input) return false;
+													input.focus();
+													return document.activeElement === input;
+												})()`),
+											"the real session composer",
+										)
+										await send("Input.insertText", { text: "Save the final build." })
+										await click("Send")
 										await contains(`Saved in turn ${lastTurn}`)
+										const output = await owner.sessions.outputs.retrieve(session.id)
+										expect(output.turn).toBe(lastTurn)
+										const latest = output.files[0]
+										assert.ok(latest)
+										expect(new Set([file.id, laterFile.id, latest.id]).size).toBe(3)
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const transcript = document.querySelector('[aria-label="Session transcript"]');
+													const actions = [...(transcript?.querySelectorAll('button') ?? [])]
+														.filter(button => button.textContent.trim() === "View files");
+													const action = actions[0];
+													if (actions.length !== 1 || action.closest('li') !== transcript.lastElementChild
+												|| !action.closest('li').innerText.includes("Saved.")) return false;
+													action.focus();
+													return document.activeElement === action;
+												})()`),
+											"one keyboard-accessible action beside the latest reply",
+										)
+										await send("Input.dispatchKeyEvent", {
+											type: "keyDown",
+											text: "\r",
+											key: "Enter",
+											code: "Enter",
+											windowsVirtualKeyCode: 13,
+										})
+										await send("Input.dispatchKeyEvent", {
+											type: "keyUp",
+											key: "Enter",
+											code: "Enter",
+											windowsVirtualKeyCode: 13,
+										})
+										await expect
+											.poll(
+												() =>
+													evaluate(`(() => {
+													const active = document.activeElement;
+													const files = document.querySelector('section[aria-label="Files"]');
+													const heading = files?.querySelector('h2');
+													const bounds = heading?.getBoundingClientRect();
+													return { focused: active === files, heading: heading?.textContent,
+														visible: bounds && bounds.bottom > 0 && bounds.top < innerHeight,
+														file: files?.querySelector('a')?.getAttribute('href') };
+												})()`),
+												{ timeout: 5000 },
+											)
+											.toEqual({
+												focused: true,
+												heading: "Files",
+												visible: true,
+												file: "/sessions/new?file=" + latest.id,
+											})
+
 										await click("Output history")
 										await contains("Turn 2 · Saved")
 										expect(
@@ -185,9 +253,26 @@ it.skipIf(!required && !chrome)(
 										await until(
 											() =>
 												evaluate<boolean>(
-													`document.querySelector('[aria-label="Output capture from turn ${lastTurn}"] a')?.getAttribute('href') === ${JSON.stringify("/sessions/new?file=" + laterFile.id)}`,
+													`document.querySelector('[aria-label="Output capture from turn ${lastTurn}"] a')?.getAttribute('href') === ${JSON.stringify("/sessions/new?file=" + latest.id)}`,
 												),
 											"the latest replacement remains usable",
+										)
+										expect(Buffer.from(await owner.files.content(latest.id)).toString()).toBe(
+											newest,
+										)
+										await owner.files.delete(latest.id)
+										await click("Refresh history")
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const files = document.querySelector('section[aria-label="Files"]');
+													const transcript = document.querySelector('[aria-label="Session transcript"]');
+													return files?.innerText.includes('No saved files are available.')
+														&& ![...(transcript?.querySelectorAll('button') ?? [])]
+															.some(button => button.textContent.trim() === "View files")
+														&& Boolean(document.querySelector('[aria-label="Output capture from turn 2"] [aria-label="Download result.html"]'));
+												})()`),
+											"the latest shortcut is removed while the older capture remains downloadable",
 										)
 										expect(Buffer.from(await owner.files.content(laterFile.id)).toString()).toBe(
 											replacement,
