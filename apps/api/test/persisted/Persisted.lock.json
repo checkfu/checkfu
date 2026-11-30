@@ -7,40 +7,40 @@
 			"reason": "Version 4 adds the provider credential reference. Version 1, 2, and 3 snapshots decode without a reference."
 		},
 		"event:Checkfu.Agent/agent.created": {
-			"schema": "628d5945dba79407fb4fc5fdedb795685495d6faf485239fe0b441536564c8c2",
-			"reason": "The model gains an optional credential reference. Existing events have no reference and continue using deployment credentials."
+			"schema": "b19433fbd6cc4da828560dc11293f1e6bb237d1af16350ccf5938b0df0c456f7",
+			"reason": "The model credential reference decodes to an empty string for earlier events, retaining deployment credentials."
 		},
 		"event:Checkfu.Agent/agent.updated": {
-			"schema": "82cd799e3a02f8d15f63279c80714acad173ca77130a624bd08352583a93d265",
-			"reason": "The model gains an optional credential reference. Existing events have no reference and continue using deployment credentials."
+			"schema": "29d6d646acbcaf59434c077bfae252c0c9c1d3b833bfd5f09d80878702253916",
+			"reason": "The model credential reference decodes to an empty string for earlier events, retaining deployment credentials."
 		},
 		"policy-delivery:Checkfu.PublishWebhookEvents/Agent": {
-			"schema": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-			"reason": "The shared delivery schema adds an optional reference to the agent's model. Events and queued deliveries without it stay readable."
+			"schema": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+			"reason": "The shared delivery schema defaults an absent agent model credential reference to an empty string. Retained deliveries decode with deployment credentials."
 		},
 		"policy-delivery:Checkfu.PublishWebhookEvents/Environment": {
-			"schema": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-			"reason": "The shared delivery schema adds an optional reference to the agent's model. Events and queued deliveries without it stay readable."
+			"schema": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+			"reason": "The shared delivery schema defaults an absent agent model credential reference to an empty string. Retained deliveries decode with deployment credentials."
 		},
 		"policy-delivery:Checkfu.PublishWebhookEvents/Session": {
-			"schema": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-			"reason": "The shared delivery schema adds an optional reference to the agent's model. Events and queued deliveries without it stay readable."
+			"schema": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+			"reason": "The shared delivery schema defaults an absent agent model credential reference to an empty string. Retained deliveries decode with deployment credentials."
 		},
 		"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": {
-			"schema": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-			"reason": "The shared delivery schema adds an optional reference to the agent's model. Events and queued deliveries without it stay readable."
+			"schema": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+			"reason": "The shared delivery schema defaults an absent agent model credential reference to an empty string. Retained deliveries decode with deployment credentials."
 		},
 		"policy-delivery:Checkfu.PublishWebhookEvents/Automation": {
-			"schema": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-			"reason": "The shared delivery schema adds an optional reference to the agent's model. Events and queued deliveries without it stay readable."
+			"schema": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+			"reason": "The shared delivery schema defaults an absent agent model credential reference to an empty string. Retained deliveries decode with deployment credentials."
 		},
 		"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": {
-			"schema": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-			"reason": "The shared delivery schema adds an optional reference to the agent's model. Events and queued deliveries without it stay readable."
+			"schema": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+			"reason": "The shared delivery schema defaults an absent agent model credential reference to an empty string. Retained deliveries decode with deployment credentials."
 		},
 		"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": {
-			"schema": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-			"reason": "The shared delivery schema adds an optional reference to the agent's model. Events and queued deliveries without it stay readable."
+			"schema": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+			"reason": "The shared delivery schema defaults an absent agent model credential reference to an empty string. Retained deliveries decode with deployment credentials."
 		},
 		"harness-record:pi-admitted-execution": {
 			"schema": "7a9076d6b4dcf329e39367c6054994cf3ea23532bd6ff754f8f7b04390638c10",
@@ -27206,12 +27206,12 @@
 		},
 		{
 			"label": "provider-credential-selection",
-			"cut_at": "2026-11-30T07:36:20.204Z",
+			"cut_at": "2026-11-30T07:54:44.041Z",
 			"schemas": {
 				"state:Checkfu.Agent": "28e8df4c2413d00ee896ad2ab6a9b8c42f064c3ff928bdbeb1b6d4c679470d1e",
 				"event:Checkfu.Agent/agent.archived": "cdea0918cbddf8abefeb71df342497a7949967876a422ec07c7496c06c8963a9",
-				"event:Checkfu.Agent/agent.created": "628d5945dba79407fb4fc5fdedb795685495d6faf485239fe0b441536564c8c2",
-				"event:Checkfu.Agent/agent.updated": "82cd799e3a02f8d15f63279c80714acad173ca77130a624bd08352583a93d265",
+				"event:Checkfu.Agent/agent.created": "b19433fbd6cc4da828560dc11293f1e6bb237d1af16350ccf5938b0df0c456f7",
+				"event:Checkfu.Agent/agent.updated": "29d6d646acbcaf59434c077bfae252c0c9c1d3b833bfd5f09d80878702253916",
 				"command-reply:Checkfu/ArchiveAgent": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"state:Checkfu.Environment": "2b6aacdc33972e60ca44505cfbb57fa6763c8ddb41dd46ba86166ab0458a06ba",
 				"event:Checkfu.Environment/environment.created": "e29cac838b7bb152feb7f9d1c13bea2fad2e376b9cea8219bd6c114e9f7e1cd0",
@@ -27381,8 +27381,8 @@
 				"command-reply:Checkfu/DeleteMemory": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Checkfu.ModelUsageHistory@v1": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
 				"view:Checkfu.SessionOutputHistory@v1": "3eacb7e067800267aaac91d35286b8b3121f73a80eef2ebf11658d81df252b9a",
-				"view:Checkfu.AgentView@v10": "e84d5b22a24eb56ef61998b7cf634ea3b5a93c22866a36b3cd8f039a9466b366",
-				"view:Checkfu.AgentVersionByNumberView@v11": "e03a65a888a6bd717018d4570e5e40a1fe54ed5c1bf49c2e0f6d66871753e8ac",
+				"view:Checkfu.AgentView@v10": "5123bb005adf92366802f24952938137b9b73d708ba3ebafcfd35db47d30a65a",
+				"view:Checkfu.AgentVersionByNumberView@v11": "974488714aec46f8089651115d9050cf80df6f596a7dd93026b5dec6774d8725",
 				"view:Checkfu.EnvironmentView@v3": "b71a2d13cbe1e6c33f769850d3a3df3410f97bb0e01ba0f169b67401207a33b0",
 				"view:Checkfu.SessionView@v9": "d8232cd66ff26e278d515f80c5d638a5990294ae0f42c270c4055be18c0d242f",
 				"view:Checkfu.SessionTurnCompletion@v1": "3a099aa5798d9f987870bee4fdaa5de55fee061c26b6722198e7aea42e3f5331",
@@ -27407,13 +27407,13 @@
 				"policy-delivery:Checkfu.ReleaseArtifactBytes/Artifact": "0477bfb7e6de3eb5c7426bbf46219105ac0b0628d2a4718a3b68eabceefa927b",
 				"policy-delivery:Checkfu.ExpireFileReservations/File": "d951fbd467e214195ff7deae09aa0b6f98712dd79d1c84ce4eeecf0ffadb932d",
 				"policy-delivery:Checkfu.ReleaseFileBytes/File": "961c35cf6b9d19dcd8802f695f23e10c0892d5678bcd9df446d57ebba4e1842e",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
-				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "8be40a4870655241df2b1f7a86f647daa296beb8683780a01632d144bf373eb9",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Agent": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Environment": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Session": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/SessionOutputs": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Automation": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/Artifact": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
+				"policy-delivery:Checkfu.PublishWebhookEvents/MemoryStore": "c5874a382c6a66bf63dd2d50c6b172aff3eec41ac9059d66ed8172f85079d69c",
 				"saga-input:Checkfu.RunTurn": "79f972bfbeba12d44687bdd792d2f59a493ca24fc662fe308406f9ee46c89fd6",
 				"saga-result:Checkfu.RunTurn": "3c8df7c46d31b2029d9557c40023bb9bf6be699ae73785730604c586d7d56d4d",
 				"state:Webhooks.WebhookEndpoint": "42513e12ece950579289bf9adcc879b8311c0c23eeaa1e49b2ed254ea30df2bb",
@@ -27815,13 +27815,13 @@
 						"name": "GX])?",
 						"harness": "prototype",
 						"model": {
-							"id": "😀",
-							"provider_credential_id": "pcrd_18d763c4022024517fac35adc26df5fe"
+							"id": "<$''S~q0N~",
+							"provider_credential_id": "😀"
 						},
-						"system": "񱺻9u_xo",
-						"description": null,
-						"mcp_servers": "8(e5h(>lmU",
-						"tools": "yygYaD!-Q~",
+						"system": "%00 ,8A7",
+						"description": "|[j7>`qm/N",
+						"mcp_servers": "😀",
+						"tools": "T>Bz*uLh[[",
 						"metadata": ""
 					},
 					{
@@ -27831,14 +27831,14 @@
 						"name": "wHy)-",
 						"harness": "\udc00",
 						"model": {
-							"id": "\ud800",
-							"provider_credential_id": null
+							"id": "[G}nH2'/)Y",
+							"provider_credential_id": "0"
 						},
-						"system": "/YHo2]0W`",
+						"system": null,
 						"description": null,
-						"mcp_servers": "4294967295",
-						"tools": "0",
-						"metadata": "4294967295"
+						"mcp_servers": "]<0JW`}NVF",
+						"tools": "\n",
+						"metadata": "W\"&xU|F/Lm"
 					},
 					{
 						"_tag": "agent.created",
@@ -27847,13 +27847,14 @@
 						"name": "iRi+;n+<1E",
 						"harness": "L'U3K%11m+",
 						"model": {
-							"id": "0"
+							"id": "\t",
+							"provider_credential_id": "-1"
 						},
-						"system": "k5!?+`CG:Y",
+						"system": ",?X3*`G",
 						"description": null,
-						"mcp_servers": "p",
-						"tools": "(o{r' {--",
-						"metadata": "sO=fuf4=]7"
+						"mcp_servers": "__proto__",
+						"tools": ")p]Yv",
+						"metadata": "\ud800"
 					},
 					{
 						"_tag": "agent.created",
@@ -27862,14 +27863,14 @@
 						"name": "񿠓",
 						"harness": "😀",
 						"model": {
-							"id": "\udc00",
-							"provider_credential_id": "pcrd_85d692d063c2b667609e9c4ce914f4bb"
+							"id": "9",
+							"provider_credential_id": "4294967295"
 						},
 						"system": null,
-						"description": null,
-						"mcp_servers": "\ud800",
-						"tools": "I'X0se3(/:",
-						"metadata": "j@[p"
+						"description": "Z/o%E2h,H",
+						"mcp_servers": "6IwMBDE$RW",
+						"tools": "Z l",
+						"metadata": "\n"
 					},
 					{
 						"_tag": "agent.created",
@@ -27878,9 +27879,10 @@
 						"name": "!Gu",
 						"harness": "__proto__",
 						"model": {
-							"id": "\ud800"
+							"id": "\t",
+							"provider_credential_id": ""
 						},
-						"system": "",
+						"system": null,
 						"description": null,
 						"mcp_servers": " ",
 						"tools": "__proto__",
@@ -27893,13 +27895,14 @@
 						"name": "M􇛐h򾤫7'^I",
 						"harness": "😀",
 						"model": {
-							"id": "_XZ8J%rC1>"
+							"id": "\udc00",
+							"provider_credential_id": "\t"
 						},
-						"system": "ION&BF~M5V",
-						"description": "",
-						"mcp_servers": "0",
-						"tools": "\n",
-						"metadata": "\n"
+						"system": null,
+						"description": null,
+						"mcp_servers": "",
+						"tools": "\udc00",
+						"metadata": "\t"
 					},
 					{
 						"_tag": "agent.created",
@@ -27908,14 +27911,14 @@
 						"name": "L#SiUX`Ub;",
 						"harness": "eN(\\XdN",
 						"model": {
-							"id": ">",
-							"provider_credential_id": "pcrd_77d84e889c54a59e07b5ff742c3863a9"
+							"id": "y>E\\",
+							"provider_credential_id": "-1"
 						},
-						"system": "",
-						"description": "",
-						"mcp_servers": "\t",
-						"tools": "",
-						"metadata": "toString"
+						"system": "8wORUi񨞏8,",
+						"description": null,
+						"mcp_servers": "\u0000",
+						"tools": "s",
+						"metadata": ""
 					},
 					{
 						"_tag": "agent.created",
@@ -27924,14 +27927,14 @@
 						"name": "?B)OF0`m\\",
 						"harness": "~",
 						"model": {
-							"id": "hy=etbuz3b",
-							"provider_credential_id": "pcrd_a46039b9591503a3e34b2854adf165ad"
+							"id": "Zhy",
+							"provider_credential_id": "toString"
 						},
-						"system": "B/<[5=}'`!",
-						"description": "񤛓6񥗝򢂥A𸔪",
-						"mcp_servers": "-1",
-						"tools": "😀",
-						"metadata": "~<"
+						"system": null,
+						"description": null,
+						"mcp_servers": "b$",
+						"tools": "9+Io$N",
+						"metadata": "\t"
 					}
 				],
 				"event:Checkfu.Agent/agent.updated": [
@@ -27942,13 +27945,14 @@
 						"name": ";򂎊w",
 						"harness": "\u0000",
 						"model": {
-							"id": "toString"
+							"id": "-1",
+							"provider_credential_id": ""
 						},
-						"system": "򿶌񃊸򭚩񷛸",
-						"description": null,
-						"mcp_servers": "prototype",
-						"tools": "\u0000",
-						"metadata": "4294967295"
+						"system": "a2Zbc;R5PH",
+						"description": "]Ac󊉗w",
+						"mcp_servers": "\udc00",
+						"tools": "",
+						"metadata": "-1"
 					},
 					{
 						"_tag": "agent.updated",
@@ -27957,13 +27961,13 @@
 						"name": "R򚈉񖅰q",
 						"harness": "&",
 						"model": {
-							"id": "-",
-							"provider_credential_id": "pcrd_cfa593f1fc54c7b9e3ab3894307fcad0"
+							"id": "$-,2h1~",
+							"provider_credential_id": "__proto__"
 						},
-						"system": null,
-						"description": "R_4mL..",
-						"mcp_servers": "\udc00",
-						"tools": " ",
+						"system": "%0 v5'\\dYL",
+						"description": null,
+						"mcp_servers": "0v94d[ cv5",
+						"tools": "[d<",
 						"metadata": "\n"
 					},
 					{
@@ -27973,8 +27977,8 @@
 						"name": ")",
 						"harness": "toString",
 						"model": {
-							"id": "'",
-							"provider_credential_id": null
+							"id": "T",
+							"provider_credential_id": "__proto__"
 						},
 						"system": null,
 						"description": null,
@@ -27989,13 +27993,14 @@
 						"name": "/󔹀󣌈:F}&a",
 						"harness": "?9[;ot",
 						"model": {
-							"id": "K|:3|\\^_(9"
+							"id": "prototype",
+							"provider_credential_id": "|:3|"
 						},
-						"system": "1D6Fqc`M",
+						"system": null,
 						"description": null,
-						"mcp_servers": "!<",
-						"tools": "😀",
-						"metadata": "__proto__"
+						"mcp_servers": ",tmm#w1IDH",
+						"tools": "0",
+						"metadata": "\udc00"
 					},
 					{
 						"_tag": "agent.updated",
@@ -28004,13 +28009,14 @@
 						"name": "@",
 						"harness": "\\^",
 						"model": {
-							"id": "Gtk/04"
+							"id": "prototype",
+							"provider_credential_id": "tk/0"
 						},
-						"system": null,
-						"description": "e񐕷BM)S8򥻤",
-						"mcp_servers": "5[CMa@wf",
-						"tools": "O-CT}_`",
-						"metadata": " j3l@J}7tB"
+						"system": "🻪",
+						"description": "BM)S8󂼄m񉁧",
+						"mcp_servers": "a@wfUteO-C",
+						"tools": "`PGv j3",
+						"metadata": "}7tBdg!}dW"
 					},
 					{
 						"_tag": "agent.updated",
@@ -28019,13 +28025,14 @@
 						"name": "o󹚚",
 						"harness": "[lt%P>&/",
 						"model": {
-							"id": "\udc00"
+							"id": "\t",
+							"provider_credential_id": "?3=*AxwTsC"
 						},
-						"system": "AwT",
-						"description": null,
-						"mcp_servers": "0",
-						"tools": " ",
-						"metadata": "(g%Xyu+,9g"
+						"system": "N(%y+9.#TV",
+						"description": "lzy<",
+						"mcp_servers": "*:>*Yy\"$;/",
+						"tools": "\udc00",
+						"metadata": "]`V;DR#7"
 					},
 					{
 						"_tag": "agent.updated",
@@ -28034,13 +28041,14 @@
 						"name": "򍏤",
 						"harness": "\ud800",
 						"model": {
-							"id": "toString"
+							"id": "\t",
+							"provider_credential_id": "{K-]2"
 						},
 						"system": null,
-						"description": null,
-						"mcp_servers": "]2~)M5`S5]",
-						"tools": "",
-						"metadata": ""
+						"description": "S]x\\Gu~|e.",
+						"mcp_servers": "0",
+						"tools": " ",
+						"metadata": "&$<`|+6dE"
 					},
 					{
 						"_tag": "agent.updated",
@@ -28049,13 +28057,14 @@
 						"name": "zW`'{Tx*MG",
 						"harness": "\ud800",
 						"model": {
-							"id": "j(?cPF0Bi?"
+							"id": "toString",
+							"provider_credential_id": "\t"
 						},
 						"system": null,
-						"description": null,
-						"mcp_servers": "3}PP8",
-						"tools": "ZB4PAV sv",
-						"metadata": ""
+						"description": "FB?q]3P8mt",
+						"mcp_servers": "PAV svU'Z7",
+						"tools": "\n",
+						"metadata": "😀"
 					}
 				],
 				"command-reply:Checkfu/ArchiveAgent": [
@@ -36303,9 +36312,10 @@
 						"name": "n",
 						"harness": "toString",
 						"model": {
-							"id": "TfgIoe;60"
+							"id": "\udc00",
+							"provider_credential_id": "fgIoe;"
 						},
-						"system": null,
+						"system": "",
 						"description": "",
 						"mcp_servers": [],
 						"tools": [],
@@ -36317,245 +36327,273 @@
 					null,
 					null,
 					{
-						"id": "toString",
+						"id": "-1",
 						"type": "agent",
-						"version": 86,
-						"current_version_id": "😀",
-						"name": "S󶾼e򊱳.P2f",
-						"harness": "\u0000",
+						"version": 82,
+						"current_version_id": "4294967295",
+						"name": "bDO$Qw*BLH",
+						"harness": "B",
 						"model": {
-							"id": "\udc00",
-							"provider_credential_id": null
+							"id": " ",
+							"provider_credential_id": "0"
 						},
-						"system": "񁵱*񦩫]b=",
-						"description": "a<5SI`Yj.j",
+						"system": "J7A(<6",
+						"description": null,
 						"mcp_servers": [
 							{
 								"type": "url",
-								"name": "p9",
-								"url": "&"
+								"name": "xt_he",
+								"url": "__proto__"
 							},
 							{
 								"type": "url",
-								"name": "3",
-								"url": "\n"
-							},
-							{
-								"type": "url",
-								"name": "C3_1",
-								"url": ")^utW|"
-							},
-							{
-								"type": "url",
-								"name": "OT_N_q",
-								"url": " "
-							},
-							{
-								"type": "url",
-								"name": "e8Hs_Hz9dc",
-								"url": "\ud800"
-							},
-							{
-								"type": "url",
-								"name": "j_qN",
-								"url": "\udc00"
-							},
-							{
-								"type": "url",
-								"name": "H_lV",
-								"url": "\n"
-							},
-							{
-								"type": "url",
-								"name": "m2c_vb",
-								"url": "#"
-							},
-							{
-								"type": "url",
-								"name": "64_vWhabRS",
+								"name": "U",
 								"url": "4294967295"
 							},
 							{
 								"type": "url",
-								"name": "z",
-								"url": "-1"
+								"name": "K",
+								"url": "😀"
+							},
+							{
+								"type": "url",
+								"name": "rRVF_P_q5b",
+								"url": "0"
+							},
+							{
+								"type": "url",
+								"name": "WyPA_d4",
+								"url": "X"
+							},
+							{
+								"type": "url",
+								"name": "9qv_zCxf",
+								"url": "\u0000"
+							},
+							{
+								"type": "url",
+								"name": "0",
+								"url": "M>"
+							},
+							{
+								"type": "url",
+								"name": "zMXvM_dqbg",
+								"url": "a"
+							},
+							{
+								"type": "url",
+								"name": "CE_UQG5sRs",
+								"url": "0"
+							},
+							{
+								"type": "url",
+								"name": "w_Psi",
+								"url": "~"
 							}
 						],
-						"tools": [
-							{
-								"type": "custom",
-								"name": "FRuQ",
-								"description": "VSO8O%pCz",
-								"input_schema": {}
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "c",
-								"default_config": {
-									"enabled": false,
-									"permission_policy": {
-										"type": "always_ask"
-									}
-								},
-								"configs": [
-									{
-										"name": "-1"
-									},
-									{
-										"name": "😀",
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "@0YKf_w h"
-									},
-									{
-										"name": " ",
-										"permission_policy": {
-											"type": "always_ask"
-										}
-									},
-									{
-										"name": "0",
-										"permission_policy": {
-											"type": "always_ask"
-										}
-									},
-									{
-										"name": "._qVn3_:c/",
-										"enabled": true
-									},
-									{
-										"name": "i"
-									},
-									{
-										"name": "\udc00"
-									},
-									{
-										"name": "xm&X)p.L",
-										"permission_policy": {
-											"type": "always_ask"
-										}
-									}
-								]
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "qd9gQQD"
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "a8uAATXNwh"
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "vzX_S"
-							},
-							{
-								"type": "custom",
-								"name": "Pt1LSUJ9iX",
-								"description": "9NSv(.",
-								"input_schema": {
-									"4W0DY~dP.S": true,
-									"\n": {},
-									"__proto__": "vzQ]",
-									"IF#.AJI1~e": {
-										"\t": null,
-										"": [],
-										"\n": [],
-										"\u0000": [
-											"0",
-											{},
-											{
-												"": null,
-												"\ud800": ""
-											},
-											{}
-										]
-									},
-									"&rTx8Om3\\~": null,
-									"u9l$T": "",
-									"": null,
-									"tyb%1MG": null,
-									"'vF::aFJa{": []
-								}
-							},
-							{
-								"type": "custom",
-								"name": "J",
-								"description": "Z",
-								"input_schema": {
-									"😀": true
-								}
-							},
-							{
-								"type": "custom",
-								"name": "6",
-								"description": "\udc00",
-								"input_schema": {
-									"prototype": null,
-									"😀": "-1",
-									"": "D8\\J:Lu(S:"
-								}
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "Xx_xw",
-								"default_config": {
-									"enabled": true,
-									"permission_policy": {
-										"type": "always_ask"
-									}
-								}
-							},
-							{
-								"type": "mcp_toolset",
-								"mcp_server_name": "t",
-								"configs": [
-									{
-										"name": "r]\\Q%6#8:O"
-									},
-									{
-										"name": "😀",
-										"enabled": true,
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "(+}_W"
-									},
-									{
-										"name": "0",
-										"enabled": false,
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									},
-									{
-										"name": "4294967295",
-										"permission_policy": {
-											"type": "always_allow"
-										}
-									}
-								]
-							}
-						],
-						"metadata": "-1",
-						"created_at": "-271821-04-20T00:00:00.029Z",
-						"updated_at": "1969-12-31T23:59:59.987Z",
+						"tools": [],
+						"metadata": "W*t8fql#QN",
+						"created_at": "1969-12-31T23:59:59.960Z",
+						"updated_at": "1970-01-01T00:00:00.011Z",
 						"archived_at": null
 					},
-					null,
-					null
+					{
+						"id": "R3*WU",
+						"type": "agent",
+						"version": 95,
+						"current_version_id": "_Ri{xeU",
+						"name": "% {]7=6yHF",
+						"harness": "prototype",
+						"model": {
+							"id": "yK-;AL",
+							"provider_credential_id": ";E*H4!KN"
+						},
+						"system": "",
+						"description": "𽄅",
+						"mcp_servers": [
+							{
+								"type": "url",
+								"name": "MS_g",
+								"url": "\n"
+							},
+							{
+								"type": "url",
+								"name": "J",
+								"url": "F8E;wQgd}O"
+							},
+							{
+								"type": "url",
+								"name": "1_m",
+								"url": "m"
+							},
+							{
+								"type": "url",
+								"name": "AtPMKq_6_j",
+								"url": "Bna&^[\\/1y"
+							},
+							{
+								"type": "url",
+								"name": "1w_4H0Y",
+								"url": "K+=] Vi' u"
+							},
+							{
+								"type": "url",
+								"name": "t_U1J_5_XX",
+								"url": "0"
+							},
+							{
+								"type": "url",
+								"name": "b",
+								"url": "3"
+							}
+						],
+						"tools": [],
+						"metadata": "\"",
+						"created_at": "+112123-02-07T00:14:04.286Z",
+						"updated_at": "+275760-09-12T23:59:59.963Z",
+						"archived_at": null
+					},
+					{
+						"id": "qMbWx?&v=%",
+						"type": "agent",
+						"version": 60,
+						"current_version_id": "\n",
+						"name": "v",
+						"harness": "SRF+-\"#=S",
+						"model": {
+							"id": "\ud800",
+							"provider_credential_id": ""
+						},
+						"system": null,
+						"description": null,
+						"mcp_servers": [
+							{
+								"type": "url",
+								"name": "BesIm_Z4B",
+								"url": "oJE|6lK>d'"
+							},
+							{
+								"type": "url",
+								"name": "CpnghO_I",
+								"url": "<93/wg]"
+							},
+							{
+								"type": "url",
+								"name": "AG",
+								"url": "__proto__"
+							},
+							{
+								"type": "url",
+								"name": "niwi4t_41G",
+								"url": "<1zF"
+							},
+							{
+								"type": "url",
+								"name": "W",
+								"url": "9}a7 #vLX4"
+							},
+							{
+								"type": "url",
+								"name": "8iFw5al_t7",
+								"url": "&wQOQvVO>M"
+							},
+							{
+								"type": "url",
+								"name": "n-",
+								"url": "NmQ96"
+							},
+							{
+								"type": "url",
+								"name": "FQ",
+								"url": "*"
+							},
+							{
+								"type": "url",
+								"name": "V",
+								"url": "uPFHq>RD"
+							},
+							{
+								"type": "url",
+								"name": "p3lK-y",
+								"url": "Q"
+							}
+						],
+						"tools": [],
+						"metadata": "e K@qLyZ^!",
+						"created_at": "-259029-11-14T17:02:02.151Z",
+						"updated_at": "1969-12-31T23:59:59.967Z",
+						"archived_at": null
+					}
 				],
 				"view:Checkfu.AgentVersionByNumberView@v11": [
 					null,
 					null,
 					null,
 					null,
-					null,
+					{
+						"id": "{?",
+						"agent_id": "H",
+						"type": "agent",
+						"version": 3,
+						"name": "E3=Mk/\\Npg",
+						"harness": "8",
+						"model": {
+							"id": "😀",
+							"provider_credential_id": "toString"
+						},
+						"system": null,
+						"description": "",
+						"mcp_servers": [
+							{
+								"type": "url",
+								"name": "c",
+								"url": "|%4]R'^iZ"
+							},
+							{
+								"type": "url",
+								"name": "B1P",
+								"url": "\n"
+							},
+							{
+								"type": "url",
+								"name": "UB_oK",
+								"url": "tr0E'2&!i("
+							},
+							{
+								"type": "url",
+								"name": "2AgPl_s",
+								"url": "%9jM/8LIK>"
+							},
+							{
+								"type": "url",
+								"name": "OX-uU_-WSo",
+								"url": "w`Y"
+							},
+							{
+								"type": "url",
+								"name": "0sS_9_hyDG",
+								"url": "😀"
+							},
+							{
+								"type": "url",
+								"name": "X",
+								"url": "-1"
+							},
+							{
+								"type": "url",
+								"name": "5DG",
+								"url": " un"
+							},
+							{
+								"type": "url",
+								"name": "h",
+								"url": "H.+\""
+							}
+						],
+						"tools": [],
+						"metadata": "0",
+						"created_at": "-271821-04-20T00:00:00.003Z"
+					},
 					null,
 					null,
 					null
@@ -38848,13 +38886,14 @@
 						"name": "E,/TD7k2Gg",
 						"harness": "4294967295",
 						"model": {
-							"id": "😀"
+							"id": "-1",
+							"provider_credential_id": ""
 						},
-						"system": "0%t{!['\"h_",
+						"system": null,
 						"description": null,
-						"mcp_servers": "4294967295",
+						"mcp_servers": "\udc00",
 						"tools": "-1",
-						"metadata": "XvX"
+						"metadata": "B!f[c'v\"bh"
 					},
 					{
 						"_tag": "artifact.unpublished"
@@ -38956,13 +38995,14 @@
 						"name": "\"jA𖣲Fw",
 						"harness": "0",
 						"model": {
-							"id": "-1"
+							"id": "4294967295",
+							"provider_credential_id": "__proto__"
 						},
 						"system": null,
-						"description": null,
-						"mcp_servers": "\ud800",
-						"tools": "",
-						"metadata": ""
+						"description": "j>)\"\"alr*n",
+						"mcp_servers": "0",
+						"tools": "\t",
+						"metadata": "P"
 					},
 					{
 						"_tag": "environment.archived"
@@ -39185,14 +39225,14 @@
 						"name": "w",
 						"harness": "\t",
 						"model": {
-							"id": "\ud800",
-							"provider_credential_id": "pcrd_9b0300f21d04d33b5466360b3a6ea601"
+							"id": ";DY#fH#~2X",
+							"provider_credential_id": " "
 						},
-						"system": null,
-						"description": "0A^ -J𔛸1",
-						"mcp_servers": "4294967295",
-						"tools": "\t",
-						"metadata": "\udc00"
+						"system": ".+p\"<o53f-",
+						"description": "HG5H$e3]Ev",
+						"mcp_servers": "jHe#K(h",
+						"tools": "4294967295",
+						"metadata": "g0QA"
 					},
 					{
 						"_tag": "agent.updated",
@@ -39201,13 +39241,14 @@
 						"name": "0",
 						"harness": "k(",
 						"model": {
-							"id": "rm_3sWK"
+							"id": "4294967295",
+							"provider_credential_id": "m_3sWK$2d"
 						},
-						"system": "",
-						"description": "񋛶unE򙥻=",
-						"mcp_servers": "\n",
-						"tools": "prototype",
-						"metadata": "pKO#dU"
+						"system": "񋛶unE򙥻=",
+						"description": "\\YK#U?OG|P",
+						"mcp_servers": " ",
+						"tools": "😀",
+						"metadata": ""
 					},
 					{
 						"_tag": "artifact.published",

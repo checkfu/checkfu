@@ -138,7 +138,7 @@ export type AgentModel = typeof AgentModel.Type
 
 export const AgentModelWithCredential = Schema.Struct({
 	...AgentModel.fields,
-	provider_credential_id: Schema.optionalKey(Schema.NullOr(ProviderCredentialId)).annotate({
+	provider_credential_id: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
 		description:
 			"An inference credential for this agent's model. Null uses deployment credentials.",
 	}),

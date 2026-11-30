@@ -35,8 +35,7 @@
 								{
 									"type": "null"
 								}
-							],
-							"description": "An inference credential for this agent's model. Null uses deployment credentials."
+							]
 						}
 					},
 					"required": ["id"],

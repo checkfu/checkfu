@@ -657,7 +657,13 @@ export class SessionBodyLimit extends HttpApiMiddleware.Service<SessionBodyLimit
 	"@checkfu/api/SessionBodyLimit",
 ) {}
 
-const ModelInput = Schema.Union([NonEmptyString, AgentModelWithCredential])
+const ModelInput = Schema.Union([
+	NonEmptyString,
+	Schema.Struct({
+		...AgentModelWithCredential.fields,
+		provider_credential_id: Schema.optionalKey(Schema.NullOr(ProviderCredentialId)),
+	}),
+])
 
 export const CreateAgentBody = Schema.Struct({
 	name: AgentName.annotate({ description: "Human-readable agent name" }),

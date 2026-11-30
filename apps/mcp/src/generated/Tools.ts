@@ -99,8 +99,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													type: "null",
 												},
 											],
-											description:
-												"An inference credential for this agent's model. Null uses deployment credentials.",
 										},
 									},
 									required: ["id"],
@@ -975,8 +973,6 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 													type: "null",
 												},
 											],
-											description:
-												"An inference credential for this agent's model. Null uses deployment credentials.",
 										},
 									},
 									required: ["id"],

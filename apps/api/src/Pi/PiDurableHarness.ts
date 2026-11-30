@@ -539,7 +539,10 @@ export const PiDurableHarnessLive = boundedHarness(
 						})
 					}
 
-					const modelCredentialId = version.model.provider_credential_id ?? undefined
+					const modelCredentialId =
+						version.model.provider_credential_id === ""
+							? undefined
+							: version.model.provider_credential_id
 					if (modelCredentialId !== undefined && harness !== "pi") {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",

@@ -126,7 +126,7 @@ describe("Automation alarms", () => {
 				agent_id: AgentId.make("agent_alarm"),
 				version_id: AgentVersionId.make("aver_alarm"),
 				name: "Reporter",
-				model: { id: "gpt-4o-mini" },
+				model: { id: "gpt-4o-mini", provider_credential_id: "" },
 				system: null,
 				description: null,
 			})

@@ -234,7 +234,7 @@ const run = <A, E, R>(
 			agent_id: AgentId.make("agent_ensure"),
 			version_id: AgentVersionId.make("aver_ensure"),
 			name: "Agent",
-			model: { id: "gpt-4o-mini" },
+			model: { id: "gpt-4o-mini", provider_credential_id: "" },
 			system: null,
 			description: null,
 		})

@@ -428,8 +428,7 @@
 												"provider_credential_id": {
 													"anyOf": [
 														{
-															"type": "string",
-															"pattern": "^pcrd_[0-9a-f]{32}$"
+															"type": "string"
 														},
 														{
 															"type": "null"
@@ -1401,8 +1400,7 @@
 															{
 																"type": "null"
 															}
-														],
-														"description": "An inference credential for this agent's model. Null uses deployment credentials."
+														]
 													}
 												},
 												"required": ["id"],
@@ -2170,8 +2168,7 @@
 															"provider_credential_id": {
 																"anyOf": [
 																	{
-																		"type": "string",
-																		"pattern": "^pcrd_[0-9a-f]{32}$"
+																		"type": "string"
 																	},
 																	{
 																		"type": "null"
@@ -3099,8 +3096,7 @@
 												"provider_credential_id": {
 													"anyOf": [
 														{
-															"type": "string",
-															"pattern": "^pcrd_[0-9a-f]{32}$"
+															"type": "string"
 														},
 														{
 															"type": "null"
@@ -3993,8 +3989,7 @@
 												"provider_credential_id": {
 													"anyOf": [
 														{
-															"type": "string",
-															"pattern": "^pcrd_[0-9a-f]{32}$"
+															"type": "string"
 														},
 														{
 															"type": "null"
@@ -4978,8 +4973,7 @@
 															{
 																"type": "null"
 															}
-														],
-														"description": "An inference credential for this agent's model. Null uses deployment credentials."
+														]
 													}
 												},
 												"required": ["id"],
@@ -5742,8 +5736,7 @@
 															"provider_credential_id": {
 																"anyOf": [
 																	{
-																		"type": "string",
-																		"pattern": "^pcrd_[0-9a-f]{32}$"
+																		"type": "string"
 																	},
 																	{
 																		"type": "null"
@@ -6673,8 +6666,7 @@
 												"provider_credential_id": {
 													"anyOf": [
 														{
-															"type": "string",
-															"pattern": "^pcrd_[0-9a-f]{32}$"
+															"type": "string"
 														},
 														{
 															"type": "null"
@@ -13393,8 +13385,7 @@
 														"provider_credential_id": {
 															"anyOf": [
 																{
-																	"type": "string",
-																	"pattern": "^pcrd_[0-9a-f]{32}$"
+																	"type": "string"
 																},
 																{
 																	"type": "null"
@@ -15459,8 +15450,7 @@
 																	"provider_credential_id": {
 																		"anyOf": [
 																			{
-																				"type": "string",
-																				"pattern": "^pcrd_[0-9a-f]{32}$"
+																				"type": "string"
 																			},
 																			{
 																				"type": "null"
@@ -16914,8 +16904,7 @@
 														"provider_credential_id": {
 															"anyOf": [
 																{
-																	"type": "string",
-																	"pattern": "^pcrd_[0-9a-f]{32}$"
+																	"type": "string"
 																},
 																{
 																	"type": "null"
@@ -18325,8 +18314,7 @@
 														"provider_credential_id": {
 															"anyOf": [
 																{
-																	"type": "string",
-																	"pattern": "^pcrd_[0-9a-f]{32}$"
+																	"type": "string"
 																},
 																{
 																	"type": "null"
@@ -19869,8 +19857,7 @@
 														"provider_credential_id": {
 															"anyOf": [
 																{
-																	"type": "string",
-																	"pattern": "^pcrd_[0-9a-f]{32}$"
+																	"type": "string"
 																},
 																{
 																	"type": "null"

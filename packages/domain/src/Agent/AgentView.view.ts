@@ -3,10 +3,12 @@ import { AgentSnapshot as PublicAgentSnapshot } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { decodeAgentTools, decodeMcpServers } from "../Mcp/McpServers.ts"
 import { StoredResourceMetadata } from "../ResourceMetadata.ts"
+import { AgentModel } from "./AgentTypes.ts"
 import { Agent } from "./Agent.aggregate.ts"
 
 export const AgentSnapshot = Schema.Struct({
 	...PublicAgentSnapshot.fields,
+	model: AgentModel,
 	metadata: StoredResourceMetadata,
 })
 export type AgentSnapshot = typeof AgentSnapshot.Type
