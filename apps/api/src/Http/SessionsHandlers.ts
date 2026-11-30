@@ -1,4 +1,5 @@
 import * as SubscriptionRef from "effect/SubscriptionRef"
+import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { SelectSessionRuntime } from "@checkfu/domain/Session/SelectSessionRuntime.command"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import { resolveHarnessModel, supportsHarnessModel } from "../Harness/AgentHarnessAdmission.ts"
@@ -7,6 +8,7 @@ import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatal
 import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi-providers/catalog"
 import { conversationName } from "../Harness/RuntimeConversation.ts"
 import { relativeFileMountPath } from "@checkfu/sdk/PathSegment"
+import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import type { SessionEventType, TextBlock } from "@checkfu/sdk/Schemas"
 import type * as Domain from "@alchemy.run/domain"
 import * as Model from "@alchemy.run/domain/Model"
@@ -1088,6 +1090,26 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
 					}
 					const sessionId = params.session_id
+					const current = yield* existing(sessionId)
+					const agent = yield* resolvePinnedAgent(current.agent_id, current.agent_version)
+					const credentialId = agent.model.provider_credential_id
+					if (credentialId !== "") {
+						const registry = yield* ProviderCredentialRegistry
+						const credential =
+							registry === null
+								? null
+								: yield* registry.getProviderCredential(ProviderCredentialId.make(credentialId))
+						if (
+							harness !== "pi" ||
+							credential === null ||
+							credential.provider !== resolved.provider
+						) {
+							return yield* reject(
+								400,
+								"Choose a Pi model that uses the Agent's active provider credential.",
+							)
+						}
+					}
 					const receipt = yield* sessions.send(
 						new SelectSessionRuntime({
 							session_id: sessionId,
@@ -1100,7 +1122,6 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					if (snapshot === null) {
 						return yield* reject(503, `Session ${sessionId} is not ready yet.`)
 					}
-					const agent = yield* resolvePinnedAgent(snapshot.agent_id, snapshot.agent_version)
 					return serializeSession(snapshot, agent)
 				}).pipe(handled),
 			)

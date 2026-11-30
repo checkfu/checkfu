@@ -97,34 +97,72 @@ it("does not follow or expose the location of a redirect", async () => {
 	}
 })
 
-it("dispatches model SDK requests through custody without a deployment key", async () => {
-	const db = makeCustodyDatabase()
-	const network = vi.fn<typeof fetch>(async () =>
-		Response.json({ error: { message: "Fixture rate limit" } }, { status: 429 }),
-	)
-	const store = makeProviderCredentials(db.sql, network, () => 0)
-	try {
-		store.create(first, "openai", "Team key", Redacted.make(tokenA))
-		const models = createProviderModels({
-			env: {},
-			managedProviderFetch: (id) =>
-				id === "openai"
-					? (input, init) => store.dispatch(first, id, new Request(input, init))
-					: undefined,
-		})
-		const model = models.getModel("openai", "gpt-4o-mini")
-		if (model === undefined) {
-			throw new Error("The model fixture is missing from the catalog.")
+it.each([
+	{
+		provider: "openai",
+		format: "openai-responses",
+		url: dest,
+		header: "authorization",
+		value: `Bearer ${tokenA}`,
+	},
+	{
+		provider: "anthropic",
+		format: "anthropic-messages",
+		url: "https://api.anthropic.com/v1/messages?beta=true",
+		header: "x-api-key",
+		value: tokenA,
+	},
+	{
+		provider: "openrouter",
+		format: "anthropic-messages",
+		url: "https://openrouter.ai/api/v1/messages?beta=true",
+		header: "authorization",
+		value: `Bearer ${tokenA}`,
+	},
+	{
+		provider: "openrouter",
+		format: "openai-completions",
+		url: "https://openrouter.ai/api/v1/chat/completions",
+		header: "authorization",
+		value: `Bearer ${tokenA}`,
+	},
+] as const)(
+	"dispatches $provider $format SDK requests through custody",
+	async ({ provider, format, url, header, value }) => {
+		const db = makeCustodyDatabase()
+		const network = vi.fn<typeof fetch>(async () =>
+			Response.json({ error: { message: "Fixture rate limit" } }, { status: 429 }),
+		)
+		const store = makeProviderCredentials(db.sql, network, () => 0)
+		try {
+			store.create(first, provider, "Team key", Redacted.make(tokenA))
+			const models = createProviderModels({
+				env: {},
+				managedProviderFetch: (id) =>
+					id === provider
+						? (input, init) => store.dispatch(first, id, new Request(input, init))
+						: undefined,
+			})
+			const model = models.getModels(provider).find((candidate) => candidate.api === format)
+			if (model === undefined) {
+				throw new Error("The model fixture is missing from the catalog.")
+			}
+			const reply = await models.completeSimple(model, {
+				messages: [{ role: "user", content: "Hello", timestamp: 0 }],
+			})
+			expect(reply.stopReason).toBe("error")
+			expect(network).toHaveBeenCalledTimes(1)
+			const outgoing = network.mock.calls[0]?.[0]
+			expect(outgoing).toBeInstanceOf(Request)
+			const sent = new Request(outgoing ?? dest)
+			expect(sent.url).toBe(url)
+			expect(sent.headers.get(header)).toBe(value)
+			const extra = new URL(url)
+			extra.searchParams.set("extra", "true")
+			expect((await store.dispatch(first, provider, request(extra.href))).status).toBe(403)
+			expect(network).toHaveBeenCalledTimes(1)
+		} finally {
+			db.close()
 		}
-		const reply = await models.completeSimple(model, {
-			messages: [{ role: "user", content: "Hello", timestamp: 0 }],
-		})
-		expect(reply.stopReason).toBe("error")
-		expect(network).toHaveBeenCalled()
-		const outgoing = network.mock.calls[0]?.[0]
-		expect(outgoing).toBeInstanceOf(Request)
-		expect(new Request(outgoing ?? dest).headers.get("authorization")).toBe(`Bearer ${tokenA}`)
-	} finally {
-		db.close()
-	}
-})
+	},
+)

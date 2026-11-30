@@ -19,9 +19,13 @@ import type { CustodySql, HeldSecret } from "./SecretCustody.ts"
 
 const endpoints: Readonly<Record<ProviderCredentialProvider, ReadonlyArray<string>>> = {
 	openai: [`${DEFAULT_OPENAI_BASE_URL}/responses`],
-	anthropic: [`${DEFAULT_ANTHROPIC_BASE_URL}/v1/messages`],
+	anthropic: [
+		`${DEFAULT_ANTHROPIC_BASE_URL}/v1/messages`,
+		`${DEFAULT_ANTHROPIC_BASE_URL}/v1/messages?beta=true`,
+	],
 	openrouter: [
 		`${DEFAULT_OPENROUTER_BASE_URL}/messages`,
+		`${DEFAULT_OPENROUTER_BASE_URL}/messages?beta=true`,
 		`${DEFAULT_OPENROUTER_BASE_URL}/chat/completions`,
 	],
 }

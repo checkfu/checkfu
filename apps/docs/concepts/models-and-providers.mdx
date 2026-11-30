@@ -7,6 +7,8 @@ Each Agent names one model. For a Pi Agent, go to **Vaults** in the dashboard an
 
 Changing the selection creates a new Agent version. Sessions use the choice saved on their Agent version. The key is write-only, and Checkfu sends it only to that provider's inference endpoint. Revocation blocks further requests from every Agent version using the key. Existing deployments can also supply default model credentials through their environment.
 
+Model provider credentials belong to the deployment. A Session with a saved credential can switch to another Pi model from the same provider. To use another provider or runtime, start a Session with an Agent version configured for that choice.
+
 ```sh
 checkfu agents create --name Researcher --model openrouter/anthropic/claude-sonnet-5.5
 ```
