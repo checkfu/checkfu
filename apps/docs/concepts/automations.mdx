@@ -102,6 +102,18 @@ The manual endpoint can return `202` with a pending receipt while the Session is
 
 A settled run with a `session_id` has opened a Session. A failed admission returns an `error`. Inspect the Session or its events for the agent's eventual result. [Deployment webhooks](/concepts/webhooks#events) report scheduled run transitions.
 
+The Dashboard's Automations page shows Deployments with a schedule. To find an on-demand Deployment or inspect runs after removing its schedule, use the Deployment and Deployment Run commands. If you have the Deployment ID, start with `retrieve`.
+
+```sh
+checkfu deployments list
+checkfu deployments retrieve --deployment-id "$DEPLOYMENT_ID"
+checkfu deployment-runs list --deployment-id "$DEPLOYMENT_ID" --trigger-type manual
+checkfu deployment-runs retrieve --deployment-run-id "$DEPLOYMENT_RUN_ID"
+checkfu sessions retrieve --session-id "$SESSION_ID"
+```
+
+Use the `id` from the run list and the `session_id` from that run. These commands read existing runs and Sessions.
+
 ## Pause and archive
 
 - **Pause** suspends scheduled runs and keeps manual runs available.
@@ -109,7 +121,3 @@ A settled run with a `session_id` has opened a Session. A failed admission retur
 - **Archive** stops the Deployment permanently and frees a live slot. [Deployment limits](/reference/limits#vaults-automations-webhooks)
 
 An unrecoverable scheduled run error can pause a Deployment. Read `paused_reason`, fix the underlying issue, and unpause.
-
-## Existing Automations
-
-Previously published clients can keep using the Automation endpoints for scheduled resources. An existing Automation retains its ID when read through the Deployment API. To change an authored Automation to `type: deployment`, keep the file at the same path and keep its existing `checkfu-lock.json`. [Author Deployments](/guides/agents-as-code)
