@@ -18,6 +18,7 @@ import {
 	routeLink,
 } from "../effect-ui/Collection.ts"
 import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { SessionsChanged } from "../effect-ui/SessionCache.ts"
 import { sessionListSearch } from "../page-search.ts"
 import { signInSearch } from "../return-to.ts"
 import { sessionTitle } from "../session-title.ts"
@@ -46,6 +47,7 @@ export class ListSessions extends Query.Service<ListSessions>()("dashboard/ListS
 	}),
 	error: CollectionError,
 	staleTime: 0,
+	tags: [SessionsChanged],
 }) {
 	static readonly layer = this.toLayer(({ page, status }) =>
 		Effect.tryPromise({

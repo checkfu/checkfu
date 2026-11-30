@@ -1,0 +1,287 @@
+import type { Tone } from "@checkfu/ui/chip"
+import { Chip } from "@checkfu/ui/collection"
+import { Button, Callout, Input, Textarea } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { UiSchema } from "@effect/ui"
+import type { View } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Schema } from "effect"
+import { AnswerKind } from "../effect-ui/SessionActions.ts"
+import { MAX_RESULT_LENGTH } from "../session-errors.ts"
+import { TOOL_REJECTIONS } from "../tool-calls.ts"
+import type { ToolCall, ToolCallStatus } from "../tool-calls.ts"
+import type { AnswerView } from "./SessionTranscript.ts"
+
+const styles = stylex.create({
+	stack: { display: "flex", flexDirection: "column", rowGap: space.xs },
+	preview: {
+		maxHeight: "20rem",
+		overflow: "auto",
+		borderRadius: radius.md,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 60%, transparent)`,
+		paddingInline: space.lg,
+		paddingBlock: space.md,
+		fontFamily: font.mono,
+		fontSize: font.control,
+		whiteSpace: "pre-wrap",
+	},
+	answerForm: { display: "flex", flexDirection: "column", rowGap: space.md },
+	row: { display: "flex", flexWrap: "wrap", gap: space.md },
+	answerOption: { display: "flex", alignItems: "center", gap: space.md, fontSize: font.control },
+	card: {
+		borderRadius: radius.md,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		paddingInline: space.lg,
+		paddingBlock: space.md,
+		fontSize: font.control,
+		paddingBottom: { default: null, ":open": space.lg },
+	},
+	summary: {
+		display: "flex",
+		flexWrap: "wrap",
+		cursor: "pointer",
+		alignItems: "center",
+		gap: space.md,
+	},
+	chip: { marginInlineStart: "auto" },
+	callDetails: { marginTop: space.lg, display: "flex", flexDirection: "column", rowGap: space.lg },
+})
+
+const statusOf: Record<ToolCallStatus, { readonly label: string; readonly tone: Tone }> = {
+	running: { label: "Running", tone: "blue" },
+	waiting: { label: "Waiting on you", tone: "yellow" },
+	done: { label: "Done", tone: "gray" },
+	error: { label: "Failed", tone: "red" },
+	rejected: { label: "Not run", tone: "gray" },
+	denied: { label: "Denied", tone: "red" },
+	cancelled: { label: "Cancelled", tone: "gray" },
+}
+
+function block<M>(h: Html.H<M>, label: string, contents: string, truncated = false) {
+	return h.div
+		.attrs(sx(styles.stack))
+		.children(
+			h.p.attrs(sx(ui.eyebrow)).children(label),
+			h.pre.attrs(sx(styles.preview)).children(contents),
+			truncated ? h.p.attrs(sx(ui.controlHint)).children("Shortened in the log.") : null,
+		)
+}
+
+function answerForm<M>(
+	h: Html.H<M>,
+	kind: ToolCall["kind"],
+	answer: AnswerView<M>,
+): View.Content<M> {
+	const problem = answer.error === null ? null : Callout(h, "error", [answer.error])
+	if (kind === "custom") {
+		const tooLong = answer.draft.length > MAX_RESULT_LENGTH
+		return h.form
+			.attrs(sx(styles.answerForm))
+			.on("submit", answer.send("result"))
+			.children(
+				h.p
+					.attrs(sx(ui.body))
+					.children("Your application runs this tool. Send its result and the agent carries on."),
+				Textarea(h)
+					.attrs({ "aria-label": "Result", placeholder: "What the tool returned" })
+					.value(answer.draft)
+					.on("input", ({ value }) => answer.changed(value)),
+				h.label.attrs(sx(styles.answerOption)).children(
+					h.input
+						.attr("type", "checkbox")
+						.checked(answer.failed)
+						.on("change", ({ checked }) => answer.markedFailed(checked)),
+					"The tool failed",
+				),
+				tooLong
+					? h.p
+							.attrs(sx(ui.controlError))
+							.children(`At most ${MAX_RESULT_LENGTH.toLocaleString("en-US")} characters.`)
+					: null,
+				Button(h, { type: "submit", size: "sm" })
+					.disabled(answer.disabled || tooLong)
+					.children("Send result"),
+				problem,
+			)
+	}
+	return h.div.attrs(sx(styles.answerForm)).children(
+		h.p.attrs(sx(ui.body)).children("The agent wants to run this call. It waits until you answer."),
+		Input(h)
+			.attrs({
+				"aria-label": "Reason for denying (optional)",
+				placeholder: "Reason for denying (optional; the agent reads it)",
+			})
+			.value(answer.draft)
+			.on("input", ({ value }) => answer.changed(value)),
+		h.div
+			.attrs(sx(styles.row))
+			.children(
+				Button(h, { size: "sm" })
+					.disabled(answer.disabled)
+					.on("click", answer.send("allow"))
+					.children("Allow"),
+				Button(h, { size: "sm", variant: "destructive" })
+					.disabled(answer.disabled)
+					.on("click", answer.send("deny"))
+					.children("Deny"),
+			),
+		problem,
+	)
+}
+
+function answerReceipt<M>(h: Html.H<M>, answer: ToolCall["answer"]): View.Content<M> | null {
+	switch (answer?.kind) {
+		case "allow":
+			return h.p.attrs(sx(ui.controlHint)).children("You allowed this call.")
+		case "deny":
+			return h.p
+				.attrs(sx(ui.controlHint))
+				.children(`You denied this call${answer.message === "" ? "." : `: ${answer.message}`}`)
+		case "result":
+			return block(
+				h,
+				answer.isError ? "Your application reported a failure" : "Your application answered",
+				answer.text || "(empty)",
+			)
+		case undefined:
+			return null
+	}
+}
+
+function toolCard<M>(
+	h: Html.H<M>,
+	call: ToolCall,
+	elapsed: number | undefined,
+	answer: AnswerView<M> | undefined,
+) {
+	const status = statusOf[call.status]
+	const waiting = call.status === "waiting"
+	const script =
+		call.name === "codemode" && typeof call.input["code"] === "string"
+			? call.input["code"]
+			: undefined
+	const outcome = call.outcome
+	const elapsedLabel =
+		call.kind === "custom"
+			? "Elapsed, including application response"
+			: call.askedFirst
+				? "Elapsed, including approval"
+				: "Recorded elapsed"
+	return h.details
+		.attrs({ open: waiting ? "" : undefined, ...sx(styles.card) })
+		.children(
+			h.summary
+				.attrs(sx(styles.summary))
+				.children(
+					h.span.attrs(sx(ui.code)).children(call.name),
+					call.server === undefined
+						? null
+						: h.span.attrs(sx(ui.muted)).children(`on ${call.server}`),
+					call.kind === "custom"
+						? h.span.attrs(sx(ui.muted)).children("in your application")
+						: null,
+					h.span
+						.attrs(sx(styles.chip))
+						.children(Chip(h, status.label, status.tone, call.status === "running")),
+				),
+			h.div
+				.attrs(sx(styles.callDetails))
+				.children(
+					elapsed === undefined
+						? null
+						: h.p
+								.attrs(sx(ui.controlHint))
+								.children(`${elapsedLabel}: ${(elapsed / 1000).toLocaleString()} s`),
+					block(
+						h,
+						script === undefined ? "Input" : "Script",
+						script ?? JSON.stringify(call.input, null, 2),
+						call.inputTruncated,
+					),
+					call.kind !== "custom" && call.askedFirst && call.answer === undefined && !waiting
+						? h.p.attrs(sx(ui.controlHint)).children("This call needed approval.")
+						: null,
+					call.status === "cancelled"
+						? h.p.attrs(sx(ui.controlHint)).children("The turn ended before this call finished.")
+						: null,
+					outcome?.rejected === undefined
+						? null
+						: h.p
+								.attrs(sx(ui.controlHint))
+								.children(`This call did not run: ${TOOL_REJECTIONS[outcome.rejected]}.`),
+					waiting && answer !== undefined
+						? answerForm(h, call.kind, answer)
+						: answerReceipt(h, call.answer),
+					outcome === undefined
+						? null
+						: block(
+								h,
+								outcome.rejected !== undefined
+									? "What the agent was told"
+									: outcome.isError
+										? "Error"
+										: "Result",
+								outcome.text || "(empty)",
+								outcome.truncated,
+							),
+				),
+		)
+}
+
+const Tool = Schema.declare<ToolCall>(
+	(value): value is ToolCall =>
+		typeof value === "object" &&
+		value !== null &&
+		"id" in value &&
+		typeof value.id === "string" &&
+		"kind" in value &&
+		"status" in value,
+)
+
+const Answer = Schema.Struct({
+	draft: Schema.String,
+	failed: Schema.Boolean,
+	disabled: Schema.Boolean,
+	error: Schema.NullOr(Schema.String),
+})
+
+const Interaction = UiSchema.TaggedEnum({
+	Edited: { value: Schema.String },
+	Marked: { checked: Schema.Boolean },
+	Requested: { kind: AnswerKind },
+})
+
+export const SessionToolCall = Html.component({
+	name: "SessionToolCall",
+	props: Schema.Struct({
+		call: Tool,
+		elapsed: Schema.NullOr(Schema.Finite),
+		answer: Schema.NullOr(Answer),
+	}),
+	model: Schema.Null,
+	message: Interaction,
+	events: Interaction,
+	restore: false,
+}).make({
+	init: () => null,
+	update: ($, message) => $.emit(message),
+	view: (h) =>
+		toolCard(
+			h,
+			h.props.call,
+			h.props.elapsed ?? undefined,
+			h.props.answer === null
+				? undefined
+				: {
+						...h.props.answer,
+						changed: (value) => Interaction.Edited({ value }),
+						markedFailed: (checked) => Interaction.Marked({ checked }),
+						send: (kind) => Interaction.Requested({ kind }),
+					},
+		),
+})

@@ -22,6 +22,9 @@ const SignIn = Component.lazy("SignIn", () =>
 const Sessions = Component.lazy("Sessions", () =>
 	import("../pages/Sessions.ts").then(({ SessionsPage }) => SessionsPage),
 )
+const SessionDetail = Component.lazy("SessionDetail", () =>
+	import("../pages/SessionDetail.ts").then(({ SessionDetail }) => SessionDetail),
+)
 const Catalog = Component.lazy("Catalog", () =>
 	import("./NativeCatalog.ts").then(({ NativeCatalog }) => NativeCatalog),
 )
@@ -349,6 +352,12 @@ export const Dashboard = Html.component({
 							fallback,
 						})
 					}
+					case "SessionDetail":
+						return SessionDetail(h, {
+							key: route.params.sessionId,
+							props: { ...route.params, details: route.search.details === "true" },
+							fallback,
+						})
 					default: {
 						const { page } = route.search
 						return Catalog(h, {

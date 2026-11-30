@@ -1,0 +1,169 @@
+import type { JsonSession, JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
+import { Command, Query, UiSchema } from "@effect/ui"
+import { Effect, Option, Queue, Schema, Stream } from "effect"
+import { checkfu, isSignedOut } from "../api.ts"
+import { EventBatch } from "../event-tail.ts"
+import { watchSessionActivity } from "../session-live.ts"
+import { CollectionError, collectionError } from "./Collection.ts"
+import { SessionsChanged } from "./SessionCache.ts"
+
+export const SessionKey = { sessionId: Schema.String }
+export const SessionOutputsChanged = Query.Tag("dashboard/SessionOutputsChanged")
+export const SessionUsageChanged = Query.Tag("dashboard/SessionUsageChanged")
+// The SDK fetch client already returns the wire types. Keep the ISO dates and the
+// input objects intact so the same values can feed the transcript and trace export.
+export const SessionSnapshot = Schema.declare<JsonSession>(
+	(value): value is JsonSession =>
+		typeof value === "object" &&
+		value !== null &&
+		"type" in value &&
+		value.type === "session" &&
+		"id" in value &&
+		typeof value.id === "string" &&
+		"agent" in value &&
+		"usage" in value,
+)
+export const LiveEvent = Schema.declare<JsonSessionEvent>(
+	(value): value is JsonSessionEvent =>
+		typeof value === "object" &&
+		value !== null &&
+		"id" in value &&
+		typeof value.id === "string" &&
+		"seq" in value &&
+		Number.isSafeInteger(value.seq) &&
+		"type" in value &&
+		typeof value.type === "string",
+)
+const EventPage = Schema.Struct({
+	data: Schema.Array(LiveEvent),
+	next_page: Schema.NullOr(Schema.String),
+})
+const StoredPage = Schema.Struct({ page: EventPage, cursor: Schema.NullOr(Schema.String) })
+type StoredPage = typeof StoredPage.Type
+
+const nextCursor = (last: StoredPage, pages: ReadonlyArray<StoredPage>) => {
+	const next = last.page.next_page
+	return next === null || next.trim() === "" || pages.some(({ cursor }) => cursor === next)
+		? undefined
+		: next
+}
+
+export const historyBlocked = (pages: ReadonlyArray<StoredPage>) => {
+	const last = pages.at(-1)
+	return last !== undefined && last.page.next_page !== null && nextCursor(last, pages) === undefined
+}
+
+export class ReadSession extends Query.Service<ReadSession>()("dashboard/ReadSession", {
+	args: SessionKey,
+	success: SessionSnapshot,
+	error: CollectionError,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(({ sessionId }) =>
+		Effect.tryPromise({
+			try: (signal) => checkfu.sessions.retrieve(sessionId, signal),
+			catch: collectionError,
+		}),
+	)
+}
+
+export class ReadSessionHistory extends Query.InfiniteService<ReadSessionHistory>()(
+	"dashboard/ReadSessionHistory",
+	{
+		args: SessionKey,
+		page: StoredPage,
+		items: ({ page }) => page.data,
+		key: (event) => String(event.seq),
+		cursor: Schema.String,
+		next: (last, pages) => Option.fromUndefinedOr(nextCursor(last, pages)),
+		error: CollectionError,
+		staleTime: "Infinity",
+	},
+) {
+	static readonly layer = this.toLayer(({ sessionId }, cursor) =>
+		Effect.tryPromise({
+			try: async (signal) => ({
+				page: await checkfu.sessions.events(sessionId, Option.getOrUndefined(cursor), signal),
+				cursor: Option.getOrNull(cursor),
+			}),
+			catch: collectionError,
+		}),
+	)
+}
+
+export const orderedHistory = (pages: ReadonlyArray<StoredPage>): ReadonlyArray<JsonSessionEvent> =>
+	ReadSessionHistory.items(pages).toReversed()
+
+export class RefreshSession extends Command.Service<RefreshSession>()("dashboard/RefreshSession", {
+	args: SessionKey,
+	invalidates: (args) => [ReadSession.entry(args), SessionsChanged, SessionUsageChanged],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+export class RestartSessionHistory extends Command.Service<RestartSessionHistory>()(
+	"dashboard/RestartSessionHistory",
+	{ args: SessionKey },
+) {
+	static readonly layer = this.toLayer((args) => ReadSessionHistory.reset(args))
+}
+
+export class RefreshSessionOutputs extends Command.Service<RefreshSessionOutputs>()(
+	"dashboard/RefreshSessionOutputs",
+	{ invalidates: () => [SessionOutputsChanged] },
+) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+const Text = Schema.Struct({ type: Schema.Literal("text"), text: Schema.String })
+export const Preview = Schema.Struct({
+	id: Schema.String,
+	type: Schema.Literal("agent.message"),
+	content: Schema.Record(Schema.String, Schema.UndefinedOr(Text)),
+	settled: Schema.optionalKey(Schema.Literal(true)),
+})
+
+export const SessionActivity = UiSchema.TaggedEnum({
+	Events: { events: Schema.Array(LiveEvent) },
+	Preview: { preview: Schema.NullOr(Preview) },
+	Connection: { reconnecting: Schema.Boolean },
+	SnapshotChanged: {},
+	Captured: {},
+	Recovered: {},
+})
+type SessionActivity = typeof SessionActivity.Type
+
+export const followSession = (sessionId: string, after: number) =>
+	Stream.unwrap(
+		Effect.gen(function* () {
+			const queue = yield* Queue.unbounded<SessionActivity>()
+			const emit = (message: SessionActivity) => Queue.offerUnsafe(queue, message)
+			yield* Effect.acquireRelease(
+				Effect.sync(() => {
+					let newest = after
+					return watchSessionActivity({
+						batch: new EventBatch((events) => {
+							newest = events.reduce((last, event) => Math.max(last, event.seq), newest)
+							emit(SessionActivity.Events({ events }))
+						}),
+						open: (cursor) => new EventSource(checkfu.sessions.streamUrl(sessionId, cursor)),
+						storedCursor: () => newest,
+						mayRetry: () =>
+							checkfu.sessions.retrieve(sessionId).then(
+								() => true,
+								(error: unknown) => (isSignedOut(error) ? false : Promise.reject(error)),
+							),
+						onPreview: (preview: SessionMessagePreview | undefined) =>
+							emit(SessionActivity.Preview({ preview: preview ?? null })),
+						onConnection: (state) =>
+							emit(SessionActivity.Connection({ reconnecting: state === "reconnecting" })),
+						onSnapshotChange: () => emit(SessionActivity.SnapshotChanged()),
+						onCapture: () => emit(SessionActivity.Captured()),
+						onRecovery: () => emit(SessionActivity.Recovered()),
+					})
+				}),
+				(stop) => Effect.sync(stop),
+			)
+			return Stream.fromQueue(queue)
+		}),
+	)

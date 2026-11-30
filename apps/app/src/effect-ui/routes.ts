@@ -7,6 +7,10 @@ export const DashboardRoute = Route.union({
 	Home: Route.make("/"),
 	SignIn: Route.make("/sign-in", { search: { redirect: Schema.optional(Schema.String) } }),
 	Sessions: Route.make("/sessions", { search: { page, status: Schema.optional(Schema.String) } }),
+	SessionDetail: Route.make("/sessions/:sessionId", {
+		params: { sessionId: Schema.String.check(Schema.isPattern(/^(?!new$).+$/u)) },
+		search: { details: Schema.optional(Schema.String) },
+	}),
 	Agents: Route.make("/agents", { search: { page } }),
 	Environments: Route.make("/environments", { search: { page } }),
 	Automations: Route.make("/automations", { search: { page } }),

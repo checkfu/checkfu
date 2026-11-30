@@ -20,6 +20,7 @@ const CREATE_FORM_CHUNKS = [
 const NATIVE_PAGES = new Map<string, string>([
 	["src/routes/sign-in.tsx", "src/pages/SignIn.ts"],
 	["src/routes/_app/sessions/index.tsx", "src/pages/Sessions.ts"],
+	["src/routes/_app/sessions/$sessionId.tsx", "src/pages/SessionDetail.ts"],
 	["src/routes/_app/artifacts/$artifactId.tsx", "src/pages/Artifact.ts"],
 	["src/routes/_app/webhooks/index.tsx", "src/pages/Webhooks.ts"],
 	["src/routes/_app/webhooks/$webhookId/index.tsx", "src/pages/Webhooks.ts"],
@@ -38,6 +39,10 @@ const NATIVE_PAGES = new Map<string, string>([
 ])
 
 const INITIAL_DYNAMIC_CHUNKS = new Map<string, ReadonlyArray<string>>([
+	[
+		"src/routes/_app/sessions/$sessionId.tsx",
+		["src/pages/SessionOutput.ts", "src/pages/SessionUsage.ts"],
+	],
 	["src/routes/_app/automations/new.tsx", CREATE_FORM_CHUNKS],
 	["src/routes/_app/sessions/new.tsx", CREATE_FORM_CHUNKS],
 ])

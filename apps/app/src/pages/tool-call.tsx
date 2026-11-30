@@ -8,8 +8,8 @@ import type { Tone } from "@checkfu/ui/chip"
 import { Input, Textarea } from "@checkfu/ui/input"
 import { useRef, useState } from "react"
 import type * as React from "react"
-import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
-import { ApiError, errorMessage } from "../api.ts"
+import { ApiError } from "../api.ts"
+import { answerFailure, MAX_RESULT_LENGTH } from "../session-errors.ts"
 import { TOOL_REJECTIONS, allowEvent, customResultEvent, denyEvent } from "../tool-calls.ts"
 import type { AnswerEvent, ToolCall, ToolCallStatus } from "../tool-calls.ts"
 import { useAction, useSubmissionKey } from "../use-action.ts"
@@ -75,27 +75,12 @@ const styles = stylex.create({
 
 export type SendAnswer = (event: AnswerEvent, idempotencyKey: string) => Promise<void>
 
-export const WAITING_REFUSES_MESSAGES =
-	"The agent is waiting for answers to its tool calls. Answer them first, then send your message."
-
-export const sendFailure = (error: unknown): Error =>
-	error instanceof ApiError && error.code === ERROR_CODES.sessionAwaitingAction
-		? new Error(WAITING_REFUSES_MESSAGES)
-		: error instanceof Error
-			? error
-			: new Error(errorMessage(error))
-
-export const NOT_WAITING =
-	"This call is no longer waiting: it was already answered, or the turn ended."
-
-export const answerFailure = (error: unknown): Error =>
-	error instanceof ApiError && error.status === 409
-		? new Error(NOT_WAITING)
-		: error instanceof Error
-			? error
-			: new Error(errorMessage(error))
-
-const MAX_RESULT_LENGTH = 16_384
+export {
+	answerFailure,
+	NOT_WAITING,
+	sendFailure,
+	WAITING_REFUSES_MESSAGES,
+} from "../session-errors.ts"
 
 const STATUS: Record<ToolCallStatus, { readonly label: string; readonly tone: Tone }> = {
 	running: { label: "Running", tone: "blue" },

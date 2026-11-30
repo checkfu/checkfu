@@ -1,0 +1,152 @@
+import type { JsonSessionEvent, SessionMessagePreview } from "@checkfu/sdk/client"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Component } from "@effect/ui"
+import type { View } from "@effect/ui"
+import type { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { toolElapsedOf } from "../session-timing.ts"
+import type { ToolCalls } from "../tool-calls.ts"
+
+const SessionToolCall = Component.lazy("SessionToolCall", () =>
+	import("./SessionToolCall.ts").then(({ SessionToolCall }) => SessionToolCall),
+)
+
+const styles = stylex.create({
+	list: { display: "flex", flexDirection: "column", rowGap: space.page, overflowWrap: "anywhere" },
+	stack: { display: "flex", flexDirection: "column", rowGap: space.xs },
+	body: { fontSize: font.sm, lineHeight: 1.625, whiteSpace: "pre-wrap" },
+	panel: {
+		borderRadius: radius.lg,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 60%, transparent)`,
+		paddingInline: space.xl,
+		paddingBlock: space.lg,
+	},
+	description: {
+		marginTop: space.md,
+		display: "block",
+		fontSize: font.control,
+		color: color.mutedText,
+	},
+})
+
+export interface AnswerView<M> {
+	readonly draft: string
+	readonly failed: boolean
+	readonly disabled: boolean
+	readonly error: string | null
+	readonly changed: (value: string) => M
+	readonly markedFailed: (checked: boolean) => M
+	readonly send: (kind: "allow" | "deny" | "result") => M
+}
+
+const textOf = (content: ReadonlyArray<{ readonly text: string }>, separator = "") =>
+	content.map((block) => block.text).join(separator)
+
+function bubble<M>(h: Html.H<M>, speaker: "You" | "Agent", text: string, truncated = false) {
+	return h.div
+		.attrs(sx(styles.stack, speaker === "You" && styles.panel))
+		.children(
+			h.p.attrs(sx(ui.eyebrow)).children(speaker),
+			h.div
+				.attrs(sx(styles.body))
+				.children(
+					text,
+					truncated
+						? h.span.attrs(sx(styles.description)).children("This reply is incomplete.")
+						: null,
+				),
+		)
+}
+
+function entry<M>(
+	h: Html.H<M>,
+	event: JsonSessionEvent,
+	calls: ToolCalls,
+	elapsed: ReadonlyMap<string, number>,
+	answer: (id: string) => AnswerView<M> | undefined,
+): View.Content<M> | null {
+	switch (event.type) {
+		case "system.message":
+			return h.p.attrs(sx(ui.controlHint)).children(textOf(event.content))
+		case "user.message":
+			return bubble(h, "You", textOf(event.content, "\n"))
+		case "agent.message":
+			return bubble(h, "Agent", textOf(event.content), event.truncated === true)
+		case "agent.thinking":
+			return h.p.attrs(sx(ui.controlHint)).children("Thinking")
+		case "user.interrupt":
+			return h.p.attrs(sx(ui.controlHint)).children("You interrupted the turn.")
+		case "session.error":
+			return h.p.attrs(sx(ui.controlError)).children(`${event.error.type}: ${event.error.message}`)
+		case "session.status_idle":
+			return event.stop_reason.type === "end_turn" || event.stop_reason.type === "requires_action"
+				? null
+				: h.p
+						.attrs(sx(ui.controlHint))
+						.children(`Turn ended: ${event.stop_reason.type.replaceAll("_", " ")}`)
+		case "session.status_terminated":
+			return h.p.attrs(sx(ui.controlHint)).children("Session terminated.")
+		case "agent.tool_use":
+		case "agent.mcp_tool_use":
+		case "agent.custom_tool_use": {
+			const call = calls.calls.get(event.tool_use_id)
+			if (call === undefined) {
+				return null
+			}
+			const edit = answer(call.id)
+			return SessionToolCall(h, {
+				props: {
+					call,
+					elapsed: elapsed.get(call.id) ?? null,
+					answer:
+						edit === undefined
+							? null
+							: {
+									draft: edit.draft,
+									failed: edit.failed,
+									disabled: edit.disabled,
+									error: edit.error,
+								},
+				},
+				onEmit: {
+					Edited: ({ value }) => edit?.changed(value),
+					Marked: ({ checked }) => edit?.markedFailed(checked),
+					Requested: ({ kind }) => edit?.send(kind),
+				},
+				fallback: () => h.p.attrs(sx(ui.controlHint)).children(call.name),
+			})
+		}
+		default:
+			return null
+	}
+}
+
+export function SessionTranscript<M>(
+	h: Html.H<M>,
+	events: ReadonlyArray<JsonSessionEvent>,
+	preview: SessionMessagePreview | null,
+	calls: ToolCalls,
+	answer: (id: string) => AnswerView<M> | undefined,
+): View.Content<M> {
+	const elapsed = toolElapsedOf(events)
+	const rows = events.flatMap((event) => {
+		const row = entry(h, event, calls, elapsed, answer)
+		return row === null ? [] : [h.li.key(String(event.seq)).children(row)]
+	})
+	const draft =
+		preview === null
+			? ""
+			: Object.values(preview.content)
+					.map((line) => line?.text ?? "")
+					.join("")
+	return h.ol
+		.attrs({ "aria-label": "Session transcript", ...sx(styles.list) })
+		.children(
+			rows.length === 0 ? h.li.attrs(sx(ui.hint)).children("No messages yet.") : rows,
+			preview === null || draft === ""
+				? null
+				: h.li.key(preview.id).children(bubble(h, "Agent", draft)),
+		)
+}

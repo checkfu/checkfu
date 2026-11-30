@@ -1,0 +1,628 @@
+import { Chip, PageHeader } from "@checkfu/ui/collection"
+import { Button, Callout, Textarea } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { sx } from "@checkfu/ui/sx"
+import { color, space } from "@checkfu/ui/tokens.stylex"
+import { Command, Component, Router, Subscription, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Schema, Stream } from "effect"
+import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
+import { signInSearch } from "../return-to.ts"
+import { MAX_RESULT_LENGTH } from "../session-errors.ts"
+import { captureTurnOf } from "../session-live.ts"
+import { sessionTitle } from "../session-title.ts"
+import { sessionCallsOf } from "../tool-calls.ts"
+import { actionLink, routeLink } from "../effect-ui/Collection.ts"
+import { hrefWith, Navigate } from "../effect-ui/Navigation.ts"
+import { errorOf, valueOf } from "../effect-ui/query-result.ts"
+import { DashboardRoute } from "../effect-ui/routes.ts"
+import {
+	AnswerKind,
+	answerEvent,
+	Submission,
+	submission,
+	SessionWrite,
+	WriteReceipt,
+	WriteSession,
+} from "../effect-ui/SessionActions.ts"
+import {
+	followSession,
+	historyBlocked,
+	LiveEvent,
+	Preview,
+	ReadSession,
+	ReadSessionHistory,
+	RefreshSession,
+	RefreshSessionOutputs,
+	RestartSessionHistory,
+	SessionActivity,
+	SessionKey,
+} from "../effect-ui/SessionData.ts"
+import { SessionTranscript } from "./SessionTranscript.ts"
+
+const SessionOutput = Component.lazy("SessionOutput", () =>
+	import("./SessionOutput.ts").then(({ SessionOutput }) => SessionOutput),
+)
+const SessionUsage = Component.lazy("SessionUsage", () =>
+	import("./SessionUsage.ts").then(({ SessionUsage }) => SessionUsage),
+)
+const SessionResources = Component.lazy("SessionResources", () =>
+	import("./SessionResources.ts").then(({ SessionResources }) => SessionResources),
+)
+const SessionDiagnostics = Component.lazy("SessionDiagnostics", () =>
+	import("./SessionDiagnostics.ts").then(({ SessionDiagnostics }) => SessionDiagnostics),
+)
+
+const styles = stylex.create({
+	stack: { display: "flex", flexDirection: "column", rowGap: space.lg },
+	row: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: space.md },
+	composer: {
+		position: "sticky",
+		bottom: 0,
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+		backgroundColor: color.background,
+		paddingBlock: space.md,
+	},
+	composerActions: { display: "flex", justifyContent: "flex-end", gap: space.md },
+})
+
+const sessionHref = (id: string, details = false) =>
+	hrefWith(`/sessions/${encodeURIComponent(id)}`, { details: details ? "true" : undefined })
+const signIn = (id: string, details: boolean) =>
+	Navigate.make({
+		href: hrefWith("/sign-in", signInSearch(sessionHref(id, details))),
+		replace: true,
+	})
+
+const Answer = Schema.Struct({
+	draft: Schema.String,
+	failed: Schema.Boolean,
+	state: Schema.Literals(["editing", "pending", "locked"]),
+	error: Schema.NullOr(Schema.String),
+	submission: Schema.NullOr(Submission),
+})
+type Answer = typeof Answer.Type
+const emptyAnswer: Answer = {
+	draft: "",
+	failed: false,
+	state: "editing",
+	error: null,
+	submission: null,
+}
+const answerOf = (answers: Readonly<Record<string, Answer>>, id: string) =>
+	Object.hasOwn(answers, id) ? (answers[id] ?? emptyAnswer) : emptyAnswer
+
+const Message = UiSchema.TaggedEnum({
+	Navigate: { href: Schema.String },
+	ToggleDetails: {},
+	SessionObserved: {},
+	HistoryObserved: {},
+	Live: { activity: SessionActivity },
+	RetrySession: {},
+	RetryHistory: {},
+	LoadEarlier: {},
+	SetDraft: { text: Schema.String },
+	Send: {},
+	Interrupt: {},
+	Archive: {},
+	CheckArchive: {},
+	EditAnswer: { id: Schema.String, text: Schema.String },
+	MarkFailed: { id: Schema.String, checked: Schema.Boolean },
+	Answer: { id: Schema.String, kind: AnswerKind },
+	Written: { receipt: WriteReceipt },
+})
+type Message = typeof Message.Type
+const to = (href: string) => Message.Navigate({ href })
+
+const Model = Schema.Struct({
+	tail: Schema.Array(LiveEvent),
+	preview: Schema.NullOr(Preview),
+	reconnecting: Schema.Boolean,
+	recovery: Schema.Int,
+	draft: Schema.String,
+	sending: Schema.Boolean,
+	interrupting: Schema.Boolean,
+	archive: Schema.Literals(["idle", "pending", "accepted"]),
+	sendKey: Schema.NullOr(Submission),
+	interruptKey: Schema.NullOr(Submission),
+	answers: Schema.Record(Schema.String, Answer),
+	sendError: Schema.NullOr(Schema.String),
+	interruptError: Schema.NullOr(Schema.String),
+	archiveError: Schema.NullOr(Schema.String),
+})
+
+export const SessionDetail = Html.component({
+	name: "SessionDetail",
+	props: Schema.Struct({ ...SessionKey, details: Schema.optionalKey(Schema.Boolean) }),
+	model: Model,
+	message: Message,
+	restore: false,
+	queries: {
+		session: {
+			query: ReadSession,
+			args: ({ props: { sessionId } }) => ({ sessionId }),
+			restore: false,
+			onChange: () => Message.SessionObserved(),
+		},
+		history: {
+			query: ReadSessionHistory,
+			args: ({ props: { sessionId } }) => ({ sessionId }),
+			restore: false,
+			onChange: () => Message.HistoryObserved(),
+		},
+	},
+})
+	.make({
+		init: () => ({
+			tail: [],
+			preview: null,
+			reconnecting: false,
+			recovery: 0,
+			draft: "",
+			sending: false,
+			interrupting: false,
+			archive: "idle" as const,
+			sendKey: null,
+			interruptKey: null,
+			answers: {},
+			sendError: null,
+			interruptError: null,
+			archiveError: null,
+		}),
+		subscriptions: ({ props: { sessionId }, queries }) => {
+			const history = valueOf(queries.history)
+			const archived = history?.items.some((event) => event.type === "session.archived") === true
+			return [
+				history !== undefined &&
+					!archived &&
+					Subscription.make("session-activity", sessionId, () =>
+						followSession(sessionId, history.items[0]?.seq ?? 0).pipe(
+							Stream.map((activity) => Message.Live({ activity })),
+						),
+					),
+			]
+		},
+		update: ($, message) => {
+			const {
+				model,
+				props: { sessionId, details },
+			} = $
+			const session = valueOf($.queries.session)
+			const history = valueOf($.queries.history)
+			const stored = history?.items.toReversed() ?? []
+			const events = transcriptEvents(stored, model.tail)
+			const { fold, waiting, unseen } = sessionCallsOf(events)
+			const open =
+				session !== undefined && session.archived_at === null && session.status !== "terminated"
+			const refresh = RefreshSession.make({ sessionId })
+			const write = (action: typeof SessionWrite.Type) =>
+				Command.map(WriteSession.make({ sessionId, action }), (receipt) =>
+					Message.Written({ receipt }),
+				)
+			const redirect = signIn(sessionId, details === true)
+			switch (message._tag) {
+				case "Navigate":
+					return $.run(Navigate.make({ href: message.href }))
+				case "ToggleDetails":
+					return $.run(
+						Router.patchSearch(
+							DashboardRoute,
+							{ _tag: "SessionDetail", params: { sessionId }, search: {} },
+							{ details: details === true ? undefined : "true" },
+						).pipe(Command.asNoop),
+					)
+				case "SessionObserved":
+					if (errorOf($.queries.session)?.signedOut === true) {
+						return $.run(redirect)
+					}
+					if (session !== undefined && session.archived_at !== null && model.archive !== "idle") {
+						return $.evolve({ archive: "idle", archiveError: null })
+					}
+					return open && unseen.length > 0 && history?.more._tag === "Available"
+						? $.loadMore("history")
+						: model
+				case "HistoryObserved":
+					if (
+						errorOf($.queries.history)?.signedOut === true ||
+						(history?.more._tag === "Failed" && history.more.error.signedOut)
+					) {
+						return $.run(redirect)
+					}
+					return open && unseen.length > 0 && history?.more._tag === "Available"
+						? $.loadMore("history")
+						: model
+				case "Live": {
+					const captured = () =>
+						$.evolve({ recovery: model.recovery + 1 }).run(RefreshSessionOutputs.make())
+					return SessionActivity.match(message.activity, {
+						Events: ({ events: incoming }) => {
+							const tail = mergeBySeq(model.tail, incoming)
+							return open &&
+								history?.more._tag === "Available" &&
+								sessionCallsOf(transcriptEvents(stored, tail)).unseen.length > 0
+								? $.evolve({ tail }).loadMore("history")
+								: $.evolve({ tail })
+						},
+						Preview: ({ preview }) => $.evolve({ preview }),
+						Connection: ({ reconnecting }) => $.evolve({ reconnecting }),
+						SnapshotChanged: () => $.run(refresh),
+						Captured: captured,
+						Recovered: captured,
+					})
+				}
+				case "RetrySession":
+					return $.run(refresh)
+				case "RetryHistory":
+					return history?.more._tag === "Failed"
+						? $.loadMore("history")
+						: $.run(RestartSessionHistory.make({ sessionId }))
+				case "LoadEarlier":
+					return $.loadMore("history")
+				case "SetDraft":
+					return $.evolve({ draft: message.text })
+				case "Send": {
+					if (
+						!open ||
+						history === undefined ||
+						model.sending ||
+						waiting.size > 0 ||
+						model.draft.trim() === ""
+					) {
+						return model
+					}
+					const sendKey = submission(model.sendKey, model.draft)
+					return $.evolve({ sendKey, sending: true, sendError: null }).run(
+						write(SessionWrite.Send({ text: model.draft, key: sendKey.key })),
+					)
+				}
+				case "Interrupt": {
+					if (
+						!open ||
+						model.interrupting ||
+						(session?.status !== "running" && waiting.size === 0)
+					) {
+						return model
+					}
+					const interruptKey = submission(model.interruptKey, String(session?.turn))
+					return $.evolve({ interruptKey, interrupting: true, interruptError: null }).run(
+						write(SessionWrite.Interrupt({ key: interruptKey.key })),
+					)
+				}
+				case "Archive":
+					return session === undefined || session.archived_at !== null || model.archive !== "idle"
+						? model
+						: $.evolve({ archive: "pending", archiveError: null }).run(
+								write(SessionWrite.Archive()),
+							)
+				case "CheckArchive":
+					return $.run(refresh)
+				case "EditAnswer":
+				case "MarkFailed": {
+					const answer = answerOf(model.answers, message.id)
+					if (!open || !waiting.has(message.id) || answer.state !== "editing") {
+						return model
+					}
+					const next =
+						message._tag === "EditAnswer"
+							? { ...answer, draft: message.text }
+							: { ...answer, failed: message.checked }
+					return $.evolve({ answers: { ...model.answers, [message.id]: next } })
+				}
+				case "Answer": {
+					const { id, kind } = message
+					const answer = answerOf(model.answers, id)
+					const call = fold.calls.get(id)
+					if (
+						!open ||
+						!waiting.has(id) ||
+						call === undefined ||
+						answer.state !== "editing" ||
+						(call.kind === "custom") !== (kind === "result") ||
+						(kind === "result" && answer.draft.length > MAX_RESULT_LENGTH)
+					) {
+						return model
+					}
+					const intent = submission(
+						answer.submission,
+						JSON.stringify(answerEvent(id, kind, answer.draft, answer.failed)),
+					)
+					return $.evolve({
+						answers: {
+							...model.answers,
+							[id]: { ...answer, state: "pending", error: null, submission: intent },
+						},
+					}).run(
+						write(
+							SessionWrite.Answer({
+								id,
+								kind,
+								value: answer.draft,
+								failed: answer.failed,
+								key: intent.key,
+							}),
+						),
+					)
+				}
+				case "Written": {
+					const { action, outcome } = message.receipt
+					if (outcome._tag === "Refused" && outcome.signedOut) {
+						return $.run(redirect)
+					}
+					const error = outcome._tag === "Refused" ? outcome.error : null
+					switch (action._tag) {
+						case "Send":
+							return $.evolve({
+								sending: false,
+								sendError: error,
+								sendKey: error === null ? null : model.sendKey,
+								draft: error === null && action.text === model.draft ? "" : model.draft,
+							})
+						case "Interrupt":
+							return $.evolve({
+								interrupting: false,
+								interruptError: error,
+								interruptKey: error === null ? null : model.interruptKey,
+							})
+						case "Archive":
+							return $.evolve({
+								archive: outcome._tag === "Accepted" ? "accepted" : "idle",
+								archiveError: error,
+							})
+						case "Answer": {
+							const current = answerOf(model.answers, action.id)
+							if (current.submission?.key !== action.key) {
+								return model
+							}
+							const locked =
+								outcome._tag === "Saved" || (outcome._tag === "Refused" && outcome.settled)
+							return $.evolve({
+								answers: {
+									...model.answers,
+									[action.id]: { ...current, state: locked ? "locked" : "editing", error },
+								},
+							})
+						}
+					}
+				}
+			}
+		},
+		view: (h, model) => {
+			const session = valueOf(h.queries.session)
+			const problem = errorOf(h.queries.session)
+			if (session === undefined) {
+				return problem === undefined
+					? h.p.attr("role", "status").children("Loading session…")
+					: Callout(h, "error", [
+							problem.message,
+							" ",
+							Button(h, { variant: "outline", size: "sm" })
+								.on("click", Message.RetrySession())
+								.children("Try again"),
+						])
+			}
+			const history = valueOf(h.queries.history)
+			const events = transcriptEvents(history?.items.toReversed() ?? [], model.tail)
+			const { fold, waiting, unseen } = sessionCallsOf(events)
+			const archived = session.archived_at !== null
+			const open = !archived && session.status !== "terminated"
+			const historyError = errorOf(h.queries.history)
+			const more = history?.more
+			const olderError = more?._tag === "Failed" ? more.error.message : null
+			const blocked = history !== undefined && historyBlocked(history.pages)
+			const details = h.props.details === true
+			const agentHref = hrefWith(`/agents/${encodeURIComponent(session.agent.id)}`, {
+				version: session.agent.version,
+			})
+			const environmentHref = `/environments/${encodeURIComponent(session.environment_id)}`
+			const scheduleHref = hrefWith("/automations/new", { from_session: session.id })
+			const tokens =
+				session.usage.input_tokens +
+				session.usage.output_tokens +
+				(session.usage.cache_read_input_tokens ?? 0) +
+				(session.usage.cache_creation_input_tokens ?? 0)
+			const statuses = {
+				archived: ["Archived", "gray"],
+				waiting: ["Waiting on you", "yellow"],
+				running: ["Running", "blue"],
+				idle: ["Idle", "green"],
+				terminated: ["Terminated", "red"],
+			} as const
+			const [label, tone] =
+				statuses[archived ? "archived" : waiting.size > 0 ? "waiting" : session.status]
+			const captured = events.findLast((event) => captureTurnOf(event) !== undefined)
+			const outputTurn = captured === undefined ? 0 : (captureTurnOf(captured) ?? 0)
+			const canSend =
+				history !== undefined && !model.sending && waiting.size === 0 && model.draft.trim() !== ""
+			const answer = (id: string) => {
+				if (!open || !waiting.has(id)) {
+					return undefined
+				}
+				const state = answerOf(model.answers, id)
+				return {
+					draft: state.draft,
+					failed: state.failed,
+					error: state.error,
+					disabled: state.state !== "editing",
+					changed: (text: string) => Message.EditAnswer({ id, text }),
+					markedFailed: (checked: boolean) => Message.MarkFailed({ id, checked }),
+					send: (kind: AnswerKind) => Message.Answer({ id, kind }),
+				}
+			}
+			return h.div.attrs(sx(styles.stack)).children(
+				PageHeader(h, {
+					title: sessionTitle(session) ?? "Untitled session",
+					id: session.id,
+					breadcrumb: [
+						routeLink(h, "/sessions", to("/sessions"))
+							.attrs(sx(ui.underlined))
+							.children("Sessions"),
+					],
+					accessory: [
+						Chip(h, label, tone, !archived && waiting.size === 0 && session.status === "running"),
+					],
+					actions: [
+						actionLink(h, scheduleHref, to(scheduleHref), "outline").children(
+							"Schedule this session",
+						),
+						archived
+							? null
+							: Button(h, { variant: "destructive", size: "sm" })
+									.disabled(model.archive !== "idle")
+									.on("click", Message.Archive())
+									.children("Archive"),
+					],
+				}),
+				h.div
+					.attrs(sx(styles.row, ui.hint))
+					.children(
+						routeLink(h, agentHref, to(agentHref))
+							.attrs(sx(ui.underlined))
+							.children(`Agent v${session.agent.version}`),
+						" · ",
+						routeLink(h, environmentHref, to(environmentHref))
+							.attrs(sx(ui.underlined))
+							.children("Environment"),
+						` · ${tokens} tokens`,
+					),
+				h.div.children(
+					Button(h, { size: "sm", variant: "outline" })
+						.attr("aria-expanded", details ? "true" : "false")
+						.on("click", Message.ToggleDetails())
+						.children(details ? "Hide details" : "Session details"),
+				),
+				details
+					? SessionDiagnostics(h, {
+							props: {
+								session,
+								canChange:
+									open && session.status === "idle" && waiting.size === 0 && !model.sending,
+							},
+							fallback: () => h.p.attr("role", "status").children("Loading session details…"),
+						})
+					: null,
+				model.reconnecting
+					? Callout(h, "error", ["Live updates were interrupted. Reconnecting…"])
+					: null,
+				[model.sendError, model.interruptError, model.archiveError].flatMap((error, index) =>
+					error === null ? [] : [h.div.key(String(index)).children(Callout(h, "error", [error]))],
+				),
+				model.archive === "accepted"
+					? Callout(h, "info", [
+							"Archive accepted. The change is still being applied. ",
+							Button(h, { size: "sm", variant: "outline" })
+								.disabled(h.queries.session.waiting)
+								.on("click", Message.CheckArchive())
+								.children("Check status"),
+						])
+					: null,
+				SessionUsage(h, {
+					props: { sessionId: session.id, running: !archived && session.status === "running" },
+				}),
+				session.resources.length +
+					session.machine_credentials.length +
+					session.mcp_server_credentials.length >
+					0
+					? SessionResources(h, { props: { session, open } })
+					: null,
+				history === undefined
+					? historyError === undefined
+						? h.p.attr("role", "status").children("Loading session…")
+						: Callout(h, "error", [
+								historyError.message,
+								" ",
+								Button(h, { size: "sm", variant: "outline" })
+									.on("click", Message.RetryHistory())
+									.children("Retry history"),
+							])
+					: null,
+				more !== undefined && more._tag !== "End"
+					? h.div.children(
+							Button(h, { variant: "ghost", size: "sm" })
+								.disabled(more._tag === "Loading")
+								.on("click", Message.LoadEarlier())
+								.children("Load earlier messages"),
+							olderError === null || unseen.length > 0 ? null : Callout(h, "error", [olderError]),
+						)
+					: null,
+				SessionOutput(h, {
+					props: { sessionId: session.id, turn: outputTurn, recovery: model.recovery },
+					fallback: () => h.p.attr("role", "status").children("Loading saved files…"),
+				}),
+				history === undefined ? null : SessionTranscript(h, events, model.preview, fold, answer),
+				open && unseen.length > 0
+					? missingToolCall(h, olderError, blocked, more?._tag !== "End")
+					: null,
+				open && waiting.size > 0 && unseen.length === 0
+					? Callout(h, "info", [
+							`The agent is waiting on you to answer ${waiting.size === 1 ? "a tool call" : `${waiting.size} tool calls`} above. It takes no new message until then; interrupt to end the turn without answering.`,
+						])
+					: null,
+				open
+					? h.form
+							.attrs(sx(styles.composer))
+							.on("submit", Message.Send())
+							.children(
+								Textarea(h)
+									.attrs({ "aria-label": "Message", placeholder: "Message the agent" })
+									.value(model.draft)
+									.on("input", ({ value }) => Message.SetDraft({ text: value }))
+									.on(
+										"keydown",
+										(event) =>
+											event.key === "Enter" && (event.meta || event.ctrl) && !event.composing
+												? Message.Send()
+												: undefined,
+										{ preventDefault: true },
+									),
+								h.div
+									.attrs(sx(styles.composerActions))
+									.children(
+										session.status === "running" || waiting.size > 0
+											? Button(h, { variant: "outline" })
+													.disabled(model.interrupting)
+													.on("click", Message.Interrupt())
+													.children("Interrupt")
+											: null,
+										Button(h, { type: "submit" }).disabled(!canSend).children("Send"),
+									),
+							)
+					: null,
+			)
+		},
+	})
+	.pipe(
+		Component.provide([
+			ReadSession.layer,
+			ReadSessionHistory.layer,
+			RefreshSession.layer,
+			RefreshSessionOutputs.layer,
+			RestartSessionHistory.layer,
+			WriteSession.layer,
+			Router.PatchSearch.layer,
+		]),
+	)
+
+function missingToolCall(
+	h: Html.H<Message>,
+	error: string | null,
+	blocked: boolean,
+	more: boolean,
+) {
+	const problem = error ?? (blocked ? "Session history returned an invalid continuation." : null)
+	return problem === null
+		? Callout(h, "info", [
+				more
+					? "Loading the tool call waiting on you…"
+					: "A tool call is waiting on you, but it is not in this session's history. Interrupt to end the turn.",
+			])
+		: Callout(h, "error", [
+				`The tool call waiting on you could not be loaded: ${problem}`,
+				" ",
+				Button(h, { size: "sm", variant: "outline" })
+					.on("click", Message.RetryHistory())
+					.children("Retry"),
+			])
+}
