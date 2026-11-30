@@ -1,9 +1,9 @@
-import { spawn } from "node:child_process"
+import { ChildProcess, spawn } from "node:child_process"
 import { once } from "node:events"
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { localD1File, localR2File, removeStage } from "./StageCleanup.ts"
 import { stopWorkerProcess } from "./WorkerdStack.ts"
 
@@ -127,6 +127,32 @@ describe("removing a local stage", () => {
 			expect(existsSync(flushed)).toBe(true)
 		} finally {
 			await closed
+		}
+	})
+
+	it("never falls back to a supervisor PID after the supervisor exits", async () => {
+		vi.useFakeTimers()
+		const pid = 4219
+		const supervisor = Object.assign(new ChildProcess(), { pid, exitCode: 0 })
+		const signalProcess = vi.spyOn(process, "kill").mockImplementation(() => {
+			throw new Error("Process group is gone.")
+		})
+		const killSupervisor = vi.spyOn(supervisor, "kill")
+		try {
+			const closed = Promise.withResolvers<void>()
+			const result = expect(stopWorkerProcess(supervisor, closed.promise)).rejects.toThrow(
+				"The owned Worker process did not close after SIGKILL.",
+			)
+			await vi.advanceTimersByTimeAsync(15_000)
+			await result
+			expect(signalProcess.mock.calls).toEqual(
+				process.platform === "win32" ? [] : [[-pid, "SIGKILL"]],
+			)
+			expect(killSupervisor).not.toHaveBeenCalled()
+		} finally {
+			signalProcess.mockRestore()
+			killSupervisor.mockRestore()
+			vi.useRealTimers()
 		}
 	})
 
