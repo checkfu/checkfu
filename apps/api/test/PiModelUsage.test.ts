@@ -52,6 +52,51 @@ const messageOf = (
 	...changes,
 })
 
+it.each([
+	[0.000123, 123],
+	[0.00012299999999999998, 123],
+	[0.00012300000000000004, 124],
+	[1e-7, 1],
+	[0, 0],
+	[Number.MAX_VALUE, null],
+	[Number.POSITIVE_INFINITY, null],
+])("ceilings provider decimal cost %s once", (total, expected) => {
+	const usageWithCost = usage({ cost: { ...usage().cost, total, totalFromProvider: true } })
+	const cost = requestCost({ type: "unknown", reason: "price_unavailable" }, usageWithCost)
+	expect(cost).toEqual({
+		type: expected === null ? "unknown" : "provider_reported",
+		micro_usd: expected,
+	})
+})
+
+it.each([
+	[0.55, 0, 100, 0, 55],
+	[0.29, 0.26, 100, 100, 55],
+	[0.29, 0.26000000000000006, 100, 100, 56],
+	[0.29, 0.25999999999999995, 100, 100, 55],
+	[1e-7, 0, 10_000_000, 0, 1],
+	[Number.MAX_VALUE, 0, 2, 0, null],
+	[0, 0, 100, 100, 0],
+])(
+	"combines token terms at decimal rates %s and %s before rounding",
+	(inputRate, outputRate, input, output, expected) => {
+		const model = {
+			...modelOf(),
+			cost: { input: inputRate, output: outputRate, cacheRead: 0, cacheWrite: 0 },
+		}
+		const price = snapshotRequestPricing(model, {
+			type: "catalog",
+			source: "fixture",
+			explicitlyFree: true,
+		})
+		const counts = usage({ input, output, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0 })
+		expect(requestCost(price, counts)).toEqual({
+			type: expected === null ? "unknown" : "catalog_estimate",
+			micro_usd: expected,
+		})
+	},
+)
+
 it("uses the admitted rates, tiers and cache retention while retaining unknown and reported prices", () => {
 	const model = modelOf()
 	const snapshot = snapshotRequestPricing(model, modelPriceEvidence(config, model))
@@ -141,6 +186,42 @@ it("uses the admitted rates, tiers and cache retention while retaining unknown a
 		explicitlyFree: true,
 	})
 	expect(requestCost(free, usage())).toEqual({ type: "catalog_estimate", micro_usd: 0 })
+})
+
+it("records two exact decimal provider receipts independently", async () => {
+	const models = createProviderModels(config)
+	const model = modelOf()
+	const receipts: Array<SettleUsageInput> = []
+	models.streamSimple = () => {
+		const stream = createAssistantMessageEventStream()
+		const message = messageOf(model, {
+			usage: usage({ cost: { ...usage().cost, total: 0.000123, totalFromProvider: true } }),
+		})
+		stream.push({ type: "done", reason: "stop", message })
+		return stream
+	}
+	const recorded = recordModelRequests(
+		models,
+		"sess_decimal",
+		() => 1,
+		() => ({
+			type: "unknown",
+			reason: "price_unavailable",
+		}),
+		{
+			begin: async () => {},
+			settle: async (input) => {
+				receipts.push(input)
+			},
+		},
+	)
+	await recorded.streamSimple(model, { messages: [] }).result()
+	await recorded.streamSimple(model, { messages: [] }).result()
+	expect(new Set(receipts.map(({ request_id }) => request_id)).size).toBe(2)
+	expect(receipts.map(({ cost }) => cost)).toEqual([
+		{ type: "provider_reported", micro_usd: 123 },
+		{ type: "provider_reported", micro_usd: 123 },
+	])
 })
 
 it("admits before dispatch and settles before a tool loop can observe completion", async () => {
