@@ -125,6 +125,7 @@ export const makeNativeRelay = (options: {
 					turn: lease.step.turn,
 					model: lease.step.model,
 					pricing: lease.pricing,
+					history: lease.step.history,
 					names: new Set(offered),
 					active: () => admitted?.token === token && !lease.signal.aborted,
 					signal: lease.signal,

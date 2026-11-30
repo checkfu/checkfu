@@ -2,6 +2,7 @@ import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { createProviderModels, modelPriceEvidence } from "@checkfu/pi-providers/runtime"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
+import type { NativeStepRequest } from "@checkfu/native-harness/protocol"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import type { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
 import { requestCost, snapshotRequestPricing } from "../../Pi/PiRequestPricing.ts"
@@ -36,6 +37,7 @@ export interface NativeModelScope {
 	readonly turn: number
 	readonly model: string
 	readonly pricing: ModelPricingSnapshot
+	readonly history: NativeStepRequest["history"]
 	readonly names: ReadonlySet<string>
 	readonly active: () => boolean
 	readonly signal: AbortSignal
@@ -96,8 +98,19 @@ const providerBody = (
 	if (provider === "openai") {
 		return { ...payload, tools, tool_choice: "auto", parallel_tool_calls: false, store: false }
 	}
+	const messages: unknown = payload["messages"]
+	if (!Schema.is(Schema.Array(Schema.JsonObject))(messages)) {
+		return undefined
+	}
+	// The SDK's native transcript holds this turn. The broker adds Checkfu's
+	// published dialogue to each provider request with its original roles.
+	const prefix: Array<Schema.JsonObject> = scope.history.map(({ role, text: content }) => ({
+		role,
+		content,
+	}))
 	return {
 		...payload,
+		messages: prefix.concat(messages),
 		tools,
 		...(tools.length > 0 ? { tool_choice: { type: "auto", disable_parallel_tool_use: true } } : {}),
 	}
@@ -262,6 +275,11 @@ const meteredStream = (
 	return new ReadableStream<Uint8Array>({
 		async pull(controller) {
 			try {
+				if (wroteResult) {
+					await upstream.cancel()
+					controller.close()
+					return
+				}
 				if (!scope.active()) {
 					throw new Error("The engine step has ended.")
 				}
@@ -273,9 +291,6 @@ const meteredStream = (
 				}
 				const event = eventFrom(frame)
 				if (event !== undefined) {
-					if (wroteResult) {
-						throw new Error("The provider sent another event after completion.")
-					}
 					validateOutput(event, scope.names)
 					const type = event["type"]
 					const part = event["message"]

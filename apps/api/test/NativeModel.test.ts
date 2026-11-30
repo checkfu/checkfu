@@ -35,6 +35,7 @@ const fixture = async (record: NativeModelScope["record"], signal: AbortSignal) 
 			turn: 1,
 			model,
 			pricing,
+			history: [],
 			names: new Set([tool]),
 			active: () => !signal.aborted,
 			signal,
