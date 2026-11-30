@@ -1,8 +1,15 @@
 import * as stylex from "@stylexjs/stylex"
 import type * as React from "react"
-import { buttonSizes, buttonVariants, controlStyles } from "./control-styles.ts"
-import type { ButtonSize, ButtonVariant } from "./control-styles.ts"
-import type { Style } from "./sx.ts"
+import {
+	buttonSizes,
+	buttonVariants,
+	controlStyles,
+} from "./ui/uicontext/components/compact-dashboard/control-styles.ts"
+import type {
+	ButtonSize,
+	ButtonVariant,
+} from "./ui/uicontext/components/compact-dashboard/control-styles.ts"
+import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"
 
 interface ButtonOptions {
 	readonly variant?: ButtonVariant

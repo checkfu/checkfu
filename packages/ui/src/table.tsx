@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex"
 import type * as React from "react"
-import type { Style } from "./sx.ts"
-import { tableStyles } from "./table-styles.ts"
+import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"
+import { tableStyles } from "./ui/uicontext/components/compact-dashboard/table-styles.ts"
 
 type Styled = { readonly xstyle?: Style | undefined }
 

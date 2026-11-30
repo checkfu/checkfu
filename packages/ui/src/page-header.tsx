@@ -1,10 +1,10 @@
 import type * as React from "react"
 import { CopyButton } from "./copy-button.tsx"
 import * as stylex from "@stylexjs/stylex"
-import { headerStyles } from "./header-styles.ts"
-import { ui } from "./layout-styles.ts"
-import type { Style } from "./sx.ts"
-import { shortId } from "./format.ts"
+import { headerStyles } from "./ui/uicontext/components/compact-dashboard/header-styles.ts"
+import { ui } from "./ui/uicontext/components/compact-dashboard/layout-styles.ts"
+import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"
+import { shortId } from "./ui/uicontext/components/compact-dashboard/format.ts"
 
 export function PageHeader({
 	title,

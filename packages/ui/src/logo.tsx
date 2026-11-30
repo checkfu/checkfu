@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex"
 import type * as React from "react"
-import type { Style } from "./sx.ts"
+import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"
 
 import { mark, markOutline, wordmark } from "./logo-paths.ts"
 

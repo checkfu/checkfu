@@ -1,9 +1,9 @@
 import { cloneElement, useId } from "react"
 import type * as React from "react"
 import * as stylex from "@stylexjs/stylex"
-import { controlStyles } from "./control-styles.ts"
-import { ui } from "./layout-styles.ts"
-import type { Style } from "./sx.ts"
+import { controlStyles } from "./ui/uicontext/components/compact-dashboard/control-styles.ts"
+import { ui } from "./ui/uicontext/components/compact-dashboard/layout-styles.ts"
+import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"
 
 type Control = React.ReactElement<{ id?: string; "aria-describedby"?: string }>
 

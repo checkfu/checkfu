@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex"
 import type * as React from "react"
-import { shellStyles } from "./shell-styles.ts"
+import { shellStyles } from "./ui/uicontext/components/compact-dashboard/shell-styles.ts"
 
 export function AppShell({
 	brand,

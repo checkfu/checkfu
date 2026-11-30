@@ -1,6 +1,6 @@
 import * as stylex from "@stylexjs/stylex"
-import { ui } from "./layout-styles.ts"
-import { copyStyles } from "./copy-styles.ts"
+import { ui } from "./ui/uicontext/components/compact-dashboard/layout-styles.ts"
+import { copyStyles } from "./ui/uicontext/components/compact-dashboard/copy-styles.ts"
 import { CheckIcon, CopyIcon } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 import type * as React from "react"

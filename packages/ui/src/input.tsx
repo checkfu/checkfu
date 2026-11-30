@@ -1,7 +1,7 @@
 import * as stylex from "@stylexjs/stylex"
 import type * as React from "react"
-import { controlStyles } from "./control-styles.ts"
-import type { Style } from "./sx.ts"
+import { controlStyles } from "./ui/uicontext/components/compact-dashboard/control-styles.ts"
+import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"
 
 type StyledControl = { readonly xstyle?: Style }
 

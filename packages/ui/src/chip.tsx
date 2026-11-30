@@ -1,10 +1,10 @@
 import * as stylex from "@stylexjs/stylex"
 import type * as React from "react"
-import { chipStyles } from "./chip-styles.ts"
-import type { Tone } from "./chip-styles.ts"
-import type { Style } from "./sx.ts"
+import { chipStyles } from "./ui/uicontext/components/compact-dashboard/chip-styles.ts"
+import type { Tone } from "./ui/uicontext/components/compact-dashboard/chip-styles.ts"
+import type { Style } from "./ui/uicontext/components/compact-dashboard/sx.ts"
 
-export type { Tone } from "./chip-styles.ts"
+export type { Tone } from "./ui/uicontext/components/compact-dashboard/chip-styles.ts"
 
 export function Chip({
 	tone = "neutral",

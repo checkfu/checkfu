@@ -1,5 +1,5 @@
 import * as stylex from "@stylexjs/stylex"
-import { ui } from "./layout-styles.ts"
+import { ui } from "./ui/uicontext/components/compact-dashboard/layout-styles.ts"
 import { MoonIcon, SunIcon } from "lucide-react"
 import { useSyncExternalStore } from "react"
 import type * as React from "react"
