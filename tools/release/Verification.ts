@@ -30,6 +30,7 @@ const suite = {
 	runtimeBrowser: "apps/app/test/browser-session-runtime.test.ts",
 	automationBrowser: "apps/app/test/browser-automation-context.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
+	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserInbound: "apps/app/test/browser-inbound-delivery.test.ts",
@@ -514,6 +515,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "The dashboard previews upcoming firings in the unsaved form",
 		boundary:
 			"Chrome uses two timezones and checks an invalid timezone clears the preview; known UTC instants and a separate HTTP read verify the saved schedule",
+	},
+	{
+		id: "browser-automation-edit-retry",
+		group: "browser",
+		file: suite.automationEditRetryBrowser,
+		promise: "Recover a lost save reply and review a genuine concurrent edit before replacing it",
+		surfaces: ["ui"],
+		notApplicable:
+			"The dashboard reconciles a saved draft and prompts before replacing another editor's value",
+		boundary:
+			"Chrome and the dashboard Worker use production HTTP and domain handlers; an independent client confirms the original write, revision, and concurrent edit",
 	},
 	{
 		id: "automation-scheduled-context",
