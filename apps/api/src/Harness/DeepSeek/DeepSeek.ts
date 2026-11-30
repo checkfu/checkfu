@@ -71,10 +71,16 @@ const resultOf = (events: ReadonlyArray<SessionEvent>): PiTurnOutcome => {
 	if (reason.kind === "aborted" || reason.kind === "interrupted") {
 		return interruptedTurn
 	}
-	if (reason.kind === "error") {
-		return failedHarnessTurn("deepseek_turn_failed", "DeepSeek could not complete the turn.")
-	}
 	const parts = assistantParts(events)
+	if (reason.kind === "error") {
+		const usage = parts.some((part) => part.usage !== undefined) ? usageOf(parts) : undefined
+		return failedHarnessTurn(
+			"deepseek_turn_failed",
+			"DeepSeek could not complete the turn.",
+			false,
+			usage,
+		)
+	}
 	const text =
 		parts
 			.at(-1)
