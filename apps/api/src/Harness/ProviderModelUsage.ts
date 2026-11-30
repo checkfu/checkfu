@@ -146,10 +146,13 @@ export const meteredModelStream = (
 	let cancelled = false
 	let abort: (() => void) | undefined
 	const cancelUpstream = () => {
+		void upstream.cancel().catch(() => undefined)
+	}
+	const stop = () => {
 		if (abort !== undefined) {
 			options.signal.removeEventListener("abort", abort)
 		}
-		void upstream.cancel().catch(() => undefined)
+		cancelUpstream()
 	}
 	const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 	const eventFrom = makeEventReader()
@@ -235,7 +238,7 @@ export const meteredModelStream = (
 		start(controller) {
 			abort = () => {
 				cancelled = true
-				cancelUpstream()
+				stop()
 				void settle().catch(() => undefined)
 				controller.error(options.signal.reason)
 			}
@@ -260,7 +263,7 @@ export const meteredModelStream = (
 				if (next === undefined) {
 					await settle()
 					if (!cancelled) {
-						cancelUpstream()
+						stop()
 						controller.close()
 					}
 					return
@@ -322,7 +325,7 @@ export const meteredModelStream = (
 						}
 						controller.enqueue(bytes)
 						controller.close()
-						cancelUpstream()
+						stop()
 						return
 					}
 				}
@@ -331,13 +334,14 @@ export const meteredModelStream = (
 				cancelUpstream()
 				await settle().catch(() => undefined)
 				if (!cancelled) {
+					stop()
 					controller.error(error)
 				}
 			}
 		},
 		async cancel() {
 			cancelled = true
-			cancelUpstream()
+			stop()
 			await settle().catch(() => undefined)
 		},
 	})

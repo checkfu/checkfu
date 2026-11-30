@@ -115,14 +115,19 @@ export const openCodeRequestUsage = (options: {
 				}
 				// Save the request ID before admission so recovery can close a lost reply.
 				options.storage.put(pendingReceipt, receiptOf())
-				await options.record.begin({
-					session_id,
-					request_id,
-					turn: owner.turn,
-					provider: owner.provider,
-					model,
-					pricing_json: JSON.stringify(pricing),
-				})
+				await options.record
+					.begin({
+						session_id,
+						request_id,
+						turn: owner.turn,
+						provider: owner.provider,
+						model,
+						pricing_json: JSON.stringify(pricing),
+					})
+					.catch(async (error: unknown) => {
+						await recover().catch(() => undefined)
+						throw error
+					})
 			} catch (error) {
 				failedSegment = message
 				inFlight = false

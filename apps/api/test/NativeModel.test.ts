@@ -144,6 +144,34 @@ it("does not complete a preview after cancellation during terminal settlement", 
 	expect(complete).not.toHaveBeenCalled()
 })
 
+it("interrupts a failed provider body while its receipt is settling", async () => {
+	const caller = new AbortController()
+	const settling = Promise.withResolvers<void>()
+	const settled = Promise.withResolvers<void>()
+	const upstream = new ReadableStream<Uint8Array>({
+		start(controller) {
+			controller.error(new Error("Provider connection reset."))
+		},
+	})
+	const reader = meteredModelStream(
+		upstream,
+		"openai",
+		{ active: () => !caller.signal.aborted, signal: caller.signal },
+		() => {
+			settling.resolve()
+			return settled.promise
+		},
+	).getReader()
+	const read = expect(reader.read()).rejects.toMatchObject({ name: "AbortError" })
+	try {
+		await settling.promise
+		caller.abort()
+		await read
+	} finally {
+		settled.resolve()
+	}
+})
+
 it.each([
 	{ media: "Text/Event-Stream; charset=UTF-8", chunks: ["\n\n"], expected: 200 },
 	{ media: "text/event-stream", chunks: ["\r", "\n\r\n"], expected: 200 },
