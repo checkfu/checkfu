@@ -792,7 +792,13 @@ const resolveCursorBaseline = (
 					}
 					continue
 				}
-				walked.push(entry)
+				if (
+					entry.type !== "user.message" &&
+					entry.type !== "system.message" &&
+					entry.type !== "agent.message"
+				) {
+					walked.push(entry)
+				}
 			}
 			if (page.next_page === null || Number(page.next_page) >= Number(pageToken)) {
 				return baseline()
