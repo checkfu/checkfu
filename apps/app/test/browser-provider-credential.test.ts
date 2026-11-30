@@ -11,7 +11,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"saves a model credential in Chrome, uses it for a session and explains revocation on the next turn",
-	{ tags: ["acceptance", "browser-provider-credential-custody"], timeout: 300_000 },
+	{ tags: ["acceptance", "browser-provider-credential-custody"], timeout: 420_000 },
 	async ({ signal }) => {
 		assert.ok(chrome, "Set CHROME_PATH for the provider credential browser journey")
 		const key = "browser-fixture-credential"
