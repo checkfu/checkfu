@@ -278,7 +278,7 @@ export const makeMemoryMount = (memory: SessionMemory, walkLimit = Infinity): Pa
 			if (at.path === "") {
 				throw failure("EBUSY", `An attached memory store cannot be removed: ${rel}`)
 			}
-			if ((await read(at)) !== null) {
+			if ((await memory.stat(at.mount.name, at.path)) !== null) {
 				await remove(at, null)
 				return
 			}
@@ -309,11 +309,11 @@ export const makeMemoryMount = (memory: SessionMemory, walkLimit = Infinity): Pa
 				}
 				return
 			}
-			const file = await read(source)
+			const file = await memory.stat(source.mount.name, source.path)
 			if (below(await memory.list(target.mount.name), target.path).length > 0) {
 				throw failure(file === null ? "ENOTEMPTY" : "EISDIR", `Directory not empty: ${to}`)
 			}
-			if (file === null && (await read(target)) !== null) {
+			if (file === null && (await memory.stat(target.mount.name, target.path)) !== null) {
 				throw failure("ENOTDIR", `Not a directory: ${to}`)
 			}
 			const moves =
