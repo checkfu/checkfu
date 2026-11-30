@@ -50,6 +50,7 @@
 		},
 		"@checkfu/release#test": {
 			"dependsOn": ["^typecheck"],
+			"inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.github/workflows/verify-candidate.yml"],
 			"cache": false
 		}
 	}
