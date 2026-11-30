@@ -1,6 +1,6 @@
 import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startScriptedCustomHarnessServer } from "./ScriptedCustomHarnessServer.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import { startAlchemyDev, stripAnsi } from "./WorkerdStack.ts"
 
 export const toolPauseExample = {
 	setup: "Start a reading list for tomorrow.",
@@ -61,7 +61,7 @@ export const startToolPauseFixture = async (signal: AbortSignal) => {
 				harness: true,
 			},
 		})
-		const { baseUrl } = worker
+		const { baseUrl, logs } = worker
 		const helpers = piSessionHelpers({
 			baseUrl: () => baseUrl,
 			agentId: () => agent.id,
@@ -83,6 +83,8 @@ export const startToolPauseFixture = async (signal: AbortSignal) => {
 		const environment = await helpers.createResource("/v1/environments", { name: "Reading list" })
 		return {
 			baseUrl,
+			mcpAddress: () =>
+				stripAnsi(logs.join("")).match(/\[McpWorker\] ready at (http:\/\/[^\s]+)/u)?.[1],
 			agentId: agent.id,
 			environmentId: environment.id,
 			calls: harness.calls,

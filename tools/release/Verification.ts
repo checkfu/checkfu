@@ -60,6 +60,7 @@ const suite = {
 	turnExecutors: "apps/api/test/workerd/TurnExecutor.workerd.ts",
 	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
 	toolPauseClients: "apps/api/test/workerd/ToolPauseClients.workerd.ts",
+	toolResultClients: "apps/api/test/workerd/ToolResultClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
 	mounts: "packages/domain/test/MountedSession.verify.test.ts",
 	mountDecision: "packages/domain/test/MountedSession.test.ts",
@@ -139,6 +140,9 @@ const features = {
 			mcp: "MCP can submit the result and list saved events. It has no live reply subscription.",
 			yaml: "Request YAML can supply a tool result. Live reply observation requires a stream.",
 		},
+	},
+	"tool-result": {
+		promise: "Answer a paused Session tool call and keep one accepted result and final reply",
 	},
 	"file-mount": {
 		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
@@ -1207,6 +1211,30 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: [surface],
 		boundary:
 			"Installed package streams and answers through Workerd and the same held custom harness. Independent HTTP history checks the result and final reply.",
+	})),
+	...(
+		[
+			["api", "harnesses", suite.harnesses],
+			["ui", "browser", suite.browserSessionToolPause],
+			["sdk", "coding-sdk-mcp", suite.toolPauseClients],
+			["cli", "coding-cli-yaml", suite.toolPauseClients],
+			["mcp", "coding-sdk-mcp", suite.toolResultClients],
+			["yaml", "coding-cli-yaml", suite.toolResultClients],
+		] as const
+	).map(([surface, group, file]): Journey => ({
+		id: `tool-result-${surface}`,
+		feature: "tool-result",
+		group,
+		file,
+		promise: features["tool-result"].promise,
+		surfaces: [surface],
+		...(surface === "sdk" || surface === "cli" || surface === "yaml"
+			? { usesPackageCandidates: true as const }
+			: {}),
+		boundary:
+			surface === "mcp" || surface === "yaml"
+				? "Workerd with a registered custom harness. Read the pending tool, retry the same result, and verify the completed transcript through the client and independent HTTP."
+				: "Workerd with a custom harness and a live client. Compare one accepted result and one committed message with the saved HTTP events.",
 	})),
 	{
 		id: "native-harness-receipt-recovery",

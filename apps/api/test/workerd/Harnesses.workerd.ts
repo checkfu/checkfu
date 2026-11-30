@@ -824,7 +824,7 @@ it.for(AGENT_HARNESSES)(
 it(
 	"replaces preview text across a durable custom tool pause",
 	{
-		tags: ["acceptance", "harness-preview-approval"],
+		tags: ["acceptance", "harness-preview-approval", "tool-result-api"],
 		timeout: 60_000,
 	},
 	async () => {
@@ -907,11 +907,13 @@ it(
 			expect(preambleId).toBeDefined()
 			expect(replyId).toBeDefined()
 			expect(replyId).not.toBe(preambleId)
-			const messages = (await listAllEvents(session.id)).filter(
-				({ type }) => type === "agent.message",
-			)
+			const events = await listAllEvents(session.id)
+			const messages = events.filter(({ type }) => type === "agent.message")
 			expect(messages).toMatchObject([
 				{ id: replyId, content: [{ type: "text", text: previewReceipt }] },
+			])
+			expect(events.filter(({ type }) => type === "user.custom_tool_result")).toMatchObject([
+				{ custom_tool_use_id: toolId, content: [{ text: previewReceipt }] },
 			])
 		} finally {
 			approvalPreview.resolve()
