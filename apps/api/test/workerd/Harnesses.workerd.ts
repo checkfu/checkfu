@@ -1533,7 +1533,8 @@ it(
 			method: "POST",
 			body: { events: [{ type: "user.interrupt" }] },
 		})
-		expect(stopHeld.status).toBe(200)
+		// Recovery can finish the interrupted turn before the caller reaches the new worker.
+		expect([200, 409], JSON.stringify(stopHeld.body)).toContain(stopHeld.status)
 		await waitForSession(heldSession.id, (state) => state.status === "idle" && state.turn === 1)
 		expect(await replyAfterTurn(heldSession.id, afterCrashInput, 2)).toBe(
 			"I finished after the restart.",
