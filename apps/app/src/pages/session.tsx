@@ -65,7 +65,8 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 	const { status, turn } = session
 	const waiting = calls.waiting.size
 	const [text, setText] = useState("")
-	const [showDetails, setShowDetails] = useState(false)
+	const showDetails = detail.useSearch({ select: (search) => search.details === true })
+	const navigate = detail.useNavigate()
 	const sendKey = useSubmissionKey()
 	const send = useAction(
 		async (message: string) => {
@@ -162,7 +163,13 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 					size="sm"
 					variant="outline"
 					aria-expanded={showDetails}
-					onClick={() => setShowDetails(!showDetails)}
+					onClick={() =>
+						void navigate({
+							search: showDetails ? {} : { details: true },
+							replace: true,
+							resetScroll: false,
+						})
+					}
 				>
 					{showDetails ? "Hide details" : "Session details"}
 				</Button>

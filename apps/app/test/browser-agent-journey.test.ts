@@ -46,7 +46,19 @@ it.skipIf(!required && !chrome)(
 						const draft = "My unsaved browser description"
 						const newerSystem = "Keep the teammate's latest instructions."
 						const agent = await other.waitForPending(await other.agents.create({ name, model }))
-						await withDashboard(apiFetch, (origin) =>
+						let pausedTranscript:
+							| { readonly path: string; readonly release: Promise<void>; requested: boolean }
+							| undefined
+						const dashboardFetch: typeof fetch = async (input, init) => {
+							const request = new Request(input, init)
+							const queued = pausedTranscript
+							if (queued !== undefined && new URL(request.url).pathname === queued.path) {
+								queued.requested = true
+								await queued.release
+							}
+							return apiFetch(request)
+						}
+						await withDashboard(dashboardFetch, (origin) =>
 							withChrome(chrome, async (browser, version) => {
 								const { evaluate, send } = browser
 								const routes: Array<string> = []
@@ -187,6 +199,25 @@ it.skipIf(!required && !chrome)(
 								await view(path, "Fix the failing test.")
 								await click("button", "Session details")
 								await view(path, "events through sequence")
+								const detailsUrl = await evaluate<string>("location.href")
+								expect(new URL(detailsUrl).searchParams.get("details")).toBe("true")
+								const release = Promise.withResolvers<void>()
+								const loading = {
+									path: `/v1/sessions/${session.id}/events`,
+									release: release.promise,
+									requested: false,
+								}
+								pausedTranscript = loading
+								try {
+									await send("Page.reload")
+									await until(() => loading.requested, "the reloaded transcript request")
+									await view(path, "Loading session…")
+								} finally {
+									pausedTranscript = undefined
+									release.resolve()
+								}
+								await view(path, "events through sequence")
+								await view(path, "Fix the failing test.")
 								const directory = await mkdtemp(join(tmpdir(), "session-trace-"))
 								try {
 									let downloaded = false
