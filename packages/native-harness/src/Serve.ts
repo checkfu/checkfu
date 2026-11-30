@@ -62,11 +62,11 @@ const runStep = (step: NativeStepRequest, signal: AbortSignal): Promise<NativeSt
 	}
 	const result = step.results.at(-1)
 	if (result === undefined) {
-		const prompt =
-			step.history.length === 0
-				? step.input
-				: `Previous Checkfu messages:\n${JSON.stringify(step.history)}\n\nCurrent request:\n${step.input}`
-		return runClaudeStep({ ...common, resume: false, input: { type: "prompt", text: prompt } })
+		return runClaudeStep({
+			...common,
+			resume: false,
+			input: { type: "prompt", text: step.input },
+		})
 	}
 	const alias = tools.find(({ name }) => name === result.name)?.alias
 	if (alias === undefined) {

@@ -777,6 +777,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, actual Workers and native SDK containers, scripted providers, counted MCP and Git endpoints, and an independent Artifact file read; OpenAPI covers unattended refusal",
 	},
 	{
+		id: "native-harness-interrupt-history",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: ["codex", "claude-code"],
+		promise: "Abort the provider request and retain published conversation roles for the next turn",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, actual native SDK containers, Durable Object history, and a scripted provider confirming connection cancellation",
+	},
+	{
 		id: "opencode-session",
 		group: "harnesses",
 		file: suite.harnesses,

@@ -69,7 +69,7 @@ const messageContent = Schema.Union([Schema.String, Schema.Array(Schema.Unknown)
 const decodeProductResults = Schema.decodeUnknownSync(
 	Schema.fromJsonString(
 		Schema.Struct({
-			messages: Schema.Array(Schema.Struct({ content: messageContent })),
+			messages: Schema.Array(Schema.Struct({ role: Schema.String, content: messageContent })),
 		}),
 	),
 )
@@ -128,8 +128,35 @@ const codexOutputs = (request: RecordedOpenAIRequest) => {
 		: []
 }
 
+const nativeHistory = {
+	seed: "Remember that the release marker is juniper.",
+	reply: "I will remember juniper.",
+	interrupt: "Wait with interrupted marker 42.",
+	recall: "What was the release marker?",
+	preserved: "The release marker was juniper.",
+}
+let claudeReleased = false
+
 const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
 	const codex = request.model === "gpt-5.4"
+	if (codex) {
+		switch (request.lastUserText) {
+			case nativeHistory.seed:
+				return { kind: "reply", text: nativeHistory.reply }
+			case nativeHistory.interrupt:
+				return { kind: "hold" }
+			case nativeHistory.recall:
+				return {
+					kind: "reply",
+					text:
+						request.userTexts.includes(nativeHistory.seed) &&
+						request.assistantTexts.includes(nativeHistory.reply) &&
+						!request.userTexts.includes(nativeHistory.interrupt)
+							? nativeHistory.preserved
+							: "The preserved messages were missing.",
+				}
+		}
+	}
 	if (!request.userTexts.includes(productJourneyPrompt)) {
 		if (codex) {
 			const call = durableToolScript((prompt) => request.userTexts.includes(prompt))
@@ -317,6 +344,29 @@ beforeAll(async () => {
 				: { tool: restartedApprovalTool, id: restartedApprovalCall, input: { text: "deepseek" } }
 		}
 		const native = model === "claude-sonnet-4-6"
+		if (native && body.includes(nativeHistory.recall)) {
+			const { messages } = decodeProductResults(body)
+			const saw = (role: string, text: string) =>
+				messages.some((message) => message.role === role && message.content === text)
+			return {
+				text:
+					saw("user", nativeHistory.seed) &&
+					saw("assistant", nativeHistory.reply) &&
+					!body.includes(nativeHistory.interrupt)
+						? nativeHistory.preserved
+						: "The preserved messages were missing.",
+			}
+		}
+		if (native && body.includes(nativeHistory.interrupt)) {
+			return {
+				held: () => {
+					claudeReleased = true
+				},
+			}
+		}
+		if (native && body.includes(nativeHistory.seed)) {
+			return { text: nativeHistory.reply }
+		}
 		const ordered = durableToolScript((prompt) => body.includes(prompt))
 		if (ordered !== undefined) {
 			const tool = modelToolName(body, ordered.tool, native)
@@ -446,6 +496,69 @@ it.for(AGENT_HARNESSES)(
 		} finally {
 			await mcp.close()
 		}
+	},
+)
+
+it.for(["codex", "claude-code"] as const)(
+	"interrupts a native model and preserves only published messages using %s",
+	{ tags: ["acceptance", "native-harness-interrupt-history"], timeout: 300_000 },
+	async (harness, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
+		const { createResource, apiJson, replyAfterTurn, waitForSession, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Native history",
+			harness,
+			model: productModels[harness],
+		})
+		const environment = await createResource("/v1/environments", { name: "Native history" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const codex = harness === "codex"
+		claudeReleased = false
+		expect(await replyAfterTurn(session.id, nativeHistory.seed, 1)).toBe(nativeHistory.reply)
+		const path = `/v1/sessions/${session.id}/events`
+		const post = (event: Schema.JsonObject) =>
+			apiJson(path, {
+				method: "POST",
+				body: { events: [event] },
+			})
+		expect(
+			(
+				await post({
+					type: "user.message",
+					content: [{ type: "text", text: nativeHistory.interrupt }],
+				})
+			).status,
+		).toBe(200)
+		const holding = () =>
+			openAI.requests.find(({ lastUserText }) => lastUserText === nativeHistory.interrupt)
+		await expect
+			.poll(
+				() =>
+					codex
+						? holding() !== undefined
+						: provider.calls.some(({ body }) => body.includes(nativeHistory.interrupt)),
+				{ timeout: 45_000 },
+			)
+			.toBe(true)
+
+		expect((await post({ type: "user.interrupt" })).status).toBe(200)
+		await expect
+			.poll(() => (codex ? holding()?.aborted() : claudeReleased), { timeout: 45_000 })
+			.toBe(true)
+		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 2)
+		const stopped = await listAllEvents(session.id)
+		expect(stopped.findLast(({ type }) => type === "session.status_idle")?.stop_reason?.type).toBe(
+			"interrupted",
+		)
+		expect(await replyAfterTurn(session.id, nativeHistory.recall, 3)).toBe(nativeHistory.preserved)
+		expect(
+			(await listAllEvents(session.id))
+				.filter(({ type }) => type === "agent.message")
+				.map(({ content }) => content?.[0]?.text),
+		).toEqual([nativeHistory.reply, nativeHistory.preserved])
 	},
 )
 
@@ -1206,16 +1319,22 @@ it(
 					},
 				})
 				expect(accepted.status).toBe(200)
-				await expect
-					.poll(
-						async () =>
-							(await listAllEvents(entry.sessionId)).findLast(
-								({ type }) => type === "agent.message",
-							)?.content?.[0]?.text,
-						{ timeout: 60_000 },
-					)
-					.toBe(`Approved echo:${entry.harness}`)
+				const reply = async () =>
+					(await listAllEvents(entry.sessionId)).findLast(({ type }) => type === "agent.message")
+						?.content?.[0]?.text
+				await expect.poll(reply, { timeout: 60_000 }).toBeDefined()
 				const events = await listAllEvents(entry.sessionId)
+				const results = events.filter(({ type }) => type === "agent.mcp_tool_result")
+				const modelResult = provider.calls
+					.filter(({ body }) => body.includes(restartedApprovalPrompt(entry.harness)))
+					.flatMap(({ body }) => decodeProductResults(body).messages)
+					.flatMap(({ content }) =>
+						typeof content === "string" ? [] : content.filter(isToolResult),
+					)
+				expect(
+					await reply(),
+					JSON.stringify({ results, modelResult, effect: mcp.calls.at(index) }),
+				).toBe(`Approved echo:${entry.harness}`)
 				expect(events.filter(({ type }) => type === "agent.mcp_tool_result")).toMatchObject([
 					{ tool_use_id: entry.action, is_error: false },
 				])
