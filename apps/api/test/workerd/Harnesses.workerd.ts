@@ -675,9 +675,10 @@ it.for(AGENT_HARNESSES)(
 			for await (const event of stream) {
 				if (event.type === "event_start" || event.type === "event_delta") {
 					preview = accumulateSessionEvent(preview, event)
-					expect(preview?.content.map(({ text }) => text).join("") ?? "").not.toContain(
-						codexCommentary,
-					)
+					const visibleText = Object.values(preview?.content ?? {})
+						.map((part) => part?.text ?? "")
+						.join("")
+					expect(visibleText).not.toContain(codexCommentary)
 					if (!sawPartial && preview?.content[0]?.text === previewFirst) {
 						expect(
 							(await listAllEvents(session.id)).some(({ type }) => type === "agent.message"),
