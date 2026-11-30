@@ -312,7 +312,7 @@ const timer = setInterval(() => {
 				expect(matrix.cases.find((row) => row.id === tag)?.status).toBe(status)
 				const summary = await output(join(directory, "summary.md"))
 				expect(summary).toContain(
-					`| Correct a refused session without losing the form or admitting partial state | unverified | unverified | unverified | unverified | ${status} | unverified |`,
+					`| Correct a refused session without losing the form or admitting partial state | not applicable | not applicable | not applicable | not applicable | ${status} | not applicable |`,
 				)
 				expect(existsSync(join(directory, lock))).toBe(false)
 				return summary
