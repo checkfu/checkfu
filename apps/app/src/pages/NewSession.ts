@@ -39,6 +39,7 @@ import {
 	SessionResourceInput,
 	Workspace,
 	WorkspaceItem,
+	checkWorkspaceMounts,
 	emptyWorkspace,
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
@@ -189,6 +190,7 @@ const Message = UiSchema.TaggedEnum({
 	Submit: {},
 	Saved: { id: Schema.String },
 	Accepted: { receipt: Receipt },
+	MountsChanged: {},
 	Failed: {
 		message: Schema.String,
 		code: Schema.NullOr(Schema.String),
@@ -207,28 +209,45 @@ class StartSession extends Command.Service<StartSession>()("dashboard/StartSessi
 	success: Message,
 	invalidates: () => [SessionsChanged],
 }) {
-	static readonly layer = this.toLayer(({ key, body }) =>
-		Effect.promise(async () => {
-			try {
-				const session = await checkfu.sessions.create(body, key)
-				return Message.Saved({ id: session.id })
-			} catch (error) {
-				if (isAcceptedReceipt(error)) {
-					return Message.Accepted({
-						receipt: { id: error.id, signedOut: isSignedOut(error.cause) },
+	static readonly layer = this.toLayer(({ key, body, retry }) =>
+		Effect.gen(function* () {
+			if (!retry) {
+				const currentSkills = new Set(
+					(body.resources ?? []).flatMap((resource) =>
+						resource.type === "skill" && resource.version === undefined
+							? [resource.artifact_id]
+							: [],
+					),
+				)
+				const mounts = yield* checkWorkspaceMounts(
+					Array.from(currentSkills, (id) => ({ kind: "skill", id })),
+				)
+				if (mounts.some(({ result }) => result._tag !== "Active")) {
+					return Message.MountsChanged()
+				}
+			}
+			return yield* Effect.promise(async () => {
+				try {
+					const session = await checkfu.sessions.create(body, key)
+					return Message.Saved({ id: session.id })
+				} catch (error) {
+					if (isAcceptedReceipt(error)) {
+						return Message.Accepted({
+							receipt: { id: error.id, signedOut: isSignedOut(error.cause) },
+						})
+					}
+					const status = error instanceof ApiError ? error.status : 0
+					const code = error instanceof ApiError ? (error.code ?? null) : null
+					return Message.Failed({
+						message: errorMessage(error),
+						status,
+						code,
+						signedOut: isSignedOut(error),
+						clear:
+							status === 404 || (status === 400 && code === ERROR_CODES.machineCredentialInvalid),
 					})
 				}
-				const status = error instanceof ApiError ? error.status : 0
-				const code = error instanceof ApiError ? (error.code ?? null) : null
-				return Message.Failed({
-					message: errorMessage(error),
-					status,
-					code,
-					signedOut: isSignedOut(error),
-					clear:
-						status === 404 || (status === 400 && code === ERROR_CODES.machineCredentialInvalid),
-				})
-			}
+			})
 		}),
 	)
 }
@@ -666,6 +685,12 @@ const SessionForm = Html.component({
 			Saved: ($, { id }) =>
 				$.evolve({ saving: false, receipt: null }).run(Navigate.make({ href: SessionLink(id) })),
 			Accepted: ($, { receipt }) => $.evolve({ receipt, saving: false, attempt: null }),
+			MountsChanged: ($) =>
+				$.evolve({
+					saving: false,
+					attempt: null,
+					error: "Could not confirm the current skill version.",
+				}).run(ReloadMountChecks.make(mountArgs(resourcesOf($.model, $.props.search)))),
 			Failed: ($, { message, code, status, signedOut, clear }) => {
 				if (signedOut) {
 					return $.evolve({ saving: false }).run(

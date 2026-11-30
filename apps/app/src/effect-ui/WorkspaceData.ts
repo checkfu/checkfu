@@ -360,6 +360,14 @@ const checkMount = async (
 			: MountStatus.Failed({ signedOut: isSignedOut(error) })
 	}
 }
+
+export const checkWorkspaceMounts = (refs: ReadonlyArray<MountKey>) =>
+	Effect.forEach(
+		refs,
+		(ref) => Effect.promise(async (signal) => ({ ref, result: await checkMount(ref, signal) })),
+		{ concurrency: 4 },
+	)
+
 export class GetMountChecks extends Query.Service<GetMountChecks>()(
 	"dashboard/WorkspaceMountChecks",
 	{
@@ -369,13 +377,7 @@ export class GetMountChecks extends Query.Service<GetMountChecks>()(
 		staleTime: 0,
 	},
 ) {
-	static readonly layer = this.toLayer(({ refs }) =>
-		Effect.forEach(
-			refs,
-			(ref) => Effect.promise(async (signal) => ({ ref, result: await checkMount(ref, signal) })),
-			{ concurrency: 4 },
-		),
-	)
+	static readonly layer = this.toLayer(({ refs }) => checkWorkspaceMounts(refs))
 }
 
 export class ReloadMountChecks extends Command.Service<ReloadMountChecks>()(

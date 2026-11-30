@@ -44,15 +44,14 @@ it.skipIf(!required && !chrome)(
 							name: "Source input",
 							files: [{ path: "input.csv", content: source }],
 						})
+						const skillFile = {
+							path: "SKILL.md",
+							content:
+								"---\nname: source-review\ndescription: Review the mounted source.\n---\n\nKeep its original bytes.",
+						}
 						const skill = await client.artifacts.create({
 							name: "Source skill",
-							files: [
-								{
-									path: "SKILL.md",
-									content:
-										"---\nname: source-review\ndescription: Review the mounted source.\n---\n\nKeep its original bytes.",
-								},
-							],
+							files: [skillFile],
 						})
 						await client.artifacts.versions.create(skill.id, {
 							version: 1,
@@ -64,11 +63,15 @@ it.skipIf(!required && !chrome)(
 						})
 
 						const requests: Array<{ input: CreateSessionBody; status: number }> = []
+						let sessionPosts = 0
 						const observe: typeof globalThis.fetch = async (input, init) => {
 							const request =
 								typeof input === "object" && "method" in input ? input : new Request(input, init)
 							const creating =
 								request.method === "POST" && new URL(request.url).pathname === "/v1/sessions"
+							if (creating) {
+								sessionPosts++
+							}
 							const body = creating ? decodeCreate(await request.clone().json()) : undefined
 							const response = await apiFetch(input, init)
 							if (body !== undefined) {
@@ -139,12 +142,12 @@ it.skipIf(!required && !chrome)(
 								await fill("Version", "1")
 								await fill("Mount directory", "review")
 								await click("Skill")
+								const startDisabled = () =>
+									evaluate<boolean>(`[...document.querySelectorAll('button')]
+										.find(button => button.textContent.trim() === "Start session")?.disabled`)
 								const preflight = async (text: string) => {
 									await contains(text)
-									expect(
-										await evaluate<boolean>(`[...document.querySelectorAll('button')]
-										.find(button => button.textContent.trim() === "Start session")?.disabled`),
-									).toBe(true)
+									expect(await startDisabled()).toBe(true)
 								}
 								await choose("Skill", "Source input (v1)")
 								await preflight("Version 1 has no SKILL.md at its root.")
@@ -159,8 +162,25 @@ it.skipIf(!required && !chrome)(
 								expect(await evaluate<string>(`${control("Task")}.value`)).toBe(task)
 								await choose("Skill", "Source skill (v2)")
 								await preflight("Version 2 has no SKILL.md at its root.")
-								await fill("Version", "3", 1)
-								await preflight("Skill version 3 is unavailable.")
+								await client.artifacts.versions.create(skill.id, { version: 2, files: [skillFile] })
+								await click("Recheck skill")
+								await until(async () => (await startDisabled()) === false, "current skill recheck")
+								await client.artifacts.versions.create(skill.id, {
+									version: 3,
+									files: [
+										{
+											path: "notes.txt",
+											content: "The current version no longer defines a skill.",
+										},
+									],
+								})
+								expect(await startDisabled()).toBe(false)
+								await click("Start session")
+								await preflight("Version 4 has no SKILL.md at its root.")
+								expect(sessionPosts).toBe(1)
+								expect((await client.sessions.list()).data).toHaveLength(0)
+								await fill("Version", "5", 1)
+								await preflight("Skill version 5 is unavailable.")
 								expect(requests.map(({ status }) => status)).toEqual([400])
 								await fill("Version", "1", 1)
 								await click("Start session")
@@ -188,6 +208,7 @@ it.skipIf(!required && !chrome)(
 								)
 								await contains("/mnt/artifacts/review")
 								expect((await client.sessions.list()).data).toHaveLength(1)
+								expect(sessionPosts).toBe(2)
 								expect(requests.map(({ status }) => status)).toEqual([400, 201])
 								const [refused, accepted] = requests
 								assert.ok(refused && accepted)
