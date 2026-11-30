@@ -24,6 +24,8 @@ type ActionStorage = Pick<Storage, "sync" | "transactionSync"> & {
 	readonly kv: Pick<Storage["kv"], "get" | "put">
 }
 
+export type ManagedToolResult = WorkspaceToolResult & { readonly truncated?: true }
+
 export interface ManagedTool {
 	readonly name: string
 	readonly server: string
@@ -32,7 +34,7 @@ export interface ManagedTool {
 		arguments_: Schema.JsonObject,
 		signal: AbortSignal,
 		taskId: number,
-	) => Promise<WorkspaceToolResult>
+	) => Promise<ManagedToolResult>
 }
 
 type ToolTarget = ManagedTool & { readonly workspace?: true }
@@ -116,7 +118,7 @@ export const makeHarnessToolActions = (
 	const finish = (
 		id: string,
 		row: ActionRow,
-		output: WorkspaceToolResult,
+		output: ManagedToolResult,
 		alreadyTruncated?: true,
 	): CapturedResult => {
 		const parts = output.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -128,6 +130,7 @@ export const makeHarnessToolActions = (
 		const captured: CapturedResult = {
 			result: { content: [{ type: "text", text: bounded }], isError: output.isError },
 			...(!alreadyTruncated &&
+			output.truncated !== true &&
 			bounded.length === text.length &&
 			parts.length === output.content.length
 				? {}

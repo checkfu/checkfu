@@ -6,10 +6,10 @@ import type * as Schema from "effect/Schema"
 import type { SessionMcp } from "../Pi/PiMcpSession.ts"
 import type { McpCallOutcome } from "../Pi/PiMcpTypes.ts"
 import type { PiTurnRequest } from "../Pi/PiTurn.ts"
-import type { WorkspaceTool, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
+import type { WorkspaceTool } from "../Workspace/WorkspaceTools.ts"
 import type { HarnessToolHost, HarnessToolOutcome } from "./HarnessTools.ts"
 import { toolError } from "./ToolActions.ts"
-import type { ManagedTool, makeHarnessToolActions } from "./ToolActions.ts"
+import type { ManagedTool, ManagedToolResult, makeHarnessToolActions } from "./ToolActions.ts"
 
 const parametersOf = (schema: {
 	readonly [key: string]: Schema.Json
@@ -18,20 +18,23 @@ const parametersOf = (schema: {
 	type: "object",
 })
 
-const resultOf = (outcome: McpCallOutcome): WorkspaceToolResult => {
+const resultOf = (outcome: McpCallOutcome): ManagedToolResult => {
 	if (!outcome.ok) {
 		return toolError(outcome.message)
 	}
 	const content = outcome.content.flatMap((part) => (part.type === "text" ? [part] : []))
+	const omitted = content.length < outcome.content.length
+	const truncation = omitted ? ({ truncated: true } as const) : {}
 	if (content.length === 0 && outcome.structuredContent !== undefined) {
 		return {
 			content: [{ type: "text", text: JSON.stringify(outcome.structuredContent) }],
 			isError: outcome.isError,
+			...truncation,
 		}
 	}
-	return content.length === 0 && outcome.content.length > 0
+	return content.length === 0 && omitted
 		? toolError("This harness requires text tool results.")
-		: { content, isError: outcome.isError }
+		: { content, isError: outcome.isError, ...truncation }
 }
 
 interface Registration {
