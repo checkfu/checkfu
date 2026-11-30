@@ -19,10 +19,13 @@ if (root !== null) {
 			() => location.reload(),
 		)
 	})
+	const showLoadError = () => {
+		root.textContent = "Could not load Checkfu. Reload to try again."
+	}
 	try {
 		const { start } = await import("./effect-ui/entry.ts")
-		start(root)
+		start(root, showLoadError)
 	} catch {
-		root.textContent = "Could not load Checkfu. Reload to try again."
+		showLoadError()
 	}
 }
