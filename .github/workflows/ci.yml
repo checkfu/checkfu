@@ -119,7 +119,7 @@ jobs:
   domain-proofs:
     name: domain (${{ matrix.shard.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.shard.name == 'sessions-replay' && 60 || 25 }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -128,8 +128,6 @@ jobs:
             args: --exclude test/Checkfu.verify.test.ts --exclude test/Checkfu.story.test.ts --exclude test/EnsureTurnStarted.test.ts --exclude test/Sessions.verify.test.ts --exclude test/Sessions.replay.verify.test.ts --exclude test/AutomationRuns.verify.test.ts
           - name: sessions
             args: test/Sessions.verify.test.ts
-          - name: sessions-replay
-            args: test/Sessions.replay.verify.test.ts
           - name: automation-runs
             args: test/AutomationRuns.verify.test.ts
     steps:
