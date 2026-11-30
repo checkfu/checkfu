@@ -92,6 +92,9 @@ const cappedPrompt = "Complete the output-limited turn."
 const queuedAfterCap = "Continue after the output limit."
 let cappedReplyReady = Promise.resolve()
 const usageInterruptPrompt = "Hold this reply until I cancel it."
+const routedDeepSeekModel = "deepseek/deepseek-v4.1-flash"
+const routedDeepSeekPrompt = "Remember the routed DeepSeek sample."
+const routedDeepSeekFollowUp = "Recall the routed DeepSeek sample."
 const deepSeekReceiptCrashPrompt = "Hold this DeepSeek request across a Worker crash."
 const deepSeekReceiptFollowUp = "Complete the DeepSeek request after the crash."
 const usageInterruptPartial = "The first tokens arrived. "
@@ -389,6 +392,7 @@ const startHarnesses = (stage?: string) =>
 	startAlchemyDev(openAI.baseUrl, github.baseUrl, stage, {
 		anthropicBaseUrl: provider.baseUrl,
 		deepSeekBaseUrl: provider.baseUrl,
+		openRouterBaseUrl: provider.baseUrl,
 		customHarness: custom.registration,
 	})
 
@@ -446,6 +450,23 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model }) => {
+		if (model === routedDeepSeekModel) {
+			return {
+				text:
+					body.includes(routedDeepSeekFollowUp) && body.includes(routedDeepSeekPrompt)
+						? "I remember the sample."
+						: "I saved the sample.",
+				usageFrames: {
+					start: { input_tokens: 19, output_tokens: 0, cache_read_input_tokens: null },
+					delta: {
+						input_tokens: 19,
+						output_tokens: 7,
+						cache_creation_input_tokens: null,
+						cost: 0.0000015,
+					},
+				},
+			}
+		}
 		if (body.includes(previewPrompt)) {
 			return heldPreview()
 		}
@@ -1785,6 +1806,56 @@ it(
 					cost: { type: "unknown", micro_usd: null },
 				},
 				{ turn: 2, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+			])
+	},
+)
+
+it(
+	"runs the DeepSeek SDK with an explicitly routed OpenRouter model on Workerd",
+	{ tags: ["acceptance", "deepseek-openrouter"], timeout: 120_000 },
+	async () => {
+		const { createResource, replyAfterTurn } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "DeepSeek over OpenRouter",
+			harness: "deepseek",
+			model: `openrouter/${routedDeepSeekModel}`,
+		})
+		const environment = await createResource("/v1/environments", { name: "DeepSeek OpenRouter" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const firstRequest = provider.calls.length
+		expect(await replyAfterTurn(session.id, routedDeepSeekPrompt, 1)).toBe("I saved the sample.")
+		expect(await replyAfterTurn(session.id, routedDeepSeekFollowUp, 2)).toBe(
+			"I remember the sample.",
+		)
+		const requests = provider.calls.slice(firstRequest)
+		expect(requests).toHaveLength(2)
+		for (const request of requests) {
+			expect(request).toMatchObject({
+				path: "/v1/messages",
+				model: routedDeepSeekModel,
+				authorization: "Bearer sk-or-v1-workerd-fake-key",
+			})
+			expect(request.apiKey).toBeUndefined()
+			expect(JSON.parse(request.body)).toMatchObject({
+				thinking: { type: "adaptive" },
+				output_config: { effort: "high" },
+			})
+		}
+		const expected = {
+			provider: "openrouter",
+			model: routedDeepSeekModel,
+			status: "settled",
+			usage: { input_tokens: 19, output_tokens: 7 },
+			cost: { type: "provider_reported", micro_usd: 2 },
+		}
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 15_000 })
+			.toMatchObject([
+				{ ...expected, turn: 1 },
+				{ ...expected, turn: 2 },
 			])
 	},
 )

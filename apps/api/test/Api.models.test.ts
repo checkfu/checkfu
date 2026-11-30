@@ -68,6 +68,7 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 					expect(modelPage(yield* Effect.promise(() => deepSeek.json())).data).toEqual([
 						{ type: "model", id: "deepseek-flash" },
 						{ type: "model", id: "deepseek-v4-pro" },
+						{ type: "model", id: "openrouter/deepseek/deepseek-v4.1-flash" },
 					])
 					const openCode = yield* list("/v1/models?harness=opencode&search=claude")
 					expect(openCode.status).toBe(200)
@@ -85,8 +86,16 @@ it("lists only authenticated catalog suggestions and accepts a listed or manuall
 					const cursor = modelPage(yield* Effect.promise(() => head.json())).next_page
 					expect(cursor).toBeTypeOf("string")
 					const tail = yield* list(`${deepSeekPath}&page=${cursor}`)
-					expect(modelPage(yield* Effect.promise(() => tail.json()))).toEqual({
+					const secondDeepSeekPage = modelPage(yield* Effect.promise(() => tail.json()))
+					expect(secondDeepSeekPage).toEqual({
 						data: [{ type: "model", id: "deepseek-v4-pro" }],
+						next_page: expect.any(String),
+					})
+					const lastDeepSeekPage = yield* list(
+						`${deepSeekPath}&page=${secondDeepSeekPage.next_page}`,
+					)
+					expect(modelPage(yield* Effect.promise(() => lastDeepSeekPage.json()))).toEqual({
+						data: [{ type: "model", id: "openrouter/deepseek/deepseek-v4.1-flash" }],
 						next_page: null,
 					})
 					expect((yield* list(`/v1/models?harness=opencode&page=${cursor}`)).status).toBe(400)

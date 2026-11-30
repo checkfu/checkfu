@@ -8,6 +8,7 @@ interface ModelCall {
 	readonly body: string
 	readonly model: string
 	readonly apiKey: string | ReadonlyArray<string> | undefined
+	readonly authorization: string | undefined
 }
 type ModelAnswer =
 	| { readonly redirect: string }
@@ -51,7 +52,13 @@ export const startScriptedMessagesServer = async (
 		void (async () => {
 			const body = await requestText(req)
 			const { model } = decodeModel(body)
-			const call = { path: req.url, body, model, apiKey: req.headers["x-api-key"] }
+			const call = {
+				path: req.url,
+				body,
+				model,
+				apiKey: req.headers["x-api-key"],
+				authorization: req.headers.authorization,
+			}
 			calls.push(call)
 			const callNumber = calls.length
 			const reply = await answer(call)

@@ -55,6 +55,8 @@ The harness runs the Agent's turn loop. Choose a harness when you create or upda
 
 Pi, DeepSeek, and OpenCode run in Durable Objects and start a workspace container when they need it. Codex runs the Codex App Server in a container, and Claude Code runs the Claude Agent SDK in a container. A custom harness runs at an endpoint configured by the deployment operator. Every harness uses the same Checkfu workspace tools, Agent-declared MCP, OpenAPI, and custom tools, and Session approvals and custom tool results. [Bring a custom harness](/guides/bring-a-custom-harness) · [Tools](/concepts/tools)
 
+The DeepSeek harness also accepts OpenRouter’s cataloged DeepSeek models. Set `OPENROUTER_API_KEY` for the deployment and use an OpenRouter model ID, such as `openrouter/deepseek/deepseek-v4.1-flash`. Checkfu records OpenRouter’s reported cost when the completed stream supplies it. [OpenRouter Messages API](https://openrouter.ai/docs/api/api-reference/anthropic-messages/create-messages?explorer=true)
+
 ## Versions
 
 A change to the Agent definition saves a new version. An update with unchanged values keeps the current version and can return a pending receipt while the read view catches up. The receipt's `version` gives the version to confirm. Each Session keeps its pinned version for its whole life.
