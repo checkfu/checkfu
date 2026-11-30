@@ -1398,6 +1398,50 @@ it.each([undefined, "choices"])(
 	},
 )
 
+it("distinguishes same-name Memory Stores and Skills by the IDs that will be mounted", async () => {
+	const api = server()
+	const store = { ...notes, name: "Shared" }
+	const otherStore = { ...store, id: "mstore_peer" }
+	const skill = { ...report, name: "Shared", version: 1 }
+	const otherSkill = { ...skill, id: "art_skill_peer" }
+	api.state.memoryStores = [store, otherStore]
+	api.state.existing.memoryStores = [store, otherStore]
+	api.state.artifacts = [skill, otherSkill]
+	api.state.existing.artifacts = [skill, otherSkill]
+	const page = await open()
+	try {
+		const { container } = page
+		await click(button(container, "Memory store"))
+		await click(button(container, "Skill"))
+		const stores = await vi.waitFor(() => chosenMount(container, otherStore.id))
+		const skills = await vi.waitFor(() => chosenMount(container, otherSkill.id))
+		expect(
+			Array.from(stores.options)
+				.slice(1)
+				.map((item) => item.textContent),
+		).toEqual([`Shared · ${store.id}`, `Shared · ${otherStore.id}`])
+		expect(
+			Array.from(skills.options)
+				.slice(1)
+				.map((item) => item.textContent),
+		).toEqual([`Shared (v1) · ${skill.id}`, `Shared (v1) · ${otherSkill.id}`])
+		await choose(stores, otherStore.id)
+		await choose(skills, otherSkill.id)
+		await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+		await submit(container.querySelector("form"))
+		expect(api.started().map(({ body }) => body)).toEqual([
+			expect.objectContaining({
+				resources: [
+					{ type: "memory_store", memory_store_id: otherStore.id, access: "read_write" },
+					{ type: "skill", artifact_id: otherSkill.id },
+				],
+			}),
+		])
+	} finally {
+		page.unmount()
+	}
+})
+
 it("displays the checked version even when the picker still has an older listing", async () => {
 	const api = server()
 	api.state.existing.artifacts = [{ ...report, version: 3 }]
