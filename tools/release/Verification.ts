@@ -1252,10 +1252,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.outputBrowser,
 		promise:
-			"Page to an earlier capture, preview and download its original bytes, then refresh after it is deleted",
+			"Reach saved files from the producing turn, page to an older capture and download its original bytes",
 		surfaces: ["ui"],
 		boundary:
-			"Chrome history pagination and download through the production dashboard Worker and API; 11 persisted captures, workspace and model fixtures, and independent SDK deletion and byte reads",
+			"Chrome keyboard focus, history pagination and native download through the production dashboard Worker and API; 11 persisted captures, workspace and model fixtures, and independent SDK deletion and byte reads",
 	},
 	{
 		id: "agent-mcp-tools",

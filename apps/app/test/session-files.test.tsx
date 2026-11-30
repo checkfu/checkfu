@@ -15,7 +15,10 @@ import { button, click, mount, newQueryClient, stubApi } from "./dom.tsx"
 
 const sessionId = "sess_record"
 
-const withOutput = async (check: (container: HTMLElement) => Promise<void>) => {
+const withOutput = async (
+	output: JsonSessionOutputs,
+	check: (container: HTMLElement) => Promise<void>,
+) => {
 	const container = document.createElement("div")
 	document.body.append(container)
 	try {
@@ -24,7 +27,7 @@ const withOutput = async (check: (container: HTMLElement) => Promise<void>) => {
 				Effect.gen(function* () {
 					yield* BrowserHost.mountEffect(
 						SessionOutput,
-						{ sessionId, turn: 0, recovery: 0 },
+						{ sessionId, turn: 0, recovery: 0, output, waiting: false },
 						container,
 					)
 					yield* Effect.promise(() => check(container))
@@ -285,6 +288,32 @@ it("discards a download queued while offline if the operator leaves the session"
 	}
 })
 
+it("cancels a native download preflight when the Files panel closes", async () => {
+	let signal: AbortSignal | null | undefined
+	const response = Promise.withResolvers<Response>()
+	vi.stubGlobal("fetch", (_path: string, init: RequestInit) => {
+		expect(init.method).toBe("HEAD")
+		signal = init.signal
+		return response.promise
+	})
+	const download = vi
+		.spyOn(HTMLAnchorElement.prototype, "click")
+		.mockImplementation(() => undefined)
+	await withOutput(saved, async (container) => {
+		const control = container.querySelector<HTMLButtonElement>(
+			`[aria-label="Download ${file.filename}"]`,
+		)
+		expect(control).not.toBeNull()
+		control?.click()
+		await waitFor(() => expect(signal?.aborted).toBe(false))
+	})
+	expect(signal?.aborted).toBe(true)
+	response.resolve(new Response(null, { status: 200 }))
+	await response.promise
+	await Promise.resolve()
+	expect(download).not.toHaveBeenCalled()
+})
+
 it("reports a malformed capture response without interrupting the session view", async () => {
 	stubApi(() => ({ body: { type: "session", id: sessionId } }))
 	const page = await mount(<SessionFiles sessionId={sessionId} turn={0} recovery={0} />)
@@ -307,12 +336,11 @@ it(
 			content_type: "text/html",
 			size: new TextEncoder().encode(source).byteLength,
 		}
-		stubApi(() => ({ body: { ...saved, files: [html] } }))
 		const fetch = globalThis.fetch
 		vi.stubGlobal("fetch", (input: string, init: RequestInit) =>
 			input.endsWith("/content") ? Promise.resolve(new Response(source)) : fetch(input, init),
 		)
-		await withOutput(async (container) => {
+		await withOutput({ ...saved, files: [html] }, async (container) => {
 			await waitFor(() => expect(container.textContent).toContain("index.html"))
 			const control = container.querySelector<HTMLButtonElement>(
 				'[aria-label="Preview index.html"]',
@@ -356,7 +384,7 @@ it(
 					: { data: [capture], next_page: "2" }
 				: saved,
 		}))
-		await withOutput(async (container) => {
+		await withOutput(saved, async (container) => {
 			await waitFor(() => expect(container.textContent).toContain(file.filename))
 			expect(sent.some(({ path }) => path.includes("/history"))).toBe(false)
 			button(container, "Output history").click()
