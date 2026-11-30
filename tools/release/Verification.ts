@@ -24,6 +24,7 @@ const suite = {
 	clients: "tools/release/Package.test.ts",
 	ui: "apps/app/test/user-journey.test.tsx",
 	uiSessionDiagnostics: "apps/app/test/session-diagnostics.test.ts",
+	browserSessionToolIssues: "apps/app/test/browser-session-tool-issues.test.ts",
 	browser: "apps/app/test/browser-agent-journey.test.ts",
 	browserAuth: "apps/app/test/browser-auth.test.ts",
 	browserTranscript: "apps/app/test/browser-transcript-search.test.ts",
@@ -951,6 +952,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"Chrome controls and native download; production dashboard Worker and HTTP/domain; independent SDK compares the inspected payload and every exported event identity",
 		notApplicable: "Only the dashboard has a session details panel and browser trace download",
+	},
+	{
+		id: "browser-session-tool-issues",
+		group: "browser",
+		file: suite.browserSessionToolIssues,
+		promise:
+			"Find failed and denied tool calls across the saved Session history and inspect their original details",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome and the production dashboard Worker with controlled saved tool events across two HTTP cursors",
+		notApplicable: "Only the dashboard shows a list of tool calls to review in Session details",
 	},
 	{
 		id: "ui-session-event-paging",
