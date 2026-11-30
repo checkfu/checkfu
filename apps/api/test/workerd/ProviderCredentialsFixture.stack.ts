@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import { checkfuApiWorkers, publishDomainOnlyWhenRouted } from "../../../../alchemy.run.ts"
 import { ApiWorker } from "../../src/Api.ts"
+import { COMPATIBILITY_DATE } from "../../src/Compatibility.ts"
 import { customDomains } from "../../src/CustomDomain.ts"
 import PiHarnessWithFixtureNetwork from "./OAuthPiHarnessWorker.ts"
 
@@ -14,7 +15,16 @@ export default Alchemy.Stack(
 		providers: Layer.mergeAll(Cloudflare.providers(), domainProviders()),
 		state: Alchemy.localState(),
 	},
-	Effect.map(ApiWorker, (api) => ({ url: api.url })).pipe(
+	Effect.gen(function* () {
+		const api = yield* ApiWorker
+		yield* Cloudflare.Worker("McpWorker", {
+			main: import.meta.resolve("../../../mcp/src/Worker.ts"),
+			compatibility: { date: COMPATIBILITY_DATE },
+			observability: { enabled: false },
+			env: { API: api },
+		})
+		return { url: api.url }
+	}).pipe(
 		Effect.provide([
 			checkfuApiWorkers[0],
 			PiHarnessWithFixtureNetwork,

@@ -54,29 +54,40 @@ it("uses the requested key and returns only credential metadata and scrubbed res
 	}
 })
 
-it("refuses a different provider, any other URL, and a revoked key before dispatch", async () => {
-	const db = makeCustodyDatabase()
-	const network = vi.fn<typeof fetch>(async () => new Response())
-	const store = makeProviderCredentials(db.sql, network, () => 0)
-	try {
-		store.create(first, "openai", "First", Redacted.make(tokenA))
-		expect(
-			(await store.dispatch(first, "openrouter", request("https://openrouter.ai/api/v1/messages")))
-				.status,
-		).toBe(403)
-		expect((await store.dispatch(first, "openai", request(`${dest}?echo=1`))).status).toBe(403)
-		expect(
-			(await store.dispatch(first, "openai", request("https://example.com/v1/responses"))).status,
-		).toBe(403)
-		store.revoke(first)
-		expect(store.get(first)).toBeNull()
-		expect(store.create(first, "openai", "Replacement", Redacted.make(tokenB))).toBeNull()
-		expect((await store.dispatch(first, "openai", request())).status).toBe(403)
-		expect(network).not.toHaveBeenCalled()
-	} finally {
-		db.close()
-	}
-})
+it(
+	"refuses a different provider, any other URL, and a revoked key before dispatch",
+	{
+		tags: ["acceptance", "provider-credential-dispatch-guard"],
+	},
+	async () => {
+		const db = makeCustodyDatabase()
+		const network = vi.fn<typeof fetch>(async () => new Response())
+		const store = makeProviderCredentials(db.sql, network, () => 0)
+		try {
+			store.create(first, "openai", "First", Redacted.make(tokenA))
+			expect(
+				(
+					await store.dispatch(
+						first,
+						"openrouter",
+						request("https://openrouter.ai/api/v1/messages"),
+					)
+				).status,
+			).toBe(403)
+			expect((await store.dispatch(first, "openai", request(`${dest}?echo=1`))).status).toBe(403)
+			expect(
+				(await store.dispatch(first, "openai", request("https://example.com/v1/responses"))).status,
+			).toBe(403)
+			store.revoke(first)
+			expect(store.get(first)).toBeNull()
+			expect(store.create(first, "openai", "Replacement", Redacted.make(tokenB))).toBeNull()
+			expect((await store.dispatch(first, "openai", request())).status).toBe(403)
+			expect(network).not.toHaveBeenCalled()
+		} finally {
+			db.close()
+		}
+	},
+)
 
 it("does not follow or expose the location of a redirect", async () => {
 	const db = makeCustodyDatabase()

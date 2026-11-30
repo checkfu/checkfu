@@ -1,7 +1,22 @@
-import { expect, it } from "vitest"
+import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import { startAlchemyDev, stripAnsi } from "./WorkerdStack.ts"
+
+const startProviderWorker = (baseUrl: string, signal?: AbortSignal) =>
+	startAlchemyDev(baseUrl, baseUrl, undefined, {
+		canonicalOpenAI: true,
+		oauthProviderUrl: baseUrl + "/responses",
+		...(signal === undefined ? {} : { signal }),
+		fixture: {
+			config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
+			stack: "ProviderCredentialsFixture",
+			worker: "ApiWorker",
+			harness: true,
+		},
+	})
 
 it(
 	"uses each agent's chosen key and refuses a revoked key before another request",
@@ -18,17 +33,7 @@ it(
 		}))
 		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
 		try {
-			worker = await startAlchemyDev(provider.baseUrl, provider.baseUrl, undefined, {
-				canonicalOpenAI: true,
-				oauthProviderUrl: `${provider.baseUrl}/responses`,
-				signal,
-				fixture: {
-					config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
-					stack: "ProviderCredentialsFixture",
-					worker: "ApiWorker",
-					harness: true,
-				},
-			})
+			worker = await startProviderWorker(provider.baseUrl, signal)
 			const api = piSessionHelpers({
 				baseUrl: () => worker?.baseUrl ?? "",
 				agentId: () => "",
@@ -134,3 +139,155 @@ it(
 		}
 	},
 )
+
+describe("Agent model credentials through public clients", () => {
+	let installed: Awaited<ReturnType<typeof installCodingClients>> | undefined
+	let provider: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>> | undefined
+	let worker: Awaited<ReturnType<typeof startProviderWorker>> | undefined
+	let environmentId: string | undefined
+
+	beforeAll(async () => {
+		installed = await installCodingClients()
+		provider = await startFakeOpenAIResponsesServer((request) => ({
+			kind: "reply",
+			text: `Echo: ${request.lastUserText}`,
+		}))
+		worker = await startProviderWorker(provider.baseUrl)
+		const baseUrl = worker.baseUrl
+		const api = piSessionHelpers({
+			baseUrl: () => baseUrl,
+			agentId: () => "",
+			environmentId: () => "",
+		})
+		environmentId = (
+			await api.createResource("/v1/environments", { name: "Reading list workspace" })
+		).id
+	}, 300_000)
+
+	afterAll(async () => {
+		try {
+			await worker?.stop()
+		} finally {
+			try {
+				await provider?.close()
+			} finally {
+				await installed?.close()
+			}
+		}
+	}, 30_000)
+
+	for (const surface of ["sdk", "cli", "yaml", "mcp"] as const) {
+		it(
+			`uses the credential selected by ${surface} and refuses a further turn after revocation`,
+			{ timeout: 90_000, tags: ["acceptance", `provider-model-binding-${surface}`] },
+			async ({ task, signal }) => {
+				if (!installed || !provider || !worker || !environmentId) {
+					throw new Error("The native provider credential fixture did not start")
+				}
+				Object.assign(task.meta, { candidateIntegrity: installed.candidateIntegrity })
+				const baseUrl = worker.baseUrl
+				const api = piSessionHelpers({
+					baseUrl: () => baseUrl,
+					agentId: () => "",
+					environmentId: () => "",
+				})
+				const id = ProviderCredentialId.make("pcrd_" + crypto.randomUUID().replaceAll("-", ""))
+				const key = `reading-list-fixture-${surface}`
+				const credentialPath = `/v1/provider_credentials/${id}`
+				const saved = await api.apiFetch(credentialPath, {
+					method: "PUT",
+					body: { provider: "openai", key, display_name: "Reading list credential" },
+				})
+				expect(saved.status).toBe(200)
+				expect(await saved.text()).not.toContain(key)
+
+				const input = {
+					name: "Reading list helper",
+					model: { id: "gpt-4o-mini", provider_credential_id: id },
+				}
+				const entry = await installed.connect(baseUrl, "", environmentId, signal)
+				const mcpUrl = stripAnsi(worker.logs.join("")).match(
+					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
+				)?.[1]
+				if (surface === "mcp" && mcpUrl === undefined) {
+					throw new Error("MCP Worker did not start")
+				}
+				const mcp =
+					surface === "mcp"
+						? await codingMcpClient(`${mcpUrl}/mcp`, baseUrl, "", environmentId)
+						: undefined
+				let agent: { readonly id: string } | undefined
+				try {
+					agent =
+						surface === "mcp"
+							? await mcp?.createAgent(input)
+							: await entry.createAgent(surface, input)
+				} finally {
+					await mcp?.close()
+				}
+				if (agent === undefined) {
+					throw new Error("The client did not return an Agent ID")
+				}
+				const pinned = await api.pollResourceReady<{ readonly version: number }>(
+					`/v1/agents/${agent.id}`,
+				)
+				expect(pinned).toMatchObject({ model: input.model })
+				const client = await installed.connect(baseUrl, agent.id, environmentId, signal)
+				const sessionMcp =
+					surface === "mcp"
+						? await codingMcpClient(`${mcpUrl}/mcp`, baseUrl, agent.id, environmentId)
+						: undefined
+				try {
+					const driver = surface === "mcp" ? sessionMcp?.driver : client[surface]
+					if (driver === undefined) {
+						throw new Error("The MCP client is unavailable")
+					}
+					const session = await driver.create([])
+					const path = `/v1/sessions/${session.id}`
+					const initial = await api.waitForSession(session.id, (state) => state.status === "idle")
+					expect(initial).toMatchObject({
+						agent: { id: agent.id, version: pinned.version, model: input.model },
+					})
+					const requestsBefore = provider.requests.length
+					const prompt = "Sort the two titles in the reading list."
+					await driver.send(session.id, prompt)
+					await api.waitForSession(
+						session.id,
+						(state) => state.status === "idle" && state.turn === 1,
+					)
+					const published = (await api.listAllEvents(session.id)).filter(
+						({ type }) => type === "agent.message",
+					)
+					expect(published).toMatchObject([{ content: [{ text: `Echo: ${prompt}` }] }])
+					expect(
+						provider.requests.slice(requestsBefore).map(({ authorization, lastUserText }) => ({
+							usedSelectedCredential: authorization === `Bearer ${key}`,
+							task: lastUserText,
+						})),
+					).toEqual([{ usedSelectedCredential: true, task: prompt }])
+					const receipts = await api.apiJson(`${path}/usage/requests`)
+					expect(receipts).toMatchObject({
+						status: 200,
+						body: { data: [{ turn: 1, status: "settled" }] },
+					})
+
+					expect((await api.apiFetch(credentialPath, { method: "DELETE" })).status).toBe(204)
+					await driver.send(session.id, "Check the original reading list again.")
+					await api.waitForSession(
+						session.id,
+						(state) => state.status === "idle" && state.turn === 2,
+					)
+					expect(provider.requests).toHaveLength(requestsBefore + 1)
+					const later = await api.listAllEvents(session.id)
+					expect(later.filter(({ type }) => type === "session.error")).toMatchObject([
+						{ error: { type: "model_credential_unavailable" } },
+					])
+					expect(later.filter(({ type }) => type === "agent.message")).toEqual(published)
+					expect(await api.apiJson(`${path}/usage/requests`)).toEqual(receipts)
+				} finally {
+					await sessionMcp?.close()
+				}
+			},
+		)
+	}
+})

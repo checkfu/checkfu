@@ -9,6 +9,7 @@ for await (const chunk of process.stdin) {
 const input = JSON.parse(Buffer.concat(chunks).toString())
 const client = new Checkfu({ baseUrl, apiKey, maxRetries: 0 })
 const operations = {
+	createAgent: async () => client.waitForPending(await client.agents.create(input)),
 	upload: () =>
 		client.files.upload({ filename: input.filename, body: Buffer.from(input.bytes, "base64") }),
 	create: async () => client.waitForPending(await client.sessions.create(input)),
