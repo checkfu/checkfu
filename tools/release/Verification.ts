@@ -883,6 +883,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "Transcript search finds and highlights recorded messages in the dashboard",
 	},
 	{
+		id: "browser-agent-version-history",
+		group: "browser",
+		file: suite.browser,
+		promise:
+			"Open Agent history on demand, retry an older page, jump to a saved revision and start a Session from the selected version",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome with built dashboard and production Agent history, real version cursors and independent persisted Session pin reads; one older-page response is substituted",
+		notApplicable: "The on-demand version picker is a dashboard control",
+	},
+	{
 		id: "browser-session-list-return",
 		group: "browser",
 		file: suite.browserSessionNavigation,

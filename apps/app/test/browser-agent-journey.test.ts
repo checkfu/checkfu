@@ -137,6 +137,7 @@ it.skipIf(!required && !chrome)(
 		tags: [
 			"acceptance",
 			"browser-agent-conflict",
+			"browser-agent-version-history",
 			"browser-task-start",
 			"browser-session-diagnostics",
 			"browser-integration-examples",
@@ -159,17 +160,40 @@ it.skipIf(!required && !chrome)(
 					try {
 						const name = "Browser report agent"
 						const draft = "My unsaved browser description"
+						const originalSystem = "Keep titles exactly as supplied."
 						const newerSystem = "Keep the teammate's latest instructions."
-						const agent = await other.waitForPending(await other.agents.create({ name, model }))
+						const agent = await other.waitForPending(
+							await other.agents.create({ name, model, system: originalSystem }),
+						)
 						let pausedTranscript:
 							| { readonly path: string; readonly release: Promise<void>; requested: boolean }
 							| undefined
 						let limitEnvironmentList = false
 						let failingEnvironment: string | undefined
 						const environmentPages: Array<string | null> = []
+						const versionPages: Array<string | null> = []
+						let refuseOlderVersions = true
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
 							const url = new URL(request.url)
+							if (request.method === "GET" && url.pathname === `/v1/agents/${agent.id}/versions`) {
+								const cursor = url.searchParams.get("page")
+								versionPages.push(cursor)
+								if (cursor !== null && refuseOlderVersions) {
+									refuseOlderVersions = false
+									return Response.json(
+										{
+											error: {
+												type: "service_unavailable",
+												message: "Version history is temporarily unavailable.",
+											},
+										},
+										{ status: 503 },
+									)
+								}
+								url.searchParams.set("limit", "2")
+								return apiFetch(new Request(url, request))
+							}
 							const queued = pausedTranscript
 							if (queued !== undefined && url.pathname === queued.path) {
 								queued.requested = true
@@ -288,7 +312,26 @@ it.skipIf(!required && !chrome)(
 										'(document.body?.innerText ?? "").includes(' + JSON.stringify(draft) + ")",
 									),
 								).toBe(true)
-								await click("a", "View revision 2")
+								expect(versionPages).toEqual([])
+								await click("button", "Version history")
+								await view(detail, "Version 3 (current)")
+								await click("button", "Older versions")
+								await view(detail, "Version history is temporarily unavailable.")
+								await click("button", "Try again")
+								await click("a", "Version 1")
+								await view(detail, "Read-only revision")
+								await view(detail, originalSystem)
+								expect(await evaluate<string>("location.search")).toBe("?version=1")
+								expect(versionPages).toEqual([null, expect.any(String), versionPages[1]])
+								expect(
+									(await other.agents.versions.list(agent.id, { limit: 2 })).data.map(
+										({ version }) => version,
+									),
+								).toEqual([3, 2])
+								await click("a", "View current agent")
+								await view(detail, "v3")
+								await click("button", "Version history")
+								await click("a", "Version 2")
 								await view(detail, "Read-only revision")
 								await click("a", "Start session")
 								await view("/sessions/new", "Task")
@@ -582,7 +625,8 @@ it.skipIf(!required && !chrome)(
 									expect(example).not.toContain(TEST_API_KEY)
 								}
 								await verifyCliExample(3)
-								await click("a", "View revision 2")
+								await click("button", "Version history")
+								await click("a", "Version 2")
 								await view(detail, "Read-only revision")
 								await verifyCliExample(2)
 								expect((await other.sessions.list()).data.map((value) => value.id)).toEqual([
