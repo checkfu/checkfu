@@ -6,6 +6,8 @@ import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
 import { startFakeMcpServer } from "./FakeMcpServer.ts"
+import { startFakeOpenAIResponsesServer } from "./FakeOpenAIResponsesServer.ts"
+import type { FakeOpenAIAction, RecordedOpenAIRequest } from "./FakeOpenAIResponsesServer.ts"
 import {
 	productJourneyPrompt,
 	productJourneyRepo,
@@ -24,6 +26,7 @@ import { piSessionHelpers } from "./PiSessionStack.ts"
 import { startAlchemyDev } from "./WorkerdStack.ts"
 
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
+let openAI: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
 let redirectTarget: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>>
 let github: Awaited<ReturnType<typeof startFakeGitHubServer>>
@@ -104,6 +107,22 @@ const productCustomAnswer = (request: CustomHarnessRequest): CustomHarnessRespon
 		: { version: 1, type: "reply", text: step.text }
 }
 
+const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.lastUserText !== productJourneyPrompt) {
+		return { kind: "http_error", status: 400, message: "Unknown handoff prompt." }
+	}
+	const step = productJourneyStep(
+		(_id, index) => {
+			const text = request.toolOutputs[index]
+			return text === undefined ? undefined : { text }
+		},
+		(name) => request.toolNames.includes(name),
+	)
+	return "tool" in step
+		? { kind: "tool_call", name: step.tool, arguments: step.input }
+		: { kind: "reply", text: step.text }
+}
+
 const helpers = () =>
 	piSessionHelpers({
 		baseUrl: () => worker.baseUrl,
@@ -122,7 +141,7 @@ const expectWorkspaceWrite = async (sessionId: string, turn: number, path: strin
 }
 
 const startHarnesses = (stage?: string) =>
-	startAlchemyDev("http://127.0.0.1:1", github.baseUrl, stage, {
+	startAlchemyDev(openAI.baseUrl, github.baseUrl, stage, {
 		anthropicBaseUrl: provider.baseUrl,
 		deepSeekBaseUrl: provider.baseUrl,
 		customHarness: custom.registration,
@@ -173,6 +192,7 @@ const artifactDataScript = (request: CustomHarnessRequest): CustomHarnessRespons
 }
 
 beforeAll(async () => {
+	openAI = await startFakeOpenAIResponsesServer(productOpenAIAnswer)
 	github = await startFakeGitHubServer([
 		{
 			name: productJourneyRepo,
@@ -305,6 +325,7 @@ afterAll(async () => {
 		await worker?.stop()
 	} finally {
 		await Promise.all([
+			openAI?.close(),
 			provider?.close(),
 			redirectTarget?.close(),
 			custom?.close(),
@@ -314,7 +335,7 @@ afterAll(async () => {
 }, 60_000)
 
 const productModels = {
-	pi: "anthropic/claude-sonnet-5-5",
+	pi: "gpt-4o-mini",
 	opencode: "anthropic/claude-sonnet-5-5",
 	deepseek: "deepseek-flash",
 	custom: "research-v1",
@@ -556,6 +577,7 @@ it(
 	{ tags: ["acceptance", "deepseek-session"], timeout: 300_000 },
 	async () => {
 		const { createResource, replyAfterTurn, listAllEvents, outputsAt, fileBytes } = helpers()
+		const firstRequest = provider.calls.length
 		const agent = await createResource<{ id: string; harness: string }>("/v1/agents", {
 			name: "DeepSeek workerd test",
 			harness: "deepseek",
@@ -576,12 +598,9 @@ it(
 		expect(await replyAfterTurn(session.id, "What was the animal?", 2)).toBe(
 			"The animal was an otter.",
 		)
-		expect(
-			provider.calls.filter(({ model }) => model === "deepseek-flash").map(({ model }) => model),
-		).toEqual(["deepseek-flash", "deepseek-flash"])
-		expect(provider.calls.filter(({ model }) => model === "deepseek-flash")[1]?.body).toContain(
-			"The animal is an otter.",
-		)
+		const modelRequests = provider.calls.slice(firstRequest)
+		expect(modelRequests.map(({ model }) => model)).toEqual(["deepseek-flash", "deepseek-flash"])
+		expect(modelRequests[1]?.body).toContain("The animal is an otter.")
 		expect(
 			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
 		).toHaveLength(2)

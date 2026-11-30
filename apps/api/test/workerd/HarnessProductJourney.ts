@@ -47,20 +47,26 @@ const steps: ReadonlyArray<Step> = [
 ]
 
 export const productJourneyStep = (
-	resultFor: (id: string) => { readonly text: string; readonly isError: boolean } | undefined,
+	resultFor: (
+		id: string,
+		index: number,
+	) => { readonly text: string; readonly isError?: boolean } | undefined,
 	offers: (name: string) => boolean,
 ):
 	| { readonly text: string }
 	| { readonly tool: string; readonly input: Schema.JsonObject; readonly id: string } => {
 	for (const [index, step] of steps.entries()) {
 		const id = `toolu_handoff_${index}`
-		const result = resultFor(id)
+		const result = resultFor(id, index)
 		if (result === undefined) {
 			return offers(step.name)
 				? { tool: step.name, input: step.input, id }
 				: { text: `Missing tool ${step.name}.` }
 		}
-		if (result.isError !== (step.isError === true) || !result.text.includes(step.expected)) {
+		if (
+			(result.isError !== undefined && result.isError !== (step.isError === true)) ||
+			!result.text.includes(step.expected)
+		) {
 			return { text: `Unexpected ${step.name} result: ${result.text}` }
 		}
 		if (step.name === "save_artifact") {
