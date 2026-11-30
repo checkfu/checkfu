@@ -8,7 +8,12 @@ import * as Effect from "effect/Effect"
 import * as Exit from "effect/Exit"
 import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { Agent, AgentState, AgentStateSnapshot } from "../src/Agent/Agent.aggregate.ts"
+import {
+	AGENT_STATE_SCHEMA_VERSION,
+	Agent,
+	AgentState,
+	AgentStateSnapshot,
+} from "../src/Agent/Agent.aggregate.ts"
 import { AgentVersionId } from "../src/Agent/AgentVersion.id.ts"
 import { AgentArchivedError } from "../src/Agent/AgentArchived.rejection.ts"
 import { AgentNotFound } from "../src/Agent/AgentNotFound.rejection.ts"
@@ -50,80 +55,46 @@ const standardConfiguration = {
 } as const
 
 describe("Agents", () => {
-	it("reads stored Agent facts from before harness selection", () => {
+	it("round-trips current Agent facts with their full configuration", () => {
 		const codec = Schema.toCodecJson(Schema.Union([AgentCreated, AgentUpdated]))
-		const { harness: _harness, metadata: _metadata, ...stored } = standardConfiguration
 		for (const [_tag, version] of [
 			["agent.created", 1],
 			["agent.updated", 2],
 		] as const) {
 			const fact = {
 				_tag,
-				...stored,
-				name: "Retained Agent",
+				...standardConfiguration,
+				model: {
+					id: standardConfiguration.model.id,
+					provider_credential_id: "pcrd_00000000000000000000000000000001",
+				},
+				name: "Provider key example",
 				version,
 				version_id: `aver_${version}`,
 			}
-			const event = Schema.decodeSync(codec)(fact)
-			expect(event.harness).toBe("pi")
-			expect(Schema.encodeSync(codec)(event)).toEqual({
-				...fact,
-				model: { ...fact.model, provider_credential_id: "" },
-				harness: "pi",
-				metadata: EMPTY_RESOURCE_METADATA,
-			})
+			expect(Schema.encodeSync(codec)(Schema.decodeSync(codec)(fact))).toEqual(fact)
+			const { harness: _harness, ...missingHarness } = fact
+			expect(() => Schema.decodeSync(codec)(missingHarness)).toThrow()
+			const { provider_credential_id: _credential, ...model } = fact.model
+			expect(() => Schema.decodeSync(codec)({ ...fact, model })).toThrow()
 		}
 	})
 
-	it("recovers an earlier Agent snapshot and writes the current version", () => {
+	it("reads and writes only the current Agent snapshot", () => {
 		const codec = Schema.toCodecJson(AgentStateSnapshot)
-		const {
-			harness: _harness,
-			metadata: _metadata,
-			provider_credential_id: _credential,
-			...initial
-		} = Agent.definition.initial
-		const retained = {
-			...initial,
+		const state = {
+			...Agent.definition.initial,
 			status: "active",
 			version: 2,
 			current_version_id: "aver_2",
-			name: "Retained Agent",
-			model_id: "gpt-5.4",
-		}
-		const state = Schema.decodeSync(codec)({ schema_version: 1, state: retained })
-		expect(state).toEqual({
-			...retained,
-			harness: "pi",
-			metadata: EMPTY_RESOURCE_METADATA,
-			provider_credential_id: "",
-		})
-		expect(Schema.encodeSync(codec)(state)).toEqual({ schema_version: 4, state })
-		for (const harness of AGENT_HARNESSES) {
-			const versioned = Schema.decodeSync(codec)({
-				schema_version: 2,
-				state: { ...retained, harness },
-			})
-			expect(versioned).toEqual({
-				...retained,
-				harness,
-				metadata: EMPTY_RESOURCE_METADATA,
-				provider_credential_id: "",
-			})
-			expect(Schema.encodeSync(codec)(versioned)).toEqual({ schema_version: 4, state: versioned })
-		}
-		expect(() => Schema.decodeSync(codec)({ schema_version: 2, state: retained })).toThrow()
-		expect(
-			Schema.decodeSync(codec)({
-				schema_version: 3,
-				state: { ...retained, harness: "pi" },
-			}),
-		).toEqual({
-			...retained,
-			harness: "pi",
-			metadata: EMPTY_RESOURCE_METADATA,
-			provider_credential_id: "",
-		})
+			name: "Provider key example",
+			model_id: standardConfiguration.model.id,
+			provider_credential_id: "pcrd_00000000000000000000000000000001",
+		} as const
+		const snapshot = { schema_version: AGENT_STATE_SCHEMA_VERSION, state }
+		expect(Schema.encodeSync(codec)(state)).toEqual(snapshot)
+		expect(Schema.decodeSync(codec)(snapshot)).toEqual(state)
+		expect(() => Schema.decodeSync(codec)({ ...snapshot, schema_version: 3 })).toThrow()
 	})
 
 	it.effect("pins a new agent version when only its inference credential changes", () => {
@@ -171,91 +142,15 @@ describe("Agents", () => {
 		)
 	})
 
-	it("round-trips retained harness labels and refuses empty ones in snapshots", () => {
+	it("round-trips every current harness in Agent state", () => {
 		const encode = Schema.encodeSync(AgentState)
 		const decode = Schema.decodeUnknownSync(AgentState)
-		for (const harness of [...AGENT_HARNESSES, "retained-harness"]) {
+		for (const harness of AGENT_HARNESSES) {
 			const state = { ...Agent.definition.initial, harness }
 			expect(decode(encode(state))).toEqual(state)
 		}
-		const invalid = { ...Agent.definition.initial, harness: "" }
-		expect(() => encode(invalid)).toThrow()
-		expect(() => decode(invalid)).toThrow()
+		expect(() => decode({ ...Agent.definition.initial, harness: "" })).toThrow()
 	})
-
-	it.effect(
-		"replays a retained harness label without admitting it on newly written versions",
-		() => {
-			const agent = Agent.ref("agent_retained_harness")
-			const first = AgentVersionId.make("aver_retained_harness")
-			const second = AgentVersionId.make("aver_migrated_harness")
-			const historicalHarness = "retained-harness"
-			const config = { ...standardConfiguration, name: "Retained agent" }
-			const snapshot = { ...Agent.definition.initial, harness: historicalHarness }
-			const decodeSnapshot = Schema.decodeSync(AgentStateSnapshot)
-			const { metadata: _metadata, ...versionTwo } = snapshot
-			expect(decodeSnapshot({ schema_version: 2, state: versionTwo })).toEqual(snapshot)
-			const { harness: _harness, ...versionOne } = versionTwo
-			expect(decodeSnapshot({ schema_version: 1, state: versionOne })).toEqual({
-				...snapshot,
-				harness: "pi",
-				metadata: EMPTY_RESOURCE_METADATA,
-			})
-			const currentSnapshot = { ...snapshot, metadata: '{"purpose":"retention"}' }
-			expect(decodeSnapshot({ schema_version: 3, state: currentSnapshot })).toEqual(currentSnapshot)
-			const { harness: _originalHarness, ...oldConfiguration } = config
-			expect(
-				Schema.decodeSync(AgentCreated)({
-					_tag: "agent.created",
-					...oldConfiguration,
-					version: 1,
-					version_id: first,
-				}),
-			).toMatchObject({ harness: "pi" })
-			expect(() =>
-				Schema.decodeUnknownSync(CreateAgent)({
-					_tag: "CreateAgent",
-					...config,
-					agent_id: agent.id,
-					version_id: first,
-					harness: historicalHarness,
-				}),
-			).toThrow()
-			return story(
-				Story.given(
-					agent,
-					new AgentCreated({
-						...config,
-						harness: historicalHarness,
-						version: 1,
-						version_id: first,
-					}),
-				),
-				Story.view(AgentView, agent, { version: 1, harness: historicalHarness }),
-				Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
-					id: first,
-					harness: historicalHarness,
-				}),
-				Story.when(
-					new UpdateAgent({
-						agent_id: agent.id,
-						expected_version: 1,
-						next_version_id: second,
-						configuration: config,
-					}),
-				),
-				Story.then(agent, new AgentUpdated({ ...config, version: 2, version_id: second })),
-				Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 1), {
-					id: first,
-					harness: historicalHarness,
-				}),
-				Story.view(AgentVersionByNumberView, agentVersionLookupKey(agent.id, 2), {
-					id: second,
-					harness: "pi",
-				}),
-			)
-		},
-	)
 
 	it.effect("keeps the harness on each version after a harness-only update", () => {
 		const agent = Agent.ref("agent_harness")

@@ -1,6 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
-import { agentConfigurationFields, agentEventConfigurationFields } from "./AgentConfiguration.ts"
+import { agentConfigurationFields } from "./AgentConfiguration.ts"
 import { PositiveInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentArchivedError } from "./AgentArchived.rejection.ts"
@@ -10,7 +10,7 @@ import { AgentVersionId } from "./AgentVersion.id.ts"
 export class AgentUpdated extends Domain.Event("agent.updated", {
 	version: PositiveInt,
 	version_id: AgentVersionId,
-	...agentEventConfigurationFields,
+	...agentConfigurationFields,
 }) {}
 
 export class AgentVersionConflict extends Domain.Rejection(

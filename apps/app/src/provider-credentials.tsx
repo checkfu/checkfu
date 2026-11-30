@@ -62,7 +62,7 @@ const providerCredentials = queryOptions({
 		) {
 			throw new Error("The provider credential list is invalid.")
 		}
-		return body.data
+		return body.data.map(({ id, provider, display_name }) => ({ id, provider, display_name }))
 	},
 	retry: false,
 })

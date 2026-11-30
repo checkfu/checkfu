@@ -9,6 +9,7 @@ import { Checkfu } from "@checkfu/domain/Checkfu.model"
 import { Webhooks } from "@checkfu/domain/Webhooks.model"
 import { ApiCalls } from "../../src/Api.ts"
 import { DOCUMENT_TABLES } from "../../src/ArtifactData/ArtifactDocuments.ts"
+import { PROVIDER_CREDENTIALS_TABLE } from "../../src/Connection/ProviderCredentials.ts"
 import { CUSTODY_TABLES } from "../../src/Connection/SecretCustody.ts"
 import { OAUTH_GRANTS_TABLE, StoredOAuthGrant } from "../../src/Connection/OAuthGrantStore.ts"
 import {
@@ -54,6 +55,7 @@ export type PersistedKind =
 	| "webhook-record"
 	| "webhook-callback"
 	| "vault-table"
+	| "provider-credential-table"
 	| "vault-record"
 	| "artifact-data-table"
 	| "artifact-object"
@@ -90,6 +92,8 @@ export const RULES: Readonly<Record<PersistedKind, string>> = {
 		"Webhook fan-out callbacks are routed by shard and callback name. Subscriber enqueue retries stop after fourteen days. Cleanup is due twenty-four hours after the scan and retries settle. Unacknowledged alarms can remain scheduled beyond either deadline. Keep names and payloads readable while those jobs can still run.",
 	"vault-table":
 		"The table already exists in every vault's connection object and holds its secrets, and `CREATE TABLE IF NOT EXISTS` leaves an existing table as it is. Add a column with a separate `ALTER TABLE` step, or use a new table.",
+	"provider-credential-table":
+		"Credential metadata, custody, and revocation use this deployment-wide table.",
 	"vault-record":
 		"Private grants persist across restarts and deployments. Keep each stored version readable, including pending refresh intents and erased epochs; never reset an unreadable record to a fresh epoch.",
 	"artifact-data-table":
@@ -492,6 +496,11 @@ export const persistedShapes: ReadonlyArray<PersistedShape> = [
 	...WEBHOOK_CALLBACKS,
 	...VAULT_TABLES,
 	{
+		id: "provider-credential-table:provider_credentials",
+		kind: "provider-credential-table",
+		schema: Schema.Literal(PROVIDER_CREDENTIALS_TABLE),
+	},
+	{
 		id: "vault-table:oauth_grants",
 		kind: "vault-table",
 		schema: Schema.Literal(OAUTH_GRANTS_TABLE),
@@ -548,6 +557,7 @@ export const registryProblems = (
 		"webhook-record",
 		"webhook-callback",
 		"vault-table",
+		"provider-credential-table",
 		"artifact-data-table",
 		"artifact-object",
 		"artifact-marks",

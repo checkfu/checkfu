@@ -1,26 +1,42 @@
-import type {
+import {
+	CredentialDisplayName,
+	CredentialSecret,
 	ProviderCredential,
 	ProviderCredentialId,
 	ProviderCredentialProvider,
 } from "@checkfu/sdk/Schemas"
 import * as Context from "effect/Context"
 import type * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
 
 export const PROVIDER_CREDENTIAL_REGISTRY = "model-provider-credentials"
 export const MODEL_PROVIDER_HEADER = "x-checkfu-model-provider"
 
-export type ProviderCredentialAdminCalls = {
-	readonly listProviderCredentials: () => Effect.Effect<ReadonlyArray<ProviderCredential>>
-	readonly getProviderCredential: (
-		id: ProviderCredentialId,
-	) => Effect.Effect<ProviderCredential | null>
-	readonly createProviderCredential: (
-		id: ProviderCredentialId,
-		provider: ProviderCredentialProvider,
-		name: string,
-		secret: string,
-	) => Effect.Effect<ProviderCredential | null>
-	readonly revokeProviderCredential: (id: ProviderCredentialId) => Effect.Effect<void>
+export const ProviderCredentialCalls = {
+	listProviderCredentials: {
+		args: Schema.Tuple([]),
+		result: Schema.Array(ProviderCredential),
+	},
+	getProviderCredential: {
+		args: Schema.Tuple([ProviderCredentialId]),
+		result: Schema.NullOr(ProviderCredential),
+	},
+	createProviderCredential: {
+		args: Schema.Tuple([
+			ProviderCredentialId,
+			ProviderCredentialProvider,
+			CredentialDisplayName,
+			CredentialSecret.value,
+		]),
+		result: Schema.NullOr(ProviderCredential),
+	},
+	revokeProviderCredential: { args: Schema.Tuple([ProviderCredentialId]), result: Schema.Void },
+} as const
+type Calls = typeof ProviderCredentialCalls
+type ProviderCredentialAdminCalls = {
+	readonly [Method in keyof Calls]: (
+		...args: Calls[Method]["args"]["Type"]
+	) => Effect.Effect<Calls[Method]["result"]["Type"]>
 }
 
 export const ProviderCredentialRegistry = Context.Reference<ProviderCredentialAdminCalls | null>(

@@ -61,8 +61,6 @@ export const piHarnessImplementation = Effect.gen(function* () {
 		mcpCancel: (vault, ...args) => Effect.orDie(connection(vault).mcpCancel(...args)),
 		apiCall: (vault, ...args) => Effect.orDie(connection(vault).apiCall(...args)),
 		runTurn: (conversation, request) => Effect.orDie(piSession(conversation).runTurn(request)),
-		runManagedProviderTurn: (conversation, request) =>
-			Effect.orDie(piSession(conversation).runTurn(request)),
 		abortTurn: (conversation, operationId) =>
 			Effect.orDie(piSession(conversation).abortTurn(operationId)),
 		enterHarnessWorkspace: (session, token) => Effect.orDie(workspace(session).enter(token)),

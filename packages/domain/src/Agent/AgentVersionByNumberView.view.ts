@@ -2,14 +2,14 @@ import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
 import {
 	AgentDescription,
-	NonEmptyString,
+	AgentHarness,
+	AgentMetadata,
 	AgentModel,
 	AgentName,
 	AgentSystem,
 	PositiveInt,
 } from "./AgentTypes.ts"
 import { AgentTools, McpServers, decodeAgentTools, decodeMcpServers } from "../Mcp/McpServers.ts"
-import { StoredResourceMetadata } from "../ResourceMetadata.ts"
 import { Agent } from "./Agent.aggregate.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentVersionId } from "./AgentVersion.id.ts"
@@ -28,13 +28,13 @@ export const AgentVersionSnapshot = Schema.Struct({
 	type: Schema.Literal("agent"),
 	version: PositiveInt,
 	name: AgentName,
-	harness: NonEmptyString,
+	harness: AgentHarness,
 	model: AgentModel,
 	system: Schema.NullOr(AgentSystem),
 	description: Schema.NullOr(AgentDescription),
 	mcp_servers: McpServers,
 	tools: AgentTools,
-	metadata: StoredResourceMetadata,
+	metadata: AgentMetadata,
 	created_at: Schema.DateTimeUtc,
 })
 export type AgentVersionSnapshot = typeof AgentVersionSnapshot.Type

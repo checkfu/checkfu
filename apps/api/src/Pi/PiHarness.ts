@@ -1,4 +1,3 @@
-import type { ProviderCredentialAdminCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import type { TurnToken } from "../Workspace/WorkspaceShapes.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
@@ -26,8 +25,7 @@ export type PiHarnessShape = {
 	readonly [Method in keyof Calls]: (
 		...args: Calls[Method]["args"]["Type"]
 	) => Effect.Effect<Calls[Method]["result"]["Type"]>
-} & VaultCalls &
-	ProviderCredentialAdminCalls & {
+} & VaultCalls & {
 		readonly watchPreviews: (conversation: string) => Stream.Stream<PreviewPacket>
 		readonly enterHarnessWorkspace: (session: string, token: TurnToken) => Effect.Effect<boolean>
 		readonly runHarnessWorkspaceTool: (

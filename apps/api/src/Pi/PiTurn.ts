@@ -5,7 +5,6 @@ import {
 	HarnessRecoveredTurn,
 	HarnessTurnOutcome,
 	HarnessTurnRequest,
-	ManagedProviderTurnRequest,
 } from "../Harness/TurnContract.ts"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
@@ -18,6 +17,7 @@ import {
 	retainedBearer,
 	retainedBearerTargetOf,
 } from "../Connection/SecretCustody.ts"
+import { ProviderCredentialCalls } from "../Connection/ProviderCredentialRegistry.ts"
 import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
@@ -66,6 +66,7 @@ export const scopedSecretCall = (args: typeof PutSecretCall.Type): typeof Scoped
 
 export const PiHarnessCalls = {
 	...OAuthHarnessCalls,
+	...ProviderCredentialCalls,
 	recoverTurn: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.optionalKey(PositiveInt)]),
 		result: HarnessRecoveredTurn,
@@ -75,10 +76,6 @@ export const PiHarnessCalls = {
 		result: Schema.Boolean,
 	},
 	runTurn: { args: Schema.Tuple([Schema.String, HarnessTurnRequest]), result: HarnessTurnOutcome },
-	runManagedProviderTurn: {
-		args: Schema.Tuple([Schema.String, ManagedProviderTurnRequest]),
-		result: HarnessTurnOutcome,
-	},
 	abortTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Boolean },
 	listOutputs: {
 		args: Schema.Tuple([Schema.String, Schema.Int]),

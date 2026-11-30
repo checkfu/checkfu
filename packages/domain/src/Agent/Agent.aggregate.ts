@@ -1,9 +1,9 @@
 import { AGENT_HARNESSES } from "@checkfu/sdk/Schemas"
+import { versionedSnapshot } from "@checkfu/snapshots/VersionedSnapshot"
 import * as Domain from "@alchemy.run/domain"
 import * as Schema from "effect/Schema"
-import * as SchemaTransformation from "effect/SchemaTransformation"
-import { EMPTY_RESOURCE_METADATA, StoredResourceMetadata } from "../ResourceMetadata.ts"
-import { NonEmptyString, NonNegativeInt } from "./AgentTypes.ts"
+import { EMPTY_RESOURCE_METADATA } from "../ResourceMetadata.ts"
+import { AgentHarness, AgentMetadata, NonNegativeInt } from "./AgentTypes.ts"
 import { AgentId } from "./Agent.id.ts"
 import { AgentNotFound } from "./AgentNotFound.rejection.ts"
 import { AgentArchived, ArchiveAgent } from "./ArchiveAgent.command.ts"
@@ -15,7 +15,7 @@ export const AgentState = Schema.Struct({
 	version: NonNegativeInt,
 	current_version_id: Schema.String,
 	name: Schema.String,
-	harness: NonEmptyString,
+	harness: AgentHarness,
 	model_id: Schema.String,
 	provider_credential_id: Schema.String,
 	has_system: Schema.Boolean,
@@ -24,42 +24,16 @@ export const AgentState = Schema.Struct({
 	description: Schema.String,
 	mcp_servers: Schema.String,
 	tools: Schema.String,
-	metadata: StoredResourceMetadata,
+	metadata: AgentMetadata,
 })
 export type AgentState = typeof AgentState.Type
 
 export const AGENT_STATE_SCHEMA_VERSION = 4 as const
 
-const AgentStateV3 = AgentState.mapFields(({ provider_credential_id: _id, ...fields }) => fields)
-const AgentStateV2 = AgentStateV3.mapFields(({ metadata: _metadata, ...fields }) => fields)
-const AgentStateV1 = AgentStateV2.mapFields(({ harness: _harness, ...fields }) => fields)
-
-export const AgentStateSnapshot = Schema.Union([
-	Schema.Struct({ schema_version: Schema.Literal(AGENT_STATE_SCHEMA_VERSION), state: AgentState }),
-	Schema.Struct({ schema_version: Schema.Literal(3), state: AgentStateV3 }),
-	Schema.Struct({ schema_version: Schema.Literal(2), state: AgentStateV2 }),
-	Schema.Struct({ schema_version: Schema.Literal(1), state: AgentStateV1 }),
-]).pipe(
-	Schema.decodeTo(
-		Schema.toType(AgentState),
-		SchemaTransformation.transform({
-			decode: (snapshot) => {
-				if (snapshot.schema_version === AGENT_STATE_SCHEMA_VERSION) {
-					return snapshot.state
-				}
-				const provider_credential_id = ""
-				if (snapshot.schema_version === 3) {
-					return { ...snapshot.state, provider_credential_id }
-				}
-				const metadata = EMPTY_RESOURCE_METADATA
-				return snapshot.schema_version === 1
-					? { ...snapshot.state, harness: "pi", metadata, provider_credential_id }
-					: { ...snapshot.state, metadata, provider_credential_id }
-			},
-			encode: (state) => ({ schema_version: AGENT_STATE_SCHEMA_VERSION, state }),
-		}),
-	),
-)
+export const AgentStateSnapshot = versionedSnapshot({
+	current: AGENT_STATE_SCHEMA_VERSION,
+	schema: AgentState,
+})
 
 export class Agent extends Domain.Aggregate("Agent", {
 	id: AgentId,
