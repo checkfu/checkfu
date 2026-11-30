@@ -144,6 +144,8 @@ const { data, status, request_id, requestId } = await client.agents
 
 Pass `agent: agent.id` when creating a session to pin the latest agent version. To pin a specific version, pass `agent: { type: "agent", id: agent.id, version: agent.version }`.
 
+`stream.tee()` lets both branches read the same events independently. Each open branch buffers events that the other branch has read, and a branch that falls behind can grow its buffer without a fixed limit. Consume both branches as they run. If you no longer need a branch, call `return()` on its iterator, or break out of its `for await` loop to release the buffer. Close the client when you are done with all its streams. To resume later, open a new stream with `after` set to the last committed event sequence you processed.
+
 ## Secrets
 
 A vault credential's `auth.token` is a `Redacted` value, so it never appears in logs or error messages.
