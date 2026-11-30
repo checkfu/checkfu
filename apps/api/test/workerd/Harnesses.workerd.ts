@@ -911,6 +911,18 @@ it.for(["codex", "claude-code"] as const)(
 		})
 		expect(stopped.filter(({ type }) => type === "session.error")).toEqual([])
 		expect(stopped.filter(({ type }) => type === "agent.message")).toHaveLength(2)
+		const interruptedReceipt = {
+			id: pending?.id,
+			status: "settled",
+			usage: null,
+			cost: { type: "unknown", micro_usd: null },
+		}
+		await expect
+			.poll(async () => (await listReceipts()).find(({ id }) => id === interruptedReceipt.id), {
+				timeout: 45_000,
+			})
+			.toMatchObject(interruptedReceipt)
+
 		expect(await replyAfterTurn(session.id, nativeHistory.recall, 4)).toBe(nativeHistory.preserved)
 		expect(
 			(await listAllEvents(session.id))
@@ -929,12 +941,7 @@ it.for(["codex", "claude-code"] as const)(
 		const receipts = [...(await listReceipts())].sort((a, b) => a.sequence - b.sequence)
 		expect(receipts.map(({ turn }) => turn)).toEqual(expectedTurns)
 		expect(new Set(receipts.map(({ id }) => id)).size).toBe(dispatches)
-		expect(receipts[2]).toMatchObject({
-			id: pending?.id,
-			status: "settled",
-			usage: null,
-			cost: { type: "unknown", micro_usd: null },
-		})
+		expect(receipts[2]).toMatchObject(interruptedReceipt)
 		const reported = receipts.filter(({ turn }) => turn !== 3)
 		const usage = codex
 			? { input_tokens: 12, output_tokens: 6 }
