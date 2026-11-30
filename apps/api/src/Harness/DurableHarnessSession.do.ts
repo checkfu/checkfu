@@ -26,6 +26,7 @@ import { SqliteTurnFence } from "../Pi/TurnFence.ts"
 import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
 import { makeAlternateTurns } from "./AlternateTurns.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
+import { makeDeepSeekReceipts } from "./DeepSeek/RequestUsage.ts"
 import { failedHarnessTurn } from "./HarnessTurn.ts"
 import { makeNativeContainer, NativeHarnessMachine } from "./Native/NativeContainer.ts"
 import { makeNativeRelay } from "./Native/NativeRelay.ts"
@@ -103,6 +104,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					},
 				}
 				const relay = makeNativeRelay({ session, storage, record: modelUsage })
+				const deepSeekReceipts = makeDeepSeekReceipts(storage, modelUsage)
 				const sql = {
 					exec: (query: string, ...args: ReadonlyArray<unknown>) =>
 						storage.sql.exec(query, ...args),
@@ -227,7 +229,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									...host,
 									apiKey: deepSeekKey === null ? null : Redacted.value(deepSeekKey),
 									baseUrl: deepSeekBaseUrl,
-									usage: { session, record: modelUsage },
+									usage: { session, receipts: deepSeekReceipts },
 								})
 							}
 							case "opencode": {
@@ -303,7 +305,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					alarm: () =>
 						Effect.promise(async () => {
 							try {
-								await relay.recoverUsage()
+								await Promise.all([relay.recoverUsage(), deepSeekReceipts.recover()])
 							} finally {
 								await alternate.alarm()
 							}

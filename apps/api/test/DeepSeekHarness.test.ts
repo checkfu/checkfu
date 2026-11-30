@@ -4,6 +4,7 @@ import {
 } from "@checkfu/domain/Session/SessionTypes"
 import { expect, it, vi } from "vitest"
 import { openDeepSeek } from "../src/Harness/DeepSeek/DeepSeek.ts"
+import { makeDeepSeekReceipts } from "../src/Harness/DeepSeek/RequestUsage.ts"
 import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
 import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
 import type { HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
@@ -41,6 +42,7 @@ const fixture = async (
 				put(value)
 				rows.set(key, structuredClone(value))
 			},
+			delete: (key: string) => rows.delete(key),
 		},
 		setAlarm,
 		sync,
@@ -56,7 +58,7 @@ const fixture = async (
 			baseUrl,
 			usage: {
 				session: "sess_00000000000000000000000000000001",
-				record: { begin: async () => {}, settle: async () => {} },
+				receipts: makeDeepSeekReceipts(storage, { begin: async () => {}, settle: async () => {} }),
 			},
 		})
 	return { driver: await reopen(), reopen, rows }
