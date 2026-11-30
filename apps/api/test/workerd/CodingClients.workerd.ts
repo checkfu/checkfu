@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { codingMcpClient, installCodingClients } from "./CodingClients.ts"
 import { codingJourney } from "./CodingJourney.ts"
 import { pinnedMountJourney } from "./PinnedMountJourney.ts"
+import { mcpToolDiscoveryJourney } from "./McpToolDiscoveryJourney.ts"
 import { automationBody, scheduledAutomationJourney } from "./ScheduledAutomationJourney.ts"
 import { piSessionHelpers, startPiSessionStack } from "./PiSessionStack.ts"
 import { withStaticMcpConnection } from "./StaticMcpRevocationJourney.ts"
@@ -87,6 +88,50 @@ describe("coding through real clients and native Workers", () => {
 						archive: () => clients.archiveMcpAccess(surface, target, vault, credential),
 					})
 				})
+			},
+		)
+		it(
+			`discovers and calls an external MCP tool without exposing its credential through ${surface}`,
+			{ timeout: 120_000, tags: ["acceptance", `agent-mcp-tools-${surface}`] },
+			async ({ signal }) => {
+				if (stack === undefined) {
+					throw new Error("The native coding stack did not start")
+				}
+				const { worker, environmentId } = stack
+				let management: Awaited<ReturnType<typeof codingMcpClient>> | undefined
+				try {
+					await mcpToolDiscoveryJourney(stack, async ({ agent, credential }) => {
+						const bindings = {
+							mcp_server_credentials: [{ mcp_server_name: "reading", credential_id: credential }],
+						}
+						if (surface === "mcp") {
+							const address = mcpAddress(worker.logs)
+							if (address === undefined) {
+								throw new Error("MCP Worker did not announce its address")
+							}
+							management = await codingMcpClient(
+								`${address}/mcp`,
+								worker.baseUrl,
+								agent,
+								environmentId,
+								bindings,
+							)
+							const driver = management.driver
+							return { create: () => driver.create([]), send: driver.send }
+						}
+						const clients = await installed.connect(
+							worker.baseUrl,
+							agent,
+							environmentId,
+							signal,
+							bindings,
+						)
+						const driver = clients[surface]
+						return { create: () => driver.create([]), send: driver.send }
+					})
+				} finally {
+					await management?.close()
+				}
 			},
 		)
 	}

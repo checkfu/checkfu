@@ -90,6 +90,10 @@ interface Feature {
 }
 
 const features = {
+	"external-mcp-tools": {
+		promise:
+			"Discover and call external MCP tools from scripts and directly without exposing credentials",
+	},
 	"static-mcp-revocation": {
 		promise:
 			"Use an MCP tool with a static credential, then stop requests from the same Session after its credential or vault is revoked",
@@ -1589,6 +1593,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "agent-mcp-tools",
+		feature: "external-mcp-tools",
 		group: "machines",
 		file: suite.machines,
 		promise:
@@ -1597,6 +1602,27 @@ export const journeys: ReadonlyArray<Journey> = [
 		boundary:
 			"real Workers/sandbox; external MCP protocol servers; not the application's MCP interface",
 	},
+	{
+		id: "agent-mcp-tools-ui",
+		feature: "external-mcp-tools",
+		group: "browser",
+		file: suite.browserStaticMcp,
+		promise: "Send a task that discovers and calls a connected tool and see its saved reply",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome composer and transcript, production dashboard Worker and native Session, independent HTTP event reads, and authenticated calls at a controlled MCP server",
+	},
+	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
+		id: `agent-mcp-tools-${surface}`,
+		feature: "external-mcp-tools",
+		group: surface === "cli" || surface === "yaml" ? "coding-cli-yaml" : "coding-sdk-mcp",
+		file: suite.codingClients,
+		usesPackageCandidates: true,
+		promise: "Discover and call a connected tool without returning its credential",
+		surfaces: [surface],
+		boundary:
+			"Installed clients or an independent management MCP client, native Session execution, separate HTTP history reads, and a credentialed upstream protocol fixture",
+	})),
 	{
 		id: "mcp-revocation",
 		feature: "static-mcp-revocation",
