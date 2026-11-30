@@ -142,10 +142,24 @@ const codexOutputs = (request: RecordedOpenAIRequest) => {
 const nativeHistory = {
 	seed: "Remember that the release marker is juniper.",
 	reply: "I will remember juniper.",
+	second: "Remember that the next marker is cedar.",
+	secondReply: "I will remember cedar.",
 	interrupt: "Wait with interrupted marker 42.",
-	recall: "What was the release marker?",
+	recall: "Previous Checkfu messages: What was the release marker?",
 	preserved: "The release marker was juniper.",
 }
+const historyTool = {
+	id: "toolu_native_recall",
+	path: "/mnt/session/outputs/native-recall.txt",
+	text: "Juniper.\n",
+}
+const textPart = Schema.is(Schema.Struct({ type: Schema.Literal("text"), text: Schema.String }))
+const nativePlainMessages = (body: string) =>
+	decodeProductResults(body).messages.flatMap(({ role, content }) =>
+		typeof content === "string"
+			? [{ role, content }]
+			: content.flatMap((part) => (textPart(part) ? [{ role, content: part.text }] : [])),
+	)
 let claudeReleased = false
 
 const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
@@ -164,6 +178,8 @@ const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction =
 		switch (request.lastUserText) {
 			case nativeHistory.seed:
 				return { kind: "reply", text: nativeHistory.reply }
+			case nativeHistory.second:
+				return { kind: "reply", text: nativeHistory.secondReply }
 			case nativeHistory.interrupt:
 				return { kind: "hold" }
 			case nativeHistory.recall:
@@ -405,17 +421,10 @@ beforeAll(async () => {
 		}
 		const native = model === "claude-sonnet-4-6"
 		if (native && body.includes(nativeHistory.recall)) {
-			const { messages } = decodeProductResults(body)
-			const saw = (role: string, text: string) =>
-				messages.some((message) => message.role === role && message.content === text)
-			return {
-				text:
-					saw("user", nativeHistory.seed) &&
-					saw("assistant", nativeHistory.reply) &&
-					!body.includes(nativeHistory.interrupt)
-						? nativeHistory.preserved
-						: "The preserved messages were missing.",
-			}
+			const tool = modelToolName(body, "write", true)
+			return body.includes(`"tool_use_id":"${historyTool.id}"`) || tool === undefined
+				? { text: nativeHistory.preserved }
+				: { tool, id: historyTool.id, input: { path: historyTool.path, content: historyTool.text } }
 		}
 		if (native && body.includes(nativeHistory.interrupt)) {
 			return {
@@ -423,6 +432,9 @@ beforeAll(async () => {
 					claudeReleased = true
 				},
 			}
+		}
+		if (native && body.includes(nativeHistory.second)) {
+			return { text: nativeHistory.secondReply }
 		}
 		if (native && body.includes(nativeHistory.seed)) {
 			return { text: nativeHistory.reply }
@@ -588,7 +600,11 @@ it.for(["codex", "claude-code"] as const)(
 		})
 		const codex = harness === "codex"
 		claudeReleased = false
+		const firstProviderCall = provider.calls.length
 		expect(await replyAfterTurn(session.id, nativeHistory.seed, 1)).toBe(nativeHistory.reply)
+		expect(await replyAfterTurn(session.id, nativeHistory.second, 2)).toBe(
+			nativeHistory.secondReply,
+		)
 		const path = `/v1/sessions/${session.id}/events`
 		const post = (event: Schema.JsonObject) =>
 			apiJson(path, {
@@ -619,23 +635,82 @@ it.for(["codex", "claude-code"] as const)(
 		await expect
 			.poll(() => (codex ? holding()?.aborted() : claudeReleased), { timeout: 45_000 })
 			.toBe(true)
-		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 2)
+		await waitForSession(session.id, (state) => state.status === "idle" && state.turn === 3)
 		const stopped = await listAllEvents(session.id)
 		const interrupts = stopped.filter(({ type }) => type === "user.interrupt")
 		expect(interrupts).toHaveLength(1)
 		expect(typeof interrupts[0]?.processed_at).toBe("string")
 		expect(stopped.findLast(({ type }) => type === "session.status_idle")).toMatchObject({
-			turn: 2,
+			turn: 3,
 			stop_reason: { type: "end_turn" },
 		})
 		expect(stopped.filter(({ type }) => type === "session.error")).toEqual([])
-		expect(stopped.filter(({ type }) => type === "agent.message")).toHaveLength(1)
-		expect(await replyAfterTurn(session.id, nativeHistory.recall, 3)).toBe(nativeHistory.preserved)
+		expect(stopped.filter(({ type }) => type === "agent.message")).toHaveLength(2)
+		expect(await replyAfterTurn(session.id, nativeHistory.recall, 4)).toBe(nativeHistory.preserved)
 		expect(
 			(await listAllEvents(session.id))
 				.filter(({ type }) => type === "agent.message")
 				.map(({ content }) => content?.[0]?.text),
-		).toEqual([nativeHistory.reply, nativeHistory.preserved])
+		).toEqual([nativeHistory.reply, nativeHistory.secondReply, nativeHistory.preserved])
+		if (!codex) {
+			await expectWorkspaceWrite(session.id, 4, historyTool.path)
+			const recorded = (await listAllEvents(session.id)).find(
+				({ type, tool_use_id }) =>
+					type === "agent.tool_result" && tool_use_id === toolUseEventId(session.id, "tu_4_1"),
+			)
+			const resultText = recorded?.content?.[0]?.text
+			expect(resultText).toBeTruthy()
+			const sent = provider.calls.slice(firstProviderCall)
+			const first = sent.find(({ body }) => body.includes(nativeHistory.seed))
+			const followups = sent.filter(({ body }) => body.includes(nativeHistory.recall))
+			const sentText = (body: string, expected: ReadonlyArray<string>) =>
+				nativePlainMessages(body).filter(({ content }) =>
+					expected.some((marker) => content.includes(marker)),
+				)
+			expect(sentText(first?.body ?? "{}", [nativeHistory.seed])).toEqual([
+				{ role: "user", content: nativeHistory.seed },
+			])
+			expect(followups).toHaveLength(2)
+			const history = [
+				{ role: "user", content: nativeHistory.seed },
+				{ role: "assistant", content: nativeHistory.reply },
+				{ role: "user", content: nativeHistory.second },
+				{ role: "assistant", content: nativeHistory.secondReply },
+				{ role: "user", content: nativeHistory.recall },
+			]
+			for (const { body } of followups) {
+				expect(
+					sentText(
+						body,
+						history.map(({ content }) => content),
+					),
+				).toEqual(history)
+				expect(body).not.toContain(nativeHistory.interrupt)
+			}
+			const held = decodeProductResults(followups[1]?.body ?? "{}").messages.flatMap(
+				({ role, content }) =>
+					typeof content === "string"
+						? []
+						: content
+								.filter(isToolResult)
+								.filter(({ tool_use_id }) => tool_use_id === historyTool.id)
+								.map((result) => ({ role, ...result })),
+			)
+			expect(held).toHaveLength(1)
+			expect(held[0]).toMatchObject({ role: "user", tool_use_id: historyTool.id })
+			expect(held[0]?.is_error).not.toBe(true)
+			const content = held[0]?.content
+			expect(
+				typeof content === "string"
+					? content
+					: Array.isArray(content)
+						? (content as ReadonlyArray<unknown>)
+								.filter(textPart)
+								.map((part) => part.text)
+								.join("\n")
+						: undefined,
+			).toBe(resultText)
+		}
 	},
 )
 
