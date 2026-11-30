@@ -1,3 +1,4 @@
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -31,7 +32,12 @@ export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 		(environment) => environment.archived_at === null,
 	)
 	const environment = selection(items, environmentId)
-	const ready = endpoint.isSuccess && environment.id !== "" && task.trim() !== ""
+	const hasTask = task.trim() !== ""
+	const taskError =
+		hasTask && task.length > MAX_MESSAGE_TEXT_LENGTH
+			? `Enter up to ${MAX_MESSAGE_TEXT_LENGTH.toLocaleString("en-US")} UTF-16 code units.`
+			: undefined
+	const ready = endpoint.isSuccess && environment.id !== "" && hasTask && taskError === undefined
 	const error = environments.error ?? endpoint.error
 	return (
 		<section
@@ -59,6 +65,7 @@ export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 				value={environment}
 				onChange={setEnvironmentId}
 				describe={(item) => item.name}
+				showIdsForMatchingLabels
 			/>
 			{!environments.isPending && items.length === 0 && !environments.hasNextPage ? (
 				<p className="text-sm text-muted-foreground">
@@ -68,7 +75,7 @@ export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 					to generate an example.
 				</p>
 			) : null}
-			<Field label="Example task">
+			<Field label="Example task" error={taskError}>
 				<Textarea rows={2} value={task} onChange={(event) => setTask(event.target.value)} />
 			</Field>
 			{error === null ? null : (
@@ -139,7 +146,7 @@ function ExampleCode({
 				{language === "TypeScript"
 					? "Install @checkfu/sdk, save as start.mjs, then run node start.mjs."
 					: language === "CLI"
-						? "Install checkfu with npm, then paste into your shell."
+						? "Install the Checkfu CLI, then paste into your shell."
 						: "Paste into a shell with curl installed."}
 			</p>
 			<pre className="max-h-[32rem] overflow-auto p-4 text-control">
