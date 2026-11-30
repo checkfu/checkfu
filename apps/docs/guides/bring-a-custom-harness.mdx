@@ -75,6 +75,8 @@ Return one of these JSON objects on each step.
 
 Checkfu validates calls against the tools it advertised and includes the result on the next step. Use an ID unique within the turn. When an MCP or OpenAPI tool requires approval, Checkfu waits for the Session’s approval or denial. When you call an Agent-declared custom tool, Checkfu waits for the application to submit its result. The next step receives that result or a denial through the same tool-result input. The endpoint can report token usage with the final text reply.
 
+The example Worker returns a reply when the provider finishes normally and a tool call when it finishes one complete call. A limited, filtered or unrecognized completion returns the version 1 error response. Version 1 can report a reply, a single tool call or an error.
+
 Each tool result has an `is_error` flag and can carry `truncated: true` when the output is partial. Pass both flags to the model with the result text and call ID. The example Worker encodes the text and flags together as JSON in the tool message.
 
 Treat each step as a bounded request. A Session interruption cancels the outstanding HTTP request and blocks later workspace calls. An external service controls how it reacts to disconnection. Checkfu stores completed results and interrupts a started attempt whose outcome it cannot recover, without reissuing that attempt. Keep externally managed side effects idempotent. Use the tuple `(session_id, operation_id, step)` for correlation and deduplication. Operation IDs are scoped to each Session.

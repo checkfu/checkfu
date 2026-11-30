@@ -1,9 +1,14 @@
 import { timingSafeEqual } from "node:crypto"
-import { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
+import {
+	CustomHarnessRequest,
+	CustomHarnessResponse,
+	MAX_CUSTOM_HARNESS_TOOL_ARGUMENT_LENGTH,
+} from "@checkfu/sdk/CustomHarness"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import { afterEach, expect, it, vi } from "vitest"
 import worker from "../../../examples/custom-harness/worker.mjs"
+import { openCustomHarness } from "../src/Harness/CustomHarness.ts"
 
 const encodeStep = Schema.encodeSync(Schema.fromJsonString(CustomHarnessRequest))
 const decodeResponse = Schema.decodeUnknownSync(Schema.fromJsonString(CustomHarnessResponse), {
@@ -159,3 +164,142 @@ it("rejects an endpoint reply whose text is not a string", () => {
 		"Expected string",
 	)
 })
+
+const completedCall = {
+	id: "generated-call",
+	type: "function",
+	function: { name: tool.name, arguments: '{"section":7}' },
+}
+const completedTool = {
+	version: 1,
+	type: "tool_call",
+	id: completedCall.id,
+	name: tool.name,
+	arguments: { section: 7 },
+}
+const completionError = { version: 1, type: "error" }
+const argsAtLimit = {
+	section: "x".repeat(MAX_CUSTOM_HARNESS_TOOL_ARGUMENT_LENGTH - '{"section":""}'.length),
+}
+const exactCall = { ...completedCall.function, arguments: JSON.stringify(argsAtLimit) }
+
+it("settles an incomplete provider response through the real custom harness driver", async () => {
+	const { requests } = example(() => providerAnswer("length", { content: "Incomplete answer." }))
+	const rows = new Map()
+	const execute = vi.fn()
+	const input = {
+		harness: "custom",
+		operationId: "turn:1",
+		turn: 1,
+		provider: "fixture",
+		modelId: "fixture-model",
+		system: null,
+		text: "Read the report.",
+		unpublishedOperationIds: [],
+	}
+	const options = {
+		ctx: {
+			id: { name: "sess_fixture" },
+			storage: {
+				setAlarm: async () => {},
+				sync: async () => {},
+				kv: { get: (key) => rows.get(key), put: (key, value) => rows.set(key, value) },
+			},
+		},
+		first: input,
+		tools: { list: async () => [tool], call: execute },
+		endpoint: "https://harness.example.test/step",
+		token,
+		history: () => [],
+		restoreWorkspace: vi.fn(),
+		send: (url, init) =>
+			worker.fetch(new Request(url, init), {
+				CHECKFU_CUSTOM_HARNESS_TOKEN: token,
+				OPENAI_API_KEY: "fixture-provider-token",
+			}),
+	}
+	const signal = new AbortController().signal
+	const settled = await openCustomHarness(options).settle(input, signal)
+	expect(settled).toMatchObject({
+		ok: false,
+		error: { _tag: "TurnFailed", error_type: "custom_harness_turn_failed" },
+	})
+	expect(await openCustomHarness(options).settle(input, signal)).toEqual(settled)
+	expect(requests).toHaveLength(1)
+	expect(execute).not.toHaveBeenCalled()
+})
+
+it.each([
+	["stop", { content: "Matching text." }, { version: 1, type: "reply", text: "Matching text." }],
+	["stop", { content: "" }, { version: 1, type: "reply", text: "" }],
+	["length", { content: "Matching text." }, completionError],
+	["content_filter", { content: "Matching text." }, completionError],
+	[undefined, { content: "Matching text." }, completionError],
+	["unknown", { content: "Matching text." }, completionError],
+	["stop", { content: "Matching text.", tool_calls: [completedCall] }, completionError],
+	["tool_calls", { tool_calls: [completedCall] }, completedTool],
+	["length", { tool_calls: [completedCall] }, completionError],
+	["tool_calls", { tool_calls: [completedCall, completedCall] }, completionError],
+	["tool_calls", { tool_calls: [{ ...completedCall, id: "" }] }, completionError],
+	[
+		"tool_calls",
+		{
+			tool_calls: [{ ...completedCall, function: { ...completedCall.function, name: "bad name" } }],
+		},
+		completionError,
+	],
+	[
+		"tool_calls",
+		{
+			tool_calls: [
+				{ ...completedCall, function: { ...completedCall.function, name: "unknown_tool" } },
+			],
+		},
+		completionError,
+	],
+	[
+		"tool_calls",
+		{
+			tool_calls: [
+				{
+					...completedCall,
+					function: { ...completedCall.function, arguments: '{"section":1e999}' },
+				},
+			],
+		},
+		completionError,
+	],
+	[
+		"tool_calls",
+		{ tool_calls: [{ ...completedCall, function: exactCall }] },
+		{ ...completedTool, arguments: argsAtLimit },
+	],
+	[
+		"tool_calls",
+		{
+			tool_calls: [
+				{
+					...completedCall,
+					function: {
+						...exactCall,
+						arguments: JSON.stringify({ section: argsAtLimit.section + "x" }),
+					},
+				},
+			],
+		},
+		completionError,
+	],
+	[
+		"tool_calls",
+		{
+			tool_calls: [{ ...completedCall, function: { ...completedCall.function, arguments: "[]" } }],
+		},
+		completionError,
+	],
+])(
+	"checks %s completion against the version 1 response contract",
+	async (reason, message, expected) => {
+		const { step } = example(() => providerAnswer(reason, message))
+		await expect(step()).resolves.toEqual(expected)
+	},
+)
