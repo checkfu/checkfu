@@ -44,6 +44,21 @@ A `user.message` starts a turn. Each turn ends with a `session.status_idle` even
 
 Send `user.interrupt` to stop a running turn. Every event carries a monotonic `seq` you can use to [resume a stream](/guides/resume-a-stream).
 
+## Change harness or model
+
+Select the next turn's harness and model on an idle Session. A Session that is waiting for approval or a custom tool result returns HTTP 409. The Session keeps its pinned Agent version, Environment, mounts, and published events. The newly selected runtime starts with the most recent published user and assistant exchanges.
+
+```ts
+await client.sessions.selectRuntime(session.id, {
+	harness: "codex",
+	model: "gpt-5.4",
+})
+```
+
+```sh
+checkfu sessions select-runtime --session-id "$SESSION_ID" --harness codex --model gpt-5.4
+```
+
 ## Filesystem
 
 | Path                          | Contents                                 |

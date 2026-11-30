@@ -873,6 +873,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Workspace data tools run inside the Session harness and are verified through HTTP",
 	},
 	{
+		id: "session-runtime-selection",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Select every runtime for one Session while preserving published conversation, Agent and Environment pins, and saved File bytes",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, production runtime adapters, Durable Objects and containers, independent model requests and saved File reads",
+	},
+	{
 		id: "managed-harness-tools",
 		group: "harnesses",
 		file: suite.harnesses,

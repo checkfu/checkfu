@@ -3,6 +3,10 @@ export const SESSIONS_PROOF_DEADLINE_MS = 1_200_000
 export const STANDING = {
 	"Session.RunningTurnIsPositive": "proved",
 	"Session.IdleTurnIsNonNegative": "proved",
+	"Session.OnlyAnIdleSessionChangesRuntime": "proved",
+	"Session.RuntimeSelectionAdvancesGeneration": "proved",
+	"Session.RunningTurnsKeepTheirRuntime": "proved",
+	"Session.StartedAndStoppedTurnsNameTheirRuntime": "proved",
 	"SystemContext.LengthStaysWithinCapacity": "proved",
 	"SendSystemMessage.SystemContextGrowsOnAnActiveSession": "proved",
 	"Session.InitialMessagesAreBoundedAndOnlyBeforeTheFirstTurn": "proved",
@@ -89,6 +93,7 @@ export const REQUIRED_REPLAY_RULES = [
 export const REQUIRED_REPLAY_OUTCOMES = [
 	"Session.CreateSession → session.created",
 	"Session.CreateSession ✗ SessionAlreadyExists",
+	"Session.SelectSessionRuntime → session.runtime_selected",
 	"Session.SendUserMessage → user.message",
 	"Session.SendUserMessage → session.status_running",
 	"Session.SendUserMessage ✗ SessionNotFound",

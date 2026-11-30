@@ -1,10 +1,16 @@
+import type { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { Context } from "@deepseek-ai/cordis"
 import AgentRegistry from "@deepseek-ai/dsh-agent"
 import type { AgentHandle } from "@deepseek-ai/dsh-agent"
 import AgentLoop from "@deepseek-ai/dsh-agent-loop"
-import LlmRuntime, { createUserMessage, freezeMessage } from "@deepseek-ai/dsh-llm"
+import LlmRuntime, {
+	MessageId,
+	createAssistantMessage,
+	createUserMessage,
+	freezeMessage,
+} from "@deepseek-ai/dsh-llm"
 import type { UserMessage } from "@deepseek-ai/dsh-llm"
 import {
 	DeepSeekAdapter,
@@ -108,6 +114,7 @@ export const openDeepSeek = async (options: {
 		}
 	}
 	readonly first: PiTurnRequest
+	readonly publishedSeed?: ReadonlyArray<PublishedTurn>
 	readonly tools: HarnessToolHost
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
@@ -266,6 +273,51 @@ export const openDeepSeek = async (options: {
 		await using reader = await log.open(id, "read", { signal })
 		return (await reader.read(offset, -1, { signal })).events
 	}
+	const seedPublishedHistory = async (handle: AgentHandle, signal: AbortSignal) => {
+		const prefix = options.publishedSeed
+		const receipt = "dsh-published-history-seeded"
+		if (prefix === undefined || storage.kv.get(receipt) === true) {
+			return
+		}
+		const existing = new Set(
+			(await readLog(0, signal)).flatMap((event) => {
+				if (event.type === "user/message") {
+					return [event.data.id]
+				}
+				if (event.type === "assistant/message") {
+					return [event.data.message.id]
+				}
+				return []
+			}),
+		)
+		const { session } = handle.agent
+		for (const { turn, user, assistant } of prefix) {
+			const userId = MessageId(`checkfu-history-${turn}-user`)
+			if (!existing.has(userId)) {
+				const message = createUserMessage({
+					content: [{ type: "text", text: user }],
+					source: { kind: "user" },
+				})
+				session.append("user/message", freezeMessage({ ...message, id: userId }), {
+					surfaceOp: "append",
+				})
+			}
+			const assistantId = MessageId(`checkfu-history-${turn}-assistant`)
+			if (!existing.has(assistantId)) {
+				const message = createAssistantMessage({
+					content: [{ type: "text", text: assistant }],
+					source: { provider: PROVIDER, model: options.first.modelId },
+				})
+				session.append(
+					"assistant/message",
+					{ turn: 0, step: 0, message: freezeMessage({ ...message, id: assistantId }), stream: [] },
+					{ surfaceOp: "append" },
+				)
+			}
+		}
+		await log.flush()
+		storage.kv.put(receipt, true)
+	}
 	const wake = async (
 		handle: AgentHandle,
 		request: PiTurnRequest,
@@ -385,6 +437,8 @@ export const openDeepSeek = async (options: {
 				throw new Error("The DeepSeek agent is not available for submission.")
 			}
 			omitUnpublishedTurns(handle.agent.session, history, offset, unpublished)
+			await seedPublishedHistory(handle, signal)
+			signal.throwIfAborted()
 			const message = createUserMessage({
 				content: [{ type: "text", text: request.text }],
 				source: { kind: "user" },

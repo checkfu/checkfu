@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { SessionDiagnostics } from "../src/pages/session-diagnostics.tsx"
 import { loadSessionTrace } from "../src/session-diagnostics.ts"
 import { modelRequestsOf, toolElapsedOf } from "../src/session-timing.ts"
-import { button, click, mount, settle } from "./dom.tsx"
+import { button, choose, click, mount, settle, stubApi, submit, type } from "./dom.tsx"
 
 const at = "2026-11-28T12:00:00.000Z"
 const session: JsonSession = {
@@ -91,7 +91,9 @@ it("keeps open diagnostics on one event cutoff until refresh", { timeout: 30_000
 		cuts.push(latest)
 		return Response.json({ data: [message(latest)], next_page: null })
 	})
-	const mounted = await mount(createElement(SessionDiagnostics, { session }))
+	const mounted = await mount(
+		createElement(SessionDiagnostics, { session, canSelectRuntime: true }),
+	)
 	try {
 		const { container, queryClient } = mounted
 		await settle()
@@ -109,6 +111,44 @@ it("keeps open diagnostics on one event cutoff until refresh", { timeout: 30_000
 		expect(container.textContent).toContain("through sequence 2")
 	} finally {
 		mounted.unmount()
+	}
+})
+
+it("selects a new runtime for future turns from Session details", async () => {
+	const next = {
+		...session,
+		runtime: { harness: "codex", model: { id: "gpt-5.4" }, generation: 1 },
+	} as const
+	const sent = stubApi(({ path, method }) => ({
+		body: path.includes("/events")
+			? { data: [], next_page: null }
+			: method === "POST"
+				? next
+				: session,
+	}))
+	const mounted = await mount(
+		createElement(SessionDiagnostics, { session, canSelectRuntime: true }),
+	)
+	try {
+		const { container } = mounted
+		expect(button(container, "Use for future turns").disabled).toBe(true)
+		await choose(container.querySelector("select"), "codex")
+		await type(container.querySelector("input"), "gpt-5.4")
+		await submit(container.querySelector("form"))
+		expect(sent.filter(({ method }) => method === "POST")).toMatchObject([
+			{ path: `/v1/sessions/${session.id}/runtime`, body: { harness: "codex", model: "gpt-5.4" } },
+		])
+	} finally {
+		mounted.unmount()
+	}
+	const paused = await mount(
+		createElement(SessionDiagnostics, { session: next, canSelectRuntime: false }),
+	)
+	try {
+		expect(paused.container.querySelector("dd")?.textContent).toBe("Codex")
+		expect(paused.container.querySelector("fieldset")?.disabled).toBe(true)
+	} finally {
+		paused.unmount()
 	}
 })
 

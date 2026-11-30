@@ -35,8 +35,14 @@ import { ListingStore } from "../src/Listing/ListingStore.ts"
 import { ListResourcesLive } from "../src/Listing/ListResources.query.ts"
 import { BoundedAgentId, BoundedEnvironmentId } from "../src/Session/AdmitSession.command.ts"
 import { EnsureTurnStarted, ensureTurnStarted } from "../src/Session/EnsureTurnStarted.policy.ts"
-import { EnsureTurnStoppedLive } from "../src/Session/EnsureTurnStopped.policy.ts"
+import {
+	EnsureTurnStopped,
+	EnsureTurnStoppedLive,
+	ensureTurnStopped,
+} from "../src/Session/EnsureTurnStopped.policy.ts"
 import { DEFAULT_TURN_TIMEOUT_MS, Harness } from "../src/Session/Harness.external.ts"
+import type { HarnessTurnInput } from "../src/Session/Harness.external.ts"
+import type { SessionRuntime } from "../src/Session/SessionRuntime.ts"
 import { RunTurnLive } from "../src/Session/RunTurn.saga.ts"
 import { encodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
 import { Session } from "../src/Session/Session.aggregate.ts"
@@ -73,10 +79,16 @@ const harnessOf =
 			heldTurns = [1],
 			slowStop,
 			contexts,
+			started,
+			stoppedRoutes,
+			releasedWithoutReply = [],
 		}: {
 			readonly heldTurns?: ReadonlyArray<number>
 			readonly slowStop?: number
 			readonly contexts?: Array<string | undefined>
+			readonly started?: Array<HarnessTurnInput>
+			readonly stoppedRoutes?: Array<SessionRuntime | undefined>
+			readonly releasedWithoutReply?: ReadonlyArray<number>
 		} = {},
 	) =>
 	(platform: Platform) =>
@@ -96,22 +108,25 @@ const harnessOf =
 				return {
 					discardWorkspace: () => Effect.void,
 					storeRepositoryToken: () => Effect.void,
-					interrupt: ({ turn }: { readonly turn: number }) =>
+					interrupt: ({
+						turn,
+						runtime,
+					}: {
+						readonly turn: number
+						readonly runtime?: SessionRuntime
+					}) =>
 						Effect.gen(function* () {
 							calls.push(`interrupt:${turn}`)
+							stoppedRoutes?.push(runtime)
 							Deferred.doneUnsafe(stopOf(turn), Effect.void)
 							if (turn === slowStop) {
 								return yield* platform.control.suspended(Effect.never)
 							}
 						}),
-					runTurn: ({
-						turn,
-						system_context,
-					}: {
-						readonly turn: number
-						readonly system_context?: string
-					}) =>
+					runTurn: (request: HarnessTurnInput) =>
 						Effect.gen(function* () {
+							const { turn, system_context } = request
+							started?.push(request)
 							if (isStopped(turn)) {
 								calls.push(`refused:${turn}`)
 								return yield* Effect.fail({ _tag: "TurnInterrupted" as const })
@@ -123,7 +138,7 @@ const harnessOf =
 									Effect.raceFirst(Deferred.await(hold), Deferred.await(stopOf(turn))),
 								)
 							}
-							if (isStopped(turn)) {
+							if (isStopped(turn) || releasedWithoutReply.includes(turn)) {
 								return yield* Effect.fail({ _tag: "TurnInterrupted" as const })
 							}
 							calls.push(`reply:${turn}`)
@@ -143,10 +158,11 @@ interface Handlers {
 	readonly missStartTurn?: boolean
 
 	readonly delayEnsure?: Deferred.Deferred<void>
+	readonly delayStop?: Deferred.Deferred<void>
 }
 
 const handlersOf =
-	({ missStartTurn = false, delayEnsure }: Handlers) =>
+	({ missStartTurn = false, delayEnsure, delayStop }: Handlers) =>
 	(platform: Platform): typeof CheckfuHandlersLive =>
 		Layer.mergeAll(
 			RecordInitialMessagesLive,
@@ -163,7 +179,18 @@ const handlersOf =
 								),
 				),
 			),
-			EnsureTurnStoppedLive,
+			delayStop === undefined
+				? EnsureTurnStoppedLive
+				: EnsureTurnStopped.toLayer(
+						Effect.map(
+							ensureTurnStopped,
+							(handle) => (trigger: Parameters<typeof handle>[0]) =>
+								Effect.andThen(
+									platform.control.suspended(Deferred.await(delayStop)),
+									handle(trigger),
+								),
+						),
+					),
 			SaveSessionOutputsLive,
 			RunTurnLive,
 			ArmAutomationLive,
@@ -249,6 +276,56 @@ const run = <A, E, R>(
 }
 
 describe("EnsureTurnStarted", () => {
+	it.effect("delivers a late interrupt to the original runtime after a later selection", () =>
+		Effect.gen(function* () {
+			const provider = yield* Deferred.make<void>()
+			const delayedStop = yield* Deferred.make<void>()
+			const started: Array<HarnessTurnInput> = []
+			const stoppedRoutes: Array<SessionRuntime | undefined> = []
+			const deepseek = { harness: "deepseek", model: { id: "deepseek-flash" } } as const
+			const codex = { harness: "codex", model: { id: "gpt-5.4" } } as const
+			yield* run(
+				handlersOf({ delayStop: delayedStop }),
+				harnessOf([], provider, {
+					heldTurns: [2],
+					releasedWithoutReply: [2],
+					started,
+					stoppedRoutes,
+				}),
+				(platform) =>
+					Effect.gen(function* () {
+						const domain = yield* CheckfuDomainApi.clientInProcess
+						const send = (text: string) =>
+							domain.SendUserMessage({ session_id: sessionId, content: messageContent(text) })
+						yield* send("Published input")
+						yield* settle(platform)
+						yield* domain.SelectSessionRuntime({ session_id: sessionId, ...deepseek })
+						yield* send("Interrupted input")
+						yield* settle(platform)
+						yield* domain.SendUserInterrupt({ session_id: sessionId })
+						yield* Deferred.succeed(provider, undefined)
+						yield* settle(platform)
+						expect(stoppedRoutes).toEqual([])
+						yield* domain.SelectSessionRuntime({ session_id: sessionId, ...codex })
+						yield* send("New runtime")
+						yield* settle(platform)
+						yield* Deferred.succeed(delayedStop, undefined)
+						yield* settle(platform)
+						const history = [{ turn: 1, user: "Published input", assistant: "ok" }]
+						expect(
+							started.map(({ turn, runtime, published }) => ({ turn, runtime, published })),
+						).toEqual([
+							{ turn: 1, runtime: undefined, published: undefined },
+							{ turn: 2, runtime: { ...deepseek, generation: 1 }, published: history },
+							{ turn: 3, runtime: { ...codex, generation: 2 }, published: history },
+						])
+						expect(stoppedRoutes).toEqual([{ ...deepseek, generation: 1 }])
+						expect(platform.control.failures).toEqual([])
+					}),
+			)
+		}),
+	)
+
 	it.effect("uses the context committed when each turn starts after delayed delivery", () => {
 		const calls: Array<string> = []
 		const contexts: Array<string | undefined> = []

@@ -1,3 +1,4 @@
+import { sameSessionRuntime } from "./Session/SessionRuntime.ts"
 import { SendSystemMessageDecision } from "./Session/SendSystemMessage.decision.ts"
 import { SystemContext } from "./Session/SystemContext.aggregate.ts"
 import * as Domain from "@alchemy.run/domain"
@@ -74,6 +75,7 @@ export class Sessions extends Domain.Model("Sessions", {
 							view.state.id === s.id,
 							view.state.status === "idle",
 							view.state.turn === s.state.turn,
+							sameSessionRuntime(view.state.runtime, s.state.runtime),
 							!view.state.archived_at,
 						].every((ok) => ok)
 					}
@@ -82,6 +84,7 @@ export class Sessions extends Domain.Model("Sessions", {
 							view.state.id === s.id,
 							view.state.status === (s.state.paused ? "idle" : "running"),
 							view.state.turn === s.state.turn,
+							sameSessionRuntime(view.state.runtime, s.state.runtime),
 							!view.state.archived_at,
 						].every((ok) => ok)
 					}
@@ -127,6 +130,7 @@ export class Sessions extends Domain.Model("Sessions", {
 						return [
 							...common,
 							view.state.turn === s.state.turn,
+							sameSessionRuntime(view.state.runtime, s.state.runtime),
 							view.state.input.length >= 1,
 							view.state.unsent.length === s.state.pending_user_messages,
 						].every((ok) => ok)
@@ -158,6 +162,7 @@ export class SessionsApi extends Domain.Api("SessionsApi", {
 	commands: [
 		"CreateSession",
 		"SendUserMessage",
+		"SelectSessionRuntime",
 		"SendUserInterrupt",
 		"ConfirmTool",
 		"ReturnCustomToolResult",

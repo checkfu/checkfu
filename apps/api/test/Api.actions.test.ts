@@ -30,7 +30,7 @@ import { HarnessCallFailed } from "../src/HarnessCall.ts"
 import { idempotentCommandId } from "../src/Http/HttpHelpers.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { TurnExecutor } from "../src/Harness/TurnExecutor.ts"
-import { conversationName } from "../src/Pi/PiDurableHarness.ts"
+import { conversationName } from "../src/Harness/RuntimeConversation.ts"
 import { MAX_PUBLIC_TOOL_NAME_LENGTH, assignToolNames } from "../src/Pi/PiToolNames.ts"
 import {
 	AUTH_HEADERS,

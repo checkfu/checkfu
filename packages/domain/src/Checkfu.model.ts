@@ -1,3 +1,4 @@
+import { sameSessionRuntime } from "./Session/SessionRuntime.ts"
 import { SendSystemMessageDecision } from "./Session/SendSystemMessage.decision.ts"
 import { SystemContext } from "./Session/SystemContext.aggregate.ts"
 import { ModelRequest } from "./Usage/ModelRequest.aggregate.ts"
@@ -326,6 +327,7 @@ export class Checkfu extends Domain.Model("Checkfu", {
 							...identity,
 							view.state.status === "idle",
 							view.state.turn === s.state.turn,
+							sameSessionRuntime(view.state.runtime, s.state.runtime),
 							!view.state.archived_at,
 							input.state.turn === s.state.turn,
 							input.state.input.length === 0,
@@ -340,9 +342,11 @@ export class Checkfu extends Domain.Model("Checkfu", {
 							...identity,
 							view.state.status === (s.state.paused ? "idle" : "running"),
 							view.state.turn === s.state.turn,
+							sameSessionRuntime(view.state.runtime, s.state.runtime),
 							!view.state.archived_at,
 							input.state.turn === s.state.turn,
 							input.state.input.length >= 1,
+							sameSessionRuntime(input.state.runtime, s.state.runtime),
 							input.state.unsent.length === s.state.pending_user_messages,
 						].every((ok) => ok)
 					}
@@ -576,6 +580,7 @@ export class CheckfuDomainApi extends Domain.Api("CheckfuDomainApi", {
 		"DeleteEnvironment",
 		"AdmitSession",
 		"SendUserMessage",
+		"SelectSessionRuntime",
 		"SendSystemMessage",
 		"SendUserInterrupt",
 		"ConfirmTool",

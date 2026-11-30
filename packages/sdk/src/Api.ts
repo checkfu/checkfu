@@ -2957,6 +2957,29 @@ const Sessions = HttpApiGroup.make("sessions")
 			}),
 	)
 	.add(
+		HttpApiEndpoint.post("selectRuntime", "/v1/sessions/:session_id/runtime", {
+			params: sessionParams,
+			payload: Schema.Struct({
+				harness: AgentHarness,
+				model: Schema.Union([NonEmptyString, AgentModel]),
+			}),
+			success: SessionResource,
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Select a session runtime")
+			.annotate(
+				OpenApi.Description,
+				"Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "sessions",
+				"x-forge-method-name": "selectRuntime",
+				"x-checkfu-endpoint": { group: "sessions", endpoint: "selectRuntime" },
+				"x-checkfu-mcp": { name: "sessions_selectRuntime" },
+			})
+			.middleware(SessionBodyLimit),
+	)
+	.add(
 		HttpApiEndpoint.post("archive", "/v1/sessions/:session_id/archive", {
 			params: sessionParams,
 			success: [SessionResource, PendingSession],

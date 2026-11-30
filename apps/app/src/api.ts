@@ -460,6 +460,10 @@ export const checkfu = {
 				...withSignal(signal),
 			}),
 		retrieve: retrieveSession,
+		selectRuntime: (
+			session_id: string,
+			body: { readonly harness: AgentHarness; readonly model: string },
+		) => request("sessions.selectRuntime", { path: { session_id }, body }),
 		outputs: async (session_id: string, signal?: AbortSignal): Promise<JsonSessionOutputs> => {
 			const output = await request("sessions.outputs.retrieve", {
 				path: { session_id },

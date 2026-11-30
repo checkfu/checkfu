@@ -1,3 +1,4 @@
+import { canonicalSessionOf } from "./RuntimeConversation.ts"
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
@@ -137,7 +138,7 @@ export const openSteppedHarness = (
 	const { ctx, first, tools } = options
 	const error = (kind: string, message: string) =>
 		failedHarnessTurn(`${transport.kind}_harness_${kind}`, message)
-	const sessionId = ctx.id.name
+	const sessionId = canonicalSessionOf(ctx.id.name)
 	if (sessionId === undefined) {
 		throw new Error("A session id is required.")
 	}

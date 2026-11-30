@@ -1,3 +1,4 @@
+import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import { Sessions } from "../src/Sessions.model.ts"
 import * as Domain from "@alchemy.run/domain"
 import { ReserveArtifact } from "../src/Artifact/ReserveArtifact.command.ts"
@@ -185,6 +186,10 @@ const STANDING = {
 	"Environment.VersionGrowsByOneOrNotAtAll": "proved",
 	"Session.RunningTurnIsPositive": "proved",
 	"Session.IdleTurnIsNonNegative": "proved",
+	"Session.OnlyAnIdleSessionChangesRuntime": "proved",
+	"Session.RuntimeSelectionAdvancesGeneration": "proved",
+	"Session.RunningTurnsKeepTheirRuntime": "proved",
+	"Session.StartedAndStoppedTurnsNameTheirRuntime": "proved",
 	"SystemContext.LengthStaysWithinCapacity": "proved",
 	"SendSystemMessage.SystemContextGrowsOnAnActiveSession": "proved",
 	"Session.InitialMessagesAreBoundedAndOnlyBeforeTheFirstTurn": "proved",
@@ -619,6 +624,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 			"DeleteEnvironment",
 			"AdmitSession",
 			"SendUserMessage",
+			"SelectSessionRuntime",
 			"SendSystemMessage",
 			"SendUserInterrupt",
 			"ConfirmTool",
@@ -691,6 +697,7 @@ describe("Checkfu unified hosted model Z3 formal verification", () => {
 					decodeToolResult,
 					isToolResultJson,
 					toolResultText,
+					retainPublishedTurn,
 				],
 				lock: "./Checkfu.verify.lock.json",
 				require: { proved: PROVED },

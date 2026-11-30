@@ -625,6 +625,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"sessions", "get">,
 		EndpointJsonBody<"sessions", "get">
 	>
+	readonly "sessions.selectRuntime": OperationShape<
+		EndpointParams<"sessions", "selectRuntime">,
+		EndpointQuery<"sessions", "selectRuntime">,
+		RequestBody<"sessions", "selectRuntime">,
+		EndpointSuccess<"sessions", "selectRuntime">,
+		EndpointJsonSuccess<"sessions", "selectRuntime">,
+		EndpointJsonBody<"sessions", "selectRuntime">
+	>
 	readonly "sessions.events.list": OperationShape<
 		EndpointParams<"sessions", "listEvents">,
 		RelaxOptionalProps<EndpointQuery<"sessions", "listEvents">>,
@@ -5244,6 +5252,50 @@ export class EffectSessionsResource {
 			options,
 		)
 	}
+
+	/** Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
+	selectRuntime(
+		sessionId: PathParam<"sessions", "selectRuntime", "session_id">,
+		params: RequestBody<"sessions", "selectRuntime">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"sessions", "selectRuntime">>, CheckfuSdkError>
+	selectRuntime(
+		sessionId: PathParam<"sessions", "selectRuntime", "session_id">,
+		params: RequestBody<"sessions", "selectRuntime">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"sessions", "selectRuntime">, CheckfuSdkError>
+	selectRuntime(
+		sessionId: PathParam<"sessions", "selectRuntime", "session_id">,
+		params: RequestBody<"sessions", "selectRuntime">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"sessions", "selectRuntime">
+		| WithResponse<EndpointSuccess<"sessions", "selectRuntime">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("sessions", "selectRuntime", { session_id: sessionId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("sessions.selectRuntime", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.sessions.selectRuntime",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.sessions.selectRuntime({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"sessions", "selectRuntime">>(params),
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
 }
 
 export class EffectVaultsCredentialsResource {
@@ -8106,6 +8158,20 @@ export class SessionsResource {
 	): APIPromise<EndpointJsonSuccess<"sessions", "get">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectSessionsResource(effectRuntime).retrieve(sessionId, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. */
+	selectRuntime(
+		sessionId: PathParam<"sessions", "selectRuntime", "session_id">,
+		params: RequestBody<"sessions", "selectRuntime">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"sessions", "selectRuntime">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectSessionsResource(effectRuntime).selectRuntime(sessionId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

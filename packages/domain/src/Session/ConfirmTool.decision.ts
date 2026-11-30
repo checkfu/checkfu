@@ -63,7 +63,12 @@ export class ConfirmToolDecision extends Domain.Decision(ConfirmTool, {
 		return state.paused && state.awaiting_calls === 1
 			? [
 					...answered,
-					session.record(new SessionStatusRunning({ turn: state.turn })),
+					session.record(
+						new SessionStatusRunning({
+							turn: state.turn,
+							...(state.runtime === undefined ? {} : { runtime: state.runtime }),
+						}),
+					),
 					session.record(
 						new TurnContinued({ turn: state.turn, segment: state.model_requests_started + 1 }),
 					),

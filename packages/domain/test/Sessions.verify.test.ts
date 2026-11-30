@@ -1,3 +1,4 @@
+import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import {
 	decodeToolResult,
 	isToolResultJson,
@@ -44,10 +45,18 @@ describe("Sessions Z3 formal verification", () => {
 						decodeToolResult,
 						isToolResultJson,
 						toolResultText,
+						retainPublishedTurn,
 					],
 					lock: "./Sessions.verify.lock.json",
 					require: { proved: PROVED },
-				})
+				}).pipe(
+					Effect.tapErrorTag("NotVerified", ({ report }) =>
+						Effect.logError("Session verification paths", {
+							skipped: report.explored?.skipped,
+							unread: report.explored?.unread,
+						}),
+					),
+				)
 				expect(Object.fromEntries(report.rules.map((rule) => [rule.name, rule.standing]))).toEqual(
 					STANDING,
 				)

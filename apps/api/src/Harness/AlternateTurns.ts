@@ -100,6 +100,9 @@ export const makeAlternateTurns = (
 			: undefined
 	}
 	const history = (input: PiTurnRequest) => {
+		if (input.published !== undefined) {
+			return input.published
+		}
 		const exchanges: Array<{ user: string; assistant: string }> = []
 		const unpublished = new Set(input.unpublishedOperationIds)
 		for (let turn = input.turn - 1; turn >= Math.max(1, input.turn - 16); turn--) {

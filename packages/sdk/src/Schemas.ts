@@ -1102,12 +1102,25 @@ export const SessionMounts = Schema.Array(SessionMount).check(
 )
 export type SessionMounts = typeof SessionMounts.Type
 
+export const SessionRuntimeSelection = Schema.Struct({
+	harness: AgentHarness,
+	model: AgentModel,
+})
+export type SessionRuntimeSelection = typeof SessionRuntimeSelection.Type
+
+export const SessionRuntime = Schema.Struct({
+	...SessionRuntimeSelection.fields,
+	generation: PositiveInt,
+})
+export type SessionRuntime = typeof SessionRuntime.Type
+
 export const SessionSnapshot = Schema.Struct({
 	id: SessionId,
 	type: Schema.Literal("session"),
 	status: SessionStatus,
 	agent_id: Schema.String,
 	agent_version: PositiveInt,
+	runtime: Schema.optionalKey(SessionRuntime),
 	environment_id: Schema.String,
 	title: Schema.NullOr(Schema.String),
 	resources: SessionMounts,

@@ -4651,6 +4651,67 @@ const sessionsRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(sessionsRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a session by ID"))
 
+const sessionsSelectRuntimeCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "sessions select-runtime",
+	apiGroup: "sessions",
+	apiEndpoint: "selectRuntime",
+	hasBody: true,
+	flags: [
+		{
+			propName: "sessionId",
+			flagName: "session-id",
+			wireName: "session_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "harness",
+			flagName: "harness",
+			wireName: "harness",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "model",
+			flagName: "model",
+			wireName: "model",
+			location: "body",
+			kind: "structured",
+			required: false,
+		},
+	],
+}
+
+const sessionsSelectRuntimeCommand = CommandMake(
+	"select-runtime",
+	{
+		sessionId: FlagString("session-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Session ID"),
+		),
+		harness: FlagLiterals("harness", [
+			"pi",
+			"deepseek",
+			"opencode",
+			"custom",
+			"codex",
+			"claude-code",
+		]).pipe(FlagWithDescription("Body field harness"), FlagOptional),
+		model: FlagString("model").pipe(
+			FlagWithMetavar("JSON|YAML|@FILE"),
+			FlagWithDescription("Body field model (JSON, YAML, or @file)"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(sessionsSelectRuntimeCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Choose the harness and model for future turns. The Session must be idle with no unanswered tool actions. Its Agent version, mounts, and published messages stay available. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const sessionsEventsListCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "sessions:events list",
 	apiGroup: "sessions",
@@ -6651,6 +6712,7 @@ export const buildGeneratedResourceCommands = <
 				sessionsCreateCommand,
 				sessionsListCommand,
 				sessionsRetrieveCommand,
+				sessionsSelectRuntimeCommand,
 				...(extras?.["sessions"] ?? ([] as const)),
 			]),
 		),

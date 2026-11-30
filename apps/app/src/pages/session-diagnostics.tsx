@@ -1,3 +1,5 @@
+import { harnessLabel } from "../harness-labels.ts"
+import { SessionRuntimeControl } from "./session-runtime-settings.tsx"
 import type { JsonSession } from "@checkfu/sdk/client"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -13,8 +15,10 @@ const PAGE_SIZE = 50
 
 export function SessionDiagnostics({
 	session,
+	canSelectRuntime,
 }: {
 	readonly session: JsonSession
+	readonly canSelectRuntime: boolean
 }): React.JSX.Element {
 	const trace = useQuery({
 		queryKey: ["session-trace", session.id],
@@ -27,6 +31,7 @@ export function SessionDiagnostics({
 	const data = trace.data
 	const requests = data === undefined ? [] : modelRequestsOf(data.events)
 	const usage = data?.session.usage ?? session.usage
+	const runtime = session.runtime ?? session.agent
 	return (
 		<section aria-label="Session details" className="space-y-4 rounded-lg border p-4">
 			<div className="flex flex-wrap items-center justify-between gap-2">
@@ -58,7 +63,8 @@ export function SessionDiagnostics({
 				</div>
 			</div>
 			<DescriptionList>
-				<Description label="Model">{session.agent.model.id}</Description>
+				<Description label="Harness">{harnessLabel(runtime.harness)}</Description>
+				<Description label="Model">{runtime.model.id}</Description>
 				<Description label="Agent version">{session.agent.version}</Description>
 				<Description label="Input tokens">{usage.input_tokens.toLocaleString()}</Description>
 				<Description label="Output tokens">{usage.output_tokens.toLocaleString()}</Description>
@@ -69,6 +75,7 @@ export function SessionDiagnostics({
 					{(usage.cache_creation_input_tokens ?? 0).toLocaleString()}
 				</Description>
 			</DescriptionList>
+			<SessionRuntimeControl session={session} available={canSelectRuntime} />
 			{trace.isPending ? <p role="status">Loading event history…</p> : null}
 			{trace.error === null ? null : <Callout tone="error">{errorMessage(trace.error)}</Callout>}
 			{data === undefined ? null : (

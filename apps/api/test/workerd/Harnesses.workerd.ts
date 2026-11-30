@@ -32,6 +32,17 @@ let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>>
 let github: Awaited<ReturnType<typeof startFakeGitHubServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
 
+const switchSeed = "SESSION_SWITCH_SEED"
+const switchSeedReply = "SESSION_SWITCH_PUBLISHED_REPLY"
+const switchRecall = "Recall the published Session after switching to "
+const switchRecallReply = "Verified prior user and assistant messages."
+const switchFile = "/mnt/session/outputs/runtime-selection.txt"
+const switchFileText = "Saved by the original runtime.\n"
+const switchWrite = "toolu_switch_write"
+const switchGate = "confirm_handoff"
+const switchGateCall = "toolu_confirm_handoff"
+const switchGateAnswer = "Use the original workspace."
+
 const publishedInput = "PUBLISHED_HISTORY_MARKER"
 const abandonedInput = "ABANDONED_HISTORY_MARKER"
 const followUpInput = "VERIFY_HISTORY_MARKER"
@@ -138,6 +149,16 @@ const nativeHistory = {
 let claudeReleased = false
 
 const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.lastUserText.startsWith(switchRecall)) {
+		return {
+			kind: "reply",
+			text:
+				request.userTexts.filter((text) => text === switchSeed).length === 1 &&
+				request.assistantTexts.filter((text) => text === switchSeedReply).length === 1
+					? switchRecallReply
+					: "Published messages missing or repeated.",
+		}
+	}
 	const codex = request.model === "gpt-5.4"
 	if (codex) {
 		switch (request.lastUserText) {
@@ -328,6 +349,38 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model }) => {
+		if (body.includes(switchRecall)) {
+			const { messages } = decodeProductResults(body)
+			const carries = (role: string, text: string) =>
+				messages.filter(
+					(message) =>
+						message.role === role &&
+						(message.content === text ||
+							(typeof message.content !== "string" &&
+								message.content.some((block) =>
+									Schema.is(
+										Schema.Struct({ type: Schema.Literal("text"), text: Schema.Literal(text) }),
+									)(block),
+								))),
+				).length === 1
+			return {
+				text:
+					carries("user", switchSeed) && carries("assistant", switchSeedReply)
+						? switchRecallReply
+						: "Published messages missing or repeated.",
+			}
+		}
+		if (body.includes(switchSeed)) {
+			if (!body.includes(`"tool_use_id":"${switchGateCall}"`)) {
+				return { tool: switchGate, id: switchGateCall, input: {} }
+			}
+			if (!body.includes(switchGateAnswer)) {
+				return { text: "The caller's tool result did not reach the original runtime." }
+			}
+			return body.includes(`"tool_use_id":"${switchWrite}"`)
+				? { text: switchSeedReply }
+				: { tool: "write", id: switchWrite, input: { path: switchFile, content: switchFileText } }
+		}
 		if (body.includes(productJourneyPrompt)) {
 			return productModelAnswer(body, model === "claude-sonnet-4-6")
 		}
@@ -461,11 +514,22 @@ beforeAll(async () => {
 				: "OpenCode remembered indigo.",
 		}
 	})
-	custom = await startScriptedCustomHarnessServer((request) =>
-		request.input === productJourneyPrompt
+	custom = await startScriptedCustomHarnessServer((request) => {
+		if (request.input.startsWith(switchRecall)) {
+			const verified =
+				request.history.filter(
+					({ user, assistant }) => user === switchSeed && assistant === switchSeedReply,
+				).length === 1
+			return {
+				version: 1,
+				type: "reply",
+				text: verified ? switchRecallReply : "Published messages missing or repeated.",
+			}
+		}
+		return request.input === productJourneyPrompt
 			? productCustomAnswer(request)
-			: artifactDataScript(request),
-	)
+			: artifactDataScript(request)
+	})
 	worker = await startHarnesses()
 }, 480_000)
 
@@ -572,6 +636,124 @@ it.for(["codex", "claude-code"] as const)(
 				.filter(({ type }) => type === "agent.message")
 				.map(({ content }) => content?.[0]?.text),
 		).toEqual([nativeHistory.reply, nativeHistory.preserved])
+	},
+)
+
+it(
+	"keeps one Session and its published history across all six runtimes",
+	{ tags: ["acceptance", "session-runtime-selection"], timeout: 300_000 },
+	async () => {
+		const {
+			apiJson,
+			createResource,
+			replyAfterTurn,
+			outputsAt,
+			fileBytes,
+			listAllEvents,
+			waitForSession,
+		} = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Pinned Session instructions",
+			harness: "deepseek",
+			model: productModels.deepseek,
+			tools: [
+				{
+					type: "custom",
+					name: switchGate,
+					description: "Ask the caller where to save the handoff.",
+					input_schema: { type: "object", properties: {} },
+				},
+			],
+		})
+		const environment = await createResource("/v1/environments", { name: "Shared workspace" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const path = `/v1/sessions/${session.id}/events`
+		const send = (event: Schema.JsonObject) =>
+			apiJson(path, { method: "POST", body: { events: [event] } })
+		expect(
+			(await send({ type: "user.message", content: [{ type: "text", text: switchSeed }] })).status,
+		).toBe(200)
+		await waitForSession(session.id, ({ status, turn }) => status === "idle" && turn === 1)
+		const paused = await listAllEvents(session.id)
+		const pending = paused.find(({ type }) => type === "agent.custom_tool_use")?.tool_use_id
+		if (pending === undefined) {
+			throw new Error("The original runtime did not ask the caller for a result.")
+		}
+		const blocked = await apiJson(`/v1/sessions/${session.id}/runtime`, {
+			method: "POST",
+			body: { harness: "codex", model: productModels.codex },
+		})
+		expect(blocked.status).toBe(409)
+		expect(
+			(
+				await send({
+					type: "user.custom_tool_result",
+					custom_tool_use_id: pending,
+					content: [{ type: "text", text: switchGateAnswer }],
+				})
+			).status,
+		).toBe(200)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session.id)).some(
+						({ type, content }) =>
+							type === "agent.message" && content?.[0]?.text === switchSeedReply,
+					),
+				{ timeout: 60_000 },
+			)
+			.toBe(true)
+		await waitForSession(session.id, ({ status, turn }) => status === "idle" && turn === 1)
+		const first = await outputsAt(session.id, 1)
+		const saved = first.files.find(({ origin }) => origin.path === "runtime-selection.txt")
+		if (saved === undefined) {
+			throw new Error("The original runtime did not save its output.")
+		}
+		expect(await fileBytes(saved.id)).toEqual(Buffer.from(switchFileText))
+		const sequence = ["opencode", "pi", "codex", "claude-code", "custom", "deepseek"] as const
+		for (const [index, harness] of sequence.entries()) {
+			const change = () =>
+				apiJson(`/v1/sessions/${session.id}/runtime`, {
+					method: "POST",
+					body: { harness, model: productModels[harness] },
+				})
+			const selected = await change()
+			expect(selected.status).toBe(200)
+			expect(selected.body).toMatchObject({
+				id: session.id,
+				runtime: { harness, model: { id: productModels[harness] }, generation: index + 1 },
+				agent: { id: agent.id, harness: "deepseek", version: 1 },
+				environment_id: environment.id,
+			})
+			expect((await change()).body).toMatchObject({ runtime: { generation: index + 1 } })
+			const prompt = `${switchRecall}${harness}.`
+			expect(await replyAfterTurn(session.id, prompt, index + 2), harness).toBe(switchRecallReply)
+			if (harness === "pi" || harness === "codex") {
+				const matched = openAI.requests.filter(({ lastUserText }) => lastUserText === prompt)
+				expect(matched.map(({ model }) => model)).toEqual([productModels[harness]])
+			} else if (harness === "custom") {
+				const matched = custom.calls.filter(({ input }) => input === prompt)
+				expect(matched.map(({ session_id, model }) => ({ session_id, model }))).toEqual([
+					{ session_id: session.id, model: productModels.custom },
+				])
+			} else {
+				const matched = provider.calls.filter(({ body }) => body.includes(JSON.stringify(prompt)))
+				expect(matched.map(({ model }) => model)).toEqual([
+					productModels[harness].split("/").at(-1),
+				])
+			}
+		}
+		const final = await apiJson(`/v1/sessions/${session.id}`)
+		expect(final.body).toMatchObject({
+			runtime: { harness: "deepseek", generation: sequence.length },
+		})
+		expect(
+			(await listAllEvents(session.id)).filter(({ type }) => type === "agent.message"),
+		).toHaveLength(sequence.length + 1)
+		expect(await fileBytes(saved.id)).toEqual(Buffer.from(switchFileText))
 	},
 )
 

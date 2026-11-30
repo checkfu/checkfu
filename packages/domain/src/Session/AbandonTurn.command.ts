@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema"
+import { SessionRuntime } from "./SessionRuntime.ts"
 import * as Domain from "@alchemy.run/domain"
 import { SessionStatusIdle, SpanModelRequestEnd } from "./CommitModelReply.command.ts"
 import { SessionStatusRunning } from "./SendUserMessage.command.ts"
@@ -11,6 +13,7 @@ export class SessionErrorEvent extends Domain.Event(
 
 export class TurnAbandoned extends Domain.Event("turn.abandoned", {
 	turn: PositiveInt,
+	runtime: Schema.optionalKey(SessionRuntime),
 }) {}
 
 export class AbandonTurn extends Domain.Command("AbandonTurn", {
