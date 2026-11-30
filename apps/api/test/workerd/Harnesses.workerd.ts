@@ -1433,7 +1433,10 @@ it(
 								seq > session.parkedAt &&
 								stop_reason?.type === "end_turn",
 						),
-					{ timeout: 90_000 },
+					{
+						timeout: 90_000,
+						message: `Wait for ${session.harness} to finish ${session.id} after the restart`,
+					},
 				)
 				.toBe(true)
 			const events = await listAllEvents(session.id)
