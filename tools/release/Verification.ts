@@ -286,12 +286,12 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "browser",
 		file: suite.oauthBrowser,
 		promise:
-			"Authorize a server in Chrome, use its MCP tools in an agent turn, refresh an expired token and refuse further requests after revocation",
+			"Authorize and select an MCP credential in Chrome, start a tool-using session, refresh an expired token and refuse further requests after revocation",
 		surfaces: ["ui", "api"],
 		boundary:
 			"Chrome across distinct HTTPS sites, built dashboard assets and production dashboard Worker with app-only API service binding, native API/harness/Connection Workers, durable SQLite and a real Linux workspace; external authorization server and model are protocol fixtures",
 		notApplicable:
-			"Browser authorization uses the Dashboard, with direct HTTP evidence for tool execution",
+			"Chrome exercises authorization, credential selection and session startup. Direct HTTP drives follow-up turns and verifies saved pins and tool execution.",
 	},
 	{
 		id: "oauth-client-bindings",
