@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { QueryClientProvider } from "@tanstack/react-query"
-import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router"
-import { act } from "react"
-import { createRoot } from "react-dom/client"
+import { Router } from "@effect/ui"
+import { BrowserHost } from "@effect/ui/html"
+import { fireEvent, waitFor, within } from "@testing-library/react"
+import { Effect, Exit, Layer, Scheduler, Scope } from "effect"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { routeTree } from "../src/routeTree.gen.ts"
-import { button, click, newQueryClient, settle, stubApi, submit, type } from "./dom.tsx"
+import { Navigate } from "../src/effect-ui/Navigation.ts"
+import { DashboardRoute } from "../src/effect-ui/routes.ts"
+import { SessionDetail } from "../src/pages/SessionDetail.ts"
+import { button, stubApi } from "./dom.tsx"
 
 const AT = "2026-11-24T00:00:00.000Z"
 
@@ -107,6 +109,22 @@ const open = async (
 				},
 			}
 		}
+		if (path.endsWith("/usage")) {
+			return {
+				body: {
+					type: "session_usage",
+					session_id: session.id,
+					scope: "recorded_requests",
+					requests_started: 0,
+					requests_settled: 0,
+					unpriced_requests: 0,
+					unreported_usage_requests: 0,
+					known_cost_micro_usd: null,
+					recorded_since: null,
+					recorded_usage: { input_tokens: 0, output_tokens: 0 },
+				},
+			}
+		}
 		if (method === "POST") {
 			const failure = status
 			status = undefined
@@ -121,31 +139,36 @@ const open = async (
 			? { body: { data: events, next_page: null } }
 			: { body: session }
 	})
-	const queryClient = newQueryClient()
-	const router = createRouter({
-		routeTree,
-		context: { queryClient },
-		history: createMemoryHistory({ initialEntries: ["/sessions/sesn_1"] }),
-	})
 	const container = document.createElement("div")
+	const scope = Scope.makeUnsafe()
 	document.body.append(container)
-	const root = createRoot(container)
-	await act(async () => {
-		root.render(
-			<QueryClientProvider client={queryClient}>
-				<RouterProvider router={router} />
-			</QueryClientProvider>,
+	const unmount = async () => {
+		await Effect.runPromise(Scope.close(scope, Exit.void))
+		container.remove()
+	}
+	try {
+		const route = Router.memory({ routes: DashboardRoute, url: "/sessions/" + session.id })
+		await Effect.runPromise(
+			BrowserHost.mountEffect(SessionDetail, { sessionId: session.id }, container).pipe(
+				Effect.provide(Navigate.browser.pipe(Layer.provideMerge(route))),
+				Effect.provideService(Scope.Scope, scope),
+				Effect.provideService(Scheduler.Scheduler, new Scheduler.MixedScheduler("sync")),
+			),
 		)
-		await router.load()
-	})
-	await settle()
-	return {
-		container,
-		messages: () => sent.filter((request) => request.method === "POST"),
-		unmount: () => {
-			act(() => root.unmount())
-			container.remove()
-		},
+		await waitFor(() =>
+			expect(container.querySelector('textarea[aria-label="Message"]')).not.toBeNull(),
+		)
+		return {
+			container,
+			messages: () => sent.filter(({ method }) => method === "POST"),
+			sessionReads: () =>
+				sent.filter(({ method, path }) => method === "GET" && path === `/v1/sessions/${session.id}`)
+					.length,
+			unmount,
+		}
+	} catch (error) {
+		await unmount()
+		throw error
 	}
 }
 
@@ -157,14 +180,13 @@ const message = (container: HTMLElement): HTMLTextAreaElement => {
 	return field
 }
 
-const pressSubmitShortcut = async (field: HTMLTextAreaElement, key: "ctrlKey" | "metaKey") => {
-	await act(async () => {
-		field.dispatchEvent(
-			new KeyboardEvent("keydown", { key: "Enter", [key]: true, bubbles: true, cancelable: true }),
-		)
+const pressSubmitShortcut = (field: HTMLTextAreaElement, key: "ctrlKey" | "metaKey") =>
+	fireEvent.keyDown(field, { key: "Enter", [key]: true })
+
+const drain = () =>
+	new Promise<void>((done) => {
+		setTimeout(done, 0)
 	})
-	await settle()
-}
 
 afterEach(() => {
 	vi.unstubAllGlobals()
@@ -174,105 +196,142 @@ afterEach(() => {
 it("keeps the session transcript usable when the server returns a malformed file", async () => {
 	const page = await open(settled, undefined, [null])
 	try {
-		expect(page.container.textContent).toContain("Hello.")
-		await vi.waitFor(async () => {
-			await settle()
+		await waitFor(() => {
+			expect(page.container.textContent).toContain("Hello.")
 			expect(page.container.textContent).toContain("Could not load saved files.")
 		})
 		expect(button(page.container, "Retry files")).toBeDefined()
 	} finally {
-		page.unmount()
+		await page.unmount()
 	}
 })
 
 describe("sending a message from a session's page", () => {
 	it("sends nothing while tool calls wait, by the button, the form or the keyboard", async () => {
 		const page = await open(waitingOnACall)
-		expect(page.container.textContent).toContain("The agent is waiting on you")
-		await type(message(page.container), "Never mind, do something else.")
-		expect(button(page.container, "Send").disabled).toBe(true)
-
-		await pressSubmitShortcut(message(page.container), "ctrlKey")
-		await pressSubmitShortcut(message(page.container), "metaKey")
-		await submit(message(page.container).form)
-		expect(page.messages()).toEqual([])
-		expect(message(page.container).value).toBe("Never mind, do something else.")
-		page.unmount()
+		try {
+			await waitFor(() =>
+				expect(page.container.textContent).toContain("The agent is waiting on you"),
+			)
+			const field = message(page.container)
+			const form = field.form
+			if (form === null) {
+				throw new Error("Missing message form.")
+			}
+			fireEvent.input(field, { target: { value: "Never mind, do something else." } })
+			expect(button(page.container, "Send").disabled).toBe(true)
+			button(page.container, "Send").click()
+			pressSubmitShortcut(field, "ctrlKey")
+			pressSubmitShortcut(field, "metaKey")
+			fireEvent.submit(form)
+			await drain()
+			expect(page.messages()).toEqual([])
+			expect(field.value).toBe("Never mind, do something else.")
+		} finally {
+			await page.unmount()
+		}
 	})
 
 	it("keeps approval locked after acceptance until the stream catches up", async () => {
 		const page = await open(waitingOnACall)
 		try {
-			await click(button(page.container, "Allow"))
+			await waitFor(() => expect(button(page.container, "Allow").disabled).toBe(false))
+			const previousReads = page.sessionReads()
+			button(page.container, "Allow").click()
+			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			await waitFor(() => expect(page.sessionReads()).toBeGreaterThan(previousReads))
+			await drain()
 			expect(button(page.container, "Allow").disabled).toBe(true)
 			expect(button(page.container, "Deny").disabled).toBe(true)
-			await click(button(page.container, "Deny"))
-			await click(button(page.container, "Allow"))
+			button(page.container, "Deny").click()
+			button(page.container, "Allow").click()
+			await drain()
 			expect(page.messages()).toHaveLength(1)
 			expect(page.messages()[0]?.body).toMatchObject({
 				events: [{ type: "user.tool_confirmation", tool_use_id: "tu_1", result: "allow" }],
 			})
 		} finally {
-			page.unmount()
+			await page.unmount()
 		}
 	})
 
 	it("keeps a terminal refusal locked while the stream still shows approval", async () => {
 		const page = await open(waitingOnACall, 409)
 		try {
-			await click(button(page.container, "Allow"))
-			expect(page.container.textContent).toContain("This call is no longer waiting")
+			await waitFor(() => expect(button(page.container, "Allow").disabled).toBe(false))
+			button(page.container, "Allow").click()
+			await waitFor(() =>
+				expect(page.container.textContent).toContain("This call is no longer waiting"),
+			)
 			expect(button(page.container, "Allow").disabled).toBe(true)
 			expect(button(page.container, "Deny").disabled).toBe(true)
-			await click(button(page.container, "Deny"))
+			button(page.container, "Deny").click()
+			await drain()
 			expect(page.messages()).toHaveLength(1)
 		} finally {
-			page.unmount()
+			await page.unmount()
 		}
 	})
 
 	it("retries a transient approval failure with the same request key", async () => {
 		const page = await open(waitingOnACall, 503)
 		try {
-			await click(button(page.container, "Allow"))
-			expect(button(page.container, "Allow").disabled).toBe(false)
-			await click(button(page.container, "Allow"))
+			await waitFor(() => expect(button(page.container, "Allow").disabled).toBe(false))
+			button(page.container, "Allow").click()
+			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			await waitFor(() => expect(button(page.container, "Allow").disabled).toBe(false))
+			button(page.container, "Allow").click()
+			await waitFor(() => expect(page.messages()).toHaveLength(2))
 			expect(button(page.container, "Allow").disabled).toBe(true)
 			const keys = page.messages().map(({ headers }) => headers.get("idempotency-key"))
 			expect(keys).toHaveLength(2)
 			expect(keys[0]).toBeTruthy()
 			expect(keys[1]).toBe(keys[0])
 		} finally {
-			page.unmount()
+			await page.unmount()
 		}
 	})
 
 	it("keeps a submitted custom result locked for both button and form", async () => {
 		const page = await open(waitingOnCustomCall)
 		try {
-			const result = page.container.querySelector<HTMLTextAreaElement>(
-				'textarea[aria-label="Result"]',
-			)
-			await type(result, "Complete.")
-			await submit(result?.form)
+			const result = await within(page.container).findByLabelText<HTMLTextAreaElement>("Result")
+			const form = result.form
+			if (form === null) {
+				throw new Error("Missing custom result form.")
+			}
+			const previousReads = page.sessionReads()
+			fireEvent.input(result, { target: { value: "Complete." } })
+			fireEvent.submit(form)
+			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			await waitFor(() => expect(page.sessionReads()).toBeGreaterThan(previousReads))
+			await drain()
 			expect(button(page.container, "Send result").disabled).toBe(true)
-			await submit(result?.form)
+			fireEvent.submit(form)
+			await drain()
 			expect(page.messages()).toHaveLength(1)
 			expect(page.messages()[0]?.body).toMatchObject({
 				events: [{ type: "user.custom_tool_result", custom_tool_use_id: "tu_1" }],
 			})
 		} finally {
-			page.unmount()
+			await page.unmount()
 		}
 	})
 
 	it("sends by the keyboard once nothing waits", async () => {
 		const page = await open(settled)
-		await type(message(page.container), "Next task.")
-		await pressSubmitShortcut(message(page.container), "ctrlKey")
-		expect(page.messages().map((request) => request.body)).toEqual([
-			{ events: [{ type: "user.message", content: [{ type: "text", text: "Next task." }] }] },
-		])
-		page.unmount()
+		try {
+			await waitFor(() => expect(page.container.textContent).toContain("Hello."))
+			const field = message(page.container)
+			fireEvent.input(field, { target: { value: "Next task." } })
+			pressSubmitShortcut(field, "ctrlKey")
+			await waitFor(() =>
+				expect(page.messages().map(({ body }) => body)).toEqual([
+					{ events: [{ type: "user.message", content: [{ type: "text", text: "Next task." }] }] },
+				]),
+			)
+		} finally {
+			await page.unmount()
+		}
 	})
 })
