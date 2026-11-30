@@ -2,6 +2,7 @@ import { createServer } from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import type { Socket } from "node:net"
 import type { JsonObject } from "@earendil-works/pi-durable"
+import type * as Schema from "effect/Schema"
 
 interface OpenAIInputMessage {
 	readonly role: string
@@ -40,7 +41,7 @@ export type FakeOpenAIAction =
 			readonly kind: "tool_call"
 			readonly callId?: string
 			readonly name: string
-			readonly arguments: JsonObject
+			readonly arguments: Schema.JsonObject
 	  }
 	| {
 			readonly kind: "hold"
@@ -207,7 +208,7 @@ const writeToolCallEvents = (
 	responseId: string,
 	callId: string,
 	name: string,
-	args: JsonObject,
+	args: Schema.JsonObject,
 ): void => {
 	const item = {
 		id: `fc_${callId}`,
