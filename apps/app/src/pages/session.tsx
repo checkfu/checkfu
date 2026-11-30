@@ -9,7 +9,7 @@ import { Suspense, lazy, useState } from "react"
 import type * as React from "react"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { checkfu } from "../api.ts"
-import { present, sessionQuery } from "../queries.ts"
+import { present, refreshSessionSnapshot, sessionQuery } from "../queries.ts"
 import { describeResource } from "../session-resources.ts"
 import type { SessionResourceItem } from "../session-resources.ts"
 import { sessionTitle } from "../session-title.ts"
@@ -60,7 +60,7 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 		outputRecovery,
 	} = useSessionEvents({
 		session,
-		onSnapshotChange: () => void queryClient.invalidateQueries({ queryKey: ["sessions"] }),
+		onSnapshotChange: () => void refreshSessionSnapshot(queryClient, session.id),
 	})
 	const { status, turn } = session
 	const waiting = calls.waiting.size

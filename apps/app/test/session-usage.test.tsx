@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { waitFor } from "@testing-library/react"
+import { act, waitFor } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { SessionUsage } from "../src/pages/session-usage.tsx"
+import { refreshSessionSnapshot } from "../src/queries.ts"
 import { button, click, mount, stubApi } from "./dom.tsx"
 
 const session = { id: "sess_usage", status: "idle" as const, archived_at: null }
@@ -181,3 +182,145 @@ it(
 		}
 	},
 )
+
+it("refreshes all visible receipt pages when the Session snapshot is invalidated", async () => {
+	let settled = false
+	const requests = stubApi(({ path }) => {
+		if (!path.includes("/requests")) {
+			return { body: { ...empty, requests_started: 2, requests_settled: settled ? 2 : 1 } }
+		}
+		return path.includes("page=")
+			? {
+					body: {
+						data: [{ ...priced, id: "second", sequence: 2 }],
+						next_page: null,
+					},
+				}
+			: {
+					body: {
+						data: [
+							settled
+								? priced
+								: {
+										...priced,
+										status: "pending",
+										settled_at: null,
+										cost: { type: "unknown", micro_usd: null },
+									},
+						],
+						next_page: "2",
+					},
+				}
+	})
+	const page = await mount(<SessionUsage session={session} />)
+	const refreshSnapshot = () =>
+		act(async () => {
+			await refreshSessionSnapshot(page.queryClient, session.id)
+		})
+	try {
+		await waitFor(() => expect(page.container.textContent).toContain("2 recorded requests"))
+		await refreshSnapshot()
+		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(0)
+		await click(button(page.container, "Show requests"))
+		await waitFor(() => expect(page.container.textContent).toContain("Pending"))
+		await click(button(page.container, "Load more requests"))
+		await waitFor(() => expect(page.container.querySelectorAll("details")).toHaveLength(2))
+		settled = true
+		await refreshSnapshot()
+		await waitFor(() => expect(page.container.textContent).toContain("0 pending"))
+		await waitFor(() => expect(page.container.textContent).not.toContain("Pending"))
+		expect(page.container.querySelectorAll("details")).toHaveLength(2)
+		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(4)
+	} finally {
+		page.unmount()
+	}
+})
+
+it("finishes paging before reconciling a settlement that arrived during that read", async () => {
+	let settled = false
+	let readingOlder = false
+	const older = Promise.withResolvers<void>()
+	const requests = stubApi(async ({ path }) => {
+		if (!path.includes("/requests")) {
+			return { body: { ...empty, requests_started: 2, requests_settled: settled ? 2 : 1 } }
+		}
+		if (path.includes("page=")) {
+			readingOlder = true
+			await older.promise
+			return { body: { data: [{ ...priced, id: "older", sequence: 2 }], next_page: null } }
+		}
+		const first = settled
+			? priced
+			: {
+					...priced,
+					status: "pending",
+					settled_at: null,
+					cost: { type: "unknown", micro_usd: null },
+				}
+		return { body: { data: [first], next_page: "2" } }
+	})
+	const page = await mount(<SessionUsage session={session} />)
+	try {
+		await click(button(page.container, "Show requests"))
+		await waitFor(() => expect(page.container.textContent).toContain("Pending"))
+		await click(button(page.container, "Load more requests"))
+		await waitFor(() => expect(readingOlder).toBe(true))
+		settled = true
+		const done = refreshSessionSnapshot(page.queryClient, session.id)
+		await waitFor(() => expect(page.container.textContent).toContain("0 pending"))
+		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(2)
+		expect(button(page.container, "Load more requests").disabled).toBe(true)
+		await act(async () => {
+			older.resolve()
+			await done
+		})
+		await waitFor(() => expect(page.container.textContent).not.toContain("Pending"))
+		expect(page.container.querySelectorAll("details")).toHaveLength(2)
+		expect(requests.filter(({ path }) => path.includes("/requests"))).toHaveLength(4)
+	} finally {
+		older.resolve()
+		page.unmount()
+	}
+})
+
+it("keeps a history error inside the visible history and distinguishes an empty response", async () => {
+	let failing = true
+	stubApi(({ path }) => {
+		if (!path.includes("/requests")) {
+			return { body: { ...empty, requests_started: 2 } }
+		}
+		return failing
+			? { status: 503, body: { error: { type: "api_error", message: "Receipts unavailable." } } }
+			: { body: { data: [priced], next_page: null } }
+	})
+	const page = await mount(<SessionUsage session={session} />)
+	try {
+		await click(button(page.container, "Show requests"))
+		await waitFor(() => expect(page.container.textContent).toContain("Receipts unavailable."))
+		expect(page.container.textContent).toContain("2 recorded requests")
+		expect(page.container.textContent).not.toContain("No recorded requests.")
+		await click(button(page.container, "Hide requests"))
+		expect(page.container.textContent).not.toContain("Receipts unavailable.")
+		await click(button(page.container, "Show requests"))
+		await waitFor(() => expect(page.container.textContent).toContain("Receipts unavailable."))
+		failing = false
+		await click(button(page.container, "Refresh usage"))
+		await waitFor(() => expect(page.container.textContent).toContain("Estimated $0.000036"))
+		expect(page.container.textContent).not.toContain("Receipts unavailable.")
+	} finally {
+		page.unmount()
+	}
+})
+
+it("reports an empty history only after a successful read", async () => {
+	stubApi(({ path }) => ({
+		body: path.includes("/requests") ? { data: [], next_page: null } : empty,
+	}))
+	const page = await mount(<SessionUsage session={session} />)
+	try {
+		await click(button(page.container, "Show requests"))
+		await waitFor(() => expect(page.container.textContent).toContain("No recorded requests."))
+	} finally {
+		page.unmount()
+	}
+})
