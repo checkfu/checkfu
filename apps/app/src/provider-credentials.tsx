@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import type {
 	ProviderCredential,
 	ProviderCredentialId,
@@ -12,6 +15,36 @@ import type * as React from "react"
 import { useRef, useState } from "react"
 import { Confirm } from "./confirm.tsx"
 import { useAction } from "./use-action.ts"
+
+const styles = stylex.create({
+	panel: {
+		maxWidth: "42rem",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+	},
+	title: { fontWeight: 600 },
+	card: {
+		borderRadius: radius.lg,
+		borderWidth: 1,
+		borderStyle: "solid",
+		borderColor: color.border,
+	},
+	credential: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.lg,
+		paddingInline: space.xl,
+		paddingBlock: space.md,
+	},
+	form: { padding: space.xl },
+	fields: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+	},
+})
 
 const names = {
 	openai: "OpenAI",
@@ -163,27 +196,20 @@ export function ProviderCredentialsPanel(): React.JSX.Element {
 	)
 
 	return (
-		<section className="max-w-2xl space-y-4" aria-labelledby="provider-credentials">
-			<h2 id="provider-credentials" className="text-sm font-semibold">
+		<section {...stylex.props(styles.panel)} aria-labelledby="provider-credentials">
+			<h2 id="provider-credentials" {...stylex.props(ui.label, styles.title)}>
 				Model provider credentials
 			</h2>
 			{list.isError ? (
 				<Callout tone="error">Provider credentials could not be loaded.</Callout>
 			) : null}
-			{list.isPending ? (
-				<p className="text-sm text-muted-foreground">Loading credentials…</p>
-			) : null}
-			{list.data?.length === 0 ? (
-				<p className="text-sm text-muted-foreground">No model credentials yet.</p>
-			) : null}
+			{list.isPending ? <p {...stylex.props(ui.hint)}>Loading credentials…</p> : null}
+			{list.data?.length === 0 ? <p {...stylex.props(ui.hint)}>No model credentials yet.</p> : null}
 			{list.data?.map((key) => (
-				<div
-					key={key.id}
-					className="flex items-center justify-between gap-3 rounded-lg border px-4 py-2"
-				>
+				<div key={key.id} {...stylex.props(styles.card, styles.credential)}>
 					<div>
-						<div className="text-sm font-medium">{key.display_name}</div>
-						<div className="text-xs text-muted-foreground">{names[key.provider]}</div>
+						<div {...stylex.props(ui.label)}>{key.display_name}</div>
+						<div {...stylex.props(ui.caption)}>{names[key.provider]}</div>
 					</div>
 					<Button
 						type="button"
@@ -208,13 +234,13 @@ export function ProviderCredentialsPanel(): React.JSX.Element {
 			)}
 			{revoke.error === undefined ? null : <Callout tone="error">{revoke.error}</Callout>}
 			<form
-				className="space-y-3 rounded-lg border p-4"
+				{...stylex.props(styles.card, styles.form)}
 				onSubmit={(event) => {
 					event.preventDefault()
 					save.run()
 				}}
 			>
-				<fieldset disabled={save.blocked} className="min-w-0 space-y-3">
+				<fieldset disabled={save.blocked} {...stylex.props(ui.shrinkable, styles.fields)}>
 					<Field label="Provider">
 						<Select
 							value={provider}

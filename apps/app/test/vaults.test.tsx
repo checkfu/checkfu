@@ -6,7 +6,8 @@ import { createMemoryHistory, createRouter, useRouterState } from "@tanstack/rea
 import { waitFor } from "@testing-library/react"
 import type * as React from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { NewVaultPage, VaultView } from "../src/pages/vaults.tsx"
+import { VaultView } from "../src/pages/vaults.tsx"
+import { CreateResourceRoute } from "../src/effect-ui/CreateResourceRoute.tsx"
 import {
 	ERASING_POLL_MS,
 	credentialPages,
@@ -105,7 +106,7 @@ afterEach(() => {
 describe("vault pages", () => {
 	it("creates a vault from its trimmed name, once per submission, and opens it", async () => {
 		const sent = stubApi(() => ({ body: { ...vault, id: "vlt_9" } }))
-		const page = await mount(<NewVaultPage />)
+		const page = await mount(<CreateResourceRoute kind="vaults" />)
 		await type(page.container.querySelector("input"), "  Acme  ")
 		await submit(page.container.querySelector("form"))
 		expect(sent).toHaveLength(1)

@@ -1,20 +1,17 @@
+import * as stylex from "@stylexjs/stylex"
 import type * as React from "react"
-import { cn } from "./cn.ts"
-
-const TONES = {
-	info: "border-border bg-muted/50 text-muted-foreground",
-	error: "border-destructive/30 bg-destructive/10 text-destructive",
-} as const
+import { controlStyles } from "./control-styles.ts"
+import type { Style } from "./sx.ts"
 
 export function Callout({
 	tone = "info",
-	className,
+	xstyle,
 	...props
-}: React.ComponentProps<"div"> & { readonly tone?: keyof typeof TONES }): React.JSX.Element {
+}: React.ComponentProps<"div"> & { readonly tone?: "info" | "error"; readonly xstyle?: Style }) {
 	return (
 		<div
 			role={tone === "error" ? "alert" : "note"}
-			className={cn("rounded-md border px-3 py-2.5 text-control", TONES[tone], className)}
+			{...stylex.props(controlStyles.callout, controlStyles[tone], xstyle)}
 			{...props}
 		/>
 	)

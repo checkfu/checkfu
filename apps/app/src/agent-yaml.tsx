@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import type { CreateAgentBody } from "@checkfu/sdk/Api"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -9,6 +12,69 @@ import type { ReactNode } from "react"
 import { loadAgentSource } from "./agent-source.ts"
 import type { AgentSourceCodec, AgentSourceReading } from "./agent-source.ts"
 import { useAction } from "./use-action.ts"
+
+const styles = stylex.create({
+	row: {
+		display: "inline-flex",
+		gap: space.xs,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 60%, transparent)`,
+		padding: space.half,
+	},
+	editor: {
+		maxHeight: "32rem",
+		minHeight: "16rem",
+		resize: "vertical",
+		backgroundColor: `color-mix(in oklab, ${color.muted} 25%, transparent)`,
+		fontFamily: font.mono,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+	},
+	stack: {
+		minWidth: "0",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+	},
+	section: {
+		minWidth: "0",
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 30%, transparent)`,
+	},
+	description: {
+		padding: space.xl,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+		color: color.mutedText,
+	},
+	toolbar: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		borderBottomStyle: "solid",
+		borderBottomWidth: 1,
+		borderBottomColor: color.border,
+		paddingInline: space.xl,
+		paddingBlock: space.md,
+	},
+	preview: {
+		maxHeight: "32rem",
+		overflow: "auto",
+		padding: space.xl,
+		fontSize: font.control,
+	},
+	visualEditor: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.page,
+	},
+})
 
 export function AgentModeControl({
 	showYaml,
@@ -24,11 +90,7 @@ export function AgentModeControl({
 	readonly disableForm?: boolean
 }) {
 	return (
-		<div
-			role="group"
-			aria-label="Agent configuration view"
-			className="inline-flex gap-1 rounded-lg border bg-muted/60 p-0.5"
-		>
+		<div role="group" aria-label="Agent configuration view" {...stylex.props(styles.row)}>
 			<Button
 				size="sm"
 				variant={showYaml ? "ghost" : "outline"}
@@ -67,7 +129,9 @@ export function AgentSourceFields({
 		<Field
 			label="Agent definition"
 			description="Paste YAML, JSON, or Markdown with YAML frontmatter. The same definition works with checkfu apply."
-			error={error === undefined ? undefined : <span className="whitespace-pre-wrap">{error}</span>}
+			error={
+				error === undefined ? undefined : <span {...stylex.props(ui.preserveLines)}>{error}</span>
+			}
 		>
 			<Textarea
 				value={text}
@@ -76,7 +140,7 @@ export function AgentSourceFields({
 				spellCheck={false}
 				autoCapitalize="off"
 				rows={12}
-				className="max-h-[32rem] min-h-64 resize-y bg-muted/25 font-mono text-sm"
+				xstyle={styles.editor}
 			/>
 		</Field>
 	)
@@ -94,7 +158,7 @@ export function AgentConfigurationView({
 	const load = useAction(loadAgentSource, { then: setCodec })
 	const text = showYaml ? codec?.agentDefinitionYaml(agent) : undefined
 	return (
-		<div className="min-w-0 space-y-3">
+		<div {...stylex.props(styles.stack)}>
 			<AgentModeControl
 				formLabel="Details"
 				showYaml={showYaml}
@@ -106,28 +170,28 @@ export function AgentConfigurationView({
 				}}
 			/>
 			{showYaml ? (
-				<section aria-label="Agent YAML" className="min-w-0 rounded-lg border bg-muted/30">
+				<section aria-label="Agent YAML" {...stylex.props(styles.section)}>
 					{load.error === undefined ? null : <Callout tone="error">{load.error}</Callout>}
 					{text === undefined ? (
 						load.pending ? (
-							<p role="status" className="p-4 text-sm text-muted-foreground">
+							<p role="status" {...stylex.props(styles.description)}>
 								Loading YAML…
 							</p>
 						) : null
 					) : (
 						<>
-							<div className="flex items-center justify-between border-b px-4 py-2">
-								<span className="text-sm font-medium">Agent definition</span>
+							<div {...stylex.props(styles.toolbar)}>
+								<span {...stylex.props(ui.label)}>Agent definition</span>
 								<CopyButton value={text} label="Copy agent YAML" />
 							</div>
-							<pre className="max-h-[32rem] overflow-auto p-4 text-control">
+							<pre {...stylex.props(styles.preview)}>
 								<code>{text}</code>
 							</pre>
 						</>
 					)}
 				</section>
 			) : (
-				<div className="space-y-5">{children}</div>
+				<div {...stylex.props(styles.visualEditor)}>{children}</div>
 			)}
 		</div>
 	)

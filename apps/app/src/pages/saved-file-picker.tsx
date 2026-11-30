@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -5,6 +8,14 @@ import { Select } from "@checkfu/ui/input"
 import { useInfiniteQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { checkfu, isSignedOut } from "../api.ts"
+
+const styles = stylex.create({
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+})
 
 export default function SavedFilePicker({
 	excluded,
@@ -26,7 +37,7 @@ export default function SavedFilePicker({
 		),
 	)
 	return (
-		<div className="space-y-2">
+		<div {...stylex.props(styles.stack)}>
 			{query.isPending ? <p role="status">Loading saved Files…</p> : null}
 			{options.size > 0 ? (
 				<Field label="Saved File">
@@ -68,7 +79,7 @@ export default function SavedFilePicker({
 			{query.isError ? (
 				<Callout tone="error">
 					{isSignedOut(query.error) ? (
-						<Link to="/sign-in" target="_blank" rel="noopener" className="underline">
+						<Link to="/sign-in" target="_blank" rel="noopener" {...stylex.props(ui.underlined)}>
 							Sign in again
 						</Link>
 					) : (
@@ -76,7 +87,7 @@ export default function SavedFilePicker({
 					)}{" "}
 					<button
 						type="button"
-						className="underline"
+						{...stylex.props(ui.underlined)}
 						onClick={() =>
 							void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
 						}

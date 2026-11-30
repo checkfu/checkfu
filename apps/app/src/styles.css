@@ -1,2 +1,106 @@
-@import "tailwindcss";
-@import "@checkfu/ui/styles.css";
+@layer reset {
+	*,
+	*::before,
+	*::after {
+		box-sizing: border-box;
+	}
+
+	html {
+		color-scheme: light;
+		line-height: 1.5;
+		-webkit-text-size-adjust: 100%;
+	}
+
+	body,
+	h1,
+	h2,
+	h3,
+	h4,
+	p,
+	pre,
+	figure,
+	dl,
+	dd,
+	fieldset,
+	ol,
+	ul {
+		margin: 0;
+	}
+
+	body {
+		background: light-dark(oklch(1 0 0), oklch(0.185 0 0));
+		color: light-dark(oklch(0.145 0 0), oklch(0.92 0 0));
+		font:
+			15px/1.5 -apple-system,
+			BlinkMacSystemFont,
+			"Segoe UI",
+			"Noto Sans",
+			Helvetica,
+			Arial,
+			sans-serif;
+		-webkit-font-smoothing: antialiased;
+		-moz-osx-font-smoothing: grayscale;
+	}
+
+	h1,
+	h2,
+	h3,
+	h4 {
+		font-size: inherit;
+		font-weight: inherit;
+	}
+
+	ol,
+	ul,
+	fieldset {
+		padding: 0;
+	}
+
+	ol,
+	ul {
+		list-style: none;
+	}
+
+	fieldset {
+		border: 0;
+	}
+
+	a {
+		color: inherit;
+		text-decoration: none;
+	}
+
+	button,
+	input,
+	select,
+	textarea {
+		color: inherit;
+		font: inherit;
+		letter-spacing: inherit;
+		margin: 0;
+	}
+
+	button {
+		border: 0;
+		padding: 0;
+		background: transparent;
+	}
+
+	code,
+	pre {
+		font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+	}
+
+	table {
+		border-collapse: collapse;
+	}
+
+	img,
+	svg {
+		display: block;
+	}
+
+	[hidden] {
+		display: none !important;
+	}
+}

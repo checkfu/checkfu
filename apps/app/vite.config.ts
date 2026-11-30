@@ -1,15 +1,26 @@
 import { verificationTags } from "../../tools/release/Verification.ts"
 import { THEME_SCRIPT } from "@checkfu/ui/theme-script"
-import babel from "@rolldown/plugin-babel"
-import tailwindcss from "@tailwindcss/vite"
+import stylex from "@stylexjs/unplugin"
 import { tanstackRouter } from "@tanstack/router-plugin/vite"
-import react, { reactCompilerPreset } from "@vitejs/plugin-react"
+import react from "@vitejs/plugin-react"
+import type { Plugin } from "vite"
 import { defineConfig } from "vitest/config"
 
-export default defineConfig({
+const compiler: unknown = stylex.vite({ devMode: "full", useCSSLayers: true })
+if (
+	typeof compiler !== "object" ||
+	compiler === null ||
+	!("name" in compiler) ||
+	typeof compiler.name !== "string"
+) {
+	throw new Error("StyleX did not return a Vite plugin.")
+}
+const styleCompiler: Plugin = { ...compiler, name: compiler.name }
+
+export default defineConfig(({ mode }) => ({
 	test: { tags: verificationTags },
 	plugins: [
-		tanstackRouter({ target: "react", autoCodeSplitting: true }),
+		tanstackRouter({ target: "react", autoCodeSplitting: mode !== "test" }),
 		react(),
 		{
 			name: "external-react-preamble",
@@ -23,8 +34,8 @@ export default defineConfig({
 					),
 			},
 		},
-		babel({ presets: [reactCompilerPreset()] }),
-		tailwindcss(),
+
+		styleCompiler,
 		{
 			name: "checkfu-theme",
 			transformIndexHtml: () => [
@@ -32,4 +43,4 @@ export default defineConfig({
 			],
 		},
 	],
-})
+}))

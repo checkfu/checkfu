@@ -1,4 +1,7 @@
-import { Button } from "@checkfu/ui/button"
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
+import { Button, buttonProps } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Input, Textarea } from "@checkfu/ui/input"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
@@ -19,6 +22,58 @@ import { sendFailure } from "./tool-call.tsx"
 import type { SendAnswer } from "./tool-call.tsx"
 import { Transcript } from "./transcript.tsx"
 import { useSessionEvents } from "./use-session-events.ts"
+
+const styles = stylex.create({
+	body: {
+		marginBlock: space.lg,
+	},
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	form: {
+		position: "sticky",
+		bottom: 0,
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+		backgroundColor: color.background,
+		paddingTop: space.md,
+		paddingBottom: space.xl,
+	},
+	row: {
+		display: "flex",
+		justifyContent: "flex-end",
+		gap: space.md,
+	},
+	details: {
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.lg,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+	},
+	summary: {
+		cursor: "pointer",
+		fontWeight: 500,
+	},
+	spacing: {
+		marginTop: space.lg,
+	},
+	resourceSummary: {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "baseline",
+		columnGap: space.md,
+	},
+	tokenForm: {
+		display: "flex",
+		gap: space.md,
+	},
+})
 
 const SessionMachineCredentials = lazy(async () => ({
 	default: (await import("./machine-credentials.tsx")).SessionMachineCredentials,
@@ -123,7 +178,7 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 							to="/agents/$agentId"
 							params={{ agentId: session.agent.id }}
 							search={{ version: session.agent.version }}
-							className="hover:underline"
+							{...stylex.props(ui.link)}
 						>
 							Agent v{session.agent.version}
 						</Link>
@@ -131,7 +186,7 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 						<Link
 							to="/environments/$environmentId"
 							params={{ environmentId: session.environment_id }}
-							className="hover:underline"
+							{...stylex.props(ui.link)}
 						>
 							Environment
 						</Link>
@@ -140,11 +195,13 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 				}
 				actions={
 					<>
-						<Button variant="outline" size="sm" asChild>
-							<Link to="/automations/new" search={{ from_session: session.id }}>
-								Schedule this session
-							</Link>
-						</Button>
+						<Link
+							{...buttonProps({ variant: "outline", size: "sm" })}
+							to="/automations/new"
+							search={{ from_session: session.id }}
+						>
+							Schedule this session
+						</Link>
 						{!archived ? (
 							<Button
 								variant="destructive"
@@ -158,7 +215,7 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 					</>
 				}
 			/>
-			<div className="my-3">
+			<div {...stylex.props(styles.body)}>
 				<Button
 					size="sm"
 					variant="outline"
@@ -205,7 +262,7 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 				)}
 			</Suspense>
 			{earlier === null ? null : (
-				<div className="space-y-2">
+				<div {...stylex.props(styles.stack)}>
 					<Button
 						variant="ghost"
 						size="sm"
@@ -229,7 +286,7 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 			/>
 			{open && findingCalls !== null ? (
 				findingCalls.error !== undefined ? (
-					<div className="space-y-2">
+					<div {...stylex.props(styles.stack)}>
 						<Callout tone="error">
 							The tool call waiting on you could not be loaded: {findingCalls.error}
 						</Callout>
@@ -254,7 +311,7 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 			) : null}
 			{open ? (
 				<form
-					className="sticky bottom-0 space-y-2 bg-background pt-2 pb-4"
+					{...stylex.props(styles.form)}
 					onSubmit={(event) => {
 						event.preventDefault()
 						if (canSend) {
@@ -273,7 +330,7 @@ function SessionView({ session }: { readonly session: JsonSession }): React.JSX.
 							}
 						}}
 					/>
-					<div className="flex justify-end gap-2">
+					<div {...stylex.props(styles.row)}>
 						{status === "running" || waiting > 0 ? (
 							<Button
 								variant="outline"
@@ -301,11 +358,9 @@ function SessionResources({
 	readonly open: boolean
 }): React.JSX.Element {
 	return (
-		<details className="rounded-lg border p-3 text-sm">
-			<summary className="cursor-pointer font-medium">
-				Resources ({session.resources.length})
-			</summary>
-			<div className="mt-3">
+		<details {...stylex.props(styles.details)}>
+			<summary {...stylex.props(styles.summary)}>Resources ({session.resources.length})</summary>
+			<div {...stylex.props(styles.spacing)}>
 				<DescriptionList>
 					{session.resources.map((resource) => (
 						<Description key={resource.id} label={describeResource(resource).label}>
@@ -336,21 +391,21 @@ function ResourceLine({
 		{ then: () => setToken(null) },
 	)
 	return (
-		<div className="space-y-2">
-			<div className="flex flex-wrap items-baseline gap-x-2">
+		<div {...stylex.props(styles.stack)}>
+			<div {...stylex.props(styles.resourceSummary)}>
 				{resource.type === "memory_store" ? (
 					<Link
 						to="/memory-stores/$memoryStoreId"
 						params={{ memoryStoreId: resource.memory_store_id }}
-						className="hover:underline"
+						{...stylex.props(ui.link)}
 					>
 						{name}
 					</Link>
 				) : (
 					<span>{name}</span>
 				)}
-				<span className="text-muted-foreground">{detail}</span>
-				<span className="font-mono text-xs text-muted-foreground">{resource.mount_path}</span>
+				<span {...stylex.props(ui.muted)}>{detail}</span>
+				<span {...stylex.props(ui.codeMuted)}>{resource.mount_path}</span>
 				{resource.type === "github_repository" && open && token === null ? (
 					<Button variant="ghost" size="sm" onClick={() => setToken("")}>
 						Replace token
@@ -359,7 +414,7 @@ function ResourceLine({
 			</div>
 			{token === null ? null : (
 				<form
-					className="flex gap-2"
+					{...stylex.props(styles.tokenForm)}
 					onSubmit={(event) => {
 						event.preventDefault()
 						rotate.run(token)

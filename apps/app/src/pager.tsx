@@ -1,6 +1,15 @@
-import { Button } from "@checkfu/ui/button"
+import * as stylex from "@stylexjs/stylex"
+import { space } from "@checkfu/ui/tokens.stylex"
+import { buttonProps } from "@checkfu/ui/button"
 import { Link } from "@tanstack/react-router"
 import type * as React from "react"
+
+const styles = stylex.create({
+	navigation: {
+		display: "flex",
+		gap: space.md,
+	},
+})
 
 export function Pager({
 	next,
@@ -15,20 +24,20 @@ export function Pager({
 		return null
 	}
 	return (
-		<nav aria-label="Pages" className="flex gap-2">
+		<nav aria-label="Pages" {...stylex.props(styles.navigation)}>
 			{paged ? (
-				<Button variant="outline" size="sm" asChild>
-					<Link to="." search={filters ?? {}}>
-						Newest
-					</Link>
-				</Button>
+				<Link {...buttonProps({ variant: "outline", size: "sm" })} to="." search={filters ?? {}}>
+					Newest
+				</Link>
 			) : null}
 			{next === null ? null : (
-				<Button variant="outline" size="sm" asChild>
-					<Link to="." search={{ ...filters, page: next }}>
-						Older
-					</Link>
-				</Button>
+				<Link
+					{...buttonProps({ variant: "outline", size: "sm" })}
+					to="."
+					search={{ ...filters, page: next }}
+				>
+					Older
+				</Link>
 			)}
 		</nav>
 	)

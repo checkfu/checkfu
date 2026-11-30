@@ -1,3 +1,5 @@
+import * as stylex from "@stylexjs/stylex"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { MAX_FILE_BYTES } from "@checkfu/sdk/Limits"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -9,6 +11,23 @@ import { useRef, useState } from "react"
 import type * as React from "react"
 import { errorMessage } from "./api.ts"
 import { useSubmissionKey } from "./use-action.ts"
+
+const styles = stylex.create({
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.lg,
+	},
+	row: {
+		display: "flex",
+		gap: space.md,
+	},
+})
 
 interface UploadedFile {
 	readonly id: string
@@ -115,7 +134,7 @@ export function FileUpload({
 		onBlockedChange(false)
 	}
 	return (
-		<div className="space-y-2 rounded-lg border p-3">
+		<div {...stylex.props(styles.stack)}>
 			<Field
 				label="Attach a file"
 				description="Uploaded files are mounted read-only under /mnt/session/uploads."
@@ -137,7 +156,7 @@ export function FileUpload({
 				/>
 			</Field>
 			{file === undefined ? null : (
-				<div className="flex gap-2">
+				<div {...stylex.props(styles.row)}>
 					<Button
 						type="button"
 						size="sm"

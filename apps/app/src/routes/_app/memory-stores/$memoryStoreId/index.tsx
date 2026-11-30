@@ -1,13 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { MemoryStorePage } from "../../../../pages/memory.tsx"
-import { memoriesQuery, memoryStoreQuery } from "../../../../queries.ts"
+import { MemoryRoute } from "../../../../effect-ui/MemoryRoute.tsx"
+import { openEffectScreen } from "../../../../effect-ui/legacy-handoff.ts"
+
+function MemoryStoreRoute() {
+	const { memoryStoreId } = Route.useParams()
+	return <MemoryRoute key={memoryStoreId} store={memoryStoreId} />
+}
 
 export const Route = createFileRoute("/_app/memory-stores/$memoryStoreId/")({
-	loader: ({ context, params }) =>
-		Promise.all([
-			context.queryClient.ensureQueryData(memoryStoreQuery(params.memoryStoreId)),
-			context.queryClient.ensureInfiniteQueryData(memoriesQuery(params.memoryStoreId)),
-		]),
-	remountDeps: ({ params }) => params,
-	component: MemoryStorePage,
+	beforeLoad: openEffectScreen,
+	component: import.meta.env.MODE === "test" ? MemoryStoreRoute : () => null,
 })

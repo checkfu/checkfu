@@ -1,11 +1,10 @@
+import { openEffectScreen } from "../../../effect-ui/legacy-handoff.ts"
 import { createFileRoute } from "@tanstack/react-router"
-import { artifactsPage } from "../../../queries.ts"
+import { CatalogRoute } from "../../../effect-ui/CatalogRoute.tsx"
 import { pageSearch } from "../../../page-search.ts"
-import { ArtifactsPage } from "../../../pages/artifacts.tsx"
 
 export const Route = createFileRoute("/_app/artifacts/")({
+	beforeLoad: openEffectScreen,
 	validateSearch: pageSearch,
-	loaderDeps: ({ search }) => search,
-	loader: ({ context, deps }) => context.queryClient.ensureQueryData(artifactsPage(deps.page)),
-	component: ArtifactsPage,
+	component: import.meta.env.MODE === "test" ? () => <CatalogRoute kind="artifacts" /> : () => null,
 })

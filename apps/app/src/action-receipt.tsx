@@ -1,9 +1,25 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Link } from "@tanstack/react-router"
 import { useMutation } from "@tanstack/react-query"
 import { isSignedOut } from "./api.ts"
 import type { AcceptedReceipt } from "./api.ts"
+
+const styles = stylex.create({
+	notice: {
+		marginBottom: space.xl,
+		maxWidth: "42rem",
+	},
+	row: {
+		marginTop: space.md,
+		display: "flex",
+		alignItems: "center",
+		gap: space.lg,
+	},
+})
 
 export function ActionReceipt({
 	receipt,
@@ -41,16 +57,16 @@ function Receipt({
 	const inform =
 		status.data === "signed-out" || (status.data === undefined && isSignedOut(receipt.cause))
 	return (
-		<Callout tone="info" className="mb-4 max-w-2xl">
+		<Callout tone="info" xstyle={styles.notice}>
 			<p role="status">
-				Change accepted for <code className="break-all">{receipt.id}</code>.{" "}
+				Change accepted for <code {...stylex.props(ui.breakAnywhere)}>{receipt.id}</code>.{" "}
 				{ready
 					? "The change is now visible."
 					: inform
 						? "Sign in again before checking this change."
 						: "The change is not visible yet."}
 			</p>
-			<div className="mt-2 flex items-center gap-3">
+			<div {...stylex.props(styles.row)}>
 				<Button
 					type="button"
 					variant="outline"
@@ -61,12 +77,17 @@ function Receipt({
 					{status.isPending ? "Checking…" : "Check change"}
 				</Button>
 				{!ready && inform ? (
-					<Link className="underline" to="/sign-in" target="_blank" rel="noopener noreferrer">
+					<Link
+						{...stylex.props(ui.underlined)}
+						to="/sign-in"
+						target="_blank"
+						rel="noopener noreferrer"
+					>
 						Sign in (new tab)
 					</Link>
 				) : null}
 				{detail === undefined ? null : (
-					<a className="underline" href={detail}>
+					<a {...stylex.props(ui.underlined)} href={detail}>
 						Open resource
 					</a>
 				)}

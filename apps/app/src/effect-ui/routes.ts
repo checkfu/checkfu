@@ -1,0 +1,28 @@
+import { Route } from "@effect/ui"
+import { Schema } from "effect"
+
+const page = Schema.optional(Schema.String)
+
+export const DashboardRoute = Route.union({
+	Home: Route.make("/"),
+	SignIn: Route.make("/sign-in", { search: { redirect: Schema.optional(Schema.String) } }),
+	Sessions: Route.make("/sessions", { search: { page, status: Schema.optional(Schema.String) } }),
+	Agents: Route.make("/agents", { search: { page } }),
+	Environments: Route.make("/environments", { search: { page } }),
+	Automations: Route.make("/automations", { search: { page } }),
+	Artifacts: Route.make("/artifacts", { search: { page } }),
+	Memory: Route.make("/memory-stores", { search: { page } }),
+	NewEnvironment: Route.make("/environments/new"),
+	NewVault: Route.make("/vaults/new"),
+	NewMemoryStore: Route.make("/memory-stores/new"),
+	MemoryStore: Route.make("/memory-stores/:store", { params: { store: Schema.String } }),
+	MemoryEntry: Route.make("/memory-stores/:store/memories/:id", {
+		params: { store: Schema.String, id: Schema.String },
+	}),
+	Webhooks: Route.make("/webhooks"),
+	Webhook: Route.make("/webhooks/:endpoint", { params: { endpoint: Schema.String } }),
+	WebhookDelivery: Route.make("/webhooks/:endpoint/deliveries/:delivery", {
+		params: { endpoint: Schema.String, delivery: Schema.String },
+	}),
+})
+export type DashboardRoute = typeof DashboardRoute.Type

@@ -1,0 +1,372 @@
+import { Button, Callout } from "@checkfu/ui/controls"
+import { ui } from "@checkfu/ui/layout-styles"
+import { Logo } from "@checkfu/ui/logo-view"
+import { shellStyles } from "@checkfu/ui/shell-styles"
+import { sx } from "@checkfu/ui/sx"
+import { STORAGE_KEY } from "@checkfu/ui/theme-script"
+import { Command, Component, Head, Query, Router, UiSchema } from "@effect/ui"
+import { Html } from "@effect/ui/html"
+import * as stylex from "@stylexjs/stylex"
+import { Effect, Option, Schema } from "effect"
+import { AsyncResult } from "effect/reactivity"
+import { errorMessage, signedIn, signOut } from "../api.ts"
+import type { CatalogKind } from "../pages/Catalog.ts"
+import { sessionListSearch } from "../page-search.ts"
+import { returnTo, signInSearch } from "../return-to.ts"
+import { hrefWith, Navigate } from "./Navigation.ts"
+import { DashboardRoute } from "./routes.ts"
+
+const SignIn = Component.lazy("SignIn", () =>
+	import("../pages/SignIn.ts").then(({ SignIn }) => SignIn),
+)
+const Sessions = Component.lazy("Sessions", () =>
+	import("../pages/Sessions.ts").then(({ SessionsPage }) => SessionsPage),
+)
+const Catalog = Component.lazy("Catalog", () =>
+	import("./NativeCatalog.ts").then(({ NativeCatalog }) => NativeCatalog),
+)
+
+const Webhooks = Component.lazy("Webhooks", () =>
+	import("../pages/Webhooks.ts").then(({ Webhooks }) => Webhooks),
+)
+
+const CreateResource = Component.lazy("CreateResource", () =>
+	import("../pages/CreateResource.ts").then(({ CreateResource }) => CreateResource),
+)
+
+const Memory = Component.lazy("Memory", () =>
+	import("../pages/Memory.ts").then(({ MemoryScreen }) => MemoryScreen),
+)
+
+const NewEnvironment = Component.lazy("NewEnvironment", () =>
+	import("../pages/NewEnvironment.ts").then(({ NewEnvironment }) => NewEnvironment),
+)
+
+const Theme = Schema.Literals(["light", "dark"])
+export type Theme = typeof Theme.Type
+
+const DashboardMessage = UiSchema.TaggedEnum({
+	ChangedRoute: { route: DashboardRoute },
+	CheckedSession: { signedIn: Schema.NullOr(Schema.Boolean) },
+	ClickedRetry: {},
+	ClickedSignOut: {},
+	SucceededSignOut: {},
+	FailedSignOut: { message: Schema.String },
+	ClickedTheme: {},
+})
+
+class DashboardSession extends Query.Service<DashboardSession>()("dashboard/DashboardSession", {
+	success: Schema.Boolean,
+	error: Schema.String,
+	staleTime: 0,
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.tryPromise({ try: signedIn, catch: errorMessage }),
+	)
+}
+
+class ReloadSession extends Command.Service<ReloadSession>()("dashboard/ReloadSession", {
+	invalidates: () => [DashboardSession.entry({})],
+}) {
+	static readonly layer = this.toLayer(() => Effect.void)
+}
+
+class EndSession extends Command.Service<EndSession>()("dashboard/EndSession", {
+	success: DashboardMessage,
+	invalidates: () => [DashboardSession.entry({})],
+}) {
+	static readonly layer = this.toLayer(() =>
+		Effect.tryPromise({ try: signOut, catch: errorMessage }).pipe(
+			Effect.match({
+				onSuccess: () => DashboardMessage.SucceededSignOut(),
+				onFailure: (message) => DashboardMessage.FailedSignOut({ message }),
+			}),
+		),
+	)
+}
+
+class ApplyTheme extends Command.Service<ApplyTheme>()("dashboard/ApplyTheme", {
+	args: { theme: Theme },
+}) {
+	static readonly layer = this.toLayer(({ theme }) =>
+		Effect.sync(() => {
+			const root = document.documentElement
+			root.classList.remove("light", "dark")
+			root.classList.add(theme)
+			root.style.colorScheme = theme
+			try {
+				localStorage.setItem(STORAGE_KEY, theme)
+			} catch {
+				/* The current tab still uses the new theme. */
+			}
+		}),
+	)
+}
+
+class ReturnToSignIn extends Command.Service<ReturnToSignIn>()("dashboard/ReturnToSignIn", {}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			Router.Router,
+			(router) => () =>
+				router.navigate(hrefWith("/sign-in", signInSearch(router.location().url)), {
+					replace: true,
+				}),
+		),
+	)
+}
+
+const sidebar = [
+	{ href: "/sessions", title: "Sessions", glyph: "M4 5h16v10h-7l-4 4v-4H4z" },
+	{ href: "/agents", title: "Agents", glyph: "M8 4h8m-4 0v4M4 8h16v12H4zM8 12h.1m7.9 0h.1M8 16h8" },
+	{
+		href: "/environments",
+		title: "Environments",
+		glyph: "m12 3 9 5v8l-9 5-9-5V8zm0 9 9-4m-9 4-9-4m9 4v9",
+	},
+	{
+		href: "/automations",
+		title: "Automations",
+		glyph: "M5 5h14v14H5zM5 9h14M9 3v4m6-4v4m-3 4v3h3",
+	},
+	{ href: "/artifacts", title: "Artifacts", glyph: "M4 7v13h11M8 4h12v13H8zM11 8h6m-6 4h6" },
+	{
+		href: "/memory-stores",
+		title: "Memory",
+		glyph:
+			"M4 7v10c0 2 4 3 8 3s8-1 8-3V7M4 12c0 2 4 3 8 3s8-1 8-3M4 7c0-2 4-3 8-3s8 1 8 3-4 3-8 3-8-1-8-3z",
+	},
+	{ href: "/vaults", title: "Vaults", glyph: "M14 10a5 5 0 1 0-5 5H4v4h4v-2h3v-3m4-8h.01" },
+	{
+		href: "/webhooks",
+		title: "Webhooks",
+		glyph:
+			"M8 8h8m2 4-4 6m-4 0-4-6m5-6a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm10 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0zm-8 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0z",
+	},
+]
+
+const styles = stylex.create({ logo: { height: 20, width: "auto" } })
+const icon = <M>(h: Html.H<M>, path: string) =>
+	h.svg
+		.attrs({
+			viewBox: "0 0 24 24",
+			fill: "none",
+			stroke: "currentColor",
+			"stroke-width": "1.8",
+			"stroke-linejoin": "round",
+			"stroke-linecap": "round",
+			"aria-hidden": "true",
+			...sx(ui.icon),
+		})
+		.children(h.path.attr("d", path))
+
+const kindByRoute = {
+	Agents: "agents",
+	Environments: "environments",
+	Automations: "automations",
+	Artifacts: "artifacts",
+	Memory: "memory-stores",
+} as const satisfies Record<string, CatalogKind>
+
+export const Dashboard = Html.component({
+	name: "Dashboard",
+	props: Schema.Struct({ route: DashboardRoute, theme: Theme }),
+	model: Schema.Struct({
+		route: DashboardRoute,
+		theme: Theme,
+		sessionEnded: Schema.Boolean,
+		signOutError: Schema.NullOr(Schema.String),
+	}),
+	message: DashboardMessage,
+	restore: false,
+	queries: {
+		session: {
+			query: DashboardSession,
+			args: ({ model }) => (model.route._tag === "SignIn" || model.sessionEnded ? undefined : {}),
+			onChange: (result) =>
+				DashboardMessage.CheckedSession({
+					signedIn: AsyncResult.isSuccess(result) && !result.waiting ? result.value : null,
+				}),
+		},
+	},
+})
+	.make({
+		init: ({ props }) => ({
+			route: props.route,
+			theme: props.theme,
+			sessionEnded: false,
+			signOutError: null,
+		}),
+		subscriptions: ({ model }) => [
+			Router.subscription(DashboardRoute, model.route, (route) =>
+				DashboardMessage.ChangedRoute({ route }),
+			),
+		],
+		head: ({ model: { route } }) => [
+			Head.title(route._tag === "SignIn" ? "Sign in · Checkfu" : "Checkfu"),
+		],
+		update: {
+			ChangedRoute: ($, { route }) => $.evolve({ route, sessionEnded: false }),
+			CheckedSession: ($, { signedIn }) => {
+				if ($.model.route._tag === "SignIn" || signedIn === null) {
+					return $.model
+				}
+				if (!signedIn) {
+					return $.run(ReturnToSignIn.make())
+				}
+				return $.model.route._tag === "Home"
+					? $.run(Navigate.make({ href: "/sessions", replace: true }))
+					: $.model
+			},
+			ClickedRetry: ($) => $.run(ReloadSession.make()),
+			ClickedSignOut: ($) => $.evolve({ signOutError: null }).run(EndSession.make()),
+			SucceededSignOut: ($) =>
+				$.evolve({ sessionEnded: true }).run(Navigate.make({ href: "/sign-in", replace: true })),
+			FailedSignOut: ($, { message }) => $.evolve({ signOutError: message }),
+			ClickedTheme: ($) => {
+				const theme = $.model.theme === "dark" ? "light" : "dark"
+				return $.evolve({ theme }).run(ApplyTheme.make({ theme }))
+			},
+		},
+		view: (h, { route, theme, sessionEnded, signOutError }) => {
+			const fallback = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
+				h.p
+					.attr("role", "status")
+					.children(
+						AsyncResult.isFailure(result)
+							? "Could not load this page. Reload to try again."
+							: "Loading…",
+					)
+			if (route._tag === "SignIn") {
+				const redirect = returnTo(route.search.redirect)
+				return SignIn(h, { props: redirect === undefined ? {} : { redirect }, fallback })
+			}
+			const session = h.queries.session
+			const ready =
+				!sessionEnded && AsyncResult.isSuccess(session) && !session.waiting && session.value
+			if (!ready || route._tag === "Home") {
+				const error = Option.getOrUndefined(AsyncResult.error(h.queries.session))
+				return h.main
+					.attrs(sx(shellStyles.main))
+					.children(
+						error === undefined
+							? null
+							: Callout(h, "error", [
+									error,
+									" ",
+									Button(h, { variant: "outline", size: "sm" })
+										.on("click", DashboardMessage.ClickedRetry())
+										.children("Try again"),
+								]),
+					)
+			}
+			const active = DashboardRoute.printPath(route)
+			const nextTheme = theme === "dark" ? "light" : "dark"
+			const content = () => {
+				switch (route._tag) {
+					case "Webhooks":
+						return Webhooks(h, { key: "directory", props: { _tag: "Directory" }, fallback })
+					case "Webhook":
+						return Webhooks(h, {
+							key: route.params.endpoint,
+							props: { _tag: "Endpoint", ...route.params },
+							fallback,
+						})
+					case "WebhookDelivery":
+						return Webhooks(h, {
+							key: `${route.params.endpoint}/${route.params.delivery}`,
+							props: { _tag: "Delivery", ...route.params },
+							fallback,
+						})
+					case "NewEnvironment":
+						return NewEnvironment(h, { fallback })
+					case "NewVault":
+						return CreateResource(h, { key: "vaults", props: { kind: "vaults" }, fallback })
+					case "NewMemoryStore":
+						return CreateResource(h, {
+							key: "memory-stores",
+							props: { kind: "memory-stores" },
+							fallback,
+						})
+					case "MemoryStore":
+					case "MemoryEntry":
+						return Memory(h, {
+							key: DashboardRoute.printPath(route),
+							props: route.params,
+							fallback,
+						})
+					case "Sessions": {
+						const { page, status } = sessionListSearch(route.search)
+						return Sessions(h, {
+							props: {
+								...(page === undefined ? {} : { page }),
+								...(status === undefined ? {} : { status }),
+							},
+							fallback,
+						})
+					}
+					default: {
+						const { page } = route.search
+						return Catalog(h, {
+							key: route._tag,
+							props: { kind: kindByRoute[route._tag], ...(page === undefined ? {} : { page }) },
+							fallback,
+						})
+					}
+				}
+			}
+			return h.div.attrs(sx(shellStyles.root)).children(
+				h.aside.attrs(sx(shellStyles.sidebar)).children(
+					h.div
+						.attrs(sx(shellStyles.brand))
+						.children(
+							h.a
+								.attrs({ href: "/sessions", "aria-label": "Checkfu home" })
+								.children(Logo(h, styles.logo)),
+						),
+					h.nav.attrs({ "aria-label": "Main", ...sx(shellStyles.nav) }).children(
+						sidebar.map(({ href, title, glyph }) => {
+							const current = active === href || active.startsWith(`${href}/`)
+							return h.a
+								.key(href)
+								.attrs({
+									href,
+									"aria-current": current ? "page" : undefined,
+									...sx(shellStyles.link, current && shellStyles.current),
+								})
+								.children(icon(h, glyph), title)
+						}),
+					),
+					h.div.attrs(sx(shellStyles.footer)).children(
+						Button(h, { variant: "ghost", size: "icon-sm" })
+							.attr("aria-label", `Switch to ${nextTheme} theme`)
+							.on("click", DashboardMessage.ClickedTheme())
+							.children(
+								icon(
+									h,
+									theme === "dark"
+										? "M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0-4v2m0 14v2M3 12h2m14 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"
+										: "M20 15a8 8 0 0 1-11-11 9 9 0 1 0 11 11z",
+								),
+							),
+						Button(h, { variant: "ghost", size: "icon-sm" })
+							.attr("aria-label", "Sign out")
+							.disabled(h.isRunning(EndSession))
+							.on("click", DashboardMessage.ClickedSignOut())
+							.children(icon(h, "M10 5H5v14h5m-1-7h12m-4-4 4 4-4 4")),
+					),
+				),
+				h.main
+					.attrs(sx(shellStyles.main))
+					.children(signOutError === null ? null : Callout(h, "error", [signOutError]), content()),
+			)
+		},
+	})
+	.pipe(
+		Component.provide([
+			DashboardSession.layer,
+			ReloadSession.layer,
+			EndSession.layer,
+			ApplyTheme.layer,
+			ReturnToSignIn.layer,
+		]),
+	)

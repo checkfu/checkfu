@@ -1,8 +1,23 @@
+import * as stylex from "@stylexjs/stylex"
+import { space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { useMountEffect } from "@checkfu/ui/use-mount-effect"
 import { useId, useRef } from "react"
 import type * as React from "react"
+
+const styles = stylex.create({
+	stack: {
+		maxWidth: "42rem",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	row: {
+		display: "flex",
+		gap: space.md,
+	},
+})
 
 export function Confirm({
 	label,
@@ -24,9 +39,9 @@ export function Confirm({
 	})
 
 	return (
-		<Callout className="max-w-2xl space-y-2" role="group" aria-labelledby={description}>
+		<Callout xstyle={styles.stack} role="group" aria-labelledby={description}>
 			<p id={description}>{children}</p>
-			<div className="flex gap-2">
+			<div {...stylex.props(styles.row)}>
 				<Button
 					variant="destructive"
 					size="sm"

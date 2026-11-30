@@ -1,10 +1,21 @@
-import { AppShell, NavItem } from "@checkfu/ui/app-shell"
+import { ui } from "@checkfu/ui/layout-styles"
+import * as stylex from "@stylexjs/stylex"
+import { space } from "@checkfu/ui/tokens.stylex"
+import { AppShell } from "@checkfu/ui/app-shell"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Logo } from "@checkfu/ui/logo"
+import { shellStyles } from "@checkfu/ui/shell-styles"
 import { ThemeToggle } from "@checkfu/ui/theme"
 import { useQueryClient } from "@tanstack/react-query"
-import { Link, Navigate, Outlet, useNavigate, useRouter } from "@tanstack/react-router"
+import {
+	Link,
+	Navigate,
+	Outlet,
+	useNavigate,
+	useRouter,
+	useRouterState,
+} from "@tanstack/react-router"
 import type { ErrorComponentProps } from "@tanstack/react-router"
 import {
 	BotIcon,
@@ -22,8 +33,32 @@ import { errorMessage, isSignedOut, signOut } from "../api.ts"
 import { signInSearch } from "../return-to.ts"
 import { useAction } from "../use-action.ts"
 
+const styles = stylex.create({
+	logo: {
+		height: space.page,
+		width: "auto",
+	},
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+	},
+})
+
+const navigation = [
+	{ path: "/sessions", label: "Sessions", Icon: MessagesSquareIcon },
+	{ path: "/agents", label: "Agents", Icon: BotIcon },
+	{ path: "/environments", label: "Environments", Icon: BoxIcon },
+	{ path: "/automations", label: "Automations", Icon: CalendarClockIcon },
+	{ path: "/artifacts", label: "Artifacts", Icon: FileStackIcon },
+	{ path: "/memory-stores", label: "Memory", Icon: DatabaseIcon },
+	{ path: "/vaults", label: "Vaults", Icon: KeyRoundIcon },
+	{ path: "/webhooks", label: "Webhooks", Icon: WebhookIcon },
+] as const
+
 export function Layout(): React.JSX.Element {
 	const navigate = useNavigate()
+	const pathname = useRouterState({ select: (state) => state.location.pathname })
 	const queryClient = useQueryClient()
 	const signOutAction = useAction(
 		async () => {
@@ -36,53 +71,21 @@ export function Layout(): React.JSX.Element {
 		<AppShell
 			brand={
 				<Link to="/sessions" aria-label="Checkfu home">
-					<Logo className="h-5 w-auto" />
+					<Logo xstyle={styles.logo} />
 				</Link>
 			}
-			nav={
-				<>
-					<NavItem>
-						<Link to="/sessions">
-							<MessagesSquareIcon /> Sessions
-						</Link>
-					</NavItem>
-					<NavItem>
-						<Link to="/agents">
-							<BotIcon /> Agents
-						</Link>
-					</NavItem>
-					<NavItem>
-						<Link to="/environments">
-							<BoxIcon /> Environments
-						</Link>
-					</NavItem>
-					<NavItem>
-						<Link to="/automations">
-							<CalendarClockIcon /> Automations
-						</Link>
-					</NavItem>
-					<NavItem>
-						<Link to="/artifacts">
-							<FileStackIcon /> Artifacts
-						</Link>
-					</NavItem>
-					<NavItem>
-						<Link to="/memory-stores">
-							<DatabaseIcon /> Memory
-						</Link>
-					</NavItem>
-					<NavItem>
-						<Link to="/vaults">
-							<KeyRoundIcon /> Vaults
-						</Link>
-					</NavItem>
-					<NavItem>
-						<Link to="/webhooks">
-							<WebhookIcon /> Webhooks
-						</Link>
-					</NavItem>
-				</>
-			}
+			nav={navigation.map(({ path, label, Icon }) => {
+				const active = pathname === path || pathname.startsWith(`${path}/`)
+				return (
+					<Link
+						key={path}
+						to={path}
+						{...stylex.props(shellStyles.link, active && shellStyles.current)}
+					>
+						<Icon {...stylex.props(ui.icon)} /> {label}
+					</Link>
+				)
+			})}
 			footer={
 				<>
 					<ThemeToggle />
@@ -93,7 +96,7 @@ export function Layout(): React.JSX.Element {
 						disabled={signOutAction.pending}
 						onClick={() => signOutAction.run()}
 					>
-						<LogOutIcon />
+						<LogOutIcon {...stylex.props(ui.icon)} />
 					</Button>
 				</>
 			}
@@ -112,7 +115,7 @@ export function RouteError({ error }: ErrorComponentProps): React.JSX.Element {
 		return <Navigate to="/sign-in" search={signInSearch(router.state.location.href)} replace />
 	}
 	return (
-		<div className="space-y-3">
+		<div {...stylex.props(styles.stack)}>
 			<Callout tone="error">{errorMessage(error)}</Callout>
 			<Button variant="outline" size="sm" onClick={() => void router.invalidate()}>
 				Try again

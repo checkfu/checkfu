@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { font, space } from "@checkfu/ui/tokens.stylex"
 import {
 	NO_MACHINE_CREDENTIALS,
 	hasMachineProblem,
@@ -46,6 +49,28 @@ import type { ExplicitCredentials } from "./session-credential-choices.ts"
 
 import { resourceMountErrors, useMountChecks } from "./resource-checks.ts"
 import type { ResourceDraftRow } from "./resource-checks.ts"
+
+const styles = stylex.create({
+	body: {
+		marginBottom: space.xl,
+		maxWidth: "42rem",
+	},
+	form: {
+		maxWidth: "42rem",
+	},
+	fields: {
+		minWidth: "0",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+	},
+	row: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+		fontSize: font.control,
+	},
+})
 
 const MachineCredentialFields = lazy(async () => ({
 	default: (await import("./machine-credentials.tsx")).MachineCredentialFields,
@@ -444,7 +469,7 @@ export function NewSessionPage({
 		<>
 			<ActionReceipt receipt={start.receipt} href={(id) => `/sessions/${encodeURIComponent(id)}`} />
 			<PageHeader title="New session" breadcrumb={<Link to="/sessions">Sessions</Link>} />
-			<div className="mb-4 max-w-2xl">
+			<div {...stylex.props(styles.body)}>
 				<Field
 					label="Task"
 					description="Optional. The first message sent when this session starts."
@@ -479,13 +504,13 @@ export function NewSessionPage({
 				</Suspense>
 			) : (
 				<form
-					className="max-w-2xl"
+					{...stylex.props(styles.form)}
 					onSubmit={(event) => {
 						event.preventDefault()
 						submit()
 					}}
 				>
-					<fieldset disabled={start.blocked} className="min-w-0 space-y-4">
+					<fieldset disabled={start.blocked} {...stylex.props(styles.fields)}>
 						<OptionPicker
 							label="Agent"
 							noun="agents"
@@ -510,7 +535,7 @@ export function NewSessionPage({
 									</Button>
 								</Callout>
 							) : (
-								<p className="text-sm text-muted-foreground" role="status">
+								<p {...stylex.props(ui.hint)} role="status">
 									Checking the Agent…
 								</p>
 							)
@@ -568,7 +593,7 @@ export function NewSessionPage({
 								/>
 							</Suspense>
 						) : null}
-						<label className="flex items-center gap-2 text-control">
+						<label {...stylex.props(styles.row)}>
 							<input
 								type="checkbox"
 								checked={forMachine}
@@ -616,7 +641,7 @@ export function NewSessionPage({
 							</Callout>
 						) : null}
 						{choices.checking ? (
-							<p className="text-control text-muted-foreground">Checking your choices…</p>
+							<p {...stylex.props(ui.controlHint)}>Checking your choices…</p>
 						) : null}
 						<Button type="submit" disabled={start.blocked || !canStart}>
 							Start session

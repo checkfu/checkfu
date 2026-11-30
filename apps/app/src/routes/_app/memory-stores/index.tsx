@@ -1,11 +1,11 @@
+import { openEffectScreen } from "../../../effect-ui/legacy-handoff.ts"
 import { createFileRoute } from "@tanstack/react-router"
+import { CatalogRoute } from "../../../effect-ui/CatalogRoute.tsx"
 import { pageSearch } from "../../../page-search.ts"
-import { MemoryStoresPage } from "../../../pages/memory.tsx"
-import { memoryStoresPage } from "../../../queries.ts"
 
 export const Route = createFileRoute("/_app/memory-stores/")({
+	beforeLoad: openEffectScreen,
 	validateSearch: pageSearch,
-	loaderDeps: ({ search }) => search,
-	loader: ({ context, deps }) => context.queryClient.ensureQueryData(memoryStoresPage(deps.page)),
-	component: MemoryStoresPage,
+	component:
+		import.meta.env.MODE === "test" ? () => <CatalogRoute kind="memory-stores" /> : () => null,
 })

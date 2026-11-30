@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Chip } from "@checkfu/ui/chip"
@@ -10,6 +13,65 @@ import { ApiError, errorMessage } from "../api.ts"
 import { TOOL_REJECTIONS, allowEvent, customResultEvent, denyEvent } from "../tool-calls.ts"
 import type { AnswerEvent, ToolCall, ToolCallStatus } from "../tool-calls.ts"
 import { useAction, useSubmissionKey } from "../use-action.ts"
+
+const styles = stylex.create({
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xs,
+	},
+	preview: {
+		maxHeight: "20rem",
+		overflow: "auto",
+		borderRadius: radius.md,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 60%, transparent)`,
+		paddingInline: space.lg,
+		paddingBlock: space.md,
+		fontFamily: font.mono,
+		fontSize: font.control,
+		whiteSpace: "pre-wrap",
+	},
+	answerForm: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	row: {
+		display: "flex",
+		gap: space.md,
+	},
+	answerOption: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+		fontSize: font.control,
+	},
+	details: {
+		borderRadius: radius.md,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		paddingInline: space.lg,
+		paddingBlock: space.md,
+		fontSize: font.control,
+		paddingBottom: { default: null, ":open": space.lg },
+	},
+	summary: {
+		display: "flex",
+		cursor: "pointer",
+		alignItems: "center",
+		gap: space.md,
+	},
+	chip: {
+		marginLeft: "auto",
+	},
+	callDetails: {
+		marginTop: space.lg,
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+	},
+})
 
 export type SendAnswer = (event: AnswerEvent, idempotencyKey: string) => Promise<void>
 
@@ -62,12 +124,10 @@ function Block({
 	readonly note?: string | undefined
 }): React.JSX.Element {
 	return (
-		<div className="space-y-1">
-			<p className="text-meta font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
-			<pre className="max-h-80 overflow-auto rounded-md bg-muted/60 px-3 py-2 font-mono text-control whitespace-pre-wrap">
-				{children}
-			</pre>
-			{note === undefined ? null : <p className="text-control text-muted-foreground">{note}</p>}
+		<div {...stylex.props(styles.stack)}>
+			<p {...stylex.props(ui.eyebrow)}>{label}</p>
+			<pre {...stylex.props(styles.preview)}>{children}</pre>
+			{note === undefined ? null : <p {...stylex.props(ui.controlHint)}>{note}</p>}
 		</div>
 	)
 }
@@ -113,15 +173,15 @@ function Approval({
 	const [reason, setReason] = useState("")
 	const answer = useToolAnswer(send)
 	return (
-		<div className="space-y-2">
-			<p className="text-sm">The agent wants to run this call. It waits until you answer.</p>
+		<div {...stylex.props(styles.answerForm)}>
+			<p {...stylex.props(ui.body)}>The agent wants to run this call. It waits until you answer.</p>
 			<Input
 				aria-label="Reason for denying (optional)"
 				placeholder="Reason for denying (optional; the agent reads it)"
 				value={reason}
 				onChange={(event) => setReason(event.target.value)}
 			/>
-			<div className="flex gap-2">
+			<div {...stylex.props(styles.row)}>
 				<Button
 					size="sm"
 					disabled={answer.disabled}
@@ -156,7 +216,7 @@ function ClientResult({
 	const tooLong = result.length > MAX_RESULT_LENGTH
 	return (
 		<form
-			className="space-y-2"
+			{...stylex.props(styles.answerForm)}
 			onSubmit={(event) => {
 				event.preventDefault()
 				if (!answer.disabled && !tooLong) {
@@ -164,7 +224,7 @@ function ClientResult({
 				}
 			}}
 		>
-			<p className="text-sm">
+			<p {...stylex.props(ui.body)}>
 				Your application runs this tool. Send its result and the agent carries on.
 			</p>
 			<Textarea
@@ -173,7 +233,7 @@ function ClientResult({
 				value={result}
 				onChange={(event) => setResult(event.target.value)}
 			/>
-			<label className="flex items-center gap-2 text-control">
+			<label {...stylex.props(styles.answerOption)}>
 				<input
 					type="checkbox"
 					checked={failed}
@@ -182,7 +242,7 @@ function ClientResult({
 				The tool failed
 			</label>
 			{tooLong ? (
-				<p className="text-control text-destructive">
+				<p {...stylex.props(ui.controlError)}>
 					At most {MAX_RESULT_LENGTH.toLocaleString("en-US")} characters.
 				</p>
 			) : null}
@@ -197,10 +257,10 @@ function ClientResult({
 function Answered({ call }: { readonly call: ToolCall }): React.JSX.Element | null {
 	switch (call.answer?.kind) {
 		case "allow":
-			return <p className="text-control text-muted-foreground">You allowed this call.</p>
+			return <p {...stylex.props(ui.controlHint)}>You allowed this call.</p>
 		case "deny":
 			return (
-				<p className="text-control text-muted-foreground">
+				<p {...stylex.props(ui.controlHint)}>
 					You denied this call{call.answer.message === "" ? "." : `: ${call.answer.message}`}
 				</p>
 			)
@@ -234,25 +294,22 @@ export function ToolCallRow({
 	const script = code(call)
 	const waiting = call.status === "waiting"
 	return (
-		<details
-			open={waiting}
-			className="rounded-md border border-border px-3 py-2 text-control open:pb-3"
-		>
-			<summary className="flex cursor-pointer items-center gap-2">
-				<span className="font-mono">{call.name}</span>
+		<details open={waiting} {...stylex.props(styles.details)}>
+			<summary {...stylex.props(styles.summary)}>
+				<span {...stylex.props(ui.code)}>{call.name}</span>
 				{call.server === undefined ? null : (
-					<span className="text-muted-foreground">on {call.server}</span>
+					<span {...stylex.props(ui.muted)}>on {call.server}</span>
 				)}
 				{call.kind === "custom" ? (
-					<span className="text-muted-foreground">in your application</span>
+					<span {...stylex.props(ui.muted)}>in your application</span>
 				) : null}
-				<Chip tone={status.tone} live={call.status === "running"} className="ml-auto">
+				<Chip tone={status.tone} live={call.status === "running"} xstyle={styles.chip}>
 					{status.label}
 				</Chip>
 			</summary>
-			<div className="mt-3 space-y-3">
+			<div {...stylex.props(styles.callDetails)}>
 				{elapsedMs === undefined ? null : (
-					<p className="text-control text-muted-foreground">
+					<p {...stylex.props(ui.controlHint)}>
 						{call.kind === "custom"
 							? "Elapsed, including application response"
 							: call.askedFirst
@@ -271,15 +328,13 @@ export function ToolCallRow({
 					</Block>
 				)}
 				{call.kind !== "custom" && call.askedFirst && call.answer === undefined && !waiting ? (
-					<p className="text-control text-muted-foreground">This call needed approval.</p>
+					<p {...stylex.props(ui.controlHint)}>This call needed approval.</p>
 				) : null}
 				{call.status === "cancelled" ? (
-					<p className="text-control text-muted-foreground">
-						The turn ended before this call finished.
-					</p>
+					<p {...stylex.props(ui.controlHint)}>The turn ended before this call finished.</p>
 				) : null}
 				{call.outcome?.rejected === undefined ? null : (
-					<p className="text-control text-muted-foreground">
+					<p {...stylex.props(ui.controlHint)}>
 						This call did not run: {TOOL_REJECTIONS[call.outcome.rejected]}.
 					</p>
 				)}

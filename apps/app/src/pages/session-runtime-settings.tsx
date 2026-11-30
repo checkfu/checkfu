@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { font, space } from "@checkfu/ui/tokens.stylex"
 import type { JsonSession } from "@checkfu/sdk/client"
 import { AGENT_HARNESSES, isAgentHarness } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
@@ -10,6 +13,20 @@ import { checkfu } from "../api.ts"
 import { harnessLabels } from "../harness-labels.ts"
 import { ModelField } from "../model-field.tsx"
 import { useAction } from "../use-action.ts"
+
+const styles = stylex.create({
+	details: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+	},
+	summary: {
+		cursor: "pointer",
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+		fontWeight: 500,
+	},
+})
 
 export function SessionRuntimeControl({
 	session,
@@ -55,10 +72,10 @@ function SessionRuntimeSettings({
 	)
 	const changed = draft.harness !== harness || draft.model.trim() !== model
 	return (
-		<details className="space-y-3">
-			<summary className="cursor-pointer text-sm font-medium">Change harness or model</summary>
+		<details {...stylex.props(styles.details)}>
+			<summary {...stylex.props(styles.summary)}>Change harness or model</summary>
 			<form
-				className="space-y-3"
+				{...stylex.props(styles.details)}
 				onSubmit={(event) => {
 					event.preventDefault()
 					if (available && changed && draft.model.trim() !== "") {
@@ -66,7 +83,7 @@ function SessionRuntimeSettings({
 					}
 				}}
 			>
-				<fieldset className="space-y-3" disabled={select.pending || !available}>
+				<fieldset {...stylex.props(styles.details)} disabled={select.pending || !available}>
 					<Field label="Harness">
 						<Select
 							value={draft.harness}
@@ -105,9 +122,7 @@ function SessionRuntimeSettings({
 					</Button>
 				</fieldset>
 				{available ? null : (
-					<p className="text-sm text-muted-foreground">
-						Finish the current turn before changing its runtime.
-					</p>
+					<p {...stylex.props(ui.hint)}>Finish the current turn before changing its runtime.</p>
 				)}
 				{select.error === undefined ? null : <Callout tone="error">{select.error}</Callout>}
 			</form>

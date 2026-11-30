@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Field } from "@checkfu/ui/field"
 import { Input, Select, Textarea } from "@checkfu/ui/input"
@@ -14,6 +17,60 @@ import type {
 	Policy,
 	ServerDraft,
 } from "../agent-draft.ts"
+
+const styles = stylex.create({
+	section: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.xl,
+	},
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xs,
+	},
+	permissionFields: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+		borderLeftStyle: "solid",
+		borderLeftWidth: 1,
+		borderLeftColor: color.border,
+		paddingLeft: space.lg,
+	},
+	row: {
+		display: "flex",
+		alignItems: "flex-end",
+		gap: space.md,
+	},
+	toolCard: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+		borderRadius: radius.md,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.lg,
+	},
+	field: {
+		width: "12rem",
+	},
+	toolSummary: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	description: {
+		display: "block",
+		color: color.mutedText,
+	},
+})
 
 const POLICY_LABELS: Record<Policy | "", string> = {
 	"": "Ask first (default)",
@@ -39,10 +96,10 @@ function Section({
 	readonly children: React.ReactNode
 }): React.JSX.Element {
 	return (
-		<section className="space-y-3 rounded-lg border p-4">
-			<div className="space-y-1">
-				<h3 className="text-sm font-medium">{title}</h3>
-				<p className="text-control text-muted-foreground">{description}</p>
+		<section {...stylex.props(styles.section)}>
+			<div {...stylex.props(styles.stack)}>
+				<h3 {...stylex.props(ui.label)}>{title}</h3>
+				<p {...stylex.props(ui.controlHint)}>{description}</p>
 			</div>
 			{children}
 		</section>
@@ -58,7 +115,7 @@ function RemoveButton({
 }): React.JSX.Element {
 	return (
 		<Button variant="ghost" size="icon-sm" aria-label={label} onClick={onClick}>
-			<XIcon />
+			<XIcon {...stylex.props(ui.icon)} />
 		</Button>
 	)
 }
@@ -71,7 +128,7 @@ function PolicyFields({
 	readonly onChange: (policy: ServerDraft) => void
 }): React.JSX.Element {
 	return (
-		<div className="space-y-2 border-l pl-3">
+		<div {...stylex.props(styles.permissionFields)}>
 			<Field label="Permissions">
 				<Select
 					value={policy.fallback}
@@ -88,8 +145,8 @@ function PolicyFields({
 				</Select>
 			</Field>
 			{policy.overrides.map((override, index) => (
-				<div key={index} className="flex items-end gap-2">
-					<Field label="Tool" className="flex-1">
+				<div key={index} {...stylex.props(styles.row)}>
+					<Field label="Tool" xstyle={ui.fill}>
 						<Input
 							required
 							placeholder="create_issue"
@@ -103,7 +160,7 @@ function PolicyFields({
 									}),
 								})
 							}
-							className="font-mono"
+							xstyle={ui.code}
 						/>
 					</Field>
 					<Field label="Permission">
@@ -141,7 +198,7 @@ function PolicyFields({
 					})
 				}
 			>
-				<PlusIcon /> Rule for one tool
+				<PlusIcon {...stylex.props(ui.icon, ui.smallIcon)} /> Rule for one tool
 			</Button>
 		</div>
 	)
@@ -159,7 +216,7 @@ function ServerFields({
 	readonly onRemove: () => void
 }): React.JSX.Element {
 	return (
-		<div className="space-y-3 rounded-md border p-3">
+		<div {...stylex.props(styles.toolCard)}>
 			{server.savedUrl === undefined ? (
 				<McpConnectorField
 					url={server.url}
@@ -168,24 +225,24 @@ function ServerFields({
 					}
 				/>
 			) : null}
-			<div className="flex items-end gap-2">
-				<Field label="Name" className="w-48" error={problem}>
+			<div {...stylex.props(styles.row)}>
+				<Field label="Name" xstyle={styles.field} error={problem}>
 					<Input
 						required
 						placeholder="github"
 						value={server.name}
 						onChange={(event) => onChange({ ...server, name: event.target.value })}
-						className="font-mono"
+						xstyle={ui.code}
 					/>
 				</Field>
-				<Field label="URL" className="flex-1">
+				<Field label="URL" xstyle={ui.fill}>
 					<Input
 						required
 						type="url"
 						placeholder="https://mcp.example.com/mcp"
 						value={server.url}
 						onChange={(event) => onChange({ ...server, url: event.target.value })}
-						className="font-mono"
+						xstyle={ui.code}
 					/>
 				</Field>
 				<RemoveButton
@@ -210,15 +267,15 @@ function CustomToolFields({
 	readonly onRemove: () => void
 }): React.JSX.Element {
 	return (
-		<div className="space-y-3 rounded-md border p-3">
-			<div className="flex items-end gap-2">
-				<Field label="Name" className="flex-1" error={problem}>
+		<div {...stylex.props(styles.toolCard)}>
+			<div {...stylex.props(styles.row)}>
+				<Field label="Name" xstyle={ui.fill} error={problem}>
 					<Input
 						required
 						placeholder="lookup_customer"
 						value={tool.name}
 						onChange={(event) => onChange({ ...tool, name: event.target.value })}
-						className="font-mono"
+						xstyle={ui.code}
 					/>
 				</Field>
 				<RemoveButton
@@ -239,7 +296,7 @@ function CustomToolFields({
 					spellCheck={false}
 					value={tool.schema}
 					onChange={(event) => onChange({ ...tool, schema: event.target.value })}
-					className="font-mono text-xs"
+					xstyle={ui.codeSmall}
 				/>
 			</Field>
 		</div>
@@ -275,7 +332,7 @@ export function AgentToolsFields({
 					size="sm"
 					onClick={() => onChange({ ...draft, servers: [...draft.servers, newServer()] })}
 				>
-					<PlusIcon /> Add server
+					<PlusIcon {...stylex.props(ui.icon, ui.smallIcon)} /> Add server
 				</Button>
 			</Section>
 			<Section
@@ -306,7 +363,7 @@ export function AgentToolsFields({
 						})
 					}
 				>
-					<PlusIcon /> Add custom tool
+					<PlusIcon {...stylex.props(ui.icon, ui.smallIcon)} /> Add custom tool
 				</Button>
 			</Section>
 		</>
@@ -328,18 +385,16 @@ const policySummary = (agent: JsonAgent, server: string): string => {
 export function AgentToolsSummary({ agent }: { readonly agent: JsonAgent }): React.JSX.Element {
 	const custom = agent.tools.flatMap((tool) => (tool.type === "custom" ? [tool] : []))
 	return (
-		<section className="space-y-2">
-			<h2 className="text-sm font-medium">Tools</h2>
+		<section {...stylex.props(styles.toolSummary)}>
+			<h2 {...stylex.props(ui.label)}>Tools</h2>
 			{agent.mcp_servers.length === 0 && custom.length === 0 ? (
-				<p className="text-control text-muted-foreground">No MCP servers or custom tools.</p>
+				<p {...stylex.props(ui.controlHint)}>No MCP servers or custom tools.</p>
 			) : (
 				<DescriptionList>
 					{agent.mcp_servers.map((server) => (
 						<Description key={server.name} label={`MCP server ${server.name}`}>
-							<span className="font-mono text-xs">{server.url}</span>
-							<span className="block text-muted-foreground">
-								{policySummary(agent, server.name)}
-							</span>
+							<span {...stylex.props(ui.codeSmall)}>{server.url}</span>
+							<span {...stylex.props(styles.description)}>{policySummary(agent, server.name)}</span>
 						</Description>
 					))}
 					{custom.map((tool) => (

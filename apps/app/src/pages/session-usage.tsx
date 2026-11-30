@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import type { JsonSession } from "@checkfu/sdk/client"
@@ -6,6 +9,75 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { checkfu, errorMessage } from "../api.ts"
 import { usageRequestsKey } from "../queries.ts"
+
+const styles = stylex.create({
+	section: {
+		marginBottom: space.xxl,
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.xl,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+	},
+	toolbar: {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+	},
+	row: {
+		display: "flex",
+		gap: space.md,
+	},
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+	},
+	details: {
+		minWidth: "0",
+		borderRadius: radius.md,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.lg,
+	},
+	summary: {
+		cursor: "pointer",
+		overflowWrap: "break-word",
+	},
+	requestUsage: {
+		marginTop: space.lg,
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+		fontSize: font.xs,
+		lineHeight: "1rem",
+	},
+	savedPrices: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	facts: {
+		display: "grid",
+		gridTemplateColumns: "auto 1fr",
+		columnGap: space.xl,
+		rowGap: space.xs,
+	},
+	body: {
+		display: "contents",
+	},
+	definition: {
+		fontVariantNumeric: "tabular-nums",
+	},
+})
 
 const dollars = new Intl.NumberFormat("en-US", {
 	style: "currency",
@@ -40,13 +112,13 @@ export function SessionUsage({
 	const data = summary.data
 	const requests = history.data?.pages.flatMap((page) => page.data)
 	return (
-		<section aria-label="Model usage" className="mb-6 space-y-3 rounded-lg border p-4 text-sm">
-			<div className="flex flex-wrap items-center justify-between gap-2">
+		<section aria-label="Model usage" {...stylex.props(styles.section)}>
+			<div {...stylex.props(styles.toolbar)}>
 				<div>
-					<h2 className="font-medium">Model usage</h2>
+					<h2 {...stylex.props(ui.medium)}>Model usage</h2>
 					<UsageTotal data={data} pending={summary.isPending} />
 				</div>
-				<div className="flex gap-2">
+				<div {...stylex.props(styles.row)}>
 					<Button
 						variant="ghost"
 						size="sm"
@@ -75,7 +147,7 @@ export function SessionUsage({
 				<Callout tone="error">{errorMessage(summary.error)}</Callout>
 			)}
 			{!expanded ? null : (
-				<div className="space-y-3">
+				<div {...stylex.props(styles.stack)}>
 					{history.error === null ? null : (
 						<Callout tone="error">{errorMessage(history.error)}</Callout>
 					)}
@@ -137,7 +209,7 @@ function UsageTotal({
 
 function RecordingScope({ data }: { readonly data: RecordedUsage }) {
 	return (
-		<p className="text-xs text-muted-foreground">
+		<p {...stylex.props(ui.caption)}>
 			{data.requests_started === 0
 				? "No model requests have been recorded for this session."
 				: `Recording since ${data.recorded_since ?? "the first recorded request"}. ${data.requests_started - data.requests_settled} pending; ${data.unpriced_requests} unpriced; ${data.unreported_usage_requests} without reported token usage.`}{" "}
@@ -157,11 +229,11 @@ function RequestDetails({ request }: { readonly request: Receipt }) {
 					? "Cancelled before dispatch"
 					: `${request.cost.type === "provider_reported" ? "Reported" : "Estimated"} ${usd(request.cost.micro_usd)}`
 	return (
-		<details className="min-w-0 rounded-md border p-3">
-			<summary className="cursor-pointer break-words">
+		<details {...stylex.props(styles.details)}>
+			<summary {...stylex.props(styles.summary)}>
 				#{request.sequence} · {request.provider}/{request.model} · {price}
 			</summary>
-			<div className="mt-3 space-y-3 text-xs">
+			<div {...stylex.props(styles.requestUsage)}>
 				<p>
 					Turn {request.turn} · Started {request.started_at}
 					{request.settled_at === null ? "" : ` · Settled ${request.settled_at}`}
@@ -192,8 +264,8 @@ function PricingDetails({ pricing }: { readonly pricing: ModelPricingSnapshot })
 		)
 	}
 	return (
-		<div className="space-y-2">
-			<p className="font-medium">Saved prices per million tokens</p>
+		<div {...stylex.props(styles.savedPrices)}>
+			<p {...stylex.props(ui.medium)}>Saved prices per million tokens</p>
 			<Rates rates={pricing.per_million_tokens} />
 			{pricing.tiers.map((tier) => (
 				<div key={tier.input_tokens_above}>
@@ -228,7 +300,7 @@ function Rates({
 	}
 }) {
 	return (
-		<dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+		<dl {...stylex.props(styles.facts)}>
 			{(
 				[
 					["Input", rates.input],
@@ -237,9 +309,9 @@ function Rates({
 					["Five minute cache write", rates.cache_write],
 				] as const
 			).map(([name, amount]) => (
-				<div key={name} className="contents">
-					<dt className="text-muted-foreground">{name}</dt>
-					<dd className="tabular-nums">{dollars.format(amount)}</dd>
+				<div key={name} {...stylex.props(styles.body)}>
+					<dt {...stylex.props(ui.muted)}>{name}</dt>
+					<dd {...stylex.props(styles.definition)}>{dollars.format(amount)}</dd>
 				</div>
 			))}
 		</dl>

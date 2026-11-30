@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { shortId, timeAgo } from "@checkfu/ui/format"
@@ -6,108 +9,57 @@ import { DataTable } from "@checkfu/ui/table"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { useQuery, useSuspenseInfiniteQuery, useSuspenseQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
-import { PlusIcon } from "lucide-react"
 import { lazy, Suspense, useState } from "react"
 import type * as React from "react"
 import { checkfu, errorMessage, isSignedOut } from "../api.ts"
 import type { JsonAutomationRun } from "../api.ts"
 import { firingLabel, messageOf } from "../automation-draft.ts"
-import { Pager } from "../pager.tsx"
-import {
-	agentQuery,
-	automationQuery,
-	automationRunsQuery,
-	automationsPage,
-	present,
-} from "../queries.ts"
+import { agentQuery, automationQuery, automationRunsQuery, present } from "../queries.ts"
 import { Status } from "../status.tsx"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction, useSubmissionKey } from "../use-action.ts"
 import { AutomationContextSummary } from "./automation-context-summary.tsx"
 
+const styles = stylex.create({
+	list: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.half,
+	},
+	section: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	preformatted: {
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
+		padding: space.xl,
+		fontSize: font.control,
+		whiteSpace: "pre-wrap",
+	},
+	detailsLink: {
+		fontFamily: font.mono,
+		fontSize: font.xs,
+		lineHeight: "1rem",
+		textDecorationLine: { default: null, ":hover": "underline" },
+	},
+})
+
 const AutomationEditor = lazy(async () => ({
 	default: (await import("./automation-editor.tsx")).AutomationEditor,
 }))
 
-const list = getRouteApi("/_app/automations/")
 const detail = getRouteApi("/_app/automations/$automationId")
-
-export function AutomationsPage(): React.JSX.Element {
-	const search = list.useSearch()
-	const page = useSuspenseQuery(automationsPage(search.page)).data
-	return (
-		<>
-			<PageHeader
-				title="Automations"
-				description="Agents that start a session on a schedule."
-				actions={
-					<Button size="sm" asChild>
-						<Link to="/automations/new">
-							<PlusIcon /> New automation
-						</Link>
-					</Button>
-				}
-			/>
-			<DataTable
-				rows={page.data}
-				rowKey={(automation) => automation.id}
-				empty={
-					search.page === undefined && page.next_page === null
-						? "No automations yet."
-						: "No scheduled automations on this page."
-				}
-				columns={[
-					{
-						key: "name",
-						header: "Name",
-						cell: (automation) => (
-							<Link
-								to="/automations/$automationId"
-								params={{ automationId: automation.id }}
-								className="hover:underline"
-							>
-								{automation.name}
-							</Link>
-						),
-					},
-					{
-						key: "schedule",
-						header: "Schedule",
-						cell: (automation) => <Schedule automation={automation} />,
-					},
-					{
-						key: "status",
-						header: "Status",
-						cell: (automation) => <Status status={automation.status} />,
-					},
-					{
-						key: "next",
-						header: "Next run",
-						cell: (automation) => {
-							const next = automation.upcoming_runs_at[0]
-							return next === undefined ? "—" : firingLabel(next, automation.schedule.timezone)
-						},
-						className: "text-muted-foreground",
-					},
-					{
-						key: "last",
-						header: "Last run",
-						cell: (automation) =>
-							automation.last_run_at === null ? "Never" : timeAgo(automation.last_run_at),
-						className: "text-muted-foreground",
-					},
-				]}
-			/>
-			<Pager next={page.next_page} paged={search.page !== undefined} />
-		</>
-	)
-}
 
 function Schedule({ automation }: { readonly automation: JsonAutomation }): React.JSX.Element {
 	return (
 		<span>
-			<span className="font-mono">{automation.schedule.expression}</span>{" "}
-			<span className="text-muted-foreground">{automation.schedule.timezone}</span>
+			<span {...stylex.props(ui.code)}>{automation.schedule.expression}</span>{" "}
+			<span {...stylex.props(ui.muted)}>{automation.schedule.timezone}</span>
 		</span>
 	)
 }
@@ -307,18 +259,17 @@ function AutomationDetails({
 						to="/agents/$agentId"
 						params={{ agentId: automation.agent.id }}
 						search={{ version: automation.agent.version }}
-						className="hover:underline"
+						{...stylex.props(ui.link)}
 					>
 						{shortId(automation.agent.id)}
 					</Link>{" "}
-					<span className="text-muted-foreground">pinned to v{automation.agent.version}</span>{" "}
-					{repin}
+					<span {...stylex.props(ui.muted)}>pinned to v{automation.agent.version}</span> {repin}
 				</Description>
 				<Description label="Environment">
 					<Link
 						to="/environments/$environmentId"
 						params={{ environmentId: automation.environment_id }}
-						className="hover:underline"
+						{...stylex.props(ui.link)}
 					>
 						{shortId(automation.environment_id)}
 					</Link>
@@ -330,7 +281,7 @@ function AutomationDetails({
 					{automation.upcoming_runs_at.length === 0 ? (
 						"None"
 					) : (
-						<ul className="space-y-0.5">
+						<ul {...stylex.props(styles.list)}>
 							{automation.upcoming_runs_at.map((at) => (
 								<li key={at}>{firingLabel(at, zone)}</li>
 							))}
@@ -344,11 +295,9 @@ function AutomationDetails({
 				<Description label="Created">{timeAgo(automation.created_at)}</Description>
 			</DescriptionList>
 			<AutomationContextSummary automation={automation} />
-			<section className="space-y-2">
-				<h2 className="text-sm font-medium">Message</h2>
-				<pre className="rounded-lg border bg-muted/40 p-4 text-control whitespace-pre-wrap">
-					{messageOf(automation)}
-				</pre>
+			<section {...stylex.props(styles.section)}>
+				<h2 {...stylex.props(ui.label)}>Message</h2>
+				<pre {...stylex.props(styles.preformatted)}>{messageOf(automation)}</pre>
 			</section>
 		</>
 	)
@@ -362,8 +311,8 @@ function AutomationRuns({
 	const runs = useSuspenseInfiniteQuery(automationRunsQuery(automation.id))
 	const rows = runs.data.pages.flatMap((page) => page.data)
 	return (
-		<section className="space-y-2">
-			<h2 className="text-sm font-medium">Runs</h2>
+		<section {...stylex.props(styles.section)}>
+			<h2 {...stylex.props(ui.label)}>Runs</h2>
 			<DataTable
 				rows={rows}
 				rowKey={(run) => String(run.run)}
@@ -384,12 +333,12 @@ function AutomationRuns({
 						header: "Session",
 						cell: (run) =>
 							run.session_id === null ? (
-								<span className="text-muted-foreground">{run.error?.message ?? "—"}</span>
+								<span {...stylex.props(ui.muted)}>{run.error?.message ?? "—"}</span>
 							) : (
 								<Link
 									to="/sessions/$sessionId"
 									params={{ sessionId: run.session_id }}
-									className="font-mono text-xs hover:underline"
+									{...stylex.props(styles.detailsLink)}
 								>
 									{shortId(run.session_id)}
 								</Link>
@@ -399,7 +348,7 @@ function AutomationRuns({
 						key: "when",
 						header: "When",
 						cell: (run) => timeAgo(run.created_at),
-						className: "text-muted-foreground",
+						xstyle: ui.muted,
 					},
 				]}
 			/>

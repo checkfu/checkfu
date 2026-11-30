@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { Button } from "@checkfu/ui/button"
@@ -14,6 +17,65 @@ import type { IntegrationLanguage } from "../integration-examples.ts"
 import { OptionPicker } from "../option-picker.tsx"
 import { environmentChoices } from "../queries.ts"
 import { selection } from "../selection.ts"
+
+const styles = stylex.create({
+	section: {
+		maxWidth: "48rem",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.page,
+	},
+	description: {
+		marginTop: space.xs,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+		color: color.mutedText,
+	},
+	panel: {
+		minWidth: "0",
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 30%, transparent)`,
+	},
+	toolbar: {
+		display: "flex",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+		borderBottomStyle: "solid",
+		borderBottomWidth: 1,
+		borderBottomColor: color.border,
+		paddingInline: space.lg,
+		paddingBlock: space.md,
+	},
+	row: {
+		display: "flex",
+		gap: space.xs,
+	},
+	exampleInstructions: {
+		borderBottomStyle: "solid",
+		borderBottomWidth: 1,
+		borderBottomColor: color.border,
+		paddingInline: space.xl,
+		paddingBlock: space.md,
+		fontSize: font.xs,
+		lineHeight: "1rem",
+		color: color.mutedText,
+	},
+	preview: {
+		maxHeight: "32rem",
+		overflow: "auto",
+		padding: space.xl,
+		fontSize: font.control,
+	},
+})
 
 export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 	const [language, setLanguage] = useState<IntegrationLanguage>("TypeScript")
@@ -40,13 +102,10 @@ export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 	const ready = endpoint.isSuccess && environment.id !== "" && hasTask && taskError === undefined
 	const error = environments.error ?? endpoint.error
 	return (
-		<section
-			aria-label="Integration examples"
-			className="max-w-3xl space-y-4 rounded-lg border p-5"
-		>
+		<section aria-label="Integration examples" {...stylex.props(styles.section)}>
 			<div>
-				<h2 className="text-sm font-medium">Use with code</h2>
-				<p className="mt-1 text-sm text-muted-foreground">
+				<h2 {...stylex.props(ui.label)}>Use with code</h2>
+				<p {...stylex.props(styles.description)}>
 					Start a new session using agent v{agent.version}. Set CHECKFU_API_KEY in your local shell
 					to the API key you use to sign in. Add any workspace resources or MCP credentials your
 					application needs to the request.
@@ -68,8 +127,8 @@ export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 				showIdsForMatchingLabels
 			/>
 			{!environments.isPending && items.length === 0 && !environments.hasNextPage ? (
-				<p className="text-sm text-muted-foreground">
-					<Link to="/environments/new" className="underline">
+				<p {...stylex.props(ui.hint)}>
+					<Link to="/environments/new" {...stylex.props(ui.underlined)}>
 						Create an environment
 					</Link>{" "}
 					to generate an example.
@@ -94,7 +153,7 @@ export function AgentIntegration({ agent }: { readonly agent: JsonAgent }) {
 				</Callout>
 			)}
 			{environments.isPending || endpoint.isPending ? (
-				<p role="status" className="text-sm text-muted-foreground">
+				<p role="status" {...stylex.props(ui.hint)}>
 					Loading examples…
 				</p>
 			) : null}
@@ -125,9 +184,9 @@ function ExampleCode({
 	readonly examples: Readonly<Record<IntegrationLanguage, string>>
 }) {
 	return (
-		<div className="min-w-0 rounded-lg border bg-muted/30">
-			<div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-				<div role="group" aria-label="Example language" className="flex gap-1">
+		<div {...stylex.props(styles.panel)}>
+			<div {...stylex.props(styles.toolbar)}>
+				<div role="group" aria-label="Example language" {...stylex.props(styles.row)}>
 					{(["TypeScript", "HTTP", "CLI"] as const).map((option) => (
 						<Button
 							key={option}
@@ -142,14 +201,14 @@ function ExampleCode({
 				</div>
 				<CopyButton key={language} value={examples[language]} label={`Copy ${language} example`} />
 			</div>
-			<p className="border-b px-4 py-2 text-xs text-muted-foreground">
+			<p {...stylex.props(styles.exampleInstructions)}>
 				{language === "TypeScript"
 					? "Install @checkfu/sdk, save as start.mjs, then run node start.mjs."
 					: language === "CLI"
 						? "Install the Checkfu CLI, then paste into your shell."
 						: "Paste into a shell with curl installed."}
 			</p>
-			<pre className="max-h-[32rem] overflow-auto p-4 text-control">
+			<pre {...stylex.props(styles.preview)}>
 				<code>{examples[language]}</code>
 			</pre>
 		</div>

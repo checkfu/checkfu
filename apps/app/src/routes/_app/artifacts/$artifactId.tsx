@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { artifactSearch } from "../../../artifact-view.ts"
+import { artifactSearch } from "../../../page-search.ts"
 import { ArtifactPage } from "../../../pages/artifacts.tsx"
 import { artifactQuery, artifactVersionQuery } from "../../../queries.ts"
 

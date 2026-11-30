@@ -1,23 +1,24 @@
 import { ModelCredentialField } from "../provider-credentials.tsx"
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { harnessLabels } from "../harness-labels.ts"
 import { AGENT_HARNESSES, isAgentHarness, normalizeAgentCreateBody } from "@checkfu/sdk/AgentInput"
-import { Button } from "@checkfu/ui/button"
+import { Button, buttonProps } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
-import { shortId, timeAgo } from "@checkfu/ui/format"
+import { timeAgo } from "@checkfu/ui/format"
 import { Input, Select, Textarea } from "@checkfu/ui/input"
 import { Description, DescriptionList, PageHeader } from "@checkfu/ui/page-header"
-import { DataTable } from "@checkfu/ui/table"
 import type { CreateAgentBody } from "@checkfu/sdk/Api"
 import type { JsonAgent } from "@checkfu/sdk/client"
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { DownloadIcon, PlusIcon } from "lucide-react"
+import { DownloadIcon } from "lucide-react"
 import { lazy, Suspense, useState } from "react"
 import type * as React from "react"
-import { Pager } from "../pager.tsx"
 import { checkfu, deploymentApiUrl } from "../api.ts"
-import { agentQuery, agentsPage, present } from "../queries.ts"
+import { agentQuery, present } from "../queries.ts"
 import { LifecycleStatus } from "../status.tsx"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { ModelField } from "../model-field.tsx"
@@ -40,82 +41,52 @@ import { loadAgentSource, readAgentSource } from "../agent-source.ts"
 import type { AgentSourceCodec, AgentSourceReading } from "../agent-source.ts"
 import { AgentConfigurationView, AgentModeControl, AgentSourceFields } from "../agent-yaml.tsx"
 
-const list = getRouteApi("/_app/agents/")
+const styles = stylex.create({
+	form: {
+		maxWidth: "42rem",
+	},
+	fields: {
+		minWidth: "0",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+	},
+	row: {
+		display: "flex",
+		gap: space.md,
+	},
+	link: {
+		marginLeft: space.md,
+		textDecorationLine: "underline",
+	},
+	section: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	preformatted: {
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		backgroundColor: `color-mix(in oklab, ${color.muted} 40%, transparent)`,
+		padding: space.xl,
+		fontSize: font.control,
+		whiteSpace: "pre-wrap",
+	},
+	action: {
+		marginTop: space.md,
+	},
+	body: {
+		marginBottom: space.xxl,
+	},
+})
+
 const detail = getRouteApi("/_app/agents/$agentId")
 
 const AgentIntegration = lazy(async () => ({
 	default: (await import("./agent-integration.tsx")).AgentIntegration,
 }))
-
-export function AgentsPage(): React.JSX.Element {
-	const search = list.useSearch()
-	const page = useSuspenseQuery(agentsPage(search.page)).data
-	return (
-		<>
-			<PageHeader
-				title="Agents"
-				description="Configure a harness, model, and instructions. Changes create a new agent version."
-				actions={
-					<Button size="sm" asChild>
-						<Link to="/agents/new">
-							<PlusIcon /> New agent
-						</Link>
-					</Button>
-				}
-			/>
-			<DataTable
-				rows={page.data}
-				rowKey={(agent) => agent.id}
-				empty="No agents yet."
-				columns={[
-					{
-						key: "name",
-						header: "Name",
-						cell: (agent) => (
-							<Link
-								to="/agents/$agentId"
-								params={{ agentId: agent.id }}
-								className="hover:underline"
-							>
-								{agent.name}
-							</Link>
-						),
-					},
-					{
-						key: "id",
-						header: "ID",
-						cell: (agent) => shortId(agent.id),
-						className: "font-mono text-xs text-muted-foreground",
-					},
-					{
-						key: "model",
-						header: "Model",
-						cell: (agent) => agent.model.id,
-						className: "font-mono text-xs",
-					},
-					{
-						key: "version",
-						header: "Version",
-						cell: (agent) => `v${agent.version}`,
-						className: "text-muted-foreground",
-					},
-					{
-						key: "status",
-						header: "Status",
-						cell: (agent) => <LifecycleStatus resource={agent} />,
-					},
-					{
-						key: "updated",
-						header: "Updated",
-						cell: (agent) => timeAgo(agent.updated_at),
-						className: "text-muted-foreground",
-					},
-				]}
-			/>
-			<Pager next={page.next_page} paged={search.page !== undefined} />
-		</>
-	)
-}
 
 type AgentSubmission =
 	| { readonly kind: "form"; readonly draft: AgentDraft }
@@ -182,7 +153,7 @@ function AgentForm<Saved>({
 	}
 	return (
 		<form
-			className="max-w-2xl"
+			{...stylex.props(styles.form)}
 			onSubmit={(event) => {
 				event.preventDefault()
 				if (editNotice !== undefined || invalidSource || invalidForm) {
@@ -196,7 +167,7 @@ function AgentForm<Saved>({
 			}}
 		>
 			<ActionReceipt receipt={action.receipt} href={(id) => `/agents/${encodeURIComponent(id)}`} />
-			<fieldset disabled={action.blocked} className="min-w-0 space-y-4">
+			<fieldset disabled={action.blocked} {...stylex.props(styles.fields)}>
 				<AgentModeControl
 					formLabel="Form"
 					disabled={load.pending || unavailableHarness}
@@ -212,7 +183,7 @@ function AgentForm<Saved>({
 				{showYaml ? (
 					source === undefined ? (
 						load.error === undefined ? (
-							<p role="status" className="text-sm text-muted-foreground">
+							<p role="status" {...stylex.props(ui.hint)}>
 								Loading YAML…
 							</p>
 						) : (
@@ -227,7 +198,7 @@ function AgentForm<Saved>({
 						/>
 					)
 				) : (
-					<div className="min-w-0 space-y-4">
+					<div {...stylex.props(styles.fields)}>
 						<Field label="Name">
 							<Input required value={draft.name} onChange={set("name")} />
 						</Field>
@@ -305,7 +276,7 @@ function AgentForm<Saved>({
 					<Callout tone="error">{action.error}</Callout>
 				)}
 				{editNotice}
-				<div className="flex gap-2">
+				<div {...stylex.props(styles.row)}>
 					<Button
 						type="submit"
 						disabled={
@@ -375,16 +346,19 @@ function AgentRevisionView({ agent }: { readonly agent: JsonAgent }): React.JSX.
 				title={agent.name}
 				id={agent.id}
 				breadcrumb={<Link to="/agents">Agents</Link>}
-				accessory={<span className="text-xs text-muted-foreground">Read-only revision</span>}
+				accessory={<span {...stylex.props(ui.caption)}>Read-only revision</span>}
 				description={agent.description ?? undefined}
 				actions={
 					<>
 						{agent.archived_at === null ? <StartAgentSession agent={agent} /> : null}
-						<Button variant="outline" size="sm" asChild>
-							<Link to="/agents/$agentId" params={{ agentId: agent.id }} search={{}}>
-								View current agent
-							</Link>
-						</Button>
+						<Link
+							{...buttonProps({ variant: "outline", size: "sm" })}
+							to="/agents/$agentId"
+							params={{ agentId: agent.id }}
+							search={{}}
+						>
+							View current agent
+						</Link>
 					</>
 				}
 			/>
@@ -395,11 +369,13 @@ function AgentRevisionView({ agent }: { readonly agent: JsonAgent }): React.JSX.
 
 function StartAgentSession({ agent }: { readonly agent: Pick<JsonAgent, "id" | "version"> }) {
 	return (
-		<Button size="sm" asChild>
-			<Link to="/sessions/new" search={{ agent: agent.id, agent_version: agent.version }}>
-				Start session
-			</Link>
-		</Button>
+		<Link
+			{...buttonProps({ size: "sm" })}
+			to="/sessions/new"
+			search={{ agent: agent.id, agent_version: agent.version }}
+		>
+			Start session
+		</Link>
 	)
 }
 
@@ -412,13 +388,13 @@ function AgentConfiguration({ agent }: { readonly agent: JsonAgent }): React.JSX
 					{isAgentHarness(agent.harness) ? harnessLabels[agent.harness] : agent.harness}
 				</Description>
 				<Description label="Model">
-					<span className="font-mono">{agent.model.id}</span>
+					<span {...stylex.props(ui.code)}>{agent.model.id}</span>
 				</Description>
 				<Description label="Version">
 					v{agent.version}
 					{agent.version > 1 ? (
 						<Link
-							className="ml-2 underline"
+							{...stylex.props(styles.link)}
 							to="/agents/$agentId"
 							params={{ agentId: agent.id }}
 							search={{ version: agent.version - 1 }}
@@ -431,11 +407,9 @@ function AgentConfiguration({ agent }: { readonly agent: JsonAgent }): React.JSX
 				<Description label="Created">{timeAgo(agent.created_at)}</Description>
 				<Description label="Updated">{timeAgo(agent.updated_at)}</Description>
 			</DescriptionList>
-			<section className="space-y-2">
-				<h2 className="text-sm font-medium">System prompt</h2>
-				<pre className="rounded-lg border bg-muted/40 p-4 text-control whitespace-pre-wrap">
-					{agent.system ?? "None"}
-				</pre>
+			<section {...stylex.props(styles.section)}>
+				<h2 {...stylex.props(ui.label)}>System prompt</h2>
+				<pre {...stylex.props(styles.preformatted)}>{agent.system ?? "None"}</pre>
 			</section>
 			<AgentToolsSummary agent={agent} />
 		</>
@@ -502,7 +476,7 @@ const editNotice = (
 			<Button
 				size="sm"
 				variant="outline"
-				className="mt-2"
+				xstyle={styles.action}
 				disabled={!canRebase || invalidTools}
 				onClick={() => apply(draft)}
 			>
@@ -553,7 +527,7 @@ function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element 
 								disabled={exportProject.pending || !isAgentHarness(agent.harness)}
 								onClick={() => exportProject.run(agent)}
 							>
-								<DownloadIcon /> Export as code
+								<DownloadIcon {...stylex.props(ui.icon, ui.smallIcon)} /> Export as code
 							</Button>
 							<Button
 								variant="outline"
@@ -581,7 +555,7 @@ function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element 
 				<Callout tone="error">{exportProject.error}</Callout>
 			)}
 			{integration && edit === null && !archived ? (
-				<div className="mb-6">
+				<div {...stylex.props(styles.body)}>
 					<Suspense fallback={<p role="status">Loading examples…</p>}>
 						<AgentIntegration agent={agent} />
 					</Suspense>

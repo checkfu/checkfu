@@ -1,3 +1,5 @@
+import * as stylex from "@stylexjs/stylex"
+import { space } from "@checkfu/ui/tokens.stylex"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
 import { Field } from "@checkfu/ui/field"
@@ -5,6 +7,14 @@ import { Select } from "@checkfu/ui/input"
 import type * as React from "react"
 import { errorMessage, isSignedOut } from "./api.ts"
 import type { Selection } from "./selection.ts"
+
+const styles = stylex.create({
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+})
 
 export interface Choices<T> {
 	readonly items: ReadonlyArray<T>
@@ -74,7 +84,7 @@ export function OptionPicker<T extends { readonly id: string }>({
 		return described
 	}
 	return (
-		<div className="space-y-2">
+		<div {...stylex.props(styles.stack)}>
 			<Field
 				label={label}
 				error={

@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { font, space } from "@checkfu/ui/tokens.stylex"
 import { ARTIFACT_MOUNT_ROOT } from "@checkfu/sdk/PathSegment"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -12,6 +15,20 @@ import { artifactChoices, memoryStoreChoices } from "../queries.ts"
 import { checkoutError } from "../session-resources.ts"
 import type { ResourceDraft } from "../session-resources.ts"
 import type { MountCheck } from "./resource-checks.ts"
+
+const styles = stylex.create({
+	row: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+		fontSize: font.control,
+	},
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+})
 
 const SavedFileFields = lazy(() => import("./saved-file-fields.tsx"))
 
@@ -60,7 +77,7 @@ export default function ResourceFields({
 							/>
 						</Field>
 					) : (
-						<p className="text-sm text-muted-foreground">
+						<p {...stylex.props(ui.hint)}>
 							Scheduled runs use public repositories. Session repository tokens cannot be saved in
 							an automation.
 						</p>
@@ -96,7 +113,7 @@ export default function ResourceFields({
 							/>
 						</Field>
 					)}
-					<label className="flex items-center gap-2 text-control">
+					<label {...stylex.props(styles.row)}>
 						<input
 							type="checkbox"
 							checked={draft.access === "read_only"}
@@ -108,7 +125,7 @@ export default function ResourceFields({
 					</label>
 					<Field label="Mount path" description="Defaults to /workspace/<repository>.">
 						<Input
-							className="font-mono"
+							xstyle={ui.code}
 							value={draft.mountPath}
 							onChange={(event) => onChange({ ...draft, mountPath: event.target.value })}
 						/>
@@ -171,7 +188,7 @@ export default function ResourceFields({
 							error={mountError}
 						>
 							<Input
-								className="font-mono"
+								xstyle={ui.code}
 								aria-invalid={mountError !== undefined}
 								value={draft.mountPath}
 								onChange={(event) => onChange({ ...draft, mountPath: event.target.value })}
@@ -227,7 +244,7 @@ function LazyPicker<T extends { readonly id: string }>({
 			return <Callout tone="error">{options.error}</Callout>
 		}
 		return data === undefined ? (
-			<p className="text-control text-muted-foreground">Loading {noun}…</p>
+			<p {...stylex.props(ui.controlHint)}>Loading {noun}…</p>
 		) : (
 			<Callout>{empty}</Callout>
 		)
@@ -240,7 +257,7 @@ function LazyPicker<T extends { readonly id: string }>({
 		items.unshift({ id: chosen, label: check?.state === "active" ? check.found : chosen })
 	}
 	return (
-		<div className="space-y-2">
+		<div {...stylex.props(styles.stack)}>
 			<OptionPicker
 				label={label}
 				noun={noun}
@@ -254,9 +271,7 @@ function LazyPicker<T extends { readonly id: string }>({
 				}
 			/>
 			{check?.state === "pending" ? (
-				<p className="text-control text-muted-foreground">
-					Checking selected {label.toLowerCase()}…
-				</p>
+				<p {...stylex.props(ui.controlHint)}>Checking selected {label.toLowerCase()}…</p>
 			) : null}
 			{check?.state === "failed" ? (
 				<Callout tone="error">
@@ -288,7 +303,7 @@ function MemoryStorePicker({
 			empty={
 				<>
 					There are no memory stores yet.{" "}
-					<Link to="/memory-stores/new" className="underline">
+					<Link to="/memory-stores/new" {...stylex.props(ui.underlined)}>
 						Create one
 					</Link>
 					.

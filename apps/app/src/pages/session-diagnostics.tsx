@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { harnessLabel } from "../harness-labels.ts"
 import { SessionRuntimeControl } from "./session-runtime-settings.tsx"
 import type { JsonSession } from "@checkfu/sdk/client"
@@ -10,6 +13,62 @@ import type * as React from "react"
 import { errorMessage } from "../api.ts"
 import { downloadSessionTrace, loadSessionTrace } from "../session-diagnostics.ts"
 import { modelRequestsOf } from "../session-timing.ts"
+
+const styles = stylex.create({
+	requestDivider: {
+		borderBottomWidth: { default: 1, ":last-child": 0 },
+		borderBottomStyle: "solid",
+		borderBottomColor: color.border,
+	},
+	section: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xl,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.xl,
+	},
+	toolbar: {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+	},
+	row: {
+		display: "flex",
+		gap: space.md,
+	},
+	list: {
+		borderRadius: radius.md,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+	},
+	item: {
+		display: "flex",
+		flexWrap: "wrap",
+		alignItems: "center",
+		justifyContent: "space-between",
+		gap: space.md,
+		padding: space.lg,
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+	},
+	paragraph: {
+		wordBreak: "break-all",
+		fontFamily: font.mono,
+		fontSize: font.xs,
+		lineHeight: "1rem",
+	},
+	pageControls: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+	},
+})
 
 const PAGE_SIZE = 50
 
@@ -33,10 +92,10 @@ export function SessionDiagnostics({
 	const usage = data?.session.usage ?? session.usage
 	const runtime = session.runtime ?? session.agent
 	return (
-		<section aria-label="Session details" className="space-y-4 rounded-lg border p-4">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<h2 className="text-sm font-medium">Session details</h2>
-				<div className="flex gap-2">
+		<section aria-label="Session details" {...stylex.props(styles.section)}>
+			<div {...stylex.props(styles.toolbar)}>
+				<h2 {...stylex.props(ui.label)}>Session details</h2>
+				<div {...stylex.props(styles.row)}>
 					<Button
 						size="sm"
 						variant="outline"
@@ -80,25 +139,22 @@ export function SessionDiagnostics({
 			{trace.error === null ? null : <Callout tone="error">{errorMessage(trace.error)}</Callout>}
 			{data === undefined ? null : (
 				<>
-					<p className="text-sm text-muted-foreground">
+					<p {...stylex.props(ui.hint)}>
 						{data.events.length.toLocaleString()} events through sequence {data.through_seq}.
 						Refresh to include newer events.
 					</p>
-					<h3 className="text-sm font-medium">Model request spans</h3>
-					<p className="text-sm text-muted-foreground">
+					<h3 {...stylex.props(ui.label)}>Model request spans</h3>
+					<p {...stylex.props(ui.hint)}>
 						Elapsed time covers the recorded harness work and can include tool calls.
 					</p>
 					{requests.length === 0 ? (
-						<p className="text-sm text-muted-foreground">No model request timings were recorded.</p>
+						<p {...stylex.props(ui.hint)}>No model request timings were recorded.</p>
 					) : (
-						<ol className="divide-y rounded-md border">
+						<ol {...stylex.props(styles.list)}>
 							{requests.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((request) => (
-								<li
-									key={request.id}
-									className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm"
-								>
+								<li key={request.id} {...stylex.props(styles.item, styles.requestDivider)}>
 									<div>
-										<p className="break-all font-mono text-xs">{request.id}</p>
+										<p {...stylex.props(styles.paragraph)}>{request.id}</p>
 										{request.started === null ? (
 											"Start time unavailable"
 										) : (
@@ -124,7 +180,7 @@ export function SessionDiagnostics({
 						</ol>
 					)}
 					{requests.length <= PAGE_SIZE ? null : (
-						<div className="flex items-center gap-2">
+						<div {...stylex.props(styles.pageControls)}>
 							<Button
 								size="sm"
 								variant="outline"
@@ -133,7 +189,7 @@ export function SessionDiagnostics({
 							>
 								Previous requests
 							</Button>
-							<span className="text-sm">
+							<span {...stylex.props(ui.body)}>
 								Page {page + 1} of {Math.ceil(requests.length / PAGE_SIZE)}
 							</span>
 							<Button

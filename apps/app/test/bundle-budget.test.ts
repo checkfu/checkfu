@@ -4,6 +4,7 @@ import { join, relative, resolve, sep } from "node:path"
 import { brotliCompressSync } from "node:zlib"
 import { build } from "vite"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { catalogPaths } from "../src/effect-ui/paths.ts"
 
 const COLD_ENTRY_JS = 151_000
 const ROUTE_JS = 50_000
@@ -15,6 +16,22 @@ const CREATE_FORM_CHUNKS = [
 	"src/pages/session-bindings.tsx",
 	"src/file-upload.tsx",
 ] as const
+
+const NATIVE_PAGES = new Map<string, string>([
+	["src/routes/sign-in.tsx", "src/pages/SignIn.ts"],
+	["src/routes/_app/sessions/index.tsx", "src/pages/Sessions.ts"],
+	["src/routes/_app/webhooks/index.tsx", "src/pages/Webhooks.ts"],
+	["src/routes/_app/webhooks/$webhookId/index.tsx", "src/pages/Webhooks.ts"],
+	["src/routes/_app/webhooks/$webhookId/deliveries/$deliveryId.tsx", "src/pages/Webhooks.ts"],
+	["src/routes/_app/vaults/new.tsx", "src/pages/CreateResource.ts"],
+	["src/routes/_app/memory-stores/new.tsx", "src/pages/CreateResource.ts"],
+	["src/routes/_app/memory-stores/$memoryStoreId/index.tsx", "src/pages/Memory.ts"],
+	["src/routes/_app/memory-stores/$memoryStoreId/memories/$memoryId.tsx", "src/pages/Memory.ts"],
+	["src/routes/_app/environments/new.tsx", "src/pages/NewEnvironment.ts"],
+	...catalogPaths.map(
+		(kind) => [`src/routes/_app/${kind}/index.tsx`, "src/effect-ui/NativeCatalog.ts"] as const,
+	),
+])
 
 const INITIAL_DYNAMIC_CHUNKS = new Map<string, ReadonlyArray<string>>([
 	["src/routes/_app/automations/new.tsx", CREATE_FORM_CHUNKS],
@@ -109,10 +126,19 @@ const ROUTES = readdirSync(join(root, "src/routes"), { recursive: true, withFile
 	.sort()
 
 function expectWithinBudget(route: string, name: string, initialDynamic: ReadonlyArray<string>) {
-	const entry = closure(Object.keys(manifest).filter((key) => manifest[key]?.isEntry))
-	const own = chunksOf(route)
+	const page = NATIVE_PAGES.get(route)
+	const runtime = page === undefined ? "src/legacy.tsx" : "src/effect-ui/entry.ts"
+	expect(manifest[runtime], `No manifest entry for ${runtime}`).toBeDefined()
+	const entry = closure([...Object.keys(manifest).filter((key) => manifest[key]?.isEntry), runtime])
+	const own = page === undefined ? chunksOf(route) : chunksOf(page)
 	expect(own.length, `No manifest chunks for ${route}`).toBeGreaterThan(0)
-	const layouts = route.startsWith("src/routes/_app/") ? chunksOf("src/routes/_app.tsx") : []
+	const layouts =
+		page === undefined && route.startsWith("src/routes/_app/")
+			? chunksOf("src/routes/_app.tsx")
+			: []
+	if (page !== undefined) {
+		expect(entry.has("src/legacy.tsx")).toBe(false)
+	}
 	for (const chunk of initialDynamic) {
 		expect(manifest[chunk], `No manifest chunk for ${chunk}`).toBeDefined()
 	}

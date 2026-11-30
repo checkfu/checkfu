@@ -1,25 +1,48 @@
+import * as stylex from "@stylexjs/stylex"
 import type * as React from "react"
-import { cn } from "./cn.ts"
+import { controlStyles } from "./control-styles.ts"
+import type { Style } from "./sx.ts"
 
-export const controlClassName =
-	"w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 md:text-sm dark:bg-input/30"
+type StyledControl = { readonly xstyle?: Style }
 
-export function Input({ className, ...props }: React.ComponentProps<"input">): React.JSX.Element {
-	return <input className={cn(controlClassName, "h-8 py-1", className)} {...props} />
-}
-
-export function Textarea({
-	className,
-	...props
-}: React.ComponentProps<"textarea">): React.JSX.Element {
+export function Input({ xstyle, ...props }: React.ComponentProps<"input"> & StyledControl) {
 	return (
-		<textarea
-			className={cn(controlClassName, "field-sizing-content min-h-16 py-2", className)}
+		<input
 			{...props}
+			{...stylex.props(
+				controlStyles.input,
+				controlStyles.line,
+				props["aria-invalid"] === true && controlStyles.invalid,
+				xstyle,
+			)}
 		/>
 	)
 }
 
-export function Select({ className, ...props }: React.ComponentProps<"select">): React.JSX.Element {
-	return <select className={cn(controlClassName, "h-8 py-1", className)} {...props} />
+export function Textarea({ xstyle, ...props }: React.ComponentProps<"textarea"> & StyledControl) {
+	return (
+		<textarea
+			{...props}
+			{...stylex.props(
+				controlStyles.input,
+				controlStyles.multiline,
+				props["aria-invalid"] === true && controlStyles.invalid,
+				xstyle,
+			)}
+		/>
+	)
+}
+
+export function Select({ xstyle, ...props }: React.ComponentProps<"select"> & StyledControl) {
+	return (
+		<select
+			{...props}
+			{...stylex.props(
+				controlStyles.input,
+				controlStyles.line,
+				props["aria-invalid"] === true && controlStyles.invalid,
+				xstyle,
+			)}
+		/>
+	)
 }

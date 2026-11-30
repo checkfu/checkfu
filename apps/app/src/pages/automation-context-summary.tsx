@@ -1,7 +1,43 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { Description, DescriptionList } from "@checkfu/ui/page-header"
 import { Link } from "@tanstack/react-router"
 import type * as React from "react"
+
+const styles = stylex.create({
+	preformatted: {
+		marginTop: space.xs,
+		whiteSpace: "pre-wrap",
+		color: color.mutedText,
+	},
+	details: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		paddingInline: space.xl,
+		paddingBlock: space.lg,
+	},
+	summary: {
+		cursor: "pointer",
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+		fontWeight: 500,
+	},
+	list: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.md,
+	},
+	item: {
+		overflowWrap: "break-word",
+	},
+})
 
 type Resource = JsonAutomation["resources"][number]
 
@@ -27,7 +63,7 @@ function RepositorySummary({
 }): React.JSX.Element {
 	return (
 		<>
-			<a className="hover:underline" href={resource.url}>
+			<a {...stylex.props(ui.link)} href={resource.url}>
 				{resource.url}
 			</a>
 			{resource.checkout === undefined || resource.checkout === null ? null : (
@@ -60,7 +96,7 @@ function MemorySummary({
 			<Link
 				to="/memory-stores/$memoryStoreId"
 				params={{ memoryStoreId: resource.memory_store_id }}
-				className="hover:underline"
+				{...stylex.props(ui.link)}
 			>
 				Memory {resource.memory_store_id}
 			</Link>
@@ -69,9 +105,7 @@ function MemorySummary({
 				{resource.access === "read_only" ? "read-only" : "writable"}
 			</span>
 			{resource.instructions === undefined || resource.instructions === "" ? null : (
-				<pre className="mt-1 whitespace-pre-wrap text-muted-foreground">
-					{resource.instructions}
-				</pre>
+				<pre {...stylex.props(styles.preformatted)}>{resource.instructions}</pre>
 			)}
 		</>
 	)
@@ -103,7 +137,7 @@ function ArtifactSummary({
 			<Link
 				to="/artifacts/$artifactId"
 				params={{ artifactId: resource.artifact_id }}
-				className="hover:underline"
+				{...stylex.props(ui.link)}
 			>
 				{resource.type === "skill" ? "Skill" : "Artifact"} {resource.artifact_id}
 			</Link>
@@ -142,9 +176,9 @@ export function AutomationContextSummary({
 	readonly automation: JsonAutomation
 }): React.JSX.Element {
 	return (
-		<details aria-label="Run context" className="space-y-3 rounded-lg border px-4 py-3">
-			<summary className="cursor-pointer text-sm font-medium">Declared session inputs</summary>
-			<p className="text-sm text-muted-foreground">
+		<details aria-label="Run context" {...stylex.props(styles.details)}>
+			<summary {...stylex.props(styles.summary)}>Declared session inputs</summary>
+			<p {...stylex.props(ui.hint)}>
 				{automation.status === "archived"
 					? "Inputs saved for this archived Automation."
 					: "Each new run uses these settings. Open a past run’s Session to see what it used."}
@@ -154,9 +188,9 @@ export function AutomationContextSummary({
 					{automation.resources.length === 0 ? (
 						"None"
 					) : (
-						<ul className="space-y-2">
+						<ul {...stylex.props(styles.list)}>
 							{automation.resources.map((resource) => (
-								<li key={resourceKey(resource)} className="break-words">
+								<li key={resourceKey(resource)} {...stylex.props(styles.item)}>
 									<ResourceSummary resource={resource} />
 								</li>
 							))}
@@ -169,8 +203,8 @@ export function AutomationContextSummary({
 					) : (
 						<ul>
 							{[...new Set(automation.vault_ids)].map((id) => (
-								<li key={id} className="break-all">
-									<Link to="/vaults/$vaultId" params={{ vaultId: id }} className="hover:underline">
+								<li key={id} {...stylex.props(ui.breakAnywhere)}>
+									<Link to="/vaults/$vaultId" params={{ vaultId: id }} {...stylex.props(ui.link)}>
 										{id}
 									</Link>
 								</li>
@@ -184,7 +218,7 @@ export function AutomationContextSummary({
 					) : (
 						<ul>
 							{automation.mcp_server_credentials.map((binding) => (
-								<li key={binding.mcp_server_name} className="break-words">
+								<li key={binding.mcp_server_name} {...stylex.props(styles.item)}>
 									{binding.mcp_server_name}
 									{" · "}
 									{binding.credential_id}
@@ -199,7 +233,7 @@ export function AutomationContextSummary({
 					) : (
 						<ul>
 							{automation.machine_credentials.map((binding) => (
-								<li key={binding.credential_id} className="break-words">
+								<li key={binding.credential_id} {...stylex.props(styles.item)}>
 									{binding.credential_id}
 									{binding.env === undefined ? null : <> · ${binding.env}</>}
 								</li>

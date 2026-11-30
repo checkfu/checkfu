@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "./layout-styles.ts"
+import { copyStyles } from "./copy-styles.ts"
 import { CheckIcon, CopyIcon } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
 import type * as React from "react"
@@ -45,21 +48,21 @@ export function CopyButton({
 			<Button
 				variant="ghost"
 				size="icon-xs"
-				className="text-muted-foreground"
+				xstyle={ui.muted}
 				aria-label={feedback === "copied" ? "Copied" : label}
 				onClick={() => {
 					void copy()
 				}}
 			>
-				{feedback === "copied" ? <CheckIcon /> : <CopyIcon />}
+				{feedback === "copied" ? (
+					<CheckIcon {...stylex.props(ui.icon, ui.compactIcon)} />
+				) : (
+					<CopyIcon {...stylex.props(ui.icon, ui.compactIcon)} />
+				)}
 			</Button>
 			<span
 				role="status"
-				className={
-					feedback === "failed"
-						? "pointer-events-none fixed right-4 bottom-4 left-4 z-50 w-fit max-w-[calc(100%-2rem)] rounded-md border bg-popover px-3 py-2 font-sans text-sm text-popover-foreground shadow-sm sm:left-auto"
-						: "sr-only"
-				}
+				{...stylex.props(feedback === "failed" ? [copyStyles.toast, ui.body] : ui.visuallyHidden)}
 			>
 				{feedback === "failed"
 					? "Could not copy. Select and copy the text manually."

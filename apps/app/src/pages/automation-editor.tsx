@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { space } from "@checkfu/ui/tokens.stylex"
 import { Callout } from "@checkfu/ui/callout"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { useQueryClient } from "@tanstack/react-query"
@@ -11,6 +14,22 @@ import { draftOf, rebaseDraft } from "../automation-draft.ts"
 import type { AutomationDraft } from "../automation-draft.ts"
 import { ActionReceipt } from "../action-receipt.tsx"
 import { useAction } from "../use-action.ts"
+
+const styles = stylex.create({
+	notice: {
+		marginBottom: space.xl,
+		maxWidth: "42rem",
+	},
+	list: {
+		marginTop: space.md,
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.xs,
+	},
+	item: {
+		overflowWrap: "break-word",
+	},
+})
 
 interface Edit {
 	readonly base: JsonAutomation
@@ -56,7 +75,7 @@ export function AutomationEditor({
 	return (
 		<>
 			{edit.review === undefined ? null : (
-				<Callout tone="error" className="mb-4 max-w-2xl">
+				<Callout tone="error" xstyle={styles.notice}>
 					{edit.review.conflicts.length === 0 ? (
 						<p>The automation changed again while saving. Your edits are still here.</p>
 					) : (
@@ -65,11 +84,11 @@ export function AutomationEditor({
 								These fields changed while you were editing. Review the latest values before saving
 								your edits.
 							</p>
-							<ul className="mt-2 space-y-1">
+							<ul {...stylex.props(styles.list)}>
 								{edit.review.conflicts.map(({ label, value }) => (
-									<li key={label} className="break-words">
+									<li key={label} {...stylex.props(styles.item)}>
 										<strong>{label}</strong>{" "}
-										<span className="whitespace-pre-wrap">{value || "None"}</span>
+										<span {...stylex.props(ui.preserveLines)}>{value || "None"}</span>
 									</li>
 								))}
 							</ul>

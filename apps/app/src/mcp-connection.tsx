@@ -1,3 +1,6 @@
+import * as stylex from "@stylexjs/stylex"
+import { ui } from "@checkfu/ui/layout-styles"
+import { color, font, radius, space } from "@checkfu/ui/tokens.stylex"
 import { vaultQuery } from "./queries.ts"
 import { Button } from "@checkfu/ui/button"
 import { Callout } from "@checkfu/ui/callout"
@@ -8,6 +11,42 @@ import { useRef, useState } from "react"
 import type * as React from "react"
 import { defaultMcpOAuthScopes, McpConnectorField } from "./mcp-connector-field.tsx"
 import { useAction } from "./use-action.ts"
+
+const styles = stylex.create({
+	stack: {
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+		textAlign: "left",
+	},
+	row: {
+		display: "flex",
+		alignItems: "center",
+		gap: space.md,
+	},
+	form: {
+		maxWidth: "32rem",
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+		borderRadius: radius.lg,
+		borderStyle: "solid",
+		borderWidth: 1,
+		borderColor: color.border,
+		padding: space.xl,
+	},
+	summary: {
+		cursor: "pointer",
+		fontSize: font.sm,
+		lineHeight: "1.25rem",
+	},
+	oauthFields: {
+		marginTop: space.lg,
+		display: "flex",
+		flexDirection: "column",
+		rowGap: space.lg,
+	},
+})
 
 const reasons = new Map([
 	[
@@ -121,10 +160,10 @@ function Connection({
 		status.data === "connected" || status.data === "refreshing" ? "Reconnect" : "Connect with OAuth"
 	const description = statusLabels.get(status.data ?? "")
 	return (
-		<div className="space-y-3 text-left">
-			<div className="flex items-center gap-2">
+		<div {...stylex.props(styles.stack)}>
+			<div {...stylex.props(styles.row)}>
 				{description === undefined ? null : (
-					<span className="text-xs text-muted-foreground">{description}</span>
+					<span {...stylex.props(ui.caption)}>{description}</span>
 				)}
 				<Button type="button" variant="ghost" size="sm" onClick={() => setOpen(!open)}>
 					{credentialId === undefined ? "Connect an MCP server" : label}
@@ -211,14 +250,14 @@ function ConnectionForm({
 	return (
 		<form
 			ref={form}
-			className="max-w-lg rounded-lg border p-4"
+			{...stylex.props(styles.form)}
 			onSubmit={(event) => {
 				event.preventDefault()
 				connect.run()
 			}}
 		>
-			<fieldset disabled={connect.pending} className="min-w-0 space-y-3">
-				<p className="text-sm text-muted-foreground">
+			<fieldset disabled={connect.pending} {...stylex.props(ui.shrinkable, styles.stack)}>
+				<p {...stylex.props(ui.hint)}>
 					Sign in with the server to let sessions use its tools. Credentials are saved privately in
 					this vault.
 				</p>
@@ -260,8 +299,8 @@ function ConnectionForm({
 					</Field>
 				) : null}
 				<details open={advanced} onToggle={(event) => setAdvanced(event.currentTarget.open)}>
-					<summary className="cursor-pointer text-sm">Advanced OAuth settings</summary>
-					<div className="mt-3 space-y-3">
+					<summary {...stylex.props(styles.summary)}>Advanced OAuth settings</summary>
+					<div {...stylex.props(styles.oauthFields)}>
 						<Field label="Scopes">
 							<Input
 								value={scope}
@@ -288,7 +327,7 @@ function ConnectionForm({
 						<Field label="OAuth client secret">
 							<Input ref={secret} type="password" autoComplete="new-password" />
 						</Field>
-						<p className="text-xs text-muted-foreground">
+						<p {...stylex.props(ui.caption)}>
 							Most servers configure the client automatically. Try connecting first to discover any
 							registration requirements.
 						</p>
