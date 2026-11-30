@@ -1,5 +1,5 @@
 import { Chip, PageHeader } from "@checkfu/ui/collection"
-import { Button, Callout, Input, Textarea } from "@checkfu/ui/controls"
+import { Button, Callout, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { color, space } from "@checkfu/ui/tokens.stylex"
@@ -7,6 +7,7 @@ import { Command, Component, Router, Subscription, UiSchema } from "@effect/ui"
 import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Schema, Stream } from "effect"
+import { AsyncResult } from "effect/reactivity"
 import { mergeBySeq, transcriptEvents } from "../event-tail.ts"
 import { signInSearch } from "../return-to.ts"
 import { MAX_RESULT_LENGTH } from "../session-errors.ts"
@@ -48,6 +49,10 @@ const SessionResources = Component.lazy("SessionResources", () =>
 const SessionDiagnostics = Component.lazy("SessionDiagnostics", () =>
 	import("./SessionDiagnostics.ts").then(({ SessionDiagnostics }) => SessionDiagnostics),
 )
+const SessionFind = Component.lazy("SessionFind", () =>
+	import("./SessionFind.ts").then(({ SessionFind }) => SessionFind),
+)
+const FindTrigger = Html.ref("SessionDetail.findTrigger", "button")
 
 const SessionUsage = Component.lazy("SessionUsage", () =>
 	import("./SessionUsage.ts").then(({ SessionUsage }) => SessionUsage),
@@ -64,14 +69,6 @@ const styles = stylex.create({
 		rowGap: space.md,
 		backgroundColor: color.background,
 		paddingBlock: space.md,
-	},
-	searchInput: { width: "16rem", maxWidth: "100%" },
-	stickySearch: {
-		position: "sticky",
-		top: 0,
-		zIndex: 1,
-		paddingBlock: space.sm,
-		backgroundColor: color.background,
 	},
 	composerActions: { display: "flex", justifyContent: "flex-end", gap: space.md },
 })
@@ -111,8 +108,9 @@ const Message = UiSchema.TaggedEnum({
 	RetrySession: {},
 	RetryHistory: {},
 	LoadEarlier: {},
+	ToggleFind: {},
 	SearchTranscript: { text: Schema.String },
-	MoveTranscriptMatch: { direction: Schema.Literals(["previous", "next"]) },
+	MoveTranscriptMatch: { step: Schema.Literals([-1, 1]) },
 	SetDraft: { text: Schema.String },
 	Send: {},
 	Interrupt: {},
@@ -125,12 +123,22 @@ const Message = UiSchema.TaggedEnum({
 })
 type Message = typeof Message.Type
 const to = (href: string) => Message.Navigate({ href })
+const matchIndex = (matches: ReturnType<typeof transcriptMatches>, selected: number | null) =>
+	Math.max(
+		0,
+		matches.findIndex(({ seq }) => seq === selected),
+	)
+const scrollToMatch = (seq: number) =>
+	HtmlCommand.scrollIntoView(TranscriptMatchRef.at(String(seq)), () => Component.noop, {
+		block: "center",
+	})
 
 const Model = Schema.Struct({
 	tail: Schema.Array(LiveEvent),
 	preview: Schema.NullOr(Preview),
 	reconnecting: Schema.Boolean,
 	recovery: Schema.Int,
+	finding: Schema.Boolean,
 	search: Schema.String,
 	selectedMatch: Schema.NullOr(Schema.Int),
 	draft: Schema.String,
@@ -172,6 +180,7 @@ export const SessionDetail = Html.component({
 			preview: null,
 			reconnecting: false,
 			recovery: 0,
+			finding: false,
 			search: "",
 			selectedMatch: null,
 			draft: "",
@@ -199,6 +208,9 @@ export const SessionDetail = Html.component({
 			]
 		},
 		update: ($, message) => {
+			if (message._tag === "SetDraft") {
+				return $.evolve({ draft: message.text })
+			}
 			const {
 				model,
 				props: { sessionId, details },
@@ -216,6 +228,12 @@ export const SessionDetail = Html.component({
 					Message.Written({ receipt }),
 				)
 			const redirect = signIn(sessionId, details === true)
+			const selectMatch = (search: string, selectedMatch: number | null) => {
+				const next = $.evolve({ search, selectedMatch })
+				return selectedMatch === null ? next : next.run(scrollToMatch(selectedMatch))
+			}
+			const firstUnselected = (loaded: typeof events) =>
+				model.selectedMatch === null ? transcriptMatches(loaded, model.search)[0] : undefined
 			switch (message._tag) {
 				case "Navigate":
 					return $.run(Navigate.make({ href: message.href }))
@@ -237,27 +255,36 @@ export const SessionDetail = Html.component({
 					return open && unseen.length > 0 && history?.more._tag === "Available"
 						? $.loadMore("history")
 						: model
-				case "HistoryObserved":
+				case "HistoryObserved": {
 					if (
 						errorOf($.queries.history)?.signedOut === true ||
 						(history?.more._tag === "Failed" && history.more.error.signedOut)
 					) {
 						return $.run(redirect)
 					}
-					return open && unseen.length > 0 && history?.more._tag === "Available"
-						? $.loadMore("history")
-						: model
+					if (open && unseen.length > 0 && history?.more._tag === "Available") {
+						return $.loadMore("history")
+					}
+					const first = firstUnselected(events)
+					return first === undefined ? model : selectMatch(model.search, first.seq)
+				}
 				case "Live": {
 					const captured = () =>
 						$.evolve({ recovery: model.recovery + 1 }).run(RefreshSessionOutputs.make())
 					return SessionActivity.match(message.activity, {
 						Events: ({ events: incoming }) => {
 							const tail = mergeBySeq(model.tail, incoming)
+							const loaded = transcriptEvents(stored, tail)
+							const first = firstUnselected(loaded)
+							const next =
+								first === undefined
+									? $.evolve({ tail })
+									: $.evolve({ tail, selectedMatch: first.seq }).run(scrollToMatch(first.seq))
 							return open &&
 								history?.more._tag === "Available" &&
-								sessionCallsOf(transcriptEvents(stored, tail)).unseen.length > 0
-								? $.evolve({ tail }).loadMore("history")
-								: $.evolve({ tail })
+								sessionCallsOf(loaded).unseen.length > 0
+								? next.loadMore("history")
+								: next
 						},
 						Preview: ({ preview }) => $.evolve({ preview }),
 						Connection: ({ reconnecting }) => $.evolve({ reconnecting }),
@@ -274,29 +301,20 @@ export const SessionDetail = Html.component({
 						: $.run(RestartSessionHistory.make({ sessionId }))
 				case "LoadEarlier":
 					return $.loadMore("history")
+				case "ToggleFind": {
+					const next = $.evolve({ finding: !model.finding, search: "", selectedMatch: null })
+					return model.finding
+						? next.run(HtmlCommand.focus(FindTrigger, () => Component.noop))
+						: next
+				}
 				case "SearchTranscript":
-					return $.evolve({
-						search: message.text,
-						selectedMatch: transcriptMatches(events, message.text)[0]?.seq ?? null,
-					})
+					return selectMatch(message.text, transcriptMatches(events, message.text)[0]?.seq ?? null)
 				case "MoveTranscriptMatch": {
 					const matches = transcriptMatches(events, model.search)
-					const index = matches.findIndex(({ seq }) => seq === model.selectedMatch)
-					const step = message.direction === "next" ? 1 : -1
-					const selected =
-						index === -1 ? matches[0] : matches[(index + step + matches.length) % matches.length]
-					return selected === undefined
-						? model
-						: $.evolve({ selectedMatch: selected.seq }).run(
-								HtmlCommand.scrollIntoView(
-									TranscriptMatchRef.at(String(selected.seq)),
-									() => Component.noop,
-									{ block: "nearest" },
-								),
-							)
+					const index = matchIndex(matches, model.selectedMatch)
+					const selected = matches[(index + message.step + matches.length) % matches.length]
+					return selected === undefined ? model : selectMatch(model.search, selected.seq)
 				}
-				case "SetDraft":
-					return $.evolve({ draft: message.text })
 				case "Send": {
 					if (
 						!open ||
@@ -469,11 +487,7 @@ export const SessionDetail = Html.component({
 			const captured = events.findLast((event) => captureTurnOf(event) !== undefined)
 			const outputTurn = captured === undefined ? 0 : (captureTurnOf(captured) ?? 0)
 			const matches = transcriptMatches(events, model.search)
-			const matchIndex = Math.max(
-				0,
-				matches.findIndex(({ seq }) => seq === model.selectedMatch),
-			)
-			const searching = model.search.trim() !== ""
+			const index = matchIndex(matches, model.selectedMatch)
 			const canSend =
 				history !== undefined && !model.sending && waiting.size === 0 && model.draft.trim() !== ""
 			const answer = (id: string) => {
@@ -585,52 +599,30 @@ export const SessionDetail = Html.component({
 				history === undefined
 					? null
 					: h.section.attrs({ "aria-label": "Conversation", ...sx(styles.stack) }).children(
-							h.div.attrs(sx(styles.row, searching && styles.stickySearch)).children(
-								Input(h, { style: styles.searchInput })
-									.attrs({
-										type: "search",
-										"aria-label": "Find in transcript",
-										placeholder: "Find in transcript",
-									})
-									.value(model.search)
-									.on("input", ({ value }) => Message.SearchTranscript({ text: value }))
-									.on(
-										"keydown",
-										({ key, composing, shift }) => {
-											if (composing) {
-												return undefined
-											}
-											if (key === "Escape") {
-												return Message.SearchTranscript({ text: "" })
-											}
-											return key === "Enter"
-												? Message.MoveTranscriptMatch({ direction: shift ? "previous" : "next" })
-												: undefined
+							model.finding
+								? SessionFind(h, {
+										props: { text: model.search, index, count: matches.length },
+										onEmit: {
+											Changed: Message.SearchTranscript,
+											Moved: Message.MoveTranscriptMatch,
+											Closed: () => Message.ToggleFind(),
 										},
-										{ preventDefault: true },
+										fallback: (result) =>
+											AsyncResult.isFailure(result)
+												? Callout(h, "error", [
+														"Could not open transcript search. ",
+														Button(h, { variant: "ghost", size: "sm" })
+															.on("click", Message.ToggleFind())
+															.children("Close"),
+													])
+												: h.p.attr("role", "status").children("Loading search…"),
+									})
+								: h.div.children(
+										Button(h, { variant: "ghost", size: "sm" })
+											.ref(FindTrigger)
+											.on("click", Message.ToggleFind())
+											.children("Find in transcript"),
 									),
-								searching
-									? h.span
-											.attrs({ role: "status", ...sx(ui.controlHint) })
-											.children(
-												matches.length === 0
-													? "No matches in loaded messages"
-													: `${matchIndex + 1} of ${matches.length} matching messages`,
-											)
-									: null,
-								matches.length === 0
-									? null
-									: [
-											Button(h, { variant: "outline", size: "sm" })
-												.attr("aria-label", "Previous match")
-												.on("click", Message.MoveTranscriptMatch({ direction: "previous" }))
-												.children("Previous"),
-											Button(h, { variant: "outline", size: "sm" })
-												.attr("aria-label", "Next match")
-												.on("click", Message.MoveTranscriptMatch({ direction: "next" }))
-												.children("Next"),
-										],
-							),
 							more !== undefined && more._tag !== "End"
 								? h.div.children(
 										Button(h, { variant: "ghost", size: "sm" })
@@ -642,7 +634,7 @@ export const SessionDetail = Html.component({
 											: Callout(h, "error", [olderError]),
 									)
 								: null,
-							SessionTranscript(h, events, model.preview, fold, answer, matches[matchIndex]),
+							SessionTranscript(h, events, model.preview, fold, answer, matches[index]),
 						),
 				open && unseen.length > 0
 					? missingToolCall(h, olderError, blocked, more?._tag !== "End")

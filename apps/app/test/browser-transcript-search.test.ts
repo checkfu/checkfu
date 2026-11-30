@@ -39,8 +39,9 @@ it.skipIf(!required && !chrome)(
 							environment_id: environment.id,
 						}),
 					)
-					const older = "Compare Field Notes [draft] and River Maps."
-					const newer = "Summarize field notes [DRAFT]."
+					const older =
+						"Archived note.\n".repeat(60) + "Compare Field Notes [draft] and River Maps."
+					const newer = "Prior note.\n".repeat(60) + "Summarize field notes [DRAFT]."
 					for (const [index, text] of [older, newer].entries()) {
 						await owner.sessions.events.send(session.id, {
 							events: [{ type: "user.message", content: [{ type: "text", text }] }],
@@ -75,6 +76,12 @@ it.skipIf(!required && !chrome)(
 					}
 					await withDashboard(dashboardFetch, (origin) =>
 						withChrome(chrome, async ({ send, evaluate }) => {
+							await send("Emulation.setDeviceMetricsOverride", {
+								width: 390,
+								height: 720,
+								deviceScaleFactor: 1,
+								mobile: false,
+							})
 							const selector = "input[aria-label='Find in transcript']"
 							const row =
 								"document.querySelector('[aria-label=\"Session transcript\"] mark')?.closest('li')"
@@ -99,6 +106,16 @@ it.skipIf(!required && !chrome)(
 								})`),
 									label,
 								)
+							const openSearch = async () => {
+								await click("Find in transcript")
+								await until(
+									() =>
+										evaluate<boolean>(
+											`document.activeElement?.matches(${JSON.stringify(selector)})`,
+										),
+									"focus on the opened transcript search",
+								)
+							}
 							const selected = async (count: string, text: string, speaker: "You" | "Agent") =>
 								until(
 									() =>
@@ -111,13 +128,25 @@ it.skipIf(!required && !chrome)(
 								})()`),
 									count + " showing " + text,
 								)
+							const visible = () =>
+								until(
+									() =>
+										evaluate<boolean>(`(() => {
+									const mark = ${row}?.querySelector("mark")?.getBoundingClientRect()
+									const toolbar = document.querySelector(${JSON.stringify(selector)})?.parentElement?.getBoundingClientRect()
+									const composer = document.querySelector('textarea[aria-label="Message"]')?.closest("form")?.getBoundingClientRect()
+									return !!mark && !!toolbar && !!composer && mark.top >= Math.max(0, toolbar.bottom) && mark.bottom <= Math.min(innerHeight, composer.top)
+								})()`),
+									"the match visible between the search toolbar and composer",
+								)
 							await send("Page.navigate", { url: origin + "/sessions/" + session.id })
 							await focus("input[name=key]")
 							await send("Input.insertText", { text: TEST_API_KEY })
 							await click("Sign in")
-							await focus(selector)
+							await openSearch()
 							await send("Input.insertText", { text: "FIELD NOTES [draft]" })
 							await selected("1 of 2 matching messages", newer, "You")
+							await visible()
 							expect(
 								await evaluate<boolean>(
 									`document.querySelector('[aria-label="Session transcript"]').textContent.includes(${JSON.stringify(older)})`,
@@ -125,6 +154,7 @@ it.skipIf(!required && !chrome)(
 							).toBe(false)
 							await click("Next match")
 							await selected("2 of 2 matching messages", `Echo: ${newer}`, "Agent")
+							await visible()
 							expect(olderCursors).toEqual([])
 							await click("Load earlier messages")
 							await selected("4 of 4 matching messages", `Echo: ${newer}`, "Agent")
@@ -162,6 +192,40 @@ it.skipIf(!required && !chrome)(
 									),
 								"model usage to load alongside the transcript",
 							)
+							await send("Input.dispatchKeyEvent", {
+								type: "keyDown",
+								key: "Escape",
+								code: "Escape",
+								windowsVirtualKeyCode: 27,
+							})
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.activeElement?.textContent === "Find in transcript" && document.querySelector(${JSON.stringify(selector)}) === null`,
+									),
+								"focus back on the transcript search button",
+							)
+							const timeOrigin = await evaluate<number>("performance.timeOrigin")
+							await send("Page.reload")
+							await until(
+								() => evaluate<boolean>(`performance.timeOrigin !== ${timeOrigin}`),
+								"a reload with only the newest page",
+							)
+							await openSearch()
+							await send("Input.insertText", { text: "River Maps" })
+							await until(
+								() =>
+									evaluate<boolean>(
+										`document.querySelector('[aria-label="Conversation"] [role="status"]')?.textContent === "No matches in loaded messages"`,
+									),
+								"no match before loading older messages",
+							)
+							await click("Load earlier messages")
+							await selected("1 of 2 matching messages", older, "You")
+							await visible()
+							await click("Next match")
+							await selected("2 of 2 matching messages", `Echo: ${older}`, "Agent")
+							expect(olderCursors).toHaveLength(2)
 						}),
 					)
 				})
