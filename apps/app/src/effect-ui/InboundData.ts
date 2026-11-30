@@ -1,6 +1,6 @@
 import { Command, Query } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
-import { ApiError, apiRequest, checkfu, deploymentApiUrl } from "../api.ts"
+import { apiRequest, checkfu, deploymentApiUrl } from "../api.ts"
 import { pageBindings } from "../inbound-endpoints.ts"
 import { CollectionError, CatalogChanged, collectionError } from "./Collection.ts"
 
@@ -69,6 +69,8 @@ export class ReadEndpointUrl extends Query.Service<ReadEndpointUrl>()("dashboard
 	)
 }
 
+const missingAutomation = (error: typeof CollectionError.Type): boolean => error.unavailable
+
 export class EndpointAutomationChoices extends Query.Service<EndpointAutomationChoices>()(
 	"dashboard/EndpointAutomationChoices",
 	{
@@ -80,30 +82,35 @@ export class EndpointAutomationChoices extends Query.Service<EndpointAutomationC
 	},
 ) {
 	static readonly layer = this.toLayer(({ selected }) =>
-		Effect.tryPromise({
-			try: async (signal) => {
-				const { data } = await apiRequest("deployments.list", {
-					query: { limit: 100, order: "desc" },
-					signal,
-				})
-				const choices = data
-					.filter(({ status, archived_at }) => status === "active" && archived_at === null)
-					.map(({ id, name }) => ({ id, name }))
-				if (selected !== undefined && !choices.some(({ id }) => id === selected)) {
-					try {
-						const saved = await checkfu.deployments.retrieve(selected, signal)
-						if (saved.status === "active" && saved.archived_at === null) {
-							return [{ id: saved.id, name: saved.name }, ...choices]
-						}
-					} catch (error) {
-						if (!(error instanceof ApiError) || error.status !== 404) {
-							throw error
-						}
-					}
-				}
+		Effect.gen(function* () {
+			const { data } = yield* Effect.tryPromise({
+				try: (signal) =>
+					apiRequest("deployments.list", { query: { limit: 100, order: "desc" }, signal }),
+				catch: collectionError,
+			})
+			const choices = data
+				.filter(({ status, archived_at }) => status === "active" && archived_at === null)
+				.map(({ id, name }) => ({ id, name }))
+			if (selected === undefined || choices.some(({ id }) => id === selected)) {
 				return choices
-			},
-			catch: collectionError,
+			}
+			const retrieve = Effect.tryPromise({
+				try: (signal) => checkfu.deployments.retrieve(selected, signal),
+				catch: collectionError,
+			}).pipe(Effect.catchIf(missingAutomation, () => Effect.undefined))
+			// The form can return with an accepted automation ID before either read sees it.
+			for (const delay of [0, 200, 400, 800, 1600]) {
+				if (delay > 0) {
+					yield* Effect.sleep(delay)
+				}
+				const saved = yield* retrieve
+				if (saved !== undefined) {
+					return saved.status === "active" && saved.archived_at === null
+						? [{ id: saved.id, name: saved.name }, ...choices]
+						: choices
+				}
+			}
+			return choices
 		}),
 	)
 }

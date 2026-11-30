@@ -47,10 +47,46 @@ it.skipIf(!required && !chrome)(
 			const environment = await api.createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Reading list workspace",
 			})
-			const forward: typeof fetch = (input, init) => {
+			let createdAutomation: string | undefined
+			let staleListReads = 0
+			let selectedReads = 0
+			const forward: typeof fetch = async (input, init) => {
 				const request = new Request(input, init)
 				const { pathname, search } = new URL(request.url)
-				return fetch(new Request(baseUrl + pathname + search, request))
+				if (
+					request.method === "GET" &&
+					createdAutomation !== undefined &&
+					pathname === `/v1/deployments/${createdAutomation}` &&
+					staleListReads > 0
+				) {
+					selectedReads++
+					if (selectedReads === 1) {
+						return Response.json(
+							{ error: { type: "not_found", message: "Automation is not visible yet." } },
+							{ status: 404 },
+						)
+					}
+				}
+				const response = await fetch(new Request(baseUrl + pathname + search, request))
+				if (pathname !== "/v1/deployments" || !response.ok) {
+					return response
+				}
+				if (request.method === "POST") {
+					const receipt = (await response.clone().json()) as { readonly id: string }
+					createdAutomation = receipt.id
+				}
+				if (request.method === "GET" && createdAutomation !== undefined && selectedReads < 2) {
+					staleListReads++
+					const page = (await response.json()) as {
+						readonly data: ReadonlyArray<{ readonly id: string }>
+						readonly next_page: string | null
+					}
+					return Response.json({
+						...page,
+						data: page.data.filter(({ id }) => id !== createdAutomation),
+					})
+				}
+				return response
 			}
 			await withDashboard(
 				forward,
@@ -132,6 +168,8 @@ it.skipIf(!required && !chrome)(
 						expect(
 							await evaluate<string>('document.getElementById("incoming-automation-id").value'),
 						).toBe(deployment.id)
+						expect(staleListReads).toBeGreaterThan(0)
+						expect(selectedReads).toBeGreaterThanOrEqual(2)
 						await click("Create endpoint")
 						await contains("Signed webhook endpoint created")
 						const endpoint = await until(
