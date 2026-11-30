@@ -35,19 +35,20 @@ A `202` is not an error; it is a [pending receipt](/reference/http-api#pending-r
 
 ## Error codes
 
-| `code`                             | Status       | When                                                                                            |
-| :--------------------------------- | :----------- | :---------------------------------------------------------------------------------------------- |
-| `idempotency_key_reused`           | `409`        | The key was used with a different body (or retried for a deleted File).                         |
-| `session_awaiting_action`          | `409`        | The turn is waiting on tool calls. Answer them before sending new messages.                     |
-| `agent_model_unavailable`          | `400`        | A keyed Agent create names a model this deployment does not support.                            |
-| `automation_reference_unavailable` | `404`, `409` | An Automation create refers to an unavailable Agent, Agent version, or Environment.             |
-| `automation_memory_store_archived` | `409`        | An Automation create refers to an archived Memory Store.                                        |
-| `automation_schedule_unusable`     | `400`        | The cron expression must name one minute, fire at most once an hour, and use an IANA time zone. |
-| `automation_capacity_reached`      | `429`        | 100 live Automations. Archive one; waiting does not help.                                       |
-| `credential_url_taken`             | `409`        | The Vault already has an active Credential for this MCP server URL.                             |
-| `mcp_server_blocked`               | `400`        | The Environment's network rules block the Agent's MCP server.                                   |
-| `mcp_server_credential_invalid`    | `400`        | The chosen Credential cannot be used for that MCP server.                                       |
-| `mcp_server_credentials_ambiguous` | `400`        | Several Credentials match. Pick one with `mcp_server_credentials`.                              |
+| `code`                             | Status       | When                                                                                                                               |
+| :--------------------------------- | :----------- | :--------------------------------------------------------------------------------------------------------------------------------- |
+| `idempotency_key_reused`           | `409`        | The key was used with a different body (or retried for a deleted File).                                                            |
+| `session_awaiting_action`          | `409`        | The turn is waiting on tool calls. Answer them before sending new messages.                                                        |
+| `agent_model_unavailable`          | `400`        | A keyed Agent create names a model this deployment does not support.                                                               |
+| `automation_reference_unavailable` | `404`, `409` | An Automation create refers to an unavailable Agent, Agent version, or Environment.                                                |
+| `automation_memory_store_archived` | `409`        | An Automation create refers to an archived Memory Store.                                                                           |
+| `automation_schedule_unusable`     | `400`        | The cron expression must name one minute, fire at most once an hour, and use an IANA time zone.                                    |
+| `automation_capacity_reached`      | `429`        | 100 live Automations. Archive one; waiting does not help.                                                                          |
+| `credential_url_taken`             | `409`        | The Vault already has an active Credential for this MCP server URL.                                                                |
+| `mcp_server_blocked`               | `400`        | The Environment's network rules block the Agent's MCP server.                                                                      |
+| `mcp_server_credential_invalid`    | `400`        | The chosen Credential cannot be used for that MCP server.                                                                          |
+| `mcp_server_credentials_ambiguous` | `400`        | Several Credentials match. Pick one with `mcp_server_credentials`.                                                                 |
+| `machine_credential_invalid`       | `400`        | The selected machine Credential cannot be used for the Session or automated Session configuration. Update the selection and retry. |
 
 ## Retries
 

@@ -47,11 +47,14 @@ it("selects the executable documentation task for guides and their fixtures", ()
 		const files = [
 			["apps/docs/concepts/files.mdx", true],
 			["apps/docs/guides/agents-as-code.mdx", true],
+			["apps/docs/reference/http-api.mdx", true],
+			["openapi.json", true],
 			["apps/api/src/Http/OpenApiTools.ts", true],
 			["apps/api/src/Http/HttpHelpers.ts", true],
 			["packages/domain/src/Mcp/McpServers.ts", true],
 			["packages/domain/src/Session/TextBounds.ts", true],
 			["tools/release/DocsFileTransfers.test.ts", true],
+			["tools/release/DocsHttpReference.test.ts", true],
 			["tools/release/example-fixture.ts", true],
 			["apps/app/README.md", false],
 		] as const

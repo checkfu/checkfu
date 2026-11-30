@@ -58,21 +58,36 @@ Pass `next_page` back as `page` until it is `null`. A page can hold fewer items 
 | `order`            | `asc` or `desc`, by creation | `asc`      |
 | `include_archived` | `true` or `false`            | `false`    |
 
-Not every list accepts every parameter: `agents/{id}/versions` and `webhooks/{id}/deliveries` always return newest first, `memory_stores/{id}/memories` sorts by path, `artifacts/{id}/data/{collection}` returns oldest first, and `sessions/{id}/resources` is unpaginated.
+Agent versions and Webhook deliveries return newest first. Memories sort by path. Artifact data returns oldest first.
+
+`GET /v1/sessions/{session_id}/resources` accepts `page` and a `limit` from 1 to 1000. Omit `limit` to return all remaining resources. When `next_page` has a value, pass it unchanged as `page`.
 
 ## Idempotency
 
 Send `Idempotency-Key` (1 to 128 characters, no leading or trailing whitespace) on create requests and event sends to make retries safe. Repeating the same key and body returns the original result; reusing a key with a different body returns `409` `idempotency_key_reused`.
 
-Endpoints that accept `Idempotency-Key`:
+| Method   | Endpoint                                        | Key      |
+| :------- | :---------------------------------------------- | :------- |
+| `POST`   | `/v1/agents`                                    | Optional |
+| `POST`   | `/v1/environments`                              | Optional |
+| `POST`   | `/v1/sessions`                                  | Optional |
+| `POST`   | `/v1/sessions/{session_id}/events`              | Optional |
+| `POST`   | `/v1/automations`                               | Required |
+| `POST`   | `/v1/automations/{automation_id}/run`           | Optional |
+| `POST`   | `/v1/deployments`                               | Required |
+| `POST`   | `/v1/deployments/{deployment_id}/run`           | Optional |
+| `POST`   | `/v1/artifacts`                                 | Optional |
+| `POST`   | `/v1/artifacts/{artifact_id}/publication`       | Optional |
+| `DELETE` | `/v1/artifacts/{artifact_id}/publication`       | Optional |
+| `POST`   | `/v1/artifacts/{artifact_id}/data/{collection}` | Optional |
+| `POST`   | `/v1/files`                                     | Optional |
+| `POST`   | `/v1/vaults`                                    | Optional |
+| `POST`   | `/v1/vaults/{vault_id}/credentials`             | Optional |
+| `POST`   | `/v1/webhooks`                                  | Optional |
+| `POST`   | `/v1/webhooks/{webhook_id}/rotate-secret`       | Optional |
+| `POST`   | `/v1/memory_stores`                             | Optional |
 
-- `POST` on `/v1/agents`, `/v1/environments`, `/v1/sessions`, `/v1/memory_stores`, `/v1/vaults`, `/v1/vaults/{id}/credentials`, `/v1/artifacts`, `/v1/files`, `/v1/webhooks`
-- `POST /v1/sessions/{session_id}/events` (events can also carry their own `id`)
-- `POST /v1/automations` (required)
-- `POST /v1/automations/{automation_id}/run`
-- `POST` and `DELETE` on `/v1/artifacts/{artifact_id}/publication`
-- `POST /v1/artifacts/{artifact_id}/data/{collection}`
-- `POST /v1/webhooks/{webhook_id}/rotate-secret`
+Use the same key to recover a manual Deployment Run after an uncertain response. Each unkeyed call can start a new run. Session events can also carry their own `id`.
 
 Receipts are retained indefinitely, with a few lifecycle exceptions: retrying after deleting an Artifact or Vault returns `404` (and `409` for a deleted File), retrying a Webhook create or secret rotation after a subsequent rotation returns `409`, and Artifact data collection idempotency keys are cleared if the document is deleted (or return its current contents if updated via `PUT`).
 
@@ -82,7 +97,7 @@ Receipts are retained indefinitely, with a few lifecycle exceptions: retrying af
 { "id": "agent_...", "type": "agent", "pending": true }
 ```
 
-A `202` with this body means the write succeeded, but the read view hasn't caught up yet. Poll by `id` for the state the operation requested. For a create, look for the resource to appear. For an archive, wait for `archived_at` to be set. Agent update receipts carry a target `version`, and Automation update receipts carry a target `revision`. For a receipt copied from HTTP or restored from JSON, pass an operation-specific `until` predicate that checks the target or desired state. Receipts for nested resources include the parent field you need for polling: `version` (`artifact_version`), `vault_id` (`vault_credential`), and `memory_store_id` (`memory`). A pending `webhook` receipt already includes `signing_secret`, which is never returned again.
+A `202` with this body means the write succeeded, but the read view hasn't caught up yet. Poll by `id` for the state the operation requested. For a create, look for the resource to appear. For an archive, wait for `archived_at` to be set. Agent update receipts carry a target `version`, and Automation update receipts carry a target `revision`. For a receipt copied from HTTP or restored from JSON, pass an operation-specific `until` predicate that checks the target or desired state. Receipts for nested resources include the parent field you need for polling: `version` (`artifact_version`), `vault_id` (`vault_credential`), and `memory_store_id` (`memory`). A pending `webhook` receipt includes `signing_secret`. An authenticated retry with the original create key and body can recover that secret while the Webhook exists and the secret has not been rotated. Ordinary Webhook reads omit the secret.
 
 Deleting a Vault or Credential can also return `202` (`"secrets": "erasing"` or `"custody": "erasing"`) while secret erasure finishes in the background.
 
