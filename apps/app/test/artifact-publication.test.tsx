@@ -30,6 +30,7 @@ const open = async ({
 	currentVersion = 3,
 	initialSearch = "",
 	onVersionRead,
+	linkExpiresAt = () => new Date(Date.now() + 3_600_000).toISOString(),
 }: {
 	readonly refuse?: boolean
 	readonly failRefresh?: boolean
@@ -38,6 +39,7 @@ const open = async ({
 	readonly currentVersion?: number
 	readonly initialSearch?: string
 	readonly onVersionRead?: (version: number) => Promise<void>
+	readonly linkExpiresAt?: () => string
 } = {}) => {
 	const file = {
 		type: "artifact_file",
@@ -101,7 +103,7 @@ const open = async ({
 					version: 3,
 					url: "https://example.test/a/share/",
 					access: "read",
-					expires_at: at,
+					expires_at: linkExpiresAt(),
 				},
 			}
 		}
@@ -496,6 +498,61 @@ it("creates an expiring link with the selected data access", async () => {
 		{ method: "POST", body: { expires_in: 3600, access: "read" } },
 	])
 	expect(page.container.textContent).toContain("https://example.test/a/share/")
+})
+
+it.each(["timer", "click"] as const)(
+	"retires the viewing link at its deadline by %s while leaving the public address available",
+	async (trigger) => {
+		const start = Date.parse(at)
+		const page = await open({ linkExpiresAt: () => new Date(start + 1000).toISOString() })
+		const viewingUrl = "https://example.test/a/share/"
+		const includesLink = (address: string) =>
+			page.container.querySelector(`a[href="${address}"]`) !== null
+		vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+		vi.setSystemTime(start)
+		try {
+			await act(async () => fireEvent.click(button(page.container, "Create link")))
+			await act(async () => vi.advanceTimersByTimeAsync(999))
+			expect(includesLink(viewingUrl)).toBe(true)
+			if (trigger === "timer") {
+				await act(async () => vi.advanceTimersByTimeAsync(1))
+			} else {
+				vi.setSystemTime(start + 1000)
+				const link = page.container.querySelector(`a[href="${viewingUrl}"]`)
+				expect(link).not.toBeNull()
+				await act(async () => expect(fireEvent.click(link!)).toBe(false))
+			}
+			expect(includesLink(viewingUrl)).toBe(false)
+			expect(page.container.textContent).toContain("Viewing link for v3 expired.")
+			expect(includesLink(url)).toBe(true)
+			expect(page.sent.filter(({ path }) => path === linkPath)).toHaveLength(1)
+		} finally {
+			vi.useRealTimers()
+		}
+	},
+)
+
+it("rechecks a replacement link when the browser resumes after its expiry", async () => {
+	const start = Date.parse(at)
+	let deadline = start + 1000
+	const page = await open({ linkExpiresAt: () => new Date(deadline).toISOString() })
+	vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] })
+	vi.setSystemTime(start)
+	try {
+		await act(async () => fireEvent.click(button(page.container, "Create link")))
+		await act(async () => vi.advanceTimersByTimeAsync(1))
+		expect(page.container.textContent).toContain("Link ready for v3")
+		deadline = start + 2000
+		await act(async () => fireEvent.click(button(page.container, "Create link")))
+		await act(async () => vi.advanceTimersByTimeAsync(999))
+		expect(page.container.textContent).toContain("Link ready for v3")
+		vi.setSystemTime(deadline + 1)
+		await act(async () => document.dispatchEvent(new Event("visibilitychange")))
+		expect(page.container.textContent).toContain("Viewing link for v3 expired.")
+		expect(page.sent.filter(({ path }) => path === linkPath)).toHaveLength(2)
+	} finally {
+		vi.useRealTimers()
+	}
 })
 
 it("can publish with write access, repin without widening it, and revoke data access in place", async () => {
