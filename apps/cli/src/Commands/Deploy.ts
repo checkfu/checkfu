@@ -831,7 +831,7 @@ const ImageAnswer = Schema.Union([
 	Schema.Struct({
 		status: Schema.Literal("found"),
 		image: SandboxImage,
-		nativeImage: Schema.optionalKey(SandboxImage),
+		nativeImage: SandboxImage,
 	}),
 	AnswerError,
 ])
@@ -1001,7 +1001,7 @@ export const deployCommand = Command.make("deploy", { stage: stageFlag, yes: yes
 			target = {
 				...target,
 				image: image.image,
-				...(image.nativeImage === undefined ? {} : { nativeImage: image.nativeImage }),
+				nativeImage: image.nativeImage,
 			}
 		}
 

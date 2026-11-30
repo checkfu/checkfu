@@ -43,7 +43,7 @@ const first = "a".repeat(40)
 const second = "b".repeat(40)
 const image = (revision: string) =>
 	`registry.cloudflare.com/${"a".repeat(32)}/checkfu-sandbox@sha256:${revision.slice(0, 1).repeat(64)}`
-const source = (revision: string) => ({ revision, image: image(revision) })
+const source = (revision: string) => ({ revision, image: image(revision), nativeImage: image("d") })
 const applyRevision = async (installed: Awaited<ReturnType<typeof prepareManaged>>) => {
 	await installed.select()
 	await beginApply(installed.dataRoot, source(installed.revision))
@@ -532,7 +532,10 @@ describe("managed deployment lifecycle", () => {
 		)
 		expect(retry).toMatchObject(source(first))
 		await expect(
-			beginApply(retry.dataRoot, { revision: first, image: image(second) }),
+			beginApply(retry.dataRoot, { ...source(first), image: image(second) }),
+		).rejects.toThrow("Retry the pending apply with its recorded sandbox image")
+		await expect(
+			beginApply(retry.dataRoot, { ...source(first), nativeImage: image("e") }),
 		).rejects.toThrow("Retry the pending apply with its recorded sandbox image")
 		f.next()
 		const recovered = await prepareManaged(
@@ -545,7 +548,7 @@ describe("managed deployment lifecycle", () => {
 		expect(f.calls).toEqual(["latest", `source:${first}`, "runtime", "install"])
 	})
 
-	it("loads a retained protocol 2 source for retry and destroy", async () => {
+	it("requires the current server protocol for both managed retry and destroy", async () => {
 		const directory = await temporary()
 		const current = await fixture()
 		const previous = await fixture(2)
@@ -558,15 +561,16 @@ describe("managed deployment lifecycle", () => {
 		await beginApply(deploying.dataRoot, source(first))
 		await rm(deploying.root, { recursive: true })
 		for (const operation of ["deploy", "destroy"] as const) {
-			const recovered = await prepareManaged(
-				directory,
-				{ operation, stage: deploying.stage },
-				previous.options,
-				signal(),
-			)
-			expect(recovered).toMatchObject(source(first))
+			await expect(
+				prepareManaged(
+					directory,
+					{ operation, stage: deploying.stage },
+					previous.options,
+					signal(),
+				),
+			).rejects.toThrow("Build and install the CLI package from a current Checkfu checkout")
 		}
-		expect(previous.calls).not.toContain("latest")
+		expect(previous.calls).toEqual([`source:${first}`, `source:${first}`])
 	})
 
 	it("repairs missing dependencies without fetching recorded source or disturbing stage data", async () => {
