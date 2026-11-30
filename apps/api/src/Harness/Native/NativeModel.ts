@@ -365,7 +365,8 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 					upstream.body,
 					binding.provider,
 					{
-						active: scope.active,
+						active: () => !signal.aborted && scope.active(),
+						signal,
 						event: (event) => {
 							validateOutput(event, scope.names)
 							previews?.event(event)

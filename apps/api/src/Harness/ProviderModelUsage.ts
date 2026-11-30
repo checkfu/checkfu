@@ -136,6 +136,7 @@ export const meteredModelStream = (
 	provider: MeteredProvider,
 	options: {
 		readonly active: () => boolean
+		readonly signal: AbortSignal
 		readonly event?: (event: Schema.JsonObject) => void
 		readonly complete?: () => void
 	},
@@ -143,7 +144,11 @@ export const meteredModelStream = (
 ) => {
 	const upstream = body.getReader()
 	let cancelled = false
+	let abort: (() => void) | undefined
 	const cancelUpstream = () => {
+		if (abort !== undefined) {
+			options.signal.removeEventListener("abort", abort)
+		}
 		void upstream.cancel().catch(() => undefined)
 	}
 	const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
@@ -227,6 +232,19 @@ export const meteredModelStream = (
 		}
 	}
 	return new ReadableStream<Uint8Array>({
+		start(controller) {
+			abort = () => {
+				cancelled = true
+				cancelUpstream()
+				void settle().catch(() => undefined)
+				controller.error(options.signal.reason)
+			}
+			if (options.signal.aborted) {
+				abort()
+			} else {
+				options.signal.addEventListener("abort", abort, { once: true })
+			}
+		},
 		async pull(controller) {
 			try {
 				if (!options.active()) {
@@ -236,9 +254,15 @@ export const meteredModelStream = (
 				if (cancelled) {
 					return
 				}
+				if (!options.active()) {
+					throw new Error("The engine step has ended.")
+				}
 				if (next === undefined) {
 					await settle()
-					controller.close()
+					if (!cancelled) {
+						cancelUpstream()
+						controller.close()
+					}
 					return
 				}
 				const { frame, bytes } = next
@@ -287,6 +311,12 @@ export const meteredModelStream = (
 									? openAICounts(usage)
 									: undefined
 						await settle(counts)
+						if (cancelled) {
+							return
+						}
+						if (!options.active()) {
+							throw new Error("The engine step has ended.")
+						}
 						if (type !== "response.failed") {
 							options.complete?.()
 						}
@@ -300,7 +330,9 @@ export const meteredModelStream = (
 			} catch (error) {
 				cancelUpstream()
 				await settle().catch(() => undefined)
-				controller.error(error)
+				if (!cancelled) {
+					controller.error(error)
+				}
 			}
 		},
 		async cancel() {
