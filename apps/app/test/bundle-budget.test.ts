@@ -25,6 +25,7 @@ const NATIVE_PAGES = new Map<string, string>([
 	["src/routes/_app/webhooks/$webhookId/index.tsx", "src/pages/Webhooks.ts"],
 	["src/routes/_app/webhooks/$webhookId/deliveries/$deliveryId.tsx", "src/pages/Webhooks.ts"],
 	["src/routes/_app/vaults/index.tsx", "src/pages/VaultsIndex.ts"],
+	["src/routes/_app/vaults/$vaultId.tsx", "src/pages/VaultDetail.ts"],
 	["src/routes/_app/vaults/new.tsx", "src/pages/CreateResource.ts"],
 	["src/routes/_app/memory-stores/new.tsx", "src/pages/CreateResource.ts"],
 	["src/routes/_app/memory-stores/$memoryStoreId/index.tsx", "src/pages/Memory.ts"],

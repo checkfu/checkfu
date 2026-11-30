@@ -1,0 +1,234 @@
+import assert from "node:assert/strict"
+import { expect, it } from "vitest"
+import { until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+
+it.skipIf(!required && !chrome)(
+	"keeps a Vault credential retryable, clears its secret on acceptance, and follows erasure receipts in Chrome",
+	{ timeout: 75_000 },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to run the Vault detail journey.")
+		const apiKey = "ck_vault_browser_fixture"
+		const key = "credential-browser-fixture"
+		const at = "2026-11-27T00:00:00Z"
+		const newer = "2026-11-27T00:01:00Z"
+		const vaultPath = "/v1/vaults/vlt_browser"
+		const credentialsPath = `${vaultPath}/credentials`
+		const credentialPath = `${credentialsPath}/vcrd_browser`
+		let vault = {
+			id: "vlt_browser",
+			type: "vault",
+			display_name: "Vault browser fixture",
+			custody: { storing: 0, held: 0, erasing: 0 },
+			archived_at: null as string | null,
+			created_at: at,
+			updated_at: at,
+		}
+		let credential = {
+			id: "vcrd_browser",
+			type: "vault_credential",
+			vault_id: vault.id,
+			display_name: "Workspace static key",
+			auth: {
+				type: "static_secret",
+				scope: { match: "exact", targets: ["https://mcp.example.com/mcp"] },
+				send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+			},
+			custody: "held",
+			created_at: at,
+			updated_at: at,
+			archived_at: null,
+		}
+		let listed = false
+		let eraseReported = false
+		const processed = Promise.withResolvers<void>()
+		const attempts: Array<string | null> = []
+		let writes = 0
+		let credentialReads = 0
+		await withDashboard(
+			async (input, init) => {
+				const request = new Request(input, init)
+				expect(request.headers.get("authorization")).toBe(`Bearer ${apiKey}`)
+				const url = new URL(request.url)
+				if (url.pathname === vaultPath) {
+					if (request.method === "GET") {
+						return Response.json(vault)
+					}
+					if (request.method === "DELETE") {
+						return Response.json({
+							id: vault.id,
+							type: "vault_deleted",
+							secrets: "erased",
+							custody: vault.custody,
+						})
+					}
+				}
+				if (url.pathname === credentialsPath) {
+					if (request.method === "GET") {
+						expect(url.searchParams.get("include_archived")).toBe("true")
+						return Response.json({ data: listed ? [credential] : [], next_page: null })
+					}
+					if (request.method === "POST") {
+						attempts.push(request.headers.get("idempotency-key"))
+						expect(await request.json()).toEqual({
+							display_name: credential.display_name,
+							auth: { ...credential.auth, token: key },
+						})
+						if (attempts.length === 1) {
+							return Response.json(
+								{
+									error: {
+										type: "service_unavailable",
+										message: "Secret storage is temporarily unavailable",
+									},
+								},
+								{ status: 503 },
+							)
+						}
+						return Response.json(
+							{ id: credential.id, type: "vault_credential", vault_id: vault.id, pending: true },
+							{ status: 202 },
+						)
+					}
+				}
+				if (url.pathname === credentialPath) {
+					if (request.method === "GET") {
+						credentialReads += 1
+						if (credentialReads === 1) {
+							await processed.promise
+						}
+						listed = true
+						return Response.json(credential)
+					}
+					if (request.method === "POST") {
+						writes += 1
+						expect(await request.json()).toEqual({ token: "updated-browser-fixture" })
+						credential = { ...credential, updated_at: newer }
+						return Response.json(credential)
+					}
+					if (request.method === "DELETE") {
+						listed = false
+						eraseReported = true
+						return Response.json(
+							{ id: credential.id, type: "vault_credential_deleted", custody: "erasing" },
+							{ status: 202 },
+						)
+					}
+				}
+				if (url.pathname === "/v1/vaults") {
+					return Response.json({ data: [], next_page: null })
+				}
+				return Response.json(
+					{ error: { type: "not_found", message: "Unexpected fixture request" } },
+					{ status: 404 },
+				)
+			},
+			(origin) =>
+				withChrome(chrome, async ({ evaluate, send }) => {
+					const contains = (text: string) =>
+						until(
+							() => evaluate<boolean>(`document.body?.innerText.includes(${JSON.stringify(text)})`),
+							text,
+						)
+					const click = (text: string, area = "main") =>
+						until(
+							() =>
+								evaluate<boolean>(
+									`Array.from(document.querySelectorAll(${JSON.stringify(area + " button")})).some(button => {
+					if (button.disabled || button.textContent.trim() !== ${JSON.stringify(text)}) return false
+					button.click()
+					return true
+				})`,
+								),
+							text,
+						)
+					const enter = async (selector: string, value: string) => {
+						await until(
+							() =>
+								evaluate<boolean>(
+									`(() => { const node = document.querySelector(${JSON.stringify(selector)}); if (!node) return false; node.focus(); return true })()`,
+								),
+							selector,
+						)
+						await send("Input.insertText", { text: value })
+					}
+					const fieldValue = (selector: string) =>
+						evaluate<string>(`document.querySelector(${JSON.stringify(selector)})?.value`)
+					try {
+						await send("Page.navigate", { url: origin + "/vaults/" + vault.id })
+						await enter('input[name="key"]', apiKey)
+						await click("Sign in")
+						await contains("Vault browser fixture")
+						await contains("No credentials in this vault.")
+						expect(
+							await evaluate<boolean>(
+								String.raw`performance.getEntriesByType('resource').some(entry => /legacy-[^/]+\.js$/.test(entry.name))`,
+							),
+						).toBe(false)
+						await enter("#vault-new-name", credential.display_name)
+						await enter("#vault-new-server", credential.auth.scope.targets[0] ?? "")
+						await enter("#vault-new-token", key)
+						await click("Save credential")
+						await contains("Secret storage is temporarily unavailable")
+						expect(await fieldValue("#vault-new-token")).toEqual(key)
+						await click("Save credential")
+						await until(() => credentialReads > 0, "the accepted write read-back starts")
+						await until(
+							() =>
+								evaluate<boolean>(
+									"document.querySelector('#vault-new-token')?.value === '' && document.querySelector('#vault-new-token').closest('fieldset').disabled",
+								),
+							"the accepted secret cleared while its receipt is pending",
+						)
+						expect(attempts[0]).toBeTruthy()
+						expect(attempts[1]).toBe(attempts[0])
+						processed.resolve()
+						await contains(credential.display_name)
+						expect(await evaluate<string>("document.documentElement.outerHTML")).not.toContain(key)
+						await click("Replace token")
+						await enter("td input[type=password]", "updated-browser-fixture")
+						await click("Save new token")
+						await until(
+							() => evaluate<boolean>("document.querySelector('td input[type=password]') === null"),
+							"the rotated secret form closed",
+						)
+						expect(writes).toBe(1)
+						await click("Delete", "td")
+						await contains("Delete this credential?")
+						await until(
+							() => evaluate<boolean>("document.activeElement?.textContent.trim() === 'Cancel'"),
+							"Cancel receives focus",
+						)
+						await click("Delete credential")
+						await contains("1 secret is still being erased.")
+						expect(eraseReported).toBe(true)
+						vault = { ...vault, updated_at: newer }
+						await until(
+							() => evaluate<boolean>("!document.body.innerText.includes('still being erased')"),
+							"a newer vault read confirmed erasure",
+						)
+						await click("Delete")
+						await click("Delete vault")
+						await until(
+							() => evaluate<boolean>("location.pathname === '/vaults'"),
+							"deletion returns to the list",
+						)
+					} catch (error) {
+						const alert = await evaluate<string | undefined>(
+							"document.querySelector('[role=alert]')?.textContent",
+						)
+						throw new Error(
+							`Vault browser flow failed after ${attempts.length} POSTs. Alert: ${alert ?? "none"}`,
+							{ cause: error },
+						)
+					} finally {
+						processed.resolve()
+					}
+				}),
+			apiKey,
+		)
+	},
+)

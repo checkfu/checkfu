@@ -327,7 +327,7 @@ export const journeys: ReadonlyArray<Journey> = [
 			"Keep a reserved credential visible and recoverable when setup requires manual client registration",
 		surfaces: ["ui"],
 		boundary:
-			"React vault view, real form submission, credential and vault queries; controlled dashboard setup refusal and fresh public API reads",
+			"Effect UI vault view, real form submission, credential and vault queries; controlled dashboard setup refusal and fresh public API reads",
 		notApplicable: "The Dashboard shows the reserved credential and guides manual client setup",
 	},
 	{

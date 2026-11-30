@@ -20,6 +20,7 @@ export const DashboardRoute = Route.union({
 	Environment: Route.make("/environments/:id", { params: { id: Schema.String } }),
 	Vaults: Route.make("/vaults", { search: { page } }),
 	NewVault: Route.make("/vaults/new"),
+	VaultDetail: Route.make("/vaults/:vaultId", { params: { vaultId: Schema.String } }),
 	NewMemoryStore: Route.make("/memory-stores/new"),
 	MemoryStore: Route.make("/memory-stores/:store", { params: { store: Schema.String } }),
 	MemoryEntry: Route.make("/memory-stores/:store/memories/:id", {

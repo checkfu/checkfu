@@ -42,6 +42,10 @@ const Vaults = Component.lazy("Vaults", () =>
 	import("../pages/VaultsIndex.ts").then(({ VaultsIndex }) => VaultsIndex),
 )
 
+const VaultDetail = Component.lazy("VaultDetail", () =>
+	import("../pages/VaultDetail.ts").then(({ VaultDetail }) => VaultDetail),
+)
+
 const ArtifactOutlet = Component.lazy("ArtifactOutlet", () =>
 	import("../pages/Artifact.ts").then(({ ArtifactOutlet }) => ArtifactOutlet),
 )
@@ -318,6 +322,8 @@ export const Dashboard = Html.component({
 						const { page } = route.search
 						return Vaults(h, { props: page === undefined ? {} : { page }, fallback })
 					}
+					case "VaultDetail":
+						return VaultDetail(h, { key: route.params.vaultId, props: route.params, fallback })
 					case "NewVault":
 						return CreateResource(h, { key: "vaults", props: { kind: "vaults" }, fallback })
 					case "NewMemoryStore":
