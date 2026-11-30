@@ -410,6 +410,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"native Workers, Durable Object schedules, R2 and machine workspace; scripted model and local authenticated MCP server",
 	},
 	{
+		id: "automation-context-reuse",
+		group: "machines",
+		file: suite.machines,
+		promise:
+			"Run an Automation again with a distinct Session, read its earlier memory and unchanged uploaded bytes, and retain each run's own history",
+		surfaces: ["api"],
+		boundary:
+			"native Workers and machine workspaces; real first cron firing and second manual run after a task edit; actual shared memory, immutable file bytes and authenticated MCP; scripted model",
+	},
+	{
 		id: "runnable-integration-examples",
 		usesPackageCandidates: true,
 		group: "clients",
@@ -1127,13 +1137,6 @@ const gaps = [
 		reason:
 			"Per-request usage recording is wired to the default harness. Additional harnesses still require dispatch admission and immutable receipt hooks; turn totals do not establish per-request accounting.",
 		source: "apps/api/src/Pi/PiSession.do.ts",
-	},
-	{
-		id: "automation-inputs-cross-run-proof",
-		status: "unverified",
-		reason:
-			"HTTP evidence covers saved Session inputs. Native evidence covers reads and writes within a scheduled run. Cross-run ownership and byte visibility still need qualification.",
-		source: "packages/domain/test/AutomationRuns.verify.test.ts",
 	},
 	{
 		id: "mounted-admission-proof",

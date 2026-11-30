@@ -475,7 +475,7 @@ it("credits only the API evidence that exercises inputs on actual Automation run
 	expect(row(evidence("api", path, ["acceptance"]))?.status).toBe("unverified")
 	expect(row(evidence("mcp", path, tags))?.status).toBe("unverified")
 	expect(matrix(source, [direct]).blockers.map((item) => item.id)).toContain(
-		"automation-inputs-cross-run-proof",
+		"automation-context-reuse",
 	)
 })
 
