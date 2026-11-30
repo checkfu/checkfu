@@ -32,8 +32,20 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 				return {
 					body: {
 						data: [
-							{ ...endpoint, id: notion, type: "notion", source_account: account },
-							{ ...endpoint, id: linear, type: "linear", needs_signing_secret: true },
+							{
+								...endpoint,
+								id: notion,
+								path: "/v1/incoming/" + notion,
+								type: "notion",
+								source_account: account,
+							},
+							{
+								...endpoint,
+								id: linear,
+								path: "/v1/incoming/" + linear,
+								type: "linear",
+								needs_signing_secret: true,
+							},
 							...(created
 								? [{ ...endpoint, type: "github", source_account: "1234", event: "issues.opened" }]
 								: []),
