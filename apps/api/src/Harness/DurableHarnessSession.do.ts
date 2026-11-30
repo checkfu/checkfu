@@ -20,12 +20,14 @@ import {
 	DEFAULT_OPENROUTER_BASE_URL,
 	OPENROUTER_BASE_URL_ENV,
 	localDevBaseUrl,
+	toProviderRuntimeConfig,
 } from "../Pi/PiModels.ts"
 import type { HarnessActionAnswer, HarnessTurnOutcome, HarnessTurnRequest } from "./TurnContract.ts"
 import { optionalSecret } from "../Secrets.ts"
 import { turnCallLog } from "../Pi/PiTurnCalls.ts"
 import { SqliteTurnFence } from "../Pi/TurnFence.ts"
 import { workspaceToolDeclarations } from "../Workspace/WorkspaceTools.ts"
+import { resolveCustomManagedModel } from "./AgentHarnessAdmission.ts"
 import { makeAlternateTurns } from "./AlternateTurns.ts"
 import { customHarnessRegistration } from "./CustomHarnessDeployment.ts"
 import { makeDeepSeekReceipts } from "./DeepSeek/RequestUsage.ts"
@@ -33,6 +35,7 @@ import { failedHarnessTurn } from "./HarnessTurn.ts"
 import { makeNativeContainer, NativeHarnessMachine } from "./Native/NativeContainer.ts"
 import { makeNativeRelay } from "./Native/NativeRelay.ts"
 import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
+import { makeProviderUsageReceipts } from "./ProviderUsageReceipts.ts"
 import { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { PreviewPacket } from "./TurnPreviews.ts"
 import type { ModelUsageRecorder } from "../Pi/ModelUsageCalls.ts"
@@ -109,6 +112,11 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 				}
 				const relay = makeNativeRelay({ session, storage, record: modelUsage })
 				const deepSeekReceipts = makeDeepSeekReceipts(storage, modelUsage)
+				const customReceipts = makeProviderUsageReceipts(
+					storage,
+					"custom-pending-model-receipt",
+					modelUsage,
+				)
 				const sql = {
 					exec: (query: string, ...args: ReadonlyArray<unknown>) =>
 						storage.sql.exec(query, ...args),
@@ -265,6 +273,21 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 									}
 								}
 								const { openCustomHarness } = await import("./CustomHarness.ts")
+								const selection = resolveCustomManagedModel(first.modelId)
+								if (selection !== null) {
+									const { withCustomModelTool } = await import("./CustomModelTool.ts")
+									host.tools = withCustomModelTool({
+										tools,
+										actions,
+										config: toProviderRuntimeConfig(
+											{ openai, anthropic },
+											{ openai: openaiBaseUrl, anthropic: baseUrl },
+										),
+										selection,
+										session,
+										receipts: customReceipts,
+									})
+								}
 								return openCustomHarness({
 									...host,
 									endpoint: custom.endpoint,
@@ -313,7 +336,11 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 					alarm: () =>
 						Effect.promise(async () => {
 							try {
-								await Promise.all([relay.recoverUsage(), deepSeekReceipts.recover()])
+								await Promise.all([
+									relay.recoverUsage(),
+									deepSeekReceipts.recover(),
+									customReceipts.recover(),
+								])
 							} finally {
 								await alternate.alarm()
 							}

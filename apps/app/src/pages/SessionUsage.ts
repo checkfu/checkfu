@@ -106,7 +106,7 @@ export const SessionUsage = Html.component({
 									data.known_cost_micro_usd === null
 										? "Cost unavailable"
 										: `Known subtotal ${usd(data.known_cost_micro_usd)}`,
-									` · ${data.requests_started} recorded requests`,
+									` · ${data.requests_started} recorded ${data.requests_started === 1 ? "request" : "requests"}`,
 								),
 					),
 					h.div.attrs(sx(styles.row)).children(

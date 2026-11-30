@@ -57,7 +57,7 @@ import { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime
 import type { SessionMcp } from "./PiMcpSession.ts"
 import { previewModelRequests } from "./PiEventPreviews.ts"
 import { recordModelRequests } from "./PiModelUsage.ts"
-import { makePiUsageReceipts } from "./PiUsageReceipts.ts"
+import { makeProviderUsageReceipts } from "../Harness/ProviderUsageReceipts.ts"
 import type { PreviewPacket } from "../Harness/TurnPreviews.ts"
 import { createCheckfuRegistry } from "./PiRefusals.ts"
 import { MCP_TURN_KEY, PiAdmittedExecution } from "./PiTurn.ts"
@@ -394,7 +394,7 @@ export const PiSessionLive = PiSession.make(
 					)
 				}
 
-				const modelUsage = makePiUsageReceipts(rawCtx.storage, {
+				const modelUsage = makeProviderUsageReceipts(rawCtx.storage, "pi-pending-model-receipt", {
 					begin: async (input) => {
 						const receipt = await runPromise(
 							api.beginModelUsage(input).pipe(Effect.retry({ times: 2 })),

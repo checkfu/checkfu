@@ -299,8 +299,7 @@ export const AgentForm = Html.component({
 		},
 		models: {
 			query: ListModels,
-			args: ({ model }) =>
-				model.findingModels && model.draft.harness !== "custom" ? modelArgs(model) : undefined,
+			args: ({ model }) => (model.findingModels ? modelArgs(model) : undefined),
 			dropPrevious: true,
 		},
 		keys: {
@@ -553,61 +552,51 @@ export const AgentForm = Html.component({
 													),
 												),
 										]),
-										draft.harness === "custom"
-											? textField(
-													h,
-													"model",
-													"Model",
-													draft.model,
-													true,
-													"Enter a model ID accepted by the deployment’s custom harness.",
-												)
-											: [
-													Field(
-														h,
-														{
-															id: "agent-model",
-															label: "Model",
-															description:
-																"Choose a suggestion or enter a model ID configured for this deployment.",
-														},
-														(attrs) => [
-															Input(h, { style: ui.code })
-																.attrs({
-																	...attrs,
-																	required: "",
-																	autocomplete: "off",
-																	list: "agent-model-suggestions",
-																})
-																.value(draft.model)
-																.on("focus", Message.FindModels())
-																.on("input", ({ value }) =>
-																	Message.ChangedText({ field: "model", value }),
-																),
-														],
+										Field(
+											h,
+											{
+												id: "agent-model",
+												label: "Model",
+												description:
+													draft.harness === "custom"
+														? "Enter your harness model ID or choose a Checkfu-managed model."
+														: "Choose a suggestion or enter a model ID configured for this deployment.",
+											},
+											(attrs) => [
+												Input(h, { style: ui.code })
+													.attrs({
+														...attrs,
+														required: "",
+														autocomplete: "off",
+														list: "agent-model-suggestions",
+													})
+													.value(draft.model)
+													.on("focus", Message.FindModels())
+													.on("input", ({ value }) =>
+														Message.ChangedText({ field: "model", value }),
 													),
-													h.datalist
-														.attr("id", "agent-model-suggestions")
-														.children(
-															suggestions?.items.map(({ id }) =>
-																h.option.key(id).attr("value", id).children(id),
-															),
-														),
-													errorOf(h.queries.models) !== undefined ||
-													suggestions?.more._tag === "Failed"
-														? Callout(h, "error", [
-																"Could not load model suggestions. ",
-																Button(h, { variant: "outline", size: "sm" })
-																	.on("click", Message.RetryModels())
-																	.children("Retry"),
-															])
-														: suggestions === undefined || suggestions.more._tag === "End"
-															? null
-															: Button(h, { size: "sm", variant: "ghost" })
-																	.disabled(suggestions.more._tag === "Loading")
-																	.on("click", Message.LoadModels())
-																	.children("Load more models"),
-												],
+											],
+										),
+										h.datalist
+											.attr("id", "agent-model-suggestions")
+											.children(
+												suggestions?.items.map(({ id }) =>
+													h.option.key(id).attr("value", id).children(id),
+												),
+											),
+										errorOf(h.queries.models) !== undefined || suggestions?.more._tag === "Failed"
+											? Callout(h, "error", [
+													"Could not load model suggestions. ",
+													Button(h, { variant: "outline", size: "sm" })
+														.on("click", Message.RetryModels())
+														.children("Retry"),
+												])
+											: suggestions === undefined || suggestions.more._tag === "End"
+												? null
+												: Button(h, { size: "sm", variant: "ghost" })
+														.disabled(suggestions.more._tag === "Loading")
+														.on("click", Message.LoadModels())
+														.children("Load more models"),
 										draft.harness !== "pi"
 											? null
 											: Field(

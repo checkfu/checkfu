@@ -731,6 +731,16 @@ export const journeys: ReadonlyArray<Journey> = [
 			"This journey verifies how the dashboard explains the scope of its receipt history",
 	},
 	{
+		id: "browser-custom-managed-model",
+		group: "browser",
+		file: suite.browserCustomUsage,
+		promise: "Create a custom Agent with a managed model and see the provider receipt in Usage",
+		surfaces: ["ui"],
+		notApplicable: "This journey covers the dashboard’s model suggestions and Usage panel",
+		boundary:
+			"Chrome drives the built Agent form and Session composer over Workerd. Separate harness and provider fixtures confirm which model was dispatched.",
+	},
+	{
 		id: "model-request-accounting",
 		notApplicable:
 			"Provider dispatch and durable receipts are server behavior; client queries and UI rendering have separate journeys",
@@ -1419,6 +1429,28 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP; real Alchemy Workers and Durable Objects, scripted versioned harness endpoint, workspace and R2",
 	},
 	{
+		id: "custom-managed-model-usage",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Record each managed dispatch at the custom Agent’s selected model and reject a model override",
+		surfaces: ["api"],
+		notApplicable: "Provider dispatch and the custom harness step protocol run on the server",
+		boundary:
+			"Authenticated HTTP, deployed Workers and Durable Objects under Workerd, and independent harness and provider endpoints. Verify the wire tool results, exact dispatches, pinned model, distinct receipts, and cost.",
+	},
+	{
+		id: "custom-managed-model-crash",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Recover the existing managed receipt after a custom harness Worker crash without dispatching again",
+		surfaces: ["api"],
+		notApplicable: "This case restarts the server while a provider call is pending",
+		boundary:
+			"Authenticated HTTP and a hard same-stage Workerd restart while an independent provider holds the request. Check immutable receipt identity and a subsequent successful turn.",
+	},
+	{
 		id: "harness-workspace-data",
 		group: "harnesses",
 		file: suite.harnesses,
@@ -1877,13 +1909,6 @@ export const verificationTags = [
 ]
 
 const gaps = [
-	{
-		id: "model-usage-other-harnesses",
-		status: "product gap",
-		reason:
-			"The custom harness still needs dispatch admission and immutable receipts for each model request.",
-		source: "apps/api/src/Harness/CustomHarness.ts",
-	},
 	{
 		id: "mounted-admission-proof",
 		status: "unverified",

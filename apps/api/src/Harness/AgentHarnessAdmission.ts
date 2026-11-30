@@ -1,5 +1,25 @@
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import type { ResolvedModelSpecifier } from "@checkfu/pi-providers/catalog"
+import { resolveCatalogModel } from "../Pi/PiCatalog.ts"
+
+export const CUSTOM_MANAGED_MODEL_PREFIX = "checkfu/"
+
+export const resolveCustomManagedModel = (id: string) => {
+	if (!id.startsWith(CUSTOM_MANAGED_MODEL_PREFIX)) {
+		return null
+	}
+	const specifier = id.slice(CUSTOM_MANAGED_MODEL_PREFIX.length)
+	const model = resolveCatalogModel(specifier)
+	if (
+		model === null ||
+		!model.cataloged ||
+		(model.provider !== "openai" && model.provider !== "anthropic") ||
+		!specifier.startsWith(model.provider + "/")
+	) {
+		return null
+	}
+	return { provider: model.provider, id: model.modelId }
+}
 
 const deepSeekOpenRouterId = "deepseek/deepseek-v4.1-flash"
 const deepSeekOpenRouterSpecifier = `openrouter/${deepSeekOpenRouterId}` as const
@@ -30,6 +50,9 @@ export const resolveHarnessModel = (
 	catalog: ResolvedModelSpecifier | null,
 ): ResolvedModelSpecifier | null => {
 	if (harness === "custom") {
+		if (id.startsWith(CUSTOM_MANAGED_MODEL_PREFIX) && resolveCustomManagedModel(id) === null) {
+			return null
+		}
 		return id.trim().length === 0 ? null : { provider: "custom", modelId: id, cataloged: false }
 	}
 	if (harness !== "deepseek") {

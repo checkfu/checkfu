@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs"
 import type { BeginUsageInput, SettleUsageInput } from "../src/Pi/ModelUsageCalls.ts"
 import { recordModelRequests } from "../src/Pi/PiModelUsage.ts"
 import { requestCost, snapshotRequestPricing } from "../src/Pi/PiRequestPricing.ts"
-import { makePiUsageReceipts, unknownRequest } from "../src/Pi/PiUsageReceipts.ts"
+import { makeProviderUsageReceipts, unknownRequest } from "../src/Harness/ProviderUsageReceipts.ts"
 
 const config = { env: {} }
 const modelOf = (): Model<Api> => {
@@ -394,7 +394,7 @@ it("keeps the known receipt across a lost acknowledgement and skips live request
 			}
 		},
 	}
-	const original = makePiUsageReceipts(storage, recorder)
+	const original = makeProviderUsageReceipts(storage, "pi-pending-model-receipt", recorder)
 	const session_id = SessionId.make("sess_ledger")
 	const request_id = crypto.randomUUID()
 	await original.begin({
@@ -419,7 +419,7 @@ it("keeps the known receipt across a lost acknowledgement and skips live request
 		cost: { type: "catalog_estimate", micro_usd: 5 },
 	} satisfies SettleUsageInput
 	await expect(original.settle(known)).rejects.toThrow("Settlement acknowledgement was lost")
-	const reopened = makePiUsageReceipts(storage, recorder)
+	const reopened = makeProviderUsageReceipts(storage, "pi-pending-model-receipt", recorder)
 	await Promise.all([reopened.recover(), reopened.recover()])
 	expect(attempts).toEqual([known, known])
 	expect(data.size).toBe(0)

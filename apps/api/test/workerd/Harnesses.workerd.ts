@@ -30,7 +30,7 @@ import {
 } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
+import { startAlchemyDev, TEST_API_KEY, TEST_OPENAI_KEY } from "./WorkerdStack.ts"
 
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let openAI: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
@@ -95,6 +95,15 @@ const usageInterruptPrompt = "Hold this reply until I cancel it."
 const routedDeepSeekModel = "deepseek/deepseek-v4.1-flash"
 const routedDeepSeekPrompt = "Remember the routed DeepSeek sample."
 const routedDeepSeekFollowUp = "Recall the routed DeepSeek sample."
+const customManagedModel = "checkfu/openai/gpt-4o-mini"
+const customModelTool = "checkfu_generate_text"
+const customModelTurn = "Use the selected model to draft two title options."
+const customModelFirstPrompt = "Draft a title for the rail timetable."
+const customModelSecondPrompt = "Draft a different title for the rail timetable."
+const customModelBadPrompt = "Never dispatch this invalid request."
+const customModelTitles = ["Trains at a Glance", "The Weekday Rail Guide"] as const
+const customModelCrashTurn = "Hold the custom generation through a Worker crash."
+const customModelCrashPrompt = "Hold this provider call for a Worker crash."
 const deepSeekReceiptCrashPrompt = "Hold this DeepSeek request across a Worker crash."
 const deepSeekReceiptFollowUp = "Complete the DeepSeek request after the crash."
 const usageInterruptPartial = "The first tokens arrived. "
@@ -224,6 +233,20 @@ const nativePlainMessages = (body: string) =>
 let claudeReleased = false
 
 const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.lastUserText === customModelCrashPrompt) {
+		return { kind: "hold" }
+	}
+	if (
+		request.lastUserText === customModelFirstPrompt ||
+		request.lastUserText === customModelSecondPrompt
+	) {
+		return {
+			kind: "reply",
+			text: customModelTitles[request.lastUserText === customModelFirstPrompt ? 0 : 1],
+			inputTokens: 40,
+			outputTokens: 20,
+		}
+	}
 	if (request.lastUserText === previewPrompt) {
 		return {
 			kind: "reply",
@@ -701,6 +724,40 @@ beforeAll(async () => {
 		}
 	})
 	custom = await startScriptedCustomHarnessServer((request) => {
+		if (request.input === customModelTurn || request.input === customModelCrashTurn) {
+			if (!request.tools.some(({ name }) => name === customModelTool)) {
+				return { version: 1, type: "error" }
+			}
+			const call = (id: string, arguments_: Schema.JsonObject): CustomHarnessResponse => ({
+				version: 1,
+				type: "tool_call",
+				name: customModelTool,
+				id,
+				arguments: arguments_,
+			})
+			if (request.input === customModelCrashTurn) {
+				return request.tool_results.length === 0
+					? call("held", { prompt: customModelCrashPrompt })
+					: { version: 1, type: "error" }
+			}
+			switch (request.tool_results.length) {
+				case 0:
+					return call("invalid", { prompt: customModelBadPrompt, model: "different-model" })
+				case 1:
+					return call("first-title", { prompt: customModelFirstPrompt })
+				case 2:
+					return call("second-title", { prompt: customModelSecondPrompt })
+				default:
+					return {
+						version: 1,
+						type: "reply",
+						text: request.tool_results
+							.filter(({ is_error }) => !is_error)
+							.map(({ text }) => text)
+							.join(" / "),
+					}
+			}
+		}
 		if (request.input === previewPausePrompt) {
 			const release = previewRelease
 			const returned = request.tool_results.at(-1)
@@ -2177,6 +2234,141 @@ it(
 				cost: { type: "unknown", micro_usd: null },
 			})
 		}
+	},
+)
+
+const createCustomModelSession = async () => {
+	const { createResource } = helpers()
+	const agent = await createResource("/v1/agents", {
+		name: "Rail timetable editor",
+		harness: "custom",
+		model: customManagedModel,
+	})
+	const environment = await createResource("/v1/environments", { name: "Rail timetables" })
+	return createResource("/v1/sessions", { agent: agent.id, environment_id: environment.id })
+}
+
+const sendCustomModelInput = async (session: string, text: string) => {
+	const result = await helpers().apiJson(`/v1/sessions/${session}/events`, {
+		method: "POST",
+		body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+	})
+	expect(result.status).toBe(200)
+}
+
+const pollCustomReply = async (session: string) => {
+	const { listAllEvents } = helpers()
+	await expect
+		.poll(() => listAllEvents(session), { timeout: 25_000 })
+		.toContainEqual(
+			expect.objectContaining({
+				type: "agent.message",
+				content: [{ type: "text", text: customModelTitles.join(" / ") }],
+			}),
+		)
+}
+
+it(
+	"records every authorized custom harness dispatch at the pinned model and refuses a model override",
+	{ tags: ["acceptance", "custom-managed-model-usage"], timeout: 120_000 },
+	async () => {
+		const { apiJson } = helpers()
+		const results = await apiJson<{ readonly data: ReadonlyArray<{ id: string }> }>(
+			"/v1/models?harness=custom",
+		)
+		expect(results.status).toBe(200)
+		expect(results.body.data.map(({ id }) => id)).toEqual([
+			expect.stringMatching(/^checkfu\/anthropic\//u),
+			expect.stringMatching(/^checkfu\/openai\//u),
+		])
+		const forbidden = await apiJson("/v1/agents", {
+			method: "POST",
+			body: { name: "Unsupported model", harness: "custom", model: "checkfu/openai/never-listed" },
+		})
+		expect(forbidden.status).toBe(400)
+
+		const session = await createCustomModelSession()
+		const start = openAI.requests.length
+		await sendCustomModelInput(session.id, customModelTurn)
+		await pollCustomReply(session.id)
+		const dispatches = openAI.requests.slice(start)
+		expect(dispatches).toMatchObject(
+			[customModelFirstPrompt, customModelSecondPrompt].map((lastUserText) => ({
+				lastUserText,
+				model: "gpt-4o-mini",
+				authorization: `Bearer ${TEST_OPENAI_KEY}`,
+				toolNames: [],
+			})),
+		)
+		const steps = custom.calls.filter(({ session_id }) => session_id === session.id)
+		expect(steps).toHaveLength(4)
+		expect(steps.map(({ model }) => model)).toEqual(
+			Array.from({ length: 4 }, () => customManagedModel),
+		)
+		expect(steps.at(-1)?.tool_results).toMatchObject([
+			{ id: "invalid", is_error: true },
+			{ id: "first-title", is_error: false, text: customModelTitles[0] },
+			{ id: "second-title", is_error: false, text: customModelTitles[1] },
+		])
+		expect(JSON.stringify(steps)).not.toContain(TEST_OPENAI_KEY)
+		const receipts = await modelReceipts(session.id)
+		expect(receipts).toMatchObject(
+			[1, 2].map((sequence) => ({
+				sequence,
+				turn: 1,
+				provider: "openai",
+				model: "gpt-4o-mini",
+				status: "settled",
+				usage: { input_tokens: 40, output_tokens: 20 },
+				cost: { type: "catalog_estimate", micro_usd: 18 },
+			})),
+		)
+		expect(new Set(receipts.map(({ id }) => id)).size).toBe(dispatches.length)
+	},
+)
+
+it(
+	"settles a custom harness model receipt after a Worker crash without redelivering the provider call",
+	{ tags: ["acceptance", "custom-managed-model-crash"], timeout: 300_000 },
+	async () => {
+		const { apiJson, waitForSession } = helpers()
+		const session = await createCustomModelSession()
+		await sendCustomModelInput(session.id, customModelCrashTurn)
+		const dispatch = await openAI.waitForRequest(
+			({ lastUserText }) => lastUserText === customModelCrashPrompt,
+		)
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 15_000 })
+			.toMatchObject([{ turn: 1, status: "pending", provider: "openai", model: "gpt-4o-mini" }])
+		const [admitted] = await modelReceipts(session.id)
+		expect(admitted?.id).toBeTruthy()
+
+		const stage = worker.stage
+		await worker.crash()
+		worker = await startHarnesses(stage)
+		const interrupted = await apiJson(`/v1/sessions/${session.id}/events`, {
+			method: "POST",
+			body: { events: [{ type: "user.interrupt" }] },
+		})
+		expect([200, 409], JSON.stringify(interrupted.body)).toContain(interrupted.status)
+		await waitForSession(session.id, ({ turn, status }) => turn === 1 && status === "idle")
+		const recovered = {
+			id: admitted?.id,
+			turn: 1,
+			status: "settled",
+			usage: null,
+			cost: { type: "unknown", micro_usd: null },
+		}
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 30_000 })
+			.toMatchObject([recovered])
+		await expect.poll(dispatch.aborted).toBe(true)
+		await sendCustomModelInput(session.id, customModelTurn)
+		await pollCustomReply(session.id)
+		expect(
+			openAI.requests.filter(({ lastUserText }) => lastUserText === customModelCrashPrompt),
+		).toEqual([dispatch])
+		expect(await modelReceipts(session.id)).toMatchObject([recovered, { turn: 2 }, { turn: 2 }])
 	},
 )
 

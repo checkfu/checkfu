@@ -1,7 +1,7 @@
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
-import { makeModelReceiptCheckpoint } from "../Harness/ModelReceiptCheckpoint.ts"
-import type { ModelReceiptStorage } from "../Harness/ModelReceiptCheckpoint.ts"
-import type { ModelUsageRecorder, SettleUsageInput } from "./ModelUsageCalls.ts"
+import type { ModelUsageRecorder, SettleUsageInput } from "../Pi/ModelUsageCalls.ts"
+import { makeModelReceiptCheckpoint } from "./ModelReceiptCheckpoint.ts"
+import type { ModelReceiptStorage } from "./ModelReceiptCheckpoint.ts"
 
 export const cancelledRequest = {
 	usage_known: true,
@@ -15,18 +15,19 @@ export const unknownRequest = {
 	cost: { type: "unknown", micro_usd: null },
 } as const
 
-export type PiUsageRecorder = ModelUsageRecorder & {
+export type ProviderUsageRecorder = ModelUsageRecorder & {
 	readonly beforeDispatch?: (
 		session: SettleUsageInput["session_id"],
 		request: string,
 	) => Promise<void>
 }
 
-export const makePiUsageReceipts = (
+export const makeProviderUsageReceipts = (
 	storage: ModelReceiptStorage,
+	key: string,
 	record: ModelUsageRecorder,
-): Required<PiUsageRecorder> & { readonly recover: () => Promise<void> } => {
-	const journal = makeModelReceiptCheckpoint(storage, "pi-pending-model-receipt", record)
+): Required<ProviderUsageRecorder> & { readonly recover: () => Promise<void> } => {
+	const journal = makeModelReceiptCheckpoint(storage, key, record)
 	let owner: string | undefined
 	const recover = async () => {
 		if (owner === undefined) {
@@ -35,7 +36,7 @@ export const makePiUsageReceipts = (
 	}
 	const requireOwner = (request: string) => {
 		if (owner !== request) {
-			throw new Error("The Pi model request no longer owns its receipt.")
+			throw new Error("The model request no longer owns its receipt.")
 		}
 	}
 	return {
@@ -43,7 +44,7 @@ export const makePiUsageReceipts = (
 		begin: async (input) => {
 			await recover()
 			if (owner !== undefined) {
-				throw new Error("A Pi model request is still active.")
+				throw new Error("A model request is still active.")
 			}
 			owner = input.request_id
 			try {
