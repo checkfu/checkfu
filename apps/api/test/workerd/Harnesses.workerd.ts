@@ -8,6 +8,7 @@ import type {
 	CustomHarnessStreamFrame,
 } from "@checkfu/sdk/CustomHarness"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
+import type { ModelRequestUsage, SessionUsage } from "@checkfu/sdk/ModelUsageLedger"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, expect, it } from "vitest"
 import { startFakeGitHubServer } from "./FakeGitHubServer.ts"
@@ -848,6 +849,7 @@ it.for(["codex", "claude-code"] as const)(
 		const codex = harness === "codex"
 		claudeReleased = false
 		const firstProviderCall = provider.calls.length
+		const firstResponseRequest = openAI.requests.length
 		expect(await replyAfterTurn(session.id, nativeHistory.seed, 1)).toBe(nativeHistory.reply)
 		expect(await replyAfterTurn(session.id, nativeHistory.second, 2)).toBe(
 			nativeHistory.secondReply,
@@ -878,6 +880,22 @@ it.for(["codex", "claude-code"] as const)(
 			)
 			.toBe(true)
 
+		const usagePath = `/v1/sessions/${session.id}/usage`
+		const listReceipts = async () => {
+			const res = await apiJson<{ readonly data: ReadonlyArray<typeof ModelRequestUsage.Encoded> }>(
+				`${usagePath}/requests`,
+			)
+			expect(res.status).toBe(200)
+			return res.body.data
+		}
+		const pending = (await listReceipts()).find(({ turn }) => turn === 3)
+		expect(pending).toMatchObject({
+			status: "pending",
+			settled_at: null,
+			usage: null,
+			cost: { type: "unknown", micro_usd: null },
+		})
+
 		expect((await post({ type: "user.interrupt" })).status).toBe(200)
 		await expect
 			.poll(() => (codex ? holding()?.aborted() : claudeReleased), { timeout: 45_000 })
@@ -899,6 +917,52 @@ it.for(["codex", "claude-code"] as const)(
 				.filter(({ type }) => type === "agent.message")
 				.map(({ content }) => content?.[0]?.text),
 		).toEqual([nativeHistory.reply, nativeHistory.secondReply, nativeHistory.preserved])
+
+		const dispatches = codex
+			? openAI.requests.length - firstResponseRequest
+			: provider.calls.length - firstProviderCall
+		const expectedTurns = codex ? [1, 2, 3, 4] : [1, 2, 3, 4, 4]
+		expect(dispatches).toBe(expectedTurns.length)
+		await expect
+			.poll(async () => (await listReceipts()).filter(({ status }) => status === "settled").length)
+			.toBe(dispatches)
+		const receipts = [...(await listReceipts())].sort((a, b) => a.sequence - b.sequence)
+		expect(receipts.map(({ turn }) => turn)).toEqual(expectedTurns)
+		expect(new Set(receipts.map(({ id }) => id)).size).toBe(dispatches)
+		expect(receipts[2]).toMatchObject({
+			id: pending?.id,
+			status: "settled",
+			usage: null,
+			cost: { type: "unknown", micro_usd: null },
+		})
+		const reported = receipts.filter(({ turn }) => turn !== 3)
+		const usage = codex
+			? { input_tokens: 12, output_tokens: 6 }
+			: { input_tokens: 19, output_tokens: 7 }
+		const expectedCost = codex ? 120 : 162
+		for (const receipt of reported) {
+			expect(receipt).toMatchObject({
+				session_id: session.id,
+				pricing: { type: "catalog" },
+				usage,
+				cost: { type: "catalog_estimate", micro_usd: expectedCost },
+			})
+		}
+		expect(await apiJson<typeof SessionUsage.Encoded>(usagePath)).toMatchObject({
+			status: 200,
+			body: {
+				scope: "recorded_requests",
+				requests_started: dispatches,
+				requests_settled: dispatches,
+				unpriced_requests: 1,
+				unreported_usage_requests: 1,
+				known_cost_micro_usd: expectedCost * reported.length,
+				recorded_usage: {
+					input_tokens: usage.input_tokens * reported.length,
+					output_tokens: usage.output_tokens * reported.length,
+				},
+			},
+		})
 		if (!codex) {
 			await expectWorkspaceWrite(session.id, 4, historyTool.path)
 			const recorded = (await listAllEvents(session.id)).find(

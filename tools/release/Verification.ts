@@ -803,10 +803,11 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "harnesses",
 		file: suite.harnesses,
 		requiredClauses: ["codex", "claude-code"],
-		promise: "Abort the provider request and retain published conversation roles for the next turn",
+		promise:
+			"Abort the provider request, retain published conversation roles, and reconcile per-request usage without treating an interrupted dispatch as free",
 		surfaces: ["api"],
 		boundary:
-			"authenticated HTTP, actual native SDK containers, Durable Object history, and a scripted provider confirming connection cancellation",
+			"authenticated HTTP, actual native SDK containers, Durable Object history and receipts, and scripted providers confirming dispatch count, usage, and cancellation",
 	},
 	{
 		id: "opencode-session",
@@ -1178,7 +1179,7 @@ const gaps = [
 		id: "model-usage-other-harnesses",
 		status: "product gap",
 		reason:
-			"Per-request usage recording is wired to the default harness. Additional harnesses still require dispatch admission and immutable receipt hooks; turn totals do not establish per-request accounting.",
+			"The default and both native SDK harnesses record per-request usage. The other three harnesses still require dispatch admission and immutable receipt hooks; turn totals do not establish per-request accounting.",
 		source: "apps/api/src/Pi/PiSession.do.ts",
 	},
 	{
