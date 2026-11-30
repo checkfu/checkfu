@@ -668,12 +668,11 @@ it("reports the Chrome task-start result alongside the remaining Dashboard cover
 			boundary: expect.stringContaining("bounded echo runtime"),
 		})
 		expect(result.blockers.some(({ id }) => id === "browser-task-start")).toBe(status !== "passed")
-		expect(result.gaps.find(({ id }) => id === "other-browser-journeys")).toMatchObject({
+		expect(result.cases.find(({ id }) => id === "browser-session-admission")).toMatchObject({
 			status: "unverified",
-			reason:
-				"Correcting a refused Session has DOM evidence. This path still needs browser coverage.",
+			boundary: expect.stringContaining("independent SDK reads"),
 		})
-		expect(result.blockers.some(({ id }) => id === "other-browser-journeys")).toBe(true)
+		expect(result.blockers.some(({ id }) => id === "browser-session-admission")).toBe(true)
 		expect(result.releaseQualified).toBe(false)
 	}
 })

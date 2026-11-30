@@ -1,0 +1,210 @@
+import assert from "node:assert/strict"
+import { Checkfu } from "@checkfu/sdk"
+import { CreateSessionBody } from "@checkfu/sdk/Api"
+import * as Effect from "effect/Effect"
+import * as Schema from "effect/Schema"
+import { expect, it } from "vitest"
+import { IsSupportedAgentModel } from "../../api/src/Http/AgentsHandlers.ts"
+import { makeTestServer, TEST_API_KEY } from "../../mcp/test/helpers/McpHarness.ts"
+import { until, withChrome } from "./helpers/Chrome.ts"
+import { withDashboard } from "./helpers/Dashboard.ts"
+
+const chrome = process.env["CHROME_PATH"]
+const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
+const decodeCreate = Schema.decodeUnknownSync(CreateSessionBody)
+
+it.skipIf(!required && !chrome)(
+	"corrects a refused skill in Chrome while retaining the task and every other admitted resource",
+	{ timeout: 75_000, tags: ["acceptance", "browser-session-admission"] },
+	async () => {
+		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
+		await Effect.runPromise(
+			Effect.gen(function* () {
+				const { apiFetch } = yield* makeTestServer.pipe(
+					Effect.provideService(IsSupportedAgentModel, () => true),
+				)
+				yield* Effect.promise(async () => {
+					const client = new Checkfu({
+						baseUrl: "https://api.test",
+						apiKey: TEST_API_KEY,
+						fetch: apiFetch,
+					})
+					try {
+						const agent = await client.waitForPending(
+							await client.agents.create({ name: "Source reviewer", model: "fixture" }),
+						)
+						const environment = await client.waitForPending(
+							await client.environments.create({ name: "Review workspace" }),
+						)
+						const memory = await client.waitForPending(
+							await client.memoryStores.create({ name: "Shared notes" }),
+						)
+						const source = "value\n42\n// café 🧪\n"
+						const input = await client.artifacts.create({
+							name: "Source input",
+							files: [{ path: "input.csv", content: source }],
+						})
+						const skill = await client.artifacts.create({
+							name: "Source skill",
+							files: [
+								{
+									path: "SKILL.md",
+									content:
+										"---\nname: source-review\ndescription: Review the mounted source.\n---\n\nKeep its original bytes.",
+								},
+							],
+						})
+						const requests: Array<{ input: CreateSessionBody; status: number }> = []
+						const observe: typeof globalThis.fetch = async (input, init) => {
+							const request =
+								typeof input === "object" && "method" in input ? input : new Request(input, init)
+							const creating =
+								request.method === "POST" && new URL(request.url).pathname === "/v1/sessions"
+							const body = creating ? decodeCreate(await request.clone().json()) : undefined
+							const response = await apiFetch(input, init)
+							if (body !== undefined) {
+								requests.push({ input: body, status: response.status })
+							}
+							return response
+						}
+						await withDashboard(observe, (origin) =>
+							withChrome(chrome, async ({ send, evaluate }) => {
+								const contains = (text: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`(document.body?.innerText ?? "").includes(${JSON.stringify(text)})`,
+											),
+										text,
+									)
+								const control = (label: string) =>
+									`Array.from(document.querySelectorAll('label')).find(label => label.textContent.trim() === ${JSON.stringify(label)})?.control`
+								const fill = async (label: string, text: string) => {
+									await until(
+										() =>
+											evaluate<boolean>(
+												`(() => { const field = ${control(label)}; if (!field) return false; field.focus(); field.select(); return true })()`,
+											),
+										label,
+									)
+									await send("Input.insertText", { text })
+									await until(
+										() => evaluate<boolean>(`${control(label)}?.value === ${JSON.stringify(text)}`),
+										label + " value",
+									)
+								}
+								const choose = (label: string, text: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`(() => { const field = ${control(label)}; const option = Array.from(field?.options ?? []).find(option => option.textContent.trim() === ${JSON.stringify(text)}); if (!option) return false; field.value = option.value; field.dispatchEvent(new Event('change', { bubbles: true })); return true })()`,
+											),
+										label + " choice",
+									)
+								const click = (label: string) =>
+									until(
+										() =>
+											evaluate<boolean>(
+												`Array.from(document.querySelectorAll('button')).some(button => { if (button.textContent.trim() !== ${JSON.stringify(label)} || button.disabled) return false; button.click(); return true })`,
+											),
+										label,
+									)
+								await send("Page.navigate", { url: origin + "/sessions/new" })
+								await contains("Sign in")
+								await evaluate("document.querySelector('input[name=key]').focus()")
+								await send("Input.insertText", { text: TEST_API_KEY })
+								await click("Sign in")
+								await contains("New session")
+								const title = "Review café sources"
+								const task = "  Read the mounted input.\nKeep the exact values. 🧪\n"
+								const instructions = "Use these notes only as reference."
+								await fill("Title", title)
+								await fill("Task", task)
+								await click("Memory store")
+								await choose("Store", "Shared notes")
+								await choose("Access", "Read only")
+								await fill("Instructions", instructions)
+								await click("Artifact files")
+								await choose("Artifact", "Source input (v1) · " + input.id)
+								await fill("Version", "1")
+								await fill("Mount directory", "review")
+								await click("Skill")
+								await choose("Skill", "Source input (v1)")
+								await click("Start session")
+								await until(() => requests.length === 1, "refused admission response")
+								expect(requests.map(({ status }) => status)).toEqual([400])
+								await until(
+									() =>
+										evaluate<boolean>(
+											"document.querySelector('[role=alert]')?.textContent.includes('SKILL.md')",
+										),
+									"missing skill refusal",
+								)
+								expect((await client.sessions.list()).data).toHaveLength(0)
+								expect(await evaluate<string>(`${control("Title")}.value`)).toBe(title)
+								expect(await evaluate<string>(`${control("Task")}.value`)).toBe(task)
+								await choose("Skill", "Source skill (v1)")
+								await click("Start session")
+								const session = await until(
+									async () => (await client.sessions.list()).data[0],
+									"corrected session",
+								)
+								await until(
+									() =>
+										evaluate<boolean>(
+											`location.pathname === ${JSON.stringify("/sessions/" + session.id)}`,
+										),
+									"session navigation",
+								)
+								expect((await client.sessions.list()).data).toHaveLength(1)
+								expect(requests.map(({ status }) => status)).toEqual([400, 201])
+								const [refused, accepted] = requests
+								assert.ok(refused && accepted)
+								expect(accepted.input).toEqual({
+									...refused.input,
+									resources: refused.input.resources?.map((resource) =>
+										resource.type === "skill" ? { ...resource, artifact_id: skill.id } : resource,
+									),
+								})
+								const saved = await client.sessions.retrieve(session.id)
+								expect(saved).toMatchObject({
+									title,
+									agent: { id: agent.id, version: agent.version },
+									environment_id: environment.id,
+								})
+								expect(saved.resources).toEqual([
+									expect.objectContaining({
+										type: "memory_store",
+										memory_store_id: memory.id,
+										access: "read_only",
+										instructions,
+									}),
+									expect.objectContaining({
+										type: "artifact",
+										artifact_id: input.id,
+										version: 1,
+										mount_path: "/mnt/artifacts/review",
+									}),
+									expect.objectContaining({
+										type: "skill",
+										artifact_id: skill.id,
+										version: 1,
+										name: "source-review",
+									}),
+								])
+								const messages = await client.sessions.events.list(session.id, {
+									types: ["user.message"],
+								})
+								expect(messages.data).toEqual([
+									expect.objectContaining({ content: [{ type: "text", text: task }] }),
+								])
+							}),
+						)
+					} finally {
+						await client.close()
+					}
+				})
+			}).pipe(Effect.scoped),
+		)
+	},
+)

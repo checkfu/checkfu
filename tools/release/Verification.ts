@@ -26,6 +26,7 @@ const suite = {
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
 	browserMemory: "apps/app/test/browser-memory-journey.test.ts",
+	browserAdmission: "apps/app/test/browser-session-admission.test.ts",
 	mcp: "apps/mcp/test/Mcp.interoperability.test.ts",
 	api: "apps/api/test/Api.mounted-admission.test.ts",
 	mountedAdmission: "apps/api/test/workerd/SessionAdmission.workerd.ts",
@@ -623,6 +624,17 @@ export const journeys: ReadonlyArray<Journey> = [
 			"happy-dom; production router/forms, signed-cookie Worker and HTTP/domain; not a browser",
 	},
 	{
+		id: "browser-session-admission",
+		group: "browser",
+		file: suite.browserAdmission,
+		promise:
+			"Correct a refused skill in Chrome without losing the task, resource pins or mount settings",
+		surfaces: ["ui"],
+		boundary:
+			"Chrome, production dashboard build and signed-cookie Worker, real HTTP/domain admission; independent SDK reads of refusal atomicity and saved task/resources; fixture agent runtime",
+		notApplicable: "Only the dashboard exposes the editable session form",
+	},
+	{
 		id: "ui-task-start",
 		group: "ui",
 		file: suite.ui,
@@ -1122,13 +1134,6 @@ const gaps = [
 		reason:
 			"HTTP evidence covers saved Session inputs. Native evidence covers reads and writes within a scheduled run. Cross-run ownership and byte visibility still need qualification.",
 		source: "packages/domain/test/AutomationRuns.verify.test.ts",
-	},
-	{
-		id: "other-browser-journeys",
-		status: "unverified",
-		reason:
-			"Correcting a refused Session has DOM evidence. This path still needs browser coverage.",
-		source: "apps/app/test/user-journey.test.tsx",
 	},
 	{
 		id: "mounted-admission-proof",
