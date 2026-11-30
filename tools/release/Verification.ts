@@ -37,6 +37,7 @@ const suite = {
 	project: "apps/api/test/workerd/PiSession.workerd.ts",
 	machines: "apps/api/test/workerd/PiSessionMachines.workerd.ts",
 	harnesses: "apps/api/test/workerd/Harnesses.workerd.ts",
+	providerCredentials: "apps/api/test/workerd/ProviderCredentials.workerd.ts",
 	turnExecutors: "apps/api/test/workerd/TurnExecutor.workerd.ts",
 	codingClients: "apps/api/test/workerd/CodingClients.workerd.ts",
 	files: "packages/domain/test/Files.verify.test.ts",
@@ -765,6 +766,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["mcp"],
 		boundary:
 			"independent MCP client reads pins established by CLI apply, writes a competing edit and observes one winning revision; local Alchemy Workers and DOs",
+	},
+	{
+		id: "provider-credential-custody",
+		group: "harnesses",
+		file: suite.providerCredentials,
+		promise:
+			"Keep the pinned provider key through compatible Session runtime changes and refuse revoked keys",
+		surfaces: ["api"],
+		boundary:
+			"authenticated HTTP, actual Workers and Durable Objects, and a scripted provider that records outgoing credential use",
 	},
 	{
 		id: "harness-automation-handoff",
