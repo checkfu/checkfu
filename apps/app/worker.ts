@@ -156,7 +156,10 @@ export default {
 		if (url.pathname.startsWith("/v1/")) {
 			return proxy(request, env, now)
 		}
-		if (url.pathname === "/dashboard/automation-schedule" && request.method === "GET") {
+		if (url.pathname === "/dashboard/automation-schedule") {
+			if (request.method !== "GET") {
+				return new Response(null, { status: 405, headers: { ...NO_STORE, allow: "GET" } })
+			}
 			if (!(await signedIn(request, env, now))) {
 				return new Response(null, { status: 401, headers: NO_STORE })
 			}

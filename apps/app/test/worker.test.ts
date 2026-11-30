@@ -140,6 +140,21 @@ describe("app worker", () => {
 		expect(seen).toEqual([])
 	})
 
+	it.each(["HEAD", "POST"])("rejects %s on the schedule preview route", async (method) => {
+		const { env, seen } = makeEnv()
+		const preview = await worker.fetch(
+			new Request(`${ORIGIN}/dashboard/automation-schedule`, {
+				method,
+				headers: { origin: ORIGIN },
+			}),
+			env,
+		)
+		expect(preview.status).toBe(405)
+		expect(preview.headers.get("allow")).toBe("GET")
+		expect(preview.headers.get("cache-control")).toBe("no-store")
+		expect(seen).toEqual([])
+	})
+
 	it("forwards no credential without a valid session, whatever the cookie holds", async () => {
 		const { env, seen } = makeEnv()
 		const valid = await sessionCookie(env)
