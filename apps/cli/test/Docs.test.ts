@@ -128,6 +128,36 @@ const renderHelp = (args: ReadonlyArray<string>): Effect.Effect<string> =>
 	})
 
 describe("CLI documentation parity", () => {
+	it.effect("the resource table lists every registered resource command exactly once", () =>
+		Effect.gen(function* () {
+			const reference = readFileSync(resolve(repoRoot, "apps/docs/reference/cli.mdx"), "utf8")
+			const table = reference.split("## Resource commands\n")[1]?.split("\n## ")[0] ?? ""
+			const documented = Array.from(
+				table.matchAll(/^\|\s*`([^`]+)`\s*\|([^|]+)\|\s*$/gmu),
+				([, group, verbs]) => ({
+					group: group!,
+					verbs: Array.from(verbs!.matchAll(/`([^`]+)`/gu), ([, verb]) => verb!),
+				}),
+			)
+			const registered = CheckfuCli.subcommands
+				.flatMap(({ commands }) => commands)
+				.filter((command) => command.name !== "agent" && command.subcommands.length > 0)
+				.flatMap((group) =>
+					group.subcommands.flatMap(({ commands }) =>
+						commands.map(({ name }) => `${group.name} ${name}`),
+					),
+				)
+			expect(
+				documented.flatMap(({ group, verbs }) => verbs.map((verb) => `${group} ${verb}`)).sort(),
+			).toEqual(registered.sort())
+			for (const { group } of documented) {
+				const help = yield* renderHelp([group])
+				expect(help, `help for ${group}`).not.toContain("INVALID:")
+				expect(help, `help for ${group}`).toContain(`checkfu ${group}`)
+			}
+		}),
+	)
+
 	it.effect("every checkfu command and flag documented in README files matches CheckfuCli", () =>
 		Effect.gen(function* () {
 			const rootHelp = yield* renderHelp([])
