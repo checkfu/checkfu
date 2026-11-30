@@ -248,6 +248,7 @@ function LazyPicker<T extends { readonly id: string }>({
 				options={{ ...options, items }}
 				value={{ id: chosen, gone: check?.state === "gone" }}
 				onChange={onChange}
+				showIdsForMatchingLabels
 				describe={(item) =>
 					includeId && item.label !== item.id ? `${item.label} · ${item.id}` : item.label
 				}
