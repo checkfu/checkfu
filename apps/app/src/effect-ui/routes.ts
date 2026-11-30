@@ -14,6 +14,10 @@ export const DashboardRoute = Route.union({
 			agent_version: Schema.optionalKey(Schema.String),
 		},
 	}),
+	SessionDetail: Route.make("/sessions/:sessionId", {
+		params: { sessionId: Schema.String },
+		search: { details: Schema.optionalKey(Schema.String) },
+	}),
 	Agents: Route.make("/agents", { search: { page } }),
 	NewAgent: Route.make("/agents/new"),
 	AgentDetail: Route.make("/agents/:id", {
@@ -48,5 +52,6 @@ export const DashboardRoute = Route.union({
 	WebhookDelivery: Route.make("/webhooks/:endpoint/deliveries/:delivery", {
 		params: { endpoint: Schema.String, delivery: Schema.String },
 	}),
+	NotFound: Route.make("/*"),
 })
 export type DashboardRoute = typeof DashboardRoute.Type

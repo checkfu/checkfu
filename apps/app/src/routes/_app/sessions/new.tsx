@@ -1,4 +1,3 @@
-import { openEffectScreen } from "../../../effect-ui/legacy-handoff.ts"
 import type * as React from "react"
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
@@ -37,7 +36,6 @@ const sessionSearch = ({
 }
 
 export const Route = createFileRoute("/_app/sessions/new")({
-	beforeLoad: openEffectScreen,
 	validateSearch: sessionSearch,
 	loaderDeps: ({ search }) => ({ agent: search.agent, version: search.agent_version }),
 	loader:

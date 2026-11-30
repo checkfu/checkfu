@@ -1,4 +1,3 @@
-import { openEffectScreen } from "../../../effect-ui/legacy-handoff.ts"
 import { createFileRoute } from "@tanstack/react-router"
 import { NewAutomationPage } from "../../../pages/automation-form.tsx"
 import { agentChoices, environmentChoices } from "../../../queries.ts"
@@ -6,7 +5,6 @@ import type * as React from "react"
 import type { SessionScheduleSeed } from "../../../session-schedule.ts"
 
 export const Route = createFileRoute("/_app/automations/new")({
-	beforeLoad: openEffectScreen,
 	validateSearch: (search: {
 		readonly from_session?: unknown
 	}): { readonly from_session?: string } =>

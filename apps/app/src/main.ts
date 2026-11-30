@@ -1,4 +1,3 @@
-import { usesEffectUI } from "./effect-ui/paths.ts"
 import "./styles.css"
 
 const root = document.getElementById("root")
@@ -21,9 +20,7 @@ if (root !== null) {
 		)
 	})
 	try {
-		const { start } = usesEffectUI(window.location.pathname)
-			? await import("./effect-ui/entry.ts")
-			: await import("./legacy.tsx")
+		const { start } = await import("./effect-ui/entry.ts")
 		start(root)
 	} catch {
 		root.textContent = "Could not load Checkfu. Reload to try again."

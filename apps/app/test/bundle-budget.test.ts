@@ -13,6 +13,7 @@ const FIRST_VIEW_CSS = 20_000
 const NATIVE_PAGES = new Map<string, string>([
 	["src/routes/sign-in.tsx", "src/pages/SignIn.ts"],
 	["src/routes/_app/sessions/index.tsx", "src/pages/Sessions.ts"],
+	["src/routes/_app/sessions/$sessionId.tsx", "src/pages/SessionDetail.ts"],
 	["src/routes/_app/sessions/new.tsx", "src/pages/NewSession.ts"],
 	["src/routes/_app/automations/new.tsx", "src/pages/NewAutomation.ts"],
 	["src/routes/_app/automations/$automationId.tsx", "src/pages/Automation.ts"],
@@ -46,6 +47,7 @@ interface Chunk {
 const root = resolve(import.meta.dirname, "..")
 const outDir = mkdtempSync(join(tmpdir(), "checkfu-app-build-"))
 let manifest: Record<string, Chunk> = {}
+const compiledReact = new Set<string>()
 
 beforeAll(async () => {
 	// The build resolves production package exports before applying source definitions.
@@ -56,6 +58,27 @@ beforeAll(async () => {
 			mode: "production",
 			logLevel: "silent",
 			build: { outDir, manifest: true, emptyOutDir: true },
+			plugins: [
+				{
+					name: "verify-native-dashboard",
+					generateBundle(_, bundle) {
+						for (const chunk of Object.values(bundle)) {
+							if (chunk.type !== "chunk") {
+								continue
+							}
+							for (const id of Object.keys(chunk.modules)) {
+								if (
+									/[/\\]node_modules[/\\](?:react(?:-dom)?|@tanstack[/\\]react-[^/\\]+)[/\\]/u.test(
+										id,
+									)
+								) {
+									compiledReact.add(id)
+								}
+							}
+						}
+					},
+				},
+			],
 		})
 	} finally {
 		vi.unstubAllEnvs()
@@ -102,8 +125,6 @@ const brotli = (files: Iterable<string>): number =>
 
 const jsOf = (keys: Iterable<string>) => [...keys].flatMap((key) => manifest[key]?.file ?? [])
 const cssOf = (keys: Iterable<string>) => [...keys].flatMap((key) => manifest[key]?.css ?? [])
-const chunksOf = (route: string) =>
-	Object.keys(manifest).filter((key) => key === route || key.startsWith(`${route}?`))
 
 const NON_SCREEN_ROUTES = new Set([
 	"src/routes/__root.tsx", // Root outlet.
@@ -125,22 +146,17 @@ const ROUTES = readdirSync(join(root, "src/routes"), { recursive: true, withFile
 
 function expectWithinBudget(route: string, name: string, initialDynamic: ReadonlyArray<string>) {
 	const page = NATIVE_PAGES.get(route)
-	const runtime = page === undefined ? "src/legacy.tsx" : "src/effect-ui/entry.ts"
-	expect(manifest[runtime], `No manifest entry for ${runtime}`).toBeDefined()
-	const entry = closure([...Object.keys(manifest).filter((key) => manifest[key]?.isEntry), runtime])
-	const own = page === undefined ? chunksOf(route) : chunksOf(page)
-	expect(own.length, `No manifest chunks for ${route}`).toBeGreaterThan(0)
-	const layouts =
-		page === undefined && route.startsWith("src/routes/_app/")
-			? chunksOf("src/routes/_app.tsx")
-			: []
-	if (page !== undefined) {
-		expect(entry.has("src/legacy.tsx")).toBe(false)
+	if (page === undefined) {
+		throw new Error(`Dashboard route has no Effect UI page: ${route}`)
 	}
+	const runtime = "src/effect-ui/entry.ts"
+	expect(manifest[runtime], `No manifest entry for ${runtime}`).toBeDefined()
+	expect(manifest[page], `No manifest entry for ${page}`).toBeDefined()
+	const entry = closure([...Object.keys(manifest).filter((key) => manifest[key]?.isEntry), runtime])
 	for (const chunk of initialDynamic) {
 		expect(manifest[chunk], `No manifest chunk for ${chunk}`).toBeDefined()
 	}
-	const cold = closure([...entry, ...own, ...layouts, ...initialDynamic])
+	const cold = closure([...entry, page, ...initialDynamic])
 	const specific = [...cold].filter((key) => !entry.has(key))
 	expect
 		.soft(brotli(jsOf(cold)), `${name} cold JavaScript (Brotli bytes)`)
@@ -155,10 +171,9 @@ function expectWithinBudget(route: string, name: string, initialDynamic: Readonl
 
 describe("first view", () => {
 	it("measures every screen in the production manifest", () => {
-		const compiled = Object.keys(manifest)
-			.map((key) => key.split("?", 1)[0] ?? key)
-			.filter(isScreenRoute)
-		expect(ROUTES).toEqual([...new Set(compiled)].sort())
+		expect(ROUTES).toEqual([...NATIVE_PAGES.keys()].sort())
+		expect(Object.keys(manifest).filter((key) => key.startsWith("src/routes/"))).toEqual([])
+		expect([...compiledReact]).toEqual([])
 	})
 
 	it.each(ROUTES)("keeps a cold load of %s within budget", (route) => {

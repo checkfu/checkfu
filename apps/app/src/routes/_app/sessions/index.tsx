@@ -1,4 +1,3 @@
-import { openEffectScreen } from "../../../effect-ui/legacy-handoff.ts"
 import { BrowserHost } from "@effect/ui/html"
 import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { Effect, Layer } from "effect"
@@ -41,7 +40,6 @@ function SessionsRoute() {
 }
 
 export const Route = createFileRoute("/_app/sessions/")({
-	beforeLoad: openEffectScreen,
 	validateSearch: sessionListSearch,
 	component: import.meta.env.MODE === "test" ? SessionsRoute : () => null,
 })

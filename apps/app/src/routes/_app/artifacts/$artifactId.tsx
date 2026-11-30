@@ -1,11 +1,9 @@
-import { openEffectScreen } from "../../../effect-ui/legacy-handoff.ts"
 import { createFileRoute } from "@tanstack/react-router"
 import { artifactSearch } from "../../../page-search.ts"
 import { ArtifactPage } from "../../../pages/artifacts.tsx"
 import { artifactQuery, artifactVersionQuery } from "../../../queries.ts"
 
 export const Route = createFileRoute("/_app/artifacts/$artifactId")({
-	beforeLoad: openEffectScreen,
 	validateSearch: artifactSearch,
 	loaderDeps: ({ search }) => ({ version: search.version }),
 	loader:

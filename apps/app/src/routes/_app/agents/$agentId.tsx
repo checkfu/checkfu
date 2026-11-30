@@ -1,4 +1,3 @@
-import { openEffectScreen } from "../../../effect-ui/legacy-handoff.ts"
 import { createFileRoute } from "@tanstack/react-router"
 import { AgentPage } from "../../../pages/agents.tsx"
 import { agentQuery } from "../../../queries.ts"
@@ -18,7 +17,6 @@ const agentSearch = ({ version }: { readonly version?: unknown }): AgentSearch =
 }
 
 export const Route = createFileRoute("/_app/agents/$agentId")({
-	beforeLoad: openEffectScreen,
 	validateSearch: agentSearch,
 	loaderDeps: ({ search }) => ({ version: search.version }),
 	loader:

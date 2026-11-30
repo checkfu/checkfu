@@ -17,24 +17,43 @@ if (
 }
 const styleCompiler: Plugin = { ...compiler, name: compiler.name }
 
+// Consolidate the browser libraries and dashboard bootstrap. Feature modules
+// and the authoring codecs retain their own lazy entry points.
+const browserRuntime = (id: string) => {
+	const path = id.replaceAll("\\", "/")
+	return (
+		(/node_modules\/(?:@effect\/ui|effect|@stylexjs\/stylex)\//u.test(path) &&
+			!/node_modules\/effect\/dist\/http-api\//u.test(path)) ||
+		/\/(?:src\/(?:api|effect-ui\/(?:Navigation|Dashboard|routes))|src\/(?:CredentialRepresentation|Fetch)|generated\/OperationBindings)\.[tj]s$/u.test(
+			path,
+		) ||
+		/\/compact-dashboard\/(?:controls|control-styles|layout-styles|tokens\.stylex|sx)\.ts$/u.test(
+			path,
+		)
+	)
+}
+
 export default defineConfig(({ mode }) => ({
 	test: { tags: verificationTags },
-	plugins: [
-		tanstackRouter({ target: "react", autoCodeSplitting: mode !== "test" }),
-		react(),
-		{
-			name: "external-react-preamble",
-			apply: "serve",
-			transformIndexHtml: {
-				order: "post",
-				handler: (html, context) =>
-					html.replace(
-						`<script type="module">${react.preambleCode.replace("__BASE__", context.server?.config.base ?? "/")}</script>`,
-						"",
-					),
+	build: {
+		rolldownOptions: {
+			output: {
+				codeSplitting: {
+					groups: [
+						{
+							name: "effect-runtime",
+							test: browserRuntime,
+							includeDependenciesRecursively: false,
+						},
+					],
+				},
 			},
 		},
-
+	},
+	plugins: [
+		...(mode === "test"
+			? [tanstackRouter({ target: "react", autoCodeSplitting: false }), react()]
+			: []),
 		styleCompiler,
 		{
 			name: "checkfu-theme",

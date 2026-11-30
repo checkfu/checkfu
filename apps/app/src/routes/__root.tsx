@@ -13,7 +13,6 @@ const styles = stylex.create({
 
 export const Route = createRootRouteWithContext<{
 	readonly queryClient: QueryClient
-	readonly useEffectScreens?: boolean
 }>()({
 	component: Outlet,
 	errorComponent: (props) => (

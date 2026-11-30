@@ -22,6 +22,9 @@ const SignIn = Component.lazy("SignIn", () =>
 const Sessions = Component.lazy("Sessions", () =>
 	import("../pages/Sessions.ts").then(({ SessionsPage }) => SessionsPage),
 )
+const SessionDetail = Component.lazy("SessionDetail", () =>
+	import("../pages/SessionDetail.ts").then(({ SessionDetail }) => SessionDetail),
+)
 const NewSession = Component.lazy("NewSession", () =>
 	import("../pages/NewSession.ts").then(({ NewSession }) => NewSession),
 )
@@ -394,6 +397,18 @@ export const Dashboard = Html.component({
 						})
 					case "Automation":
 						return Automation(h, { key: route.params.id, props: route.params, fallback })
+					case "SessionDetail":
+						return SessionDetail(h, {
+							key: route.params.sessionId,
+							props: {
+								...route.params,
+								...(route.search.details === "true" ? { details: true } : {}),
+							},
+							fallback: (result) =>
+								AsyncResult.isFailure(result)
+									? fallback(result)
+									: h.p.attr("role", "status").children("Loading session…"),
+						})
 					case "Sessions": {
 						const { page, status } = sessionListSearch(route.search)
 						return Sessions(h, {
@@ -404,6 +419,12 @@ export const Dashboard = Html.component({
 							fallback,
 						})
 					}
+					case "NotFound":
+						return h.div.children(
+							h.h1.attrs(sx(ui.label)).children("Page not found"),
+							h.p.attrs(sx(ui.hint)).children("Check the address or open Sessions."),
+							h.a.attrs({ href: "/sessions", ...sx(ui.underlined) }).children("Sessions"),
+						)
 					default: {
 						const { page } = route.search
 						return Catalog(h, {

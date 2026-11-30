@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { openEffectScreen } from "../../../../../effect-ui/legacy-handoff.ts"
 import { WebhooksRoute } from "../../../../../effect-ui/WebhooksRoute.tsx"
 
 function WebhookDeliveryRoute() {
@@ -8,6 +7,5 @@ function WebhookDeliveryRoute() {
 }
 
 export const Route = createFileRoute("/_app/webhooks/$webhookId/deliveries/$deliveryId")({
-	beforeLoad: openEffectScreen,
 	component: import.meta.env.MODE === "test" ? WebhookDeliveryRoute : () => null,
 })

@@ -1,4 +1,3 @@
-import { openEffectScreen } from "../effect-ui/legacy-handoff.ts"
 import { BrowserHost } from "@effect/ui/html"
 import { createFileRoute, useRouter } from "@tanstack/react-router"
 import { Layer } from "effect"
@@ -27,7 +26,6 @@ function SignInRoute() {
 }
 
 export const Route = createFileRoute("/sign-in")({
-	beforeLoad: openEffectScreen,
 	validateSearch: (search: { readonly redirect?: unknown }): { readonly redirect?: string } => {
 		const target = returnTo(search.redirect)
 		return target === undefined ? {} : { redirect: target }
