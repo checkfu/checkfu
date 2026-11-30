@@ -1,6 +1,6 @@
 import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
-import type { PiParkedCall, PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { HarnessParkedCall, HarnessTurnRequest } from "./TurnContract.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import { modelToolText } from "./HarnessTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
@@ -16,7 +16,7 @@ type ToolCheckpoint = {
 	readonly operation: string
 	readonly nativeId: string
 	readonly call: WorkspaceToolCall
-	readonly action: PiParkedCall
+	readonly action: HarnessParkedCall
 	readonly result?: WorkspaceToolResult
 }
 
@@ -162,7 +162,7 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 			operation: string,
 			original: string,
 			call: WorkspaceToolCall,
-			action: PiParkedCall,
+			action: HarnessParkedCall,
 		) => {
 			const marker = markerPrefix + crypto.randomUUID()
 			storage.kv.put<ToolCheckpoint>(markerKey(marker), {
@@ -200,7 +200,7 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 		},
 		cancel: (operation: string) => cancelOpenCodeOperation(storage, operation),
 		prepare: async (
-			request: PiTurnRequest,
+			request: HarnessTurnRequest,
 			signal: AbortSignal,
 			stop: (id: string) => Promise<boolean>,
 		) => {

@@ -3,7 +3,7 @@ import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
-import type { PiParkedCall, PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { HarnessParkedCall, HarnessTurnOutcome, HarnessTurnRequest } from "./TurnContract.ts"
 import type { WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn } from "./HarnessTurn.ts"
@@ -46,7 +46,7 @@ export interface StepRequest {
 	readonly tool_results: ReadonlyArray<StepToolResult>
 }
 
-export type StepOutcome = ToolCall | PiTurnOutcome
+export type StepOutcome = ToolCall | HarnessTurnOutcome
 
 interface StepTransport {
 	readonly kind: "native" | "custom"
@@ -54,7 +54,7 @@ interface StepTransport {
 	readonly fits: (request: StepRequest) => boolean
 	readonly exchange: (
 		request: StepRequest,
-		turn: PiTurnRequest,
+		turn: HarnessTurnRequest,
 		signal: AbortSignal,
 		segment: number,
 	) => Promise<StepOutcome>
@@ -78,7 +78,7 @@ interface StepProgress {
 	}>
 }
 
-type Settled = { readonly status: "settled"; readonly outcome: PiTurnOutcome }
+type Settled = { readonly status: "settled"; readonly outcome: HarnessTurnOutcome }
 type Cursor =
 	| { readonly status: "ready"; readonly progress: StepProgress }
 	| { readonly status: "started" }
@@ -88,7 +88,7 @@ type Cursor =
 			readonly status: "paused"
 			readonly progress: StepProgress
 			readonly call: ToolCall
-			readonly action: PiParkedCall
+			readonly action: HarnessParkedCall
 	  }
 	| Settled
 
@@ -97,9 +97,9 @@ export interface SteppedHarnessContext {
 		readonly id: Pick<RawObject["id"], "name">
 		readonly storage: StepStorage
 	}
-	readonly first: PiTurnRequest
+	readonly first: HarnessTurnRequest
 	readonly tools: HarnessToolHost
-	readonly history: (request: PiTurnRequest) => StepRequest["history"]
+	readonly history: (request: HarnessTurnRequest) => StepRequest["history"]
 	readonly restoreWorkspace: ReturnType<typeof makeHarnessToolActions>["restoreWorkspace"]
 }
 
@@ -154,7 +154,7 @@ export const openSteppedHarness = (
 				storage.kv.put(key, state)
 				return state
 			}
-			const finish = (outcome: PiTurnOutcome): PiTurnOutcome => {
+			const finish = (outcome: HarnessTurnOutcome): HarnessTurnOutcome => {
 				const current = read()
 				return current?.status === "settled"
 					? current.outcome

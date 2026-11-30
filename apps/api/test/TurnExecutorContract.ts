@@ -7,7 +7,7 @@ import * as Fiber from "effect/Fiber"
 import type * as Scope from "effect/Scope"
 import type { HarnessCallFailed } from "../src/HarnessCall.ts"
 import type { TurnExecutorService } from "../src/Harness/TurnExecutor.ts"
-import type { PiTurnOutcome, PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { HarnessTurnOutcome, HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 
 class ContractBroken extends Data.TaggedError("ContractBroken")<{
 	readonly message: string
@@ -70,7 +70,9 @@ interface ExecutorUnderTest<Executor extends LifecycleExecutor> {
 export interface ExecutorFactory<Executor extends LifecycleExecutor = TurnExecutorService> {
 	readonly parkedUsage?: typeof scriptedToolUsage
 	readonly resumedUsage?: typeof scriptedToolUsage
-	readonly model: Pick<PiTurnRequest, "provider" | "modelId"> & { readonly harness: AgentHarness }
+	readonly model: Pick<HarnessTurnRequest, "provider" | "modelId"> & {
+		readonly harness: AgentHarness
+	}
 	readonly providerStartTimeout?: Duration.Input
 	readonly make: (
 		script: ModelScript,
@@ -109,7 +111,7 @@ export const turnOf = (
 	turn: number,
 	text: string,
 	tools?: ReadonlyArray<unknown>,
-): PiTurnRequest => ({
+): HarnessTurnRequest => ({
 	...model,
 	operationId: `turn:${turn}`,
 	turn,
@@ -119,7 +121,7 @@ export const turnOf = (
 	...(tools === undefined ? {} : { tools: JSON.stringify(tools) }),
 })
 
-const replies = (outcome: PiTurnOutcome, text: string) =>
+const replies = (outcome: HarnessTurnOutcome, text: string) =>
 	holds(
 		outcome.ok === true &&
 			outcome.reply.text === text &&
@@ -135,7 +137,7 @@ const callsLookup: ModelScript = ({ toolResult }) =>
 		? { call: { id: "call_lookup", name: LOOKUP.name, input: { order: "7" } } }
 		: { reply: `saw ${toolResult}` }
 
-const paused = (outcome: PiTurnOutcome) =>
+const paused = (outcome: HarnessTurnOutcome) =>
 	Effect.gen(function* () {
 		if (outcome.ok !== "paused") {
 			return yield* new ContractBroken({ message: `expected a paused turn, got ${show(outcome)}` })

@@ -13,7 +13,7 @@ import {
 import type { Api, AssistantMessage } from "@earendil-works/pi-ai"
 import { GenerationTask, createRegistry, defineExtension, hook } from "@earendil-works/pi-durable"
 
-import type { PiTurnOutcome } from "./PiTurn.ts"
+import type { HarnessTurnOutcome } from "../Harness/TurnContract.ts"
 import { resultBoundsExtension } from "./PiResultBounds.ts"
 import { rejectionProvenanceExtension } from "./PiRejection.ts"
 
@@ -139,7 +139,7 @@ const appendBounded = (target: BoundedParts, part: string, limit: number, separa
 export const mapAssistantMessageToOutcome = (
 	message: AssistantMessage,
 	modelUsage: ModelUsage,
-): Exclude<PiTurnOutcome, { readonly ok: "paused" }> => {
+): Exclude<HarnessTurnOutcome, { readonly ok: "paused" }> => {
 	if (message.stopReason === "error") {
 		return {
 			ok: false,

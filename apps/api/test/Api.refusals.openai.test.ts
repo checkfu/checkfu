@@ -19,7 +19,7 @@ import { WebhookEventsNoop } from "@checkfu/domain/Webhook/WebhookEvents.externa
 import { makeWebhooksTestSupport } from "../src/Webhooks/WebhookTestLayer.ts"
 import { makeApiHandler } from "../src/Http/Router.ts"
 import { recoverPiDurableTurn, runPiDurableTurn } from "../src/Pi/PiDurableEngine.ts"
-import type { PiTurnOutcome } from "../src/Pi/PiTurn.ts"
+import type { HarnessTurnOutcome } from "../src/Harness/TurnContract.ts"
 import {
 	AgentVersionLookupTimeout,
 	PiDurableHarnessLive,
@@ -1102,7 +1102,7 @@ describe("Provider refusals and OpenAI Responses codec", () => {
 		})
 		const backend = await createInMemoryPiDurableBackend(realModels)
 		try {
-			let failedTurn: PiTurnOutcome | undefined
+			let failedTurn: HarnessTurnOutcome | undefined
 			for (let turn = 1; turn <= 4; turn++) {
 				const result = await Effect.runPromise(
 					runPiDurableTurn(backend, {

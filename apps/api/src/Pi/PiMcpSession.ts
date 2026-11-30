@@ -43,7 +43,8 @@ import {
 	withMcpDeadline,
 } from "./PiMcpTypes.ts"
 import type { McpFailure, McpToolDescriptor } from "./PiMcpTypes.ts"
-import { MCP_TURN_KEY, McpTurn } from "./PiTurn.ts"
+import { MCP_TURN_KEY } from "./PiTurn.ts"
+import { McpTurn } from "../Harness/TurnContract.ts"
 
 const MCP_DISCOVERY_RETRY_MS = 300_000
 const MCP_SLOW_FAILURE_MS = 5000

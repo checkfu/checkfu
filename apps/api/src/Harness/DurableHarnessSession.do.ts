@@ -17,7 +17,7 @@ import {
 	DEFAULT_OPENAI_BASE_URL,
 	localDevBaseUrl,
 } from "../Pi/PiModels.ts"
-import type { PiActionAnswer, PiTurnOutcome, PiTurnRequest } from "../Pi/PiTurn.ts"
+import type { HarnessActionAnswer, HarnessTurnOutcome, HarnessTurnRequest } from "./TurnContract.ts"
 import { optionalSecret } from "../Secrets.ts"
 import { turnCallLog } from "../Pi/PiTurnCalls.ts"
 import { SqliteTurnFence } from "../Pi/TurnFence.ts"
@@ -30,8 +30,11 @@ import { makeNativeRelay } from "./Native/NativeRelay.ts"
 import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
 
 export interface DurableHarnessSessionShape {
-	readonly runTurn: (request: PiTurnRequest) => Effect.Effect<PiTurnOutcome>
-	readonly recoverTurn: (operation: string, segment?: number) => Effect.Effect<PiTurnOutcome | null>
+	readonly runTurn: (request: HarnessTurnRequest) => Effect.Effect<HarnessTurnOutcome>
+	readonly recoverTurn: (
+		operation: string,
+		segment?: number,
+	) => Effect.Effect<HarnessTurnOutcome | null>
 	readonly abortTurn: (operation: string) => Effect.Effect<boolean>
 	readonly closeUnsubmittedTurn: (operation: string) => Effect.Effect<boolean>
 	readonly pauseUsage: (
@@ -41,7 +44,7 @@ export interface DurableHarnessSessionShape {
 	) => Effect.Effect<ModelUsage>
 	readonly answerCall: (
 		toolUseId: string,
-		answer: typeof PiActionAnswer.Type,
+		answer: typeof HarnessActionAnswer.Type,
 	) => Effect.Effect<"delivered" | "gone">
 	readonly alarm: (info?: Cloudflare.AlarmInvocationInfo) => Effect.Effect<void>
 }
@@ -274,13 +277,13 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 						)
 						return HttpServerResponse.fromWeb(yield* Effect.promise(() => relay.fetch(request)))
 					}).pipe(Effect.orDie),
-					runTurn: (request: PiTurnRequest) => Effect.promise(() => alternate.run(request)),
+					runTurn: (request: HarnessTurnRequest) => Effect.promise(() => alternate.run(request)),
 					recoverTurn: (operation: string, segment?: number) =>
 						Effect.promise(() => alternate.recover(operation, segment)),
 					abortTurn: (operation: string) => Effect.promise(() => alternate.abort(operation)),
 					pauseUsage: (operation: string, pause: string, segment?: number) =>
 						Effect.sync(() => alternate.pauseUsage(operation, pause, segment)),
-					answerCall: (toolUseId: string, answer: typeof PiActionAnswer.Type) =>
+					answerCall: (toolUseId: string, answer: typeof HarnessActionAnswer.Type) =>
 						Effect.sync(() => alternate.answerCall(toolUseId, answer)),
 					closeUnsubmittedTurn: (operation: string) =>
 						Effect.sync(() => alternate.closeUnsubmitted(operation)),

@@ -69,8 +69,13 @@ import {
 	resolveCatalogModel,
 	supportedProvidersDescription,
 } from "./PiCatalog.ts"
-import { turnOperationId } from "./PiTurn.ts"
-import type { PiActionAnswer, PiParkedCall, PiTurnOutcome, PiTurnRequest } from "./PiTurn.ts"
+import { turnOperationId } from "../Harness/TurnContract.ts"
+import type {
+	HarnessActionAnswer,
+	HarnessParkedCall,
+	HarnessTurnOutcome,
+	HarnessTurnRequest,
+} from "../Harness/TurnContract.ts"
 import { HarnessCallFailed, HarnessLimits } from "../HarnessCall.ts"
 import { allowedHostsOf } from "../Workspace/MachineEgress.ts"
 import { SessionWorkspaces } from "../Workspace/SessionWorkspaces.ts"
@@ -137,7 +142,7 @@ const settleTimeout = Effect.gen(function* () {
 	)
 })
 
-type TurnOutcomeError = Extract<PiTurnOutcome, { readonly ok: false }>["error"]
+type TurnOutcomeError = Extract<HarnessTurnOutcome, { readonly ok: false }>["error"]
 
 const unpublishedTurns = (lastReplyTurn: number, turn: number): ReadonlyArray<string> =>
 	Array.from({ length: Math.max(0, turn - lastReplyTurn - 1) }, (_, i) =>
@@ -348,13 +353,13 @@ export const PiDurableHarnessLive = boundedHarness(
 				Effect.provideService(PublishMcpToolResultDecision, publishMcpResult),
 			)
 
-		const waitOn = (args: TurnArgs, calls: ReadonlyArray<PiParkedCall>) =>
+		const waitOn = (args: TurnArgs, calls: ReadonlyArray<HarnessParkedCall>) =>
 			Effect.gen(function* () {
 				const segment = args.segment
 				const requestId = `${segmentKey(args.session_id, args.turn, segment)}:req:${segment}`
 				const answers: Array<{
 					readonly tool_use_id: string
-					readonly answer: typeof PiActionAnswer.Type
+					readonly answer: typeof HarnessActionAnswer.Type
 				}> = []
 				for (const call of calls) {
 					const confirmation_id = toolConfirmationId(args.session_id, call.tool_use_id)
@@ -650,7 +655,7 @@ export const PiDurableHarnessLive = boundedHarness(
 
 					const tools = version.tools.length === 0 ? undefined : encodeAgentTools(version.tools)
 
-					const request: PiTurnRequest = {
+					const request: HarnessTurnRequest = {
 						...(harness === "pi" ? {} : { harness }),
 						operationId,
 						turn: args.turn,
@@ -675,7 +680,7 @@ export const PiDurableHarnessLive = boundedHarness(
 							executor.recoverTurn(conversation, operationId, harness, args.segment).pipe(
 								Effect.delay(baseDelay),
 								Effect.filterOrFail(
-									(recovered): recovered is PiTurnOutcome => recovered !== null,
+									(recovered): recovered is HarnessTurnOutcome => recovered !== null,
 									() => failed,
 								),
 							),

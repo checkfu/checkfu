@@ -5,7 +5,7 @@ import * as TestClock from "effect/testing/TestClock"
 import { vi } from "vitest"
 import type { AlternateHarnessShape } from "../src/Harness/AlternateHarness.ts"
 import { makeTurnExecutor } from "../src/Harness/TurnExecutor.ts"
-import type { PiTurnOutcome } from "../src/Pi/PiTurn.ts"
+import type { HarnessTurnOutcome } from "../src/Harness/TurnContract.ts"
 
 const call = {
 	tool_use_id: "tu_1_1",
@@ -15,7 +15,7 @@ const call = {
 	input: { id: "42" },
 }
 const usage = { input_tokens: 8, output_tokens: 3 }
-const pause: PiTurnOutcome = { ok: "paused", calls: [call] }
+const pause: HarnessTurnOutcome = { ok: "paused", calls: [call] }
 const answer = { type: "result" as const, text: "Found 42", is_error: false }
 const disconnected = () => Effect.die(new Error("Runtime unavailable"))
 
@@ -97,7 +97,7 @@ it.effect("recovers a positive receipt with a held non-owner probe", () =>
 
 it.effect("waits for the owner when the first probe has only an interrupt fence", () =>
 	Effect.gen(function* () {
-		const interrupted: PiTurnOutcome = { ok: false, error: { _tag: "TurnInterrupted" } }
+		const interrupted: HarnessTurnOutcome = { ok: false, error: { _tag: "TurnInterrupted" } }
 		const fenced = runtime({ recoverTurn: () => Effect.succeed(interrupted) })
 		const live = runtime({ recoverTurn: () => Effect.delay(Effect.succeed(pause), "3 seconds") })
 		const executor = makeTurnExecutor(fenced, live)

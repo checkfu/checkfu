@@ -24,7 +24,7 @@ import SessionProjection from "@deepseek-ai/dsh-session-projection"
 import SystemPrompt from "@deepseek-ai/dsh-system-prompt"
 import ToolRuntime from "@deepseek-ai/dsh-tools"
 import * as Schema from "effect/Schema"
-import type { PiTurnOutcome, PiTurnRequest } from "../../Pi/PiTurn.ts"
+import type { HarnessTurnOutcome, HarnessTurnRequest } from "../TurnContract.ts"
 import { SESSION_OUTPUTS_PATH } from "../../Workspace/SessionOutputs.ts"
 import type { WorkspaceTool } from "../../Workspace/WorkspaceTools.ts"
 import { modelToolText } from "../HarnessTools.ts"
@@ -69,7 +69,7 @@ const usageOf = (parts: ReturnType<typeof assistantParts>) =>
 		},
 	)
 
-const resultOf = (events: ReadonlyArray<SessionEvent>): PiTurnOutcome => {
+const resultOf = (events: ReadonlyArray<SessionEvent>): HarnessTurnOutcome => {
 	const ended = events.find(({ type }) => type === "turn/end")
 	if (ended?.type !== "turn/end") {
 		return interruptedTurn
@@ -113,7 +113,7 @@ export const openDeepSeek = async (options: {
 			readonly setAlarm: (time: number) => Promise<void>
 		}
 	}
-	readonly first: PiTurnRequest
+	readonly first: HarnessTurnRequest
 	readonly publishedSeed?: ReadonlyArray<PublishedTurn>
 	readonly tools: HarnessToolHost
 	readonly apiKey: string | null
@@ -158,7 +158,7 @@ export const openDeepSeek = async (options: {
 	await host.plugin(AgentLoop, { agents: [] })
 
 	let current:
-		| { readonly request: PiTurnRequest; readonly handle: AgentHandle; readonly start: number }
+		| { readonly request: HarnessTurnRequest; readonly handle: AgentHandle; readonly start: number }
 		| undefined
 	const agentOptions = { provider: PROVIDER, model: options.first.modelId, maxTokens: 8192 }
 	const setup = (context: Context) => {
@@ -320,7 +320,7 @@ export const openDeepSeek = async (options: {
 	}
 	const wake = async (
 		handle: AgentHandle,
-		request: PiTurnRequest,
+		request: HarnessTurnRequest,
 		segment: DeepSeekSegment,
 		message: UserMessage,
 	) => {
@@ -333,7 +333,7 @@ export const openDeepSeek = async (options: {
 		}
 	}
 	const resume = async (
-		request: PiTurnRequest,
+		request: HarnessTurnRequest,
 		operation: Exclude<DeepSeekOperation, number>,
 		parked: ParkedTools,
 		handle: AgentHandle,

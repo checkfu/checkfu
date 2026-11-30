@@ -1,16 +1,11 @@
-import { PublishedTurn } from "@checkfu/domain/Session/PublishedTurn"
-import { EnvironmentConfig, MAX_THINKING_TEXT_LENGTH, NonEmptyString } from "@checkfu/sdk/Schemas"
-import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
-import { EnvironmentNetworking } from "@checkfu/domain/Environment/EnvironmentTypes"
-import { AgentToolsText, McpServerBinding } from "@checkfu/domain/Mcp/McpServers"
-import { ModelStopReason, TurnInterrupted } from "@checkfu/domain/Session/Harness.external"
+import { EnvironmentConfig, NonEmptyString } from "@checkfu/sdk/Schemas"
+import { ModelUsage, PositiveInt } from "@checkfu/domain/Session/SessionTypes"
 import {
-	ModelReplyBlockLengths,
-	ModelUsage,
-	PositiveInt,
-	ToolEvent,
-	Unattended,
-} from "@checkfu/domain/Session/SessionTypes"
+	HarnessActionAnswer,
+	HarnessRecoveredTurn,
+	HarnessTurnOutcome,
+	HarnessTurnRequest,
+} from "../Harness/TurnContract.ts"
 import * as Schema from "effect/Schema"
 import { OutputBytes, OutputRead, OutputsListing } from "../Workspace/SessionOutputs.ts"
 import {
@@ -26,10 +21,6 @@ import { OAuthHarnessCalls } from "../Connection/OAuthCalls.ts"
 import { SkillReading } from "../Skills/SkillReader.ts"
 import { RepositoryMount, TurnToken, WorkspacePreparation } from "../Workspace/WorkspaceShapes.ts"
 
-const TURN_OPERATION_PREFIX = "turn:"
-
-export const turnOperationId = (turn: number): string => `${TURN_OPERATION_PREFIX}${turn}`
-
 export const PiAdmittedExecution = Schema.Struct({
 	turn: PositiveInt,
 	operationId: NonEmptyString,
@@ -37,90 +28,7 @@ export const PiAdmittedExecution = Schema.Struct({
 })
 export type PiAdmittedExecution = typeof PiAdmittedExecution.Type
 
-export const McpTurn = Schema.Struct({
-	servers: Schema.Array(McpServerBinding),
-	networking: Schema.NullOr(EnvironmentNetworking),
-})
-export type McpTurn = typeof McpTurn.Type
-
 export const MCP_TURN_KEY = "mcp-turn"
-
-/** Use one operation ID per numbered turn and reuse it when retrying that turn. */
-export const PiTurnRequest = Schema.Struct({
-	harness: Schema.optionalKey(NonEmptyString),
-	operationId: Schema.String,
-	turn: Schema.Finite,
-	provider: Schema.String.check(Schema.isMinLength(1)),
-	modelId: Schema.String,
-	system: Schema.NullOr(Schema.String),
-	systemContext: Schema.optionalKey(Schema.String),
-	unattended: Schema.optionalKey(Unattended),
-	text: Schema.String,
-	unpublishedOperationIds: Schema.Array(Schema.String),
-	published: Schema.optionalKey(Schema.Array(PublishedTurn)),
-	mcp: Schema.optionalKey(McpTurn),
-	tools: Schema.optionalKey(AgentToolsText),
-})
-export type PiTurnRequest = typeof PiTurnRequest.Type
-
-export const PiTurnReply = Schema.Struct({
-	response_started_at: Schema.optionalKey(Schema.Int),
-	thinking: Schema.NullOr(Schema.String.check(Schema.isMaxLength(MAX_THINKING_TEXT_LENGTH))),
-	truncated: Schema.optionalKey(Schema.Literal(true)),
-	text: Schema.String.check(Schema.isMaxLength(MAX_MESSAGE_TEXT_LENGTH)),
-	text_block_lengths: Schema.optionalKey(ModelReplyBlockLengths),
-	...ModelUsage.fields,
-	stop_reason: ModelStopReason,
-})
-
-export const PiTurnFailed = Schema.TaggedStruct("TurnFailed", {
-	error_type: Schema.String,
-	message: Schema.String,
-	terminal: Schema.Boolean,
-	model_usage: Schema.optionalKey(ModelUsage),
-})
-
-export const PiParkedCall = Schema.Struct({
-	tool_use_id: Schema.String,
-	awaits: Schema.Literals(["confirmation", "result"]),
-	name: Schema.String,
-	mcp_server_name: Schema.String,
-	input: Schema.JsonObject,
-})
-export type PiParkedCall = typeof PiParkedCall.Type
-
-export const PiPausedTurn = Schema.Struct({
-	ok: Schema.Literal("paused"),
-	calls: Schema.Array(PiParkedCall),
-	pause_usage: Schema.optionalKey(ModelUsage),
-	tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
-})
-
-export const PiSettledTurn = Schema.Union([
-	Schema.Struct({
-		ok: Schema.Literal(true),
-		reply: PiTurnReply,
-		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
-	}),
-	Schema.Struct({
-		ok: Schema.Literal(false),
-		error: Schema.Union([PiTurnFailed, TurnInterrupted]),
-		tool_events: Schema.optionalKey(Schema.Array(ToolEvent)),
-	}),
-])
-export const PiTurnOutcome = Schema.Union([...PiSettledTurn.members, PiPausedTurn])
-export type PiTurnOutcome = typeof PiTurnOutcome.Type
-
-export const PiActionAnswer = Schema.Union([
-	Schema.Struct({
-		type: Schema.Literal("confirmation"),
-		allow: Schema.Boolean,
-		deny_message: Schema.String,
-	}),
-	Schema.Struct({ type: Schema.Literal("result"), text: Schema.String, is_error: Schema.Boolean }),
-])
-
-export const PiRecoveredTurn = Schema.NullOr(PiTurnOutcome)
 
 const ScopedSecretCall = Schema.Tuple([Schema.String, Schema.String, HeldSecret, PutMode])
 const PutSecretCall = Schema.Union([
@@ -153,13 +61,13 @@ export const PiHarnessCalls = {
 	...OAuthHarnessCalls,
 	recoverTurn: {
 		args: Schema.Tuple([Schema.String, Schema.String, Schema.optionalKey(PositiveInt)]),
-		result: PiRecoveredTurn,
+		result: HarnessRecoveredTurn,
 	},
 	closeUnsubmittedTurn: {
 		args: Schema.Tuple([Schema.String, Schema.String]),
 		result: Schema.Boolean,
 	},
-	runTurn: { args: Schema.Tuple([Schema.String, PiTurnRequest]), result: PiTurnOutcome },
+	runTurn: { args: Schema.Tuple([Schema.String, HarnessTurnRequest]), result: HarnessTurnOutcome },
 	abortTurn: { args: Schema.Tuple([Schema.String, Schema.String]), result: Schema.Boolean },
 	listOutputs: {
 		args: Schema.Tuple([Schema.String, Schema.Int]),
@@ -179,7 +87,7 @@ export const PiHarnessCalls = {
 		result: ModelUsage,
 	},
 	answerCall: {
-		args: Schema.Tuple([Schema.String, Schema.String, PiActionAnswer]),
+		args: Schema.Tuple([Schema.String, Schema.String, HarnessActionAnswer]),
 		result: Schema.Literals(["delivered", "gone"]),
 	},
 	customToolFaults: {

@@ -5,9 +5,9 @@ import { interruptedTurn } from "../src/Harness/HarnessTurn.ts"
 import { cancelOpenCodeOperation, openCodeToolPauses } from "../src/Harness/OpenCodeToolPauses.ts"
 import type { HarnessTurnDriver } from "../src/Harness/HarnessTurn.ts"
 import { PiHarnessCalls } from "../src/Pi/PiTurn.ts"
-import type { PiTurnOutcome, PiTurnRequest } from "../src/Pi/PiTurn.ts"
+import type { HarnessTurnOutcome, HarnessTurnRequest } from "../src/Harness/TurnContract.ts"
 
-const request: PiTurnRequest = {
+const request: HarnessTurnRequest = {
 	harness: "opencode",
 	operationId: "turn:1",
 	turn: 1,
@@ -104,7 +104,7 @@ it("fences an in-flight submission and confirms cancellation once", async () => 
 	const entering = Promise.withResolvers<void>()
 	const release = Promise.withResolvers<void>()
 	const startModel = vi.fn()
-	const submit = vi.fn(async (_request: PiTurnRequest, signal?: AbortSignal) => {
+	const submit = vi.fn(async (_request: HarnessTurnRequest, signal?: AbortSignal) => {
 		entering.resolve()
 		await release.promise
 		signal?.throwIfAborted()
@@ -213,7 +213,7 @@ it.each([
 				is_error: false,
 			},
 		] as const
-		const paused: PiTurnOutcome = {
+		const paused: HarnessTurnOutcome = {
 			ok: "paused",
 			calls: [pendingCall, secondCall],
 			tool_events: toolEvents,
@@ -329,7 +329,7 @@ it.each(["submit", "abort", "reject"] as const)(
 			const cancelled = new Set<string>()
 			const stalled = new Promise<never>(() => {})
 			const entering = Promise.withResolvers<void>()
-			const submit = vi.fn(async (input: PiTurnRequest) => {
+			const submit = vi.fn(async (input: HarnessTurnRequest) => {
 				if (input.turn === 1) {
 					entering.resolve()
 					if (stall === "submit") {
@@ -356,15 +356,15 @@ it.each(["submit", "abort", "reject"] as const)(
 					output_tokens: 1,
 					stop_reason: { type: "end_turn" },
 				},
-			} satisfies PiTurnOutcome
+			} satisfies HarnessTurnOutcome
 			const driver = {
 				submit,
 				abort,
-				settle: async (input: PiTurnRequest) => (input.turn === 1 ? stalled : completed),
+				settle: async (input: HarnessTurnRequest) => (input.turn === 1 ? stalled : completed),
 				alarm,
 			}
 			const open = vi.fn(async () => driver)
-			const markNativeCancelled = vi.fn((input: PiTurnRequest) => {
+			const markNativeCancelled = vi.fn((input: HarnessTurnRequest) => {
 				expect(input.operationId).toBe("turn:1")
 				expect(data.has("harness-outcome:turn:1")).toBe(false)
 				data.set("native-cancelled", input.operationId)
@@ -418,13 +418,13 @@ const successorReply = {
 		output_tokens: 1,
 		stop_reason: { type: "end_turn" },
 	},
-} satisfies PiTurnOutcome
+} satisfies HarnessTurnOutcome
 
 it("reads a successor's settled receipt after an older stop releases a retry", async () => {
 	const stopping = Promise.withResolvers<boolean>()
-	const reply = Promise.withResolvers<PiTurnOutcome>()
+	const reply = Promise.withResolvers<HarnessTurnOutcome>()
 	const submitted = Promise.withResolvers<void>()
-	const submit = vi.fn(async (input: PiTurnRequest) => {
+	const submit = vi.fn(async (input: HarnessTurnRequest) => {
 		if (input.turn === 2) {
 			submitted.resolve()
 		}
@@ -458,7 +458,7 @@ it("holds a successor that entered the workspace before an older stop began", as
 	const admitted = Promise.withResolvers<boolean>()
 	const stopping = Promise.withResolvers<boolean>()
 	const nativeStop = Promise.withResolvers<void>()
-	const submit = vi.fn(async (_input: PiTurnRequest) => {})
+	const submit = vi.fn(async (_input: HarnessTurnRequest) => {})
 	const { turns, enter } = fixture(
 		async () => ({
 			submit,

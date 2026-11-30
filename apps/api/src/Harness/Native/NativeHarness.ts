@@ -4,7 +4,7 @@ import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import type { NativeStepRequest, NativeStepResult } from "@checkfu/native-harness/protocol"
 import { addModelUsage } from "@checkfu/sdk/Schemas"
 import type { ModelUsage } from "@checkfu/sdk/Schemas"
-import type { PiTurnRequest } from "../../Pi/PiTurn.ts"
+import type { HarnessTurnRequest } from "../TurnContract.ts"
 import { openSteppedHarness } from "../SteppedHarness.ts"
 import type { SteppedHarnessContext } from "../SteppedHarness.ts"
 import { modelToolText } from "../HarnessTools.ts"
@@ -23,7 +23,7 @@ const zeroUsage = { input_tokens: 0, output_tokens: 0 }
 
 export const openNativeHarness = (options: {
 	readonly ctx: RawObject
-	readonly first: PiTurnRequest
+	readonly first: HarnessTurnRequest
 	readonly harness: NativeStepRequest["harness"]
 	readonly tools: HarnessToolHost
 	readonly binding: NativeModelBinding
