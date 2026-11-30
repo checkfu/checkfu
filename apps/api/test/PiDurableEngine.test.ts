@@ -7,7 +7,7 @@ import { CreateAgent } from "@checkfu/domain/Agent/CreateAgent.command"
 import { CreateAgentDecision } from "@checkfu/domain/Agent/CreateAgent.decision"
 import { Harness, clampHarnessReply } from "@checkfu/domain/Session/Harness.external"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
-import { MAX_THINKING_TEXT_LENGTH } from "@checkfu/sdk/Schemas"
+import { MAX_THINKING_TEXT_LENGTH, ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import type { AssistantMessage, TranscriptContext } from "@earendil-works/pi-ai"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
@@ -2652,6 +2652,46 @@ describe("turn engine", () => {
 			error: { _tag: "TurnInterrupted" },
 		})
 	}, 20_000)
+
+	it("replays a completed turn after its model credential is revoked", async () => {
+		const prompts: Array<string> = []
+		const inner = await createInMemoryPiDurableBackend(
+			makeScriptedPiModels(async (model, context) => {
+				const prompt = extractLastUserText(context)
+				prompts.push(prompt)
+				return makeAssistantReply(model, null, `Echo: ${prompt}`, 1, 1)
+			}),
+		)
+		let active = true
+		const backend = { ...inner, hasModelCredential: async () => active }
+		const first: HarnessTurnRequest = {
+			operationId: "turn:1",
+			turn: 1,
+			unpublishedOperationIds: [],
+			provider: "openai",
+			modelId: "gpt-4o-mini",
+			modelCredentialId: ProviderCredentialId.make("pcrd_00000000000000000000000000000001"),
+			system: null,
+			text: "Prepare a reading list.",
+		}
+		try {
+			const completed = await Effect.runPromise(runPiDurableTurn(backend, first))
+			expect(completed).toMatchObject({
+				ok: true,
+				reply: { text: "Echo: Prepare a reading list." },
+			})
+			active = false
+			expect(await Effect.runPromise(runPiDurableTurn(backend, first))).toEqual(completed)
+			const next = { ...first, operationId: "turn:2", turn: 2, text: "Add one more item." }
+			expect(await Effect.runPromise(runPiDurableTurn(backend, next))).toMatchObject({
+				ok: false,
+				error: { _tag: "TurnFailed", error_type: "model_credential_unavailable" },
+			})
+			expect(prompts).toEqual([first.text])
+		} finally {
+			await inner.close()
+		}
+	})
 
 	it("refuses older turns and different operation IDs for one turn while it is running", async () => {
 		const prompts: Array<string> = []

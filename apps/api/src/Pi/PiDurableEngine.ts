@@ -1,6 +1,7 @@
 import { boundToolEvents } from "@checkfu/domain/Session/ToolEventBounds"
 import type { McpToolOf, TurnCalls } from "@checkfu/domain/Session/ToolEventBounds"
 import type { ModelUsage, ToolEvent } from "@checkfu/domain/Session/SessionTypes"
+import type { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context"
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai"
 import { estimateTextTokens } from "@earendil-works/pi-ai/utils/estimate"
@@ -48,11 +49,13 @@ import {
 	pauseTurnUsage,
 	settleTurnUsage,
 } from "./PiTurnUsage.ts"
+import { failedHarnessTurn } from "../Harness/HarnessTurn.ts"
 import type { HarnessTurnOutcome, HarnessTurnRequest } from "../Harness/TurnContract.ts"
 
 export interface PiDurableBackend {
 	readonly withLock: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
 	readonly hasApiKey: (provider: string) => boolean
+	readonly hasModelCredential?: (id: ProviderCredentialId, provider: string) => Promise<boolean>
 	readonly missingCredentialsMessage?: (provider: string) => string
 	readonly isCancelled: (operationId: string) => boolean
 	readonly enterWorkspace: (turn: number, operationId: string) => Promise<boolean>
@@ -541,7 +544,7 @@ const admissionsOf = (backend: PiDurableBackend) => {
 	return created
 }
 
-type PiTurnAdmission = boolean | "missing_key" | "turn_conflict"
+type PiTurnAdmission = boolean | "missing_key" | "missing_model_credential" | "turn_conflict"
 
 const admitPiTurn = (
 	backend: PiDurableBackend,
@@ -598,8 +601,15 @@ const admitPiTurnUnderWay = (
 						if (backend.isCancelled(operationId)) {
 							return false
 						}
-						if (request.modelCredentialId === undefined && !backend.hasApiKey(request.provider)) {
-							return "missing_key"
+						const credential = request.modelCredentialId
+						if (credential === undefined) {
+							if (!backend.hasApiKey(request.provider)) {
+								return "missing_key"
+							}
+						} else if (
+							(await backend.hasModelCredential?.(credential, request.provider)) !== true
+						) {
+							return "missing_model_credential"
 						}
 					}
 					const savedTurn = await operationTurn(pi, operationId)
@@ -865,6 +875,13 @@ export const runPiDurableTurn = Effect.fn("PiDurableEngine.runTurn")(function* (
 ): Effect.fn.Return<HarnessTurnOutcome> {
 	const operationId = request.operationId
 	const admitted = yield* admitPiTurn(backend, request)
+	if (admitted === "missing_model_credential") {
+		return failedHarnessTurn(
+			"model_credential_unavailable",
+			"This session’s model credential is no longer available. Choose an active model credential on the agent and start a new session.",
+			false,
+		)
+	}
 	if (admitted === "missing_key") {
 		const fallbackCheck = checkCatalogProviderCredentials(request.provider, { env: {} })
 		const message =
