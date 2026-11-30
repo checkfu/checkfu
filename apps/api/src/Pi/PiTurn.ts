@@ -29,6 +29,13 @@ const TURN_OPERATION_PREFIX = "turn:"
 
 export const turnOperationId = (turn: number): string => `${TURN_OPERATION_PREFIX}${turn}`
 
+export const PiAdmittedExecution = Schema.Struct({
+	turn: PositiveInt,
+	operationId: NonEmptyString,
+	segment: PositiveInt,
+})
+export type PiAdmittedExecution = typeof PiAdmittedExecution.Type
+
 export const McpTurn = Schema.Struct({
 	servers: Schema.Array(McpServerBinding),
 	networking: Schema.NullOr(EnvironmentNetworking),

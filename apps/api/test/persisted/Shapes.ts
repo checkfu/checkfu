@@ -21,7 +21,7 @@ import { ArtifactLinkClaims } from "../../src/Content/ArtifactLink.ts"
 import { Vaults } from "@checkfu/domain/Vaults.model"
 import { CHECKFU_PI_DOCS } from "../../src/Pi/PiDocRegistry.ts"
 import type { CheckfuPiDocSpec } from "../../src/Pi/PiDocRegistry.ts"
-import { PiHarnessCalls, PiSettledTurn } from "../../src/Pi/PiTurn.ts"
+import { PiAdmittedExecution, PiHarnessCalls, PiSettledTurn } from "../../src/Pi/PiTurn.ts"
 import { ModelUsage, PositiveInt } from "@checkfu/sdk/Schemas"
 import { HarnessPauseRow } from "../../src/Harness/AlternateTurns.ts"
 import { HarnessActionRow } from "../../src/Harness/ToolActions.ts"
@@ -466,6 +466,7 @@ const API_CALLS: ReadonlyArray<PersistedShape> = Object.entries(ApiCalls).flatMa
 
 const HARNESS_RECORDS: ReadonlyArray<PersistedShape> = Object.entries({
 	action: HarnessActionRow,
+	"pi-admitted-execution": PiAdmittedExecution,
 	outcome: PiSettledTurn,
 	pause: HarnessPauseRow,
 	"pause-usage": ModelUsage,

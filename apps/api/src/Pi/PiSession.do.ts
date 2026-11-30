@@ -50,7 +50,7 @@ import { previewModelRequests } from "./PiEventPreviews.ts"
 import { recordModelRequests } from "./PiModelUsage.ts"
 import type { PreviewPacket } from "./PiEventPreviews.ts"
 import { createCheckfuRegistry } from "./PiRefusals.ts"
-import { MCP_TURN_KEY, turnOperationId } from "./PiTurn.ts"
+import { MCP_TURN_KEY, PiAdmittedExecution } from "./PiTurn.ts"
 import type { PiActionAnswer, PiTurnOutcome, PiTurnRequest } from "./PiTurn.ts"
 import { turnCallLog } from "./PiTurnCalls.ts"
 import { SqliteTurnFence } from "./TurnFence.ts"
@@ -67,13 +67,9 @@ class PiSessionHost {
 	}
 }
 
-const ADMITTED_TURN = "workspace-turn"
 const ADMITTED_EXECUTION = "workspace-execution"
 
-interface AdmittedExecution {
-	readonly turn: number
-	readonly operationId: string
-}
+const decodeAdmittedExecution = Schema.decodeUnknownSync(Schema.UndefinedOr(PiAdmittedExecution))
 const AGENT_TOOLS = "agent-tools"
 const UNATTENDED = "unattended"
 const decodeUnattended = Schema.decodeUnknownOption(Unattended)
@@ -249,17 +245,10 @@ export const PiSessionLive = PiSession.make(
 				const workspaceStub = placedStub(workspaces, where)
 				const workspace = () => workspaceStub(sessionId)
 				const workspaceDeclarations = yield* Effect.promise(() => workspaceToolDeclarations())
-				const admittedExecution = () => rawCtx.storage.kv.get<AdmittedExecution>(ADMITTED_EXECUTION)
-				const legacyAdmittedTurn = () => rawCtx.storage.kv.get<number>(ADMITTED_TURN)
-				const admittedTurn = (): number => admittedExecution()?.turn ?? legacyAdmittedTurn() ?? 0
-				const currentOperationId = (): string | null => {
-					const execution = admittedExecution()
-					if (execution !== undefined) {
-						return execution.operationId
-					}
-					const previousTurn = legacyAdmittedTurn()
-					return previousTurn === undefined ? null : turnOperationId(previousTurn)
-				}
+				const admittedExecution = () =>
+					decodeAdmittedExecution(rawCtx.storage.kv.get(ADMITTED_EXECUTION))
+				const admittedTurn = (): number => admittedExecution()?.turn ?? 0
+				const currentOperationId = (): string | null => admittedExecution()?.operationId ?? null
 				const previews = yield* PubSub.sliding<PreviewPacket>(128)
 				const turnCalls = turnCallLog({
 					exec: (query, ...bindings) => rawCtx.storage.sql.exec(query, ...bindings),
@@ -384,7 +373,7 @@ export const PiSessionLive = PiSession.make(
 								},
 							),
 							sessionId,
-							admittedTurn,
+							admittedExecution,
 							(packet) => {
 								PubSub.publishUnsafe(previews, packet)
 							},
@@ -432,8 +421,11 @@ export const PiSessionLive = PiSession.make(
 					async (turn, operationId) => {
 						const entered = await runPromise(workspace().enter({ turn }))
 						if (entered) {
-							rawCtx.storage.kv.put<AdmittedExecution>(ADMITTED_EXECUTION, { turn, operationId })
-							rawCtx.storage.kv.put(ADMITTED_TURN, turn)
+							rawCtx.storage.kv.put<PiAdmittedExecution>(ADMITTED_EXECUTION, {
+								turn,
+								operationId,
+								segment: 1,
+							})
 						}
 						return entered
 					},
@@ -443,6 +435,15 @@ export const PiSessionLive = PiSession.make(
 				)
 				const backend: PiDurableBackend = {
 					...harnessBackend,
+					enterPreviewSegment: (operationId, segment) => {
+						const current = admittedExecution()
+						if (current?.operationId === operationId && current.segment < segment) {
+							rawCtx.storage.kv.put<PiAdmittedExecution>(ADMITTED_EXECUTION, {
+								...current,
+								segment,
+							})
+						}
+					},
 					turnCalls,
 					publishMcp: async (request) => {
 						if (request.unattended !== undefined && unattended === undefined) {

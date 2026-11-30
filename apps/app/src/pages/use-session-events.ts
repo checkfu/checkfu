@@ -103,17 +103,24 @@ export function useSessionEvents({
 		}
 		const receive = (event: JsonSessionEvent) => {
 			batch.add([event])
-			if (event.type === "agent.message" || event.type === "span.model_request_end") {
-				batch.flush()
-				setPreview(undefined)
-			}
 			if (
+				event.type === "agent.message" ||
+				event.type === "span.model_request_end" ||
 				event.type === "user.tool_confirmation" ||
 				event.type === "user.custom_tool_result" ||
 				event.type === "session.status_idle"
 			) {
 				batch.flush()
 			}
+			setPreview((current) => {
+				if (event.type === "span.model_request_end") {
+					return undefined
+				}
+				if (event.type === "agent.message") {
+					return current?.id === event.id ? undefined : current
+				}
+				return accumulateSessionEvent(current, event)
+			})
 			if (CHANGES_SNAPSHOT.has(event.type)) {
 				resync()
 			}

@@ -154,7 +154,11 @@ import {
 	toApiError,
 } from "./HttpHelpers.ts"
 import { LIST_PAGE_BYTES, hydratePage, listPage, makeLister } from "./Listing.ts"
-import { SessionPreviewSource } from "./SessionPreviewSource.ts"
+import {
+	previewBoundaries,
+	sessionPreviewOrder,
+	SessionPreviewSource,
+} from "./SessionPreviewSource.ts"
 import { ViewEventsOverObjectSockets, objectSocketChanges } from "./ObjectSocketEvents.ts"
 
 export const SSE_CATCHUP_PAGE_SIZE = 100
@@ -1625,8 +1629,29 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 						).pipe(Stream.tap((entry) => Effect.sync(() => (cursor = entry.envelope.seq))))
 					const deltaTypes = query["event_deltas[]"] ?? []
 					let caughtUp = false
-					const offsets = new Map<string, number>()
-					const finished = new Set<string>()
+					let observedBoundary = false
+					const previewOrder = sessionPreviewOrder(id, deltaTypes, from === 0)
+					const previewBoundary = (entry: SessionEventEntry) =>
+						previewBoundaries.some(({ _tag }) => _tag === entry.event._tag)
+					const previewSeed =
+						deltaTypes.length > 0 && cursor > 0 && cursor === from
+							? Stream.fromEffect(
+									sessionViews.list(ref, {
+										after: cursor + 1,
+										take: SSE_CATCHUP_PAGE_SIZE,
+										order: "desc",
+									}),
+								).pipe(
+									Stream.catchCause(() => Stream.empty),
+									Stream.map(
+										({ entries }) =>
+											({
+												type: "seed",
+												entries: entries.filter(previewBoundary).reverse(),
+											}) as const,
+									),
+								)
+							: Stream.empty
 					const previews = Stream.suspend(() => {
 						const pinned = head.state
 						const source =
@@ -1641,39 +1666,8 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 									)
 						return source.pipe(
 							Stream.catchCause(() => Stream.empty),
-							Stream.filter(({ event, offset }) => {
-								if (!caughtUp) {
-									return false
-								}
-								if (event.type === "event_start") {
-									if (
-										finished.has(event.event.id) ||
-										offsets.has(event.event.id) ||
-										!deltaTypes.includes(event.event.type)
-									) {
-										return false
-									}
-									if (offsets.size >= 32) {
-										offsets.clear()
-									}
-									offsets.set(event.event.id, 0)
-									return true
-								}
-								if (offsets.get(event.event_id) !== offset - 1) {
-									offsets.delete(event.event_id)
-									return false
-								}
-								offsets.set(event.event_id, offset)
-								return true
-							}),
-							Stream.map(({ event }) =>
-								Sse.encoder.write({
-									_tag: "Event",
-									id: undefined,
-									event: event.type,
-									data: JSON.stringify(event),
-								}),
-							),
+							Stream.filter(() => caughtUp),
+							Stream.map((packet) => ({ type: "preview", packet }) as const),
 						)
 					})
 					const catchUp = cursor < head.cursor ? pagesAfterCursor("empty") : Stream.empty
@@ -1703,39 +1697,63 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					).pipe(
 						Stream.takeUntil((entry) => entry.event._tag === "session.archived"),
 						Stream.filter((entry) => entry.envelope.seq > from),
-						Stream.mapEffect(publishedEvent),
-						Stream.map((payload) => {
-							if (
-								deltaTypes.length > 0 &&
-								(payload.type === "agent.message" || payload.type === "agent.thinking")
-							) {
-								offsets.delete(payload.id)
-								if (finished.size >= 32) {
-									finished.delete(finished.values().next().value ?? "")
-								}
-								finished.add(payload.id)
-							}
-							return Sse.encoder.write({
-								_tag: "Event",
-								id: String(payload.seq),
-								event: payload.type,
-								data: encodeSessionEventJson(payload),
-							})
-						}),
+						Stream.mapEffect((entry) =>
+							Effect.map(
+								publishedEvent(entry),
+								(payload) => ({ type: "committed", entry, payload }) as const,
+							),
+						),
 						Stream.interruptWhen(Effect.sleep(sseMaxConnectionDuration)),
+					)
+					const ordered = (
+						deltaTypes.length === 0
+							? frames
+							: Stream.merge(frames, Stream.merge(previews, previewSeed), { haltStrategy: "left" })
+					).pipe(
+						Stream.map((frame) => {
+							if (frame.type === "committed" && previewBoundary(frame.entry)) {
+								observedBoundary = true
+							}
+							const ready =
+								frame.type === "preview"
+									? previewOrder.preview(frame.packet)
+									: frame.type === "seed"
+										? observedBoundary
+											? []
+											: previewOrder.seed(frame.entries, (entry) => serializeSessionEvent(entry).id)
+										: deltaTypes.length > 0
+											? previewOrder.committed(frame.entry.event, frame.payload.id)
+											: []
+							const deltas = ready.map((event) =>
+								Sse.encoder.write({
+									_tag: "Event",
+									id: undefined,
+									event: event.type,
+									data: JSON.stringify(event),
+								}),
+							)
+							if (frame.type !== "committed") {
+								return deltas
+							}
+							const { payload } = frame
+							return [
+								Sse.encoder.write({
+									_tag: "Event",
+									id: String(payload.seq),
+									event: payload.type,
+									data: encodeSessionEventJson(payload),
+								}),
+								...deltas,
+							]
+						}),
+						Stream.flattenIterable,
 					)
 					const keepalive = Stream.tick(sseKeepaliveInterval).pipe(
 						Stream.drop(1),
 						Stream.as(SSE_KEEPALIVE_FRAME),
 					)
 					return HttpServerResponse.stream(
-						Stream.merge(
-							deltaTypes.length === 0
-								? frames
-								: Stream.merge(frames, previews, { haltStrategy: "left" }),
-							keepalive,
-							{ haltStrategy: "left" },
-						).pipe(Stream.encodeText),
+						Stream.merge(ordered, keepalive, { haltStrategy: "left" }).pipe(Stream.encodeText),
 						{
 							status: 200,
 							headers: {

@@ -56,6 +56,7 @@ export interface PiDurableBackend {
 	readonly missingCredentialsMessage?: (provider: string) => string
 	readonly isCancelled: (operationId: string) => boolean
 	readonly enterWorkspace: (turn: number, operationId: string) => Promise<boolean>
+	readonly enterPreviewSegment?: (operationId: string, segment: number) => void
 	readonly pi: () => Promise<Harness>
 	readonly ensureRoot: (agent: AgentChange) => Promise<void>
 	readonly submit: (text: string, operationId: string) => Promise<void>
@@ -786,6 +787,9 @@ export const recoverPiDurableTurn = Effect.fn("PiDurableEngine.recoverTurn")(fun
 				}
 			}
 			if ((await submissionOf(pi, operationId)) !== undefined) {
+				if (segment !== undefined && !backend.isCancelled(operationId)) {
+					backend.enterPreviewSegment?.(operationId, segment)
+				}
 				return "submitted" as const
 			}
 			return backend.isCancelled(operationId) ? ("cancelled" as const) : ("absent" as const)
