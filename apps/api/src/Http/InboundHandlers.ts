@@ -1,6 +1,7 @@
 import * as ByteSize from "effect/ByteSize"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
+import * as Redacted from "effect/Redacted"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
@@ -20,11 +21,46 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 		Effect.gen(function* () {
 			const random = yield* SecureRandom.SecureRandom
 			return handlers
+				.handle("list", ({ query }) =>
+					Effect.flatMap(service, (inbound) => inbound.list(query.cursor)),
+				)
 				.handle("create", ({ payload }) =>
 					Effect.gen(function* () {
 						const inbound = yield* service
 						const binding = yield* inbound.create(yield* randomId(random, "inb"), payload)
 						return binding === null ? yield* reject(404, "Active deployment not found.") : binding
+					}),
+				)
+				.handle("setup", ({ params }) =>
+					Effect.gen(function* () {
+						const inbound = yield* service
+						const setup = yield* inbound.setup(params.binding_id)
+						return setup === null ? yield* reject(404, "Setup not found.") : setup
+					}),
+				)
+				.handle("confirm", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const inbound = yield* service
+						if (
+							!(yield* inbound.confirm(
+								params.binding_id,
+								Redacted.value(payload.verification_token),
+							))
+						) {
+							return yield* reject(409, "The verification token is unavailable or does not match.")
+						}
+					}),
+				)
+				.handle("set_signing_secret", ({ params, payload }) =>
+					Effect.gen(function* () {
+						const inbound = yield* service
+						const saved = yield* inbound.setSigningSecret(
+							params.binding_id,
+							Redacted.value(payload.signing_secret),
+						)
+						if (!saved) {
+							return yield* reject(404, "Linear endpoint not found.")
+						}
 					}),
 				)
 				.handle("revoke", ({ params }) =>
@@ -39,6 +75,9 @@ const signatureHeaders = [
 	"webhook-signature",
 	"x-signature-ed25519",
 	"x-signature-timestamp",
+	"x-hub-signature-256",
+	"linear-signature",
+	"x-notion-signature",
 ] as const
 
 export const InboundDeliveriesLive = HttpApiBuilder.group(

@@ -15,6 +15,7 @@ import {
 	KeyRoundIcon,
 	LogOutIcon,
 	MessagesSquareIcon,
+	PlugIcon,
 	WebhookIcon,
 } from "lucide-react"
 import type * as React from "react"
@@ -74,6 +75,11 @@ export function Layout(): React.JSX.Element {
 					<NavItem>
 						<Link to="/vaults">
 							<KeyRoundIcon /> Vaults
+						</Link>
+					</NavItem>
+					<NavItem>
+						<Link to="/integrations">
+							<PlugIcon /> Integrations
 						</Link>
 					</NavItem>
 					<NavItem>
