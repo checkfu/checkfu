@@ -59,6 +59,7 @@ describe("coding through real clients and native Workers", () => {
 				tags: [
 					"acceptance",
 					`coding-task-${surface}`,
+					`file-mount-${surface}`,
 					...(surface === "yaml" ? [] : [`output-history-${surface}`]),
 				],
 			},

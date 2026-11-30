@@ -83,6 +83,9 @@ const features = {
 	"coding-task": {
 		promise: "Fix an attached coding project, follow up and independently run both saved versions",
 	},
+	"file-mount": {
+		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
+	},
 	"output-history": {
 		promise:
 			"Page through saved captures, read the original bytes, and omit deleted files without losing the remaining captures",
@@ -1091,12 +1094,38 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "file-mount",
+		feature: "file-mount",
 		group: "machines",
 		file: suite.machines,
-		promise: "Read uploaded files in an agent and retain their bytes after a refused write",
+		promise: features["file-mount"].promise,
 		surfaces: ["api"],
 		boundary: "authenticated HTTP; real Workers/storage/sandbox and model protocol fixture",
 	},
+	{
+		id: "file-mount-ui",
+		feature: "file-mount",
+		group: "browser",
+		file: suite.codingBrowser,
+		promise: features["file-mount"].promise,
+		surfaces: ["ui"],
+		boundary:
+			"Chrome uploads both source files and sets their mount paths before sending the task. Native Workers and a Linux workspace refuse the attempted write. Independent HTTP checks the uploaded bytes.",
+	},
+	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
+		id: `file-mount-${surface}`,
+		feature: "file-mount",
+		usesPackageCandidates: true,
+		group: surface === "cli" || surface === "yaml" ? "coding-cli-yaml" : "coding-sdk-mcp",
+		file: suite.codingClients,
+		promise: features["file-mount"].promise,
+		surfaces: [surface],
+		boundary:
+			surface === "mcp"
+				? "An independent MCP client sets the mount paths and sends the task. Binary upload and source byte checks use HTTP. Native Workers and a Linux workspace refuse the attempted write."
+				: surface === "yaml"
+					? "YAML session and message bodies through the installed CLI set the mount paths and send the task. Native Workers and a Linux workspace refuse the attempted write. Independent HTTP checks the uploaded bytes."
+					: "The installed client uploads the files, sets their mount paths and sends the task. Native Workers and a Linux workspace refuse the attempted write. Independent HTTP checks the uploaded bytes.",
+	})),
 	{
 		id: "automation-session-inputs",
 		group: "api",

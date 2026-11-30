@@ -825,3 +825,38 @@ it("does not qualify output history on sibling surfaces when only the installed 
 	}
 	expect(report.blockers.map(({ id }) => id)).toContain("output-history")
 })
+
+it("requires a mounted-file case for the YAML surface through the installed client", () => {
+	const journey = journeys.find(({ id }) => id === "file-mount-yaml")!
+	const integrity = "sha512-qualified"
+	const base = execution()
+	const assertion = base.runner!.testResults[0]!.assertionResults[0]!
+	const mountedFiles = (tags: ReadonlyArray<string>) =>
+		matrix(
+			source,
+			[
+				{
+					...base,
+					group: journey.group,
+					command: command(journey.group),
+					runner: {
+						success: true,
+						testResults: [
+							{
+								name: `/checkout/${journey.file}`,
+								assertionResults: [{ ...assertion, tags, meta: { candidateIntegrity: integrity } }],
+							},
+						],
+					},
+				},
+			],
+			{ integrity },
+		).cells.find(({ id }) => id === "file-mount")?.surfaces
+
+	expect(mountedFiles(["acceptance", "coding-task-yaml"])?.yaml?.status).toBe("unverified")
+	const verified = mountedFiles(["acceptance", "coding-task-yaml", journey.id])
+	expect(verified?.yaml).toEqual({ status: "passed", cases: [journey.id] })
+	for (const surface of ["api", "cli", "mcp", "sdk", "ui"] as const) {
+		expect(verified?.[surface]?.status).toBe("unverified")
+	}
+})
