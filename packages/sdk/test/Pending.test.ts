@@ -509,9 +509,44 @@ interface PollDelayCase {
 	readonly timeout: number
 	readonly retries?: number
 	readonly error?: string
+	readonly initialDelay?: number | "default"
+	readonly maxDelay?: number
 }
 
 const delayCases: ReadonlyArray<PollDelayCase> = [
+	{
+		name: "a cap below the configured initial delay",
+		replies: [() => pendingReadFailure(503), () => pendingReadFailure(503)],
+		calls: [0, 10, 20],
+		timeout: 180,
+		initialDelay: 500,
+		maxDelay: 10,
+	},
+	{
+		name: "a cap below the default initial delay",
+		replies: [() => pendingReadFailure(503)],
+		calls: [0, 10],
+		timeout: 180,
+		initialDelay: "default",
+		maxDelay: 10,
+	},
+	{
+		name: "the first ready read without delay",
+		replies: [],
+		calls: [0],
+		timeout: 5,
+		initialDelay: 500,
+		maxDelay: 10,
+	},
+	{
+		name: "an overall deadline below the capped first delay",
+		replies: [() => pendingReadFailure(503)],
+		calls: [0],
+		timeout: 5,
+		initialDelay: 500,
+		maxDelay: 10,
+		error: "APIConnectionTimeoutError",
+	},
 	{
 		name: "Retry-After seconds",
 		replies: [() => pendingReadFailure(429, { "retry-after": "1" })],
@@ -523,6 +558,8 @@ const delayCases: ReadonlyArray<PollDelayCase> = [
 		replies: [() => pendingReadFailure(503, { "retry-after-ms": "60" })],
 		calls: [0, 60],
 		timeout: 100,
+		initialDelay: 500,
+		maxDelay: 10,
 	},
 	{
 		name: "Retry-After seconds with a blank millisecond header",
@@ -589,15 +626,15 @@ const delayCases: ReadonlyArray<PollDelayCase> = [
 describe.each(["Promise", "Effect"] as const)("%s pending resource polling delays", (facade) => {
 	const wait = async (
 		fetch: typeof globalThis.fetch,
-		options: { readonly timeout: number; readonly retries?: number },
+		options: Pick<PollDelayCase, "timeout" | "retries" | "initialDelay" | "maxDelay">,
 		signal?: AbortSignal,
 	) => {
 		const config = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch }
 		const waiting = {
 			until: (environment: { readonly version: number }) => environment.version >= 2,
 			timeout: options.timeout,
-			initialDelay: 10,
-			maxDelay: 20,
+			...(options.initialDelay === "default" ? {} : { initialDelay: options.initialDelay ?? 10 }),
+			maxDelay: options.maxDelay ?? 20,
 			requestOptions: { maxRetries: options.retries ?? 0 },
 		}
 		if (facade === "Promise") {
@@ -621,7 +658,7 @@ describe.each(["Promise", "Effect"] as const)("%s pending resource polling delay
 
 	it.each(delayCases)(
 		"honors $name",
-		async ({ replies, calls, timeout, retries, error: expectedError }) => {
+		async ({ replies, calls, error: expectedError, ...options }) => {
 			vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
 			vi.setSystemTime(pollStart)
 			try {
@@ -634,14 +671,11 @@ describe.each(["Promise", "Effect"] as const)("%s pending resource polling delay
 					observed.push(Date.now() - pollStart)
 					return reply === undefined ? Response.json(settledEnvironment) : reply()
 				}
-				const outcome = wait(fetch, {
-					timeout,
-					...(retries === undefined ? {} : { retries }),
-				}).then(
+				const outcome = wait(fetch, options).then(
 					(value) => ({ value }),
 					(error: unknown) => ({ failure: error }),
 				)
-				await vi.advanceTimersByTimeAsync(timeout)
+				await vi.advanceTimersByTimeAsync(options.timeout)
 				expect(observed).toEqual(calls)
 				if (expectedError === undefined) {
 					expect(await outcome).toMatchObject({ value: { id: pendingEnvironment.id, version: 2 } })
