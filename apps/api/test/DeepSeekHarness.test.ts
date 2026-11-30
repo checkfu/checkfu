@@ -1,4 +1,7 @@
-import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
+import {
+	MAX_MESSAGE_TEXT_LENGTH,
+	MAX_TOOL_RESULT_TEXT_LENGTH,
+} from "@checkfu/domain/Session/SessionTypes"
 import { expect, it, vi } from "vitest"
 import { openDeepSeek } from "../src/Harness/DeepSeek/DeepSeek.ts"
 import type { HarnessToolHost } from "../src/Harness/HarnessTools.ts"
@@ -305,6 +308,83 @@ const approvalCases = [
 	{ mode: "deny", awaits: "confirmation", text: "Tool denied.", isError: true },
 	{ mode: "result", awaits: "result", text: "Owner supplied the result.", isError: false },
 ] as const
+
+it.each([
+	{ paused: false, truncated: false, isError: false },
+	{ paused: false, truncated: true, isError: true },
+	{ paused: true, truncated: true, isError: false },
+] as const)(
+	"shows whether the DeepSeek tool result is partial ($paused, $truncated, $isError)",
+	async ({ paused, truncated, isError }) => {
+		const providerId = "toolu_report_text"
+		const tool = {
+			name: "read_report",
+			description: "Read a report.",
+			parameters: { type: "object" },
+		} as const
+		const provider = await startScriptedMessagesServer(({ body }) =>
+			body.includes(`"tool_use_id":"${providerId}"`)
+				? { text: "I read the result." }
+				: { tool: tool.name, id: providerId, input: {} },
+		)
+		const text = "x".repeat(MAX_TOOL_RESULT_TEXT_LENGTH)
+		const notice = "\n[Tool result truncated.]"
+		const expected = truncated ? text.slice(0, -notice.length) + notice : text
+		const action = {
+			tool_use_id: "tool_1_1",
+			awaits: "confirmation",
+			name: tool.name,
+			mcp_server_name: "reporting",
+			input: {},
+		} as const
+		let answered = !paused
+		let executions = 0
+		try {
+			const { driver, reopen } = await fixture(provider.baseUrl, undefined, undefined, undefined, {
+				list: async () => [tool],
+				call: async () => {
+					if (!answered) {
+						return { kind: "paused", action }
+					}
+					executions += 1
+					return {
+						kind: "result",
+						result: { content: [{ type: "text", text }], isError },
+						...(truncated ? { truncated: true } : {}),
+					}
+				},
+			})
+			const signal = new AbortController().signal
+			await driver.submit(first, signal)
+			if (paused) {
+				await expect(driver.settle(first, signal)).resolves.toMatchObject({
+					ok: "paused",
+					calls: [action],
+				})
+				answered = true
+				const recovered = await reopen()
+				await recovered.submit(first, signal)
+				await expect(recovered.settle(first, signal)).resolves.toMatchObject({ ok: true })
+			} else {
+				await expect(driver.settle(first, signal)).resolves.toMatchObject({ ok: true })
+			}
+			expect(provider.calls).toHaveLength(2)
+			expect(provider.calls[1]?.body).toContain(`"tool_use_id":"${providerId}"`)
+			expect(provider.calls[1]?.body).toContain(`"is_error":${String(isError)}`)
+			expect(provider.calls[1]?.body).toContain(
+				JSON.stringify(isError ? `Error: ${expected}` : expected),
+			)
+			expect(executions).toBe(1)
+			const recovered = await reopen()
+			await recovered.submit(first, signal)
+			await expect(recovered.settle(first, signal)).resolves.toMatchObject({ ok: true })
+			expect(provider.calls).toHaveLength(2)
+			expect(executions).toBe(1)
+		} finally {
+			await provider.close()
+		}
+	},
+)
 
 it.each(approvalCases)("resumes a DeepSeek $mode tool after cold recovery", async (scenario) => {
 	const providerId = "toolu_checkfu_approval"

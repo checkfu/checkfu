@@ -2,6 +2,7 @@ import type { DurableObjectState } from "@alchemy.run/cloudflare"
 import type { SessionRequest } from "@opencode/plugin/promise/session"
 import type { PiParkedCall, PiTurnRequest } from "../Pi/PiTurn.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../Workspace/WorkspaceTools.ts"
+import { modelToolText } from "./HarnessTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessParkedOutcome } from "./HarnessTurn.ts"
@@ -55,9 +56,6 @@ export const cancelOpenCodeOperation = (storage: Storage, operation: string) => 
 	return nativeId(operation, number)
 }
 const waitForNativeStop = () => new Promise<never>(() => {})
-
-const textOf = (result: WorkspaceToolResult) =>
-	result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
 
 type ToolResult = Extract<
 	SessionRequest["messages"][number],
@@ -132,7 +130,10 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 				}
 				return {
 					...part,
-					result: { type: saved.result.isError ? "error" : "text", value: textOf(saved.result) },
+					result: {
+						type: saved.result.isError ? "error" : "text",
+						value: modelToolText(saved.result),
+					},
 				}
 			})
 			return [Object.assign(message, { content })]
@@ -223,7 +224,16 @@ export const openCodeToolPauses = (storage: Storage, tools: HarnessToolHost) => 
 					if (result.kind === "paused") {
 						return undefined
 					}
-					storage.kv.put<ToolCheckpoint>(markerKey(marker), { ...saved, result: result.result })
+					storage.kv.put<ToolCheckpoint>(markerKey(marker), {
+						...saved,
+						result:
+							result.truncated === true
+								? {
+										...result.result,
+										content: [{ type: "text", text: modelToolText(result.result, true) }],
+									}
+								: result.result,
+					})
 				}
 				await stop(nativeId(operation, current.number))
 				signal.throwIfAborted()
