@@ -505,7 +505,13 @@ beforeAll(async () => {
 			}
 		}
 		if (native && body.includes(nativeHistory.second)) {
-			return { text: nativeHistory.secondReply }
+			return {
+				text: nativeHistory.secondReply,
+				usageFrames: {
+					start: { input_tokens: 19, output_tokens: 0 },
+					delta: { input_tokens: 19 },
+				},
+			}
 		}
 		if (native && body.includes(nativeHistory.seed)) {
 			return { text: nativeHistory.reply }
@@ -994,7 +1000,15 @@ it.for(["codex", "claude-code"] as const)(
 		expect(receipts.map(({ turn }) => turn)).toEqual(expectedTurns)
 		expect(new Set(receipts.map(({ id }) => id)).size).toBe(dispatches)
 		expect(receipts[2]).toMatchObject(interruptedReceipt)
-		const reported = receipts.filter(({ turn }) => turn !== 3)
+		const unreportedTurns = codex ? [3] : [2, 3]
+		for (const receipt of receipts.filter(({ turn }) => unreportedTurns.includes(turn))) {
+			expect(receipt).toMatchObject({
+				status: "settled",
+				usage: null,
+				cost: { type: "unknown", micro_usd: null },
+			})
+		}
+		const reported = receipts.filter(({ turn }) => !unreportedTurns.includes(turn))
 		const usage = codex
 			? { input_tokens: 12, output_tokens: 6 }
 			: { input_tokens: 19, output_tokens: 7 }
@@ -1013,8 +1027,8 @@ it.for(["codex", "claude-code"] as const)(
 				scope: "recorded_requests",
 				requests_started: dispatches,
 				requests_settled: dispatches,
-				unpriced_requests: 1,
-				unreported_usage_requests: 1,
+				unpriced_requests: unreportedTurns.length,
+				unreported_usage_requests: unreportedTurns.length,
 				known_cost_micro_usd: expectedCost * reported.length,
 				recorded_usage: {
 					input_tokens: usage.input_tokens * reported.length,
