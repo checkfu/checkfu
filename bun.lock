@@ -197,7 +197,7 @@
       "name": "@checkfu/pi-providers",
       "version": "0.0.0",
       "dependencies": {
-        "@checkfu/integrations": "https://github.com/checkfu/integrations/releases/download/v0.1.0/checkfu-integrations-0.1.0.tgz",
+        "@checkfu/integrations": "github:checkfu/integrations#f0edf6c3cd3938ce269f57381793b35204102fb5",
         "@earendil-works/pi-ai": "catalog:",
       },
       "devDependencies": {
@@ -498,7 +498,7 @@
 
     "@checkfu/forge": ["@checkfu/forge@workspace:tools/forge"],
 
-    "@checkfu/integrations": ["@checkfu/integrations@https://github.com/checkfu/integrations/releases/download/v0.1.0/checkfu-integrations-0.1.0.tgz", {}, "sha512-gsfRj50kOcHaWy7FUhpkweApQanTb5tyVZyJTj9yK6eEiC8CnUa9opgsef0RcWfHot0q46/32W0GpP46Lm8nDA=="],
+    "@checkfu/integrations": ["@checkfu/integrations@github:checkfu/integrations#f0edf6c", {}, "checkfu-integrations-f0edf6c", "sha512-S365Rh3D8G3N/LzbonyiE6ddKXGm3JnSAdZmvq22H/3lsmLa9ASXmT0Qo9KeCXJi2zMBlMlj7LHk0qdrsPKnlQ=="],
 
     "@checkfu/mcp": ["@checkfu/mcp@workspace:apps/mcp"],
 
