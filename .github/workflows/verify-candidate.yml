@@ -47,6 +47,7 @@ jobs:
     outputs:
       groups: ${{ steps.selection.outputs.groups }}
       integrity: ${{ steps.packages.outputs.integrity }}
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     env:
       VERIFY_GROUP: ${{ inputs.group || 'browser' }}
     steps:
@@ -85,8 +86,9 @@ jobs:
           console.log(`integrity=sha512-${digest}`)
           JS
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: artifact
         with:
-          name: candidate-packages-${{ github.run_id }}
+          name: candidate-packages-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/candidate-packages/*.json
             ${{ runner.temp }}/candidate-packages/*.tgz
@@ -112,8 +114,9 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: candidate-packages-${{ github.run_id }}
+          artifact-ids: ${{ needs.packages.outputs.artifact_id }}
           path: ${{ runner.temp }}/candidate-packages
+          merge-multiple: true
       - if: matrix.group == 'browser'
         name: Locate Chrome
         shell: bash
@@ -136,6 +139,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: verification-${{ env.VERIFY_GROUP }}-${{ github.run_id }}
+          overwrite: true
           path: .checkfu/verification/
           include-hidden-files: true
           retention-days: 7
@@ -149,6 +153,7 @@ jobs:
     env:
       VERIFY_GROUPS: ${{ needs.packages.outputs.groups }}
       CANDIDATE_INTEGRITY: ${{ needs.packages.outputs.integrity }}
+      VERIFY_RESULT: ${{ needs.verify.result }}
       CHECKFU_VERIFICATION_DIR: .checkfu/verification
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -158,8 +163,9 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: candidate-packages-${{ github.run_id }}
+          artifact-ids: ${{ needs.packages.outputs.artifact_id }}
           path: ${{ runner.temp }}/candidate-packages
+          merge-multiple: true
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: verification-*-${{ github.run_id }}
@@ -176,10 +182,11 @@ jobs:
             fi
           done
           bun run verify release "$RUNNER_TEMP/candidate-packages" "$CANDIDATE_INTEGRITY" "${evidence[@]}"
+          [[ "$VERIFY_RESULT" == "success" ]]
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: release-verification-${{ github.run_id }}
+          name: release-verification-${{ github.run_id }}-${{ github.run_attempt }}
           path: .checkfu/verification/
           include-hidden-files: true
           retention-days: 7

@@ -17,23 +17,79 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 			{ encoding: "utf8", timeout: 5000 },
 		),
 	)
+	const checkout = expect.objectContaining({
+		uses: expect.stringMatching(/^actions\/checkout@/u),
+		with: { ref: "${{ env.VERIFY_COMMIT }}", "persist-credentials": false },
+	})
+	const qualifiedArtifact = expect.objectContaining({
+		uses: expect.stringMatching(/^actions\/download-artifact@/u),
+		with: {
+			"artifact-ids": "${{ needs.packages.outputs.artifact_id }}",
+			path: "${{ runner.temp }}/candidate-packages",
+			"merge-multiple": true,
+		},
+	})
 	expect(workflow).toMatchObject({
 		permissions: { contents: "read" },
+		env: { VERIFY_COMMIT: "${{ inputs.commit || github.event.pull_request.head.sha }}" },
 		concurrency: {
 			group: "candidate-${{ github.actor }}-${{ inputs.group || 'browser' }}",
 			"cancel-in-progress": false,
 			queue: "max",
 		},
 		jobs: {
-			verify: {
-				env: {
-					VERIFY_COMMIT: "${{ inputs.commit || github.event.pull_request.head.sha }}",
-					VERIFY_GROUP: "${{ inputs.group || 'browser' }}",
+			packages: {
+				env: { VERIFY_GROUP: "${{ inputs.group || 'browser' }}" },
+				outputs: {
+					groups: "${{ steps.selection.outputs.groups }}",
+					integrity: "${{ steps.packages.outputs.integrity }}",
+					artifact_id: "${{ steps.artifact.outputs.artifact-id }}",
 				},
 				steps: expect.arrayContaining([
+					checkout,
 					expect.objectContaining({
-						uses: expect.stringMatching(/^actions\/checkout@/u),
-						with: { ref: "${{ env.VERIFY_COMMIT }}", "persist-credentials": false },
+						id: "artifact",
+						uses: expect.stringMatching(/^actions\/upload-artifact@/u),
+						with: expect.objectContaining({
+							name: "candidate-packages-${{ github.run_id }}-${{ github.run_attempt }}",
+							"if-no-files-found": "error",
+						}),
+					}),
+				]),
+			},
+			verify: {
+				needs: "packages",
+				strategy: { matrix: { group: "${{ fromJSON(needs.packages.outputs.groups) }}" } },
+				env: { VERIFY_GROUP: "${{ matrix.group }}" },
+				steps: expect.arrayContaining([
+					checkout,
+					qualifiedArtifact,
+					expect.objectContaining({
+						name: "Run the registered journey",
+						env: expect.objectContaining({
+							CHECKFU_RELEASE_CANDIDATES_INTEGRITY: "${{ needs.packages.outputs.integrity }}",
+						}),
+					}),
+					expect.objectContaining({
+						with: expect.objectContaining({
+							name: "verification-${{ env.VERIFY_GROUP }}-${{ github.run_id }}",
+							overwrite: true,
+						}),
+					}),
+				]),
+			},
+			release: {
+				needs: ["packages", "verify"],
+				env: {
+					CANDIDATE_INTEGRITY: "${{ needs.packages.outputs.integrity }}",
+					VERIFY_RESULT: "${{ needs.verify.result }}",
+				},
+				steps: expect.arrayContaining([
+					checkout,
+					qualifiedArtifact,
+					expect.objectContaining({
+						name: "Qualify the combined verification evidence",
+						run: expect.stringContaining('[[ "$VERIFY_RESULT" == "success" ]]'),
 					}),
 				]),
 			},
