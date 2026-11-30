@@ -2,6 +2,7 @@ import { createSystemMessage, createToolResultMessage } from "@deepseek-ai/dsh-l
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session"
 import type { PiParkedCall } from "../../Pi/PiTurn.ts"
 import type { WorkspaceToolCall, WorkspaceToolResult } from "../../Workspace/WorkspaceTools.ts"
+import { modelToolText } from "../HarnessTools.ts"
 
 export interface ParkedTool {
 	readonly call: WorkspaceToolCall
@@ -12,9 +13,6 @@ export interface ParkedTools {
 	readonly start: number
 	readonly tools: ReadonlyArray<ParkedTool>
 }
-
-export const toolText = (result: WorkspaceToolResult): string =>
-	result.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n")
 
 export const parkedModelCalls = (
 	events: ReadonlyArray<SessionEvent>,
@@ -39,6 +37,7 @@ export const applyToolResult = (
 	events: ReadonlyArray<SessionEvent>,
 	modelCall: SessionEvent<"tool/call">,
 	result: WorkspaceToolResult,
+	truncated?: true,
 ): void => {
 	const slots = events.filter(
 		(event) =>
@@ -80,7 +79,7 @@ export const applyToolResult = (
 			step,
 			message: createToolResultMessage({
 				callId,
-				content: [{ type: "text", text: toolText(result) }],
+				content: [{ type: "text", text: modelToolText(result, truncated) }],
 				isError: result.isError,
 			}),
 			meta: { checkfu_parked_result: true },

@@ -21,12 +21,13 @@ import * as Schema from "effect/Schema"
 import type { PiTurnOutcome, PiTurnRequest } from "../../Pi/PiTurn.ts"
 import { SESSION_OUTPUTS_PATH } from "../../Workspace/SessionOutputs.ts"
 import type { WorkspaceTool } from "../../Workspace/WorkspaceTools.ts"
+import { modelToolText } from "../HarnessTools.ts"
 import type { HarnessToolHost } from "../HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn } from "../HarnessTurn.ts"
 import type { HarnessTurnDriver } from "../HarnessTurn.ts"
 import { latestSegment, omitUnpublishedTurns, operationStart, segmentEvents } from "./History.ts"
 import type { DeepSeekOperation, DeepSeekSegment } from "./History.ts"
-import { applyToolResult, parkedModelCalls, toolText } from "./ParkedTools.ts"
+import { applyToolResult, parkedModelCalls } from "./ParkedTools.ts"
 import type { ParkedTools } from "./ParkedTools.ts"
 import { durableSessionLog } from "./SessionLog.ts"
 import { fetch as workerdFetch } from "./WorkerdTransport.ts"
@@ -208,7 +209,7 @@ export const openDeepSeek = async (options: {
 							execution.concludeTurn()
 							return "Waiting for the Checkfu tool result."
 						}
-						const text = toolText(outcome.result)
+						const text = modelToolText(outcome.result, outcome.truncated)
 						if (outcome.result.isError) {
 							throw new Error(text || "Workspace tool failed.")
 						}
@@ -328,7 +329,7 @@ export const openDeepSeek = async (options: {
 			if (outcome?.kind !== "result") {
 				throw new Error("DeepSeek did not receive a result for a parked tool.")
 			}
-			applyToolResult(handle.agent.session, events, modelCall, outcome.result)
+			applyToolResult(handle.agent.session, events, modelCall, outcome.result, outcome.truncated)
 		}
 		await finish(handle)
 		signal.throwIfAborted()

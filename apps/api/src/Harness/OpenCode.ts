@@ -6,6 +6,7 @@ import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
 import type { PiTurnRequest } from "../Pi/PiTurn.ts"
+import { modelToolText } from "./HarnessTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
 import type { HarnessTurnDriver } from "./HarnessTurn.ts"
@@ -188,9 +189,7 @@ export const openOpenCode = async (options: {
 												return { content, metadata: {} }
 											}
 											const { result } = outcome
-											const text = result.content
-												.flatMap((part) => (part.type === "text" ? [part.text] : []))
-												.join("\n")
+											const text = modelToolText(result, outcome.truncated)
 											if (result.isError) {
 												throw new Error(text || "Workspace tool failed.")
 											}
