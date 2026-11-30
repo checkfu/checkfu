@@ -95,11 +95,10 @@ it.skipIf(!required && !chrome)(
 							for (let turn = 3; turn < lastTurn; turn += 1) {
 								await capture(replacement, turn)
 							}
-							const latest = (await capture(newest, lastTurn)).files[0]
 							const file = first.files[0]
 							const laterFile = second.files[0]
-							assert.ok(file && laterFile && latest)
-							expect(new Set([file.id, laterFile.id, latest.id]).size).toBe(3)
+							assert.ok(file && laterFile)
+							expect(laterFile.id).not.toBe(file.id)
 							await withDashboard(
 								apiFetch,
 								(origin) =>
@@ -123,7 +122,26 @@ it.skipIf(!required && !chrome)(
 										await send("Page.navigate", { url: origin + "/sessions/" + session.id })
 										await enterDashboardKey({ evaluate, send }, TEST_API_KEY)
 										await click("Sign in")
+										await contains(`Saved in turn ${lastTurn - 1}`)
+										world.workspaceFiles(session.id).set("/mnt/session/outputs/result.html", newest)
+										await until(
+											() =>
+												evaluate<boolean>(`(() => {
+													const input = document.querySelector('textarea[aria-label="Message"]');
+													if (!input) return false;
+													input.focus();
+													return document.activeElement === input;
+												})()`),
+											"the real session composer",
+										)
+										await send("Input.insertText", { text: "Save the final build." })
+										await click("Send")
 										await contains(`Saved in turn ${lastTurn}`)
+										const output = await owner.sessions.outputs.retrieve(session.id)
+										expect(output.turn).toBe(lastTurn)
+										const latest = output.files[0]
+										assert.ok(latest)
+										expect(new Set([file.id, laterFile.id, latest.id]).size).toBe(3)
 										await until(
 											() =>
 												evaluate<boolean>(`(() => {
