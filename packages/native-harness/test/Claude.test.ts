@@ -14,11 +14,14 @@ import { runClaudeStep } from "../src/Claude.ts"
 
 const model = "claude-sonnet-4-6"
 const token = "test-model-route-token"
-const receipt = "CHECKFU_RECEIPT_282"
-const callId = "toolu_original_receipt"
 const alias = "receipt"
 const nativeTool = `mcp__checkfu__${alias}`
-const argumentsOfCall = { order: "42" }
+const lookups = ["42", "43", "44"].map((order) => ({
+	id: `toolu_receipt_${order}`,
+	arguments: { order },
+	receipt: `CHECKFU_RECEIPT_${order}`,
+}))
+const reply = "All receipts recorded."
 const decodeJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.JsonObject))
 
 const sendJson = (response: ServerResponse, value: unknown) => {
@@ -54,7 +57,7 @@ const mcpAnswer = (body: Schema.JsonObject) => {
 	}
 }
 
-const streamClaude = (response: ServerResponse, completed: boolean) => {
+const streamClaude = (response: ServerResponse, next: (typeof lookups)[number] | undefined) => {
 	const usage = { input_tokens: 18, output_tokens: 4 }
 	const event = (type: string, body: Schema.JsonObject = {}) => {
 		response.write(`event: ${type}\ndata: ${JSON.stringify(Object.assign({ type }, body))}\n\n`)
@@ -62,7 +65,7 @@ const streamClaude = (response: ServerResponse, completed: boolean) => {
 	response.writeHead(200, { "content-type": "text/event-stream" })
 	event("message_start", {
 		message: {
-			id: completed ? "msg_final_receipt" : "msg_initial_receipt",
+			id: next === undefined ? "msg_final_receipt" : `msg_${next.id}`,
 			type: "message",
 			model,
 			role: "assistant",
@@ -74,19 +77,21 @@ const streamClaude = (response: ServerResponse, completed: boolean) => {
 	})
 	event("content_block_start", {
 		index: 0,
-		content_block: completed
-			? { type: "text", text: "" }
-			: { type: "tool_use", id: callId, name: nativeTool, input: {} },
+		content_block:
+			next === undefined
+				? { type: "text", text: "" }
+				: { type: "tool_use", id: next.id, name: nativeTool, input: {} },
 	})
 	event("content_block_delta", {
 		index: 0,
-		delta: completed
-			? { type: "text_delta", text: `Received ${receipt}.` }
-			: { type: "input_json_delta", partial_json: JSON.stringify(argumentsOfCall) },
+		delta:
+			next === undefined
+				? { type: "text_delta", text: reply }
+				: { type: "input_json_delta", partial_json: JSON.stringify(next.arguments) },
 	})
 	event("content_block_stop", { index: 0 })
 	event("message_delta", {
-		delta: { stop_reason: completed ? "end_turn" : "tool_use", stop_sequence: null },
+		delta: { stop_reason: next === undefined ? "end_turn" : "tool_use", stop_sequence: null },
 		usage,
 	})
 	event("message_stop")
@@ -94,7 +99,7 @@ const streamClaude = (response: ServerResponse, completed: boolean) => {
 }
 
 await it(
-	"resumes a Claude tool with Checkfu's result across fresh SDK processes",
+	"resumes consecutive Claude tool calls with their exact Checkfu receipts across fresh SDK processes",
 	{ timeout: 60_000 },
 	async () => {
 		const cwd = await mkdtemp(join(tmpdir(), "checkfu-claude-test-"))
@@ -110,8 +115,8 @@ await it(
 		const decodeObject = Schema.decodeUnknownSync(Schema.JsonObject)
 		const providerRequests: Array<string> = []
 		const failures: Array<unknown> = []
-		let calls = 0
-		let checkedResult = false
+		const replayed: Array<string> = []
+		let admitted: (typeof lookups)[number] | undefined
 		const server = createServer((request, response) => {
 			void (async () => {
 				assert.equal(request.headers.authorization, `Bearer ${token}`)
@@ -128,16 +133,16 @@ await it(
 						return
 					}
 					if (body["method"] === "tools/call") {
-						assert.ok(checkedResult, "Claude called a tool without a Checkfu result.")
+						assert.ok(admitted !== undefined, "Claude called a tool without a Checkfu result.")
 						const params = decodeObject(body["params"])
 						assert.equal(params["name"], alias)
-						assert.deepEqual(params["arguments"], argumentsOfCall)
-						assert.equal(decodeObject(params["_meta"])["claudecode/toolUseId"], callId)
-						calls++
+						assert.deepEqual(params["arguments"], admitted.arguments)
+						assert.equal(decodeObject(params["_meta"])["claudecode/toolUseId"], admitted.id)
+						replayed.push(admitted.id)
 						sendJson(response, {
 							jsonrpc: "2.0",
 							id: body["id"],
-							result: { content: [{ type: "text", text: receipt }], isError: false },
+							result: { content: [{ type: "text", text: admitted.receipt }], isError: false },
 						})
 						return
 					}
@@ -155,8 +160,14 @@ await it(
 				assert.equal(path, "/v1/messages")
 				assert.equal(body["model"], model)
 				assert.ok(raw.includes(nativeTool))
+				const step = providerRequests.length
+				assert.equal(replayed.length, step)
+				for (const lookup of lookups.slice(0, step)) {
+					assert.ok(raw.includes(`"tool_use_id":"${lookup.id}"`))
+					assert.ok(raw.includes(lookup.receipt))
+				}
 				providerRequests.push(raw)
-				streamClaude(response, raw.includes(receipt))
+				streamClaude(response, lookups[step])
 			})().catch((error: unknown) => {
 				failures.push(error)
 				response.writeHead(400).end()
@@ -177,35 +188,34 @@ await it(
 				transcript,
 				signal: AbortSignal.timeout(45_000),
 			}
-			const paused = await runClaudeStep({
+			let outcome = await runClaudeStep({
 				...request,
 				resume: false,
-				input: { type: "prompt", text: "Find the receipt for order 42." },
+				input: { type: "prompt", text: "Find the receipts for orders 42, 43, and 44." },
 			})
-			assert.deepEqual(paused, {
-				type: "tool_call",
-				id: callId,
-				name: "lookup_order",
-				arguments: argumentsOfCall,
-			})
-			assert.equal(calls, 0)
+			assert.deepEqual(replayed, [])
 			assert.ok(entries.size > 0)
-			checkedResult = true
-			const continued = await runClaudeStep({
-				...request,
-				resume: true,
-				input: {
-					type: "tool_result",
-					id: callId,
-					alias,
-					arguments: argumentsOfCall,
-				},
-			})
-			assert.deepEqual(continued, { type: "reply", text: `Received ${receipt}.` })
-			assert.equal(calls, 1)
+			for (const lookup of lookups) {
+				assert.deepEqual(outcome, {
+					type: "tool_call",
+					id: lookup.id,
+					name: "lookup_order",
+					arguments: lookup.arguments,
+				})
+				admitted = lookup
+				outcome = await runClaudeStep({
+					...request,
+					resume: true,
+					input: { type: "tool_result", id: lookup.id, alias, arguments: lookup.arguments },
+				})
+			}
+			assert.deepEqual(outcome, { type: "reply", text: reply })
+			assert.deepEqual(
+				replayed,
+				lookups.map(({ id }) => id),
+			)
 			assert.deepEqual(failures, [])
-			assert.equal(providerRequests.length, 2)
-			assert.match(providerRequests[1] ?? "", new RegExp(`"tool_use_id":"${callId}"`))
+			assert.equal(providerRequests.length, lookups.length + 1)
 		} catch (error) {
 			throw new AggregateError(
 				[error, ...failures],
