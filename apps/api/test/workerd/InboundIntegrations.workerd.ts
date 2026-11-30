@@ -77,14 +77,22 @@ it(
 			const env = await api.createResource<{ readonly id: string }>("/v1/environments", {
 				name: "Inbound environment",
 			})
-			const deployment = await api.createResource<{ readonly id: string }>("/v1/deployments", {
-				name: "External deliveries",
-				agent: agent.id,
-				environment_id: env.id,
-				initial_events: [
-					{ type: "user.message", content: [{ type: "text", text: "@everyone fixture" }] },
-				],
+			const created = await api.apiJson<{ readonly id: string }>("/v1/deployments", {
+				method: "POST",
+				headers: { "idempotency-key": "inbound-deployment-fixture" },
+				body: {
+					name: "External deliveries",
+					agent: agent.id,
+					environment_id: env.id,
+					initial_events: [
+						{ type: "user.message", content: [{ type: "text", text: "@everyone fixture" }] },
+					],
+				},
 			})
+			expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
+			const deployment = await api.pollResourceReady<{ readonly id: string }>(
+				`/v1/deployments/${created.body.id}`,
+			)
 			const bindings = "/v1/inbound_bindings"
 			expect(
 				(
