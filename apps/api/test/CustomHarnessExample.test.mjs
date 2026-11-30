@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto"
 import { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import * as Schema from "effect/Schema"
 import { afterEach, expect, it, vi } from "vitest"
 import worker from "../../../examples/custom-harness/worker.mjs"
@@ -128,3 +129,22 @@ it.each([false, true])(
 		})
 	},
 )
+
+const withinLimit = "a".repeat(MAX_MESSAGE_TEXT_LENGTH - 2)
+const highAtLimit = withinLimit + "a"
+it.each([
+	["short multiline text", "First line.\nSecond line. 📎", "First line.\nSecond line. 📎"],
+	["a pair ending at the limit", withinLimit + "📎", withinLimit + "📎"],
+	["a pair crossing the limit", highAtLimit + "📎", highAtLimit],
+	["more text following an exact pair", withinLimit + "📎 and more", withinLimit + "📎"],
+	["an exact ASCII reply", highAtLimit + "a", highAtLimit + "a"],
+	["an unpaired high surrogate", "Keep this.\uD800tail", "Keep this."],
+	["an unpaired low surrogate", "Keep this.\uDC00tail", "Keep this."],
+	["an unpaired high surrogate at the limit", highAtLimit + "\uD800x", highAtLimit],
+])("emits the well-formed bounded prefix of %s", async (_name, content, expected) => {
+	const { step } = example(() => providerAnswer("stop", { content }))
+	const reply = await step()
+	expect(reply).toEqual({ version: 1, type: "reply", text: expected })
+	expect(reply.text.isWellFormed()).toBe(true)
+	expect(reply.text.length).toBeLessThanOrEqual(MAX_MESSAGE_TEXT_LENGTH)
+})
