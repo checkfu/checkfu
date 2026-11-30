@@ -555,8 +555,6 @@ describe("memory mount", () => {
 		calls.length = 0
 		expect(await code(mount.rename?.("notes/dir", "notes/moved", {}))).toBe("ok")
 		expect(calls).toEqual([
-			"read /dir",
-			"read /moved",
 			"read /dir/x.md",
 			"write /moved/x.md",
 			"remove /dir/x.md",
@@ -601,6 +599,61 @@ describe("memory mount", () => {
 		expect(calls.filter((call) => !call.startsWith("read"))).toEqual([])
 		expect(files.get("/published/notes.md")).toBe("Published.")
 	})
+})
+
+it("classifies files without transferring content and only reads a fresh body for the copy", async () => {
+	const content = "雪".repeat(33_333)
+	const files = new Map([
+		["/removed", content],
+		["/empty", ""],
+		["/source", content],
+		["/directory/file", "child"],
+	])
+	const storage = fakeMemory(files)
+	const received: Array<number> = []
+	const mount = makeMemoryMount({
+		...storage,
+		read: async (...args) => {
+			const found = await storage.read(...args)
+			if (found !== null) {
+				received.push(utf8.encode(found.content).byteLength)
+			}
+			return found
+		},
+	})
+	expect(await code(mount.rm?.("notes/removed", {}))).toBe("ok")
+	expect(await code(mount.rm?.("notes/empty", {}))).toBe("ok")
+	expect(await code(mount.rm?.("notes/absent", {}))).toBe("ENOENT")
+	expect(await code(mount.rename?.("notes/source", "notes/directory", {}))).toBe("EISDIR")
+	expect(await code(mount.rename?.("notes/directory", "notes/source", {}))).toBe("ENOTDIR")
+	expect(received).toEqual([])
+	expect(await code(mount.rename?.("notes/source", "notes/moved", {}))).toBe("ok")
+	expect(received).toEqual([99_999])
+	expect(files.get("/moved")).toBe(content)
+	expect(files.has("/source")).toBe(false)
+})
+
+it("uses the copied revision to guard against removing a subsequently changed source", async () => {
+	const files = new Map([["/source", "initial"]])
+	const storage = fakeMemory(files)
+	const mount = makeMemoryMount({
+		...storage,
+		stat: async (...args) => {
+			const value = await storage.stat(...args)
+			if (args[1] === "/source") {
+				files.set("/source", "after classification")
+			}
+			return value
+		},
+		write: async (...args) => {
+			const value = await storage.write(...args)
+			files.set("/source", "after copy")
+			return value
+		},
+	})
+	expect(await code(mount.rename?.("notes/source", "notes/moved", {}))).toBe("EEXIST")
+	expect(files.get("/source")).toBe("after copy")
+	expect(files.get("/moved")).toBe("after classification")
 })
 
 describe("session memory", () => {
