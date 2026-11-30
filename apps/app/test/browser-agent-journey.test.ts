@@ -144,7 +144,7 @@ it.skipIf(!required && !chrome)(
 			"browser-schedule-session",
 		],
 	},
-	async () => {
+	async ({ task: test }) => {
 		assert.ok(chrome, "Set CHROME_PATH to the Chrome executable for this verification.")
 		await Effect.runPromise(
 			Effect.gen(function* () {
@@ -240,7 +240,19 @@ it.skipIf(!required && !chrome)(
 													")",
 											),
 										path + " showing " + text,
-									)
+									).catch(async (error: unknown) => {
+										const snapshot = await evaluate<unknown>(`({
+											path: location.pathname,
+											ready: document.readyState,
+											visible: document.querySelector("main")?.innerText.slice(0, 800)
+												?? document.body?.innerText.slice(0, 800),
+											requests: performance.getEntriesByType("resource").slice(-12).map(entry => ({
+												path: new URL(entry.name).pathname, status: entry.responseStatus
+											})),
+										})`).catch(() => null)
+										Object.assign(test.meta, { browserTimeout: { path, text, snapshot } })
+										throw error
+									})
 									routes.push(path)
 								}
 								const click = (tag: "a" | "button", label: string) =>
@@ -358,6 +370,13 @@ it.skipIf(!required && !chrome)(
 								})
 								const path = "/sessions/" + session.id
 								await view(path, "Fix the failing test.")
+								await until(
+									async () =>
+										(await other.sessions.events.list(session.id)).data.some(
+											(event) => event.type === "user.message" && event.content[0]?.text === task,
+										),
+									"the original task in the persisted transcript before reload",
+								)
 								const beforeReload = await evaluate<number>("performance.timeOrigin")
 								await send("Page.reload")
 								await until(
