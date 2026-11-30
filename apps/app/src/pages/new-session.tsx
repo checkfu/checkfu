@@ -134,23 +134,35 @@ const useCreatedChoice = <
 
 export function NewSessionPage({
 	fileId,
+	initialAgent,
 }: {
 	readonly fileId?: string | undefined
+	readonly initialAgent?: JsonAgent
 }): React.JSX.Element {
 	const navigate = useNavigate()
 	const queryClient = useQueryClient()
 	const listedAgents = choicesOf(useSuspenseInfiniteQuery(agentChoices))
 	const listedEnvironments = choicesOf(useSuspenseInfiniteQuery(environmentChoices))
 	const [task, setTask] = useState("")
-	const [chosenAgent, setAgentId] = useState(() => listedAgents.items[0]?.id)
+	const [chosenAgent, setAgentId] = useState(() => initialAgent?.id ?? listedAgents.items[0]?.id)
 	const [chosenEnvironment, setEnvironmentId] = useState(() => listedEnvironments.items[0]?.id)
 	const [creatingAgent, setCreatingAgent] = useState(false)
 	const [creatingEnvironment, setCreatingEnvironment] = useState(false)
 	const [createdAgent, setCreatedAgent] = useState<JsonAgent>()
 	const [createdEnvironment, setCreatedEnvironment] = useState<JsonEnvironment>()
-	const agentOptions = useCreatedChoice(listedAgents, createdAgent, "agents", (id, signal) =>
+	const currentAgentOptions = useCreatedChoice(listedAgents, createdAgent, "agents", (id, signal) =>
 		checkfu.agents.retrieve(id, { signal }),
 	)
+	const agentOptions =
+		initialAgent === undefined || initialAgent.archived_at !== null
+			? currentAgentOptions
+			: {
+					...currentAgentOptions,
+					items: [
+						initialAgent,
+						...currentAgentOptions.items.filter(({ id }) => id !== initialAgent.id),
+					],
+				}
 	const environmentOptions = useCreatedChoice(
 		listedEnvironments,
 		createdEnvironment,
@@ -202,7 +214,14 @@ export function NewSessionPage({
 			setFilePath({ fileId: file.fileId, value: file.mountPath })
 		} else if (fileId !== undefined) {
 			setFilePath(undefined)
-			void navigate({ to: "/sessions/new", search: {}, replace: true })
+			void navigate({
+				to: "/sessions/new",
+				search:
+					initialAgent === undefined
+						? {}
+						: { agent: initialAgent.id, agent_version: initialAgent.version },
+				replace: true,
+			})
 		}
 	}
 	const attachFile = (id: string) => {
@@ -461,7 +480,7 @@ export function NewSessionPage({
 							options={agentOptions}
 							value={agent}
 							onChange={setAgentId}
-							describe={(agent) => `${agent.name} (${agent.model.id})`}
+							describe={(agent) => `${agent.name} v${agent.version} (${agent.model.id})`}
 							showIdsForMatchingLabels
 						/>
 						<OptionPicker

@@ -334,7 +334,7 @@ describe("starting a session", () => {
 	it("selects namesake resources after later pages load and pins the displayed Agent revision", async () => {
 		const api = server()
 		api.state.paginateResources = true
-		api.state.agent = { ...agent, id: "agent_first_sameend", mcp_servers: [] }
+		api.state.agent = { ...agent, id: "agent_first_sameend", mcp_servers: [], version: 7 }
 		api.state.others = [
 			{ ...api.state.agent, id: "agent_other_sameend", version: 7 },
 			{ ...api.state.agent, id: "agent_unique", model: { id: "different-model" } },
@@ -344,7 +344,7 @@ describe("starting a session", () => {
 			const screen = within(mounted.container)
 			const agentPicker = screen.getByRole<HTMLSelectElement>("combobox", { name: "Agent" })
 			const envPicker = screen.getByRole<HTMLSelectElement>("combobox", { name: "Environment" })
-			const agentLabel = `Triage (${agent.model.id})`
+			const agentLabel = `Triage v7 (${agent.model.id})`
 			expect(within(agentPicker).getByRole("option", { name: agentLabel })).toBeTruthy()
 			expect(within(envPicker).getByRole("option", { name: "Default" })).toBeTruthy()
 			await click(button(mounted.container, "Load more agents"))
@@ -356,7 +356,7 @@ describe("starting a session", () => {
 				within(agentPicker).getByRole("option", { name: `${agentLabel} · agent_first_sameend` }),
 			).toBeTruthy()
 			expect(
-				within(agentPicker).getByRole("option", { name: "Triage (different-model)" }),
+				within(agentPicker).getByRole("option", { name: "Triage v7 (different-model)" }),
 			).toBeTruthy()
 			expect(
 				within(envPicker).getByRole("option", {

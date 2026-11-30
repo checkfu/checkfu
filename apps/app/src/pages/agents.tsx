@@ -360,15 +360,28 @@ function AgentRevisionView({ agent }: { readonly agent: JsonAgent }): React.JSX.
 				accessory={<span className="text-xs text-muted-foreground">Read-only revision</span>}
 				description={agent.description ?? undefined}
 				actions={
-					<Button variant="outline" size="sm" asChild>
-						<Link to="/agents/$agentId" params={{ agentId: agent.id }} search={{}}>
-							View current agent
-						</Link>
-					</Button>
+					<>
+						{agent.archived_at === null ? <StartAgentSession agent={agent} /> : null}
+						<Button variant="outline" size="sm" asChild>
+							<Link to="/agents/$agentId" params={{ agentId: agent.id }} search={{}}>
+								View current agent
+							</Link>
+						</Button>
+					</>
 				}
 			/>
 			<AgentConfiguration agent={agent} />
 		</>
+	)
+}
+
+function StartAgentSession({ agent }: { readonly agent: Pick<JsonAgent, "id" | "version"> }) {
+	return (
+		<Button size="sm" asChild>
+			<Link to="/sessions/new" search={{ agent: agent.id, agent_version: agent.version }}>
+				Start session
+			</Link>
+		</Button>
 	)
 }
 
@@ -507,6 +520,7 @@ function AgentView({ agent }: { readonly agent: JsonAgent }): React.JSX.Element 
 				actions={
 					archived || edit !== null ? undefined : (
 						<>
+							<StartAgentSession agent={agent} />
 							<Button
 								variant="outline"
 								size="sm"
