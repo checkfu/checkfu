@@ -148,11 +148,12 @@ beforeAll(async () => {
 	)
 }, 120_000)
 
+// The scratch directory holds installed packages; deleting it can take well over the default 10s on macOS runners.
 afterAll(async () => {
 	if (scratch !== undefined) {
 		await rm(scratch, { recursive: true, force: true })
 	}
-})
+}, 60_000)
 
 beforeEach(({ task }) => {
 	Object.assign(task.meta, { candidateIntegrity: recordIntegrity })
