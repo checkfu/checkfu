@@ -316,6 +316,59 @@ describe("YAML projects", () => {
 					if (saved === undefined) {
 						throw new Error("The imported Agent is missing.")
 					}
+					const exported = yield* fs.makeTempDirectoryScoped()
+					const { harness } = saved
+					if (harness !== "pi") {
+						throw new Error("Expected the imported Agent to use its default harness.")
+					}
+					const project = yield* Effect.promise(() =>
+						agentProjectFiles({ ...saved, harness }, "http://localhost:1337"),
+					)
+					for (const [file, text] of Object.entries(project.files)) {
+						const dest = path.join(exported, file)
+						yield* fs.makeDirectory(path.dirname(dest), { recursive: true })
+						yield* fs.writeFileString(dest, text)
+					}
+					const applyExport = (...flags: Array<string>) =>
+						cli.run(
+							[
+								"apply",
+								"--lock-file",
+								path.join(exported, "checkfu-lock.json"),
+								...flags,
+								exported,
+							],
+							{
+								fileSystem: NodeFileSystem.layer,
+							},
+						)
+					expect(plan(yield* applyExport("--dry-run"))).toMatchObject([
+						{ action: "unchanged", id: saved.id },
+					])
+					const exportedFile = path.join(exported, project.definitionFile)
+					const markdown = yield* fs.readFileString(exportedFile)
+					yield* fs.writeFileString(
+						exportedFile,
+						markdown.replace("name: Billing", "name: Accounts"),
+					)
+					expect(plan(yield* applyExport("--dry-run"))).toMatchObject([
+						{ action: "update", id: saved.id, fields: ["name"] },
+					])
+					expect(plan(yield* applyExport("--yes"))).toMatchObject([
+						{ action: "update", id: saved.id },
+					])
+					expect(plan(yield* applyExport("--dry-run"))).toMatchObject([
+						{ action: "unchanged", id: saved.id },
+					])
+					const renamed = yield* cli.run(["agents", "retrieve", "--agent-id", saved.id])
+					expect(renamed.exitCode, renamed.stderr).toBe(0)
+					expect(JSON.parse(renamed.stdout)).toMatchObject({
+						id: saved.id,
+						name: "Accounts",
+						version: saved.version + 1,
+						tools: saved.tools,
+					})
+
 					const edit = Promise.withResolvers<Response>()
 					const read = yield* cli.run(["agents", "retrieve", "--agent-id", saved.id], {
 						interceptFetch: async (next, request) => {
@@ -326,7 +379,7 @@ describe("YAML projects", () => {
 									method: "POST",
 									headers,
 									body: JSON.stringify({
-										version: saved.version,
+										version: saved.version + 1,
 										tools: saved.tools.map((tool) =>
 											tool.type === "openapi_toolset" && tool.name === "inline"
 												? { ...tool, base_url: "https://billing.example.com/moved" }
@@ -342,8 +395,15 @@ describe("YAML projects", () => {
 					expect(read.exitCode, read.stderr).toBe(0)
 					const edited = yield* Effect.promise(() => edit.promise)
 					expect(edited.status, yield* Effect.promise(() => edited.text())).toBe(200)
+					yield* fs.writeFileString(
+						exportedFile,
+						markdown.replace("name: Billing", "name: Reports"),
+					)
+					expect(plan(yield* applyExport("--dry-run"))).toMatchObject([
+						{ action: "blocked", id: saved.id, fields: ["tools", "name"] },
+					])
 					expect(plan(yield* apply("--dry-run"))).toMatchObject([
-						{ file: "./agents/billing.md", action: "blocked", fields: ["tools"] },
+						{ file: "./agents/billing.md", action: "blocked", fields: ["tools", "name"] },
 					])
 				}),
 			).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
