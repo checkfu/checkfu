@@ -150,7 +150,7 @@ it.skipIf(!required && !chrome)(
 														.filter(button => button.textContent.trim() === "View files");
 													const action = actions[0];
 													if (actions.length !== 1 || action.closest('li') !== transcript.lastElementChild
-														|| !action.closest('li').previousElementSibling?.innerText.includes("Saved.")) return false;
+												|| !action.closest('li').innerText.includes("Saved.")) return false;
 													action.focus();
 													return document.activeElement === action;
 												})()`),

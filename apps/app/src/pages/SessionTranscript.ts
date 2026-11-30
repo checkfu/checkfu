@@ -194,6 +194,24 @@ function entry<M>(
 	}
 }
 
+const savedFilesEvent = (events: ReadonlyArray<JsonSessionEvent>, turn: number) => {
+	const capture = events.findLastIndex((event) => captureTurnOf(event) === turn)
+	for (let index = capture - 1; index >= 0; index--) {
+		const event = events[index]
+		if (event?.type === "agent.message") {
+			return event
+		}
+		if (
+			event?.type === "session.status_running" ||
+			event?.type === "session.status_idle" ||
+			event?.type === "session.status_terminated"
+		) {
+			break
+		}
+	}
+	return events[capture]
+}
+
 export function SessionTranscript<M>(
 	h: Html.H<M>,
 	events: ReadonlyArray<JsonSessionEvent>,
@@ -204,6 +222,7 @@ export function SessionTranscript<M>(
 	match?: TranscriptMatch,
 ): View.Content<M> {
 	const elapsed = toolElapsedOf(events)
+	const filesEvent = savedFiles === null ? undefined : savedFilesEvent(events, savedFiles.turn)
 	const rows = events.flatMap((event) => {
 		const row = entry(
 			h,
@@ -214,10 +233,14 @@ export function SessionTranscript<M>(
 			match?.seq === event.seq ? match : undefined,
 		)
 		const files =
-			savedFiles !== null && captureTurnOf(event) === savedFiles.turn
+			savedFiles !== null && event === filesEvent
 				? Button(h, { variant: "outline", size: "sm" })
 						.on("click", savedFiles.open)
-						.children("View files")
+						.children(
+							event.type === "agent.message"
+								? "View files"
+								: `View files from turn ${savedFiles.turn}`,
+						)
 				: null
 		return row === null && files === null ? [] : [h.li.key(String(event.seq)).children(row, files)]
 	})
