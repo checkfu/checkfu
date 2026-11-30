@@ -25,6 +25,7 @@ import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { harnessLabels } from "../harness-labels.ts"
 import { signInSearch } from "../return-to.ts"
 import { ModeControl } from "./AgentSourceControls.ts"
+import { AgentVersionHistory } from "./AgentVersionHistory.ts"
 
 const AgentEditor = Component.lazy("AgentEditor", () =>
 	import("./AgentForm.ts").then(({ AgentForm }) => AgentForm),
@@ -42,6 +43,7 @@ const Message = UiSchema.TaggedEnum({
 	CancelEdit: {},
 	SavedEdit: {},
 	ToggleExamples: {},
+	ToggleHistory: {},
 	ToggleYaml: { open: Schema.Boolean },
 	LoadedYaml: { version: Schema.Finite, text: Schema.String },
 	FailedYaml: { error: Schema.String },
@@ -149,6 +151,7 @@ const agentPath = ({ id, version }: typeof AgentKey.Type) =>
 const model = Schema.Struct({
 	editing: Schema.Boolean,
 	examples: Schema.Boolean,
+	history: Schema.Boolean,
 	showYaml: Schema.Boolean,
 	yaml: Schema.NullOr(Schema.Struct({ version: Schema.Finite, text: Schema.String })),
 	yamlError: Schema.NullOr(Schema.String),
@@ -186,6 +189,7 @@ export const AgentPage = Html.component({
 		init: () => ({
 			editing: false,
 			examples: false,
+			history: false,
 			showYaml: false,
 			yaml: null,
 			yamlError: null,
@@ -225,6 +229,7 @@ export const AgentPage = Html.component({
 			CancelEdit: ($) => $.evolve({ editing: false }),
 			SavedEdit: ($) => $.evolve({ editing: false }).run(RefreshAgent.make($.props)),
 			ToggleExamples: ($) => $.evolve({ examples: !$.model.examples }),
+			ToggleHistory: ($) => $.evolve({ history: !$.model.history }),
 			ToggleYaml: ($, { open }) => {
 				const agent = valueOf($.queries.agent)
 				return !open ||
@@ -392,7 +397,7 @@ export const AgentPage = Html.component({
 							onEmit: { Saved: () => Message.SavedEdit(), Cancelled: () => Message.CancelEdit() },
 							fallback: (result) => deferred(result, h, "Loading editor…"),
 						})
-					: configuration(h, agent, state),
+					: configuration(h, agent, state, readOnly),
 			)
 		},
 	})
@@ -407,66 +412,81 @@ export const AgentPage = Html.component({
 		]),
 	)
 
-function configuration(h: Html.H<Message>, agent: Agent, state: typeof model.Type) {
+function configuration(
+	h: Html.H<Message>,
+	agent: Agent,
+	state: typeof model.Type,
+	readOnly: boolean,
+) {
 	const { showYaml, yaml, loadingYaml, yamlError } = state
 	const supported = isAgentHarness(agent.harness)
 	const { harness } = agent
 	const details = () => {
-		const older =
-			agent.version > 1 ? agentPath({ id: agent.id, version: agent.version - 1 }) : undefined
-		return h.div.attrs(sx(sourceStyles.visualEditor)).children(
-			DescriptionList(h, [
-				...Description(h, "Harness", [isAgentHarness(harness) ? harnessLabels[harness] : harness]),
-				...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
-				...Description(h, "Version", [
-					`v${agent.version}`,
-					older === undefined
-						? null
-						: routeLink<Message>(h, older, Message.Link({ href: older }))
-								.attrs(sx(styles.link))
-								.children(`View revision ${agent.version - 1}`),
+		return h.div
+			.attrs(sx(sourceStyles.visualEditor))
+			.children(
+				DescriptionList(h, [
+					...Description(h, "Harness", [
+						isAgentHarness(harness) ? harnessLabels[harness] : harness,
+					]),
+					...Description(h, "Model", [h.span.attrs(sx(ui.code)).children(agent.model.id)]),
+					...Description(h, "Version", [`v${agent.version}`]),
+					...Description(h, "Created", [timeAgo(agent.created_at)]),
+					...Description(h, "Updated", [timeAgo(agent.updated_at)]),
 				]),
-				...Description(h, "Created", [timeAgo(agent.created_at)]),
-				...Description(h, "Updated", [timeAgo(agent.updated_at)]),
-			]),
-			h.section
-				.attrs(sx(styles.section))
-				.children(
-					h.h2.attrs(sx(ui.label)).children("System prompt"),
-					h.pre.attrs(sx(styles.preformatted)).children(agent.system ?? "None"),
-				),
-			toolSummary(h, agent),
-		)
+				h.section
+					.attrs(sx(styles.section))
+					.children(
+						h.h2.attrs(sx(ui.label)).children("System prompt"),
+						h.pre.attrs(sx(styles.preformatted)).children(agent.system ?? "None"),
+					),
+				toolSummary(h, agent),
+			)
 	}
-	return h.div
-		.attrs(sx(sourceStyles.stack))
-		.children(
-			supported
-				? ModeControl(h, "Details", showYaml, false, false, (open) => Message.ToggleYaml({ open }))
-				: null,
-			!supported || !showYaml
-				? details()
-				: h.section
-						.attrs({ "aria-label": "Agent YAML", ...sx(sourceStyles.section) })
-						.children(
-							yamlError === null ? null : Callout(h, "error", [yamlError]),
-							yaml === null || yaml.version !== agent.version
-								? loadingYaml
-									? h.p
-											.attrs({ role: "status", ...sx(sourceStyles.description) })
-											.children("Loading YAML…")
-									: null
-								: [
-										h.div
-											.attrs(sx(sourceStyles.toolbar))
-											.children(
-												h.span.attrs(sx(ui.label)).children("Agent definition"),
-												CopyButton(h, { props: { value: yaml.text, label: "Copy agent YAML" } }),
-											),
-										h.pre.attrs(sx(sourceStyles.preview)).children(h.code.children(yaml.text)),
-									],
-						),
-		)
+	return h.div.attrs(sx(sourceStyles.stack)).children(
+		h.div
+			.attrs(sx(styles.row))
+			.children(
+				supported
+					? ModeControl(h, "Details", showYaml, false, false, (open) =>
+							Message.ToggleYaml({ open }),
+						)
+					: null,
+				agent.version > 1 || readOnly
+					? Button(h, { variant: "outline", size: "sm" })
+							.attr("aria-expanded", String(state.history))
+							.on("click", Message.ToggleHistory())
+							.children("Version history")
+					: null,
+			),
+		state.history
+			? AgentVersionHistory(h, {
+					props: { id: agent.id, version: agent.version, current: !readOnly },
+				})
+			: null,
+		!supported || !showYaml
+			? details()
+			: h.section
+					.attrs({ "aria-label": "Agent YAML", ...sx(sourceStyles.section) })
+					.children(
+						yamlError === null ? null : Callout(h, "error", [yamlError]),
+						yaml === null || yaml.version !== agent.version
+							? loadingYaml
+								? h.p
+										.attrs({ role: "status", ...sx(sourceStyles.description) })
+										.children("Loading YAML…")
+								: null
+							: [
+									h.div
+										.attrs(sx(sourceStyles.toolbar))
+										.children(
+											h.span.attrs(sx(ui.label)).children("Agent definition"),
+											CopyButton(h, { props: { value: yaml.text, label: "Copy agent YAML" } }),
+										),
+									h.pre.attrs(sx(sourceStyles.preview)).children(h.code.children(yaml.text)),
+								],
+					),
+	)
 }
 
 function toolSummary(h: Html.H<Message>, agent: Agent) {
