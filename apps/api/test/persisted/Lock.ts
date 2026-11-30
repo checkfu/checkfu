@@ -11,6 +11,7 @@ import * as Path from "effect/Path"
 import * as ChildProcess from "effect/process/ChildProcess"
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner"
 import * as Schema from "effect/Schema"
+import { retainedRelease } from "./RetainedRelease.ts"
 import { RULES, parseViewShapeId, persistedShapes } from "./Shapes.ts"
 import type { PersistedKind, PersistedSchema, PersistedShape } from "./Shapes.ts"
 
@@ -71,6 +72,13 @@ export const PersistedLock = Schema.Struct({
 })
 export type PersistedLock = typeof PersistedLock.Type
 
+export const baselineHistoryProblems = (previous: PersistedLock, current: PersistedLock) =>
+	previous.baselines.flatMap((baseline, index) =>
+		isDeepStrictEqual(baseline, current.baselines[index])
+			? []
+			: [`Preserve the retained baseline "${baseline.label}" at position ${index + 1}.`],
+	)
+
 export const PersistedLockJson = Schema.fromJsonString(PersistedLock, { space: "\t" })
 const decodeBaselineJson = Schema.decodeSync(Schema.fromJsonString(Baseline))
 
@@ -89,6 +97,33 @@ export const SAMPLES_PER_SHAPE = 8
 
 const textEncoder = new TextEncoder()
 
+interface RetainedBaseline {
+	readonly revision: string
+	readonly baselineSha256: string
+}
+
+const retainedBaselineProblems = (lock: PersistedLock, anchor: RetainedBaseline) =>
+	Effect.gen(function* () {
+		const first = lock.baselines[0]
+		const digest = yield* Digest.Digest
+		const sha256 = yield* digest.digestHex(Digest.sha256, textEncoder.encode(JSON.stringify(first)))
+		return sha256 === anchor.baselineSha256
+			? []
+			: [`Preserve the first retained baseline from ${anchor.revision}.`]
+	})
+
+export const readPersistedLock = (file: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const content = yield* fs.readFileString(file)
+		return yield* Schema.decodeEffect(PersistedLockJson)(content)
+	}).pipe(
+		Effect.mapError(
+			(error) =>
+				new PersistedLockError({ message: `Failed to read lock file ${file}: ${error.message}` }),
+		),
+	)
+
 const describeFailure = (cause: unknown): string =>
 	cause instanceof Error ? cause.message : String(cause)
 
@@ -106,6 +141,7 @@ export interface PersistedLockConfig<Kind extends string> {
 	readonly samplesPerShape?: number
 	readonly maxDiscards?: number
 	readonly allowManagedDeploymentEnv?: boolean
+	readonly retainedBaseline?: RetainedBaseline
 }
 
 export const schemaFingerprint = <Kind extends string>(
@@ -339,26 +375,7 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 		PersistedLock,
 		PersistedLockError,
 		FileSystem.FileSystem | Path.Path
-	> = Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const file = yield* lockFilePath
-		const content = yield* fs.readFileString(file).pipe(
-			Effect.mapError(
-				(error) =>
-					new PersistedLockError({
-						message: `Failed to read Persisted.lock.json: ${error.message}`,
-					}),
-			),
-		)
-		return yield* Schema.decodeEffect(PersistedLockJson)(content).pipe(
-			Effect.mapError(
-				(error) =>
-					new PersistedLockError({
-						message: `Persisted.lock.json is not a lock file: ${error.message}`,
-					}),
-			),
-		)
-	})
+	> = Effect.flatMap(lockFilePath, readPersistedLock)
 
 	const writeLockFile = (
 		lock: PersistedLock,
@@ -393,10 +410,7 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 			if (latest === undefined) {
 				return ["No baseline has been cut yet."]
 			}
-			const problems = yield* lockProblems(
-				{ version: lock.version, retired: {}, reviewed: {}, baselines: [latest] },
-				shapes,
-			)
+			const problems = yield* lockProblems(lock, shapes)
 			if (problems.length > 0) {
 				return problems
 			}
@@ -457,12 +471,15 @@ export const makePersistedLock = <Kind extends string>(config: PersistedLockConf
 	> = Effect.gen(function* () {
 		const lock = yield* readLockFile
 		const blockers = [
+			...(config.retainedBaseline === undefined
+				? []
+				: yield* retainedBaselineProblems(lock, config.retainedBaseline)),
 			...(yield* shipBlockers(lock)),
 			...((yield* lockIsCommitted) ? [] : ["Persisted.lock.json has uncommitted changes."]),
 		]
 		if (blockers.length > 0) {
 			return yield* new PersistedLockError({
-				message: `Production deploy refused:\n${blockers.map((blocker) => `  - ${blocker}`).join("\n")}\nRun \`bun run persisted:cut --replace\`, commit Persisted.lock.json, then deploy.`,
+				message: `Persisted storage check failed:\n${blockers.map((blocker) => `  - ${blocker}`).join("\n")}\nPreserve prior baselines, resolve incompatibilities, and run \`bun run persisted:cut\` for approved shape changes.`,
 			})
 		}
 	})
@@ -494,6 +511,7 @@ const defaultLock = makePersistedLock<PersistedKind>({
 	rules: RULES,
 	samplesPerShape: SAMPLES_PER_SHAPE,
 	allowManagedDeploymentEnv: true,
+	retainedBaseline: retainedRelease,
 })
 
 export const lockProblems = (

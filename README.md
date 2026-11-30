@@ -190,6 +190,7 @@ bun run dev
 - `bun run test`: Unit tests (`CHECKFU_PROVE=1` includes the Z3 domain proofs run in CI)
 - `bun run test:bun` / `bun run test:workerd`: Bun and `workerd` integration tests
 - `bun run verify harnesses --full`: Full harness acceptance suite (`ALCHEMY_LOCAL_CONTAINER_PLATFORM=host` on Apple silicon)
+- `bun run verify upgrade`: Rehearse upgrading and rolling back a saved session with Docker and `CHROME_PATH` set to Chrome's executable
 - `bun run contract:check` / `bun run persisted:check`: Verify public API/SDK/CLI/MCP and stored-data compatibility baselines
 - `bun run release:build --prepare <dir>`: Build `checkfu` and `@checkfu/sdk` tarballs into an empty directory (`--qualify` and `bun run verify` run the full release gate)
 

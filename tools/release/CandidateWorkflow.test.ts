@@ -19,7 +19,10 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 	)
 	const checkout = expect.objectContaining({
 		uses: expect.stringMatching(/^actions\/checkout@/u),
-		with: { ref: "${{ env.VERIFY_COMMIT }}", "persist-credentials": false },
+		with: expect.objectContaining({
+			ref: "${{ env.VERIFY_COMMIT }}",
+			"persist-credentials": false,
+		}),
 	})
 	const qualifiedArtifact = expect.objectContaining({
 		uses: expect.stringMatching(/^actions\/download-artifact@/u),

@@ -15,24 +15,27 @@ const assetTypes = new Map([
 	[".woff2", "font/woff2"],
 ])
 
-const assets: typeof globalThis.fetch = async (request) => {
-	const { pathname } = new URL(
-		typeof request === "object" && "url" in request ? request.url : String(request),
-	)
-	const path = /^\/assets\/[\w.-]+$/u.test(pathname) ? pathname.slice(1) : "index.html"
-	const content = await readFile(resolve(dist, path))
-	return new Response(new Uint8Array(content), {
-		headers: { "content-type": assetTypes.get(extname(path)) ?? "application/octet-stream" },
-	})
-}
+const assets =
+	(directory: string): typeof globalThis.fetch =>
+	async (request) => {
+		const { pathname } = new URL(
+			typeof request === "object" && "url" in request ? request.url : String(request),
+		)
+		const path = /^\/assets\/[\w.-]+$/u.test(pathname) ? pathname.slice(1) : "index.html"
+		const content = await readFile(resolve(directory, path))
+		return new Response(new Uint8Array(content), {
+			headers: { "content-type": assetTypes.get(extname(path)) ?? "application/octet-stream" },
+		})
+	}
 
 export const withDashboard = async <A>(
 	apiFetch: typeof globalThis.fetch,
 	run: (origin: string) => Promise<A>,
 	apiKey = TEST_API_KEY,
 	publicApiUrl = "https://api.test",
+	assetDirectory = dist,
 ): Promise<A> => {
-	await access(resolve(dist, "index.html")).catch((error: unknown) => {
+	await access(resolve(assetDirectory, "index.html")).catch((error: unknown) => {
 		throw new Error("Build the dashboard with bun run --cwd apps/app build before opening it.", {
 			cause: error,
 		})
@@ -64,7 +67,7 @@ export const withDashboard = async <A>(
 				CHECKFU_API_KEY: apiKey,
 				CHECKFU_PUBLIC_API_URL: publicApiUrl,
 				API: { fetch: apiFetch },
-				ASSETS: { fetch: assets },
+				ASSETS: { fetch: assets(assetDirectory) },
 			})
 			outgoing.writeHead(response.status, Object.fromEntries(response.headers))
 			if (response.body === null) {
@@ -92,6 +95,10 @@ export const withDashboard = async <A>(
 				reader.releaseLock()
 			}
 		})().catch(() => {
+			if (outgoing.headersSent) {
+				outgoing.destroy()
+				return
+			}
 			outgoing.writeHead(500).end("Dashboard test server failed.")
 		})
 	})
