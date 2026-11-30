@@ -190,6 +190,7 @@ describe("Sessions", () => {
 			unsent: [],
 			last_reply_turn: 0,
 			segment: 1,
+			published: [],
 		}
 		expect(Schema.decodeOption(Schema.toCodecJson(TurnInputState))(delivery)._tag).toBe("None")
 		expect(
