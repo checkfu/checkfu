@@ -12,7 +12,7 @@ import { AsyncResult } from "effect/reactivity"
 import { errorMessage, signedIn, signOut } from "../api.ts"
 import type { CatalogKind } from "../pages/Catalog.ts"
 import { artifactSearch, sessionListSearch } from "../page-search.ts"
-import { returnTo, signInSearch } from "../return-to.ts"
+import { returnTo, sessionListReturn, signInSearch } from "../return-to.ts"
 import { hrefWith, Navigate } from "./Navigation.ts"
 import { DashboardRoute } from "./routes.ts"
 
@@ -433,18 +433,21 @@ export const Dashboard = Html.component({
 						})
 					case "Automation":
 						return Automation(h, { key: route.params.id, props: route.params, fallback })
-					case "SessionDetail":
+					case "SessionDetail": {
+						const from = sessionListReturn(route.search.from)
 						return SessionDetail(h, {
 							key: route.params.sessionId,
 							props: {
 								...route.params,
 								...(route.search.details === "true" ? { details: true } : {}),
+								...(from === undefined ? {} : { from }),
 							},
 							fallback: (result) =>
 								AsyncResult.isFailure(result)
 									? fallback(result)
 									: h.p.attr("role", "status").children("Loading session…"),
 						})
+					}
 					case "Sessions": {
 						const { page, status } = sessionListSearch(route.search)
 						return Sessions(h, {

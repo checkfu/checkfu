@@ -74,14 +74,6 @@ const styles = stylex.create({
 	composerActions: { display: "flex", justifyContent: "flex-end", gap: space.md },
 })
 
-const sessionHref = (id: string, details = false) =>
-	hrefWith(`/sessions/${encodeURIComponent(id)}`, { details: details ? "true" : undefined })
-const signIn = (id: string, details: boolean) =>
-	Navigate.make({
-		href: hrefWith("/sign-in", signInSearch(sessionHref(id, details))),
-		replace: true,
-	})
-
 const Answer = Schema.Struct({
 	draft: Schema.String,
 	failed: Schema.Boolean,
@@ -157,7 +149,11 @@ const Model = Schema.Struct({
 
 export const SessionDetail = Html.component({
 	name: "SessionDetail",
-	props: Schema.Struct({ ...SessionKey, details: Schema.optionalKey(Schema.Boolean) }),
+	props: Schema.Struct({
+		...SessionKey,
+		details: Schema.optionalKey(Schema.Boolean),
+		from: Schema.optionalKey(Schema.String),
+	}),
 	model: Model,
 	message: Message,
 	restore: false,
@@ -220,7 +216,7 @@ export const SessionDetail = Html.component({
 			}
 			const {
 				model,
-				props: { sessionId, details },
+				props: { sessionId, details, from },
 			} = $
 			const session = valueOf($.queries.session)
 			const history = valueOf($.queries.history)
@@ -234,7 +230,14 @@ export const SessionDetail = Html.component({
 				Command.map(WriteSession.make({ sessionId, action }), (receipt) =>
 					Message.Written({ receipt }),
 				)
-			const redirect = signIn(sessionId, details === true)
+			const path = hrefWith(`/sessions/${encodeURIComponent(sessionId)}`, {
+				details: details === true ? "true" : undefined,
+				from,
+			})
+			const redirect = Navigate.make({
+				href: hrefWith("/sign-in", signInSearch(path)),
+				replace: true,
+			})
 			const selectMatch = (search: string, selectedMatch: number | null) => {
 				const next = $.evolve({ search, selectedMatch })
 				return selectedMatch === null ? next : next.run(scrollToMatch(selectedMatch))
@@ -474,6 +477,7 @@ export const SessionDetail = Html.component({
 			const olderError = more?._tag === "Failed" ? more.error.message : null
 			const blocked = history !== undefined && historyBlocked(history.pages)
 			const details = h.props.details === true
+			const sessionsHref = h.props.from ?? "/sessions"
 			const agentHref = hrefWith(`/agents/${encodeURIComponent(session.agent.id)}`, {
 				version: session.agent.version,
 			})
@@ -526,7 +530,7 @@ export const SessionDetail = Html.component({
 					title: sessionTitle(session) ?? "Untitled session",
 					id: session.id,
 					breadcrumb: [
-						routeLink(h, "/sessions", to("/sessions"))
+						routeLink(h, sessionsHref, to(sessionsHref))
 							.attrs(sx(ui.underlined))
 							.children("Sessions"),
 					],
