@@ -378,9 +378,12 @@ export const codingJourney = async (options: {
 	progress("archive session")
 	await driver.archive(session.id)
 	await expect
-		.poll(async () => {
-			const archived = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
-			return archived.status === 200 ? archived.body.archived_at : null
-		})
+		.poll(
+			async () => {
+				const archived = await apiJson<SessionResource>(`/v1/sessions/${session.id}`)
+				return archived.status === 200 ? archived.body.archived_at : null
+			},
+			{ timeout: 10_000 },
+		)
 		.toMatch(/^\d{4}-\d{2}-\d{2}T/u)
 }

@@ -300,7 +300,7 @@ interface WorkerdDevOptions {
 	readonly logs?: Array<string>
 }
 
-export const startAlchemyDev = async (
+const startAlchemyDevOnce = async (
 	openAIBaseUrl: string,
 	gitHubBaseUrl: string,
 	stage = `wd-${process.pid.toString(36)}-${Date.now().toString(36).slice(-4)}`,
@@ -661,6 +661,27 @@ export const startAlchemyDev = async (
 			})
 		}
 		throw error
+	}
+}
+
+const mentions = (error: unknown, text: string): boolean =>
+	error instanceof Error && (error.message.includes(text) || mentions(error.cause, text))
+
+// A stack that starts while parallel journeys start or tear down their own stacks can fail its
+// local D1 migration batch; the stage is already removed, so one fresh start is safe.
+export const startAlchemyDev = async (
+	openAIBaseUrl: string,
+	gitHubBaseUrl: string,
+	stage?: string,
+	options?: WorkerdDevOptions,
+): Promise<Awaited<ReturnType<typeof startAlchemyDevOnce>>> => {
+	try {
+		return await startAlchemyDevOnce(openAIBaseUrl, gitHubBaseUrl, stage, options)
+	} catch (error) {
+		if (options?.signal?.aborted === true || !mentions(error, "D1 migration batch failed")) {
+			throw error
+		}
+		return startAlchemyDevOnce(openAIBaseUrl, gitHubBaseUrl, stage, options)
 	}
 }
 
