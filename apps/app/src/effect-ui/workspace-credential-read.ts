@@ -1,8 +1,8 @@
 import { UiSchema } from "@effect/ui"
 import { Effect } from "effect"
 import { ApiError, checkfu } from "../api.ts"
-import { credentialMatches } from "./WorkspaceCredentials.ts"
 import type { CheckWorkspaceCredentials, Credential } from "./WorkspaceCredentials.ts"
+import { credentialMatches } from "./workspace-bindings.ts"
 
 const Status = UiSchema.TaggedEnum({ Active: {}, Gone: {}, Failed: {} })
 type Status = typeof Status.Type

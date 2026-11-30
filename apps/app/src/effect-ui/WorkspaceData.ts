@@ -1,3 +1,4 @@
+import type { JsonEnvironment } from "@checkfu/sdk/client"
 import { Command, Query, UiSchema } from "@effect/ui"
 import { Effect, Option, Schema } from "effect"
 import { ApiError, checkfu, isSignedOut } from "../api.ts"
@@ -155,6 +156,27 @@ const item = (
 	size: number | null = null,
 ): WorkspaceItem => ({ id, name, version, archived, size })
 
+const environmentItem = ({ id, name, version, archived_at }: JsonEnvironment) =>
+	item(id, name, version, archived_at !== null)
+const WorkspaceEnvironmentKey = { id: Schema.String }
+
+export class GetWorkspaceEnvironment extends Query.Service<GetWorkspaceEnvironment>()(
+	"dashboard/GetWorkspaceEnvironment",
+	{
+		args: WorkspaceEnvironmentKey,
+		success: WorkspaceItem,
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer(({ id }) =>
+		Effect.tryPromise({
+			try: async (signal) => environmentItem(await checkfu.environments.retrieve(id, signal)),
+			catch: collectionError,
+		}),
+	)
+}
+
 export class ListWorkspaceItems extends Query.InfiniteService<ListWorkspaceItems>()(
 	"dashboard/ListWorkspaceItems",
 	{
@@ -191,9 +213,7 @@ export class ListWorkspaceItems extends Query.InfiniteService<ListWorkspaceItems
 							model: row.model.id,
 						}))
 					case "environments":
-						return from(await checkfu.environments.list(page, signal), (row) =>
-							item(row.id, row.name, row.version, row.archived_at !== null),
-						)
+						return from(await checkfu.environments.list(page, signal), environmentItem)
 					case "vaults":
 						return from(await checkfu.vaults.list(page, signal), (row) =>
 							item(row.id, row.display_name, null, row.archived_at !== null),
@@ -221,8 +241,12 @@ export class ListWorkspaceItems extends Query.InfiniteService<ListWorkspaceItems
 export class ReloadWorkspaceItems extends Command.Service<ReloadWorkspaceItems>()(
 	"dashboard/ReloadWorkspaceItems",
 	{
-		args: ListKey,
-		invalidates: (args) => [ListWorkspaceItems.entry(args)],
+		args: { ...ListKey.fields, environmentId: Schema.optionalKey(Schema.String) },
+		invalidates: ({ kind, environmentId }) => [
+			environmentId === undefined
+				? ListWorkspaceItems.entry({ kind })
+				: GetWorkspaceEnvironment.entry({ id: environmentId }),
+		],
 	},
 ) {
 	static readonly layer = this.toLayer(() => Effect.void)

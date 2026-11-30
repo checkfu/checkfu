@@ -50,12 +50,40 @@ it.skipIf(!required && !chrome)(
 						let pausedTranscript:
 							| { readonly path: string; readonly release: Promise<void>; requested: boolean }
 							| undefined
+						let limitEnvironmentList = false
+						let failingEnvironment: string | undefined
+						const environmentPages: Array<string | null> = []
 						const dashboardFetch: typeof fetch = async (input, init) => {
 							const request = new Request(input, init)
+							const url = new URL(request.url)
 							const queued = pausedTranscript
-							if (queued !== undefined && new URL(request.url).pathname === queued.path) {
+							if (queued !== undefined && url.pathname === queued.path) {
 								queued.requested = true
 								await queued.release
+							}
+							if (
+								limitEnvironmentList &&
+								request.method === "GET" &&
+								url.pathname === "/v1/environments"
+							) {
+								environmentPages.push(url.searchParams.get("page"))
+								url.searchParams.set("limit", "1")
+								return apiFetch(new Request(url, request))
+							}
+							if (
+								request.method === "GET" &&
+								failingEnvironment !== undefined &&
+								url.pathname === `/v1/environments/${failingEnvironment}`
+							) {
+								return Response.json(
+									{
+										error: {
+											type: "service_unavailable",
+											message: "Environment lookup is temporarily unavailable.",
+										},
+									},
+									{ status: 503 },
+								)
 							}
 							return apiFetch(request)
 						}
@@ -300,8 +328,44 @@ it.skipIf(!required && !chrome)(
 								} finally {
 									await rm(directory, { recursive: true, force: true })
 								}
+								const originalEnvironment = await other.environments.retrieve(
+									session.environment_id,
+								)
+								const environment = await other.waitForPending(
+									await other.environments.create({ name: "Source workspace" }),
+								)
+								const firstEnvironmentPage = await other.environments.list({
+									limit: 1,
+									order: "desc",
+								})
+								expect(firstEnvironmentPage.data.map(({ id }) => id)).toEqual([environment.id])
+								expect(firstEnvironmentPage.next_page).toBeTruthy()
+								limitEnvironmentList = true
+								failingEnvironment = originalEnvironment.id
 								await click("a", "Schedule this session")
 								await view("/automations/new", "Each run starts a new workspace.")
+								await until(
+									() =>
+										evaluate<boolean>(`(() => {
+										const buttons = [...document.querySelectorAll("main button")]
+										return buttons.some(button => button.textContent === "Retry selected environment") &&
+											buttons.some(button => button.textContent === "Load more environments" && !button.disabled)
+									})()`),
+									"independent inventory paging while the saved Environment lookup fails",
+								)
+								failingEnvironment = undefined
+								await click("button", "Retry selected environment")
+								const selectedEnvironment = () =>
+									evaluate<boolean>(`(() => {
+									const field = document.getElementById("workspace-environment")
+									return field?.value === ${JSON.stringify(originalEnvironment.id)} &&
+										field.selectedOptions[0]?.textContent === ${JSON.stringify(originalEnvironment.name)} &&
+										[...field.options].some(option => option.value === ${JSON.stringify(environment.id)})
+								})()`)
+								await until(
+									selectedEnvironment,
+									"the saved Environment from outside the first page",
+								)
 								expect((await other.automations.list()).data).toHaveLength(0)
 								await click("button", "Resources and credentials")
 								await view("/automations/new", "Application tools")
@@ -337,6 +401,7 @@ it.skipIf(!required && !chrome)(
 									"the resumed automation",
 								)
 								await click("button", "Edit")
+								await until(selectedEnvironment, "the saved Environment in the automation editor")
 								await until(
 									() =>
 										evaluate<boolean>(
@@ -345,19 +410,27 @@ it.skipIf(!required && !chrome)(
 									"automation description editor",
 								)
 								await send("Input.insertText", { text: "Scheduled source review" })
-								await click("button", "Save")
-								await until(
-									async () =>
-										(await other.automations.retrieve(automation.id)).description ===
-										"Scheduled source review",
-									"the saved automation edit",
+								await view("/automations/" + automation.id, "Application tools")
+								await evaluate<void>(
+									"(() => { const field = document.querySelector('#automation-tools'); field.value = 'refuse'; field.dispatchEvent(new Event('change', { bubbles: true })); })()",
 								)
+								await click("button", "Save")
+								await until(async () => {
+									const edited = await other.automations.retrieve(automation.id)
+									return (
+										edited.description === "Scheduled source review" &&
+										edited.custom_tools === "refuse"
+									)
+								}, "the saved automation edit")
+								expect((await other.automations.retrieve(automation.id)).environment_id).toBe(
+									originalEnvironment.id,
+								)
+								expect(environmentPages.length).toBeGreaterThan(0)
+								expect(environmentPages.every((page) => page === null)).toBe(true)
+								limitEnvironmentList = false
 
 								await send("Page.navigate", { url: origin + detail })
 								await view(detail, "v3")
-								const environment = await other.waitForPending(
-									await other.environments.create({ name: "Source workspace" }),
-								)
 								await click("button", "Use with code")
 								await view(detail, "Start a new session using agent v3.")
 								await until(

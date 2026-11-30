@@ -8,14 +8,10 @@ import { Html } from "@effect/ui/html"
 import { UiSchema } from "@effect/ui"
 import { Schema } from "effect"
 import * as stylex from "@stylexjs/stylex"
-import {
-	CredentialChecks,
-	Server,
-	VaultOptions,
-	credentialsFor,
-} from "../effect-ui/WorkspaceCredentials.ts"
+import { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCredentials.ts"
 import type { Credential, VaultName } from "../effect-ui/WorkspaceCredentials.ts"
 import { Workspace } from "../effect-ui/WorkspaceData.ts"
+import { credentialsFor } from "../effect-ui/workspace-bindings.ts"
 import { machineChoices, workspaceMachine } from "./workspace-machine.ts"
 
 const styles = stylex.create({

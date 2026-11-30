@@ -1,4 +1,3 @@
-import { matchesBinding } from "@checkfu/sdk/CredentialTargetUrl"
 import { Command, Query } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { CollectionError, collectionError } from "./Collection.ts"
@@ -32,13 +31,6 @@ export const VaultOptions = Schema.Struct({
 	moreError: Schema.optional(Schema.String),
 })
 export type VaultOptions = typeof VaultOptions.Type
-
-export const credentialMatches = (credential: Credential, server: Server): boolean =>
-	(server.type !== "openapi" || credential.scope.match === "prefix") &&
-	matchesBinding(credential.scope, server.url)
-
-export const credentialsFor = (server: Server, credentials: ReadonlyArray<Credential>) =>
-	credentials.filter((credential) => credentialMatches(credential, server))
 
 const CheckKey = Schema.Struct({
 	vaultIds: Schema.Array(Schema.String),
@@ -102,25 +94,6 @@ export const credentialsProblem = ({
 	gone: goneVaults.length > 0 || goneServers.length > 0,
 	failed: failedVaults.length > 0 || failedLists.length > 0 || failedServers.length > 0,
 })
-
-export const workspaceBindings = (
-	servers: ReadonlyArray<Server>,
-	vaultIds: ReadonlyArray<string>,
-	explicit: typeof Explicit.Type,
-	items: ReadonlyArray<Credential>,
-) => {
-	const bindings = servers.flatMap((server) => {
-		const id = explicit[server.name]?.credential_id
-		return id !== undefined &&
-			credentialsFor(server, items).some((credential) => credential.id === id)
-			? [{ mcp_server_name: server.name, credential_id: id }]
-			: []
-	})
-	return {
-		...(vaultIds.length === 0 ? {} : { vault_ids: [...vaultIds] }),
-		...(bindings.length === 0 ? {} : { mcp_server_credentials: bindings }),
-	}
-}
 
 export const findServers = (agent: typeof Agent.Type | undefined): ReadonlyArray<Server> =>
 	agent === undefined

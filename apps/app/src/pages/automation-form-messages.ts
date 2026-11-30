@@ -27,6 +27,7 @@ export const Message = UiSchema.TaggedEnum({
 	More: { kind: Kind },
 	Retry: { kind: Kind },
 	RetryAgent: {},
+	RetryEnvironment: {},
 	RetryMounts: {},
 	RetryCredentials: {},
 	Submit: {},
