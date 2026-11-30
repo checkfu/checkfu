@@ -16,25 +16,60 @@ const nested = (
 	walkLimit: number,
 	existing = 0,
 ): Array<PassthroughDirent> => {
-	const entries = new Map<string, PassthroughDirent>()
-	const add = (entry: PassthroughDirent): void => {
-		if (!entries.has(entry.name) && existing + entries.size >= walkLimit) {
+	const entries = new Map<string, { readonly entry: PassthroughDirent; readonly depth: number }>()
+	let hasPathCollision = false
+	const add = (path: string, stat: PassthroughStat, depth: number): void => {
+		const previous = entries.get(path)
+		if (previous === undefined && existing + entries.size >= walkLimit) {
 			throw failure("EIO", `More than ${walkLimit} entries to list.`)
 		}
-		entries.set(entry.name, entry)
+		if (previous?.entry.type === "dir" && stat.type === "file") {
+			hasPathCollision = true
+		}
+		entries.set(path, { entry: { name: prefix + path, ...stat }, depth })
 	}
+	const directoryPrefix = dir === "" ? "" : `${dir}/`
 	for (const file of files) {
-		if (dir !== "" && !file.path.startsWith(`${dir}/`)) {
+		if (!file.path.startsWith(directoryPrefix)) {
 			continue
 		}
-		const parts = (dir === "" ? file.path : file.path.slice(dir.length + 1)).split("/")
-		const depth = recursive ? parts.length : 1
-		for (let at = 1; at <= depth; at += 1) {
-			const name = `${prefix}${parts.slice(0, at).join("/")}`
-			add(at === parts.length ? { name, ...fileStat(file.size) } : { name, ...DIR })
+		const path = file.path.slice(directoryPrefix.length)
+		if (!recursive) {
+			const separator = path.indexOf("/")
+			if (separator === -1) {
+				add(path, fileStat(file.size), 1)
+			} else {
+				const child = path.slice(0, separator)
+				if (entries.get(child)?.entry.type !== "dir") {
+					add(child, DIR, 1)
+				}
+			}
+			continue
 		}
+		const missing: Array<{ readonly path: string; readonly distance: number }> = []
+		let depth = 1
+		let separator = path.lastIndexOf("/")
+		while (separator >= 0) {
+			const ancestor = path.slice(0, separator)
+			const known = entries.get(ancestor)
+			if (known?.entry.type === "dir") {
+				// A later file can replace an ancestor of a known directory.
+				if (!hasPathCollision) {
+					depth += known.depth
+					break
+				}
+			} else {
+				missing.push({ path: ancestor, distance: depth })
+			}
+			depth += 1
+			separator = separator === 0 ? -1 : path.lastIndexOf("/", separator - 1)
+		}
+		for (const ancestor of missing.reverse()) {
+			add(ancestor.path, DIR, depth - ancestor.distance)
+		}
+		add(path, fileStat(file.size), depth)
 	}
-	return [...entries.values()].sort((a, b) => a.name.split("/").length - b.name.split("/").length)
+	return [...entries.values()].sort((a, b) => a.depth - b.depth).map(({ entry }) => entry)
 }
 
 const READ_CHUNK_BYTES = 256 * 1024
