@@ -1391,7 +1391,7 @@ describe("@checkfu/sdk", () => {
 		)
 
 		it.effect.each(["pages", "items"] as const)(
-			"retains pagination filters for each Effect %s subscription",
+			"retains pagination filters and request options for each Effect %s subscription",
 			(mode) =>
 				Effect.gen(function* () {
 					const params = {
@@ -1401,8 +1401,20 @@ describe("@checkfu/sdk", () => {
 						types: ["session.status_running"] as Array<JsonSessionEvent["type"]>,
 					}
 					const requests: Array<ReadonlyArray<readonly [string, string]>> = []
+					const headers = { "x-request-label": "" }
+					const sentHeaders: Array<string | null> = []
+					const tuple: [number, number] = [0, 0]
+					const object = { seconds: 0 }
+					const options = {
+						get headers() {
+							return headers
+						},
+						timeout: mode === "pages" ? tuple : object,
+					}
 					const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-						const query = new URL(toWebRequest(input, init).url).searchParams
+						const request = toWebRequest(input, init)
+						const query = new URL(request.url).searchParams
+						sentHeaders.push(request.headers.get("x-request-label"))
 						requests.push(
 							[...query.entries()].sort(
 								([key, value], [otherKey, otherValue]) =>
@@ -1414,6 +1426,9 @@ describe("@checkfu/sdk", () => {
 							params.order = "asc"
 							params.limit = 3
 							params.types.splice(0, 2, "agent.message")
+							headers["x-request-label"] = "next subscription"
+							tuple[0] = 0
+							object.seconds = 0
 							return jsonResponse({ data: [sampleUserMessageEvent(1)], next_page: "11" })
 						}
 						return jsonResponse({ data: [sampleUserMessageEvent(2)], next_page: null })
@@ -1422,19 +1437,30 @@ describe("@checkfu/sdk", () => {
 						const client = yield* CheckfuClient
 						const stream =
 							mode === "pages"
-								? Stream.map(client.sessions.events.listPages("sess_1", params), (page) =>
+								? Stream.map(client.sessions.events.listPages("sess_1", params, options), (page) =>
 										page.data.map((event) => event.seq),
 									)
-								: Stream.map(client.sessions.events.listStream("sess_1", params), (event) => [
-										event.seq,
-									])
+								: Stream.map(
+										client.sessions.events.listStream("sess_1", params, options),
+										(event) => [event.seq],
+									)
 						params.page = "10"
 						params.order = "desc"
 						params.limit = 2
 						params.types.splice(0, 1, "user.message", "session.archived")
+						headers["x-request-label"] = "first subscription"
+						tuple[0] = 5
+						object.seconds = 5
 						expect(yield* Stream.runCollect(stream)).toEqual([[1], [2]])
+						tuple[0] = 5
+						object.seconds = 5
 						expect(yield* Stream.runCollect(stream)).toEqual([[2]])
 					}).pipe(Effect.provide(makeEffectLayer(mockFetch)))
+					expect(sentHeaders).toEqual([
+						"first subscription",
+						"first subscription",
+						"next subscription",
+					])
 					expect(requests).toEqual([
 						[
 							["limit", "2"],
