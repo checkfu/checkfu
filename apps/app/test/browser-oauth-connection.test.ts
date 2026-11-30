@@ -15,7 +15,9 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 it.skipIf(!required && !chrome)(
 	"connects an MCP server in Chrome, uses it in a native agent turn, refreshes automatically and refuses it after revocation",
 	{
-		timeout: 240_000,
+		// Cold harness Worker startup takes 1.5 to 3 minutes on a CI runner and the scheduled
+		// run waits up to 105 seconds for its minute boundary, so 240 seconds left no headroom.
+		timeout: 420_000,
 		tags: ["acceptance", "browser-mcp-oauth", "oauth-client-bindings", "oauth-authored-automation"],
 	},
 	async ({ task, signal }) => {
