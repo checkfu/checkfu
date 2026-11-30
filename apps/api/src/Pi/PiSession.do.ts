@@ -49,7 +49,7 @@ import { PiProviderRuntime, loadEnvPiProviderRuntime } from "./PiProviderRuntime
 import type { SessionMcp } from "./PiMcpSession.ts"
 import { previewModelRequests } from "./PiEventPreviews.ts"
 import { recordModelRequests } from "./PiModelUsage.ts"
-import type { PreviewPacket } from "./PiEventPreviews.ts"
+import type { PreviewPacket } from "../Harness/TurnPreviews.ts"
 import { createCheckfuRegistry } from "./PiRefusals.ts"
 import { MCP_TURN_KEY, PiAdmittedExecution } from "./PiTurn.ts"
 import type {

@@ -5,6 +5,7 @@ import type { NativeStepRequest, NativeStepResult } from "@checkfu/native-harnes
 import { addModelUsage } from "@checkfu/sdk/Schemas"
 import type { ModelUsage } from "@checkfu/sdk/Schemas"
 import type { HarnessTurnRequest } from "../TurnContract.ts"
+import type { StartRuntimePreview } from "../TurnPreviews.ts"
 import { openSteppedHarness } from "../SteppedHarness.ts"
 import type { SteppedHarnessContext } from "../SteppedHarness.ts"
 import { modelToolText } from "../HarnessTools.ts"
@@ -26,6 +27,7 @@ export const openNativeHarness = (options: {
 	readonly first: HarnessTurnRequest
 	readonly harness: NativeStepRequest["harness"]
 	readonly tools: HarnessToolHost
+	readonly startPreview?: StartRuntimePreview
 	readonly binding: NativeModelBinding
 	readonly relay: ReturnType<typeof makeNativeRelay>
 	readonly send: (step: NativeStepRequest, signal: AbortSignal) => Promise<NativeStepResult>
@@ -98,6 +100,7 @@ export const openNativeHarness = (options: {
 					binding: options.binding,
 					pricing,
 					signal,
+					startPreview: () => options.startPreview?.(turn.operationId),
 					observed: (count) =>
 						storage.kv.put(
 							usageKey(turn.operationId, segment),
@@ -118,9 +121,11 @@ export const openNativeHarness = (options: {
 					)
 					if (response.type === "reply") {
 						const text = truncateText(response.text, MAX_MESSAGE_TEXT_LENGTH)
+						const startedAt = lease.previewOrigin(response.text)
 						return {
 							ok: true,
 							reply: {
+								...(startedAt === undefined ? {} : { response_started_at: startedAt }),
 								thinking: null,
 								text,
 								...(text === response.text ? {} : { truncated: true as const }),

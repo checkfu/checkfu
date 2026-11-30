@@ -7,6 +7,8 @@ import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { SESSION_OUTPUTS_PATH } from "../Workspace/SessionOutputs.ts"
 import type { HarnessTurnRequest } from "./TurnContract.ts"
+import type { StartRuntimePreview } from "./TurnPreviews.ts"
+import { watchOpenCodePreviews } from "./OpenCodePreviews.ts"
 import { modelToolText } from "./HarnessTools.ts"
 import type { HarnessToolHost } from "./HarnessTools.ts"
 import { failedHarnessTurn, interruptedTurn, nativeOperationId } from "./HarnessTurn.ts"
@@ -46,6 +48,7 @@ export const openOpenCode = async (options: {
 	readonly first: HarnessTurnRequest
 	readonly publishedSeed?: ReadonlyArray<PublishedTurn>
 	readonly tools: HarnessToolHost
+	readonly startPreview?: StartRuntimePreview
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
 	readonly readRequest: (operationId: string) => HarnessTurnRequest | undefined
@@ -217,10 +220,17 @@ export const openOpenCode = async (options: {
 			}),
 	})
 	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(harness)
+	let previewController: AbortController | undefined
+	const closePreviews = () => {
+		previewController?.abort()
+		previewController = undefined
+	}
 	// The active context can omit the segment's input and usage after compaction.
-	const usageOf = (messageID: string, signal: AbortSignal) =>
+	const receiptOf = (messageID: string, signal: AbortSignal) =>
 		harness.use(async ({ message }) => {
 			let usage = emptyUsage()
+			let startedAt: number | undefined
+			let userBoundary = false
 			let cursor: string | undefined
 			for (;;) {
 				signal.throwIfAborted()
@@ -232,10 +242,20 @@ export const openOpenCode = async (options: {
 				)
 				for (const entry of page.data) {
 					if (entry.id === messageID) {
-						return usage
+						return { usage, startedAt }
 					}
 					if (entry.type === "user") {
 						usage = emptyUsage()
+						userBoundary = true
+					}
+					if (entry.type === "idle") {
+						startedAt = undefined
+						userBoundary = false
+					}
+					// Mirror OpenCode's first idle or subsequent user boundary when scanning backwards.
+					if (entry.type === "assistant" && (userBoundary || startedAt === undefined)) {
+						startedAt = entry.time.created
+						userBoundary = false
 					}
 					const decoded = decodeUsage(entry)
 					if (decoded._tag === "Some") {
@@ -313,53 +333,86 @@ export const openOpenCode = async (options: {
 				await discardUnpublished(request.unpublishedOperationIds, signal)
 			}
 			assertActive(request, signal)
-			await harness.submit(operation.text, { operationId: operation.operation })
+			if (options.startPreview !== undefined) {
+				closePreviews()
+				const controller = new AbortController()
+				previewController = controller
+				const attached = watchOpenCodePreviews(
+					harness,
+					ROOT_SESSION,
+					`msg_${operation.operation}`,
+					(timestamp) => options.startPreview?.(request.operationId, timestamp),
+					AbortSignal.any([signal, controller.signal]),
+				)
+				// Let the local event listener attach before a fast first token, with a
+				// bounded wait so observations cannot hold up model execution.
+				await Promise.race([
+					attached,
+					new Promise<void>((resolve) => {
+						setTimeout(resolve, 50)
+					}),
+				])
+			}
+			try {
+				assertActive(request, signal)
+				await harness.submit(operation.text, { operationId: operation.operation })
+			} catch (error) {
+				closePreviews()
+				throw error
+			}
 		},
 		settle: async (request, signal) => {
-			if (options.apiKey === null) {
-				return failedHarnessTurn(
-					"missing_credentials",
-					"Set ANTHROPIC_API_KEY to run OpenCode with Anthropic.",
-					true,
-				)
-			}
-			const existing = pauses.paused(request.operationId)
-			if (existing !== undefined) {
-				return existing
-			}
-			const id = pauses.nativeId(request.operationId)
-			const wait = new AbortController()
-			const outcome = await Promise.race([
-				harness
-					.wait(id, { signal: AbortSignal.any([signal, wait.signal]) })
-					.then((result) => ({ kind: "settled" as const, result })),
-				pauses.watch(request.operationId).then((markers) => ({ kind: "paused" as const, markers })),
-			]).finally(() => {
-				wait.abort()
-				pauses.unwatch(request.operationId)
-			})
-			if (outcome.kind === "settled" && outcome.result.status === "unanswered") {
-				return outcome.result.reason === "interrupted"
-					? interruptedTurn
-					: failedHarnessTurn("opencode_turn_failed", "OpenCode could not complete the turn.")
-			}
-			const usage = await usageOf(`msg_${id}`, signal)
-			if (outcome.kind === "paused") {
-				const parked = pauses.park(request.operationId, outcome.markers, usage)
-				await harness.abort({ operationId: id })
-				return parked
-			}
-			const text = outcome.result.text ?? ""
-			const bounded = truncateText(text, MAX_MESSAGE_TEXT_LENGTH)
-			return {
-				ok: true,
-				reply: {
-					thinking: null,
-					text: bounded,
-					...(bounded === text ? {} : { truncated: true as const }),
-					...usage,
-					stop_reason: { type: "end_turn" },
-				},
+			try {
+				if (options.apiKey === null) {
+					return failedHarnessTurn(
+						"missing_credentials",
+						"Set ANTHROPIC_API_KEY to run OpenCode with Anthropic.",
+						true,
+					)
+				}
+				const existing = pauses.paused(request.operationId)
+				if (existing !== undefined) {
+					return existing
+				}
+				const id = pauses.nativeId(request.operationId)
+				const wait = new AbortController()
+				const outcome = await Promise.race([
+					harness
+						.wait(id, { signal: AbortSignal.any([signal, wait.signal]) })
+						.then((result) => ({ kind: "settled" as const, result })),
+					pauses
+						.watch(request.operationId)
+						.then((markers) => ({ kind: "paused" as const, markers })),
+				]).finally(() => {
+					wait.abort()
+					pauses.unwatch(request.operationId)
+				})
+				if (outcome.kind === "settled" && outcome.result.status === "unanswered") {
+					return outcome.result.reason === "interrupted"
+						? interruptedTurn
+						: failedHarnessTurn("opencode_turn_failed", "OpenCode could not complete the turn.")
+				}
+				const { usage, startedAt } = await receiptOf(`msg_${id}`, signal)
+				if (outcome.kind === "paused") {
+					const parked = pauses.park(request.operationId, outcome.markers, usage)
+					await harness.abort({ operationId: id })
+					return parked
+				}
+				const text = outcome.result.text ?? ""
+				const bounded = truncateText(text, MAX_MESSAGE_TEXT_LENGTH)
+				return {
+					ok: true,
+					reply: {
+						...(startedAt === undefined ? {} : { response_started_at: startedAt }),
+						thinking: null,
+						text: bounded,
+						...(bounded === text ? {} : { truncated: true as const }),
+						...usage,
+						stop_reason: { type: "end_turn" },
+					},
+				}
+			} finally {
+				closePreviews()
 			}
 		},
 		abort: (id) => harness.abort({ operationId: pauses.cancel(id) }),

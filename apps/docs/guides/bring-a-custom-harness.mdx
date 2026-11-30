@@ -74,6 +74,16 @@ Return one of these JSON objects on each step.
 { "version": 1, "type": "error" }
 ```
 
+A handler can send live previews with `Content-Type: application/x-ndjson`. Write one UTF-8 JSON frame per line, finish with one `reply`, `tool_call`, or `error` frame, and close the response. Decode frames with `CustomHarnessStreamFrame` from `@checkfu/sdk/CustomHarness`. A `thinking_start` frame opens a thinking indicator. A `text_delta` frame appends to the preview. The full stream has the same 128 KiB limit as a JSON response.
+
+```jsonl
+{"version":1,"type":"text_delta","text":"I saved "}
+{"version":1,"type":"text_delta","text":"the report."}
+{"version":1,"type":"reply","text":"I saved the report."}
+```
+
+Checkfu displays preview frames while the step runs and records the terminal result in the Session.
+
 Checkfu validates calls against the tools it advertised and includes the result on the next step. Use an ID unique within the turn. When an MCP or OpenAPI tool requires approval, Checkfu waits for the Session’s approval or denial. When you call an Agent-declared custom tool, Checkfu waits for the application to submit its result. The next step receives that result or a denial through the same tool-result input. The endpoint can report token usage with the final text reply.
 
 The example Worker returns a reply when the provider finishes normally and a tool call when it finishes one complete call. A limited, filtered or unrecognized completion returns the version 1 error response. Version 1 can report a reply, a single tool call or an error.

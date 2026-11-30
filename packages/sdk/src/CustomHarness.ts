@@ -84,3 +84,11 @@ export const CustomHarnessResponse = Schema.Union([
 	Schema.Struct({ version: Version, type: Schema.Literal("error") }),
 ])
 export type CustomHarnessResponse = typeof CustomHarnessResponse.Type
+
+export const CUSTOM_HARNESS_STREAM_TYPE = "application/x-ndjson"
+export const CustomHarnessStreamFrame = Schema.Union([
+	Schema.Struct({ version: Version, type: Schema.Literal("text_delta"), text: Message }),
+	Schema.Struct({ version: Version, type: Schema.Literal("thinking_start") }),
+	...CustomHarnessResponse.members,
+])
+export type CustomHarnessStreamFrame = typeof CustomHarnessStreamFrame.Type

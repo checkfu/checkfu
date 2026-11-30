@@ -1,20 +1,11 @@
 import { modelEventId } from "@checkfu/domain/Session/Session.id"
 import { truncateText } from "@checkfu/domain/Session/TextBounds"
 import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/domain/Session/SessionTypes"
-import type { SessionEventPreview, SessionPreviewType } from "@checkfu/sdk/Api"
+import type { SessionPreviewType } from "@checkfu/sdk/Api"
 import type { AssistantMessageEventStream } from "@earendil-works/pi-ai"
 import type { MutableModels } from "@earendil-works/pi-ai/models"
 
-export interface PreviewRequest {
-	readonly turn: number
-	readonly segment: number
-}
-
-export interface PreviewPacket {
-	readonly event: SessionEventPreview
-	readonly offset: number
-	readonly request: PreviewRequest
-}
+import type { PreviewPacket, PreviewRequest } from "../Harness/TurnPreviews.ts"
 
 export const observeSessionPreviews = (
 	source: AssistantMessageEventStream,

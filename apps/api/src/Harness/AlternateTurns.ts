@@ -10,6 +10,7 @@ import {
 	turnOperationId,
 } from "./TurnContract.ts"
 import type { HarnessActionAnswer, HarnessTurnOutcome } from "./TurnContract.ts"
+import type { makeTurnPreviews } from "./TurnPreviews.ts"
 import type { makeHarnessToolActions } from "./ToolActions.ts"
 import type { SqliteTurnFence } from "../Pi/TurnFence.ts"
 import { readHarnessRecord } from "./StoredHarnessRecord.ts"
@@ -65,6 +66,7 @@ export const makeAlternateTurns = (
 	open: (request: AlternateTurnRequest) => Promise<HarnessTurnDriver>,
 	actions: Pick<ReturnType<typeof makeHarnessToolActions>, "ready" | "events" | "answerCall">,
 	stop: RuntimeStop,
+	previews?: Pick<ReturnType<typeof makeTurnPreviews>, "start">,
 ) => {
 	const active = new Map<
 		string,
@@ -373,6 +375,7 @@ export const makeAlternateTurns = (
 		})
 		const cancellation: TurnCancellation = { controller: new AbortController() }
 		const { signal } = cancellation.controller
+		const closePreviews = previews?.start(id, pending.turn, currentSegment, signal)
 		const work = (async () => {
 			try {
 				const entered = await enterWorkspace(pending.turn)
@@ -411,6 +414,7 @@ export const makeAlternateTurns = (
 				}
 				throw error
 			} finally {
+				closePreviews?.()
 				active.delete(id)
 			}
 		})()

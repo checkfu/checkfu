@@ -41,6 +41,7 @@ export type FakeOpenAIAction =
 			readonly kind: "reply"
 			readonly text: string
 			readonly messages?: ReadonlyArray<ScriptedMessage>
+			readonly holdAfter?: { readonly splitAt: number; readonly release: Promise<void> }
 			readonly inputTokens?: number
 			readonly outputTokens?: number
 	  }
@@ -120,7 +121,7 @@ const extractToolOutputsAfterLastUser = (input: unknown): ReadonlyArray<string> 
 const sseEvent = (event: string, data: JsonObject): string =>
 	`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 
-const writeTextReplyEvents = (
+const writeTextReplyEvents = async (
 	res: ServerResponse,
 	responseId: string,
 	messageId: string,
@@ -129,7 +130,8 @@ const writeTextReplyEvents = (
 	outputTokens: number,
 	alreadyCreated: boolean,
 	script?: ReadonlyArray<ScriptedMessage>,
-): void => {
+	holdAfter?: { readonly splitAt: number; readonly release: Promise<void> },
+): Promise<void> => {
 	if (!alreadyCreated) {
 		res.write(
 			sseEvent("response.created", {
@@ -142,6 +144,9 @@ const writeTextReplyEvents = (
 		...message,
 		id: message.id ?? `${messageId}_${index}`,
 	}))
+	const finalIndex = messages.findIndex(({ phase }) => phase === "final_answer")
+	const heldIndex = finalIndex === -1 ? 0 : finalIndex
+	let pendingHold = holdAfter
 	for (const [index, { id, text, phase }] of messages.entries()) {
 		res.write(
 			sseEvent("response.output_item.added", {
@@ -160,22 +165,33 @@ const writeTextReplyEvents = (
 		res.write(
 			sseEvent("response.content_part.added", {
 				type: "response.content_part.added",
+				item_id: id,
 				output_index: index,
 				content_index: 0,
 				part: { type: "output_text", text: "" },
 			}),
 		)
-		const splitAt = Math.max(1, Math.floor(text.length / 2))
+		const splitAt =
+			(index === heldIndex ? pendingHold?.splitAt : undefined) ??
+			Math.max(1, Math.floor(text.length / 2))
 		const chunks = text.length > 1 ? [text.slice(0, splitAt), text.slice(splitAt)] : [text]
 		for (const delta of chunks) {
 			res.write(
 				sseEvent("response.output_text.delta", {
 					type: "response.output_text.delta",
+					item_id: id,
 					output_index: index,
 					content_index: 0,
 					delta,
 				}),
 			)
+			if (pendingHold !== undefined && index === heldIndex) {
+				await pendingHold.release
+				pendingHold = undefined
+				if (res.destroyed) {
+					return
+				}
+			}
 		}
 		res.write(
 			sseEvent("response.output_item.done", {
@@ -389,7 +405,7 @@ export const startFakeOpenAIResponsesServer = async (
 			})
 
 			if (action.kind === "reply") {
-				writeTextReplyEvents(
+				await writeTextReplyEvents(
 					res,
 					responseId,
 					messageId,
@@ -398,6 +414,7 @@ export const startFakeOpenAIResponsesServer = async (
 					action.outputTokens ?? 6,
 					false,
 					action.messages,
+					action.holdAfter,
 				)
 				return
 			}
@@ -431,7 +448,7 @@ export const startFakeOpenAIResponsesServer = async (
 				res.end()
 				return
 			}
-			writeTextReplyEvents(res, responseId, messageId, released, 12, 6, true)
+			await writeTextReplyEvents(res, responseId, messageId, released, 12, 6, true)
 		})().catch((error: unknown) => {
 			if (!res.headersSent) {
 				res.writeHead(500, { "content-type": "application/json" })

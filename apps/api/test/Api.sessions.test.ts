@@ -103,7 +103,7 @@ import { SessionPreviewSource } from "../src/Http/SessionPreviewSource.ts"
 import { serializeSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import { conversationName } from "../src/Harness/RuntimeConversation.ts"
-import type { PreviewPacket } from "../src/Pi/PiEventPreviews.ts"
+import type { PreviewPacket } from "../src/Harness/TurnPreviews.ts"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
 import {
 	AUTH_HEADERS,
@@ -272,7 +272,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 	}, 30_000)
 
 	it.each([false, true])(
-		"orders resumed previews across requests after an earlier interrupt: %s",
+		"reconnects and orders previews across later requests; earlier request interrupted: %s",
 		async (interrupted) => {
 			const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 				makeAssistantReply(model, null, "unused", 1, 1),
@@ -282,16 +282,29 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 					Effect.gen(function* () {
 						const queue = yield* Queue.bounded<PreviewPacket>(16)
 						const arrived = yield* Deferred.make<void>()
+						const reattached = yield* Deferred.make<void>()
+						let connections = 0
 						const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-							Effect.provideService(SessionPreviewSource, () =>
-								Stream.fromQueue(queue).pipe(
+							Effect.provideService(SessionPreviewSource, () => {
+								const packets = Stream.fromQueue(queue).pipe(
 									Stream.tap((packet) =>
 										packet.offset === 1 && packet.request.turn === 2
 											? Deferred.succeed(arrived, undefined)
 											: Effect.void,
 									),
-								),
-							),
+								)
+								connections += 1
+								if (connections !== 1) {
+									return Stream.fromEffect(Deferred.succeed(reattached, undefined)).pipe(
+										Stream.drain,
+										Stream.concat(packets),
+									)
+								}
+								return Stream.concat(
+									Stream.take(packets, 2),
+									interrupted ? Stream.empty : Stream.die("preview connection dropped"),
+								)
+							}),
 						)
 						const session = yield* createIdleSession(apiFetch)
 						const id = SessionId.make(session.id)
@@ -359,6 +372,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 						if (!interrupted) {
 							yield* Effect.promise(() => firstDraft.promise).pipe(Effect.timeout("10 seconds"))
 						}
+						yield* Deferred.await(reattached).pipe(Effect.timeout("10 seconds"))
 						yield* preview("draft-continuation", 1, 2)
 						yield* preview("draft-next-turn", 2, 1)
 						yield* Deferred.await(arrived).pipe(Effect.timeout("10 seconds"))
@@ -393,6 +407,7 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							{ commandId: "preview-following-requests", expectedVersion: initial.version },
 						)
 						const frames = yield* Fiber.join(reader).pipe(Effect.timeout("10 seconds"))
+						expect(connections).toBe(2)
 						expect(frames.map(({ event }) => event)).toEqual([
 							...(interrupted ? [] : ["event_start", "event_delta"]),
 							"span.model_request_end",
@@ -428,19 +443,19 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		30_000,
 	)
 
-	it("subscribes to Pi previews only for Sessions pinned to Pi and streams committed events for both harnesses", async () => {
+	it("routes previews to each Session's pinned harness while streaming committed events", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
 		)
-		const subscriptions: Array<string> = []
+		const subscriptions: Array<readonly [string, string]> = []
 		const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(SessionPreviewSource, (sessionId) => {
-							subscriptions.push(sessionId)
-							return Stream.empty
+						Effect.provideService(SessionPreviewSource, (sessionId, harness) => {
+							subscriptions.push([sessionId, harness])
+							return Stream.never
 						}),
 					)
 					const pi = yield* createIdleSession(apiFetch)
@@ -493,7 +508,10 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							"session.archived",
 						)
 					}
-					expect(subscriptions).toEqual([pi.id])
+					expect(subscriptions).toEqual([
+						[pi.id, "pi"],
+						[alternate, "opencode"],
+					])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

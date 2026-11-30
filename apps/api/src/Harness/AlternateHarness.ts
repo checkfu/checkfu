@@ -1,7 +1,9 @@
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import type * as Effect from "effect/Effect"
+import type * as Stream from "effect/Stream"
 import type { ModelUsage } from "@checkfu/domain/Session/SessionTypes"
 import type { HarnessActionAnswer, HarnessTurnOutcome, HarnessTurnRequest } from "./TurnContract.ts"
+import type { PreviewPacket } from "./TurnPreviews.ts"
 
 export type AlternateHarnessShape = {
 	readonly runTurn: (
@@ -30,5 +32,7 @@ export type AlternateHarnessShape = {
 
 export class AlternateHarnessWorker extends Cloudflare.Worker<
 	AlternateHarnessWorker,
-	AlternateHarnessShape
+	AlternateHarnessShape & {
+		readonly watchPreviews: (session: string) => Stream.Stream<PreviewPacket>
+	}
 >()("AlternateHarnessWorker") {}

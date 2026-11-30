@@ -25,6 +25,7 @@ import SystemPrompt from "@deepseek-ai/dsh-system-prompt"
 import ToolRuntime from "@deepseek-ai/dsh-tools"
 import * as Schema from "effect/Schema"
 import type { HarnessTurnOutcome, HarnessTurnRequest } from "../TurnContract.ts"
+import type { RuntimeResponsePreview, StartRuntimePreview } from "../TurnPreviews.ts"
 import { SESSION_OUTPUTS_PATH } from "../../Workspace/SessionOutputs.ts"
 import type { WorkspaceTool } from "../../Workspace/WorkspaceTools.ts"
 import { modelToolText } from "../HarnessTools.ts"
@@ -88,16 +89,19 @@ const resultOf = (events: ReadonlyArray<SessionEvent>): HarnessTurnOutcome => {
 			usage,
 		)
 	}
+	const assistant = parts.at(-1)
 	const text =
-		parts
-			.at(-1)
-			?.message.content.flatMap((part) => (part.type === "text" ? [part.text] : []))
+		assistant?.message.content
+			.flatMap((part) => (part.type === "text" ? [part.text] : []))
 			.join("\n") ?? ""
+	const firstChunk = assistant?.stream[0]
+	const startedAt = firstChunk?.type === "chunk" ? firstChunk.time : firstChunk?.time0
 	const bounded = truncateText(text, MAX_MESSAGE_TEXT_LENGTH)
 	const truncated = reason.kind === "max-tokens" || bounded !== text
 	return {
 		ok: true,
 		reply: {
+			...(startedAt === undefined ? {} : { response_started_at: startedAt }),
 			thinking: null,
 			text: bounded,
 			...(truncated ? { truncated: true as const } : {}),
@@ -116,6 +120,7 @@ export const openDeepSeek = async (options: {
 	readonly first: HarnessTurnRequest
 	readonly publishedSeed?: ReadonlyArray<PublishedTurn>
 	readonly tools: HarnessToolHost
+	readonly startPreview?: StartRuntimePreview
 	readonly apiKey: string | null
 	readonly baseUrl: string | null
 }): Promise<HarnessTurnDriver> => {
@@ -162,6 +167,35 @@ export const openDeepSeek = async (options: {
 		| undefined
 	const agentOptions = { provider: PROVIDER, model: options.first.modelId, maxTokens: 8192 }
 	const setup = (context: Context) => {
+		let attempt: string | undefined
+		let preview: RuntimeResponsePreview | undefined
+		const seenText = new Set<number>()
+		context.on("agent/assistant-stream", ({ agent, frame }) => {
+			const live = current
+			if (live?.handle.agent !== agent) {
+				return
+			}
+			if (frame.type === "start") {
+				attempt = frame.attemptId
+				preview = undefined
+				seenText.clear()
+			}
+			if (frame.type !== "chunk" || frame.attemptId !== attempt) {
+				return
+			}
+			preview ??= options.startPreview?.(live.request.operationId, frame.time)
+			const { chunk } = frame
+			if (chunk.type === "block-start" && chunk.blockType === "reasoning") {
+				preview?.thinking()
+			}
+			if (chunk.type === "text-delta") {
+				if (!seenText.has(chunk.index) && seenText.size > 0) {
+					preview?.text(chunk.index, "\n")
+				}
+				seenText.add(chunk.index)
+				preview?.text(chunk.index, chunk.text)
+			}
+		})
 		context.systemPrompt.section({
 			name: "checkfu",
 			order: 0,

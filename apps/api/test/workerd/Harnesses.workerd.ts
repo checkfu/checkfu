@@ -1,6 +1,12 @@
 import { toolUseEventId } from "@checkfu/domain/Session/Session.id"
+import { accumulateSessionEvent, Checkfu } from "@checkfu/sdk"
+import type { SessionMessagePreview } from "@checkfu/sdk"
 import * as Schema from "effect/Schema"
-import type { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
+import type {
+	CustomHarnessRequest,
+	CustomHarnessResponse,
+	CustomHarnessStreamFrame,
+} from "@checkfu/sdk/CustomHarness"
 import { AGENT_HARNESSES } from "@checkfu/sdk/AgentInput"
 import type { AgentHarness } from "@checkfu/sdk/Schemas"
 import { afterAll, beforeAll, expect, it } from "vitest"
@@ -23,7 +29,7 @@ import {
 } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev } from "./WorkerdStack.ts"
+import { startAlchemyDev, TEST_API_KEY } from "./WorkerdStack.ts"
 
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let openAI: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
@@ -31,6 +37,22 @@ let redirectTarget: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let custom: Awaited<ReturnType<typeof startScriptedCustomHarnessServer>>
 let github: Awaited<ReturnType<typeof startFakeGitHubServer>>
 let worker: Awaited<ReturnType<typeof startAlchemyDev>>
+
+const previewPrompt = "Show a gated live reply."
+const previewFirst = "The first part. "
+const previewLast = "The rest follows."
+const previewReply = previewFirst + previewLast
+const codexCommentary = "I will respond after checking."
+const codexProvisionalText = "I have one detail to check."
+const previewPausePrompt = "Ask for an approval with a tentative preamble."
+const previewPreamble = "I need your confirmation."
+const previewReceipt = "Owner confirmed."
+const previewTool = "approve_preview"
+let previewRelease = Promise.resolve()
+const heldPreview = () => ({
+	text: previewReply,
+	holdAfter: { splitAt: previewFirst.length, release: previewRelease },
+})
 
 const switchSeed = "SESSION_SWITCH_SEED"
 const switchSeedReply = "SESSION_SWITCH_PUBLISHED_REPLY"
@@ -163,6 +185,21 @@ const nativePlainMessages = (body: string) =>
 let claudeReleased = false
 
 const productOpenAIAnswer = (request: RecordedOpenAIRequest): FakeOpenAIAction => {
+	if (request.lastUserText === previewPrompt) {
+		return {
+			kind: "reply",
+			...heldPreview(),
+			...(request.model === productModels.codex
+				? {
+						messages: [
+							{ phase: "commentary", text: codexCommentary },
+							{ text: codexProvisionalText },
+							{ phase: "final_answer", text: previewReply },
+						],
+					}
+				: {}),
+		}
+	}
 	if (request.lastUserText.startsWith(switchRecall)) {
 		return {
 			kind: "reply",
@@ -365,6 +402,9 @@ beforeAll(async () => {
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
 	provider = await startScriptedMessagesServer(async ({ body, model }) => {
+		if (body.includes(previewPrompt)) {
+			return heldPreview()
+		}
 		if (body.includes(switchRecall)) {
 			const { messages } = decodeProductResults(body)
 			const carries = (role: string, text: string) =>
@@ -527,6 +567,41 @@ beforeAll(async () => {
 		}
 	})
 	custom = await startScriptedCustomHarnessServer((request) => {
+		if (request.input === previewPausePrompt) {
+			const release = previewRelease
+			const returned = request.tool_results.at(-1)
+			return {
+				frames: (async function* (): AsyncGenerator<CustomHarnessStreamFrame> {
+					const text = returned === undefined ? previewPreamble : previewReceipt
+					yield { version: 1, type: "text_delta", text }
+					await release
+					if (returned === undefined) {
+						yield {
+							version: 1,
+							type: "tool_call",
+							id: "preview-approval",
+							name: previewTool,
+							arguments: {},
+						}
+					} else {
+						yield returned.text === previewReceipt && !returned.is_error
+							? { version: 1, type: "reply", text }
+							: { version: 1, type: "error" }
+					}
+				})(),
+			}
+		}
+		if (request.input === previewPrompt) {
+			const release = previewRelease
+			return {
+				frames: (async function* (): AsyncGenerator<CustomHarnessStreamFrame> {
+					yield { version: 1, type: "text_delta", text: previewFirst }
+					await release
+					yield { version: 1, type: "text_delta", text: previewLast }
+					yield { version: 1, type: "reply", text: previewReply }
+				})(),
+			}
+		}
 		if (request.input.startsWith(switchRecall)) {
 			const verified =
 				request.history.filter(
@@ -567,6 +642,178 @@ const productModels = {
 	codex: "gpt-5.4",
 	"claude-code": "anthropic/claude-sonnet-4-6",
 } satisfies Record<AgentHarness, string>
+
+it.for(AGENT_HARNESSES)(
+	"streams a tentative reply before committing it using %s",
+	{ tags: ["acceptance", "harness-live-previews"], timeout: 60_000 },
+	async (harness, { task }) => {
+		Object.assign(task.meta, { contractClause: harness })
+		const { createResource, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Live reply",
+			harness,
+			model: productModels[harness],
+		})
+		const environment = await createResource("/v1/environments", { name: "Live reply" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const providerGate = Promise.withResolvers<void>()
+		previewRelease = providerGate.promise
+		const client = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
+		try {
+			const stream = await client.sessions.events.stream(session.id, undefined, {
+				event_deltas: ["agent.message"],
+				maxReconnectAttempts: 0,
+				idleTimeoutMs: 35_000,
+			})
+			await client.sessions.events.send(session.id, {
+				events: [{ type: "user.message", content: [{ type: "text", text: previewPrompt }] }],
+			})
+			let preview: SessionMessagePreview | undefined
+			let sawPartial = false
+			let provisionalId: string | undefined
+			let finalId: string | undefined
+			for await (const event of stream) {
+				if (event.type === "event_start" || event.type === "event_delta") {
+					preview = accumulateSessionEvent(preview, event)
+					const visibleText = Object.values(preview?.content ?? {})
+						.map((part) => part?.text ?? "")
+						.join("")
+					expect(visibleText).not.toContain(codexCommentary)
+					if (visibleText === codexProvisionalText) {
+						provisionalId = preview?.id
+					}
+					if (!sawPartial && preview?.content[0]?.text === previewFirst) {
+						expect(
+							(await listAllEvents(session.id)).some(({ type }) => type === "agent.message"),
+						).toBe(false)
+						sawPartial = true
+						providerGate.resolve()
+					}
+				}
+				if (event.type === "agent.message") {
+					expect(event.content).toEqual([{ type: "text", text: previewReply }])
+					finalId = event.id
+				}
+				if (event.type === "session.status_idle") {
+					break
+				}
+			}
+			expect(sawPartial).toBe(true)
+			expect(finalId).toBe(preview?.id)
+			if (harness === "codex") {
+				expect(provisionalId).toBeDefined()
+				expect(finalId).not.toBe(provisionalId)
+			}
+			const saved = await listAllEvents(session.id)
+			expect(saved.some(({ type }) => type === "event_start" || type === "event_delta")).toBe(false)
+			expect(saved.find(({ type }) => type === "agent.message")?.id).toBe(finalId)
+		} finally {
+			providerGate.resolve()
+		}
+	},
+)
+
+it(
+	"replaces preview text across a durable custom tool pause",
+	{
+		tags: ["acceptance", "harness-preview-approval"],
+		timeout: 60_000,
+	},
+	async () => {
+		const { createResource, listAllEvents } = helpers()
+		const agent = await createResource("/v1/agents", {
+			name: "Live approval",
+			harness: "custom",
+			model: productModels.custom,
+			tools: [
+				{
+					type: "custom",
+					name: previewTool,
+					description: "Ask the caller to confirm.",
+					input_schema: { type: "object", properties: {} },
+				},
+			],
+		})
+		const environment = await createResource("/v1/environments", { name: "Live approval" })
+		const session = await createResource("/v1/sessions", {
+			agent: agent.id,
+			environment_id: environment.id,
+		})
+		const approvalPreview = Promise.withResolvers<void>()
+		const replyPreview = Promise.withResolvers<void>()
+		previewRelease = approvalPreview.promise
+		const client = new Checkfu({ baseUrl: worker.baseUrl, apiKey: TEST_API_KEY })
+		try {
+			const stream = await client.sessions.events.stream(session.id, undefined, {
+				event_deltas: ["agent.message"],
+				idleTimeoutMs: 35_000,
+				maxReconnectAttempts: 0,
+			})
+			await client.sessions.events.send(session.id, {
+				events: [{ type: "user.message", content: [{ type: "text", text: previewPausePrompt }] }],
+			})
+			let preview: SessionMessagePreview | undefined
+			let preambleId: string | undefined
+			let replyId: string | undefined
+			let toolId: string | undefined
+			let paused = false
+			for await (const event of stream) {
+				if (event.type === "event_start" || event.type === "event_delta") {
+					if (paused) {
+						const id = event.type === "event_start" ? event.event.id : event.event_id
+						expect(id).not.toBe(preambleId)
+					}
+					preview = accumulateSessionEvent(preview, event)
+					if (preview?.content[0]?.text === previewPreamble) {
+						preambleId = preview.id
+						approvalPreview.resolve()
+					}
+					if (preview?.content[0]?.text === previewReceipt) {
+						replyId = preview.id
+						replyPreview.resolve()
+					}
+				}
+				if (event.type === "agent.custom_tool_use") {
+					toolId = event.tool_use_id
+				}
+				if (event.type === "session.status_idle" && event.stop_reason.type === "requires_action") {
+					paused = true
+					if (toolId === undefined) {
+						throw new Error("Expected a pending tool to answer.")
+					}
+					previewRelease = replyPreview.promise
+					await client.sessions.events.send(session.id, {
+						events: [
+							{
+								type: "user.custom_tool_result",
+								custom_tool_use_id: toolId,
+								content: [{ type: "text", text: previewReceipt }],
+							},
+						],
+					})
+				}
+				if (event.type === "session.status_idle" && event.stop_reason.type !== "requires_action") {
+					break
+				}
+			}
+			expect(preambleId).toBeDefined()
+			expect(replyId).toBeDefined()
+			expect(replyId).not.toBe(preambleId)
+			const messages = (await listAllEvents(session.id)).filter(
+				({ type }) => type === "agent.message",
+			)
+			expect(messages).toMatchObject([
+				{ id: replyId, content: [{ type: "text", text: previewReceipt }] },
+			])
+		} finally {
+			approvalPreview.resolve()
+			replyPreview.resolve()
+		}
+	},
+)
 
 it.for(AGENT_HARNESSES)(
 	"completes the same Automation handoff using %s",

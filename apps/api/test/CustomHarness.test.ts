@@ -1,4 +1,5 @@
 import {
+	CUSTOM_HARNESS_STREAM_TYPE,
 	CustomHarnessRequest,
 	MAX_CUSTOM_HARNESS_HISTORY_EXCHANGES,
 	MAX_CUSTOM_HARNESS_REQUEST_BYTES,
@@ -117,6 +118,67 @@ it("sends combined input from more than one queued message", async () => {
 	})
 	expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toMatchObject({ input: text })
 })
+
+it.each([
+	["no terminal frame", [{ version: 1, type: "text_delta", text: "Tentative" }]],
+	["two terminal frames", [call, reply]],
+	["a delta after a tool call", [call, { version: 1, type: "text_delta", text: "Tentative" }]],
+])("refuses an NDJSON stream with %s before it can run a tool", async (_label, frames) => {
+	const { open, send, execute } = fixture()
+	send.mockResolvedValueOnce(
+		new Response(frames.map((frame) => JSON.stringify(frame)).join("\n"), {
+			headers: { "content-type": CUSTOM_HARNESS_STREAM_TYPE },
+		}),
+	)
+	await expect(open().settle(input, new AbortController().signal)).resolves.toMatchObject({
+		ok: false,
+		error: { error_type: "custom_harness_response_invalid" },
+	})
+	expect(execute).not.toHaveBeenCalled()
+})
+
+it("decodes fragmented UTF-8 and a mixed-case stream media type", async () => {
+	const { open, send } = fixture()
+	const text = "🙂".repeat(1024)
+	const bytes = new TextEncoder().encode(
+		`${JSON.stringify({ version: 1, type: "text_delta", text })}\r\n${JSON.stringify({ ...reply, text })}`,
+	)
+	let offset = 0
+	const body = new ReadableStream<Uint8Array>({
+		pull(controller) {
+			if (offset === bytes.byteLength) {
+				controller.close()
+				return
+			}
+			controller.enqueue(bytes.subarray(offset, offset + 1))
+			offset += 1
+		},
+	})
+	send.mockResolvedValueOnce(
+		new Response(body, { headers: { "content-type": "Application/X-NDJSON; Charset=UTF-8" } }),
+	)
+	await expect(open().settle(input, new AbortController().signal)).resolves.toMatchObject({
+		ok: true,
+		reply: { text },
+	})
+})
+
+it.each([0xff, 0xf0])(
+	"treats malformed or unfinished UTF-8 as an invalid stream (%i)",
+	async (byte) => {
+		const { open, send, execute } = fixture()
+		send.mockResolvedValueOnce(
+			new Response(Uint8Array.of(byte), {
+				headers: { "content-type": CUSTOM_HARNESS_STREAM_TYPE },
+			}),
+		)
+		await expect(open().settle(input, new AbortController().signal)).resolves.toMatchObject({
+			ok: false,
+			error: { error_type: "custom_harness_response_invalid" },
+		})
+		expect(execute).not.toHaveBeenCalled()
+	},
+)
 
 it("reopens a parked step and uses its durable answer without sending the preceding steps again", async () => {
 	const { open, send, execute, tools, state } = fixture()
