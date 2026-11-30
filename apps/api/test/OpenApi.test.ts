@@ -266,6 +266,44 @@ describe("importOpenApi", () => {
 		}),
 	)
 
+	it.effect("reports required cookie parameters after resolving inheritance and overrides", () =>
+		Effect.gen(function* () {
+			const cookie = { name: "language", in: "cookie", schema: { type: "string" } }
+			const read = yield* importOpenApi(
+				document(
+					{
+						"/required": {
+							parameters: [{ $ref: "#/components/parameters/RequiredLanguage" }],
+							get: { responses: OK },
+						},
+						"/optional": {
+							parameters: [{ ...cookie, required: true }],
+							get: { parameters: [{ ...cookie, required: false }], responses: OK },
+						},
+						"/long": {
+							get: {
+								parameters: [{ ...cookie, name: "x".repeat(300), required: true }],
+								responses: OK,
+							},
+						},
+					},
+					{ parameters: { RequiredLanguage: { ...cookie, required: true } } },
+				),
+			)
+			expect(read.operations.map((entry) => [entry.name, entry.parameters])).toEqual([
+				["get_optional", []],
+			])
+			expect(read.skipped).toEqual([
+				{
+					method: "get",
+					path: "/required",
+					reason: 'The required cookie parameter "language" is not supported.',
+				},
+				{ method: "get", path: "/long", reason: "The required cookie parameter is not supported." },
+			])
+		}),
+	)
+
 	it.effect("skips a GET with a body and a path or header parameter that takes an object", () =>
 		Effect.gen(function* () {
 			const read = yield* importOpenApi(

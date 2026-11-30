@@ -193,6 +193,13 @@ export const importOpenApi = (
 			for (const parameter of declared.values()) {
 				const location = parameter["in"]
 				const name = parameter["name"]
+				if (location === "cookie" && parameter["required"] === true) {
+					const label =
+						typeof name === "string" && name.length <= 256 && HEADER_NAME.test(name)
+							? ` "${name}"`
+							: ""
+					return { skip: `The required cookie parameter${label} is not supported.` }
+				}
 				if (
 					typeof name !== "string" ||
 					name.length === 0 ||
