@@ -6,14 +6,16 @@ import { strFromU8, unzipSync } from "fflate"
 import { parseProjectDocument } from "@checkfu/authoring/document"
 import type { JsonAutomation } from "@checkfu/sdk/client"
 import { act } from "react"
-import { useSuspenseQuery } from "@tanstack/react-query"
-import { fireEvent, waitFor, within } from "@testing-library/react"
+import { QueryClientProvider, useSuspenseQuery } from "@tanstack/react-query"
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router"
+import { fireEvent, render, waitFor, within } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest"
 import { checkfu } from "../src/api.ts"
 import type { JsonAutomationRun } from "../src/api.ts"
 import { NewAutomationPage } from "../src/pages/automation-form.tsx"
 import { AutomationView } from "../src/pages/automations.tsx"
 import { automationQuery, environmentChoices } from "../src/queries.ts"
+import { routeTree } from "../src/routeTree.gen.ts"
 import { button, click, mount, newQueryClient, settle, stubApi, submit, type } from "./dom.tsx"
 
 const automation: JsonAutomation = {
@@ -49,6 +51,79 @@ const conflict = {
 	status: 409,
 	body: { error: { type: "conflict_error", message: "The automation changed." } },
 }
+
+const mountInventory = async (url: string) => {
+	const queryClient = newQueryClient()
+	const router = createRouter({
+		routeTree,
+		context: { queryClient },
+		history: createMemoryHistory({ initialEntries: [url] }),
+	})
+	const view = render(
+		<QueryClientProvider client={queryClient}>
+			<RouterProvider router={router} />
+		</QueryClientProvider>,
+	)
+	await act(() => router.load())
+	return view
+}
+
+it("continues through sparse Automation inventory pages to the scheduled row", async () => {
+	const next = "cursor with /+"
+	const last = "older cursor"
+	const reads: Array<string | null> = []
+	stubApi(({ path }) => {
+		const url = new URL(path, "http://dashboard.test")
+		if (url.pathname === "/auth/session") {
+			return { body: { authenticated: true } }
+		}
+		if (url.pathname !== "/v1/automations") {
+			return { status: 404, body: { error: { message: "Missing." } } }
+		}
+		const page = url.searchParams.get("page")
+		reads.push(page)
+		return {
+			body:
+				page === last
+					? { data: [automation], next_page: null }
+					: { data: [], next_page: page === next ? last : next },
+		}
+	})
+	const page = await mountInventory("/automations")
+	try {
+		await page.findByText("No scheduled automations on this page.")
+		for (const token of [next, last]) {
+			fireEvent.click(await page.findByRole("link", { name: "Older" }))
+			await waitFor(() => expect(reads.at(-1)).toBe(token))
+			if (token === next) {
+				await page.findByRole("link", { name: "Newest" })
+			}
+		}
+		const row = await page.findByRole("link", { name: automation.name })
+		expect(row.getAttribute("href")).toBe("/automations/auto_1")
+		expect(page.queryByText("No automations yet.")).toBeNull()
+		expect(reads).toEqual([null, next, last])
+	} finally {
+		page.unmount()
+	}
+})
+
+it.each([false, true])(
+	"distinguishes an empty starting inventory from an empty final page (%s)",
+	async (paged) => {
+		stubApi(() => ({ body: emptyPage }))
+		const page = await mountInventory(paged ? "/automations?page=older" : "/automations")
+		try {
+			await page.findByText(
+				paged ? "No scheduled automations on this page." : "No automations yet.",
+			)
+			expect(page.queryByRole("link", { name: "Newest" }) !== null).toBe(paged)
+			expect(page.queryByRole("link", { name: "Older" })).toBeNull()
+		} finally {
+			page.unmount()
+		}
+	},
+)
 
 function AutomationUnderTest() {
 	const { data } = useSuspenseQuery(automationQuery(automation.id))

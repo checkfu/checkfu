@@ -51,7 +51,11 @@ export function AutomationsPage(): React.JSX.Element {
 			<DataTable
 				rows={page.data}
 				rowKey={(automation) => automation.id}
-				empty="No automations yet."
+				empty={
+					search.page === undefined && page.next_page === null
+						? "No automations yet."
+						: "No scheduled automations on this page."
+				}
 				columns={[
 					{
 						key: "name",
