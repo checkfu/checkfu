@@ -1,4 +1,5 @@
 import {
+	CUSTOM_HARNESS_STREAM_TYPE,
 	CustomHarnessRequest,
 	MAX_CUSTOM_HARNESS_HISTORY_EXCHANGES,
 	MAX_CUSTOM_HARNESS_REQUEST_BYTES,
@@ -116,6 +117,24 @@ it("sends combined input from more than one queued message", async () => {
 		ok: true,
 	})
 	expect(JSON.parse(String(send.mock.calls[0]?.[1]?.body))).toMatchObject({ input: text })
+})
+
+it.each([
+	["no terminal frame", [{ version: 1, type: "text_delta", text: "Tentative" }]],
+	["two terminal frames", [call, reply]],
+	["a delta after a tool call", [call, { version: 1, type: "text_delta", text: "Tentative" }]],
+])("refuses an NDJSON stream with %s before it can run a tool", async (_label, frames) => {
+	const { open, send, execute } = fixture()
+	send.mockResolvedValueOnce(
+		new Response(frames.map((frame) => JSON.stringify(frame)).join("\n"), {
+			headers: { "content-type": CUSTOM_HARNESS_STREAM_TYPE },
+		}),
+	)
+	await expect(open().settle(input, new AbortController().signal)).resolves.toMatchObject({
+		ok: false,
+		error: { error_type: "custom_harness_response_invalid" },
+	})
+	expect(execute).not.toHaveBeenCalled()
 })
 
 it("reopens a parked step and uses its durable answer without sending the preceding steps again", async () => {

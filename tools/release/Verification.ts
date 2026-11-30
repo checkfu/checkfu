@@ -777,6 +777,27 @@ export const journeys: ReadonlyArray<Journey> = [
 			"authenticated HTTP, actual Workers and native SDK containers, scripted providers, counted MCP and Git endpoints, and an independent Artifact file read; OpenAPI covers unattended refusal",
 	},
 	{
+		id: "harness-live-previews",
+		group: "harnesses",
+		file: suite.harnesses,
+		requiredClauses: AGENT_HARNESSES,
+		promise:
+			"Receive tentative reply text on the Session stream before the provider finishes and reconcile it to the committed message",
+		surfaces: ["api"],
+		boundary:
+			"public SDK streaming requests follow actual Workers and native SDK containers; scripted providers hold the final text until the first preview is observed",
+	},
+	{
+		id: "harness-preview-approval",
+		group: "harnesses",
+		file: suite.harnesses,
+		promise:
+			"Keep the preview transient across the tool pause and replace it with the committed reply after the caller answers",
+		surfaces: ["api"],
+		boundary:
+			"public SDK Session stream and durable tool actions; a custom harness streams across two steps with separately held preview frames",
+	},
+	{
 		id: "native-harness-interrupt-history",
 		group: "harnesses",
 		file: suite.harnesses,

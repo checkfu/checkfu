@@ -85,6 +85,7 @@ it.each(completionCases)("settles and recovers DeepSeek $name", async (scenario)
 		expect(settled).toEqual({
 			ok: true,
 			reply: {
+				response_started_at: expect.any(Number),
 				thinking: null,
 				text: scenario.expected,
 				...(scenario.truncated ? { truncated: true } : {}),

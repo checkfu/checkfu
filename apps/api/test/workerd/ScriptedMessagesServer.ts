@@ -18,7 +18,11 @@ type ModelAnswer =
 				readonly cache_creation_input_tokens: number
 			}
 	  } & (
-			| { readonly text: string; readonly stop?: "max_tokens" }
+			| {
+					readonly text: string
+					readonly stop?: "max_tokens"
+					readonly holdAfter?: { readonly splitAt: number; readonly release: Promise<void> }
+			  }
 			| { readonly tool: string; readonly id: string; readonly input: Schema.JsonObject }
 	  ))
 	| { readonly hold: true }
@@ -99,6 +103,23 @@ export const startScriptedMessagesServer = async (
 				{ type: "message_stop" },
 			]
 			res.writeHead(200, { "content-type": "text/event-stream" })
+			if ("text" in reply && reply.holdAfter !== undefined) {
+				const write = (event: { readonly type: string }) =>
+					res.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+				const { splitAt, release } = reply.holdAfter
+				for (const event of events) {
+					if (event.type === "content_block_delta") {
+						const delta = (text: string) => ({ ...event, delta: { type: "text_delta", text } })
+						write(delta(reply.text.slice(0, splitAt)))
+						await release
+						write(delta(reply.text.slice(splitAt)))
+					} else {
+						write(event)
+					}
+				}
+				res.end()
+				return
+			}
 			res.end(
 				events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
 			)

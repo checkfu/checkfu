@@ -103,7 +103,7 @@ import { SessionPreviewSource } from "../src/Http/SessionPreviewSource.ts"
 import { serializeSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import type { DomainSessionEvent } from "../src/Http/SessionsHandlers.ts"
 import { conversationName } from "../src/Harness/RuntimeConversation.ts"
-import type { PreviewPacket } from "../src/Pi/PiEventPreviews.ts"
+import type { PreviewPacket } from "../src/Harness/TurnPreviews.ts"
 import { segmentKey } from "@checkfu/domain/Session/RunTurn.saga"
 import {
 	AUTH_HEADERS,
@@ -428,18 +428,18 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 		30_000,
 	)
 
-	it("subscribes to Pi previews only for Sessions pinned to Pi and streams committed events for both harnesses", async () => {
+	it("routes previews to each Session's pinned harness while streaming committed events", async () => {
 		const { layer, closeAll } = makePiDurableTestLayer(async (model) =>
 			makeAssistantReply(model, null, "unused", 1, 1),
 		)
-		const subscriptions: Array<string> = []
+		const subscriptions: Array<readonly [string, string]> = []
 		const decodeId = Schema.decodeUnknownSync(Schema.Struct({ id: Schema.String }))
 		try {
 			await Effect.runPromise(
 				Effect.gen(function* () {
 					const { fetch: apiFetch } = yield* makeApiHandler.pipe(
-						Effect.provideService(SessionPreviewSource, (sessionId) => {
-							subscriptions.push(sessionId)
+						Effect.provideService(SessionPreviewSource, (sessionId, harness) => {
+							subscriptions.push([sessionId, harness])
 							return Stream.empty
 						}),
 					)
@@ -493,7 +493,10 @@ describe("Session event batching, interrupts, and SSE streaming", () => {
 							"session.archived",
 						)
 					}
-					expect(subscriptions).toEqual([pi.id])
+					expect(subscriptions).toEqual([
+						[pi.id, "pi"],
+						[alternate, "opencode"],
+					])
 				}).pipe(Effect.scoped, Effect.provide(layer)),
 			)
 		} finally {

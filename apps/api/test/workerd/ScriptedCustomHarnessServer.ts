@@ -1,5 +1,5 @@
-import { CustomHarnessRequest } from "@checkfu/sdk/CustomHarness"
-import type { CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
+import { CUSTOM_HARNESS_STREAM_TYPE, CustomHarnessRequest } from "@checkfu/sdk/CustomHarness"
+import type { CustomHarnessResponse, CustomHarnessStreamFrame } from "@checkfu/sdk/CustomHarness"
 import * as Schema from "effect/Schema"
 import { once } from "node:events"
 import { createServer } from "node:http"
@@ -21,7 +21,12 @@ const reply = (text: string): CustomHarnessResponse => ({
 })
 
 export const startScriptedCustomHarnessServer = async (
-	script?: (request: CustomHarnessRequest) => CustomHarnessResponse | undefined,
+	script?: (request: CustomHarnessRequest) =>
+		| CustomHarnessResponse
+		| {
+				readonly frames: AsyncIterable<CustomHarnessStreamFrame>
+		  }
+		| undefined,
 ) => {
 	const calls: Array<CustomHarnessRequest> = []
 	const aborted = new Set<string>()
@@ -53,6 +58,14 @@ export const startScriptedCustomHarnessServer = async (
 			}
 			const scripted = script?.(step)
 			if (scripted !== undefined) {
+				if ("frames" in scripted) {
+					response.writeHead(200, { "content-type": CUSTOM_HARNESS_STREAM_TYPE })
+					for await (const frame of scripted.frames) {
+						response.write(`${JSON.stringify(frame)}\n`)
+					}
+					response.end()
+					return
+				}
 				response
 					.writeHead(200, { "content-type": "application/json" })
 					.end(JSON.stringify(scripted))

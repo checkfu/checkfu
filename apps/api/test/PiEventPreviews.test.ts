@@ -5,7 +5,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai"
 import { createAssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream"
 import { expect, it } from "vitest"
 import { observeSessionPreviews } from "../src/Pi/PiEventPreviews.ts"
-import type { PreviewPacket } from "../src/Pi/PiEventPreviews.ts"
+import type { PreviewPacket } from "../src/Harness/TurnPreviews.ts"
 import { sessionPreviewOrder } from "../src/Http/SessionPreviewSource.ts"
 
 it("indexes the text blocks of one reply and emits only a thinking start", async () => {

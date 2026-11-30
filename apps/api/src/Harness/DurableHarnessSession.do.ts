@@ -7,7 +7,9 @@ import { makeManagedToolHost } from "./ManagedToolHost.ts"
 import { makeHarnessToolActions } from "./ToolActions.ts"
 import * as Cloudflare from "@alchemy.run/cloudflare"
 import * as Effect from "effect/Effect"
+import * as PubSub from "effect/PubSub"
 import * as Redacted from "effect/Redacted"
+import * as Stream from "effect/Stream"
 import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
@@ -28,8 +30,11 @@ import { failedHarnessTurn } from "./HarnessTurn.ts"
 import { makeNativeContainer, NativeHarnessMachine } from "./Native/NativeContainer.ts"
 import { makeNativeRelay } from "./Native/NativeRelay.ts"
 import { cancelOpenCodeOperation } from "./OpenCodeToolPauses.ts"
+import { makeTurnPreviews } from "./TurnPreviews.ts"
+import type { PreviewPacket } from "./TurnPreviews.ts"
 
 export interface DurableHarnessSessionShape {
+	readonly watchPreviews: (session: string) => Stream.Stream<PreviewPacket>
 	readonly runTurn: (request: HarnessTurnRequest) => Effect.Effect<HarnessTurnOutcome>
 	readonly recoverTurn: (
 		operation: string,
@@ -77,6 +82,10 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 				const run = Effect.runPromiseWith(yield* Effect.context<never>())
 				const runNative = Effect.runPromiseWith(yield* Effect.context<RuntimeContext>())
 				const storage = raw.storage
+				const previewPackets = yield* PubSub.sliding<PreviewPacket>(128)
+				const previews = makeTurnPreviews(session, (packet) =>
+					PubSub.publishUnsafe(previewPackets, packet),
+				)
 				const native = yield* makeNativeContainer(state, machine)
 				const relay = makeNativeRelay({
 					session,
@@ -175,6 +184,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							ctx: raw,
 							first,
 							tools,
+							startPreview: previews.response,
 							...(publishedSeed === undefined ? {} : { publishedSeed }),
 						}
 						switch (first.harness) {
@@ -269,8 +279,11 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 						},
 						keepAlive: (work) => raw.waitUntil(work),
 					},
+					previews,
 				)
 				return {
+					watchPreviews: (asked: string) =>
+						asked === raw.id.name ? Stream.fromPubSub(previewPackets) : Stream.empty,
 					fetch: Effect.gen(function* () {
 						const request = yield* HttpServerRequest.toWeb(
 							yield* HttpServerRequest.HttpServerRequest,

@@ -1,5 +1,6 @@
 import { MachineCredentialAccess } from "./MachineCredentialAccess.ts"
 import { SessionPreviewSource } from "./Http/SessionPreviewSource.ts"
+import { AlternateHarnessWorker } from "./Harness/AlternateHarness.ts"
 import { BeginModelUsage, SettleModelUsage } from "@checkfu/domain/Usage/RecordModelUsage.command"
 import {
 	BeginModelUsageDecision,
@@ -256,12 +257,13 @@ const HarnessLive = PiDurableHarnessLive.pipe(
 	Layer.provide(VaultsLive),
 )
 
-const PiPreviewSourceLive = Layer.effect(
+const PreviewSourceLive = Layer.effect(
 	SessionPreviewSource,
-	Effect.map(
-		Cloudflare.Workers.bindWorker(PiHarnessWorker),
-		(harness) => (id: string) => harness.watchPreviews(id),
-	),
+	Effect.gen(function* () {
+		const pi = yield* Cloudflare.Workers.bindWorker(PiHarnessWorker)
+		const alternate = yield* Cloudflare.Workers.bindWorker(AlternateHarnessWorker)
+		return (id, harness) => (harness === "pi" ? pi : alternate).watchPreviews(id)
+	}),
 )
 
 export const ApiWorkerLive = Layer.mergeAll(
@@ -269,7 +271,7 @@ export const ApiWorkerLive = Layer.mergeAll(
 	WebhookListingLive,
 	WebhookDeliveriesLive,
 	WebhookMasterKeyLive,
-	PiPreviewSourceLive,
+	PreviewSourceLive,
 	VaultsLive,
 	vaultListingQueriesFrom(VaultsLive),
 	CheckfuLive,

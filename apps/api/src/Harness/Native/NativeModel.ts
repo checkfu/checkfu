@@ -10,6 +10,7 @@ import { readNativeBody } from "./NativeBody.ts"
 import * as Schema from "effect/Schema"
 import * as Sse from "effect/encoding/Sse"
 import type { ModelUsageRecorder, SettleUsageInput } from "../../Pi/ModelUsageCalls.ts"
+import type { RuntimeResponsePreview } from "../TurnPreviews.ts"
 
 type NativeProvider = "openai" | "anthropic"
 type Counts = { [K in keyof typeof emptyTokenCounts]: number }
@@ -44,6 +45,9 @@ export interface NativeModelScope {
 	readonly signal: AbortSignal
 	readonly record: ModelUsageRecorder
 	readonly observed: (usage: Pick<SettleUsageInput, "input_tokens" | "output_tokens">) => void
+	readonly startPreview?: () =>
+		| (RuntimeResponsePreview & { readonly complete: () => void })
+		| undefined
 }
 
 const allowedTool = (value: unknown, names: ReadonlySet<string>): value is Schema.JsonObject =>
@@ -248,13 +252,119 @@ const makeEventReader = () => {
 	}
 }
 
+const previewPartLimit = 128
+const previewIndex = (value: unknown): value is number =>
+	typeof value === "number" && Number.isInteger(value) && value >= 0 && value < previewPartLimit
+
+const observePreview = (scope: NativeModelScope, active: () => boolean) => {
+	const response = scope.startPreview?.()
+	if (response === undefined) {
+		return undefined
+	}
+	const assistantItems = new Set<string>()
+	const textBlocks = new Set<number>()
+	const parts = new Map<string, number>()
+	let lastAssistantItem: string | undefined
+	const openAIText = (itemId: string, index: number, text: string) => {
+		const key = `${itemId}/${index}`
+		let part = parts.get(key)
+		if (part === undefined) {
+			if (parts.size >= previewPartLimit) {
+				return
+			}
+			part = parts.size
+			parts.set(key, part)
+			if (lastAssistantItem !== undefined && lastAssistantItem !== itemId) {
+				response.text(part, "\n\n")
+			}
+			lastAssistantItem = itemId
+		}
+		response.text(part, text)
+	}
+	return {
+		event: (event: Schema.JsonObject) => {
+			if (!active()) {
+				return
+			}
+			if (event["type"] === "response.output_item.added") {
+				const item = event["item"]
+				if (
+					isObject(item) &&
+					item["type"] === "message" &&
+					item["role"] === "assistant" &&
+					item["phase"] !== "commentary" &&
+					typeof item["id"] === "string" &&
+					item["id"].length <= 128 &&
+					assistantItems.size < previewPartLimit
+				) {
+					assistantItems.add(item["id"])
+				}
+				if (isObject(item) && item["type"] === "reasoning") {
+					response.thinking()
+				}
+			}
+			if (
+				event["type"] === "response.output_item.done" &&
+				isObject(event["item"]) &&
+				typeof event["item"]["id"] === "string"
+			) {
+				assistantItems.delete(event["item"]["id"])
+			}
+			if (
+				event["type"] === "response.output_text.delta" &&
+				typeof event["item_id"] === "string" &&
+				assistantItems.has(event["item_id"]) &&
+				previewIndex(event["content_index"]) &&
+				typeof event["delta"] === "string" &&
+				event["delta"] !== ""
+			) {
+				openAIText(event["item_id"], event["content_index"], event["delta"])
+			}
+			const index = event["index"]
+			if (!previewIndex(index)) {
+				return
+			}
+			if (event["type"] === "content_block_stop") {
+				textBlocks.delete(index)
+			}
+			const block = event["content_block"]
+			if (event["type"] === "content_block_start" && isObject(block)) {
+				if (block["type"] === "text") {
+					textBlocks.add(index)
+				}
+				if (block["type"] === "thinking" || block["type"] === "redacted_thinking") {
+					response.thinking()
+				}
+			}
+			const delta = event["delta"]
+			if (
+				event["type"] === "content_block_delta" &&
+				textBlocks.has(index) &&
+				isObject(delta) &&
+				delta["type"] === "text_delta" &&
+				typeof delta["text"] === "string"
+			) {
+				response.text(index, delta["text"])
+			}
+		},
+		complete: () => {
+			if (active()) {
+				response.complete()
+			}
+		},
+	}
+}
+
 const meteredStream = (
 	body: ReadableStream<Uint8Array>,
 	provider: NativeProvider,
 	scope: NativeModelScope,
 	settle: (counts?: Counts) => Promise<void>,
+	signal: AbortSignal,
 ) => {
 	const upstream = body.getReader()
+	let cancelled = false
+	const previews = observePreview(scope, () => !cancelled && !signal.aborted && scope.active())
 	const cancelUpstream = () => {
 		void upstream.cancel().catch(() => undefined)
 	}
@@ -352,6 +462,7 @@ const meteredStream = (
 				const event = eventFrom(frame)
 				if (event !== undefined) {
 					validateOutput(event, scope.names)
+					previews?.event(event)
 					const type = event["type"]
 					const part = event["message"]
 					if (type === "message_start" && isObject(part) && isObject(part["usage"])) {
@@ -372,6 +483,9 @@ const meteredStream = (
 						type === "response.failed"
 					) {
 						await settle(provider === "openai" ? openAICounts(usage) : anthropicCounts(usage))
+						if (type !== "response.failed") {
+							previews?.complete()
+						}
 						controller.enqueue(bytes)
 						controller.close()
 						cancelUpstream()
@@ -386,6 +500,7 @@ const meteredStream = (
 			}
 		},
 		async cancel() {
+			cancelled = true
 			cancelUpstream()
 			await settle().catch(() => undefined)
 		},
@@ -481,7 +596,7 @@ export const makeNativeModel = (binding: NativeModelBinding, scope: NativeModelS
 				await settle()
 				return new Response(null, { status: 502 })
 			}
-			return new Response(meteredStream(upstream.body, binding.provider, scope, settle), {
+			return new Response(meteredStream(upstream.body, binding.provider, scope, settle, signal), {
 				headers: { "content-type": "text/event-stream" },
 			})
 		} catch (error) {

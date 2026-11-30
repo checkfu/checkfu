@@ -12,6 +12,7 @@ import type { ModelUsageRecorder } from "../../Pi/ModelUsageCalls.ts"
 import { makeNativeModel } from "./NativeModel.ts"
 import type { NativeModelBinding, NativeModelScope } from "./NativeModel.ts"
 import { readNativeBody } from "./NativeBody.ts"
+import type { RuntimeResponsePreview } from "../TurnPreviews.ts"
 
 type ObjectStorage = DurableObjectState["Service"]["raw"]["storage"]
 type TranscriptStorage = Pick<ObjectStorage, "transactionSync" | "sync"> & {
@@ -29,6 +30,7 @@ interface Lease {
 	readonly signal: AbortSignal
 	readonly observed: NativeModelScope["observed"]
 	readonly pricing: NativeModelScope["pricing"]
+	readonly startPreview?: () => RuntimeResponsePreview | undefined
 	readonly tools: ReturnType<typeof nativeToolAliases>
 }
 
@@ -179,6 +181,7 @@ export const makeNativeRelay = (options: {
 				lease.step.harness === "claude-code" ? `mcp__checkfu__${alias}` : alias,
 			)
 			const token = crypto.randomUUID()
+			let completed: RuntimeResponsePreview | undefined
 			const current = {
 				...lease,
 				token,
@@ -194,11 +197,25 @@ export const makeNativeRelay = (options: {
 					signal: lease.signal,
 					record,
 					observed: lease.observed,
+					startPreview: () => {
+						completed = undefined
+						const preview = lease.startPreview?.()
+						return preview === undefined
+							? undefined
+							: {
+									...preview,
+									complete: () => {
+										completed = preview
+									},
+								}
+					},
 				}),
 			} satisfies Lease
 			admitted = current
 			return {
 				token: current.token,
+				previewOrigin: (text: string) =>
+					completed?.matches(text) === true ? completed.startedAt : undefined,
 				close: () => {
 					if (admitted === current) {
 						admitted = undefined

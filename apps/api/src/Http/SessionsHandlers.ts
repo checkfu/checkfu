@@ -1,6 +1,6 @@
 import * as SubscriptionRef from "effect/SubscriptionRef"
 import { SelectSessionRuntime } from "@checkfu/domain/Session/SelectSessionRuntime.command"
-import { normalizeAgentModel } from "@checkfu/sdk/AgentInput"
+import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
 import { resolveHarnessModel, supportsHarnessModel } from "../Harness/AgentHarnessAdmission.ts"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
@@ -1705,7 +1705,9 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							: Stream.unwrap(
 									resolvePinnedAgent(pinned.agent_id, pinned.agent_version).pipe(
 										Effect.map((agent) =>
-											agent.harness === "pi" ? watchPreviews(id) : Stream.empty,
+											isAgentHarness(agent.harness)
+												? watchPreviews(id, agent.harness)
+												: Stream.empty,
 										),
 									),
 								)
@@ -1716,9 +1718,7 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 							const source =
 								runtime === undefined
 									? pinnedPreviews
-									: runtime.harness === "pi"
-										? watchPreviews(conversationName(id, runtime.generation))
-										: Stream.empty
+									: watchPreviews(conversationName(id, runtime.generation), runtime.harness)
 							return source.pipe(Stream.catchCause(() => Stream.empty))
 						}),
 						Stream.filter(() => caughtUp),

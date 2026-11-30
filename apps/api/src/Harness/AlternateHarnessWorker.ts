@@ -28,6 +28,7 @@ export default AlternateHarnessWorker.make(
 			fetch: yield* sandboxEgress((session, request) =>
 				Effect.orDie(sessions(session).fetch(request)),
 			),
+			watchPreviews: (session) => sessions(session).watchPreviews(session),
 			runTurn: (session, request) => Effect.orDie(sessions(session).runTurn(request)),
 			recoverTurn: (session, operation, segment) =>
 				Effect.orDie(sessions(session).recoverTurn(operation, segment)),
