@@ -167,7 +167,7 @@ it(
 			`data:text/javascript,${encodeURIComponent(`
 			globalThis.fetch = async (input) => {
 				const url = typeof input === "object" && "url" in input ? input.url : String(input)
-				process.stderr.write(String(url) + "\\n")
+				process.stderr.write("fixture-request: " + String(url) + "\\n")
 				if (String(url) === "https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main") {
 					return Response.json({ref: "refs/heads/main", object: {type: "commit", sha: process.env.UPSTREAM_REVISION}})
 				}
@@ -187,20 +187,24 @@ it(
 			stderr: expect.stringContaining("checkfu deploy --yes"),
 		})
 		await expect(stat(config)).rejects.toMatchObject({ code: "ENOENT" })
+		const rejected = Schema.decodeUnknownSync(
+			Schema.Struct({ code: Schema.Int, stderr: Schema.String }),
+		)
 		for (const revision of ["c".repeat(40), "d".repeat(40)]) {
-			const result = deploy(revision, "--yes")
-			await expect(result).rejects.toMatchObject({
-				code: 7,
-				stderr: expect.stringContaining(
-					"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
-				),
-			})
-			await expect(result).rejects.toMatchObject({
-				stderr: expect.stringContaining(
-					`https://codeload.github.com/checkfu/checkfu/tar.gz/${revision}`,
-				),
-			})
-			await expect(result).rejects.toMatchObject({ stderr: expect.stringMatching(/retry/i) })
+			const result = await deploy(revision, "--yes").catch(rejected)
+			const lines = result.stderr.split("\n")
+			const requests = lines
+				.filter((line) => line.startsWith("fixture-request: "))
+				.map((line) => line.slice("fixture-request: ".length))
+			const message = lines.filter((line) => !line.startsWith("fixture-request: ")).join("\n")
+			const sourceUrl = `https://codeload.github.com/checkfu/checkfu/tar.gz/${revision}`
+			expect(requests).toEqual([
+				"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
+				sourceUrl,
+			])
+			expect(result).toMatchObject({ code: 7 })
+			expect(message).toContain(sourceUrl)
+			expect(message).toMatch(/retry/i)
 		}
 	},
 )

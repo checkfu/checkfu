@@ -25,10 +25,14 @@ export interface Distribution {
 	readonly download: (url: string, signal: AbortSignal) => Promise<Uint8Array>
 }
 
-const bytes = async (response: Response, limit: number): Promise<Uint8Array> => {
+const bytes = async (
+	response: Response,
+	limit: number,
+	resource = "Download",
+): Promise<Uint8Array> => {
 	if (!response.ok) {
 		throw networkFailure(
-			`Download failed (HTTP ${response.status}). Retry when the service is available.`,
+			`${resource} failed (HTTP ${response.status}). Retry when the service is available.`,
 		)
 	}
 	if (response.body === null) {
@@ -48,6 +52,7 @@ export const makeGithubDistribution = (request: typeof fetch = fetch): Distribut
 				)
 			}),
 			150 * 1024 * 1024,
+			`Download from ${url}`,
 		)
 	return {
 		latest: async (signal) => {
