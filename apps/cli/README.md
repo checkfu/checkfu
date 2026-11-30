@@ -2,7 +2,11 @@
 
 The Checkfu command-line client. Requires Node.js 22.0.0 or later.
 
-Build and install the package using the [deployment guide](https://docs.checkfu.com/self-hosting/deploy#install-the-cli). Run `checkfu --help` to see the available commands.
+```sh
+npm install -g checkfu
+```
+
+Run `checkfu --help` to see the available commands.
 
 Connect to your staging deployment. The key is entered privately when using a terminal; scripts can export `CHECKFU_API_KEY`.
 
@@ -28,15 +32,15 @@ The installed CLI runs on Node.js without Bun and ignores `.env` and Bun configu
 
 ## Deploying a Checkfu server
 
-After installing the CLI package, run `deploy` from any directory:
+Run `deploy` from any directory:
 
 ```sh
 checkfu deploy
 ```
 
-`deploy` signs in to your Cloudflare account (Workers Paid and R2 required), deploys the latest `origin/main` commit, and saves the connection. Add a model provider key under **Vaults** in the dashboard after deployment (or export one before deploying). The launcher caches its runtime and dependencies privately.
+`deploy` signs in to your Cloudflare account (Workers Paid and R2 required), deploys Checkfu, and saves the connection. Add a model provider key under **Vaults** in the dashboard after deployment (or export one before deploying). The launcher caches its runtime and dependencies privately.
 
-Run `checkfu deploy` again to update the server using the saved key, stage, and account; rebuild the CLI package from a current checkout only when updating the CLI itself. Test a new server revision on a separate stage (`--stage staging`) before updating a stage with data you rely on. The CLI remembers the last selected stage.
+Run `checkfu deploy` again to update the server using the saved key, stage, and account, and `npm install -g checkfu@latest` to update the CLI itself. Test a new server revision on a separate stage (`--stage staging`) before updating a stage with data you rely on. The CLI remembers the last selected stage.
 
 To permanently delete a deployment and its data, explicitly name the stage:
 

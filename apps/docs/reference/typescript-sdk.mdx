@@ -4,7 +4,7 @@ description: "Install @checkfu/sdk and use its Promise and Effect clients."
 ---
 
 ```sh
-npm install @checkfu/sdk@0.0.1
+npm install @checkfu/sdk
 ```
 
 Set `CHECKFU_MODEL_ID` to a model configured on your deployment for the examples below. The SDK requires Node.js 22.0.0 or later and also runs in Cloudflare Workers and browsers. It exports both a Promise client and an [Effect](https://effect.website) client.
@@ -65,7 +65,7 @@ Promise results are plain JSON with ISO 8601 timestamp strings. Effect results d
 
 ## Compatibility
 
-Use the SDK and CLI packages built for the target [server revision](/self-hosting/deploy#update) to access the newer operations. The checkout-built SDK exposes its Promise client at `@checkfu/sdk` and its Effect client at both `@checkfu/sdk` and `@checkfu/sdk/effect`. Move imports from unlisted package paths to the public exports. The package's `exports` map lists the available entry points.
+The SDK exports its Promise client at `@checkfu/sdk` and its Effect client at both `@checkfu/sdk` and `@checkfu/sdk/effect` (see the package's `exports` map for all public entry points). Keep `@checkfu/sdk` and `checkfu` aligned with your deployed [server revision](/self-hosting/deploy#update).
 
 ## Options
 
@@ -108,15 +108,14 @@ await client.agents.archive(agentId, { version: 2 })
 | `files`          |                                  |
 | `artifacts`      | `versions`, `data`               |
 | `vaults`         | `credentials`                    |
+| `deployments`    |                                  |
+| `deploymentRuns` |                                  |
 | `automations`    | `runs`                           |
 | `automationRuns` |                                  |
+| `models`         |                                  |
 | `webhooks`       | `deliveries`                     |
 
-Checkout-built SDK packages also expose `deployments` and `deploymentRuns` for [Deployments](/concepts/automations), including on-demand runs.
-
-Checkout-built SDK packages expose File metadata and binary transfers on both clients. With the registry build of `@checkfu/sdk@0.0.1`, use the HTTP File endpoints on a deployment that serves them. See [Files](/concepts/files) for both examples.
-
-Checkout-built SDK packages also expose `artifacts.versions.content(id, version, { file })` for raw bytes from a pinned version. The registry build can use the [HTTP download](/api-reference/artifacts/download-an-artifact-file). The high-level `artifacts.versions.file` method returns JSON with text or base64 content.
+`files` includes `upload` and `content` (aliased as `download`) for raw bytes alongside metadata methods; see [Files](/concepts/files). `artifacts.versions.content(id, version, { file })` downloads raw bytes from a pinned version, while `artifacts.versions.file` returns JSON with text or base64 content.
 
 ## Pending receipts
 

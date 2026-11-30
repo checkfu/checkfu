@@ -137,7 +137,7 @@ it("preserves both local files when the documented File download fails", async (
 }, 60_000)
 
 it.each([
-	["concepts/files.mdx", "```sh Checkout CLI\n"],
+	["concepts/files.mdx", "```sh CLI\n"],
 	["reference/cli.mdx", "## Files\n\n```sh\n"],
 ])("uses the uploaded file ID in the documented CLI commands in %s", async (path, start) => {
 	const guide = await readFile(new URL("../../apps/docs/" + path, import.meta.url), "utf8")

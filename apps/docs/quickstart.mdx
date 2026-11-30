@@ -5,13 +5,12 @@ description: "Deploy Checkfu to your Cloudflare account, create an Agent, and ta
 
 In about five minutes you will deploy Checkfu, create an Agent, and talk to it from the CLI and from TypeScript.
 
-You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabled, and an API key for Anthropic, OpenAI, or OpenRouter. To try Checkfu without Cloudflare, [start it locally](https://github.com/checkfu/checkfu#development). From the checkout, run `bun run checkfu --base-url http://127.0.0.1:1337 login` with your local API key, then skip to step 2. Use `bun run checkfu` for the remaining CLI commands.
+You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabled, and an API key for Anthropic, OpenAI, or OpenRouter. To try Checkfu without Cloudflare, [start it locally](https://github.com/checkfu/checkfu#development), run `checkfu --base-url http://127.0.0.1:1337 login` with your local API key, and skip to step 2.
 
 <Steps>
   <Step title="Deploy Checkfu">
-    [Build and install the CLI](/self-hosting/deploy#install-the-cli) from a current Checkfu checkout.
-
     ```sh
+    npm install -g checkfu
     export ANTHROPIC_API_KEY=sk-ant-...   # or OPENAI_API_KEY / OPENROUTER_API_KEY
     checkfu deploy
     ```
@@ -56,7 +55,7 @@ You need Node.js 22 or later, a Cloudflare account on Workers Paid with R2 enabl
     Install the SDK and set `CHECKFU_CONNECTION_FILE` to the saved `config.json` path printed by `checkfu deploy` or `checkfu login`.
 
     ```sh
-    npm install @checkfu/sdk@0.0.1
+    npm install @checkfu/sdk
     export CHECKFU_CONNECTION_FILE='/path/to/checkfu/config.json'
     ```
 

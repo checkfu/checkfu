@@ -14,19 +14,14 @@ Built on Cloudflare Workers, Durable Objects, [Pi Durable](https://github.com/ea
 
 ## Quickstart
 
-Requires Node.js 22.0.0 or later, Bun 1.4.2 to build the CLI, a Cloudflare account (Workers Paid, R2 enabled), and model provider credentials or a [custom harness registration](apps/docs/guides/bring-a-custom-harness.mdx).
+Requires Node.js 22+, a Cloudflare account (Workers Paid, R2 enabled), and model provider credentials or a [custom harness registration](apps/docs/guides/bring-a-custom-harness.mdx).
 
 ```sh
-git clone https://github.com/checkfu/checkfu
-cd checkfu
-bun install --frozen-lockfile
-packages=$(mktemp -d)
-bun tools/release/Build.ts --prepare "$packages"
-npm install -g "$packages"/checkfu-[0-9]*.tgz
+npm install -g checkfu
 checkfu deploy
 ```
 
-`deploy` signs in to Cloudflare, deploys the latest `origin/main` commit, prints your API, MCP, and Dashboard URLs, and saves your connection in `~/.config/checkfu`. Add a model provider key under **Vaults** in the dashboard (or export `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` before deploying). Run `checkfu deploy` again to update the server; rebuild the tarball from a current checkout to update the CLI itself.
+`deploy` signs in to Cloudflare, deploys Checkfu, prints your API, MCP, and Dashboard URLs, and saves your connection in `~/.config/checkfu`. Add a model provider key under **Vaults** in the dashboard (or export `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY` before deploying). Run `checkfu deploy` again to update the server, and `npm install -g checkfu@latest` to update the CLI.
 
 ## Interfaces
 
