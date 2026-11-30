@@ -300,6 +300,7 @@ const prepareSource = async (
 		stage,
 		revision,
 		image: destroying?.image ?? recorded.candidate?.image,
+		nativeImage: destroying?.nativeImage ?? recorded.candidate?.nativeImage,
 		select: () => writeJson(join(base, "active.json"), { stage }),
 	}
 }
@@ -377,6 +378,7 @@ export const makeManagedResolver =
 					[DEPLOY_SOURCE_REVISION]: installed.revision,
 				},
 				...(installed.image === undefined ? {} : { sandboxImage: installed.image }),
+				...(installed.nativeImage === undefined ? {} : { nativeImage: installed.nativeImage }),
 				environment: installed.environment,
 				readyWithin: "3 minutes",
 				managed: true,

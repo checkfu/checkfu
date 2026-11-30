@@ -9,6 +9,7 @@ import * as Effect from "effect/Effect"
 import * as Option from "effect/Option"
 import * as Stdio from "effect/Stdio"
 import {
+	DEPLOY_NATIVE_IMAGE,
 	DEPLOY_SANDBOX_IMAGE,
 	DEPLOY_SOURCE_REVISION,
 	MANAGED_DEPLOYMENT,
@@ -102,13 +103,22 @@ const flags = {
 	yes: Flag.Boolean("yes").pipe(Flag.withDefault(false)),
 }
 
-export const requirePlannedSandbox = (plan: Alchemist.StackPlan, image: string) =>
+export const requirePlannedSandbox = (
+	plan: Alchemist.StackPlan,
+	image: string,
+	nativeImage?: string,
+) =>
 	Effect.gen(function* () {
 		const managed = yield* Config.Boolean(MANAGED_DEPLOYMENT).pipe(Config.withDefault(false))
 		const plannedImage = yield* Config.option(Config.String(DEPLOY_SANDBOX_IMAGE))
-		if (!managed || !Option.contains(plannedImage, image)) {
+		const plannedNative = yield* Config.option(Config.String(DEPLOY_NATIVE_IMAGE))
+		if (
+			!managed ||
+			!Option.contains(plannedImage, image) ||
+			Option.getOrUndefined(plannedNative) !== nativeImage
+		) {
 			return yield* configError(
-				`The deployment plan changed the managed sandbox settings. Remove ${MANAGED_DEPLOYMENT} and ${DEPLOY_SANDBOX_IMAGE} from the stage .env and retry.`,
+				`The deployment plan changed the managed sandbox settings. Remove ${MANAGED_DEPLOYMENT} and the image overrides (${DEPLOY_SANDBOX_IMAGE}, ${DEPLOY_NATIVE_IMAGE}) from the stage .env and retry.`,
 			)
 		}
 	}).pipe(Effect.provide(plan.context))
@@ -124,6 +134,7 @@ const operation = (name: "deploy" | "destroy") =>
 			}
 			const revision = yield* Config.option(Config.String(DEPLOY_SOURCE_REVISION))
 			const image = yield* Config.option(Config.String(DEPLOY_SANDBOX_IMAGE))
+			const nativeImage = yield* Config.option(Config.String(DEPLOY_NATIVE_IMAGE))
 			if (Option.isNone(revision) || Option.isNone(image) || Option.isNone(input.envFile)) {
 				return yield* configError(
 					"The managed deployment is missing its source revision, sandbox image, or stage settings.",
@@ -133,7 +144,11 @@ const operation = (name: "deploy" | "destroy") =>
 			const journal = deploymentJournal(
 				name === "deploy" ? { type: "deploy" } : { type: "destroy", stage: input.stage },
 				dirname(envFile),
-				{ revision: revision.value, image: image.value },
+				{
+					revision: revision.value,
+					image: image.value,
+					...(Option.isNone(nativeImage) ? {} : { nativeImage: nativeImage.value }),
+				},
 			)
 			yield* writeStderrLine(`Planning ${name} for "${input.stage}"…`)
 			const stack = yield* Alchemist.importStack("alchemy.run.ts")
@@ -145,7 +160,7 @@ const operation = (name: "deploy" | "destroy") =>
 				envFile,
 				updateStateStore: true,
 			})
-			yield* requirePlannedSandbox(plan, image.value)
+			yield* requirePlannedSandbox(plan, image.value, Option.getOrUndefined(nativeImage))
 			return yield* applyManagedPlan(plan, name, input.yes, journal)
 		}).pipe(
 			Alchemist.onEvent((event) =>
