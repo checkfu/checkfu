@@ -5,13 +5,16 @@
 !patches/**
 !apps/
 !apps/*/
+apps/*/**
 !apps/*/package.json
 !packages/
 !packages/*/
+packages/*/**
 !packages/*/package.json
 !packages/native-harness/src/
 !packages/native-harness/src/**
 !tools/
 !tools/*/
+tools/*/**
 !tools/*/package.json
 **/node_modules

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { promisify } from "node:util"
 import { afterEach, expect, it } from "vitest"
-import { sandboxImageTag } from "../scripts/Image.ts"
+import { nativeImageTag, sandboxImageTag } from "../scripts/Image.ts"
 import { copySandboxImage } from "../scripts/Registry.ts"
 import type { ImageCopyProgress } from "../src/Deployment/SandboxImageProgress.ts"
 
@@ -19,6 +19,32 @@ const target = {
 }
 const directories: Array<string> = []
 const execute = promisify(execFile)
+
+it("keeps browser and CLI source changes out of the native image build context", async () => {
+	const root = await mkdtemp(join(tmpdir(), "checkfu-native-image-context-"))
+	directories.push(root)
+	await copyFile(join(import.meta.dirname, "../../../.dockerignore"), join(root, ".dockerignore"))
+	const write = async (path: string, content: string) => {
+		const file = join(root, path)
+		await mkdir(dirname(file), { recursive: true })
+		await writeFile(file, content)
+	}
+	await write("package.json", '{"private":true}')
+	await write("apps/app/package.json", '{"name":"dashboard"}')
+	await write("apps/app/src/index.ts", "export const current = true")
+	await write("apps/cli/src/index.ts", "export const current = true")
+	await write("packages/native-harness/Dockerfile", "FROM scratch\nCOPY . /srv\n")
+	await write("packages/native-harness/src/Serve.ts", "export const main = true")
+	await write("tools/release/test.sh", "exit 0")
+	const installed = await nativeImageTag(root)
+	await write("apps/app/src/index.ts", "export const current = false")
+	await write("apps/cli/src/index.ts", "export const current = false")
+	await write("tools/release/test.sh", "exit 1")
+	expect(await nativeImageTag(root)).toBe(installed)
+	await write("packages/native-harness/src/Serve.ts", "export const main = false")
+	expect(await nativeImageTag(root)).not.toBe(installed)
+})
+
 afterEach(async () => {
 	for (const root of directories.splice(0)) {
 		await rm(root, { recursive: true, force: true })
