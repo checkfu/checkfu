@@ -288,7 +288,8 @@ interface WorkerdDevOptions {
 	readonly anthropicBaseUrl?: string
 	readonly customHarness?: { readonly url: string; readonly token: string }
 	readonly deepSeekBaseUrl?: string
-	readonly fixture?: typeof webhookFanoutFixture
+	// A fixture that hosts the harness Workers sets `harness` so startup waits for them too.
+	readonly fixture?: typeof webhookFanoutFixture & { readonly harness?: boolean }
 	readonly webhookEgressUrl?: string
 	readonly oauthProviderUrl?: string
 	readonly viteAllowedHost?: string
@@ -444,8 +445,9 @@ export const startAlchemyDev = async (
 	let apiUrl: string | null = null
 	let harnessUrl: string | null = null
 	let startupError: Error | null = null
-	let harnessReady = fixture !== undefined
-	let alternateReady = fixture !== undefined
+	const waitsForHarness = fixture === undefined || fixture.harness === true
+	let harnessReady = !waitsForHarness
+	let alternateReady = !waitsForHarness
 	let resolveReady!: (url: string) => void
 	let rejectReady!: (err: Error) => void
 	const ready = new Promise<string>((res, rej) => {
@@ -602,8 +604,15 @@ export const startAlchemyDev = async (
 							signal: AbortSignal.timeout(10_000),
 						})
 						void auth.body?.cancel().catch(() => undefined)
-						if (auth.status !== 200 || harnessUrl === null) {
+						if (auth.status !== 200) {
 							lastProbe = `GET /v1/agents returned ${auth.status}.`
+							await sleep(100)
+							continue
+						}
+					}
+					if (waitsForHarness) {
+						if (harnessUrl === null) {
+							lastProbe = "PiHarnessWorker has no URL."
 							await sleep(100)
 							continue
 						}
