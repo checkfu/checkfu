@@ -1,4 +1,5 @@
 import * as Domain from "@alchemy.run/domain"
+import * as Struct from "effect/Struct"
 import { PendingToolAnswersChanged, TurnContinued } from "./PauseTurn.command.ts"
 import {
 	decodeToolResult,
@@ -75,7 +76,7 @@ export class ReturnCustomToolResultDecision extends Domain.Decision(ReturnCustom
 					session.record(
 						new SessionStatusRunning({
 							turn: state.turn,
-							...(state.runtime === undefined ? {} : { runtime: state.runtime }),
+							...Struct.pick(state, ["runtime"]),
 						}),
 					),
 					session.record(

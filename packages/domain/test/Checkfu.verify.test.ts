@@ -1,5 +1,6 @@
 import { retainPublishedTurn } from "../src/Session/PublishedTurn.ts"
 import { Sessions } from "../src/Sessions.model.ts"
+import { RUNTIME_OWNERSHIP_STANDING } from "./Sessions.verify.standing.ts"
 import * as Domain from "@alchemy.run/domain"
 import { ReserveArtifact } from "../src/Artifact/ReserveArtifact.command.ts"
 import { ArtifactBytesKept } from "../src/Artifact/ArtifactBytes.external.ts"
@@ -186,10 +187,7 @@ const STANDING = {
 	"Environment.VersionGrowsByOneOrNotAtAll": "proved",
 	"Session.RunningTurnIsPositive": "proved",
 	"Session.IdleTurnIsNonNegative": "proved",
-	"Session.OnlyAnIdleSessionChangesRuntime": "proved",
-	"Session.RuntimeSelectionAdvancesGeneration": "proved",
-	"Session.RunningTurnsKeepTheirRuntime": "proved",
-	"Session.StartedAndStoppedTurnsNameTheirRuntime": "proved",
+	...RUNTIME_OWNERSHIP_STANDING,
 	"SystemContext.LengthStaysWithinCapacity": "proved",
 	"SendSystemMessage.SystemContextGrowsOnAnActiveSession": "proved",
 	"Session.InitialMessagesAreBoundedAndOnlyBeforeTheFirstTurn": "proved",

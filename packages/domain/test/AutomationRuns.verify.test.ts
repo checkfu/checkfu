@@ -28,6 +28,7 @@ import {
 } from "../src/Session/ReturnCustomToolResult.command.ts"
 import { decodeSystemMessage } from "../src/Session/SendSystemMessage.command.ts"
 import { addToolUseId, removeToolUseId } from "../src/Session/SessionTypes.ts"
+import { RUNTIME_OWNERSHIP_STANDING } from "./Sessions.verify.standing.ts"
 
 const story = Story.make(AutomationRuns, {
 	layer: AutomationRunsHandlersLive.pipe(Layer.provide(SessionInputsUnresolved)),
@@ -81,6 +82,7 @@ it("recognizes a release witness only for the archived Automation's capacity own
 })
 
 const STANDING = {
+	...RUNTIME_OWNERSHIP_STANDING,
 	"AdmitAutomation.AdmissionLeavesAgentAndEnvironmentUnchanged": "proved",
 	"AdmitAutomation.AdmissionTakesOneSlotWithinTheLimit": "proved",
 	"AdmitAutomation.OnlyActiveAgentAndEnvironmentAdmitAutomation": "proved",

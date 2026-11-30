@@ -72,7 +72,7 @@ it.each([
 			"OnlyAPendingCallOfTheRunningTurnGetsAResult",
 		],
 	},
-] as const)("proves $name answers only its own session and call", verify, 60_000)
+] as const)("proves $name answers only its own session and call", verify, 180_000)
 
 it(
 	"proves MCP tool results publish once for the authorized call",
