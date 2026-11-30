@@ -59,6 +59,8 @@ await Effect.runPromise(program.pipe(Effect.provide(CheckfuClient.layerFetchFrom
 
 </CodeGroup>
 
+When you send a `user.message`, keep the `turn` from its receipt in `data` to track that message's reply or usage. Retry the same payload with the same `idempotencyKey` to recover the original receipt even if the Session has advanced. See [Send events](/reference/events#send-events).
+
 Promise results are plain JSON with ISO 8601 timestamp strings. Effect results decode through the API's `Schema` types, so timestamps are `DateTime.Utc`.
 
 ## Compatibility
