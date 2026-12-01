@@ -2660,15 +2660,18 @@ it(
 			expect.objectContaining({ model: "deepseek-flash", apiKey: "deepseek-test-key" }),
 		)
 		expect(redirectTarget.calls).toEqual([])
-		const receipts = await modelReceipts(session.id)
-		expect(receipts).toHaveLength(provider.calls.filter(({ body }) => body.includes(text)).length)
-		for (const receipt of receipts) {
-			expect(receipt).toMatchObject({
-				status: "settled",
-				usage: null,
-				cost: { type: "unknown", micro_usd: null },
-			})
-		}
+		const redirects = provider.calls.filter(({ body }) => body.includes(text))
+		await expect
+			.poll(() => modelReceipts(session.id), { timeout: 15_000 })
+			.toMatchObject([
+				{ turn: 1, status: "settled", usage: { input_tokens: 19, output_tokens: 7 } },
+				...redirects.map(() => ({
+					turn: 2,
+					status: "settled",
+					usage: null,
+					cost: { type: "unknown", micro_usd: null },
+				})),
+			])
 	},
 )
 
