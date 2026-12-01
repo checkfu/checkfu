@@ -1,3 +1,4 @@
+import { CLIENT_EVENT_ID_MAX_LENGTH } from "@checkfu/sdk/IdempotencyKey"
 import { RETRY_EXIT_CODE, USAGE_EXIT_CODE } from "../src/Errors.ts"
 import { readdir, symlink, unlink, writeFile } from "node:fs/promises"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
@@ -92,6 +93,71 @@ describe("CLI files", () => {
 				)
 				expect(changed.errorMessage).toContain("409")
 				expect(changed.stderr).not.toContain("Idempotency-Key:")
+			}),
+		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
+	)
+
+	it.live("validates a supplied upload key before accessing the source file", () =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const path = yield* Path.Path
+				const root = yield* fs.makeTempDirectoryScoped()
+				const source = path.join(root, "source.bin")
+				const cli = yield* makeTestServer()
+				yield* fs.writeFile(source, Uint8Array.of(1, 2, 3))
+				const io: Array<string> = []
+				const requests: Array<string | null> = []
+				const fileSystem = Layer.succeed(FileSystem.FileSystem, {
+					...fs,
+					stat: (file) => {
+						if (file === source) {
+							io.push("stat")
+						}
+						return fs.stat(file)
+					},
+					stream: (file, options) => {
+						if (file === source) {
+							io.push("stream")
+						}
+						return fs.stream(file, options)
+					},
+				})
+				for (const key of [
+					"",
+					" padded-secret ",
+					"x".repeat(CLIENT_EVENT_ID_MAX_LENGTH + 1),
+					"private-🔑",
+					"private\ntext",
+				]) {
+					const result = yield* cli.run(["files", "upload", source, "--idempotency-key", key], {
+						fileSystem,
+						interceptFetch: (next, request) => {
+							requests.push(request.headers.get("idempotency-key"))
+							return next(request)
+						},
+					})
+					expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+					expect(result.stdout).toBe("")
+					expect(result.stderr).toContain("--idempotency-key must be")
+					expect(result.stderr).not.toMatch(/padded-secret|private/u)
+					expect(result.stderr).not.toContain("Idempotency-Key:")
+					expect(io).toEqual([])
+					expect(requests).toEqual([])
+				}
+				const key = "a".repeat(CLIENT_EVENT_ID_MAX_LENGTH)
+				const result = yield* cli.run(["files", "upload", source, "--idempotency-key", key], {
+					fileSystem,
+					interceptFetch: (next, request) => {
+						requests.push(request.headers.get("idempotency-key"))
+						return next(request)
+					},
+				})
+				expect(result.exitCode, result.stderr).toBe(0)
+				expect(result.stderr).toBe("")
+				expect(JSON.parse(result.stdout)).toMatchObject({ size: 3 })
+				expect(io).toEqual(["stat", "stream"])
+				expect(requests).toEqual([key])
 			}),
 		).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, Path.layer))),
 	)
