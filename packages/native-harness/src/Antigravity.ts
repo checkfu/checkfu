@@ -1,5 +1,12 @@
+import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner"
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
+import * as NodePath from "@effect/platform-node/NodePath"
+import * as Data from "effect/Data"
+import * as Effect from "effect/Effect"
+import * as Layer from "effect/Layer"
 import * as Schema from "effect/Schema"
-import { spawn } from "node:child_process"
+import * as Stream from "effect/Stream"
+import * as ChildProcess from "effect/process/ChildProcess"
 import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -7,11 +14,20 @@ import { fileURLToPath } from "node:url"
 import { runManagedStep } from "./ManagedStep.ts"
 import { antigravityToolAliases } from "./Protocol.ts"
 
+const processLayer = NodeChildProcessSpawner.layer.pipe(
+	Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+)
+
 const maxResponseBytes = 1024 * 1024
+const forceKillAfter = "1 second"
 const script = fileURLToPath(new URL("./antigravity.py", import.meta.url))
 const decode = Schema.decodeUnknownSync(
 	Schema.fromJsonString(Schema.Struct({ text: Schema.String })),
 )
+
+class AntigravityProcessError extends Data.TaggedError("AntigravityProcessError")<{
+	readonly message: string
+}> {}
 
 interface AntigravityInput {
 	readonly model: string
@@ -30,60 +46,47 @@ const runSdk = async (
 	input: AntigravityInput,
 	signal: AbortSignal,
 ) => {
-	signal.throwIfAborted()
-	const child = spawn(python, [script], {
-		cwd,
-		env: { HOME: home, PATH: process.env["PATH"] ?? "/usr/local/bin:/usr/bin:/bin" },
-		detached: true,
-		stdio: ["pipe", "pipe", "ignore"],
-	})
-	const exited = new Promise<number | null>((resolve, reject) => {
-		child.once("close", resolve)
-		child.once("error", reject)
-	})
-	void exited.catch(() => undefined)
-	const kill = (termination: NodeJS.Signals) => {
-		if (child.pid !== undefined) {
-			try {
-				process.kill(-child.pid, termination)
-			} catch {
-				// A stopped engine may have already released its process group.
-			}
-		}
-	}
-	let forceStop: ReturnType<typeof setTimeout> | undefined
-	const stop = () => {
-		kill("SIGTERM")
-		forceStop ??= setTimeout(() => kill("SIGKILL"), 1000)
-	}
-	signal.addEventListener("abort", stop, { once: true })
-	child.stdin.on("error", () => {})
-	try {
-		signal.throwIfAborted()
-		child.stdin.end(JSON.stringify(input))
-		const chunks: Array<Buffer> = []
+	const env = { HOME: home, PATH: process.env["PATH"] ?? "/usr/local/bin:/usr/bin:/bin" }
+	const readResponse = Effect.gen(function* () {
+		const child = yield* ChildProcess.make(python, [script], {
+			cwd,
+			env,
+			detached: true,
+			forceKillAfter,
+			stdin: Stream.make(new TextEncoder().encode(JSON.stringify(input))),
+			stderr: "ignore",
+		})
+		const chunks: Array<Uint8Array> = []
 		let bytes = 0
-		for await (const chunk of child.stdout) {
-			if (!Buffer.isBuffer(chunk)) {
-				throw new Error("Antigravity returned an invalid response.")
-			}
+		const drain = Stream.runForEach(child.stdout, (chunk) => {
 			bytes += chunk.length
 			if (bytes > maxResponseBytes) {
-				throw new Error("Antigravity returned an oversized response.")
+				return Effect.fail(
+					new AntigravityProcessError({ message: "Antigravity returned an oversized response." }),
+				)
 			}
 			chunks.push(chunk)
-		}
-		const exitCode = await exited
-		signal.throwIfAborted()
+			return Effect.void
+		})
+		// The SDK can exit while a descendant still holds its stdout pipe open.
+		const exit = child.exitCode.pipe(
+			Effect.tap(() => child.kill({ forceKillAfter }).pipe(Effect.ignore)),
+		)
+		const [exitCode] = yield* Effect.all([exit, drain], { concurrency: 2 })
 		if (exitCode !== 0) {
-			throw new Error("Antigravity could not complete the Checkfu step.")
+			return yield* new AntigravityProcessError({
+				message: "Antigravity could not complete the Checkfu step.",
+			})
 		}
 		return decode(Buffer.concat(chunks, bytes).toString("utf8")).text
-	} finally {
-		signal.removeEventListener("abort", stop)
-		stop()
-		await exited.catch(() => undefined)
-		clearTimeout(forceStop)
+	})
+	try {
+		return await Effect.runPromise(readResponse.pipe(Effect.scoped, Effect.provide(processLayer)), {
+			signal,
+		})
+	} catch (error) {
+		signal.throwIfAborted()
+		throw error
 	}
 }
 
