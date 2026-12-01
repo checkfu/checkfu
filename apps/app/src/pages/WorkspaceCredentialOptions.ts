@@ -12,6 +12,7 @@ import { CredentialChecks, Server, VaultOptions } from "../effect-ui/WorkspaceCr
 import type { Credential, VaultName } from "../effect-ui/WorkspaceCredentials.ts"
 import { Workspace } from "../effect-ui/WorkspaceData.ts"
 import { credentialsFor } from "../effect-ui/workspace-bindings.ts"
+import { distinctOptionLabels } from "../option-labels.ts"
 import { machineChoices, workspaceMachine } from "./workspace-machine.ts"
 
 const styles = stylex.create({
@@ -49,6 +50,7 @@ function credentialOptions<M>(
 			[...vaultOptions.items, ...checks.vaults].map((vault) => [vault.id, vault]),
 		).values(),
 	].filter(({ id }) => !checks.goneVaults.includes(id))
+	const vaultLabel = distinctOptionLabels(vaults.map(({ id, name }) => ({ id, text: name })))
 	const selected = workspace.vaultIds
 	const full = selected.length >= MAX_SESSION_VAULTS
 	const setVault = (id: string, checked: boolean) =>
@@ -122,7 +124,7 @@ function credentialOptions<M>(
 							]),
 					vaultOptions.waiting && vaults.length === 0
 						? h.p.attrs(sx(ui.controlHint)).children("Loading vaults…")
-						: vaults.length === 0 && vaultOptions.error === undefined
+						: vaults.length === 0 && !vaultOptions.more && vaultOptions.error === undefined
 							? h.p.attrs(sx(ui.controlHint)).children("No active vaults.")
 							: null,
 					vaults.map(({ id, name }) =>
@@ -135,7 +137,7 @@ function credentialOptions<M>(
 									.checked(selected.includes(id))
 									.disabled(full && !selected.includes(id))
 									.on("change", ({ checked }) => setVault(id, checked)),
-								name,
+								vaultLabel({ id, text: name }),
 							),
 					),
 					full

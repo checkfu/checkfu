@@ -113,6 +113,9 @@ const server = () => {
 		failing: new Set<string>(),
 		failingLists: new Set<string>(),
 		vaultsDown: false,
+		vaultsNext: undefined as ReadonlyArray<JsonVault> | undefined,
+		vaultsNextDown: false,
+		vaultsNextReady: undefined as Promise<void> | undefined,
 		memoryStores: [notes],
 		artifacts: [report],
 		fileStatus: 200,
@@ -233,7 +236,19 @@ const server = () => {
 			return found === undefined ? gone : { body: found }
 		}
 		if (path.startsWith("/v1/vaults")) {
-			return state.vaultsDown ? down : { body: page(state.vaults) }
+			if (path.includes("page=vaults-next")) {
+				return Promise.resolve(state.vaultsNextReady).then(() =>
+					state.vaultsNextDown ? down : { body: page(state.vaultsNext ?? []) },
+				)
+			}
+			return state.vaultsDown
+				? down
+				: {
+						body: {
+							data: state.vaults,
+							next_page: state.vaultsNext === undefined ? null : "vaults-next",
+						},
+					}
 		}
 		if (path.startsWith("/v1/environments")) {
 			const environment = (id: string, name: string) => ({
@@ -739,6 +754,70 @@ describe("refreshing the list of vaults", () => {
 })
 
 describe("choosing vaults for a session", () => {
+	it("identifies Vaults with equivalent names and preserves the selected ID across pages", async () => {
+		const { state, started } = server()
+		const chosen = { ...vault("vlt_primary"), display_name: "Production west" }
+		const duplicate = { ...vault("vlt_secondary"), display_name: "Production  west" }
+		const unique = { ...vault("vlt_other"), display_name: "Staging" }
+		state.vaults = [chosen, unique]
+		state.vaultsNext = [duplicate]
+		state.existing.vaults = [chosen, duplicate, unique]
+		const { container, unmount } = await open()
+		try {
+			const field = await within(container).findByRole("group", { name: "Vaults" })
+			const vaults = within(field)
+			await check(field, "Production west")
+			await click(button(field, "Load more vaults"))
+			const selected = await vaults.findByRole<HTMLInputElement>("checkbox", {
+				name: "Production west · vlt_primary",
+			})
+			expect(selected.checked).toBe(true)
+			expect(
+				vaults.getByRole<HTMLInputElement>("checkbox", { name: "Production west · vlt_secondary" })
+					.checked,
+			).toBe(false)
+			expect(vaults.getByRole("checkbox", { name: "Staging" })).toBeDefined()
+			await vi.waitFor(() => expect(button(container, START).disabled).toBe(false))
+			await submit(container.querySelector("form"))
+			expect(started()[0]?.body).toMatchObject({ vault_ids: [chosen.id] })
+		} finally {
+			await unmount()
+		}
+	})
+
+	it("keeps an empty Vault page open through a failed continuation and claims empty only at the end", async () => {
+		const { state, sent } = server()
+		const continuation = Promise.withResolvers<void>()
+		state.vaults = [{ ...vault("vlt_archived"), archived_at: AT }]
+		state.vaultsNext = []
+		state.vaultsNextDown = true
+		state.vaultsNextReady = continuation.promise
+		const { container, unmount } = await open()
+		try {
+			const field = await within(container).findByRole("group", { name: "Vaults" })
+			const next = await within(field).findByRole<HTMLButtonElement>("button", {
+				name: "Load more vaults",
+			})
+			expect(field.textContent).not.toContain("No active vaults.")
+			const loading = click(next)
+			await vi.waitFor(() =>
+				expect(sent.some(({ path }) => path.includes("page=vaults-next"))).toBe(true),
+			)
+			expect(field.textContent).not.toContain("No active vaults.")
+			continuation.resolve()
+			await loading
+			await vi.waitFor(() => expect(field.textContent).toContain("More vaults could not be loaded"))
+			expect(field.textContent).not.toContain("No active vaults.")
+			state.vaultsNextDown = false
+			await click(button(field, "Retry"))
+			await vi.waitFor(() => expect(field.textContent).toContain("No active vaults."))
+			expect(within(field).queryByRole("button", { name: "Load more vaults" })).toBeNull()
+		} finally {
+			continuation.resolve()
+			await unmount()
+		}
+	})
+
 	it("offers only explicit prefix-scoped choices for an OpenAPI toolset", async () => {
 		const api = server()
 		const baseUrl = "https://billing.example.com/v1"
