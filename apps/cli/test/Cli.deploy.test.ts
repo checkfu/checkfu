@@ -604,21 +604,28 @@ describe("checkfu deploy", () => {
 		}),
 	)
 
-	it.live(
-		"reports Alchemy's answer when Cloudflare is not connected and there is no terminal",
-		() =>
-			Effect.gen(function* () {
-				const cli = yield* makeTestServer()
+	it.live("keeps the requested deployment options in the headless Cloudflare sign-in hint", () =>
+		Effect.gen(function* () {
+			const cli = yield* makeTestServer()
+			for (const flags of [
+				[],
+				["--stage", "staging", "--edge"],
+				["--stage", "live", "--release", "v0.0.3", "--rollback"],
+			]) {
 				const calls: Array<ReadonlyArray<string>> = []
-				const result = yield* cli.run(["deploy", "--yes"], {
+				const result = yield* cli.run(["deploy", ...flags, "--yes"], {
+					checkout: { managed: flags.length > 0 },
 					env: deployEnv,
 					files: checkout,
 					spawn: fakeAlchemy(calls, { account: null }),
 				})
 				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
 				expect(result.errorMessage).toContain("is not configured in profile 'default'")
+				const command = [COMMAND, "deploy", ...flags].join(" ")
+				expect(result.errorMessage).toContain(`Sign in by running \`${command}\` in a terminal`)
 				expect(calls.map((call) => call[0])).toEqual(["query"])
-			}),
+			}
+		}),
 	)
 
 	it.live("signs in at a terminal, then deploys with the profile the checkout selects", () =>
