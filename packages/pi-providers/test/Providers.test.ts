@@ -55,6 +55,7 @@ import {
 	resolveModelSpecifier,
 	serializeCustomProviderCatalog,
 	shouldBindCloudflareAiGateway,
+	supportsProviderDispatchFormat,
 	utf8ByteLength,
 	validateCustomProviderCredentials,
 } from "../src/Catalog.ts"
@@ -73,6 +74,7 @@ import {
 	createOpenAIResponsesWire,
 	createProviderModels,
 	resolveChatCompletionsDispatch,
+	resolveProviderDispatch,
 	synthesizeProviderModel,
 	withDynamicModelLookup,
 } from "../src/Runtime.ts"
@@ -131,6 +133,189 @@ it("pins Chat Completions to each gateway's model, endpoint, and credential", as
 		evidence: { type: "unknown", reason: "custom_provider" },
 	})
 	expect(openrouter?.pricing.evidence).toMatchObject({ type: "catalog" })
+})
+
+it.each([
+	["openai-responses", "openai/gpt-4o", "/responses"],
+	["anthropic-messages", "anthropic/claude-sonnet-5.5", "/messages"],
+	["anthropic-messages", "deepseek/deepseek-v4.1-flash", "/messages"],
+] as const)("uses OpenRouter's %s endpoint for %s", async (wireFormat, modelId, path) => {
+	const model = { provider: "openrouter", modelId }
+	expect(supportsProviderDispatchFormat(model, wireFormat)).toBe(true)
+	const route = await resolveProviderDispatch(
+		{ env: { OPENROUTER_API_KEY: "sk-or-fixture" } },
+		{ ...model, wireFormat },
+		new AbortController().signal,
+	)
+	expect(route?.endpoint.href).toBe(`https://openrouter.ai/api/v1${path}`)
+	expect(route?.headers.get("authorization")).toBe("Bearer sk-or-fixture")
+	expect(route?.headers.has("x-api-key")).toBe(false)
+	expect(route).toMatchObject({
+		model: modelId,
+		wireFormat,
+		pricing: { model: { provider: "openrouter", id: modelId }, evidence: { type: "catalog" } },
+	})
+})
+
+it.each([
+	["openai-responses", "openai", "gpt-4o-mini", "/responses", "/openai/responses"],
+	["anthropic-messages", "anthropic", "claude-sonnet-5-5", "/messages", "/anthropic/v1/messages"],
+] as const)(
+	"pins the Cloudflare %s request to the configured gateway",
+	async (wireFormat, author, modelId, restPath, bindingPath) => {
+		const provider = "cloudflare-ai-gateway"
+		const selection = { provider, modelId, wireFormat }
+		const gateway = "fixture-gateway"
+		const signal = new AbortController().signal
+		const overRest = await resolveProviderDispatch(
+			{
+				env: {
+					CLOUDFLARE_GATEWAY_ID: gateway,
+					CLOUDFLARE_ACCOUNT_ID: "fixture-account",
+					CLOUDFLARE_AI_API_KEY: "cf-fixture",
+				},
+			},
+			selection,
+			signal,
+		)
+		expect(overRest?.endpoint.href).toBe(
+			`https://api.cloudflare.com/client/v4/accounts/fixture-account/ai/v1${restPath}`,
+		)
+		expect(overRest?.headers.get("authorization")).toBe("Bearer cf-fixture")
+		expect(overRest?.headers.get("cf-aig-gateway-id")).toBe(gateway)
+		expect(overRest?.headers.has("cf-aig-authorization")).toBe(false)
+		expect(overRest).toMatchObject({
+			model: `${author}/${modelId}`,
+			wireFormat,
+			pricing: { model: { provider, id: modelId }, evidence: { type: "catalog" } },
+		})
+		const bindingRequests: Array<Request> = []
+		const overBinding = await resolveProviderDispatch(
+			{
+				env: { CLOUDFLARE_GATEWAY_ID: gateway },
+				aiBinding: {
+					fetch: async (input, init) => {
+						bindingRequests.push(new Request(input, init))
+						return new Response(null, { status: 204 })
+					},
+				},
+			},
+			selection,
+			signal,
+		)
+		if (overBinding?.fetch === undefined) {
+			throw new Error("Expected the AI binding to own the request")
+		}
+		expect(overBinding.model).toBe(modelId)
+		const response = await overBinding.fetch(overBinding.endpoint, {
+			method: "POST",
+			headers: overBinding.headers,
+			body: JSON.stringify({ model: overBinding.model, stream: true }),
+		})
+		expect(response.status).toBe(204)
+		expect(bindingRequests).toHaveLength(1)
+		const [request] = bindingRequests
+		expect(request?.url).toBe(
+			`https://workers-binding.ai/ai-gateway/gateways/${gateway}${bindingPath}`,
+		)
+		expect(request?.headers.has("authorization")).toBe(false)
+		expect(request?.headers.has("cf-aig-authorization")).toBe(false)
+		expect(await request?.text()).toBe(JSON.stringify({ model: modelId, stream: true }))
+	},
+)
+
+it.each([
+	["openai-responses", "/v1", "/v1/responses"],
+	["anthropic-messages", "", "/v1/messages"],
+] as const)("uses a configured Vercel provider with %s", async (wireFormat, basePath, path) => {
+	const provider = "vercel"
+	const modelId = "anthropic/claude-sonnet-4.6"
+	const base = "https://ai-gateway.vercel.sh"
+	const customProviders = parseCustomProvidersManifest(
+		JSON.stringify({
+			vercel: {
+				name: "Vercel AI Gateway",
+				format: wireFormat,
+				base_url: `${base}${basePath}`,
+				api_key_env: "CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY",
+				default_model: modelId,
+			},
+		}),
+	)
+	const route = await resolveProviderDispatch(
+		{ env: { CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY: "vercel-fixture" }, customProviders },
+		{ provider, modelId, wireFormat },
+		new AbortController().signal,
+	)
+	expect(route?.endpoint.href).toBe(`${base}${path}`)
+	const expectedAuth =
+		wireFormat === "anthropic-messages"
+			? { "x-api-key": "vercel-fixture", "anthropic-version": "2023-06-01" }
+			: { authorization: "Bearer vercel-fixture" }
+	expect(Object.fromEntries(route?.headers ?? [])).toEqual(expectedAuth)
+	expect(route).toMatchObject({
+		model: modelId,
+		pricing: {
+			model: { provider, id: modelId },
+			evidence: { type: "unknown", reason: "custom_provider" },
+		},
+	})
+})
+
+it("uses the managed transport at the canonical endpoint without forwarding deployment credentials", async () => {
+	const signal = new AbortController().signal
+	const requests: Array<Request> = []
+	const route = await resolveProviderDispatch(
+		{
+			env: { ANTHROPIC_API_KEY: "deployment-fixture" },
+			baseUrlOverrides: { anthropic: "http://localhost:4040" },
+			managedProviderFetch: (provider) =>
+				provider === "anthropic"
+					? async (input, init) => {
+							requests.push(new Request(input, init))
+							return new Response(null, { status: 204 })
+						}
+					: undefined,
+		},
+		{ provider: "anthropic", modelId: "claude-sonnet-5-5", wireFormat: "anthropic-messages" },
+		signal,
+	)
+	if (route?.fetch === undefined) {
+		throw new Error("Expected custody to own the request")
+	}
+	await route.fetch(route.endpoint, { method: "POST", headers: route.headers, signal })
+	expect(requests).toHaveLength(1)
+	expect(requests[0]?.url).toBe("https://api.anthropic.com/v1/messages")
+	expect(requests[0]?.headers.get("anthropic-version")).toBe("2023-06-01")
+	expect(requests[0]?.headers.has("x-api-key")).toBe(false)
+	expect(requests[0]?.headers.has("authorization")).toBe(false)
+})
+
+it("refuses unsupported wire formats and missing provider authentication", async () => {
+	const signal = new AbortController().signal
+	const ref = {
+		provider: "cloudflare-ai-gateway",
+		modelId: "workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+	}
+	for (const wireFormat of ["openai-responses", "anthropic-messages"] as const) {
+		expect(supportsProviderDispatchFormat(ref, wireFormat)).toBe(false)
+		expect(
+			await resolveProviderDispatch({ env: {} }, { ...ref, wireFormat }, signal),
+		).toBeUndefined()
+	}
+	const selection = { provider: "openrouter", modelId: "anthropic/claude-sonnet-5.5:nitro" }
+	expect(supportsProviderDispatchFormat(selection, "anthropic-messages")).toBe(false)
+	expect(supportsProviderDispatchFormat(selection, "openai-completions")).toBe(true)
+	expect(
+		await resolveProviderDispatch(
+			{ env: {} },
+			{
+				...selection,
+				wireFormat: "openai-completions",
+			},
+			signal,
+		),
+	).toBeUndefined()
 })
 
 describe("@checkfu/pi-providers catalog & registry", () => {

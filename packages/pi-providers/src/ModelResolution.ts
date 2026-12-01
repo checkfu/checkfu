@@ -1287,3 +1287,30 @@ export const resolveProviderModelPlan = (
 	}
 	return plan
 }
+
+export const resolveProviderDispatchPlan = (
+	spec: ProviderSpec,
+	modelId: string,
+	wireFormat: WireFormat,
+	minContextWindow?: number,
+): ResolvedProviderModelPlan | undefined => {
+	if (!spec.formats.includes(wireFormat)) {
+		return undefined
+	}
+	const plan = resolveProviderModelPlan(spec, modelId, minContextWindow)
+	if (plan === undefined) {
+		return undefined
+	}
+	if (spec.id === "openrouter") {
+		// Variants require an OpenAI-compatible route. Unsuffixed routed models can use Messages.
+		return wireFormat === "anthropic-messages" &&
+			stripVariantSuffix(plan.wireModelId) !== plan.wireModelId
+			? undefined
+			: plan
+	}
+	if (spec.auth.kind === "cloudflare_ai_gateway" && wireFormat === "openai-completions") {
+		return plan
+	}
+	// This also constrains Cloudflare's AI binding to the provider-native model family.
+	return resolvedPlanWireFormat(plan) === wireFormat ? plan : undefined
+}
