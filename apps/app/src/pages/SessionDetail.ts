@@ -575,6 +575,7 @@ export const SessionDetail = Html.component({
 				),
 				details
 					? SessionDiagnostics(h, {
+							key: session.id,
 							props: {
 								session,
 								canChange:
