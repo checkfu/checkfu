@@ -112,15 +112,16 @@ it(
 				readonly signing_secret: string
 			}>(bindings, { type: "webhook", deployment_id: deployment.id })
 			const input = '{ "event": "example" }\n'
+			const deliveryId = "source:delivery_42"
 			const post = (path: string, body: string, headers: HeadersInit) =>
 				fetch(baseUrl + path, { method: "POST", body, headers, signal })
 			const delivery = (timestamp: number) => ({
-				"webhook-id": "delivery_42",
+				"webhook-id": deliveryId,
 				"webhook-timestamp": String(timestamp),
 				"webhook-signature":
 					"v1," +
 					createHmac("sha256", Buffer.from(webhook.signing_secret.slice("whsec_".length), "base64"))
-						.update(`delivery_42.${timestamp}.${input}`)
+						.update(`${deliveryId}.${timestamp}.${input}`)
 						.digest("base64"),
 			})
 			const seconds = Math.floor(Date.now() / 1000)
