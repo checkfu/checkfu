@@ -556,7 +556,7 @@ it("requires the mixed mount proof and the full-capacity Worker case independent
 	const proofFile = "packages/domain/test/MountedSession.verify.test.ts"
 	const capacityFile = "apps/api/test/workerd/SessionAdmission.workerd.ts"
 	const proofRun = run(proof, "domain", proofFile)
-	const capacityRun = run(capacity, "machines", capacityFile)
+	const capacityRun = run(capacity, "provider-turns", capacityFile)
 	const blockersFor = (runs: ReadonlyArray<Evidence>) =>
 		new Set(
 			matrix(source, runs)
@@ -565,7 +565,7 @@ it("requires the mixed mount proof and the full-capacity Worker case independent
 		)
 	expect(blockersFor([proofRun])).toEqual(new Set([capacity]))
 	expect(blockersFor([capacityRun])).toEqual(new Set([proof]))
-	expect(blockersFor([proofRun, run(capacity, "machines", capacityFile, "failed")])).toEqual(
+	expect(blockersFor([proofRun, run(capacity, "provider-turns", capacityFile, "failed")])).toEqual(
 		new Set([capacity]),
 	)
 	expect(blockersFor([run(proof, "domain", proofFile, "failed"), capacityRun])).toEqual(
