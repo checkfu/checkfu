@@ -1,6 +1,10 @@
 import { ProviderCredentialId } from "@checkfu/sdk/Schemas"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
-import { resolveHarnessModel, supportsHarnessModel } from "../Harness/AgentHarnessAdmission.ts"
+import {
+	managedModelToolConflict,
+	resolveHarnessModel,
+	supportsHarnessModel,
+} from "../Harness/AgentHarnessAdmission.ts"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import type { AgentHarness, AgentModelWithCredential } from "@checkfu/sdk/Schemas"
 import { ERROR_CODES } from "@checkfu/sdk/ErrorCodes"
@@ -150,6 +154,15 @@ const declaredTools = (tools: ReadonlyArray<AgentTool>, servers: ReadonlyArray<s
 		}
 		return { tools, text }
 	})
+
+const validateManagedModelTool = (
+	harness: AgentHarness,
+	model: AgentModelWithCredential,
+	tools: ReadonlyArray<AgentTool>,
+) => {
+	const conflict = managedModelToolConflict(harness, model.id, tools)
+	return conflict === null ? Effect.void : reject(400, conflict)
+}
 
 const storedModel = (model: AgentModelWithCredential): AgentModel => ({
 	id: model.id,
@@ -415,14 +428,18 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 							: yield* idempotentId(digest, "aver", ["create", "agent", "version", idempotencyKey]),
 					)
 					const existing = idempotencyKey === undefined ? undefined : yield* agents.get(id)
-					if (existing === undefined || existing.status === "") {
+					let toolsText: string
+					if (existing !== undefined && existing.status !== "") {
+						toolsText = existing.tools
+					} else {
 						yield* validateExecution(harness, model, idempotencyKey !== undefined)
+						const declared = yield* declaredTools(
+							yield* imported(toolInput ?? [], serverNames),
+							serverNames,
+						)
+						yield* validateManagedModelTool(harness, model, declared.tools)
+						toolsText = declared.text
 					}
-					const toolsText =
-						existing !== undefined && existing.status !== ""
-							? existing.tools
-							: (yield* declaredTools(yield* imported(toolInput ?? [], serverNames), serverNames))
-									.text
 					const sendOptions = identity.options
 					const receipt = yield* createAgent
 						.send(
@@ -551,6 +568,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 									yield* imported(toolsInput, serverNames, savedTools),
 									serverNames,
 								)
+					yield* validateManagedModelTool(harness, model, tools?.tools ?? savedTools)
 					const configuration = {
 						name: named.name ?? head.name,
 						harness,

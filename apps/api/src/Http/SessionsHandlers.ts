@@ -2,7 +2,11 @@ import * as SubscriptionRef from "effect/SubscriptionRef"
 import { ProviderCredentialRegistry } from "../Connection/ProviderCredentialRegistry.ts"
 import { SelectSessionRuntime } from "@checkfu/domain/Session/SelectSessionRuntime.command"
 import { isAgentHarness, normalizeAgentModel } from "@checkfu/sdk/AgentInput"
-import { resolveHarnessModel, supportsHarnessModel } from "../Harness/AgentHarnessAdmission.ts"
+import {
+	managedModelToolConflict,
+	resolveHarnessModel,
+	supportsHarnessModel,
+} from "../Harness/AgentHarnessAdmission.ts"
 import { customHarnessEnabled } from "../Harness/CustomHarnessDeployment.ts"
 import { configuredApiCustomProviders, resolveCatalogModel } from "../Pi/PiCatalog.ts"
 import { MAX_MODEL_ID_LENGTH } from "@checkfu/pi-providers/catalog"
@@ -1092,6 +1096,10 @@ export const SessionsLive = HttpApiBuilder.group(CheckfuApi, "sessions", (handle
 					const sessionId = params.session_id
 					const current = yield* existing(sessionId)
 					const agent = yield* resolvePinnedAgent(current.agent_id, current.agent_version)
+					const conflict = managedModelToolConflict(harness, model.id, agent.tools)
+					if (conflict !== null) {
+						return yield* reject(400, conflict)
+					}
 					const credentialId = agent.model.provider_credential_id
 					if (credentialId !== "") {
 						const registry = yield* ProviderCredentialRegistry
