@@ -141,6 +141,8 @@ Choose a harness when creating or updating an Agent. A Session starts with the h
 | `opencode` | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY` | Durable Object |
 | `custom` | Chosen by your harness | Custom harness bearer token | Operator-configured HTTPS service |
 | `deepseek` | `deepseek-flash` | `DEEPSEEK_API_KEY` | Durable Object |
+| `antigravity` | `openrouter/deepseek/deepseek-v4.1-flash` | Compatible gateway credentials | Native harness container |
+| `grok-build` | `openrouter/deepseek/deepseek-v4.1-flash` | Compatible gateway credentials | Native harness container |
 | Provider SDK harnesses | Two choices in the [Agent harness reference](apps/docs/concepts/agents.mdx#harnesses) | Model provider key | Native harness container |
 
 ```sh

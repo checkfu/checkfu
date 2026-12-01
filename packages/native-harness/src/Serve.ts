@@ -4,6 +4,8 @@ import { createServer } from "node:http"
 import type { IncomingMessage } from "node:http"
 import { runClaudeStep } from "./Claude.ts"
 import { runCodexStep } from "./Codex.ts"
+import { runAntigravityStep } from "./Antigravity.ts"
+import { runGrokStep } from "./Grok.ts"
 import {
 	isNativeEngineFailure,
 	MAX_NATIVE_REQUEST_BYTES,
@@ -51,6 +53,29 @@ const runStep = (step: NativeStepRequest, signal: AbortSignal): Promise<NativeSt
 	const cwd = process.cwd()
 	if (step.harness === "codex") {
 		return runCodexStep({ ...step, relay, cwd, signal })
+	}
+	if (step.harness === "antigravity") {
+		return runAntigravityStep(
+			{
+				...step,
+				python: "/opt/checkfu-antigravity/bin/python",
+				modelUrl: new URL(`/model/${encodeURIComponent(step.relayToken)}/v1`, relay.origin),
+			},
+			signal,
+		)
+	}
+	if (step.harness === "grok-build") {
+		return runGrokStep(
+			{
+				...step,
+				executable: "/opt/checkfu-grok/grok",
+				relay: { baseUrl: new URL("/v1", relay.origin), token: relay.token },
+			},
+			signal,
+		)
+	}
+	if (step.harness !== "claude-code") {
+		throw new NativeEngineFailure({ reason: "invalid_step" })
 	}
 	const tools = nativeToolAliases(step.tools)
 	const common = {

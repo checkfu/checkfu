@@ -1375,7 +1375,16 @@
 									},
 									"harness": {
 										"type": "string",
-										"enum": ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"],
+										"enum": [
+											"pi",
+											"deepseek",
+											"opencode",
+											"custom",
+											"codex",
+											"claude-code",
+											"antigravity",
+											"grok-build"
+										],
 										"description": "Agent harness. Defaults to pi."
 									},
 									"model": {
@@ -4948,7 +4957,16 @@
 									},
 									"harness": {
 										"type": "string",
-										"enum": ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"],
+										"enum": [
+											"pi",
+											"deepseek",
+											"opencode",
+											"custom",
+											"codex",
+											"claude-code",
+											"antigravity",
+											"grok-build"
+										],
 										"description": "Agent harness for the new version"
 									},
 									"model": {
@@ -7534,7 +7552,16 @@
 						"in": "query",
 						"schema": {
 							"type": "string",
-							"enum": ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"]
+							"enum": [
+								"pi",
+								"deepseek",
+								"opencode",
+								"custom",
+								"codex",
+								"claude-code",
+								"antigravity",
+								"grok-build"
+							]
 						},
 						"required": false
 					},
@@ -16419,7 +16446,16 @@
 											"properties": {
 												"harness": {
 													"type": "string",
-													"enum": ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"]
+													"enum": [
+														"pi",
+														"deepseek",
+														"opencode",
+														"custom",
+														"codex",
+														"claude-code",
+														"antigravity",
+														"grok-build"
+													]
 												},
 												"model": {
 													"type": "object",
@@ -18480,7 +18516,9 @@
 																	"opencode",
 																	"custom",
 																	"codex",
-																	"claude-code"
+																	"claude-code",
+																	"antigravity",
+																	"grok-build"
 																]
 															},
 															"model": {
@@ -19938,7 +19976,16 @@
 											"properties": {
 												"harness": {
 													"type": "string",
-													"enum": ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"]
+													"enum": [
+														"pi",
+														"deepseek",
+														"opencode",
+														"custom",
+														"codex",
+														"claude-code",
+														"antigravity",
+														"grok-build"
+													]
 												},
 												"model": {
 													"type": "object",
@@ -21348,7 +21395,16 @@
 											"properties": {
 												"harness": {
 													"type": "string",
-													"enum": ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"]
+													"enum": [
+														"pi",
+														"deepseek",
+														"opencode",
+														"custom",
+														"codex",
+														"claude-code",
+														"antigravity",
+														"grok-build"
+													]
 												},
 												"model": {
 													"type": "object",
@@ -22800,7 +22856,16 @@
 								"properties": {
 									"harness": {
 										"type": "string",
-										"enum": ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"]
+										"enum": [
+											"pi",
+											"deepseek",
+											"opencode",
+											"custom",
+											"codex",
+											"claude-code",
+											"antigravity",
+											"grok-build"
+										]
 									},
 									"model": {
 										"anyOf": [
@@ -22891,7 +22956,16 @@
 											"properties": {
 												"harness": {
 													"type": "string",
-													"enum": ["pi", "deepseek", "opencode", "custom", "codex", "claude-code"]
+													"enum": [
+														"pi",
+														"deepseek",
+														"opencode",
+														"custom",
+														"codex",
+														"claude-code",
+														"antigravity",
+														"grok-build"
+													]
 												},
 												"model": {
 													"type": "object",

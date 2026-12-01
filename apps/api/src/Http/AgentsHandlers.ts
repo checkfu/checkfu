@@ -270,7 +270,7 @@ export const AgentsLive = HttpApiBuilder.group(CheckfuApi, "agents", (handlers) 
 				if (model.id.length > MAX_MODEL_ID_LENGTH || !supportsModel) {
 					return yield* unsupportedModel(model, emptyCreate)
 				}
-				if (!supportsHarnessModel(harness, target)) {
+				if (!supportsHarnessModel(harness, target, customProviders)) {
 					return yield* reject(400, `Harness "${harness}" does not support model "${model.id}".`)
 				}
 				const credentialId = model.provider_credential_id

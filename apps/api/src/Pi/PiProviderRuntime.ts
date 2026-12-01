@@ -63,23 +63,17 @@ export const staticPiProviderRuntime = (
  * base URL overrides from the Worker environment, capturing the corresponding
  * Alchemy secret and config bindings during plan time.
  */
-export const loadEnvPiProviderRuntime = Effect.gen(function* () {
+export const loadEnvProviderConfig = Effect.gen(function* () {
 	const workerEnv = yield* Effect.serviceOption(Cloudflare.Workers.WorkerEnvironment)
 	const customProviders = yield* configuredCustomProviders
 	const apiKeys = yield* loadProviderApiKeys(customProviders)
 	const baseUrls = yield* providerBaseUrls
-	return PiProviderRuntime.of({
-		forSession: () => {
-			const aiBinding = extractAiBinding(Option.getOrUndefined(workerEnv))
-			const config = toProviderRuntimeConfig(apiKeys, baseUrls, { aiBinding, customProviders })
-			return Effect.succeed({
-				createModels: (operation) => createProviderModels(operationConfig(config, operation)),
-				pricingFor: (model) => modelPriceEvidence(config, model),
-				checkCredentials: (provider: string) =>
-					checkCatalogProviderCredentials(provider, config, customProviders),
-			})
-		},
+	return toProviderRuntimeConfig(apiKeys, baseUrls, {
+		aiBinding: extractAiBinding(Option.getOrUndefined(workerEnv)),
+		customProviders,
 	})
 })
+
+export const loadEnvPiProviderRuntime = Effect.map(loadEnvProviderConfig, staticPiProviderRuntime)
 
 export const EnvPiProviderRuntimeLive = Layer.effect(PiProviderRuntime, loadEnvPiProviderRuntime)

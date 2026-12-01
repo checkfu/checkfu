@@ -11,6 +11,25 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 	mv /srv/node_modules/.bun/@openai+codex@*-linux-* /codex-platform/
 
 FROM node:24-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+ARG TARGETARCH
+RUN apt-get update && \
+	apt-get install -y --no-install-recommends ca-certificates curl python3-venv zstd && \
+	rm -rf /var/lib/apt/lists/* && \
+	python3 -m venv /opt/checkfu-antigravity && \
+	/opt/checkfu-antigravity/bin/pip install --disable-pip-version-check --no-cache-dir 'google-antigravity==0.1.24' && \
+	case "$TARGETARCH" in \
+		amd64) platform=linux-x86_64; digest=1a2fff29072ddda23562d9482de62c34128e3d34a0275652eeb0391052de6933 ;; \
+		arm64) platform=linux-aarch64; digest=7e1edaca2ec8956c0200e3d65c54677f9edf3a55dba297aaadeb4ef252221046 ;; \
+		*) exit 1 ;; \
+	esac && \
+	mkdir /opt/checkfu-grok && \
+	curl --fail --silent --show-error --location --retry 3 \
+		"https://storage.googleapis.com/grok-build-public-artifacts/cli/unified/agent-host-2.0.6-$platform.zst" \
+		--output /tmp/checkfu-grok-build.zst && \
+	zstd -qd /tmp/checkfu-grok-build.zst -o /opt/checkfu-grok/grok && \
+	rm /tmp/checkfu-grok-build.zst && \
+	printf '%s  /opt/checkfu-grok/grok\n' "$digest" | sha256sum --check --strict && \
+	chmod 0755 /opt/checkfu-grok/grok
 COPY --from=dependencies /claude-platform/ /srv/node_modules/.bun/
 COPY --from=dependencies /codex-platform/ /srv/node_modules/.bun/
 COPY --from=dependencies /srv /srv

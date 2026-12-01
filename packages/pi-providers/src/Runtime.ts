@@ -1560,3 +1560,87 @@ export const createProviderModels = (config: ProviderRuntimeConfig): MutableMode
 	}
 	return withDynamicModelLookup(models, config)
 }
+
+export const resolveChatCompletionsDispatch = async (
+	config: ProviderRuntimeConfig,
+	selection: { readonly provider: string; readonly modelId: string },
+	signal: AbortSignal,
+) => {
+	const spec = allProviders(config.customProviders).find(({ id }) => id === selection.provider)
+	if (spec === undefined || !spec.formats.includes("openai-completions")) {
+		return undefined
+	}
+	const models = createProviderModels(config)
+	const model = models.getModel(spec.id, selection.modelId)
+	if (model === undefined) {
+		return undefined
+	}
+	const auth = await models.getAuth(model, { signal })
+	if (auth === undefined) {
+		return undefined
+	}
+	const headers = new Headers()
+	for (const [name, value] of Object.entries(auth.auth.headers ?? {})) {
+		if (value !== null) {
+			headers.set(name, value)
+		}
+	}
+	if (
+		(spec.auth.kind === "bearer" || spec.auth.kind === "cloudflare_workers_ai") &&
+		auth.auth.apiKey !== undefined &&
+		!headers.has("authorization")
+	) {
+		headers.set("authorization", `Bearer ${auth.auth.apiKey}`)
+	}
+	const gateway =
+		spec.auth.kind === "cloudflare_ai_gateway"
+			? resolveCloudflareGatewayTransport(spec, config)
+			: undefined
+	const plan =
+		gateway === undefined
+			? undefined
+			: resolveProviderModelPlan(
+					spec,
+					selection.modelId,
+					config.minContextWindow ?? DEFAULT_MIN_CONTEXT_WINDOW,
+				)
+	const gatewayModel =
+		plan?.route === "gateway-anthropic"
+			? `anthropic/${plan.wireModelId}`
+			: plan?.route === "gateway-openai"
+				? `openai/${plan.wireModelId}`
+				: plan?.wireModelId
+	if (gateway?.mode === "https" && spec.auth.kind === "cloudflare_ai_gateway") {
+		const account = trimmedEnv(config.env, spec.auth.accountIdEnv)
+		const id = trimmedEnv(config.env, spec.auth.gatewayIdEnv)
+		const authorization = headers.get("cf-aig-authorization")
+		if (account === undefined || id === undefined || authorization === null) {
+			return undefined
+		}
+		headers.delete("cf-aig-authorization")
+		headers.set("authorization", authorization)
+		headers.set("cf-aig-gateway-id", id)
+		return {
+			provider: spec.id,
+			model: (gatewayModel ?? model.id).replace(/^workers-ai\/(?=@cf\/)/u, ""),
+			endpoint: new URL(
+				`${DEFAULT_CLOUDFLARE_WORKERS_AI_BASE_ROOT}/${encodeURIComponent(account)}/ai/v1/chat/completions`,
+			),
+			headers,
+		}
+	}
+	const baseUrl =
+		gateway === undefined ? resolveProviderBaseUrl(spec, config) : `${gateway.root}/compat`
+	const endpoint = new URL(`${baseUrl.replace(/\/$/u, "")}/chat/completions`)
+	const binding = gateway?.mode === "binding" ? config.aiBinding : undefined
+	if (binding?.fetch !== undefined) {
+		headers.delete("cf-aig-authorization")
+	}
+	return {
+		provider: spec.id,
+		model: gatewayModel ?? model.id,
+		endpoint,
+		headers,
+		...(binding?.fetch === undefined ? {} : { fetch: binding.fetch.bind(binding) }),
+	}
+}

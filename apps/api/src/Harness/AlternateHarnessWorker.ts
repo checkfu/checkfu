@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect"
 import { COMPATIBILITY_DATE } from "../Compatibility.ts"
 import { placedStub, placement } from "../Placement.ts"
 import { TURN_CODE_UPDATE_STRATEGY } from "../Pi/PiHarness.ts"
+import { piHarnessAiBindingProps } from "../Pi/PiModels.ts"
 import { sandboxEgress } from "../Sandbox/CloudflareSandboxes.do.ts"
 import { alternateCustomHarnessEnv } from "./CustomHarnessDeployment.ts"
 import { AlternateHarnessWorker } from "./AlternateHarness.ts"
@@ -9,6 +10,7 @@ import { DurableHarnessSession, DurableHarnessSessionLive } from "./DurableHarne
 
 export default AlternateHarnessWorker.make(
 	Effect.gen(function* () {
+		const ai = yield* piHarnessAiBindingProps
 		return {
 			source: {
 				provider: "@checkfu/api/Harness/DeepSeek/WorkerdBuild",
@@ -18,7 +20,7 @@ export default AlternateHarnessWorker.make(
 			compatibility: { date: COMPATIBILITY_DATE, flags: ["global_fetch_strictly_public"] },
 			observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
 			codeUpdateStrategy: TURN_CODE_UPDATE_STRATEGY,
-			env: yield* alternateCustomHarnessEnv,
+			env: { ...(yield* alternateCustomHarnessEnv), ...ai.env },
 		}
 	}),
 	Effect.gen(function* () {

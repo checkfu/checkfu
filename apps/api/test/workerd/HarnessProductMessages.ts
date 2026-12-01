@@ -50,3 +50,74 @@ export const productModelAnswer = (body: string, native = false) => {
 		? { ...step, tool: modelToolName(body, step.tool, native) ?? step.tool }
 		: step
 }
+
+const decodeChat = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			messages: Schema.Array(Schema.JsonObject),
+			tools: Schema.optionalKey(
+				Schema.Array(
+					Schema.Struct({
+						function: Schema.Struct({ name: Schema.String }),
+					}),
+				),
+			),
+		}),
+	),
+)
+
+const decodeVendorPrompt = Schema.decodeUnknownSync(
+	Schema.fromJsonString(
+		Schema.Struct({
+			tools: Schema.Array(Schema.Struct({ name: Schema.String, alias: Schema.String })),
+			completed_tool_calls: Schema.Array(
+				Schema.Struct({ result: Schema.String, is_error: Schema.Boolean }),
+			),
+		}),
+	),
+)
+
+export const productVendorAnswer = (body: string) => {
+	const { messages, tools } = decodeChat(body)
+	const grok = tools?.some((tool) => tool.function.name === "CallMcpTool") === true
+	const user = messages.find((message) => message["role"] === "user")?.["content"]
+	if (typeof user !== "string") {
+		throw new Error("The harness did not forward the Checkfu step.")
+	}
+	const request = decodeVendorPrompt(user.slice(user.indexOf("{"), user.lastIndexOf("}") + 1))
+	const alias = (name: string) => request.tools.find((tool) => tool.name === name)?.alias
+	const step = productJourneyStep(
+		(_id, index) => {
+			const result = request.completed_tool_calls[index]
+			return result === undefined ? undefined : { text: result.result, isError: result.is_error }
+		},
+		(name) => alias(name) !== undefined,
+	)
+	if ("text" in step) {
+		return step
+	}
+	const tool = alias(step.tool)
+	if (tool === undefined) {
+		throw new Error("The handoff tool has no engine alias.")
+	}
+	if (!grok) {
+		return {
+			tool: "call_mcp_tool",
+			id: step.id,
+			input: {
+				ServerName: "checkfu",
+				ToolName: tool,
+				Arguments: step.input,
+				toolSummary: "Automation handoff",
+				toolAction: "Completing handoff",
+			},
+		}
+	}
+	return messages.some((message) => message["tool_call_id"] === "fixture-discovery")
+		? {
+				tool: "CallMcpTool",
+				id: step.id,
+				input: { server: "checkfu", toolName: tool, arguments: step.input },
+			}
+		: { tool: "GetMcpTools", id: "fixture-discovery", input: { server: "checkfu", toolName: tool } }
+}

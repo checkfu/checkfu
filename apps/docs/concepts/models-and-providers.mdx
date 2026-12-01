@@ -54,3 +54,11 @@ Agents can then use `"model": "xai/grok-4"`. Keep secrets out of the manifest: `
 | `context_window`, `max_tokens`, `reasoning`, `input`, `models` | Optional provider-wide model defaults and per-model overrides under `models`.                                                                                              |
 
 See [Configuration](/self-hosting/configuration) for all deployment variables.
+
+For Vercel AI Gateway with Antigravity or Grok Build, configure the OpenAI Chat Completions endpoint and select a Vercel model ID, such as `vercel/anthropic/claude-sonnet-5.5`. [Vercel AI Gateway API](https://vercel.com/docs/ai-gateway/sdks-and-apis)
+
+```sh
+export CHECKFU_PROVIDERS='{"vercel":{"name":"Vercel AI Gateway","format":"openai-completions","base_url":"https://ai-gateway.vercel.sh/v1","api_key_env":"CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY","default_model":"anthropic/claude-sonnet-5.5"}}'
+export CHECKFU_PROVIDER_SECRET_VERCEL_API_KEY=...
+checkfu deploy
+```

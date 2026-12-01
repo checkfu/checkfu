@@ -14,6 +14,8 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest"
 import * as HttpServerResponse from "effect/http/HttpServerResponse"
 import type { RuntimeContext } from "alchemy/RuntimeContext"
 import { PiHarnessWorker } from "../Pi/PiHarness.ts"
+import { loadEnvProviderConfig } from "../Pi/PiProviderRuntime.ts"
+import { resolveChatCompletionsDispatch } from "@checkfu/pi-providers/runtime"
 import {
 	DEFAULT_ANTHROPIC_BASE_URL,
 	DEFAULT_OPENAI_BASE_URL,
@@ -81,6 +83,7 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 		const deepSeekBaseUrl = yield* localDevBaseUrl("CHECKFU_DEEPSEEK_BASE_URL")
 		const openRouterKey = yield* Effect.orDie(optionalSecret("OPENROUTER_API_KEY"))
 		const openRouterBaseUrl = yield* localDevBaseUrl(OPENROUTER_BASE_URL_ENV)
+		const providerConfig = yield* loadEnvProviderConfig
 		return yield* Effect.succeed(
 			Effect.gen(function* () {
 				const session = canonicalSessionOf(raw.id.name)
@@ -200,6 +203,40 @@ export const DurableHarnessSessionLive = DurableHarnessSession.make(
 							...(publishedSeed === undefined ? {} : { publishedSeed }),
 						}
 						switch (first.harness) {
+							case "antigravity":
+							case "grok-build": {
+								const binding = await resolveChatCompletionsDispatch(
+									providerConfig,
+									{
+										provider: first.provider,
+										modelId: first.modelId,
+									},
+									AbortSignal.timeout(10_000),
+								)
+								if (binding === undefined) {
+									return {
+										submit: async () => {},
+										settle: async () =>
+											failedHarnessTurn(
+												"native_provider_unavailable",
+												"The harness needs a configured Chat Completions provider.",
+												true,
+											),
+										abort: async () => true,
+										alarm: async () => {},
+									}
+								}
+								const { openNativeHarness } = await import("./Native/NativeHarness.ts")
+								return openNativeHarness({
+									...host,
+									harness: first.harness,
+									binding: { ...binding, format: "chat-completions" },
+									relay,
+									send: (step, signal) => runNative(native.step(step), { signal }),
+									history: (request) => alternate.history(request),
+									restoreWorkspace: actions.restoreWorkspace,
+								})
+							}
 							case "codex":
 							case "claude-code": {
 								const codex = first.harness === "codex"

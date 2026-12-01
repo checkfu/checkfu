@@ -44,18 +44,22 @@ Only `name` and `model` are required. See the [Create an agent](/api-reference/a
 
 The harness runs the Agent's turn loop. Choose a harness when you create or update an Agent.
 
-| Harness                     | Model example                 | Model credentials                                       |
-| --------------------------- | ----------------------------- | ------------------------------------------------------- |
-| Pi (`pi`, default)          | `gpt-5.4`                     | Dashboard **Vaults** model credential or deployment env |
-| DeepSeek (`deepseek`)       | `deepseek-flash`              | `DEEPSEEK_API_KEY`                                      |
-| OpenCode (`opencode`)       | `anthropic/claude-sonnet-5-5` | `ANTHROPIC_API_KEY`                                     |
-| Codex (`codex`)             | `gpt-5.4`                     | `OPENAI_API_KEY`                                        |
-| Claude Code (`claude-code`) | `anthropic/claude-sonnet-4-6` | `ANTHROPIC_API_KEY`                                     |
-| Custom (`custom`)           | Defined by the endpoint       | Held by your harness                                    |
+| Harness                     | Model example                             | Model credentials                                       |
+| --------------------------- | ----------------------------------------- | ------------------------------------------------------- |
+| Pi (`pi`, default)          | `gpt-5.4`                                 | Dashboard **Vaults** model credential or deployment env |
+| DeepSeek (`deepseek`)       | `deepseek-flash`                          | `DEEPSEEK_API_KEY`                                      |
+| OpenCode (`opencode`)       | `anthropic/claude-sonnet-5-5`             | `ANTHROPIC_API_KEY`                                     |
+| Codex (`codex`)             | `gpt-5.4`                                 | `OPENAI_API_KEY`                                        |
+| Claude Code (`claude-code`) | `anthropic/claude-sonnet-4-6`             | `ANTHROPIC_API_KEY`                                     |
+| Antigravity (`antigravity`) | `openrouter/deepseek/deepseek-v4.1-flash` | Compatible gateway credentials                          |
+| Grok Build (`grok-build`)   | `openrouter/deepseek/deepseek-v4.1-flash` | Compatible gateway credentials                          |
+| Custom (`custom`)           | Defined by the endpoint                   | Held by your harness                                    |
 
 Pi, DeepSeek, and OpenCode run in Durable Objects and start a workspace container when they need it. Codex runs the Codex App Server in a container, and Claude Code runs the Claude Agent SDK in a container. A custom harness runs at an endpoint configured by the deployment operator. Every harness uses the same Checkfu workspace tools, Agent-declared MCP, OpenAPI, and custom tools, and Session approvals and custom tool results. [Bring a custom harness](/guides/bring-a-custom-harness) · [Tools](/concepts/tools)
 
 The DeepSeek harness can also run DeepSeek V4.1 Flash through OpenRouter. Set `OPENROUTER_API_KEY` for the deployment and select `openrouter/deepseek/deepseek-v4.1-flash`. Checkfu records OpenRouter’s reported cost when the completed stream supplies it. [OpenRouter Messages API](https://openrouter.ai/docs/api/api-reference/anthropic-messages/create-messages?explorer=true)
+
+Antigravity runs Google's Python SDK in a container. Grok Build runs the unified 2.x release that uses Cursor's agent harness and communicates with Checkfu over ACP. Both use the deployment's Chat Completions provider. OpenRouter and Cloudflare AI Gateway are built in, and you can configure Vercel AI Gateway as a custom provider. [Models and providers](/concepts/models-and-providers)
 
 ## Versions
 

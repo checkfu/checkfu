@@ -12,6 +12,8 @@ export const remainingRuntimes = [
 	{ harness: "custom", model: "reading-room-v1" },
 	{ harness: "codex", model: "gpt-5.4" },
 	{ harness: "claude-code", model: "anthropic/claude-sonnet-4-6" },
+	{ harness: "antigravity", model: "openrouter/deepseek/deepseek-v4.1-flash" },
+	{ harness: "grok-build", model: "openrouter/deepseek/deepseek-v4.1-flash" },
 	originalRuntime,
 ] as const
 type Runtime = typeof alternateRuntime | (typeof remainingRuntimes)[number]

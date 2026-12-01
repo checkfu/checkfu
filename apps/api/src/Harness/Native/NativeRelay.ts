@@ -13,6 +13,8 @@ import { makeModelReceiptCheckpoint } from "../ModelReceiptCheckpoint.ts"
 import type { ModelReceiptStorage } from "../ModelReceiptCheckpoint.ts"
 import { makeNativeModel } from "./NativeModel.ts"
 import type { NativeModelBinding, NativeModelScope } from "./NativeModel.ts"
+import { makeNativeChat } from "./NativeChat.ts"
+import type { NativeChatBinding } from "./NativeChat.ts"
 import { readNativeBody } from "./NativeBody.ts"
 import type { RuntimeResponsePreview } from "../TurnPreviews.ts"
 
@@ -30,7 +32,7 @@ interface Lease {
 	readonly token: string
 	readonly step: Omit<NativeStepRequest, "relayToken">
 	readonly storedSession: string | undefined
-	readonly binding: NativeModelBinding
+	readonly binding: NativeModelBinding | NativeChatBinding
 	readonly fetchModel: ReturnType<typeof makeNativeModel>
 	readonly signal: AbortSignal
 	readonly observed: NativeModelScope["observed"]
@@ -188,43 +190,53 @@ export const makeNativeRelay = (options: {
 				throw new Error("The native engine already has an admitted step.")
 			}
 			const tools = nativeToolAliases(lease.step.tools)
-			const offered = tools.map(({ alias }) =>
-				lease.step.harness === "claude-code" ? `mcp__checkfu__${alias}` : alias,
-			)
+			const offered =
+				lease.step.harness === "grok-build"
+					? ["GetMcpTools", "CallMcpTool"]
+					: lease.step.harness === "antigravity"
+						? ["call_mcp_tool"]
+						: tools.map(({ alias }) =>
+								lease.step.harness === "claude-code" ? `mcp__checkfu__${alias}` : alias,
+							)
+			const names = new Set(lease.step.tools.length === 0 ? [] : offered)
 			const token = crypto.randomUUID()
 			let completed: RuntimeResponsePreview | undefined
+			const scope: NativeModelScope = {
+				session,
+				turn: lease.step.turn,
+				model: lease.step.model,
+				pricing: lease.pricing,
+				history: lease.step.history,
+				names,
+				active: () => admitted?.token === token && !lease.signal.aborted,
+				signal: lease.signal,
+				checkpoint: receipts.checkpoint,
+				record: {
+					begin: record.begin,
+					settle: receipts.settle,
+				},
+				observed: lease.observed,
+				startPreview: () => {
+					completed = undefined
+					const preview = lease.startPreview?.()
+					return preview === undefined
+						? undefined
+						: {
+								...preview,
+								complete: () => {
+									completed = preview
+								},
+							}
+				},
+			}
 			const current = {
 				...lease,
 				token,
 				tools,
-				fetchModel: makeNativeModel(lease.binding, {
-					session,
-					turn: lease.step.turn,
-					model: lease.step.model,
-					pricing: lease.pricing,
-					history: lease.step.history,
-					names: new Set(offered),
-					active: () => admitted?.token === token && !lease.signal.aborted,
-					signal: lease.signal,
-					checkpoint: receipts.checkpoint,
-					record: {
-						begin: record.begin,
-						settle: receipts.settle,
-					},
-					observed: lease.observed,
-					startPreview: () => {
-						completed = undefined
-						const preview = lease.startPreview?.()
-						return preview === undefined
-							? undefined
-							: {
-									...preview,
-									complete: () => {
-										completed = preview
-									},
-								}
-					},
-				}),
+				fetchModel:
+					"format" in lease.binding
+						? makeNativeChat(lease.binding, scope, lease.step.harness === "grok-build")
+						: makeNativeModel(lease.binding, scope),
 			} satisfies Lease
 			admitted = current
 			return {
@@ -241,11 +253,15 @@ export const makeNativeRelay = (options: {
 		fetch: async (request: Request): Promise<Response> => {
 			const lease = admitted
 			const url = new URL(request.url)
+			const privateAntigravityPath =
+				lease?.step.harness === "antigravity" &&
+				url.pathname === `/model/${lease.token}/v1/chat/completions`
 			if (
 				url.origin !== NATIVE_RELAY_ORIGIN ||
 				lease === undefined ||
 				lease.signal.aborted ||
-				request.headers.get("authorization") !== `Bearer ${lease.token}`
+				(!privateAntigravityPath &&
+					request.headers.get("authorization") !== `Bearer ${lease.token}`)
 			) {
 				return empty(404)
 			}
@@ -258,6 +274,11 @@ export const makeNativeRelay = (options: {
 				}
 				if (request.method !== "POST") {
 					return empty(405)
+				}
+				if ("format" in lease.binding) {
+					return privateAntigravityPath || url.pathname === "/v1/chat/completions"
+						? await lease.fetchModel(request)
+						: empty(404)
 				}
 				const path = lease.binding.provider === "openai" ? "/v1/responses" : "/v1/messages"
 				if (url.pathname === path) {

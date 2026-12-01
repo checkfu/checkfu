@@ -76,7 +76,17 @@ const NativeStepFields = {
 	results: Schema.Array(NativeToolResult),
 }
 
+export const VendorHarness = Schema.Literals(["antigravity", "grok-build"])
+export type VendorHarness = typeof VendorHarness.Type
+
+export const VendorStepRequest = Schema.Struct({
+	...NativeStepFields,
+	harness: VendorHarness,
+})
+export type VendorStepRequest = typeof VendorStepRequest.Type
+
 export const NativeStepRequest = Schema.Union([
+	VendorStepRequest,
 	Schema.Struct({ ...NativeStepFields, harness: Schema.Literal("codex") }),
 	Schema.Struct({
 		...NativeStepFields,

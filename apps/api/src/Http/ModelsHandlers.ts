@@ -38,6 +38,7 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 				supportsHarnessModel(
 					harness,
 					resolveHarnessModel(harness, id, resolveCatalogModel(id, providers)),
+					providers,
 				),
 			)
 		const anthropic = modelsFor("opencode")
@@ -54,6 +55,8 @@ export const ModelsLive = HttpApiBuilder.group(CheckfuApi, "models", (handlers) 
 				: [],
 			codex: modelsFor("codex"),
 			"claude-code": anthropic,
+			antigravity: modelsFor("antigravity"),
+			"grok-build": modelsFor("grok-build"),
 		}
 		return handlers.handle("list", ({ query }) =>
 			Effect.gen(function* () {

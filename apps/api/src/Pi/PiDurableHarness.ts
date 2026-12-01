@@ -530,7 +530,7 @@ export const PiDurableHarnessLive = boundedHarness(
 						modelId,
 						resolveCatalogModel(modelId, customProviders),
 					)
-					if (resolved === null || !supportsHarnessModel(harness, resolved)) {
+					if (resolved === null || !supportsHarnessModel(harness, resolved, customProviders)) {
 						return yield* Effect.fail<TurnFailed>({
 							_tag: "TurnFailed",
 							error_type: "unknown_model_error",

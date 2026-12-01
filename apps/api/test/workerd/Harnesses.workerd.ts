@@ -25,6 +25,7 @@ import {
 	modelToolName,
 	offersTool,
 	productModelAnswer,
+	productVendorAnswer,
 } from "./HarnessProductMessages.ts"
 import {
 	productJourneyPrompt,
@@ -445,7 +446,14 @@ beforeAll(async () => {
 		},
 	])
 	redirectTarget = await startScriptedMessagesServer(() => ({ text: "Unexpected redirect." }))
-	provider = await startScriptedMessagesServer(async ({ body, model }) => {
+	provider = await startScriptedMessagesServer(async ({ body, model, path }) => {
+		if (path?.endsWith("/chat/completions")) {
+			return body.includes(previewPrompt)
+				? heldPreview()
+				: body.includes(productJourneyPrompt)
+					? productVendorAnswer(body)
+					: { text: "Checkfu vendor harness fixture." }
+		}
 		if (model === routedDeepSeekModel) {
 			return {
 				text:
@@ -871,6 +879,8 @@ const productModels = {
 	custom: "research-v1",
 	codex: "gpt-5.4",
 	"claude-code": "anthropic/claude-sonnet-4-6",
+	antigravity: "openrouter/deepseek/deepseek-v4.1-flash",
+	"grok-build": "openrouter/deepseek/deepseek-v4.1-flash",
 } satisfies Record<AgentHarness, string>
 
 it.for(AGENT_HARNESSES)(
