@@ -10,6 +10,7 @@ import {
 	MAX_MACHINE_CREDENTIALS,
 	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_SESSION_VAULTS,
+	MAX_TITLE_LENGTH,
 } from "@checkfu/sdk/Limits"
 import { BrowserHost } from "@effect/ui/html"
 import { within } from "@testing-library/dom"
@@ -576,6 +577,48 @@ describe("starting a session", () => {
 			expect(api.started()[0]?.body).toMatchObject({
 				initial_events: [{ type: "user.message", content: [{ type: "text", text: message }] }],
 			})
+		} finally {
+			await mounted.unmount()
+		}
+	})
+
+	it.each(["", "   "])("submits a null Session title for %j", async (title) => {
+		const api = server()
+		const mounted = await open()
+		try {
+			const input = within(mounted.container).getByRole<HTMLInputElement>("textbox", {
+				name: "Title",
+			})
+			await type(input, title)
+			await submit(mounted.container.querySelector("form"))
+			expect(api.started()).toHaveLength(1)
+			expect(api.started()[0]?.body).toMatchObject({ title: null })
+		} finally {
+			await mounted.unmount()
+		}
+	})
+
+	it("validates the normalized Session title while keeping the draft editable", async () => {
+		const api = server()
+		const mounted = await open()
+		try {
+			const { container } = mounted
+			const input = within(container).getByRole<HTMLInputElement>("textbox", { name: "Title" })
+			const form = container.querySelector("form")
+			const title = "x".repeat(MAX_TITLE_LENGTH - 2) + "📝"
+			await type(input, title + "!")
+			expect(button(container, START).disabled).toBe(true)
+			expect(input.getAttribute("aria-invalid")).toBe("true")
+			expect(input.value).toBe(title + "!")
+			await submit(form)
+			expect(api.started()).toEqual([])
+
+			await type(input, "  " + title + "  ")
+			expect(button(container, START).disabled).toBe(false)
+			await submit(form)
+			expect(api.started()).toHaveLength(1)
+			expect(api.started()[0]?.path).toBe("/v1/sessions")
+			expect(api.started()[0]?.body).toMatchObject({ title })
 		} finally {
 			await mounted.unmount()
 		}

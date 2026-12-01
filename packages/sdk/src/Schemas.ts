@@ -26,7 +26,7 @@ export const MAX_CRON_EXPRESSION_LENGTH = 256
 export const MAX_TIMEZONE_LENGTH = 64
 
 export const MAX_IDENTIFIER_LENGTH = 256
-export const MAX_TITLE_LENGTH = 1024
+export const MAX_TITLE_LENGTH = TITLE_LENGTH_LIMIT
 export const MAX_SESSION_INITIAL_EVENTS = 50
 export const MAX_THINKING_TEXT_LENGTH = 16_384
 export const MAX_ERROR_TYPE_LENGTH = 128
@@ -634,7 +634,7 @@ export const CancelledEventIds = Schema.Array(Schema.String).annotate({
 		"The IDs of the tool calls still waiting for an answer when the turn ended. The end of the turn cancelled them: they can no longer be answered.",
 })
 
-export const MAX_DENY_MESSAGE_LENGTH = 4096
+export const MAX_DENY_MESSAGE_LENGTH = DENY_MESSAGE_LENGTH_LIMIT
 export const MAX_CUSTOM_TOOL_RESULT_LENGTH = 16_384
 
 export const EvaluatedPermission = Schema.Literals(["allow", "ask"])
@@ -1218,6 +1218,8 @@ import {
 	MAX_MESSAGE_TEXT_LENGTH,
 	MAX_SESSION_VAULTS,
 	MAX_MACHINE_CREDENTIALS,
+	MAX_TITLE_LENGTH as TITLE_LENGTH_LIMIT,
+	MAX_DENY_MESSAGE_LENGTH as DENY_MESSAGE_LENGTH_LIMIT,
 } from "./Limits.ts"
 
 export {

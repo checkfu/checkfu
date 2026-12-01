@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { MAX_DENY_MESSAGE_LENGTH, MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import { Router } from "@effect/ui"
 import { BrowserHost } from "@effect/ui/html"
 import { fireEvent, waitFor, within } from "@testing-library/dom"
@@ -274,6 +275,82 @@ it("identifies the saved turn when its reply is off-page and moves the shortcut 
 })
 
 describe("sending a message from a session's page", () => {
+	it("blocks an oversized follow-up from the button, form, and shortcut until corrected", async () => {
+		const page = await open(settled)
+		try {
+			const field = message(page.container)
+			const text = "x".repeat(MAX_MESSAGE_TEXT_LENGTH - 3) + "📝 "
+			const long = text + "!"
+			fireEvent.input(field, { target: { value: long } })
+			expect(button(page.container, "Send").disabled).toBe(true)
+			await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"))
+			button(page.container, "Send").click()
+			pressSubmitShortcut(field, "ctrlKey")
+			if (field.form === null) {
+				throw new Error("The follow-up form is missing.")
+			}
+			fireEvent.submit(field.form)
+			await drain()
+			expect(page.messages()).toEqual([])
+			expect(field.value).toBe(long)
+			fireEvent.input(field, { target: { value: text } })
+			await waitFor(() => expect(button(page.container, "Send").disabled).toBe(false))
+			pressSubmitShortcut(field, "ctrlKey")
+			await waitFor(() => expect(page.messages()).toHaveLength(1))
+			expect(page.messages()[0]?.headers.get("idempotency-key")).toBeTruthy()
+			expect(page.messages()[0]?.body).toEqual({
+				events: [{ type: "user.message", content: [{ type: "text", text }] }],
+			})
+		} finally {
+			await page.unmount()
+		}
+	})
+
+	it.each(["deny", "allow", "blank"] as const)(
+		"validates the normalized denial before %s",
+		async (action) => {
+			const page = await open(waitingOnACall)
+			try {
+				await waitFor(() => expect(button(page.container, "Allow").disabled).toBe(false))
+				const field = within(page.container).getByRole<HTMLInputElement>("textbox", {
+					name: "Reason for denying (optional)",
+				})
+				const text = "x".repeat(MAX_DENY_MESSAGE_LENGTH - 2) + "📝"
+				fireEvent.input(field, { target: { value: text + "!" } })
+				await waitFor(() => expect(field.getAttribute("aria-invalid")).toBe("true"))
+				expect(button(page.container, "Deny").disabled).toBe(true)
+				button(page.container, "Deny").click()
+				await drain()
+				expect(page.messages()).toEqual([])
+				expect(field.value).toBe(text + "!")
+
+				if (action !== "allow") {
+					fireEvent.input(field, {
+						target: { value: action === "blank" ? "   " : "  " + text + "  " },
+					})
+				}
+				const buttonText = action === "allow" ? "Allow" : "Deny"
+				const submit = button(page.container, buttonText)
+				await waitFor(() => expect(submit.disabled).toBe(false))
+				submit.click()
+				await waitFor(() => expect(page.messages()).toHaveLength(1))
+				expect(page.messages()[0]?.headers.get("idempotency-key")).toBeTruthy()
+				expect(page.messages()[0]?.body).toEqual({
+					events: [
+						{
+							type: "user.tool_confirmation",
+							tool_use_id: "tu_1",
+							result: action === "allow" ? "allow" : "deny",
+							...(action === "deny" ? { deny_message: text } : {}),
+						},
+					],
+				})
+			} finally {
+				await page.unmount()
+			}
+		},
+	)
+
 	it("sends nothing while tool calls wait, by the button, the form or the keyboard", async () => {
 		const page = await open(waitingOnACall)
 		try {
