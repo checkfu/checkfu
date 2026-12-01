@@ -47,14 +47,15 @@ async def run(request):
 
 
 async def main():
-    request = json.load(sys.stdin)
+    request = json.load(sys.stdin.buffer)
     task = asyncio.create_task(run(request))
     asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, task.cancel)
     try:
         text = await task
     except asyncio.CancelledError:
         return 1
-    print(json.dumps({"text": text}))
+    result = json.dumps({"text": text}, ensure_ascii=False)
+    sys.stdout.buffer.write(result.encode("utf-8", errors="backslashreplace") + b"\n")
     return 0
 
 
