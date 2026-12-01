@@ -132,6 +132,37 @@ describe("Webhook egress", () => {
 			}),
 	)
 
+	it("reports a throttled receiver as HTTP 429 on both egress paths", async () => {
+		for (const egressUrl of [null, "https://relay.example.com/egress"]) {
+			const headers = { "retry-after": "120" }
+			const client = HttpClient.make((request) =>
+				Effect.succeed(
+					HttpClientResponse.fromWeb(
+						request,
+						egressUrl === null
+							? new Response(null, { status: 429, headers })
+							: Response.json({ kind: "response", status: 429, retry_after: "120" }, { headers }),
+					),
+				),
+			)
+			const send = makeConfiguredWebhookHttpSender(client, {
+				egressUrl,
+				egressToken: null,
+				localRuntime: false,
+			})
+			expect(
+				await Effect.runPromise(
+					send.send({
+						url: "https://hooks.example.com/hook",
+						headers: {},
+						body: "{}",
+						timeoutMs: 50,
+					}),
+				),
+			).toEqual({ kind: "response", status: 429 })
+		}
+	})
+
 	it("bounds and validates an egress report before treating it as a receiver response", async () => {
 		const send = (report: Response) =>
 			Effect.runPromise(
