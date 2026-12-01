@@ -127,7 +127,7 @@ polling:
   cursor_parameter: after
 ```
 
-The endpoint receives a `GET` request. It returns a JSON object with an `items` list and a `cursor` string. Checkfu sends the saved cursor as a query parameter on subsequent polls. Use `polling.credential` with a Vault and credential ID for authenticated endpoints.
+The endpoint receives a `GET` request. It returns a JSON object with an `items` list and a `cursor` string. Keep the page at 50 items or fewer and within the 2 KiB workflow HTTP result limit. Checkfu sends the saved cursor as a query parameter on subsequent polls. Use `polling.credential` with a Vault and credential ID for authenticated endpoints.
 
 Retrieve an automation to see its `triggers` summary, including any registered incoming endpoints.
 
