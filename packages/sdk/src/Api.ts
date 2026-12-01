@@ -9,6 +9,7 @@ import * as HttpApiSecurity from "effect/http-api/HttpApiSecurity"
 import * as OpenApi from "effect/http-api/OpenApi"
 import type * as HttpClient from "effect/http/HttpClient"
 import type * as HttpClientError from "effect/http/HttpClientError"
+import type { JsonSchema } from "effect/JsonSchema"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import { ERROR_CODES } from "./ErrorCodes.ts"
@@ -2699,6 +2700,49 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 	)
 	.middleware(Authentication)
 
+const incomingJsonResponse = (description: string, schema: JsonSchema) => ({
+	description,
+	content: { "application/json": { schema } },
+})
+const incomingString = { type: "string" }
+const incomingFailure = {
+	type: "object",
+	required: ["error"],
+	properties: { error: incomingString },
+}
+const incomingApiError = (status: 400 | 413 | 500 | 503) => ({
+	type: "object",
+	required: ["type", "error", "request_id"],
+	properties: {
+		type: { const: "error" },
+		error: {
+			type: "object",
+			required: ["type", "message"],
+			properties: {
+				type: { const: ERROR_TYPES[status] },
+				message: incomingString,
+			},
+		},
+		request_id: incomingString,
+	},
+})
+const incomingRun = {
+	type: "object",
+	required: ["run_id", "session_id"],
+	properties: { run_id: incomingString, session_id: incomingString },
+}
+const incomingStatus = {
+	type: "object",
+	required: ["status"],
+	properties: { status: { enum: ["ignored", "awaiting_confirmation"] } },
+}
+const discordAck = (type: 1 | 4 | 5, data?: JsonSchema) => ({
+	type: "object",
+	required: data === undefined ? ["type"] : ["type", "data"],
+	properties: { type: { const: type }, ...(data === undefined ? {} : { data }) },
+})
+const discordReplyFlags = { const: 64 }
+
 const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 	HttpApiEndpoint.post("receive", "/v1/incoming/:binding_id", {
 		params: InboundBindingParams,
@@ -2706,7 +2750,64 @@ const InboundDeliveries = HttpApiGroup.make("inbound_deliveries").add(
 		error: BodyErrors,
 	})
 		.annotate(OpenApi.Summary, "Receive a signed webhook or Discord interaction")
-		.annotate(OpenApi.Override, { "x-forge-skip": true }),
+		.annotate(OpenApi.Override, {
+			"x-forge-skip": true,
+			description: [
+				"Send the original provider body bytes, up to 65,536 bytes. Provider signatures authenticate deliveries at this URL.",
+				"Standard Webhooks use `webhook-id`, `webhook-timestamp`, and `webhook-signature`.",
+				"GitHub uses `x-hub-signature-256`. The signed body supplies the repository and event.",
+				"Linear uses `linear-signature` and the signed body supplies the event timestamp.",
+				"Notion uses `x-notion-signature` after the initial verification challenge.",
+				"Discord uses `x-signature-ed25519` and `x-signature-timestamp`.",
+			].join("\n\n"),
+			requestBody: {
+				required: false,
+				description:
+					"Original delivery bytes. Native provider deliveries contain JSON. The route reads the bytes regardless of Content-Type.",
+				content: {
+					"application/json": { schema: {} },
+					"application/octet-stream": { schema: { type: "string", format: "binary" } },
+				},
+			},
+			responses: {
+				200: incomingJsonResponse("Run receipt, provider status, or Discord acknowledgement.", {
+					anyOf: [
+						incomingRun,
+						incomingStatus,
+						discordAck(1),
+						discordAck(4, {
+							type: "object",
+							required: ["content", "flags", "allowed_mentions"],
+							properties: {
+								content: incomingString,
+								flags: discordReplyFlags,
+								allowed_mentions: {
+									type: "object",
+									required: ["parse"],
+									properties: { parse: { type: "array", maxItems: 0 } },
+								},
+							},
+						}),
+						discordAck(5, {
+							type: "object",
+							required: ["flags"],
+							properties: { flags: discordReplyFlags },
+						}),
+					],
+				}),
+				400: incomingJsonResponse("Invalid request or endpoint ID.", incomingApiError(400)),
+				401: incomingJsonResponse("Missing, invalid, or expired signature.", incomingFailure),
+				404: incomingJsonResponse("The endpoint or destination is unavailable.", incomingFailure),
+				413: incomingJsonResponse("The body exceeds 65,536 bytes.", {
+					anyOf: [incomingFailure, incomingApiError(413)],
+				}),
+				500: incomingJsonResponse(
+					"The server could not handle the delivery.",
+					incomingApiError(500),
+				),
+				503: incomingJsonResponse("Incoming integrations are unavailable.", incomingApiError(503)),
+			},
+		}),
 )
 
 const Agents = HttpApiGroup.make("agents")

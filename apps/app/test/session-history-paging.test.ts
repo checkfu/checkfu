@@ -1,0 +1,368 @@
+// @vitest-environment happy-dom
+import type { JsonSession, JsonSessionEvent } from "@checkfu/sdk/client"
+import { BrowserHost } from "@effect/ui/html"
+import { waitFor } from "@testing-library/dom"
+import { afterEach, expect, it, vi } from "vitest"
+import { SessionDetail } from "../src/pages/SessionDetail.ts"
+import { button, click, flush, mountView, settle } from "./native-dom.ts"
+import { previewEvents } from "./transcript-fixture.ts"
+
+const id = "sess_paging"
+const at = "2026-11-24T00:00:00.000Z"
+const idle: JsonSessionEvent = {
+	id: "evt_pause",
+	type: "session.status_idle",
+	stop_details: null,
+	seq: 4,
+	turn: 1,
+	created_at: at,
+	processed_at: at,
+	stop_reason: { type: "requires_action", event_ids: ["tu_waiting"] },
+}
+const session = {
+	id,
+	type: "session",
+	title: "Triage",
+	status: "idle",
+	turn: 1,
+	agent: {
+		type: "agent",
+		id: "agent_1",
+		version: 1,
+		name: "Triage",
+		harness: "pi",
+		model: { id: "fixture-model" },
+		system: null,
+		description: null,
+		mcp_servers: [],
+		tools: [],
+	},
+	environment_id: "env_1",
+	mcp_server_credentials: [],
+	machine_credentials: [],
+	resources: [],
+	usage: { input_tokens: 1, output_tokens: 1 },
+	created_at: at,
+	updated_at: at,
+	archived_at: null,
+} satisfies JsonSession
+
+class LiveSource extends EventTarget {
+	readonly readyState = 1
+	close() {}
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+const eventsPath = `/v1/sessions/${id}/events`
+const open = () =>
+	mountView("/sessions/" + id, (container) =>
+		BrowserHost.mountEffect(SessionDetail, { sessionId: id }, container),
+	)
+
+const serve = (
+	eventPage: (url: URL, init?: RequestInit) => Response | Promise<Response>,
+	snapshot: () => JsonSession = () => session,
+) => {
+	vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
+		const url = new URL(input, "https://dashboard.test")
+		if (url.pathname === eventsPath) {
+			return eventPage(url, init)
+		}
+		if (url.pathname.endsWith("/outputs")) {
+			return Response.json({
+				type: "session_outputs",
+				session_id: id,
+				status: "none",
+				turn: 0,
+				reason: null,
+				recorded_at: null,
+				files: [],
+				skipped: [],
+			})
+		}
+		return Response.json(snapshot())
+	})
+}
+
+it.each([
+	{ label: "a repeat", cursors: ["next", "next"], count: 2, broken: true },
+	{ label: "an alternating cycle", cursors: ["one", "two", "one"], count: 3, broken: true },
+	{ label: "a blank token", cursors: [" "], count: 1, broken: true },
+	{ label: "a valid traversal", cursors: ["one", "two", null], count: 3, broken: false },
+])("retains all loaded pages and stops on $label", async ({ cursors, count, broken }) => {
+	vi.stubGlobal("EventSource", LiveSource)
+	let returned = 0
+	serve(() =>
+		Response.json({
+			data: [
+				idle,
+				{
+					...idle,
+					id: `evt_message_${returned}`,
+					seq: -returned,
+					type: "user.message",
+					content: [{ type: "text", text: `Loaded page ${returned + 1}` }],
+				},
+			],
+			next_page: cursors[returned++] ?? null,
+		}),
+	)
+	const page = await open()
+	await page.findByText(`Loaded page ${count}`)
+	await waitFor(() => {
+		expect(page.container.textContent).toContain(
+			broken ? "invalid continuation" : "not in this session's history",
+		)
+	})
+	expect(returned).toBe(count)
+})
+
+it("keeps a live message when the Session snapshot is refreshed", async () => {
+	let source: LiveSource | undefined
+	class FixtureSource extends LiveSource {
+		constructor() {
+			super()
+			source = this
+		}
+	}
+	vi.stubGlobal("EventSource", FixtureSource)
+	let title = "Triage"
+	let historyReads = 0
+	serve(
+		() => {
+			historyReads++
+			return Response.json({ data: [], next_page: null })
+		},
+		() => ({ ...session, title }),
+	)
+	const page = await open()
+	try {
+		await waitFor(() => expect(source).toBeDefined())
+		const send = (event: JsonSessionEvent) =>
+			source?.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event) }))
+		await flush(() =>
+			send({
+				id: "evt_live",
+				seq: 1,
+				type: "agent.message",
+				created_at: at,
+				processed_at: at,
+				content: [{ type: "text", text: "Live message" }],
+			}),
+		)
+		await page.findByText("Live message")
+		title = "Updated session"
+		await flush(() => send({ ...idle, seq: 2, stop_reason: { type: "end_turn" } }))
+		await page.findByRole("heading", { name: title })
+		expect(page.getByText("Live message")).toBeTruthy()
+		expect(historyReads).toBe(1)
+	} finally {
+		await page.unmount()
+	}
+})
+
+it.each(["live answer", "termination", "navigation"] as const)(
+	"stops the automatic search after %s while a page is pending",
+	async (stop) => {
+		let source: LiveSource | undefined
+		class FixtureSource extends LiveSource {
+			constructor() {
+				super()
+				source = this
+			}
+		}
+		vi.stubGlobal("EventSource", FixtureSource)
+		const pending = Promise.withResolvers<Response>()
+		const requests: Array<string> = []
+		serve((url) => {
+			if (!url.searchParams.has("page")) {
+				return Response.json({ data: [idle], next_page: "older" })
+			}
+			requests.push(url.toString())
+			return pending.promise
+		})
+		const page = await open()
+		try {
+			await waitFor(() => expect(requests).toHaveLength(1))
+			expect(requests[0]).toContain("page=older")
+			if (stop === "navigation") {
+				await page.unmount()
+			} else {
+				await flush(async () => {
+					if (stop === "termination") {
+						const type = "session.status_terminated"
+						source?.dispatchEvent(
+							new MessageEvent(type, {
+								data: JSON.stringify({ ...idle, type, id: "evt_terminated", seq: 5 }),
+							}),
+						)
+						pending.resolve(Response.json({ data: [], next_page: "much-older" }))
+						return
+					}
+					source?.dispatchEvent(
+						new MessageEvent("user.tool_confirmation", {
+							data: JSON.stringify({
+								id: "evt_answer",
+								seq: 5,
+								type: "user.tool_confirmation",
+								created_at: at,
+								processed_at: at,
+								tool_use_id: "tu_waiting",
+								result: "allow",
+							}),
+						}),
+					)
+				})
+				await waitFor(() =>
+					expect(page.container.textContent).not.toContain("Loading the tool call waiting on you"),
+				)
+			}
+			pending.resolve(Response.json({ data: [], next_page: "much-older" }))
+			await settle()
+			expect(requests).toHaveLength(1)
+		} finally {
+			if (stop !== "navigation") {
+				await page.unmount()
+			}
+		}
+	},
+)
+
+const stoppingEvent = { id: "evt_stop", seq: 4, created_at: at, processed_at: at }
+const spanEnd = {
+	...stoppingEvent,
+	type: "span.model_request_end",
+	is_error: true,
+	model_usage: { input_tokens: 0, output_tokens: 0 },
+	model_request_start_id: "model_request_fixture",
+	start_event_id: "evt_start",
+} as const satisfies JsonSessionEvent
+
+it.each([
+	{ ...stoppingEvent, type: "user.interrupt" },
+	{
+		...stoppingEvent,
+		type: "session.status_idle",
+		turn: 2,
+		stop_details: null,
+		stop_reason: { type: "end_turn" },
+	},
+	{
+		...stoppingEvent,
+		type: "session.error",
+		error: {
+			type: "model_failed",
+			message: "Cannot continue.",
+			retry_status: { type: "exhausted" },
+		},
+	},
+	{ ...stoppingEvent, type: "session.status_terminated" },
+	{ ...stoppingEvent, type: "session.archived" },
+	spanEnd,
+	{ ...spanEnd, is_error: false },
+] as const satisfies ReadonlyArray<JsonSessionEvent>)(
+	"clears an unfinished preview on $type and keeps stored replies",
+	async (stop) => {
+		const stored = {
+			id: "evt_stored",
+			seq: 1,
+			type: "agent.message",
+			created_at: at,
+			processed_at: at,
+			content: [{ type: "text", text: "Previously committed" }],
+		} as const satisfies JsonSessionEvent
+		serve(() => Response.json({ data: [stored], next_page: null }))
+		let live: LiveSource | undefined
+		class PreviewSource extends LiveSource {
+			constructor() {
+				super()
+				live = this
+			}
+		}
+		vi.stubGlobal("EventSource", PreviewSource)
+		const emit = <T extends { readonly type: string }>(event: T) => {
+			if (live === undefined) {
+				throw new Error("The transcript did not open a live source.")
+			}
+			live.dispatchEvent(new MessageEvent(event.type, { data: JSON.stringify(event) }))
+		}
+		const page = await open()
+		await page.findByText("Previously committed")
+		try {
+			await flush(async () => {
+				for (const frame of previewEvents("evt_draft", "Unfinished reply")) {
+					emit(frame)
+				}
+			})
+			await page.findByText("Unfinished reply")
+			await flush(async () => {
+				emit({ ...stored, id: "evt_previous", seq: 2 })
+			})
+			await page.findByText("Unfinished reply")
+			await flush(async () => {
+				emit(stop)
+			})
+			await waitFor(() => expect(page.container.textContent).not.toContain("Unfinished reply"))
+			expect(page.container.textContent).toContain("Previously committed")
+
+			if (stop.type === "user.interrupt") {
+				await flush(async () => {
+					for (const frame of previewEvents("evt_next", "Next reply")) {
+						emit(frame)
+					}
+				})
+				await page.findByText("Next reply")
+				await flush(async () => {
+					emit({
+						...stored,
+						id: "evt_next",
+						seq: 5,
+						content: [{ type: "text", text: "Next reply" }],
+					})
+				})
+				await waitFor(() =>
+					expect(page.container.textContent?.match(/Next reply/gu)).toHaveLength(1),
+				)
+			}
+		} finally {
+			await page.unmount()
+		}
+	},
+)
+
+it("revalidates history on retry after a malformed continuation", async () => {
+	vi.stubGlobal("EventSource", LiveSource)
+	const requests: Array<string> = []
+	serve((url) => {
+		requests.push(url.search)
+		return requests.length === 1
+			? Response.json({ data: [idle], next_page: " " })
+			: Response.json({ data: [], next_page: null })
+	})
+	const page = await open()
+	await page.findByText(/invalid continuation/)
+	expect(requests).toHaveLength(1)
+	await click(button(page.container, "Retry"))
+	await waitFor(() => expect(page.container.textContent).not.toContain("invalid continuation"))
+	expect(requests).toHaveLength(2)
+	expect(requests[1]).not.toContain("page=")
+})
+
+it("does not restart a search when a cursor refresh outlives navigation", async () => {
+	vi.stubGlobal("EventSource", LiveSource)
+	const pending = Promise.withResolvers<Response>()
+	const sent: Array<string> = []
+	serve((url) => {
+		sent.push(url.search)
+		return sent.length === 1 ? Response.json({ data: [idle], next_page: " " }) : pending.promise
+	})
+	const page = await open()
+	await page.findByText(/invalid continuation/)
+	await click(button(page.container, "Retry"))
+	expect(sent).toHaveLength(2)
+	await page.unmount()
+	pending.resolve(Response.json({ data: [idle], next_page: "usable" }))
+	await settle()
+	expect(sent).toHaveLength(2)
+})

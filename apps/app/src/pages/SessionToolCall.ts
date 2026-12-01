@@ -1,4 +1,4 @@
-import type { Tone } from "@checkfu/ui/chip"
+import type { Tone } from "@checkfu/ui/chip-styles"
 import { Chip } from "@checkfu/ui/collection"
 import { Button, Callout, Input, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"

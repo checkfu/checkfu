@@ -63,6 +63,90 @@ it("documents every registered public error code", () => {
 	)
 })
 
+it("describes the raw provider route separately from endpoint management", () => {
+	const path = "/v1/incoming/{binding_id}"
+	const document = Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(read("openapi.json"))
+	const paths = Schema.decodeUnknownSync(Schema.JsonObject)(document["paths"])
+	const post = (name: string) => {
+		const methods = Schema.decodeUnknownSync(Schema.JsonObject)(paths[name])
+		return Schema.decodeUnknownSync(Schema.JsonObject)(methods["post"])
+	}
+	const delivery = post(path)
+	expect(delivery).toMatchObject({
+		security: [],
+		"x-forge-skip": true,
+		requestBody: {
+			required: false,
+			content: {
+				"application/json": { schema: {} },
+				"application/octet-stream": { schema: { format: "binary" } },
+			},
+		},
+	})
+	const schemaAt = (operation: Schema.JsonObject, status: number) => {
+		const jsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
+		const response = jsonObject(jsonObject(operation["responses"])[String(status)])
+		return jsonObject(jsonObject(jsonObject(response["content"])["application/json"])["schema"])
+	}
+	const responseVariants = schemaAt(delivery, 200)["anyOf"]
+	expect(responseVariants).toHaveLength(5)
+	expect(responseVariants).toMatchObject([
+		{ required: ["run_id", "session_id"] },
+		{ properties: { status: { enum: ["ignored", "awaiting_confirmation"] } } },
+		{ required: ["type"], properties: { type: { const: 1 } } },
+		{
+			required: ["type", "data"],
+			properties: {
+				type: { const: 4 },
+				data: {
+					required: ["content", "flags", "allowed_mentions"],
+					properties: {
+						flags: { const: 64 },
+						allowed_mentions: { properties: { parse: { maxItems: 0 } } },
+					},
+				},
+			},
+		},
+		{
+			required: ["type", "data"],
+			properties: {
+				type: { const: 5 },
+				data: {
+					required: ["flags"],
+					properties: { flags: { const: 64 } },
+				},
+			},
+		},
+	])
+	const description = Schema.decodeUnknownSync(Schema.String)(delivery["description"])
+	for (const header of [
+		"webhook-id",
+		"webhook-timestamp",
+		"webhook-signature",
+		"x-hub-signature-256",
+		"linear-signature",
+		"x-notion-signature",
+		"x-signature-ed25519",
+		"x-signature-timestamp",
+	]) {
+		expect(description).toContain(`\`${header}\``)
+	}
+	for (const status of [401, 404]) {
+		expect(schemaAt(delivery, status)).toMatchObject({
+			required: ["error"],
+			properties: { error: { type: "string" } },
+		})
+	}
+	const management = post("/v1/inbound_bindings")
+	expect(management["security"]).not.toEqual([])
+	expect(schemaAt(management, 400)).toMatchObject({ properties: { error: { type: "object" } } })
+	expect(http).toContain(path)
+	expect(error).toContain('{ "error": "Invalid or expired signature." }')
+	expect(read("apps/docs/reference/limits.mdx")).toMatch(
+		/incoming\/\{binding_id\}.*65,536 \(64 KiB\)/u,
+	)
+})
+
 it("explains the default and continuation for Session resource lists", () => {
 	const path = "/v1/sessions/{session_id}/resources"
 	const query = paths[path]?.get?.parameters?.filter(({ in: location }) => location === "query")

@@ -17,6 +17,8 @@ import {
 import { ListModels, RefreshModels } from "../effect-ui/AgentData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { ListWorkspaceItems } from "../effect-ui/WorkspaceData.ts"
+import { SetupChoice } from "./session-setup-choice.ts"
+import type { Agent } from "../effect-ui/AgentReads.ts"
 
 const styles = stylex.create({
 	form: {
@@ -35,11 +37,6 @@ const styles = stylex.create({
 })
 
 const Kind = Schema.Literals(["agent", "environment"])
-const Choice = Schema.Struct({
-	id: Schema.String,
-	name: Schema.String,
-	version: Schema.Finite,
-})
 const Receipt = Schema.Struct({ id: Schema.String, signedOut: Schema.Boolean })
 const Submission = Schema.Struct({ body: Schema.String, key: Schema.String })
 const Message = UiSchema.TaggedEnum({
@@ -49,18 +46,23 @@ const Message = UiSchema.TaggedEnum({
 	MoreModels: {},
 	RetryModels: {},
 	Create: {},
-	Saved: { choice: Choice },
+	Saved: { choice: SetupChoice },
 	Accepted: { receipt: Receipt },
 	Failed: { error: Schema.String, refused: Schema.Boolean },
 	Check: {},
-	Checked: { visible: Schema.NullOr(Choice), signedOut: Schema.Boolean },
+	Checked: { visible: Schema.NullOr(SetupChoice), signedOut: Schema.Boolean },
 	UseExisting: {},
 })
 const Events = UiSchema.TaggedEnum({
 	Started: { kind: Kind },
 	Refused: { kind: Kind },
-	Selected: { kind: Kind, choice: Choice },
+	Selected: { kind: Kind, choice: SetupChoice },
 })
+
+const setupChoiceOf = (row: typeof SetupChoice.Type | typeof Agent.Type): typeof SetupChoice.Type =>
+	"type" in row && row.type === "agent"
+		? { id: row.id, name: row.name, version: row.version, agent: row }
+		: row
 
 const refused = (error: unknown) =>
 	error instanceof ApiError && [400, 401, 403, 404, 422].includes(error.status)
@@ -78,7 +80,7 @@ class CreateChoice extends Command.Service<CreateChoice>()("dashboard/SessionCre
 					kind === "agent"
 						? await checkfu.agents.create({ name, model: { id: model } }, key)
 						: await checkfu.environments.create({ name }, key)
-				return Message.Saved({ choice })
+				return Message.Saved({ choice: setupChoiceOf(choice) })
 			} catch (error) {
 				return isAcceptedReceipt(error)
 					? Message.Accepted({ receipt: { id: error.id, signedOut: isSignedOut(error.cause) } })
@@ -99,7 +101,7 @@ class CheckChoice extends Command.Service<CheckChoice>()("dashboard/SessionCheck
 					kind === "agent"
 						? await checkfu.agents.retrieve(id)
 						: await checkfu.environments.retrieve(id)
-				return Message.Checked({ visible, signedOut: false })
+				return Message.Checked({ visible: setupChoiceOf(visible), signedOut: false })
 			} catch (error) {
 				return Message.Checked({ visible: null, signedOut: isSignedOut(error) })
 			}
@@ -109,7 +111,7 @@ class CheckChoice extends Command.Service<CheckChoice>()("dashboard/SessionCheck
 
 export const SessionResourceSetup = Html.component({
 	name: "SessionResourceSetup",
-	props: Schema.Struct({ kind: Kind, existing: Schema.NullOr(Choice) }),
+	props: Schema.Struct({ kind: Kind, existing: Schema.NullOr(SetupChoice) }),
 	model: Schema.Struct({
 		name: Schema.String,
 		model: Schema.String,

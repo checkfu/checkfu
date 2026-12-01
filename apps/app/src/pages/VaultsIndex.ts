@@ -374,7 +374,9 @@ export const VaultsIndex = Html.component({
 		init: () => ({}),
 		update: ($) => $.model,
 		view: (h) => {
-			const { page, connector, provider } = h.props
+			const { page, connector } = h.props
+			const selected = h.props.provider
+			const provider = selected !== undefined && isProvider(selected) ? selected : undefined
 			const entry = mcpConnector(connector)
 			return h.div.attrs(sx(styles.root)).children(
 				Catalog(h, {
@@ -382,11 +384,12 @@ export const VaultsIndex = Html.component({
 						kind: "vaults",
 						...(page === undefined ? {} : { page }),
 						...(connector === undefined || entry === undefined ? {} : { connector }),
+						...(provider === undefined ? {} : { provider }),
 					},
 				}),
 				ProviderCredentialsPanel(h, {
 					key: provider ?? "provider-credentials",
-					props: provider !== undefined && isProvider(provider) ? { provider } : {},
+					props: provider === undefined ? {} : { provider },
 				}),
 			)
 		},

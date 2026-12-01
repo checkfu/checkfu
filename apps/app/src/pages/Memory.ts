@@ -63,7 +63,7 @@ const RowPage = Schema.Struct({
 	next: Schema.NullOr(Schema.String),
 })
 
-export class GetMemoryStore extends Query.Service<GetMemoryStore>()("dashboard/GetMemoryStore", {
+class GetMemoryStore extends Query.Service<GetMemoryStore>()("dashboard/GetMemoryStore", {
 	args: StoreKey,
 	success: StoreInfo,
 	error: CollectionError,
@@ -77,7 +77,7 @@ export class GetMemoryStore extends Query.Service<GetMemoryStore>()("dashboard/G
 	)
 }
 
-export class GetMemory extends Query.Service<GetMemory>()("dashboard/GetMemory", {
+class GetMemory extends Query.Service<GetMemory>()("dashboard/GetMemory", {
 	args: MemoryKey,
 	success: MemoryRecord,
 	error: CollectionError,
@@ -131,7 +131,7 @@ const MemoryReceipt = Schema.Struct({
 	previousVersion: Schema.Finite,
 	signedOut: Schema.Boolean,
 })
-export const MemoryMessage = UiSchema.TaggedEnum({
+const MemoryMessage = UiSchema.TaggedEnum({
 	ClickedLink: { href: Schema.String },
 	ChangedDetails: { signedOut: Schema.Boolean },
 	ClickedRetryRead: {},
@@ -239,7 +239,7 @@ class RefreshMemory extends Command.Service<RefreshMemory>()("dashboard/RefreshM
 }
 
 const MemoryProps = Schema.Struct({ store: Schema.String, id: Schema.optionalKey(Schema.String) })
-export type MemoryProps = typeof MemoryProps.Type
+type MemoryProps = typeof MemoryProps.Type
 const MemoryModel = Schema.Struct({
 	path: Schema.String,
 	content: Schema.String,
@@ -276,7 +276,7 @@ const DeleteTrigger = Html.ref("Memory.deleteTrigger", "button")
 const CancelDelete = Html.ref("Memory.cancelDelete", "button")
 const silent = () => Component.noop
 
-export const Memory = Html.component({
+const Memory = Html.component({
 	name: "Memory",
 	props: MemoryProps,
 	model: MemoryModel,

@@ -223,8 +223,13 @@ export const SessionDetail = Html.component({
 			const stored = history?.items.toReversed() ?? []
 			const events = transcriptEvents(stored, model.tail)
 			const { fold, waiting, unseen } = sessionCallsOf(events)
+			const endedIn = (tail: typeof model.tail) =>
+				tail.some(({ type }) => type === "session.status_terminated" || type === "session.archived")
 			const open =
-				session !== undefined && session.archived_at === null && session.status !== "terminated"
+				session !== undefined &&
+				session.archived_at === null &&
+				session.status !== "terminated" &&
+				!endedIn(model.tail)
 			const refresh = RefreshSession.make({ sessionId })
 			const write = (action: typeof SessionWrite.Type) =>
 				Command.map(WriteSession.make({ sessionId, action }), (receipt) =>
@@ -291,6 +296,7 @@ export const SessionDetail = Html.component({
 									? $.evolve({ tail })
 									: $.evolve({ tail, selectedMatch: first.seq }).run(scrollToMatch(first.seq))
 							return open &&
+								!endedIn(incoming) &&
 								history?.more._tag === "Available" &&
 								sessionCallsOf(loaded).unseen.length > 0
 								? next.loadMore("history")
@@ -569,6 +575,7 @@ export const SessionDetail = Html.component({
 				),
 				details
 					? SessionDiagnostics(h, {
+							key: session.id,
 							props: {
 								session,
 								canChange:

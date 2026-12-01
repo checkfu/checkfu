@@ -12132,402 +12132,283 @@
 				"security": [],
 				"responses": {
 					"200": {
-						"description": "Success",
+						"description": "Run receipt, provider status, or Discord acknowledgement.",
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object"
+									"anyOf": [
+										{
+											"type": "object",
+											"required": ["run_id", "session_id"],
+											"properties": {
+												"run_id": {
+													"type": "string"
+												},
+												"session_id": {
+													"type": "string"
+												}
+											}
+										},
+										{
+											"type": "object",
+											"required": ["status"],
+											"properties": {
+												"status": {
+													"enum": ["ignored", "awaiting_confirmation"]
+												}
+											}
+										},
+										{
+											"type": "object",
+											"required": ["type"],
+											"properties": {
+												"type": {
+													"const": 1
+												}
+											}
+										},
+										{
+											"type": "object",
+											"required": ["type", "data"],
+											"properties": {
+												"type": {
+													"const": 4
+												},
+												"data": {
+													"type": "object",
+													"required": ["content", "flags", "allowed_mentions"],
+													"properties": {
+														"content": {
+															"type": "string"
+														},
+														"flags": {
+															"const": 64
+														},
+														"allowed_mentions": {
+															"type": "object",
+															"required": ["parse"],
+															"properties": {
+																"parse": {
+																	"type": "array",
+																	"maxItems": 0
+																}
+															}
+														}
+													}
+												}
+											}
+										},
+										{
+											"type": "object",
+											"required": ["type", "data"],
+											"properties": {
+												"type": {
+													"const": 5
+												},
+												"data": {
+													"type": "object",
+													"required": ["flags"],
+													"properties": {
+														"flags": {
+															"const": 64
+														}
+													}
+												}
+											}
+										}
+									]
 								}
 							}
 						}
 					},
 					"400": {
-						"description": "Error",
+						"description": "Invalid request or endpoint ID.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"type": "object",
+									"required": ["type", "error", "request_id"],
 									"properties": {
 										"type": {
-											"type": "string",
-											"enum": ["error"]
+											"const": "error"
 										},
 										"error": {
 											"type": "object",
+											"required": ["type", "message"],
 											"properties": {
 												"type": {
-													"type": "string",
-													"enum": ["invalid_request_error"]
+													"const": "invalid_request_error"
 												},
 												"message": {
 													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
 												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
+											}
 										},
 										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
+											"type": "string"
 										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Missing, invalid, or expired signature.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": ["error"],
+									"properties": {
+										"error": {
+											"type": "string"
+										}
+									}
 								}
 							}
 						}
 					},
 					"404": {
-						"description": "Error",
+						"description": "The endpoint or destination is unavailable.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"type": "object",
+									"required": ["error"],
 									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
 										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["not_found_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
+											"type": "string"
 										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"409": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["conflict_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
+									}
 								}
 							}
 						}
 					},
 					"413": {
-						"description": "Error",
+						"description": "The body exceeds 65,536 bytes.",
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
+									"anyOf": [
+										{
 											"type": "object",
+											"required": ["error"],
+											"properties": {
+												"error": {
+													"type": "string"
+												}
+											}
+										},
+										{
+											"type": "object",
+											"required": ["type", "error", "request_id"],
 											"properties": {
 												"type": {
-													"type": "string",
-													"enum": ["payload_too_large"]
+													"const": "error"
 												},
-												"message": {
+												"error": {
+													"type": "object",
+													"required": ["type", "message"],
+													"properties": {
+														"type": {
+															"const": "payload_too_large"
+														},
+														"message": {
+															"type": "string"
+														}
+													}
+												},
+												"request_id": {
 													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
 												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
+											}
 										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"415": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["unsupported_media_type"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
-								}
-							}
-						}
-					},
-					"429": {
-						"description": "Error",
-						"content": {
-							"application/json": {
-								"schema": {
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"enum": ["error"]
-										},
-										"error": {
-											"type": "object",
-											"properties": {
-												"type": {
-													"type": "string",
-													"enum": ["rate_limit_error"]
-												},
-												"message": {
-													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
-												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
-										},
-										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
-										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
+									]
 								}
 							}
 						}
 					},
 					"500": {
-						"description": "Error",
+						"description": "The server could not handle the delivery.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"type": "object",
+									"required": ["type", "error", "request_id"],
 									"properties": {
 										"type": {
-											"type": "string",
-											"enum": ["error"]
+											"const": "error"
 										},
 										"error": {
 											"type": "object",
+											"required": ["type", "message"],
 											"properties": {
 												"type": {
-													"type": "string",
-													"enum": ["internal_error"]
+													"const": "internal_error"
 												},
 												"message": {
 													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
 												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
+											}
 										},
 										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
+											"type": "string"
 										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
+									}
 								}
 							}
 						}
 					},
 					"503": {
-						"description": "Error",
+						"description": "Incoming integrations are unavailable.",
 						"content": {
 							"application/json": {
 								"schema": {
 									"type": "object",
+									"required": ["type", "error", "request_id"],
 									"properties": {
 										"type": {
-											"type": "string",
-											"enum": ["error"]
+											"const": "error"
 										},
 										"error": {
 											"type": "object",
+											"required": ["type", "message"],
 											"properties": {
 												"type": {
-													"type": "string",
-													"enum": ["service_unavailable"]
+													"const": "service_unavailable"
 												},
 												"message": {
 													"type": "string"
-												},
-												"code": {
-													"$ref": "#/components/schemas/ErrorCode"
 												}
-											},
-											"required": ["type", "message"],
-											"additionalProperties": false
+											}
 										},
 										"request_id": {
-											"type": "string",
-											"minLength": 1
-										},
-										"accepted": {
-											"type": "array"
-										},
-										"failed_index": {
-											"type": "number"
-										},
-										"unconfirmed_index": {
-											"type": "number"
+											"type": "string"
 										}
-									},
-									"required": ["type", "error", "request_id"],
-									"additionalProperties": false
+									}
 								}
 							}
 						}
 					}
 				},
 				"summary": "Receive a signed webhook or Discord interaction",
-				"x-forge-skip": true
+				"x-forge-skip": true,
+				"description": "Send the original provider body bytes, up to 65,536 bytes. Provider signatures authenticate deliveries at this URL.\n\nStandard Webhooks use `webhook-id`, `webhook-timestamp`, and `webhook-signature`.\n\nGitHub uses `x-hub-signature-256`. The signed body supplies the repository and event.\n\nLinear uses `linear-signature` and the signed body supplies the event timestamp.\n\nNotion uses `x-notion-signature` after the initial verification challenge.\n\nDiscord uses `x-signature-ed25519` and `x-signature-timestamp`.",
+				"requestBody": {
+					"required": false,
+					"description": "Original delivery bytes. Native provider deliveries contain JSON. The route reads the bytes regardless of Content-Type.",
+					"content": {
+						"application/json": {
+							"schema": {}
+						},
+						"application/octet-stream": {
+							"schema": {
+								"type": "string",
+								"format": "binary"
+							}
+						}
+					}
+				}
 			}
 		},
 		"/v1/environments": {

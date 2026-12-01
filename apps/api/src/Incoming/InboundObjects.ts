@@ -38,6 +38,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
+import { discordReplyText } from "./DiscordReply.ts"
 import { DiscordNetwork, Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import type { InboundReply } from "./Inbound.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
@@ -250,9 +251,9 @@ const inboundObject = Effect.gen(function* () {
 			take: 1,
 		})
 		const event = messages.entries[0]?.event
-		const text =
-			event?._tag === "agent.message" ? event.content.map((block) => block.text).join("\n") : ""
-		return text.trim() === "" ? "The Checkfu run ended without a text reply." : text
+		return event?._tag === "agent.message"
+			? discordReplyText(event.content, event.truncated)
+			: discordReplyText([])
 	})
 
 	return { automationViews, start, dispatch, result, network, secrets }
@@ -341,14 +342,19 @@ const inboundObject = Effect.gen(function* () {
 				const reply =
 					run === null ? "Checkfu could not start the automation." : yield* result(binding, run)
 				if (reply === null) {
-					yield* afterAttempt(id, Math.min(job.until, now + 3000))
+					const checkedAt = yield* Clock.currentTimeMillis
+					yield* afterAttempt(id, Math.min(job.until, checkedAt + 3000))
 					return
 				}
+				const token = "token" in job ? job.token : yield* secrets.open(jobKey(id), job.sealedToken)
 				if ((yield* loadBinding(job.binding))?.type !== "discord") {
 					yield* finish(id, job.until)
 					return
 				}
-				const token = "token" in job ? job.token : yield* secrets.open(jobKey(id), job.sealedToken)
+				if (job.until <= (yield* Clock.currentTimeMillis)) {
+					yield* storage.delete(jobKey(id))
+					return
+				}
 				const sent = yield* Effect.tryPromise({
 					try: async (signal) => {
 						const request = discordReplyRequest(binding.application_id, token, reply)
@@ -367,13 +373,14 @@ const inboundObject = Effect.gen(function* () {
 					},
 					catch: () => 503,
 				}).pipe(Effect.catch((error) => Effect.succeed({ status: error, retryDelay: 3000 })))
+				const settledAt = yield* Clock.currentTimeMillis
 				if (
 					sent.status === 429 ||
 					sent.status >= 500 ||
-					(sent.status === 404 && now - job.receivedAt < 10_000)
+					(sent.status === 404 && settledAt - job.receivedAt < 10_000)
 				) {
 					const delay = sent.status === 429 ? sent.retryDelay : 3000
-					yield* afterAttempt(id, Math.min(job.until, now + delay))
+					yield* afterAttempt(id, Math.min(job.until, settledAt + delay))
 					return
 				}
 				yield* finish(id, job.until)

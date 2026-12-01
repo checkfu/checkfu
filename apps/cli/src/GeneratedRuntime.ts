@@ -15,9 +15,9 @@ import type * as Path from "effect/Path"
 import * as Schema from "effect/Schema"
 import type * as Stdio from "effect/Stdio"
 import * as Stream from "effect/Stream"
-import { formatClientError, isApiErrorEnvelope, usageError } from "./Errors.ts"
+import { formatClientError, usageError } from "./Errors.ts"
 import type { CliFailure } from "./Errors.ts"
-import { diagnoseSessionCreateNotFound, ensureIdempotencyKeyHeader } from "./Hooks.ts"
+import { ensureIdempotencyKeyHeader } from "./Hooks.ts"
 import {
 	emitYamlWarnings,
 	inputBudget,
@@ -345,23 +345,7 @@ export const invokeGeneratedOperation = (
 			return yield* usageError(`Client method ${spec.apiGroup}.${spec.apiEndpoint} is unavailable.`)
 		}
 
-		const result = yield* method(request).pipe(
-			Effect.catch((error) => {
-				if (
-					spec.apiGroup === "sessions" &&
-					spec.apiEndpoint === "create" &&
-					isApiErrorEnvelope(error) &&
-					error.error.type === "not_found_error"
-				) {
-					return Effect.flatMap(
-						diagnoseSessionCreateNotFound(client, request.payload, error.error.message),
-						Effect.fail,
-					)
-				}
-				return Effect.fail(formatClientError(error))
-			}),
-		)
-
+		const result = yield* method(request).pipe(Effect.mapError(formatClientError))
 		if (result !== undefined) {
 			yield* renderOutput(result)
 		}

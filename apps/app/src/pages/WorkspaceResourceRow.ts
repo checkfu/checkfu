@@ -18,6 +18,7 @@ import {
 } from "../effect-ui/WorkspaceData.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
 import { checkoutError } from "../session-resources.ts"
+import { namedOptions } from "./WorkspaceSelections.ts"
 
 const styles = stylex.create({
 	stack: { display: "flex", flexDirection: "column", gap: space.lg },
@@ -66,7 +67,14 @@ const ResourcePicker = Html.component({
 			const { check, fieldId, kind, selected } = h.props
 			const list = valueOf(h.queries.items)
 			const items = (list?.items ?? []).filter(({ archived }) => !archived)
-			const found = check?._tag === "Active" ? check.label : selected
+			const confirmed = check?._tag === "Active" ? check.label : undefined
+			const choices = items.map(({ id, name, version }) => ({
+				id,
+				label:
+					(id === selected ? confirmed : undefined) ??
+					(kind === "memory" ? name : `${name} (v${version})`),
+			}))
+			const options = kind === "artifact" ? choices : namedOptions(choices)
 			const outstanding = !items.some(({ id }) => id === selected)
 			const label = kind === "memory" ? "Store" : kind === "artifact" ? "Artifact" : "Skill"
 			const noun = kind === "memory" ? "memory stores" : "artifacts"
@@ -114,19 +122,13 @@ const ResourcePicker = Html.component({
 														: "Choose an artifact",
 											),
 										selected !== "" && outstanding
-											? h.option.attr("value", selected).children(found)
+											? h.option.attr("value", selected).children(confirmed ?? selected)
 											: null,
-										items.map(({ id, name, version }) =>
+										options.map(({ id, label }) =>
 											h.option
 												.key(id)
 												.attr("value", id)
-												.children(
-													kind === "memory"
-														? name
-														: kind === "artifact"
-															? `${name} (v${version}) · ${id}`
-															: `${name} (v${version})`,
-												),
+												.children(kind === "artifact" ? `${label} · ${id}` : label),
 										),
 									),
 							],

@@ -3,9 +3,21 @@ import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import type { Html } from "@effect/ui/html"
 import type { WorkspaceItem } from "../effect-ui/WorkspaceData.ts"
+import { distinctOptionLabels } from "../option-labels.ts"
 
 export const chosenItem = (items: ReadonlyArray<WorkspaceItem>, chosen: string | null) =>
 	chosen === null ? items[0] : items.find(({ id }) => id === chosen)
+
+export function namedOptions(
+	options: ReadonlyArray<{ readonly id: string; readonly label: string }>,
+) {
+	const choices = options.map(({ id, label }) => ({
+		id,
+		text: label.replaceAll(/[\t\n\f\r ]+/gu, " ").trim(),
+	}))
+	const labelFor = distinctOptionLabels(choices)
+	return choices.map((choice) => ({ id: choice.id, label: labelFor(choice) }))
+}
 
 export function workspaceChoice<M>(
 	h: Html.H<M>,
@@ -33,11 +45,7 @@ export function workspaceChoice<M>(
 		kind === "agent" && item.version !== null
 			? `${item.name} v${item.version}${item.model === undefined ? "" : ` (${item.model})`}`
 			: item.name
-	const counts = new Map<string, number>()
-	for (const item of items) {
-		const text = title(item)
-		counts.set(text, (counts.get(text) ?? 0) + 1)
-	}
+	const options = namedOptions(items.map((item) => ({ id: item.id, label: title(item) })))
 	const unavailable = selected !== "" && !items.some(({ id }) => id === selected)
 	const noun = label.toLowerCase()
 	const selectionError =
@@ -62,13 +70,7 @@ export function workspaceChoice<M>(
 					.children(
 						h.option.attrs({ value: "", disabled: "" }).children(`Choose an ${noun}`),
 						unavailable ? h.option.attr("value", selected).children(selected) : null,
-						items.map((item) => {
-							const text = title(item)
-							return h.option
-								.key(item.id)
-								.attr("value", item.id)
-								.children((counts.get(text) ?? 0) > 1 ? `${text} · ${item.id}` : text)
-						}),
+						options.map(({ id, label }) => h.option.key(id).attr("value", id).children(label)),
 					),
 			],
 		),

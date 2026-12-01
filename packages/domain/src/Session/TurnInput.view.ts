@@ -34,7 +34,7 @@ export const systemContextForSegment = (state: TurnInputState): string | undefin
 	state.turn_system_context ?? undefined
 
 export class TurnInput extends Domain.View("TurnInput", {
-	version: 13,
+	version: 14,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(TurnInputState),
@@ -109,7 +109,7 @@ export class TurnInput extends Domain.View("TurnInput", {
 							state.published,
 							state.turn,
 							state.input,
-							message.content.map(({ text }) => text).join("\n"),
+							message.content.map(({ text }) => text).join(""),
 						),
 					},
 		"session.status_idle": (state, e) =>

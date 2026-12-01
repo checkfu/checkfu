@@ -13,6 +13,8 @@ import { startAlchemyDev, stripAnsi } from "./WorkerdStack.ts"
 const fakeDiscord = async () => {
 	const replies: Array<{ readonly path: string; readonly method: string; readonly body: unknown }> =
 		[]
+	const attempts: Array<number> = []
+	let rateLimitedAt: number | undefined
 	const server = createServer((request, response) => {
 		request.setEncoding("utf8")
 		let text = ""
@@ -20,13 +22,20 @@ const fakeDiscord = async () => {
 			text += chunk
 		})
 		request.on("end", () => {
+			attempts.push(Date.now())
 			replies.push({
 				path: request.url ?? "",
 				method: request.method ?? "",
 				body: JSON.parse(text),
 			})
-			// Force the Durable Object to retry the same original response.
-			response.writeHead(replies.length === 1 ? 503 : 200).end()
+			if (replies.length === 1) {
+				setTimeout(() => {
+					rateLimitedAt = Date.now()
+					response.writeHead(429, { "retry-after": "1.25" }).end()
+				}, 1650)
+			} else {
+				response.writeHead(replies.length === 2 ? 503 : 200).end()
+			}
 		})
 	})
 	await new Promise<void>((ready) => {
@@ -39,6 +48,8 @@ const fakeDiscord = async () => {
 	return {
 		url: `http://127.0.0.1:${address.port}`,
 		replies,
+		attempts,
+		rateLimitedAt: () => rateLimitedAt,
 		close: () =>
 			new Promise<void>((done) => {
 				server.close(() => done())
@@ -217,7 +228,9 @@ it(
 			const seconds = Math.floor(Date.now() / 1000)
 			const signed = delivery(seconds)
 			expect((await post(webhook.path, "a".repeat(65_537), signed)).status).toBe(413)
-			expect((await post(webhook.path, input + " ", signed)).status).toBe(401)
+			const invalid = await post(webhook.path, input + " ", signed)
+			expect(invalid.status).toBe(401)
+			expect(await invalid.json()).toEqual({ error: "Invalid or expired signature." })
 			expect((await post(webhook.path, input, delivery(seconds - 301))).status).toBe(401)
 			const [accepted, duplicate] = await Promise.all([
 				post(webhook.path, input, signed),
@@ -230,6 +243,11 @@ it(
 				readonly run_id: string
 			}
 			expect(await duplicate.json()).toEqual(result)
+			const exactRun = await api.apiJson(`/v1/automation_runs/${result.run_id}`)
+			expect(exactRun).toMatchObject({
+				status: 200,
+				body: { id: result.run_id, session_id: result.session_id, automation_id: automation.id },
+			})
 			await api.waitForSession(
 				result.session_id,
 				(session) => session.status === "idle" && session.turn === 1,
@@ -238,7 +256,9 @@ it(
 			expect((await api.apiFetch(`${bindings}/${webhook.id}`, { method: "DELETE" })).status).toBe(
 				204,
 			)
-			expect((await post(webhook.path, input, signed)).status).toBe(404)
+			const revokedWebhook = await post(webhook.path, input, signed)
+			expect(revokedWebhook.status).toBe(404)
+			expect(await revokedWebhook.json()).toEqual({ error: "Inbound endpoint not found." })
 
 			const { publicKey, privateKey } = generateKeyPairSync("ed25519")
 			const channel = await api.createResource<{ readonly id: string; readonly path: string }>(
@@ -289,9 +309,15 @@ it(
 			await expect
 				.poll(async () => (await listRuns()).body.data.length, { timeout: 20_000 })
 				.toBe(2)
-			await expect.poll(() => discord.replies.length, { timeout: 30_000 }).toBe(2)
+			await expect.poll(() => discord.replies.length, { timeout: 30_000 }).toBe(3)
+			const rateLimitedAt = discord.rateLimitedAt()
+			const retriedAt = discord.attempts[1]
+			if (rateLimitedAt === undefined || retriedAt === undefined) {
+				throw new Error("The Discord receiver did not record its rate limit and retry.")
+			}
+			expect(retriedAt - rateLimitedAt).toBeGreaterThanOrEqual(1250)
 			expect(discord.replies).toEqual(
-				Array.from({ length: 2 }, () => ({
+				Array.from({ length: 3 }, () => ({
 					path: "/api/v10/webhooks/123/fake_interaction_token/messages/@original",
 					method: "PATCH",
 					body: { content: "Echo: @everyone fixture", allowed_mentions: { parse: [] } },

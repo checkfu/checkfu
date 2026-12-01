@@ -25,6 +25,7 @@ import type {
 	JsonMemory,
 	JsonMemoryStore,
 	JsonSession,
+	JsonSessionEvent,
 } from "@checkfu/sdk/client"
 
 export { CheckfuFetchError as ApiError }
@@ -32,7 +33,6 @@ export { CheckfuFetchError as ApiError }
 type RunPage = FetchResult<"automations.runs.list">
 export type JsonAutomationRun = RunPage["data"][number]
 export type EventPage = FetchResult<"sessions.events.list">
-export type JsonArtifactLink = FetchResult<"artifacts.versions.link">
 export type JsonSessionOutputs = FetchResult<"sessions.outputs.retrieve">
 
 interface Pending {
@@ -532,10 +532,26 @@ export const checkfu = {
 			),
 		send: (session_id: string, body: SendSessionEventsBody, idempotencyKey: string) =>
 			request("sessions.events.send", { path: { session_id }, body, idempotencyKey }),
-		events: (session_id: string, page?: string, signal?: AbortSignal) =>
+		events: (
+			session_id: string,
+			page?: string,
+			signal?: AbortSignal,
+			{
+				types,
+				limit = 100,
+			}: {
+				readonly types?: ReadonlyArray<JsonSessionEvent["type"]> | undefined
+				readonly limit?: number
+			} = {},
+		) =>
 			request("sessions.events.list", {
 				path: { session_id },
-				query: { order: "desc", limit: 100, ...(page === undefined ? {} : { page }) },
+				query: {
+					order: "desc",
+					limit,
+					...(page === undefined ? {} : { page }),
+					...(types === undefined ? {} : { types }),
+				},
 				...withSignal(signal),
 			}),
 		startingEvents: async (session_id: string, signal?: AbortSignal) => {

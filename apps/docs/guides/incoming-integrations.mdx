@@ -7,6 +7,17 @@ Open **Integrations**, choose a source, and select an existing automation by nam
 
 You can also start from **Integrations → Browse catalog** and choose **Add endpoint** for a supported trigger or channel. Copy the generated endpoint URL into the sending service and follow the setup instructions for that source. After a test delivery, select **View automation runs** to check the resulting session.
 
+## Find the exact run from a delivery receipt
+
+When a sender records a response with `run_id` and `session_id`, use those IDs to find the exact run even if several endpoints start the same automation. Open `/sessions/{session_id}` on your Dashboard or retrieve the run with an authenticated request.
+
+```sh
+curl --fail-with-body "$CHECKFU_BASE_URL/v1/automation_runs/$RUN_ID" \
+  -H "Authorization: Bearer $CHECKFU_API_KEY"
+```
+
+Redelivery returns the same run and Session IDs. The Dashboard's Runs list groups runs by automation. The **On request** label includes manual starts and incoming deliveries. For Discord, check the reply to the original interaction.
+
 ## Recover an uncertain creation
 
 If the Dashboard loses the creation reply, choose **Refresh endpoint list** and look for the endpoint by ID when the reply supplied one. The list shows the endpoint URL and available setup controls. GitHub and signed webhook secrets appear only in the successful creation reply. Linear and Notion use the setup controls on their saved endpoints. Discord uses the saved endpoint URL.

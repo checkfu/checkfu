@@ -8,6 +8,7 @@ import { IsSupportedAgentModel } from "@checkfu/api/Http/AgentsHandlers"
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem"
 import { expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
+import * as Fiber from "effect/Fiber"
 import * as FileSystem from "effect/FileSystem"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
@@ -17,6 +18,7 @@ import { formatProjectLockfile, ProjectLockfile } from "@checkfu/authoring/lockf
 import { ERROR_CODES } from "@checkfu/sdk"
 import type { Automation } from "@checkfu/sdk/Api"
 import { hashOf } from "../src/Project/Plan.ts"
+import { withProjectLock } from "../src/Project/Lockfile.ts"
 import { makeTestServer } from "./helpers/CliHarness.ts"
 import type { CliRunOptions, CliRunResult } from "./helpers/CliHarness.ts"
 
@@ -385,12 +387,17 @@ it("uses tracked kinds on pathless and directory applies and validates authored 
 		),
 	))
 
-it("saves a long custom project lock through apply", () =>
+it.each([
+	"x".repeat(239) + ".json",
+	"x".repeat(240) + ".json",
+	"é".repeat(83) + ".json",
+	"x".repeat(250) + ".json",
+])("saves a long custom project lock through apply at %s", (filename) =>
 	Effect.runPromise(
 		testProject((project) =>
 			Effect.gen(function* () {
 				yield* standardProject(project)
-				const lock = project.file("x".repeat(235) + ".json")
+				const lock = project.file(filename)
 				const outcome = yield* project.run([
 					"apply",
 					"--yes",
@@ -398,10 +405,126 @@ it("saves a long custom project lock through apply", () =>
 					lock,
 					project.file(reporter),
 				])
+				expect(outcome.exitCode, outcome.stderr).toBe(0)
 				const id = idOf(rows(outcome), reporter)
 				const contents = yield* project.fs.readFileString(lock)
 				const written = yield* Schema.decodeEffect(ProjectLockfile)(contents)
 				expect(written.resources["./" + reporter]).toMatchObject({ id, kind: "agent" })
+			}),
+		),
+	),
+)
+
+it("uses one exclusive mutex for a long project lock reached through a directory alias", () =>
+	Effect.runPromise(
+		testProject(({ fs, file }) =>
+			Effect.gen(function* () {
+				const path = yield* Path.Path
+				const filename = "A".repeat(250) + ".json"
+				const lock = file(filename)
+				const physical = yield* fs.realPath(file("."))
+				const aliasParent = yield* fs.makeTempDirectoryScoped()
+				const alias = path.join(aliasParent, "project")
+				yield* fs.writeFileString(lock, "project state")
+				yield* fs.symlink(file("."), alias)
+				const acquired = Promise.withResolvers<void>()
+				const release = Promise.withResolvers<void>()
+				const holder = yield* Effect.forkScoped(
+					withProjectLock(path.join(alias, filename), (lockedFile) =>
+						Effect.promise(() => {
+							expect(lockedFile).toBe(path.join(physical, filename))
+							acquired.resolve()
+							return release.promise
+						}),
+					),
+				)
+				try {
+					yield* Effect.promise(() => acquired.promise)
+					const otherRoot = yield* fs.makeTempDirectoryScoped()
+					const contested = yield* Effect.result(
+						withProjectLock(path.join(alias, filename), () => Effect.void),
+					)
+					expect(contested).toMatchObject({
+						_tag: "Failure",
+						failure: { message: expect.stringContaining("Another apply holds") },
+					})
+					if (yield* fs.exists(file(filename.toLowerCase()))) {
+						const caseAlias = yield* Effect.result(
+							withProjectLock(file(filename.toLowerCase()), () => Effect.void),
+						)
+						expect(caseAlias._tag).toBe("Failure")
+					}
+					yield* withProjectLock(file("B".repeat(250) + ".json"), () => Effect.void)
+					expect(yield* fs.readFileString(lock)).toBe("project state")
+					yield* withProjectLock(path.join(otherRoot, filename), () =>
+						Effect.gen(function* () {
+							yield* fs.remove(alias)
+							yield* fs.symlink(otherRoot, alias)
+							release.resolve()
+							yield* Fiber.join(holder)
+							const stillContested = yield* Effect.result(
+								withProjectLock(path.join(alias, filename), () => Effect.void),
+							)
+							expect(stillContested._tag).toBe("Failure")
+							expect(yield* fs.readDirectory(file(".checkfu-apply-locks"))).toEqual([])
+						}),
+					)
+				} finally {
+					release.resolve()
+					yield* Fiber.join(holder)
+				}
+				yield* withProjectLock(path.join(alias, filename), () => Effect.void)
+				expect(yield* fs.readDirectory(file(".checkfu-apply-locks"))).toEqual([])
+			}),
+		),
+	))
+
+it("rejects the reserved apply lock directory name without creating it", () =>
+	Effect.runPromise(
+		testProject(({ fs, file, run, write }) =>
+			Effect.gen(function* () {
+				yield* write(reporter, agentSource("Agent"))
+				const lock = file(".checkfu-apply-locks")
+				const result = yield* run(["apply", "--lock-file", lock, "--yes", file(reporter)])
+				expect(result.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(result.stderr).toContain("reserved for project apply locks")
+				expect(yield* fs.exists(lock)).toBe(false)
+			}),
+		),
+	))
+
+it("accepts nested Automation project paths beyond the remote ID length", () =>
+	Effect.runPromise(
+		testProject(({ write, apply }) =>
+			Effect.gen(function* () {
+				const folder = ["a".repeat(85), "b".repeat(85), "c".repeat(85)].join("/")
+				const agent = `${folder}/agent.yaml`
+				const environment = `${folder}/environment.yaml`
+				yield* write(agent, agentSource("Nested agent"))
+				yield* write(environment, "name: Nested environment\n")
+				for (const [index, reference] of [agent, { path: agent, version: 1 }].entries()) {
+					const definition = `automation-${index}.yaml`
+					yield* write(
+						definition,
+						reportSource(
+							`Nested report ${index}`,
+							JSON.stringify(reference),
+							JSON.stringify(environment),
+						),
+					)
+					const result = yield* apply([definition])
+					expect(result.exitCode, result.stderr).toBe(0)
+					expect(rows(result)).toContainEqual(
+						expect.objectContaining({ file: `./${definition}`, action: "create" }),
+					)
+				}
+				yield* write(
+					"bad.yaml",
+					"type: automation\n" + reportSource("Bad reference", "a".repeat(257), "env_example"),
+				)
+				const invalid = yield* apply(["bad.yaml"], ["--dry-run"])
+				expect(invalid.exitCode).toBe(USAGE_EXIT_CODE)
+				expect(invalid.stderr).toContain("agent")
 			}),
 		),
 	))
@@ -562,6 +685,58 @@ it("rejects repeated JSON members before planning or pruning project ownership",
 				for (const properties of fields) {
 					yield* tryFlags(properties, ["--yes", "--prune"])
 				}
+			}),
+		),
+	))
+
+it("rejects malformed lock bytes before apply can prune a Unicode source", () =>
+	Effect.runPromise(
+		testProject(({ apply, file, fs, write }) =>
+			Effect.gen(function* () {
+				const unicode = "agents/café.yaml"
+				const replacement = "agents/replacement-�.yaml"
+				yield* write(unicode, agentSource("Café"))
+				yield* write(replacement, agentSource("Literal replacement character"))
+				const created = rows(yield* apply(["."]))
+				const unicodeId = idOf(created, unicode)
+				const replacementId = idOf(created, replacement)
+				const valid = rows(yield* apply(["."], ["--dry-run", "--prune"]))
+				expect(valid).toContainEqual(
+					expect.objectContaining({ id: unicodeId, file: "./" + unicode, action: "unchanged" }),
+				)
+				expect(valid).toContainEqual(
+					expect.objectContaining({
+						id: replacementId,
+						file: "./" + replacement,
+						action: "unchanged",
+					}),
+				)
+				const lock = file("checkfu-lock.json")
+				const utf8 = yield* fs.readFileString(lock)
+				const corrupt = Buffer.from(utf8.replace("café", "caf\u0000"), "utf8")
+				const invalidByte = corrupt.indexOf(0)
+				expect(invalidByte).toBeGreaterThan(0)
+				corrupt[invalidByte] = 0xe9
+				yield* fs.writeFile(lock, corrupt)
+				const requests: Array<string> = []
+				for (const flags of [
+					["--dry-run", "--prune"],
+					["--yes", "--prune"],
+					["--yes", "--prune", "--force"],
+				]) {
+					const result = yield* apply(["."], flags, {
+						interceptFetch: (next, request) => {
+							requests.push(request.method)
+							return next(request)
+						},
+					})
+					expect(result.exitCode, result.stderr).toBe(USAGE_EXIT_CODE)
+					expect(result.stderr).toContain(lock)
+					expect(result.stderr).toContain("is not valid UTF-8")
+					expect(requests).toEqual([])
+					expect(Buffer.from(yield* fs.readFile(lock)).equals(corrupt)).toBe(true)
+				}
+				expect(yield* fs.readFileString(file(unicode))).toBe(agentSource("Café"))
 			}),
 		),
 	))
