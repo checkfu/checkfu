@@ -54,7 +54,7 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 				}),
 			]
 		},
-		ResolveAutomationRunWait: (state, { node, resolution, at }) => {
+		ResolveAutomationRunWait: (state, { node, resolution, at, token }) => {
 			const wait = state.wait
 			if (wait?.node !== node || state.resolution !== null) {
 				return []
@@ -65,6 +65,14 @@ export class AutomationRunControl extends Domain.Aggregate("AutomationRunControl
 			}
 			if (wait.kind === "delay") {
 				return resolution === "elapsed" ? [new AutomationRunWaitResolved({ node, resolution })] : []
+			}
+			if (wait.kind === "signal") {
+				if (resolution === "timed_out") {
+					return [new AutomationRunWaitResolved({ node, resolution })]
+				}
+				return resolution === "received" && token !== undefined && wait.token === token && !due
+					? [new AutomationRunWaitResolved({ node, resolution })]
+					: []
 			}
 			if (due || resolution === "timed_out") {
 				return [new AutomationRunWaitResolved({ node, resolution: "timed_out" })]

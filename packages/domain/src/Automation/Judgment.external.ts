@@ -18,16 +18,26 @@ export const JudgmentRefused = Schema.TaggedStruct("JudgmentRefused", {
 })
 export type JudgmentRefused = typeof JudgmentRefused.Type
 
+const questionInput = {
+	automation_id: Schema.optionalKey(AutomationId),
+	run: Schema.optionalKey(PositiveInt),
+	node: AutomationNodeId,
+	model: Schema.String,
+	state: Schema.String,
+	provider_credential_id: Schema.optionalKey(ProviderCredentialId),
+}
+
+export const JudgmentBatchAnswer = Schema.Struct({
+	probabilities: Schema.Record(AutomationNodeId, Schema.Array(Schema.Finite)),
+	input_tokens: Schema.optionalKey(NonNegativeInt),
+})
+export type JudgmentBatchAnswer = typeof JudgmentBatchAnswer.Type
+
 export class Judgment extends Domain.ExternalSystem("Judgment", {
 	ask: {
 		args: {
-			automation_id: Schema.optionalKey(AutomationId),
-			run: Schema.optionalKey(PositiveInt),
-			node: AutomationNodeId,
-			model: Schema.String,
-			state: Schema.String,
+			...questionInput,
 			question: AutomationQuestion,
-			provider_credential_id: Schema.optionalKey(ProviderCredentialId),
 		},
 		success: {
 			probabilities: Schema.Array(Schema.Finite),
@@ -35,15 +45,22 @@ export class Judgment extends Domain.ExternalSystem("Judgment", {
 		},
 		error: [JudgmentRefused],
 	},
+	askMany: {
+		args: { ...questionInput, questions: Schema.Record(AutomationNodeId, AutomationQuestion) },
+		success: JudgmentBatchAnswer.fields,
+		error: [JudgmentRefused],
+	},
 }) {}
 
+const unresolved = () =>
+	Effect.fail(
+		JudgmentRefused.make({
+			error_type: JUDGMENT_UNAVAILABLE,
+			message: "This deployment has no decision model.",
+			unrecoverable: true,
+		}),
+	)
 export const JudgmentUnresolved: typeof Judgment.Service = {
-	ask: () =>
-		Effect.fail(
-			JudgmentRefused.make({
-				error_type: JUDGMENT_UNAVAILABLE,
-				message: "This deployment has no decision model.",
-				unrecoverable: true,
-			}),
-		),
+	ask: unresolved,
+	askMany: unresolved,
 }

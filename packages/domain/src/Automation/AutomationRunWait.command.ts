@@ -10,12 +10,14 @@ import * as Schema from "effect/Schema"
 
 export const AutomationWait = Schema.Struct({
 	node: AutomationNodeId,
-	kind: Schema.Literals(["delay", "approval"]),
+	kind: Schema.Literals(["delay", "approval", "signal"]),
 	message: Schema.NullOr(Schema.String),
 	deadline: NonNegativeInt,
+	token: Schema.optionalKey(ResourceId),
 })
 export const AutomationWaitResolution = Schema.Literals([
 	"elapsed",
+	"received",
 	"approved",
 	"declined",
 	"timed_out",
@@ -51,6 +53,7 @@ export class ResolveAutomationRunWait extends Domain.Command("ResolveAutomationR
 		node: AutomationNodeId,
 		resolution: AutomationWaitResolution,
 		at: NonNegativeInt,
+		token: Schema.optionalKey(ResourceId),
 	},
 	events: [AutomationRunWaitResolved],
 	rejects: [],

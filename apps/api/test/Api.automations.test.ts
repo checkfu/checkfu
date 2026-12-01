@@ -854,6 +854,180 @@ it("withholds a guarded HTTP request until the reviewer approves it", { timeout:
 	)
 })
 
+it("consumes a signal token once and omits it from automation history", { timeout: 60_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const graph = {
+				start: "wait_for_ready",
+				nodes: {
+					wait_for_ready: {
+						type: "wait",
+						until: { signal: "ready", timeout: 60 },
+						then: { out: "done", timed_out: "expired" },
+					},
+					done: { type: "end", result: "ready" },
+					expired: { type: "end", result: "expired" },
+				},
+			} satisfies AutomationGraph
+			const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				...graph,
+				name: "Signal workflow",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Wait for the result."),
+			})
+			expect(saved.status).toBe(201)
+			const automation = `/v1/automations/${saved.body.id}`
+			const queued = yield* call<RunBody>(apiFetch, "POST", `${automation}/run`)
+			const path = `/v1/automation_runs/${queued.body.id}`
+			const pending = yield* call<{ readonly wait: { readonly token: string } }>(
+				apiFetch,
+				"GET",
+				path,
+			)
+			expect(pending.body).toMatchObject({
+				status: "waiting",
+				wait: {
+					node: "wait_for_ready",
+					kind: "signal",
+					message: "ready",
+					token: expect.any(String),
+				},
+			})
+			const token = pending.body.wait.token
+			const history = yield* call(apiFetch, "GET", `${automation}/runs?status=waiting`)
+			expect(JSON.stringify(history.body)).not.toContain(token)
+			const resume = (candidate: string) =>
+				call(apiFetch, "POST", `${path}/resume`, {
+					node: "wait_for_ready",
+					token: candidate,
+				})
+			expect((yield* resume("guessed")).status).toBe(409)
+			expect((yield* resume(token)).body).toMatchObject({
+				run_id: queued.body.id,
+				resolution: "received",
+			})
+			expect((yield* resume(token)).status).toBe(409)
+			const finished = yield* call(apiFetch, "GET", path)
+			expect(finished.body).toMatchObject({
+				status: "succeeded",
+				result: "ready",
+				steps: [{ node: "wait_for_ready", exit: "out" }, { node: "done" }],
+			})
+			expect(JSON.stringify(finished.body)).not.toContain(token)
+		}),
+	),
+)
+
+it(
+	"batches agent criteria and revises the same session before taking the done exit",
+	{ timeout: 60_000 },
+	() => {
+		const asked: Array<{ readonly state: string; readonly questions: Schema.JsonObject }> = []
+		const judge: typeof fetch = async (input, init) => {
+			const parsed = Schema.decodeUnknownSync(
+				Schema.Struct({ state: Schema.String, questions: Schema.JsonObject }),
+			)(await new Request(input, init).json())
+			asked.push(parsed)
+			return Response.json({
+				answers: {
+					concise: { type: "noul", noul: 0.85 },
+					complete: { type: "noul", noul: asked.length === 1 ? 0.05 : 0.97 },
+				},
+				usage: { input_tokens: 30 },
+			})
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const graph = {
+						start: "draft",
+						nodes: {
+							draft: {
+								type: "agent",
+								criteria: {
+									checks: [
+										{ name: "concise", ask: "Is this concise?" },
+										{ name: "complete", ask: "Does this cover each task?" },
+									],
+									max_attempts: 2,
+								},
+								then: { done: "complete", error: null, needs_action: null, not_met: "unmet" },
+							},
+							complete: { type: "end", result: "accepted" },
+							unmet: { type: "end", result: "needs work" },
+						},
+					} satisfies AutomationGraph
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...graph,
+						name: "Revision workflow",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Draft a status report."),
+					})
+					expect(saved.status).toBe(201)
+					const queued = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${saved.body.id}/run`,
+					)
+					const finished = yield* call<RunBody>(
+						apiFetch,
+						"GET",
+						`/v1/automation_runs/${queued.body.id}`,
+					).pipe(
+						Effect.repeat({
+							while: ({ status }) => status === 503,
+							schedule: Schedule.spaced("50 millis"),
+							times: 5,
+						}),
+					)
+					expect(finished.body).toMatchObject({
+						status: "succeeded",
+						result: "accepted",
+						steps: [
+							{
+								node: "draft",
+								exit: "done",
+								session_id: `${queued.body.session_id}_draft`,
+								criteria: [
+									{
+										attempt: 1,
+										checks: {
+											concise: { answer: "yes" },
+											complete: { answer: "no", probability: 0.05 },
+										},
+										input_tokens: 30,
+									},
+									{ attempt: 2, checks: { complete: { answer: "yes", probability: 0.97 } } },
+								],
+							},
+							{ node: "complete" },
+						],
+					})
+					expect(asked.map(({ questions }) => Object.keys(questions))).toEqual([
+						["concise", "complete"],
+						["concise", "complete"],
+					])
+					expect(asked.map(({ state }) => state)).toEqual([
+						"Done: Draft a status report.",
+						"Done: Revise your previous reply to meet these checks.\n- complete: Does this cover each task?",
+					])
+					const sessions = yield* call<{ readonly data: ReadonlyArray<unknown> }>(
+						apiFetch,
+						"GET",
+						`/v1/sessions?automation_id=${saved.body.id}`,
+					)
+					expect(sessions.body.data).toHaveLength(1)
+				}),
+			undefined,
+			judge,
+		)
+	},
+)
+
 it("lists settled runs across automations and filters their committed history", () =>
 	run((apiFetch) =>
 		Effect.gen(function* () {

@@ -1,0 +1,115 @@
+import { expect, it } from "vitest"
+import { startFakeMcpServer } from "./FakeMcpServer.ts"
+import { piSessionHelpers } from "./PiSessionStack.ts"
+import { startAlchemyDev } from "./WorkerdStack.ts"
+
+it(
+	"runs a scoped MCP step and keeps its credential out of workflow results",
+	{ timeout: 300_000, tags: ["acceptance", "workflow-tool-custody"] },
+	async ({ signal }) => {
+		const token = `workflow-tool-${crypto.randomUUID()}`
+		const upstream = await startFakeMcpServer([token], { stateful: true })
+		let worker: Awaited<ReturnType<typeof startAlchemyDev>> | undefined
+		try {
+			worker = await startAlchemyDev(upstream.url, upstream.url, undefined, {
+				oauthProviderUrl: upstream.url,
+				signal,
+				fixture: {
+					config: "apps/api/test/workerd/ProviderCredentialsFixture.stack.ts",
+					stack: "ProviderCredentialsFixture",
+					worker: "ApiWorker",
+					harness: true,
+				},
+			})
+			const baseUrl = worker.baseUrl
+			const api = piSessionHelpers({
+				baseUrl: () => baseUrl,
+				agentId: () => "",
+				environmentId: () => "",
+			})
+			const agent = await api.createResource("/v1/agents", {
+				name: "Tool fixture",
+				model: "gpt-4o-mini",
+			})
+			const environment = await api.createResource("/v1/environments", { name: "Tool workspace" })
+			const vault = await api.createResource("/v1/vaults", { display_name: "Tool credentials" })
+			const toolUrl = "https://tools.example.com/mcp"
+			const credential = await api.createResource(`/v1/vaults/${vault.id}/credentials`, {
+				display_name: "Tools bearer token",
+				auth: {
+					type: "static_secret",
+					scope: { match: "exact", targets: [toolUrl] },
+					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
+					token,
+				},
+			})
+			const base = {
+				type: "tool" as const,
+				vault_id: vault.id,
+				credential_id: credential.id,
+				then: { error: null, out: null },
+			}
+			const graph = {
+				start: "echo",
+				nodes: {
+					echo: {
+						...base,
+						target: { type: "mcp", url: toolUrl, name: "echo" },
+						arguments: { text: "{{trigger.body.text}}" },
+						then: { ...base.then, out: "leak" },
+					},
+					leak: {
+						...base,
+						target: { type: "mcp", url: toolUrl, name: "leak" },
+						arguments: {},
+						then: { ...base.then, out: "finish" },
+					},
+					finish: { type: "end", result: "{{nodes.echo.output.0.text}}" },
+				},
+			}
+			const preview = await api.apiJson("/v1/automations/test", {
+				method: "POST",
+				body: { ...graph, trigger: { body: { text: "hello" } } },
+			})
+			expect(preview).toMatchObject({ status: 200, body: { verdict: "waiting" } })
+			expect(upstream.calls).toEqual([])
+			const created = await api.apiJson<{ readonly id: string }>("/v1/automations", {
+				method: "POST",
+				headers: { "idempotency-key": "workflow-tool" },
+				body: {
+					...graph,
+					name: "MCP workflow",
+					agent: agent.id,
+					environment_id: environment.id,
+					initial_events: [
+						{ type: "user.message", content: [{ type: "text", text: "Run tools." }] },
+					],
+				},
+			})
+			expect(created.status, JSON.stringify(created.body)).toBe(201)
+			const automation = await api.pollResourceReady<{ readonly id: string }>(
+				`/v1/automations/${created.body.id}`,
+			)
+			const queued = await api.apiJson<{ readonly id: string }>(
+				`/v1/automations/${automation.id}/run_with_input`,
+				{
+					method: "POST",
+					body: { input: { text: "hello" } },
+				},
+			)
+			expect(queued.status).toBe(201)
+			const run = await api.pollResourceReady<{ readonly id: string }>(
+				`/v1/automation_runs/${queued.body.id}`,
+			)
+			expect(run).toMatchObject({ status: "succeeded", result: "echo:hello", session_id: null })
+			expect(JSON.stringify(run)).not.toContain(token)
+			expect(upstream.calls).toMatchObject([
+				{ tool: "echo", arguments: { text: "hello" }, token },
+				{ tool: "leak", arguments: {}, token },
+			])
+		} finally {
+			await worker?.stop()
+			await upstream.close()
+		}
+	},
+)

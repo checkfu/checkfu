@@ -201,6 +201,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				"automationRuns_list",
 				"automationRuns_rerun",
 				"automationRuns_resolveApproval",
+				"automationRuns_resume",
 				"automationRuns_retrieve",
 				"automations_archiveAutomation",
 				"automations_createAutomation",
@@ -314,6 +315,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				automationRuns_list: "read-only, additive, repeatable",
 				automationRuns_rerun: "writes, destructive, not repeatable",
 				automationRuns_resolveApproval: "writes, destructive, not repeatable",
+				automationRuns_resume: "writes, destructive, not repeatable",
 				automationRuns_retrieve: "read-only, additive, repeatable",
 				automations_archiveAutomation: "writes, destructive, repeatable",
 				automations_createAutomation: "writes, additive, repeatable",
@@ -679,6 +681,10 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 					automationRuns_resolveApproval: {
 						path: { automation_run_id: "arun_auto_1_1" },
 						body: { node: "review", resolution: "approved" },
+					},
+					automationRuns_resume: {
+						path: { automation_run_id: "arun_auto_1_1" },
+						body: { node: "pause", token: "workflow-test-token" },
 					},
 					automationRuns_retrieve: { path: { automation_run_id: "arun_auto_1_1" } },
 					automations_archiveAutomation: automation,

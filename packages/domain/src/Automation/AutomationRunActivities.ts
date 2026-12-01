@@ -3,8 +3,10 @@ import type { SessionId } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
 import { Activity, DurableDeferred } from "effect/workflow"
 import { NonNegativeInt } from "./AutomationTypes.ts"
-import { JudgmentRefused } from "./Judgment.external.ts"
+import { JudgmentBatchAnswer, JudgmentRefused } from "./Judgment.external.ts"
 import { WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
+import { WorkflowCodeRefused } from "./WorkflowCode.external.ts"
+import { WorkflowToolRefused } from "./WorkflowTool.external.ts"
 import { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
 
 const JudgmentAnswer = Schema.Struct({
@@ -31,7 +33,11 @@ const AgentOpening = Schema.Union([
 export const AUTOMATION_RUN_ACTIVITIES = {
 	awaitEarlierReport: { name: "check-earlier-firing", success: Schema.Boolean },
 	askDecision: { name: "ask-decision", success: JudgmentAnswer, error: JudgmentRefused },
+	askCriteria: { name: "ask-criteria", success: JudgmentBatchAnswer, error: JudgmentRefused },
+	reviseAgent: { name: "revise-agent", success: Schema.NullOr(NonNegativeInt) },
 	sendHttp: { name: "http-request", success: Schema.Json, error: WorkflowHttpRefused },
+	runCode: { name: "execute-code", success: Schema.Json, error: WorkflowCodeRefused },
+	callTool: { name: "call-tool", success: Schema.Json, error: WorkflowToolRefused },
 	openWait: { name: "open-wait", success: Schema.Void },
 	openAgent: { name: "open-agent", success: AgentOpening },
 	interruptAgent: { name: "interrupt-agent", success: Schema.Void },
@@ -59,6 +65,28 @@ export const askDecision = <R>(
 export const recordRunResult = <R>(execute: Effect.Effect<void, never, R>) =>
 	Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.recordResult, execute })
 
+export const askWorkflowCriteria = <R>(
+	node: string,
+	attempt: number,
+	execute: Effect.Effect<JudgmentBatchAnswer, JudgmentRefused, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.askCriteria,
+		name: `ask-criteria/${node}/${attempt}`,
+		execute,
+	})
+
+export const reviseWorkflowAgent = <R>(
+	node: string,
+	attempt: number,
+	execute: Effect.Effect<number | null, never, R>,
+) =>
+	Activity.make({
+		...AUTOMATION_RUN_ACTIVITIES.reviseAgent,
+		name: `revise-agent/${node}/${attempt}`,
+		execute,
+	})
+
 export const sendWorkflowHttp = <R>(
 	node: string,
 	execute: Effect.Effect<Schema.Json, typeof WorkflowHttpRefused.Type, R>,
@@ -67,8 +95,21 @@ export const sendWorkflowHttp = <R>(
 export const automationWaitSignal = (node: string) =>
 	DurableDeferred.make(`wait-resolution/${node}`, { success: AutomationWaitResolution })
 
-export const automationAgentSignal = (session: SessionId) =>
-	DurableDeferred.make(`agent-completion/${session}`, { success: AutomationAgentCompletion })
+export const executeWorkflowCode = <R>(
+	node: string,
+	execute: Effect.Effect<Schema.Json, WorkflowCodeRefused, R>,
+) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.runCode, name: `execute-code/${node}`, execute })
+
+export const callWorkflowTool = <R>(
+	node: string,
+	execute: Effect.Effect<Schema.Json, WorkflowToolRefused, R>,
+) => Activity.make({ ...AUTOMATION_RUN_ACTIVITIES.callTool, name: `call-tool/${node}`, execute })
+
+export const automationAgentSignal = (session: SessionId, turn = 1) =>
+	DurableDeferred.make(
+		turn === 1 ? `agent-completion/${session}` : `agent-completion/${session}/${turn}`,
+		{ success: AutomationAgentCompletion },
+	)
 
 export const startWorkflowAgent = <R>(
 	node: string,

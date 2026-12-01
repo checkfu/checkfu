@@ -30,7 +30,7 @@ import { addModelUsage } from "./SessionTypes.ts"
 export { SessionSnapshot }
 
 export class SessionView extends Domain.View("SessionView", {
-	version: 10,
+	version: 11,
 	from: [Session],
 	key: Session,
 	state: Schema.NullOr(SessionSnapshot),

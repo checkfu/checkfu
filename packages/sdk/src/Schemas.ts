@@ -1211,6 +1211,12 @@ export const MAX_AUTOMATION_DECISION_INPUT_BYTES = 65_536
 export const MAX_AUTOMATION_RESULT_LENGTH = 65_536
 export const MAX_AUTOMATION_WAIT_SECONDS = 30 * 24 * 60 * 60
 export const MAX_AUTOMATION_HTTP_OUTPUT_BYTES = 2048
+export const MAX_AUTOMATION_CODE_LENGTH = 16_384
+export const MAX_AUTOMATION_CODE_TIMEOUT_SECONDS = 30
+export const MAX_AUTOMATION_CODE_OUTPUT_BYTES = 2048
+export const MAX_AUTOMATION_TOOL_OUTPUT_BYTES = 2048
+export const MAX_AUTOMATION_CRITERIA = 16
+export const MAX_AUTOMATION_CRITERIA_ATTEMPTS = 5
 export const MAX_WORKFLOW_AGENT_OUTPUT_LENGTH = 2048
 export const MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS = 86_400
 
@@ -1305,6 +1311,33 @@ export const AutomationGuard = Schema.Struct({
 })
 export type AutomationGuard = typeof AutomationGuard.Type
 
+export const AutomationCriteria = Schema.Struct({
+	checks: Schema.Array(
+		Schema.Struct({ name: AutomationNodeId, ask: AutomationQuestionText }),
+	).check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_AUTOMATION_CRITERIA),
+		Schema.makeFilter(
+			(checks) =>
+				new Set(checks.map(({ name }) => name)).size === checks.length ||
+				"Criteria names must be unique.",
+		),
+	),
+	max_attempts: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_CRITERIA_ATTEMPTS)),
+	),
+	on_unsure: Schema.optionalKey(Schema.Literals(["accept", "revise"])),
+	sure_at: Schema.optionalKey(AutomationSureAt),
+	provider_credential_id: Schema.optionalKey(ProviderCredentialId),
+}).annotate({ identifier: "AutomationCriteria" })
+export type AutomationCriteria = typeof AutomationCriteria.Type
+
+const AutomationActionExits = Schema.Struct({
+	out: AutomationTarget,
+	error: AutomationTarget,
+	refused: Schema.optionalKey(AutomationTarget),
+})
+
 export const AutomationHttpNode = Schema.Struct({
 	type: Schema.Literal("http"),
 	method: AutomationHttpMethod,
@@ -1320,17 +1353,47 @@ export const AutomationHttpNode = Schema.Struct({
 		Schema.Struct({ vault_id: ResourceId, credential_id: ResourceId }),
 	),
 	guard: Schema.optionalKey(AutomationGuard),
-	then: Schema.Struct({
-		out: AutomationTarget,
-		error: AutomationTarget,
-		refused: Schema.optionalKey(AutomationTarget),
-	}),
+	then: AutomationActionExits,
 }).annotate({ identifier: "AutomationHttpNode" })
 export type AutomationHttpNode = typeof AutomationHttpNode.Type
 
+export const AutomationToolTarget = Schema.Union([
+	Schema.Struct({
+		type: Schema.Literal("mcp"),
+		url: OpenApiBaseUrl,
+		name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("openapi"),
+		url: OpenApiBaseUrl,
+		operation: OpenApiOperation,
+	}),
+]).annotate({ identifier: "AutomationToolTarget" })
+
+export const AutomationToolNode = Schema.Struct({
+	type: Schema.Literal("tool"),
+	target: AutomationToolTarget,
+	vault_id: ResourceId,
+	credential_id: ResourceId,
+	arguments: Schema.JsonObject,
+	guard: Schema.optionalKey(AutomationGuard),
+	then: AutomationActionExits,
+}).annotate({ identifier: "AutomationToolNode" })
+export type AutomationToolNode = typeof AutomationToolNode.Type
+
 export const AutomationRunStep = Schema.Struct({
 	node: AutomationNodeId,
-	type: Schema.Literals(["agent", "if", "decide", "wait", "end", "http", "approve"]),
+	type: Schema.Literals([
+		"agent",
+		"if",
+		"decide",
+		"wait",
+		"end",
+		"http",
+		"approve",
+		"code",
+		"tool",
+	]),
 	exit: Schema.NullOr(Schema.String),
 	probabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 	probability: Schema.optionalKey(Schema.Finite),
@@ -1347,6 +1410,21 @@ export const AutomationRunStep = Schema.Struct({
 				Schema.Literals(["approved", "declined", "timed_out", "cancelled"]),
 			),
 		}),
+	),
+	criteria: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				attempt: PositiveInt,
+				checks: Schema.Record(
+					AutomationNodeId,
+					Schema.Struct({
+						answer: Schema.Literals(["yes", "no", "unsure"]),
+						probability: Schema.Finite,
+					}),
+				),
+				input_tokens: Schema.optionalKey(NonNegativeInt),
+			}),
+		).check(Schema.isMaxLength(MAX_AUTOMATION_CRITERIA_ATTEMPTS)),
 	),
 }).annotate({ identifier: "AutomationRunStep" })
 export type AutomationRunStep = typeof AutomationRunStep.Type
@@ -2083,6 +2161,7 @@ export const AutomationNode = Schema.Union([
 		machine_credentials: Schema.optionalKey(AutomationSessionInputs.fields.machine_credentials),
 		custom_tools: Schema.optionalKey(AutomationSessionInputs.fields.custom_tools),
 		prompt: Schema.optionalKey(AutomationTemplate),
+		criteria: Schema.optionalKey(AutomationCriteria),
 		timeout: Schema.optionalKey(
 			PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_WORKFLOW_AGENT_TIMEOUT_SECONDS)),
 		),
@@ -2091,10 +2170,24 @@ export const AutomationNode = Schema.Union([
 				done: AutomationTarget,
 				needs_action: AutomationTarget,
 				error: AutomationTarget,
+				not_met: Schema.optionalKey(AutomationTarget),
 			}),
 		),
 	}),
 	AutomationHttpNode,
+	AutomationToolNode,
+	Schema.Struct({
+		type: Schema.Literal("code"),
+		script: Schema.String.check(
+			Schema.isMinLength(1),
+			Schema.isMaxLength(MAX_AUTOMATION_CODE_LENGTH),
+		),
+		timeout: Schema.optionalKey(
+			PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_CODE_TIMEOUT_SECONDS)),
+		),
+		guard: Schema.optionalKey(AutomationGuard),
+		then: AutomationActionExits,
+	}),
 	Schema.Struct({
 		type: Schema.Literal("end"),
 		result: Schema.optionalKey(AutomationTemplate),
@@ -2105,6 +2198,14 @@ export const AutomationNode = Schema.Union([
 			description: "Duration in seconds.",
 		}),
 		then: Schema.Struct({ out: AutomationTarget }),
+	}),
+	Schema.Struct({
+		type: Schema.Literal("wait"),
+		until: Schema.Struct({
+			signal: AutomationNodeId,
+			timeout: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_WAIT_SECONDS)),
+		}),
+		then: Schema.Struct({ out: AutomationTarget, timed_out: AutomationTarget }),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("approve"),

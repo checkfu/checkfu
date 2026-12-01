@@ -1813,6 +1813,56 @@ const automationRunsResolveApprovalCommand = CommandMake(
 	),
 )
 
+const automationRunsResumeCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "automation-runs resume",
+	apiGroup: "automations",
+	apiEndpoint: "resumeRun",
+	hasBody: true,
+	flags: [
+		{
+			propName: "automationRunId",
+			flagName: "automation-run-id",
+			wireName: "automation_run_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+		{
+			propName: "node",
+			flagName: "node",
+			wireName: "node",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "token",
+			flagName: "token",
+			wireName: "token",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const automationRunsResumeCommand = CommandMake(
+	"resume",
+	{
+		automationRunId: FlagString("automation-run-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("automation run id parameter"),
+		),
+		node: FlagString("node").pipe(FlagWithDescription("Body field node"), FlagOptional),
+		token: FlagString("token").pipe(FlagWithDescription("Body field token"), FlagOptional),
+	},
+	(flags) => invokeGeneratedOperation(automationRunsResumeCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Resume the named waiting step with its one-time token. Read the active run to obtain the token. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
 const automationRunsRetrieveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "automation-runs retrieve",
 	apiGroup: "automations",
@@ -6647,6 +6697,7 @@ export const buildGeneratedResourceCommands = <
 				automationRunsListCommand,
 				automationRunsRerunCommand,
 				automationRunsResolveApprovalCommand,
+				automationRunsResumeCommand,
 				automationRunsRetrieveCommand,
 				...(extras?.["automation-runs"] ?? ([] as const)),
 			]),

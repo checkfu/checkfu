@@ -297,6 +297,14 @@ export interface CheckfuOperations {
 		EndpointJsonSuccess<"automations", "resolveApproval">,
 		EndpointJsonBody<"automations", "resolveApproval">
 	>
+	readonly "automationRuns.resume": OperationShape<
+		EndpointParams<"automations", "resumeRun">,
+		EndpointQuery<"automations", "resumeRun">,
+		RequestBody<"automations", "resumeRun">,
+		EndpointSuccess<"automations", "resumeRun">,
+		EndpointJsonSuccess<"automations", "resumeRun">,
+		EndpointJsonBody<"automations", "resumeRun">
+	>
 	readonly "automationRuns.retrieve": OperationShape<
 		EndpointParams<"automations", "getRunById">,
 		EndpointQuery<"automations", "getRunById">,
@@ -2378,6 +2386,50 @@ export class EffectAutomationRunsResource {
 									params: pathParams,
 									payload:
 										dropUndefinedKeys<EndpointBody<"automations", "resolveApproval">>(params),
+									responseMode: "decoded-and-response",
+								}),
+						),
+					),
+			),
+			options,
+		)
+	}
+
+	/** Resume the named waiting step with its one-time token. Read the active run to obtain the token. */
+	resume(
+		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
+		params: RequestBody<"automations", "resumeRun">,
+		options: WithResponseRequestOptions<never>,
+	): Effect<WithResponse<EndpointSuccess<"automations", "resumeRun">>, CheckfuSdkError>
+	resume(
+		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
+		params: RequestBody<"automations", "resumeRun">,
+		options?: RequestOptions<never>,
+	): Effect<EndpointSuccess<"automations", "resumeRun">, CheckfuSdkError>
+	resume(
+		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
+		params: RequestBody<"automations", "resumeRun">,
+		options?: AnyRequestOptions<never>,
+	): Effect<
+		| EndpointSuccess<"automations", "resumeRun">
+		| WithResponse<EndpointSuccess<"automations", "resumeRun">>,
+		CheckfuSdkError
+	> {
+		options = snapshotRequestOptions(options)
+		return unwrapResponse(
+			EffectFlatMap(
+				decodeEndpointParams("automations", "resumeRun", { automation_run_id: automationRunId }),
+				(pathParams) =>
+					EffectFlatMap(forbidIdempotencyKey("automationRuns.resume", options), () =>
+						executeWithRetries(
+							this.#runtime,
+							"checkfu.automationRuns.resume",
+							"pre-commit-only",
+							options,
+							() =>
+								this.#runtime.raw.automations.resumeRun({
+									params: pathParams,
+									payload: dropUndefinedKeys<EndpointBody<"automations", "resumeRun">>(params),
 									responseMode: "decoded-and-response",
 								}),
 						),
@@ -7197,6 +7249,20 @@ export class AutomationRunsResource {
 	): APIPromise<EndpointJsonSuccess<"automations", "resolveApproval">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
 			new EffectAutomationRunsResource(effectRuntime).resolveApproval(automationRunId, params, {
+				...effectOpts,
+				withResponse: true,
+			}),
+		)
+	}
+
+	/** Resume the named waiting step with its one-time token. Read the active run to obtain the token. */
+	resume(
+		automationRunId: PathParam<"automations", "resumeRun", "automation_run_id">,
+		params: RequestBody<"automations", "resumeRun">,
+		options?: PromiseRequestOptions<never>,
+	): APIPromise<EndpointJsonSuccess<"automations", "resumeRun">> {
+		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
+			new EffectAutomationRunsResource(effectRuntime).resume(automationRunId, params, {
 				...effectOpts,
 				withResponse: true,
 			}),

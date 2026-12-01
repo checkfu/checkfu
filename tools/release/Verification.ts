@@ -36,6 +36,7 @@ const suite = {
 	handoffBrowser: "apps/app/test/browser-harness-automation-handoff.test.ts",
 	automationPreviewBrowser: "apps/app/test/browser-automation-preview.test.ts",
 	automationWorkflowBrowser: "apps/app/test/browser-automation-workflow.test.ts",
+	automationWorkflowTools: "apps/api/test/workerd/WorkflowTools.workerd.ts",
 	automationEditRetryBrowser: "apps/app/test/browser-automation-edit-retry.test.ts",
 	codingBrowser: "apps/app/test/browser-coding-journey.test.ts",
 	browserFiles: "apps/app/test/browser-file-upload.test.ts",
@@ -100,6 +101,9 @@ interface Feature {
 }
 
 const features = {
+	"automation-workflow": {
+		promise: "Preview and save a workflow, then use its routing, action results and run history",
+	},
 	"inbound-integrations": {
 		promise:
 			"Configure signed incoming endpoints, rotate a provider secret, and start each accepted delivery once",
@@ -630,6 +634,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "browser-automation-workflow",
+		feature: "automation-workflow",
 		group: "browser",
 		file: suite.automationWorkflowBrowser,
 		promise: "Preview a draft workflow and check that its saved gates appear in run history",
@@ -637,6 +642,17 @@ export const journeys: ReadonlyArray<Journey> = [
 		notApplicable: "This journey drives the dashboard workflow editor and run trace",
 		boundary:
 			"Chrome, the production dashboard and HTTP/domain handlers, with independent SDK reads for saved configuration and side effects",
+	},
+	{
+		id: "workflow-tool-custody",
+		feature: "automation-workflow",
+		group: "project",
+		file: suite.automationWorkflowTools,
+		promise:
+			"Call an MCP tool from a saved workflow while keeping its credential out of the run trace",
+		surfaces: ["api"],
+		boundary:
+			"Production Workerd HTTP, durable workflow execution and vault custody with an MCP fixture",
 	},
 	{
 		id: "browser-automation-edit-retry",

@@ -6,6 +6,7 @@ import {
 	MAX_AUTOMATION_DECISION_INPUT_BYTES,
 	MAX_AUTOMATION_NODES,
 	MAX_AUTOMATION_RESULT_LENGTH,
+	MAX_WORKFLOW_AGENT_OUTPUT_LENGTH,
 	MessageText,
 } from "@checkfu/sdk/Schemas"
 import type {
@@ -22,6 +23,8 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
+import type { WorkflowCodeRequest } from "./WorkflowCode.external.ts"
+import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
 
 export { AutomationGraph, AutomationRunStep }
 
@@ -394,8 +397,17 @@ const targetsOf = (node: AutomationNode): ReadonlyArray<string | null> => {
 		: Object.values(node.then ?? {})
 }
 
+const argumentTemplates = (value: Json): ReadonlyArray<string> => {
+	if (typeof value === "string") {
+		return [value]
+	}
+	return typeof value === "object" && value !== null
+		? Object.values<Json>(value).flatMap(argumentTemplates)
+		: []
+}
+
 const templatesOf = (node: AutomationNode): ReadonlyArray<string> => {
-	if (node.type === "wait") {
+	if (node.type === "wait" || node.type === "code") {
 		return []
 	}
 	if (node.type === "agent") {
@@ -403,6 +415,9 @@ const templatesOf = (node: AutomationNode): ReadonlyArray<string> => {
 	}
 	if (node.type === "end") {
 		return node.result === undefined ? [] : [node.result]
+	}
+	if (node.type === "tool") {
+		return argumentTemplates(node.arguments)
 	}
 	if (node.type === "approve") {
 		return [node.message]
@@ -521,6 +536,14 @@ const httpProblems = (id: string, node: AutomationNode): ReadonlyArray<string> =
 	if ((node.method === "GET" || node.method === "HEAD") && node.body !== undefined) {
 		problems.push(`${id}: ${node.method} takes no request body.`)
 	}
+	return problems
+}
+
+const guardProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
+	if (node.type !== "http" && node.type !== "code" && node.type !== "tool") {
+		return []
+	}
+	const problems: Array<string> = []
 	if (node.guard !== undefined && node.then.refused === undefined) {
 		problems.push(`${id}: wire the "refused" exit for the guard.`)
 	}
@@ -528,6 +551,18 @@ const httpProblems = (id: string, node: AutomationNode): ReadonlyArray<string> =
 		problems.push(`${id}: the "refused" exit requires a guard.`)
 	}
 	return problems
+}
+
+const agentProblems = (id: string, node: AutomationNode): ReadonlyArray<string> => {
+	if (node.type !== "agent") {
+		return []
+	}
+	if (node.criteria !== undefined && node.then?.not_met === undefined) {
+		return [`${id}: wire the "not_met" exit when using criteria.`]
+	}
+	return node.criteria === undefined && node.then?.not_met !== undefined
+		? [`${id}: the "not_met" exit requires criteria.`]
+		: []
 }
 
 const previousNodes = (graph: AutomationGraph, order: ReadonlyArray<string>) => {
@@ -593,6 +628,8 @@ export const graphProblems = (
 			...comparisonProblems(id, node),
 			...decideProblems(id, node),
 			...httpProblems(id, node),
+			...guardProblems(id, node),
+			...agentProblems(id, node),
 		)
 	}
 	if (startingMessage !== undefined) {
@@ -736,16 +773,17 @@ export type RenderedAutomationHttp = Pick<
 }
 
 export interface RenderedAutomationWait {
-	readonly kind: "delay" | "approval"
+	readonly kind: "delay" | "approval" | "signal"
 	readonly seconds: number
 	readonly message: string | null
 }
 
 export interface AutomationAgentResult {
-	readonly exit: "done" | "needs_action" | "error"
+	readonly exit: "done" | "needs_action" | "error" | "not_met"
 	readonly session_id?: SessionId
 	readonly output?: string
 	readonly error?: { readonly type: string; readonly message: string }
+	readonly criteria?: AutomationRunStep["criteria"]
 }
 
 export interface AutomationEffects<R> {
@@ -762,6 +800,32 @@ export interface AutomationEffects<R> {
 		id: string,
 		request: RenderedAutomationHttp,
 	) => Effect.Effect<Json, JudgmentFailure, R>
+	readonly code: (
+		id: string,
+		request: WorkflowCodeRequest,
+	) => Effect.Effect<Json, JudgmentFailure, R>
+	readonly tool: (
+		id: string,
+		request: WorkflowToolRequest,
+	) => Effect.Effect<Json, JudgmentFailure, R>
+}
+
+const mapArguments = (
+	args: Schema.JsonObject,
+	render: (text: string) => Json,
+): Schema.JsonObject => {
+	const visit = (value: Json): Json => {
+		if (typeof value === "string") {
+			return render(value)
+		}
+		if (isList(value)) {
+			return value.map(visit)
+		}
+		return isRecord(value)
+			? Object.fromEntries(Object.entries(value).map(([key, child]) => [key, visit(child)]))
+			: value
+	}
+	return Object.fromEntries(Object.entries(args).map(([key, value]) => [key, visit(value)]))
 }
 
 type DecisionRequest = Pick<
@@ -831,6 +895,125 @@ const checkGuard = <R>(judge: Judge<R>, id: string, guard: AutomationGuard, inpu
 		}
 	})
 
+type ActionNode = Extract<AutomationNode, { readonly type: "http" | "tool" | "code" }>
+
+interface RenderedAutomationAction<R> {
+	readonly summary: Json
+	readonly execute: Effect.Effect<Json, JudgmentFailure, R> | undefined
+}
+
+const renderAction = <R>(
+	id: string,
+	node: ActionNode,
+	context: AutomationTriggerContext,
+	steps: ReadonlyArray<AutomationRunStep>,
+	effects: AutomationEffects<R> | undefined,
+): RenderedAutomationAction<R> => {
+	if (node.type === "http") {
+		const render = (template: string) => renderTemplate(template, context, steps)
+		const summary = {
+			method: node.method,
+			url: render(node.url),
+			headers: Object.entries(node.headers ?? {}).map(
+				([name, value]) => [name, render(value)] as const,
+			),
+			...(node.body === undefined ? {} : { body: render(node.body) }),
+		}
+		const request: RenderedAutomationHttp = {
+			...summary,
+			...(node.credential === undefined ? {} : { credential: node.credential }),
+		}
+		return { summary, execute: effects?.http(id, request) }
+	}
+	if (node.type === "tool") {
+		const args = mapArguments(node.arguments, (text) => resolveTemplate(text, context, steps))
+		const target = node.target
+		return {
+			summary: {
+				url: target.url,
+				name: target.type === "mcp" ? target.name : target.operation.name,
+				arguments: args,
+			},
+			execute: effects?.tool(id, {
+				target,
+				vault_id: node.vault_id,
+				credential_id: node.credential_id,
+				arguments: args,
+			}),
+		}
+	}
+	const request: WorkflowCodeRequest = {
+		script: node.script,
+		timeout: node.timeout ?? 5,
+		input: {
+			trigger: { ...context },
+			nodes: Object.fromEntries(
+				steps.map((step) => [
+					step.node,
+					{
+						answer: step.exit,
+						probability: step.probability ?? null,
+						output: step.output ?? null,
+					},
+				]),
+			),
+		},
+	}
+	return {
+		summary: { script: request.script, nodes: request.input["nodes"] ?? {} },
+		execute: effects?.code(id, request),
+	}
+}
+
+const guardAction = <R>(
+	id: string,
+	config: AutomationGuard | undefined,
+	context: AutomationTriggerContext,
+	request: Json,
+	judge: Judge<R>,
+	wait: AutomationEffects<R>["wait"] | undefined,
+): Effect.Effect<
+	{
+		readonly verdict: "run" | "refused" | "cancelled"
+		readonly guard?: AutomationRunStep["guard"]
+	},
+	JudgmentFailure,
+	R
+> =>
+	Effect.gen(function* () {
+		if (config === undefined) {
+			return { verdict: "run" as const }
+		}
+		const guard = yield* checkGuard(
+			judge,
+			id,
+			config,
+			JSON.stringify({ trigger: context, request }),
+		)
+		if (guard.answer === "refuse") {
+			return { verdict: "refused" as const, guard }
+		}
+		if (guard.answer === "run" || wait === undefined) {
+			return { verdict: "run" as const, guard }
+		}
+		const resolution = yield* wait(id, {
+			kind: "approval",
+			seconds: 86_400,
+			message: `Approve the action in step ${id}?`,
+		})
+		const approval =
+			resolution === "elapsed" || resolution === "received" ? "timed_out" : resolution
+		return {
+			verdict:
+				approval === "approved"
+					? ("run" as const)
+					: approval === "cancelled"
+						? ("cancelled" as const)
+						: ("refused" as const),
+			guard: { ...guard, approval },
+		}
+	})
+
 export const walkGraph = <R>(
 	graph: AutomationGraph,
 	context: AutomationTriggerContext,
@@ -847,8 +1030,9 @@ export const walkGraph = <R>(
 				break
 			}
 			if (node.type === "agent") {
-				const exits: Readonly<Record<AutomationAgentResult["exit"], string | null>> | undefined =
-					node.then
+				const exits:
+					| Readonly<Partial<Record<AutomationAgentResult["exit"], string | null>>>
+					| undefined = node.then
 				if (exits === undefined || effects === undefined) {
 					steps.push({ node: id, type: "agent", exit: null })
 					return { kind: "agent", steps } satisfies GraphOutcome
@@ -859,10 +1043,13 @@ export const walkGraph = <R>(
 					type: "agent",
 					exit: agent.exit,
 					...(agent.session_id === undefined ? {} : { session_id: agent.session_id }),
-					...(agent.output === undefined ? {} : { output: { text: agent.output } }),
+					...(agent.output === undefined
+						? {}
+						: { output: { text: agent.output.slice(0, MAX_WORKFLOW_AGENT_OUTPUT_LENGTH) } }),
 					...(agent.error === undefined ? {} : { error: agent.error }),
+					...(agent.criteria === undefined ? {} : { criteria: agent.criteria }),
 				})
-				at = exits[agent.exit]
+				at = exits[agent.exit] ?? null
 				if (at === null && agent.exit === "error") {
 					return {
 						kind: "failed",
@@ -903,7 +1090,9 @@ export const walkGraph = <R>(
 				}
 				const request: RenderedAutomationWait =
 					node.type === "wait"
-						? { kind: "delay" as const, seconds: node.for, message: null }
+						? "for" in node
+							? { kind: "delay" as const, seconds: node.for, message: null }
+							: { kind: "signal" as const, seconds: node.until.timeout, message: node.until.signal }
 						: {
 								kind: "approval" as const,
 								seconds: node.timeout ?? 86_400,
@@ -924,84 +1113,53 @@ export const walkGraph = <R>(
 					return { kind: "cancelled", steps } satisfies GraphOutcome
 				}
 				if (node.type === "wait") {
-					steps.push({ node: id, type: "wait", exit: "out" })
-					at = node.then.out
+					const exit = "until" in node && result !== "received" ? "timed_out" : "out"
+					steps.push({ node: id, type: "wait", exit })
+					at = exit === "timed_out" && "until" in node ? node.then.timed_out : node.then.out
 				} else {
-					const exit = result === "elapsed" ? "timed_out" : result
+					const exit = result === "elapsed" || result === "received" ? "timed_out" : result
 					steps.push({ node: id, type: "approve", exit })
 					at = node.then[exit]
 				}
 				continue
 			}
-			if (node.type === "http") {
-				const render = (template: string) => renderTemplate(template, context, steps)
-				const request: RenderedAutomationHttp = {
-					method: node.method,
-					url: render(node.url),
-					headers: Object.entries(node.headers ?? {}).map(
-						([name, value]) => [name, render(value)] as const,
-					),
-					...(node.credential === undefined ? {} : { credential: node.credential }),
-					...(node.body === undefined ? {} : { body: render(node.body) }),
-				}
+			if (node.type === "http" || node.type === "code" || node.type === "tool") {
+				const action = renderAction<R>(id, node, context, steps, effects)
+				const guarded = yield* Effect.result(
+					guardAction(id, node.guard, context, action.summary, judge, effects?.wait),
+				)
+				let result: Result.Result<Json, JudgmentFailure>
 				let guard: AutomationRunStep["guard"]
-				if (node.guard !== undefined) {
-					const { credential: _credential, ...rendered } = request
-					const judged = yield* Effect.result(
-						checkGuard(
-							judge,
-							id,
-							node.guard,
-							JSON.stringify({
-								trigger: context,
-								request: rendered,
-							}),
-						),
-					)
-					if (Result.isFailure(judged)) {
-						const failure = judged.failure
+				if (Result.isFailure(guarded)) {
+					result = Result.fail(guarded.failure)
+				} else {
+					guard = guarded.success.guard
+					const { verdict } = guarded.success
+					if (verdict !== "run") {
 						steps.push({
 							node: id,
-							type: "http",
-							exit: "error",
-							error: { type: failure.error_type, message: failure.message },
+							type: node.type,
+							exit: verdict,
+							...(guard === undefined ? {} : { guard }),
 						})
-						if (node.then.error === null) {
-							return { kind: "failed", steps, ...failure } satisfies GraphOutcome
+						if (verdict === "cancelled") {
+							return { kind: "cancelled", steps } satisfies GraphOutcome
 						}
-						at = node.then.error
-						continue
-					}
-					guard = judged.success
-					if (guard.answer === "refuse") {
-						steps.push({ node: id, type: "http", exit: "refused", guard })
 						at = node.then.refused ?? null
 						continue
 					}
-					if (guard.answer !== "run" && effects !== undefined) {
-						const decision: AutomationWaitResolution = yield* effects.wait(id, {
-							kind: "approval",
-							seconds: 86_400,
-							message: `Approve the ${request.method} request in step ${id}?`,
+					if (action.execute === undefined) {
+						steps.push({
+							node: id,
+							type: node.type,
+							exit: null,
+							...(guard === undefined ? {} : { guard }),
 						})
-						guard = { ...guard, approval: decision === "elapsed" ? "timed_out" : decision }
-						if (decision === "cancelled") {
-							steps.push({ node: id, type: "http", exit: "cancelled", guard })
-							return { kind: "cancelled", steps } satisfies GraphOutcome
-						}
-						if (decision !== "approved") {
-							steps.push({ node: id, type: "http", exit: "refused", guard })
-							at = node.then.refused ?? null
-							continue
-						}
+						return { kind: "waiting", steps } satisfies GraphOutcome
 					}
+					result = yield* Effect.result(action.execute)
 				}
-				const trace = { node: id, type: "http" as const, ...(guard === undefined ? {} : { guard }) }
-				if (effects === undefined) {
-					steps.push({ ...trace, exit: null })
-					return { kind: "waiting", steps } satisfies GraphOutcome
-				}
-				const result = yield* Effect.result(effects.http(id, request))
+				const trace = { node: id, type: node.type, ...(guard === undefined ? {} : { guard }) }
 				if (Result.isFailure(result)) {
 					const failure = result.failure
 					steps.push({

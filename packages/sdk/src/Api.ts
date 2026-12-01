@@ -1433,9 +1433,14 @@ export const AutomationRunResource = Schema.Struct({
 	wait: Schema.optionalKey(
 		Schema.Struct({
 			node: AutomationNodeId,
-			kind: Schema.Literals(["delay", "approval"]),
+			kind: Schema.Literals(["delay", "approval", "signal"]),
 			message: Schema.NullOr(Schema.String),
 			expires_at: Schema.DateTimeUtc,
+			token: Schema.optionalKey(
+				ResourceId.annotate({
+					description: "One-time signal token, available on a direct run read.",
+				}),
+			),
 		}),
 	),
 	steps: Schema.Array(AutomationRunStep)
@@ -3830,6 +3835,25 @@ const Automations = HttpApiGroup.make("automations")
 				"x-forge-method-name": "resolveApproval",
 				"x-checkfu-endpoint": { group: "automations", endpoint: "resolveApproval" },
 				"x-checkfu-mcp": { name: "automationRuns_resolveApproval" },
+			}),
+	)
+	.add(
+		HttpApiEndpoint.post("resumeRun", "/v1/automation_runs/:automation_run_id/resume", {
+			params: { automation_run_id: ResourceId },
+			payload: Schema.Struct({ node: AutomationNodeId, token: ResourceId }),
+			success: Schema.Struct({ run_id: ResourceId, resolution: Schema.Literal("received") }),
+			error: BodyErrors,
+		})
+			.annotate(OpenApi.Summary, "Resume a workflow waiting for a signal")
+			.annotate(
+				OpenApi.Description,
+				"Resume the named waiting step with its one-time token. Read the active run to obtain the token.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "automationRuns",
+				"x-forge-method-name": "resume",
+				"x-checkfu-endpoint": { group: "automations", endpoint: "resumeRun" },
+				"x-checkfu-mcp": { name: "automationRuns_resume" },
 			}),
 	)
 	.add(

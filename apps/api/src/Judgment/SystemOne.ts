@@ -188,52 +188,78 @@ export const SystemOneJudgmentLive = Judgment.toLayer(
 				Effect.mapError((): typeof RETRYABLE => RETRYABLE),
 			)
 		}
-		return {
-			ask: ({ model, state, question, provider_credential_id }) =>
-				Effect.gen(function* () {
-					const body = systemOneRequest(model, state, question)
-					const text = yield* send(body, provider_credential_id).pipe(
-						Effect.flatMap(
-							(response): Effect.Effect<string, JudgmentRefused | typeof RETRYABLE> => {
-								if (
-									provider_credential_id !== undefined &&
-									(response.status === 401 || response.status === 403)
-								) {
-									return Effect.fail(
-										refused(
-											JUDGMENT_CREDENTIAL_REJECTED,
-											"The stored decision credential is no longer usable.",
-											true,
-										),
-									)
-								}
-								const refusal = refusalOf(response.status)
-								return refusal === null ? Effect.succeed(response.text) : Effect.fail(refusal)
-							},
-						),
-						Effect.retry({
-							times: RETRIES,
-							schedule: Schedule.exponential("200 millis"),
-							while: (failure) => failure === RETRYABLE,
-						}),
-						Effect.mapError((failure) =>
-							failure === RETRYABLE
-								? refused(JUDGMENT_FAILED, "The decision model could not be reached.", false)
-								: failure,
-						),
-					)
-					const response = Option.getOrUndefined(decodeResponse(text))
-					const probabilities = systemOneProbabilities(question, response?.answers[ANSWER])
-					return probabilities === null || response === undefined
-						? yield* Effect.fail(
-								refused(
-									JUDGMENT_FAILED,
-									"The decision model returned an answer that does not fit the question.",
-									false,
-								),
-							)
-						: { probabilities, input_tokens: response.usage.input_tokens }
+		const askMany: typeof Judgment.Service.askMany = Effect.fn(function* ({
+			model,
+			state,
+			questions,
+			provider_credential_id,
+		}) {
+			const body = JSON.stringify({
+				model,
+				state,
+				questions: Object.fromEntries(
+					Object.entries(questions).map(([name, question]) => [name, criteriaOf(question)]),
+				),
+			})
+			const text = yield* send(body, provider_credential_id).pipe(
+				Effect.flatMap((response): Effect.Effect<string, JudgmentRefused | typeof RETRYABLE> => {
+					if (
+						provider_credential_id !== undefined &&
+						(response.status === 401 || response.status === 403)
+					) {
+						return Effect.fail(
+							refused(
+								JUDGMENT_CREDENTIAL_REJECTED,
+								"The stored decision credential is no longer usable.",
+								true,
+							),
+						)
+					}
+					const refusal = refusalOf(response.status)
+					return refusal === null ? Effect.succeed(response.text) : Effect.fail(refusal)
 				}),
+				Effect.retry({
+					times: RETRIES,
+					schedule: Schedule.exponential("200 millis"),
+					while: (failure) => failure === RETRYABLE,
+				}),
+				Effect.mapError((failure) =>
+					failure === RETRYABLE
+						? refused(JUDGMENT_FAILED, "The decision model could not be reached.", false)
+						: failure,
+				),
+			)
+			const response = Option.getOrUndefined(decodeResponse(text))
+			const invalid = refused(
+				JUDGMENT_FAILED,
+				"The decision model returned an answer that does not fit the question.",
+				false,
+			)
+			if (response === undefined) {
+				return yield* Effect.fail(invalid)
+			}
+			const probabilities: Array<readonly [string, ReadonlyArray<number>]> = []
+			for (const [name, question] of Object.entries(questions)) {
+				const answer = systemOneProbabilities(question, response.answers[name])
+				if (answer === null) {
+					return yield* Effect.fail(invalid)
+				}
+				probabilities.push([name, answer])
+			}
+			return {
+				probabilities: Object.fromEntries(probabilities),
+				input_tokens: response.usage.input_tokens,
+			}
+		})
+		return {
+			askMany,
+			ask: ({ question, ...inputs }) =>
+				askMany({ ...inputs, questions: { [ANSWER]: question } }).pipe(
+					Effect.map(({ probabilities, input_tokens }) => ({
+						probabilities: probabilities[ANSWER] ?? [],
+						...(input_tokens === undefined ? {} : { input_tokens }),
+					})),
+				),
 		}
 	}),
 )

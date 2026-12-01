@@ -125,6 +125,11 @@ The [request body limit](#request-bodies) applies to document `POST` and `PUT` o
 | Agent output in a workflow          | First 2,048 characters of the last reply                   |
 | Wait and approval timeout           | 30 days maximum                                            |
 | HTTP response in a workflow         | 2 KiB                                                      |
+| Workflow script source              | 16,384 characters                                          |
+| Workflow script timeout             | 30 seconds maximum, 5 seconds by default                   |
+| Workflow script input / output      | 64 KiB / 2 KiB                                             |
+| Workflow tool arguments / result    | 64 KiB / 2 KiB                                             |
+| Criteria per agent node / attempts  | 16 checks / 5 attempts                                     |
 | Incoming delivery                   | 64 KiB                                                     |
 | Cron `expression` / `timezone`      | 256 / 64                                                   |
 | Schedule                            | Fires at most once per clock hour                          |

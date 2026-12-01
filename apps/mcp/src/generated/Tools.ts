@@ -2935,6 +2935,54 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "automationRuns_resume",
+		title: "Resume a workflow waiting for a signal",
+		description:
+			"Resume the named waiting step with its one-time token. Read the active run to obtain the token.",
+		method: "POST",
+		path: "/v1/automation_runs/{automation_run_id}/resume",
+		readOnly: false,
+		idempotent: false,
+		destructive: true,
+		inputSchema: {
+			type: "object",
+			properties: {
+				path: {
+					type: "object",
+					properties: {
+						automation_run_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+							pattern: "^(?:[^/\\\\.][^/\\\\]*|\\.[^/\\\\.][^/\\\\]*|\\.\\.[^/\\\\]+)$",
+						},
+					},
+					required: ["automation_run_id"],
+					additionalProperties: false,
+				},
+				body: {
+					type: "object",
+					properties: {
+						node: {
+							type: "string",
+							pattern: "^[a-z][a-z0-9_]*$",
+							maxLength: 40,
+						},
+						token: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+					},
+					required: ["node", "token"],
+					additionalProperties: false,
+				},
+			},
+			required: ["path", "body"],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "automationRuns_retrieve",
 		title: "Retrieve an automation run by ID",
 		description:
@@ -3765,6 +3813,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									type: "string",
 									maxLength: 4096,
 								},
+								criteria: {
+									$ref: "#/$defs/AutomationCriteria",
+								},
 								timeout: {
 									type: "integer",
 									minimum: 1,
@@ -3809,6 +3860,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 											],
 										},
+										not_met: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
 									},
 									required: ["done", "needs_action", "error"],
 									additionalProperties: false,
@@ -3819,6 +3882,94 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						{
 							$ref: "#/$defs/AutomationHttpNode",
+						},
+						{
+							$ref: "#/$defs/AutomationToolNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["code"],
+								},
+								script: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 30,
+								},
+								guard: {
+									type: "object",
+									properties: {
+										ask: {
+											type: "string",
+											minLength: 1,
+											maxLength: 4096,
+										},
+										sure_at: {
+											type: "number",
+											exclusiveMinimum: 0,
+											maximum: 1,
+										},
+										provider_credential_id: {
+											type: "string",
+											pattern: "^pcrd_[0-9a-f]{32}$",
+										},
+									},
+									required: ["ask"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										refused: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "script", "then"],
+							additionalProperties: false,
 						},
 						{
 							type: "object",
@@ -3869,6 +4020,65 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							},
 							required: ["type", "for", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								until: {
+									type: "object",
+									properties: {
+										signal: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+									},
+									required: ["signal", "timeout"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "until", "then"],
 							additionalProperties: false,
 						},
 						{
@@ -4033,6 +4243,53 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationCriteria: {
+					type: "object",
+					properties: {
+						checks: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									name: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									ask: {
+										type: "string",
+										minLength: 1,
+										maxLength: 4096,
+									},
+								},
+								required: ["name", "ask"],
+								additionalProperties: false,
+							},
+							minItems: 1,
+							maxItems: 16,
+						},
+						max_attempts: {
+							type: "integer",
+							minimum: 1,
+							maximum: 5,
+						},
+						on_unsure: {
+							type: "string",
+							enum: ["accept", "revise"],
+						},
+						sure_at: {
+							type: "number",
+							minimum: 0.5,
+							maximum: 1,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+					},
+					required: ["checks"],
+					additionalProperties: false,
+				},
 				AutomationHttpNode: {
 					type: "object",
 					properties: {
@@ -4145,6 +4402,97 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					},
 					required: ["type", "method", "url", "then"],
+					additionalProperties: false,
+				},
+				AutomationToolNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["tool"],
+						},
+						target: {
+							$ref: "#/$defs/AutomationToolTarget",
+						},
+						vault_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						credential_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						arguments: {
+							type: "object",
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "target", "vault_id", "credential_id", "arguments", "then"],
 					additionalProperties: false,
 				},
 				AutomationCondition: {
@@ -4350,6 +4698,130 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							},
 							required: ["type", "ask", "levels", "pass_at"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationToolTarget: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["mcp"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								name: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["type", "url", "name"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["openapi"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								operation: {
+									type: "object",
+									properties: {
+										name: {
+											type: "string",
+											maxLength: 64,
+											pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+										},
+										description: {
+											type: "string",
+											maxLength: 1024,
+										},
+										method: {
+											type: "string",
+											enum: ["get", "put", "post", "delete", "options", "head", "patch"],
+										},
+										path: {
+											type: "string",
+											maxLength: 2048,
+											pattern: "^\\/[^?#]*$",
+										},
+										parameters: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													name: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+													},
+													in: {
+														type: "string",
+														enum: ["path", "query", "header"],
+													},
+													required: {
+														type: "boolean",
+													},
+													style: {
+														type: "string",
+														enum: [
+															"simple",
+															"form",
+															"spaceDelimited",
+															"pipeDelimited",
+															"deepObject",
+															"json",
+														],
+													},
+													explode: {
+														type: "boolean",
+													},
+												},
+												required: ["name", "in", "required", "style", "explode"],
+												additionalProperties: false,
+											},
+											maxItems: 64,
+										},
+										body: {
+											type: "object",
+											properties: {
+												content_type: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												required: {
+													type: "boolean",
+												},
+											},
+											required: ["content_type", "required"],
+											additionalProperties: false,
+										},
+										input_schema: {
+											type: "object",
+										},
+										output_schema: {
+											type: "object",
+										},
+									},
+									required: ["name", "description", "method", "path", "parameters", "input_schema"],
+									additionalProperties: false,
+									description:
+										"One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>.",
+								},
+							},
+							required: ["type", "url", "operation"],
 							additionalProperties: false,
 						},
 					],
@@ -5025,6 +5497,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									type: "string",
 									maxLength: 4096,
 								},
+								criteria: {
+									$ref: "#/$defs/AutomationCriteria",
+								},
 								timeout: {
 									type: "integer",
 									minimum: 1,
@@ -5069,6 +5544,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 											],
 										},
+										not_met: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
 									},
 									required: ["done", "needs_action", "error"],
 									additionalProperties: false,
@@ -5079,6 +5566,94 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						{
 							$ref: "#/$defs/AutomationHttpNode",
+						},
+						{
+							$ref: "#/$defs/AutomationToolNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["code"],
+								},
+								script: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 30,
+								},
+								guard: {
+									type: "object",
+									properties: {
+										ask: {
+											type: "string",
+											minLength: 1,
+											maxLength: 4096,
+										},
+										sure_at: {
+											type: "number",
+											exclusiveMinimum: 0,
+											maximum: 1,
+										},
+										provider_credential_id: {
+											type: "string",
+											pattern: "^pcrd_[0-9a-f]{32}$",
+										},
+									},
+									required: ["ask"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										refused: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "script", "then"],
+							additionalProperties: false,
 						},
 						{
 							type: "object",
@@ -5129,6 +5704,65 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							},
 							required: ["type", "for", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								until: {
+									type: "object",
+									properties: {
+										signal: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+									},
+									required: ["signal", "timeout"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "until", "then"],
 							additionalProperties: false,
 						},
 						{
@@ -5293,6 +5927,53 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationCriteria: {
+					type: "object",
+					properties: {
+						checks: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									name: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									ask: {
+										type: "string",
+										minLength: 1,
+										maxLength: 4096,
+									},
+								},
+								required: ["name", "ask"],
+								additionalProperties: false,
+							},
+							minItems: 1,
+							maxItems: 16,
+						},
+						max_attempts: {
+							type: "integer",
+							minimum: 1,
+							maximum: 5,
+						},
+						on_unsure: {
+							type: "string",
+							enum: ["accept", "revise"],
+						},
+						sure_at: {
+							type: "number",
+							minimum: 0.5,
+							maximum: 1,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+					},
+					required: ["checks"],
+					additionalProperties: false,
+				},
 				AutomationHttpNode: {
 					type: "object",
 					properties: {
@@ -5405,6 +6086,97 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					},
 					required: ["type", "method", "url", "then"],
+					additionalProperties: false,
+				},
+				AutomationToolNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["tool"],
+						},
+						target: {
+							$ref: "#/$defs/AutomationToolTarget",
+						},
+						vault_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						credential_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						arguments: {
+							type: "object",
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "target", "vault_id", "credential_id", "arguments", "then"],
 					additionalProperties: false,
 				},
 				AutomationCondition: {
@@ -5610,6 +6382,130 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							},
 							required: ["type", "ask", "levels", "pass_at"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationToolTarget: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["mcp"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								name: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["type", "url", "name"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["openapi"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								operation: {
+									type: "object",
+									properties: {
+										name: {
+											type: "string",
+											maxLength: 64,
+											pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+										},
+										description: {
+											type: "string",
+											maxLength: 1024,
+										},
+										method: {
+											type: "string",
+											enum: ["get", "put", "post", "delete", "options", "head", "patch"],
+										},
+										path: {
+											type: "string",
+											maxLength: 2048,
+											pattern: "^\\/[^?#]*$",
+										},
+										parameters: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													name: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+													},
+													in: {
+														type: "string",
+														enum: ["path", "query", "header"],
+													},
+													required: {
+														type: "boolean",
+													},
+													style: {
+														type: "string",
+														enum: [
+															"simple",
+															"form",
+															"spaceDelimited",
+															"pipeDelimited",
+															"deepObject",
+															"json",
+														],
+													},
+													explode: {
+														type: "boolean",
+													},
+												},
+												required: ["name", "in", "required", "style", "explode"],
+												additionalProperties: false,
+											},
+											maxItems: 64,
+										},
+										body: {
+											type: "object",
+											properties: {
+												content_type: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												required: {
+													type: "boolean",
+												},
+											},
+											required: ["content_type", "required"],
+											additionalProperties: false,
+										},
+										input_schema: {
+											type: "object",
+										},
+										output_schema: {
+											type: "object",
+										},
+									},
+									required: ["name", "description", "method", "path", "parameters", "input_schema"],
+									additionalProperties: false,
+									description:
+										"One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>.",
+								},
+							},
+							required: ["type", "url", "operation"],
 							additionalProperties: false,
 						},
 					],
@@ -6413,6 +7309,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 									type: "string",
 									maxLength: 4096,
 								},
+								criteria: {
+									$ref: "#/$defs/AutomationCriteria",
+								},
 								timeout: {
 									type: "integer",
 									minimum: 1,
@@ -6457,6 +7356,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 												},
 											],
 										},
+										not_met: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
 									},
 									required: ["done", "needs_action", "error"],
 									additionalProperties: false,
@@ -6467,6 +7378,94 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 						{
 							$ref: "#/$defs/AutomationHttpNode",
+						},
+						{
+							$ref: "#/$defs/AutomationToolNode",
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["code"],
+								},
+								script: {
+									type: "string",
+									minLength: 1,
+									maxLength: 16384,
+								},
+								timeout: {
+									type: "integer",
+									minimum: 1,
+									maximum: 30,
+								},
+								guard: {
+									type: "object",
+									properties: {
+										ask: {
+											type: "string",
+											minLength: 1,
+											maxLength: 4096,
+										},
+										sure_at: {
+											type: "number",
+											exclusiveMinimum: 0,
+											maximum: 1,
+										},
+										provider_credential_id: {
+											type: "string",
+											pattern: "^pcrd_[0-9a-f]{32}$",
+										},
+									},
+									required: ["ask"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										error: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										refused: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "error"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "script", "then"],
+							additionalProperties: false,
 						},
 						{
 							type: "object",
@@ -6517,6 +7516,65 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							},
 							required: ["type", "for", "then"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["wait"],
+								},
+								until: {
+									type: "object",
+									properties: {
+										signal: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										timeout: {
+											type: "integer",
+											minimum: 1,
+											maximum: 2592000,
+										},
+									},
+									required: ["signal", "timeout"],
+									additionalProperties: false,
+								},
+								then: {
+									type: "object",
+									properties: {
+										out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+										timed_out: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["out", "timed_out"],
+									additionalProperties: false,
+								},
+							},
+							required: ["type", "until", "then"],
 							additionalProperties: false,
 						},
 						{
@@ -6681,6 +7739,53 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					],
 				},
+				AutomationCriteria: {
+					type: "object",
+					properties: {
+						checks: {
+							type: "array",
+							items: {
+								type: "object",
+								properties: {
+									name: {
+										type: "string",
+										pattern: "^[a-z][a-z0-9_]*$",
+										maxLength: 40,
+									},
+									ask: {
+										type: "string",
+										minLength: 1,
+										maxLength: 4096,
+									},
+								},
+								required: ["name", "ask"],
+								additionalProperties: false,
+							},
+							minItems: 1,
+							maxItems: 16,
+						},
+						max_attempts: {
+							type: "integer",
+							minimum: 1,
+							maximum: 5,
+						},
+						on_unsure: {
+							type: "string",
+							enum: ["accept", "revise"],
+						},
+						sure_at: {
+							type: "number",
+							minimum: 0.5,
+							maximum: 1,
+						},
+						provider_credential_id: {
+							type: "string",
+							pattern: "^pcrd_[0-9a-f]{32}$",
+						},
+					},
+					required: ["checks"],
+					additionalProperties: false,
+				},
 				AutomationHttpNode: {
 					type: "object",
 					properties: {
@@ -6793,6 +7898,97 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						},
 					},
 					required: ["type", "method", "url", "then"],
+					additionalProperties: false,
+				},
+				AutomationToolNode: {
+					type: "object",
+					properties: {
+						type: {
+							type: "string",
+							enum: ["tool"],
+						},
+						target: {
+							$ref: "#/$defs/AutomationToolTarget",
+						},
+						vault_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						credential_id: {
+							type: "string",
+							minLength: 1,
+							maxLength: 256,
+						},
+						arguments: {
+							type: "object",
+						},
+						guard: {
+							type: "object",
+							properties: {
+								ask: {
+									type: "string",
+									minLength: 1,
+									maxLength: 4096,
+								},
+								sure_at: {
+									type: "number",
+									exclusiveMinimum: 0,
+									maximum: 1,
+								},
+								provider_credential_id: {
+									type: "string",
+									pattern: "^pcrd_[0-9a-f]{32}$",
+								},
+							},
+							required: ["ask"],
+							additionalProperties: false,
+						},
+						then: {
+							type: "object",
+							properties: {
+								out: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								error: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+								refused: {
+									anyOf: [
+										{
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										{
+											type: "null",
+										},
+									],
+								},
+							},
+							required: ["out", "error"],
+							additionalProperties: false,
+						},
+					},
+					required: ["type", "target", "vault_id", "credential_id", "arguments", "then"],
 					additionalProperties: false,
 				},
 				AutomationCondition: {
@@ -6998,6 +8194,130 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 								},
 							},
 							required: ["type", "ask", "levels", "pass_at"],
+							additionalProperties: false,
+						},
+					],
+				},
+				AutomationToolTarget: {
+					anyOf: [
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["mcp"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								name: {
+									type: "string",
+									minLength: 1,
+									maxLength: 256,
+								},
+							},
+							required: ["type", "url", "name"],
+							additionalProperties: false,
+						},
+						{
+							type: "object",
+							properties: {
+								type: {
+									type: "string",
+									enum: ["openapi"],
+								},
+								url: {
+									type: "string",
+									maxLength: 2048,
+								},
+								operation: {
+									type: "object",
+									properties: {
+										name: {
+											type: "string",
+											maxLength: 64,
+											pattern: "^[A-Za-z_][A-Za-z0-9_]*$",
+										},
+										description: {
+											type: "string",
+											maxLength: 1024,
+										},
+										method: {
+											type: "string",
+											enum: ["get", "put", "post", "delete", "options", "head", "patch"],
+										},
+										path: {
+											type: "string",
+											maxLength: 2048,
+											pattern: "^\\/[^?#]*$",
+										},
+										parameters: {
+											type: "array",
+											items: {
+												type: "object",
+												properties: {
+													name: {
+														type: "string",
+														minLength: 1,
+														maxLength: 256,
+													},
+													in: {
+														type: "string",
+														enum: ["path", "query", "header"],
+													},
+													required: {
+														type: "boolean",
+													},
+													style: {
+														type: "string",
+														enum: [
+															"simple",
+															"form",
+															"spaceDelimited",
+															"pipeDelimited",
+															"deepObject",
+															"json",
+														],
+													},
+													explode: {
+														type: "boolean",
+													},
+												},
+												required: ["name", "in", "required", "style", "explode"],
+												additionalProperties: false,
+											},
+											maxItems: 64,
+										},
+										body: {
+											type: "object",
+											properties: {
+												content_type: {
+													type: "string",
+													minLength: 1,
+													maxLength: 256,
+												},
+												required: {
+													type: "boolean",
+												},
+											},
+											required: ["content_type", "required"],
+											additionalProperties: false,
+										},
+										input_schema: {
+											type: "object",
+										},
+										output_schema: {
+											type: "object",
+										},
+									},
+									required: ["name", "description", "method", "path", "parameters", "input_schema"],
+									additionalProperties: false,
+									description:
+										"One operation of the API, read from its document when the agent version was created. The agent calls it as mcp__<name>__<operation>.",
+								},
+							},
+							required: ["type", "url", "operation"],
 							additionalProperties: false,
 						},
 					],

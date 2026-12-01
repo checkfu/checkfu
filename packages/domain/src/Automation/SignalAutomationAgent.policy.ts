@@ -1,5 +1,6 @@
 import * as Domain from "@alchemy.run/domain"
-import { MAX_WORKFLOW_AGENT_OUTPUT_LENGTH } from "@checkfu/sdk/Schemas"
+import { MAX_AUTOMATION_CRITERIA_ATTEMPTS } from "@checkfu/sdk/Schemas"
+import { MAX_MESSAGE_TEXT_LENGTH } from "@checkfu/sdk/Limits"
 import * as Effect from "effect/Effect"
 import { SessionStatusTerminated } from "../Session/ArchiveSession.command.ts"
 import { SessionStatusIdle } from "../Session/CommitModelReply.command.ts"
@@ -22,7 +23,7 @@ export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 				return
 			}
 			const turn = event._tag === "session.status_idle" ? event.turn : event.running_turn
-			if (turn !== 1) {
+			if (turn === null || turn > MAX_AUTOMATION_CRITERIA_ATTEMPTS) {
 				return
 			}
 			const stop = event._tag === "session.status_idle" ? event.stop_reason.type : "terminated"
@@ -39,10 +40,10 @@ export const SignalAutomationAgentLive = SignalAutomationAgent.toLayer(
 					? message.event.content
 							.map((part) => part.text)
 							.join("\n")
-							.slice(0, MAX_WORKFLOW_AGENT_OUTPUT_LENGTH)
+							.slice(0, MAX_MESSAGE_TEXT_LENGTH)
 					: ""
 			yield* executions.get(link.run_id).signal(
-				automationAgentSignal(source.id),
+				automationAgentSignal(source.id, turn),
 				stop === "end_turn"
 					? { exit: "done", output: text }
 					: stop === "requires_action"

@@ -172,6 +172,8 @@ const simpleChain = (graph: Graph) => {
 			node.type === "wait" ||
 			node.type === "end" ||
 			node.type === "http" ||
+			node.type === "code" ||
+			node.type === "tool" ||
 			node.type === "approve"
 		) {
 			return null
@@ -209,6 +211,8 @@ const repoint = (node: Node, previous: string | undefined, next: string): Node =
 		node.type === "end" ||
 		node.type === "wait" ||
 		node.type === "http" ||
+		node.type === "code" ||
+		node.type === "tool" ||
 		node.type === "approve"
 	) {
 		return node
@@ -337,6 +341,22 @@ export function automationTrace<M>(h: Html.H<M>, steps: ReadonlyArray<Automation
 								.attrs(sx(ui.underlined))
 								.children("Open session"),
 					step.error === undefined ? null : h.span.children(step.error.message),
+					...(step.criteria ?? []).map(({ attempt, checks }) =>
+						h.div
+							.key(attempt)
+							.children(
+								h.strong.children(`Attempt ${attempt}`),
+								h.ul.children(
+									Object.entries(checks).map(([name, check]) =>
+										h.li
+											.key(name)
+											.children(
+												`${name} · ${check.answer} · ${percent.format(check.probability)} yes`,
+											),
+									),
+								),
+							),
+					),
 					step.guard === undefined
 						? null
 						: h.span.children(

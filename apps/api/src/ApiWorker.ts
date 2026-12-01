@@ -43,6 +43,8 @@ import { SessionInputsLive } from "./Http/SessionInputs.ts"
 import { SYSTEM_ONE_KEY_ENV, SystemOneJudgmentLive } from "./Judgment/SystemOne.ts"
 import { optionalSecret } from "./Secrets.ts"
 import { AutomationHttpLive } from "./Workflow/AutomationHttp.ts"
+import { AutomationCodeLive } from "./Workflow/AutomationCode.ts"
+import { AutomationToolLive } from "./Workflow/AutomationTool.ts"
 import {
 	ArtifactDataObjectsLive,
 	ArtifactDatabaseDurable,
@@ -251,6 +253,8 @@ const CheckfuLive = Checkfu.layer(
 		),
 		Layer.provide(SystemOneJudgmentLive.pipe(Layer.provide(ProviderCredentialRegistryLive))),
 		Layer.provide(AutomationHttpLive),
+		Layer.provide(AutomationCodeLive),
+		Layer.provide(AutomationToolLive),
 		Layer.provide(ArtifactBytesLive),
 		Layer.provide(FileBytesLive),
 		Layer.provide(ListingLive),

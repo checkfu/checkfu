@@ -187,6 +187,12 @@ describe("Cloudflare Forge pipeline", () => {
 			},
 			{
 				group: "automation-runs",
+				name: "resume",
+				httpMethod: "POST",
+				path: "/v1/automation_runs/{automation_run_id}/resume",
+			},
+			{
+				group: "automation-runs",
 				name: "retrieve",
 				httpMethod: "GET",
 				path: "/v1/automation_runs/{automation_run_id}",
@@ -1162,7 +1168,7 @@ describe("Cloudflare Forge pipeline", () => {
 			group: ReadonlyArray<string>
 			name: string
 		}>
-		expect(inspectedMethods.length).toBe(106)
+		expect(inspectedMethods.length).toBe(107)
 
 		const scratch = mkdtempSync(join(tmpdir(), "checkfu-forge-sdk-"))
 		try {

@@ -335,7 +335,14 @@ const validateGraph = (graph: AutomationGraph, text?: string) => {
 const requireJudgment = (graph: AutomationGraph) =>
 	Effect.gen(function* () {
 		const decisions = Object.entries(graph.nodes).flatMap(([id, node]) => {
-			const config = node.type === "decide" ? node : node.type === "http" ? node.guard : undefined
+			const config =
+				node.type === "decide"
+					? node
+					: node.type === "http" || node.type === "code" || node.type === "tool"
+						? node.guard
+						: node.type === "agent"
+							? node.criteria
+							: undefined
 			return config === undefined ? [] : [[id, config.provider_credential_id] as const]
 		})
 		if (decisions.length === 0) {
@@ -592,7 +599,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return yield* findRun(id, run)
 		})
 
-		const findRunById = Effect.fnUntraced(function* (raw: string) {
+		const findRunById = Effect.fnUntraced(function* (raw: string, exposeToken = false) {
 			const position = runPosition(raw)
 			if (position === undefined) {
 				return yield* reject(404, `Automation run ${raw} not found.`)
@@ -609,14 +616,14 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					),
 				)
 			}
-			const pending = yield* waitResource(raw)
+			const pending = yield* waitResource(raw, exposeToken)
 			if (pending !== null) {
 				return pending
 			}
 			return yield* waitForRun(id, run).pipe(
 				Effect.catchTag("WaitTimeout", () =>
 					Effect.gen(function* () {
-						const waiting = yield* waitResource(raw)
+						const waiting = yield* waitResource(raw, exposeToken)
 						return waiting ?? (yield* reject(503, `Automation run ${raw} is still starting.`))
 					}),
 				),
@@ -653,7 +660,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { id, fired: entry.event, snapshot: entry.state, created_at: entry.envelope.at }
 		})
 
-		const waitResource = Effect.fnUntraced(function* (raw: string) {
+		const waitResource = Effect.fnUntraced(function* (raw: string, exposeToken = false) {
 			const { wait, resolution } = yield* controls.get(raw)
 			if (wait === null || resolution !== null) {
 				return null
@@ -673,7 +680,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				steps: [
 					{
 						node: wait.node,
-						type: wait.kind === "delay" ? ("wait" as const) : ("approve" as const),
+						type: wait.kind === "approval" ? ("approve" as const) : ("wait" as const),
 						exit: null,
 					},
 				],
@@ -685,18 +692,20 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					kind: wait.kind,
 					message: wait.message,
 					expires_at: DateTime.makeUnsafe(wait.deadline),
+					...(!exposeToken || wait.token === undefined ? {} : { token: wait.token }),
 				},
 			}
 		})
 
 		const resolveWait = Effect.fnUntraced(function* <
-			Resolution extends "approved" | "declined" | "cancelled",
-		>(raw: string, node: string, resolution: Resolution) {
+			Resolution extends "approved" | "declined" | "cancelled" | "received",
+		>(raw: string, node: string, resolution: Resolution, token?: string) {
 			yield* getFiring(raw)
 			const current = yield* controls.get(raw)
+			const expected = resolution === "received" ? "signal" : "approval"
 			if (
 				current.wait?.node !== node ||
-				(current.wait.kind !== "approval" && resolution !== "cancelled")
+				(resolution !== "cancelled" && current.wait.kind !== expected)
 			) {
 				return yield* reject(409, "This run is no longer waiting at the named step.")
 			}
@@ -708,6 +717,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					node,
 					resolution,
 					at: yield* Clock.currentTimeMillis,
+					...(token === undefined ? {} : { token }),
 				}),
 			)
 			const outcome =
@@ -716,7 +726,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					: yield* controls
 							.get(raw)
 							.pipe(Effect.map((state) => (state.wait?.node === node ? state.resolution : null)))
-			if (outcome !== resolution) {
+			if (outcome !== resolution || (resolution === "received" && event === undefined)) {
 				return yield* reject(409, "The wait already ended with another outcome.")
 			}
 			return { run_id: raw, resolution }
@@ -1193,9 +1203,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				}).pipe(handled),
 			)
 			.handle("getRun", ({ params }) =>
-				findRunById(automationRunId(params.automation_id, params.run)).pipe(handled),
+				findRunById(automationRunId(params.automation_id, params.run), true).pipe(handled),
 			)
-			.handle("getRunById", ({ params }) => findRunById(params.automation_run_id).pipe(handled))
+			.handle("getRunById", ({ params }) =>
+				findRunById(params.automation_run_id, true).pipe(handled),
+			)
 			.handle("getRunDelivery", ({ params }) => getDelivery(params.automation_run_id).pipe(handled))
 			.handle("rerun", ({ params, query, headers }) =>
 				rerun(params.automation_run_id, query.start, headers["idempotency-key"]).pipe(handled),
@@ -1205,6 +1217,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			)
 			.handle("cancelRun", ({ params, query }) =>
 				resolveWait(params.automation_run_id, query.node, "cancelled").pipe(handled),
+			)
+			.handle("resumeRun", ({ params, payload }) =>
+				resolveWait(params.automation_run_id, payload.node, "received", payload.token).pipe(
+					handled,
+				),
 			)
 			.handle("listAutomationRuns", ({ query }) =>
 				Effect.gen(function* () {

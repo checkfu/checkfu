@@ -20,7 +20,7 @@ const Run = Schema.Struct({
 	wait: Schema.optionalKey(
 		Schema.Struct({
 			node: Schema.String,
-			kind: Schema.Literals(["delay", "approval"]),
+			kind: Schema.Literals(["delay", "approval", "signal"]),
 			message: Schema.NullOr(Schema.String),
 			expires_at: Schema.String,
 		}),

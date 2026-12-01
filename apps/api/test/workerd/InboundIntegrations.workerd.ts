@@ -121,6 +121,45 @@ it(
 				expect([201, 202], JSON.stringify(created.body)).toContain(created.status)
 				return api.pollResourceReady<{ readonly id: string }>(`/v1/automations/${created.body.id}`)
 			}
+			const transform = await createAutomation("workflow-transform-fixture", {
+				name: "Transform incoming data",
+				agent: agent.id,
+				environment_id: env.id,
+				initial_events: [{ type: "user.message", content: [{ type: "text", text: "Transform." }] }],
+				start: "transform",
+				nodes: {
+					transform: {
+						type: "code",
+						script: `if (typeof fetch !== "undefined" || typeof require !== "undefined") throw new Error("Unexpected globals")
+if (!Array.isArray(trigger.body.items)) throw new Error("An array is required")
+return { total: trigger.body.items.reduce((a, b) => a + b, 0) }`,
+						then: { out: "result", error: "invalid" },
+					},
+					result: { type: "end", result: "Total {{nodes.transform.output.total}}" },
+					invalid: { type: "end", result: "Invalid input" },
+				},
+			})
+			for (const [items, result, exit] of [
+				[[2, 5, 8], "Total 15", "out"],
+				[null, "Invalid input", "error"],
+			] as const) {
+				const queued = await api.apiJson<{ readonly id: string }>(
+					`/v1/automations/${transform.id}/run_with_input`,
+					{ method: "POST", body: { input: { items } } },
+				)
+				expect(queued.status).toBe(201)
+				const run = await api.pollResourceReady<{
+					readonly id: string
+					readonly status: string
+					readonly steps: ReadonlyArray<unknown>
+				}>(`/v1/automation_runs/${queued.body.id}`)
+				expect(run).toMatchObject({
+					status: "succeeded",
+					session_id: null,
+					result,
+				})
+				expect(run.steps[0]).toMatchObject({ node: "transform", exit })
+			}
 			const automation = await createAutomation("inbound-automation-fixture", {
 				name: "External deliveries",
 				agent: agent.id,
