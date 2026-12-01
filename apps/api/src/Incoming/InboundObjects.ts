@@ -30,6 +30,7 @@ import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import { idempotentCommandId } from "../Http/HttpHelpers.ts"
 import { callPlacedObject } from "../Placement.ts"
+import { discordReplyText } from "./DiscordReply.ts"
 import { DiscordNetwork, Inbound, MAX_INBOUND_BYTES } from "./Inbound.ts"
 import type { InboundReply } from "./Inbound.ts"
 import { InboundSecrets } from "./InboundSecrets.ts"
@@ -208,9 +209,9 @@ const inboundObject = Effect.gen(function* () {
 			take: 1,
 		})
 		const event = messages.entries[0]?.event
-		const text =
-			event?._tag === "agent.message" ? event.content.map((block) => block.text).join("\n") : ""
-		return text.trim() === "" ? "The Checkfu run ended without a text reply." : text
+		return event?._tag === "agent.message"
+			? discordReplyText(event.content, event.truncated)
+			: discordReplyText([])
 	})
 
 	return { automationViews, start, dispatch, result, network, secrets }
