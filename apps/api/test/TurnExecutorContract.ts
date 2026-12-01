@@ -178,12 +178,14 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 		name: "a finished turn is recovered by its operation id, and an unknown one is not",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
-				const { executor } = yield* make((seen) =>
+				const { executor, modelCalls } = yield* make((seen) =>
 					seen.prompt === "other" && seen.dialogue.some(({ text }) => text.includes("hello"))
 						? { reply: "unexpected dialogue from another conversation" }
 						: echo(seen),
 				)
 				const ran = yield* executor.runTurn(conversation, turnOf(model, 1, "hello"))
+				yield* replies(ran, "you said hello")
+				const beforeFirstRecovery = modelCalls()
 				const recovered = yield* executor.recoverTurn(conversation, "turn:1", model.harness)
 				yield* holds(
 					isDeepStrictEqual(recovered, ran),
@@ -194,8 +196,13 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 					(yield* executor.recoverTurn(other, "turn:1", model.harness)) === null,
 					"another conversation recovered a turn it did not run",
 				)
+				yield* holds(
+					modelCalls() === beforeFirstRecovery,
+					"recovering the original operation sent another model request",
+				)
 				const otherOutcome = yield* executor.runTurn(other, turnOf(model, 1, "other"))
 				yield* replies(otherOutcome, "you said other")
+				const beforeScopedRecovery = modelCalls()
 				yield* holds(
 					isDeepStrictEqual(
 						yield* executor.recoverTurn(conversation, "turn:1", model.harness),
@@ -209,6 +216,10 @@ export const turnExecutorLifecycleContract: ReadonlyArray<TurnExecutorClause<Lif
 				)
 				const unknown = yield* executor.recoverTurn(conversation, "turn:9", model.harness)
 				yield* holds(unknown === null, `an unknown operation recovered as ${show(unknown)}`)
+				yield* holds(
+					modelCalls() === beforeScopedRecovery,
+					"recovering completed or unknown operations sent another model request",
+				)
 			}),
 	},
 	{
@@ -387,7 +398,7 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 		name: "a call can only be answered in the conversation where it is parked",
 		check: ({ make, model }, conversation) =>
 			Effect.gen(function* () {
-				const { executor } = yield* make(callsLookup)
+				const { executor, modelCalls } = yield* make(callsLookup)
 				const request = turnOf(model, 1, "look up order 7", [LOOKUP])
 				const [call] = yield* paused(yield* executor.runTurn(conversation, request))
 				if (call === undefined) {
@@ -395,21 +406,31 @@ export const turnExecutorParkedToolContract: ReadonlyArray<
 						message: "the source conversation did not park its call",
 					})
 				}
-				const answer = { type: "result" as const, text: "order 7 shipped", is_error: false }
+				const beforeRefusal = modelCalls()
 				const answered = yield* executor.answerCall(
 					`${conversation}-other`,
 					call.tool_use_id,
-					answer,
+					{ type: "result", text: "wrong conversation", is_error: false },
 					model.harness,
 				)
 				yield* holds(
 					answered === "gone",
 					`answering a call from another conversation returned ${answered}`,
 				)
+				const retained = yield* executor.recoverTurn(
+					conversation,
+					request.operationId,
+					model.harness,
+				)
+				yield* holds(
+					retained?.ok === "paused" && isDeepStrictEqual(retained.calls, [call]),
+					`the source call did not remain parked: ${show(retained)}`,
+				)
+				yield* holds(modelCalls() === beforeRefusal, "the refused answer triggered a model request")
 				const delivered = yield* executor.answerCall(
 					conversation,
 					call.tool_use_id,
-					answer,
+					{ type: "result", text: "order 7 shipped", is_error: false },
 					model.harness,
 				)
 				yield* holds(
