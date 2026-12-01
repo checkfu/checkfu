@@ -8,8 +8,12 @@ import {
 import { saveArtifact } from "../src/Workspace/ArtifactTool.ts"
 import type { ArtifactToolPorts } from "../src/Workspace/ArtifactTool.ts"
 
+const fileSize = (entry: number | Uint8Array | "symlink" | undefined) =>
+	ArrayBuffer.isView(entry) ? entry.byteLength : typeof entry === "number" ? entry : 0
+
+const utf8 = new TextEncoder()
 const workspace = (
-	files: ReadonlyMap<string, number | "symlink">,
+	files: ReadonlyMap<string, number | Uint8Array | "symlink">,
 	over: Partial<ArtifactToolPorts> = {},
 ) => {
 	const saved: Array<string> = []
@@ -35,15 +39,17 @@ const workspace = (
 					...inside.map((path) => ({
 						path: path.slice(directory.length + 1),
 						type: files.get(path) === "symlink" ? "symlink" : "file",
-						size: Number(files.get(path)) || 0,
+						size: fileSize(files.get(path)),
 					})),
 				]
 			},
 			read: async (relative, limit) => {
 				const path = `${directory}/${relative}`
 				reads.push([path, limit])
-				const size = files.get(path)
-				return new Uint8Array(typeof size === "number" ? Math.min(size, limit) : 0)
+				const entry = files.get(path)
+				return ArrayBuffer.isView(entry)
+					? entry.subarray(0, limit)
+					: new Uint8Array(Math.min(fileSize(entry), limit))
 			},
 		}),
 		saveFile: async ({ directory, path }) => {
@@ -227,7 +233,7 @@ describe("the save_artifact tool", () => {
 		const { ports, saved } = workspace(
 			new Map([
 				["/workspace/_suffix", 1],
-				["/workspace/artifact.json", MAX_ARTIFACT_DECLARATION_BYTES],
+				["/workspace/artifact.json", utf8.encode("{}".padEnd(MAX_ARTIFACT_DECLARATION_BYTES))],
 				["/workspace/assets/_/data", 2],
 				["/workspace/assets/artifact.json", MAX_ARTIFACT_DECLARATION_BYTES + 1],
 			]),
@@ -245,6 +251,30 @@ describe("the save_artifact tool", () => {
 		)
 		expect(result.isError).toBe(false)
 		expect(saved).toEqual(["_suffix", "artifact.json", "assets/_/data", "assets/artifact.json"])
+	})
+
+	it.each([
+		[Uint8Array.of(0xff), "it is not JSON"],
+		[utf8.encode('{"capabilities":'), "it is not JSON"],
+		[
+			utf8.encode('{"capabilities":{"database":{"collections":{"notes":{"visitors":"admin"}}}}}'),
+			"visitors set to none, read, add or write",
+		],
+	] as const)("refuses an invalid root declaration before saving any files", async (bytes, why) => {
+		const tool = workspace(
+			new Map<string, number | Uint8Array>([
+				["/workspace/0.txt", 1],
+				["/workspace/artifact.json", bytes],
+				["/workspace/index.html", 2],
+			]),
+		)
+		const outcome = await saveArtifact({ name: "Site", directory: "/workspace" }, tool.ports)
+		expect(outcome.isError).toBe(true)
+		expect(textOf(outcome)).toContain(`artifact.json cannot be used:`)
+		expect(textOf(outcome)).toContain(why)
+		expect(tool.reads).toEqual([["/workspace/artifact.json", MAX_ARTIFACT_DECLARATION_BYTES + 1]])
+		expect(tool.saved).toEqual([])
+		expect(tool.artifacts).toEqual([])
 	})
 
 	it("declines a declaration that grew since listing before uploading siblings", async () => {
