@@ -71,7 +71,11 @@ export const openOpenCode = async (options: {
 	const providerID = Provider.ID.make(PROVIDER)
 	const modelID = Model.ID.make(options.first.modelId)
 	const pauses = openCodeToolPauses(options.ctx.storage, options.tools)
-	const receiptRecovery = new OpenCodeReceiptRecovery(options.usage.receipts.recover)
+	let resumeStartup: (() => Promise<void>) | undefined
+	const receiptRecovery = new OpenCodeReceiptRecovery(async () => {
+		await options.usage.receipts.recover()
+		await resumeStartup?.()
+	})
 	const lifecycle = new Lifecycle({ ctx: options.ctx }).use(receiptRecovery)
 	const baseURL = (options.baseUrl ?? DEFAULT_ANTHROPIC_BASE_URL) + "/v1"
 	const usage = openCodeRequestUsage({
@@ -124,16 +128,34 @@ export const openOpenCode = async (options: {
 	let reloadTools: (() => Promise<void>) | undefined
 	class CheckfuOpenCodeHarness extends OpenCodeHarness {
 		override async onStart(context: CapabilityStartContext): Promise<void> {
-			if (!pauses.isBlocked()) {
-				await super.onStart(context)
+			if (pauses.isBlocked()) {
+				return
 			}
+			if (receiptRecovery.nextAttemptAt() !== undefined) {
+				// Settle the queued receipt before SDK startup can block on tool discovery.
+				resumeStartup = async () => {
+					if (!pauses.isBlocked()) {
+						await super.onStart(context)
+					}
+					resumeStartup = undefined
+				}
+				return
+			}
+			await super.onStart(context)
 		}
 
 		override async onJob(context: LifecycleJobContext) {
-			// Agents tags the OpenCode wake as recovery work. Idle-close jobs still run.
-			if (!context.job.recoveryLoop || !pauses.isBlocked()) {
-				return super.onJob(context)
+			if (context.job.recoveryLoop) {
+				if (pauses.isBlocked()) {
+					return
+				}
+				if (resumeStartup !== undefined) {
+					// Preserve inbox wakes that SDK startup would not re-enqueue.
+					const retryAt = receiptRecovery.nextAttemptAt() ?? Date.now()
+					return { rescheduleAt: Math.max(retryAt + 1, Date.now() + 1000) }
+				}
 			}
+			return super.onJob(context)
 		}
 	}
 	const harness = new CheckfuOpenCodeHarness({
@@ -518,11 +540,11 @@ export const openOpenCode = async (options: {
 		},
 		abort: (id) => harness.abort({ operationId: pauses.cancel(id) }),
 		alarm: async () => {
-			if (!receiptRecovery.scheduled()) {
+			if (receiptRecovery.nextAttemptAt() === undefined) {
 				try {
 					await usage.recover()
 				} catch (error) {
-					if (!receiptRecovery.scheduled()) {
+					if (receiptRecovery.nextAttemptAt() === undefined) {
 						throw error
 					}
 				}

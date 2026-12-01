@@ -10,7 +10,13 @@ import { unknownRequest } from "../../src/Harness/ProviderUsageReceipts.ts"
 import type { HarnessTurnRequest } from "../../src/Harness/TurnContract.ts"
 import type { SettleUsageInput } from "../../src/Pi/ModelUsageCalls.ts"
 
-export const OpenCodeReceiptCase = Schema.Literals(["cold", "warm", "idle-close", "cold-catalog"])
+export const OpenCodeReceiptCase = Schema.Literals([
+	"cold",
+	"warm",
+	"idle-close",
+	"cold-catalog",
+	"persistent-catalog",
+])
 const receiptKey = "checkfu/opencode/pending-model-receipt"
 const recoveryJob = "checkfu-opencode-receipt-recovery"
 const session = SessionId.make("sess_contract-opencode-receipt")
@@ -30,8 +36,9 @@ export class OpenCodeReceiptProbe extends Cloudflare.DurableObject<OpenCodeRecei
 	Effect.map(Cloudflare.DurableObjectState, ({ raw }) =>
 		Effect.promise(async () => {
 			const { Lifecycle, LifecycleCapability } = await import("agents/lifecycle")
+			const { ROOT_SESSION } = await import("agents/harness/opencode")
 			const { openOpenCode } = await import("../../src/Harness/OpenCode.ts")
-			// Recreate the idle-close job left by a previous pinned SDK invocation.
+			// Recreate the jobs left by a previous SDK invocation.
 			class PriorOpenCodeJobs extends LifecycleCapability {
 				constructor() {
 					super("opencode-harness")
@@ -45,6 +52,17 @@ export class OpenCodeReceiptProbe extends Cloudflare.DurableObject<OpenCodeRecei
 						singleflight: true,
 					})
 				}
+
+				async wakeSession(): Promise<void> {
+					await this.lifecycle.jobs.push({
+						id: `opencode-wake:${ROOT_SESSION}`,
+						fn: "wake",
+						payload: { session: ROOT_SESSION },
+						time: Date.now() - 1000,
+						singleflight: true,
+						recoveryLoop: true,
+					})
+				}
 			}
 			const { storage } = raw
 			const settlements: Array<{ readonly receipt: SettleUsageInput; readonly fromJob: boolean }> =
@@ -52,8 +70,12 @@ export class OpenCodeReceiptProbe extends Cloudflare.DurableObject<OpenCodeRecei
 			const errors: Array<string> = []
 			let modelStarts = 0
 			let toolDiscoveries = 0
+			let catalogBeforeSettlement = false
 			let alarms = 0
-			const catalogOutage = () => storage.kv.get("fixture-case") === "cold-catalog"
+			const catalogOutage = () => {
+				const mode = storage.kv.get("fixture-case")
+				return mode === "cold-catalog" || mode === "persistent-catalog"
+			}
 			const jobs = () =>
 				Array.from(
 					storage.sql.exec<{ id: string; running: number }>(
@@ -89,8 +111,9 @@ export class OpenCodeReceiptProbe extends Cloudflare.DurableObject<OpenCodeRecei
 						tools: {
 							list: async () => {
 								toolDiscoveries++
+								catalogBeforeSettlement ||= storage.kv.get(receiptKey) !== undefined
 								if (catalogOutage()) {
-									if (toolDiscoveries > 1) {
+									if (storage.kv.get("fixture-case") === "cold-catalog" && toolDiscoveries > 1) {
 										return []
 									}
 									throw new Error("The tool catalog is unavailable.")
@@ -121,7 +144,7 @@ export class OpenCodeReceiptProbe extends Cloudflare.DurableObject<OpenCodeRecei
 						storage.kv.put(`harness-operation:${operationId}`, request)
 						storage.kv.put(`harness-outcome:${operationId}`, interruptedTurn)
 						storage.kv.put("checkfu/opencode/active-operation", operationId)
-						if (mode === "cold-catalog") {
+						if (catalogOutage()) {
 							storage.kv.put(`checkfu/opencode/segment:${operationId}`, {
 								status: "running",
 								number: 1,
@@ -142,12 +165,16 @@ export class OpenCodeReceiptProbe extends Cloudflare.DurableObject<OpenCodeRecei
 						}
 						const prior = new PriorOpenCodeJobs()
 						new Lifecycle({ ctx: raw }).use(prior)
+						if (catalogOutage()) {
+							await prior.wakeSession()
+						}
 						await prior.closeWhenIdle()
 						return receipt
 					}),
 				snapshot: () =>
 					Effect.promise(async () => ({
 						alarms,
+						catalogBeforeSettlement,
 						nextAlarm: await storage.getAlarm(),
 						errors,
 						jobs: jobs().map(({ id }) => id),

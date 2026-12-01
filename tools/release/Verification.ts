@@ -1715,9 +1715,9 @@ export const journeys: ReadonlyArray<Journey> = [
 		id: "opencode-receipt-alarm",
 		group: "provider-turns",
 		file: suite.turnExecutors,
-		expectedCases: 4,
+		expectedCases: 5,
 		promise:
-			"Recover the exact OpenCode receipt after a failed alarm or cold catalog outage, and service idle close with an empty receipt journal",
+			"Recover the exact OpenCode receipt despite a failed alarm or continuing catalog outage, and service idle close with an empty receipt journal",
 		surfaces: [],
 		boundary:
 			"real Workerd SQLite and pinned Agents Lifecycle, real OpenCode driver and cancellation fence, scripted model ledger",

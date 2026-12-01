@@ -394,7 +394,7 @@ for (const model of models) {
 	})
 }
 
-for (const mode of ["cold", "warm", "idle-close", "cold-catalog"] as const) {
+for (const mode of ["cold", "warm", "idle-close", "cold-catalog", "persistent-catalog"] as const) {
 	it(
 		`repairs OpenCode receipt and lifecycle work on physical alarms (${mode})`,
 		{ tags: ["acceptance", "opencode-receipt-alarm"], timeout: 60_000 },
@@ -411,8 +411,14 @@ for (const mode of ["cold", "warm", "idle-close", "cold-catalog"] as const) {
 				expect(result.status).toBe(200)
 				return result.body
 			}
-			const errors = mode === "cold-catalog" ? ["Error: The tool catalog is unavailable."] : []
-			if (mode === "cold-catalog") {
+			const settlements =
+				mode === "idle-close"
+					? []
+					: [
+							{ receipt: started.body, fromJob: false },
+							{ receipt: started.body, fromJob: true },
+						]
+			if (mode === "cold-catalog" || mode === "persistent-catalog") {
 				await expect
 					.poll(
 						async () => {
@@ -420,16 +426,24 @@ for (const mode of ["cold", "warm", "idle-close", "cold-catalog"] as const) {
 							return {
 								...state,
 								fallbackScheduled: state.nextAlarm !== null && state.nextAlarm > Date.now(),
+								wakeScheduled: state.jobs.includes("opencode-wake:ses_root"),
 							}
 						},
 						{ timeout: 12_000 },
 					)
 					.toMatchObject({
-						errors,
+						catalogBeforeSettlement: false,
+						errors: [],
 						fallbackScheduled: true,
-						pending: true,
+						pending: false,
+						modelStarts: 0,
+						settlements,
 						toolDiscoveries: 1,
+						wakeScheduled: true,
 					})
+				if (mode === "persistent-catalog") {
+					return
+				}
 			}
 			await expect
 				.poll(
@@ -442,18 +456,12 @@ for (const mode of ["cold", "warm", "idle-close", "cold-catalog"] as const) {
 					{ timeout: mode === "cold-catalog" ? 45_000 : 15_000 },
 				)
 				.toMatchObject({
-					errors,
+					errors: [],
 					...(mode === "cold-catalog" ? {} : { jobs: [] }),
 					pending: false,
 					modelStarts: 0,
 					toolDiscoveries: mode === "cold-catalog" ? 2 : 0,
-					settlements:
-						mode === "idle-close"
-							? []
-							: [
-									{ receipt: started.body, fromJob: false },
-									{ receipt: started.body, fromJob: true },
-								],
+					settlements,
 				})
 		},
 	)

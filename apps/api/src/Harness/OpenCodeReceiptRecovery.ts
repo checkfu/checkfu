@@ -11,8 +11,8 @@ export class OpenCodeReceiptRecovery extends LifecycleCapability {
 		this.#recover = recover
 	}
 
-	scheduled(): boolean {
-		return this.lifecycle.jobs.get(job) !== undefined
+	nextAttemptAt(): number | undefined {
+		return this.lifecycle.jobs.get(job)?.time
 	}
 
 	async schedule(): Promise<void> {
