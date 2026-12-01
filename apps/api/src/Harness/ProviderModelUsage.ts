@@ -56,13 +56,16 @@ const tokenCount = (value: unknown): number | undefined =>
 		? value
 		: undefined
 
-const openAICounts = (usage: Schema.JsonObject): ProviderTokenCounts | undefined => {
-	const input = tokenCount(usage["input_tokens"])
-	const output = tokenCount(usage["output_tokens"])
-	const details = usage["input_tokens_details"]
+const openAICounts = (
+	inputTokens: unknown,
+	outputTokens: unknown,
+	details: unknown,
+): ProviderTokenCounts | undefined => {
 	if (details !== undefined && details !== null && !isObject(details)) {
 		return undefined
 	}
+	const input = tokenCount(inputTokens)
+	const output = tokenCount(outputTokens)
 	const cached = optionalTokenCount(details?.["cached_tokens"])
 	return input === undefined || output === undefined || cached === undefined || cached > input
 		? undefined
@@ -74,20 +77,8 @@ const openAICounts = (usage: Schema.JsonObject): ProviderTokenCounts | undefined
 			}
 }
 
-const chatCompletionCounts = (usage: Schema.JsonObject): ProviderTokenCounts | undefined => {
-	const input = tokenCount(usage["prompt_tokens"])
-	const output = tokenCount(usage["completion_tokens"])
-	const details = usage["prompt_tokens_details"]
-	const cached = isObject(details) ? optionalTokenCount(details["cached_tokens"]) : 0
-	return input === undefined || output === undefined || cached === undefined || cached > input
-		? undefined
-		: {
-				...emptyTokenCounts,
-				input_tokens: input - cached,
-				output_tokens: output,
-				cache_read_input_tokens: cached,
-			}
-}
+const chatCompletionCounts = (usage: Schema.JsonObject) =>
+	openAICounts(usage["prompt_tokens"], usage["completion_tokens"], usage["prompt_tokens_details"])
 
 const optionalTokenCount = (value: unknown): number | undefined =>
 	value === undefined || value === null ? 0 : tokenCount(value)
@@ -358,7 +349,11 @@ export const meteredModelStream = (
 									? anthropicCounts(usage, terminalOutput)
 									: undefined
 								: provider === "openai"
-									? openAICounts(usage)
+									? openAICounts(
+											usage["input_tokens"],
+											usage["output_tokens"],
+											usage["input_tokens_details"],
+										)
 									: undefined
 						await settle(counts)
 						if (cancelled) {
