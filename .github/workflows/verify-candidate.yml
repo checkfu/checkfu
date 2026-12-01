@@ -29,6 +29,7 @@ on:
           - project
           - machines
           - harnesses
+          - provider-turns
           - upgrade
           - coding-sdk-mcp
           - coding-cli-yaml
@@ -111,7 +112,7 @@ jobs:
     name: Verify (${{ matrix.group }})
     needs: packages
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.group == 'upgrade' && 34 || matrix.group == 'harnesses' && 16 || 10 }}
+    timeout-minutes: ${{ matrix.group == 'upgrade' && 34 || (matrix.group == 'harnesses' || matrix.group == 'provider-turns') && 16 || 10 }}
     strategy:
       fail-fast: false
       matrix:

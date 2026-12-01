@@ -188,7 +188,8 @@ jobs:
         run: git diff --exit-code
 
   # Builds the image of the sessions' machines and runs them under the runner's Docker.
-  # The PiSession and harness suites each start an Alchemy stack and run on dedicated runners.
+  # The PiSession and harness suites each start an Alchemy stack and run on dedicated runners;
+  # Harnesses.workerd.ts gets its own because it restarts its stack and leaves the runner short of memory.
   # The sandbox contract starts a machine for each clause, on Cloudflare's containers and on plain
   # Docker through the platform adapter. Other workerd files share one runner.
   workerd-tests:
@@ -196,8 +197,8 @@ jobs:
     needs: static
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    # Harness, turn executor and credential cases run serially in this leg.
-    timeout-minutes: ${{ matrix.leg.evidence == 'upgrade' && 34 || matrix.leg.name == 'harnesses' && 16 || 12 }}
+    # Harnesses.workerd.ts runs alone; turn executor and credential cases share the provider-turns leg.
+    timeout-minutes: ${{ matrix.leg.evidence == 'upgrade' && 34 || (matrix.leg.name == 'harnesses' || matrix.leg.name == 'provider-turns') && 16 || 12 }}
     strategy:
       fail-fast: false
       matrix:
@@ -210,6 +211,9 @@ jobs:
             mode: --full
           - name: harnesses
             evidence: harnesses
+            mode: --full
+          - name: provider-turns
+            evidence: provider-turns
             mode: --full
           - name: upgrade
             evidence: upgrade
@@ -335,7 +339,7 @@ jobs:
       - name: Derive the feature matrix from executed cases
         shell: bash
         run: |
-          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|upgrade|coding-sdk-mcp|coding-cli-yaml|domain)\.json' | sort)
+          mapfile -t reports < <(find .checkfu/results -type f -regextype posix-extended -regex '.*/(clients|ui|browser|mcp|api|project|machines|harnesses|provider-turns|upgrade|coding-sdk-mcp|coding-cli-yaml|domain)\.json' | sort)
           bun run verify report "${reports[@]}"
         env:
           CHECKFU_VERIFICATION_DIR: .checkfu/verification

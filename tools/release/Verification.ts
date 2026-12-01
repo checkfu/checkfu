@@ -13,6 +13,7 @@ const groupRunners = {
 	project: { cwd: "apps/api", script: "test:workerd" },
 	machines: { cwd: "apps/api", script: "test:workerd" },
 	harnesses: { cwd: "apps/api", script: "test:workerd" },
+	"provider-turns": { cwd: "apps/api", script: "test:workerd" },
 	upgrade: { cwd: "apps/api", script: "test:workerd" },
 	"coding-sdk-mcp": { cwd: "apps/api", script: "test:workerd" },
 	"coding-cli-yaml": { cwd: "apps/api", script: "test:workerd" },
@@ -1145,7 +1146,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	{
 		id: "provider-credential-custody",
 		feature: "provider-model-binding",
-		group: "harnesses",
+		group: "provider-turns",
 		file: suite.providerCredentials,
 		promise:
 			"Keep the pinned provider key through compatible Session runtime changes and explain revocation before recording another model request",
@@ -1167,7 +1168,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	...(["sdk", "cli", "yaml", "mcp"] as const).map((surface): Journey => ({
 		id: `provider-model-binding-${surface}`,
 		feature: "provider-model-binding",
-		group: "harnesses",
+		group: "provider-turns",
 		file: suite.providerCredentials,
 		usesPackageCandidates: true,
 		promise:
@@ -1643,7 +1644,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "deepseek-turn-executor",
-		group: "harnesses",
+		group: "provider-turns",
 		file: suite.turnExecutors,
 		requiredClauses: harnessContractClauses,
 		promise:
@@ -1654,7 +1655,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "opencode-turn-executor",
-		group: "harnesses",
+		group: "provider-turns",
 		file: suite.turnExecutors,
 		requiredClauses: harnessContractClauses,
 		promise:
@@ -1665,7 +1666,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "custom-turn-executor",
-		group: "harnesses",
+		group: "provider-turns",
 		file: suite.turnExecutors,
 		requiredClauses: harnessContractClauses,
 		promise:
@@ -1676,7 +1677,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "turn-executor-pin-outage",
-		group: "harnesses",
+		group: "provider-turns",
 		file: suite.turnExecutors,
 		promise:
 			"Fence an unsubmitted turn and recover a settled result when the harness pin cannot be read",
