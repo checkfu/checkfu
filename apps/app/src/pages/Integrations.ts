@@ -15,6 +15,7 @@ import {
 	InboundSource,
 	ListIncomingEndpoints,
 	ReadEndpointUrl,
+	ReloadEndpointAutomationChoices,
 	ReloadIncomingEndpoints,
 } from "../effect-ui/InboundData.ts"
 import { Navigate } from "../effect-ui/Navigation.ts"
@@ -27,6 +28,7 @@ import {
 	revealsSigningSecret,
 	revokeBinding,
 } from "../inbound-endpoints.ts"
+import { distinctOptionLabels } from "../option-labels.ts"
 
 const Setup = Component.lazy("InboundSetup", () =>
 	import("./InboundSetup.ts").then(({ InboundSetup }) => InboundSetup),
@@ -73,10 +75,14 @@ const Message = UiSchema.TaggedEnum({
 	Failed: { message: Schema.String, action: Schema.Literals(["create", "revoke"]) },
 	Retry: {},
 	More: {},
+	MoreAutomations: {},
+	RetryAutomations: {},
 	Navigate: { href: Schema.String },
 })
 const chooseAutomation = ({ value }: { readonly value: string }) =>
 	Message.SelectedAutomation({ id: value })
+const destinationKey = (selected: string | undefined) =>
+	selected === undefined ? {} : { selected }
 const finishSetup = {
 	webhook:
 		"Configure your sender with the endpoint URL and signing secret. Send a test event signed with Standard Webhooks.",
@@ -177,8 +183,7 @@ export const Integrations = Html.component({
 		endpoints: { query: ListIncomingEndpoints, args: () => ({}) },
 		destination: {
 			query: EndpointAutomationChoices,
-			args: ({ props: { automation } }) =>
-				automation === undefined ? {} : { selected: automation },
+			args: ({ props: { automation } }) => destinationKey(automation),
 		},
 		api: { query: ReadEndpointUrl, args: () => ({}) },
 	},
@@ -238,6 +243,11 @@ export const Integrations = Html.component({
 					? $.loadMore("endpoints")
 					: $.run(ReloadIncomingEndpoints.make()),
 			More: ($) => $.loadMore("endpoints"),
+			MoreAutomations: ($) => $.loadMore("destination"),
+			RetryAutomations: ($) =>
+				valueOf($.queries.destination)?.more._tag === "Failed"
+					? $.loadMore("destination")
+					: $.run(ReloadEndpointAutomationChoices.make(destinationKey($.props.automation))),
 			Navigate: ($, { href }) => $.run(Navigate.make({ href })),
 		},
 		view: (
@@ -260,8 +270,14 @@ export const Integrations = Html.component({
 			const url = valueOf(h.queries.api)
 			const error = errorOf(h.queries.endpoints)
 			const events = providerEvents(source)
-			const destinations = valueOf(h.queries.destination) ?? []
+			const destinationPage = valueOf(h.queries.destination)
+			const destinations = destinationPage?.items ?? []
 			const destination = destinations.find(({ id }) => id === automation)
+			const labelFor = distinctOptionLabels(
+				destinations.map(({ id, name }) => ({ id, text: name })),
+			)
+			const destinationFailed =
+				errorOf(h.queries.destination) !== undefined || destinationPage?.more._tag === "Failed"
 			const createAutomation = newEventAutomationHref(source)
 			const navigate = (href: string) => Message.Navigate({ href })
 			const displayUrl = (entry: typeof InboundEndpoint.Type, id: string) =>
@@ -357,7 +373,7 @@ export const Integrations = Html.component({
 																	.key(id)
 																	.attr("value", id)
 																	.selected(id === automation)
-																	.children(name),
+																	.children(labelFor({ id, text: name })),
 															),
 														),
 												]
@@ -368,11 +384,23 @@ export const Integrations = Html.component({
 									.children(
 										manualAutomation ? "Choose an automation by name" : "Enter an automation ID",
 									),
-								errorOf(h.queries.destination) === undefined
+								manualAutomation || !destinationFailed
 									? null
-									: h.p
-											.attrs(sx(ui.hint))
-											.children("Could not load automations. You can enter an automation ID."),
+									: Callout(h, "error", [
+											"Could not load automations. You can enter an automation ID. ",
+											Button(h, { type: "button", size: "sm", variant: "outline" })
+												.on("click", Message.RetryAutomations())
+												.children("Retry loading automations"),
+										]),
+								manualAutomation ||
+									destinationFailed ||
+									destinationPage === undefined ||
+									destinationPage.more._tag === "End"
+									? null
+									: Button(h, { type: "button", size: "sm", variant: "outline" })
+											.disabled(destinationPage.more._tag === "Loading")
+											.on("click", Message.MoreAutomations())
+											.children("Load more automations"),
 								actionLink(h, createAutomation, navigate(createAutomation), "outline").children(
 									"Create an on-demand automation",
 								),
@@ -549,6 +577,7 @@ export const Integrations = Html.component({
 			ReloadIncomingEndpoints.layer,
 			ReadEndpointUrl.layer,
 			EndpointAutomationChoices.layer,
+			ReloadEndpointAutomationChoices.layer,
 			Create.layer,
 			Revoke.layer,
 		]),
