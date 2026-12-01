@@ -111,6 +111,21 @@ it.skipIf(!required && !chrome)(
 							}
 							await click("Sign in")
 							await click("Edit workflow")
+							await until(
+								() =>
+									evaluate<boolean>(`(() => {
+									const recipes = [...document.querySelectorAll("summary")].find(summary => summary.textContent.trim() === "Start with a recipe")
+									if (!recipes) return false
+									recipes.parentElement.open = true
+									return true
+								})()`),
+								"the workflow recipe gallery",
+							)
+							await click("Revise a draft against criteria")
+							await see("next_action")
+							await click("Cancel")
+							expect((await client.automations.retrieve(automation.id)).start).toBe("agent")
+							await click("Edit workflow")
 							await click("Add condition")
 							await fill("workflow-sample", '{"action":"closed","title":"Log in"}')
 							await click("Test workflow")
