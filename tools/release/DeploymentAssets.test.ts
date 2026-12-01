@@ -26,7 +26,7 @@ vi.mock("../../apps/cli/scripts/Registry.ts", () => ({
 
 const sha256 = (bytes: Uint8Array) => "sha256:" + createHash("sha256").update(bytes).digest("hex")
 
-it("bundles the verified archives and the exact committed source once", async () => {
+it("writes only server assets and records the qualified client packages", async () => {
 	const scratch = await mkdtemp(join(tmpdir(), "checkfu-deployment-assets-"))
 	try {
 		const root = join(scratch, "source")
@@ -42,21 +42,21 @@ it("bundles the verified archives and the exact committed source once", async ()
 		await writeFile(join(root, path), lock)
 		git("add", "--", path)
 		git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-m", "Fixture")
-		const pack = (name: "checkfu" | "@checkfu/sdk", filename: string) => {
+		const pack = (name: "checkfu" | "@checkfu/sdk", version: string, filename: string) => {
 			const bytes = Buffer.from(`verified ${name} archive`)
 			return {
 				bytes,
 				metadata: {
 					name,
-					version: "1.2.3",
+					version,
 					filename,
 					size: bytes.length,
 					integrity: integrityOf(bytes),
 				},
 			}
 		}
-		const cli = pack("checkfu", "checkfu-1.2.3.tgz")
-		const sdk = pack("@checkfu/sdk", "checkfu-sdk-1.2.3.tgz")
+		const cli = pack("checkfu", "2.0.0", "checkfu-2.0.0.tgz")
+		const sdk = pack("@checkfu/sdk", "3.0.0", "checkfu-sdk-3.0.0.tgz")
 		const input = {
 			root,
 			directory,
@@ -71,27 +71,32 @@ it("bundles the verified archives and the exact committed source once", async ()
 		expect(await readdir(directory)).toEqual([])
 		await writeDeploymentAssets(input)
 		const bundle = join(directory, "deployment")
-		expect((await readdir(bundle)).sort()).toEqual(
-			[RELEASE_MANIFEST, RELEASE_SOURCE, cli.metadata.filename, sdk.metadata.filename].sort(),
-		)
+		expect((await readdir(bundle)).sort()).toEqual([RELEASE_MANIFEST, RELEASE_SOURCE])
 		const release = Schema.decodeSync(Schema.fromJsonString(DeploymentRelease))(
 			await readFile(join(bundle, RELEASE_MANIFEST), "utf8"),
 		)
 		const archive = join(bundle, RELEASE_SOURCE)
 		expect(execFileSync("tar", ["-xOzf", archive, `checkfu/${path}`])).toEqual(lock)
 		expect(release).toMatchObject({
+			tag: input.tag,
 			revision: input.source.commit,
 			source_digest: sha256(await readFile(archive)),
 			storage_lock_digest: sha256(lock),
 			workspace_image: "sha256:" + "a".repeat(64),
 			native_image: "sha256:" + "b".repeat(64),
-			cli: { integrity: cli.metadata.integrity },
-			sdk: { integrity: sdk.metadata.integrity },
+			cli: {
+				version: cli.metadata.version,
+				filename: cli.metadata.filename,
+				integrity: cli.metadata.integrity,
+			},
+			sdk: {
+				version: sdk.metadata.version,
+				filename: sdk.metadata.filename,
+				integrity: sdk.metadata.integrity,
+			},
 			upgrade_from: [upgradeFrom],
 			rollback_to: [],
 		})
-		expect(await readFile(join(bundle, cli.metadata.filename))).toEqual(cli.bytes)
-		expect(await readFile(join(bundle, sdk.metadata.filename))).toEqual(sdk.bytes)
 		await expect(writeDeploymentAssets(input)).rejects.toMatchObject({ code: "EEXIST" })
 		await writeFile(join(root, path), '{"committed":false}\n')
 		await expect(writeDeploymentAssets(input)).rejects.toThrow(
