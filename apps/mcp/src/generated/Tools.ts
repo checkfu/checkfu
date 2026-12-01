@@ -4590,6 +4590,34 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		},
 	},
 	{
+		name: "inbound_bindings_listBindings",
+		title: "List incoming endpoints without credential material",
+		description: "List incoming endpoints without credential material",
+		method: "GET",
+		path: "/v1/inbound_bindings",
+		readOnly: true,
+		idempotent: true,
+		destructive: false,
+		inputSchema: {
+			type: "object",
+			properties: {
+				query: {
+					type: "object",
+					properties: {
+						cursor: {
+							type: "string",
+							pattern: "^inb_[0-9a-f]{24}$",
+						},
+					},
+					required: [],
+					additionalProperties: false,
+				},
+			},
+			required: [],
+			additionalProperties: false,
+		},
+	},
+	{
 		name: "memoryStores_archiveMemoryStore",
 		title: "Archive a memory store",
 		description: "Make a memory store read-only and stop new sessions from attaching it",

@@ -845,9 +845,10 @@ export const journeys: ReadonlyArray<Journey> = [
 		group: "clients",
 		file: suite.clients,
 		promise:
-			"Install candidate packages outside the checkout and use strict TypeScript and JavaScript",
+			"Install candidate packages outside the checkout, verify SDK schema provenance, and exercise generated inbound clients",
 		surfaces: ["cli", "sdk"],
-		boundary: "installed candidate tarballs; supported Node; strict NodeNext consumer",
+		boundary:
+			"installed candidate tarballs; supported Node; strict NodeNext consumer; synthetic HTTP verification of inbound requests and replies",
 	},
 	{
 		id: "package-integrity",

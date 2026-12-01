@@ -134,6 +134,9 @@ const normalizeDatesToJson = (value: unknown): Schema.Json => {
 }
 
 export const toIsoJson = <T>(value: T): IsoDateTimes<T> => {
+	if (value === undefined) {
+		return asIsoDateTimes<T>(undefined)
+	}
 	// Byte results (files.content) pass through untouched: walking a typed array's indices
 	// would turn the bytes into a plain object.
 	if (ArrayBuffer.isView(value)) {

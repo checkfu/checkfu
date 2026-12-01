@@ -2895,6 +2895,304 @@ const filesRetrieveCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(filesRetrieveCommandSpec, flags),
 ).pipe(CommandWithDescription("Retrieve a file's name, type, size and sha256"))
 
+const inboundBindingsConfirmCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings confirm",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "confirm",
+	hasBody: true,
+	flags: [
+		{
+			propName: "bindingId",
+			flagName: "binding-id",
+			wireName: "binding_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundBindingsConfirmCommand = CommandMake(
+	"confirm",
+	{
+		bindingId: FlagString("binding-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("binding id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsConfirmCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Confirm a Notion webhook after verifying its subscription (accepts flags and/or JSON/YAML on stdin; verification_token is read only from stdin because it carries a secret)",
+	),
+)
+
+const inboundBindingsCreateCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings create",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "create",
+	hasBody: true,
+	flags: [
+		{
+			propName: "type",
+			flagName: "type",
+			wireName: "type",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "automationId",
+			flagName: "automation-id",
+			wireName: "automation_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "applicationId",
+			flagName: "application-id",
+			wireName: "application_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "guildId",
+			flagName: "guild-id",
+			wireName: "guild_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "channelId",
+			flagName: "channel-id",
+			wireName: "channel_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "publicKey",
+			flagName: "public-key",
+			wireName: "public_key",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "repositoryId",
+			flagName: "repository-id",
+			wireName: "repository_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "event",
+			flagName: "event",
+			wireName: "event",
+			location: "body",
+			kind: "literals",
+			required: false,
+		},
+		{
+			propName: "organizationId",
+			flagName: "organization-id",
+			wireName: "organization_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+		{
+			propName: "workspaceId",
+			flagName: "workspace-id",
+			wireName: "workspace_id",
+			location: "body",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const inboundBindingsCreateCommand = CommandMake(
+	"create",
+	{
+		type: FlagLiterals("type", ["webhook"]).pipe(
+			FlagWithDescription("Body field type"),
+			FlagOptional,
+		),
+		automationId: FlagString("automation-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field automation_id"),
+			FlagOptional,
+		),
+		applicationId: FlagString("application-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field application_id"),
+			FlagOptional,
+		),
+		guildId: FlagString("guild-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field guild_id"),
+			FlagOptional,
+		),
+		channelId: FlagString("channel-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field channel_id"),
+			FlagOptional,
+		),
+		publicKey: FlagString("public-key").pipe(
+			FlagWithDescription("Body field public_key"),
+			FlagOptional,
+		),
+		repositoryId: FlagString("repository-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field repository_id"),
+			FlagOptional,
+		),
+		event: FlagLiterals("event", [
+			"issues.opened",
+			"issues.closed",
+			"pull_request.opened",
+			"pull_request.closed",
+		]).pipe(FlagWithDescription("Body field event"), FlagOptional),
+		organizationId: FlagString("organization-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field organization_id"),
+			FlagOptional,
+		),
+		workspaceId: FlagString("workspace-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("Body field workspace_id"),
+			FlagOptional,
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsCreateCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Create a new binding. For Standard Webhooks and GitHub, save the signing secret returned by this call. (accepts flags and/or JSON/YAML on stdin)",
+	),
+)
+
+const inboundBindingsListCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings list",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "list",
+	hasBody: false,
+	flags: [
+		{
+			propName: "cursor",
+			flagName: "cursor",
+			wireName: "cursor",
+			location: "query",
+			kind: "string",
+			required: false,
+		},
+	],
+}
+
+const inboundBindingsListCommand = CommandMake(
+	"list",
+	{
+		cursor: FlagString("cursor").pipe(FlagWithDescription("Query parameter cursor"), FlagOptional),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsListCommandSpec, flags),
+).pipe(CommandWithDescription("List incoming endpoints without credential material"))
+
+const inboundBindingsRevokeCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings revoke",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "revoke",
+	hasBody: false,
+	flags: [
+		{
+			propName: "bindingId",
+			flagName: "binding-id",
+			wireName: "binding_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundBindingsRevokeCommand = CommandMake(
+	"revoke",
+	{
+		bindingId: FlagString("binding-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("binding id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsRevokeCommandSpec, flags),
+).pipe(CommandWithDescription("Revoke a signed endpoint"))
+
+const inboundBindingsSetSigningSecretCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings set-signing-secret",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "set_signing_secret",
+	hasBody: true,
+	flags: [
+		{
+			propName: "bindingId",
+			flagName: "binding-id",
+			wireName: "binding_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundBindingsSetSigningSecretCommand = CommandMake(
+	"set-signing-secret",
+	{
+		bindingId: FlagString("binding-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("binding id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsSetSigningSecretCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Install or replace a Linear webhook signing secret (accepts flags and/or JSON/YAML on stdin; signing_secret is read only from stdin because it carries a secret)",
+	),
+)
+
+const inboundBindingsSetupCommandSpec: GeneratedOperationDescriptor = {
+	cliLabel: "inbound-bindings setup",
+	apiGroup: "inbound_bindings",
+	apiEndpoint: "setup",
+	hasBody: false,
+	flags: [
+		{
+			propName: "bindingId",
+			flagName: "binding-id",
+			wireName: "binding_id",
+			location: "path",
+			kind: "string",
+			required: true,
+		},
+	],
+}
+
+const inboundBindingsSetupCommand = CommandMake(
+	"setup",
+	{
+		bindingId: FlagString("binding-id").pipe(
+			FlagWithMetavar("ID"),
+			FlagWithDescription("binding id parameter"),
+		),
+	},
+	(flags) => invokeGeneratedOperation(inboundBindingsSetupCommandSpec, flags),
+).pipe(
+	CommandWithDescription(
+		"Read Notion webhook setup and its pending verification token, when available.",
+	),
+)
+
 const memoryStoresArchiveCommandSpec: GeneratedOperationDescriptor = {
 	cliLabel: "memory-stores archive",
 	apiGroup: "memory_stores",
@@ -5841,6 +6139,7 @@ export const buildGeneratedResourceCommands = <
 	const AutomationsRunsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const EnvironmentsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const FilesExtras extends ReadonlyArray<Command.Any> = readonly [],
+	const InboundBindingsExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const MemoryStoresMemoriesExtras extends ReadonlyArray<Command.Any> = readonly [],
 	const ModelsExtras extends ReadonlyArray<Command.Any> = readonly [],
@@ -5865,6 +6164,7 @@ export const buildGeneratedResourceCommands = <
 	readonly "automations:runs"?: AutomationsRunsExtras
 	readonly environments?: EnvironmentsExtras
 	readonly files?: FilesExtras
+	readonly "inbound-bindings"?: InboundBindingsExtras
 	readonly "memory-stores"?: MemoryStoresExtras
 	readonly "memory-stores:memories"?: MemoryStoresMemoriesExtras
 	readonly models?: ModelsExtras
@@ -5981,6 +6281,18 @@ export const buildGeneratedResourceCommands = <
 				filesListCommand,
 				filesRetrieveCommand,
 				...(extras?.["files"] ?? ([] as const)),
+			]),
+		),
+		CommandMake("inbound-bindings").pipe(
+			CommandWithDescription("Manage inbound-bindings"),
+			CommandWithSubcommands([
+				inboundBindingsConfirmCommand,
+				inboundBindingsCreateCommand,
+				inboundBindingsListCommand,
+				inboundBindingsRevokeCommand,
+				inboundBindingsSetSigningSecretCommand,
+				inboundBindingsSetupCommand,
+				...(extras?.["inbound-bindings"] ?? ([] as const)),
 			]),
 		),
 		CommandMake("memory-stores").pipe(

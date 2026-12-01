@@ -9695,7 +9695,15 @@
 					}
 				},
 				"summary": "List incoming endpoints without credential material",
-				"x-forge-skip": true
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": {
+					"group": "inbound_bindings",
+					"endpoint": "list"
+				},
+				"x-checkfu-mcp": {
+					"name": "inbound_bindings_listBindings"
+				}
 			},
 			"post": {
 				"tags": ["inbound_bindings"],
@@ -10177,6 +10185,7 @@
 						}
 					}
 				},
+				"description": "Create a new binding. For Standard Webhooks and GitHub, save the signing secret returned by this call.",
 				"summary": "Create a signed endpoint for an automation",
 				"requestBody": {
 					"content": {
@@ -10318,7 +10327,13 @@
 					},
 					"required": true
 				},
-				"x-forge-skip": true
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": {
+					"group": "inbound_bindings",
+					"endpoint": "create"
+				},
+				"x-checkfu-mcp": false
 			}
 		},
 		"/v1/inbound_bindings/{binding_id}/setup": {
@@ -10704,8 +10719,15 @@
 						}
 					}
 				},
+				"description": "Read Notion webhook setup and its pending verification token, when available.",
 				"summary": "Read the status of incoming endpoint setup",
-				"x-forge-skip": true
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "setup",
+				"x-checkfu-endpoint": {
+					"group": "inbound_bindings",
+					"endpoint": "setup"
+				},
+				"x-checkfu-mcp": false
 			}
 		},
 		"/v1/inbound_bindings/{binding_id}/confirm": {
@@ -11179,6 +11201,7 @@
 										"type": "string",
 										"format": "password",
 										"writeOnly": true,
+										"x-forge-sensitive": true,
 										"pattern": "^[A-Za-z0-9_-]{20,512}$"
 									}
 								},
@@ -11189,7 +11212,13 @@
 					},
 					"required": true
 				},
-				"x-forge-skip": true
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "confirm",
+				"x-checkfu-endpoint": {
+					"group": "inbound_bindings",
+					"endpoint": "confirm"
+				},
+				"x-checkfu-mcp": false
 			}
 		},
 		"/v1/inbound_bindings/{binding_id}/signing_secret": {
@@ -11663,6 +11692,7 @@
 										"type": "string",
 										"format": "password",
 										"writeOnly": true,
+										"x-forge-sensitive": true,
 										"pattern": "^[!-~]{16,512}$"
 									}
 								},
@@ -11673,7 +11703,14 @@
 					},
 					"required": true
 				},
-				"x-forge-skip": true
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "setSigningSecret",
+				"x-checkfu-endpoint": {
+					"group": "inbound_bindings",
+					"endpoint": "set_signing_secret"
+				},
+				"x-checkfu-idempotent": false,
+				"x-checkfu-mcp": false
 			}
 		},
 		"/v1/inbound_bindings/{binding_id}": {
@@ -12041,7 +12078,13 @@
 					}
 				},
 				"summary": "Revoke a signed endpoint",
-				"x-forge-skip": true
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "revoke",
+				"x-checkfu-endpoint": {
+					"group": "inbound_bindings",
+					"endpoint": "revoke"
+				},
+				"x-checkfu-mcp": false
 			}
 		},
 		"/v1/incoming/{binding_id}": {

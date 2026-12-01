@@ -2551,12 +2551,12 @@ const InboundAccountId = Schema.String.check(
 	Schema.isPattern(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu),
 )
 const NotionVerificationToken = Schema.Redacted(
-	Schema.String.annotate({ format: "password", writeOnly: true }).check(
+	Schema.String.annotate({ format: "password", writeOnly: true, "x-forge-sensitive": true }).check(
 		Schema.isPattern(/^[A-Za-z0-9_-]{20,512}$/u),
 	),
 )
 const LinearSigningSecret = Schema.Redacted(
-	Schema.String.annotate({ format: "password", writeOnly: true }).check(
+	Schema.String.annotate({ format: "password", writeOnly: true, "x-forge-sensitive": true }).check(
 		Schema.isPattern(/^[!-~]{16,512}$/u),
 	),
 )
@@ -2609,7 +2609,12 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "List incoming endpoints without credential material")
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "list",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "list" },
+				"x-checkfu-mcp": { name: "inbound_bindings_listBindings" },
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("create", "/v1/inbound_bindings", {
@@ -2618,7 +2623,16 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Create a signed endpoint for an automation")
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+			.annotate(
+				OpenApi.Description,
+				"Create a new binding. For Standard Webhooks and GitHub, save the signing secret returned by this call.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "create",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "create" },
+				"x-checkfu-mcp": false,
+			}),
 	)
 	.add(
 		HttpApiEndpoint.get("setup", "/v1/inbound_bindings/:binding_id/setup", {
@@ -2627,7 +2641,16 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Read the status of incoming endpoint setup")
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+			.annotate(
+				OpenApi.Description,
+				"Read Notion webhook setup and its pending verification token, when available.",
+			)
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "setup",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "setup" },
+				"x-checkfu-mcp": false,
+			}),
 	)
 	.add(
 		HttpApiEndpoint.post("confirm", "/v1/inbound_bindings/:binding_id/confirm", {
@@ -2637,7 +2660,12 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Confirm a Notion webhook after verifying its subscription")
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "confirm",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "confirm" },
+				"x-checkfu-mcp": false,
+			}),
 	)
 	.add(
 		HttpApiEndpoint.put("set_signing_secret", "/v1/inbound_bindings/:binding_id/signing_secret", {
@@ -2647,7 +2675,13 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			error: BodyErrors,
 		})
 			.annotate(OpenApi.Summary, "Install or replace a Linear webhook signing secret")
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "setSigningSecret",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "set_signing_secret" },
+				"x-checkfu-idempotent": false,
+				"x-checkfu-mcp": false,
+			}),
 	)
 	.add(
 		HttpApiEndpoint.delete("revoke", "/v1/inbound_bindings/:binding_id", {
@@ -2656,7 +2690,12 @@ const InboundBindings = HttpApiGroup.make("inbound_bindings")
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Revoke a signed endpoint")
-			.annotate(OpenApi.Override, { "x-forge-skip": true }),
+			.annotate(OpenApi.Override, {
+				"x-forge-group-name": "inboundBindings",
+				"x-forge-method-name": "revoke",
+				"x-checkfu-endpoint": { group: "inbound_bindings", endpoint: "revoke" },
+				"x-checkfu-mcp": false,
+			}),
 	)
 	.middleware(Authentication)
 

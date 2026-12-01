@@ -49,6 +49,7 @@ export interface SurfaceOperation {
 	readonly supportsIdempotencyKey: boolean
 	readonly requiresIdempotencyKey: boolean
 	readonly supportsPending: boolean
+	readonly noContent: boolean
 	readonly kind: SurfaceOperationKind
 	readonly retrySafety: SurfaceRetrySafety
 	readonly sse: SurfaceSseSpec | undefined
@@ -405,6 +406,8 @@ const buildOperation = (group: Group, method: Method): SurfaceOperation => {
 	const sse = detectSse(method, queryParams, endpointRef)
 	const kind: SurfaceOperationKind =
 		sse !== undefined ? "sse" : isPaginated(method, queryParams) ? "paginated" : "unary"
+	const noContent =
+		kind === "unary" && method.responses.some((r) => r.status === "204" && r.contents.length === 0)
 
 	const declared = method.extension("x-checkfu-idempotent")
 	const retrySafety: SurfaceRetrySafety =
@@ -438,6 +441,7 @@ const buildOperation = (group: Group, method: Method): SurfaceOperation => {
 		supportsIdempotencyKey,
 		requiresIdempotencyKey,
 		supportsPending,
+		noContent,
 		kind,
 		retrySafety,
 		sse,

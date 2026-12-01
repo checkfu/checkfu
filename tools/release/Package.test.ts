@@ -138,6 +138,10 @@ beforeAll(async () => {
 		join(consumer, "Consumer.mjs"),
 	)
 	await copyFile(
+		fileURLToPath(new URL("fixtures/InboundSdk.mjs", import.meta.url)),
+		join(consumer, "InboundSdk.mjs"),
+	)
+	await copyFile(
 		fileURLToPath(new URL("fixtures/Cli.mjs", import.meta.url)),
 		join(consumer, "Cli.mjs"),
 	)
@@ -390,6 +394,7 @@ it(
 		expect((await lstat(join(consumer, "node_modules", "@checkfu", "sdk"))).isSymbolicLink()).toBe(
 			false,
 		)
+		const installedSdk = join(consumer, "node_modules", "@checkfu", "sdk")
 		const sdk = Schema.decodeSync(
 			Schema.fromJsonString(
 				Schema.Struct({
@@ -398,11 +403,14 @@ it(
 					engines: Schema.Struct({ node: Schema.String }),
 					exports: Schema.Record(
 						Schema.String,
-						Schema.Struct({ types: Schema.String, default: Schema.String }),
+						Schema.Union([
+							Schema.String,
+							Schema.Struct({ types: Schema.String, default: Schema.String }),
+						]),
 					),
 				}),
 			),
-		)(await readFile(join(consumer, "node_modules", "@checkfu", "sdk", "package.json"), "utf8"))
+		)(await readFile(join(installedSdk, "package.json"), "utf8"))
 		expect(sdk.version).toBe(sdkVersion)
 		expect(sdk.engines.node).toBe(">=22.0.0")
 		expect(Object.keys(sdk.exports)).toEqual(
@@ -415,6 +423,26 @@ it(
 			]),
 		)
 		expect(Object.keys(sdk.exports).some((key) => key.includes("*"))).toBe(false)
+		expect(sdk.exports["./openapi.json"]).toBe("./openapi.json")
+		expect(sdk.exports["./provenance.json"]).toBe("./provenance.json")
+		const { commit, source } = Schema.decodeSync(
+			Schema.fromJsonString(Schema.Struct({ commit: Schema.String, source: Schema.String })),
+		)(await readFile(recordPath, "utf8"))
+		const openapi = await readFile(join(installedSdk, "openapi.json"))
+		expect(openapi.equals(await readFile(join(repoRoot, "apps/api/public/openapi.json")))).toBe(
+			true,
+		)
+		expect(JSON.parse(await readFile(join(installedSdk, "provenance.json"), "utf8"))).toEqual({
+			version: sdkVersion,
+			commit,
+			source,
+			openapi: { sha256: createHash("sha256").update(openapi).digest("hex") },
+		})
+		await execute(consumerNode, [join(consumer, "InboundSdk.mjs"), cli], {
+			cwd: consumer,
+			env: env(),
+			timeout: 30_000,
+		})
 		const cliManifest = Schema.decodeSync(
 			Schema.fromJsonString(Schema.Struct({ engines: Schema.Struct({ node: Schema.String }) })),
 		)(await readFile(join(consumer, "node_modules", "checkfu", "package.json"), "utf8"))

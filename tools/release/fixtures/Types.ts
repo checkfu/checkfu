@@ -1,7 +1,8 @@
-import Checkfu, { CheckfuClient, NotFoundError } from "@checkfu/sdk"
+import Checkfu, { CheckfuClient, NotFoundError, secret } from "@checkfu/sdk"
 import type { BodyOf, JsonAgent, JsonSession, JsonSessionEvent, Op } from "@checkfu/sdk"
 import { CheckfuApi } from "@checkfu/sdk/Api"
 import { CustomHarnessRequest, CustomHarnessResponse } from "@checkfu/sdk/CustomHarness"
+import { createFetchClient } from "@checkfu/sdk/fetch"
 import { ArtifactId } from "@checkfu/sdk/Schemas"
 import * as Effect from "effect/Effect"
 import * as Redacted from "effect/Redacted"
@@ -10,6 +11,17 @@ import * as Stream from "effect/Stream"
 
 const body: BodyOf<Op<"agents.create">> = { name: "Published SDK", model: "gpt-4o-mini" }
 const client = new Checkfu({ apiKey: "type-check", baseUrl: "https://example.com" })
+export const inboundBindings = (binding_id: string) => {
+	const request = createFetchClient()
+	const revoke: Promise<void> = request("inboundBindings.revoke", { path: { binding_id } })
+	const confirm: Promise<void> = client.inboundBindings.confirm(binding_id, {
+		verification_token: secret("notion-fixture-token"),
+	})
+	const setSigningSecret: Promise<void> = client.inboundBindings.setSigningSecret(binding_id, {
+		signing_secret: secret("linear-fixture-secret"),
+	})
+	return { revoke, confirm, setSigningSecret }
+}
 const created = async (): Promise<JsonAgent> =>
 	client.waitForPending(await client.agents.create(body))
 const sessionHistory = async (
