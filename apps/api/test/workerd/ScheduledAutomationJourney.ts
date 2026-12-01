@@ -39,6 +39,22 @@ export const automationBody = ({
 		mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: credentialId }],
 	}) as const
 
+interface AutomationContextEdit {
+	readonly message: string
+	readonly credentialId: string
+	readonly vaultId: string
+}
+
+export const automationContextEdit = ({
+	message,
+	credentialId,
+	vaultId,
+}: AutomationContextEdit) => ({
+	initial_events: [userMessage(message)],
+	mcp_server_credentials: [{ mcp_server_name: "docs", credential_id: credentialId }],
+	vault_ids: [vaultId],
+})
+
 interface QueuedRun {
 	readonly id: string
 	readonly run: number
@@ -48,7 +64,7 @@ interface QueuedRun {
 export interface ScheduleDriver {
 	readonly upload: (filename: string, text: string, agentId: string) => Promise<string>
 	readonly create: (input: ScheduleRequest) => Promise<string>
-	readonly edit: (id: string, revision: number, message: string) => Promise<void>
+	readonly edit: (id: string, revision: number, change: AutomationContextEdit) => Promise<void>
 	readonly run: (id: string) => Promise<QueuedRun>
 	readonly openRun?: (
 		automationId: string,
@@ -99,10 +115,10 @@ export async function scheduledAutomationJourney({
 			expect([201, 202], JSON.stringify(opened.body)).toContain(opened.status)
 			return opened.body.id
 		},
-		edit: async (id, revision, message) => {
+		edit: async (id, revision, change) => {
 			const changed = await apiJson(`/v1/automations/${id}`, {
 				method: "POST",
-				body: { revision, initial_events: [userMessage(message)] },
+				body: { revision, ...automationContextEdit(change) },
 			})
 			expect([200, 202], JSON.stringify(changed.body)).toContain(changed.status)
 		},
@@ -116,7 +132,8 @@ export async function scheduledAutomationJourney({
 		},
 	}
 	const token = "tok_scheduled_mcp_secret"
-	const mcp = await startFakeMcpServer([token], { modern: true })
+	const replacementToken = "tok_follow_up_mcp_secret"
+	const mcp = await startFakeMcpServer([token, replacementToken], { modern: true })
 	let automationId: string | undefined
 	try {
 		const store = await createResource<{ readonly id: string }>("/v1/memory_stores", {
@@ -125,18 +142,17 @@ export async function scheduledAutomationJourney({
 		const vault = await createResource<{ readonly id: string }>("/v1/vaults", {
 			display_name: "Scheduled access",
 		})
-		const credential = await createResource<{ readonly id: string }>(
-			`/v1/vaults/${vault.id}/credentials`,
-			{
-				display_name: "Scheduled documents",
+		const createDocsCredential = (vaultId: string, display_name: string, key: string) =>
+			createResource<{ readonly id: string }>(`/v1/vaults/${vaultId}/credentials`, {
+				display_name,
 				auth: {
 					type: "static_secret",
 					scope: { match: "exact", targets: [mcp.url] },
 					send: { type: "header", name: "Authorization", value: "Bearer {token}" },
-					token,
+					token: key,
 				},
-			},
-		)
+			})
+		const credential = await createDocsCredential(vault.id, "Scheduled documents", token)
 		const agent = await createResource<{ readonly id: string }>("/v1/agents", {
 			name: "Scheduled source reviewer",
 			model: "gpt-4o-mini",
@@ -295,8 +311,20 @@ export async function scheduledAutomationJourney({
 			])
 			expect(JSON.stringify([session, events, workerLogs])).not.toContain(token)
 
+			const replacementVault = await createResource<{ readonly id: string }>("/v1/vaults", {
+				display_name: "Follow-up access",
+			})
+			const replacement = await createDocsCredential(
+				replacementVault.id,
+				"Follow-up documents",
+				replacementToken,
+			)
 			const saved = await owner.automations.retrieve(automationId)
-			await driver.edit(automationId, saved.revision, laterPrompt)
+			await driver.edit(automationId, saved.revision, {
+				message: laterPrompt,
+				credentialId: replacement.id,
+				vaultId: replacementVault.id,
+			})
 			const queued = await driver.run(automationId)
 			expect(queued.run).toBe(run.run + 1)
 			expect(queued.id).not.toBe(run.id)
@@ -331,7 +359,12 @@ export async function scheduledAutomationJourney({
 					updated_at: mount.updated_at,
 				})
 			}
-			expect(laterSession.mcp_server_credentials).toEqual(session.mcp_server_credentials)
+			expect(laterSession.mcp_server_credentials).toEqual([
+				{ mcp_server_name: "docs", credential_id: replacement.id, vault_id: replacementVault.id },
+			])
+			expect((await owner.sessions.retrieve(run.session_id)).mcp_server_credentials).toEqual(
+				session.mcp_server_credentials,
+			)
 			const laterEvents = await listAllEvents(queued.session_id)
 			expect(laterEvents.filter((event) => event.type === "user.message")).toEqual([
 				expect.objectContaining({ content: [{ type: "text", text: laterPrompt }] }),
@@ -347,9 +380,11 @@ export async function scheduledAutomationJourney({
 			expect(await storedMemories(store.id)).toEqual({ "/review.md": laterNote })
 			expect(mcp.calls.map((call) => [call.tool, call.arguments, call.token])).toEqual([
 				["echo", { text: "scheduled-review" }, token],
-				["echo", { text: "follow-up-review" }, token],
+				["echo", { text: "follow-up-review" }, replacementToken],
 			])
-			expect(JSON.stringify([laterSession, laterEvents, workerLogs])).not.toContain(token)
+			const visible = JSON.stringify([laterSession, laterEvents, workerLogs])
+			expect(visible).not.toContain(token)
+			expect(visible).not.toContain(replacementToken)
 		} finally {
 			await owner.close()
 		}
