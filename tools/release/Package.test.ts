@@ -309,7 +309,7 @@ it(
 			)
 			expect(requests[1]).toBe(sourceUrl)
 			expect(result).toMatchObject({ code: 7 })
-			expect(message).toContain(sourceUrl)
+			expect(message).toContain("Deployment asset download failed (HTTP 503)")
 			expect(message).toMatch(/retry/i)
 		}
 	},
