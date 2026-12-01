@@ -10,8 +10,8 @@ import * as Predicate from "effect/Predicate"
 import * as Schedule from "effect/Schedule"
 import * as Schema from "effect/Schema"
 import * as Stream from "effect/Stream"
-import { CheckfuApi, ClientEventId } from "./Api.ts"
-import type { CheckfuHttpApiClient, PendingResource } from "./Api.ts"
+import { CheckfuApi } from "./Api.ts"
+import type { CheckfuHttpApiClient, ClientEventId, PendingResource } from "./Api.ts"
 import {
 	asEndpointSseEvent,
 	asEndpointSseStream,
@@ -43,6 +43,7 @@ import {
 	mapRawClientError,
 } from "./Errors.ts"
 import type { CheckfuSdkError } from "./Errors.ts"
+import { idempotencyHeaderError } from "./IdempotencyKey.ts"
 import { snapshotSessionStreamOptions, streamApiSse, streamSessionEvents } from "./Sse.ts"
 import type { AnySessionEventsStreamOptions, StreamSessionEventsOptions } from "./Sse.ts"
 import {
@@ -319,17 +320,21 @@ export const decodeEndpointParams = <G extends ApiGroupName, E extends ApiEndpoi
 	)
 }
 
-const decodeClientIdempotencyKey = (key: string): Effect.Effect<ClientEventId, BadRequestError> =>
-	Schema.decodeEffect(ClientEventId)(key).pipe(
-		Effect.mapError(
-			(err) =>
-				new BadRequestError({
-					status: 400,
-					errorType: "invalid_request_error",
-					message: `Invalid idempotencyKey: ${err.message}`,
-				}),
-		),
+const validateClientIdempotencyKey = (
+	key: string,
+): Effect.Effect<ClientEventId, BadRequestError> => {
+	const error = idempotencyHeaderError(key)
+	if (error === undefined) {
+		return Effect.succeed(key)
+	}
+	return Effect.fail(
+		new BadRequestError({
+			status: 400,
+			errorType: "invalid_request_error",
+			message: `Invalid idempotencyKey: ${error}.`,
+		}),
 	)
+}
 
 export const resolveCallIdempotencyKey = (
 	runtime: EffectSdkRuntime,
@@ -337,10 +342,10 @@ export const resolveCallIdempotencyKey = (
 ): Effect.Effect<ClientEventId | undefined, BadRequestError> => {
 	const perCallHeader = lookupHeader(options?.headers, "idempotency-key")
 	if (perCallHeader !== undefined) {
-		return perCallHeader === null ? Effect.undefined : decodeClientIdempotencyKey(perCallHeader)
+		return perCallHeader === null ? Effect.undefined : validateClientIdempotencyKey(perCallHeader)
 	}
 	if (options?.idempotencyKey !== undefined) {
-		return decodeClientIdempotencyKey(options.idempotencyKey)
+		return validateClientIdempotencyKey(options.idempotencyKey)
 	}
 	if (
 		!runtime.autoIdempotencyKey ||
@@ -348,7 +353,7 @@ export const resolveCallIdempotencyKey = (
 	) {
 		return Effect.undefined
 	}
-	return Effect.flatMap(runtime.generateIdempotencyKey, decodeClientIdempotencyKey)
+	return Effect.flatMap(runtime.generateIdempotencyKey, validateClientIdempotencyKey)
 }
 
 export const resolveRequiredIdempotencyKey = (

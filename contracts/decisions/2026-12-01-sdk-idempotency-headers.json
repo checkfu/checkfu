@@ -1,0 +1,7 @@
+{
+	"before": "e79ce0aa18a80cb5954b00c16d4055b4f244214ef520614a3e94261abfc80dfe",
+	"after": "7c997c6094b83b7e2d0bd0638d9d1bfa1ecc831158f17b324ddeb04c995d7770",
+	"change": "The SDK rejects idempotency keys that cannot be sent as HTTP header values before transport or File buffering.",
+	"compatibility": "Promise and Effect calls report a local BadRequestError. The fetch client reports a local Error. Endpoint types, the SDK export map, and the JSON event ID grammar are unchanged.",
+	"evidence": "The SDK, File transfer, and fetch tests reject invalid header bytes without reading a Blob or calling an adapter. Valid generated keys and request bytes survive a transport retry."
+}

@@ -183,9 +183,24 @@ describe("the fetch client", () => {
 				"Invalid idempotencyKey: must be 1 to 128 characters with no leading or trailing whitespace.",
 			)
 		}
+		for (const idempotencyKey of [
+			"business-界",
+			"job\nsecond-line",
+			"job\0bad",
+			"job\u0001key",
+			"job\u007fkey",
+		]) {
+			await expect(request("agents.create", { body, idempotencyKey })).rejects.toThrow(
+				new Error("Invalid idempotencyKey: must be valid text for an HTTP header."),
+			)
+		}
 		expect(sent).toEqual([])
 		await request("agents.create", { body, idempotencyKey: "k".repeat(128) })
-		expect(sent.map((call) => call.headers.get("idempotency-key"))).toEqual(["k".repeat(128)])
+		await request("agents.create", { body, idempotencyKey: "café\tjob" })
+		expect(sent.map((call) => call.headers.get("idempotency-key"))).toEqual([
+			"k".repeat(128),
+			"café\tjob",
+		])
 	})
 
 	it("refuses an idempotency key on an operation that does not deduplicate by one", async () => {

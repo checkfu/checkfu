@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import * as Effect from "effect/Effect"
 import { Checkfu } from "../src/Checkfu.ts"
 import { CheckfuClient } from "../src/Client.ts"
+import { BadRequestError } from "../src/Errors.ts"
 import type { UploadFileParams } from "../src/FileTransfer.ts"
 import { MAX_FILE_BYTES } from "../src/Limits.ts"
 
@@ -20,9 +21,9 @@ const upload = async (
 	facade: "promise" | "effect",
 	fetch: typeof globalThis.fetch,
 	params: UploadFileParams,
+	options = { idempotencyKey: "same-upload" },
 ) => {
 	const config = { apiKey: "ck_test_key", baseUrl: "http://localhost:1337", fetch, maxRetries: 1 }
-	const options = { idempotencyKey: "same-upload" }
 	if (facade === "promise") {
 		const client = new Checkfu(config)
 		try {
@@ -151,6 +152,32 @@ describe("files.upload / files.content (hand-written: Forge skips byte bodies)",
 	})
 
 	describe.each(["promise", "effect"] as const)("%s upload retries", (facade) => {
+		it.each([" ", "file-界", "file\u0001key", "file\u007fkey"])(
+			"rejects an unusable upload key before reading the Blob (%j)",
+			async (key) => {
+				let reads = 0
+				let calls = 0
+				class CountedBlob extends Blob {
+					override arrayBuffer() {
+						reads++
+						return super.arrayBuffer()
+					}
+				}
+				await expect(
+					upload(
+						facade,
+						async () => {
+							calls++
+							return Response.json(file, { status: 201 })
+						},
+						{ body: new CountedBlob(["abc"]), filename: "report.txt" },
+						{ idempotencyKey: key },
+					),
+				).rejects.toBeInstanceOf(BadRequestError)
+				expect({ reads, calls }).toEqual({ reads: 0, calls: 0 })
+			},
+		)
+
 		it.each(["buffer", "view", "blob"] as const)(
 			"keeps the original %s and metadata",
 			async (kind) => {
