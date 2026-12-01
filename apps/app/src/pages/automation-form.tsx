@@ -15,6 +15,7 @@ import type * as React from "react"
 import { checkfu, errorMessage } from "../api.ts"
 import { emptyDraft, localTimezone, scheduledBody } from "../automation-draft.ts"
 import type { AutomationDraft } from "../automation-draft.ts"
+import { cronExpressionDescription } from "../automation-labels.ts"
 import { OptionPicker } from "../option-picker.tsx"
 import type { Choices } from "../option-picker.tsx"
 import { agentChoices, environmentChoices } from "../queries.ts"
@@ -265,10 +266,7 @@ export function AutomationForm({
 					/>
 				</Field>
 				<div {...stylex.props(styles.columns)}>
-					<Field
-						label="Schedule"
-						description="A five-field cron expression that names one minute, such as 0 9 * * 1-5."
-					>
+					<Field label="Schedule" description={cronExpressionDescription}>
 						<Input
 							required
 							xstyle={ui.code}
