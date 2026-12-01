@@ -1,9 +1,24 @@
-import type { AgentHarness } from "@checkfu/sdk/Schemas"
+import type { AgentHarness, AgentTool } from "@checkfu/sdk/Schemas"
 import { findProvider } from "@checkfu/pi-providers/catalog"
 import type { ProviderSpec, ResolvedModelSpecifier } from "@checkfu/pi-providers/catalog"
 import { resolveCatalogModel } from "../Pi/PiCatalog.ts"
 
 export const CUSTOM_MANAGED_MODEL_PREFIX = "checkfu/"
+export const CUSTOM_MANAGED_MODEL_TOOL_NAME = "checkfu_generate_text"
+
+export const declaresManagedModelTool = (tools: ReadonlyArray<AgentTool>): boolean =>
+	tools.some((tool) => tool.type === "custom" && tool.name === CUSTOM_MANAGED_MODEL_TOOL_NAME)
+
+export const managedModelToolConflict = (
+	harness: AgentHarness,
+	model: string,
+	tools: ReadonlyArray<AgentTool>,
+): string | null =>
+	harness === "custom" &&
+	model.startsWith(CUSTOM_MANAGED_MODEL_PREFIX) &&
+	declaresManagedModelTool(tools)
+		? `The custom tool "${CUSTOM_MANAGED_MODEL_TOOL_NAME}" is reserved when using a Checkfu-managed model.`
+		: null
 
 export const resolveCustomManagedModel = (id: string) => {
 	if (!id.startsWith(CUSTOM_MANAGED_MODEL_PREFIX)) {
