@@ -17,11 +17,12 @@ import { AdmitAutomationDecision } from "@checkfu/domain/Automation/AdmitAutomat
 import { ArchiveAutomation } from "@checkfu/domain/Automation/ArchiveAutomation.command"
 import { AutomationArchivedError } from "@checkfu/domain/Automation/AutomationArchived.rejection"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import type { AutomationState } from "@checkfu/domain/Automation/Automation.aggregate"
 import { AutomationId, automationRunId } from "@checkfu/domain/Automation/Automation.id"
 import { AUTOMATION_CAPACITY } from "@checkfu/domain/Automation/AutomationCapacity.id"
 import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
-import { pendingRun, pendingRuns } from "@checkfu/domain/Automation/AutomationRunLedger"
+import { pendingRun } from "@checkfu/domain/Automation/AutomationRunLedger"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
 import { RequestAutomationRunCancellation } from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
 import { makeAutomationRunProgressReader } from "@checkfu/domain/Automation/AutomationRunProgress.view"
@@ -105,6 +106,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as DateTime from "effect/DateTime"
 import type * as Duration from "effect/Duration"
 import * as Effect from "effect/Effect"
+import * as Iterable from "effect/Iterable"
 import * as Stream from "effect/Stream"
 import { WaitTimeout } from "@alchemy.run/domain"
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder"
@@ -548,6 +550,46 @@ const updateReceiptRevision = (
 ): number => reply?.revision ?? events[0]?.revision ?? expectedRevision
 
 const UPDATE_RETRIES = 3
+const RUN_HISTORY_BATCH_SIZE = 50
+const RUN_HISTORY_MAX_BATCHES = 4
+
+type ActiveRunStatus = "queued" | "running" | "waiting"
+
+function* pendingRunNumbers(
+	state: AutomationState,
+	after: number | undefined,
+	order: "asc" | "desc",
+) {
+	if (state.reported >= state.runs) {
+		return
+	}
+	// The ledger appends run numbers in order. Older snapshots store the same sequence as a suffix.
+	const pending = state.pending_runs
+	const count = pending?.length ?? state.runs - state.reported
+	const at = (index: number) => pending?.[index] ?? state.reported + index + 1
+	let first = 0
+	let end = count
+	if (after !== undefined) {
+		while (first < end) {
+			const middle = first + Math.floor((end - first) / 2)
+			const run = at(middle)
+			if (run < after || (order === "asc" && run === after)) {
+				first = middle + 1
+			} else {
+				end = middle
+			}
+		}
+	}
+	if (order === "asc") {
+		for (let index = first; index < count; index += 1) {
+			yield at(index)
+		}
+	} else {
+		for (let index = (after === undefined ? count : first) - 1; index >= 0; index -= 1) {
+			yield at(index)
+		}
+	}
+}
 
 const runEvent = {
 	started: { _tag: "automation.run_started" },
@@ -731,56 +773,82 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					),
 				)
 			}
-			const pending = yield* waitResource(raw)
+			const pending = yield* activeRunResource(raw)
 			if (pending !== null) {
 				return pending
 			}
 			return yield* waitForRun(id, run, parallel).pipe(
 				Effect.catchTag("WaitTimeout", () =>
 					Effect.gen(function* () {
-						const waiting = yield* waitResource(raw, true)
-						return waiting ?? (yield* reject(503, `Automation run ${raw} is still starting.`))
+						const active = yield* activeRunResource(raw, "all")
+						return active ?? (yield* reject(503, `Automation run ${raw} is still starting.`))
 					}),
 				),
 			)
 		})
 
+		const readActive = (
+			id: AutomationId,
+			runs: ReadonlyArray<number>,
+			include: ActiveRunStatus | "all",
+		) =>
+			Effect.forEach(runs, (run) => activeRunResource(automationRunId(id, run), include), {
+				concurrency: 8,
+			}).pipe(Effect.map((active) => active.filter((run) => run !== null)))
+
+		const activeRunPage = Effect.fnUntraced(function* (
+			id: AutomationId,
+			state: AutomationState,
+			after: number | undefined,
+			order: "asc" | "desc",
+			limit: number,
+			status: ActiveRunStatus,
+		) {
+			const budget = RUN_HISTORY_BATCH_SIZE * RUN_HISTORY_MAX_BATCHES
+			const candidates = Array.from(
+				Iterable.take(pendingRunNumbers(state, after, order), budget + 1),
+			)
+			const more = candidates.length > budget
+			if (more) {
+				candidates.pop()
+			}
+			const results: Array<AutomationRun> = []
+			for (let offset = 0; offset < candidates.length; offset += RUN_HISTORY_BATCH_SIZE) {
+				const batch = candidates.slice(offset, offset + RUN_HISTORY_BATCH_SIZE)
+				for (const run of yield* readActive(id, batch, status)) {
+					if (results.length === limit) {
+						return listPage(results, String(results.at(-1)?.run))
+					}
+					results.push(run)
+				}
+			}
+			// A selective filter can exhaust the scan budget before filling a page.
+			return listPage(results, more ? String(candidates.at(-1)) : null)
+		})
+
 		const parallelRunPage = Effect.fnUntraced(function* (
 			id: AutomationId,
-			state: Parameters<typeof pendingRuns>[0],
+			state: AutomationState,
 			after: number | undefined,
 			order: "asc" | "desc",
 			limit: number,
 			status: AutomationRun["status"] | undefined,
 		) {
+			if (status === "waiting" || status === "running" || status === "queued") {
+				return yield* activeRunPage(id, state, after, order, limit, status)
+			}
 			const ref = Automation.ref(id)
 			const compare = order === "asc" ? "gt" : "lt"
-			const inProgress = status === "waiting" || status === "running" || status === "queued"
-			const readActive = (runs: ReadonlyArray<number>) =>
-				Effect.forEach(runs, (run) => waitResource(automationRunId(id, run), true), {
-					concurrency: 8,
-				}).pipe(Effect.map((active) => active.filter((run) => run !== null)))
-			if (inProgress) {
-				const open = pendingRuns(state).filter(
-					(run) => after === undefined || (order === "asc" ? run > after : run < after),
-				)
-				const waiting = (yield* readActive(open)).filter((run) => run.status === status)
-				waiting.sort((a, b) => (order === "asc" ? a.run - b.run : b.run - a.run))
-				return listPage(
-					waiting.slice(0, limit),
-					waiting.length > limit ? String(waiting[limit - 1]?.run) : null,
-				)
-			}
 			const results: Array<AutomationRun> = []
 			let cursor = after
-			for (let batch = 0; batch < 4; batch += 1) {
+			for (let batch = 0; batch < RUN_HISTORY_MAX_BATCHES; batch += 1) {
 				const page = yield* automationViews.list(ref, {
 					where: {
 						_tag: "automation.fired",
 						...(cursor === undefined ? {} : { run: { [compare]: cursor } }),
 					},
 					order,
-					take: 50,
+					take: RUN_HISTORY_BATCH_SIZE,
 				})
 				const issued = page.entries.flatMap(({ event }) =>
 					event._tag === "automation.fired" ? [event.run] : [],
@@ -791,7 +859,11 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				// Read live state before reports so a run settling between reads stays visible.
 				const active =
 					status === undefined
-						? yield* readActive(issued.filter((run) => pendingRun(state, run)))
+						? yield* readActive(
+								id,
+								issued.filter((run) => pendingRun(state, run)),
+								"all",
+							)
 						: []
 				const reports = yield* automationRuns.list(ref, {
 					where: { ...(status === undefined ? {} : runEvent[status]), run: { in: issued } },
@@ -853,16 +925,21 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { id, fired: entry.event, snapshot: entry.state, created_at: entry.envelope.at }
 		})
 
-		const waitResource = Effect.fnUntraced(function* (raw: string, showExecution = false) {
-			const status = yield* controls.get(raw)
+		const activeRunResource = Effect.fnUntraced(function* (
+			raw: string,
+			include: ActiveRunStatus | "all" = "waiting",
+		) {
+			const control = yield* controls.get(raw)
 			const wait =
-				status.stop === undefined &&
-				status.resolution === null &&
-				status.cancellation_requested !== true
-					? status.wait
+				control.stop === undefined &&
+				control.resolution === null &&
+				control.cancellation_requested !== true
+					? control.wait
 					: null
 			// The run stays in progress until its result is recorded, even after execution closes.
-			if (wait === null && !showExecution) {
+			const runStatus: ActiveRunStatus =
+				wait !== null ? "waiting" : control.execution_deadline === undefined ? "queued" : "running"
+			if (include !== "all" && include !== runStatus) {
 				return null
 			}
 			const { id, fired, snapshot, created_at } = yield* getFiring(raw)
@@ -874,7 +951,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			) {
 				return null
 			}
-			const steps = yield* readProgress(raw, status.step_count ?? 0).pipe(
+			const steps = yield* readProgress(raw, control.step_count ?? 0).pipe(
 				Effect.catchTag("WaitTimeout", () => reject(503, `Run ${raw} is still being recorded.`)),
 			)
 			return {
@@ -882,12 +959,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				automation_id: id,
 				type: "automation_run" as const,
 				run: fired.run,
-				status:
-					wait !== null
-						? ("waiting" as const)
-						: status.execution_deadline === undefined
-							? ("queued" as const)
-							: ("running" as const),
+				status: runStatus,
 				...runLineage(id, fired.replay?.from, fired.parent),
 				trigger: runTriggerOf(fired),
 				agent: { id: snapshot.agent_id, version: snapshot.agent_version },

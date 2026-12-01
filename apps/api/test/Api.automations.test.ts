@@ -1,3 +1,4 @@
+import { Checkfu } from "@checkfu/sdk"
 import { CREDENTIAL_FORMAT_HEADER } from "@checkfu/sdk/CredentialRepresentation"
 import {
 	AutomationCapacity,
@@ -32,7 +33,11 @@ import { AutomationReadWaitTimeout } from "../src/Http/AutomationsHandlers.ts"
 import { AutomationView } from "@checkfu/domain/Automation/AutomationView.view"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import type { AutomationSnapshot } from "@checkfu/domain/Automation/AutomationView.view"
-import { AutomationId, sessionIdOfNextRun } from "@checkfu/domain/Automation/Automation.id"
+import {
+	AutomationId,
+	automationRunId,
+	sessionIdOfNextRun,
+} from "@checkfu/domain/Automation/Automation.id"
 import { FireAutomation } from "@checkfu/domain/Automation/FireAutomation.command"
 import { AutomationFired, RunAutomation } from "@checkfu/domain/Automation/RunAutomation.command"
 import { AutomationRunCompleted } from "@checkfu/domain/Automation/RouteAutomationRun.command"
@@ -44,6 +49,7 @@ import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
 import { AutomationRunDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
+import { OpenAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
 import { AutomationSlotReleased } from "@checkfu/domain/Automation/ReleaseAutomationSlot.command"
 import * as Domain from "@alchemy.run/domain"
 import * as Option from "effect/Option"
@@ -2643,6 +2649,171 @@ it("limits workflow history reads and keeps settling runs visible", { timeout: 6
 			expect(duringSettlement.status).toBe(200)
 			expect(duringSettlement.body.data).toMatchObject([{ id: queued.body.id }])
 			expect(duringSettlement.body.next_page).toBe("51")
+		}),
+	),
+)
+
+it("bounds active history reads across an inherited run backlog", { timeout: 60_000 }, () =>
+	run((apiFetch) =>
+		Effect.gen(function* () {
+			const { agentId, environmentId } = yield* prerequisites(apiFetch)
+			const created = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+				name: "Inherited backlog",
+				agent: agentId,
+				environment_id: environmentId,
+				initial_events: message("Review."),
+				start: "review",
+				nodes: {
+					review: {
+						type: "approve",
+						message: "Approve the item",
+						then: { approved: "done", declined: null, timed_out: null },
+					},
+					done: { type: "end" },
+				},
+			})
+			expect(created.status).toBe(201)
+			const id = AutomationId.make(created.body.id)
+			const ref = Automation.ref(id)
+			const automations = yield* Automation
+			const backlog = 205
+			yield* automations
+				.import(
+					ref,
+					Array.from(
+						{ length: backlog },
+						(_, index) =>
+							new AutomationFired({
+								run: index + 1,
+								trigger: "manual",
+								scheduled_at: null,
+								session_id: sessionIdOfNextRun(id, index),
+							}),
+					),
+					{ commandId: "import-outstanding-runs", expectedVersion: 1 },
+				)
+				.pipe(Effect.orDie)
+			const firings = yield* AutomationView
+			yield* firings
+				.waitFor(ref, { runs: { gte: backlog } }, { timeout: "10 seconds" })
+				.pipe(Effect.orDie)
+			const controls = yield* AutomationRunControl
+			yield* controls.send(
+				new OpenAutomationRunWait({
+					run_id: automationRunId(id, backlog),
+					automation_id: id,
+					trigger: "manual",
+					wait: {
+						kind: "approval",
+						node: "review",
+						message: "Approve the item",
+						deadline: Date.parse(NOW) + 60_000,
+					},
+				}),
+			)
+			let reads = 0
+			let firingReads = 0
+			const { fetch: observedApi } = yield* makeApiHandler.pipe(
+				Effect.provideService(AutomationRunControl, {
+					...controls,
+					get: (target) => {
+						reads += 1
+						return controls.get(target)
+					},
+				}),
+				Effect.provideService(AutomationView, {
+					...firings,
+					list: (target, options) => {
+						firingReads += 1
+						return firings.list(target, options)
+					},
+				}),
+			)
+			const list = Effect.fnUntraced(function* (query: string) {
+				reads = 0
+				firingReads = 0
+				const page = yield* call<{ data: ReadonlyArray<RunBody>; next_page: string | null }>(
+					observedApi,
+					"GET",
+					`/v1/automations/${id}/runs?limit=1&${query}`,
+				)
+				expect(page.status).toBe(200)
+				return {
+					runs: page.body.data.map(({ run }) => run),
+					next: page.body.next_page,
+					reads,
+					firingReads,
+				}
+			})
+			expect((yield* automations.get(id)).pending_runs).toBeUndefined()
+			const first = yield* list("status=queued")
+			expect(first).toMatchObject({ runs: [1], next: "1" })
+			expect(first.reads).toBeLessThanOrEqual(50)
+
+			// Reporting out of order converts the historical suffix to explicit run numbers.
+			yield* automations
+				.import(
+					ref,
+					[
+						new AutomationRunCompleted({
+							run: 2,
+							trigger: "manual",
+							scheduled_at: null,
+							agent_id: agentId,
+							agent_version: 1,
+							steps: "[]",
+						}),
+					],
+					{ commandId: "report-run-out-of-order", expectedVersion: backlog + 1 },
+				)
+				.pipe(Effect.orDie)
+			expect((yield* automations.get(id)).pending_runs).not.toContain(2)
+			expect(yield* list(`status=queued&page=${first.next}`)).toMatchObject({
+				runs: [3],
+				next: "3",
+			})
+			const descending = yield* list("status=queued&order=desc")
+			expect(descending).toMatchObject({ runs: [204], next: "204" })
+			expect(descending.reads).toBeLessThanOrEqual(50)
+			expect(yield* list(`status=queued&order=desc&page=${descending.next}`)).toMatchObject({
+				runs: [203],
+				next: "203",
+			})
+			const sparse = yield* list("status=waiting")
+			expect(sparse).toMatchObject({ runs: [], next: "201", firingReads: 0 })
+			expect(sparse.reads).toBeLessThanOrEqual(200)
+
+			const requested: Array<string | null> = []
+			const fetchWithContext = Effect.runPromiseWith(yield* Effect.context<never>())
+			const sdk = new Checkfu({
+				baseUrl: "http://localhost",
+				apiKey: TEST_API_KEY,
+				maxRetries: 0,
+				fetch: (input, init) => {
+					const request = new Request(input, init)
+					const url = new URL(request.url)
+					requested.push(url.searchParams.get("page"))
+					return fetchWithContext(
+						sendRequest(observedApi, {
+							method: request.method,
+							path: url.pathname + url.search,
+							headers: Object.fromEntries(request.headers),
+						}),
+					)
+				},
+			})
+			const found = yield* Effect.promise(async () => {
+				const runs: Array<number> = []
+				for await (const { run } of sdk.automations.runs.list(id, {
+					status: "waiting",
+					limit: 1,
+				})) {
+					runs.push(run)
+				}
+				return runs
+			})
+			expect(found).toEqual([backlog])
+			expect(requested).toEqual([null, sparse.next])
 		}),
 	),
 )
