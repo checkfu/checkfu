@@ -126,8 +126,9 @@ const runApply = (lockFile: string, options: Command.Command.Config.Infer<typeof
 export const applyCommand = Command.make("apply", flags, (options) =>
 	Effect.gen(function* () {
 		const lockFile = yield* locateLockfile(options.lockFile)
-		const apply = runApply(lockFile, options)
-		yield* options.dryRun ? apply : withProjectLock(lockFile, apply)
+		yield* options.dryRun
+			? runApply(lockFile, options)
+			: withProjectLock(lockFile, (physicalFile) => runApply(physicalFile, options))
 	}),
 ).pipe(
 	Command.withDescription(
