@@ -1,7 +1,9 @@
 FROM oven/bun:1.4.2@sha256:9114c058aeae42162ee16dd5084b95fe9473970bb6bcb5b232ab1630f0546895 AS dependencies
 WORKDIR /srv
 COPY . .
+# A private checkout can have owner-only modes. Keep the copied files readable by the runtime user.
 RUN --mount=type=cache,target=/root/.bun/install/cache \
+	chmod -R a+rX /srv && \
 	bun install --frozen-lockfile --production --ignore-scripts --filter @checkfu/native-harness && \
 	mkdir /claude-platform /codex-platform && \
 	rm -rf /srv/node_modules/.bun/@anthropic-ai+claude-agent-sdk-linux-*-musl@* && \
