@@ -810,14 +810,15 @@ const leftoverStackProcesses = (): Array<number> =>
 			}
 		})
 
+const report = (title: string) =>
+	process.stderr.write(
+		`${title}\n${execFileSync("sh", ["-c", "free -m; ps -eo pid,rss,etime,args --sort=-rss | head -15 | cut -c1-240"], { encoding: "utf8" })}`,
+	)
+
 const removeCrashedRuntimes = () => {
 	if (process.env["GITHUB_ACTIONS"] !== "true") {
 		return
 	}
-	const report = (title: string) =>
-		process.stderr.write(
-			`${title}\n${execFileSync("sh", ["-c", "free -m; ps -eo pid,rss,etime,args --sort=-rss | head -15 | cut -c1-240"], { encoding: "utf8" })}`,
-		)
 	report("Memory and largest processes after the last stack stopped:")
 	const leftovers = leftoverStackProcesses()
 	process.stderr.write(
