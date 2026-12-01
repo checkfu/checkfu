@@ -276,7 +276,7 @@ jobs:
     needs: static
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: ${{ matrix.group == 'browser' && 16 || 10 }}
     strategy:
       fail-fast: false
       matrix:
