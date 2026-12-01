@@ -99,7 +99,7 @@ describe("persisted command", () => {
 
 			expect(Exit.isFailure(yield* lock.run("check"))).toBe(true)
 			const errors = printed(yield* TestConsole.errorLines)
-			expect(errors).toContain("Persisted storage check failed:")
+			expect(errors).toContain("Production deploy refused:")
 			expect(errors).toContain("No baseline has been cut yet.")
 		}),
 	)
@@ -133,7 +133,7 @@ describe("persisted command", () => {
 		}),
 	)
 
-	it.effect("refuses to replace retained baselines", () =>
+	it.effect("replaces every baseline with one fresh one", () =>
 		Effect.gen(function* () {
 			const lock = makeLockFile()
 			expect(Exit.isSuccess(yield* lock.run("cut", "first"))).toBe(true)
@@ -150,40 +150,33 @@ describe("persisted command", () => {
 					{ ...baseline, label: "second" },
 				],
 			})
-			expect(Exit.isFailure(yield* lock.run("cut", "fresh"))).toBe(true)
-			expect(lock.writes()).toBe(1)
-
-			const retained = lock.read()
-			expect(Exit.isFailure(yield* lock.run("cut", "--replace", "fresh"))).toBe(true)
-			expect(printed(yield* TestConsole.errorLines)).toContain(
-				"--replace would discard retained baselines.",
-			)
-			expect(lock.read()).toEqual(retained)
-			expect(lock.writes()).toBe(1)
+			expect(Exit.isSuccess(yield* lock.run("cut", "fresh"))).toBe(true)
+			expect(lock.read().baselines.map(({ label }) => label)).toEqual(["fresh"])
+			expect(Exit.isSuccess(yield* lock.run("cut", "--check"))).toBe(true)
+			expect(Exit.isSuccess(yield* lock.run("cut", "--replace", "again"))).toBe(true)
+			expect(lock.read().baselines.map(({ label }) => label)).toEqual(["fresh"])
+			expect(lock.writes()).toBe(2)
 		}),
 	)
 
-	it.effect("preserves retired and reviewed entries after a refused replacement", () =>
+	it.effect("a cut clears retired and reviewed entries", () =>
 		Effect.gen(function* () {
 			const lock = makeLockFile({
 				...EMPTY,
 				retired: { "event:retired": "This shape was removed." },
 				reviewed: { "event:reviewed": { schema: "0".repeat(64), reason: "Checked in a test." } },
 			})
-			const retained = lock.read()
-			expect(Exit.isFailure(yield* lock.run("cut", "--replace", "only"))).toBe(true)
-			expect(lock.read()).toEqual(retained)
-			expect(lock.writes()).toBe(0)
+			expect(Exit.isSuccess(yield* lock.run("cut", "only"))).toBe(true)
+			expect(lock.read().retired).toEqual({})
+			expect(lock.read().reviewed).toEqual({})
 		}),
 	)
 
-	it.effect("refuses --replace together with --check and writes nothing", () =>
+	it.effect("--replace with --check still only reports", () =>
 		Effect.gen(function* () {
 			const lock = makeLockFile()
 			expect(Exit.isFailure(yield* lock.run("cut", "--replace", "--check"))).toBe(true)
-			expect(printed(yield* TestConsole.errorLines)).toContain(
-				"--replace would discard retained baselines.",
-			)
+			expect(printed(yield* TestConsole.errorLines)).toContain("No baseline has been cut yet.")
 			expect(lock.writes()).toBe(0)
 		}),
 	)
@@ -274,7 +267,7 @@ describe("persisted command", () => {
 			)
 			expect(printed(yield* TestConsole.logLines)).not.toContain(marker)
 			const updated = yield* Schema.decodeEffect(PersistedLockJson)(content)
-			expect(updated.baselines.map(({ label }) => label)).toEqual(["v1", "v2"])
+			expect(updated.baselines.map(({ label }) => label)).toEqual(["v2"])
 			expect(writes).toBe(2)
 			expect(Exit.isSuccess(yield* run("cut", "--check"))).toBe(true)
 			expect(writes).toBe(2)

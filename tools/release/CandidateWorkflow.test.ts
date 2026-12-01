@@ -19,10 +19,7 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 	)
 	const checkout = expect.objectContaining({
 		uses: expect.stringMatching(/^actions\/checkout@/u),
-		with: expect.objectContaining({
-			ref: "${{ env.VERIFY_COMMIT }}",
-			"persist-credentials": false,
-		}),
+		with: { ref: "${{ env.VERIFY_COMMIT }}", "persist-credentials": false },
 	})
 	const qualifiedArtifact = expect.objectContaining({
 		uses: expect.stringMatching(/^actions\/download-artifact@/u),
@@ -74,7 +71,6 @@ it("queues distinct exact-commit candidate requests for the same operator and gr
 						name: "Run the registered journey",
 						env: expect.objectContaining({
 							CHECKFU_RELEASE_CANDIDATES_INTEGRITY: "${{ needs.packages.outputs.integrity }}",
-							CHECKFU_RELEASE_READ_TOKEN: "${{ matrix.group == 'upgrade' && github.token || '' }}",
 						}),
 					}),
 					expect.objectContaining({

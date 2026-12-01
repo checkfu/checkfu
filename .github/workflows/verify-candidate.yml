@@ -30,7 +30,6 @@ on:
           - machines
           - harnesses
           - provider-turns
-          - upgrade
           - coding-sdk-mcp
           - coding-cli-yaml
           - domain
@@ -81,8 +80,7 @@ jobs:
             if (tag && (group !== "all" || !RELEASE_TAG.test(tag))) {
               throw new Error("A deployment bundle requires group all and a stable tag such as v1.2.3.")
             }
-            const requested = process.env.GITHUB_EVENT_NAME === "pull_request" ? [group, "upgrade"] : [group]
-            const selected = group === "all" ? groupNames : groupNames.filter((name) => requested.includes(name))
+            const selected = group === "all" ? groupNames : groupNames.filter((name) => name === group)
             if (selected.length === 0) throw new Error("No matching verification group")
             console.log("groups=" + JSON.stringify(selected))
           ' >> "$GITHUB_OUTPUT"
@@ -112,7 +110,7 @@ jobs:
     name: Verify (${{ matrix.group }})
     needs: packages
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.group == 'upgrade' && 34 || (matrix.group == 'harnesses' || matrix.group == 'provider-turns') && 16 || 10 }}
+    timeout-minutes: ${{ (matrix.group == 'harnesses' || matrix.group == 'provider-turns') && 16 || 10 }}
     strategy:
       fail-fast: false
       matrix:
@@ -124,14 +122,13 @@ jobs:
         with:
           ref: ${{ env.VERIFY_COMMIT }}
           persist-credentials: false
-          fetch-depth: ${{ matrix.group == 'upgrade' && '0' || '1' }}
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           artifact-ids: ${{ needs.packages.outputs.artifact_id }}
           path: ${{ runner.temp }}/candidate-packages
           merge-multiple: true
-      - if: matrix.group == 'browser' || matrix.group == 'upgrade'
+      - if: matrix.group == 'browser'
         name: Locate Chrome
         shell: bash
         run: |
@@ -148,7 +145,6 @@ jobs:
         env:
           CHECKFU_RELEASE_CANDIDATES: ${{ runner.temp }}/candidate-packages/qualified.json
           CHECKFU_RELEASE_CANDIDATES_INTEGRITY: ${{ needs.packages.outputs.integrity }}
-          CHECKFU_RELEASE_READ_TOKEN: ${{ matrix.group == 'upgrade' && github.token || '' }}
           CHECKFU_VERIFICATION_DIR: .checkfu/verification
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

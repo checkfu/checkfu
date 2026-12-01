@@ -5,7 +5,6 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import type * as Schema from "effect/Schema"
-import { removeStage } from "./StageCleanup.ts"
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../../..")
 
@@ -357,8 +356,6 @@ export const waitForDocker = async (
 }
 
 interface WorkerdDevOptions {
-	readonly source?: { readonly root: string; readonly alchemyDirectory: string }
-	readonly startupTimeoutMs?: number
 	readonly anthropicBaseUrl?: string
 	readonly customHarness?: { readonly url: string; readonly token: string }
 	readonly deepSeekBaseUrl?: string
@@ -381,8 +378,7 @@ const startAlchemyDevOnce = async (
 ) => {
 	options?.signal?.throwIfAborted()
 	const fixture = options?.fixture
-	const root = options?.source?.root ?? REPO_ROOT
-	const alchemyDirectory = options?.source?.alchemyDirectory ?? stageAlchemyDirectory(stage)
+	const alchemyDirectory = stageAlchemyDirectory(stage)
 	const startedAt = Date.now()
 	if (fixture === undefined) {
 		const start = performance.now()
@@ -495,7 +491,7 @@ const startAlchemyDevOnce = async (
 	delete childEnv.ALCHEMY_STAGE
 	delete childEnv.ALCHEMY_PROFILE
 
-	const alchemyBin = join(root, "node_modules", ".bin", "alchemy")
+	const alchemyBin = join(REPO_ROOT, "node_modules", ".bin", "alchemy")
 	let child: ChildProcess
 	try {
 		child = spawn(
@@ -510,7 +506,7 @@ const startAlchemyDevOnce = async (
 				...(fixture === undefined ? [] : ["--config", fixture.config]),
 			],
 			{
-				cwd: root,
+				cwd: REPO_ROOT,
 				env: childEnv,
 				detached: process.platform !== "win32",
 				stdio: ["ignore", "pipe", "pipe"],
@@ -623,7 +619,7 @@ const startAlchemyDevOnce = async (
 		if (readyUrl === null) {
 			rejectReady(new Error(`Timed out waiting for alchemy dev\n${logs.join("")}`))
 		}
-	}, options?.startupTimeoutMs ?? 360_000)
+	}, 360_000)
 
 	let shutdown: Promise<void> | undefined
 	const finish = (force: boolean) =>
@@ -647,11 +643,7 @@ const startAlchemyDevOnce = async (
 	let stopping: Promise<void> | undefined
 	const stop = () =>
 		(stopping ??= halt().then(() => {
-			if (options?.source === undefined) {
-				rmSync(alchemyDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
-			} else {
-				removeStage(alchemyDirectory, fixture?.stack ?? "Checkfu", stage)
-			}
+			rmSync(alchemyDirectory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 		}))
 
 	const aborted = () => {
@@ -823,7 +815,6 @@ export const startAlchemyDev = async (
 		return await startAlchemyDevOnce(openAIBaseUrl, gitHubBaseUrl, stage, options)
 	} catch (error) {
 		if (
-			options?.source !== undefined ||
 			options?.signal?.aborted === true ||
 			!(mentions(error, "D1 migration batch failed") || mentions(error, "LocalD1QueryError"))
 		) {

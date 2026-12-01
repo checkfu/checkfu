@@ -1,3 +1,6 @@
 .githooks/pre-commit text eol=lf
 # Written by `bun run persisted:cut`. GitHub collapses it in pull request diffs.
 apps/api/test/persisted/Persisted.lock.json linguist-generated=true
+# Written by the domain verifier (`CHECKFU_PROVE=1`). Each stores rule source as one escaped string,
+# so GitHub collapses these in pull request diffs too.
+packages/domain/test/*.verify.lock.json linguist-generated=true
