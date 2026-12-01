@@ -34,6 +34,9 @@ const NewAutomation = Component.lazy("NewAutomation", () =>
 const Automation = Component.lazy("Automation", () =>
 	import("../pages/Automation.ts").then(({ Automation }) => Automation),
 )
+const WorkflowApprovals = Component.lazy("WorkflowApprovals", () =>
+	import("../pages/WorkflowApprovals.ts").then(({ WorkflowApprovals }) => WorkflowApprovals),
+)
 const Catalog = Component.lazy("Catalog", () =>
 	import("./NativeCatalog.ts").then(({ NativeCatalog }) => NativeCatalog),
 )
@@ -438,6 +441,8 @@ export const Dashboard = Html.component({
 					}
 					case "Automation":
 						return Automation(h, { key: route.params.id, props: route.params, fallback })
+					case "WorkflowApprovals":
+						return WorkflowApprovals(h, { fallback })
 					case "SessionDetail": {
 						const from = sessionListReturn(route.search.from)
 						return SessionDetail(h, {

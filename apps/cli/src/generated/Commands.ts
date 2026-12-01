@@ -1505,7 +1505,15 @@ const automationRunsCancelCommandSpec: GeneratedOperationDescriptor = {
 			wireName: "node",
 			location: "query",
 			kind: "string",
-			required: true,
+			required: false,
+		},
+		{
+			propName: "visit",
+			flagName: "visit",
+			wireName: "visit",
+			location: "query",
+			kind: "string",
+			required: false,
 		},
 	],
 }
@@ -1517,12 +1525,13 @@ const automationRunsCancelCommand = CommandMake(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("automation run id parameter"),
 		),
-		node: FlagString("node").pipe(FlagWithDescription("Query parameter node")),
+		node: FlagString("node").pipe(FlagWithDescription("Query parameter node"), FlagOptional),
+		visit: FlagString("visit").pipe(FlagWithDescription("Workflow step visit"), FlagOptional),
 	},
 	(flags) => invokeGeneratedOperation(automationRunsCancelCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"Cancel a run at its current wait or approval step. A cancellation for an earlier step cannot affect a later step.",
+		"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
 	),
 )
 
@@ -1626,6 +1635,14 @@ const automationRunsListCommandSpec: GeneratedOperationDescriptor = {
 			required: false,
 		},
 		{
+			propName: "waitKind",
+			flagName: "wait-kind",
+			wireName: "wait_kind",
+			location: "query",
+			kind: "literals",
+			required: false,
+		},
+		{
 			propName: "automationId",
 			flagName: "automation-id",
 			wireName: "automation_id",
@@ -1706,6 +1723,8 @@ const automationRunsListCommand = CommandMake(
 	"list",
 	{
 		status: FlagLiterals("status", [
+			"queued",
+			"running",
 			"started",
 			"failed",
 			"skipped",
@@ -1713,6 +1732,10 @@ const automationRunsListCommand = CommandMake(
 			"cancelled",
 			"waiting",
 		]).pipe(FlagWithDescription("Query parameter status"), FlagOptional),
+		waitKind: FlagLiterals("wait-kind", ["delay", "approval", "signal"]).pipe(
+			FlagWithDescription("Query parameter wait_kind"),
+			FlagOptional,
+		),
 		automationId: FlagString("automation-id").pipe(
 			FlagWithMetavar("ID"),
 			FlagWithDescription("Automation ID"),
@@ -1755,7 +1778,7 @@ const automationRunsListCommand = CommandMake(
 	(flags) => invokeGeneratedOperation(automationRunsListCommandSpec, flags),
 ).pipe(
 	CommandWithDescription(
-		"List recorded runs across automations, newest first. Filter by automation ID or run status.",
+		"List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait.",
 	),
 )
 
@@ -1843,6 +1866,14 @@ const automationRunsResolveApprovalCommandSpec: GeneratedOperationDescriptor = {
 			kind: "literals",
 			required: false,
 		},
+		{
+			propName: "visit",
+			flagName: "visit",
+			wireName: "visit",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
 	],
 }
 
@@ -1856,6 +1887,11 @@ const automationRunsResolveApprovalCommand = CommandMake(
 		node: FlagString("node").pipe(FlagWithDescription("Body field node"), FlagOptional),
 		resolution: FlagLiterals("resolution", ["approved", "declined"]).pipe(
 			FlagWithDescription("Body field resolution"),
+			FlagOptional,
+		),
+		visit: FlagInt("visit").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Body field visit"),
 			FlagOptional,
 		),
 	},
@@ -1888,6 +1924,14 @@ const automationRunsResumeCommandSpec: GeneratedOperationDescriptor = {
 			kind: "string",
 			required: false,
 		},
+		{
+			propName: "visit",
+			flagName: "visit",
+			wireName: "visit",
+			location: "body",
+			kind: "int",
+			required: false,
+		},
 	],
 }
 
@@ -1899,6 +1943,11 @@ const automationRunsResumeCommand = CommandMake(
 			FlagWithDescription("automation run id parameter"),
 		),
 		node: FlagString("node").pipe(FlagWithDescription("Body field node"), FlagOptional),
+		visit: FlagInt("visit").pipe(
+			FlagWithMetavar("INT"),
+			FlagWithDescription("Body field visit"),
+			FlagOptional,
+		),
 	},
 	(flags) => invokeGeneratedOperation(automationRunsResumeCommandSpec, flags),
 ).pipe(
@@ -2956,6 +3005,8 @@ const automationsRunsListCommand = CommandMake(
 			FlagWithDescription("Automation ID"),
 		),
 		status: FlagLiterals("status", [
+			"queued",
+			"running",
 			"started",
 			"failed",
 			"skipped",

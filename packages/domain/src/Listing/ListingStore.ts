@@ -100,15 +100,18 @@ const compareIds = (a: string, b: string): number => {
 const compareRows = (a: ListingPosition, b: ListingPosition): number =>
 	a.created_at - b.created_at || compareIds(a.id, b.id)
 
+const isPendingRun = (status: AutomationRunStatus | undefined) =>
+	status === "queued" || status === "running" || status === "waiting"
+
 export const mergeListingChange = (row: ListingChange, change: ListingChange): ListingChange => ({
 	...row,
 	...change,
 	created_at: change.session_agent_version === undefined ? row.created_at : change.created_at,
 	agent_id: change.agent_id ?? row.agent_id,
 	status: change.status > row.status ? change.status : row.status,
-	...(change.run_status === "waiting" &&
+	...(isPendingRun(change.run_status) &&
 	row.run_status !== undefined &&
-	row.run_status !== "waiting"
+	!isPendingRun(row.run_status)
 		? { run_status: row.run_status }
 		: {}),
 	...(row.session_status !== undefined && row.session_status.seq > (change.session_status?.seq ?? 0)

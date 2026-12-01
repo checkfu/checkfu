@@ -5,6 +5,8 @@ import * as Option from "effect/Option"
 import { Automation } from "./Automation.aggregate.ts"
 import { automationRunId } from "./Automation.id.ts"
 import { makeAutomationRunExecution } from "./AutomationRunExecution.ts"
+import { AutomationRunControl } from "./AutomationRunControl.aggregate.ts"
+import { QueueAutomationRunExecution } from "./AutomationRunLifecycle.command.ts"
 import { AutomationView } from "./AutomationView.view.ts"
 import { ExecuteAutomationRun } from "./ExecuteAutomationRun.saga.ts"
 import { AutomationFired } from "./RunAutomation.command.ts"
@@ -30,13 +32,25 @@ type RunTrigger = Pick<Policy.TriggerOf<typeof StartAutomationRun>, "source" | "
 const startAutomationRun = Effect.gen(function* () {
 	const execution = yield* makeAutomationRunExecution
 	const workflow = Option.getOrUndefined(yield* Effect.serviceOption(ExecuteAutomationRun))
+	const controls = Option.getOrUndefined(yield* Effect.serviceOption(AutomationRunControl))
 	return Effect.fn(function* (trigger: RunTrigger) {
 		const { source, event, state } = trigger
 		if (state === null) {
 			return
 		}
 		if (workflow !== undefined && (state.graph !== undefined || event.replay !== undefined)) {
-			yield* workflow.start(automationRunId(source.id, event.run), {
+			const run_id = automationRunId(source.id, event.run)
+			if (controls !== undefined) {
+				yield* controls.send(
+					new QueueAutomationRunExecution({
+						run_id,
+						automation_id: source.id,
+						trigger: event.trigger,
+					}),
+					{ commandId: "workflow-queued" },
+				)
+			}
+			yield* workflow.start(run_id, {
 				automation_id: source.id,
 				snapshot: state,
 				firing: event,

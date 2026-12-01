@@ -209,7 +209,12 @@ const editor = async ({
 						? current.schedule
 						: body.schedule === null
 							? null
-							: { ...(current.schedule ?? schedule), ...body.schedule },
+							: body.schedule.type === "once"
+								? body.schedule
+								: {
+										...(current.schedule?.type === "cron" ? current.schedule : schedule),
+										...body.schedule,
+									},
 			})
 			writeAccepted = true
 			if (pending) {

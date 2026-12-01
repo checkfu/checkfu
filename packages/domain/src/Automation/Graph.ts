@@ -27,8 +27,10 @@ import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
 import type { AutomationWaitResolution } from "./AutomationRunWait.command.ts"
+import type { AutomationStepStart } from "./AutomationRunActivities.ts"
 import type { WorkflowCodeRequest } from "./WorkflowCode.external.ts"
 import type { WorkflowToolRequest } from "./WorkflowTool.external.ts"
+import { branchExits, followRepeat, nodeVisitKey, repeatExits } from "./WorkflowLoop.ts"
 
 export { AutomationGraph, AutomationRunStep }
 
@@ -396,13 +398,16 @@ export const stepProbabilities = (
 	return Object.fromEntries(names.map((name, index) => [name, probabilities[index] ?? 0]))
 }
 
-const targetsOf = (node: AutomationNode): ReadonlyArray<string | null> => {
+const targetsOf = (node: AutomationNode, includeRepeat = true): ReadonlyArray<string | null> => {
 	if (node.type === "end" || (node.type === "agent" && node.then === undefined)) {
 		return []
 	}
-	return node.type === "if"
-		? [...node.cases.map((item) => item.then), node.else]
-		: Object.values(node.then ?? {})
+	if (node.type === "if" || node.type === "decide") {
+		return (
+			node.repeat === undefined ? branchExits(node) : repeatExits(node, node.repeat, includeRepeat)
+		).map(({ target }) => target)
+	}
+	return Object.values(node.then ?? {})
 }
 
 const argumentTemplates = (value: Json): ReadonlyArray<string> => {
@@ -600,7 +605,7 @@ const previousNodes = (graph: AutomationGraph, order: ReadonlyArray<string>) => 
 			continue
 		}
 		const through = new Set([...(paths.get(id) ?? []), id])
-		for (const target of targetsOf(node)) {
+		for (const target of targetsOf(node, false)) {
 			if (target === null) {
 				continue
 			}
@@ -681,7 +686,7 @@ export const graphProblems = (
 		reached.add(id)
 		open.add(id)
 		const node = graph.nodes[id]
-		for (const target of node === undefined ? [] : targetsOf(node)) {
+		for (const target of node === undefined ? [] : targetsOf(node, false)) {
 			if (target !== null) {
 				visit(target)
 			}
@@ -704,6 +709,18 @@ export const graphProblems = (
 	const paths = previousNodes(graph, finished.toReversed())
 	for (const [id, node] of Object.entries(graph.nodes)) {
 		const prior = paths.get(id) ?? new Set<string>()
+		if ((node.type === "if" || node.type === "decide") && node.repeat !== undefined) {
+			const edge = branchExits(node).find(({ name }) => name === node.repeat?.exit)
+			if (
+				edge?.target === undefined ||
+				edge.target === null ||
+				(edge.target !== id && !prior.has(edge.target))
+			) {
+				problems.push(
+					`${id}: the repeated exit must point back to a node that always precedes this step, or to this step itself.`,
+				)
+			}
+		}
 		problems.push(
 			...templatesOf(node).flatMap((template) => unavailableReferences(id, template, prior)),
 		)
@@ -770,23 +787,37 @@ export interface JudgmentFailure {
 	readonly unrecoverable: boolean
 }
 
-export type GraphOutcome =
-	| { readonly kind: "agent"; readonly steps: ReadonlyArray<AutomationRunStep> }
-	| { readonly kind: "ended"; readonly steps: ReadonlyArray<AutomationRunStep> }
-	| { readonly kind: "waiting"; readonly steps: ReadonlyArray<AutomationRunStep> }
-	| { readonly kind: "cancelled"; readonly steps: ReadonlyArray<AutomationRunStep> }
-	| {
-			readonly kind: "completed"
-			readonly steps: ReadonlyArray<AutomationRunStep>
-			readonly result?: string
-	  }
-	| ({
-			readonly kind: "failed"
-			readonly steps: ReadonlyArray<AutomationRunStep>
-	  } & JudgmentFailure)
+const GraphSteps = Schema.Array(AutomationRunStep).check(
+	Schema.isMaxLength(MAX_AUTOMATION_RUN_STEPS),
+)
+
+export const GraphOutcome = Schema.Union([
+	Schema.Struct({
+		kind: Schema.Literals(["agent", "ended", "waiting", "cancelled"]),
+		steps: GraphSteps,
+	}),
+	Schema.Struct({
+		kind: Schema.Literal("completed"),
+		steps: GraphSteps,
+		result: Schema.optionalKey(AutomationResultText),
+	}),
+	Schema.Struct({
+		kind: Schema.Literal("failed"),
+		steps: GraphSteps,
+		error_type: Schema.String,
+		message: Schema.String,
+		unrecoverable: Schema.Boolean,
+	}),
+])
+export type GraphOutcome = typeof GraphOutcome.Type
 
 export const JUDGMENT_INVALID = "judgment_invalid"
 export const GRAPH_UNUSABLE = "graph_unusable"
+export const WORKFLOW_DEADLINE = {
+	error_type: "workflow_deadline",
+	message: "The workflow exceeded its run deadline.",
+	unrecoverable: false,
+} as const
 
 export interface JudgmentAnswer {
 	readonly probabilities: ReadonlyArray<number>
@@ -821,14 +852,22 @@ export interface AutomationAgentResult {
 }
 
 export interface AutomationEffects<R> {
+	readonly startStep: (position: number) => Effect.Effect<AutomationStepStart, never, R>
+	readonly finishStep: (
+		position: number,
+		startedAt: number,
+		step: AutomationRunStep,
+	) => Effect.Effect<AutomationRunStep, never, R>
 	readonly agent: (
 		id: string,
 		node: Extract<AutomationNode, { readonly type: "agent" }>,
 		steps: ReadonlyArray<AutomationRunStep>,
+		visit: number,
 	) => Effect.Effect<AutomationAgentResult, never, R>
 	readonly wait: (
 		id: string,
 		request: RenderedAutomationWait,
+		visit: number,
 	) => Effect.Effect<AutomationWaitResolution, never, R>
 	readonly http: (
 		id: string,
@@ -870,9 +909,16 @@ type Judge<R> = (
 	node: string,
 	request: DecisionRequest,
 	state: string,
+	visit: number,
 ) => Effect.Effect<JudgmentAnswer, JudgmentFailure, R>
 
-const judgeQuestion = <R>(judge: Judge<R>, id: string, request: DecisionRequest, input: string) =>
+const judgeQuestion = <R>(
+	judge: Judge<R>,
+	id: string,
+	request: DecisionRequest,
+	input: string,
+	visit: number,
+) =>
 	Effect.gen(function* () {
 		if (utf8.encode(input).byteLength > MAX_AUTOMATION_DECISION_INPUT_BYTES) {
 			return yield* Effect.fail({
@@ -881,7 +927,7 @@ const judgeQuestion = <R>(judge: Judge<R>, id: string, request: DecisionRequest,
 				unrecoverable: false,
 			} satisfies JudgmentFailure)
 		}
-		const answer = yield* judge(id, request, input)
+		const answer = yield* judge(id, request, input, visit)
 		if (
 			answer.probabilities.length !== answerCount(request.question) ||
 			!answer.probabilities.every((p) => Number.isFinite(p) && p >= 0 && p <= 1)
@@ -897,7 +943,13 @@ const judgeQuestion = <R>(judge: Judge<R>, id: string, request: DecisionRequest,
 
 const guardAnswer = Schema.is(Schema.Literals(["run", "review", "refuse", "unsure"]))
 
-const checkGuard = <R>(judge: Judge<R>, id: string, guard: AutomationGuard, input: string) =>
+const checkGuard = <R>(
+	judge: Judge<R>,
+	id: string,
+	guard: AutomationGuard,
+	input: string,
+	visit: number,
+) =>
 	Effect.gen(function* () {
 		const question: AutomationQuestion = {
 			type: "choose",
@@ -919,6 +971,7 @@ const checkGuard = <R>(judge: Judge<R>, id: string, guard: AutomationGuard, inpu
 					: { provider_credential_id: guard.provider_credential_id }),
 			},
 			input,
+			visit,
 		)
 		const answer = decideExit(question, probabilities)
 		return {
@@ -935,7 +988,7 @@ interface RenderedAutomationAction<R> {
 
 const renderAction = <R>(
 	id: string,
-	node: ActionNode,
+	node: ActionNode | Extract<AutomationNode, { type: "http" | "tool" | "code" }>,
 	context: AutomationTriggerContext,
 	steps: ReadonlyArray<AutomationRunStep>,
 	effects: AutomationEffects<R> | undefined,
@@ -1053,6 +1106,7 @@ const guardAction = <R>(
 	request: Json,
 	judge: Judge<R>,
 	wait: AutomationEffects<R>["wait"] | undefined,
+	visit: number,
 ): Effect.Effect<
 	{
 		readonly verdict: "run" | "refused" | "cancelled"
@@ -1070,6 +1124,7 @@ const guardAction = <R>(
 			id,
 			config,
 			JSON.stringify({ trigger: context, request }),
+			visit,
 		)
 		if (guard.answer === "refuse") {
 			return { verdict: "refused" as const, guard }
@@ -1077,11 +1132,15 @@ const guardAction = <R>(
 		if (guard.answer === "run" || wait === undefined) {
 			return { verdict: "run" as const, guard }
 		}
-		const resolution = yield* wait(id, {
-			kind: "approval",
-			seconds: 86_400,
-			message: `Approve the action in step ${id}?`,
-		})
+		const resolution = yield* wait(
+			id,
+			{
+				kind: "approval",
+				seconds: 86_400,
+				message: `Approve the action in step ${id}?`,
+			},
+			visit,
+		)
 		const approval =
 			resolution === "elapsed" || resolution === "received" ? "timed_out" : resolution
 		return {
@@ -1105,23 +1164,49 @@ export const walkGraph = <R>(
 		const steps: Array<AutomationRunStep> = []
 		let at: string | null = graph.start
 		let spent = 0
+		let startedAt = 0
+		let visit = 1
+		const visits = new Map<string, number>()
+		const repeats = new Map<string, number>()
+		const append = (step: AutomationRunStep) =>
+			Effect.gen(function* () {
+				const traced = visit === 1 ? step : { ...step, visit }
+				const recorded =
+					effects === undefined
+						? traced
+						: yield* effects.finishStep(steps.length + 1, startedAt, traced)
+				steps.push(recorded)
+			})
 		while (at !== null && spent < MAX_AUTOMATION_RUN_STEPS) {
 			spent += 1
 			const id: string = at
+			visit = (visits.get(id) ?? 0) + 1
+			visits.set(id, visit)
+			const activity = nodeVisitKey(id, visit)
 			const node: AutomationNode | undefined = graph.nodes[id]
 			if (node === undefined) {
 				break
+			}
+			if (effects !== undefined) {
+				const started = yield* effects.startStep(steps.length + 1)
+				if (started.stop === "cancelled") {
+					return { kind: "cancelled", steps } satisfies GraphOutcome
+				}
+				if (started.stop === "timed_out") {
+					return { kind: "failed", steps, ...WORKFLOW_DEADLINE } satisfies GraphOutcome
+				}
+				startedAt = started.at
 			}
 			if (node.type === "agent") {
 				const exits:
 					| Readonly<Partial<Record<AutomationAgentResult["exit"], string | null>>>
 					| undefined = node.then
 				if (exits === undefined || effects === undefined) {
-					steps.push({ node: id, type: "agent", exit: null })
+					yield* append({ node: id, type: "agent", exit: null })
 					return { kind: "agent", steps } satisfies GraphOutcome
 				}
-				const agent: AutomationAgentResult = yield* effects.agent(id, node, steps)
-				steps.push({
+				const agent: AutomationAgentResult = yield* effects.agent(id, node, steps, visit)
+				yield* append({
 					node: id,
 					type: "agent",
 					exit: agent.exit,
@@ -1148,7 +1233,7 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "end") {
-				steps.push({ node: id, type: "end", exit: null })
+				yield* append({ node: id, type: "end", exit: null })
 				const result =
 					node.result === undefined ? undefined : renderTemplate(node.result, context, steps)
 				if (result !== undefined && !fitsResult(result)) {
@@ -1168,7 +1253,7 @@ export const walkGraph = <R>(
 			}
 			if (node.type === "wait" || node.type === "approve") {
 				if (effects === undefined) {
-					steps.push({ node: id, type: node.type, exit: null })
+					yield* append({ node: id, type: node.type, exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
 				const request: RenderedAutomationWait =
@@ -1190,18 +1275,18 @@ export const walkGraph = <R>(
 						unrecoverable: false,
 					} satisfies GraphOutcome
 				}
-				const result: AutomationWaitResolution = yield* effects.wait(id, request)
+				const result: AutomationWaitResolution = yield* effects.wait(id, request, visit)
 				if (result === "cancelled") {
-					steps.push({ node: id, type: node.type, exit: result })
+					yield* append({ node: id, type: node.type, exit: result })
 					return { kind: "cancelled", steps } satisfies GraphOutcome
 				}
 				if (node.type === "wait") {
 					const exit = "until" in node && result !== "received" ? "timed_out" : "out"
-					steps.push({ node: id, type: "wait", exit })
+					yield* append({ node: id, type: "wait", exit })
 					at = exit === "timed_out" && "until" in node ? node.then.timed_out : node.then.out
 				} else {
 					const exit = result === "elapsed" || result === "received" ? "timed_out" : result
-					steps.push({ node: id, type: "approve", exit })
+					yield* append({ node: id, type: "approve", exit })
 					at = node.then[exit]
 				}
 				continue
@@ -1223,23 +1308,23 @@ export const walkGraph = <R>(
 						unrecoverable: false,
 					}
 				} else if (effects === undefined && items.length > 0) {
-					steps.push({ node: id, type: "each", exit: null })
+					yield* append({ node: id, type: "each", exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				} else {
 					spent += items.length
 					const output = yield* Effect.result(
 						effects === undefined
 							? Effect.succeed([])
-							: runEach(id, node, items, context, steps, effects),
+							: runEach(activity, node, items, context, steps, effects),
 					)
 					if (Result.isSuccess(output)) {
-						steps.push({ node: id, type: "each", exit: "out", output: output.success })
+						yield* append({ node: id, type: "each", exit: "out", output: output.success })
 						at = node.then.out
 						continue
 					}
 					failure = output.failure
 				}
-				steps.push({
+				yield* append({
 					node: id,
 					type: "each",
 					exit: "error",
@@ -1258,7 +1343,7 @@ export const walkGraph = <R>(
 				const body = JSON.stringify(input)
 				const child =
 					utf8.encode(body).byteLength <= MAX_AUTOMATION_DELIVERY_BODY_LENGTH
-						? effects?.child(id, {
+						? effects?.child(activity, {
 								automation_id: node.automation_id,
 								body,
 								timeout: node.timeout ?? 86_400,
@@ -1269,16 +1354,16 @@ export const walkGraph = <R>(
 								unrecoverable: false,
 							} satisfies JudgmentFailure)
 				if (child === undefined) {
-					steps.push({ node: id, type: "run", exit: null })
+					yield* append({ node: id, type: "run", exit: null })
 					return { kind: "waiting", steps } satisfies GraphOutcome
 				}
 				const result = yield* Effect.result(child)
 				if (Result.isSuccess(result)) {
-					steps.push({ node: id, type: "run", exit: "out", output: result.success })
+					yield* append({ node: id, type: "run", exit: "out", output: result.success })
 					at = node.then.out
 				} else {
 					const failure = result.failure
-					steps.push({
+					yield* append({
 						node: id,
 						type: "run",
 						exit: "error",
@@ -1292,9 +1377,9 @@ export const walkGraph = <R>(
 				continue
 			}
 			if (node.type === "http" || node.type === "code" || node.type === "tool") {
-				const action = renderAction<R>(id, node, context, steps, effects)
+				const action = renderAction<R>(activity, node, context, steps, effects)
 				const guarded = yield* Effect.result(
-					guardAction(id, node.guard, context, action.summary, judge, effects?.wait),
+					guardAction(id, node.guard, context, action.summary, judge, effects?.wait, visit),
 				)
 				let result: Result.Result<Json, JudgmentFailure>
 				let guard: AutomationRunStep["guard"]
@@ -1304,7 +1389,7 @@ export const walkGraph = <R>(
 					guard = guarded.success.guard
 					const { verdict } = guarded.success
 					if (verdict !== "run") {
-						steps.push({
+						yield* append({
 							node: id,
 							type: node.type,
 							exit: verdict,
@@ -1317,7 +1402,7 @@ export const walkGraph = <R>(
 						continue
 					}
 					if (action.execute === undefined) {
-						steps.push({
+						yield* append({
 							node: id,
 							type: node.type,
 							exit: null,
@@ -1330,7 +1415,7 @@ export const walkGraph = <R>(
 				const trace = { node: id, type: node.type, ...(guard === undefined ? {} : { guard }) }
 				if (Result.isFailure(result)) {
 					const failure = result.failure
-					steps.push({
+					yield* append({
 						...trace,
 						exit: "error",
 						error: { type: failure.error_type, message: failure.message },
@@ -1340,7 +1425,7 @@ export const walkGraph = <R>(
 					}
 					at = node.then.error
 				} else {
-					steps.push({ ...trace, exit: "out", output: result.success })
+					yield* append({ ...trace, exit: "out", output: result.success })
 					at = node.then.out
 				}
 				continue
@@ -1348,43 +1433,56 @@ export const walkGraph = <R>(
 			if (node.type === "if") {
 				const taken = node.cases.findIndex((item) => conditionHolds(item.when, context, steps))
 				const target: string | null | undefined = node.cases[taken]?.then
-				steps.push({
+				const exit = target === undefined ? ELSE_EXIT : `case_${taken + 1}`
+				const route = followRepeat(
+					repeats,
+					id,
+					exit,
+					target === undefined ? node.else : target,
+					node.repeat,
+				)
+				yield* append({
 					node: id,
 					type: "if",
-					exit: target === undefined ? ELSE_EXIT : `case_${taken + 1}`,
+					exit,
+					...(route.repeat === undefined ? {} : { repeat: route.repeat }),
 				})
-				at = target === undefined ? node.else : target
+				at = route.target
 				continue
 			}
 			const input = renderTemplate(node.input, context, steps)
-			const judged = yield* Effect.result(judgeQuestion(judge, id, node, input))
+			const judged = yield* Effect.result(judgeQuestion(judge, id, node, input, visit))
 			if (Result.isFailure(judged)) {
 				const failure = judged.failure
 				const onError: string | null | undefined = node.then[ERROR_EXIT]
-				steps.push({
+				const route = followRepeat(repeats, id, ERROR_EXIT, onError ?? null, node.repeat)
+				yield* append({
 					node: id,
 					type: "decide",
 					exit: ERROR_EXIT,
+					...(route.repeat === undefined ? {} : { repeat: route.repeat }),
 					error: { type: failure.error_type, message: failure.message },
 				})
 				if (onError === undefined) {
 					return { kind: "failed", steps, ...failure } satisfies GraphOutcome
 				}
-				at = onError
+				at = route.target
 				continue
 			}
 			const answer = judged.success
 			const { probabilities, input_tokens } = answer
 			const exit = decideExit(node.question, probabilities)
-			steps.push({
+			const route = followRepeat(repeats, id, exit, node.then[exit] ?? null, node.repeat)
+			yield* append({
 				node: id,
 				type: "decide",
 				exit,
+				...(route.repeat === undefined ? {} : { repeat: route.repeat }),
 				probabilities: stepProbabilities(node.question, probabilities),
 				probability: decisionProbability(node.question, probabilities, exit),
 				...(input_tokens === undefined ? {} : { input_tokens }),
 			})
-			at = node.then[exit] ?? null
+			at = route.target
 		}
 		if (at !== null) {
 			if (spent >= MAX_AUTOMATION_RUN_STEPS) {

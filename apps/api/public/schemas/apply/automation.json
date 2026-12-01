@@ -1914,6 +1914,35 @@
 									"type": "null"
 								}
 							]
+						},
+						"repeat": {
+							"type": "object",
+							"properties": {
+								"exit": {
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								"max_attempts": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 10
+								},
+								"exhausted": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": ["exit", "max_attempts", "exhausted"],
+							"additionalProperties": false
 						}
 					},
 					"required": ["type", "cases", "else"],
@@ -1961,6 +1990,35 @@
 									}
 								]
 							}
+						},
+						"repeat": {
+							"type": "object",
+							"properties": {
+								"exit": {
+									"type": "string",
+									"pattern": "^[a-z][a-z0-9_]*$",
+									"maxLength": 40
+								},
+								"max_attempts": {
+									"type": "integer",
+									"minimum": 1,
+									"maximum": 10
+								},
+								"exhausted": {
+									"anyOf": [
+										{
+											"type": "string",
+											"pattern": "^[a-z][a-z0-9_]*$",
+											"maxLength": 40
+										},
+										{
+											"type": "null"
+										}
+									]
+								}
+							},
+							"required": ["exit", "max_attempts", "exhausted"],
+							"additionalProperties": false
 						}
 					},
 					"required": ["type", "input", "question", "then"],

@@ -40,6 +40,7 @@ import { OpenAutomationSessionDecision } from "@checkfu/domain/Automation/OpenAu
 import { BoundedAgentId, BoundedEnvironmentId } from "@checkfu/domain/Session/AdmitSession.command"
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { Automation } from "@checkfu/domain/Automation/Automation.aggregate"
+import { AutomationRunDeadline } from "@checkfu/domain/Automation/AutomationRunDeadline"
 import { AutomationSlotReleased } from "@checkfu/domain/Automation/ReleaseAutomationSlot.command"
 import * as Domain from "@alchemy.run/domain"
 import * as Option from "effect/Option"
@@ -166,6 +167,7 @@ const run = async <A>(
 	platform = InMemory.make({ now: () => Date.parse(NOW) }),
 	systemOneNetwork?: typeof fetch,
 	automationHttpNetwork?: typeof fetch,
+	deadlineSeconds?: number,
 ): Promise<A> => {
 	const { layer, closeAll } = makePiDurableTestLayer(
 		async (model, context) =>
@@ -185,12 +187,16 @@ const run = async <A>(
 					}),
 		},
 	)
+	const live =
+		deadlineSeconds === undefined
+			? layer
+			: layer.pipe(Layer.provide(Layer.succeed(AutomationRunDeadline, deadlineSeconds)))
 	try {
 		return await Effect.runPromise(
 			Effect.gen(function* () {
 				const { fetch: apiFetch } = yield* makeApiHandler
 				return yield* body(apiFetch)
-			}).pipe(atNow, Effect.scoped, Effect.provide(layer)),
+			}).pipe(atNow, Effect.scoped, Effect.provide(live)),
 		)
 	} finally {
 		await closeAll()
@@ -486,6 +492,7 @@ it(
 						status: "waiting",
 						wait: { node: "hold", kind: "delay" },
 					})
+					yield* platform.control.drain
 					now += 1001
 					yield* platform.control.drain
 					const finish = yield* call<RunBody>(
@@ -499,7 +506,12 @@ it(
 						session_id: null,
 						result: "manual input 7",
 						steps: [
-							{ node: "hold", exit: "out" },
+							{
+								node: "hold",
+								exit: "out",
+								started_at: expect.any(Number),
+								finished_at: expect.any(Number),
+							},
 							{ node: "ack", type: "end" },
 						],
 					})
@@ -1119,6 +1131,231 @@ it(
 			}),
 		),
 )
+
+it(
+	"bounds a repeated branch and rejects an approval from its previous visit",
+	{ timeout: 60_000 },
+	() => {
+		const calls: Array<string> = []
+		const network: typeof fetch = async (input) => {
+			calls.push(String(input))
+			return Response.json({ next: true })
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						name: "Review and repeat",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Read the review."),
+						start: "review",
+						nodes: {
+							review: {
+								type: "approve",
+								message: "Approve this pass",
+								then: { approved: "send", declined: null, timed_out: null },
+							},
+							send: {
+								type: "http",
+								method: "GET",
+								url: "https://example.com/status",
+								then: { out: "check", error: null },
+							},
+							check: {
+								type: "if",
+								cases: [
+									{
+										when: {
+											all: [{ value: "{{nodes.send.output.body.next}}", op: "equals", to: true }],
+										},
+										then: "review",
+									},
+								],
+								else: "done",
+								repeat: { exit: "case_1", max_attempts: 2, exhausted: "done" },
+							},
+							done: { type: "end", result: "Review limit reached" },
+						},
+					})
+					expect(saved.status).toBe(201)
+					const queued = yield* call<RunBody>(
+						apiFetch,
+						"POST",
+						`/v1/automations/${saved.body.id}/run`,
+					)
+					const path = `/v1/automation_runs/${queued.body.id}`
+					const waiting = call<{ wait?: { node: string; visit?: number } }>(apiFetch, "GET", path)
+					expect((yield* waiting).body).toMatchObject({
+						status: "waiting",
+						wait: { node: "review" },
+					})
+					const approve = (visit?: number) =>
+						call(apiFetch, "POST", `${path}/approval`, {
+							node: "review",
+							resolution: "approved",
+							...(visit === undefined ? {} : { visit }),
+						})
+					expect((yield* approve()).status).toBe(200)
+					const second = yield* waiting.pipe(
+						Effect.repeat({
+							until: ({ body }) => body.wait?.visit === 2,
+							times: 5,
+							schedule: Schedule.spaced("100 millis"),
+						}),
+					)
+					expect(second.body).toMatchObject({
+						status: "waiting",
+						wait: { node: "review", visit: 2 },
+					})
+					expect((yield* approve()).status).toBe(409)
+					expect(calls).toEqual(["https://example.com/status"])
+					expect((yield* approve(2)).status).toBe(200)
+					const complete = yield* call<RunBody>(apiFetch, "GET", path)
+					expect(complete.body).toMatchObject({
+						status: "succeeded",
+						result: "Review limit reached",
+						steps: [
+							{ node: "review", exit: "approved" },
+							{ node: "send", exit: "out" },
+							{ node: "check", repeat: { attempt: 1, exhausted: false } },
+							{ node: "review", visit: 2, exit: "approved" },
+							{ node: "send", visit: 2, exit: "out" },
+							{ node: "check", visit: 2, repeat: { attempt: 2, exhausted: true } },
+							{ node: "done", type: "end" },
+						],
+					})
+					expect(calls).toEqual(["https://example.com/status", "https://example.com/status"])
+				}),
+			undefined,
+			undefined,
+			network,
+		)
+	},
+)
+
+it("cancels a running workflow without starting any later nodes", { timeout: 60_000 }, () => {
+	const entered = Promise.withResolvers<void>()
+	const interrupted = Promise.withResolvers<void>()
+	const requests: Array<string> = []
+	const fetch: typeof globalThis.fetch = (input, init) => {
+		const request = new Request(input, init)
+		requests.push(request.url)
+		entered.resolve()
+		return new Promise((_resolve, reject) => {
+			const abort = () => {
+				interrupted.resolve()
+				reject(request.signal.reason)
+			}
+			if (request.signal.aborted) {
+				abort()
+			} else {
+				request.signal.addEventListener("abort", abort, { once: true })
+			}
+		})
+	}
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Cancelable network action",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Check the outbound request."),
+					start: "first",
+					nodes: {
+						first: {
+							type: "http",
+							method: "GET",
+							url: "https://example.com/first",
+							then: { out: "second", error: "second" },
+						},
+						second: {
+							type: "http",
+							method: "GET",
+							url: "https://example.com/should-not-run",
+							then: { out: "done", error: null },
+						},
+						done: { type: "end" },
+					},
+				})
+				expect(saved.status).toBe(201)
+				const id = saved.body.id
+				const queued = yield* call<RunBody>(apiFetch, "POST", `/v1/automations/${id}/run`)
+				yield* Effect.promise(() => entered.promise)
+				const active = yield* call<{ data: ReadonlyArray<RunBody> }>(
+					apiFetch,
+					"GET",
+					`/v1/automations/${id}/runs?status=running`,
+				)
+				expect(active.body.data).toMatchObject([{ id: queued.body.id, status: "running" }])
+				const path = `/v1/automation_runs/${queued.body.id}`
+				expect((yield* call(apiFetch, "POST", `${path}/cancel`)).status).toBe(200)
+				yield* Effect.promise(() => interrupted.promise)
+				const ended = yield* call(apiFetch, "GET", path)
+				expect(ended.body).toMatchObject({ status: "cancelled" })
+				expect(requests).toEqual(["https://example.com/first"])
+				expect((yield* call(apiFetch, "POST", `${path}/cancel`)).status).toBe(409)
+			}),
+		undefined,
+		undefined,
+		fetch,
+	)
+})
+
+it("expires the entire run while it is waiting for a signal", { timeout: 60_000 }, () => {
+	let now = Date.parse(NOW)
+	const runtime = InMemory.make({ now: () => now })
+	return run(
+		(apiFetch) =>
+			Effect.gen(function* () {
+				const { agentId, environmentId } = yield* prerequisites(apiFetch)
+				const saved = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+					name: "Workflow deadline",
+					agent: agentId,
+					environment_id: environmentId,
+					initial_events: message("Wait for a signal."),
+					start: "await_input",
+					nodes: {
+						await_input: {
+							type: "wait",
+							until: { signal: "ready", timeout: 3600 },
+							then: { out: "done", timed_out: "done" },
+						},
+						done: { type: "end", result: "Proceed" },
+					},
+				})
+				expect(saved.status).toBe(201)
+				const queued = yield* call<RunBody>(
+					apiFetch,
+					"POST",
+					`/v1/automations/${saved.body.id}/run`,
+				)
+				const path = `/v1/automation_runs/${queued.body.id}`
+				yield* runtime.control.drain
+				expect((yield* call<RunBody>(apiFetch, "GET", path)).body).toMatchObject({
+					status: "waiting",
+				})
+				now += 2001
+				yield* runtime.control.drain
+				const ended = yield* call<RunBody>(apiFetch, "GET", path).pipe(
+					Effect.repeat({
+						until: ({ body }) => body.status === "failed",
+						schedule: Schedule.spaced("200 millis"),
+						times: 70,
+					}),
+				)
+				expect(ended.body).toMatchObject({ status: "failed", error: { type: "workflow_deadline" } })
+				expect((yield* call(apiFetch, "GET", `${path}/signal_token`)).status).toBe(409)
+			}),
+		runtime,
+		undefined,
+		undefined,
+		2,
+	)
+})
 
 it("withholds a guarded HTTP request until the reviewer approves it", { timeout: 60_000 }, () => {
 	const targets: Array<string> = []
@@ -1855,7 +2092,10 @@ const settledRuns = (apiFetch: ApiFetch, automationId: string, count: number) =>
 		Effect.repeat({
 			schedule: Schedule.spaced("5 millis"),
 			times: 400,
-			until: (page) => page.body.data.length >= count,
+			until: (page) =>
+				page.body.data.filter(
+					({ status }) => status !== "queued" && status !== "running" && status !== "waiting",
+				).length >= count,
 		}),
 	)
 

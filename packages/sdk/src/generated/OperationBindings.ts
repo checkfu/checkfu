@@ -452,8 +452,8 @@ export const SDK_OPERATION_BINDINGS = [
 		httpMethod: "POST",
 		path: "/v1/automation_runs/{automation_run_id}/cancel",
 		pathParams: ["automation_run_id"],
-		queryParams: ["node"],
-		requiredQueryParams: ["node"],
+		queryParams: ["node", "visit"],
+		requiredQueryParams: [],
 		kind: "unary",
 		retrySafety: "pre-commit-only",
 		supportsIdempotencyKey: false,
@@ -511,6 +511,7 @@ export const SDK_OPERATION_BINDINGS = [
 		pathParams: [],
 		queryParams: [
 			"status",
+			"wait_kind",
 			"automation_id",
 			"page",
 			"limit",

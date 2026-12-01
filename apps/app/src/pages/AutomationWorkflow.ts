@@ -162,6 +162,28 @@ const targets = (node: Node): ReadonlyArray<string | null> => {
 const successor = (node: Node): string | undefined =>
 	targets(node).find((target) => target !== null) ?? undefined
 
+const mapTargets = (node: Node) => {
+	if ((node.type !== "if" && node.type !== "decide") || node.repeat === undefined) {
+		return { targets: [...new Set(targets(node).filter((target) => target !== null))] }
+	}
+	const branches =
+		node.type === "if"
+			? [
+					...node.cases.map(({ then }, index) => [`case_${index + 1}`, then] as const),
+					["else", node.else] as const,
+				]
+			: Object.entries(node.then)
+	const repeat = branches.find(([name]) => name === node.repeat?.exit)?.[1]
+	const forward = [
+		...branches.filter(([name]) => name !== node.repeat?.exit).map(([, target]) => target),
+		node.repeat.exhausted,
+	]
+	return {
+		targets: [...new Set(forward.filter((target) => target !== null))],
+		...(repeat === undefined || repeat === null ? {} : { repeat }),
+	}
+}
+
 const simpleChain = (graph: Graph) => {
 	const ids = new Set<string>()
 	let id: string | undefined = graph.start
@@ -172,6 +194,7 @@ const simpleChain = (graph: Graph) => {
 		}
 		if (
 			(node.type === "agent" && Object.keys(node).length > 1) ||
+			((node.type === "if" || node.type === "decide") && node.repeat !== undefined) ||
 			node.type === "wait" ||
 			node.type === "end" ||
 			node.type === "http" ||
@@ -340,7 +363,17 @@ export function automationTrace<M>(h: Html.H<M>, steps: ReadonlyArray<Automation
 				.key(`${step.node}-${index}`)
 				.attrs(sx(styles.node))
 				.children(
-					h.span.children(h.strong.children(step.node), ` · ${step.exit ?? step.type}`),
+					h.span.children(
+						h.strong.children(step.node),
+						` · ${step.exit ?? step.type}${step.visit === undefined ? "" : ` · Visit ${step.visit}`}`,
+					),
+					step.repeat === undefined
+						? null
+						: h.small
+								.attrs(sx(ui.muted))
+								.children(
+									step.repeat.exhausted ? "Repeat limit reached" : `Repeat ${step.repeat.attempt}`,
+								),
 					step.session_id === undefined
 						? null
 						: h.a
@@ -350,7 +383,7 @@ export function automationTrace<M>(h: Html.H<M>, steps: ReadonlyArray<Automation
 					step.error === undefined ? null : h.span.children(step.error.message),
 					...(step.criteria ?? []).map(({ attempt, checks }) =>
 						h.div
-							.key(attempt)
+							.key(String(attempt))
 							.children(
 								h.strong.children(`Attempt ${attempt}`),
 								h.ul.children(
@@ -387,6 +420,11 @@ export function automationTrace<M>(h: Html.H<M>, steps: ReadonlyArray<Automation
 					step.input_tokens === undefined
 						? null
 						: h.small.attrs(sx(ui.muted)).children(`${step.input_tokens} input tokens`),
+					step.started_at === undefined || step.finished_at === undefined
+						? null
+						: h.small
+								.attrs(sx(ui.muted))
+								.children(`${((step.finished_at - step.started_at) / 1000).toFixed(2)} s`),
 				),
 		),
 	)
@@ -697,7 +735,7 @@ export const AutomationWorkflow = Html.component({
 										Object.entries(graph.nodes).map(([id, node]) => ({
 											id,
 											type: node.type,
-											targets: [...new Set(targets(node).filter((target) => target !== null))],
+											...mapTargets(node),
 										})),
 										selected,
 										(node) => Message.SelectNode({ node }),

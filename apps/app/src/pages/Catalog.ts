@@ -91,7 +91,8 @@ const configuration = {
 	},
 	automations: {
 		title: "Automations",
-		description: "Agents that start a session on a schedule.",
+		description:
+			"Workflows that run on a schedule, on demand, or when an incoming endpoint receives an event.",
 		create: "New automation",
 		headings: ["Schedule", "Status", "Next run", "Last run"],
 		empty: "No automations yet.",
@@ -237,6 +238,16 @@ export const Catalog = Html.component({
 						? {}
 						: {
 								actions: [
+									...(kind === "automations"
+										? [
+												actionLink(
+													h,
+													"/automations/approvals",
+													link("/automations/approvals"),
+													"outline",
+												).children("Approvals"),
+											]
+										: []),
 									actionLink(h, newPath, link(newPath), "default").children(Plus(h), create),
 								],
 							}),

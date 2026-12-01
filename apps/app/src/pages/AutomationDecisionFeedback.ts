@@ -139,7 +139,7 @@ export const AutomationDecisionFeedback = Html.component({
 							h.ul.children(
 								model.calibration.candidates.map((candidate) =>
 									h.li
-										.key(candidate.sure_at)
+										.key(String(candidate.sure_at))
 										.children(
 											`${score(candidate.sure_at)} threshold · ${score(candidate.accuracy)} accuracy · ${score(candidate.abstention)} abstention`,
 										),

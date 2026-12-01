@@ -23,6 +23,10 @@ import { AutomationCapacityScope } from "./AutomationCapacityScope.ts"
 import { AutomationRunView } from "@checkfu/domain/Automation/AutomationRunView.view"
 import { pendingRun, pendingRuns } from "@checkfu/domain/Automation/AutomationRunLedger"
 import { AutomationRunControl } from "@checkfu/domain/Automation/AutomationRunControl.aggregate"
+import {
+	RequestAutomationRunCancellation,
+	decodeRecordedSteps,
+} from "@checkfu/domain/Automation/AutomationRunLifecycle.command"
 import { ResolveAutomationRunWait } from "@checkfu/domain/Automation/AutomationRunWait.command"
 import {
 	AutomationDecisionFeedback,
@@ -656,7 +660,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return yield* waitForRun(id, run, parallel).pipe(
 				Effect.catchTag("WaitTimeout", () =>
 					Effect.gen(function* () {
-						const waiting = yield* waitResource(raw)
+						const waiting = yield* waitResource(raw, true)
 						return waiting ?? (yield* reject(503, `Automation run ${raw} is still starting.`))
 					}),
 				),
@@ -669,18 +673,21 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			after: number | undefined,
 			order: "asc" | "desc",
 			limit: number,
-			status: keyof typeof runEvent | "waiting" | undefined,
+			status: AutomationRun["status"] | undefined,
 		) {
 			const ref = Automation.ref(id)
 			const compare = order === "asc" ? "gt" : "lt"
-			const open = status === undefined || status === "waiting" ? pendingRuns(state) : []
+			const inProgress = status === "waiting" || status === "running" || status === "queued"
+			const open = status === undefined || inProgress ? pendingRuns(state) : []
 			const waits = yield* Effect.forEach(
 				open.filter((run) => after === undefined || (order === "asc" ? run > after : run < after)),
-				(run) => waitResource(automationRunId(id, run)),
+				(run) => waitResource(automationRunId(id, run), true),
 				{ concurrency: 8 },
 			)
-			const waiting = waits.flatMap((run) => (run === null ? [] : [run]))
-			if (status === "waiting") {
+			const waiting = waits.flatMap((run) =>
+				run === null || (inProgress && run.status !== status) ? [] : [run],
+			)
+			if (inProgress) {
 				waiting.sort((a, b) => (order === "asc" ? a.run - b.run : b.run - a.run))
 				return listPage(
 					waiting.slice(0, limit),
@@ -764,66 +771,120 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			return { id, fired: entry.event, snapshot: entry.state, created_at: entry.envelope.at }
 		})
 
-		const waitResource = Effect.fnUntraced(function* (raw: string) {
-			const { wait, resolution } = yield* controls.get(raw)
-			if (wait === null || resolution !== null) {
+		const waitResource = Effect.fnUntraced(function* (raw: string, showExecution = false) {
+			const status = yield* controls.get(raw)
+			const wait =
+				status.resolution === null && status.cancellation_requested !== true ? status.wait : null
+			if (status.stop !== undefined || (wait === null && !showExecution)) {
 				return null
 			}
 			const { id, fired, snapshot, created_at } = yield* getFiring(raw)
+			if (wait === null && snapshot.graph === undefined && fired.replay === undefined) {
+				return null
+			}
+			const steps = decodeRecordedSteps(status.steps)
 			return {
 				id: raw,
 				automation_id: id,
 				type: "automation_run" as const,
 				run: fired.run,
-				status: "waiting" as const,
+				status:
+					wait !== null
+						? ("waiting" as const)
+						: status.execution_deadline === undefined
+							? ("queued" as const)
+							: ("running" as const),
 				...(fired.parent === undefined ? {} : { parent_run_id: fired.parent.run_id }),
 				trigger:
 					fired.scheduled_at === null
 						? { type: "manual" as const }
 						: { type: "schedule" as const, scheduled_at: DateTime.makeUnsafe(fired.scheduled_at) },
 				agent: { id: snapshot.agent_id, version: snapshot.agent_version },
-				steps: [
-					{
-						node: wait.node,
-						type: wait.kind === "approval" ? ("approve" as const) : ("wait" as const),
-						exit: null,
-					},
-				],
+				steps:
+					wait === null
+						? steps
+						: [
+								...steps,
+								{
+									node: wait.node,
+									...(wait.visit === undefined ? {} : { visit: wait.visit }),
+									type:
+										graphOfSnapshot(snapshot.graph).nodes[wait.node]?.type ??
+										(wait.kind === "approval" ? ("approve" as const) : ("wait" as const)),
+									exit: null,
+								},
+							],
 				session_id: null,
 				error: null,
 				created_at,
-				wait: {
-					node: wait.node,
-					kind: wait.kind,
-					message: wait.message,
-					expires_at: DateTime.makeUnsafe(wait.deadline),
-				},
+				...(wait === null
+					? {}
+					: {
+							wait: {
+								node: wait.node,
+								...(wait.visit === undefined ? {} : { visit: wait.visit }),
+								kind: wait.kind,
+								message: wait.message,
+								expires_at: DateTime.makeUnsafe(wait.deadline),
+							},
+						}),
 			}
 		})
 
 		const signalToken = Effect.fnUntraced(function* (raw: string) {
 			yield* getFiring(raw)
-			const { wait, resolution } = yield* controls.get(raw)
+			const { wait, resolution, cancellation_requested } = yield* controls.get(raw)
 			const now = yield* Clock.currentTimeMillis
 			if (
 				wait?.kind !== "signal" ||
 				wait.token === undefined ||
 				resolution !== null ||
+				cancellation_requested === true ||
 				now >= wait.deadline
 			) {
 				return yield* reject(409, "This run has no active signal token.")
 			}
-			return { node: wait.node, token: wait.token }
+			return {
+				node: wait.node,
+				token: wait.token,
+				...(wait.visit === undefined ? {} : { visit: wait.visit }),
+			}
+		})
+
+		const cancelRun = Effect.fnUntraced(function* (
+			raw: string,
+			node: string | undefined,
+			visit: number | undefined,
+		) {
+			if (node !== undefined) {
+				return yield* resolveWait(raw, node, "cancelled", visit)
+			}
+			if (visit !== undefined) {
+				return yield* reject(400, "A step visit requires a node.")
+			}
+			const { id, fired, snapshot } = yield* getFiring(raw)
+			if (
+				!pendingRun(yield* committed(id), fired.run) ||
+				(snapshot.graph === undefined && fired.replay === undefined)
+			) {
+				return yield* reject(409, "This workflow is no longer running.")
+			}
+			const { events } = yield* controls.send(new RequestAutomationRunCancellation({ run_id: raw }))
+			if (events.length === 0 && (yield* controls.get(raw)).cancellation_requested !== true) {
+				return yield* reject(409, "This workflow is no longer running.")
+			}
+			return { run_id: raw, resolution: "cancelled" as const }
 		})
 
 		const resolveWait = Effect.fnUntraced(function* <
 			Resolution extends "approved" | "declined" | "cancelled" | "received",
-		>(raw: string, node: string, resolution: Resolution, token?: string) {
+		>(raw: string, node: string, resolution: Resolution, visit?: number, token?: string) {
 			yield* getFiring(raw)
 			const current = yield* controls.get(raw)
 			const expected = resolution === "received" ? "signal" : "approval"
 			if (
 				current.wait?.node !== node ||
+				(current.wait.visit ?? 1) !== (visit ?? 1) ||
 				(resolution !== "cancelled" && current.wait.kind !== expected)
 			) {
 				return yield* reject(409, "This run is no longer waiting at the named step.")
@@ -834,6 +895,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				new ResolveAutomationRunWait({
 					run_id: raw,
 					node,
+					...(visit === undefined ? {} : { visit }),
 					resolution,
 					at: yield* Clock.currentTimeMillis,
 					...(token === undefined ? {} : { token }),
@@ -844,7 +906,13 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					? event.resolution
 					: yield* controls
 							.get(raw)
-							.pipe(Effect.map((state) => (state.wait?.node === node ? state.resolution : null)))
+							.pipe(
+								Effect.map((state) =>
+									state.wait?.node === node && (state.wait.visit ?? 1) === (visit ?? 1)
+										? state.resolution
+										: null,
+								),
+							)
 			if (outcome !== resolution || (resolution === "received" && event === undefined)) {
 				return yield* reject(409, "The wait already ended with another outcome.")
 			}
@@ -865,7 +933,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 			const graph = graphOfSnapshot(snapshot.graph)
 			const decision = graph.nodes[node]
 			const run = yield* findRunById(raw)
-			const index = run.steps.findIndex((step) => step.node === node && step.type === "decide")
+			const index = run.steps.findLastIndex((step) => step.node === node && step.type === "decide")
 			const step = run.steps[index]
 			if (
 				decision?.type !== "decide" ||
@@ -1415,38 +1483,28 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					const after = query.page === undefined ? undefined : Number(query.page)
 					const order = query.order ?? "asc"
 					const limit = query.limit ?? 50
-					if (state.pending_runs !== undefined || state.runs - state.reported > 1) {
+					const status = query.status
+					if (
+						state.pending_runs !== undefined ||
+						state.runs > state.reported ||
+						status === "queued" ||
+						status === "running"
+					) {
 						return yield* parallelRunPage(id, state, after, order, limit, query.status)
 					}
-					const next = state.reported + 1
-					const includeWait =
-						(query.status === undefined || query.status === "waiting") &&
-						next <= state.runs &&
-						(after === undefined || (order === "asc" ? next > after : next < after))
-					const waiting = includeWait ? yield* waitResource(automationRunId(id, next)) : null
-					if (query.status === "waiting") {
-						return listPage(waiting === null ? [] : [waiting], null)
-					}
-					const prepend = order === "desc" && waiting !== null
-					if (prepend && limit === 1) {
-						return listPage([waiting], state.reported > 0 ? String(next) : null)
+					if (status === "waiting") {
+						return listPage([], null)
 					}
 					const page = yield* automationRuns.list(Automation.ref(id), {
 						...(after === undefined ? {} : { after }),
-						...(query.status === undefined ? {} : { where: runEvent[query.status] }),
-						take: prepend ? limit - 1 : limit,
+						...(status === undefined ? {} : { where: runEvent[status] }),
+						take: limit,
 						order,
 					})
-					const results = page.entries.map((entry) => automationRunResource(id, entry))
-					if (prepend) {
-						return listPage([waiting, ...results], page.cursor)
-					}
-					if (waiting !== null && page.cursor === null) {
-						return results.length < limit
-							? listPage([...results, waiting], null)
-							: listPage(results, String(results.at(-1)?.run ?? next - 1))
-					}
-					return listPage(results, page.cursor)
+					return listPage(
+						page.entries.map((entry) => automationRunResource(id, entry)),
+						page.cursor,
+					)
 				}).pipe(handled),
 			)
 			.handle("getRun", ({ params }) =>
@@ -1470,10 +1528,12 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 				clearDecisionLabels(params.automation_id, params.node).pipe(handled),
 			)
 			.handle("resolveApproval", ({ params, payload }) =>
-				resolveWait(params.automation_run_id, payload.node, payload.resolution).pipe(handled),
+				resolveWait(params.automation_run_id, payload.node, payload.resolution, payload.visit).pipe(
+					handled,
+				),
 			)
 			.handle("cancelRun", ({ params, query }) =>
-				resolveWait(params.automation_run_id, query.node, "cancelled").pipe(handled),
+				cancelRun(params.automation_run_id, query.node, query.visit).pipe(handled),
 			)
 			.handleRaw("getSignalToken", ({ params }) =>
 				signalToken(params.automation_run_id).pipe(
@@ -1488,6 +1548,7 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 					params.automation_run_id,
 					payload.node,
 					"received",
+					payload.visit,
 					Redacted.value(payload.token),
 				).pipe(handled),
 			)
@@ -1508,19 +1569,24 @@ export const AutomationsLive = HttpApiBuilder.group(CheckfuApi, "automations", (
 							)
 						}
 					}
-					const { automation_id, status, ...rest } = query
-					return yield* list(
+					const { automation_id, status, wait_kind, ...rest } = query
+					const runStatus = status ?? (wait_kind === undefined ? undefined : "waiting")
+					const { page } = yield* list.scan(
 						"deployment_run",
 						{
 							...rest,
-							...(status === undefined ? {} : { run_status: status }),
+							...(runStatus === undefined ? {} : { run_status: runStatus }),
 							...(automation_id === undefined ? {} : { deployment_id: automation_id }),
 							...range,
 							order: "desc",
 							limit: query.limit ?? 20,
 						},
 						(id) => findRunById(id),
+						(resource) =>
+							(runStatus === undefined || resource.status === runStatus) &&
+							(wait_kind === undefined || resource.wait?.kind === wait_kind),
 					)
+					return page
 				}).pipe(handled),
 			)
 	}),

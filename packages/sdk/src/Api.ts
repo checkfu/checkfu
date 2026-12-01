@@ -1438,6 +1438,7 @@ export const AutomationRunResource = Schema.Struct({
 		Schema.Struct({
 			node: AutomationNodeId,
 			kind: Schema.Literals(["delay", "approval", "signal"]),
+			visit: Schema.optionalKey(PositiveInt),
 			message: Schema.NullOr(Schema.String),
 			expires_at: Schema.DateTimeUtc,
 		}),
@@ -3833,6 +3834,7 @@ const Automations = HttpApiGroup.make("automations")
 			payload: Schema.Struct({
 				node: AutomationNodeId,
 				resolution: Schema.Literals(["approved", "declined"]),
+				visit: Schema.optionalKey(PositiveInt),
 			}),
 			success: Schema.Struct({
 				run_id: ResourceId,
@@ -3922,7 +3924,11 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.get("getSignalToken", "/v1/automation_runs/:automation_run_id/signal_token", {
 			params: { automation_run_id: ResourceId },
-			success: Schema.Struct({ node: AutomationNodeId, token: ResourceId }),
+			success: Schema.Struct({
+				node: AutomationNodeId,
+				token: ResourceId,
+				visit: Schema.optionalKey(PositiveInt),
+			}),
 			error: HandlerErrors,
 		})
 			.annotate(OpenApi.Summary, "Read the token for an active workflow signal")
@@ -3938,6 +3944,7 @@ const Automations = HttpApiGroup.make("automations")
 			params: { automation_run_id: ResourceId },
 			payload: Schema.Struct({
 				node: AutomationNodeId,
+				visit: Schema.optionalKey(PositiveInt),
 				token: Schema.Redacted(
 					ResourceId.annotate({ format: "password", writeOnly: true, "x-forge-sensitive": true }),
 				),
@@ -3960,14 +3967,17 @@ const Automations = HttpApiGroup.make("automations")
 	.add(
 		HttpApiEndpoint.post("cancelRun", "/v1/automation_runs/:automation_run_id/cancel", {
 			params: { automation_run_id: ResourceId },
-			query: { node: AutomationNodeId },
+			query: {
+				node: Schema.optionalKey(AutomationNodeId),
+				visit: Schema.optionalKey(positiveIntegerFromString("Workflow step visit")),
+			},
 			success: Schema.Struct({ run_id: ResourceId, resolution: Schema.Literal("cancelled") }),
 			error: HandlerErrors,
 		})
-			.annotate(OpenApi.Summary, "Cancel a waiting automation run")
+			.annotate(OpenApi.Summary, "Cancel an automation run")
 			.annotate(
 				OpenApi.Description,
-				"Cancel a run at its current wait or approval step. A cancellation for an earlier step cannot affect a later step.",
+				"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",
@@ -3980,6 +3990,7 @@ const Automations = HttpApiGroup.make("automations")
 		HttpApiEndpoint.get("listAutomationRuns", "/v1/automation_runs", {
 			query: {
 				status: Schema.optionalKey(AutomationRunStatus),
+				wait_kind: Schema.optionalKey(Schema.Literals(["delay", "approval", "signal"])),
 				automation_id: Schema.optionalKey(automationParams.automation_id),
 				page: Schema.optionalKey(ResourceListCursor),
 				limit: Schema.optionalKey(
@@ -4002,7 +4013,7 @@ const Automations = HttpApiGroup.make("automations")
 			.annotate(OpenApi.Summary, "List automation runs across automations")
 			.annotate(
 				OpenApi.Description,
-				"List recorded runs across automations, newest first. Filter by automation ID or run status.",
+				"List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait.",
 			)
 			.annotate(OpenApi.Override, {
 				"x-forge-group-name": "automationRuns",

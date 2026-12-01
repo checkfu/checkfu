@@ -17,7 +17,7 @@ const required = process.env["CHECKFU_REQUIRE_BROWSER"] === "1"
 
 it.skipIf(!required && !chrome)(
 	"previews a draft workflow and saves its graph through the production dashboard",
-	{ timeout: 75_000, tags: ["acceptance", "browser-automation-workflow"] },
+	{ timeout: 150_000, tags: ["acceptance", "browser-automation-workflow"] },
 	async () => {
 		assert.ok(chrome, "Set CHROME_PATH to verify the workflow in Chrome")
 		await Effect.runPromise(
@@ -195,6 +195,57 @@ it.skipIf(!required && !chrome)(
 							await see("Answer saved")
 							await click("Compare thresholds")
 							await see("1 labelled examples")
+							const review = await client.waitForPending(
+								await client.automations.create(
+									{
+										name: "Inbox workflow",
+										agent: agent.id,
+										environment_id: env.id,
+										initial_events: [
+											{
+												type: "user.message",
+												content: [{ type: "text", text: "Review the request." }],
+											},
+										],
+										start: "review",
+										nodes: {
+											review: {
+												type: "approve",
+												message: "Approve the issue assignment",
+												then: { approved: "done", declined: null, timed_out: null },
+											},
+											done: { type: "end", result: "Approved in dashboard" },
+										},
+									},
+									{ idempotencyKey: "automation-approval-inbox-browser" },
+								),
+							)
+							const waiting = await client.automations.run(review.id)
+							await until(
+								async () =>
+									(await client.automationRuns.list({ wait_kind: "approval" })).data.some(
+										({ id }) => id === waiting.id,
+									),
+								"recording the workflow approval",
+							)
+							await send("Page.navigate", { url: new URL("/automations/approvals", origin).href })
+							try {
+								await see("Approve the issue assignment")
+							} catch (error) {
+								const page = await evaluate(
+									`({ path: location.pathname, text: document.body?.innerText })`,
+								)
+								throw new Error(
+									`Approval inbox did not load: ${JSON.stringify({ page, errors: browser.errors })}`,
+									{ cause: error },
+								)
+							}
+							await click("Approve")
+							await see("No pending approvals.")
+							expect(await client.automationRuns.retrieve(waiting.id)).toMatchObject({
+								status: "succeeded",
+								result: "Approved in dashboard",
+							})
 						}),
 					)
 				})

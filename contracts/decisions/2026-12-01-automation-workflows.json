@@ -1,7 +1,7 @@
 {
 	"before": "5c82d0defb9e4d29931478f039df0f1308c60b4a00df12287a2a5214210e7919",
-	"after": "ca695298301c42fbc88247b44bbf0d5b5ca0c74b58f93dfd62527383c30dfd84",
-	"change": "Add workflow graphs, previews, manual inputs, delivery reads, reruns, approval and signal controls to Automations. Add typed judgment and criteria, credentialed tools and HTTP, sandboxed transforms, run outcomes and step traces. Emit run webhooks for every trigger and add waiting and cancellation events. Add one-time schedules, labelled decision calibration, independent run completion, bounded iteration and child automations.",
+	"after": "1c268d8be2c4b3a993ef25baf7dd43a4a00a82fee3237aacbff09c10adafefed",
+	"change": "Add workflow graphs, previews, manual inputs, delivery reads, reruns, approval and signal controls to Automations. Add typed judgment and criteria, credentialed tools and HTTP, sandboxed transforms, run outcomes and timed step traces. Emit run webhooks for every trigger and add waiting and cancellation events. Add one-time schedules, labelled decision calibration, independent run completion, bounded iteration, child automations, active cancellation, a run deadline, and cross-automation approval filtering.",
 	"compatibility": "Existing automations without a graph use the default agent node. The bodyless run operation and the terminal-agent started verdict stay available. Graphs ending explicitly report succeeded with their optional result. History is ordered by firing number. Workflow references in the starting message render at execution. Signal tokens are acquired separately, accepted from CLI stdin, and kept out of MCP. Excess manual and signed firings return 429.",
 	"evidence": "Covered by the API workflow journeys, CLI apply and export checks, MCP interoperability, Workerd signed deliveries, script execution and tool custody, and the dashboard browser workflow journey."
 }

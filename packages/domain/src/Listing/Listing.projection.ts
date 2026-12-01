@@ -9,7 +9,14 @@ import { AgentCreated } from "../Agent/CreateAgent.command.ts"
 import { AutomationArchived } from "../Automation/ArchiveAutomation.command.ts"
 import { Automation } from "../Automation/Automation.aggregate.ts"
 import { AutomationRunControl } from "../Automation/AutomationRunControl.aggregate.ts"
-import { AutomationRunWaitOpened } from "../Automation/AutomationRunWait.command.ts"
+import {
+	AutomationRunExecutionOpened,
+	AutomationRunExecutionQueued,
+} from "../Automation/AutomationRunLifecycle.command.ts"
+import {
+	AutomationRunWaitOpened,
+	AutomationRunWaitResolved,
+} from "../Automation/AutomationRunWait.command.ts"
 import { automationRunId } from "../Automation/Automation.id.ts"
 import { AutomationRunStarted } from "../Automation/RecordAutomationRunStarted.command.ts"
 import { AutomationRunFailed } from "../Automation/RecordAutomationRunFailed.command.ts"
@@ -87,6 +94,9 @@ export class Listing extends Domain.Projection(
 			AutomationRunCompleted,
 			AutomationRunCancelled,
 			AutomationRunWaitOpened,
+			AutomationRunWaitResolved,
+			AutomationRunExecutionOpened,
+			AutomationRunExecutionQueued,
 			ArtifactCreated,
 			ArtifactDeleted,
 			FileCreated,
@@ -183,6 +193,8 @@ const changeOf = ({
 									: "failed",
 			}
 		case "automation_run.wait_opened":
+		case "automation_run.execution_opened":
+		case "automation_run.execution_queued":
 			return {
 				kind: "deployment_run",
 				id,
@@ -191,7 +203,21 @@ const changeOf = ({
 				status: LISTED,
 				deployment_id: event.automation_id,
 				run_trigger: event.trigger,
-				run_status: "waiting",
+				run_status:
+					event._tag === "automation_run.wait_opened"
+						? "waiting"
+						: event._tag === "automation_run.execution_queued"
+							? "queued"
+							: "running",
+			}
+		case "automation_run.wait_resolved":
+			return {
+				kind: "deployment_run",
+				id,
+				created_at,
+				agent_id: null,
+				status: LISTED,
+				run_status: "running",
 			}
 		case "automation.archived":
 			return { kind: "automation", id, created_at, agent_id: null, status: ARCHIVED }
@@ -212,7 +238,7 @@ const changeOf = ({
 	}
 }
 
-export const LISTING_VERSION = 9
+export const LISTING_VERSION = 10
 
 export const ListingLive = Listing.toLayer(
 	Effect.gen(function* () {

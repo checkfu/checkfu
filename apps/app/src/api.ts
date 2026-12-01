@@ -427,7 +427,7 @@ export const checkfu = {
 			settled(retrieveAutomation, await request("automations.create", { body, idempotencyKey })),
 		update: async (
 			automation_id: string,
-			body: UpdateAutomationBody & { readonly revision: number },
+			body: typeof UpdateAutomationBody.Encoded & { readonly revision: number },
 		) => {
 			requireAutomationRevision(body.revision)
 			const result = await request("automations.update", { path: { automation_id }, body })
@@ -485,13 +485,19 @@ export const checkfu = {
 			automation_run_id: string,
 			node: string,
 			resolution: "approved" | "declined",
+			visit?: number,
 		) =>
 			request("automationRuns.resolveApproval", {
 				path: { automation_run_id },
-				body: { node, resolution },
+				body: { node, resolution, ...(visit === undefined ? {} : { visit }) },
 			}),
-		cancelRun: (automation_run_id: string, node: string) =>
-			request("automationRuns.cancel", { path: { automation_run_id }, query: { node } }),
+		cancelRun: (automation_run_id: string, node?: string, visit?: number) =>
+			request("automationRuns.cancel", { path: { automation_run_id }, query: { node, visit } }),
+		approvals: (page?: string, signal?: AbortSignal) =>
+			request("automationRuns.list", {
+				query: { page, wait_kind: "approval" },
+				...withSignal(signal),
+			}),
 		runs: (
 			automation_id: string,
 			page?: string,

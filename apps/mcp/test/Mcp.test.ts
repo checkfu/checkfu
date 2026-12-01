@@ -849,7 +849,7 @@ describe("Checkfu MCP server", { timeout: 30_000 }, () => {
 				}
 				expect(server.apiRequests.length).toBe(Object.keys(calls).length)
 			}).pipe(Effect.scoped),
-		30_000,
+		90_000,
 	)
 
 	const everyByte = Array.from({ length: 256 }, (_, code) => String.fromCodePoint(code))

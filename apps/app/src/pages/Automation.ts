@@ -60,7 +60,8 @@ const Change = Schema.Struct({
 const Receipt = Schema.Struct({ change: Change, signedOut: Schema.Boolean })
 const WaitDecision = Schema.Struct({
 	runId: Schema.String,
-	node: Schema.String,
+	node: Schema.NullOr(Schema.String),
+	visit: Schema.optionalKey(Schema.Int),
 	resolution: Schema.Literals(["approved", "declined", "cancelled"]),
 })
 const Message = UiSchema.TaggedEnum({
@@ -167,12 +168,14 @@ class ResolveWait extends Command.Service<ResolveWait>()("dashboard/ResolveAutom
 }) {
 	static readonly layer = this.toLayer(({ decision }) =>
 		Effect.promise(async () => {
-			const { runId, node, resolution } = decision
+			const { runId, node, resolution, visit } = decision
 			try {
 				if (resolution === "cancelled") {
-					await checkfu.automations.cancelRun(runId, node)
+					await checkfu.automations.cancelRun(runId, node ?? undefined, visit)
+				} else if (node !== null) {
+					await checkfu.automations.resolveApproval(runId, node, resolution, visit)
 				} else {
-					await checkfu.automations.resolveApproval(runId, node, resolution)
+					throw new Error("Choose a waiting step before answering an approval.")
 				}
 				return Message.Changed({ action: "run", queuedRun: null })
 			} catch (error) {
@@ -488,9 +491,21 @@ export const Automation = Html.component({
 									{
 										key: "waiting",
 										heading: "Waiting step",
-										cell: ({ id, wait }) => {
+										cell: ({ id, wait, status }) => {
 											if (wait === undefined) {
-												return "—"
+												return status !== "queued" && status !== "running"
+													? "—"
+													: Button(h, { size: "sm", variant: "outline" })
+															.disabled(busy)
+															.on(
+																"click",
+																Message.ResolveWait({
+																	runId: id,
+																	node: null,
+																	resolution: "cancelled",
+																}),
+															)
+															.children("Cancel run")
 											}
 											const decide = (
 												resolution: typeof WaitDecision.Type.resolution,
@@ -500,7 +515,12 @@ export const Automation = Html.component({
 													.disabled(busy)
 													.on(
 														"click",
-														Message.ResolveWait({ runId: id, node: wait.node, resolution }),
+														Message.ResolveWait({
+															runId: id,
+															node: wait.node,
+															resolution,
+															...(wait.visit === undefined ? {} : { visit: wait.visit }),
+														}),
 													)
 													.children(label)
 											return h.div
@@ -530,8 +550,12 @@ export const Automation = Html.component({
 														h.summary.children("Show path"),
 														automationPathMap(h, steps),
 														automationTrace(h, steps),
-														...steps.flatMap((step) => {
-															if (step.type !== "decide" || step.probabilities === undefined) {
+														...steps.flatMap((step, index) => {
+															if (
+																step.type !== "decide" ||
+																step.probabilities === undefined ||
+																steps.findLastIndex(({ node }) => node === step.node) !== index
+															) {
 																return []
 															}
 															const names = Object.keys(step.probabilities)

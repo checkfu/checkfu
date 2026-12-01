@@ -2698,9 +2698,9 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 	},
 	{
 		name: "automationRuns_cancel",
-		title: "Cancel a waiting automation run",
+		title: "Cancel an automation run",
 		description:
-			"Cancel a run at its current wait or approval step. A cancellation for an earlier step cannot affect a later step.",
+			"Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait.",
 		method: "POST",
 		path: "/v1/automation_runs/{automation_run_id}/cancel",
 		readOnly: false,
@@ -2730,12 +2730,18 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 							pattern: "^[a-z][a-z0-9_]*$",
 							maxLength: 40,
 						},
+						visit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 999999999999999,
+							description: "Workflow step visit",
+						},
 					},
-					required: ["node"],
+					required: [],
 					additionalProperties: false,
 				},
 			},
-			required: ["path", "query"],
+			required: ["path"],
 			additionalProperties: false,
 		},
 	},
@@ -2827,7 +2833,7 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 		name: "automationRuns_list",
 		title: "List automation runs across automations",
 		description:
-			"List recorded runs across automations, newest first. Filter by automation ID or run status.",
+			"List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait.",
 		method: "GET",
 		path: "/v1/automation_runs",
 		readOnly: true,
@@ -2841,7 +2847,20 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					properties: {
 						status: {
 							type: "string",
-							enum: ["started", "failed", "skipped", "succeeded", "cancelled", "waiting"],
+							enum: [
+								"queued",
+								"running",
+								"started",
+								"failed",
+								"skipped",
+								"succeeded",
+								"cancelled",
+								"waiting",
+							],
+						},
+						wait_kind: {
+							type: "string",
+							enum: ["delay", "approval", "signal"],
 						},
 						automation_id: {
 							type: "string",
@@ -2977,6 +2996,11 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 						resolution: {
 							type: "string",
 							enum: ["approved", "declined"],
+						},
+						visit: {
+							type: "integer",
+							minimum: 1,
+							maximum: 9007199254740991,
 						},
 					},
 					required: ["node", "resolution"],
@@ -4353,6 +4377,35 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 									],
 								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
 							},
 							required: ["type", "cases", "else"],
 							additionalProperties: false,
@@ -4399,6 +4452,35 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											},
 										],
 									},
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
 								},
 							},
 							required: ["type", "input", "question", "then"],
@@ -5320,7 +5402,16 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 					properties: {
 						status: {
 							type: "string",
-							enum: ["started", "failed", "skipped", "succeeded", "cancelled", "waiting"],
+							enum: [
+								"queued",
+								"running",
+								"started",
+								"failed",
+								"skipped",
+								"succeeded",
+								"cancelled",
+								"waiting",
+							],
 						},
 						page: {
 							type: "string",
@@ -6269,6 +6360,35 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 									],
 								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
 							},
 							required: ["type", "cases", "else"],
 							additionalProperties: false,
@@ -6315,6 +6435,35 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											},
 										],
 									},
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
 								},
 							},
 							required: ["type", "input", "question", "then"],
@@ -8334,6 +8483,35 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 										},
 									],
 								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
+								},
 							},
 							required: ["type", "cases", "else"],
 							additionalProperties: false,
@@ -8380,6 +8558,35 @@ export const GENERATED_TOOLS: ReadonlyArray<GeneratedToolDescriptor> = [
 											},
 										],
 									},
+								},
+								repeat: {
+									type: "object",
+									properties: {
+										exit: {
+											type: "string",
+											pattern: "^[a-z][a-z0-9_]*$",
+											maxLength: 40,
+										},
+										max_attempts: {
+											type: "integer",
+											minimum: 1,
+											maximum: 10,
+										},
+										exhausted: {
+											anyOf: [
+												{
+													type: "string",
+													pattern: "^[a-z][a-z0-9_]*$",
+													maxLength: 40,
+												},
+												{
+													type: "null",
+												},
+											],
+										},
+									},
+									required: ["exit", "max_attempts", "exhausted"],
+									additionalProperties: false,
 								},
 							},
 							required: ["type", "input", "question", "then"],

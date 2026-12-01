@@ -13,6 +13,7 @@ const RunFilter = Schema.Struct({
 })
 const Run = Schema.Struct({
 	id: Schema.String,
+	automation_id: Schema.String,
 	run: Schema.Finite,
 	status: AutomationRunStatus,
 	steps: Schema.optionalKey(Schema.Array(AutomationRunStep)),
@@ -21,6 +22,7 @@ const Run = Schema.Struct({
 		Schema.Struct({
 			node: Schema.String,
 			kind: Schema.Literals(["delay", "approval", "signal"]),
+			visit: Schema.optionalKey(Schema.Int),
 			message: Schema.NullOr(Schema.String),
 			expires_at: Schema.String,
 		}),
@@ -33,11 +35,41 @@ const Run = Schema.Struct({
 	error: Schema.NullOr(Schema.Struct({ type: Schema.String, message: Schema.String })),
 	created_at: Schema.String,
 })
+export type AutomationRunRow = typeof Run.Type
 const RunPage = Schema.Struct({
 	rows: Schema.Array(Run),
 	cursor: Schema.NullOr(Schema.String),
 	next: Schema.NullOr(Schema.String),
 })
+
+export class ListWorkflowApprovals extends Query.InfiniteService<ListWorkflowApprovals>()(
+	"dashboard/ListWorkflowApprovals",
+	{
+		args: Schema.Struct({}),
+		page: RunPage,
+		tags: [AutomationRunsChanged],
+		items: (page: typeof RunPage.Type) => page.rows,
+		key: ({ id }) => id,
+		cursor: Schema.String,
+		next: ({ next }, pages) =>
+			next === null || pages.some(({ cursor }) => cursor === next)
+				? Option.none()
+				: Option.some(next),
+		error: CollectionError,
+		staleTime: 0,
+	},
+) {
+	static readonly layer = this.toLayer((_, cursor) =>
+		Effect.tryPromise({
+			try: async (signal) => {
+				const page = Option.getOrUndefined(cursor)
+				const response = await checkfu.automations.approvals(page, signal)
+				return { rows: response.data, cursor: page ?? null, next: response.next_page }
+			},
+			catch: collectionError,
+		}),
+	)
+}
 
 export class GetAutomation extends Query.Service<GetAutomation>()("dashboard/GetAutomation", {
 	args: Id,

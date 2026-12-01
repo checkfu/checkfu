@@ -11,7 +11,7 @@ it.live(
 			const report = yield* Prove.report(AutomationRunControl, {
 				source: new URL("../src/Automation/AutomationRunControl.aggregate.ts", import.meta.url),
 			})
-			expect(Prove.proved(report)).toBe(true)
+			expect(Prove.proved(report), Prove.render(report)).toBe(true)
 			expect(report.agreement.differs).toEqual([])
 		}).pipe(Effect.provide(NodeServices.layer)),
 	120_000,

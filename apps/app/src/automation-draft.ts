@@ -25,7 +25,7 @@ const agentOf = (draft: AutomationDraft) =>
 		? { type: "agent" as const, id: draft.agentPin.id, version: draft.agentPin.version }
 		: draft.agentId
 
-type TextField = Exclude<keyof AutomationDraft, "context" | "agentPin">
+type TextField = Exclude<keyof AutomationDraft, "context" | "agentPin" | "onceAt">
 
 const contextChanges = (base: AutomationContext, draft: AutomationContext) => {
 	const before = contextBody(base)

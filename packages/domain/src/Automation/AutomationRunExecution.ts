@@ -33,6 +33,7 @@ import { RecordAutomationRunFailed } from "./RecordAutomationRunFailed.command.t
 import { RecordAutomationRunStarted } from "./RecordAutomationRunStarted.command.ts"
 import { RouteAutomationRun } from "./RouteAutomationRun.command.ts"
 import type { AutomationRunVerdict } from "./RouteAutomationRun.command.ts"
+import { nodeVisitKey } from "./WorkflowLoop.ts"
 import { SessionInputs } from "./SessionInputs.external.ts"
 import type { AutomationFired } from "./RunAutomation.command.ts"
 
@@ -295,6 +296,7 @@ export const evaluateAutomationRun = Effect.fn(function* <R>(
 	{ source, state, event }: AutomationRunTrigger & { readonly state: AutomationSnapshot },
 	ask: (
 		input: Parameters<typeof Judgment.Service.ask>[0],
+		activity: string,
 	) => Effect.Effect<JudgmentAnswer, JudgmentFailure, R>,
 	effects?: AutomationEffects<R>,
 ): Effect.fn.Return<GraphOutcome, never, R> {
@@ -310,18 +312,21 @@ export const evaluateAutomationRun = Effect.fn(function* <R>(
 		: yield* walkGraph(
 				event.replay === undefined ? graph : { ...graph, start: event.replay.start },
 				triggerContext(event),
-				(node, decide, text) =>
-					ask({
-						automation_id: source.id,
-						run: event.run,
-						node,
-						model: decide.model ?? DEFAULT_DECIDE_MODEL,
-						state: text,
-						question: decide.question,
-						...(decide.provider_credential_id === undefined
-							? {}
-							: { provider_credential_id: decide.provider_credential_id }),
-					}),
+				(node, decide, text, visit) =>
+					ask(
+						{
+							automation_id: source.id,
+							run: event.run,
+							node,
+							model: decide.model ?? DEFAULT_DECIDE_MODEL,
+							state: text,
+							question: decide.question,
+							...(decide.provider_credential_id === undefined
+								? {}
+								: { provider_credential_id: decide.provider_credential_id }),
+						},
+						nodeVisitKey(node, visit),
+					),
 				effects,
 			)
 })

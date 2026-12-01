@@ -26,6 +26,7 @@ export const DashboardRoute = Route.union({
 	}),
 	Environments: Route.make("/environments", { search: { page } }),
 	Automations: Route.make("/automations", { search: { page } }),
+	WorkflowApprovals: Route.make("/automations/approvals"),
 	NewAutomation: Route.make("/automations/new", {
 		search: {
 			from_session: Schema.optionalKey(Schema.String),

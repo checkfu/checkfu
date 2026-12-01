@@ -862,6 +862,11 @@ describe("Checkfu automations", () => {
 					new AdmitMountedSession({
 						session_id: sessionOf(1).id,
 						automation_id: automation.id,
+						automation_run: {
+							run_id: `arun_${automation.id}_1`,
+							automation_id: automation.id,
+							node: "agent",
+						},
 						custom_tools: "wait",
 						agent_id: BoundedAgentId.make(agent.id),
 						agent_version: 1,

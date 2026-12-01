@@ -2157,20 +2157,20 @@ export class EffectAutomationRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Cancel a run at its current wait or approval step. A cancellation for an earlier step cannot affect a later step. */
+	/** Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait. */
 	cancel(
 		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
+		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">> | undefined,
 		options: WithResponseRequestOptions<never>,
 	): Effect<WithResponse<EndpointSuccess<"automations", "cancelRun">>, CheckfuSdkError>
 	cancel(
 		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
 		options?: RequestOptions<never>,
 	): Effect<EndpointSuccess<"automations", "cancelRun">, CheckfuSdkError>
 	cancel(
 		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
 		options?: AnyRequestOptions<never>,
 	): Effect<
 		| EndpointSuccess<"automations", "cancelRun">
@@ -2192,7 +2192,8 @@ export class EffectAutomationRunsResource {
 								this.#runtime.raw.automations.cancelRun({
 									params: pathParams,
 									query: {
-										node: params["node"],
+										...(params?.["node"] === undefined ? {} : { node: params["node"] }),
+										...(params?.["visit"] === undefined ? {} : { visit: params["visit"] }),
 									},
 									responseMode: "decoded-and-response",
 								}),
@@ -2295,7 +2296,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** List recorded runs across automations, newest first. Filter by automation ID or run status. */
+	/** List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
 	list(
 		params: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">> | undefined,
 		options: WithResponseRequestOptions<never>,
@@ -2324,6 +2325,7 @@ export class EffectAutomationRunsResource {
 						this.#runtime.raw.automations.listAutomationRuns({
 							query: {
 								...(params?.["status"] === undefined ? {} : { status: params["status"] }),
+								...(params?.["wait_kind"] === undefined ? {} : { wait_kind: params["wait_kind"] }),
 								...(params?.["automation_id"] === undefined
 									? {}
 									: { automation_id: params["automation_id"] }),
@@ -2354,7 +2356,7 @@ export class EffectAutomationRunsResource {
 		)
 	}
 
-	/** Auto-paginate pages for List recorded runs across automations, newest first. Filter by automation ID or run status. */
+	/** Auto-paginate pages for List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
 	listPages(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
 		options?: RequestOptions<never>,
@@ -2369,7 +2371,7 @@ export class EffectAutomationRunsResource {
 		})
 	}
 
-	/** Auto-paginate items for List recorded runs across automations, newest first. Filter by automation ID or run status. */
+	/** Auto-paginate items for List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
 	listStream(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
 		options?: RequestOptions<never>,
@@ -7392,10 +7394,10 @@ export class AutomationRunsResource {
 		this.#runtime = runtime
 	}
 
-	/** Cancel a run at its current wait or approval step. A cancellation for an earlier step cannot affect a later step. */
+	/** Cancel a queued, running, or waiting workflow. Pass node when the cancellation should apply only to a specific active wait. */
 	cancel(
 		automationRunId: PathParam<"automations", "cancelRun", "automation_run_id">,
-		params: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
+		params?: RelaxOptionalProps<EndpointQuery<"automations", "cancelRun">>,
 		options?: PromiseRequestOptions<never>,
 	): APIPromise<EndpointJsonSuccess<"automations", "cancelRun">> {
 		return executeUnaryPromise(this.#runtime, options, (effectRuntime, effectOpts) =>
@@ -7434,7 +7436,7 @@ export class AutomationRunsResource {
 		)
 	}
 
-	/** List recorded runs across automations, newest first. Filter by automation ID or run status. */
+	/** List runs across automations, newest first. Filter by automation ID, run status, or the kind of active wait. */
 	list(
 		params?: RelaxOptionalProps<EndpointQuery<"automations", "listAutomationRuns">>,
 		options?: PromiseRequestOptions<never>,

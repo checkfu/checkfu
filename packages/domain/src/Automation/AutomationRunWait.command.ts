@@ -4,9 +4,11 @@ import {
 	AutomationNodeId,
 	AutomationTrigger,
 	NonNegativeInt,
+	PositiveInt,
 	ResourceId,
 } from "@checkfu/sdk/Schemas"
 import * as Schema from "effect/Schema"
+import { nodeVisitKey } from "./WorkflowLoop.ts"
 
 export const AutomationWait = Schema.Struct({
 	node: AutomationNodeId,
@@ -14,6 +16,7 @@ export const AutomationWait = Schema.Struct({
 	message: Schema.NullOr(Schema.String),
 	deadline: NonNegativeInt,
 	token: Schema.optionalKey(ResourceId),
+	visit: Schema.optionalKey(PositiveInt),
 })
 export const AutomationWaitResolution = Schema.Literals([
 	"elapsed",
@@ -25,6 +28,9 @@ export const AutomationWaitResolution = Schema.Literals([
 ])
 export type AutomationWaitResolution = typeof AutomationWaitResolution.Type
 
+export const automationWaitTimer = (node: string, visit = 1) =>
+	`workflow-wait:${nodeVisitKey(node, visit)}`
+
 export class AutomationRunWaitOpened extends Domain.Event("automation_run.wait_opened", {
 	automation_id: AutomationId,
 	trigger: AutomationTrigger,
@@ -34,6 +40,7 @@ export class AutomationRunWaitOpened extends Domain.Event("automation_run.wait_o
 export class AutomationRunWaitResolved extends Domain.Event("automation_run.wait_resolved", {
 	node: AutomationNodeId,
 	resolution: AutomationWaitResolution,
+	visit: Schema.optionalKey(PositiveInt),
 }) {}
 
 export class OpenAutomationRunWait extends Domain.Command("OpenAutomationRunWait", {
@@ -42,6 +49,7 @@ export class OpenAutomationRunWait extends Domain.Command("OpenAutomationRunWait
 		automation_id: AutomationId,
 		trigger: AutomationTrigger,
 		wait: AutomationWait,
+		duration: Schema.optionalKey(NonNegativeInt),
 	},
 	events: [AutomationRunWaitOpened],
 	rejects: [],
@@ -54,6 +62,7 @@ export class ResolveAutomationRunWait extends Domain.Command("ResolveAutomationR
 		resolution: AutomationWaitResolution,
 		at: NonNegativeInt,
 		token: Schema.optionalKey(ResourceId),
+		visit: Schema.optionalKey(PositiveInt),
 	},
 	events: [AutomationRunWaitResolved],
 	rejects: [],

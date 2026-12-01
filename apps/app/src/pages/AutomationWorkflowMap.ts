@@ -69,8 +69,10 @@ const nodeLabel: Record<AutomationRunStep["type"], string> = {
 
 export interface WorkflowMapNode {
 	readonly id: string
+	readonly label?: string
 	readonly type: AutomationRunStep["type"]
 	readonly targets: ReadonlyArray<string>
+	readonly repeat?: string
 }
 
 const placeNodes = (nodes: ReadonlyArray<WorkflowMapNode>) => {
@@ -138,7 +140,10 @@ export function automationWorkflowMap<M>(
 					})
 					.children(
 						cards.flatMap((from) =>
-							from.targets.flatMap((target) => {
+							[
+								...from.targets.map((target) => ({ target, loop: false })),
+								...(from.repeat === undefined ? [] : [{ target: from.repeat, loop: true }]),
+							].flatMap(({ target, loop }) => {
 								const to = endpoints.get(target)
 								if (to === undefined) {
 									return []
@@ -148,12 +153,15 @@ export function automationWorkflowMap<M>(
 								const y2 = to.y + CARD_HEIGHT / 2
 								const bend = (x + to.x) / 2
 								return [
-									h.path.key(`${from.id}/${target}`).attrs({
+									h.path.key(`${from.id}/${target}/${loop ? "loop" : "forward"}`).attrs({
 										...sx(taken.has(`${from.id}/${target}`) ? styles.taken : undefined),
-										d: `M ${x} ${y1} C ${bend} ${y1} ${bend} ${y2} ${to.x} ${y2}`,
+										d: loop
+											? `M ${from.x + CARD_WIDTH / 2} ${from.y} C ${from.x + CARD_WIDTH / 2} ${from.y - 16} ${to.x + CARD_WIDTH / 2} ${to.y - 16} ${to.x + CARD_WIDTH / 2} ${to.y}`
+											: `M ${x} ${y1} C ${bend} ${y1} ${bend} ${y2} ${to.x} ${y2}`,
 										fill: "none",
 										stroke: "currentColor",
 										"stroke-width": "2",
+										...(loop ? { "stroke-dasharray": "4 4" } : {}),
 									}),
 								]
 							}),
@@ -168,10 +176,10 @@ export function automationWorkflowMap<M>(
 							card.id === selected ? styles.selected : undefined,
 						),
 						style: `width:${CARD_WIDTH}px;height:${CARD_HEIGHT}px;left:${card.x}px;top:${card.y}px`,
-						title: card.id,
+						title: card.label ?? card.id,
 					}
 					const contents = [
-						h.strong.attrs(sx(styles.id)).children(card.id),
+						h.strong.attrs(sx(styles.id)).children(card.label ?? card.id),
 						h.small.attrs(sx(styles.type)).children(visited.get(card.id) ?? nodeLabel[card.type]),
 					]
 					return select === undefined
@@ -186,14 +194,22 @@ export function automationWorkflowMap<M>(
 		)
 }
 
-export const automationPathMap = <M>(h: Html.H<M>, steps: ReadonlyArray<AutomationRunStep>) =>
-	automationWorkflowMap(
+export const automationPathMap = <M>(h: Html.H<M>, steps: ReadonlyArray<AutomationRunStep>) => {
+	const trace = steps.map((step, index) => ({ ...step, node: `${step.node}/${index}` }))
+	return automationWorkflowMap(
 		h,
-		steps.map(({ node, type }, index) => {
-			const next = steps[index + 1]
-			return { id: node, type, targets: next === undefined ? [] : [next.node] }
+		trace.map(({ node, type, visit }, index) => {
+			const next = trace[index + 1]
+			const name = steps[index]?.node ?? node
+			return {
+				id: node,
+				type,
+				label: visit === undefined ? name : `${name} · ${visit}`,
+				targets: next === undefined ? [] : [next.node],
+			}
 		}),
 		"",
 		undefined,
-		steps,
+		trace,
 	)
+}

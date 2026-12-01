@@ -1,11 +1,13 @@
 import * as Domain from "@alchemy.run/domain"
 import * as Clock from "effect/Clock"
+import * as DateTime from "effect/DateTime"
 import * as SecureRandom from "effect/crypto/SecureRandom"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
 import * as Result from "effect/Result"
 import * as Schema from "effect/Schema"
+import * as Schedule from "effect/Schedule"
 import { DurableClock, DurableDeferred } from "effect/workflow"
 import {
 	MAX_AUTOMATION_CHILD_DEPTH,
@@ -24,22 +26,35 @@ import {
 	askDecision,
 	askWorkflowCriteria,
 	automationAgentSignal,
+	automationCancelSignal,
 	automationChildSignal,
 	automationWaitSignal,
 	callWorkflowTool,
+	closeRunExecution,
 	executeWorkflowCode,
+	finishRunStep,
 	interruptWorkflowAgent,
 	openRunWait,
+	openRunExecution,
 	openWorkflowChild,
 	recordRunResult,
 	reviseWorkflowAgent,
 	sendWorkflowHttp,
-	settleWaitTimer,
 	startWorkflowAgent,
+	startRunStep,
 } from "./AutomationRunActivities.ts"
 import { AutomationRunControl } from "./AutomationRunControl.aggregate.ts"
+import { AutomationRunDeadline } from "./AutomationRunDeadline.ts"
 import {
-	AutomationWaitResolution,
+	CloseAutomationRunExecution,
+	OpenAutomationRunExecution,
+	RecordAutomationRunStep,
+	decodeRecordedStep,
+	decodeRecordedSteps,
+	encodeRecordedStep,
+} from "./AutomationRunLifecycle.command.ts"
+import {
+	automationWaitTimer,
 	OpenAutomationRunWait,
 	ResolveAutomationRunWait,
 } from "./AutomationRunWait.command.ts"
@@ -53,12 +68,14 @@ import type {
 	RenderedAutomationChild,
 	RenderedAutomationWait,
 } from "./Graph.ts"
-import { DEFAULT_DECIDE_MODEL } from "./Graph.ts"
+import { DEFAULT_DECIDE_MODEL, GraphOutcome, WORKFLOW_DEADLINE } from "./Graph.ts"
+import { JudgmentRefused } from "./Judgment.external.ts"
 import { AutomationFired, RunAutomation } from "./RunAutomation.command.ts"
 import { AutomationChildOutcome } from "./WorkflowChild.ts"
 import { WorkflowHttp, WorkflowHttpRefused } from "./WorkflowHttp.external.ts"
 import { WorkflowCode, WorkflowCodeRefused } from "./WorkflowCode.external.ts"
 import { WorkflowTool, WorkflowToolRefused } from "./WorkflowTool.external.ts"
+import { nodeVisitKey } from "./WorkflowLoop.ts"
 
 export class ExecuteAutomationRun extends Domain.Saga("ExecuteAutomationRun", {
 	key: ResourceId,
@@ -72,6 +89,13 @@ export class ExecuteAutomationRun extends Domain.Saga("ExecuteAutomationRun", {
 const childFailure = (error_type: string, message: string) =>
 	Effect.fail({ error_type, message, unrecoverable: false } satisfies JudgmentFailure)
 
+const cancelledRun = { kind: "cancelled", steps: [] } satisfies GraphOutcome
+const expiredRun = {
+	kind: "failed",
+	steps: [],
+	...WORKFLOW_DEADLINE,
+} satisfies GraphOutcome
+
 export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 	Effect.gen(function* () {
 		const automations = yield* Automation
@@ -79,9 +103,48 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 		const sessions = yield* Session
 		const random = yield* SecureRandom.SecureRandom
 		const execution = yield* makeAutomationRunExecution
+		const deadline = yield* AutomationRunDeadline
 		const http = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowHttp))
 		const code = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowCode))
 		const tools = Option.getOrUndefined(yield* Effect.serviceOption(WorkflowTool))
+		const executionStatus = Effect.fnUntraced(function* (key: string) {
+			const state = yield* controls.get(key)
+			const at = yield* Clock.currentTimeMillis
+			const stop =
+				state.cancellation_requested === true || state.stop === "cancelled"
+					? ("cancelled" as const)
+					: state.execution_deadline !== undefined && at >= state.execution_deadline
+						? ("timed_out" as const)
+						: null
+			return { at, stop }
+		})
+		const interruptibleAction = <A, E, R>(
+			key: string,
+			action: Effect.Effect<A, E, R>,
+			refused: (failure: JudgmentFailure) => E,
+		) =>
+			Effect.raceFirst(
+				action,
+				executionStatus(key).pipe(
+					Effect.repeat({
+						schedule: Schedule.spaced("350 millis"),
+						until: ({ stop }) => stop !== null,
+					}),
+					Effect.flatMap(({ stop }) =>
+						Effect.fail(
+							refused(
+								stop === "cancelled"
+									? {
+											error_type: "workflow_cancelled",
+											message: "The workflow was cancelled.",
+											unrecoverable: false,
+										}
+									: WORKFLOW_DEADLINE,
+							),
+						),
+					),
+				),
+			)
 		const runChild = Effect.fn(function* (
 			key: string,
 			ancestors: ReadonlyArray<AutomationId>,
@@ -152,28 +215,41 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			trigger: AutomationFired["trigger"],
 			node: string,
 			request: RenderedAutomationWait,
+			visit: number,
 		) {
-			if ((yield* controls.get(run_id)).wait?.node === node) {
-				return
-			}
 			const duration = request.seconds * 1000
-			const deadline = (yield* Clock.currentTimeMillis) + duration
 			const token = request.kind === "signal" ? yield* random.uuidV4() : undefined
+			const occurrence = visit === 1 ? {} : { visit }
 			yield* controls.send(
 				new OpenAutomationRunWait({
 					run_id,
 					automation_id,
 					trigger,
+					duration,
 					wait: {
 						node,
+						...occurrence,
 						kind: request.kind,
 						message: request.message,
-						deadline,
+						deadline: 0,
 						...(token === undefined ? {} : { token }),
 					},
 				}),
-				{ commandId: `wait:${node}` },
+				{ commandId: `wait:${nodeVisitKey(node, visit)}` },
 			)
+			const { wait, resolution } = yield* controls.get(run_id)
+			if (wait?.node === node && (wait.visit ?? 1) === visit && resolution === null) {
+				yield* controls.schedule(
+					new ResolveAutomationRunWait({
+						run_id,
+						node,
+						...occurrence,
+						resolution: wait.kind === "delay" ? "elapsed" : "timed_out",
+						at: wait.deadline,
+					}),
+					{ at: DateTime.makeUnsafe(wait.deadline), commandId: automationWaitTimer(node, visit) },
+				)
+			}
 		})
 		const waitFor = Effect.fn(function* (
 			run_id: string,
@@ -181,44 +257,14 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			trigger: AutomationFired["trigger"],
 			node: string,
 			request: RenderedAutomationWait,
+			visit: number,
 		) {
-			yield* openRunWait(node, prepareWait(run_id, automation_id, trigger, node, request))
-			const signal = automationWaitSignal(node)
-			const expire = Effect.gen(function* () {
-				yield* DurableClock.sleep({
-					name: `node-wait/${node}`,
-					duration: request.seconds * 1000,
-					inMemoryThreshold: 0,
-				})
-				const resolution = yield* settleWaitTimer(
-					node,
-					controls
-						.send(
-							new ResolveAutomationRunWait({
-								run_id,
-								node,
-								resolution: request.kind === "delay" ? "elapsed" : "timed_out",
-								at: yield* Clock.currentTimeMillis,
-							}),
-						)
-						.pipe(
-							Effect.flatMap(({ events: [event] }) =>
-								event?._tag === "automation_run.wait_resolved"
-									? Effect.succeed(event.resolution)
-									: Effect.map(controls.get(run_id), (state) =>
-											state.wait?.node === node ? state.resolution : null,
-										),
-							),
-						),
-				)
-				return resolution ?? (yield* DurableDeferred.await(signal))
-			})
-			return yield* DurableDeferred.raceAll({
-				name: `node-resolution/${node}`,
-				success: AutomationWaitResolution,
-				error: Schema.Never,
-				effects: [DurableDeferred.await(signal), expire],
-			})
+			const activity = nodeVisitKey(node, visit)
+			yield* openRunWait(
+				activity,
+				prepareWait(run_id, automation_id, trigger, node, request, visit),
+			)
+			return yield* DurableDeferred.await(automationWaitSignal(activity))
 		})
 		const waitForAgentTurn = Effect.fn(function* (
 			key: string,
@@ -267,10 +313,14 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			id: string,
 			node: Extract<AutomationNode, { readonly type: "agent" }>,
 			steps: ReadonlyArray<AutomationRunStep>,
+			visit: number,
 		) {
-			const session_id = SessionId.make(`${trigger.event.session_id}_${id}`)
+			const activity = nodeVisitKey(id, visit)
+			const session_id = SessionId.make(
+				`${trigger.event.session_id}${visit === 1 ? "" : `_${visit}`}_${id}`,
+			)
 			const open = yield* startWorkflowAgent(
-				id,
+				activity,
 				execution.openAgent(trigger, session_id, node, steps, {
 					run_id: key,
 					automation_id: trigger.source.id,
@@ -288,7 +338,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			let turn = 1
 			let attempt = 1
 			for (;;) {
-				const reply = yield* waitForAgentTurn(key, id, session_id, turn, node.timeout ?? 3600)
+				const reply = yield* waitForAgentTurn(key, activity, session_id, turn, node.timeout ?? 3600)
 				if (reply.exit !== "done" || criteria === undefined) {
 					return {
 						...reply,
@@ -298,7 +348,7 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 				}
 				const answer = yield* Effect.result(
 					askWorkflowCriteria(
-						id,
+						activity,
 						attempt,
 						execution.judgment.askMany({
 							automation_id: trigger.source.id,
@@ -352,11 +402,11 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 					...reviewed.revise,
 				].join("\n")
 				const next = yield* reviseWorkflowAgent(
-					id,
+					activity,
 					attempt,
 					sessions
 						.send(new SendUserMessage({ session_id, content: messageContent(message) }), {
-							commandId: `workflow-revision/${key}/${id}/${attempt}`,
+							commandId: `workflow-revision/${key}/${activity}/${attempt}`,
 						})
 						.pipe(
 							Effect.map(({ reply }) => reply.turn),
@@ -386,68 +436,170 @@ export const ExecuteAutomationRunLive = ExecuteAutomationRun.toLayer(
 			firing,
 		}: typeof ExecuteAutomationRun.workflow.payloadSchema.Type) {
 			const trigger = { source: { id: automation_id }, state: snapshot, event: firing }
-			const outcome =
-				snapshot.graph === undefined && firing.replay === undefined
-					? undefined
-					: yield* evaluateAutomationRun(
-							trigger,
-							(input) => askDecision(input.node, execution.judgment.ask(input)),
-							{
-								agent: (id, node, steps) => runAgent(key, trigger, id, node, steps),
-								wait: (id, request) => waitFor(key, automation_id, firing.trigger, id, request),
-								child: (id, request) =>
-									runChild(key, [...(firing.parent?.ancestors ?? []), automation_id], id, request),
-								tool: (id, request) =>
-									callWorkflowTool(
-										id,
-										tools === undefined
-											? Effect.fail(
-													WorkflowToolRefused.make({
-														error_type: "tool_unavailable",
-														message: "Workflow tools are unavailable on this deployment.",
-														unrecoverable: false,
-													}),
-												)
-											: Effect.map(
-													tools.call({ call_id: `${key}/${id}`, request }),
-													({ output }) => output,
-												),
+			if (snapshot.graph === undefined && firing.replay === undefined) {
+				yield* recordRunResult(execution.execute(trigger))
+				return
+			}
+			const mayRun = yield* openRunExecution(
+				Effect.gen(function* () {
+					const now = yield* Clock.currentTimeMillis
+					yield* controls.send(
+						new OpenAutomationRunExecution({
+							run_id: key,
+							automation_id,
+							trigger: firing.trigger,
+							deadline: now + deadline * 1000,
+						}),
+					)
+					return !(yield* controls.get(key)).cancellation_requested
+				}),
+			)
+			const evaluate = evaluateAutomationRun(
+				trigger,
+				(input, activity) =>
+					askDecision(
+						activity,
+						interruptibleAction(key, execution.judgment.ask(input), (failure) =>
+							JudgmentRefused.make(failure),
+						),
+					),
+				{
+					startStep: (position) => startRunStep(position, executionStatus(key)),
+					finishStep: (position, startedAt, step) =>
+						finishRunStep(
+							position,
+							Effect.gen(function* () {
+								const completed = {
+									...step,
+									started_at: startedAt,
+									finished_at: Math.max(startedAt, yield* Clock.currentTimeMillis),
+								}
+								const {
+									events: [event],
+								} = yield* controls.send(
+									new RecordAutomationRunStep({
+										run_id: key,
+										position,
+										step: encodeRecordedStep(completed),
+									}),
+									{ commandId: `workflow-step/${position}` },
+								)
+								return event?._tag === "automation_run.step_recorded"
+									? Option.getOrElse(decodeRecordedStep(event.step), () => completed)
+									: completed
+							}),
+						),
+					agent: (id, node, steps, visit) => runAgent(key, trigger, id, node, steps, visit),
+					wait: (id, request, visit) =>
+						waitFor(key, automation_id, firing.trigger, id, request, visit),
+					child: (id, request) =>
+						runChild(key, [...(firing.parent?.ancestors ?? []), automation_id], id, request),
+					tool: (id, request) =>
+						callWorkflowTool(
+							id,
+							tools === undefined
+								? Effect.fail(
+										WorkflowToolRefused.make({
+											error_type: "tool_unavailable",
+											message: "Workflow tools are unavailable on this deployment.",
+											unrecoverable: false,
+										}),
+									)
+								: Effect.map(
+										interruptibleAction(
+											key,
+											tools.call({ call_id: `${key}/${id}`, request }),
+											(failure) => WorkflowToolRefused.make({ ...failure, unrecoverable: false }),
+										),
+										({ output }) => output,
 									),
-								code: (id, request) =>
-									executeWorkflowCode(
-										id,
-										code === undefined
-											? Effect.fail(
-													WorkflowCodeRefused.make({
-														error_type: "code_unavailable",
-														message: "The workflow script sandbox is unavailable.",
-														unrecoverable: false,
-													}),
-												)
-											: Effect.map(
-													code.run({ call_id: `${key}/${id}`, request }),
-													({ output }) => output,
-												),
+						),
+					code: (id, request) =>
+						executeWorkflowCode(
+							id,
+							code === undefined
+								? Effect.fail(
+										WorkflowCodeRefused.make({
+											error_type: "code_unavailable",
+											message: "The workflow script sandbox is unavailable.",
+											unrecoverable: false,
+										}),
+									)
+								: Effect.map(
+										interruptibleAction(
+											key,
+											code.run({ call_id: `${key}/${id}`, request }),
+											(failure) => WorkflowCodeRefused.make(failure),
+										),
+										({ output }) => output,
 									),
-								http: (id, request) =>
-									sendWorkflowHttp(
-										id,
-										http === undefined
-											? Effect.fail(
-													WorkflowHttpRefused.make({
-														error_type: "http_unavailable",
-														message: "HTTP workflow actions are unavailable on this deployment.",
-														unrecoverable: false,
-													}),
-												)
-											: Effect.map(
-													http.send({ call_id: `${key}/${id}`, request }),
-													({ output }) => output,
-												),
+						),
+					http: (id, request) =>
+						sendWorkflowHttp(
+							id,
+							http === undefined
+								? Effect.fail(
+										WorkflowHttpRefused.make({
+											error_type: "http_unavailable",
+											message: "HTTP workflow actions are unavailable on this deployment.",
+											unrecoverable: false,
+										}),
+									)
+								: Effect.map(
+										interruptibleAction(
+											key,
+											http.send({ call_id: `${key}/${id}`, request }),
+											(failure) => WorkflowHttpRefused.make({ ...failure, unrecoverable: false }),
+										),
+										({ output }) => output,
 									),
-							},
-						)
-			yield* recordRunResult(execution.execute(trigger, outcome))
+						),
+				},
+			)
+			const outcome = mayRun
+				? yield* DurableDeferred.raceAll({
+						name: "run-outcome",
+						success: GraphOutcome,
+						error: Schema.Never,
+						effects: [
+							evaluate,
+							DurableDeferred.await(automationCancelSignal).pipe(Effect.as(cancelledRun)),
+							DurableClock.sleep({
+								name: "run-deadline",
+								duration: deadline * 1000,
+								inMemoryThreshold: 0,
+							}).pipe(Effect.as(expiredRun)),
+						],
+					})
+				: cancelledRun
+			const stop = yield* closeRunExecution(
+				Effect.gen(function* () {
+					const latest = yield* executionStatus(key)
+					const desired =
+						latest.stop ??
+						(outcome.kind === "cancelled"
+							? "cancelled"
+							: outcome.kind === "failed" && outcome.error_type === expiredRun.error_type
+								? "timed_out"
+								: "finished")
+					yield* controls.send(new CloseAutomationRunExecution({ run_id: key, stop: desired }))
+					return (yield* controls.get(key)).stop ?? desired
+				}),
+			)
+			const record = Effect.gen(function* () {
+				const steps =
+					stop === "finished"
+						? outcome.steps
+						: decodeRecordedSteps((yield* controls.get(key)).steps)
+				const final =
+					stop === "cancelled"
+						? { ...cancelledRun, steps }
+						: stop === "timed_out"
+							? { ...expiredRun, steps }
+							: outcome
+				yield* execution.execute(trigger, final)
+			})
+			yield* recordRunResult(record)
 		})
 	}),
 ).pipe(Layer.provide(SecureRandom.layerWebCrypto))

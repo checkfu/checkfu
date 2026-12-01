@@ -1226,6 +1226,7 @@ export const MAX_AUTOMATION_EACH_ITEMS = 50
 export const MAX_AUTOMATION_EACH_CONCURRENCY = 8
 export const MAX_AUTOMATION_EACH_OUTPUT_BYTES = 16_384
 export const MAX_AUTOMATION_RUN_STEPS = 100
+export const MAX_AUTOMATION_LOOP_ATTEMPTS = 10
 export const MAX_AUTOMATION_CHILD_DEPTH = 3
 export const MAX_AUTOMATION_FIRINGS_PER_MINUTE = 60
 export const MAX_AUTOMATION_INFLIGHT_RUNS = 50
@@ -1446,6 +1447,10 @@ export const AutomationRunStep = Schema.Struct({
 		"run",
 	]),
 	exit: Schema.NullOr(Schema.String),
+	started_at: Schema.optionalKey(NonNegativeInt),
+	finished_at: Schema.optionalKey(NonNegativeInt),
+	visit: Schema.optionalKey(PositiveInt),
+	repeat: Schema.optionalKey(Schema.Struct({ attempt: PositiveInt, exhausted: Schema.Boolean })),
 	probabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
 	probability: Schema.optionalKey(Schema.Finite),
 	input_tokens: Schema.optionalKey(NonNegativeInt),
@@ -1481,6 +1486,8 @@ export const AutomationRunStep = Schema.Struct({
 export type AutomationRunStep = typeof AutomationRunStep.Type
 
 export const AutomationRunStatus = Schema.Literals([
+	"queued",
+	"running",
 	"started",
 	"failed",
 	"skipped",
@@ -2193,6 +2200,12 @@ export const AutomationSessionInputs = Schema.Struct({
 })
 export type AutomationSessionInputs = typeof AutomationSessionInputs.Type
 
+const AutomationRepeat = Schema.Struct({
+	exit: AutomationNodeId,
+	max_attempts: PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_LOOP_ATTEMPTS)),
+	exhausted: AutomationTarget,
+})
+
 export const AutomationNode = Schema.Union([
 	Schema.Struct({
 		type: Schema.Literal("agent"),
@@ -2276,6 +2289,7 @@ export const AutomationNode = Schema.Union([
 			Schema.isMaxLength(MAX_AUTOMATION_IF_CASES),
 		),
 		else: AutomationTarget,
+		repeat: Schema.optionalKey(AutomationRepeat),
 	}),
 	Schema.Struct({
 		type: Schema.Literal("decide"),
@@ -2286,6 +2300,7 @@ export const AutomationNode = Schema.Union([
 			Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_AUTOMATION_MODEL_LENGTH)),
 		),
 		then: Schema.Record(AutomationNodeId, AutomationTarget),
+		repeat: Schema.optionalKey(AutomationRepeat),
 	}),
 ]).annotate({ identifier: "AutomationNode" })
 export type AutomationNode = typeof AutomationNode.Type
