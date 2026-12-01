@@ -38,6 +38,11 @@ runs:
         const encode = (value) => encodeURIComponent(value).replaceAll("%40", "@")
         const approved = [
           {
+            dependency: "@alchemy.run/cloudflare",
+            pin: manifest.workspaces.catalog["@alchemy.run/cloudflare"],
+            sha256: "638cd67b3767657f361de0156c37116f1ca196f80a72b62ddaa76e6d90745501",
+          },
+          {
             dependency: "@alchemy.run/domain",
             pin: manifest.workspaces.catalog["@alchemy.run/domain"],
             sha256: "c3a0477a02002f5570cd2350a0374b8b8aa387c99f615a9142c07f91f5642a21",
