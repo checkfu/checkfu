@@ -5,7 +5,7 @@ import { sx } from "@checkfu/ui/sx"
 import { color, space } from "@checkfu/ui/tokens.stylex"
 import { DEFAULT_ENVIRONMENT_CONFIG } from "@checkfu/sdk/EnvironmentDefaults"
 import { Command, Component, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import * as stylex from "@stylexjs/stylex"
 import { Effect, Schema } from "effect"
 import { checkfu, errorMessage, isAcceptedReceipt, isSignedOut, newIdempotencyKey } from "../api.ts"
@@ -155,6 +155,8 @@ class CheckEnvironment extends Command.Service<CheckEnvironment>()("dashboard/Ch
 	)
 }
 
+const EnvironmentName = Html.ref("NewEnvironmentName", "input")
+
 export const NewEnvironment = Html.component({
 	name: "NewEnvironment",
 	props: Schema.Struct({ embedded: Schema.optionalKey(Schema.Boolean) }),
@@ -171,19 +173,24 @@ export const NewEnvironment = Html.component({
 	restore: false,
 })
 	.make({
-		init: () => ({
-			draft: {
-				name: "",
-				description: "",
-				network: networkDraft(DEFAULT_ENVIRONMENT_CONFIG.networking),
-				setup: EMPTY_SETUP,
-			},
-			saving: false,
-			previous: null,
-			receipt: null,
-			error: null,
-			requiresSignIn: false,
-		}),
+		init: ($) => {
+			const initial = {
+				draft: {
+					name: "",
+					description: "",
+					network: networkDraft(DEFAULT_ENVIRONMENT_CONFIG.networking),
+					setup: EMPTY_SETUP,
+				},
+				saving: false,
+				previous: null,
+				receipt: null,
+				error: null,
+				requiresSignIn: false,
+			}
+			return $.props.embedded === true
+				? $.set(initial).run(HtmlCommand.focus(EnvironmentName, () => Component.noop))
+				: initial
+		},
 		update: {
 			ClickedEnvironments: ($) => $.run(Navigate.make({ href: "/environments" })),
 			Cancelled: ($) => {
@@ -352,6 +359,7 @@ export const NewEnvironment = Html.component({
 							.children(
 								Field(h, { id: "environment-name", label: "Name" }, (attrs) => [
 									Input(h)
+										.ref(EnvironmentName)
 										.attrs({ ...attrs, required: "" })
 										.value(draft.name)
 										.on("input", ({ value }) => NewEnvironmentMessage.ChangedName({ name: value })),

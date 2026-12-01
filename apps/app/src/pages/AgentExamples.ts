@@ -4,7 +4,7 @@ import { Button, Callout, Field, Select, Textarea } from "@checkfu/ui/controls"
 import { ui } from "@checkfu/ui/layout-styles"
 import { sx } from "@checkfu/ui/sx"
 import { Command, Component, Query, UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
+import { Html, HtmlCommand } from "@effect/ui/html"
 import { Effect, Option, Schema } from "effect"
 import { integrationStyles as styles } from "../agent-styles.ts"
 import { checkfu, deploymentApiUrl } from "../api.ts"
@@ -78,6 +78,9 @@ class RetryExamples extends Command.Service<RetryExamples>()("dashboard/RetryAge
 	static readonly layer = this.toLayer(() => Effect.void)
 }
 
+const CreateEnvironmentTrigger = Html.ref("CreateExampleEnvironment", "button")
+const ExampleEnvironment = Html.ref("ExampleEnvironment", "select")
+
 const languages = ["TypeScript", "HTTP", "CLI"] as const
 const Language = Schema.Literals(languages)
 const Message = UiSchema.TaggedEnum({
@@ -89,6 +92,7 @@ const Message = UiSchema.TaggedEnum({
 	CreateEnvironment: {},
 	EnvironmentCreated: { id: Schema.String },
 	CancelEnvironment: {},
+	FocusEnvironment: {},
 })
 type Message = typeof Message.Type
 
@@ -137,13 +141,19 @@ export const AgentExamples = Html.component({
 					? $.loadMore("environments")
 					: $.run(RetryExamples.make({ created: $.model.createdEnvironment })),
 			CreateEnvironment: ($) => $.evolve({ creatingEnvironment: true }),
-			CancelEnvironment: ($) => $.evolve({ creatingEnvironment: false }),
+			CancelEnvironment: ($) =>
+				$.evolve({ creatingEnvironment: false }).run(
+					HtmlCommand.focus(CreateEnvironmentTrigger, ({ found }) =>
+						found ? Component.noop : Message.FocusEnvironment(),
+					),
+				),
+			FocusEnvironment: ($) => $.run(HtmlCommand.focus(ExampleEnvironment, () => Component.noop)),
 			EnvironmentCreated: ($, { id }) =>
 				$.evolve({
 					creatingEnvironment: false,
 					createdEnvironment: id,
 					environment: id,
-				}),
+				}).run(HtmlCommand.focus(ExampleEnvironment, () => Component.noop)),
 		},
 		view: (h, { environment, creatingEnvironment, createdEnvironment, language, task }) => {
 			const { id, version } = h.props
@@ -206,6 +216,7 @@ export const AgentExamples = Html.component({
 						},
 						(attrs) => [
 							Select(h)
+								.ref(ExampleEnvironment)
 								.attrs({ ...attrs, required: "" })
 								.value(selected.id)
 								.on("change", ({ value }) => Message.ChangedEnvironment({ id: value }))
@@ -261,6 +272,7 @@ export const AgentExamples = Html.component({
 									.attrs(sx(ui.hint))
 									.children(
 										Button(h, { variant: "outline", size: "sm" })
+											.ref(CreateEnvironmentTrigger)
 											.on("click", Message.CreateEnvironment())
 											.children("Create an environment"),
 										" to generate an example.",
