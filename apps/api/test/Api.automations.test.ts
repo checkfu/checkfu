@@ -762,6 +762,112 @@ it(
 	},
 )
 
+it(
+	"runs a bounded group of HTTP actions and returns results in input order",
+	{ timeout: 60_000 },
+	() => {
+		let active = 0
+		let peak = 0
+		const finished: Array<string> = []
+		const firstStarted = Promise.withResolvers<void>()
+		const secondFinished = Promise.withResolvers<void>()
+		const network: typeof fetch = async (input) => {
+			const [, index, name] = new URL(String(input)).pathname.split("/")
+			active += 1
+			peak = Math.max(peak, active)
+			if (index === "0") {
+				firstStarted.resolve()
+				await secondFinished.promise
+			} else if (index === "1") {
+				await firstStarted.promise
+			}
+			finished.push(index ?? "missing")
+			active -= 1
+			if (index === "1") {
+				secondFinished.resolve()
+			}
+			return Response.json({ name })
+		}
+		return run(
+			(apiFetch) =>
+				Effect.gen(function* () {
+					const { agentId, environmentId } = yield* prerequisites(apiFetch)
+					const graph = {
+						start: "collect",
+						nodes: {
+							collect: {
+								type: "each",
+								items: "{{trigger.body.items}}",
+								max_items: 3,
+								concurrency: 2,
+								do: {
+									type: "http",
+									method: "GET",
+									url: "https://example.com/{{trigger.index}}/{{trigger.item.name}}",
+								},
+								then: { out: "complete", error: "invalid" },
+							},
+							complete: {
+								type: "end",
+								result:
+									"{{nodes.collect.output.0.body.name}}, {{nodes.collect.output.1.body.name}}, {{nodes.collect.output.2.body.name}}",
+							},
+							invalid: { type: "end", result: "Invalid items" },
+						},
+					} satisfies AutomationGraph
+					const items = [{ name: "first" }, { name: "second" }, { name: "third" }]
+					const preview = yield* call(apiFetch, "POST", "/v1/automations/test", {
+						...graph,
+						trigger: { body: { items } },
+					})
+					expect(preview.body).toMatchObject({
+						verdict: "waiting",
+						steps: [{ node: "collect", type: "each", exit: null }],
+					})
+					expect(finished).toEqual([])
+					const automation = yield* call<AutomationBody>(apiFetch, "POST", "/v1/automations", {
+						...graph,
+						name: "Collection workflow",
+						agent: agentId,
+						environment_id: environmentId,
+						initial_events: message("Collect the results."),
+					})
+					expect(automation.status).toBe(201)
+					const start = (value: ReadonlyArray<unknown>) =>
+						call<RunBody>(
+							apiFetch,
+							"POST",
+							`/v1/automations/${automation.body.id}/run_with_input`,
+							{ input: { items: value } },
+						)
+					const result = (id: string) => call<RunBody>(apiFetch, "GET", `/v1/automation_runs/${id}`)
+					const overflow = yield* start([...items, { name: "fourth" }])
+					expect((yield* result(overflow.body.id)).body).toMatchObject({
+						status: "succeeded",
+						result: "Invalid items",
+						steps: [
+							{ exit: "error", error: { type: "workflow_each_items_invalid" } },
+							{ node: "invalid" },
+						],
+					})
+					expect(finished).toEqual([])
+					const queued = yield* start(items)
+					const complete = yield* result(queued.body.id)
+					expect(complete.body).toMatchObject({
+						status: "succeeded",
+						result: "first, second, third",
+					})
+					expect([...finished].sort()).toEqual(["0", "1", "2"])
+					expect(finished.indexOf("1")).toBeLessThan(finished.indexOf("0"))
+					expect(peak).toBe(2)
+				}),
+			undefined,
+			undefined,
+			network,
+		)
+	},
+)
+
 it("withholds a guarded HTTP request until the reviewer approves it", { timeout: 60_000 }, () => {
 	const targets: Array<string> = []
 	const judge: typeof fetch = async (_input, init) => {

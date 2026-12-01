@@ -76263,7 +76263,18 @@
 					},
 					"type": {
 						"type": "string",
-						"enum": ["agent", "if", "decide", "wait", "end", "http", "approve", "code", "tool"]
+						"enum": [
+							"agent",
+							"if",
+							"decide",
+							"wait",
+							"end",
+							"http",
+							"approve",
+							"code",
+							"tool",
+							"each"
+						]
 					},
 					"exit": {
 						"anyOf": [
@@ -76921,6 +76932,9 @@
 						"additionalProperties": false
 					},
 					{
+						"$ref": "#/components/schemas/AutomationEachNode_1"
+					},
+					{
 						"type": "object",
 						"properties": {
 							"type": {
@@ -77399,49 +77413,128 @@
 					}
 				]
 			},
-			"AutomationToolNode_1": {
+			"AutomationEachNode_1": {
 				"type": "object",
 				"properties": {
 					"type": {
 						"type": "string",
-						"enum": ["tool"]
+						"enum": ["each"]
 					},
-					"target": {
-						"$ref": "#/components/schemas/AutomationToolTarget_1"
-					},
-					"vault_id": {
+					"items": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 256
+						"maxLength": 4096
 					},
-					"credential_id": {
-						"type": "string",
-						"minLength": 1,
-						"maxLength": 256
+					"max_items": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 50
 					},
-					"arguments": {
-						"type": "object"
+					"concurrency": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 8
 					},
-					"guard": {
-						"type": "object",
-						"properties": {
-							"ask": {
-								"type": "string",
-								"minLength": 1,
-								"maxLength": 4096
+					"do": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["http"]
+									},
+									"method": {
+										"type": "string",
+										"enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+									},
+									"url": {
+										"type": "string",
+										"maxLength": 4096
+									},
+									"headers": {
+										"type": "object",
+										"patternProperties": {
+											"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+												"type": "string",
+												"maxLength": 4096
+											}
+										},
+										"additionalProperties": false
+									},
+									"body": {
+										"type": "string",
+										"maxLength": 4096
+									},
+									"credential": {
+										"type": "object",
+										"properties": {
+											"vault_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256
+											},
+											"credential_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256
+											}
+										},
+										"required": ["vault_id", "credential_id"],
+										"additionalProperties": false
+									}
+								},
+								"required": ["type", "method", "url"],
+								"additionalProperties": false
 							},
-							"sure_at": {
-								"type": "number",
-								"exclusiveMinimum": 0,
-								"maximum": 1
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["tool"]
+									},
+									"target": {
+										"$ref": "#/components/schemas/AutomationToolTarget_1"
+									},
+									"vault_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
+									},
+									"credential_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
+									},
+									"arguments": {
+										"type": "object"
+									}
+								},
+								"required": ["type", "target", "vault_id", "credential_id", "arguments"],
+								"additionalProperties": false
 							},
-							"provider_credential_id": {
-								"type": "string",
-								"pattern": "^pcrd_[0-9a-f]{32}$"
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["code"]
+									},
+									"script": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 16384
+									},
+									"timeout": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 30
+									}
+								},
+								"required": ["type", "script"],
+								"additionalProperties": false
 							}
-						},
-						"required": ["ask"],
-						"additionalProperties": false
+						]
 					},
 					"then": {
 						"type": "object",
@@ -77469,25 +77562,13 @@
 										"type": "null"
 									}
 								]
-							},
-							"refused": {
-								"anyOf": [
-									{
-										"type": "string",
-										"pattern": "^[a-z][a-z0-9_]*$",
-										"maxLength": 40
-									},
-									{
-										"type": "null"
-									}
-								]
 							}
 						},
 						"required": ["out", "error"],
 						"additionalProperties": false
 					}
 				},
-				"required": ["type", "target", "vault_id", "credential_id", "arguments", "then"],
+				"required": ["type", "items", "do", "then"],
 				"additionalProperties": false
 			},
 			"AutomationToolTarget_1": {
@@ -77612,6 +77693,97 @@
 						"additionalProperties": false
 					}
 				]
+			},
+			"AutomationToolNode_1": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": ["tool"]
+					},
+					"target": {
+						"$ref": "#/components/schemas/AutomationToolTarget_1"
+					},
+					"vault_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"credential_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"arguments": {
+						"type": "object"
+					},
+					"guard": {
+						"type": "object",
+						"properties": {
+							"ask": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 4096
+							},
+							"sure_at": {
+								"type": "number",
+								"exclusiveMinimum": 0,
+								"maximum": 1
+							},
+							"provider_credential_id": {
+								"type": "string",
+								"pattern": "^pcrd_[0-9a-f]{32}$"
+							}
+						},
+						"required": ["ask"],
+						"additionalProperties": false
+					},
+					"then": {
+						"type": "object",
+						"properties": {
+							"out": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"error": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"refused": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"required": ["out", "error"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["type", "target", "vault_id", "credential_id", "arguments", "then"],
+				"additionalProperties": false
 			},
 			"AutomationHttpNode": {
 				"type": "object",
@@ -78219,6 +78391,9 @@
 						"additionalProperties": false
 					},
 					{
+						"$ref": "#/components/schemas/AutomationEachNode"
+					},
+					{
 						"type": "object",
 						"properties": {
 							"type": {
@@ -78697,49 +78872,128 @@
 					}
 				]
 			},
-			"AutomationToolNode": {
+			"AutomationEachNode": {
 				"type": "object",
 				"properties": {
 					"type": {
 						"type": "string",
-						"enum": ["tool"]
+						"enum": ["each"]
 					},
-					"target": {
-						"$ref": "#/components/schemas/AutomationToolTarget"
-					},
-					"vault_id": {
+					"items": {
 						"type": "string",
-						"minLength": 1,
-						"maxLength": 256
+						"maxLength": 4096
 					},
-					"credential_id": {
-						"type": "string",
-						"minLength": 1,
-						"maxLength": 256
+					"max_items": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 50
 					},
-					"arguments": {
-						"type": "object"
+					"concurrency": {
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 8
 					},
-					"guard": {
-						"type": "object",
-						"properties": {
-							"ask": {
-								"type": "string",
-								"minLength": 1,
-								"maxLength": 4096
+					"do": {
+						"anyOf": [
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["http"]
+									},
+									"method": {
+										"type": "string",
+										"enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+									},
+									"url": {
+										"type": "string",
+										"maxLength": 4096
+									},
+									"headers": {
+										"type": "object",
+										"patternProperties": {
+											"^[a-zA-Z0-9!#$%&'*+.^_\\u0060|~-]{1,64}$": {
+												"type": "string",
+												"maxLength": 4096
+											}
+										},
+										"additionalProperties": false
+									},
+									"body": {
+										"type": "string",
+										"maxLength": 4096
+									},
+									"credential": {
+										"type": "object",
+										"properties": {
+											"vault_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256
+											},
+											"credential_id": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 256
+											}
+										},
+										"required": ["vault_id", "credential_id"],
+										"additionalProperties": false
+									}
+								},
+								"required": ["type", "method", "url"],
+								"additionalProperties": false
 							},
-							"sure_at": {
-								"type": "number",
-								"exclusiveMinimum": 0,
-								"maximum": 1
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["tool"]
+									},
+									"target": {
+										"$ref": "#/components/schemas/AutomationToolTarget"
+									},
+									"vault_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
+									},
+									"credential_id": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 256
+									},
+									"arguments": {
+										"type": "object"
+									}
+								},
+								"required": ["type", "target", "vault_id", "credential_id", "arguments"],
+								"additionalProperties": false
 							},
-							"provider_credential_id": {
-								"type": "string",
-								"pattern": "^pcrd_[0-9a-f]{32}$"
+							{
+								"type": "object",
+								"properties": {
+									"type": {
+										"type": "string",
+										"enum": ["code"]
+									},
+									"script": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 16384
+									},
+									"timeout": {
+										"type": "integer",
+										"minimum": 1,
+										"maximum": 30
+									}
+								},
+								"required": ["type", "script"],
+								"additionalProperties": false
 							}
-						},
-						"required": ["ask"],
-						"additionalProperties": false
+						]
 					},
 					"then": {
 						"type": "object",
@@ -78767,25 +79021,13 @@
 										"type": "null"
 									}
 								]
-							},
-							"refused": {
-								"anyOf": [
-									{
-										"type": "string",
-										"pattern": "^[a-z][a-z0-9_]*$",
-										"maxLength": 40
-									},
-									{
-										"type": "null"
-									}
-								]
 							}
 						},
 						"required": ["out", "error"],
 						"additionalProperties": false
 					}
 				},
-				"required": ["type", "target", "vault_id", "credential_id", "arguments", "then"],
+				"required": ["type", "items", "do", "then"],
 				"additionalProperties": false
 			},
 			"AutomationToolTarget": {
@@ -78911,6 +79153,97 @@
 					}
 				]
 			},
+			"AutomationToolNode": {
+				"type": "object",
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": ["tool"]
+					},
+					"target": {
+						"$ref": "#/components/schemas/AutomationToolTarget"
+					},
+					"vault_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"credential_id": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 256
+					},
+					"arguments": {
+						"type": "object"
+					},
+					"guard": {
+						"type": "object",
+						"properties": {
+							"ask": {
+								"type": "string",
+								"minLength": 1,
+								"maxLength": 4096
+							},
+							"sure_at": {
+								"type": "number",
+								"exclusiveMinimum": 0,
+								"maximum": 1
+							},
+							"provider_credential_id": {
+								"type": "string",
+								"pattern": "^pcrd_[0-9a-f]{32}$"
+							}
+						},
+						"required": ["ask"],
+						"additionalProperties": false
+					},
+					"then": {
+						"type": "object",
+						"properties": {
+							"out": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"error": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							},
+							"refused": {
+								"anyOf": [
+									{
+										"type": "string",
+										"pattern": "^[a-z][a-z0-9_]*$",
+										"maxLength": 40
+									},
+									{
+										"type": "null"
+									}
+								]
+							}
+						},
+						"required": ["out", "error"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["type", "target", "vault_id", "credential_id", "arguments", "then"],
+				"additionalProperties": false
+			},
 			"AutomationCriteria": {
 				"type": "object",
 				"properties": {
@@ -79021,7 +79354,18 @@
 					},
 					"type": {
 						"type": "string",
-						"enum": ["agent", "if", "decide", "wait", "end", "http", "approve", "code", "tool"]
+						"enum": [
+							"agent",
+							"if",
+							"decide",
+							"wait",
+							"end",
+							"http",
+							"approve",
+							"code",
+							"tool",
+							"each"
+						]
 					},
 					"exit": {
 						"anyOf": [

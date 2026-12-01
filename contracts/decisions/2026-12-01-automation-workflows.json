@@ -1,6 +1,6 @@
 {
 	"before": "5c82d0defb9e4d29931478f039df0f1308c60b4a00df12287a2a5214210e7919",
-	"after": "22b5b8a37e1dceab736589900ed15c58764bb57b45ba912a1c99aafe7cedebfb",
+	"after": "a4d81b662a13a8d79a7cba3d0e9ecf06e2e40efa9e0367e184ec09333ca71cfd",
 	"change": "Add workflow graphs, previews, manual inputs, delivery reads, reruns, approval and signal controls to Automations. Add typed judgment and criteria, credentialed tools and HTTP, sandboxed transforms, run outcomes and step traces. Emit run webhooks for every trigger and add waiting and cancellation events. Add one-time schedules and labelled decision calibration.",
 	"compatibility": "Existing automations without a graph use the default agent node. The bodyless run operation and the terminal-agent started verdict stay available. Graphs ending explicitly report succeeded with their optional result. Workflow references in the starting message are rendered at execution.",
 	"evidence": "Covered by the API workflow journeys, CLI apply and export checks, MCP interoperability, Workerd signed deliveries, script execution and tool custody, and the dashboard browser workflow journey."

@@ -1222,6 +1222,10 @@ export const MAX_AUTOMATION_CODE_LENGTH = 16_384
 export const MAX_AUTOMATION_CODE_TIMEOUT_SECONDS = 30
 export const MAX_AUTOMATION_CODE_OUTPUT_BYTES = 2048
 export const MAX_AUTOMATION_TOOL_OUTPUT_BYTES = 2048
+export const MAX_AUTOMATION_EACH_ITEMS = 50
+export const MAX_AUTOMATION_EACH_CONCURRENCY = 8
+export const MAX_AUTOMATION_EACH_OUTPUT_BYTES = 16_384
+export const MAX_AUTOMATION_RUN_STEPS = 100
 export const MAX_AUTOMATION_CRITERIA = 16
 export const MAX_AUTOMATION_CRITERIA_ATTEMPTS = 5
 export const MAX_WORKFLOW_AGENT_OUTPUT_LENGTH = 2048
@@ -1388,6 +1392,36 @@ export const AutomationToolNode = Schema.Struct({
 }).annotate({ identifier: "AutomationToolNode" })
 export type AutomationToolNode = typeof AutomationToolNode.Type
 
+const AutomationCodeNode = Schema.Struct({
+	type: Schema.Literal("code"),
+	script: Schema.String.check(
+		Schema.isMinLength(1),
+		Schema.isMaxLength(MAX_AUTOMATION_CODE_LENGTH),
+	),
+	timeout: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_CODE_TIMEOUT_SECONDS)),
+	),
+	guard: Schema.optionalKey(AutomationGuard),
+	then: AutomationActionExits,
+})
+
+const AutomationEachNode = Schema.Struct({
+	type: Schema.Literal("each"),
+	items: AutomationTemplate,
+	max_items: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_ITEMS)),
+	),
+	concurrency: Schema.optionalKey(
+		PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_EACH_CONCURRENCY)),
+	),
+	do: Schema.Union([
+		AutomationHttpNode.mapFields((fields) => Struct.omit(fields, ["then", "guard"])),
+		AutomationToolNode.mapFields((fields) => Struct.omit(fields, ["then", "guard"])),
+		AutomationCodeNode.mapFields((fields) => Struct.omit(fields, ["then", "guard"])),
+	]),
+	then: Schema.Struct({ out: AutomationTarget, error: AutomationTarget }),
+}).annotate({ identifier: "AutomationEachNode" })
+
 export const AutomationRunStep = Schema.Struct({
 	node: AutomationNodeId,
 	type: Schema.Literals([
@@ -1400,6 +1434,7 @@ export const AutomationRunStep = Schema.Struct({
 		"approve",
 		"code",
 		"tool",
+		"each",
 	]),
 	exit: Schema.NullOr(Schema.String),
 	probabilities: Schema.optionalKey(Schema.Record(Schema.String, Schema.Finite)),
@@ -2183,18 +2218,8 @@ export const AutomationNode = Schema.Union([
 	}),
 	AutomationHttpNode,
 	AutomationToolNode,
-	Schema.Struct({
-		type: Schema.Literal("code"),
-		script: Schema.String.check(
-			Schema.isMinLength(1),
-			Schema.isMaxLength(MAX_AUTOMATION_CODE_LENGTH),
-		),
-		timeout: Schema.optionalKey(
-			PositiveInt.check(Schema.isLessThanOrEqualTo(MAX_AUTOMATION_CODE_TIMEOUT_SECONDS)),
-		),
-		guard: Schema.optionalKey(AutomationGuard),
-		then: AutomationActionExits,
-	}),
+	AutomationCodeNode,
+	AutomationEachNode,
 	Schema.Struct({
 		type: Schema.Literal("end"),
 		result: Schema.optionalKey(AutomationTemplate),

@@ -174,6 +174,7 @@ const simpleChain = (graph: Graph) => {
 			node.type === "http" ||
 			node.type === "code" ||
 			node.type === "tool" ||
+			node.type === "each" ||
 			node.type === "approve"
 		) {
 			return null
@@ -213,6 +214,7 @@ const repoint = (node: Node, previous: string | undefined, next: string): Node =
 		node.type === "http" ||
 		node.type === "code" ||
 		node.type === "tool" ||
+		node.type === "each" ||
 		node.type === "approve"
 	) {
 		return node

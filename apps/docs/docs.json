@@ -81,7 +81,8 @@
 							"guides/publish-an-artifact",
 							"guides/receive-webhooks",
 							"guides/incoming-integrations",
-							"guides/gate-incoming-automation"
+							"guides/gate-incoming-automation",
+							"guides/automation-workflow-recipes"
 						]
 					},
 					{
