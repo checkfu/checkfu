@@ -64,9 +64,10 @@ it(
 		)
 		const messages: Array<{ readonly path: string; readonly content: string }> = []
 		const discord: typeof fetch = async (input, init) => {
-			const path = new URL(input instanceof Request ? input.url : String(input)).pathname
-			const body = JSON.parse(String(init?.body)) as { readonly content: string }
-			expect(init?.method).toBe("PATCH")
+			const outgoing = new Request(input, init)
+			const path = new URL(outgoing.url).pathname
+			const body = (await outgoing.json()) as { readonly content: string }
+			expect(outgoing.method).toBe("PATCH")
 			expect(body).toMatchObject({ allowed_mentions: { parse: [] } })
 			messages.push({ path, content: body.content })
 			return new Response(null, { status: 200 })
