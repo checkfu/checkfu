@@ -303,6 +303,46 @@ it("reconciles a dispatched receipt when the runtime is reopened before settleme
 })
 
 it.each([false, true])(
+	"queues a failed fallback recovery and preserves its error when scheduling fails: %s",
+	async (scheduleFails) => {
+		const storage = receiptStorage()
+		const ledgerError = new Error("Ledger unavailable.")
+		const settle = vi.fn(async () => {
+			throw ledgerError
+		})
+		const scheduleRecovery = vi.fn(async () => {
+			if (scheduleFails) {
+				throw new Error("Alarm storage unavailable.")
+			}
+		})
+		const record = { begin: vi.fn(async () => {}), settle }
+		const receipts = makeHarnessUsageReceipts(storage, record)
+		const relay = openTransport(receipts.openCode, [owner], scheduleRecovery)
+		const caller = new AbortController()
+		const send = vi
+			.spyOn(globalThis, "fetch")
+			.mockResolvedValue(
+				new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } }),
+			)
+		try {
+			const result = await relay.fetch(request(caller.signal))
+			const stored = storage.kv.get(receiptKey)
+			const restarted = makeHarnessUsageReceipts(storage, record)
+			await expect(
+				openTransport(restarted.openCode, [owner], scheduleRecovery).recover(),
+			).rejects.toBe(ledgerError)
+			expect(scheduleRecovery).toHaveBeenCalledOnce()
+			expect(settle).toHaveBeenCalledExactlyOnceWith(stored)
+			expect(storage.kv.get(receiptKey)).toEqual(stored)
+			expect(send).toHaveBeenCalledOnce()
+			await result.body?.cancel()
+		} finally {
+			send.mockRestore()
+		}
+	},
+)
+
+it.each([false, true])(
 	"closes a lost admission reply when initial settlement fails: %s",
 	async (fails) => {
 		const storage = receiptStorage()
