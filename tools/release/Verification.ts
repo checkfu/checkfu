@@ -1144,6 +1144,16 @@ export const journeys: ReadonlyArray<Journey> = [
 		surfaces: ["mcp"],
 		boundary: "independent official MCP clients; protocol negotiation and production HTTP/domain",
 	},
+	{
+		id: "mcp-agent-create-api-reply",
+		feature: "agent-create-recovery",
+		group: "mcp",
+		file: suite.mcp,
+		promise: "Recover a committed Agent by following the tool's same-key retry guidance",
+		surfaces: ["mcp"],
+		boundary:
+			"Independent MCP client and production HTTP/domain. Lose the API reply after the commit, follow the MCP error's recovery guidance, and independently confirm a single unchanged Agent.",
+	},
 	...(["api", "cli", "sdk", "yaml"] as const).map((surface): Journey => ({
 		id: `agent-create-recovery-${surface}`,
 		feature: "agent-create-recovery",
