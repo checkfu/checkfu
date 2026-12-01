@@ -76,18 +76,26 @@ export const makeGithubDistribution = (
 	request: typeof fetch = fetch,
 	releaseToken?: string,
 ): Required<Distribution> => {
-	const downloadAsset = async (url: string, signal: AbortSignal, limit: number) =>
-		bytes(
-			await request(url, {
-				signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
-			}).catch(() => {
-				throw networkFailure(
-					`Could not download ${url}. Check your connection and retry the command.`,
-				)
-			}),
-			limit,
-			{ resource: `Download from ${url}` },
-		)
+	const downloadAsset = async (url: string, signal: AbortSignal, limit: number) => {
+		const failed = () => {
+			signal.throwIfAborted()
+			return networkFailure(
+				"Could not fetch the deployment asset. Check your connection and retry the command.",
+			)
+		}
+		const response = await request(url, {
+			signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
+		}).catch(() => {
+			throw failed()
+		})
+		signal.throwIfAborted()
+		const contents = await bytes(response, limit, {
+			resource: "Deployment asset download",
+			onReadError: failed,
+		})
+		signal.throwIfAborted()
+		return contents
+	}
 	const download: Distribution["download"] = (url, signal) =>
 		downloadAsset(url, signal, 150 * 1024 * 1024)
 	return {
