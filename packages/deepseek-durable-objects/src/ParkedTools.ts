@@ -1,22 +1,15 @@
 import { createSystemMessage, createToolResultMessage } from "@deepseek-ai/dsh-llm"
 import type { Session, SessionEvent } from "@deepseek-ai/dsh-session"
-import type { HarnessParkedCall } from "../TurnContract.ts"
-import type { WorkspaceToolCall, WorkspaceToolResult } from "../../Workspace/WorkspaceTools.ts"
-import { modelToolText } from "../HarnessTools.ts"
+import type { DeepSeekToolCall } from "./Types.ts"
 
-export interface ParkedTool {
-	readonly call: WorkspaceToolCall
-	readonly action: HarnessParkedCall | null
-}
-
-export interface ParkedTools {
+export interface ParkedTools<Action> {
 	readonly start: number
-	readonly tools: ReadonlyArray<ParkedTool>
+	readonly tools: ReadonlyArray<{ readonly call: DeepSeekToolCall; readonly action: Action | null }>
 }
 
-export const parkedModelCalls = (
+export const parkedModelCalls = <Action>(
 	events: ReadonlyArray<SessionEvent>,
-	parked: ParkedTools,
+	parked: ParkedTools<Action>,
 ): ReadonlyArray<SessionEvent<"tool/call">> =>
 	parked.tools.map(({ call }) => {
 		const modelCall = events.findLast(
@@ -36,8 +29,7 @@ export const applyToolResult = (
 	session: Session,
 	events: ReadonlyArray<SessionEvent>,
 	modelCall: SessionEvent<"tool/call">,
-	result: WorkspaceToolResult,
-	truncated?: true,
+	result: { readonly text: string; readonly isError: boolean },
 ): void => {
 	const slots = events.filter(
 		(event) =>
@@ -79,7 +71,7 @@ export const applyToolResult = (
 			step,
 			message: createToolResultMessage({
 				callId,
-				content: [{ type: "text", text: modelToolText(result, truncated) }],
+				content: [{ type: "text", text: result.text }],
 				isError: result.isError,
 			}),
 			meta: { checkfu_parked_result: true },

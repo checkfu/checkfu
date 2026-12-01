@@ -1,8 +1,5 @@
 import { expect, it } from "vitest"
-import {
-	openRouterMessagesInit,
-	openRouterMessagesResponse,
-} from "../src/Harness/DeepSeek/OpenRouterMessages.ts"
+import { openRouterMessagesInit, openRouterMessagesResponse } from "../src/OpenRouterMessages.ts"
 
 it("preserves SDK effort and transport authority in the OpenRouter request", () => {
 	const signal = new AbortController().signal

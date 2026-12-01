@@ -3,11 +3,12 @@ import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
 import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
 import { MAX_QUERY_INTEGER } from "@checkfu/sdk/Limits"
 import type { ModelPricingSnapshot } from "@checkfu/sdk/ModelUsageLedger"
-import type { StreamChunk } from "@deepseek-ai/dsh-llm"
+import type { StreamChunk } from "deepseek-durable-objects"
+import { withDeepSeekDispatch } from "deepseek-durable-objects/transport"
+import type { DeepSeekDispatch } from "deepseek-durable-objects/transport"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
 import * as Sse from "effect/encoding/Sse"
-import { AsyncLocalStorage } from "node:async_hooks"
 import type {
 	BeginUsageInput,
 	ModelUsageRecorder,
@@ -18,12 +19,6 @@ import { makeModelReceiptCheckpoint } from "../ModelReceiptCheckpoint.ts"
 import type { ModelReceiptStorage } from "../ModelReceiptCheckpoint.ts"
 
 type Usage = Extract<StreamChunk, { type: "usage" }>["usage"]
-type Dispatch = (send: () => Promise<Response>, signal?: AbortSignal | null) => Promise<Response>
-
-export const modelDispatch = new AsyncLocalStorage<{
-	readonly provider: string
-	readonly dispatch: Dispatch
-}>()
 
 interface Attempt {
 	readonly id: string
@@ -239,7 +234,7 @@ export const recordRequestsForTurn = (options: {
 				throw new Error("The provider request could not be admitted for this turn.")
 			}
 		}
-		const dispatch: Dispatch = async (send, signal) => {
+		const dispatch: DeepSeekDispatch = async (send, signal) => {
 			check(signal)
 			// An adapter retry is a distinct HTTP attempt. Close the earlier receipt first.
 			await settle()
@@ -273,7 +268,7 @@ export const recordRequestsForTurn = (options: {
 		const iterator = source[Symbol.asyncIterator]()
 		try {
 			for (;;) {
-				const next = await modelDispatch.run({ provider, dispatch }, () => iterator.next())
+				const next = await withDeepSeekDispatch(provider, dispatch, () => iterator.next())
 				if (next.done === true) {
 					return
 				}

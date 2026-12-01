@@ -1,7 +1,8 @@
-import { MAX_NATIVE_REQUEST_BYTES } from "@checkfu/native-harness/protocol"
 import { createParser } from "eventsource-parser"
 import * as Option from "effect/Option"
 import * as Schema from "effect/Schema"
+
+const MAX_MESSAGES_EVENT_BYTES = 8 * 1024 * 1024
 
 const isObject: (value: unknown) => value is Schema.JsonObject = Schema.is(Schema.JsonObject)
 const decodeObject = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.JsonObject))
@@ -82,7 +83,7 @@ export const openRouterMessagesResponse = (response: Response): Response => {
 			new TransformStream<string, string>({
 				start(controller) {
 					parser = createParser({
-						maxBufferSize: MAX_NATIVE_REQUEST_BYTES,
+						maxBufferSize: MAX_MESSAGES_EVENT_BYTES,
 						onComment: (comment) => controller.enqueue(`: ${comment}\n`),
 						onRetry: (delay) => controller.enqueue(`retry: ${delay}\n`),
 						onEvent: ({ id, event, data }) => {

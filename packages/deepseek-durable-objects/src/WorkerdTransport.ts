@@ -1,6 +1,22 @@
 import manifest from "@deepseek-ai/dsh-llm/package.json" with { type: "json" }
 import { openRouterMessagesInit, openRouterMessagesResponse } from "./OpenRouterMessages.ts"
-import { modelDispatch } from "./RequestUsage.ts"
+import { AsyncLocalStorage } from "node:async_hooks"
+
+export type DeepSeekDispatch = (
+	send: () => Promise<Response>,
+	signal?: AbortSignal | null,
+) => Promise<Response>
+
+const modelDispatch = new AsyncLocalStorage<{
+	readonly provider: string
+	readonly dispatch: DeepSeekDispatch
+}>()
+
+export const withDeepSeekDispatch = <Value>(
+	provider: string,
+	dispatch: DeepSeekDispatch,
+	read: () => Value,
+): Value => modelDispatch.run({ provider, dispatch }, read)
 
 /** The bundled LLM package reads its version through Node's createRequire. */
 export const createRequire = () => (specifier: string) => {

@@ -1,13 +1,13 @@
 import { SessionId } from "@checkfu/domain/Session/Session.id"
 import { emptyTokenCounts } from "@checkfu/domain/Usage/UsageTypes"
-import type { StreamChunk } from "@deepseek-ai/dsh-llm"
+import type { StreamChunk } from "deepseek-durable-objects"
 import { expect, it, vi } from "vitest"
 import {
 	makeDeepSeekReceipts,
 	recordRequestsForTurn,
 } from "../src/Harness/DeepSeek/RequestUsage.ts"
 import type { ModelUsageRecorder, SettleUsageInput } from "../src/Pi/ModelUsageCalls.ts"
-import { fetch as providerFetch } from "../src/Harness/DeepSeek/WorkerdTransport.ts"
+import { fetch as providerFetch } from "deepseek-durable-objects/transport"
 import { startScriptedMessagesServer } from "./workerd/ScriptedMessagesServer.ts"
 
 const receiptsFor = (record: ModelUsageRecorder, rows = new Map<string, unknown>()) =>
