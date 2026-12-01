@@ -47,6 +47,7 @@ import {
 	mountArgs,
 } from "../effect-ui/WorkspaceData.ts"
 import type { ResourceRow, Workspace } from "../effect-ui/WorkspaceData.ts"
+import { harnessLabel } from "../harness-labels.ts"
 import { newEventAutomationHref } from "../incoming-setup-paths.ts"
 import type { Text } from "./automation-form-messages.ts"
 import { errorOf, valueOf } from "../effect-ui/query-result.ts"
@@ -520,6 +521,16 @@ export const AutomationForm = Html.component({
 			const modelText = errorOf(h.queries.agent)?.message
 			const environmentError = errorOf(h.queries.environment)
 			const waiting = state.agent === undefined || h.queries.agent.waiting
+			const sourceRuntime = h.props.seed?.runtime
+			const reviewedAgent = waiting || modelText !== undefined ? undefined : state.agent
+			const retryPin = retry?.submitted.agentPin
+			const runtimeDiffers =
+				sourceRuntime !== undefined &&
+				reviewedAgent !== undefined &&
+				(retryPin === undefined ||
+					(retryPin.id === reviewedAgent.id && retryPin.version === reviewedAgent.version)) &&
+				(sourceRuntime.harness !== reviewedAgent.harness ||
+					sourceRuntime.model !== reviewedAgent.model.id)
 			const blocked = model.pending || model.receipt !== null
 			const text = (
 				field: Exclude<typeof Text.Type, "message">,
@@ -672,6 +683,13 @@ export const AutomationForm = Html.component({
 												: h.p
 														.attrs(sx(ui.hint))
 														.children(`Runs use agent v${state.agent?.version}.`),
+									runtimeDiffers
+										? h.p
+												.attrs(sx(ui.hint))
+												.children(
+													`The source session uses ${harnessLabel(sourceRuntime.harness)} with ${sourceRuntime.model}. Scheduled runs use agent v${reviewedAgent.version} with ${harnessLabel(reviewedAgent.harness)} and ${reviewedAgent.model.id}.`,
+												)
+										: null,
 									model.contextOpen
 										? h.section
 												.ref(ContextSection)

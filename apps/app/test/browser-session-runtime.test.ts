@@ -104,6 +104,19 @@ it.skipIf(!required && !chrome)(
 								await click("Sign in")
 								await contains(runtimeTask)
 								await contains("Model gpt-4o-mini")
+								const sourceSession = await owner.sessions.retrieve(journey.id)
+								const pinnedAgent = sourceSession.agent
+								const review = "The source session uses"
+								await click("Schedule this session", "a")
+								await contains(`Runs use agent v${pinnedAgent.version}.`)
+								assert.equal(
+									await evaluate<boolean>(
+										`document.querySelector("main")?.innerText.includes(${JSON.stringify(review)})`,
+									),
+									false,
+								)
+								await send("Page.navigate", { url: destination })
+								await contains(runtimeTask)
 								await click("Session details")
 								await currentModel(originalRuntime.model)
 								await select(incompatibleRuntime)
@@ -113,6 +126,24 @@ it.skipIf(!required && !chrome)(
 								await currentModel(alternateRuntime.model)
 								await contains("Model deepseek-flash")
 								await journey.persisted(alternateRuntime, 1)
+								await click("Schedule this session", "a")
+								await contains(`${review} DeepSeek with ${alternateRuntime.model}.`)
+								await contains(
+									`Scheduled runs use agent v${pinnedAgent.version} with Pi and ${originalRuntime.model}.`,
+								)
+								await click("Create automation")
+								const scheduled = await until(
+									async () => (await owner.automations.list()).data[0],
+									"the automation saved from the selected Session",
+								)
+								assert.deepEqual(scheduled.agent, {
+									id: pinnedAgent.id,
+									version: pinnedAgent.version,
+								})
+								await journey.persisted(alternateRuntime, 1)
+								await send("Page.navigate", { url: destination })
+								await contains(runtimeTask)
+								await click("Session details")
 								for (const [index, runtime] of remainingRuntimes.entries()) {
 									await select(runtime)
 									await currentModel(runtime.model)
