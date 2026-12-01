@@ -217,23 +217,46 @@ describe(
 			closing.push(() => upstream.close())
 			const f = fixture({ expires: 3000 })
 			let rejected = 0
+			let cancelled = 0
+			const cleanup = Promise.withResolvers<void>()
 			const vault = makeVaultMcp(
 				f.custody,
 				async (input, init) => {
 					const request = new Request(input, init)
 					if (request.headers.get("authorization") === `Bearer ${original.access_token}`) {
 						rejected++
-						return new Response(null, { status: 401 })
+						const discarded = new ReadableStream({
+							cancel() {
+								cancelled++
+								return cleanup.promise
+							},
+						})
+						return new Response(discarded, { status: 401 })
 					}
 					return fetch(new Request(upstream.url, request))
 				},
 				f.credentials.resolve,
 			)
 			closing.push(() => vault.drop())
-			expect(await vault.list(credential, "session", server, 100_000, "list")).toMatchObject({
-				ok: true,
-				tools: expect.arrayContaining([expect.objectContaining({ name: "echo" })]),
-			})
+			const listing = vault.list(credential, "session", server, 100_000, "list")
+			try {
+				await expect
+					.poll(() => upstream.authorizations.length, { timeout: 2500 })
+					.toBeGreaterThan(0)
+				expect(await listing).toMatchObject({
+					ok: true,
+					tools: expect.arrayContaining([expect.objectContaining({ name: "echo" })]),
+				})
+			} finally {
+				vault.cancel("list")
+				if (cancelled === 0) {
+					cleanup.resolve()
+				} else {
+					cleanup.reject(new Error("The discarded stream failed to close."))
+				}
+				await listing
+			}
+			expect(cancelled).toBe(1)
 			expect(rejected).toBe(1)
 			expect(f.sent).toHaveLength(1)
 			expect(
