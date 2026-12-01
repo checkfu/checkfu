@@ -39,9 +39,13 @@ it.skipIf(!required && !chrome)(
 				environmentId: () => "",
 			})
 			await createResource("/v1/environments", { name: "Reading list workspace" })
+			const deletes: Array<string> = []
 			const forward: typeof fetch = (input, init) => {
 				const request = new Request(input, init)
 				const url = new URL(request.url)
+				if (request.method === "DELETE") {
+					deletes.push(url.pathname)
+				}
 				return fetch(new Request(baseUrl + url.pathname + url.search, request))
 			}
 			await withDashboard(
@@ -105,6 +109,20 @@ it.skipIf(!required && !chrome)(
 							{ id: expect.stringMatching(/^pcrd_/u), display_name: name },
 						])
 						const credential = data[0]!.id
+						const duplicate = `pcrd_${"a".repeat(24)}${credential.slice(-8)}`
+						const other = `pcrd_${"b".repeat(24)}${credential.slice(-8)}`
+						for (const [id, provider] of [
+							[duplicate, "openai"],
+							[other, "openrouter"],
+						] as const) {
+							const saved = await apiJson(`${credentialPath}/${id}`, {
+								method: "PUT",
+								body: { provider, display_name: name, key: "secondary-fixture-credential" },
+							})
+							expect([200, 201]).toContain(saved.status)
+						}
+						const credentialLabel = `${name} · OpenAI · ${credential}`
+						const duplicateLabel = `${name} · OpenAI · ${duplicate}`
 
 						await go("/agents/new")
 						await fill(control("Name"), "Reading list helper")
@@ -114,7 +132,11 @@ it.skipIf(!required && !chrome)(
 								evaluate<boolean>(`(() => {
 									const field = ${control("Model credential")};
 									const selected = ${JSON.stringify(credential)};
-									if (!field || ![...field.options].some(option => option.value === selected)) return false;
+									if (!field) return false;
+									const labels = new Map([...field.options].map(option => [option.value, option.label]));
+									if (labels.get(selected) !== ${JSON.stringify(credentialLabel)} ||
+										labels.get(${JSON.stringify(duplicate)}) !== ${JSON.stringify(duplicateLabel)} ||
+										labels.get(${JSON.stringify(other)}) !== ${JSON.stringify(`${name} · OpenRouter`)}) return false;
 									field.value = selected;
 									field.dispatchEvent(new Event("change", { bubbles: true }));
 									return true;
@@ -159,12 +181,26 @@ it.skipIf(!required && !chrome)(
 						).toBe(true)
 
 						await go("/vaults")
-						await click("button", `Revoke ${name}`)
+						await click("button", `Revoke ${duplicateLabel}`)
+						await contains(`Credential ID ${duplicate}`)
+						await click("button", "Cancel")
+						expect(deletes).toEqual([])
+						await click("button", `Revoke ${credentialLabel}`)
+						await contains(`Credential ID ${credential}`)
 						await click("button", "Revoke credential")
-						await contains("No model credentials yet.")
-						const revoked = await apiJson<{ readonly data: ReadonlyArray<unknown> }>(credentialPath)
+						await until(
+							() =>
+								evaluate<boolean>(
+									`[...document.querySelectorAll("button")].some(button => button.getAttribute("aria-label") === ${JSON.stringify(`Revoke ${name} · OpenAI`)})`,
+								),
+							"the remaining OpenAI credential",
+						)
+						const revoked = await apiJson<{
+							readonly data: ReadonlyArray<{ readonly id: string }>
+						}>(credentialPath)
 						expect(revoked.status).toBe(200)
-						expect(revoked.body.data.length).toBe(0)
+						expect(revoked.body.data.map(({ id }) => id).sort()).toEqual([duplicate, other].sort())
+						expect(deletes).toEqual([`${credentialPath}/${credential}`])
 						await go(`/sessions/${session}`)
 						await contains(answer)
 						await fill(
