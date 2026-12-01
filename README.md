@@ -213,11 +213,21 @@ bun run dev
 - `bun run test`: Unit tests (`CHECKFU_PROVE=1` includes the Z3 domain proofs run in CI)
 - `bun run test:bun` / `bun run test:workerd`: Bun and `workerd` integration tests
 - `bun run verify harnesses --full`: Full harness acceptance suite (`ALCHEMY_LOCAL_CONTAINER_PLATFORM=host` on Apple silicon)
-- `bun run verify upgrade`: Rehearse upgrading and rolling back a saved session with Docker and `CHROME_PATH` set to Chrome's executable
-- `bun run contract:check` / `bun run persisted:check`: Verify public API/SDK/CLI/MCP and stored-data compatibility baselines
-- `bun run release:build --prepare <dir>`: Build `checkfu` and `@checkfu/sdk` tarballs into an empty directory (`--qualify` and `bun run verify` run the full release gate)
+- `bun run verify browser` exercises the Dashboard in Chrome. Set `CHROME_PATH` to the Chrome executable.
+- `bun run contract:check` compares the generated public API, SDK, CLI, and MCP contracts with the committed baseline.
+- `bun run persisted:check` compares persisted shape digests with the committed lock.
+- `bun run release:build --prepare <dir>` builds `checkfu` and `@checkfu/sdk` tarballs into an empty directory. Use `--qualify` in place of `--prepare` to run the package checks and write the qualification record.
 
-Run Candidate verification with group `all` and a stable `deployment_tag` to generate a deployment bundle. After qualification passes, the workflow uploads the source, CLI and SDK archives and a manifest that pins their digests and the container images.
+Run the **Candidate verification** workflow with the full commit SHA, group `all`, and a stable `deployment_tag` such as `v1.2.3`. The bundle also requires access to the latest release manifest and published workspace and native container images for the selected commit.
+
+Download the packages, report, and deployment bundle from these artifacts.
+
+- `candidate-packages-<run-id>-<attempt>` contains the `checkfu` and `@checkfu/sdk` npm tarballs and their `qualified.json` integrity record.
+- `verification-<group>-<run-id>` contains the evidence for one verification group.
+- `release-verification-<run-id>-<attempt>` contains the combined release gate matrix and summary.
+- `deployment-bundle-<tag>-<attempt>` contains `checkfu-source.tar.gz` and `checkfu-release.json`. The manifest records the source and storage-lock digests, the qualified package integrities, and the workspace and native container image digests.
+
+Candidate verification exercises the selected source and packages. For a managed update, the installed CLI also checks that the release manifest allows the previously applied source revision.
 
 ### Layout
 
