@@ -154,14 +154,14 @@ it(
 			const live = inventory.slice(100)
 			const listInventory = async (cursor?: string) => {
 				const url =
-					cursor === undefined ? bindings : `${bindings}?cursor=${encodeURIComponent(cursor)}`
+					cursor === undefined ? bindings : `${bindings}?page=${encodeURIComponent(cursor)}`
 				const { status, body } = await api.apiJson<InboundBindingPage>(url)
 				expect(status).toBe(200)
 				return body
 			}
 			const first = await listInventory()
 			expect(first.data.map(({ id }) => id)).toEqual(live.slice(0, 25))
-			expect(first.next_cursor).toBe(live[24])
+			expect(first.next_page).toBe(live[24])
 			const firstId = live[0]
 			const cursor = live[24]
 			if (firstId === undefined || cursor === undefined) {
@@ -179,14 +179,14 @@ it(
 			await revoke(firstId)
 			const second = await listInventory(cursor)
 			expect(second.data.map(({ id }) => id)).toEqual(live.slice(25))
-			expect(second.next_cursor).toBeNull()
+			expect(second.next_page).toBeNull()
 			const single = await listInventory()
 			expect(single.data.map(({ id }) => id)).toEqual(live.slice(1))
-			expect(single.next_cursor).toBeNull()
+			expect(single.next_page).toBeNull()
 			for (const id of live.slice(1)) {
 				await revoke(id)
 			}
-			expect(await listInventory()).toEqual({ data: [], next_cursor: null })
+			expect(await listInventory()).toEqual({ data: [], next_page: null })
 			expect(
 				(
 					await fetch(baseUrl + bindings, {

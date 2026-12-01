@@ -33,7 +33,7 @@ const bindingPages = infiniteQueryOptions({
 	queryKey: ["incoming-endpoints"],
 	initialPageParam: null as string | null,
 	queryFn: ({ pageParam, signal }) => pageBindings(pageParam, signal),
-	getNextPageParam: (page) => page.next_cursor ?? undefined,
+	getNextPageParam: (page) => page.next_page ?? undefined,
 })
 
 export function IntegrationsPage() {

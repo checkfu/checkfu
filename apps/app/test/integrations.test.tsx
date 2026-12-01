@@ -50,7 +50,7 @@ it("sets up native endpoints and clears credentials after setup", async () => {
 								? [{ ...endpoint, type: "github", source_account: "1234", event: "issues.opened" }]
 								: []),
 						],
-						next_cursor: null,
+						next_page: null,
 					},
 				}
 			case `${base}/${notion}/setup`:

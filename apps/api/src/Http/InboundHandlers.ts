@@ -22,7 +22,7 @@ export const InboundBindingsLive = HttpApiBuilder.group(
 			const random = yield* SecureRandom.SecureRandom
 			return handlers
 				.handle("list", ({ query }) =>
-					Effect.flatMap(service, (inbound) => inbound.list(query.cursor)),
+					Effect.flatMap(service, (inbound) => inbound.list(query.page)),
 				)
 				.handle("create", ({ payload }) =>
 					Effect.gen(function* () {

@@ -9306,7 +9306,7 @@
 				"operationId": "inbound_bindings.list",
 				"parameters": [
 					{
-						"name": "cursor",
+						"name": "page",
 						"in": "query",
 						"schema": {
 							"type": "string",
@@ -9366,7 +9366,7 @@
 												"additionalProperties": false
 											}
 										},
-										"next_cursor": {
+										"next_page": {
 											"anyOf": [
 												{
 													"type": "string",
@@ -9378,7 +9378,7 @@
 											]
 										}
 									},
-									"required": ["data", "next_cursor"],
+									"required": ["data", "next_page"],
 									"additionalProperties": false
 								}
 							}
