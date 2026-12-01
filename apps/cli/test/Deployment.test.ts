@@ -1016,7 +1016,7 @@ describe("deployment downloads", () => {
 			).toBeUndefined()
 			broken = false
 			const checkout = await run()
-			expect(checkout.runtimeEnv?.[DEPLOY_SOURCE_REVISION]).toBe(first)
+			expect("runtimeEnv" in checkout && checkout.runtimeEnv?.[DEPLOY_SOURCE_REVISION]).toBe(first)
 			expect(attempts).toBe(2)
 		},
 	)
