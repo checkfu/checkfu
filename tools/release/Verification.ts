@@ -412,7 +412,7 @@ export const journeys: ReadonlyArray<Journey> = [
 	},
 	{
 		id: "oauth-request-dispatch",
-		expectedCases: 33,
+		expectedCases: 35,
 		group: "api",
 		file: suite.oauthDispatch,
 		promise:
