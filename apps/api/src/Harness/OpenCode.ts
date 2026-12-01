@@ -20,6 +20,7 @@ import { openCodeOperationOf, openCodeToolPauses } from "./OpenCodeToolPauses.ts
 
 const PROVIDER = "checkfu"
 const PROVIDER_PACKAGE = "@opencode/ai/providers/anthropic"
+type OpenCodeToolRegistry = { reload?: () => Promise<void> }
 const messageIdOf = (operationId: string) => `msg_${nativeOperationId(operationId)}`
 const isMissingMessage = Schema.is(Schema.TaggedStruct("MessageNotFoundError", {}))
 const decodeJsonObject = Schema.decodeUnknownSync(Schema.JsonObject)
@@ -125,7 +126,7 @@ export const openOpenCode = async (options: {
 		assertCurrent()
 		tools = declarations
 	}
-	let reloadTools: (() => Promise<void>) | undefined
+	let registry: OpenCodeToolRegistry = {}
 	class CheckfuOpenCodeHarness extends OpenCodeHarness {
 		override async onStart(context: CapabilityStartContext): Promise<void> {
 			if (pauses.isBlocked()) {
@@ -161,6 +162,8 @@ export const openOpenCode = async (options: {
 	const harness = new CheckfuOpenCodeHarness({
 		defaults: { model: { providerID, id: modelID } },
 		opencode: async ({ storage }: { readonly storage: typeof options.ctx.storage }) => {
+			const currentRegistry: typeof registry = {}
+			registry = currentRegistry
 			const operation = pauses.active()
 			const initial =
 				(operation === undefined ? undefined : options.readRequest(operation)) ?? options.first
@@ -252,7 +255,7 @@ export const openOpenCode = async (options: {
 								pauses.recordCompactionOwner(checkpoint.id, boundary)
 								usage.mark(request, boundary)
 							})
-							reloadTools = () => context.tool.reload()
+							currentRegistry.reload = () => context.tool.reload()
 							await context.tool.transform((editor) => {
 								for (const existing of editor.list()) {
 									editor.remove(existing.id)
@@ -422,11 +425,10 @@ export const openOpenCode = async (options: {
 			if (catalogOperation === request.operationId) {
 				return
 			}
-			if (reloadTools === undefined) {
-				throw new Error("OpenCode did not initialize the Checkfu tool registry.")
-			}
 			await loadTools(request, () => assertActive(request, signal), signal)
-			await reloadTools()
+			// A cold host can open for abort before it initializes the plugin. Its first
+			// tool transform will read the declarations loaded here.
+			await registry.reload?.()
 			assertActive(request, signal)
 			catalogOperation = request.operationId
 		})
