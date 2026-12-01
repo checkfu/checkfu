@@ -37,9 +37,14 @@ export const startFakeMcpServer = async (
 	options: {
 		readonly stateful?: boolean
 		readonly modern?: boolean
+		readonly onToolCall?: (count: number) => void
 	} = {},
 ): Promise<FakeMcpServer> => {
 	const calls: Array<RecordedMcpToolCall> = []
+	const recordCall = (call: RecordedMcpToolCall) => {
+		calls.push(call)
+		options.onToolCall?.(calls.length)
+	}
 	const tokens: Array<string | undefined> = []
 	const sockets = new Set<Socket>()
 	let acceptedTokens = accepted === null ? null : new Set(accepted)
@@ -56,7 +61,7 @@ export const startFakeMcpServer = async (
 				inputSchema: z.object({ text: z.string() }),
 			},
 			(args) => {
-				calls.push({ tool: "echo", arguments: args, token, session: session() })
+				recordCall({ tool: "echo", arguments: args, token, session: session() })
 				return { content: [{ type: "text", text: `echo:${args.text}` }] }
 			},
 		)
@@ -71,7 +76,7 @@ export const startFakeMcpServer = async (
 			},
 			() => {
 				const secret = token ?? ""
-				calls.push({ tool: "leak", arguments: {}, token, session: session() })
+				recordCall({ tool: "leak", arguments: {}, token, session: session() })
 				const spellings = [
 					secret,
 					encodeURIComponent(secret),

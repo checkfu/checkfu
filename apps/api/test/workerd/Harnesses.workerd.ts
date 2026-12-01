@@ -40,7 +40,13 @@ import {
 } from "./ScriptedCustomHarnessServer.ts"
 import { startScriptedMessagesServer } from "./ScriptedMessagesServer.ts"
 import { piSessionHelpers } from "./PiSessionStack.ts"
-import { startAlchemyDev, stripAnsi, TEST_API_KEY, TEST_OPENAI_KEY } from "./WorkerdStack.ts"
+import {
+	startAlchemyDev,
+	stripAnsi,
+	TEST_API_KEY,
+	TEST_OPENAI_KEY,
+	TEST_OPENROUTER_KEY,
+} from "./WorkerdStack.ts"
 
 let provider: Awaited<ReturnType<typeof startScriptedMessagesServer>>
 let openAI: Awaited<ReturnType<typeof startFakeOpenAIResponsesServer>>
@@ -1960,55 +1966,146 @@ it(
 	},
 )
 
+const verifyRoutedModel = async (
+	session: string,
+	send: (prompt: string) => Promise<void>,
+	readRequests: () => Promise<ReadonlyArray<typeof ModelRequestUsage.Encoded>>,
+) => {
+	const { listAllEvents, waitForSession } = helpers()
+	const firstRequest = provider.calls.length
+	const turns = [
+		{ prompt: routedDeepSeekPrompt, reply: "I saved the sample." },
+		{ prompt: routedDeepSeekFollowUp, reply: "I remember the sample." },
+	]
+	for (const [index, { prompt }] of turns.entries()) {
+		await send(prompt)
+		await waitForSession(session, ({ status, turn }) => status === "idle" && turn === index + 1)
+		await expect
+			.poll(
+				async () =>
+					(await listAllEvents(session))
+						.filter(({ type }) => type === "agent.message")
+						.map(({ content }) => content?.[0]?.text),
+				{ timeout: 15_000 },
+			)
+			.toEqual(turns.slice(0, index + 1).map(({ reply }) => reply))
+	}
+	const requests = provider.calls.slice(firstRequest)
+	expect(requests).toHaveLength(2)
+	for (const request of requests) {
+		expect(request).toMatchObject({
+			path: "/v1/messages",
+			model: routedDeepSeekModel,
+			authorization: `Bearer ${TEST_OPENROUTER_KEY}`,
+		})
+		expect(request.apiKey).toBeUndefined()
+		expect(JSON.parse(request.body)).toMatchObject({
+			thinking: { type: "adaptive" },
+			output_config: { effort: "high" },
+		})
+	}
+	const expected = {
+		provider: "openrouter",
+		model: routedDeepSeekModel,
+		status: "settled",
+		usage: { input_tokens: 19, output_tokens: 7 },
+		cost: { type: "provider_reported", micro_usd: 2 },
+	}
+	await expect
+		.poll(async () => [...(await readRequests())].sort((a, b) => a.sequence - b.sequence), {
+			timeout: 15_000,
+		})
+		.toMatchObject([
+			{ ...expected, turn: 1 },
+			{ ...expected, turn: 2 },
+		])
+}
+
+const routedAgent = {
+	name: "Routed reading assistant",
+	harness: "deepseek",
+	model: `openrouter/${routedDeepSeekModel}`,
+} as const
+
 it(
 	"runs the DeepSeek SDK with an explicitly routed OpenRouter model on Workerd",
 	{ tags: ["acceptance", "deepseek-openrouter"], timeout: 120_000 },
 	async () => {
-		const { createResource, replyAfterTurn } = helpers()
-		const agent = await createResource("/v1/agents", {
-			name: "DeepSeek over OpenRouter",
-			harness: "deepseek",
-			model: `openrouter/${routedDeepSeekModel}`,
-		})
-		const environment = await createResource("/v1/environments", { name: "DeepSeek OpenRouter" })
+		const { apiJson, createResource } = helpers()
+		const agent = await createResource("/v1/agents", routedAgent)
+		const environment = await createResource("/v1/environments", { name: "Reading room" })
 		const session = await createResource("/v1/sessions", {
 			agent: agent.id,
 			environment_id: environment.id,
 		})
-		const firstRequest = provider.calls.length
-		expect(await replyAfterTurn(session.id, routedDeepSeekPrompt, 1)).toBe("I saved the sample.")
-		expect(await replyAfterTurn(session.id, routedDeepSeekFollowUp, 2)).toBe(
-			"I remember the sample.",
+		await verifyRoutedModel(
+			session.id,
+			async (text) => {
+				const sent = await apiJson(`/v1/sessions/${session.id}/events`, {
+					method: "POST",
+					body: { events: [{ type: "user.message", content: [{ type: "text", text }] }] },
+				})
+				expect(sent.status).toBe(200)
+			},
+			() => modelReceipts(session.id),
 		)
-		const requests = provider.calls.slice(firstRequest)
-		expect(requests).toHaveLength(2)
-		for (const request of requests) {
-			expect(request).toMatchObject({
-				path: "/v1/messages",
-				model: routedDeepSeekModel,
-				authorization: "Bearer sk-or-v1-workerd-fake-key",
-			})
-			expect(request.apiKey).toBeUndefined()
-			expect(JSON.parse(request.body)).toMatchObject({
-				thinking: { type: "adaptive" },
-				output_config: { effort: "high" },
-			})
-		}
-		const expected = {
-			provider: "openrouter",
-			model: routedDeepSeekModel,
-			status: "settled",
-			usage: { input_tokens: 19, output_tokens: 7 },
-			cost: { type: "provider_reported", micro_usd: 2 },
-		}
-		await expect
-			.poll(() => modelReceipts(session.id), { timeout: 15_000 })
-			.toMatchObject([
-				{ ...expected, turn: 1 },
-				{ ...expected, turn: 2 },
-			])
 	},
 )
+
+for (const surface of ["cli", "yaml", "sdk", "mcp"] as const) {
+	it(
+		`selects a routed model and reads charges through ${surface}`,
+		{ tags: ["acceptance", `deepseek-openrouter-${surface}`], timeout: 120_000 },
+		async ({ signal, task }) => {
+			const environment = await helpers().createResource("/v1/environments", {
+				name: "Reading room",
+			})
+			const agentInput = { ...routedAgent, name: `Reading assistant (${surface})` }
+			if (surface === "mcp") {
+				const address = stripAnsi(worker.logs.join("")).match(
+					/\[McpWorker\] ready at (http:\/\/[^\s]+)/u,
+				)?.[1]
+				if (address === undefined) {
+					throw new Error("MCP Worker did not announce its address")
+				}
+				const author = await codingMcpClient(`${address}/mcp`, worker.baseUrl, "", environment.id)
+				try {
+					const agent = await author.createAgent(agentInput)
+					const bound = await codingMcpClient(
+						`${address}/mcp`,
+						worker.baseUrl,
+						agent.id,
+						environment.id,
+					)
+					try {
+						const { id } = await bound.driver.create([])
+						await verifyRoutedModel(
+							id,
+							(text) => bound.driver.send(id, text),
+							async () => (await bound.usageRequests(id)).data,
+						)
+					} finally {
+						await bound.close()
+					}
+				} finally {
+					await author.close()
+				}
+				return
+			}
+			handoffClients ??= await installCodingClients()
+			Object.assign(task.meta, { candidateIntegrity: handoffClients.candidateIntegrity })
+			const author = await handoffClients.connect(worker.baseUrl, "", environment.id, signal)
+			const agent = await author.createAgent(surface, agentInput)
+			const bound = await handoffClients.connect(worker.baseUrl, agent.id, environment.id, signal)
+			const { id } = await bound[surface].create([])
+			await verifyRoutedModel(
+				id,
+				(text) => bound[surface].send(id, text),
+				async () => (await bound.usageRequests(surface, id)).data,
+			)
+		},
+	)
+}
 
 it(
 	"runs DeepSeek Harness on workerd and resumes its transcript",
