@@ -743,8 +743,6 @@ export const AutomationForm = Html.component({
 													: text("timezone", "Timezone", {
 															required: true,
 															description: "An IANA name, such as America/New_York.",
-															description: "An IANA name, such as America/New_York.",
-															description: "An IANA name, such as America/New_York.",
 														}),
 											),
 									eventDriven
