@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import { constants } from "node:fs"
 import { chmod, lstat, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
@@ -123,8 +123,9 @@ export const makeGithubDistribution = (request: typeof fetch = fetch): Distribut
 			return manifest
 		},
 		latest: async (signal) => {
+			// The public branch-ref response can outlive a push in a shared cache.
 			const response = await request(
-				"https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main",
+				`https://api.github.com/repos/checkfu/checkfu/git/ref/heads/main?request=${randomUUID()}`,
 				{
 					signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
 					headers: { Accept: "application/vnd.github+json", "User-Agent": "checkfu-cli" },
