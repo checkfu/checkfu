@@ -234,7 +234,7 @@ Candidate verification exercises the selected source and packages. For a managed
 ### Layout
 
 - [`apps/api`](apps/api): HTTP/SSE API, domain host, harness adapters, workspaces, connections, webhooks, content Worker
-- [`apps/app`](apps/app): TanStack Router/Query web dashboard Worker
+- [`apps/app`](apps/app) contains the Dashboard Worker and its [Effect UI frontend](apps/app/src/effect-ui/entry.ts), styled with StyleX.
 - [`apps/cli`](apps/cli): `checkfu` CLI
 - [`apps/docs`](apps/docs): Mintlify source for [docs.checkfu.com](https://docs.checkfu.com)
 - [`apps/mcp`](apps/mcp): Generated HTTP MCP Worker
