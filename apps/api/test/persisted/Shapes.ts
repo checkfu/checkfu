@@ -1,4 +1,3 @@
-import { UpdateAutomation } from "@checkfu/domain/Automation/UpdateAutomation.command"
 import { RUN_TURN_ACTIVITIES } from "@checkfu/domain/Session/RunTurn.saga"
 import { copyJson } from "@earendil-works/chord/json"
 import * as Effect from "effect/Effect"
@@ -63,58 +62,10 @@ export type PersistedKind =
 	| "signed-link"
 	| "api-call"
 
-export const RULES: Readonly<Record<PersistedKind, string>> = {
-	event:
-		"Events are permanent. Add a field only with a decoding default; for any other change, record a new event type and keep this one readable.",
-	state: "Aggregate snapshots require the declared version and a state that passes validation.",
-	view: "View rows are rebuilt from events. Bump the view's `version` when its state changes.",
-	"policy-delivery":
-		"Queued policy deliveries are routed by the policy's name and carry the source's event or view state captured before deploy. Keep the policy's name and source while deliveries can still be in flight, and keep a source view's state readable by the new schema even when the view's version is bumped.",
-	"scheduled-command":
-		"An armed deadline holds its encoded command until delivery. Keep its tag and input readable while deadlines can still fire.",
-	"command-reply":
-		"Retrying a command ID returns its stored receipt. Keep the reply readable for retries, including receipts written before the command declared a reply.",
-	"saga-input":
-		"A run in flight during a deploy still holds the old input. Add a field only with a decoding default, or give the saga a new name.",
-	"saga-step":
-		"A run in flight during a deploy may replay this recorded step result. Add a field only with a decoding default, or give the saga a new name.",
-	"saga-result":
-		"A completed run keeps its result. Add a field only with a decoding default, or give the saga a new name.",
-	"pi-doc":
-		"Check the current Pi document's schema, scope, family and version against its runtime registration. Replace the pre-release baseline after reviewing an intentional shape change.",
-	"harness-record":
-		"Alternate Durable Objects reconstruct actions and terminal and paused receipts from these records. An unreadable record fences recovery and must never be treated as a new attempt.",
-	"session-table":
-		"The table already exists in every session object, and `CREATE TABLE IF NOT EXISTS` leaves an existing table as it is. Add a column with a separate `ALTER TABLE` step, or use a new table.",
-	"webhook-record":
-		"Every webhook deliverer object keeps its deliveries and pending health outcomes in these shapes, under keys that index them by due time and creation time. Keep stored records readable: add a field as optional, and never narrow one.",
-	"webhook-callback":
-		"Webhook fan-out callbacks are routed by shard and callback name. Subscriber enqueue retries stop after fourteen days. Cleanup is due twenty-four hours after the scan and retries settle. Unacknowledged alarms can remain scheduled beyond either deadline. Keep names and payloads readable while those jobs can still run.",
-	"vault-table":
-		"The table already exists in every vault's connection object and holds its secrets, and `CREATE TABLE IF NOT EXISTS` leaves an existing table as it is. Add a column with a separate `ALTER TABLE` step, or use a new table.",
-	"provider-credential-table":
-		"Credential metadata, custody, and revocation use this deployment-wide table.",
-	"vault-record":
-		"Private grants persist across restarts and deployments. Keep each stored version readable, including pending refresh intents and erased epochs; never reset an unreadable record to a fresh epoch.",
-	"artifact-data-table":
-		"The table already exists in every artifact's database object and holds its documents, and `CREATE TABLE IF NOT EXISTS` leaves an existing table as it is. Add a column with a separate `ALTER TABLE` step, or use a new table.",
-	"artifact-object":
-		"Artifact manifests stay in R2 across deploys and are read back by later builds. Add a field only with a decoding default; for any other change, write it under a new key and keep reading the old one.",
-	"artifact-marks":
-		"Every artifact owner object and file owner object keeps its marks in storage across deploys, and a later build reads them back. Add a field only with a decoding default; for any other change, store it under a new key and keep reading the old one.",
-	"signed-link":
-		"A viewing link keeps working across deploys until it expires, up to seven days after it was made. Keep the claims of links the last build signed readable until every one of them has expired.",
-	"api-call":
-		"The content Worker and the API Worker deploy separately, so each side meets the other's previous build. The lock proves only that this build reads the shape the last one sent. That the last build tolerates this one is yours to check: add an argument or field only as optional, and start sending it one release after the reader ships.",
-	"harness-call":
-		"The API Worker and the harness Worker deploy separately, and a running object can keep its old code for the whole code-update delay, so each side meets the other's previous build. The lock proves only that this build reads the shape the last one sent. That the last build tolerates this one is yours to check: add a field only as optional, and start sending it one release after the reader ships.",
-}
-
 export interface PersistedShape {
 	readonly id: string
 	readonly kind: PersistedKind
 	readonly schema: PersistedSchema
-	readonly legacyReplyMayBeAbsent?: true
 }
 
 interface TaggedSchema extends PersistedSchema {
@@ -169,10 +120,6 @@ const commandReply = (model: string, command: CommandClass): PersistedShape => (
 	id: `command-reply:${model}/${command.tag}`,
 	kind: "command-reply",
 	schema: command.reply ?? Schema.Null,
-	// Only this writer handles Alchemy replaying a receipt from before it declared a reply.
-	...(model === Checkfu.modelName && command.tag === UpdateAutomation.tag
-		? { legacyReplyMayBeAbsent: true as const }
-		: {}),
 })
 
 const shapesOfModel = (model: PersistedModelClass): ReadonlyArray<PersistedShape> => {

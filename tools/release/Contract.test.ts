@@ -13,16 +13,13 @@ import { checkContractTransition, prepareContractSdk } from "./ContractTransitio
 
 const storedShape = "event:Checkfu.Session/session.created"
 const initialStorageBaseline = {
+	version: 2,
 	label: "initial schema",
 	cut_at: "2026-01-01T00:00:00.000Z",
 	schemas: { [storedShape]: "fingerprint" },
-	shapes: { [storedShape]: [{ agent_id: "agent_1" }] },
 }
-const writePersistedLock = (root: string, baseline: typeof initialStorageBaseline) =>
-	writeFile(
-		join(root, "apps/api/test/persisted/Persisted.lock.json"),
-		JSON.stringify({ version: 1, baselines: [baseline], retired: {}, reviewed: {} }),
-	)
+const writePersistedLock = (root: string, lock: typeof initialStorageBaseline) =>
+	writeFile(join(root, "apps/api/test/persisted/Persisted.lock.json"), JSON.stringify(lock))
 
 const withInputs = async (run: (root: string, sdk: string) => Promise<void>) => {
 	const root = await mkdtemp(join(tmpdir(), "checkfu-contract-test-"))
@@ -290,7 +287,7 @@ export async function collectContract(root) {
 				await writePersistedLock(root, {
 					...initialStorageBaseline,
 					label: "current schema",
-					shapes: { [storedShape]: [{ agent_id: "agent_2" }] },
+					schemas: { [storedShape]: "changed fingerprint" },
 				})
 				commit("--amend", "--no-edit")
 				await expect(check()).resolves.toBeUndefined()

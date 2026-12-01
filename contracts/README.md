@@ -43,4 +43,4 @@ Use the focused runtime fixture to verify effects such as retry, ordering, or er
 
 ## Persisted shapes
 
-Run `bun run persisted:check` to verify the stored shapes against the current schema. When those shapes change, run `bun run persisted:cut` and commit the new baseline; every cut replaces the lock with one baseline, because this rewrite keeps no old data. The static gate runs the persisted check for every candidate.
+`Persisted.lock.json` holds one sha256 digest per stored shape. Run `bun run persisted:check` to compare them with the current schemas. When a shape changes, run `bun run persisted:cut` and commit the lock; each changed shape shows as one changed line. A view whose state changes must also bump its `version`, because its existing rows keep the old state. The static gate runs the persisted check for every candidate.
