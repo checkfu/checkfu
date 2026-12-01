@@ -210,6 +210,56 @@ export const stopWorkerProcess = async (
 	}
 }
 
+// Killing the process group misses an alchemy dev that `bun run` moved into its own group, and a
+// restart after a crash leaves the first runtime's processes behind. Every process of a stage
+// carries its ALCHEMY_DIR or `--stage <stage>`, so match those and nothing from other stages.
+const escapePattern = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)
+
+const stageProcesses = (stage: string, alchemyDirectory: string): Array<number> => {
+	if (process.platform === "linux") {
+		const argument = `\0--stage\0${stage}\0`
+		const variable = `\0ALCHEMY_DIR=${alchemyDirectory}\0`
+		return readdirSync("/proc")
+			.map(Number)
+			.filter((pid) => Number.isInteger(pid) && pid !== process.pid && pid !== process.ppid)
+			.filter((pid) => {
+				try {
+					return (
+						`\0${readFileSync(`/proc/${pid}/cmdline`, "latin1")}`.includes(argument) ||
+						`\0${readFileSync(`/proc/${pid}/environ`, "latin1")}`.includes(variable)
+					)
+				} catch {
+					return false
+				}
+			})
+	}
+	return [`--stage ${escapePattern(stage)}( |$)`, escapePattern(alchemyDirectory)].flatMap(
+		(pattern) => {
+			try {
+				return execFileSync("pgrep", ["-f", "--", pattern], { encoding: "utf8", timeout: 10_000 })
+					.split("\n")
+					.map(Number)
+					.filter((pid) => Number.isInteger(pid) && pid > 0 && pid !== process.pid)
+			} catch {
+				return []
+			}
+		},
+	)
+}
+
+const reapStage = (stage: string, alchemyDirectory: string): void => {
+	if (process.platform === "win32") {
+		return
+	}
+	for (const pid of stageProcesses(stage, alchemyDirectory)) {
+		try {
+			process.kill(pid, "SIGKILL")
+		} catch {
+			// It exited after the scan.
+		}
+	}
+}
+
 const ESC = String.fromCharCode(27)
 const BEL = String.fromCharCode(7)
 const ANSI_ESCAPE_RE = new RegExp(
@@ -589,6 +639,7 @@ const startAlchemyDevOnce = async (
 			} else {
 				await stopWorkerProcess(child, closed)
 			}
+			reapStage(stage, alchemyDirectory)
 			rmSync(envDir, { recursive: true, force: true })
 		})())
 	const halt = () => finish(false)
