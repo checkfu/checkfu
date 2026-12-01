@@ -78,7 +78,7 @@ it("replays only the original Claude tool receipt and never dispatches a tool or
 				"mcp-protocol-version": "2025-03-26",
 			},
 			body,
-			duplex: "half",
+			...(typeof body === "string" ? {} : { duplex: "half" }),
 		})
 	const send = (
 		token: string,
